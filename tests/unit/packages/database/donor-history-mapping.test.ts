@@ -1,6 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+import { runSessionChangeCleanups } from "@asym/auth/client-session";
+import { clearScopedBrowserStorage } from "@asym/database/document-storage";
 
 import {
+  getDonorHistoryDonorName,
+  subscribeDonorHistoryDonorName,
   toDonorHistoryTransaction,
   toDonorHistoryTransactions,
 } from "../../../../packages/database/collections/donor-history";
@@ -76,15 +81,7 @@ describe("donor history rows", () => {
     });
   });
 
-  it("surfaces donorName even when the signed-in donor has zero gifts", async () => {
-    const mod =
-      (await import("../../../../packages/database/collections/donor-history")) as Record<
-        string,
-        unknown
-      >;
-    expect(typeof mod.getDonorHistoryDonorName).toBe("function");
-    const getDonorHistoryDonorName = mod.getDonorHistoryDonorName as () =>
-      string | null;
+  it("surfaces donorName even when the signed-in donor has zero gifts", () => {
     expect(
       toDonorHistoryTransactions({
         profile: { displayName: "Avery Donor" },
@@ -92,5 +89,33 @@ describe("donor history rows", () => {
       }),
     ).toEqual([]);
     expect(getDonorHistoryDonorName()).toBe("Avery Donor");
+  });
+
+  it("clears cached donorName on session change and scoped browser cleanup", () => {
+    toDonorHistoryTransactions({
+      profile: { displayName: "Avery Donor" },
+      donations: [],
+    });
+    expect(getDonorHistoryDonorName()).toBe("Avery Donor");
+
+    const listener = vi.fn();
+    const unsubscribe = subscribeDonorHistoryDonorName(listener);
+    try {
+      runSessionChangeCleanups();
+      expect(getDonorHistoryDonorName()).toBeNull();
+      expect(listener).toHaveBeenCalledTimes(1);
+
+      toDonorHistoryTransactions({
+        profile: { displayName: "Blake Donor" },
+        donations: [],
+      });
+      expect(getDonorHistoryDonorName()).toBe("Blake Donor");
+
+      clearScopedBrowserStorage();
+      expect(getDonorHistoryDonorName()).toBeNull();
+      expect(listener).toHaveBeenCalledTimes(3);
+    } finally {
+      unsubscribe();
+    }
   });
 });
