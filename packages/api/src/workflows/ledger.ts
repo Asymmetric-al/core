@@ -469,7 +469,10 @@ async function dispatchClaimedRequest(
     const resume = isInboundResume(current);
     if (resume && !(await isInboundTenantActive(deps.client, current.tenantId)))
       return { outcome: "pending", request: current, error: null };
-    if (!(await ownsInboundHandoff(deps.client, current)))
+    if (
+      isInboundRequest(current) &&
+      !(await ownsInboundHandoff(deps.client, current))
+    )
       return retireSupersededInbound(deps.client, current);
     if (resume) {
       const started = await deps.client
