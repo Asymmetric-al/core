@@ -247,18 +247,22 @@ describe.skipIf(!ADMIN_URL)(
       );
     });
 
-    describe("D06: public buckets", () => {
+    describe("D06: storage buckets (amended under D-18 by AL-2678 Media Purge PR 2b)", () => {
       it.each(KINDS)(
-        "%s replay: all three public buckets stay public, with 5 MB image limits",
+        "%s replay: profiles and document-uploads are closed (public = false) while email-assets stays public = true, all keeping 5 MB image limits (D-18: AL-2678 Media Purge PR 2b)",
         async (kind) => {
           const rows = await replays()[kind].rows(
             `select id, public, file_size_limit::text as size, allowed_mime_types::text[] as types
          from storage.buckets order by id`,
           );
           const by = Object.fromEntries(rows.map((b) => [b.id, b]));
-          for (const id of ["document-uploads", "email-assets", "profiles"]) {
+          for (const [id, isPublic] of [
+            ["document-uploads", false],
+            ["profiles", false],
+            ["email-assets", true],
+          ] as const) {
             expect(by[id], id).toMatchObject({
-              public: true,
+              public: isPublic,
               size: H.IMAGE_LIMIT,
             });
             expect([...((by[id]!.types as string[]) ?? [])].sort(), id).toEqual(

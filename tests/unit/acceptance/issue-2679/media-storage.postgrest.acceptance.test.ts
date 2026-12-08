@@ -2309,5 +2309,188 @@ describe.skipIf(!required && !configured)(
       );
       expect(a3StillAlive.status).toBe(200);
     });
+
+    it("rejects unauthenticated public GET on closed profiles and document-uploads buckets while preserving email-assets public GET, authenticated owner Storage access, and custody /api/media reads (AL-2678 Media Purge PR 2b)", async () => {
+      const probeBytes = new Uint8Array(await createDirtyJpeg(48, 32));
+      const profileKey = `avatars/${tenantA}/${donorA.id}/${randomUUID()}.jpg`;
+      const editorKey = `editor/${tenantA}/${staffA.id}/${randomUUID()}.jpg`;
+      const emailKey = `email-assets/${tenantA}/probe/${randomUUID()}.jpg`;
+
+      const donorStorageClient = createClient(url!, anonKey!, {
+        global: {
+          headers: {
+            Authorization: `Bearer ${donorA.accessToken}`,
+          },
+        },
+      });
+      const staffStorageClient = createClient(url!, anonKey!, {
+        global: {
+          headers: {
+            Authorization: `Bearer ${staffA.accessToken}`,
+          },
+        },
+      });
+
+      const anonStorage = createClient(url!, anonKey!, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+
+      try {
+        const upProfile = await donorStorageClient.storage
+          .from("profiles")
+          .upload(profileKey, probeBytes, {
+            contentType: "image/jpeg",
+            upsert: false,
+          });
+        expect(upProfile.error, "profiles owner folder upload").toBeNull();
+
+        const upEditor = await staffStorageClient.storage
+          .from("document-uploads")
+          .upload(editorKey, probeBytes, {
+            contentType: "image/jpeg",
+            upsert: false,
+          });
+        expect(
+          upEditor.error,
+          "document-uploads owner folder upload",
+        ).toBeNull();
+
+        const upEmail = await realAdminClient!.storage
+          .from("email-assets")
+          .upload(emailKey, probeBytes, {
+            contentType: "image/jpeg",
+            upsert: false,
+          });
+        expect(upEmail.error, "email-assets upload").toBeNull();
+
+        const publicProfileRes = await fetch(
+          `${url}/storage/v1/object/public/profiles/${profileKey}`,
+        );
+        expect([400, 404]).toContain(publicProfileRes.status);
+
+        const publicEditorRes = await fetch(
+          `${url}/storage/v1/object/public/document-uploads/${editorKey}`,
+        );
+        expect([400, 404]).toContain(publicEditorRes.status);
+
+        const publicEmailRes = await fetch(
+          `${url}/storage/v1/object/public/email-assets/${emailKey}`,
+        );
+        expect(publicEmailRes.status).toBe(200);
+        expect(Buffer.from(await publicEmailRes.arrayBuffer())).toEqual(
+          Buffer.from(probeBytes),
+        );
+
+        const ownerProfileRes = await fetch(
+          `${url}/storage/v1/object/authenticated/profiles/${profileKey}`,
+          {
+            headers: {
+              apikey: anonKey!,
+              Authorization: `Bearer ${donorA.accessToken}`,
+            },
+          },
+        );
+        expect(ownerProfileRes.status).toBe(200);
+        expect(Buffer.from(await ownerProfileRes.arrayBuffer())).toEqual(
+          Buffer.from(probeBytes),
+        );
+
+        const foreignProfileRes = await fetch(
+          `${url}/storage/v1/object/authenticated/profiles/${profileKey}`,
+          {
+            headers: {
+              apikey: anonKey!,
+              Authorization: `Bearer ${staffB.accessToken}`,
+            },
+          },
+        );
+        expect([400, 403, 404]).toContain(foreignProfileRes.status);
+
+        const ownerEditorRes = await fetch(
+          `${url}/storage/v1/object/authenticated/document-uploads/${editorKey}`,
+          {
+            headers: {
+              apikey: anonKey!,
+              Authorization: `Bearer ${staffA.accessToken}`,
+            },
+          },
+        );
+        expect(ownerEditorRes.status).toBe(200);
+        expect(Buffer.from(await ownerEditorRes.arrayBuffer())).toEqual(
+          Buffer.from(probeBytes),
+        );
+
+        const foreignEditorRes = await fetch(
+          `${url}/storage/v1/object/authenticated/document-uploads/${editorKey}`,
+          {
+            headers: {
+              apikey: anonKey!,
+              Authorization: `Bearer ${staffB.accessToken}`,
+            },
+          },
+        );
+        expect([400, 403, 404]).toContain(foreignEditorRes.status);
+
+        const startRes = await startMediaPost(
+          staffRequest("/api/cms/media/start", staffA, tenantA, mStaffA, {
+            byteSize: probeBytes.byteLength,
+            mimeType: "image/jpeg",
+          }),
+        );
+        expect(startRes.status).toBe(201);
+        const started = (await startRes.json()) as {
+          assetId: string;
+          stagingPath: string;
+          token: string;
+        };
+        createdStorageKeys.add(started.stagingPath);
+
+        const signedUp = await anonStorage.storage
+          .from(MEDIA_BUCKET)
+          .uploadToSignedUrl(started.stagingPath, started.token, probeBytes, {
+            contentType: "image/jpeg",
+          });
+        expect(signedUp.error).toBeNull();
+
+        const finRes = await finalizeMediaPost(
+          staffRequest("/api/cms/media/finalize", staffA, tenantA, mStaffA, {
+            assetId: started.assetId,
+          }),
+        );
+        expect(finRes.status).toBe(200);
+        const finalized = (await finRes.json()) as {
+          asset: {
+            id: string;
+            masterKey: string;
+            variants: Record<string, { key: string }>;
+          };
+        };
+        await trackAssetKeys(finalized.asset);
+
+        const custodyRes = await mediaGet(
+          new NextRequest(
+            `http://127.0.0.1:3000/api/media/${finalized.asset.id}`,
+            {
+              headers: { cookie: staffA.cookieHeader },
+            },
+          ),
+          { params: Promise.resolve({ assetId: finalized.asset.id }) },
+        );
+        expect(custodyRes.status).toBe(200);
+      } finally {
+        await realAdminClient!.storage
+          .from("profiles")
+          .remove([profileKey])
+          .catch(() => undefined);
+        await realAdminClient!.storage
+          .from("document-uploads")
+          .remove([editorKey])
+          .catch(() => undefined);
+        await realAdminClient!.storage
+          .from("email-assets")
+          .remove([emailKey])
+          .catch(() => undefined);
+      }
+    });
   },
 );
