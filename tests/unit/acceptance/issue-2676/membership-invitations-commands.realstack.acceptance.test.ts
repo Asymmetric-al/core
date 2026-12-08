@@ -433,7 +433,8 @@ describe.skipIf(!ADMIN_URL)(
       tx(async (i) => {
         await sender(i);
         const queued = await opened(i, randomUUID());
-        const readSql = "select public.read_member_invitation_dispatch($1,$2,$3) r";
+        const readSql =
+          "select public.read_member_invitation_dispatch($1,$2,$3) r";
         const read = async () => {
           const res = await worker(readSql, [
             i.tenantA,

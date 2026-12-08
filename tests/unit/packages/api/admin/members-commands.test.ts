@@ -787,8 +787,8 @@ describe("readableCreatedMembershipInvitationSchema handoffUrl host rules", () =
     expect(body.handoffUrl).toBe(
       `http://[::1]:3000/invite/${selector}#${verifier}`,
     );
-    expect(readableCreatedMembershipInvitationSchema.safeParse(body).success).toBe(
-      true,
-    );
+    expect(
+      readableCreatedMembershipInvitationSchema.safeParse(body).success,
+    ).toBe(true);
   });
 });

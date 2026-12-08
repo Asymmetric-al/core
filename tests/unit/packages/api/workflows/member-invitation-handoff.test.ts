@@ -71,7 +71,10 @@ it("returns host_remapped when mint returns 42501 for a live unminted invitation
   const inviter = randomUUID();
   const rpc = vi.fn(async (fn: string) => {
     if (fn === "mint_member_invitation")
-      return { data: null, error: { code: "42501", message: "permission denied" } };
+      return {
+        data: null,
+        error: { code: "42501", message: "permission denied" },
+      };
     if (fn === "read_member_invitation_dispatch")
       return {
         data: {
@@ -116,7 +119,10 @@ it.each([
   };
   const rpc = vi.fn(async (fn: string) => {
     if (fn === "mint_member_invitation")
-      return { data: null, error: { code: "42501", message: "permission denied" } };
+      return {
+        data: null,
+        error: { code: "42501", message: "permission denied" },
+      };
     if (fn === "read_member_invitation_dispatch")
       return { data: rereadData, error: null };
     return { data: null, error: { message: `unexpected ${fn}` } };
@@ -133,7 +139,10 @@ it("throws AuthMailStoreUnavailableError when rereading after a 42501 mint refus
   };
   const rpc = vi.fn(async (fn: string) => {
     if (fn === "mint_member_invitation")
-      return { data: null, error: { code: "42501", message: "permission denied" } };
+      return {
+        data: null,
+        error: { code: "42501", message: "permission denied" },
+      };
     return { data: null, error: { message: "db temporarily down" } };
   });
   admin.mockReturnValue({ client: { rpc }, error: null });
