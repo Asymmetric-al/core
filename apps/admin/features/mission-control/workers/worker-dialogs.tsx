@@ -40,6 +40,7 @@ import {
   isUnconfirmedWrite,
   useRereadAfterUnknown,
   WHOLE,
+  type AccountsFor,
   type ReadSource,
 } from "../use-reread-after-unknown";
 import {
@@ -151,7 +152,7 @@ type Reread = Pick<
 function useLatchedSubmit(
   reread?: Reread,
   thing: string | (() => string) = WHOLE,
-  shownBy?: (thing: string) => (data: unknown) => boolean,
+  shownBy?: (thing: string) => AccountsFor,
 ) {
   const inFlightRef = useRef(false);
   const [pending, setPending] = useState(false);
@@ -1249,8 +1250,11 @@ function inviteThing(email: string) {
   return `invite:${email.trim().toLowerCase()}`;
 }
 
-function listCannotShowWhoseInvitation() {
-  return () => false;
+function listCannotShowWhoseInvitation(): AccountsFor {
+  return () => ({
+    explanation:
+      "The invitation list cannot show which worker an invitation belongs to. This invitation is still unconfirmed.",
+  });
 }
 
 export function InviteDialog({ worker }: { worker: Worker }) {

@@ -265,7 +265,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
         }),
     );
 
-    it("requires a second-factor operator for disable and clear, independent of profile role", () =>
+    it("requires a second-factor operator for disable, independent of profile role, and since AL-2681 C refuses clear to everyone on this path", () =>
       tx(async () => {
         const state = async () =>
           (
@@ -299,7 +299,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
         };
         await onList("staffProfileFlagged");
         expect(await emergencyOff("superAdminFlagged", TA)).toBeNull();
-        for (const mode of ["disable", "clear_emergency"] as const) {
+        for (const mode of ["disable"] as const) {
           const before = await state();
           await expect(
             session("superAdminFlagged", "aal2"),
@@ -332,6 +332,16 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
             emergency_off: mode === "disable",
           });
         }
+        const disabled = await state();
+        for (const [person, role] of [
+          ["superAdminFlagged", "super_admin"],
+          ["staffProfileFlagged", "admin"],
+          ["staffProfileFlagged", "super_admin"],
+        ] as const)
+          expect(
+            await safetyControl(person, TA, role, "clear_emergency"),
+          ).toMatch(/invalid_eve_release_safety_control/);
+        expect(await state()).toEqual(disabled);
       }));
 
     // Rewritten by AL-2675 (WP2c, part 1; record section 9 and D-18): the

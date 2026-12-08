@@ -528,17 +528,50 @@ export async function expireEveUnownedRetentionRecords(input: {
   return unownedAnswerSchema.parse(data);
 }
 
+const listedManifestsSchema = z.array(
+  z.object({ id: z.string(), tenant_id: z.string() }),
+);
+
+const manifestAnswerSchema = z.union([
+  z.object({ outcome: z.literal("unknown_anchor"), manifest_id: z.string() }),
+  z.object({
+    tenant_id: z.string(),
+    manifest_id: z.string(),
+    removed: z.boolean(),
+    busy: z.boolean().optional(),
+  }),
+]);
+
 async function launchManifests(input: {
   limit: number;
   supabaseAdmin: AdminSupabaseClient;
 }) {
-  const { data, error } = await call(
+  const listed = await call(
     input.supabaseAdmin,
-    "expire_eve_launch_manifests",
+    "expired_eve_launch_manifests",
     { p_limit: input.limit },
   );
-  if (error) throw new Error(error.message);
-  return z.number().parse(data);
+  if (listed.error) throw new Error(listed.error.message);
+  let removed = 0;
+  for (const manifest of listedManifestsSchema.parse(listed.data ?? [])) {
+    const { data, error } = await call(
+      input.supabaseAdmin,
+      "expire_eve_launch_manifest",
+      { p_manifest_id: manifest.id },
+    );
+    if (error) throw new Error(error.message);
+    const answer = manifestAnswerSchema.parse(data);
+    if ("outcome" in answer) continue;
+    if (
+      answer.tenant_id !== manifest.tenant_id ||
+      answer.manifest_id !== manifest.id
+    )
+      throw new Error(
+        "Retention launch manifest expiry answered for another organization.",
+      );
+    if (!answer.busy && answer.removed) removed += 1;
+  }
+  return removed;
 }
 
 export async function runEveRetentionSteps(input: {

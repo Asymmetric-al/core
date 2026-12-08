@@ -280,7 +280,8 @@ describe.skipIf(!ADMIN_URL)(
             volatility: "s",
             config: ['search_path=""'],
             args: "p_host text, p_path text",
-            result: "TABLE(tenant_id uuid, release_id uuid, listed boolean)",
+            result:
+              "TABLE(tenant_id uuid, release_id uuid, listed boolean, site_id uuid, generation bigint)",
           },
         ]);
       });

@@ -1,0 +1,171 @@
+import { NextRequest } from "next/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { membershipsForRole } from "../../../../fixtures/auth-memberships";
+
+const h = vi.hoisted(() => ({
+  auth: vi.fn(),
+  session: vi.fn(),
+  rpc: vi.fn(),
+  order: vi.fn(),
+  send: vi.fn(),
+}));
+vi.mock("@asym/auth/context", async (original) => ({
+  ...(await original<typeof import("@asym/auth/context")>()),
+  getAuthContext: h.auth,
+}));
+vi.mock(
+  "../../../../../packages/api/src/shared/request-session-client",
+  () => ({ createRequestSessionClient: h.session }),
+);
+vi.mock("@asym/email", () => ({ sendEmail: h.send }));
+import { GET } from "../../../../../packages/api/src/donor-portal/statements";
+
+const tenant = "11111111-1111-4111-8111-111111111111",
+  assignment = "22222222-2222-4222-8222-222222222222";
+const download = () =>
+  GET(
+    new NextRequest(
+      "http://localhost/api/donor/statements/2024?donorId=elsewhere&tenantId=elsewhere",
+    ),
+    { params: Promise.resolve({ year: "2024" }) },
+  );
+const gift = (i: number) => ({
+  id: "gift-" + i,
+  date: "2024-01-04",
+  designation: "Water",
+  currency: i === 1000 ? "JPY" : "USD",
+  gross: i === 1000 ? 1200 : 100,
+  refunded: i === 1000 ? 50 : 0,
+  source: i === 1000 ? "previous_system" : "legacy",
+});
+const pages = () =>
+  Array.from({ length: 3 }, (_, page) => ({
+    page_number: page + 1,
+    gift_count: 1001,
+    donor_name: "Avery Donor",
+    donor_email: "avery@example.test",
+    gifts: Array.from({ length: page === 2 ? 1 : 500 }, (_, n) =>
+      gift(page * 500 + n),
+    ),
+  }));
+function context(role: "donor" | "staff" | "missionary") {
+  return {
+    userId: "login",
+    profileId: "profile",
+    tenantId: tenant,
+    isAuthenticated: true,
+    role,
+    memberships: membershipsForRole(role, tenant),
+    assignment: {
+      assignmentId: assignment,
+      tenantId: tenant,
+      membershipRole: role,
+    },
+  };
+}
+beforeEach(() => {
+  vi.clearAllMocks();
+  h.auth.mockResolvedValue(context("donor"));
+  h.session.mockResolvedValue({ rpc: h.rpc });
+  h.rpc.mockReturnValue({ order: h.order });
+  h.order.mockResolvedValue({ data: pages(), count: 3, error: null });
+});
+describe("annual giving activity download", () => {
+  it("downloads 1,001 gifts once, names the donor and previous system, and totals original gifts and confirmed refunds by currency without sending mail", async () => {
+    const res = await download();
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(res.headers.get("content-disposition")).toMatch(/^attachment;/);
+    const body = await res.text();
+    expect(body).toContain("Not an official statement.");
+    expect(body).toContain("Donor: Avery Donor");
+    expect(body).toContain("USD\t$1,000.00\t$0.00");
+    expect(body).toContain("JPY\t¥1,200\t¥50");
+    expect(
+      body.split("\n").flatMap((line) => line.match(/\bgift-\d+\b/g) ?? []),
+    ).toEqual(Array.from({ length: 1001 }, (_, i) => "gift-" + i));
+    expect(
+      body.split("\n").find((line) => line.includes("\tgift-1000\t")),
+    ).toMatch(/previous system/i);
+    expect(h.rpc).toHaveBeenCalledWith(
+      "donor_annual_activity",
+      { p_year: 2024 },
+      { count: "exact" },
+    );
+    expect(h.send).not.toHaveBeenCalled();
+  });
+  it("downloads an empty year cleanly when zero gifts remain after imported voids", async () => {
+    h.order.mockResolvedValue({
+      data: [
+        {
+          page_number: 1,
+          gift_count: 0,
+          donor_name: "Avery Donor",
+          donor_email: "avery@example.test",
+          gifts: [],
+        },
+      ],
+      count: 1,
+      error: null,
+    });
+    const res = await download();
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    const body = await res.text();
+    expect(body).toContain("Not an official statement.");
+    expect(body).toContain("Donor: Avery Donor");
+    expect(body).toContain("Gift count: 0");
+    expect(h.send).not.toHaveBeenCalled();
+  });
+  it.each([
+    "failed",
+    "missing page",
+    "short page",
+    "duplicate gift",
+    "missing count",
+    "invalid amount",
+  ])("refuses a %s before emitting any download", async (fault) => {
+    const rows = pages();
+    if (fault === "missing page") rows.pop();
+    if (fault === "short page") rows[0]!.gifts.pop();
+    if (fault === "duplicate gift")
+      rows[2]!.gifts[0]!.id = rows[0]!.gifts[0]!.id;
+    if (fault === "invalid amount")
+      rows[0]!.gifts[0]!.gross = Number.MAX_SAFE_INTEGER + 1;
+    h.order.mockResolvedValue({
+      data: rows,
+      count: fault === "missing count" ? null : 3,
+      error: fault === "failed" ? { message: "page unavailable" } : null,
+    });
+    const res = await download();
+    expect(res.status).toBe(503);
+    expect(res.headers.has("content-disposition")).toBe(false);
+    expect(await res.text()).not.toContain("Avery");
+    expect(h.send).not.toHaveBeenCalled();
+  });
+  it.each([
+    "staff",
+    "missionary",
+    "no profile",
+    "signed out",
+    "no linked donor",
+  ])("conceals the export from %s", async (kind) => {
+    if (kind === "no linked donor")
+      h.order.mockResolvedValue({ data: [], count: 0, error: null });
+    else if (kind === "signed out")
+      h.auth.mockResolvedValue({ userId: null, isAuthenticated: false });
+    else if (kind === "no profile")
+      h.auth.mockResolvedValue({
+        ...context("donor"),
+        profileId: null,
+        isAuthenticated: false,
+      });
+    else h.auth.mockResolvedValue(context(kind as "staff" | "missionary"));
+    const res = await download();
+    expect(res.status).toBe(kind === "signed out" ? 401 : 404);
+    expect(res.headers.has("content-disposition")).toBe(false);
+    if (kind !== "no linked donor") expect(h.rpc).not.toHaveBeenCalled();
+    expect(h.send).not.toHaveBeenCalled();
+  });
+});

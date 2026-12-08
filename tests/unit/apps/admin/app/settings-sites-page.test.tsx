@@ -39,6 +39,7 @@ type Site = {
   is_default: boolean;
   status: "active" | "inactive";
   primary_domain: string | null;
+  footer_credit: boolean;
 };
 type Settings = { sites: Site[]; brand: { display_name: string } | null };
 type Reply = { status: number; body: unknown };
@@ -49,6 +50,7 @@ const DEFAULT_SITE: Site = {
   is_default: true,
   status: "active",
   primary_domain: "give-hope-demo.localhost",
+  footer_credit: false,
 };
 const SPANISH: Site = {
   id: "00000000-0000-4000-8000-00000000c0c1",
@@ -56,6 +58,7 @@ const SPANISH: Site = {
   is_default: false,
   status: "active",
   primary_domain: null,
+  footer_credit: false,
 };
 const OLD: Site = {
   id: "00000000-0000-4000-8000-00000000c0c2",
@@ -63,6 +66,7 @@ const OLD: Site = {
   is_default: false,
   status: "inactive",
   primary_domain: null,
+  footer_credit: false,
 };
 
 function settings(overrides: Partial<Settings> = {}): Settings {
@@ -300,7 +304,14 @@ describe("Mission Control's Sites screen (T4)", () => {
       within(defaultRow).getByText("give-hope-demo.localhost"),
     ).toBeTruthy();
     expect(within(defaultRow).getByText("Always active")).toBeTruthy();
-    expect(within(defaultRow).queryByRole("button")).toBeNull();
+    expect(
+      within(defaultRow).getByRole("button", { name: "Edit GiveHope" }),
+    ).toBeTruthy();
+    expect(
+      within(defaultRow).queryByRole("button", {
+        name: /Deactivate|Reactivate/,
+      }),
+    ).toBeNull();
     expect(
       view.queryByRole("button", { name: /Deactivate GiveHope/ }),
     ).toBeNull();
@@ -1054,5 +1065,291 @@ describe("Mission Control's Sites screen, the last round of pull request 2827", 
       ).toBeNull(),
     );
     expect(nameField(view).value).toBe("Typed after");
+  });
+});
+
+describe("AL-2671 N2 part 3 PR A: Site public identity and default-off footer credit", () => {
+  const IDENTITY = "/api/admin/sites/identity";
+
+  it("edits a Site name and toggles the default-off footer credit switch through /api/admin/sites/identity", async () => {
+    const view = await loaded();
+    const defaultRow = rowOf(view, "GiveHope");
+    expect(within(defaultRow).getByText("Off")).toBeTruthy();
+
+    fireEvent.click(
+      within(defaultRow).getByRole("button", { name: "Edit GiveHope" }),
+    );
+    const dialog = await view.findByRole("dialog", {
+      name: "Edit Site identity",
+    });
+    const nameInput = within(dialog).getByRole("textbox", {
+      name: "Site name",
+    }) as HTMLInputElement;
+    expect(nameInput.value).toBe("GiveHope");
+    const creditSwitch = within(dialog).getByRole("switch", {
+      name: "Show Asymmetric.al credit in footer",
+    });
+    expect(creditSwitch.getAttribute("aria-checked")).toBe("false");
+
+    const saveBtn = within(dialog).getByRole("button", {
+      name: "Save changes",
+    }) as HTMLButtonElement;
+    expect(saveBtn.disabled).toBe(true);
+
+    fireEvent.change(nameInput, { target: { value: "  GiveHope Global  " } });
+    fireEvent.click(creditSwitch);
+    expect(creditSwitch.getAttribute("aria-checked")).toBe("true");
+    expect(saveBtn.disabled).toBe(false);
+
+    server.posts[IDENTITY] = [
+      {
+        status: 200,
+        body: {
+          site: {
+            ...DEFAULT_SITE,
+            name: "GiveHope Global",
+            footer_credit: true,
+          },
+        },
+      },
+    ];
+    server.reads.push({
+      status: 200,
+      body: settings({
+        sites: [
+          { ...DEFAULT_SITE, name: "GiveHope Global", footer_credit: true },
+          OLD,
+          SPANISH,
+        ],
+      }),
+    });
+
+    fireEvent.click(saveBtn);
+    await waitFor(() =>
+      expect(
+        view.queryByRole("dialog", { name: "Edit Site identity" }),
+      ).toBeNull(),
+    );
+    expect(postBody(0, IDENTITY)).toEqual({
+      siteId: DEFAULT_SITE.id,
+      name: "GiveHope Global",
+      footerCredit: true,
+    });
+    expect(h.toastSuccess).toHaveBeenCalledWith(
+      "GiveHope Global identity saved.",
+    );
+    const updatedRow = rowOf(view, "GiveHope Global");
+    expect(within(updatedRow).getByText("On")).toBeTruthy();
+  });
+
+  it("sends only the changed field when renaming or toggling footer credit alone (N7)", async () => {
+    const view = await loaded();
+
+    fireEvent.click(
+      within(rowOf(view, "GiveHope")).getByRole("button", {
+        name: "Edit GiveHope",
+      }),
+    );
+    const renameDialog = await view.findByRole("dialog", {
+      name: "Edit Site identity",
+    });
+    fireEvent.change(
+      within(renameDialog).getByRole("textbox", { name: "Site name" }),
+      { target: { value: "GiveHope Renamed" } },
+    );
+    server.posts[IDENTITY] = [
+      {
+        status: 200,
+        body: {
+          site: {
+            ...DEFAULT_SITE,
+            name: "GiveHope Renamed",
+            footer_credit: true,
+          },
+        },
+      },
+    ];
+    server.reads.push({
+      status: 200,
+      body: settings({
+        sites: [
+          { ...DEFAULT_SITE, name: "GiveHope Renamed", footer_credit: true },
+          OLD,
+          SPANISH,
+        ],
+      }),
+    });
+    fireEvent.click(
+      within(renameDialog).getByRole("button", { name: "Save changes" }),
+    );
+    await waitFor(() =>
+      expect(
+        view.queryByRole("dialog", { name: "Edit Site identity" }),
+      ).toBeNull(),
+    );
+    expect(postBody(0, IDENTITY)).toEqual({
+      siteId: DEFAULT_SITE.id,
+      name: "GiveHope Renamed",
+    });
+
+    fireEvent.click(
+      within(rowOf(view, "GiveHope Renamed")).getByRole("button", {
+        name: "Edit GiveHope Renamed",
+      }),
+    );
+    const creditDialog = await view.findByRole("dialog", {
+      name: "Edit Site identity",
+    });
+    fireEvent.click(
+      within(creditDialog).getByRole("switch", {
+        name: "Show Asymmetric.al credit in footer",
+      }),
+    );
+    server.posts[IDENTITY] = [
+      {
+        status: 200,
+        body: {
+          site: {
+            ...DEFAULT_SITE,
+            name: "GiveHope Renamed",
+            footer_credit: false,
+          },
+        },
+      },
+    ];
+    server.reads.push({
+      status: 200,
+      body: settings({
+        sites: [
+          { ...DEFAULT_SITE, name: "GiveHope Renamed", footer_credit: false },
+          OLD,
+          SPANISH,
+        ],
+      }),
+    });
+    fireEvent.click(
+      within(creditDialog).getByRole("button", { name: "Save changes" }),
+    );
+    await waitFor(() =>
+      expect(
+        view.queryByRole("dialog", { name: "Edit Site identity" }),
+      ).toBeNull(),
+    );
+    expect(postBody(1, IDENTITY)).toEqual({
+      siteId: DEFAULT_SITE.id,
+      footerCredit: false,
+    });
+  });
+
+  it("locks both the Site name input and footer credit switch until save and refresh settle (N8)", async () => {
+    const view = await loaded();
+    fireEvent.click(
+      within(rowOf(view, "GiveHope")).getByRole("button", {
+        name: "Edit GiveHope",
+      }),
+    );
+    const dialog = await view.findByRole("dialog", {
+      name: "Edit Site identity",
+    });
+    const nameInput = within(dialog).getByRole("textbox", {
+      name: "Site name",
+    }) as HTMLInputElement;
+    const creditSwitch = within(dialog).getByRole("switch", {
+      name: "Show Asymmetric.al credit in footer",
+    });
+    fireEvent.change(nameInput, { target: { value: "GiveHope In Flight" } });
+
+    const saveDeferred = deferred<Reply>();
+    const refreshDeferred = deferred<Reply>();
+    server.posts[IDENTITY] = [saveDeferred.promise];
+    server.reads.push(refreshDeferred.promise);
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save changes" }),
+    );
+
+    await waitFor(() => {
+      expect(creditSwitch.getAttribute("aria-disabled")).toBe("true");
+      expect(nameInput.disabled).toBe(true);
+    });
+
+    saveDeferred.resolve({
+      status: 200,
+      body: {
+        site: {
+          ...DEFAULT_SITE,
+          name: "GiveHope In Flight",
+          footer_credit: false,
+        },
+      },
+    });
+
+    await waitFor(() =>
+      expect(h.toastSuccess).toHaveBeenCalledWith(
+        "GiveHope In Flight identity saved.",
+      ),
+    );
+    expect(nameInput.disabled).toBe(true);
+    expect(creditSwitch.getAttribute("aria-disabled")).toBe("true");
+
+    refreshDeferred.resolve({
+      status: 200,
+      body: settings({
+        sites: [
+          { ...DEFAULT_SITE, name: "GiveHope In Flight", footer_credit: false },
+          OLD,
+          SPANISH,
+        ],
+      }),
+    });
+
+    await waitFor(() =>
+      expect(
+        view.queryByRole("dialog", { name: "Edit Site identity" }),
+      ).toBeNull(),
+    );
+  });
+
+  it("shows an inline INVALID_NAME error, keeps the Edit Site identity dialog open, and focuses the enabled Site name input", async () => {
+    const view = await loaded();
+    fireEvent.click(view.getByRole("button", { name: "Edit Spanish site" }));
+    const dialog = await view.findByRole("dialog", {
+      name: "Edit Site identity",
+    });
+    const nameInput = within(dialog).getByRole("textbox", {
+      name: "Site name",
+    }) as HTMLInputElement;
+    fireEvent.change(nameInput, { target: { value: "North\u202ESite" } });
+    const saveButton = within(dialog).getByRole("button", {
+      name: "Save changes",
+    });
+    saveButton.focus();
+    expect(document.activeElement).toBe(saveButton);
+    const pendingReply = deferred<Reply>();
+    server.posts[IDENTITY] = [pendingReply.promise];
+    fireEvent.click(saveButton);
+    await waitFor(() => expect(nameInput.disabled).toBe(true));
+    await act(async () => {
+      pendingReply.resolve({
+        status: 400,
+        body: {
+          code: "INVALID_NAME",
+          error:
+            "Use 1 to 160 characters, with nothing invisible and no spaces at the start or end.",
+        },
+      });
+    });
+    expect(
+      await within(dialog).findByText(
+        "Use 1 to 160 characters, with nothing invisible and no spaces at the start or end.",
+      ),
+    ).toBeTruthy();
+    await waitFor(() => {
+      expect(nameInput.disabled).toBe(false);
+      expect(document.activeElement).toBe(nameInput);
+    });
+    expect(
+      view.getByRole("dialog", { name: "Edit Site identity" }),
+    ).toBeTruthy();
   });
 });

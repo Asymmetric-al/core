@@ -28,6 +28,7 @@ const state = vi.hoisted(() => ({
   ) => Answer,
   handlerTokens: [] as Array<string | null>,
   handlerAuthorization: [] as Array<string | null>,
+  mediaAdmissions: [] as string[],
 }));
 
 vi.mock("@asym/database/supabase/config", () => ({
@@ -57,7 +58,14 @@ vi.mock("@supabase/ssr", () => ({
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     rpc: (fn: string, args: { p_host: string }) => {
-      if (fn !== "resolve_verified_host") throw new Error(fn);
+      if (fn === "admit_public_media") {
+        state.mediaAdmissions.push(args.p_host);
+        return {
+          abortSignal: () => Promise.resolve({ data: [], error: null }),
+        };
+      }
+      if (fn !== "resolve_verified_host" && fn !== "admit_public_request")
+        throw new Error(fn);
       state.lookups.push(args.p_host);
       const answer = state.answer(args.p_host, state.lookups.length);
       return { abortSignal: () => Promise.resolve(answer) };
@@ -112,15 +120,45 @@ function handlerRequest(sent: NextRequest, proxied: Response): NextRequest {
   return new NextRequest(sent.url, { headers });
 }
 
-async function throughTheDonorApp(headers: Record<string, string>) {
-  const sent = donorRequest(ACTIVE, `/api/media/${ASSET}`, { headers });
+async function throughTheDonorApp(
+  headers: Record<string, string>,
+  { host = ACTIVE, assetId = ASSET, query = "" } = {},
+) {
+  const sent = donorRequest(host, `/api/media/${assetId}${query}`, {
+    headers,
+  });
   const proxied = await donor.proxy(sent);
   expect(proxied.headers.get("x-middleware-next")).toBe("1");
-  const answered = await mediaGet(handlerRequest(sent, proxied), {
-    params: Promise.resolve({ assetId: ASSET }),
+  expect(proxied.headers.get("x-robots-tag")).toBeNull();
+  const handled = handlerRequest(sent, proxied);
+  forwardedCredentials.push({
+    authorization: handled.headers.get("authorization"),
+    cookie: handled.headers.get("cookie"),
   });
-  return { status: answered.status, body: await answered.text() };
+  const answered = await mediaGet(handled, {
+    params: Promise.resolve({ assetId }),
+  });
+  return {
+    status: answered.status,
+    cacheControl: answered.headers.get("cache-control"),
+    vary: answered.headers.get("vary"),
+    robots: answered.headers.get("x-robots-tag"),
+    body: await answered.text(),
+  };
 }
+
+const forwardedCredentials: Array<{
+  authorization: string | null;
+  cookie: string | null;
+}> = [];
+
+const ROUTE_REFUSAL = {
+  status: 404,
+  cacheControl: "no-store",
+  vary: "Host",
+  robots: null,
+  body: "",
+};
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -136,6 +174,8 @@ describe.each(["off", "on"] as const)(
       state.lookups = [];
       state.handlerTokens = [];
       state.handlerAuthorization = [];
+      state.mediaAdmissions = [];
+      forwardedCredentials.length = 0;
       state.answer = (host) =>
         host === ACTIVE ? hostRow(TA) : { data: [], error: null };
     });
@@ -147,10 +187,54 @@ describe.each(["off", "on"] as const)(
         cookie: "sb-example-auth-token=member; consent=yes",
       });
       expect(credentialed).toEqual(none);
-      expect(none.status).toBe(401);
-      expect(state.handlerAuthorization).toEqual([null, null]);
-      expect(state.handlerTokens).toEqual([null, null]);
+      expect(none.status).toBe(404);
+      expect(state.handlerAuthorization).toEqual([]);
+      expect(state.handlerTokens).toEqual([]);
       expect(state.sessionReads).toBe(0);
+      expect(forwardedCredentials).toEqual([
+        { authorization: null, cookie: null },
+        { authorization: null, cookie: "consent=yes" },
+      ]);
+    });
+
+    it("with public releases off, every media request is the route's own 404 even while the name lookup is down: the proxy looks nothing up (N1)", async () => {
+      vi.stubEnv("PUBLIC_RELEASES_ENABLED", "false");
+      state.answer = () => ({ data: null, error: { message: "down" } });
+      for (const request of [
+        {},
+        { assetId: "not-a-uuid" },
+        { query: "?variant=w4000" },
+        { host: "unknown.hope-mission.org" },
+      ]) {
+        expect(
+          await throughTheDonorApp({}, request),
+          JSON.stringify(request),
+        ).toEqual(ROUTE_REFUSAL);
+      }
+      expect(state.lookups).toEqual([]);
+      expect(state.mediaAdmissions).toEqual([]);
+    });
+
+    it("with public releases on, a malformed request is refused by the route before any lookup, and a refused name gets the route's own refusal, not the proxy's (N1)", async () => {
+      vi.stubEnv("PUBLIC_RELEASES_ENABLED", "true");
+      state.answer = () => ({ data: null, error: { message: "down" } });
+      for (const request of [
+        { assetId: "not-a-uuid" },
+        { query: "?variant=original" },
+      ]) {
+        expect(
+          await throughTheDonorApp({}, request),
+          JSON.stringify(request),
+        ).toEqual(ROUTE_REFUSAL);
+      }
+      expect(state.mediaAdmissions).toEqual([]);
+
+      state.answer = () => ({ data: [], error: null });
+      expect(
+        await throughTheDonorApp({}, { host: "unknown.hope-mission.org" }),
+      ).toEqual(ROUTE_REFUSAL);
+      expect(state.lookups).toEqual([]);
+      expect(state.mediaAdmissions).toEqual(["unknown.hope-mission.org"]);
     });
   },
 );

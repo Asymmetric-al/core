@@ -584,7 +584,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
       "select count(*)::int as n from public.field_policies where record_type = any($1::text[]) and surface<>'mission_control' and (visible or editable or exportable)",
       [recordTypes],
     );
-    expect(shownCount.rows[0]!.n).toBe(3);
+    expect(shownCount.rows[0]!.n).toBe(4);
     const shown = await db.query(
       "select record_type, field_key, surface, visible, editable, exportable from public.field_policies where record_type = any($1::text[]) and surface<>'mission_control' and (visible or editable or exportable) order by record_type, field_key",
       [recordTypes],
@@ -602,6 +602,14 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         record_type: "organization_website_hosts",
         field_key: "host",
         surface: "donor",
+        visible: true,
+        editable: false,
+        exportable: false,
+      },
+      {
+        record_type: "sites",
+        field_key: "footer_credit",
+        surface: "public",
         visible: true,
         editable: false,
         exportable: false,

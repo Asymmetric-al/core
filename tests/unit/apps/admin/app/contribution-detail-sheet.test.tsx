@@ -932,6 +932,27 @@ describe("ContributionDetailSheet pending action focus", () => {
     expect(view.queryByRole("button", { name: "Download PDF" })).toBeNull();
   });
 
+  it("shows a receipt manager the terminal outcome and outstanding corrected PDF without file access", () => {
+    const view = render(
+      <ContributionDetailSheet
+        contribution={{
+          ...boneyardContributionsFixture[0]!,
+          stagedGiftId: "corrected",
+          receiptSent: false,
+        }}
+        onClose={vi.fn()}
+        receiptAttempt={{ id: "reissue", status: "not_sent" }}
+        receiptFileVisible={false}
+        correctedReceiptPending
+      />,
+    );
+    expect(view.getByText("Not sent")).toBeTruthy();
+    expect(
+      view.getByText("The corrected receipt is waiting for its verified PDF."),
+    ).toBeTruthy();
+    expect(view.queryByRole("button", { name: /download/i })).toBeNull();
+  });
+
   it("names a repeat send Resend receipt and confirms before resending", async () => {
     const contribution = {
       ...boneyardContributionsFixture[0]!,

@@ -1,11 +1,21 @@
-export function makeDetailPayload(donationId: string, donorName: string) {
+import type { ContributionDetailAnswer } from "@asym/api/admin/contribution-operations/answers";
+
+export function makeDetailPayload(
+  donationId: string,
+  donorName: string,
+): ContributionDetailAnswer {
+  const originalCents = 25_000;
+  const effectiveCents = 20_000;
+  const refundedCents = 5_000;
   return {
+    requestId: "req-detail-fixture",
     contribution: {
       id: donationId,
+      tenantId: "tenant-1",
       revision: "2026-05-26T00:00:00.000Z#0",
       shared: {
         donationId,
-        amountCents: 10000,
+        amountCents: effectiveCents,
         currencyCode: "USD",
         giftDate: "2026-05-26T00:00:00.000Z",
         donorId: "donor_1",
@@ -20,8 +30,8 @@ export function makeDetailPayload(donationId: string, donorName: string) {
         paymentStatus: "completed",
         receiptStatus: "pending",
         crmPostStatus: null,
-        refundState: "none",
-        refundedAmountCents: 0,
+        refundState: "partial_refund",
+        refundedAmountCents: refundedCents,
         correctionState: "none",
         recurringLinkState: "none",
       },
@@ -43,8 +53,8 @@ export function makeDetailPayload(donationId: string, donorName: string) {
         pledgeId: null,
       },
       amount: {
-        value: 10000,
-        gross: 10000,
+        value: effectiveCents,
+        gross: effectiveCents,
         net: null,
         fee: null,
         taxDeductible: null,
@@ -62,8 +72,32 @@ export function makeDetailPayload(donationId: string, donorName: string) {
           replayContext: null,
         },
       },
+      designations: {
+        lines: [
+          {
+            id: "line_1",
+            amountCents: effectiveCents,
+            currencyCode: "USD",
+            fundId: "fund_1",
+            fundName: "General Fund",
+            fundType: "project",
+            missionaryId: null,
+            missionaryName: null,
+            memo: null,
+            restriction: null,
+            correctionState: "none",
+          },
+        ],
+        totalAmountCents: effectiveCents,
+        reconcilesToGiftAmount: true,
+        issues: [],
+      },
       receipt: { status: "pending", statementStatus: null },
-      refund: { status: "none", amount: 0, refundedAt: null },
+      refund: {
+        status: "partial_refund",
+        amount: refundedCents,
+        refundedAt: null,
+      },
       recurring: {
         isRecurring: false,
         interval: null,
@@ -82,10 +116,24 @@ export function makeDetailPayload(donationId: string, donorName: string) {
       },
       auditEvents: [],
       corrections: [],
+      correctionRequests: [],
+      actionAvailability: [],
+      isLineBasedGift: false,
+      isPostedLineBasedGift: false,
+      providerProof: null,
+      effective: {
+        amountCents: effectiveCents,
+        fundId: "fund_1",
+        missionaryId: null,
+        paymentStatus: "completed",
+        changedFields: ["amountCents"],
+        materiallyDiffers: true,
+      },
+      adjustments: [],
       // Original donation truth — the refund shell derives its figures from
       // this basis, never the adjusted effective amount (#265).
       original: {
-        amountCents: 10000,
+        amountCents: originalCents,
         fundId: "fund_1",
         missionaryId: null,
         paymentStatus: "completed",
@@ -93,9 +141,9 @@ export function makeDetailPayload(donationId: string, donorName: string) {
       tasks: [],
       batches: [],
       donorVisible: {
-        status: "Succeeded",
+        status: "Partially Refunded",
         historyUpdatedImmediately: true,
-        amount: 10000,
+        amount: effectiveCents,
         currency: "USD",
       },
     },

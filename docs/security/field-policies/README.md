@@ -269,18 +269,18 @@ ruling of 7 December 2026 on WP7 4e-2c under D-16; (6) the census
 (`HOST_PROJECTION_FLOORS`, which checks a derived field's entry as it checks a
 physical one) refuses the exception once it is stale.
 
-One flag changes with no category change (WP7 piece 4e part 2, AL-2680), so
-it is not a floor exception: `sites.name` (category `contact`) is visible on
-the public surface; it is not editable or exportable on any surface, and
-Mission Control keeps `v--`. Its one anonymous reader is
-`public.read_public_site(p_host text)`, which returns it for the Site whose
-home page admission answers on that name: a visitor sees the name staff gave
-that Site in the header and footer of its own pages, and nothing else of the
-Site. `sites.primary_domain` stays `internal` and visible on Mission Control
-alone: it is the floor of `donor_portal_hosts.primary_domain`'s exception, and
-an `internal` column is never visible off Mission Control.
-`site_domains.host` stays internal and invisible off Mission Control, and no
-other column follows.
+The ninth reviewed exception (N2 part 3, AL-2671) moves `sites.name` from
+`contact` to `public` (`mission_control: ve-`, `public: v--`, all other
+surfaces `---`) while keeping the `contact` floor for every other `name`
+column, and adds `sites.footer_credit` as `public` (`mission_control: ve-`,
+`public: v--`, all other surfaces `---`, default `false`). Their one anonymous
+reader is `public.read_public_site(p_host text)`, which returns them for the
+Site whose home page admission answers on that name alongside its servable
+navigation, Site ID, and binding generation. `sites.primary_domain` stays
+`internal` and visible on Mission Control alone: it is the floor of
+`donor_portal_hosts.primary_domain`'s exception, and an `internal` column is
+never visible off Mission Control. `site_domains.host` stays internal and
+invisible off Mission Control, and no other column follows.
 
 Structural identifiers, timestamps and workflow metadata are explicitly internal,
 not implicit fallbacks. Gift/pledge money and processor identifiers are financial;
@@ -344,8 +344,10 @@ alias, else the approved profile's display name, which only a standard or
 sensitive worker has), else `Project`. The fund's staff-written name is never
 returned, so a person's name a staff member wrote into it never reaches a
 page. The other fields are physical columns already classified:
-`missionaries.id`, `funds.id`, `ministry_profile_revisions.tagline` and
-`.story`, and `funds.public_note`, which the project frame returns for an
+`missionaries.id`, `funds.id`, `ministry_profile_revisions.tagline`,
+`.story` and `.photo_asset_id` (the worker frame's last column since WP7 piece
+4f part 1; the image itself is served only when `public.admit_public_media`
+admits it), and `funds.public_note`, which the project frame returns for an
 organization fund only.
 
 ## Derived CRM report groups
