@@ -1,10 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const auth = vi.hoisted(() => ({ getClaims: vi.fn() }));
-const connection = vi.hoisted(() => vi.fn(async () => undefined));
+const auth = vi.hoisted(() => ({ getClaims: vi.fn(), getUser: vi.fn() }));
+const createClient = vi.hoisted(() => vi.fn(async () => ({ auth })));
+const connection = vi.hoisted(() =>
+  vi.fn(async (): Promise<void> => undefined),
+);
+const redirectInTenant = vi.hoisted(() =>
+  vi.fn(async (url: string): Promise<never> => {
+    throw new Error(`redirect:${url}`);
+  }),
+);
 
 vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({ auth }),
+  createClient,
 }));
 vi.mock("next/server", () => ({ connection }));
 vi.mock("next/navigation", () => ({
@@ -12,8 +20,14 @@ vi.mock("next/navigation", () => ({
     throw new Error(`redirect:${url}`);
   },
 }));
+vi.mock("../../../packages/auth/tenant-server", () => ({
+  redirectInTenant,
+}));
 
-import { readPasswordRecovery } from "../../../packages/auth/auth-screen";
+import {
+  readPasswordRecovery,
+  requireAnonymousVisitor,
+} from "../../../packages/auth/auth-screen";
 
 const NOW_MS = 1_800_000_000_000;
 const NOW = NOW_MS / 1000;
@@ -112,4 +126,73 @@ describe("reading a password recovery session", () => {
       await expect(readPasswordRecovery()).resolves.toBe("unavailable");
     },
   );
+});
+
+describe("requiring an anonymous visitor", () => {
+  it("awaits connection() before creating the Supabase client and reading the session", async () => {
+    let releaseConnection!: () => void;
+    connection.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseConnection = resolve;
+        }),
+    );
+    auth.getUser.mockResolvedValue({ data: { user: null }, error: null });
+
+    const pending = requireAnonymousVisitor({ appId: "admin" });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(connection).toHaveBeenCalledTimes(1);
+    expect(createClient).not.toHaveBeenCalled();
+    expect(auth.getUser).not.toHaveBeenCalled();
+
+    releaseConnection();
+    await expect(pending).resolves.toEqual({ nextPath: null });
+    expect(createClient).toHaveBeenCalledWith(null);
+    expect(connection.mock.invocationCallOrder[0]).toBeLessThan(
+      createClient.mock.invocationCallOrder[0]!,
+    );
+    expect(createClient.mock.invocationCallOrder[0]).toBeLessThan(
+      auth.getUser.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it("returns a safe next path for an anonymous visitor and drops unsafe targets", async () => {
+    auth.getUser.mockResolvedValue({ data: { user: null }, error: null });
+
+    await expect(
+      requireAnonymousVisitor({
+        appId: "admin",
+        searchParams: { next: "/settings/eve" },
+      }),
+    ).resolves.toEqual({ nextPath: "/settings/eve" });
+
+    await expect(
+      requireAnonymousVisitor({
+        appId: "admin",
+        searchParams: { next: ["https://evil.example/steal"] },
+      }),
+    ).resolves.toEqual({ nextPath: null });
+  });
+
+  it("redirects a signed-in visitor to a safe next path or the app default", async () => {
+    auth.getUser.mockResolvedValue({
+      data: { user: { id: "user-1" } },
+      error: null,
+    });
+
+    await expect(
+      requireAnonymousVisitor({
+        appId: "admin",
+        searchParams: { next: "/settings/eve" },
+      }),
+    ).rejects.toThrow("redirect:/settings/eve");
+    expect(redirectInTenant).toHaveBeenLastCalledWith("/settings/eve");
+
+    await expect(requireAnonymousVisitor({ appId: "admin" })).rejects.toThrow(
+      "redirect:/",
+    );
+    expect(redirectInTenant).toHaveBeenLastCalledWith("/");
+  });
 });

@@ -2,10 +2,12 @@ import { SwitchAccountButton } from "@asym/ui/components/auth/SwitchAccountButto
 
 import type { Metadata } from "next";
 
-export const metadata: Metadata = {
+import { coreLeafMetadata } from "@/lib/core-metadata";
+
+export const metadata: Metadata = coreLeafMetadata({
   title: "No access",
   description: "Your account does not have permission to view this page.",
-};
+});
 
 export default function NoAccessPage() {
   return (

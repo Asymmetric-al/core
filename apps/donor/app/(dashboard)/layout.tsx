@@ -2,6 +2,14 @@ import { Suspense } from "react";
 
 import { DashboardShellSkeleton } from "./dashboard-shell-skeleton";
 
+import type { Metadata } from "next";
+
+import { hostDefaultMetadata } from "@/lib/core-metadata";
+
+export async function generateMetadata(): Promise<Metadata> {
+  return hostDefaultMetadata();
+}
+
 /**
  * The dashboard group's Suspense boundary. The nested
  * `donor-dashboard/layout.tsx` reads the request (`getAuthContext()`) inside

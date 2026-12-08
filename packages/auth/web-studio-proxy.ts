@@ -8,12 +8,10 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 import {
-  ADDRESS_PREFIX_HEADER,
-  NAME_GENERATION_HEADER,
-  NAME_TENANT_HEADER,
+  PATHNAME_HEADER,
   ROLE_CLASS_HEADER,
   setVerifiedNameHeaders,
-  TENANT_REWRITE_HEADER,
+  stripTrustedProxyHeaders,
   type VerifiedNameFacts,
 } from "./request-headers";
 import {
@@ -33,13 +31,10 @@ export async function refreshWebStudioApiSession(
   name: VerifiedNameFacts = {},
 ): Promise<NextResponse> {
   const requestHeaders = new Headers(request.headers);
-  requestHeaders.set("x-asym-pathname", pathname);
+  stripTrustedProxyHeaders(requestHeaders, { keepApiScopeClaims: true });
+  requestHeaders.set(PATHNAME_HEADER, pathname);
   if (roleClass) requestHeaders.set(ROLE_CLASS_HEADER, roleClass);
   else requestHeaders.delete(ROLE_CLASS_HEADER);
-  requestHeaders.delete(ADDRESS_PREFIX_HEADER);
-  requestHeaders.delete(TENANT_REWRITE_HEADER);
-  requestHeaders.delete(NAME_TENANT_HEADER);
-  requestHeaders.delete(NAME_GENERATION_HEADER);
   requestHeaders.delete(STAFF_DEADLINES_HEADER);
   setVerifiedNameHeaders(requestHeaders, name);
 

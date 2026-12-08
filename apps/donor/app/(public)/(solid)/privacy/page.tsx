@@ -1,4 +1,4 @@
-import { pageMetadata } from "@asym/lib/seo";
+import { publicLeafMetadata } from "../../site-chrome";
 
 import type { Metadata } from "next";
 
@@ -6,7 +6,9 @@ import { LegalPageShell } from "@/components/openpolicy/legal-page-shell";
 import { PrivacyPolicyDocument } from "@/components/openpolicy/privacy-policy";
 import openPolicyConfig from "@/openpolicy";
 
-export const metadata: Metadata = pageMetadata.privacy;
+export async function generateMetadata(): Promise<Metadata> {
+  return publicLeafMetadata("privacy");
+}
 
 export default function PrivacyPolicyPage() {
   return (
