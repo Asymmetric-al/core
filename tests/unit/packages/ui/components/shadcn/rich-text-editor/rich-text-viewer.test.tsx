@@ -2,7 +2,7 @@
 
 import React from "react";
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { RichTextViewer } from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/rich-text-viewer";
 
@@ -11,6 +11,28 @@ afterEach(() => {
 });
 
 describe("rich-text-editor/rich-text-viewer", () => {
+  it.each(["json", "html"])(
+    "adds the admin prefix to a care image in %s",
+    (kind) => {
+      vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+      try {
+        const src = "/api/media/33333333-3333-4333-8333-333333333333";
+        const value =
+          kind === "json"
+            ? JSON.stringify({
+                type: "doc",
+                content: [{ type: "image", attrs: { src, alt: "care" } }],
+              })
+            : `<p><img src="${src}" alt="care"/></p>`;
+        render(<RichTextViewer value={value} />);
+        expect(
+          screen.getByRole("img", { name: "care" }).getAttribute("src"),
+        ).toBe("/admin" + src);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
   it("renders nothing for empty values", () => {
     const { container } = render(<RichTextViewer value="" />);
     expect(container.firstChild).toBeNull();

@@ -48,7 +48,7 @@ describe("#2407a LegacyRichTextEditor image upload (B)", () => {
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(
         Response.json(
-          { url: "https://cdn/editor/x.png", path: "p" },
+          { url: "/api/media/44444444-4444-4444-8444-444444444444", path: "p" },
           { status: 201 },
         ),
       );
@@ -62,10 +62,23 @@ describe("#2407a LegacyRichTextEditor image upload (B)", () => {
       file,
     ]);
     expect(onChange.mock.calls.at(-1)?.[0]).toContain(
-      "https://cdn/editor/x.png",
+      "/api/media/44444444-4444-4444-8444-444444444444",
     );
   });
 
+  it("keeps a public storage address out of a new care document", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json(
+        { url: "https://legacy.example/editor/x.png" },
+        { status: 201 },
+      ),
+    );
+    const { onChange } = upload();
+    await waitFor(() =>
+      expect(h.toastError).toHaveBeenCalledWith("Failed to upload image"),
+    );
+    expect(JSON.stringify(onChange.mock.calls)).not.toContain("legacy.example");
+  });
   it("shows the route's error and inserts nothing when it refuses the file", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       Response.json(
@@ -87,7 +100,7 @@ describe("#2407a LegacyRichTextEditor image upload (B)", () => {
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(
         Response.json(
-          { url: "https://cdn/editor/x.png", path: "p" },
+          { url: "/api/media/44444444-4444-4444-8444-444444444444", path: "p" },
           { status: 201 },
         ),
       );

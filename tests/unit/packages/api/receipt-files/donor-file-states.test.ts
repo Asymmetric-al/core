@@ -45,6 +45,7 @@ function file(
 ): Row {
   return {
     tenant_id: input.tenantId ?? TENANT,
+    receipt_file_reissue_pending: false,
     facts_id: factsId(n, input.version ?? 1),
     template_version: input.template ?? 1,
     status: input.status,
@@ -302,6 +303,7 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
     const templates: Row[] = Array.from({ length: 1001 }, (_, index) => ({
       id: `00000000-0000-4000-9100-${String(index + 1).padStart(12, "0")}`,
       tenant_id: TENANT,
+      receipt_file_reissue_pending: false,
       facts_id: factsId(1),
       template_version: index + 1,
       status: index === 1000 ? "pending" : "ready",
@@ -354,4 +356,33 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
       expect(list.length).toBeLessThanOrEqual(100);
     }
   });
+});
+
+it("withholds even a ready file when the database marks it for reissue", async () => {
+  const { files } = await load(
+    {
+      gift_receipt_facts: [facts(1)],
+      gift_receipt_files: [
+        { ...file(1, { status: "ready" }), receipt_file_reissue_pending: true },
+      ],
+    },
+    [gift(1)],
+  );
+  expect(files.get(gift(1))).toEqual({ state: "reissuing" });
+});
+it("fails closed when the current file's reissue marker is malformed", async () => {
+  await expect(
+    load(
+      {
+        gift_receipt_facts: [facts(1)],
+        gift_receipt_files: [
+          {
+            ...file(1, { status: "ready" }),
+            receipt_file_reissue_pending: "false",
+          },
+        ],
+      },
+      [gift(1)],
+    ),
+  ).rejects.toThrow();
 });

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { HIDDEN_WORKER_FUND_NAME } from "../admin/contribution-operations/worker-public-names";
+import { formatMoney } from "../money";
 
 export const receiptFileLineSchema = z.object({
   line_number: z.number().int(),
@@ -73,13 +74,6 @@ function escapeHtml(value: string) {
     .replace(/'/g, "&#39;");
 }
 
-function formatMoney(cents: number, currency: string) {
-  return new Intl.NumberFormat("en-US", {
-    currency: currency.toUpperCase(),
-    style: "currency",
-  }).format(cents / 100);
-}
-
 function formatDate(value: string) {
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return value;
@@ -118,7 +112,7 @@ function buildReceiptFileV1(input: ReceiptFileInput): ReceiptFileHtml {
   const { facts } = input;
   const heading = REASON_HEADINGS[facts.fact_reason] ?? "Gift receipt";
   const title = `${heading} ${facts.receipt_number}`;
-  const money = (cents: number) => formatMoney(cents, facts.currency);
+  const money = (cents: number) => formatMoney(cents, facts.currency, "en-US");
   const replaces =
     facts.facts_version > 1
       ? `<p class="subtitle">Version ${facts.facts_version}. This receipt replaces any earlier receipt for this gift.</p>`

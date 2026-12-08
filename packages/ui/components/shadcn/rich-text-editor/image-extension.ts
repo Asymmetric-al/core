@@ -1,4 +1,5 @@
 "use client";
+import { custodyImageSource } from "@asym/database/media-address";
 import Image from "@tiptap/extension-image";
 import { ReactNodeViewRenderer } from "@tiptap/react";
 
@@ -9,6 +10,10 @@ export const ResizableImageExtension = Image.extend({
   addAttributes() {
     return {
       ...this.parent?.(),
+      src: {
+        default: null,
+        renderHTML: ({ src }) => ({ src: custodyImageSource(src) ?? src }),
+      },
       width: {
         default: "100%",
         renderHTML: (attributes) => {
