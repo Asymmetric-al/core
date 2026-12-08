@@ -488,5 +488,396 @@ describe.skipIf(!ADMIN_URL)(
           (bfAttach2.rows[0] as { r: { outcome: string } }).r.outcome,
         ).toBe("skipped_changed");
       }));
+
+    it("enforces Fix Round 1 notes 1, 4, 5, 6, 9, and 10 on the stacked WP4b + PR 2a schema", () =>
+      tx(async (fx) => {
+        const scopeA = {
+          sub: "UDON",
+          headers: {
+            "x-asym-tenant": id.TA!,
+            "x-asym-assignment": id.mDonA!,
+          },
+        };
+        const scopeStaffA = {
+          sub: "UADM",
+          headers: {
+            "x-asym-tenant": id.TA!,
+            "x-asym-assignment": id.mAdm!,
+          },
+        };
+        const scopeCareA = {
+          sub: "UFC",
+          headers: {
+            "x-asym-tenant": id.TA!,
+            "x-asym-assignment": id.mCare!,
+          },
+        };
+
+        const privs = await db.query(
+          `select has_table_privilege('tenant_guard', 'public.donor_avatar_uploads', 'SELECT') as can_select,
+                  has_table_privilege('tenant_guard', 'public.donor_avatar_uploads', 'INSERT') as can_insert,
+                  has_table_privilege('tenant_guard', 'public.donor_avatar_uploads', 'UPDATE') as can_update`,
+        );
+        expect(privs.rows[0]).toEqual({
+          can_select: true,
+          can_insert: false,
+          can_update: false,
+        });
+
+        const careStart = await asKeep(
+          scopeCareA,
+          `select public.start_care_media_upload('care-thread', 128, 'image/png') as asset`,
+        );
+        expect(careStart.code, careStart.message).toBeNull();
+        const careAsset = String(careStart.rows[0]!.asset);
+        await markAssetReady(id.TA!, careAsset, "d".repeat(64));
+
+        const careParty = randomUUID();
+        const careMissionary = randomUUID();
+        const careLegal = randomUUID();
+        await db.query(
+          `insert into public.legal_entities (id, tenant_id, name, country_code, currency, legal_name)
+           values ($1, $2, 'Care Entity', 'US', 'usd', 'Care Entity')`,
+          [careLegal, id.TA],
+        );
+        await db.query(
+          `insert into public.parties (id, tenant_id, display_name) values ($1, $2, 'Care Worker')`,
+          [careParty, id.TA],
+        );
+        await db.query(
+          `insert into public.missionaries (id, tenant_id, legal_entity_id, party_id) values ($1, $2, $3, $4)`,
+          [careMissionary, id.TA, careLegal, careParty],
+        );
+        const careActivity = randomUUID();
+        await db.query(
+          `insert into public.member_care_activities (id, tenant_id, missionary_id, author_user_id, author_name_snapshot, type, title, description)
+           values ($1, $2, $3, $4, 'Care Staff', 'check_in', 'Check-in', $5)`,
+          [
+            careActivity,
+            id.TA,
+            careMissionary,
+            id.UFC,
+            JSON.stringify({
+              type: "doc",
+              content: [
+                { type: "image", attrs: { src: `/api/media/${careAsset}` } },
+              ],
+            }),
+          ],
+        );
+        const careLive = await db.query(
+          `select private.media_asset_has_live_use($1::uuid, $2::uuid) as live,
+                  private.media_asset_has_live_or_unknown_use($1::uuid, $2::uuid) as guarded`,
+          [id.TA, careAsset],
+        );
+        expect(careLive.rows[0]).toEqual({ live: true, guarded: true });
+        expect(
+          (
+            await as(
+              "authenticated",
+              scopeStaffA,
+              `select * from public.resolve_staff_media_access(${lit(careAsset)}::uuid)`,
+            )
+          ).rows,
+        ).toEqual([]);
+
+        const startedA = await asKeep(
+          scopeA,
+          `select public.start_donor_avatar_upload(${lit(id.TA!)}::uuid, 4096, 'image/webp') as r`,
+        );
+        expect(startedA.code, startedA.message).toBeNull();
+        const assetA = (startedA.rows[0] as { r: { asset_id: string } }).r
+          .asset_id;
+        await markAssetReady(id.TA!, assetA, "e".repeat(64));
+        const attachedA = await asKeep(
+          scopeA,
+          `select public.set_donor_avatar(${lit(id.TA!)}::uuid, ${lit(assetA)}::uuid) as r`,
+        );
+        expect(attachedA.code, attachedA.message).toBeNull();
+
+        const profAfterA = await db.query(
+          `select p.avatar_url as profile_avatar, d.avatar_url as donor_avatar
+             from public.profiles p
+             join public.donors d on d.id = $2::uuid
+            where p.user_id = $1::uuid`,
+          [id.UDON, fx.donorAId],
+        );
+        expect(profAfterA.rows[0]).toEqual({
+          profile_avatar: null,
+          donor_avatar: `/api/media/${assetA}`,
+        });
+
+        await db.query(
+          `insert into public.post_comments (post_id, user_id, content) values ($1, $2, 'self comment')`,
+          [fx.postId, id.UDON],
+        );
+        const selfComment = await as(
+          "authenticated",
+          scopeA,
+          `select user_id, avatar_url from public.post_comment_authors(${lit(fx.postId)}::uuid)`,
+        );
+        expect(selfComment.rows).toEqual([
+          { user_id: id.UDON, avatar_url: `/api/media/${assetA}` },
+        ]);
+
+        const mDonBForUdon = randomUUID();
+        const partyBTenantB = randomUUID();
+        const donorBTenantB = randomUUID();
+        await db.query(
+          `insert into authz.memberships (id, tenant_id, user_id, role, staff_role, is_tenant_admin, is_active, revoked_at)
+           values ($1, $2, $3, 'donor', null, false, true, null)`,
+          [mDonBForUdon, id.TB, id.UDON],
+        );
+        await db.query(
+          `insert into public.parties (id, tenant_id, display_name) values ($1, $2, 'Drew in B')`,
+          [partyBTenantB, id.TB],
+        );
+        await db.query(
+          `insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation')`,
+          [id.TB, id.UDON, partyBTenantB],
+        );
+        await db.query(
+          `insert into public.donors (id, tenant_id, party_id, profile_id, name, email) values ($1, $2, $3, $4, 'Drew in B', 'udon@acc2675.test')`,
+          [donorBTenantB, id.TB, partyBTenantB, id.UDON],
+        );
+        const scopeUdonB = {
+          sub: "UDON",
+          headers: {
+            "x-asym-tenant": id.TB!,
+            "x-asym-assignment": mDonBForUdon,
+          },
+        };
+        const startedInB = await asKeep(
+          scopeUdonB,
+          `select public.start_donor_avatar_upload(${lit(id.TB!)}::uuid, 4096, 'image/webp') as r`,
+        );
+        expect(startedInB.code, startedInB.message).toBeNull();
+        const assetInB = (startedInB.rows[0] as { r: { asset_id: string } }).r
+          .asset_id;
+        await markAssetReady(id.TB!, assetInB, "f".repeat(64));
+        const attachedInB = await asKeep(
+          scopeUdonB,
+          `select public.set_donor_avatar(${lit(id.TB!)}::uuid, ${lit(assetInB)}::uuid) as r`,
+        );
+        expect(attachedInB.code, attachedInB.message).toBeNull();
+        expect(
+          (
+            await db.query(
+              `select avatar_url from public.profiles where user_id = $1::uuid`,
+              [id.UDON],
+            )
+          ).rows[0]?.avatar_url,
+        ).toBeNull();
+        expect(
+          (
+            await as(
+              "authenticated",
+              scopeA,
+              `select public.resolve_signed_in_media_access(${lit(assetA)}::uuid) as ok`,
+            )
+          ).rows[0],
+        ).toEqual({ ok: true });
+        expect(
+          (
+            await as(
+              "authenticated",
+              scopeUdonB,
+              `select public.resolve_signed_in_media_access(${lit(assetInB)}::uuid) as ok`,
+            )
+          ).rows[0],
+        ).toEqual({ ok: true });
+
+        const login2User = randomUUID();
+        const login2Membership = randomUUID();
+        id.LOGIN2 = login2User;
+        await db.query(
+          `insert into auth.users (id, email, raw_user_meta_data, aud, role)
+           values ($1, 'login2@acc2678.test', '{}'::jsonb, 'authenticated', 'authenticated')`,
+          [login2User],
+        );
+        await db.query(`delete from authz.memberships where user_id = $1`, [
+          login2User,
+        ]);
+        await db.query(
+          `insert into authz.memberships (id, tenant_id, user_id, role, staff_role, is_tenant_admin, is_active, revoked_at)
+           values ($1, $2, $3, 'donor', null, false, true, null)`,
+          [login2Membership, id.TA, login2User],
+        );
+        await db.query(
+          `insert into public.account_links (tenant_id, user_id, party_id, linked_via)
+           values ($1, $2, $3, 'invitation')`,
+          [id.TA, login2User, fx.partyA],
+        );
+        const scopeLogin2 = {
+          sub: "LOGIN2",
+          headers: {
+            "x-asym-tenant": id.TA!,
+            "x-asym-assignment": login2Membership,
+          },
+        };
+        const startedLogin2 = await asKeep(
+          scopeLogin2,
+          `select public.start_donor_avatar_upload(${lit(id.TA!)}::uuid, 4096, 'image/webp') as r`,
+        );
+        expect(startedLogin2.code, startedLogin2.message).toBeNull();
+        const assetLogin2 = (
+          startedLogin2.rows[0] as { r: { asset_id: string } }
+        ).r.asset_id;
+        await markAssetReady(id.TA!, assetLogin2, "1".repeat(64));
+        const attachedLogin2 = await asKeep(
+          scopeLogin2,
+          `select public.set_donor_avatar(${lit(id.TA!)}::uuid, ${lit(assetLogin2)}::uuid) as r`,
+        );
+        expect(attachedLogin2.code, attachedLogin2.message).toBeNull();
+
+        const clearedA = await asKeep(
+          scopeA,
+          `select public.set_donor_avatar(${lit(id.TA!)}::uuid, null) as r`,
+        );
+        expect(clearedA.code, clearedA.message).toBeNull();
+        const login2State = await db.query(
+          `select a.status, da.is_current
+             from public.media_assets a
+             join public.donor_avatar_uploads da on da.tenant_id = a.tenant_id and da.asset_id = a.id
+            where a.id = $1::uuid`,
+          [assetLogin2],
+        );
+        expect(login2State.rows[0]).toEqual({
+          status: "ready",
+          is_current: true,
+        });
+        expect(
+          (
+            await as(
+              "authenticated",
+              scopeLogin2,
+              `select public.resolve_signed_in_media_access(${lit(assetLogin2)}::uuid) as ok`,
+            )
+          ).rows[0],
+        ).toEqual({ ok: true });
+        expect(
+          (
+            await as(
+              "authenticated",
+              scopeA,
+              `select public.resolve_signed_in_media_access(${lit(assetLogin2)}::uuid) as ok`,
+            )
+          ).rows[0],
+        ).toEqual({ ok: false });
+
+        await db.query(`set local role service_role`);
+        const bfStartOrphan = await db.query(
+          `select public.start_backfill_donor_avatar($1::uuid, $2::uuid, $3::uuid, 4096, 'image/webp') as r`,
+          [id.TA, fx.donorAId, id.UDON],
+        );
+        const bfStartDiscard = await db.query(
+          `select public.start_backfill_donor_avatar($1::uuid, $2::uuid, $3::uuid, 4096, 'image/webp') as r`,
+          [id.TA, fx.donorAId, id.UDON],
+        );
+        await db.query(`reset role`);
+        const orphanAsset = (
+          bfStartOrphan.rows[0] as { r: { asset_id: string } }
+        ).r.asset_id;
+        const discardAsset = (
+          bfStartDiscard.rows[0] as { r: { asset_id: string } }
+        ).r.asset_id;
+        await markAssetReady(id.TA!, orphanAsset, "2".repeat(64));
+        await markAssetReady(id.TA!, discardAsset, "3".repeat(64));
+
+        await db.query(`set local role service_role`);
+        const skippedRes = await db.query(
+          `select public.attach_backfilled_donor_avatar($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::text) as r`,
+          [
+            id.TA,
+            fx.donorAId,
+            id.UDON,
+            orphanAsset,
+            "https://proj.supabase.co/storage/v1/object/public/profiles/avatars/stale.webp",
+          ],
+        );
+        const discardRes = await db.query(
+          `select public.discard_backfilled_donor_avatar($1::uuid, $2::uuid, $3::uuid, $4::uuid) as r`,
+          [id.TA, fx.donorAId, id.UDON, discardAsset],
+        );
+        await db.query(`reset role`);
+        expect(
+          (skippedRes.rows[0] as { r: { outcome: string } }).r.outcome,
+        ).toBe("skipped_changed");
+        expect(
+          (discardRes.rows[0] as { r: { outcome: string } }).r.outcome,
+        ).toBe("discarded");
+
+        const cleanedRows = await db.query(
+          `select id, status, purge_after >= deleted_at + interval '35 days' as delayed
+             from public.media_assets
+            where id = any($1::uuid[])
+            order by id`,
+          [[orphanAsset, discardAsset]],
+        );
+        expect(cleanedRows.rows).toHaveLength(2);
+        for (const row of cleanedRows.rows) {
+          expect(row.status).toBe("deleted");
+          expect(row.delayed).toBe(true);
+        }
+
+        const siteId = randomUUID();
+        const pageDocId = randomUUID();
+        const pageVerId = randomUUID();
+        await db.query(
+          `insert into public.sites (id, tenant_id, name, slug, status)
+           values ($1, $2, 'Publish Site', $3, 'active')`,
+          [siteId, id.TA, `site-${siteId.slice(0, 8)}`],
+        );
+        const intentRes = await asKeep(
+          scopeStaffA,
+          `select public.request_site_publish(
+            ${lit(id.TA!)}::uuid,
+            ${lit(siteId)}::uuid,
+            ${lit(pageDocId)}::uuid,
+            ${lit(pageVerId)}::uuid,
+            'donor-avatar-check',
+            'standard',
+            null::uuid,
+            null::uuid,
+            'listed',
+            null::uuid,
+            null::timestamptz,
+            'en',
+            0,
+            0
+          ) as r`,
+        );
+        expect(intentRes.code, intentRes.message).toBeNull();
+        const intentId = (intentRes.rows[0] as { r: { intent_id: string } }).r
+          .intent_id;
+
+        const publishDonorRes = await as(
+          "service_role",
+          { sub: null },
+          `select public.fulfil_site_publish(
+            ${lit(intentId)}::uuid,
+            ${lit(pageDocId)}::uuid,
+            ${lit(pageVerId)}::uuid,
+            'donor-avatar-check',
+            '{"title":"Donor Avatar","blocks":[]}'::jsonb,
+            array[${lit(assetLogin2)}::uuid],
+            '{}'::uuid[],
+            '{}'::uuid[],
+            null::uuid,
+            null::timestamptz,
+            null::jsonb,
+            ${lit("4".repeat(64))}
+          ) as r`,
+        );
+        expect(publishDonorRes.code).toBe("42501");
+        expect(
+          (
+            await db.query(
+              `select id from public.media_uses where asset_id = $1::uuid and release_id is not null`,
+              [assetLogin2],
+            )
+          ).rowCount,
+        ).toBe(0);
+      }));
   },
 );

@@ -6,6 +6,7 @@ const m = vi.hoisted(() => ({
   ctx: {} as Row,
   stored: { profile: null as string | null, donor: null as string | null },
   writes: [] as { table: string; values: Row }[],
+  writeErrors: {} as Record<string, { message: string } | null>,
   sessionRpc: vi.fn(),
 }));
 
@@ -17,7 +18,10 @@ function fakeAdmin() {
         eq: () => q,
         update: (values: Row) => (m.writes.push({ table, values }), q),
         then: (ok: (v: unknown) => unknown) =>
-          Promise.resolve({ data: null, error: null }).then(ok),
+          Promise.resolve({
+            data: null,
+            error: m.writeErrors[table] ?? null,
+          }).then(ok),
       };
       return q;
     },
@@ -100,11 +104,20 @@ beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", ORIGIN);
   vi.mocked(checkProfileImageUrl).mockClear();
   m.sessionRpc.mockReset();
-  m.sessionRpc.mockResolvedValue({
-    data: { avatar_url: CUSTODY },
-    error: null,
+  m.sessionRpc.mockImplementation(async (name: string) => {
+    if (name === "admit_donor_avatar_finalize") {
+      return { data: null, error: null };
+    }
+    if (name === "resolve_signed_in_media_access") {
+      return { data: true, error: null };
+    }
+    return {
+      data: { avatar_url: CUSTODY },
+      error: null,
+    };
   });
   m.writes = [];
+  m.writeErrors = {};
   m.stored = { profile: `${P}/avatars/${U}-123.webp`, donor: null };
 });
 
@@ -163,5 +176,40 @@ describe("PATCH /api/donor/portal avatarUrl (#2406)", () => {
       p_asset_id: null,
     });
     expect(avatarWrites()).toEqual([]);
+  });
+
+  it("returns 400 without mutating profiles or donors when avatar pre-verification refuses ownership or readiness", async () => {
+    m.sessionRpc.mockImplementation(async (name: string) => {
+      if (name === "admit_donor_avatar_finalize") {
+        return { data: null, error: { code: "42501", message: "not owned" } };
+      }
+      return { data: null, error: null };
+    });
+    const r = await patch({
+      firstName: "Changed",
+      phone: "555-0199",
+      avatarUrl: CUSTODY,
+    });
+    expect(r.status).toBe(400);
+    expect(m.writes).toEqual([]);
+    expect(m.sessionRpc).not.toHaveBeenCalledWith(
+      "set_donor_avatar",
+      expect.anything(),
+    );
+  });
+
+  it("commits profiles and donors before set_donor_avatar so a 500 write failure never mutates the avatar", async () => {
+    m.writeErrors = { donors: { message: "db failure" } };
+    const r = await patch({
+      firstName: "Changed",
+      phone: "555-0199",
+      avatarUrl: CUSTODY,
+    });
+    expect(r.status).toBe(500);
+    expect(m.writes.map((w) => w.table)).toEqual(["profiles", "donors"]);
+    expect(m.sessionRpc).not.toHaveBeenCalledWith(
+      "set_donor_avatar",
+      expect.anything(),
+    );
   });
 });
