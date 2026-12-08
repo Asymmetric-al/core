@@ -95,23 +95,78 @@ GRANT EXECUTE ON FUNCTION public.admit_care_media_finalize(uuid) TO authenticate
 CREATE FUNCTION private.sync_care_image_uses() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE
   body text;
+  old_body text;
   purpose text;
   asset_id uuid;
   ids uuid[];
   doc jsonb;
+  old_doc jsonb;
   markup xml;
+  old_markup xml;
+  old_srcs text[] := '{}';
+  unmatched_src text;
+  custody_pattern constant text := '^(?:/(?:admin|missionary))?/api/media/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:[?]variant=(?:w(?:320|960|1600))?)?$';
 BEGIN
   IF TG_TABLE_NAME='member_care_activities' THEN
     body:=NEW.description; purpose:='care-thread';
+    IF TG_OP='UPDATE' THEN old_body:=OLD.description; END IF;
   ELSE
     body:=NEW.content; purpose:='care-note';
+    IF TG_OP='UPDATE' THEN old_body:=OLD.content; END IF;
   END IF;
   IF body IS JSON OBJECT THEN
     doc:=body::jsonb;
-  ELSIF body LIKE '%/api/media/%' AND pg_catalog.xml_is_well_formed_document('<care>' || body || '</care>') THEN
+  ELSIF body ~* '<img(?:[[:space:]]|/|>)' AND pg_catalog.xml_is_well_formed_document('<care>' || body || '</care>') THEN
     markup:=XMLPARSE(DOCUMENT '<care>' || body || '</care>');
-  ELSIF body LIKE '%/api/media/%' AND body ~* '<img[[:space:]]' THEN
+  ELSIF body ~* '<img(?:[[:space:]]|/|>)' THEN
     RAISE invalid_parameter_value USING MESSAGE='Care image markup must be normalized before saving';
+  END IF;
+  IF TG_OP='UPDATE' AND old_body IS NOT NULL THEN
+    IF old_body IS JSON OBJECT THEN
+      old_doc:=old_body::jsonb;
+    ELSIF old_body ~* '<img(?:[[:space:]]|/|>)' AND pg_catalog.xml_is_well_formed_document('<care>' || old_body || '</care>') THEN
+      old_markup:=XMLPARSE(DOCUMENT '<care>' || old_body || '</care>');
+    END IF;
+    SELECT COALESCE(pg_catalog.array_agg(DISTINCT old_images.src) FILTER (WHERE old_images.src IS NOT NULL),'{}') INTO old_srcs
+    FROM (
+      WITH RECURSIVE nodes(node) AS (
+        SELECT old_doc WHERE old_doc->>'type'='doc'
+        UNION ALL
+        SELECT child FROM nodes CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(
+          CASE WHEN pg_catalog.jsonb_typeof(node->'content')='array' THEN node->'content' ELSE '[]'::jsonb END
+        ) child
+      )
+      SELECT node #>> '{attrs,src}' AS src FROM nodes WHERE node->>'type'='image'
+      UNION ALL
+      SELECT ref.src FROM XMLTABLE('//*[local-name()="img"]' PASSING old_markup COLUMNS src text PATH '@src') AS ref
+      UNION ALL
+      SELECT COALESCE(m[1], m[2]) AS src
+      FROM pg_catalog.regexp_matches(
+        CASE WHEN old_doc IS NULL AND old_markup IS NULL AND old_body ~* '<img[[:space:]]' THEN old_body ELSE '' END,
+        '<img[[:space:]][^>]*[[:space:]]src[[:space:]]*=[[:space:]]*(?:"([^"]*)"|''([^'']*)'')',
+        'gi'
+      ) AS m
+    ) old_images;
+  END IF;
+  WITH RECURSIVE nodes(node) AS (
+    SELECT doc WHERE doc->>'type'='doc'
+    UNION ALL
+    SELECT child FROM nodes CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(
+      CASE WHEN pg_catalog.jsonb_typeof(node->'content')='array' THEN node->'content' ELSE '[]'::jsonb END
+    ) child
+  ),
+  images AS (
+    SELECT node #>> '{attrs,src}' AS src FROM nodes WHERE node->>'type'='image'
+    UNION ALL
+    SELECT ref.src FROM XMLTABLE('//*[local-name()="img"]' PASSING markup COLUMNS src text PATH '@src') AS ref
+  )
+  SELECT images.src INTO unmatched_src
+  FROM images
+  WHERE COALESCE(images.src, '') !~* custody_pattern
+    AND (TG_OP = 'INSERT' OR images.src IS NULL OR NOT (images.src = ANY(old_srcs)))
+  LIMIT 1;
+  IF FOUND THEN
+    RAISE invalid_parameter_value USING MESSAGE='Care image address must use media custody';
   END IF;
   SELECT COALESCE(pg_catalog.array_agg(DISTINCT capture[1]::uuid ORDER BY capture[1]::uuid),'{}') INTO ids
   FROM (
@@ -126,7 +181,7 @@ BEGIN
     UNION ALL
     SELECT ref.src FROM XMLTABLE('//*[local-name()="img"]' PASSING markup COLUMNS src text PATH '@src') AS ref
   ) images
-  CROSS JOIN LATERAL pg_catalog.regexp_matches(images.src,'^(?:/(?:admin|missionary))?/api/media/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:[?]variant=w(?:320|960|1600))?$','i') capture;
+  CROSS JOIN LATERAL pg_catalog.regexp_matches(images.src, custody_pattern, 'i') capture;
   IF purpose='care-thread' THEN
     DELETE FROM public.media_uses u WHERE u.tenant_id=NEW.tenant_id AND u.care_activity_id=NEW.id AND NOT (u.asset_id=ANY(ids));
   ELSE
