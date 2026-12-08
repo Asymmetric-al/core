@@ -6,6 +6,7 @@ vi.mock("next/cache", () => ({
 }));
 
 import { getDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/service";
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
 type Row = Record<string, unknown>;
 
@@ -98,6 +99,7 @@ class FakeQuery implements PromiseLike<{ data: Row[]; error: null }> {
 }
 
 const TENANT = "tenant-1";
+const OTHER_TENANT = "tenant-2";
 const DONOR = "donor-1";
 const FUND = "fund-1";
 
@@ -259,6 +261,14 @@ function refundLandsAfterFirstPostedRead() {
     offPage.refund_amount = 1000;
     offPageLine.effective_amount_cents = 7000;
   };
+  const postedGiftEntries: Row[] = [
+    {
+      id: "pge-other-tenant-1",
+      tenant_id: OTHER_TENANT,
+      posted_gift_id: "pg-recent",
+      entry_kind: "refund_reversal",
+    },
+  ];
   const tables: Record<string, Row[]> = {
     profiles: [{ id: "prof-1", user_id: "user-1", display_name: "Ada" }],
     account_links: [
@@ -297,6 +307,11 @@ function refundLandsAfterFirstPostedRead() {
       return new FakeQuery(() => []);
     },
     from(table: string) {
+      if (table === "posted_gift_entries") {
+        return strictTableClient({
+          posted_gift_entries: postedGiftEntries,
+        }).from(table);
+      }
       return new FakeQuery(() => tables[table] ?? []);
     },
   };
@@ -307,6 +322,9 @@ type Ledger = {
   gift: Row;
   line: Row;
   refund: (cents: number, at: string | null) => void;
+  addOtherTenantRefundEntry: (
+    kind?: "refund_reversal" | "refund_reinstatement",
+  ) => void;
 };
 
 function racingLedger(input: {
@@ -330,13 +348,21 @@ function racingLedger(input: {
     ...postedLine("pg-raced", "don-raced", date),
     effective_amount_cents: 10000,
   };
-  const entries: Row[] = [];
+  const entries: Row[] = [
+    {
+      id: "pge-other-tenant-seed",
+      tenant_id: OTHER_TENANT,
+      posted_gift_id: line.posted_gift_id,
+      entry_kind: "refund_reversal",
+    },
+  ];
   const ledger: Ledger = {
     gift,
     line,
     refund(cents, at) {
       if (!input.legacy)
         entries.push({
+          id: `pge-${entries.length + 1}`,
           tenant_id: TENANT,
           posted_gift_id: line.posted_gift_id,
           entry_kind:
@@ -348,9 +374,23 @@ function racingLedger(input: {
       gift.refunded_at = at;
       line.effective_amount_cents = 10000 - cents;
     },
+    addOtherTenantRefundEntry(kind = "refund_reversal") {
+      entries.push({
+        id: `pge-other-${entries.length + 1}`,
+        tenant_id: OTHER_TENANT,
+        posted_gift_id: line.posted_gift_id,
+        entry_kind: kind,
+      });
+    },
   };
   if (input.initiallyRefunded) ledger.refund(2000, "2026-12-07T10:00:00.000Z");
-  const calls = { posted: 0, lifetime: 0, refundRead: 0, recent: 0 };
+  const calls = {
+    posted: 0,
+    lifetime: 0,
+    refundRead: 0,
+    recent: 0,
+    refundCounts: [] as number[],
+  };
   const donations = [gift, ...(input.donations ?? [])];
   const tables: Record<string, Row[]> = {
     profiles: [{ id: "prof-1", user_id: "user-1", display_name: "Ada" }],
@@ -417,15 +457,23 @@ function racingLedger(input: {
       return new FakeQuery(() => []);
     },
     from(table: string) {
-      return new FakeQuery(
-        () => tables[table] ?? [],
-        table === "posted_gift_entries"
-          ? () => {
-              calls.refundRead += 1;
-              input.afterRefundRead?.(calls.refundRead, ledger);
+      if (table === "posted_gift_entries") {
+        const query = strictTableClient({
+          posted_gift_entries: entries,
+        }).from(table);
+        const originalThen = query.then.bind(query);
+        query.then = ((resolve, reject) =>
+          originalThen((result) => {
+            calls.refundRead += 1;
+            if (typeof result.count === "number") {
+              calls.refundCounts.push(result.count);
             }
-          : undefined,
-      );
+            input.afterRefundRead?.(calls.refundRead, ledger);
+            return resolve ? resolve(result) : result;
+          }, reject)) as typeof query.then;
+        return query;
+      }
+      return new FakeQuery(() => tables[table] ?? []);
     },
   };
   return { client: client as never, calls };
@@ -557,5 +605,24 @@ describe("donor portal snapshot: posted amounts and refunds from one consistent 
       amountCents: 10000,
       refundedAmountCents: 1000,
     });
+  });
+
+  it("excludes another tenant's posted_gift_entries refund rows from tenant-1's refund entry count", async () => {
+    const { client, calls } = racingLedger({
+      afterRefundRead(call, ledger) {
+        ledger.addOtherTenantRefundEntry(
+          call % 2 === 1 ? "refund_reversal" : "refund_reinstatement",
+        );
+      },
+    });
+    const snapshot = await snapshotOf(client);
+    expect(
+      snapshot.donations.find((row) => row.id === "don-raced"),
+    ).toMatchObject({
+      amountCents: 10000,
+      refundedAmountCents: 0,
+    });
+    expect(calls.refundRead).toBe(2);
+    expect(calls.refundCounts).toEqual([0, 0]);
   });
 });
