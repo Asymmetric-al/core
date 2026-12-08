@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import * as mailProvider from "@asym/email";
@@ -18,7 +18,10 @@ import {
 import { decideContributionCorrectionRequest } from "../../../../packages/api/src/admin/contribution-operations/correction-requests";
 import { createContributionActionDependencies } from "../../../../packages/api/src/admin/contribution-operations/dependencies";
 import { applyContributionCorrection } from "../../../../packages/api/src/admin/contribution-operations/operations";
+import * as contributionOperationsIndex from "../../../../packages/api/src/admin/contribution-operations/index";
+import * as receiptDeliveryModule from "../../../../packages/api/src/admin/contribution-operations/receipt-delivery";
 import * as contributionOperationsRoute from "../../../../packages/api/src/admin/contribution-operations/route";
+import * as viewerProjectionModule from "../../../../packages/api/src/admin/contribution-operations/viewer-projection";
 import * as emailCrypto from "../../../../packages/api/src/email/crypto";
 import * as emailSettingsStore from "../../../../packages/api/src/email/settings-store";
 import * as givingReceipts from "../../../../packages/api/src/giving/receipts";
@@ -69,6 +72,60 @@ describe("AL-2681 WP8b-3 P8a: retired snapshot route and live TS surface", () =>
     ).toBe(false);
     expect("sendUpdatedReceiptSnapshotEmail" in givingReceipts).toBe(false);
     expect("buildUpdatedDonationReceiptEmail" in givingReceipts).toBe(false);
+  });
+
+  it("removes the retired snapshot PDF route from runtime-map.md and deletes dead Email/PDF/Defer choice exports (N2/N3)", () => {
+    const runtimeMap = readFileSync(
+      path.join(ROOT, "docs/guides/architecture/runtime-map.md"),
+      "utf8",
+    );
+    expect(runtimeMap).not.toContain("receipt-snapshots/[snapshotId]/pdf");
+
+    expect(
+      existsSync(
+        path.join(
+          ROOT,
+          "apps/admin/app/(app)/contributions/receipt-delivery-choice.tsx",
+        ),
+      ),
+    ).toBe(false);
+    const deliveryModelSource = readFileSync(
+      path.join(
+        ROOT,
+        "apps/admin/app/(app)/contributions/receipt-delivery-model.ts",
+      ),
+      "utf8",
+    );
+    expect(deliveryModelSource).not.toContain(
+      "resolveInitialReceiptDeliveryValue",
+    );
+    expect(deliveryModelSource).not.toContain("approverChoosesDelivery");
+    expect(deliveryModelSource).not.toContain("resolveReceiptDeliveryError");
+
+    expect(
+      "buildContributionReceiptDeliveryView" in viewerProjectionModule,
+    ).toBe(false);
+    expect(
+      "buildContributionReceiptDeliveryView" in contributionOperationsIndex,
+    ).toBe(false);
+    expect("validateReceiptDeliverySelection" in receiptDeliveryModule).toBe(
+      false,
+    );
+    expect(
+      "validateReceiptDeliverySelection" in contributionOperationsIndex,
+    ).toBe(false);
+    expect("resolveConfirmedReceiptDelivery" in receiptDeliveryModule).toBe(
+      false,
+    );
+    expect(
+      "resolveConfirmedReceiptDelivery" in contributionOperationsIndex,
+    ).toBe(false);
+    expect("evaluateReceiptDeliveryOptions" in receiptDeliveryModule).toBe(
+      false,
+    );
+    expect(
+      "evaluateReceiptDeliveryOptions" in contributionOperationsIndex,
+    ).toBe(false);
   });
 });
 

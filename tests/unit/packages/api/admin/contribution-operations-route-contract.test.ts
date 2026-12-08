@@ -147,18 +147,17 @@ describe("admin/contribution-operations route contract", () => {
     }
   });
 
-  it("accepts correction decision payloads", () => {
-    expect(
-      decisionRequestSchema.parse({
-        decision: "approve",
-        reason: "Finance reviewed the request",
-        receiptDelivery: { choice: "defer", deferReason: "Batch later" },
-      }),
-    ).toEqual({
+  it("accepts correction decision payloads and strips retired receiptDelivery choices (N4)", () => {
+    const parsed = decisionRequestSchema.parse({
       decision: "approve",
       reason: "Finance reviewed the request",
       receiptDelivery: { choice: "defer", deferReason: "Batch later" },
     });
+    expect(parsed).toEqual({
+      decision: "approve",
+      reason: "Finance reviewed the request",
+    });
+    expect("receiptDelivery" in parsed).toBe(false);
   });
 
   it("removes GET_RECEIPT_SNAPSHOT_PDF and keeps receiptFileVisible gated by tenant PDF capability", () => {

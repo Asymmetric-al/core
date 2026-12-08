@@ -40,6 +40,7 @@ const replayFixture = vi.hoisted(() => ({
   gift: "80000000-0000-4000-8000-000000000003",
   parent: "80000000-0000-4000-8000-000000000004",
   audit: vi.fn(),
+  auditFilters: [] as Array<Record<string, unknown>>,
 }));
 const recordedDelivery = vi.hoisted(() => ({
   status: "complained",
@@ -71,6 +72,11 @@ vi.mock("@asym/database/supabase/admin", () => ({
                 tenant_id: "tenant-1",
                 donation_id: CONTRIBUTION_ID,
               },
+              {
+                id: "posted-foreign",
+                tenant_id: "tenant-2",
+                donation_id: CONTRIBUTION_ID,
+              },
             ],
           }).from(table);
         if (table === "gift_receipt_facts")
@@ -81,6 +87,11 @@ vi.mock("@asym/database/supabase/admin", () => ({
                 tenant_id: "tenant-1",
                 posted_gift_id: "posted-1",
               },
+              {
+                id: "facts-foreign",
+                tenant_id: "tenant-2",
+                posted_gift_id: "posted-1",
+              },
             ],
           }).from(table);
         if (table === "contribution_receipt_snapshots") {
@@ -89,15 +100,65 @@ vi.mock("@asym/database/supabase/admin", () => ({
           );
         }
         if (table === "contribution_operation_audit_events") {
+          const filters: Record<string, unknown> = {};
+          const seededRows = replayFixture.key
+            ? [
+                {
+                  id: "foreign-audit",
+                  tenant_id: "tenant-2",
+                  donation_id: CONTRIBUTION_ID,
+                  staged_gift_id: replayFixture.gift,
+                  operation: "resend_receipt",
+                  "downstream_effects->>linkedReceiptRequestKey":
+                    replayFixture.key,
+                  "downstream_effects->>reviewedDeliveryId":
+                    replayFixture.parent,
+                },
+                {
+                  id: "other-parent-audit",
+                  tenant_id: "tenant-1",
+                  donation_id: CONTRIBUTION_ID,
+                  staged_gift_id: replayFixture.gift,
+                  operation: "resend_receipt",
+                  "downstream_effects->>linkedReceiptRequestKey":
+                    replayFixture.key,
+                  "downstream_effects->>reviewedDeliveryId":
+                    "80000000-0000-4000-8000-0000000000ff",
+                },
+                {
+                  id: "original-audit",
+                  tenant_id: "tenant-1",
+                  donation_id: CONTRIBUTION_ID,
+                  staged_gift_id: replayFixture.gift,
+                  operation: "resend_receipt",
+                  "downstream_effects->>linkedReceiptRequestKey":
+                    replayFixture.key,
+                  "downstream_effects->>reviewedDeliveryId":
+                    replayFixture.parent,
+                },
+              ]
+            : [];
           const query = {
             select: () => query,
-            eq: () => query,
+            eq: (column: string, value: unknown) => {
+              filters[column] = value;
+              return query;
+            },
             order: () => query,
             limit: () => query,
-            maybeSingle: async () => ({
-              data: replayFixture.key ? { id: "original-audit" } : null,
-              error: null,
-            }),
+            maybeSingle: async () => {
+              replayFixture.auditFilters.push({ ...filters });
+              const match = seededRows.find((row) =>
+                Object.entries(filters).every(
+                  ([column, value]) =>
+                    (row as Record<string, unknown>)[column] === value,
+                ),
+              );
+              return {
+                data: match ? { id: match.id } : null,
+                error: null,
+              };
+            },
           };
           return query;
         }
@@ -586,6 +647,87 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     });
     expect(command.authorize).not.toHaveBeenCalled();
     expect(replayFixture.audit).not.toHaveBeenCalled();
+    expect(replayFixture.auditFilters.at(-1)).toEqual({
+      tenant_id: "tenant-1",
+      donation_id: CONTRIBUTION_ID,
+      staged_gift_id: replayFixture.gift,
+      operation: "resend_receipt",
+      "downstream_effects->>linkedReceiptRequestKey": replayFixture.key,
+      "downstream_effects->>reviewedDeliveryId": replayFixture.parent,
+    });
+  });
+
+  it("normalizes uppercase resendOf UUID at the request boundary before replay matching and audit lookup (T8)", async () => {
+    replayFixture.key = "80000000-0000-4000-8000-000000000009";
+    replayFixture.parent = "80000000-0000-4000-8000-00000000abcd";
+    replayFixture.auditFilters.length = 0;
+    const upperParent = replayFixture.parent.toUpperCase();
+    const parsed = actionRequestSchema.parse({
+      actionType: "resend_receipt",
+      contributionId: CONTRIBUTION_ID,
+      stagedGiftId: replayFixture.gift,
+      payload: { resendOf: upperParent },
+      idempotencyKey: replayFixture.key,
+      receiptEvidence: {
+        kind: "provider_case",
+        reference: "case-abc",
+        identifier: "exact",
+      },
+    });
+    expect(parsed.payload.resendOf).toBe(replayFixture.parent);
+
+    const auth = await getAuthContextMock();
+    getAuthContextMock.mockResolvedValue({
+      ...auth,
+      assignment: { tenantId: "tenant-1", assignmentId: "active" },
+    });
+    const current = detail({ receiptStatus: "sent" });
+    loadContributionDetailMock.mockResolvedValue({
+      ...current,
+      stagedGift: { ...current.stagedGift, id: replayFixture.gift },
+      revision: "after-send",
+    });
+    command.session.mockResolvedValue({ rpc: command.authorize });
+    command.send.mockImplementation(async (input) => {
+      input.authorization.onReplay();
+      return { status: "sent", sendLogId: "child" };
+    });
+
+    const response = await POST(
+      new Request(
+        "http://localhost/api/admin/contribution-operations/actions",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            actionType: "resend_receipt",
+            contributionId: CONTRIBUTION_ID,
+            stagedGiftId: replayFixture.gift,
+            expectedRevision: "before-send",
+            payload: { resendOf: upperParent },
+            idempotencyKey: replayFixture.key,
+            receiptEvidence: {
+              kind: "provider_case",
+              reference: "case-abc",
+              identifier: "exact",
+            },
+          }),
+        },
+      ) as NextRequest,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      result: { idempotentReplay: true, auditEventId: "original-audit" },
+    });
+    expect(replayFixture.auditFilters.at(-1)).toEqual({
+      tenant_id: "tenant-1",
+      donation_id: CONTRIBUTION_ID,
+      staged_gift_id: replayFixture.gift,
+      operation: "resend_receipt",
+      "downstream_effects->>linkedReceiptRequestKey": replayFixture.key,
+      "downstream_effects->>reviewedDeliveryId": replayFixture.parent,
+    });
+    replayFixture.parent = "80000000-0000-4000-8000-000000000004";
   });
 
   it("refuses an evidence command without a parent, an idempotency key or provider proof", () => {

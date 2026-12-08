@@ -8,7 +8,11 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // eslint-disable-next-line no-restricted-imports -- AL-2681: the receipt-file field at its public UI boundary.
-import { ReceiptFileField } from "../../../../../apps/admin/app/(app)/contributions/receipt-file-field";
+import {
+  LinkedReceiptResendForm,
+  ReceiptFileField,
+} from "../../../../../apps/admin/app/(app)/contributions/receipt-file-field";
+import { contributionDetailQueryKey } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-query";
 
 const { ownApiDownloadMock } = vi.hoisted(() => ({
   ownApiDownloadMock: vi.fn(async () => undefined),
@@ -248,5 +252,123 @@ describe("AL-2681 P4a staff receipt-file field", () => {
     expect(source).toContain('size="sm"');
     expect(source).toContain("useOwnApiDownload");
     expect(source).not.toMatch(/#[0-9a-f]{3,6}\b|bg-(red|green|blue|yellow)-/i);
+  });
+
+  it("refreshes gift detail on 409 stale-revision while keeping evidence and idempotencyKey, and renders a scrollable dialog (T2/T3)", async () => {
+    const STAGED = "00000000-0000-4000-8000-000000000102";
+    const PARENT = "00000000-0000-4000-8000-000000000103";
+    const postedBodies: Array<Record<string, unknown>> = [];
+    const replies = [
+      new Response(
+        JSON.stringify({
+          error:
+            "This gift changed since you loaded it. Reload the latest detail, review the changes, and submit the action again.",
+        }),
+        { status: 409, headers: { "content-type": "application/json" } },
+      ),
+      new Response(
+        JSON.stringify({
+          requestId: "req-retry",
+          result: {
+            auditEventId: "audit-1",
+            canonicalContribution: {},
+            receiptOutcome: {
+              status: "emailed",
+              reason: "Receipt email accepted for delivery.",
+              snapshotId: null,
+              affectedFields: [],
+              requested: null,
+              confirmed: null,
+            },
+            taskIds: [],
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    ];
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      postedBodies.push(JSON.parse(String(init?.body ?? "{}")));
+      return replies.shift()!;
+    });
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: fetchMock,
+    });
+
+    const queryClient = getQueryClient();
+    queryClient.clear();
+    queryClient.setQueryData(contributionDetailQueryKey(CONTRIBUTION), {
+      id: CONTRIBUTION,
+      revision: "rev-1",
+    });
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+
+    const view = render(
+      <QueryProvider>
+        <LinkedReceiptResendForm
+          contributionId={CONTRIBUTION}
+          stagedGiftId={STAGED}
+          parentId={PARENT}
+          revision="rev-1"
+          disabled={false}
+        />
+      </QueryProvider>,
+    );
+
+    fireEvent.click(view.getByRole("button", { name: "Review linked resend" }));
+    const dialogContent = document.querySelector(
+      "[data-slot='dialog-content']",
+    );
+    expect(dialogContent).not.toBeNull();
+    expect(dialogContent?.className).toContain("overflow-y-auto");
+
+    fireEvent.change(
+      view.getByLabelText("Provider message ID or submission key"),
+      { target: { value: "msg-409" } },
+    );
+    fireEvent.change(view.getByLabelText("Evidence reference"), {
+      target: { value: "case-409" },
+    });
+    fireEvent.click(view.getByRole("button", { name: "Authorize one resend" }));
+
+    await view.findByRole("alert");
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: contributionDetailQueryKey(CONTRIBUTION),
+    });
+    expect(
+      (
+        view.getByLabelText(
+          "Provider message ID or submission key",
+        ) as HTMLInputElement
+      ).value,
+    ).toBe("msg-409");
+    expect(
+      (view.getByLabelText("Evidence reference") as HTMLInputElement).value,
+    ).toBe("case-409");
+
+    view.rerender(
+      <QueryProvider>
+        <LinkedReceiptResendForm
+          contributionId={CONTRIBUTION}
+          stagedGiftId={STAGED}
+          parentId={PARENT}
+          revision="rev-2"
+          disabled={false}
+        />
+      </QueryProvider>,
+    );
+
+    fireEvent.click(view.getByRole("button", { name: "Authorize one resend" }));
+    await waitFor(() => expect(postedBodies).toHaveLength(2));
+    expect(postedBodies[0]?.expectedRevision).toBe("rev-1");
+    expect(postedBodies[1]?.expectedRevision).toBe("rev-2");
+    expect(postedBodies[0]?.idempotencyKey).toEqual(
+      expect.stringMatching(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+      ),
+    );
+    expect(postedBodies[1]?.idempotencyKey).toBe(
+      postedBodies[0]?.idempotencyKey,
+    );
   });
 });

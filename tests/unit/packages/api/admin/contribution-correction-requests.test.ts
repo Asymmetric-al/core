@@ -1,4 +1,5 @@
 import { ApiHttpError } from "../../../../../packages/api/src/shared/http-errors";
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import { describe, expect, it, vi } from "vitest";
 
 import { resolveCorrectionApprovalPolicy } from "../../../../../packages/api/src/admin/contribution-operations/approval-policy";
@@ -60,6 +61,8 @@ class QueryBuilder {
   private operation: "select" | "insert" | "update" = "select";
   private insertPayload: Record<string, unknown> | null = null;
   private updatePayload: Record<string, unknown> | null = null;
+  private tenantIdFilter: string | null = null;
+  private idFilter: string | null = null;
   private idempotencyKeyFilter: string | null = null;
   private statusFilter: string | null = null;
 
@@ -88,6 +91,12 @@ class QueryBuilder {
   }
 
   eq(column: string, value: unknown) {
+    if (column === "tenant_id" && typeof value === "string") {
+      this.tenantIdFilter = value;
+    }
+    if (column === "id" && typeof value === "string") {
+      this.idFilter = value;
+    }
     if (column === "status" && typeof value === "string") {
       this.statusFilter = value;
     }
@@ -124,7 +133,9 @@ class QueryBuilder {
         const duplicate =
           typeof idempotencyKey === "string" &&
           insertedRequests.some(
-            (request) => request.idempotency_key === idempotencyKey,
+            (request) =>
+              request.tenant_id === this.insertPayload?.tenant_id &&
+              request.idempotency_key === idempotencyKey,
           );
 
         if (duplicate) {
@@ -149,8 +160,10 @@ class QueryBuilder {
 
       if (this.operation === "update") {
         if (
-          this.statusFilter &&
-          this.state.request.status !== this.statusFilter
+          (this.tenantIdFilter &&
+            this.state.request.tenant_id !== this.tenantIdFilter) ||
+          (this.idFilter && this.state.request.id !== this.idFilter) ||
+          (this.statusFilter && this.state.request.status !== this.statusFilter)
         ) {
           return { data: [], error: null };
         }
@@ -159,9 +172,19 @@ class QueryBuilder {
       }
       if (this.idempotencyKeyFilter) {
         const existing = (this.state.insertedRequests ?? []).find(
-          (request) => request.idempotency_key === this.idempotencyKeyFilter,
+          (request) =>
+            (!this.tenantIdFilter ||
+              request.tenant_id === this.tenantIdFilter) &&
+            request.idempotency_key === this.idempotencyKeyFilter,
         );
         return { data: existing ?? null, error: null };
+      }
+      if (
+        (this.tenantIdFilter &&
+          this.state.request.tenant_id !== this.tenantIdFilter) ||
+        (this.idFilter && this.state.request.id !== this.idFilter)
+      ) {
+        return { data: null, error: null };
       }
       return { data: { ...this.state.request }, error: null };
     }
@@ -227,7 +250,15 @@ describe("createContributionCorrectionRequestInSupabase", () => {
     const state: StubState = {
       request: pendingRequest(),
       auditInserts: [],
-      insertedRequests: [],
+      insertedRequests: [
+        {
+          id: "request-foreign",
+          tenant_id: "tenant-2",
+          donation_id: "donation-1",
+          idempotency_key: "request-key-1",
+          status: "pending",
+        },
+      ],
     };
     const supabaseAdmin = createStub(state);
     const request = {
@@ -252,16 +283,16 @@ describe("createContributionCorrectionRequestInSupabase", () => {
       request,
     });
 
-    expect(firstId).toBe("request-1");
+    expect(firstId).toBe("request-2");
     expect(secondId).toBe(firstId);
-    expect(state.insertedRequests).toHaveLength(1);
-    expect(state.insertedRequests![0]).toMatchObject({
+    expect(state.insertedRequests).toHaveLength(2);
+    expect(state.insertedRequests![1]).toMatchObject({
       tenant_id: TENANT_ID,
       donation_id: "donation-1",
       status: "pending",
       expected_revision: "rev-1",
-      receipt_delivery_proposal: { choice: "defer" },
     });
+    expect(state.insertedRequests![1]?.receipt_delivery_proposal).toEqual({});
   });
 });
 
@@ -770,15 +801,28 @@ describe("decideContributionCorrectionRequest", () => {
     const clientWithAttempts = {
       from(table: string) {
         if (table === "contribution_refund_attempts") {
-          return {
-            select() {
-              return this;
-            },
-            eq() {
-              return this;
-            },
-            maybeSingle: async () => ({
-              data: {
+          return strictTableClient({
+            contribution_refund_attempts: [
+              {
+                id: "attempt-foreign",
+                tenant_id: "tenant-2",
+                donation_id: "donation-1",
+                idempotency_key: key,
+                requested_amount: 5000,
+                state: "finalized",
+                provider_outcome: {
+                  provider: "stripe",
+                  status: "succeeded",
+                  referenceId: "re_foreign",
+                },
+                provider_reference_id: "re_foreign",
+                correction_id: null,
+                claimed_at: "2026-12-01T00:00:00.000Z",
+                finalized_at: "2026-12-01T00:01:00.000Z",
+                created_at: "2026-12-01T00:00:00.000Z",
+                updated_at: "2026-12-01T00:01:00.000Z",
+              },
+              {
                 id: "attempt-k2",
                 tenant_id: TENANT_ID,
                 donation_id: "donation-1",
@@ -804,9 +848,8 @@ describe("decideContributionCorrectionRequest", () => {
                 created_at: "2026-12-01T00:00:00.000Z",
                 updated_at: "2026-12-01T00:00:00.000Z",
               },
-              error: null,
-            }),
-          };
+            ],
+          }).from(table);
         }
         return base.from(table);
       },

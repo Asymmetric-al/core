@@ -1989,6 +1989,42 @@ describe("contribution operations action executor", () => {
     );
   });
 
+  it("drops unvalidated receiptDelivery from new pending correction requests and stores no proposal (N4)", async () => {
+    const createCorrectionRequest = vi.fn().mockResolvedValue("request_n4");
+
+    await executeContributionAction({
+      tenantId: "tenant_1",
+      actorProfileId: "profile_1",
+      actorPermissions: ["finance:manage_contributions"],
+      actorCapabilities: ["contributions.request_corrections"],
+      sourceSurface: "donor_crm_record",
+      contributionId: "donation_1",
+      actionType: "amount_correction",
+      reason: "Donor reported the wrong amount",
+      confirmationToken: "confirm",
+      payload: {
+        amount: 1500,
+        receiptDelivery: { choice: "email", unvalidated: "ignored" },
+      },
+      approvalPolicy: resolveCorrectionApprovalPolicy(null),
+      dependencies: {
+        applyCorrection: vi.fn(),
+        createCorrectionRequest,
+        appendAuditEvent: vi.fn().mockResolvedValue("audit_1"),
+        loadContributionDetail: vi.fn().mockResolvedValue({ id: "donation_1" }),
+      },
+    });
+
+    expect(createCorrectionRequest).toHaveBeenCalledTimes(1);
+    const created = createCorrectionRequest.mock.calls[0]![0] as {
+      payload: Record<string, unknown>;
+      receiptDeliveryProposal?: unknown;
+    };
+    expect(created.payload).toEqual({ amount: 1500 });
+    expect("receiptDelivery" in created.payload).toBe(false);
+    expect(created.receiptDeliveryProposal ?? null).toBeNull();
+  });
+
   it("keeps stronger approval categories gated in the executor even when suppressed (#261)", async () => {
     const applyCorrection = vi.fn();
     const createCorrectionRequest = vi.fn().mockResolvedValue("request_9");

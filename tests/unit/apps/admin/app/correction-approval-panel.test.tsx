@@ -692,7 +692,7 @@ describe("CorrectionApprovalPanel", () => {
     expect(view.queryByLabelText("Defer reason")).toBeNull();
   });
 
-  it("always posts null receiptDelivery on approval even when a legacy defer proposal had no defer reason", async () => {
+  it("omits retired receiptDelivery on approval even when a legacy defer proposal had no defer reason (N4)", async () => {
     const fetchMock = decisionFetchMock({
       receiptOutcome: {
         status: "not_required",
@@ -727,8 +727,8 @@ describe("CorrectionApprovalPanel", () => {
     expect(body).toEqual({
       decision: "approve",
       reason: null,
-      receiptDelivery: null,
     });
+    expect("receiptDelivery" in body).toBe(false);
 
     const result = await view.findByTestId("correction-decision-result");
     expect(
@@ -780,8 +780,8 @@ describe("CorrectionApprovalPanel", () => {
     expect(body).toEqual({
       decision: "reject",
       reason: "Not a valid correction",
-      receiptDelivery: null,
     });
+    expect("receiptDelivery" in body).toBe(false);
   });
 
   it("does not render a legacy snapshot PDF download button after approval", async () => {
