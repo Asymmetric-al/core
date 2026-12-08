@@ -31,6 +31,8 @@ function makeDetail(donationOverrides: Record<string, unknown> = {}) {
       isRecurring: false,
       recurringInterval: null,
       notes: null,
+      providerAccountRef: "acct_Finance",
+      livemode: true,
       stripePaymentIntentId: "pi_proof",
       stripeChargeId: "ch_proof",
       stripeRefundIds: ["re_proof_1", "re_proof_2"],
@@ -248,22 +250,19 @@ describe("admin/contribution-operations/viewer-projection", () => {
   });
 
   it("exposes provider proof, historical CRM evidence, dashboard links, and safe provider actions to authorized operators (AL-2681 part C-3: the live links come from the organization's stored live key)", () => {
-    const projected = projectContributionDetailForViewer(
-      makeDetail(),
-      [
-        "contributions.use_provider_actions",
-        "contributions.request_corrections",
-      ],
-      { providerDashboardMode: "live" },
-    );
+    const projected = projectContributionDetailForViewer(makeDetail(), [
+      "contributions.use_provider_actions",
+      "contributions.request_corrections",
+    ]);
 
     expect(projected.providerProof).toMatchObject({
       paymentIntentId: "pi_proof",
       chargeId: "ch_proof",
       refundIds: ["re_proof_1", "re_proof_2"],
       dashboardUrls: {
-        paymentIntent: "https://dashboard.stripe.com/payments/pi_proof",
-        charge: "https://dashboard.stripe.com/charges/ch_proof",
+        paymentIntent:
+          "https://dashboard.stripe.com/acct_Finance/payments/pi_proof",
+        charge: "https://dashboard.stripe.com/acct_Finance/charges/ch_proof",
       },
     });
     expect(projected.crm.twentyRecordId).toBe("twenty-summary");
@@ -288,71 +287,35 @@ describe("admin/contribution-operations/viewer-projection", () => {
     expect(replayEntry?.riskLevel).toBe("high");
   });
 
-  it("links the test-mode Stripe dashboard when the tenant key runs in test mode", () => {
-    const projected = projectContributionDetailForViewer(
-      makeDetail(),
-      ["contributions.use_provider_actions"],
-      { providerDashboardMode: "test" },
-    );
-
-    expect(projected.providerProof?.dashboardUrls).toEqual({
-      paymentIntent: "https://dashboard.stripe.com/test/payments/pi_proof",
-      charge: "https://dashboard.stripe.com/test/charges/ch_proof",
-    });
-  });
-
-  it("AL-2681 part C-3: the detail carries the gift's recorded livemode, and null when the gift records none", () => {
-    expect(makeDetail({ livemode: false }).payment.stripe.livemode).toBe(false);
-    expect(makeDetail({ livemode: true }).payment.stripe.livemode).toBe(true);
-    expect(makeDetail().payment.stripe.livemode).toBeNull();
-  });
-
-  it("AL-2681 part C-3: a gift that records livemode false links the test dashboard, whatever the organization stores", () => {
-    const detail = makeDetail();
-    detail.payment.stripe.livemode = false;
-
-    for (const providerDashboardMode of [null, "live"] as const) {
-      const projected = projectContributionDetailForViewer(
-        detail,
-        ["contributions.use_provider_actions"],
-        { providerDashboardMode },
-      );
+  it.each([true, false])(
+    "uses the frozen account and gift mode (live %s)",
+    (livemode) => {
+      const detail = makeDetail({ livemode });
+      const projected = projectContributionDetailForViewer(detail, [
+        "contributions.use_provider_actions",
+      ]);
+      const base =
+        "https://dashboard.stripe.com/acct_Finance" + (livemode ? "" : "/test");
       expect(projected.providerProof?.dashboardUrls).toEqual({
-        paymentIntent: "https://dashboard.stripe.com/test/payments/pi_proof",
-        charge: "https://dashboard.stripe.com/test/charges/ch_proof",
+        paymentIntent: base + "/payments/pi_proof",
+        charge: base + "/charges/ch_proof",
       });
-    }
-  });
+    },
+  );
 
-  it("AL-2681 part C-3: a gift that records livemode true links the live dashboard, whatever the organization stores", () => {
-    const detail = makeDetail();
-    detail.payment.stripe.livemode = true;
-
-    const projected = projectContributionDetailForViewer(
-      detail,
-      ["contributions.use_provider_actions"],
-      { providerDashboardMode: "test" },
-    );
-    expect(projected.providerProof?.dashboardUrls).toEqual({
-      paymentIntent: "https://dashboard.stripe.com/payments/pi_proof",
-      charge: "https://dashboard.stripe.com/charges/ch_proof",
-    });
-  });
-
-  it("AL-2681 part C-3: with no mode on the gift and no stored key there is no dashboard link, never a guess from the platform key", () => {
-    for (const options of [{}, { providerDashboardMode: null }]) {
-      const projected = projectContributionDetailForViewer(
-        makeDetail(),
-        ["contributions.use_provider_actions"],
-        options,
-      );
+  it.each([{ livemode: null }, { providerAccountRef: null }])(
+    "keeps proof without generating an unscoped link",
+    (change) => {
+      const projected = projectContributionDetailForViewer(makeDetail(change), [
+        "contributions.use_provider_actions",
+      ]);
       expect(projected.providerProof?.paymentIntentId).toBe("pi_proof");
       expect(projected.providerProof?.dashboardUrls).toEqual({
         paymentIntent: null,
         charge: null,
       });
-    }
-  });
+    },
+  );
 
   it("blocks webhook replay in the retirement words when no provider events exist (AL-2681 part C-2b)", () => {
     const detail = makeDetail();
@@ -378,14 +341,10 @@ describe("admin/contribution-operations/viewer-projection", () => {
     detail.payment.stripe.paymentIntentId = null;
     detail.payment.stripe.chargeId = "ch_only";
 
-    const projected = projectContributionDetailForViewer(
-      detail,
-      [
-        "contributions.use_provider_actions",
-        "contributions.request_corrections",
-      ],
-      { providerDashboardMode: "live" },
-    );
+    const projected = projectContributionDetailForViewer(detail, [
+      "contributions.use_provider_actions",
+      "contributions.request_corrections",
+    ]);
 
     const replayEntry = projected.actionAvailability.find(
       (entry) => entry.actionType === "stripe_replay",
@@ -393,7 +352,7 @@ describe("admin/contribution-operations/viewer-projection", () => {
     expect(replayEntry?.available).toBe(false);
     expect(projected.providerProof?.dashboardUrls).toMatchObject({
       paymentIntent: null,
-      charge: "https://dashboard.stripe.com/charges/ch_only",
+      charge: "https://dashboard.stripe.com/acct_Finance/charges/ch_only",
     });
   });
 

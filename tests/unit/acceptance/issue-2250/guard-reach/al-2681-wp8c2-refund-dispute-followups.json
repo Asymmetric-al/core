@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-2681: the shared refund ceiling and the dispute worker read verified review exposure on the same tenant and provider binding."
+  ],
+  "entries": ["private.reviewed_open_dispute_events(uuid,uuid) EXECUTE"]
+}

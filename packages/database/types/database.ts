@@ -27,6 +27,12 @@ import type { CurrencyFoundationTables } from "./currency-foundation.generated";
  * - No risk of cross-tenant data leaks from application bugs
  */
 
+export interface ReceiptReissueDue {
+  tenant_id: string;
+  staged_gift_id: string;
+  facts_id: string;
+}
+
 export type UserRole =
   "donor" | "missionary" | "admin" | "staff" | "super_admin";
 export type MembershipRole = "donor" | "missionary" | "staff";
@@ -186,7 +192,12 @@ export interface SiteFunctions {
       tagline: string | null;
       story: string | null;
       updates: unknown;
+      photo_asset_id: string | null;
     }[];
+  };
+  admit_public_media: {
+    Args: { p_host: string; p_asset_id: string };
+    Returns: { tenant_id: string }[];
   };
   read_public_project_frame: {
     Args: { p_host: string; p_path: string; p_release_id: string };
@@ -256,6 +267,21 @@ export interface SiteFunctions {
     Args: { p_tenant_id: string; p_host: string };
     Returns: DonorPortalHost;
   };
+}
+
+export interface DonorPortalGiftPageArgs {
+  p_tenant_id: string;
+  p_donor_id: string;
+  p_login_id: string;
+  p_after: string;
+  p_limit: number;
+}
+
+export interface DonorPortalGiftPageRow<Donation, PostedLine> {
+  gift_key: string;
+  donation: Donation | null;
+  posted_lines: PostedLine[];
+  intakes_complete: boolean;
 }
 
 export interface DonorFeedPreferences {
@@ -457,8 +483,11 @@ export interface ParkedProviderWorkItem {
   generation: number;
   attempt?: number;
   createdAt: string;
-  requestKind?: "create_payment" | "cancel_payment";
+  requestKind?: "create_payment" | "cancel_payment" | "refund";
+  refundCanRetry?: boolean;
+  refundCanAbandon?: boolean;
   donationId?: string;
+  decisionOperationId?: string;
   evidenceEventId?: string;
   evidenceStatus?: "succeeded" | "canceled";
   requiresLines?: boolean;

@@ -227,8 +227,12 @@ describe("readPublicSite", () => {
         ],
         error: null,
       };
-      await expect(readPublicSite(HOST)).resolves.toMatchObject({
+      await expect(readPublicSite(HOST)).resolves.toEqual({
         name: shown,
+        menu: [],
+        footerCredit: false,
+        siteId: SITE_ID,
+        generation: GEN,
       });
     }
 
@@ -245,7 +249,13 @@ describe("readPublicSite", () => {
         ],
         error: null,
       };
-      await expect(readPublicSite(HOST)).resolves.toMatchObject({ name: null });
+      await expect(readPublicSite(HOST)).resolves.toEqual({
+        name: null,
+        menu: [],
+        footerCredit: false,
+        siteId: SITE_ID,
+        generation: GEN,
+      });
     }
   });
 

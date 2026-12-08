@@ -13,7 +13,7 @@ export const SITES_CAPABILITY = "sites.manage";
 export const NAME_MAX_CODE_POINTS = 160;
 
 const NAME_EDGE = /^[\p{White_Space}\p{Cf}]|[\p{White_Space}\p{Cf}]$/u;
-const NAME_CONTROL = /\p{Cc}/u;
+const NAME_CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 
 export function isAcceptableName(value: string): boolean {
   const codePoints = [...value].length;

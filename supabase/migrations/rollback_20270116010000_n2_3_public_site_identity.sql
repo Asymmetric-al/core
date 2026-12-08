@@ -1,4 +1,9 @@
 -- Rollback for 20270116010000_n2_3_public_site_identity.sql (AL-2671 N2 part 3 PR A).
+-- Deployment order: roll back the donor app build (and any newer admin build
+-- using set_site_identity / tenant_site_settings_v2) BEFORE applying this
+-- database rollback, because restoring public.admit_public_request drops
+-- site_id and generation (and restoring public.read_public_site drops
+-- footer_credit, site_id, and generation) which a newer donor build requires.
 -- Warning: dropping public.sites.footer_credit discards any footer-credit
 -- opt-in choices staff made after deployment.
 

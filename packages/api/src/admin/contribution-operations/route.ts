@@ -30,7 +30,6 @@ import {
   hasContributionPermission,
   resolveContributionCapabilities,
 } from "./permissions";
-import { resolveViewerProviderDashboardMode } from "./provider-dashboard";
 import {
   assertReceiptSnapshotPdfCapability,
   holdsReceiptSnapshotPdfCapability,
@@ -155,18 +154,10 @@ export const GET = withPlatformOperation(
         loadCorrectionApprovalPolicy(supabaseAdmin, auth.tenantId),
       ]);
       const viewerCapabilities = resolveContributionCapabilities(auth);
-      // Mode-aware dashboard proof links: the tenant Stripe key is resolved
-      // only for provider-capable viewers, and only its mode reaches the
-      // projection.
-      const providerDashboardMode = await resolveViewerProviderDashboardMode({
-        supabaseAdmin,
-        tenantId: auth.tenantId,
-        viewerCapabilities,
-      });
       const projected = projectContributionDetailForViewer(
         detail,
         viewerCapabilities,
-        { approvalPolicy, providerDashboardMode },
+        { approvalPolicy },
       );
 
       // The same tenant policy also drives correction-request decidability
@@ -375,17 +366,10 @@ export const POST = withPlatformOperation(
         revalidateAdminContributionsCache(auth.tenantId);
       }
 
-      // Same mode-aware dashboard links as GET so the canonical detail an
-      // action returns never disagrees with the detail endpoint.
-      const providerDashboardMode = await resolveViewerProviderDashboardMode({
-        supabaseAdmin,
-        tenantId: auth.tenantId,
-        viewerCapabilities,
-      });
       const projectedResult = projectContributionActionResultForViewer(
         result,
         viewerCapabilities,
-        { approvalPolicy, providerDashboardMode },
+        { approvalPolicy },
       );
 
       return NextResponse.json({
@@ -490,20 +474,12 @@ export const POST_CORRECTION_REQUEST_DECISION = withPlatformOperation(
       // Consistency with GET / POST actions: project provider identifiers for
       // the viewer. Not a leak today (deciders already hold
       // contributions.use_provider_actions) but kept defense-in-depth.
-      const providerDashboardMode = outcome.result
-        ? await resolveViewerProviderDashboardMode({
-            supabaseAdmin,
-            tenantId: auth.tenantId,
-            viewerCapabilities,
-          })
-        : null;
       const projectedResult = outcome.result
         ? projectContributionActionResultForViewer(
             outcome.result,
             viewerCapabilities,
             {
               approvalPolicy: outcome.approvalPolicy,
-              providerDashboardMode,
             },
           )
         : null;

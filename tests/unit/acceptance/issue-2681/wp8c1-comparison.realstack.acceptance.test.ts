@@ -537,7 +537,7 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it("PR 2901 review: money_due_work lists an account only while its binding is live; in the one tick in which the binding ends between that list and reconcile, reconcile answers no_binding and the tick's comparison still runs, and a payment Core has no record of opens its case", () =>
+    it("hands a binding that ended during the active tick to its frozen ended-account cursor", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
         await role(db, null);
@@ -560,16 +560,8 @@ describe.skipIf(!ADMIN_URL)(
         );
         const stray = payment();
         const compared = await compare(accountRow, page([stray]));
-        expect(compared).toMatchObject({ outcome: "compared", complete: true });
-        expect(
-          (
-            compared.opened as Array<{
-              kind: string;
-              payment_object_id: string;
-            }>
-          ).map((o) => `${o.payment_object_id}:${o.kind}`),
-        ).toEqual([`${stray.id}:unmatched_payment`]);
-        expect(await comparisonCases(w.A.tenant)).toHaveLength(1);
+        expect(compared).toMatchObject({ outcome: "no_binding" });
+        expect(await comparisonCases(w.A.tenant)).toHaveLength(0);
       }));
 
     it("item 20: a live-mode payment, a malformed page and a cursor that is no PaymentIntent are refused with nothing written; only service_role may compare", () =>

@@ -7,7 +7,6 @@ import { buildContributionDetail } from "../../../../../packages/api/src/admin/c
 import { GET } from "../../../../../packages/api/src/admin/contribution-operations/route";
 
 import type { ContributionDetailInput } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
-import type * as ProviderDashboard from "../../../../../packages/api/src/admin/contribution-operations/provider-dashboard";
 import type * as AuthContext from "@asym/auth/context";
 import type { NextRequest } from "next/server";
 
@@ -16,13 +15,11 @@ const {
   requireRoleMock,
   loadContributionDetailMock,
   loadCorrectionApprovalPolicyMock,
-  resolveViewerProviderDashboardModeMock,
 } = vi.hoisted(() => ({
   getAuthContextMock: vi.fn(),
   requireRoleMock: vi.fn(),
   loadContributionDetailMock: vi.fn(),
   loadCorrectionApprovalPolicyMock: vi.fn(),
-  resolveViewerProviderDashboardModeMock: vi.fn(),
 }));
 
 vi.mock("@asym/database/supabase/admin", () => ({
@@ -132,14 +129,6 @@ vi.mock(
     decideContributionCorrectionRequest: vi.fn(),
     loadContributionCorrectionRequest: vi.fn(),
     loadCorrectionApprovalPolicy: loadCorrectionApprovalPolicyMock,
-  }),
-);
-
-vi.mock(
-  "../../../../../packages/api/src/admin/contribution-operations/provider-dashboard",
-  async (importOriginal) => ({
-    ...(await importOriginal<typeof ProviderDashboard>()),
-    resolveViewerProviderDashboardMode: resolveViewerProviderDashboardModeMock,
   }),
 );
 
@@ -267,7 +256,6 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     loadCorrectionApprovalPolicyMock.mockResolvedValue(
       resolveCorrectionApprovalPolicy(null),
     );
-    resolveViewerProviderDashboardModeMock.mockResolvedValue(null);
   });
 
   it("the detail parser retains the authorized receipt download and reviewed delivery reference", async () => {

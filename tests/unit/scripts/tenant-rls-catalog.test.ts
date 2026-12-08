@@ -3414,12 +3414,37 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
       },
     ]);
 
+  it("refuses Data API access to private receipt-reissue work and staff evidence", () => {
+    const grant = {
+      table: "private.receipt_resend_authorizations",
+      grantee: "authenticated",
+    };
+    const result = evaluateTenantRlsCatalog(
+      {
+        tables: [],
+        definers: [],
+        commands: [],
+        wrappers: [],
+        grants: [],
+        receipt_reissue_exposures: [grant],
+      },
+      { entries: [] },
+    );
+    expect(result.failures).toContainEqual(
+      expect.objectContaining({
+        code: "RECEIPT_REISSUE_EXPOSED",
+        table: grant.table,
+      }),
+    );
+  });
+
   it("pins the four immutable posted and receipt-facts tables and passes when all have ENABLE ALWAYS triggers and zero mutation grants", () => {
     expect(POSTED_IMMUTABLE_TABLES).toEqual([
       "posted_gifts",
       "posted_gift_lines",
       "posted_gift_entries",
       "gift_receipt_facts",
+      "posted_gift_successors",
     ]);
     const res = evaluateTenantRlsCatalog(
       {

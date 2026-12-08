@@ -1103,7 +1103,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           (
             await posting.query(
-              "SELECT id FROM public.staged_gifts WHERE id=$1 FOR NO KEY UPDATE NOWAIT",
+              "SELECT id FROM public.staged_gifts WHERE id=$1 FOR UPDATE NOWAIT",
               [side.gift],
             )
           ).rows,
@@ -1111,7 +1111,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           (
             await posting.query(
-              "SELECT id FROM public.contribution_corrections WHERE id=$1 FOR NO KEY UPDATE NOWAIT",
+              "SELECT id FROM public.contribution_corrections WHERE id=$1 FOR UPDATE NOWAIT",
               [c.id],
             )
           ).rows,
@@ -1138,6 +1138,14 @@ describe.skipIf(!ADMIN_URL)(
         }
         await Promise.all([posting.end(), notice.end()]);
       }
+      expect(
+        (
+          await db.query(
+            "SELECT 1 FROM private.donor_email_provenance WHERE tenant_id=$1",
+            [side.tenant],
+          )
+        ).rows,
+      ).toEqual([]);
     });
     it("an original and its replacement can both record a refusal while a gift update is waiting", async () => {
       const blocker = new pg.Client({ connectionString: ADMIN_URL });

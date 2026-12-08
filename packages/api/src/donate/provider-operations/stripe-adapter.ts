@@ -1,6 +1,11 @@
 import Stripe from "stripe";
 
-import { CONNECTED_ACCOUNT, MIN_SEND_MS, PAYMENT_INTENT_ID } from "./contract";
+import {
+  CONNECTED_ACCOUNT,
+  MIN_SEND_MS,
+  PAYMENT_INTENT_ID,
+  REFUND_ID,
+} from "./contract";
 import {
   createOneSend,
   type OneSend,
@@ -331,6 +336,40 @@ export function createStripePaymentAdapter({
             options,
           ),
         (answer) => classifyStripeAnswer(answer, params),
+      );
+    },
+    refundPayment({ params, ...input }) {
+      return sendOnce(
+        input,
+        (stripe, options) => stripe.refunds.create(params, options),
+        (answer) => {
+          if (answer.kind === "timed_out")
+            return unknownAnswer("stripe_timeout");
+          if (answer.kind === "rejected")
+            return classifyRejected(
+              answer.error,
+              answer.status,
+              answer.headers,
+            );
+          const value = answer.value;
+          if (
+            answer.status !== undefined &&
+            answer.status >= 200 &&
+            answer.status < 300 &&
+            isRecord(value) &&
+            value.object === "refund" &&
+            typeof value.id === "string" &&
+            REFUND_ID.test(value.id) &&
+            (!("livemode" in value) || value.livemode === false) &&
+            value.payment_intent === params.payment_intent &&
+            value.amount === params.amount &&
+            isRecord(value.metadata) &&
+            value.metadata.asym_operation === params.metadata.asym_operation &&
+            value.metadata.asym_intake === params.metadata.asym_intake
+          )
+            return { result: "succeeded", providerObjectId: value.id };
+          return unknownAnswer("stripe_unexpected_object");
+        },
       );
     },
     cancelPayment({ params, ...input }) {

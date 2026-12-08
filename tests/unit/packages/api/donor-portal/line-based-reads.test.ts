@@ -346,7 +346,11 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
         built.donations.find((gift) => gift.id === reversedId),
         "the posted gift with zero effective cents must display as refunded",
       )
-      .toMatchObject({ status: "Refunded", amountCents: 0 });
+      .toMatchObject({
+        status: "Refunded",
+        amountCents: 0,
+        statementYear: 2026,
+      });
     expect(
       built.summary,
       "only the positive gift contributes to year-to-date giving, gift count, designations, and impact",
@@ -356,6 +360,38 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
       supportedDesignationCount: 1,
       latestImpactLabel: "Clean Water",
     });
+  });
+
+  it("offers the signed-in giver an annual download for a posted-only year including an anonymous import, without inventing receipt files", () => {
+    const built = buildDonorPortalSnapshot({
+      profile,
+      donor,
+      donations: [],
+      pledges: [],
+      feedPreferences: null,
+      postedGiftLines: [
+        {
+          tenant_id: donor.tenant_id,
+          donor_id: donor.id,
+          donation_id: null,
+          posted_gift_id: "bank-import",
+          legal_entity_id: "entity-1",
+          fund_id: null,
+          missionary_id: null,
+          gift_date: "2024-12-31",
+          currency: "usd",
+          effective_amount_cents: 2500,
+          recorded_outside_asym: true,
+          is_anonymous: true,
+          posted_at: "2026-01-01T00:00:00Z",
+        },
+      ],
+    });
+    expect(built.profile.displayName).toBe("Pat Giver");
+    expect(built.donations).toMatchObject([
+      { id: "bank-import", statementYear: 2024, receiptUrl: null },
+    ]);
+    expect(built.summary.statementYears).toEqual([2024]);
   });
 
   it("shows the financial reversal separately from refunds and subtracts both exactly once", () => {

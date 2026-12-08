@@ -7,7 +7,10 @@ import {
 } from "@asym/auth/request-headers";
 import { TenantLink } from "@asym/auth/tenant-navigation";
 import { isReservedPublicPageSlug } from "@asym/lib/cms/public-page";
-import { renderPublicCmsPageContent } from "@asym/lib/cms/public-page-renderer";
+import {
+  renderPublicCmsPageContent,
+  renderReleaseImage,
+} from "@asym/lib/cms/public-page-renderer";
 import { renderPublicBlocks } from "@asym/ui/components/public/blocks";
 import { buttonVariants } from "@asym/ui/components/shadcn/button";
 import { headers } from "next/headers";
@@ -44,7 +47,8 @@ function parsePositiveInteger(value: string | null): number | null {
 const SUPPORT_ANCHOR = "support-our-ministry";
 
 const releaseSurface: PublicBlockSurface = {
-  renderMedia: () => null,
+  renderMedia: ({ releaseImage, slot }) =>
+    renderReleaseImage(releaseImage, slot),
   renderAction: ({ label, href, emphasis, openInNewTab }) => {
     const ActionLink = href.startsWith("/") ? TenantLink : "a";
     return (

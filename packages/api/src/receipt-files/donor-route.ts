@@ -103,7 +103,9 @@ async function downloadOwnReceiptFile(
 
   const file = await supabaseAdmin
     .from("gift_receipt_files")
-    .select("status, storage_key, sha256, byte_size")
+    .select(
+      "status, storage_key, sha256, byte_size, receipt_file_reissue_pending",
+    )
     .eq("tenant_id", tenantId)
     .eq("facts_id", factsId)
     .order("template_version", { ascending: false })
@@ -111,6 +113,13 @@ async function downloadOwnReceiptFile(
     .maybeSingle();
   assertRead(file.error, "Failed to load the receipt file.");
   const row = isRecord(file.data) ? file.data : null;
+  if (row?.receipt_file_reissue_pending === true)
+    throw new ApiHttpError(
+      409,
+      "This receipt is being reissued.",
+      undefined,
+      "receipt_awaiting_safe_reissue",
+    );
   const storageKey = row ? asString(row.storage_key) : null;
   const sha256 = row ? asString(row.sha256) : null;
   const byteSize = row ? positiveNumber(row.byte_size) : null;

@@ -36,7 +36,12 @@
 --     tenant_guard.set_site_identity
 --
 -- Way back:
---   Run the complete executable companion file
+--   Roll back the donor app build (and any newer admin build using
+--   set_site_identity / tenant_site_settings_v2) BEFORE applying the database
+--   rollback, because restoring public.admit_public_request drops site_id and
+--   generation (and restoring public.read_public_site drops footer_credit,
+--   site_id, and generation) which a newer donor build requires.
+--   Then run the complete executable companion file
 --   supabase/migrations/rollback_20270116010000_n2_3_public_site_identity.sql.
 --   Warning: dropping public.sites.footer_credit discards any footer-credit
 --   opt-in choices staff made after deployment.
@@ -126,6 +131,17 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
+  PERFORM private.require_fresh_staff_proof(v_ctx.tenant_id, v_ctx.actor_id);
+
+  IF p_name IS NOT NULL AND (
+     pg_catalog.char_length(p_name) < 1
+     OR pg_catalog.char_length(p_name) > 160
+     OR p_name ~ $cc$[\u0001-\u001F\u007F-\u009F\u00AD\u0600-\u0605\u061C\u06DD\u070F\u0890-\u0891\u08E2\u180E\u200B-\u200F\u2028-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB\U000110BD\U000110CD\U00013430-\U0001343F\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A\U000E0001\U000E0020-\U000E007F]$cc$
+     OR p_name ~ $edge$(^[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]|[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]$)$edge$
+  ) THEN
+    RAISE EXCEPTION 'create_site: invalid Site name' USING ERRCODE = '23514';
+  END IF;
+
   -- Defaults make it non-default and active; it has no domain until one of its
   -- own claimed names is chosen.
   INSERT INTO public.sites (tenant_id, name)
@@ -206,6 +222,8 @@ BEGIN
     RAISE EXCEPTION 'tenant_guard: Site management is not active for this assignment'
       USING ERRCODE = '42501';
   END IF;
+
+  PERFORM private.require_fresh_staff_proof(v_ctx.tenant_id, v_ctx.actor_id);
 
   -- A Site of another tenant is not found, with no hint that it exists.
   IF v_site_found IS NOT TRUE THEN
@@ -298,6 +316,8 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
+  PERFORM private.require_fresh_staff_proof(v_ctx.tenant_id, v_ctx.actor_id);
+
   IF v_site_found IS NOT TRUE THEN
     RAISE EXCEPTION 'set_site_identity: Site not found' USING ERRCODE = 'P0002';
   END IF;
@@ -309,8 +329,8 @@ BEGIN
   IF p_name IS NOT NULL AND (
      pg_catalog.char_length(p_name) < 1
      OR pg_catalog.char_length(p_name) > 160
-     OR p_name ~ $cc$[\u0001-\u001F\u007F-\u009F]$cc$
-     OR p_name ~ $edge$(^[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\u00AD\u0600-\u0605\u061C\u06DD\u070F\u0890-\u0891\u08E2\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB\U000110BD\U000110CD\U00013430-\U0001343F\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A\U000E0001\U000E0020-\U000E007F]|[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\u00AD\u0600-\u0605\u061C\u06DD\u070F\u0890-\u0891\u08E2\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB\U000110BD\U000110CD\U00013430-\U0001343F\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A\U000E0001\U000E0020-\U000E007F]$)$edge$
+     OR p_name ~ $cc$[\u0001-\u001F\u007F-\u009F\u00AD\u0600-\u0605\u061C\u06DD\u070F\u0890-\u0891\u08E2\u180E\u200B-\u200F\u2028-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB\U000110BD\U000110CD\U00013430-\U0001343F\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A\U000E0001\U000E0020-\U000E007F]$cc$
+     OR p_name ~ $edge$(^[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]|[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]$)$edge$
   ) THEN
     RAISE EXCEPTION 'set_site_identity: invalid Site name' USING ERRCODE = '23514';
   END IF;

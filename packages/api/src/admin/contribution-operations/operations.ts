@@ -35,11 +35,16 @@ import { mailClient, repairMailGift } from "../../email/gateway";
 import { readGiftReceiptAttempt } from "../../giving/receipt-attempt";
 import {
   receiptRecipientDonorId,
+  receiptTimestampKey,
   sendUpdatedReceiptSnapshotEmail,
 } from "../../giving/receipts";
 import { ApiHttpError } from "../../shared/http-errors";
 import { asString, isRecord } from "../../shared/json-coerce";
-import { isCountedIntake, loadGiftHolds } from "../../shared/line-based-gifts";
+import {
+  isCountedIntake,
+  loadGiftHolds,
+  loadLineBasedGiftLines,
+} from "../../shared/line-based-gifts";
 import { tenantMemberProfileIds } from "../../shared/tenant-members";
 import {
   deriveEffectiveContribution,
@@ -122,6 +127,7 @@ function normalizeDonation(row: JsonRecord) {
     stripePaymentIntentId: asString(row.stripe_payment_intent_id),
     stripeChargeId: asString(row.stripe_charge_id),
     stripeRefundIds: asStringArray(row.stripe_refund_ids),
+    providerAccountRef: asString(row.provider_account_ref),
     livemode: typeof row.livemode === "boolean" ? row.livemode : null,
     giftDate:
       asString(row.gift_date) ??
@@ -152,11 +158,11 @@ export function isActionBlockedOnPostedLineBasedGift(
   );
 }
 
-async function hasPostedGiftRecord(input: {
+export async function findPostedGiftId(input: {
   supabaseAdmin: SupabaseAdmin;
   tenantId: string;
   contributionId: string;
-}): Promise<boolean> {
+}): Promise<string | null> {
   const { data, error } = await input.supabaseAdmin
     .from("posted_gifts")
     .select("id")
@@ -165,7 +171,11 @@ async function hasPostedGiftRecord(input: {
     .maybeSingle();
 
   assertNoError(error, "Failed to verify posted gift status.");
-  return isRecord(data) && Boolean(asString(data.id));
+  if (data === null || (Array.isArray(data) && data.length === 0)) return null;
+  const id = isRecord(data) ? asString(data.id) : null;
+  if (!id)
+    throw new ApiHttpError(500, "Could not confirm the posted gift identity.");
+  return id;
 }
 
 export async function assertNotPostedLineBasedGift(input: {
@@ -203,7 +213,7 @@ export async function assertNotPostedLineBasedGift(input: {
     throw new ApiHttpError(409, POSTED_GIFT_MUTATION_UNAVAILABLE_REASON);
   }
 
-  if (await hasPostedGiftRecord(input)) {
+  if (await findPostedGiftId(input)) {
     throw new ApiHttpError(409, POSTED_GIFT_MUTATION_UNAVAILABLE_REASON);
   }
 
@@ -283,7 +293,7 @@ export async function loadDesignationSetData(input: {
   const allocationsResult = input.stagedGiftId
     ? await input.supabaseAdmin
         .from("staged_gift_allocations")
-        .select("id, amount, fund_id, missionary_id, memo")
+        .select("id, line_number, amount, fund_id, missionary_id, memo")
         .eq("tenant_id", input.tenantId)
         .eq("staged_gift_id", input.stagedGiftId)
         .order("created_at", { ascending: true })
@@ -294,6 +304,7 @@ export async function loadDesignationSetData(input: {
   const allocations = ((allocationsResult.data ?? []) as JsonRecord[]).map(
     (row) => ({
       id: asString(row.id) ?? "",
+      line_number: typeof row.line_number === "number" ? row.line_number : null,
       amount: asNumber(row.amount),
       fund_id: asString(row.fund_id),
       missionary_id: asString(row.missionary_id),
@@ -432,7 +443,7 @@ async function loadContributionOperationDetail(input: {
   const donationResult = await input.supabaseAdmin
     .from("donations")
     .select(
-      "id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, donation_type, payment_method, is_recurring, recurring_interval, notes, stripe_payment_intent_id, gift_date, campaign_id, pledge_id, processed_at, completed_at, failed_at, error_code, error_message, stripe_charge_id, stripe_refund_ids, refunded_at, refund_amount, source, created_at, updated_at, intake_format, livemode",
+      "id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, donation_type, payment_method, is_recurring, recurring_interval, notes, stripe_payment_intent_id, gift_date, campaign_id, pledge_id, processed_at, completed_at, failed_at, error_code, error_message, stripe_charge_id, stripe_refund_ids, refunded_at, refund_amount, source, created_at, updated_at, intake_format, provider_account_ref, livemode",
     )
     .eq("tenant_id", input.tenantId)
     .eq("id", input.contributionId)
@@ -451,20 +462,6 @@ async function loadContributionOperationDetail(input: {
 
   const donation = normalizeDonation(donationResult.data);
   const adjustments = await loadContributionAdjustments(input);
-  const effectivePreview = deriveEffectiveContribution({
-    original: {
-      amountCents: donation.amount,
-      fundId: donation.fundId,
-      missionaryId: donation.missionaryId,
-      paymentStatus: donation.status ?? "pending",
-    },
-    adjustments,
-  });
-  const effectiveReferences = collectEffectiveReferenceIds({
-    effective: effectivePreview.effective,
-    effectiveDesignationLines: effectivePreview.effectiveDesignationLines,
-  });
-
   const [
     donorRow,
     stagedGiftResult,
@@ -650,7 +647,29 @@ async function loadContributionOperationDetail(input: {
   const isLineBasedGift = donation.intakeFormat === "line_based";
   const isPostedLineBasedGift =
     isLineBasedGift &&
-    (stagedGift?.status === "posted" || (await hasPostedGiftRecord(input)));
+    (stagedGift?.status === "posted" || Boolean(await findPostedGiftId(input)));
+  const postedLines = isPostedLineBasedGift
+    ? ((
+        await loadLineBasedGiftLines(input.supabaseAdmin, input.tenantId, [
+          input.contributionId,
+        ])
+      ).get(input.contributionId) ?? [])
+    : undefined;
+  const effectivePreview = deriveEffectiveContribution({
+    original: {
+      amountCents: donation.amount,
+      fundId: donation.fundId,
+      missionaryId: donation.missionaryId,
+      paymentStatus: donation.status ?? "pending",
+    },
+    adjustments,
+    postedLines,
+  });
+  const effectiveReferences = collectEffectiveReferenceIds({
+    effective: effectivePreview.effective,
+    effectiveDesignationLines: effectivePreview.effectiveDesignationLines,
+  });
+
   const lineBasedRefundApprovalBlock =
     isLineBasedGift && !isPostedLineBasedGift
       ? await loadLineBasedRefundApprovalBlock({
@@ -795,6 +814,7 @@ async function loadContributionOperationDetail(input: {
   };
 
   return buildContributionDetail({
+    postedLines,
     donation,
     donor: donorRow
       ? {
@@ -1664,7 +1684,9 @@ export function currentLegacyReceiptAdjustment(detail: ContributionDetail) {
   return (
     applied.sort(
       (a, b) =>
-        b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id),
+        receiptTimestampKey(b.createdAt).localeCompare(
+          receiptTimestampKey(a.createdAt),
+        ) || b.id.localeCompare(a.id),
     )[0] ?? null
   );
 }
@@ -1787,18 +1809,23 @@ export async function deliverCurrentLegacyReceipt(input: {
     ...input,
     kind: "email",
   });
-  if (
+  const reviewedCurrent =
     latest?.purpose === "updated_receipt" &&
-    currentSnapshot &&
-    currentSnapshot.id === latest.source_id &&
-    input.resendOf
-  ) {
+    latest.source_id === currentSnapshot?.id;
+  if (currentSnapshot && (!reviewedCurrent || input.resendOf)) {
+    if (!currentSnapshot.content)
+      throw new ApiHttpError(
+        409,
+        "The stored correction receipt is unavailable.",
+      );
     const sent = await sendUpdatedReceiptSnapshotEmail({
       ...input,
       snapshotId: currentSnapshot.id,
-      content: snapshotContent,
+      content: currentSnapshot.content,
+      resumeReservation: !reviewedCurrent,
+      resendOf: reviewedCurrent ? input.resendOf : undefined,
       existingSubmissionKey:
-        latest.resend_of === input.resendOf
+        reviewedCurrent && latest && latest.resend_of === input.resendOf
           ? latest.idempotency_key
           : undefined,
       beforeSend: () =>

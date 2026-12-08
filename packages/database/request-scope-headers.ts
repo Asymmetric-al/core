@@ -44,6 +44,12 @@ export function markRouteRefusal<Answer extends Response>(
   return answer;
 }
 
+const retiredScopeResponses = new WeakSet<Response>();
+
+export function isRetiredScopeResponse(answer: Response): boolean {
+  return retiredScopeResponses.has(answer);
+}
+
 /**
  * The answer to a request from a document whose scope is retired, made in
  * the browser and never sent: the 401 marked `x-asym-scope-refused` that the
@@ -54,7 +60,7 @@ export function markRouteRefusal<Answer extends Response>(
  * organization (JR1).
  */
 export function retiredScopeResponse(body: unknown): Response {
-  return new Response(JSON.stringify(body), {
+  const answer = new Response(JSON.stringify(body), {
     status: 401,
     statusText: "Unauthorized",
     headers: {
@@ -62,6 +68,8 @@ export function retiredScopeResponse(body: unknown): Response {
       [SCOPE_REFUSED_HEADER]: RETIRED_SCOPE_REASON,
     },
   });
+  retiredScopeResponses.add(answer);
+  return answer;
 }
 
 /** What a request acts under: a tenant and one membership row in it. */

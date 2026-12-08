@@ -404,6 +404,8 @@ describe("Stripe Connect helper (W8-R2, R38: Accounts v2)", () => {
   });
 
   it("uses the explicitly configured development and local admin origins", () => {
+    vi.stubEnv("VERCEL_ENV", undefined);
+    vi.stubEnv("VERCEL_TARGET_ENV", undefined);
     for (const origin of [
       "https://development-admin.asymmetric.al",
       "http://localhost:3030",

@@ -50,6 +50,7 @@
     "./mission-control/types": "./mission-control/types.ts",
     "./view-transitions": "./view-transitions/index.ts",
     "./cms/public-media": "./cms/public-media.ts",
+    "./cms/release-image": "./cms/release-image.ts",
     "./cms/public-page": "./cms/public-page.ts",
     "./cms/public-page-renderer": "./cms/public-page-renderer.tsx"
   },

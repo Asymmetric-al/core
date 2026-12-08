@@ -552,14 +552,21 @@ describe("the public page draws the release through the block registry", () => {
     expect(html).not.toContain("<iframe");
   });
 
-  it("keeps stored markup as text and draws no image", async () => {
+  it("keeps stored markup as text and draws the two published image variants", async () => {
     const html = await markup();
     expect(html).toContain(
       "&lt;b&gt;Bold claim&lt;/b&gt;&lt;script&gt;window.__releaseMarkup = 1&lt;/script&gt;",
     );
     expect(html).not.toContain("<b>");
     expect(html).not.toContain("<script");
-    expect(html).not.toContain("<img");
+    expect(html.match(/<img\b/g)).toHaveLength(2);
+    expect(html).toContain(
+      'src="/api/media/00000000-0000-4000-8000-0000000000f1?variant=w1600"',
+    );
+    expect(html).toContain(
+      'src="/api/media/00000000-0000-4000-8000-0000000000f1?variant=w960"',
+    );
+    expect(html).not.toContain("/_next/image");
   });
 
   it("writes every link as the address the parse step judged", async () => {
