@@ -619,3 +619,126 @@ describe("reviewed staff session claim reader", () => {
     }
   });
 });
+
+describe("evaluateTenantRlsCatalog: unqualified calls in policy-reached functions (#2864 item 1)", () => {
+  it("resolves unqualified calls through the function's configured search_path and catches hidden super_admin or staff_read branches", () => {
+    const via = policy(
+      "donors",
+      `(${T} AND ( SELECT public.can_read_sp() AS can_read_sp))`,
+    );
+    const outer = {
+      function: "public.can_read_sp()",
+      search_path: "private, pg_catalog",
+      body: "SELECT hidden_role_test()",
+    };
+    const inner = {
+      function: "private.hidden_role_test()",
+      search_path: '""',
+      body: "SELECT EXISTS (SELECT 1 FROM public.profiles p WHERE p.user_id = auth.uid() AND p.role = 'super_admin')",
+    };
+    expect(
+      codes(
+        run([], {
+          every: [everyRow(via, "public", [outer.function])],
+          functions: [outer, inner],
+        }),
+      ),
+    ).toEqual(["POLICY_SUPER_ADMIN_BRANCH donors"]);
+
+    const writePol = policy("donors", null, {
+      policy: "donors sp write",
+      cmd: "INSERT",
+      check: `(${T} AND ( SELECT public.write_sp() AS write_sp))`,
+    });
+    const writeOuter = {
+      function: "public.write_sp()",
+      search_path: "authz",
+      body: "SELECT staff_read()",
+    };
+    const staffFn = {
+      function: "authz.staff_read()",
+      search_path: '""',
+      body: "SELECT authz.assignment_is('staff'::authz.membership_role)",
+    };
+    expect(
+      codes(
+        run([], {
+          every: [everyRow(writePol, "public", [writeOuter.function])],
+          functions: [writeOuter, staffFn],
+        }),
+      ),
+    ).toEqual(["STAFF_READ_HELPER_IN_WRITE donors"]);
+  });
+
+  it("refuses a policy-reached function with an unqualified call it cannot resolve, while allowing empty search_path and pg_catalog builtins", () => {
+    const via = policy(
+      "donors",
+      `(${T} AND ( SELECT public.unset_wrapper() AS unset_wrapper))`,
+    );
+    const unsetFn = {
+      function: "public.unset_wrapper()",
+      search_path: null,
+      body: "SELECT unresolvable_helper()",
+    };
+    expect(
+      codes(
+        run([], {
+          every: [everyRow(via, "public", [unsetFn.function])],
+          functions: [unsetFn],
+        }),
+      ),
+    ).toEqual(["POLICY_FUNCTION_UNRESOLVED_CALL donors"]);
+
+    const dynamicSpFn = {
+      function: "public.user_sp_wrapper()",
+      search_path: '"$user", private',
+      body: "SELECT hidden_role_test()",
+    };
+    expect(
+      codes(
+        run([], {
+          every: [everyRow(via, "public", [dynamicSpFn.function])],
+          functions: [dynamicSpFn],
+        }),
+      ),
+    ).toEqual(["POLICY_FUNCTION_UNRESOLVED_CALL donors"]);
+
+    const missingInSpFn = {
+      function: "public.missing_target()",
+      search_path: "private",
+      body: "SELECT never_loaded_helper()",
+    };
+    expect(
+      codes(
+        run([], {
+          every: [everyRow(via, "public", [missingInSpFn.function])],
+          functions: [missingInSpFn],
+        }),
+      ),
+    ).toEqual(["POLICY_FUNCTION_UNRESOLVED_CALL donors"]);
+
+    const emptySpFn = {
+      function: "authz.empty_sp_ok()",
+      search_path: '""',
+      body: "SELECT COALESCE(NULLIF(current_setting('request.jwt.claim.sub', true), ''), '') <> ''",
+    };
+    expect(
+      run([], {
+        every: [everyRow(via, "public", [emptySpFn.function])],
+        functions: [emptySpFn],
+      }).failures,
+    ).toEqual([]);
+
+    const authUidFn = {
+      function: "auth.uid()",
+      search_path: null,
+      body: "SELECT COALESCE(NULLIF(current_setting('request.jwt.claim.sub', true), ''), (NULLIF(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub'))::uuid",
+    };
+    expect(
+      run([], {
+        every: [everyRow(via, "public", [authUidFn.function])],
+        functions: [authUidFn],
+      }).failures,
+    ).toEqual([]);
+  });
+});
