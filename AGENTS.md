@@ -83,6 +83,7 @@ Read the rulebooks for the work in scope; a small edit does not require loading 
 | Backend, auth, Supabase, data        | `docs/ai/rules/backend.md`                              |
 | API routes or business data access   | `docs/guides/architecture/data-access-boundary.md`      |
 | Tests, Playwright, a11y, performance | `docs/ai/rules/testing.md`                              |
+| Behavior oracles, executable laws    | `docs/ai/rules/oracles.md`                              |
 | OpenSpec changes                     | `docs/ai/rules/openspec.md`                             |
 | TypeScript configuration             | `docs/ai/rules/typescript-future-proofing.md`           |
 | Skill selection or maintenance       | `docs/ai/rules/agent-skill-routing.md`                  |

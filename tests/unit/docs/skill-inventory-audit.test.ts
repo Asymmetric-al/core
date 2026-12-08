@@ -1064,6 +1064,7 @@ const expectedNames = [
   "next-partial-prefetching-adoption",
   "next-partial-prefetching-optimizer",
   "openspec",
+  "oracles",
   "accessibility-engineering",
   "anti-ai-slop-writing",
   "brand-guidelines",
