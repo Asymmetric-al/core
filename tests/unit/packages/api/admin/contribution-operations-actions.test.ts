@@ -2016,13 +2016,12 @@ describe("contribution operations action executor", () => {
     });
 
     expect(createCorrectionRequest).toHaveBeenCalledTimes(1);
-    const created = createCorrectionRequest.mock.calls[0]![0] as {
-      payload: Record<string, unknown>;
-      receiptDeliveryProposal?: unknown;
-    };
-    expect(created.payload).toEqual({ amount: 1500 });
-    expect("receiptDelivery" in created.payload).toBe(false);
-    expect(created.receiptDeliveryProposal ?? null).toBeNull();
+    expect(createCorrectionRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        payload: { amount: 1500 },
+        receiptDeliveryProposal: null,
+      }),
+    );
   });
 
   it("keeps stronger approval categories gated in the executor even when suppressed (#261)", async () => {

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "@asym/api/admin/contribution-operations/catalog";
 import { QueryProvider } from "@asym/database/providers";
 import * as localeFormat from "@asym/lib/hooks/use-locale-format";
 import {
@@ -859,7 +860,7 @@ describe("ContributionDetailSheet pending action focus", () => {
     },
   );
 
-  it("shows the retired corrected-receipt boundary and read-only delivery on a legacy corrected gift without snapshot PDF download", async () => {
+  it("shows the retired corrected-receipt boundary and disables resend on a legacy corrected gift without snapshot PDF download", () => {
     const send = vi.fn();
     const contribution = {
       ...boneyardContributionsFixture[0]!,
@@ -879,7 +880,7 @@ describe("ContributionDetailSheet pending action focus", () => {
     );
     expect(
       view.getByText(
-        "The corrected receipt is issued with the posted correction",
+        "No corrected receipt is issued for legacy corrections; corrected receipts are issued only with posted corrections",
       ),
     ).toBeTruthy();
     expect(
@@ -888,13 +889,69 @@ describe("ContributionDetailSheet pending action focus", () => {
     expect(
       view.queryByRole("button", { name: /download updated receipt pdf/i }),
     ).toBeNull();
-    fireEvent.click(view.getByRole("button", { name: "Resend receipt" }));
-    fireEvent.click(
-      within(await view.findByRole("alertdialog")).getByRole("button", {
-        name: "Resend receipt",
-      }),
+    const resendButton = view.getByRole("button", { name: "Resend receipt" });
+    expect(resendButton).toHaveProperty("disabled", true);
+    fireEvent.click(resendButton);
+    expect(view.queryByRole("alertdialog")).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("disables resend for a completed legacy gift with an applied correction and ordinary sent receipt while keeping resend enabled for uncorrected gifts", async () => {
+    const correctedSend = vi.fn();
+    const contribution = {
+      ...boneyardContributionsFixture[0]!,
+      stagedGiftId: "staged-sent-legacy",
+      receiptSent: true,
+    };
+    const correctedView = render(
+      <ContributionDetailSheet
+        contribution={contribution}
+        onClose={vi.fn()}
+        actionAvailability={[receiptEntry]}
+        onSendReceipt={correctedSend}
+        hasLegacyCorrectionReceipt
+        receiptAttempt={{ id: "sent-1", status: "sent" }}
+      />,
     );
-    expect(send).toHaveBeenCalledWith("staged", contribution.id, "earlier");
+    expect(
+      correctedView.getByText(CORRECTED_RECEIPT_BOUNDARY_MESSAGE),
+    ).toBeTruthy();
+    const disabledResend = correctedView.getByRole("button", {
+      name: "Resend receipt",
+    });
+    expect(disabledResend).toHaveProperty("disabled", true);
+    fireEvent.click(disabledResend);
+    expect(correctedView.queryByRole("alertdialog")).toBeNull();
+    expect(correctedSend).not.toHaveBeenCalled();
+    correctedView.unmount();
+
+    const uncorrectedSend = vi.fn();
+    const uncorrectedView = render(
+      <ContributionDetailSheet
+        contribution={contribution}
+        onClose={vi.fn()}
+        actionAvailability={[receiptEntry]}
+        onSendReceipt={uncorrectedSend}
+        hasLegacyCorrectionReceipt={false}
+        receiptAttempt={{ id: "sent-1", status: "sent" }}
+      />,
+    );
+    const enabledResend = uncorrectedView.getByRole("button", {
+      name: "Resend receipt",
+    });
+    expect(enabledResend).toHaveProperty("disabled", false);
+    fireEvent.click(enabledResend);
+    fireEvent.click(
+      within(await uncorrectedView.findByRole("alertdialog")).getByRole(
+        "button",
+        { name: "Resend receipt" },
+      ),
+    );
+    expect(uncorrectedSend).toHaveBeenCalledWith(
+      "staged-sent-legacy",
+      contribution.id,
+      "sent-1",
+    );
   });
   it("shows why a re-completed gift with an outstanding corrected receipt is waiting for its current file", () => {
     const contribution = {

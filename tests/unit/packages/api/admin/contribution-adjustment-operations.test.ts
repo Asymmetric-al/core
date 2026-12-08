@@ -18,7 +18,10 @@ vi.mock("@asym/lib/audit/logger", () => ({
   logSystemAuditEvent: vi.fn().mockResolvedValue(undefined),
 }));
 
-import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
+import {
+  CORRECTED_RECEIPT_BOUNDARY_MESSAGE,
+  isStaleContributionErrorMessage,
+} from "../../../../../packages/api/src/admin/contribution-operations/catalog";
 import { applyContributionCorrection } from "../../../../../packages/api/src/admin/contribution-operations/operations";
 import { mailRpc } from "../email/mail-gateway-emulation";
 
@@ -947,23 +950,32 @@ describe("applyContributionCorrection", () => {
             error: { code: "40001", message: "receipt_decision_changed" },
           };
         }) as never);
-      await expect(
-        applyContributionCorrection({
-          ...input,
-          payload: {
-            amount: 20000,
-            receiptDelivery: {
-              choice: "email",
-            },
+      const error = await applyContributionCorrection({
+        ...input,
+        payload: {
+          amount: 20000,
+          receiptDelivery: {
+            choice: "email",
           },
-          actorCapabilities: ["contributions.manage_receipts"],
-          correctionRequestApproval: {
-            requestId: "approval-id",
-            deciderProfileId: "profile-1",
-            decisionReason: null,
-          },
-        }),
-      ).rejects.toMatchObject({ status: 409 });
+        },
+        actorCapabilities: ["contributions.manage_receipts"],
+        correctionRequestApproval: {
+          requestId: "approval-id",
+          deciderProfileId: "profile-1",
+          decisionReason: null,
+        },
+      }).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(Error);
+      if (!(error instanceof Error)) {
+        throw new Error("Expected receipt_decision_changed rejection");
+      }
+      expect(error).toMatchObject({
+        status: 409,
+        message:
+          "This gift's receipt changed since you loaded it. Reload the gift and review it again.",
+      });
+      expect(error.message).not.toMatch(/receipt choice/i);
+      expect(isStaleContributionErrorMessage(error.message)).toBe(true);
       expect(rpc).toHaveBeenCalledWith(
         "apply_contribution_adjustment_locked",
         expect.anything(),

@@ -29,8 +29,17 @@ vi.mock("../../../../packages/api/src/email/crypto", () => ({
   decryptResendApiKey: decryptResendApiKeyMock,
 }));
 
+import {
+  defaultMailDependencies,
+  deliverMail,
+  mailClient,
+  requestDigest,
+} from "../../../../packages/api/src/email/gateway";
 import { mailRpc } from "./email/mail-gateway-emulation";
-import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
+import {
+  rebuildStagedGiftReceipt,
+  sendStagedGiftReceipt,
+} from "../../../../packages/api/src/giving/receipts";
 
 const gift = {
   id: "staged-gift-1",
@@ -494,6 +503,120 @@ describe("sendStagedGiftReceipt consent gate", () => {
         stagedGiftId: gift.id,
       }),
     ).rejects.toMatchObject({ code: "corrected_receipt_file_unavailable" });
+    expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses a pending plain-text legacy receipt reservation after an amount correction on sweep take-up and sendStagedGiftReceipt", async () => {
+    const legacyGift = { ...gift, amount: 25_000 };
+    loadStagedGiftByIdMock.mockResolvedValue(legacyGift);
+    readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
+    sendEmailMock.mockResolvedValue({
+      success: true,
+      messageId: "wrong-old-amount",
+      correlationId: "corr-wrong",
+      recipientCount: 1,
+    });
+    const adjustments: Record<string, unknown>[] = [];
+    const admin = buildAdmin({ adjustments });
+
+    const beforeCorrection = await rebuildStagedGiftReceipt({
+      supabaseAdmin: admin.client,
+      tenantId: legacyGift.tenantId,
+      stagedGiftId: legacyGift.id,
+    });
+    expect(beforeCorrection.withheld).toBeNull();
+    const pendingSubmission = beforeCorrection.submission!;
+    const requestedAt = "2026-05-01T00:00:00.000Z";
+    const sender = {
+      apiKey: "re_decrypted",
+      fromEmail: connectedSettings.default_from_email,
+      fromName: connectedSettings.default_from_name,
+      replyToEmail: connectedSettings.reply_to_email,
+    };
+    const originalContent = pendingSubmission.content(
+      new Date(requestedAt),
+      requestedAt,
+    );
+    expect(originalContent.text).toContain("$250.00");
+
+    admin.logs.push({
+      id: "mail-pending-legacy",
+      tenant_id: legacyGift.tenantId,
+      purpose: "receipt",
+      source_kind: "staged_gift",
+      source_id: legacyGift.id,
+      staged_gift_id: legacyGift.id,
+      recipient_kind: "donor",
+      recipient_id: cleanDonor.id,
+      status: "pending",
+      idempotency_key: pendingSubmission.submissionKey,
+      resend_of: null,
+      requested_at: requestedAt,
+      request_digest: requestDigest(pendingSubmission, sender, originalContent),
+      metadata: {
+        donationId: legacyGift.donationId,
+        source: "donation_receipt",
+        stagedGiftId: legacyGift.id,
+      },
+      retry_count: 0,
+      created_at: requestedAt,
+    });
+
+    adjustments.push({
+      status: "applied",
+      effective_values: { amountCents: 20_000 },
+      created_at: "2026-05-01T00:01:00.000Z",
+    });
+
+    const rebuiltAfter = await rebuildStagedGiftReceipt({
+      supabaseAdmin: admin.client,
+      tenantId: legacyGift.tenantId,
+      stagedGiftId: legacyGift.id,
+    });
+    expect(rebuiltAfter.withheld).toBeNull();
+
+    for (const activeStatus of ["pending", "submitting"] as const) {
+      admin.logs[0]!.status = activeStatus;
+      await expect(
+        deliverMail(
+          mailClient(admin.client),
+          {
+            ...rebuiltAfter.submission!,
+            submissionKey: pendingSubmission.submissionKey,
+            followUp: false,
+            takeUp: true,
+            resendOf: null,
+          },
+          defaultMailDependencies(admin.client),
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        code: "corrected_receipt_file_unavailable",
+      });
+
+      await expect(
+        sendStagedGiftReceipt({
+          supabaseAdmin: admin.client,
+          tenantId: legacyGift.tenantId,
+          stagedGiftId: legacyGift.id,
+        }),
+      ).rejects.toMatchObject({
+        status: 409,
+        code: "corrected_receipt_file_unavailable",
+      });
+    }
+    expect(sendEmailMock).not.toHaveBeenCalled();
+
+    admin.logs[0]!.status = "sent";
+    const replayed = await sendStagedGiftReceipt({
+      supabaseAdmin: admin.client,
+      tenantId: legacyGift.tenantId,
+      stagedGiftId: legacyGift.id,
+    });
+    expect(replayed).toEqual({
+      sendLogId: "mail-pending-legacy",
+      status: "already_sent",
+    });
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
 });

@@ -30,6 +30,7 @@ import {
   mailClient,
 } from "../../../../packages/api/src/email/gateway";
 import { prepareStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
+import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "../../../../packages/api/src/admin/contribution-operations/catalog";
 import { applyContributionCorrection } from "../../../../packages/api/src/admin/contribution-operations/operations";
 import * as mailProvider from "@asym/email";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
@@ -411,8 +412,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(replayed.idempotentReplay).toBe(true);
           expect(replayed.receiptOutcome).toMatchObject({
             status: "not_required",
-            reason:
-              "The corrected receipt is issued with the posted correction",
+            reason: CORRECTED_RECEIPT_BOUNDARY_MESSAGE,
             snapshotId: null,
             affectedFields: ["amount"],
             requested: null,
