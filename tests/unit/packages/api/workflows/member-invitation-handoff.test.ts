@@ -5,6 +5,7 @@ import {
   AuthMailStoreUnavailableError,
   handOffMemberInvitation,
   mintDispatchedInvitation,
+  recordInvitationFailure,
 } from "../../../../../packages/api/src/identity/auth-mail-store";
 import { MEMBER_INVITATION_EVENT } from "../../../../../packages/api/src/workflows/events";
 import * as ledger from "../../../../../packages/api/src/workflows/ledger";
@@ -150,3 +151,181 @@ it("throws AuthMailStoreUnavailableError when rereading after a 42501 mint refus
     AuthMailStoreUnavailableError,
   );
 });
+
+it("recovers and mints when a live unminted invitation remaps A -> B -> A between 42501 mint and reread", async () => {
+  const ref = {
+    id: randomUUID(),
+    tenantId: randomUUID(),
+    invitationId: randomUUID(),
+  };
+  const inviter = randomUUID();
+  const mintedPayload = {
+    outcome: "minted" as const,
+    tenant_id: ref.tenantId,
+    invitation_id: ref.invitationId,
+    submission_id: ref.id,
+    email: "invited@example.test",
+    host: "staff.asymmetric.al",
+    surface: "staff" as const,
+    inviter_user_id: inviter,
+    selector: "s".repeat(32),
+    verifier: "v".repeat(43),
+    expires_at: "2030-01-01T00:00:00Z",
+  };
+  let mintCalls = 0;
+  const rpc = vi.fn(async (fn: string) => {
+    if (fn === "mint_member_invitation") {
+      mintCalls += 1;
+      if (mintCalls === 1)
+        return {
+          data: null,
+          error: { code: "42501", message: "permission denied" },
+        };
+      return { data: mintedPayload, error: null };
+    }
+    if (fn === "read_member_invitation_dispatch")
+      return {
+        data: {
+          status: "dispatched",
+          dispatch_attempts: 1,
+          last_error_code: null,
+          inviter_user_id: inviter,
+          host_remapped: false,
+        },
+        error: null,
+      };
+    return { data: null, error: { message: `unexpected ${fn}` } };
+  });
+  admin.mockReturnValue({ client: { rpc }, error: null });
+  expect(await mintDispatchedInvitation(ref, 1)).toEqual(mintedPayload);
+  expect(mintCalls).toBe(2);
+});
+
+it("returns host_remapped when a flapping host remaps A -> B -> A -> B across the retry", async () => {
+  const ref = {
+    id: randomUUID(),
+    tenantId: randomUUID(),
+    invitationId: randomUUID(),
+  };
+  const inviter = randomUUID();
+  let readCalls = 0;
+  const rpc = vi.fn(async (fn: string) => {
+    if (fn === "mint_member_invitation")
+      return {
+        data: null,
+        error: { code: "42501", message: "permission denied" },
+      };
+    if (fn === "read_member_invitation_dispatch") {
+      readCalls += 1;
+      return {
+        data: {
+          status: "dispatched",
+          dispatch_attempts: 1,
+          last_error_code: null,
+          inviter_user_id: inviter,
+          host_remapped: readCalls >= 2,
+        },
+        error: null,
+      };
+    }
+    return { data: null, error: { message: `unexpected ${fn}` } };
+  });
+  admin.mockReturnValue({ client: { rpc }, error: null });
+  expect(await mintDispatchedInvitation(ref, 1)).toEqual({
+    outcome: "host_remapped",
+  });
+  expect(readCalls).toBe(2);
+});
+
+it.each(["pending", "dispatched", "failed"] as const)(
+  "records invitation failure on %s dispatch rows without overwriting terminal or already-recorded rows",
+  async (status) => {
+    const ref = {
+      id: randomUUID(),
+      tenantId: randomUUID(),
+      invitationId: randomUUID(),
+    };
+    type DispatchRow = {
+      id: string;
+      tenant_id: string;
+      subject_id: string;
+      subject_type: string;
+      product_area: string;
+      workflow_name: string;
+      status: string;
+      last_error_code: string | null;
+    };
+    const rows: DispatchRow[] = [
+      {
+        id: ref.id,
+        tenant_id: ref.tenantId,
+        subject_id: ref.invitationId,
+        subject_type: "membership_invitation",
+        product_area: "identity",
+        workflow_name: MEMBER_INVITATION_EVENT,
+        status,
+        last_error_code: null,
+      },
+      {
+        id: ref.id,
+        tenant_id: ref.tenantId,
+        subject_id: ref.invitationId,
+        subject_type: "membership_invitation",
+        product_area: "identity",
+        workflow_name: MEMBER_INVITATION_EVENT,
+        status: "dead_letter",
+        last_error_code: null,
+      },
+      {
+        id: ref.id,
+        tenant_id: ref.tenantId,
+        subject_id: ref.invitationId,
+        subject_type: "membership_invitation",
+        product_area: "identity",
+        workflow_name: MEMBER_INVITATION_EVENT,
+        status,
+        last_error_code: "invitation_sender_unready",
+      },
+    ];
+    const client = {
+      from: (table: string) => {
+        expect(table).toBe("workflow_dispatch_requests");
+        return {
+          update: (patch: Partial<DispatchRow>) => {
+            const filters: Array<(row: DispatchRow) => boolean> = [];
+            const query = {
+              eq: (col: keyof DispatchRow, value: unknown) => {
+                filters.push((row) => row[col] === value);
+                return query;
+              },
+              in: (col: keyof DispatchRow, values: readonly unknown[]) => {
+                filters.push((row) => values.includes(row[col]));
+                return query;
+              },
+              is: (col: keyof DispatchRow, value: unknown) => {
+                filters.push((row) => row[col] === value);
+                return query;
+              },
+              then: (
+                resolve: (value: { error: null }) => unknown,
+                reject?: (reason: unknown) => unknown,
+              ) => {
+                for (const row of rows) {
+                  if (filters.every((keep) => keep(row)))
+                    Object.assign(row, patch);
+                }
+                return Promise.resolve({ error: null }).then(resolve, reject);
+              },
+            };
+            return query;
+          },
+        };
+      },
+    };
+    admin.mockReturnValue({ client, error: null });
+    await recordInvitationFailure(ref, "invitation_reissue_required");
+    expect(rows[0]!.last_error_code).toBe("invitation_reissue_required");
+    expect(rows[1]!.last_error_code).toBeNull();
+    expect(rows[2]!.last_error_code).toBe("invitation_sender_unready");
+  },
+);

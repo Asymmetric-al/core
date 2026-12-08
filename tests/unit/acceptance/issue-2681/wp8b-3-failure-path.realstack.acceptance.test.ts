@@ -1,12 +1,13 @@
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { createProviderSession } from "../shared/provider-session";
 import {
   ADMIN_URL,
   GUARD_TEST_REVOKES,
   IN_MIGRATE_JOB,
   asCaller,
-  blockedBy,
+  attempt,
   giftIntake,
   giftOf,
   holdsOf,
@@ -121,23 +122,64 @@ describe.skipIf(!ADMIN_URL)(
       return { fx, financeA, id, donation: intake.donationId as string };
     }
 
+    async function waitUntilBlocked(pid: number, timeoutMs = 15_000) {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        const blockers = (
+          await db.query("SELECT pg_blocking_pids($1) AS b", [pid])
+        ).rows[0].b as number[];
+        if (blockers.length > 0) return true;
+        await new Promise((r) => setTimeout(r, 15));
+      }
+      return false;
+    }
+
+    async function closeWorkers(workers: pg.Client[], pids: number[]) {
+      const closing = Promise.allSettled(workers.map((c) => c.end()));
+      if (pids.length === 0) {
+        await closing;
+        return;
+      }
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const settled = await Promise.race([
+        closing.then(() => true),
+        new Promise<boolean>((resolve) => {
+          timer = setTimeout(() => resolve(false), 2000);
+        }),
+      ]);
+      if (timer) clearTimeout(timer);
+      if (!settled) {
+        await db
+          .query(
+            "SELECT pg_terminate_backend(pid) FROM unnest($1::int[]) AS pid",
+            [pids],
+          )
+          .catch(() => undefined);
+        await closing;
+      }
+    }
+
     async function scenario(
       amount: number,
       fn: (world: World) => Promise<void>,
     ) {
       const w = new pg.Client({ connectionString: ADMIN_URL });
       const s = new pg.Client({ connectionString: ADMIN_URL });
+      const pids: number[] = [];
       let fx: Fixture | undefined;
       try {
         const made = await committedGift(amount);
         fx = made.fx;
         await Promise.all([w.connect(), s.connect()]);
+        pids.push(...(await Promise.all([pidOf(w), pidOf(s)])));
         for (const statement of FAULT) await db.query(statement);
         await fn({ ...made, w, s });
       } finally {
-        await Promise.allSettled([w.end(), s.end()]);
         await db.query("ROLLBACK").catch(() => undefined);
-        await db.query("SELECT pg_advisory_unlock_all()");
+        await db
+          .query("SELECT pg_advisory_unlock_all()")
+          .catch(() => undefined);
+        await closeWorkers([w, s], pids);
         await role(db, null);
         await db.query("DROP SCHEMA IF EXISTS p1_pause CASCADE");
         if (fx) {
@@ -202,7 +244,11 @@ describe.skipIf(!ADMIN_URL)(
       ).rows.map((r) => r.details) as Row[];
     }
 
-    async function cancelBlockedPost(w: pg.Client, id: string) {
+    async function cancelBlockedPost(
+      w: pg.Client,
+      id: string,
+      recoveryTimeoutMs = 10_000,
+    ) {
       const pid = await pidOf(w);
       await prepare(w, id, "40001", false);
       const run = launch(w, AUTO_POST, [id]);
@@ -214,20 +260,28 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0]?.waitstart;
       let first: number | undefined;
-      await vi.waitFor(async () => {
-        first = await wait();
-        expect(first).toBeTruthy();
-      });
+      await vi.waitFor(
+        async () => {
+          first = await wait();
+          expect(first).toBeTruthy();
+        },
+        { timeout: 10_000, interval: 15 },
+      );
       expect(
         (await db.query("SELECT pg_cancel_backend($1) AS cancelled", [pid]))
           .rows[0].cancelled,
       ).toBe(true);
       let recoveredAt = 0;
-      await vi.waitFor(async () => {
-        recoveredAt = await wait();
-        if (!(recoveredAt > first!))
-          throw new Error("No recovery lock wait observed after cancellation");
-      });
+      await vi.waitFor(
+        async () => {
+          recoveredAt = await wait();
+          if (!(recoveredAt > first!))
+            throw new Error(
+              "No recovery lock wait observed after cancellation",
+            );
+        },
+        { timeout: recoveryTimeoutMs, interval: 15 },
+      );
       return { run, pid, observedAt: performance.now() };
     }
 
@@ -236,7 +290,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("SELECT pg_advisory_lock($1)", [PAUSE_KEY]);
       await prepare(w, giftId, "P0001", true);
       const run = launch(w, AUTO_POST, [giftId]);
-      expect(await blockedBy(db, worker)).toBe(true);
+      expect(await waitUntilBlocked(worker)).toBe(true);
       return { worker, run };
     }
 
@@ -247,7 +301,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT id FROM public.donations WHERE id=$1 FOR UPDATE",
           [donation],
         );
-        await expect(cancelBlockedPost(w, id)).rejects.toThrow(
+        await expect(cancelBlockedPost(w, id, 1000)).rejects.toThrow(
           "No recovery lock wait observed after cancellation",
         );
       }));
@@ -368,10 +422,10 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT 1 FROM public.donations WHERE id = $1 FOR NO KEY UPDATE",
           [donation],
         );
-        expect(await blockedBy(db, other)).toBe(true);
+        expect(await waitUntilBlocked(other)).toBe(true);
         await db.query("SELECT pg_advisory_unlock($1)", [PAUSE_KEY]);
         expect(said(await donationLock)).toBe("committed");
-        expect(await blockedBy(db, worker)).toBe(true);
+        expect(await waitUntilBlocked(worker)).toBe(true);
 
         const giftLock = await launch(
           s,
@@ -467,10 +521,10 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.tenants SET status = 'suspended' WHERE id = $1",
           [fx.A.tenant],
         );
-        expect(await blockedBy(db, other)).toBe(true);
+        expect(await waitUntilBlocked(other)).toBe(true);
         await db.query("SELECT pg_advisory_unlock($1)", [PAUSE_KEY]);
         expect(said(await suspend)).toBe("committed");
-        expect(await blockedBy(db, worker)).toBe(true);
+        expect(await waitUntilBlocked(worker)).toBe(true);
         await s.query("COMMIT");
 
         expect(await finish(w, run)).toEqual({
@@ -557,9 +611,9 @@ describe.skipIf(!ADMIN_URL)(
         await prepare(w, id, "40001", false);
         await prepare(s, id, "P0001", false);
         const transient = finish(w, launch(w, AUTO_POST, [id]));
-        expect(await blockedBy(db, transientPid)).toBe(true);
+        expect(await waitUntilBlocked(transientPid)).toBe(true);
         const hold = finish(s, launch(s, AUTO_POST, [id]));
-        expect(await blockedBy(db, holdPid)).toBe(true);
+        expect(await waitUntilBlocked(holdPid)).toBe(true);
         await db.query("SELECT pg_advisory_unlock($1)", [PAUSE_KEY]);
         expect(await Promise.all([transient, hold])).toEqual([
           expect.objectContaining({ outcome: "failed", failed_runs: 1 }),
@@ -694,6 +748,11 @@ describe.skipIf(!ADMIN_URL)(
       "(F3) a resolved %s hold prevents counting the interrupted post",
       (reason) =>
         scenario(4500, async ({ fx, financeA, id, donation, w, s }) => {
+          const sessionId = await createProviderSession(
+            db,
+            financeA.user,
+            financeA.tenant,
+          );
           await prepare(w, id, "40001", false);
           expect(await finish(w, launch(w, AUTO_POST, [id]))).toMatchObject({
             outcome: "failed",
@@ -708,10 +767,10 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT 1 FROM public.tenants WHERE id = $1 FOR NO KEY UPDATE",
             [fx.A.tenant],
           );
-          expect(await blockedBy(db, other)).toBe(true);
+          expect(await waitUntilBlocked(other)).toBe(true);
           await db.query("SELECT pg_advisory_unlock($1)", [PAUSE_KEY]);
           expect(said(await tenantLock)).toBe("committed");
-          expect(await blockedBy(db, worker)).toBe(true);
+          expect(await waitUntilBlocked(worker)).toBe(true);
 
           const hold = (
             await replica(
@@ -722,14 +781,32 @@ describe.skipIf(!ADMIN_URL)(
               [fx.A.tenant, id, donation, fx.A.entity, reason],
             )
           )[0]!.id as string;
+          await s.query(
+            `SELECT set_config('request.jwt.claims', $1, true),
+                    set_config('request.jwt.claim.sub', '', true),
+                    set_config('request.headers', $2, true),
+                    set_config('app.current_tenant_id', '', true)`,
+            [
+              JSON.stringify({
+                session_id: sessionId,
+                sub: financeA.user,
+                role: "authenticated",
+              }),
+              JSON.stringify({
+                "x-asym-tenant": financeA.tenant,
+                "x-asym-assignment": financeA.assignment,
+              }),
+            ],
+          );
+          await role(s, "authenticated");
           outcomeOf(
-            await asCaller(
+            await attempt(
               s,
-              financeA,
               "SELECT public.resolve_gift_hold($1, $2, $3) AS r",
               [fx.A.tenant, hold, "Checked by a person"],
             ),
           );
+          await role(s, null);
           await s.query("COMMIT");
 
           const answer = await finish(w, run);

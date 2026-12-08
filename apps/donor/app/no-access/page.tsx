@@ -1,13 +1,22 @@
 import { SwitchAccountButton } from "@asym/ui/components/auth/SwitchAccountButton";
+import { connection } from "next/server";
+import { Suspense } from "react";
 
 import type { Metadata } from "next";
 
-import { coreLeafMetadata } from "@/lib/core-metadata";
+import { hostLeafMetadata } from "@/lib/core-metadata";
 
-export const metadata: Metadata = coreLeafMetadata({
-  title: "No access",
-  description: "Your account does not have permission to view this page.",
-});
+export async function generateMetadata(): Promise<Metadata> {
+  return hostLeafMetadata({
+    title: "No access",
+    description: "Your account does not have permission to view this page.",
+  });
+}
+
+async function RequestHostMetadataMarker() {
+  await connection();
+  return null;
+}
 
 export default function NoAccessPage() {
   return (
@@ -24,6 +33,9 @@ export default function NoAccessPage() {
               signed-in person straight on (BR8). */}
           <SwitchAccountButton />
         </div>
+        <Suspense fallback={null}>
+          <RequestHostMetadataMarker />
+        </Suspense>
       </div>
     </main>
   );
