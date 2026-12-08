@@ -83,6 +83,16 @@ export interface MailAttachment {
   content: Uint8Array;
 }
 
+export interface PostedReceiptFacts {
+  factsId: string;
+  factsVersion: number;
+  receiptNumber: number;
+  donorName: string;
+  amountCents: number;
+  currency: string;
+  giftDate: string;
+}
+
 export interface MailContent {
   subject: string;
   html: string;
@@ -122,17 +132,25 @@ export interface MailSubmission {
         refusal:
           "corrected_receipt_file_unavailable" | "receipt_file_not_ready";
       }
-    | { attachment: MailAttachment; factsId?: string; reissueAmount?: number }
+    | {
+        attachment: MailAttachment;
+        factsId?: string;
+        facts?: PostedReceiptFacts;
+      }
     | {
         existingKey: string;
-        loadClaimedAttachment?: () => Promise<MailAttachment>;
+        loadClaimedAttachment?: () => Promise<{
+          attachment: MailAttachment;
+          facts?: PostedReceiptFacts;
+        }>;
       }
   >;
   content: (
     requestedAt: Date,
     timestamp?: string,
-    receiptAmount?: number,
+    facts?: PostedReceiptFacts,
   ) => MailContent;
+  preCutoverContent?: (requestedAt: Date, timestamp?: string) => MailContent;
 }
 
 export type MailRefusal = Pick<
@@ -525,7 +543,7 @@ export async function deliverMail(
     const content = submission.content(
       time,
       timestamp,
-      payload && "attachment" in payload ? payload.reissueAmount : undefined,
+      payload && "attachment" in payload ? payload.facts : undefined,
     );
     return attachment ? { ...content, attachments: [attachment] } : content;
   };
@@ -560,6 +578,9 @@ export async function deliverMail(
         ...(payload && "attachment" in payload && payload.factsId
           ? { receipt_facts_id: payload.factsId }
           : {}),
+        ...(payload && "attachment" in payload && payload.facts
+          ? { receipt_facts_version: payload.facts.factsVersion }
+          : {}),
       },
       message_type: "transactional",
       template_id: submission.templateId ?? null,
@@ -587,22 +608,35 @@ export async function deliverMail(
     created || !requestedAt
       ? first
       : contentAt(new Date(requestedAt), requestedAt);
-  if (attachment && !created && requestedAt) {
-    const legacy = submission.content(new Date(requestedAt), requestedAt);
-    if (requestDigest(submission, sender, legacy) === opened.request_digest)
-      content = legacy;
-  }
   if (
     !created &&
     requestedAt &&
-    submission.purpose === "receipt" &&
     requestDigest(submission, sender, content) !== opened.request_digest
   ) {
     const originalTime = new Date(requestedAt);
     const endOfMillisecond = originalTime.toISOString().replace("Z", "999Z");
-    const candidate = submission.content(originalTime, endOfMillisecond);
-    if (requestDigest(submission, sender, candidate) === opened.request_digest)
-      content = candidate;
+    const preCutover = submission.preCutoverContent ?? submission.content;
+    const candidates: MailContent[] = [];
+    if (attachment) {
+      const legacy = preCutover(originalTime, requestedAt);
+      candidates.push({ ...legacy, attachments: [attachment] }, legacy);
+    } else {
+      candidates.push(preCutover(originalTime, requestedAt));
+    }
+    if (submission.purpose === "receipt") {
+      const endLegacy = preCutover(originalTime, endOfMillisecond);
+      if (attachment)
+        candidates.push({ ...endLegacy, attachments: [attachment] });
+      candidates.push(endLegacy);
+    }
+    for (const candidate of candidates) {
+      if (
+        requestDigest(submission, sender, candidate) === opened.request_digest
+      ) {
+        content = candidate;
+        break;
+      }
+    }
   }
   const claimDigest = created
     ? digest
@@ -634,8 +668,9 @@ export async function deliverMail(
   }
 
   if (loadClaimedAttachment) {
+    let claimed: { attachment: MailAttachment; facts?: PostedReceiptFacts };
     try {
-      content = { ...content, attachments: [await loadClaimedAttachment()] };
+      claimed = await loadClaimedAttachment();
     } catch (error) {
       if (claim.repeat === false) {
         await call(client, "mail_delivery_settle_anchored", {
@@ -650,6 +685,29 @@ export async function deliverMail(
         });
       }
       throw error;
+    }
+    const claimStamp = requestedAt ?? requestTime;
+    const claimTime = new Date(claimStamp);
+    const posted = {
+      ...submission.content(claimTime, claimStamp, claimed.facts),
+      attachments: [claimed.attachment],
+    };
+    content = posted;
+    if (requestDigest(submission, sender, content) !== opened.request_digest) {
+      const preCutover = submission.preCutoverContent ?? submission.content;
+      const endOfMillisecond = claimTime.toISOString().replace("Z", "999Z");
+      for (const stamp of [claimStamp, endOfMillisecond]) {
+        const candidate = {
+          ...preCutover(claimTime, stamp),
+          attachments: [claimed.attachment],
+        };
+        if (
+          requestDigest(submission, sender, candidate) === opened.request_digest
+        ) {
+          content = candidate;
+          break;
+        }
+      }
     }
     if (requestDigest(submission, sender, content) !== opened.request_digest) {
       const settled = await call(client, "mail_delivery_settle_anchored", {

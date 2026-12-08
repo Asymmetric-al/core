@@ -21,7 +21,6 @@ const gift = (status: string, overrides: Record<string, unknown> = {}) => ({
   status,
   type: "One-Time",
   method: "Card",
-  receiptUrl: null,
   statementYear: null,
   designation: {
     id: "m-jordan",

@@ -30,7 +30,11 @@ vi.mock("../../../../packages/api/src/email/crypto", () => ({
 }));
 
 import { mailRpc } from "./email/mail-gateway-emulation";
-import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
+import { requestDigest } from "../../../../packages/api/src/email/gateway";
+import {
+  buildDonationReceiptEmail,
+  sendStagedGiftReceipt,
+} from "../../../../packages/api/src/giving/receipts";
 
 const gift = {
   id: "staged-gift-1",
@@ -606,5 +610,95 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
     expect(sentOptions.text).not.toContain("Live Edited Donor Name");
     expect(sentOptions.text).toContain("Receipt #77");
     expect(sentOptions.html).toContain("Ada Posted Legal Name");
+  });
+
+  it("replays a pre-cutover opened ordinary receipt with its exact pre-cutover keyed bytes unchanged", async () => {
+    loadStagedGiftByIdMock.mockResolvedValue({
+      ...gift,
+      amount: 2500,
+      currency: "usd",
+      intakeFormat: "line_based",
+      status: "posted",
+    });
+    const admin = buildAdmin();
+    const requestedAt = new Date(Date.now() - 60_000).toISOString();
+    const legacy = buildDonationReceiptEmail({
+      tenantId: gift.tenantId,
+      donationId: gift.donationId,
+      stagedGiftId: gift.id,
+      donorName: cleanDonor.name,
+      amount: gift.amount,
+      currency: gift.currency,
+      receiptDate: new Date(requestedAt),
+    });
+    const storedPdf = await admin.storage
+      .from("gift-files")
+      .download(gift.tenantId + "/file.pdf");
+    const pdfBytes = new Uint8Array(await storedPdf.data!.arrayBuffer());
+    const legacyDigest = requestDigest(
+      {
+        tenantId: gift.tenantId,
+        purpose: "receipt",
+        source: { kind: "staged_gift", id: gift.id },
+        stagedGiftId: gift.id,
+        recipient: {
+          kind: "donor",
+          id: gift.donorId,
+          email: cleanDonor.email,
+          name: cleanDonor.name,
+          donorId: gift.donorId,
+        },
+        submissionKey: legacy.idempotencyKey,
+        followUp: true,
+        metadata: {},
+        content: () => legacy,
+      },
+      {
+        apiKey: "re_decrypted",
+        fromEmail: connectedSettings.default_from_email,
+        fromName: connectedSettings.default_from_name,
+        replyToEmail: connectedSettings.reply_to_email,
+      },
+      {
+        subject: legacy.subject,
+        html: legacy.html,
+        text: legacy.text,
+        attachments: [
+          {
+            filename: "receipt-1.pdf",
+            contentType: "application/pdf",
+            content: pdfBytes,
+          },
+        ],
+      },
+    );
+    admin.logs.push({
+      id: "pre-cutover-1",
+      tenant_id: gift.tenantId,
+      purpose: "receipt",
+      source_kind: "staged_gift",
+      source_id: gift.id,
+      staged_gift_id: gift.id,
+      recipient_kind: "donor",
+      recipient_id: gift.donorId,
+      idempotency_key: legacy.idempotencyKey,
+      status: "pending",
+      requested_at: requestedAt,
+      request_digest: legacyDigest,
+      metadata: { receipt_attachment_version: 1, address_format: 2 },
+    });
+    const replayed = await sendStagedGiftReceipt({
+      supabaseAdmin: admin.client,
+      tenantId: gift.tenantId,
+      stagedGiftId: gift.id,
+    });
+    expect(replayed).toEqual({ sendLogId: "pre-cutover-1", status: "sent" });
+    expect(sendEmailMock).toHaveBeenCalledOnce();
+    expect(sendEmailMock.mock.calls[0]?.[1]).toMatchObject({
+      subject: legacy.subject,
+      text: legacy.text,
+      html: legacy.html,
+      idempotencyKey: legacy.idempotencyKey,
+    });
   });
 });

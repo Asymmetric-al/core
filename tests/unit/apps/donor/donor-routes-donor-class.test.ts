@@ -31,16 +31,6 @@ vi.mock("@asym/database/supabase/admin", () => ({
 }));
 vi.mock("../../../../packages/api/src/donor-portal/service", () => ({
   resolveDonorPortalContext: h.resolveDonorPortalContext,
-  getOwnedDonation: async () => {
-    h.touched.push("receipt lookup");
-    return {
-      id: "gift-1",
-      status: "completed",
-      amount: 2500,
-      currency: "usd",
-      gift_date: "2025-01-01",
-    };
-  },
 }));
 vi.mock(
   "../../../../packages/api/src/shared/request-session-client",
@@ -63,7 +53,6 @@ import {
   POST as billingPOST,
   GET as billingGET,
 } from "../../../../packages/api/src/donor-portal/billing";
-import { GET as receiptGET } from "../../../../packages/api/src/donor-portal/receipts";
 import {
   GET as postsGET,
   POST as postsPOST,
@@ -177,21 +166,6 @@ beforeEach(() => {
 });
 
 describe.each([
-  {
-    route: "receipt download",
-    call: () =>
-      receiptGET(
-        watchedRequest(
-          "https://donor.example.test/api/donor/receipts/gift-1",
-          "GET",
-        ),
-        {
-          params: Promise.resolve({ donationId: "gift-1" }),
-        },
-      ),
-    status: 200,
-    content: "Receipt ID: gift-1",
-  },
   {
     route: "billing GET",
     call: () =>

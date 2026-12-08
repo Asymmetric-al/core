@@ -53,7 +53,6 @@
     "./donations/select": "./src/donations/select.ts",
     "./donor-portal": "./src/donor-portal/index.ts",
     "./donor-portal/billing": "./src/donor-portal/billing.ts",
-    "./donor-portal/receipts": "./src/donor-portal/receipts.ts",
     "./donor-portal/statements": "./src/donor-portal/statements.ts",
     "./donor-portal/trends": "./src/donor-portal/trends.ts",
     "./donor-portal/settings-patch": "./src/donor-portal/settings-patch.ts",

@@ -16,7 +16,6 @@ const gift = (id: string, missionary: typeof jordan) => ({
   status: "Paid",
   type: "Recurring",
   method: "Card",
-  receiptUrl: "",
   statementYear: new Date().getFullYear(),
   designation: {
     id: missionary.id,

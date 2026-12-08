@@ -26,7 +26,6 @@ import {
   GET as getDonorPortal,
   PATCH as patchDonorPortal,
 } from "../../../../../packages/api/src/donor-portal";
-import { getOwnedDonation } from "../../../../../packages/api/src/donor-portal/service";
 
 type QueryResult<T> = {
   data: T | null;
@@ -208,62 +207,6 @@ describe("donor portal auth and ownership", () => {
     await expect(response.json()).resolves.toMatchObject({
       error: "Unable to update donor profile.",
       requestId: expect.any(String),
-    });
-  });
-
-  it("scopes donor receipt lookup by donation id, tenant, and donor", async () => {
-    const query = createQueryMock({
-      data: {
-        id: "donation-1",
-        amount: 1000,
-        currency: "usd",
-        status: "completed",
-        donation_type: "one_time",
-        payment_method: "Stripe",
-        is_recurring: false,
-        recurring_interval: null,
-        gift_date: "2026-05-01T00:00:00.000Z",
-        created_at: "2026-05-01T00:00:00.000Z",
-        completed_at: null,
-        processed_at: null,
-        stripe_payment_intent_id: "pi_1",
-        stripe_charge_id: "ch_1",
-        fund: null,
-        missionary: null,
-      },
-      error: null,
-    });
-    const supabase = { from: vi.fn(() => query) };
-
-    await getOwnedDonation({
-      supabaseAdmin: supabase as never,
-      donationId: "donation-1",
-      donorId: "donor-1",
-      tenantId: "tenant-1",
-    });
-
-    expect(supabase.from).toHaveBeenCalledWith("donations");
-    expect(query.eq).toHaveBeenCalledWith("id", "donation-1");
-    expect(query.eq).toHaveBeenCalledWith("tenant_id", "tenant-1");
-    expect(query.eq).toHaveBeenCalledWith("donor_id", "donor-1");
-  });
-
-  it("returns a 404-style error when a donor receipt is not owned by the donor", async () => {
-    const query = createQueryMock({
-      data: null,
-      error: { code: "PGRST116", message: "No rows found" },
-    });
-
-    await expect(
-      getOwnedDonation({
-        supabaseAdmin: { from: vi.fn(() => query) } as never,
-        donationId: "donation-2",
-        donorId: "donor-1",
-        tenantId: "tenant-1",
-      }),
-    ).rejects.toMatchObject({
-      status: 404,
-      message: "Donation not found",
     });
   });
 });

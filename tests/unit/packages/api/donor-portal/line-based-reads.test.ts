@@ -291,12 +291,14 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
       latestImpactLabel: "Fund f-posted",
     });
     const byId = Object.fromEntries(built.donations.map((d) => [d.id, d]));
-    for (const id of ["declined", "received", "posted"])
-      expect(byId[id]).toMatchObject({ receiptUrl: null, statementYear: null });
+    for (const id of ["declined", "received", "posted"]) {
+      expect(byId[id]).toMatchObject({ statementYear: null });
+      expect("receiptUrl" in byId[id]!).toBe(false);
+    }
     expect(byId.legacy).toMatchObject({
-      receiptUrl: "/api/donor/receipts/legacy",
       statementYear: 2025,
     });
+    expect("receiptUrl" in byId.legacy!).toBe(false);
   });
 
   it("shows a fully reversed posted gift as refunded and excludes it from paid giving figures and impact", () => {
@@ -389,8 +391,9 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
     });
     expect(built.profile.displayName).toBe("Pat Giver");
     expect(built.donations).toMatchObject([
-      { id: "bank-import", statementYear: 2024, receiptUrl: null },
+      { id: "bank-import", statementYear: 2024 },
     ]);
+    expect("receiptUrl" in built.donations[0]!).toBe(false);
     expect(built.summary.statementYears).toEqual([2024]);
   });
 

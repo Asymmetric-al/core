@@ -14,7 +14,6 @@ const gift = (id: string, recipient: string, month: number) => ({
   type: "One-Time" as const,
   method: "Card",
   status: "Paid" as const,
-  receiptUrl: "#",
 });
 const transactions = [
   gift("TX-1", "Jordan Hale", 1),

@@ -24,7 +24,10 @@ test.describe("Donor giving history (live query)", () => {
       type: "One-Time",
       method: "Bank account (ACH)",
       status: "Paid",
-      receiptUrl: "/api/donor/receipts/long-name",
+      receiptFile: {
+        state: "ready",
+        url: "/api/donor/receipt-files/long-name",
+      },
       statementYear: year,
     };
     await page.route("**/api/donor/portal", (route) =>
@@ -40,7 +43,7 @@ test.describe("Donor giving history (live query)", () => {
                 status: "Reversed",
                 reversedAmountCents: 8000,
                 refundedAmountCents: 0,
-                receiptUrl: null,
+                receiptFile: undefined,
               },
               {
                 ...gift,
@@ -51,7 +54,7 @@ test.describe("Donor giving history (live query)", () => {
                 designation: { ...gift.designation, name: "Imported gift" },
                 method: "Recorded outside Asym",
                 status: "Voided",
-                receiptUrl: null,
+                receiptFile: undefined,
                 statementYear: null,
               },
             ],

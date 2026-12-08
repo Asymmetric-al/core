@@ -200,7 +200,6 @@ export type DonorPortalDonation = {
     | "Reversed";
   type: "Recurring" | "One-Time";
   method: string;
-  receiptUrl: string | null;
   statementYear: number | null;
   designation: {
     id: string | null;
@@ -479,10 +478,8 @@ function paymentLabel(value: string | null | undefined): string {
 function storedReceiptFile(
   files: ReadonlyMap<string, DonorPortalReceiptFile> | undefined,
   postedGiftId: string | undefined,
-): { receiptFile?: DonorPortalReceiptFile; receiptUrl?: null } {
+): { receiptFile?: DonorPortalReceiptFile } {
   const receiptFile = postedGiftId ? files?.get(postedGiftId) : undefined;
-  if (receiptFile?.state === "reissuing")
-    return { receiptFile, receiptUrl: null };
   return receiptFile ? { receiptFile } : {};
 }
 
@@ -536,6 +533,7 @@ export function buildDonorPortalSnapshot(input: {
   const postedGiftIdByDonationId = new Map<string, string>();
   const importedPostedDonations: DonorPortalDonation[] = [];
   const importedPostedIds = new Set<string>();
+  const refundedNonDonationYears = new Set<number>();
   const existingDonationIds = new Set(
     input.donations.map((donation) => donation.id),
   );
@@ -565,8 +563,18 @@ export function buildDonorPortalSnapshot(input: {
       !first.recorded_outside_asym &&
       !refundedCents &&
       !reversedCents
-    )
+    ) {
+      if (!first.donation_id) {
+        const parsedYear = new Date(
+          first.gift_date.includes("T")
+            ? first.gift_date
+            : `${first.gift_date}T00:00:00.000Z`,
+        ).getUTCFullYear();
+        if (Number.isFinite(parsedYear))
+          refundedNonDonationYears.add(parsedYear);
+      }
       continue;
+    }
     const primaryLine =
       lines.find((line) => line.effective_amount_cents > 0) ?? first;
     const date = first.gift_date.includes("T")
@@ -621,7 +629,6 @@ export function buildDonorPortalSnapshot(input: {
       method: first.recorded_outside_asym
         ? "Recorded outside Asym"
         : "Saved payment method",
-      receiptUrl: null,
       ...storedReceiptFile(input.receiptFiles, postedGiftId),
       statementYear: new Date(date).getUTCFullYear(),
       designation,
@@ -667,7 +674,6 @@ export function buildDonorPortalSnapshot(input: {
       status,
       type: donationType(donation),
       method: paymentLabel(donation.payment_method),
-      receiptUrl: receipted ? `/api/donor/receipts/${donation.id}` : null,
       ...storedReceiptFile(
         input.receiptFiles,
         postedGiftIdByDonationId.get(donation.id),
@@ -761,7 +767,10 @@ export function buildDonorPortalSnapshot(input: {
     ["active", "processing", "trialing"].includes(gift.status.toLowerCase()),
   ).length;
   const statementYears = [
-    ...new Set(donationModels.flatMap((gift) => gift.statementYear ?? [])),
+    ...new Set([
+      ...donationModels.flatMap((gift) => gift.statementYear ?? []),
+      ...refundedNonDonationYears,
+    ]),
   ].sort((a, b) => b - a);
   const supportedDesignations = new Set<string>();
 

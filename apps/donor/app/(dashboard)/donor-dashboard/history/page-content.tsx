@@ -600,7 +600,12 @@ export default function DonorHistoryPage() {
     () => transactionsQuery.data ?? [],
     [transactionsQuery.data],
   );
-  const donorName = transactions.find((gift) => gift.donorName)?.donorName;
+  const donorName =
+    transactions.find((gift) => gift.donorName)?.donorName ??
+    ("donorName" in transactionsQuery
+      ? ((transactionsQuery as { donorName?: string | null }).donorName ??
+        undefined)
+      : undefined);
   const oldestLoaded = transactions.find((gift) => gift.olderGiftsOmitted);
   const complete =
     !oldestLoaded ||
@@ -621,7 +626,6 @@ export default function DonorHistoryPage() {
         gift.statementYear === Number(yearFilter) ||
         (gift.statementYear === undefined &&
           isSettledGift(gift.status) &&
-          gift.receiptUrl &&
           makeDisplayDate(gift.date).getFullYear() === Number(yearFilter)),
     );
 

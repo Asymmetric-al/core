@@ -8,7 +8,11 @@ import {
 } from "../storage/receipt-file-store";
 
 import type { ContributionAdjustmentRecord } from "../admin/contribution-shared/effective-values";
-import type { MailAttachment, MailSubmission } from "../email/gateway";
+import type {
+  MailAttachment,
+  MailSubmission,
+  PostedReceiptFacts,
+} from "../email/gateway";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 function receiptFileUnavailable() {
@@ -66,7 +70,7 @@ async function currentReceiptPayload(
   const facts = await client
     .from("gift_receipt_facts")
     .select(
-      "id, donor_id, receipt_number, facts_version, fact_reason, total_amount_cents, lines_snapshot",
+      "id, donor_id, receipt_number, facts_version, fact_reason, donor_legal_name, currency, gift_date, total_amount_cents, lines_snapshot",
     )
     .eq("tenant_id", gift.tenantId)
     .eq("posted_gift_id", posted.data.id)
@@ -149,16 +153,43 @@ async function currentReceiptPayload(
     contentType: "application/pdf",
     content: bytes,
   };
-  const reissueAmount =
-    facts.data.fact_reason === "worker_restricted"
-      ? Number(facts.data.total_amount_cents)
-      : undefined;
+  const amountCents = Number(facts.data.total_amount_cents);
+  const factsVersion = Number(facts.data.facts_version);
+  const receiptNumber = Number(facts.data.receipt_number);
+  const donorName =
+    typeof facts.data.donor_legal_name === "string"
+      ? facts.data.donor_legal_name.trim()
+      : "";
+  const currency =
+    typeof facts.data.currency === "string" ? facts.data.currency.trim() : "";
+  const giftDate =
+    typeof facts.data.gift_date === "string" ? facts.data.gift_date.trim() : "";
   if (
-    reissueAmount !== undefined &&
-    (!Number.isSafeInteger(reissueAmount) || reissueAmount <= 0)
+    !Number.isSafeInteger(amountCents) ||
+    amountCents <= 0 ||
+    !Number.isSafeInteger(factsVersion) ||
+    factsVersion <= 0 ||
+    !Number.isSafeInteger(receiptNumber) ||
+    receiptNumber <= 0 ||
+    !donorName ||
+    !currency ||
+    !giftDate
   )
     throw receiptFileUnavailable();
-  return { attachment, factsId: String(facts.data.id), reissueAmount };
+  const postedFacts: PostedReceiptFacts = {
+    factsId: String(facts.data.id),
+    factsVersion,
+    receiptNumber,
+    donorName,
+    amountCents,
+    currency,
+    giftDate,
+  };
+  return {
+    attachment,
+    factsId: postedFacts.factsId,
+    facts: postedFacts,
+  };
 }
 
 export async function receiptMailPayload(
@@ -192,7 +223,7 @@ export async function receiptMailPayload(
         loadClaimedAttachment: async () => {
           const current = await currentReceiptPayload(client, gift);
           if (current.superseded) throw correctedReceiptFileUnavailable();
-          return current.attachment;
+          return { attachment: current.attachment, facts: current.facts };
         },
       };
     const nextAttempt = ["failed", "not_sent", "suppressed"].includes(

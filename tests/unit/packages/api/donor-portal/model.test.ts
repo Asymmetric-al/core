@@ -320,7 +320,6 @@ describe("donor portal model", () => {
     expect(snapshot.donations[0]).toMatchObject({
       id: "donation-1",
       amount: 100,
-      receiptUrl: "/api/donor/receipts/donation-1",
       status: "Paid",
       type: "Recurring",
       designation: {
@@ -328,6 +327,7 @@ describe("donor portal model", () => {
         type: "missionary",
       },
     });
+    expect("receiptUrl" in snapshot.donations[0]!).toBe(false);
     expect(snapshot.donations[1]?.status).toBe("Processing");
     expect(snapshot.donations.map((gift) => gift.method)).toEqual([
       "Saved payment method",

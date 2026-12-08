@@ -187,5 +187,17 @@ describe("annual giving activity download", () => {
     expect(res.headers.has("content-disposition")).toBe(false);
     expect(h.rpc).not.toHaveBeenCalled();
     expect(h.send).not.toHaveBeenCalled();
+
+    const { ownApiFetch } = await import("@asym/database/own-api");
+    const fetchMock = vi.fn(async () => res);
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const fetched = await ownApiFetch("/api/donor/statements/2024");
+      expect(fetched.status).toBe(401);
+      expect(fetched.headers.get("x-asym-scope-refused")).toBe("revoked");
+      expect(fetchMock).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

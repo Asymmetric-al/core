@@ -42,7 +42,19 @@ vi.mock("@asym/database/own-api", () => ({
 
 const transactions: Transaction[] = getDemoDonorPortalSnapshot(
   "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a",
-).donations.map(toDonorHistoryTransaction);
+)
+  .donations.map(toDonorHistoryTransaction)
+  .map((tx) =>
+    tx.status === "Paid"
+      ? {
+          ...tx,
+          receiptFile: {
+            state: "ready" as const,
+            url: `/api/donor/receipt-files/${tx.id}`,
+          },
+        }
+      : tx,
+  );
 
 function installMobileMedia() {
   vi.stubGlobal(
@@ -104,7 +116,7 @@ it("keeps the receipt link bound to its paid gift and offers none for a processi
   fireEvent.click(receipt);
   expect(activate).toHaveBeenCalledTimes(1);
   expect(ownApiDownloadMock).toHaveBeenCalledWith(
-    transactions[0]!.receiptUrl,
+    `/api/donor/receipt-files/${transactions[0]!.id}`,
     {},
   );
   expect(

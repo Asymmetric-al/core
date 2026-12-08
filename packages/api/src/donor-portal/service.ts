@@ -62,27 +62,6 @@ const DONOR_SELECT = `
   address
 `;
 
-const DONATION_SELECT = `
-  id,
-  amount,
-  refund_amount,
-  currency,
-  status,
-  donation_type,
-  payment_method,
-  is_recurring,
-  recurring_interval,
-  gift_date,
-  created_at,
-  completed_at,
-  processed_at,
-  stripe_payment_intent_id,
-  stripe_charge_id,
-  intake_format,
-  fund:funds(id, name:donor_fund_label),
-  missionary:missionaries(id, worker_public_name:donor_worker_label, worker_public_profile)
-`;
-
 const PLEDGE_SELECT = `
   id,
   amount,
@@ -504,37 +483,5 @@ export async function getDonorPortalSnapshot(input: {
     ...buildDonorPortalSnapshot({ ...snapshotInput, receiptFiles }),
     donationsComplete,
     recurringGiftsComplete,
-  };
-}
-
-export async function getOwnedDonation(input: {
-  supabaseAdmin: AdminSupabaseClient;
-  donationId: string;
-  donorId: string;
-  tenantId: string;
-}) {
-  const donation = assertResult(
-    (await input.supabaseAdmin
-      .from("donations")
-      .select(
-        `${DONATION_SELECT}, posted_receipts:posted_gifts!posted_gifts_donation_fk(id, gift_receipt_facts!inner(id))`,
-      )
-      .limit(1, { referencedTable: "posted_receipts.gift_receipt_facts" })
-      .eq("id", input.donationId)
-      .eq("tenant_id", input.tenantId)
-      .eq("donor_id", input.donorId)
-      .eq("intake_format", "legacy_header")
-      .single()) as SupabaseResult<
-      DonorPortalDonationRow & {
-        posted_receipts?: { id: string } | { id: string }[];
-      }
-    >,
-    "Donation not found",
-  );
-
-  return {
-    ...normalizeGiftTargets(donation),
-    postedReceiptGiftId:
-      normalizeJoinedOne(donation.posted_receipts)?.id ?? null,
   };
 }
