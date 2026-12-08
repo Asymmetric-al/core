@@ -471,6 +471,54 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
         admin.mockRestore();
       }
     });
+
+    it("rethrows 42501 mail_anchor_not_found from deliverAuthMail while returning mail_source_unavailable on transient lookup errors", async () => {
+      const { deliverAuthMail } = await vi.importActual<
+        typeof import("../../../packages/api/src/identity/auth-mail-store")
+      >("../../../packages/api/src/identity/auth-mail-store");
+      const db = await import("@asym/database/supabase/admin");
+      const lookup = vi
+        .fn()
+        .mockResolvedValueOnce({ data: null, error: null })
+        .mockResolvedValueOnce({
+          data: null,
+          error: { message: "unavailable" },
+        });
+      const admin = vi
+        .spyOn(db, "getAdminClient")
+        .mockReturnValue({ client: { rpc: lookup }, error: null } as never);
+      const request = {
+        purpose: "auth_recovery" as const,
+        tenantId: "11111111-1111-4111-8111-111111111111",
+        requestId: "22222222-2222-4222-8222-222222222222",
+        recipient: {
+          kind: "login" as const,
+          id: USER,
+          email: "known@example.test",
+        },
+      };
+      const mail = {
+        subject: "Reset password",
+        html: "<p>Reset</p>",
+        text: "Reset",
+      };
+      try {
+        await expect(
+          deliverAuthMail(request, mail, { selector: "missing-or-other-org" }),
+        ).rejects.toMatchObject({
+          code: "42501",
+          message: "mail_anchor_not_found",
+        });
+        await expect(
+          deliverAuthMail(request, mail, { selector: "transient-failure" }),
+        ).resolves.toMatchObject({
+          status: "not_sent",
+          errorCode: "mail_source_unavailable",
+        });
+      } finally {
+        admin.mockRestore();
+      }
+    });
     it.each(["suppressed", "not_sent", "failed"])(
       "ends the record after a %s answer, and the person is told what they were told before",
       async (status) => {

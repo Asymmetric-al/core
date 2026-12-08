@@ -13,8 +13,7 @@ const h = vi.hoisted(() => ({
   serviceKeyUsed: vi.fn(),
   captureError: vi.fn(),
   auditLog: vi.fn(),
-  inviteReady: vi.fn(),
-  inviteMail: vi.fn(),
+  dispatch: vi.fn(),
 }));
 
 vi.mock("@asym/auth/staff-session", () => ({
@@ -56,14 +55,15 @@ vi.mock("@asym/lib/monitoring/sentry", () => ({
   captureError: h.captureError,
 }));
 
-vi.mock(
-  "../../../../../packages/api/src/auth/invitation-link",
-  async (importActual) => ({
-    ...(await importActual<Record<string, unknown>>()),
-    readyToInvite: h.inviteReady,
-    mailInvitationLink: h.inviteMail,
-  }),
-);
+vi.mock("next/server", async (original) => ({
+  ...(await original<typeof import("next/server")>()),
+  after: (callback: () => unknown) => {
+    void callback();
+  },
+}));
+vi.mock("../../../../../packages/api/src/identity/auth-mail-store", () => ({
+  handOffMemberInvitation: h.dispatch,
+}));
 
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
@@ -73,6 +73,10 @@ vi.mock(
   }),
 );
 
+import {
+  membershipInvitationSummarySchema,
+  readableCreatedMembershipInvitationSchema,
+} from "../../../../../packages/api/src/admin/members/invitation-answer";
 import {
   GET as invitationsGET,
   POST as invitationsPOST,
@@ -127,13 +131,19 @@ function makeAuth(
 }
 
 function jsonRequest(path: string, body: unknown) {
-  return new NextRequest(`https://admin.example.test${path}`, {
+  return new NextRequest(`https://admin.asymmetric.al${path}`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
       authorization: "Bearer member-command-fixture",
     },
-    body: JSON.stringify(body),
+    body: JSON.stringify(
+      path === "/api/admin/members/invitations" &&
+        body &&
+        typeof body === "object"
+        ? { issuanceKey: ADMIN_ROW, ...body }
+        : body,
+    ),
   });
 }
 
@@ -145,15 +155,7 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
     h.captureError.mockReset();
     h.auditLog.mockReset();
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
-    h.inviteReady.mockReset().mockResolvedValue({
-      sender: {
-        apiKey: "re_fixture",
-        fromEmail: "care@a.example.test",
-        fromName: "Give Hope",
-        replyTo: null,
-      },
-    });
-    h.inviteMail.mockReset().mockResolvedValue("sent");
+    h.dispatch.mockClear();
   });
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -281,11 +283,13 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
           error: null,
         };
       }
-      if (fn === "invite_member") {
+      if (fn === "create_member_invitation") {
         return {
           data: {
             invitation_id: INV_ID,
             tenant_id: TENANT,
+            outcome: "queued",
+            dispatch_id: TARGET_ROW,
             selector: "a".repeat(32),
             verifier: "b".repeat(43),
             expires_at: "2026-11-30T00:00:00.000Z",
@@ -362,7 +366,7 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
     expect(inviteRes.headers.get("vercel-cdn-cache-control")).toBe("no-store");
     expect(inviteRes.headers.get("referrer-policy")).toBe("no-referrer");
     const invited = await inviteRes.json();
-    expect(invited).toMatchObject({ delivery: "mailed" });
+    expect(invited).toMatchObject({ delivery: "queued" });
     expect(invited.invitePath).toBeUndefined();
     expect(JSON.stringify(invited)).not.toContain("b".repeat(43));
 
@@ -469,6 +473,8 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
           data: {
             invitation_id: INV_ID,
             tenant_id: TENANT,
+            outcome: "queued",
+            dispatch_id: TARGET_ROW,
             selector: sentinelSelector,
             verifier: sentinelVerifier,
             expires_at: "2026-11-30T00:00:00.000Z",
@@ -498,7 +504,7 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
       expect(okRes.headers.get("referrer-policy")).toBe("no-referrer");
       const okPayload = await okRes.json();
       expect(okPayload.invitePath).toBeUndefined();
-      expect(okPayload.delivery).toBe("mailed");
+      expect(okPayload.delivery).toBe("queued");
       expect(JSON.stringify(okPayload)).not.toContain(sentinelVerifier);
 
       h.session.mockResolvedValue({
@@ -542,7 +548,7 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
           reason: "R13 rpc 500 proof",
         }),
       );
-      expect(rpcErrRes.status).toBe(500);
+      expect(rpcErrRes.status).toBe(503);
       expect(rpcErrRes.headers.get("cache-control")).toBe(
         "private, no-store, no-transform, max-age=0",
       );
@@ -575,167 +581,214 @@ describe.each([
   ["on", "1"],
   ["off", ""],
 ] as const)(
-  "AL-2671 N4 2b (invariants 5, 7 and 12): with the switch %s, a member invitation is mailed from the organization and its link never reaches staff",
+  "Member invitation receipt with path routing %s",
   (_mode, value) => {
-    const SELECTOR = "m".repeat(43);
-    const VERIFIER = "w".repeat(43);
-    const SENDER = {
-      apiKey: "re_fixture",
-      fromEmail: "care@a.example.test",
-      fromName: "Give Hope",
-      replyTo: null,
-    };
-    const created = {
+    const summary = {
       invitation_id: INV_ID,
       tenant_id: TENANT,
-      selector: SELECTOR,
-      verifier: VERIFIER,
-      expires_at: "2026-12-07T00:00:00.000Z",
       role: "staff",
       staff_role: "finance",
       is_tenant_admin: false,
+      expires_at: "2026-12-07T00:00:00Z",
     };
     const invite = () =>
       invitationsPOST(
         jsonRequest("/api/admin/members/invitations", {
-          email: "new.staff@example.org",
+          email: "finance@example.org",
           role: "staff",
           staffRole: "finance",
-          isTenantAdmin: false,
-          reason: "Joining the finance team",
+          reason: "Finance team",
         }),
       );
-
+    const rpc = vi.fn();
     beforeEach(() => {
-      vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
       h.auth.mockResolvedValue(makeAuth("staff", { isTenantAdmin: true }));
-      h.inviteReady.mockReset().mockResolvedValue({ sender: SENDER });
-      h.inviteMail.mockReset().mockResolvedValue("sent");
-    });
-    afterEach(() => {
-      vi.unstubAllEnvs();
-    });
-
-    it("creates no invitation, before any command, while the organization cannot send email or its home name is not ready for the invited surface (fix round F5)", async () => {
-      const rpc = vi.fn();
       h.session.mockResolvedValue({ rpc });
-      h.inviteReady.mockResolvedValue({
-        refusal: {
-          status: 503,
-          body: {
-            error:
-              "This organization can’t send email yet, so the invitation wasn’t created. Connect the organization’s email first.",
-            code: "INVITATION_MAIL_UNAVAILABLE",
-          },
-        },
-      });
-      const refused = await invite();
-      expect(refused.status).toBe(503);
-      expect(await refused.json()).toMatchObject({
-        code: "INVITATION_MAIL_UNAVAILABLE",
-      });
-      h.inviteReady.mockResolvedValue({
-        refusal: {
-          status: 409,
-          body: {
-            error: "not ready",
-            code: "INVITATION_HOME_NOT_READY",
-          },
-        },
-      });
-      const notReady = await invite();
-      expect(notReady.status).toBe(409);
-      expect(await notReady.json()).toMatchObject({
-        code: "INVITATION_HOME_NOT_READY",
-      });
-      expect(rpc).not.toHaveBeenCalled();
-      expect(h.inviteMail).not.toHaveBeenCalled();
-      expect(h.inviteReady).toHaveBeenCalledWith(
-        expect.any(Request),
-        TENANT,
-        "staff",
-      );
+      h.dispatch.mockClear();
+      rpc.mockReset();
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
     });
-
-    it("mails the invitation it created and answers with no selector, verifier or path", async () => {
-      h.session.mockResolvedValue({
-        rpc: vi.fn().mockResolvedValue({ data: created, error: null }),
+    afterEach(() => vi.unstubAllEnvs());
+    it("queues only IDs and never returns a credential for an emailed invitation", async () => {
+      rpc.mockResolvedValue({
+        data: { ...summary, outcome: "queued", dispatch_id: TARGET_ROW },
+        error: null,
       });
       const response = await invite();
-      expect(response.status).toBe(201);
-      expect(response.headers.get("cache-control")).toBe(
-        "private, no-store, no-transform, max-age=0",
-      );
-      const body = await response.json();
-      expect(body).toMatchObject({
-        delivery: "mailed",
-        invitation: { invitation_id: INV_ID, role: "staff" },
+      expect(await response.json()).toEqual({
+        invitation: summary,
+        delivery: "queued",
       });
-      expect(body).not.toHaveProperty("reason");
-      expect(body.invitePath).toBeUndefined();
-      expect(JSON.stringify(body)).not.toContain(SELECTOR);
-      expect(JSON.stringify(body)).not.toContain(VERIFIER);
-
-      expect(h.inviteMail).toHaveBeenCalledWith(
+      expect(h.dispatch).toHaveBeenCalledWith({
+        tenantId: TENANT,
+        id: TARGET_ROW,
+        invitationId: INV_ID,
+      });
+      expect(rpc).toHaveBeenCalledWith(
+        "create_member_invitation",
         expect.objectContaining({
-          tenantId: TENANT,
-          inviterId: "00000000-0000-4000-8000-000000000001",
-          email: "new.staff@example.org",
-          role: "staff",
-          invitation: {
-            selector: SELECTOR,
-            verifier: VERIFIER,
-            expiresAt: "2026-12-07T00:00:00.000Z",
-          },
-          sender: SENDER,
+          p_tenant_id: TENANT,
+          p_issuance_key: ADMIN_ROW,
         }),
       );
     });
-
-    it.each(["suppressed", "do_not_contact", "unavailable"] as const)(
-      "says when the mail did not go and why (%s), with the same status and still with no link (AL-2681 P3b-2a)",
-      async (reason) => {
-        h.session.mockResolvedValue({
-          rpc: vi.fn().mockResolvedValue({ data: created, error: null }),
-        });
-        h.inviteMail.mockResolvedValue(reason);
-        const response = await invite();
-        expect(response.status).toBe(201);
-        const body = await response.json();
-        expect(body).toEqual({
-          invitation: {
-            invitation_id: INV_ID,
-            tenant_id: TENANT,
-            expires_at: "2026-12-07T00:00:00.000Z",
-            role: "staff",
-            staff_role: "finance",
-            is_tenant_admin: false,
+    it("shows the mapped issuer handoff once and never dispatches it", async () => {
+      const selector = "s".repeat(32),
+        verifier = "v".repeat(43);
+      rpc
+        .mockResolvedValueOnce({
+          data: {
+            ...summary,
+            outcome: "handoff",
+            selector,
+            verifier,
+            host: "staff.asymmetric.al",
           },
-          delivery: "not-mailed",
-          reason,
+        })
+        .mockResolvedValueOnce({
+          data: { ...summary, outcome: "already_issued" },
         });
-        expect(JSON.stringify(body)).not.toContain(VERIFIER);
+      const first = await invite();
+      expect(first.headers.get("cache-control")).toContain("no-store");
+      const copy = await first.json();
+      expect(
+        copy.handoffUrl ===
+          `https://staff.asymmetric.al${value ? "/admin" : ""}/invite/${selector}#${verifier}`,
+      ).toBe(true);
+      expect(await (await invite()).json()).toEqual({
+        invitation: summary,
+        delivery: "already_issued",
+      });
+      expect(h.dispatch).not.toHaveBeenCalled();
+    });
+    it.each(["42501", "55000", "XX000"])(
+      "returns no handoff or database detail on refusal %s",
+      async (code) => {
+        rpc.mockResolvedValue({
+          data: null,
+          error: { code, message: "private database detail" },
+        });
+        const answer = await invite();
+        expect(answer.status).toBeGreaterThanOrEqual(400);
+        expect(await answer.json()).toEqual({
+          requestId: expect.any(String),
+          error:
+            "Could not create the invitation. Check pending invitations before trying again.",
+        });
+        expect(h.dispatch).not.toHaveBeenCalled();
       },
     );
-
-    it("creates and mails a new invitation to the same address once the reason is gone (AL-2681 P3b-2a)", async () => {
-      const rpc = vi.fn().mockResolvedValue({ data: created, error: null });
-      h.session.mockResolvedValue({ rpc });
-      h.inviteMail
-        .mockResolvedValueOnce("do_not_contact")
-        .mockResolvedValueOnce("sent");
-      const refused = await (await invite()).json();
-      expect(refused).toMatchObject({
-        delivery: "not-mailed",
-        reason: "do_not_contact",
-      });
-      const again = await invite();
-      expect(again.status).toBe(201);
-      const body = await again.json();
-      expect(body.delivery).toBe("mailed");
-      expect(body).not.toHaveProperty("reason");
-      expect(rpc).toHaveBeenCalledTimes(2);
-      expect(h.inviteMail).toHaveBeenCalledTimes(2);
-    });
   },
 );
+
+describe("membershipInvitationSummarySchema mail_delivery bounds", () => {
+  const base = {
+    id: INV_ID,
+    tenant_id: TENANT,
+    email: "member@example.org",
+    role: "staff" as const,
+    staff_role: "finance",
+    is_tenant_admin: false,
+    purpose: "member_invite",
+    delivery_mode: "email",
+    status: "issued" as const,
+    expires_at: "2026-12-07T00:00:00Z",
+    created_at: "2026-12-01T00:00:00Z",
+  };
+
+  it("rejects the retired sender_name_missing mail_delivery value", () => {
+    expect(
+      membershipInvitationSummarySchema.safeParse({
+        ...base,
+        mail_delivery: "sender_name_missing",
+      }).success,
+    ).toBe(false);
+    expect(
+      membershipInvitationSummarySchema.safeParse({
+        ...base,
+        mail_delivery: "sender_unready",
+      }).success,
+    ).toBe(true);
+    expect(
+      membershipInvitationSummarySchema.safeParse({
+        ...base,
+        mail_delivery: "not_sent",
+      }).success,
+    ).toBe(true);
+  });
+});
+
+describe("readableCreatedMembershipInvitationSchema handoffUrl host rules", () => {
+  const selector = "s".repeat(32);
+  const verifier = "v".repeat(43);
+  const invitation = {
+    invitation_id: INV_ID,
+    tenant_id: TENANT,
+    expires_at: "2026-12-07T00:00:00Z",
+    role: "staff" as const,
+    staff_role: "finance",
+    is_tenant_admin: false,
+  };
+
+  it.each([
+    `http://[::1]:3000/invite/${selector}#${verifier}`,
+    `http://[::1]/invite/${selector}#${verifier}`,
+    `http://[::1]:3030/admin/invite/${selector}#${verifier}`,
+    `http://localhost:3030/invite/${selector}#${verifier}`,
+    `http://127.0.0.1:3030/invite/${selector}#${verifier}`,
+    `https://staff.asymmetric.al/invite/${selector}#${verifier}`,
+  ])("accepts local loopback and https handoff URL %s", (handoffUrl) => {
+    expect(
+      readableCreatedMembershipInvitationSchema.safeParse({
+        invitation,
+        delivery: "handoff",
+        handoffUrl,
+      }).success,
+    ).toBe(true);
+  });
+
+  it.each([
+    `http://[::2]:3000/invite/${selector}#${verifier}`,
+    `http://staff.asymmetric.al/invite/${selector}#${verifier}`,
+  ])("rejects non-loopback http handoff URL %s", (handoffUrl) => {
+    expect(
+      readableCreatedMembershipInvitationSchema.safeParse({
+        invitation,
+        delivery: "handoff",
+        handoffUrl,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("parses an IPv6 loopback handoff URL emitted by POST /api/admin/members/invitations", async () => {
+    h.auth.mockResolvedValue(makeAuth("staff", { isTenantAdmin: true }));
+    h.session.mockResolvedValue({
+      rpc: vi.fn().mockResolvedValue({
+        data: {
+          ...invitation,
+          outcome: "handoff",
+          host: "[::1]:3000",
+          selector,
+          verifier,
+        },
+        error: null,
+      }),
+    });
+    const response = await invitationsPOST(
+      jsonRequest("/api/admin/members/invitations", {
+        email: "ipv6@example.org",
+        role: "staff",
+        staffRole: "finance",
+        reason: "Local IPv6 loopback handoff",
+      }),
+    );
+    expect(response.status).toBe(201);
+    const body = await response.json();
+    expect(body.handoffUrl).toBe(
+      `http://[::1]:3000/invite/${selector}#${verifier}`,
+    );
+    expect(
+      readableCreatedMembershipInvitationSchema.safeParse(body).success,
+    ).toBe(true);
+  });
+});

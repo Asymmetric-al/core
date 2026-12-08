@@ -1,3 +1,4 @@
+import { coreHostText, isCoreDevelopmentHost } from "@asym/auth/core-names";
 import { z } from "zod";
 
 import {
@@ -17,6 +18,19 @@ export const membershipInvitationSummarySchema = z.object({
   status: z.enum(["issued", "accepted", "expired", "revoked"]),
   expires_at: z.string(),
   created_at: z.string(),
+  mail_delivery: z
+    .enum([
+      "waiting",
+      "sent",
+      "bounced",
+      "spam",
+      "do_not_contact",
+      "suppressed",
+      "uncertain",
+      "sender_unready",
+      "not_sent",
+    ])
+    .nullish(),
 });
 
 export type MembershipInvitationSummary = z.infer<
@@ -70,14 +84,40 @@ export function readCreatedMembershipInvitation(
     : { ...envelope.data, reason: reason.data };
 }
 
-export const readableCreatedMembershipInvitationSchema = z
-  .unknown()
-  .transform((payload, ctx) => {
-    const answer = readCreatedMembershipInvitation(payload);
-    if (answer) return answer;
-    ctx.addIssue({
-      code: "custom",
-      message: "Not a created membership invitation.",
-    });
-    return z.NEVER;
+const legacyCreatedInvitation = z.unknown().transform((payload, ctx) => {
+  const answer = readCreatedMembershipInvitation(payload);
+  if (answer) return answer;
+  ctx.addIssue({
+    code: "custom",
+    message: "Not a created membership invitation.",
   });
+  return z.NEVER;
+});
+
+const summary = createdMembershipInvitationSchema.shape.invitation;
+export const readableCreatedMembershipInvitationSchema = z.union([
+  z.object({
+    invitation: summary,
+    delivery: z.enum(["queued", "already_issued"]),
+  }),
+  z.object({
+    invitation: summary,
+    delivery: z.literal("handoff"),
+    handoffUrl: z.url().refine((raw) => {
+      const url = new URL(raw);
+      return (
+        (url.protocol === "https:" ||
+          (url.protocol === "http:" &&
+            isCoreDevelopmentHost(coreHostText(url.hostname)))) &&
+        !url.username &&
+        !url.password &&
+        !url.search &&
+        /^\/(?:admin\/|missionary\/)?invite\/[A-Za-z0-9_-]{32}$/.test(
+          url.pathname,
+        ) &&
+        /^#[A-Za-z0-9_-]{43}$/.test(url.hash)
+      );
+    }),
+  }),
+  legacyCreatedInvitation,
+]);

@@ -1,16 +1,12 @@
-import { NextResponse } from "next/server";
+import { isCoreName } from "@asym/auth/core-names";
+import { isOrganizationNameRequest } from "@asym/auth/organization-name";
+import { crossAppHref } from "@asym/database/app-base-path";
+import { after, NextResponse } from "next/server";
 import { z } from "zod";
 
-import {
-  type CreatedMembershipInvitation,
-  type MembershipInvitationSummary,
-} from "./invitation-answer";
-import {
-  deliveryOf,
-  mailInvitationLink,
-  readyToInvite,
-} from "../../auth/invitation-link";
-import { visitorAddress } from "../../auth/sign-in-answers";
+import { type MembershipInvitationSummary } from "./invitation-answer";
+import { linkOrigin } from "../../auth/link-request";
+import { handOffMemberInvitation } from "../../identity/auth-mail-store";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
@@ -25,6 +21,7 @@ const STAFF_SUBROLES = [
 
 const inviteMemberBodySchema = z
   .object({
+    issuanceKey: z.guid("Refresh Members before creating an invitation."),
     email: z
       .string()
       .trim()
@@ -65,16 +62,29 @@ const inviteMemberBodySchema = z
 
 export type { MembershipInvitationSummary };
 
-type InviteMemberRpcResult = {
-  invitation_id: string;
-  tenant_id: string;
-  selector: string;
-  verifier: string;
-  expires_at: string;
-  role: "staff" | "missionary";
-  staff_role: string | null;
-  is_tenant_admin: boolean;
+const invitationFields = {
+  invitation_id: z.guid(),
+  tenant_id: z.guid(),
+  expires_at: z.string(),
+  role: z.enum(["staff", "missionary"]),
+  staff_role: z.string().nullable(),
+  is_tenant_admin: z.boolean(),
 };
+const preparedInvitation = z.discriminatedUnion("outcome", [
+  z.object({
+    ...invitationFields,
+    outcome: z.literal("queued"),
+    dispatch_id: z.guid(),
+  }),
+  z.object({ ...invitationFields, outcome: z.literal("already_issued") }),
+  z.object({
+    ...invitationFields,
+    outcome: z.literal("handoff"),
+    host: z.string().refine((host) => isCoreName(host)),
+    selector: z.string().regex(/^[A-Za-z0-9_-]{32}$/),
+    verifier: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  }),
+]);
 
 interface InvitationsRpcClient {
   rpc(
@@ -85,9 +95,10 @@ interface InvitationsRpcClient {
     error: { code?: string; message?: string } | null;
   }>;
   rpc(
-    fn: "invite_member",
+    fn: "create_member_invitation",
     args: {
       p_tenant_id: string;
+      p_issuance_key: string;
       p_email: string;
       p_role: string;
       p_staff_role: string | null;
@@ -95,7 +106,7 @@ interface InvitationsRpcClient {
       p_reason: string;
     },
   ): Promise<{
-    data: InviteMemberRpcResult | null;
+    data: unknown;
     error: { code?: string; message?: string } | null;
   }>;
 }
@@ -167,16 +178,16 @@ export const POST = withOperation(
       );
     }
 
-    const ready = await readyToInvite(request, ctx.tenantId, parsed.data.role);
-    if ("refusal" in ready)
-      return NextResponse.json(ready.refusal.body, {
-        status: ready.refusal.status,
-        headers: INVITATION_RESPONSE_HEADERS,
-      });
+    if (isOrganizationNameRequest(request))
+      return NextResponse.json(
+        { error: "Open Members on Core to issue an invitation." },
+        { status: 404, headers: INVITATION_RESPONSE_HEADERS },
+      );
 
     const client = sessionClient as unknown as InvitationsRpcClient;
-    const { data, error } = await client.rpc("invite_member", {
+    const { data, error } = await client.rpc("create_member_invitation", {
       p_tenant_id: ctx.tenantId,
+      p_issuance_key: parsed.data.issuanceKey,
       p_email: parsed.data.email,
       p_role: parsed.data.role,
       p_staff_role:
@@ -192,44 +203,59 @@ export const POST = withOperation(
       const status =
         error?.code === "42501"
           ? 403
-          : error?.code === "22023" || error?.code === "22004"
-            ? 400
-            : 500;
+          : error?.code === "23505" || error?.code === "55000"
+            ? 409
+            : error?.code === "22023" || error?.code === "22004"
+              ? 400
+              : 503;
       return NextResponse.json(
         {
           error:
-            status >= 500
-              ? "Could not create invitation"
-              : error?.message || "Could not create invitation",
+            "Could not create the invitation. Check pending invitations before trying again.",
         },
         { status, headers: INVITATION_RESPONSE_HEADERS },
       );
     }
-
-    const outcome = await mailInvitationLink({
-      tenantId: ctx.tenantId,
-      inviterId: ctx.profileId,
-      email: parsed.data.email,
-      role: data.role,
-      invitation: {
-        selector: data.selector,
-        verifier: data.verifier,
-        expiresAt: data.expires_at,
-      },
-      visitor: visitorAddress(request),
-      sender: ready.sender,
-    });
-    const answer: CreatedMembershipInvitation = {
-      invitation: {
-        invitation_id: data.invitation_id,
-        tenant_id: data.tenant_id,
-        expires_at: data.expires_at,
-        role: data.role,
-        staff_role: data.staff_role,
-        is_tenant_admin: data.is_tenant_admin,
-      },
-      ...deliveryOf(outcome),
+    const result = preparedInvitation.safeParse(data);
+    if (
+      !result.success ||
+      result.data.tenant_id !== ctx.tenantId ||
+      result.data.role !== parsed.data.role
+    )
+      return NextResponse.json(
+        { error: "Invitation outcome unavailable." },
+        { status: 503, headers: INVITATION_RESPONSE_HEADERS },
+      );
+    const entry = result.data;
+    const invitation = {
+      invitation_id: entry.invitation_id,
+      tenant_id: entry.tenant_id,
+      expires_at: entry.expires_at,
+      role: entry.role,
+      staff_role: entry.staff_role,
+      is_tenant_admin: entry.is_tenant_admin,
     };
+    if (entry.outcome === "queued") {
+      const ref = {
+        id: entry.dispatch_id,
+        tenantId: entry.tenant_id,
+        invitationId: entry.invitation_id,
+      };
+      after(() => handOffMemberInvitation(ref));
+    }
+    const answer =
+      entry.outcome === "handoff"
+        ? {
+            invitation,
+            delivery: entry.outcome,
+            handoffUrl:
+              linkOrigin(entry.host) +
+              crossAppHref(
+                entry.role === "staff" ? "admin" : "missionary",
+                `/invite/${entry.selector}#${entry.verifier}`,
+              ),
+          }
+        : { invitation, delivery: entry.outcome };
     return NextResponse.json(answer, {
       status: 201,
       headers: INVITATION_RESPONSE_HEADERS,
