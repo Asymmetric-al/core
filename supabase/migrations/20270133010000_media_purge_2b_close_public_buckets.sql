@@ -60,19 +60,115 @@ BEGIN
       FROM public.missionaries
     UNION ALL
     SELECT 'public.member_care_activities.description',
-           count(*) FILTER (WHERE description ~* v_pattern)
+           count(*) FILTER (
+             WHERE description ~* v_pattern
+                OR pg_catalog.regexp_replace(pg_catalog.replace(description, '\/', '/'), '\\u002f', '/', 'gi') ~* v_pattern
+                OR CASE
+                     WHEN description IS JSON OBJECT AND description !~* '\\u0000' THEN EXISTS (
+                       WITH RECURSIVE nodes(node) AS (
+                         SELECT description::jsonb
+                         UNION ALL
+                         SELECT child
+                           FROM nodes
+                           CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(
+                             CASE WHEN pg_catalog.jsonb_typeof(node->'content') = 'array'
+                                  THEN node->'content'
+                                  ELSE '[]'::jsonb
+                             END
+                           ) child
+                       )
+                       SELECT 1
+                         FROM nodes
+                        WHERE node->>'type' = 'image'
+                          AND COALESCE(node #>> '{attrs,src}', '') ~* v_pattern
+                     )
+                     ELSE false
+                   END
+           )
       FROM public.member_care_activities
     UNION ALL
     SELECT 'public.member_care_private_notes.content',
-           count(*) FILTER (WHERE content ~* v_pattern)
+           count(*) FILTER (
+             WHERE content ~* v_pattern
+                OR pg_catalog.regexp_replace(pg_catalog.replace(content, '\/', '/'), '\\u002f', '/', 'gi') ~* v_pattern
+                OR CASE
+                     WHEN content IS JSON OBJECT AND content !~* '\\u0000' THEN EXISTS (
+                       WITH RECURSIVE nodes(node) AS (
+                         SELECT content::jsonb
+                         UNION ALL
+                         SELECT child
+                           FROM nodes
+                           CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(
+                             CASE WHEN pg_catalog.jsonb_typeof(node->'content') = 'array'
+                                  THEN node->'content'
+                                  ELSE '[]'::jsonb
+                             END
+                           ) child
+                       )
+                       SELECT 1
+                         FROM nodes
+                        WHERE node->>'type' = 'image'
+                          AND COALESCE(node #>> '{attrs,src}', '') ~* v_pattern
+                     )
+                     ELSE false
+                   END
+           )
       FROM public.member_care_private_notes
     UNION ALL
     SELECT 'public.posts.content',
-           count(*) FILTER (WHERE content ~* v_pattern)
+           count(*) FILTER (
+             WHERE content ~* v_pattern
+                OR pg_catalog.regexp_replace(pg_catalog.replace(content, '\/', '/'), '\\u002f', '/', 'gi') ~* v_pattern
+                OR CASE
+                     WHEN content IS JSON OBJECT AND content !~* '\\u0000' THEN EXISTS (
+                       WITH RECURSIVE nodes(node) AS (
+                         SELECT content::jsonb
+                         UNION ALL
+                         SELECT child
+                           FROM nodes
+                           CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(
+                             CASE WHEN pg_catalog.jsonb_typeof(node->'content') = 'array'
+                                  THEN node->'content'
+                                  ELSE '[]'::jsonb
+                             END
+                           ) child
+                       )
+                       SELECT 1
+                         FROM nodes
+                        WHERE node->>'type' = 'image'
+                          AND COALESCE(node #>> '{attrs,src}', '') ~* v_pattern
+                     )
+                     ELSE false
+                   END
+           )
       FROM public.posts
     UNION ALL
     SELECT 'public.post_comments.content',
-           count(*) FILTER (WHERE content ~* v_pattern)
+           count(*) FILTER (
+             WHERE content ~* v_pattern
+                OR pg_catalog.regexp_replace(pg_catalog.replace(content, '\/', '/'), '\\u002f', '/', 'gi') ~* v_pattern
+                OR CASE
+                     WHEN content IS JSON OBJECT AND content !~* '\\u0000' THEN EXISTS (
+                       WITH RECURSIVE nodes(node) AS (
+                         SELECT content::jsonb
+                         UNION ALL
+                         SELECT child
+                           FROM nodes
+                           CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(
+                             CASE WHEN pg_catalog.jsonb_typeof(node->'content') = 'array'
+                                  THEN node->'content'
+                                  ELSE '[]'::jsonb
+                             END
+                           ) child
+                       )
+                       SELECT 1
+                         FROM nodes
+                        WHERE node->>'type' = 'image'
+                          AND COALESCE(node #>> '{attrs,src}', '') ~* v_pattern
+                     )
+                     ELSE false
+                   END
+           )
       FROM public.post_comments
   )
   SELECT pg_catalog.string_agg(

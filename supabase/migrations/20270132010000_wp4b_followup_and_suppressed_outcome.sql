@@ -39,9 +39,9 @@
 --
 -- Recovery:
 --   SELECT
---     pg_catalog.pg_get_functiondef('private.sync_care_image_uses()'::regprocedure) LIKE '%translate(local-name()%"image"%'
---     AND pg_catalog.pg_get_functiondef('public.fail_abandoned_media_uploads(uuid,integer,uuid)'::regprocedure) LIKE '%donor_avatar_uploads%'
---     AND pg_catalog.pg_get_functiondef('public.tenant_membership_invitations(uuid)'::regprocedure) LIKE '%email.suppressed%'
+--     COALESCE(pg_catalog.pg_get_functiondef(pg_catalog.to_regprocedure('private.sync_care_image_uses()')), '') LIKE '%translate(local-name()%"image"%'
+--     AND COALESCE(pg_catalog.pg_get_functiondef(pg_catalog.to_regprocedure('public.fail_abandoned_media_uploads(uuid,integer,uuid)')), '') LIKE '%donor_avatar_uploads%'
+--     AND COALESCE(pg_catalog.pg_get_functiondef(pg_catalog.to_regprocedure('public.tenant_membership_invitations(uuid)')), '') LIKE '%email.suppressed%'
 --     AND pg_catalog.to_regprocedure('public.fail_abandoned_media_uploads(uuid,integer,uuid)') IS NOT NULL
 --     AND pg_catalog.to_regprocedure('public.fail_abandoned_media_uploads(uuid,integer)') IS NULL
 --     AS committed;

@@ -9,6 +9,7 @@ import { cn } from "@asym/ui/lib/utils";
 
 import { viewerExtensions } from "./extensions";
 import { parseContent } from "./helpers";
+import { normalizeImageWidth } from "./image-resize";
 
 import type { JSONContent } from "@tiptap/react";
 
@@ -18,12 +19,16 @@ function filterCareImages(node: JSONContent): JSONContent | null {
   if (node.type === "image") {
     const allowed = careImageSource(node.attrs?.src);
     if (!allowed) return null;
+    const rawAttrs = node.attrs ?? {};
+    const safeAttrs: Record<string, unknown> = { src: allowed };
+    if (typeof rawAttrs.alt === "string") safeAttrs.alt = rawAttrs.alt;
+    if (typeof rawAttrs.title === "string") safeAttrs.title = rawAttrs.title;
+    if (rawAttrs.width !== undefined) {
+      safeAttrs.width = normalizeImageWidth(rawAttrs.width);
+    }
     return {
       ...node,
-      attrs: {
-        ...node.attrs,
-        src: allowed,
-      },
+      attrs: safeAttrs,
     };
   }
   if (!Array.isArray(node.content)) return node;

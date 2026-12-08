@@ -45,9 +45,12 @@ one where the caller holds a live membership row, through
 - An owned object outside the layout (a legacy path) stays where it is;
   historically its public URL served it while the bucket was `public = true`,
   but since Media Purge PR 2b (`20270133010000`) closed `profiles` to
-  `public = false`, unauthenticated public URLs are rejected and no signed-in
-  user can read, update, move or delete an off-layout object through the
-  Storage API; only the server can.
+  `public = false`, unauthenticated public URLs are rejected. Signed-in
+  `profiles owner select` and `Owner delete profiles` still admit an owned
+  legacy key when `owner = auth.uid()`, the purpose segment (`avatars` or
+  `covers`), and a live tenant segment match (even without the user segment or
+  a fourth segment), while `UPDATE` requires the full four-segment layout and
+  all cross-owner and cross-tenant Storage API access remains blocked.
 - Historically (under `#2406` and WP2b) the bucket stayed `public = true`, so
   public object URLs were served without any SELECT policy to anyone holding
   the URL. Since Media Purge PR 2b (`20270133010000`), `profiles` has

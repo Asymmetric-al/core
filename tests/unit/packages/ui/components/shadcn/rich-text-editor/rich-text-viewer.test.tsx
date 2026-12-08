@@ -215,4 +215,53 @@ describe("rich-text-editor/rich-text-viewer", () => {
     );
     expect(container.querySelector(".tiptap")?.innerHTML).toBe("");
   });
+
+  it("rejects CSS declarations injected via image width while preserving valid numeric and percentage widths", () => {
+    vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+    try {
+      const id = "33333333-3333-4333-8333-333333333333";
+      const injected = JSON.stringify({
+        type: "doc",
+        content: [
+          {
+            type: "image",
+            attrs: {
+              src: `/api/media/${id}`,
+              alt: "injected-width",
+              width: "100%;background:url(//evil.example/pixel)",
+            },
+          },
+          {
+            type: "image",
+            attrs: {
+              src: `/api/media/${id}`,
+              alt: "percent-width",
+              width: "50%",
+            },
+          },
+          {
+            type: "image",
+            attrs: {
+              src: `/api/media/${id}`,
+              alt: "pixel-width",
+              width: 320,
+            },
+          },
+        ],
+      });
+      const { container } = render(
+        <RichTextViewer value={injected} imagePolicy="care" />,
+      );
+      expect(container.innerHTML).not.toContain("evil.example");
+      expect(container.innerHTML).not.toContain("background");
+      const injectedImg = screen.getByRole("img", { name: "injected-width" });
+      expect(injectedImg.getAttribute("style")).toBeNull();
+      const percentImg = screen.getByRole("img", { name: "percent-width" });
+      expect(percentImg.getAttribute("style")).toContain("width: 50%");
+      const pixelImg = screen.getByRole("img", { name: "pixel-width" });
+      expect(pixelImg.getAttribute("style")).toContain("width: 320px");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

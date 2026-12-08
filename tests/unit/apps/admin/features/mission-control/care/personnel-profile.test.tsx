@@ -639,6 +639,28 @@ it("reads legacy private-note HTML without changing literal angle brackets", () 
   expect(screen.queryByText(/bad\(\)/)).toBeNull();
 });
 
+it("preserves literal <img> text in saved care activities and detects HTML entity-encoded custody src attributes", () => {
+  const custodyId = "33333333-3333-4333-8333-333333333333";
+  const literalImgText = "Explained <img> tags & Outlook rendering";
+  const encodedCustodyHtml = `<p>Encoded</p><img alt="encoded-photo" src="/api/media/${custodyId}?variant&#61;w320"/>`;
+  render(
+    <PersonnelProfile
+      personnel={person}
+      activities={[
+        entry("literal-img", "activity", literalImgText),
+        entry("encoded-custody", "activity", encodedCustodyHtml),
+      ]}
+      privateNotes={[]}
+    />,
+  );
+  fireEvent.click(screen.getByRole("tab", { name: "Activity" }));
+  const activityPanel = screen.getByRole("region", { name: "Activity" });
+  expect(within(activityPanel).getByText(literalImgText)).toBeTruthy();
+  const viewer = within(activityPanel).getByTestId("rich-viewer");
+  expect(viewer.textContent).toBe(encodedCustodyHtml);
+  expect(viewer.getAttribute("data-image-policy")).toBe("care");
+});
+
 it("renders imported custody HTML images through RichTextViewer across care thread, care activities, and private notes", () => {
   const custodyId = "33333333-3333-4333-8333-333333333333";
   const threadHtml = `<p>Thread note</p><img alt="thread-photo" src="/api/media/${custodyId}"/>`;

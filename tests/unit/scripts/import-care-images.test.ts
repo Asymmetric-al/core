@@ -291,6 +291,16 @@ describe("import-care-images approved admin origin guard (T11)", () => {
       { storage: new URL("https://projalpha123.supabase.co") },
     ],
     [
+      "all-slash admin path",
+      "https://admin.asymmetric.al//",
+      { storage: new URL("https://projalpha123.supabase.co") },
+    ],
+    [
+      "double-slash suffix after /admin",
+      "https://admin.asymmetric.al/admin//",
+      { storage: new URL("https://projalpha123.supabase.co") },
+    ],
+    [
       "query string on admin base URL",
       "https://admin.asymmetric.al/admin?next=https://evil.example",
       { storage: new URL("https://projalpha123.supabase.co") },
@@ -531,5 +541,74 @@ describe("import-care-images case-insensitive legacy storage URL detection (N5)"
     expect(body).toContain(`/api/media/${assetId}`);
     expect(body).not.toContain("Document-Uploads");
     expect(queries.some((q) => q.includes("lower(description)"))).toBe(true);
+  });
+
+  it("includes JSON-escaped slash legacy URLs in importCareParents selection and rewrites them", async () => {
+    const key = `editor/${TENANT}/${AUTHOR}/${FILE_ID}.png`;
+    const url = `${STORAGE.origin}/storage/v1/object/public/document-uploads/${key}`;
+    const escapedUrl = url.replaceAll("/", "\\/");
+    const parentId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const assetId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    let body = `{"type":"doc","content":[{"type":"image","attrs":{"src":"${escapedUrl}"}}]}`;
+    const queries: string[] = [];
+    const db = {
+      query: vi.fn(async (sql: string, params?: unknown[]) => {
+        queries.push(sql);
+        if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") {
+          return { rows: [], rowCount: 0 };
+        }
+        if (sql.includes("select id from public.member_care_activities")) {
+          expect(sql).toContain("pg_catalog.replace(description");
+          return { rows: [{ id: parentId }], rowCount: 1 };
+        }
+        if (sql.includes("select id from public.member_care_private_notes")) {
+          expect(sql).toContain("pg_catalog.replace(content");
+          return { rows: [], rowCount: 0 };
+        }
+        if (sql.includes("select description as body")) {
+          return { rows: [{ body }], rowCount: 1 };
+        }
+        if (
+          sql.includes("from storage.objects") &&
+          (params?.[0] === key || params?.[1] === key)
+        ) {
+          return {
+            rows: [{ id: "obj-escaped", metadata: {}, version: "v1" }],
+            rowCount: 1,
+          };
+        }
+        if (sql.includes("from public.media_assets")) {
+          return { rows: [{ id: assetId }], rowCount: 1 };
+        }
+        if (sql.startsWith("update public.member_care_activities")) {
+          body = String(params?.[0] ?? "");
+          return { rows: [], rowCount: 1 };
+        }
+        if (sql.includes("from public.media_uses")) {
+          return { rows: [{ id: "use-escaped" }], rowCount: 1 };
+        }
+        if (sql.includes("select count(*)")) {
+          return { rows: [{ count: "0" }], rowCount: 1 };
+        }
+        return { rows: [], rowCount: 0 };
+      }),
+    };
+    const store = vi.fn(async () => assetId);
+
+    const result = await importCareParents(db, {
+      tenant: TENANT,
+      author: AUTHOR,
+      storage: STORAGE,
+      store,
+    });
+
+    expect(result).toEqual({
+      changed: 1,
+      unresolved: 0,
+      remaining: { "care-thread": 0, "care-note": 0 },
+    });
+    expect(body).toContain(`/api/media/${assetId}`);
+    expect(body).not.toContain("document-uploads");
+    expect(queries.some((q) => q.includes("is json object"))).toBe(true);
   });
 });

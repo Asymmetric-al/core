@@ -136,12 +136,14 @@ export interface MailSubmission {
         attachment: MailAttachment;
         factsId?: string;
         facts?: PostedReceiptFacts;
+        reissueAmount?: number;
       }
     | {
         existingKey: string;
         loadClaimedAttachment?: () => Promise<{
           attachment: MailAttachment;
           facts?: PostedReceiptFacts;
+          reissueAmount?: number;
         }>;
       }
   >;
@@ -150,7 +152,11 @@ export interface MailSubmission {
     timestamp?: string,
     facts?: PostedReceiptFacts,
   ) => MailContent;
-  preCutoverContent?: (requestedAt: Date, timestamp?: string) => MailContent;
+  preCutoverContent?: (
+    requestedAt: Date,
+    timestamp?: string,
+    reissueAmount?: number,
+  ) => MailContent;
 }
 
 export type MailRefusal = Pick<
@@ -615,19 +621,26 @@ export async function deliverMail(
   ) {
     const originalTime = new Date(requestedAt);
     const endOfMillisecond = originalTime.toISOString().replace("Z", "999Z");
-    const preCutover = submission.preCutoverContent ?? submission.content;
+    const reissueAmount =
+      payload && "attachment" in payload ? payload.reissueAmount : undefined;
+    const amounts =
+      reissueAmount !== undefined ? [reissueAmount, undefined] : [undefined];
+    const stamps =
+      submission.purpose === "receipt"
+        ? [requestedAt, endOfMillisecond]
+        : [requestedAt];
+    const preCutover = submission.preCutoverContent
+      ? (time: Date, stamp: string, amount?: number) =>
+          submission.preCutoverContent!(time, stamp, amount)
+      : (time: Date, stamp: string) => submission.content(time, stamp);
     const candidates: MailContent[] = [];
-    if (attachment) {
-      const legacy = preCutover(originalTime, requestedAt);
-      candidates.push({ ...legacy, attachments: [attachment] }, legacy);
-    } else {
-      candidates.push(preCutover(originalTime, requestedAt));
-    }
-    if (submission.purpose === "receipt") {
-      const endLegacy = preCutover(originalTime, endOfMillisecond);
-      if (attachment)
-        candidates.push({ ...endLegacy, attachments: [attachment] });
-      candidates.push(endLegacy);
+    for (const stamp of stamps) {
+      for (const amount of amounts) {
+        const legacy = preCutover(originalTime, stamp, amount);
+        if (attachment)
+          candidates.push({ ...legacy, attachments: [attachment] });
+        candidates.push(legacy);
+      }
     }
     for (const candidate of candidates) {
       if (
@@ -668,7 +681,11 @@ export async function deliverMail(
   }
 
   if (loadClaimedAttachment) {
-    let claimed: { attachment: MailAttachment; facts?: PostedReceiptFacts };
+    let claimed: {
+      attachment: MailAttachment;
+      facts?: PostedReceiptFacts;
+      reissueAmount?: number;
+    };
     try {
       claimed = await loadClaimedAttachment();
     } catch (error) {
@@ -694,18 +711,28 @@ export async function deliverMail(
     };
     content = posted;
     if (requestDigest(submission, sender, content) !== opened.request_digest) {
-      const preCutover = submission.preCutoverContent ?? submission.content;
+      const preCutover = submission.preCutoverContent
+        ? (time: Date, stamp: string, amount?: number) =>
+            submission.preCutoverContent!(time, stamp, amount)
+        : (time: Date, stamp: string) => submission.content(time, stamp);
       const endOfMillisecond = claimTime.toISOString().replace("Z", "999Z");
-      for (const stamp of [claimStamp, endOfMillisecond]) {
-        const candidate = {
-          ...preCutover(claimTime, stamp),
-          attachments: [claimed.attachment],
-        };
-        if (
-          requestDigest(submission, sender, candidate) === opened.request_digest
-        ) {
-          content = candidate;
-          break;
+      const amounts =
+        claimed.reissueAmount !== undefined
+          ? [claimed.reissueAmount, undefined]
+          : [undefined];
+      outer: for (const stamp of [claimStamp, endOfMillisecond]) {
+        for (const amount of amounts) {
+          const candidate = {
+            ...preCutover(claimTime, stamp, amount),
+            attachments: [claimed.attachment],
+          };
+          if (
+            requestDigest(submission, sender, candidate) ===
+            opened.request_digest
+          ) {
+            content = candidate;
+            break outer;
+          }
         }
       }
     }

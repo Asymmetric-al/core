@@ -195,10 +195,13 @@ async function currentReceiptPayload(
     currency,
     giftDate,
   };
+  const reissueAmount =
+    facts.data.fact_reason === "worker_restricted" ? amountCents : undefined;
   return {
     attachment,
     factsId: postedFacts.factsId,
     facts: postedFacts,
+    reissueAmount,
   };
 }
 
@@ -233,7 +236,11 @@ export async function receiptMailPayload(
         loadClaimedAttachment: async () => {
           const current = await currentReceiptPayload(client, gift);
           if (current.superseded) throw correctedReceiptFileUnavailable();
-          return { attachment: current.attachment, facts: current.facts };
+          return {
+            attachment: current.attachment,
+            facts: current.facts,
+            reissueAmount: current.reissueAmount,
+          };
         },
       };
     if (active && needsCorrectedReceiptFile(gift.corrections)) {

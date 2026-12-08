@@ -40,11 +40,30 @@ class OffsetCalendarDate extends Date {
 
 function buildMailPayloadClient(giftDate: unknown) {
   const tenantId = "11111111-1111-4111-8111-111111111111";
+  const otherTenantId = "22222222-2222-4222-8222-222222222222";
   const pdf = new TextEncoder().encode("%PDF-1.7 stored fixture");
+  const foreignPdf = new TextEncoder().encode("%PDF-1.7 foreign fixture");
   const key = `${tenantId}/file-1.pdf`;
+  const foreignKey = `${otherTenantId}/file-foreign.pdf`;
   const tables = strictTableClient({
-    email_send_logs: [],
+    email_send_logs: [
+      {
+        tenant_id: otherTenantId,
+        id: "log-foreign",
+        idempotency_key: "receipt:staged-1",
+        staged_gift_id: "staged-1",
+        purpose: "receipt",
+        status: "sent",
+        metadata: {},
+      },
+    ],
     posted_gifts: [
+      {
+        tenant_id: otherTenantId,
+        id: "posted-foreign",
+        donation_id: "donation-1",
+        staged_gift_id: "staged-1",
+      },
       {
         tenant_id: tenantId,
         id: "posted-1",
@@ -53,6 +72,20 @@ function buildMailPayloadClient(giftDate: unknown) {
       },
     ],
     gift_receipt_facts: [
+      {
+        tenant_id: otherTenantId,
+        id: "facts-foreign",
+        posted_gift_id: "posted-1",
+        donor_id: "donor-foreign",
+        receipt_number: 999,
+        facts_version: 9,
+        fact_reason: "refund",
+        donor_legal_name: "Foreign Tenant Donor",
+        currency: "eur",
+        gift_date: "1999-01-01",
+        total_amount_cents: 99999,
+        lines_snapshot: [{ line_number: 1 }],
+      },
       {
         tenant_id: tenantId,
         id: "facts-1",
@@ -69,6 +102,16 @@ function buildMailPayloadClient(giftDate: unknown) {
       },
     ],
     gift_receipt_files: [
+      {
+        tenant_id: otherTenantId,
+        id: "file-foreign",
+        facts_id: "facts-1",
+        status: "ready",
+        storage_key: foreignKey,
+        template_version: 1,
+        sha256: createHash("sha256").update(foreignPdf).digest("hex"),
+        byte_size: foreignPdf.length,
+      },
       {
         tenant_id: tenantId,
         id: "file-1",

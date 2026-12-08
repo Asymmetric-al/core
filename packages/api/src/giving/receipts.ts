@@ -398,6 +398,7 @@ function receiptSubmission(
   const frozenPreCutoverReceipt = (
     requestedAt: Date,
     timestamp = requestedAt.toISOString(),
+    amount?: number,
   ) =>
     contentOf(
       buildDonationReceiptEmail({
@@ -405,7 +406,7 @@ function receiptSubmission(
         donationId: gift.donationId,
         stagedGiftId: gift.id,
         donorName: donor.name,
-        amount: correctedAt(gift, timestamp).amountCents,
+        amount: amount ?? correctedAt(gift, timestamp).amountCents,
         currency: gift.currency,
         receiptDate: requestedAt,
       }),
@@ -435,8 +436,8 @@ function receiptSubmission(
             }),
           )
         : frozenPreCutoverReceipt(requestedAt, timestamp),
-    preCutoverContent: (requestedAt, timestamp) =>
-      frozenPreCutoverReceipt(requestedAt, timestamp),
+    preCutoverContent: (requestedAt, timestamp, amount) =>
+      frozenPreCutoverReceipt(requestedAt, timestamp, amount),
   };
 }
 

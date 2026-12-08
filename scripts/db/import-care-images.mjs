@@ -312,8 +312,7 @@ export function assertApprovedAdminBaseUrl(
   ) {
     throw new Error("Unapproved admin base URL");
   }
-  const normalizedPath = adminUrl.pathname.replace(/\/+$/, "");
-  if (normalizedPath !== "" && normalizedPath !== "/admin") {
+  if (!["", "/", "/admin", "/admin/"].includes(adminUrl.pathname)) {
     throw new Error("Unapproved admin base URL");
   }
   const hostname = adminUrl.hostname.toLowerCase();
@@ -469,6 +468,22 @@ export async function readCareOriginal({
   return file;
 }
 
+function legacyCareMatchPredicate(column) {
+  return (
+    `(position($3 in lower(${column}))>0` +
+    ` or position($3 in lower(pg_catalog.regexp_replace(pg_catalog.replace(${column}, '\\/', '/'), '\\\\u002f', '/', 'gi')))>0` +
+    ` or case when ${column} is json object and ${column} !~* '\\\\u0000' then exists (` +
+    `with recursive nodes(node) as (` +
+    `select ${column}::jsonb ` +
+    `union all ` +
+    `select child from nodes cross join lateral pg_catalog.jsonb_array_elements(` +
+    `case when pg_catalog.jsonb_typeof(node->'content')='array' then node->'content' else '[]'::jsonb end` +
+    `) child` +
+    `) select 1 from nodes where node->>'type'='image' and position($3 in lower(coalesce(node #>> '{attrs,src}', '')))>0` +
+    `) else false end)`
+  );
+}
+
 export async function importCareParents(
   db,
   { tenant, author, storage, store, onFailure },
@@ -477,8 +492,9 @@ export async function importCareParents(
   let unresolved = 0;
   const remainingByPurpose = {};
   for (const [purpose, [table, column]] of Object.entries(parents)) {
+    const predicate = legacyCareMatchPredicate(column);
     const { rows } = await db.query(
-      `select id from public.${table} where tenant_id=$1 and author_user_id=$2 and position($3 in lower(${column}))>0 order by id`,
+      `select id from public.${table} where tenant_id=$1 and author_user_id=$2 and ${predicate} order by id`,
       [tenant, author, legacy],
     );
     for (const { id } of rows) {
@@ -503,7 +519,7 @@ export async function importCareParents(
     const {
       rows: [remaining],
     } = await db.query(
-      `select count(*) from public.${table} where tenant_id=$1 and author_user_id=$2 and position($3 in lower(${column}))>0`,
+      `select count(*) from public.${table} where tenant_id=$1 and author_user_id=$2 and ${predicate}`,
       [tenant, author, legacy],
     );
     remainingByPurpose[purpose] = Number(remaining.count);

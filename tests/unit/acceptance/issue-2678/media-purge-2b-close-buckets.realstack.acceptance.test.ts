@@ -413,6 +413,61 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("detects JSON-escaped legacy care image URLs (\\/ and \\u002f) before closing buckets and safely ignores benign \\u0000 JSON", async () => {
+      const migrationSql = readMigrationSql();
+      await withRollback(async () => {
+        const id = fixtureIds();
+        const refs = await setupLegacyFixtures(id);
+        await db.query("SET LOCAL session_replication_role = 'replica'");
+        await db.query(
+          `UPDATE public.member_care_activities
+              SET description = $1
+            WHERE id = $2`,
+          [
+            String.raw`{"type":"doc","content":[{"type":"image","attrs":{"src":"https:\/\/example.supabase.co\/storage\/v1\/object\/public\/document-uploads\/editor\/t\/u\/escaped.png"}}]}`,
+            refs.careActivityId,
+          ],
+        );
+        await db.query(
+          `UPDATE public.member_care_private_notes
+              SET content = $1
+            WHERE id = $2`,
+          [
+            String.raw`{"type":"doc","content":[{"type":"image","attrs":{"src":"https:\u002f\u002fexample.supabase.co\u002fstorage\u002fv1\u002fobject\u002fpublic\u002fdocument-uploads\u002feditor\u002ft\u002fu\u002funicode.png"}}]}`,
+            refs.careNoteId,
+          ],
+        );
+        await db.query("SET LOCAL session_replication_role = 'origin'");
+        await db.query(
+          `UPDATE storage.buckets SET public = true WHERE id IN ('profiles', 'document-uploads')`,
+        );
+
+        const outcome = await runMigrationInSavepoint(migrationSql);
+        expect(outcome.code).toBe("55000");
+        const combined = `${outcome.message}\n${outcome.detail}`;
+        expect(combined).toContain(
+          "public.member_care_activities.description=1",
+        );
+        expect(combined).toContain(
+          "public.member_care_private_notes.content=1",
+        );
+
+        await db.query("SET LOCAL session_replication_role = 'replica'");
+        await db.query(
+          `UPDATE public.member_care_activities SET description = $1 WHERE id = $2`,
+          [String.raw`{"note":"benign \u0000 text"}`, refs.careActivityId],
+        );
+        await db.query(
+          `UPDATE public.member_care_private_notes SET content = '<p>clean</p>' WHERE id = $1`,
+          [refs.careNoteId],
+        );
+        await db.query("SET LOCAL session_replication_role = 'origin'");
+
+        const cleanOutcome = await runMigrationInSavepoint(migrationSql);
+        expect(cleanOutcome.code, cleanOutcome.message).toBeNull();
+      });
+    });
+
     it.each([
       [
         "anon SELECT policy on profiles",

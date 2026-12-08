@@ -2356,6 +2356,7 @@ describe.skipIf(!required && !configured)(
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
+      let primaryError: unknown;
       try {
         const upProfile = await donorStorageClient.storage
           .from("profiles")
@@ -2530,6 +2531,8 @@ describe.skipIf(!required && !configured)(
           { params: Promise.resolve({ assetId: finalized.asset.id }) },
         );
         expect(custodyRes.status).toBe(200);
+      } catch (error) {
+        primaryError = error;
       } finally {
         const cleanupErrors: string[] = [];
         for (const [bucket, key] of [
@@ -2537,18 +2540,33 @@ describe.skipIf(!required && !configured)(
           ["document-uploads", editorKey],
           ["email-assets", emailKey],
         ] as const) {
-          const { error } = await realAdminClient!.storage
-            .from(bucket)
-            .remove([key]);
-          if (error) {
-            cleanupErrors.push(`${bucket}/${key}: ${error.message}`);
+          try {
+            const { error } = await realAdminClient!.storage
+              .from(bucket)
+              .remove([key]);
+            if (error) {
+              cleanupErrors.push(`${bucket}/${key}: ${error.message}`);
+            }
+          } catch (error) {
+            cleanupErrors.push(
+              `${bucket}/${key}: ${error instanceof Error ? error.message : String(error)}`,
+            );
           }
         }
         if (cleanupErrors.length > 0) {
-          throw new Error(
+          const cleanupError = new Error(
             `Disposable Storage closure proof cleanup failed: ${cleanupErrors.join("; ")}`,
           );
+          primaryError = primaryError
+            ? new AggregateError(
+                [primaryError, cleanupError],
+                `Disposable Storage closure proof failed and cleanup also failed: ${cleanupErrors.join("; ")}`,
+              )
+            : cleanupError;
         }
+      }
+      if (primaryError) {
+        throw primaryError;
       }
     });
   },

@@ -182,14 +182,42 @@ type CareContentNode = {
   content?: CareContentNode[];
 };
 
+const HTML_ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+};
+
+function decodeHtmlEntities(value: string): string {
+  return value.replace(
+    /&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi,
+    (entity, code: string) => {
+      if (!code.startsWith("#"))
+        return HTML_ENTITIES[code.toLowerCase()] ?? entity;
+      const point =
+        code[1]?.toLowerCase() === "x"
+          ? parseInt(code.slice(2), 16)
+          : Number(code.slice(1));
+      return point > 0 && point <= 0x10ffff
+        ? String.fromCodePoint(point)
+        : "\uFFFD";
+    },
+  );
+}
+
 const HTML_IMG_SRC_PATTERN =
   /<(?:img|image)(?:[\s/]+(?:[^\s>='"/]+(?:\s*=\s*(?:(?:"[^"]*"|'[^']*')[\s/]*|[^\s>"']+[\s/]+)|[\s/]+))*)src\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
 
 function hasCustodyImageHtml(value: string): boolean {
   if (!value || isRichText(value)) return false;
   for (const match of value.matchAll(HTML_IMG_SRC_PATTERN)) {
-    const src = match[1] ?? match[2];
-    if (src && custodyImageSource(src) !== null) return true;
+    const rawSrc = match[1] ?? match[2];
+    if (rawSrc && custodyImageSource(decodeHtmlEntities(rawSrc)) !== null) {
+      return true;
+    }
   }
   return false;
 }
@@ -217,7 +245,7 @@ function plainText(value: string) {
   if (!isRichText(value)) {
     // Legacy editor HTML coexists with literal notes, including angle brackets.
     if (
-      !/<\/?(?:p|div|span|br|strong|em|b|i|u|s|a|ul|ol|li|blockquote|h[1-6]|pre|code|img|script|style)\b[^>]*>/i.test(
+      !/<\/?(?:p|div|span|br|strong|em|b|i|u|s|a|ul|ol|li|blockquote|h[1-6]|pre|code|script|style)\b[^>]*>|<img\s+[^>]*\b(?:src|srcset)\s*=|<\/img\s*>/i.test(
         value,
       )
     )
@@ -230,30 +258,7 @@ function plainText(value: string) {
           "\n",
         ),
     );
-    const entities: Record<string, string> = {
-      amp: "&",
-      lt: "<",
-      gt: ">",
-      quot: '"',
-      apos: "'",
-      nbsp: " ",
-    };
-    return text
-      .replace(
-        /&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi,
-        (entity, code: string) => {
-          if (!code.startsWith("#"))
-            return entities[code.toLowerCase()] ?? entity;
-          const point =
-            code[1]?.toLowerCase() === "x"
-              ? parseInt(code.slice(2), 16)
-              : Number(code.slice(1));
-          return point > 0 && point <= 0x10ffff
-            ? String.fromCodePoint(point)
-            : "\uFFFD";
-        },
-      )
-      .trim();
+    return decodeHtmlEntities(text).trim();
   }
   const readNode = (node: CareContentNode): string => {
     if (node.type === "text") return node.text ?? "";

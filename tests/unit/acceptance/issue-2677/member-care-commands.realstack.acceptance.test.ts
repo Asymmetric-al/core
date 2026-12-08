@@ -900,13 +900,6 @@ describe.skipIf(!ADMIN_URL)(
             `alter table public.${table} enable trigger sync_care_images`,
           );
 
-          await expect(
-            db.query(`update public.${table} set ${column}=$1 where id=$2`, [
-              `<p>Edited</p><img src="${legacyFirstAttr}"/>`,
-              parent,
-            ]),
-          ).resolves.toBeTruthy();
-
           await db.query("savepoint sp_decoy_data_src");
           await expect(
             db.query(`update public.${table} set ${column}=$1 where id=$2`, [
@@ -915,6 +908,13 @@ describe.skipIf(!ADMIN_URL)(
             ]),
           ).rejects.toMatchObject({ code: "22023" });
           await db.query("rollback to savepoint sp_decoy_data_src");
+
+          await expect(
+            db.query(`update public.${table} set ${column}=$1 where id=$2`, [
+              `<p>Edited</p><img src="${legacyFirstAttr}"/>`,
+              parent,
+            ]),
+          ).resolves.toBeTruthy();
         });
       },
     );
