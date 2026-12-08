@@ -649,7 +649,8 @@ describe("Members screen", () => {
   it.each([
     ["waiting", "Waiting to send"],
     ["sent", "Email sent"],
-    ["sender_name_missing", "sender name"],
+    ["sender_unready", "Check the organization’s email settings."],
+    ["not_sent", "Email not sent."],
     ["suppressed", "bounced or was blocked"],
     ["bounced", "This address bounced."],
     ["spam", "reported mail as spam"],

@@ -73,6 +73,7 @@ vi.mock(
   }),
 );
 
+import { membershipInvitationSummarySchema } from "../../../../../packages/api/src/admin/members/invitation-answer";
 import {
   GET as invitationsGET,
   POST as invitationsPOST,
@@ -676,3 +677,40 @@ describe.each([
     );
   },
 );
+
+describe("membershipInvitationSummarySchema mail_delivery bounds", () => {
+  const base = {
+    id: INV_ID,
+    tenant_id: TENANT,
+    email: "member@example.org",
+    role: "staff" as const,
+    staff_role: "finance",
+    is_tenant_admin: false,
+    purpose: "member_invite",
+    delivery_mode: "email",
+    status: "issued" as const,
+    expires_at: "2026-12-07T00:00:00Z",
+    created_at: "2026-12-01T00:00:00Z",
+  };
+
+  it("rejects the retired sender_name_missing mail_delivery value", () => {
+    expect(
+      membershipInvitationSummarySchema.safeParse({
+        ...base,
+        mail_delivery: "sender_name_missing",
+      }).success,
+    ).toBe(false);
+    expect(
+      membershipInvitationSummarySchema.safeParse({
+        ...base,
+        mail_delivery: "sender_unready",
+      }).success,
+    ).toBe(true);
+    expect(
+      membershipInvitationSummarySchema.safeParse({
+        ...base,
+        mail_delivery: "not_sent",
+      }).success,
+    ).toBe(true);
+  });
+});

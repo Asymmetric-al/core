@@ -451,14 +451,36 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           (
             await db.query(
-              "update public.workflow_dispatch_requests set status='dispatched', last_error_code='invitation_sender_name_missing' where id=$1",
+              "update public.workflow_dispatch_requests set status='dispatched', last_error_code='invitation_sender_unready' where id=$1",
               [queued.dispatch_id],
             )
           ).rowCount,
         ).toBe(1);
         expect((await list()).rows).toEqual([
-          { id: queued.invitation_id, mail_delivery: "sender_name_missing" },
+          { id: queued.invitation_id, mail_delivery: "sender_unready" },
         ]);
+        expect(
+          (
+            await db.query(
+              "update public.workflow_dispatch_requests set last_error_code='invitation_reissue_required' where id=$1",
+              [queued.dispatch_id],
+            )
+          ).rowCount,
+        ).toBe(1);
+        expect((await list()).rows).toEqual([
+          { id: queued.invitation_id, mail_delivery: "not_sent" },
+        ]);
+        expect(
+          (
+            await db.query(
+              "update public.workflow_dispatch_requests set last_error_code='invitation_sender_name_missing' where id=$1",
+              [queued.dispatch_id],
+            )
+          ).rowCount,
+        ).toBe(1);
+        expect((await list()).rows[0]?.mail_delivery).not.toBe(
+          "sender_name_missing",
+        );
         const other = await runAs(
           db,
           "authenticated",
