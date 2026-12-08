@@ -73,7 +73,10 @@ vi.mock(
   }),
 );
 
-import { membershipInvitationSummarySchema } from "../../../../../packages/api/src/admin/members/invitation-answer";
+import {
+  membershipInvitationSummarySchema,
+  readableCreatedMembershipInvitationSchema,
+} from "../../../../../packages/api/src/admin/members/invitation-answer";
 import {
   GET as invitationsGET,
   POST as invitationsPOST,
@@ -712,5 +715,80 @@ describe("membershipInvitationSummarySchema mail_delivery bounds", () => {
         mail_delivery: "not_sent",
       }).success,
     ).toBe(true);
+  });
+});
+
+describe("readableCreatedMembershipInvitationSchema handoffUrl host rules", () => {
+  const selector = "s".repeat(32);
+  const verifier = "v".repeat(43);
+  const invitation = {
+    invitation_id: INV_ID,
+    tenant_id: TENANT,
+    expires_at: "2026-12-07T00:00:00Z",
+    role: "staff" as const,
+    staff_role: "finance",
+    is_tenant_admin: false,
+  };
+
+  it.each([
+    `http://[::1]:3000/invite/${selector}#${verifier}`,
+    `http://[::1]/invite/${selector}#${verifier}`,
+    `http://[::1]:3030/admin/invite/${selector}#${verifier}`,
+    `http://localhost:3030/invite/${selector}#${verifier}`,
+    `http://127.0.0.1:3030/invite/${selector}#${verifier}`,
+    `https://staff.asymmetric.al/invite/${selector}#${verifier}`,
+  ])("accepts local loopback and https handoff URL %s", (handoffUrl) => {
+    expect(
+      readableCreatedMembershipInvitationSchema.safeParse({
+        invitation,
+        delivery: "handoff",
+        handoffUrl,
+      }).success,
+    ).toBe(true);
+  });
+
+  it.each([
+    `http://[::2]:3000/invite/${selector}#${verifier}`,
+    `http://staff.asymmetric.al/invite/${selector}#${verifier}`,
+  ])("rejects non-loopback http handoff URL %s", (handoffUrl) => {
+    expect(
+      readableCreatedMembershipInvitationSchema.safeParse({
+        invitation,
+        delivery: "handoff",
+        handoffUrl,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("parses an IPv6 loopback handoff URL emitted by POST /api/admin/members/invitations", async () => {
+    h.auth.mockResolvedValue(makeAuth("staff", { isTenantAdmin: true }));
+    h.session.mockResolvedValue({
+      rpc: vi.fn().mockResolvedValue({
+        data: {
+          ...invitation,
+          outcome: "handoff",
+          host: "[::1]:3000",
+          selector,
+          verifier,
+        },
+        error: null,
+      }),
+    });
+    const response = await invitationsPOST(
+      jsonRequest("/api/admin/members/invitations", {
+        email: "ipv6@example.org",
+        role: "staff",
+        staffRole: "finance",
+        reason: "Local IPv6 loopback handoff",
+      }),
+    );
+    expect(response.status).toBe(201);
+    const body = await response.json();
+    expect(body.handoffUrl).toBe(
+      `http://[::1]:3000/invite/${selector}#${verifier}`,
+    );
+    expect(readableCreatedMembershipInvitationSchema.safeParse(body).success).toBe(
+      true,
+    );
   });
 });
