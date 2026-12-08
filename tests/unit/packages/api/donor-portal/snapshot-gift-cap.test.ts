@@ -41,7 +41,11 @@ function fakeAdmin(
     },
     from(table: string) {
       let limit: number | null = null;
+      let exactHeadCount = false;
       const answer = () => {
+        if (exactHeadCount) {
+          return { data: null, count: 0, error: null };
+        }
         if (table === "profiles") {
           return {
             data: { id: "p-1", display_name: "Dana", user_id: "u-1" },
@@ -69,7 +73,13 @@ function fakeAdmin(
         return { data: null, error: null };
       };
       const query: Row = {
-        select: () => query,
+        select: (
+          _columns?: string,
+          options?: { count?: string; head?: boolean },
+        ) => {
+          exactHeadCount = options?.head === true && options.count === "exact";
+          return query;
+        },
         eq: () => query,
         in: () => query,
         is: () => query,
@@ -191,12 +201,11 @@ describe("AL-2681 PR 2b, issue 2857 item 36: the lifetime figures are read by lo
       tenantId: "t-1",
     });
     const lifetime = rpcs.filter((r) => /lifetime/.test(r.fn));
-    expect(lifetime).toEqual([
-      {
-        fn: "donor_portal_login_lifetime",
-        args: { p_tenant_id: "t-1", p_donor_id: "d-1", p_login_id: "u-1" },
-      },
-    ]);
+    const read = {
+      fn: "donor_portal_login_lifetime",
+      args: { p_tenant_id: "t-1", p_donor_id: "d-1", p_login_id: "u-1" },
+    };
+    expect(lifetime).toEqual([read, read]);
   });
 });
 
@@ -548,5 +557,5 @@ it("keeps both allocations and the gift-wide reversal together across a page bou
     reversedAmountCents: 200,
     status: "Reversed",
   });
-  expect(pages).toEqual(["", "p:099"]);
+  expect(pages).toEqual(["", "p:099", "", "p:099"]);
 });

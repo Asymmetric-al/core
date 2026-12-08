@@ -318,6 +318,119 @@ export function parseSettledLifetime(data: unknown): SettledLifetime {
 
 /** Newest recurring gifts the snapshot carries, read the same way. */
 const RECENT_PLEDGE_LIMIT = 100;
+const GIVING_SNAPSHOT_ATTEMPTS = 4;
+const GIFT_ID_BATCH = 100;
+
+type GivingSnapshot = {
+  donations: DonorPortalDonationRow[];
+  postedGiftLines: DonorPostedGiftLine[];
+  donationsComplete: boolean;
+  lifetime: SettledLifetime;
+  key: string;
+};
+
+async function postedRefundEntryCount(
+  supabaseAdmin: AdminSupabaseClient,
+  tenantId: string,
+  postedGiftIds: string[],
+): Promise<number> {
+  let total = 0;
+  for (let from = 0; from < postedGiftIds.length; from += GIFT_ID_BATCH) {
+    const { count, error } = await supabaseAdmin
+      .from("posted_gift_entries")
+      .select("id", { count: "exact", head: true })
+      .eq("tenant_id", tenantId)
+      .in("posted_gift_id", postedGiftIds.slice(from, from + GIFT_ID_BATCH))
+      .in("entry_kind", ["refund_reversal", "refund_reinstatement"]);
+    if (error || count == null)
+      throw new ApiHttpError(500, "Unable to verify returned gift amounts");
+    total += count;
+  }
+  return total;
+}
+
+async function readGivingSnapshotOnce(
+  supabaseAdmin: AdminSupabaseClient,
+  tenantId: string,
+  donorId: string,
+  loginId: string,
+): Promise<GivingSnapshot> {
+  const history = await readGiftHistory(
+    supabaseAdmin,
+    tenantId,
+    donorId,
+    loginId,
+  );
+  const lifetime = await settledLifetime(
+    supabaseAdmin,
+    tenantId,
+    donorId,
+    loginId,
+  );
+  const refundableGiftIds = [
+    ...new Set(
+      history.postedGiftLines.flatMap((line) =>
+        line.donation_id ? [line.posted_gift_id] : [],
+      ),
+    ),
+  ].sort();
+  const refundEntryCount = await postedRefundEntryCount(
+    supabaseAdmin,
+    tenantId,
+    refundableGiftIds,
+  );
+  const key = JSON.stringify([
+    refundEntryCount,
+    history.donationsComplete,
+    history.donations.map((row) => [
+      row.id,
+      row.intake_format,
+      row.status,
+      row.amount,
+      row.refund_amount ?? 0,
+    ]),
+    history.postedGiftLines.map((line) => [
+      line.posted_gift_id,
+      line.donation_id,
+      line.fund_id,
+      line.missionary_id,
+      line.effective_amount_cents,
+      line.fee_cover_amount_cents ?? 0,
+      line.reversed_amount_cents ?? 0,
+      line.refundedAmountCents ?? 0,
+    ]),
+    [lifetime.givenCents, lifetime.giftCount],
+  ]);
+  return { ...history, lifetime, key };
+}
+
+async function readGivingSnapshot(
+  supabaseAdmin: AdminSupabaseClient,
+  tenantId: string,
+  donorId: string,
+  loginId: string,
+): Promise<GivingSnapshot> {
+  let previous = await readGivingSnapshotOnce(
+    supabaseAdmin,
+    tenantId,
+    donorId,
+    loginId,
+  );
+  for (let attempt = 1; attempt < GIVING_SNAPSHOT_ATTEMPTS; attempt += 1) {
+    const next = await readGivingSnapshotOnce(
+      supabaseAdmin,
+      tenantId,
+      donorId,
+      loginId,
+    );
+    if (next.key === previous.key) return next;
+    previous = next;
+  }
+  throw new ApiHttpError(
+    503,
+    "Giving history changed while it was read. Try again.",
+  );
+}
 
 export async function getDonorPortalSnapshot(input: {
   supabaseAdmin: AdminSupabaseClient;
@@ -329,29 +442,28 @@ export async function getDonorPortalSnapshot(input: {
     input.profileId,
     input.tenantId,
   );
-  const [history, lifetime, pledgesResult, preferencesResult] =
-    await Promise.all([
-      readGiftHistory(input.supabaseAdmin, input.tenantId, donor.id, loginId),
-      settledLifetime(input.supabaseAdmin, input.tenantId, donor.id, loginId),
-      input.supabaseAdmin
-        .from("donor_pledges")
-        .select(PLEDGE_SELECT)
-        .eq("tenant_id", input.tenantId)
-        .eq("donor_id", donor.id)
-        .order("created_at", { ascending: false })
-        .limit(RECENT_PLEDGE_LIMIT + 1) as unknown as Promise<
-        SupabaseResult<DonorPortalPledgeRow[]>
-      >,
-      input.supabaseAdmin
-        .from("donor_feed_preferences")
-        .select(FEED_PREFERENCES_SELECT)
-        .eq("tenant_id", input.tenantId)
-        .eq("donor_id", donor.id)
-        .maybeSingle() as unknown as Promise<
-        SupabaseResult<DonorPortalFeedPreferencesRow>
-      >,
-    ]);
-  const { donations, postedGiftLines, donationsComplete } = history;
+  const [givingSnapshot, pledgesResult, preferencesResult] = await Promise.all([
+    readGivingSnapshot(input.supabaseAdmin, input.tenantId, donor.id, loginId),
+    input.supabaseAdmin
+      .from("donor_pledges")
+      .select(PLEDGE_SELECT)
+      .eq("tenant_id", input.tenantId)
+      .eq("donor_id", donor.id)
+      .order("created_at", { ascending: false })
+      .limit(RECENT_PLEDGE_LIMIT + 1) as unknown as Promise<
+      SupabaseResult<DonorPortalPledgeRow[]>
+    >,
+    input.supabaseAdmin
+      .from("donor_feed_preferences")
+      .select(FEED_PREFERENCES_SELECT)
+      .eq("tenant_id", input.tenantId)
+      .eq("donor_id", donor.id)
+      .maybeSingle() as unknown as Promise<
+      SupabaseResult<DonorPortalFeedPreferencesRow>
+    >,
+  ]);
+  const { donations, postedGiftLines, donationsComplete, lifetime } =
+    givingSnapshot;
   const pledgeRows = assertArrayResult(
     pledgesResult,
     "Unable to load donor recurring gifts",
