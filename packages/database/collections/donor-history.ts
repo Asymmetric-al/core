@@ -26,6 +26,7 @@ const donorHistoryTransactionSchema = z.object({
   currency: z.string().optional(),
   statementYear: z.number().int().nullable().optional(),
   olderGiftsOmitted: z.boolean().optional(),
+  donorName: z.string().optional(),
   /** The missionary the gift supports, or the fund when it has none. */
   recipient: z.string().min(1),
   recipientAvatar: z.string().optional(),
@@ -129,6 +130,7 @@ export type DonorPortalHistoryGift = {
 };
 
 type DonorPortalHistory = {
+  profile?: { displayName?: string | null };
   donations: DonorPortalHistoryGift[];
   donationsComplete?: boolean;
 };
@@ -171,6 +173,9 @@ export function toDonorHistoryTransaction(
 
 export function toDonorHistoryTransactions(portal: DonorPortalHistory) {
   const rows = portal.donations.map(toDonorHistoryTransaction);
+  const first = rows[0];
+  if (first && portal.profile?.displayName)
+    first.donorName = portal.profile.displayName;
   const oldest = rows.at(-1);
   if (oldest && portal.donationsComplete === false) {
     oldest.olderGiftsOmitted = true;

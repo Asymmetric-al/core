@@ -562,6 +562,271 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     },
   );
 
+  it("leaves a ready restriction reissue unconsumed while the sender is disconnected, sends or refuses after reconnect, and still suppresses denied consent", async () => {
+    const { side, fund, party } = await workerFundForDelivery();
+    const normalGift = await files.posted({ ...side, fund });
+    const correctedGift = await files.posted({ ...side, fund });
+    const deniedGift = await files.posted({ ...side, fund });
+    await db.query(
+      `INSERT INTO public.contribution_adjustments
+         (tenant_id,donation_id,adjustment_type,status,effective_values,reason,source_surface)
+       VALUES ($1,$2,'amount_correction','applied','{"amountCents":1700}','Corrected gift amount','contribution_hub')`,
+      [side.tenant, correctedGift.donationId],
+    );
+    await db.query(
+      "UPDATE public.donors SET do_not_contact=true WHERE tenant_id=$1 AND id=$2",
+      [side.tenant, deniedGift.donorId],
+    );
+    await db.query(
+      "UPDATE public.parties SET do_not_publish=true WHERE id=$1",
+      [party],
+    );
+    await db.query("SELECT public.gift_receipt_file_claim(25)");
+    const successors = await db.query(
+      `SELECT r.id, r.storage_key, r.facts_id, p.staged_gift_id
+         FROM public.gift_receipt_files r
+         JOIN public.gift_receipt_facts f ON (f.tenant_id,f.id)=(r.tenant_id,r.facts_id)
+         JOIN public.posted_gifts p ON (p.tenant_id,p.id)=(f.tenant_id,f.posted_gift_id)
+        WHERE f.fact_reason='worker_restricted' AND p.staged_gift_id=ANY($1::uuid[])`,
+      [
+        [
+          normalGift.stagedGiftId,
+          correctedGift.stagedGiftId,
+          deniedGift.stagedGiftId,
+        ],
+      ],
+    );
+    expect(successors.rowCount).toBe(3);
+    const factsByGift = new Map<string, string>();
+    for (const row of successors.rows) {
+      factsByGift.set(row.staged_gift_id, row.facts_id);
+      const bytes = new TextEncoder().encode("%PDF-1.7 Project " + row.id);
+      files.objects.set("gift-files/" + row.storage_key, bytes);
+      files.projections.set(
+        row.storage_key,
+        sha(new TextEncoder().encode('[[1,"Project"]]')),
+      );
+      await db.query(
+        "UPDATE public.gift_receipt_files SET status='ready',claim_token=NULL,claimed_at=NULL,pending_reason=NULL,rendered_at=now(),sha256=$2,byte_size=$3 WHERE id=$1",
+        [row.id, sha(bytes), bytes.length],
+      );
+    }
+
+    const sink = provider();
+    const connectedMail = mailDeps(replay.url, sink.send);
+    const disconnectedMail = {
+      ...connectedMail,
+      readSender: async () => null,
+    };
+
+    const disconnectedRun = await runMailPart({
+      supabaseAdmin: client(),
+      deps: disconnectedMail,
+    });
+    expect(disconnectedRun.failures).toBe(0);
+    expect(sink.calls).toHaveLength(0);
+
+    expect(
+      (
+        await db.query(
+          `SELECT staged_gift_id, status, error_code
+             FROM public.email_send_logs
+            WHERE tenant_id=$1 AND staged_gift_id=ANY($2::uuid[])
+              AND metadata ? 'restriction_reissue'`,
+          [side.tenant, [normalGift.stagedGiftId, correctedGift.stagedGiftId]],
+        )
+      ).rows,
+    ).toEqual([]);
+    expect(
+      (
+        await db.query(
+          `SELECT status, error_code
+             FROM public.email_send_logs
+            WHERE tenant_id=$1 AND staged_gift_id=$2
+              AND metadata ? 'restriction_reissue'`,
+          [side.tenant, deniedGift.stagedGiftId],
+        )
+      ).rows,
+    ).toEqual([{ status: "suppressed", error_code: "do_not_contact" }]);
+    expect(
+      (
+        await db.query(
+          `SELECT q.mail_disposition
+             FROM private.receipt_reissues q
+            WHERE q.tenant_id=$1 AND q.successor_facts_id=ANY($2::uuid[])`,
+          [
+            side.tenant,
+            [
+              factsByGift.get(normalGift.stagedGiftId)!,
+              factsByGift.get(correctedGift.stagedGiftId)!,
+            ],
+          ],
+        )
+      ).rows,
+    ).toEqual([{ mail_disposition: null }, { mail_disposition: null }]);
+
+    const normalFactsId = factsByGift.get(normalGift.stagedGiftId)!;
+    const directInsert = await db
+      .query(
+        `INSERT INTO public.email_send_logs
+           (tenant_id, idempotency_key, correlation_id, purpose, source_kind, source_id,
+            staged_gift_id, recipient_kind, recipient_id, status, error_code, consent,
+            request_digest, metadata)
+         VALUES ($1, $2, $2, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'not_sent',
+                 'sender_missing', '{"allowed":true}'::jsonb, repeat('c', 64),
+                 jsonb_build_object('restriction_reissue', $5::text))`,
+        [
+          side.tenant,
+          "receipt-reissue/" + normalFactsId,
+          normalGift.stagedGiftId,
+          normalGift.donorId,
+          normalFactsId,
+        ],
+      )
+      .then(
+        () => ({ ok: true as const, code: null as string | null }),
+        (err: { code?: string }) => ({
+          ok: false as const,
+          code: err.code ?? null,
+        }),
+      );
+    expect(directInsert).toEqual({ ok: false, code: "40001" });
+
+    const reconnectedRun = await runMailPart({
+      supabaseAdmin: client(),
+      deps: connectedMail,
+    });
+    expect(reconnectedRun.failures).toBe(0);
+    expect(sink.calls).toHaveLength(1);
+    expect(
+      (
+        await db.query(
+          `SELECT status, error_code
+             FROM public.email_send_logs
+            WHERE tenant_id=$1 AND staged_gift_id=$2 AND metadata ? 'restriction_reissue'`,
+          [side.tenant, normalGift.stagedGiftId],
+        )
+      ).rows,
+    ).toEqual([{ status: "sent", error_code: null }]);
+    expect(
+      (
+        await db.query(
+          `SELECT status, error_code
+             FROM public.email_send_logs
+            WHERE tenant_id=$1 AND staged_gift_id=$2 AND metadata ? 'restriction_reissue'`,
+          [side.tenant, correctedGift.stagedGiftId],
+        )
+      ).rows,
+    ).toEqual([
+      { status: "not_sent", error_code: "corrected_receipt_file_unavailable" },
+    ]);
+  });
+
+  it("records one terminal unsent delivery when a ready restriction reissue PDF fails verification and stops looping", async () => {
+    const { side, fund, party } = await workerFundForDelivery();
+    const corruptGift = await files.posted({ ...side, fund });
+    const withheldGift = await files.posted({ ...side, fund });
+    await db.query(
+      "UPDATE public.parties SET do_not_publish=true WHERE id=$1",
+      [party],
+    );
+    await db.query("SELECT public.gift_receipt_file_claim(25)");
+    const successors = await db.query(
+      `SELECT r.id, r.storage_key, r.facts_id, p.staged_gift_id
+         FROM public.gift_receipt_files r
+         JOIN public.gift_receipt_facts f ON (f.tenant_id,f.id)=(r.tenant_id,r.facts_id)
+         JOIN public.posted_gifts p ON (p.tenant_id,p.id)=(f.tenant_id,f.posted_gift_id)
+        WHERE f.fact_reason='worker_restricted' AND p.staged_gift_id=ANY($1::uuid[])`,
+      [[corruptGift.stagedGiftId, withheldGift.stagedGiftId]],
+    );
+    expect(successors.rowCount).toBe(2);
+    const factsByGift = new Map<string, string>();
+    for (const row of successors.rows) {
+      factsByGift.set(row.staged_gift_id, row.facts_id);
+      const bytes = new TextEncoder().encode("%PDF-1.7 Project " + row.id);
+      files.objects.set("gift-files/" + row.storage_key, bytes);
+      const isCorrupt = row.staged_gift_id === corruptGift.stagedGiftId;
+      files.projections.set(
+        row.storage_key,
+        sha(
+          new TextEncoder().encode(
+            isCorrupt ? '[[1,"Project"]]' : '[[1,"Stale"]]',
+          ),
+        ),
+      );
+      const storedSha = isCorrupt ? "0".repeat(64) : sha(bytes);
+      await db.query(
+        "UPDATE public.gift_receipt_files SET status='ready',claim_token=NULL,claimed_at=NULL,pending_reason=NULL,rendered_at=now(),sha256=$2,byte_size=$3 WHERE id=$1",
+        [row.id, storedSha, bytes.length],
+      );
+    }
+
+    const sink = provider();
+    const mail = mailDeps(replay.url, sink.send);
+
+    const firstRun = await runMailPart({
+      supabaseAdmin: client(),
+      deps: mail,
+    });
+    expect(sink.calls).toHaveLength(0);
+    expect(firstRun.failures).toBe(1);
+
+    expect(
+      (
+        await db.query(
+          `SELECT status, error_code, error_message
+             FROM public.email_send_logs
+            WHERE tenant_id=$1 AND staged_gift_id=$2 AND metadata ? 'restriction_reissue'`,
+          [side.tenant, corruptGift.stagedGiftId],
+        )
+      ).rows,
+    ).toEqual([
+      {
+        status: "not_sent",
+        error_code: "receipt_file_not_ready",
+        error_message: expect.stringMatching(/could not be verified/i),
+      },
+    ]);
+    expect(
+      (
+        await db.query(
+          `SELECT mail_disposition
+             FROM private.receipt_reissues
+            WHERE tenant_id=$1 AND successor_facts_id=$2`,
+          [side.tenant, factsByGift.get(corruptGift.stagedGiftId)!],
+        )
+      ).rows,
+    ).toEqual([{ mail_disposition: "opened" }]);
+
+    expect(
+      (
+        await db.query(
+          `SELECT status, error_code
+             FROM public.email_send_logs
+            WHERE tenant_id=$1 AND staged_gift_id=$2 AND metadata ? 'restriction_reissue'`,
+          [side.tenant, withheldGift.stagedGiftId],
+        )
+      ).rows,
+    ).toEqual([]);
+    expect(
+      (
+        await db.query(
+          `SELECT mail_disposition
+             FROM private.receipt_reissues
+            WHERE tenant_id=$1 AND successor_facts_id=$2`,
+          [side.tenant, factsByGift.get(withheldGift.stagedGiftId)!],
+        )
+      ).rows,
+    ).toEqual([{ mail_disposition: null }]);
+
+    expect(
+      (await db.query("SELECT private.due_receipt_reissues(200) AS due"))
+        .rows[0].due,
+    ).not.toContainEqual(
+      expect.objectContaining({ staged_gift_id: corruptGift.stagedGiftId }),
+    );
+  });
+
   it("keeps a deferred PDF failure pending only when the current claim has never reached the provider", async () => {
     const gift = await posted(world.B);
     const store = client();

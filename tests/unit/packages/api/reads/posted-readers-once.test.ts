@@ -1,3 +1,4 @@
+import { fixtureGiftPage } from "../donor-portal/portal-admin-fake";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { getAdminClientMock } = vi.hoisted(() => ({
@@ -189,6 +190,27 @@ function createFakeClient(
           "tenant_id",
           args.p_tenant_id,
         );
+      }
+      if (fn === "donor_portal_gift_page") {
+        const lines = (rpcHandlers.line_based_gift_lines?.(args) ??
+          []) as Row[];
+        const donations = (tables.donations ?? [])
+          .filter(
+            (d) =>
+              d.tenant_id === args.p_tenant_id &&
+              d.donor_id === args.p_donor_id,
+          )
+          .map((d) => ({
+            ...d,
+            lines: lines.filter((l) => l.donation_id === d.id),
+            staged_gift: tables.staged_gifts?.find(
+              (g) => g.donation_id === d.id,
+            ),
+          }));
+        const posted = (rpcHandlers.posted_gift_effective_lines_for_tenant?.(
+          args,
+        ) ?? []) as Row[];
+        return new FakeQuery(fixtureGiftPage(donations, posted, args));
       }
       const handler = rpcHandlers[fn];
       const payload = handler ? handler(args) : [];

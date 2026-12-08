@@ -699,7 +699,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("the catalog gate passes it: the gate reads no default privileges, the relations of public only, and CREATE on the schemas the release fingerprint covers, failing only on the super-admin branches, bare staff reads and field_policies_read pin that 20261127040000, later in the chain than this replay, closes (D-18, AL-2675: the gate holds WP2c rest B's rules since then), and on the allowlisted checkout config read, which a later file creates (D-18, AL-2681 PR 2a: 20261127050200 is after this replay's last file; D-18, AL-2681 PR 2b: named in its four-argument form, which 20261128080100 creates), and on the claim redemption's review, which 20261127060000, later in the chain than this replay, moves (D-18, AL-2678 WP5 rest 2 item zero (b)), and on the invitation acceptance's review, which 20261127090300 moves (D-18, AL-2678 WP5 rest 2b, invariant 11), and on the review's gate data, which 20261127070000 and 20261127070100, later in the chain, satisfy (AL-2680), and on the staff session leaf, which 20261205010000 creates (AL-2671); D-18, AL-2678 WP5 claim A: and on the claim start's review, which 20261226010000, later in the chain, moves", () => {
+    it("the catalog gate passes it: the gate reads no default privileges, the relations of public only, and CREATE on the schemas the release fingerprint covers, failing only on the super-admin branches, bare staff reads and field_policies_read pin that 20261127040000, later in the chain than this replay, closes (D-18, AL-2675: the gate holds WP2c rest B's rules since then), and on the allowlisted checkout config read, which a later file creates (D-18, AL-2681 PR 2a: 20261127050200 is after this replay's last file; D-18, AL-2681 PR 2b: named in its four-argument form, which 20261128080100 creates), and on the claim redemption's review, which 20261127060000, later in the chain than this replay, moves (D-18, AL-2678 WP5 rest 2 item zero (b)), and on the invitation acceptance's review, which 20261127090300 moves (D-18, AL-2678 WP5 rest 2b, invariant 11), and on the review's gate data, which 20261127070000 and 20261127070100, later in the chain, satisfy (AL-2680), and on the staff session leaf, which 20261205010000 creates (AL-2671); D-18, AL-2678 WP5 claim A: and on the claim start's review, which 20261226010000, later in the chain, moves; the media purge claims and storage generations tables arrive with 20270113010000", () => {
       const gate = runTenantRlsCatalogGate({ databaseUrl: replay.url });
       const wp2cFile = readdirSync("supabase/migrations").find((f) =>
         /^\d{14}_wp2c_rest_no_super_admin\.sql$/.test(f),
@@ -758,6 +758,15 @@ describe.skipIf(!ADMIN_URL)(
         f.function ===
           "private.staff_session_is_current(p_user_id uuid, p_session_id uuid)";
       expect(gate.failures.filter(staffSessionLeafAddedLater)).toHaveLength(1);
+      const launchPolicyAddedLater = (f: { code: string; table?: string }) =>
+        f.code === "NO_POLICY_UNLISTED" &&
+        [
+          "eve_budget_emergency_overrides",
+          "eve_launch_manifests",
+          "eve_launch_records",
+          "eve_policy_decisions",
+        ].includes(f.table ?? "");
+      expect(gate.failures.filter(launchPolicyAddedLater)).toHaveLength(4);
       const later = (f: {
         code: string;
         table?: string;
@@ -766,12 +775,15 @@ describe.skipIf(!ADMIN_URL)(
       }) =>
         sessionReaderAddedLater(f) ||
         staffSessionLeafAddedLater(f) ||
+        launchPolicyAddedLater(f) ||
         redeemReviewedLater(f) ||
         startReviewedLater(f) ||
         acceptReviewedLater(f) ||
         reviewLater(f) ||
         (f.code === "STALE_MISSING_TABLE" &&
-          f.table === "gift_receipt_files") ||
+          (f.table === "gift_receipt_files" ||
+            f.table === "media_purge_claims" ||
+            f.table === "media_storage_generations")) ||
         (f.code === "ANON_ALLOWLIST_STALE" &&
           (f.function ===
             "public.checkout_giving_config(p_host text, p_targets jsonb, p_surface text, p_source_site uuid)" ||
@@ -787,7 +799,9 @@ describe.skipIf(!ADMIN_URL)(
               "public.read_public_worker_frame(p_host text, p_path text, p_release_id uuid)" ||
             f.function ===
               "public.read_public_project_frame(p_host text, p_path text, p_release_id uuid)" ||
-            f.function === "public.read_public_site(p_host text)")) ||
+            f.function === "public.read_public_site(p_host text)" ||
+            f.function ===
+              "public.admit_public_media(p_host text, p_asset_id uuid)")) ||
         ((f.code === "POLICY_SUPER_ADMIN_BRANCH" ||
           f.code === "TENANT_CONDITION_MISSING" ||
           f.code === "STAFF_READ_ON_BARE_STAFF_CHECK") &&
@@ -802,6 +816,10 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual([
         "contribution_receipt_snapshots",
         "email_send_logs",
+        "eve_budget_emergency_overrides",
+        "eve_launch_manifests",
+        "eve_launch_records",
+        "eve_policy_decisions",
         "tenant_email_settings",
       ]);
       expect(later({ code: "NO_POLICY_UNLISTED", table: "donations" })).toBe(
@@ -821,6 +839,9 @@ describe.skipIf(!ADMIN_URL)(
           detail: 'policy "planted" admits staff',
         }),
       ).toBe(false);
+      expect(later({ code: "NO_POLICY_UNLISTED", table: "donations" })).toBe(
+        false,
+      );
       expect(
         later({
           code: "POLICY_EXCEPTION_CHANGED",

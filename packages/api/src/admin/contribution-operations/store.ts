@@ -19,9 +19,14 @@ import type Stripe from "stripe";
 
 type SupabaseAdmin = AdminSupabaseClient;
 
+const LEGACY_REFUND_REVIEW_STATUSES = [
+  "pending",
+  "requires_action",
+  "unknown",
+  "local_update_failed",
+];
 const CONTRIBUTION_REFUND_ATTEMPTS_TABLE = "contribution_refund_attempts";
 export const REFUND_RECONCILIATION_BATCH_SIZE = 25;
-export const REFUND_RECONCILIATION_MIN_AGE_MS = 5 * 60 * 1000;
 export const REFUND_CLAIM_SWEEP_MIN_AGE_MS = 15 * 60 * 1000;
 const REFUND_ATTEMPT_CONFLICT_MESSAGE =
   "This idempotency key is already assigned to another refund request.";
@@ -38,6 +43,7 @@ type RefundRecoveryContext = {
   legacy?: boolean;
   charge?: { id: string; amountRefunded: number } | null;
   needsPerson?: boolean;
+  auditPending?: boolean;
   reason?: string;
   approvalId: string | null;
   parameters?: Stripe.RefundCreateParams;
@@ -279,6 +285,11 @@ export async function claimContributionRefundAttempt(input: {
     if (raw === "posted_gift_mutation_refused") {
       throw new ApiHttpError(409, POSTED_GIFT_MUTATION_UNAVAILABLE_REASON);
     }
+    if (
+      error.code === "23514" &&
+      raw === "Refund exceeds the unreserved balance."
+    )
+      throw new ApiHttpError(409, raw);
     if (raw === "gift_refund_needs_review")
       throw refundInProgress({
         approvalId: null,
@@ -371,6 +382,15 @@ export async function loadLineBasedRefundApprovalBlock(input: {
       ? asString(row.provider_outcome.status)
       : null;
     if (
+      row.recovery_context?.needsPerson &&
+      row.recovery_context.reason &&
+      (state === "claimed" ||
+        (outcomeStatus &&
+          LEGACY_REFUND_REVIEW_STATUSES.includes(outcomeStatus)))
+    ) {
+      return { recoveryReason: row.recovery_context.reason };
+    }
+    if (
       state === "claimed" ||
       (state === "finalized" &&
         (outcomeStatus === "pending" || outcomeStatus === "requires_action"))
@@ -432,7 +452,7 @@ export async function noteContributionRefundRecovery(input: {
   reason: string;
   needsPerson: boolean;
 }) {
-  const { error } = await (
+  const { data, error } = await (
     input.supabaseAdmin as unknown as RefundAttemptMutationRpcClient
   ).rpc("note_contribution_refund_recovery", {
     p_tenant_id: input.attempt.tenantId,
@@ -443,6 +463,7 @@ export async function noteContributionRefundRecovery(input: {
   });
   if (error)
     throw new Error(error.message ?? "Could not record refund recovery.");
+  return data === true;
 }
 export async function isContributionRefundReplayCurrent(
   supabaseAdmin: SupabaseAdmin,
@@ -613,62 +634,151 @@ export async function linkPendingContributionRefundAttemptToCorrection(input: {
   return mapContributionRefundAttempt(data as ContributionRefundAttemptRow);
 }
 
-export async function listAgedPendingContributionRefundAttempts(input: {
+export async function listLegacyRefundsForReview(input: {
   supabaseAdmin: SupabaseAdmin;
-  now?: Date;
+  afterId: string | null;
+  cutoff: string;
 }): Promise<ContributionRefundAttempt[]> {
-  const now = input.now ?? new Date();
-  const cutoff = new Date(
-    now.getTime() - REFUND_RECONCILIATION_MIN_AGE_MS,
-  ).toISOString();
-  const { data, error } = await input.supabaseAdmin
+  let query = input.supabaseAdmin
     .from(CONTRIBUTION_REFUND_ATTEMPTS_TABLE)
     .select("*")
-    .eq("state", "finalized")
-    .in("provider_outcome->>status", ["pending", "requires_action"])
-    .not("provider_reference_id", "is", null)
-    .lte("updated_at", cutoff)
-    .order("updated_at", { ascending: true })
+    .or(
+      `state.eq.claimed,and(state.eq.finalized,provider_outcome->>status.in.(${LEGACY_REFUND_REVIEW_STATUSES.join(",")}))`,
+    )
+    .or(
+      "recovery_context->>needsPerson.is.null,recovery_context->>auditPending.eq.true",
+    )
+    .lte("updated_at", input.cutoff)
     .order("id", { ascending: true })
     .limit(REFUND_RECONCILIATION_BATCH_SIZE);
-
-  if (error) {
-    throw new Error(
-      `contribution_refund_attempt_pending_scan_failed: ${error.message}`,
-    );
-  }
-
+  if (input.afterId) query = query.gt("id", input.afterId);
+  const { data, error } = await query;
+  if (error) throw new Error("Could not read legacy refunds for review.");
   return ((data ?? []) as ContributionRefundAttemptRow[]).map(
     mapContributionRefundAttempt,
   );
 }
 
-export async function listAgedClaimedContributionRefundAttempts(input: {
-  supabaseAdmin: SupabaseAdmin;
-  now?: Date;
-}): Promise<ContributionRefundAttempt[]> {
-  const now = input.now ?? new Date();
-  const cutoff = new Date(
-    now.getTime() - REFUND_CLAIM_SWEEP_MIN_AGE_MS,
-  ).toISOString();
-  const { data, error } = await input.supabaseAdmin
-    .from(CONTRIBUTION_REFUND_ATTEMPTS_TABLE)
-    .select("*")
-    .eq("state", "claimed")
-    .is("recovery_context->>needsPerson", null)
-    .lte("updated_at", cutoff)
-    .order("updated_at", { ascending: true })
-    .order("id", { ascending: true })
-    .limit(REFUND_RECONCILIATION_BATCH_SIZE);
+type MarkedLegacyRefund = {
+  id: string;
+  tenant_id: string;
+  donation_id: string;
+  updated_at: string;
+  recovery_context: Record<string, unknown> | null;
+};
+const MARKED_LEGACY_REFUND_COLUMNS =
+  "id, tenant_id, donation_id, updated_at, recovery_context";
 
-  if (error) {
-    throw new Error(
-      `contribution_refund_attempt_claimed_scan_failed: ${error.message}`,
-    );
+async function finishLegacyRefundReviewAudit(
+  supabaseAdmin: SupabaseAdmin,
+  marked: MarkedLegacyRefund,
+  reason: string,
+): Promise<boolean> {
+  const eventKind = "legacy_refund_review_handoff";
+  const inserted = await supabaseAdmin
+    .from("contribution_operation_audit_events")
+    .insert({
+      id: marked.id,
+      tenant_id: marked.tenant_id,
+      donation_id: marked.donation_id,
+      resource_id: marked.donation_id,
+      resource_type: "donation",
+      operation: "refund",
+      source_surface: "automation",
+      actor_profile_id: null,
+      reason,
+      downstream_effects: {
+        eventKind,
+        refundAttemptId: marked.id,
+        needsPerson: true,
+      },
+    });
+  if (inserted.error) {
+    if (inserted.error.code !== "23505")
+      throw new Error("Could not record the legacy refund review.");
+    const existing = await supabaseAdmin
+      .from("contribution_operation_audit_events")
+      .select("id")
+      .eq("id", marked.id)
+      .eq("tenant_id", marked.tenant_id)
+      .eq("donation_id", marked.donation_id)
+      .eq("operation", "refund")
+      .eq("source_surface", "automation")
+      .eq("downstream_effects->>eventKind", eventKind)
+      .eq("downstream_effects->>refundAttemptId", marked.id)
+      .maybeSingle();
+    if (existing.error || !existing.data)
+      throw new Error("Could not verify the legacy refund review.");
+  }
+  const context = Object.fromEntries(
+    Object.entries(marked.recovery_context ?? {}).filter(
+      ([key]) => key !== "auditPending",
+    ),
+  );
+  const { error } = await supabaseAdmin
+    .from(CONTRIBUTION_REFUND_ATTEMPTS_TABLE)
+    .update({ recovery_context: context, updated_at: new Date().toISOString() })
+    .eq("tenant_id", marked.tenant_id)
+    .eq("id", marked.id)
+    .eq("updated_at", marked.updated_at)
+    .select("id")
+    .maybeSingle();
+  if (error) throw new Error("Could not finish the legacy refund review.");
+  return true;
+}
+
+export async function adoptLegacyRefundForReview(input: {
+  supabaseAdmin: SupabaseAdmin;
+  attempt: ContributionRefundAttempt;
+}): Promise<boolean> {
+  const { attempt, supabaseAdmin } = input;
+  const reason =
+    "Legacy refund requires staff reconciliation against the original payment. Do not resend.";
+  if (attempt.state === "claimed") {
+    return noteContributionRefundRecovery({
+      ...input,
+      reason,
+      needsPerson: true,
+    });
   }
 
-  return ((data ?? []) as ContributionRefundAttemptRow[]).map(
-    mapContributionRefundAttempt,
+  const pending = attempt.recoveryContext?.auditPending === true;
+  let claim = supabaseAdmin
+    .from(CONTRIBUTION_REFUND_ATTEMPTS_TABLE)
+    .update(
+      pending
+        ? { updated_at: new Date().toISOString() }
+        : {
+            recovery_context: {
+              ...attempt.recoveryContext,
+              needsPerson: true,
+              reason,
+              auditPending: true,
+            },
+            updated_at: new Date().toISOString(),
+          },
+    )
+    .eq("tenant_id", attempt.tenantId)
+    .eq("id", attempt.id)
+    .eq("state", "finalized")
+    .eq("updated_at", attempt.updatedAt);
+  claim = pending
+    ? claim.eq("recovery_context->>auditPending", "true")
+    : claim
+        .in("provider_outcome->>status", LEGACY_REFUND_REVIEW_STATUSES)
+        .is("recovery_context->>needsPerson", null);
+  const { data, error } = await claim
+    .select(MARKED_LEGACY_REFUND_COLUMNS)
+    .maybeSingle();
+  if (error)
+    throw new Error("Could not preserve the legacy refund for review.");
+  if (data === null) return false;
+  const marked = data as unknown as MarkedLegacyRefund;
+  const recordedReason = marked.recovery_context?.reason;
+  return finishLegacyRefundReviewAudit(
+    supabaseAdmin,
+    marked,
+    typeof recordedReason === "string" ? recordedReason : reason,
   );
 }
 

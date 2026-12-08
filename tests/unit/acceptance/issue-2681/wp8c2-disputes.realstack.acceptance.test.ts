@@ -161,6 +161,96 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
   }
   const read =
     "select status,amount_cents::int, reserved_cents::int from public.gift_disputes where donation_id=$1";
+  it("settles signed refunds and disputes after an ended account's comparison expires and refuses a new refund", () =>
+    inTx(db, async () => {
+      const f = await gift();
+      await db.query(
+        "insert into private.staff_refund_activation(tenant_id) values($1)",
+        [f.A.tenant],
+      );
+      const id = (
+        await db.query(
+          "select id from public.posted_gifts where donation_id=$1",
+          [f.donation],
+        )
+      ).rows[0].id;
+      expect(
+        (
+          await asCaller(
+            db,
+            f.admin,
+            "select public.set_contribution_approval_policy($1,'{}','{}',$2,true)",
+            ["one_approver", "Finance policy"],
+          )
+        ).ok,
+      ).toBe(true);
+      const requestRefund = () =>
+        asCaller(
+          db,
+          f.admin,
+          "select public.request_gift_refund($1,1,null,$2,'Finance review',true) r",
+          [id, randomUUID()],
+        );
+      await db.query("SAVEPOINT readable_account");
+      expect((await requestRefund()).rows[0]?.r).toMatchObject({
+        status: "queued",
+      });
+      await db.query("ROLLBACK TO SAVEPOINT readable_account");
+      expect(
+        (
+          await db.query(
+            "update public.payment_account_bindings set status='disconnected',disconnected_at=clock_timestamp()-interval '31 days' where id=$1",
+            [f.A.binding],
+          )
+        ).rowCount,
+      ).toBe(1);
+      expect(
+        await command(db, "select public.ended_payment_comparison($1,null) r", [
+          f.A.binding,
+        ]),
+      ).toMatchObject({ outcome: "expired" });
+      const refund = "re_" + randomUUID().replaceAll("-", "");
+      const r = await defer(
+        f.A,
+        f.pi,
+        refund,
+        "succeeded",
+        1200,
+        "refund.updated",
+      );
+      await drain(db, r.id, "refund");
+      const dispute = await defer(f.A, f.pi, disputeId(), "lost", 1000);
+      await drain(db, dispute.id);
+      expect(
+        (
+          await db.query(
+            "select state,amount::int from private.gift_refunds where donation_id=$1 and refund_id=$2",
+            [f.donation, refund],
+          )
+        ).rows,
+      ).toEqual([{ state: "confirmed", amount: 1200 }]);
+      expect(
+        (
+          await db.query(
+            "select status,loss_posted from public.gift_disputes where donation_id=$1",
+            [f.donation],
+          )
+        ).rows,
+      ).toEqual([{ status: "lost", loss_posted: true }]);
+      expect(await requestRefund()).toMatchObject({
+        ok: false,
+        code: "55000",
+        message: "Refund unavailable",
+      });
+      expect(
+        (
+          await db.query(
+            "select id from public.donation_saga_outbox where donation_id=$1 and request_kind='refund'",
+            [f.donation],
+          )
+        ).rowCount,
+      ).toBe(0);
+    }));
   it("keeps inquiry evidence finance-only, reserves on upgrade, and reuses only active tasks", () =>
     inTx(db, async () => {
       const f = await gift();
@@ -432,15 +522,20 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
     });
   });
 
-  it.each([
-    "unrecorded",
-    "unrelated",
-    "donation",
-    "signed",
-    "pending and recorded",
-  ] as const)(
-    "counts a local_update_failed refund once with %s evidence",
-    (evidence) =>
+  it.each(
+    [
+      "unrecorded",
+      "unrelated",
+      "donation",
+      "signed",
+      "pending and recorded",
+    ].flatMap((evidence) => [
+      { evidence, excess: 0, outcome: "applied" },
+      { evidence, excess: 1, outcome: "needs_review" },
+    ]),
+  )(
+    "counts a local_update_failed refund once with $evidence evidence and $excess excess cents",
+    ({ evidence, excess, outcome }) =>
       inTx(db, async () => {
         const f = await gift(false, false);
         const reference = "re_" + randomUUID().replaceAll("-", "");
@@ -490,15 +585,14 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
           });
         }
         const available = evidence === "unrelated" ? 3000 : 6500;
-        const reserve = async (amount: number) =>
-          drain(
-            db,
-            (await defer(f.A, f.pi, disputeId(), "needs_response", amount)).id,
-          );
-        expect(await reserve(available + 1)).toMatchObject({
-          outcome: "needs_review",
-        });
-        expect(await reserve(available)).toMatchObject({ outcome: "applied" });
+        const e = await defer(
+          f.A,
+          f.pi,
+          disputeId(),
+          "needs_response",
+          available + excess,
+        );
+        expect(await drain(db, e.id)).toMatchObject({ outcome });
       }),
   );
 

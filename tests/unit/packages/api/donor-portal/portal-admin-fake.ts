@@ -3,6 +3,44 @@ export const receiptFixtureId = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 export type Row = Record<string, unknown>;
 
+export function fixtureGiftPage(
+  donations: Row[],
+  postedLines: Row[],
+  args: Row,
+) {
+  const rows = new Map<
+    string,
+    {
+      gift_key: string;
+      donation: Row | null;
+      posted_lines: Row[];
+      intakes_complete: boolean;
+    }
+  >();
+  function row(key: string): NonNullable<ReturnType<typeof rows.get>> {
+    const existing = rows.get(key);
+    if (existing) return existing;
+    const next = {
+      gift_key: key,
+      donation: null,
+      posted_lines: [],
+      intakes_complete: donations.length <= 250,
+    };
+    rows.set(key, next);
+    return next;
+  }
+  for (const donation of donations.slice(0, 250))
+    row("i:" + donation.id).donation = donation;
+  for (const line of postedLines)
+    row(
+      line.donation_id ? "i:" + line.donation_id : "p:" + line.posted_gift_id,
+    ).posted_lines.push(line);
+  return [...rows.values()]
+    .filter((r) => r.gift_key > String(args.p_after))
+    .sort((a, b) => (a.gift_key < b.gift_key ? -1 : 1))
+    .slice(0, Number(args.p_limit));
+}
+
 export function fakeAdmin(input: {
   donations: Row[];
   postedLines: Row[];
@@ -14,21 +52,22 @@ export function fakeAdmin(input: {
     lists: Record<string, unknown[]>;
   }> = [];
   const client = {
-    rpc: (fn: string, args: Record<string, unknown>) => {
-      if (fn === "posted_gift_effective_lines_for_tenant") {
-        return {
-          range: (from: number, to: number) =>
-            Promise.resolve({
-              data: input.postedLines
-                .filter(
-                  (r) =>
-                    r.tenant_id === args.p_tenant_id &&
-                    (!args.p_donor_id || r.donor_id === args.p_donor_id),
-                )
-                .slice(from, to + 1),
-              error: null,
-            }),
-        };
+    rpc: (fn: string, args: Row) => {
+      if (fn === "donor_portal_gift_page") {
+        const donations = input.donations.filter(
+          (r) =>
+            (!r.tenant_id || r.tenant_id === args.p_tenant_id) &&
+            (!args.p_donor_id || !r.donor_id || r.donor_id === args.p_donor_id),
+        );
+        const postedLines = input.postedLines.filter(
+          (r) =>
+            (!r.tenant_id || r.tenant_id === args.p_tenant_id) &&
+            (!args.p_donor_id || !r.donor_id || r.donor_id === args.p_donor_id),
+        );
+        return Promise.resolve({
+          data: fixtureGiftPage(donations, postedLines, args),
+          error: null,
+        });
       }
       return Promise.resolve({
         data:
@@ -42,6 +81,7 @@ export function fakeAdmin(input: {
       const filters: Record<string, unknown> = {};
       const lists: Record<string, unknown[]> = {};
       reads.push({ table, filters, lists });
+      let exactHeadCount = false;
       let span: [number, number] | null = null;
       const identities: Record<string, Row[]> = {
         profiles: [
@@ -59,8 +99,15 @@ export function fakeAdmin(input: {
           { id: receiptFixtureId(3), tenant_id: "t-1", party_id: "party-3" },
         ],
       };
-      let rows: Row[] | null = input.tables[table] ?? identities[table] ?? null;
+      let rows: Row[] | null = input.tables[table]
+        ? [...input.tables[table]!]
+        : identities[table]
+          ? [...identities[table]!]
+          : null;
       const answer = () => {
+        if (exactHeadCount) {
+          return { data: null, count: rows?.length ?? null, error: null };
+        }
         if (table === "profiles" || table === "account_links")
           return { data: rows?.[0] ?? null, error: null };
         if (table === "donations")
@@ -71,7 +118,13 @@ export function fakeAdmin(input: {
         };
       };
       const query: Row = {
-        select: () => query,
+        select: (
+          _columns: string,
+          options?: { count?: string; head?: boolean },
+        ) => {
+          exactHeadCount = options?.head === true && options.count === "exact";
+          return query;
+        },
         eq: (column: string, value: unknown) => {
           filters[column] = value;
           rows = rows?.filter((entry) => entry[column] === value) ?? null;

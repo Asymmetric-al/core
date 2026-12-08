@@ -349,9 +349,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       ).rowCount,
     ).toBe(1);
     await apply(other);
-    expect((await recordsOf(db, s.tenant))[0]?.error_message).not.toBe(
-      "domain_not_verified",
-    );
+    expect((await recordsOf(db, s.tenant))[0]?.error_message).toBeNull();
     await apply(winner);
     expect((await recordsOf(db, s.tenant))[0]?.error_message).toBe("quota");
   });

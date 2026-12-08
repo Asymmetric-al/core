@@ -234,8 +234,27 @@
 -- DECLARE
 --   source text := pg_catalog.pg_get_functiondef('public.gift_receipt_file_hold()'::regprocedure);
 --   before_text constant text := $old$  PERFORM private.process_receipt_reissues(10);
---   UPDATE public.gift_receipt_files$old$;
---   after_text constant text := $new$  UPDATE public.gift_receipt_files$new$;
+--   UPDATE public.gift_receipt_files AS r
+--      SET pending_reason = 'renderer_not_configured',
+--          updated_at = pg_catalog.now()
+--    WHERE r.status = 'pending'
+--      AND r.pending_reason = 'awaiting_render'
+--      AND NOT EXISTS (
+--        SELECT 1 FROM private.receipt_reissues q
+--         WHERE q.previous_facts_id = r.facts_id
+--      )
+--      AND NOT EXISTS (
+--        SELECT 1 FROM public.gift_receipt_facts cur
+--        JOIN public.gift_receipt_facts newer
+--          ON (newer.tenant_id, newer.posted_gift_id) = (cur.tenant_id, cur.posted_gift_id)
+--         AND newer.facts_version > cur.facts_version
+--         WHERE (cur.tenant_id, cur.id) = (r.tenant_id, r.facts_id)
+--      );$old$;
+--   after_text constant text := $new$  UPDATE public.gift_receipt_files AS r
+--      SET pending_reason = 'renderer_not_configured',
+--          updated_at = pg_catalog.now()
+--    WHERE r.status = 'pending'
+--      AND r.pending_reason = 'awaiting_render';$new$;
 -- BEGIN
 --   IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
 --     RAISE EXCEPTION 'Unexpected definition of public.gift_receipt_file_hold()';
@@ -289,7 +308,7 @@
 --   source text := pg_catalog.pg_get_functiondef('public.mail_delivery_sweep(integer,text,text)'::regprocedure);
 --   before_text constant text := $old$'expired', v_expired, 'purged', v_purged, 'rows', v_rows,
 --     'reissues', CASE WHEN p_purpose='receipt' AND p_source_kind='staged_gift'
---        THEN private.due_receipt_reissues(GREATEST(0,LEAST(p_limit,200)-jsonb_array_length(v_rows)))
+--        THEN private.due_receipt_reissues(GREATEST(0,LEAST(p_limit,200)))
 --        ELSE '[]'::jsonb END$old$;
 --   after_text constant text := $new$'expired', v_expired, 'purged', v_purged, 'rows', v_rows$new$;
 -- BEGIN
@@ -479,6 +498,26 @@
 
 -- GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 -- SET LOCAL ROLE tenant_guard;
+
+-- DO $edit$
+-- DECLARE
+--   source text := pg_catalog.pg_get_functiondef('tenant_guard.resolve_gift_hold(uuid,uuid,text)'::regprocedure);
+--   before_text constant text := $old$  PERFORM pg_catalog.set_config('app.gift_hold_resolution', '', true);
+
+--   IF v_hold.reason = 'restricted_worker' THEN
+--     PERFORM private.hold_restricted_gift_lines(v_ctx.tenant_id, v_hold.staged_gift_id, false);
+--   END IF;
+
+--   SELECT pg_catalog.count(*)$old$;
+--   after_text constant text := $new$  PERFORM pg_catalog.set_config('app.gift_hold_resolution', '', true);
+
+--   SELECT pg_catalog.count(*)$new$;
+-- BEGIN
+--   IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
+--     RAISE EXCEPTION 'Unexpected definition of tenant_guard.resolve_gift_hold(uuid,uuid,text)';
+--   END IF;
+--   EXECUTE pg_catalog.replace(source, before_text, after_text);
+-- END $edit$;
 
 -- DO $edit$
 -- DECLARE
@@ -855,7 +894,7 @@ DECLARE
 BEGIN
   SELECT donation_id,legal_entity_id INTO gift FROM public.staged_gifts
    WHERE tenant_id=p_tenant AND id=p_gift AND intake_format='line_based'
-     AND status IN ('received','needs_review','ready_to_post') FOR UPDATE;
+     AND status IN ('received','needs_review','ready_to_post') FOR NO KEY UPDATE;
   IF NOT FOUND THEN RETURN; END IF;
   PERFORM p.id FROM public.parties p WHERE p.tenant_id=p_tenant AND p.id IN (
     SELECT m.party_id FROM public.staged_gift_allocations a
@@ -1026,6 +1065,26 @@ DECLARE
 BEGIN
   IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
     RAISE EXCEPTION 'Unexpected definition of tenant_guard.review_staged_gift_allocations(uuid,uuid,jsonb,timestamptz,text)';
+  END IF;
+  EXECUTE pg_catalog.replace(source, before_text, after_text);
+END $edit$;
+
+DO $edit$
+DECLARE
+  source text := pg_catalog.pg_get_functiondef('tenant_guard.resolve_gift_hold(uuid,uuid,text)'::regprocedure);
+  before_text constant text := $old$  PERFORM pg_catalog.set_config('app.gift_hold_resolution', '', true);
+
+  SELECT pg_catalog.count(*)$old$;
+  after_text constant text := $new$  PERFORM pg_catalog.set_config('app.gift_hold_resolution', '', true);
+
+  IF v_hold.reason = 'restricted_worker' THEN
+    PERFORM private.hold_restricted_gift_lines(v_ctx.tenant_id, v_hold.staged_gift_id, false);
+  END IF;
+
+  SELECT pg_catalog.count(*)$new$;
+BEGIN
+  IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
+    RAISE EXCEPTION 'Unexpected definition of tenant_guard.resolve_gift_hold(uuid,uuid,text)';
   END IF;
   EXECUTE pg_catalog.replace(source, before_text, after_text);
 END $edit$;
@@ -1534,8 +1593,9 @@ BEGIN
   FOR task IN SELECT q.previous_facts_id,q.tenant_id,q.successor_facts_id,g.staged_gift_id,f.donor_id
       FROM private.receipt_reissues q JOIN public.posted_gifts g ON (g.tenant_id,g.id)=(q.tenant_id,q.posted_gift_id)
       JOIN public.gift_receipt_facts f ON (f.tenant_id,f.id)=(q.tenant_id,q.successor_facts_id)
-      WHERE q.mail_disposition IS NULL AND EXISTS(SELECT 1 FROM public.gift_receipt_files r WHERE (r.tenant_id,r.facts_id)=(f.tenant_id,f.id) AND r.status='ready')
-      ORDER BY q.requested_at,q.previous_facts_id LIMIT p_limit FOR UPDATE OF q SKIP LOCKED LOOP
+      WHERE (q.mail_disposition IS NULL OR q.mail_disposition='uncertain')
+        AND EXISTS(SELECT 1 FROM public.gift_receipt_files r WHERE (r.tenant_id,r.facts_id)=(f.tenant_id,f.id) AND r.status='ready')
+      ORDER BY (q.mail_disposition IS NOT DISTINCT FROM 'uncertain'),q.requested_at,q.previous_facts_id LIMIT p_limit FOR UPDATE OF q SKIP LOCKED LOOP
     IF authz.receipt_version_obsolete(task.tenant_id,task.staged_gift_id,task.successor_facts_id::text) THEN
       decision:='ineligible';
     ELSE
@@ -1543,7 +1603,9 @@ BEGIN
     END IF;
     IF decision='automatic' THEN
       due:=due||jsonb_build_object('tenant_id',task.tenant_id,'staged_gift_id',task.staged_gift_id,'facts_id',task.successor_facts_id);
-      UPDATE private.receipt_reissues SET requested_at=clock_timestamp() WHERE previous_facts_id=task.previous_facts_id;
+      UPDATE private.receipt_reissues SET mail_disposition=NULL,requested_at=clock_timestamp() WHERE previous_facts_id=task.previous_facts_id;
+    ELSIF decision='uncertain' THEN
+      UPDATE private.receipt_reissues SET mail_disposition='uncertain',requested_at=clock_timestamp() WHERE previous_facts_id=task.previous_facts_id;
     ELSE
       UPDATE private.receipt_reissues SET mail_disposition=COALESCE(decision,'ineligible') WHERE previous_facts_id=task.previous_facts_id;
     END IF;
@@ -1567,6 +1629,9 @@ CREATE FUNCTION private.register_reissued_receipt_delivery() RETURNS trigger
 LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
 DECLARE target private.receipt_reissues%ROWTYPE;
 BEGIN
+  IF NEW.status='not_sent' AND NEW.error_code='sender_missing' THEN
+    RAISE EXCEPTION 'Sender is not connected for receipt reissue.' USING ERRCODE='40001';
+  END IF;
   SELECT q.* INTO target
     FROM private.receipt_reissues q JOIN public.posted_gifts g ON (g.tenant_id,g.id)=(q.tenant_id,q.posted_gift_id)
     WHERE q.tenant_id=NEW.tenant_id AND q.successor_facts_id::text=NEW.metadata->>'restriction_reissue'
@@ -1592,7 +1657,7 @@ DECLARE
   before_text constant text := $old$'expired', v_expired, 'purged', v_purged, 'rows', v_rows$old$;
   after_text constant text := $new$'expired', v_expired, 'purged', v_purged, 'rows', v_rows,
     'reissues', CASE WHEN p_purpose='receipt' AND p_source_kind='staged_gift'
-       THEN private.due_receipt_reissues(GREATEST(0,LEAST(p_limit,200)-jsonb_array_length(v_rows)))
+       THEN private.due_receipt_reissues(GREATEST(0,LEAST(p_limit,200)))
        ELSE '[]'::jsonb END$new$;
 BEGIN
   IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
@@ -1663,6 +1728,11 @@ BEGIN
     NEW.status:='not_sent';
     NEW.error_code:='corrected_receipt_file_unavailable';
     NEW.error_message:='The corrected receipt has no verified PDF for this adjustment. No email was sent.';
+  ELSIF NEW.status='pending' AND NEW.metadata ? 'restriction_reissue'
+     AND NEW.metadata->>'receipt_file_refusal'='receipt_file_not_ready' THEN
+    NEW.status:='not_sent';
+    NEW.error_code:='receipt_file_not_ready';
+    NEW.error_message:='The reissued receipt PDF could not be verified. No email was sent.';
   ELSIF NEW.status='pending' AND NOT (NEW.metadata ? 'restriction_reissue') AND
      NOT (NEW.resend_of IS NOT NULL AND (NEW.metadata->>'reviewed_receipt') IS NOT DISTINCT FROM 'true') AND EXISTS (
       SELECT 1 FROM private.receipt_reissues q JOIN public.posted_gifts g ON (g.tenant_id,g.id)=(q.tenant_id,q.posted_gift_id)
@@ -1679,9 +1749,28 @@ CREATE TRIGGER check_reissue_open BEFORE INSERT ON public.email_send_logs FOR EA
 DO $edit$
 DECLARE
   source text := pg_catalog.pg_get_functiondef('public.gift_receipt_file_hold()'::regprocedure);
-  before_text constant text := $old$  UPDATE public.gift_receipt_files$old$;
+  before_text constant text := $old$  UPDATE public.gift_receipt_files AS r
+     SET pending_reason = 'renderer_not_configured',
+         updated_at = pg_catalog.now()
+   WHERE r.status = 'pending'
+     AND r.pending_reason = 'awaiting_render';$old$;
   after_text constant text := $new$  PERFORM private.process_receipt_reissues(10);
-  UPDATE public.gift_receipt_files$new$;
+  UPDATE public.gift_receipt_files AS r
+     SET pending_reason = 'renderer_not_configured',
+         updated_at = pg_catalog.now()
+   WHERE r.status = 'pending'
+     AND r.pending_reason = 'awaiting_render'
+     AND NOT EXISTS (
+       SELECT 1 FROM private.receipt_reissues q
+        WHERE q.previous_facts_id = r.facts_id
+     )
+     AND NOT EXISTS (
+       SELECT 1 FROM public.gift_receipt_facts cur
+       JOIN public.gift_receipt_facts newer
+         ON (newer.tenant_id, newer.posted_gift_id) = (cur.tenant_id, cur.posted_gift_id)
+        AND newer.facts_version > cur.facts_version
+        WHERE (cur.tenant_id, cur.id) = (r.tenant_id, r.facts_id)
+     );$new$;
 BEGIN
   IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
     RAISE EXCEPTION 'Unexpected definition of public.gift_receipt_file_hold()';

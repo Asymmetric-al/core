@@ -29,6 +29,7 @@ describe("Eve approval and budget route schema", () => {
     expect(
       mutateEveApprovalBudgetSchema.safeParse({
         action: "override_budget",
+        overrideId: "00000000-0000-4000-8000-000000000011",
         scopeType: "expensive_feature",
         scopeId: "policy-tracer",
         additionalRequests: 0,

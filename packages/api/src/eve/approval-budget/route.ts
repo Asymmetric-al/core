@@ -1,3 +1,4 @@
+import { requestScopeOf } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 
 import { type EveApprovalBudgetAnswer } from "./answer";
@@ -9,7 +10,12 @@ import {
 } from "./control";
 import { mutateEveApprovalBudgetSchema } from "./schema";
 import { loadEveApprovalBudgetAdminView } from "./store";
+import { ApiHttpError } from "../../shared/api-http-error";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
+import {
+  createRequestSessionClient,
+  requestCarriesSupabaseSession,
+} from "../../shared/request-session-client";
 import { withPlatformOperation } from "../../shared/with-operation";
 
 export const GET = withPlatformOperation(
@@ -56,14 +62,23 @@ export const POST = withPlatformOperation(
       else if (mutation.action === "decide_approval") {
         await decideEvePolicyApproval({ auth, supabaseAdmin, ...mutation });
         result = { decided: true };
-      } else
+      } else {
+        const scope = requestScopeOf(auth);
+        if (!scope) throw new ApiHttpError(403, "Active assignment required");
+        if (!requestCarriesSupabaseSession(request))
+          throw new ApiHttpError(
+            401,
+            "A Supabase session is required.",
+            undefined,
+            "SESSION_REQUIRED",
+          );
         result = {
           overrideId: await createEveBudgetEmergencyOverride({
-            auth,
-            supabaseAdmin,
             ...mutation,
+            sessionClient: await createRequestSessionClient(request, scope),
           }),
         };
+      }
       return NextResponse.json({
         ...(await loadEveApprovalBudgetAdminView({
           tenantId: auth.tenantId,

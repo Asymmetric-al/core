@@ -48,6 +48,10 @@ export type ProviderPayment = {
 };
 
 export type PaymentReader = {
+  retrieve?(
+    accountId: string,
+    paymentIntentId: string,
+  ): Promise<ProviderPayment>;
   list(
     accountId: string,
     page: { startingAfter?: string; createdGte: number },
@@ -131,6 +135,30 @@ const PAYMENT_INTENT_ID = /^pi_[A-Za-z0-9]+$/;
 
 const paymentsCursor = z.string().regex(PAYMENT_INTENT_ID).nullable();
 
+const endedReadIdentity = {
+  ticket: z.guid(),
+  account: z.string().regex(/^acct_[A-Za-z0-9]+$/),
+  expires_at: z.string().refine((value) => Number.isFinite(Date.parse(value))),
+};
+const endedReadPlan = z.union([
+  z.object({
+    outcome: z.literal("read"),
+    kind: z.literal("intent"),
+    ...endedReadIdentity,
+    payment_intent: z.string().regex(PAYMENT_INTENT_ID),
+  }),
+  z.object({
+    outcome: z.literal("read"),
+    kind: z.literal("page"),
+    ...endedReadIdentity,
+    created_gte: z.number().int().nonnegative(),
+    cursor: paymentsCursor,
+  }),
+  z.object({
+    outcome: z.enum(["expired", "access_lost", "unavailable", "busy"]),
+  }),
+]);
+
 const reconcileAnswer = z.union([
   z.object({ outcome: z.literal("unknown_anchor") }),
   z.object({
@@ -141,6 +169,8 @@ const reconcileAnswer = z.union([
       "already_flagged",
       "drift_flagged",
     ]),
+    binding_id: z.guid().optional(),
+    compare_payments: z.boolean().optional(),
     payments_cursor: paymentsCursor,
     payments_window_from: z.number().int().nonnegative().nullable().optional(),
   }),
@@ -151,6 +181,7 @@ type ReconcileAnswer = z.infer<typeof reconcileAnswer>;
 type ReconciledAccount = Extract<ReconcileAnswer, { payments_cursor: unknown }>;
 
 const comparisonAnswer = z.union([
+  z.object({ outcome: z.literal("no_binding") }),
   z.object({ outcome: z.literal("unknown_anchor") }),
   z.object({
     outcome: z.literal("compared"),
@@ -202,6 +233,15 @@ export function classifyProviderReadFailure(
   return status === 403 && code === "account_invalid"
     ? "access_lost"
     : "read_failed";
+}
+
+function isMissingResource(error: unknown): boolean {
+  if (!isRecord(error)) return false;
+  const raw = isRecord(error.raw) ? error.raw : {};
+  return (
+    (error.statusCode ?? raw.statusCode) === 404 &&
+    (error.code ?? raw.code) === "resource_missing"
+  );
 }
 
 const OPERATION_ID =
@@ -366,6 +406,9 @@ export async function runMoneySchedule(
           complete,
           next_cursor: complete ? null : last,
           listed_at: listedAt,
+          ...(reconciled.binding_id
+            ? { binding_id: reconciled.binding_id }
+            : {}),
           created_gte: createdGte,
           starting_after: cursor,
         },
@@ -379,6 +422,8 @@ export async function runMoneySchedule(
         throw new Error("comparison_refused unrecognized_answer");
       const answer = parsed.data;
       switch (answer.outcome) {
+        case "no_binding":
+          return true;
         case "unknown_anchor":
           throw new Error("comparison_unfinished unknown_anchor");
         case "compared":
@@ -392,6 +437,89 @@ export async function runMoneySchedule(
       }
     }
     return "deferred";
+  }
+
+  async function compareEndedBinding(bindingId: string): Promise<StepResult> {
+    const command = (reply: Record<string, unknown> | null) =>
+      bounded("ended_payment_comparison", {
+        p_binding_id: bindingId,
+        p_reply: reply,
+      });
+    const prepared = await command(null);
+    if (prepared.error)
+      throw new Error(
+        `comparison_refused ${prepared.error.code ?? "no_code"} ${prepared.error.message}`,
+      );
+    const parsedPlan = endedReadPlan.safeParse(prepared.data);
+    if (!parsedPlan.success)
+      throw new Error("comparison_refused unrecognized_answer");
+    const plan = parsedPlan.data;
+    if (plan.outcome !== "read") return true;
+    const expiresAt = Date.parse(plan.expires_at);
+    if (Date.now() >= expiresAt) return "deferred";
+    if (!paymentReader || !withinBudget(pageReserve)) return "deferred";
+
+    const reader = paymentReader();
+    const nowMs = Date.now();
+    if (nowMs >= expiresAt) return "deferred";
+    const listedAt = nowMs / 1000;
+    const authorized = { account: plan.account, ticket: plan.ticket };
+    let reply: Record<string, unknown>;
+    try {
+      const page = await withinDeadline(async () => {
+        if (plan.kind === "page") {
+          return reader.list(plan.account, {
+            createdGte: plan.created_gte,
+            ...(plan.cursor ? { startingAfter: plan.cursor } : {}),
+          });
+        }
+        if (!reader.retrieve)
+          throw new Error("targeted_payment_reader_unavailable");
+        const payment = await reader.retrieve(
+          plan.account,
+          plan.payment_intent,
+        );
+        return { payments: [payment], hasMore: false };
+      }, readerReserve);
+      if (page.timedOut) {
+        tickEnded = true;
+        throw new CallUnfinished("ended_payment_read");
+      }
+      reply = {
+        ...authorized,
+        payments: page.value.payments,
+        has_more: page.value.hasMore,
+        listed_at: listedAt,
+      };
+    } catch (error) {
+      if (classifyProviderReadFailure(error) === "access_lost") {
+        reply = { ...authorized, access_lost: true };
+      } else if (plan.kind === "intent" && isMissingResource(error)) {
+        reply = {
+          ...authorized,
+          missing: true,
+          payments: [],
+          has_more: false,
+          listed_at: listedAt,
+        };
+      } else {
+        throw error;
+      }
+    }
+    if (!withinBudget(databaseReserve)) return "deferred";
+    const recorded = await command(reply);
+    if (recorded.error)
+      throw new Error(
+        `comparison_unrecorded ${recorded.error.code ?? "no_code"} ${recorded.error.message}`,
+      );
+    if (
+      !isRecord(recorded.data) ||
+      !["recorded", "stale", "expired", "access_lost", "unavailable"].includes(
+        String(recorded.data.outcome),
+      )
+    )
+      throw new Error("comparison_refused unrecognized_answer");
+    return true;
   }
 
   async function part(
@@ -435,7 +563,7 @@ export async function runMoneySchedule(
       } catch (error) {
         if (error instanceof CallUnfinished) result.unfinished += 1;
         else result.failures += 1;
-        if (!result.error?.startsWith("comparison_refused"))
+        if (!/^comparison_(refused|unrecorded)/.test(result.error ?? ""))
           result.error = message(error);
       }
     }
@@ -561,7 +689,11 @@ export async function runMoneySchedule(
             p_attempt: claim.data.attempt,
           });
           if (reduced.error || !isRecord(reduced.data)) return false;
-          return reduced.data.outcome === "applied" ? true : "deferred";
+          return reduced.data.outcome === "applied" ||
+            (kind === "refund" &&
+              reduced.data.outcome === "awaiting_staff_posting")
+            ? true
+            : "deferred";
         }
         if (row.kind === "payment_event")
           return settleEvent(row, async (attempt) => {
@@ -629,8 +761,9 @@ export async function runMoneySchedule(
   parts.push(
     await part(
       "reconciliation",
-      ["account"],
+      ["account", "ended_account"],
       async (row) => {
+        if (row.kind === "ended_account") return compareEndedBinding(row.id);
         let snapshot: unknown;
         let readFailed = false;
         let accessLost = false;
@@ -660,11 +793,20 @@ export async function runMoneySchedule(
           reconciled.outcome === "read_failed"
         )
           return false;
-        if (accessLost) return true;
+        if (
+          accessLost ||
+          reconciled.outcome === "no_binding" ||
+          reconciled.compare_payments === false ||
+          (isRecord(snapshot) && snapshot.closed === true)
+        )
+          return true;
         return compareAccountPayments(row.id, row.detail ?? "", reconciled);
       },
       undefined,
-      () => readerReserve + databaseReserve + (paymentReader ? pageReserve : 0),
+      (row) =>
+        row.kind === "ended_account"
+          ? databaseReserve + pageReserve
+          : readerReserve + databaseReserve + (paymentReader ? pageReserve : 0),
     ),
   );
 

@@ -119,6 +119,7 @@ export interface Site {
   is_default: boolean;
   status: "active" | "inactive";
   primary_domain: string | null;
+  footer_credit: boolean;
 }
 
 export interface SiteDomain {
@@ -175,6 +176,8 @@ export interface SiteFunctions {
       tenant_id: string;
       release_id: string | null;
       listed: boolean | null;
+      site_id: string;
+      generation: number;
     }[];
   };
   read_public_release: {
@@ -189,7 +192,12 @@ export interface SiteFunctions {
       tagline: string | null;
       story: string | null;
       updates: unknown;
+      photo_asset_id: string | null;
     }[];
+  };
+  admit_public_media: {
+    Args: { p_host: string; p_asset_id: string };
+    Returns: { tenant_id: string }[];
   };
   read_public_project_frame: {
     Args: { p_host: string; p_path: string; p_release_id: string };
@@ -197,7 +205,13 @@ export interface SiteFunctions {
   };
   read_public_site: {
     Args: { p_host: string };
-    Returns: { name: string; navigation: unknown }[];
+    Returns: {
+      name: string;
+      navigation: unknown;
+      footer_credit: boolean;
+      site_id: string;
+      generation: number;
+    }[];
   };
   organization_website_host: {
     Args: Record<string, never>;
@@ -213,12 +227,36 @@ export interface SiteFunctions {
       brand: Pick<DonorAccountBrand, "display_name"> | null;
     };
   };
+  tenant_site_settings_v2: {
+    Args: { p_tenant_id: string };
+    Returns: {
+      sites: Pick<
+        Site,
+        | "id"
+        | "name"
+        | "is_default"
+        | "status"
+        | "primary_domain"
+        | "footer_credit"
+      >[];
+      brand: Pick<DonorAccountBrand, "display_name"> | null;
+    };
+  };
   create_site: {
     Args: { p_tenant_id: string; p_name: string };
-    Returns: Site;
+    Returns: Omit<Site, "footer_credit">;
   };
   set_site_status: {
     Args: { p_tenant_id: string; p_site_id: string; p_status: Site["status"] };
+    Returns: Omit<Site, "footer_credit">;
+  };
+  set_site_identity: {
+    Args: {
+      p_tenant_id: string;
+      p_site_id: string;
+      p_name: string | null;
+      p_footer_credit: boolean | null;
+    };
     Returns: Site;
   };
   set_account_brand: {
@@ -229,6 +267,21 @@ export interface SiteFunctions {
     Args: { p_tenant_id: string; p_host: string };
     Returns: DonorPortalHost;
   };
+}
+
+export interface DonorPortalGiftPageArgs {
+  p_tenant_id: string;
+  p_donor_id: string;
+  p_login_id: string;
+  p_after: string;
+  p_limit: number;
+}
+
+export interface DonorPortalGiftPageRow<Donation, PostedLine> {
+  gift_key: string;
+  donation: Donation | null;
+  posted_lines: PostedLine[];
+  intakes_complete: boolean;
 }
 
 export interface DonorFeedPreferences {
@@ -434,6 +487,7 @@ export interface ParkedProviderWorkItem {
   refundCanRetry?: boolean;
   refundCanAbandon?: boolean;
   donationId?: string;
+  decisionOperationId?: string;
   evidenceEventId?: string;
   evidenceStatus?: "succeeded" | "canceled";
   requiresLines?: boolean;

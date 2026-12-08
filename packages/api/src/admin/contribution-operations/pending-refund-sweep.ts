@@ -1,98 +1,72 @@
 import {
-  advanceContributionRefundAttempt,
-  listAgedClaimedContributionRefundAttempts,
-  listAgedPendingContributionRefundAttempts,
+  adoptLegacyRefundForReview,
+  listLegacyRefundsForReview,
+  REFUND_CLAIM_SWEEP_MIN_AGE_MS,
 } from "./store";
-import {
-  reconcileAgedClaimedContributionRefundAttempt,
-  reconcileStripeRefundByProviderId,
-} from "../../stripe/refunds";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
-export interface PendingRefundSweepOutcome {
-  action: string;
-  handled?: boolean;
-  providerRefundId?: string;
-  donationId?: string;
-}
-
-export interface PendingRefundSweepResult {
-  scanned: number;
-  outcomes: PendingRefundSweepOutcome[];
-}
+export const REFUND_SWEEP_MAX_PAGES = 8;
+export const REFUND_SWEEP_BUDGET_MS = 20_000;
+const REFUND_SWEEP_PAGE_SIZE = 25;
 
 export async function sweepAgedPendingContributionRefunds(input: {
   supabaseAdmin: AdminSupabaseClient;
-}): Promise<PendingRefundSweepResult> {
-  let attempts: Awaited<
-    ReturnType<typeof listAgedPendingContributionRefundAttempts>
-  > = [];
-  let claimedAttempts: Awaited<
-    ReturnType<typeof listAgedClaimedContributionRefundAttempts>
-  > = [];
-  try {
-    attempts = await listAgedPendingContributionRefundAttempts({
-      supabaseAdmin: input.supabaseAdmin,
-    });
-  } catch {
-    console.error("[refunds] pending_refund_scan_failed");
-  }
-
-  try {
-    claimedAttempts = await listAgedClaimedContributionRefundAttempts({
-      supabaseAdmin: input.supabaseAdmin,
-    });
-  } catch {
-    console.error("[refunds] claimed_refund_scan_failed");
-    claimedAttempts = [];
-  }
-
-  const outcomes: PendingRefundSweepOutcome[] = [];
-  for (const attempt of attempts) {
-    if (!attempt.providerReferenceId) continue;
+  maxPages?: number;
+  budgetMs?: number;
+  startAfter?: string | null;
+}) {
+  const started = Date.now();
+  const maxPages = input.maxPages ?? REFUND_SWEEP_MAX_PAGES;
+  const budgetMs = input.budgetMs ?? REFUND_SWEEP_BUDGET_MS;
+  const startAfter =
+    input.startAfter === undefined ? crypto.randomUUID() : input.startAfter;
+  const cutoff = new Date(
+    started - REFUND_CLAIM_SWEEP_MIN_AGE_MS,
+  ).toISOString();
+  const totals = { scanned: 0, adopted: 0, failed: 0 };
+  const spent = () => Date.now() - started >= budgetMs;
+  let afterId = startAfter;
+  let wrapped = startAfter === null;
+  for (let pages = 0; ; pages += 1) {
+    if (pages >= maxPages || spent()) return { ...totals, capped: true };
+    let page: Awaited<ReturnType<typeof listLegacyRefundsForReview>>;
     try {
-      if (
-        !(await advanceContributionRefundAttempt({
-          supabaseAdmin: input.supabaseAdmin,
-          attempt,
-        }))
-      )
-        continue;
-      outcomes.push(
-        await reconcileStripeRefundByProviderId({
-          supabaseAdmin: input.supabaseAdmin,
-          tenantId: attempt.tenantId,
-          providerRefundId: attempt.providerReferenceId,
-        }),
-      );
-    } catch {
-      console.error("[refunds] pending_refund_reconciliation_failed");
-      outcomes.push({
-        action: "refund_reconciliation_failed",
-        handled: true,
-        providerRefundId: attempt.providerReferenceId,
+      page = await listLegacyRefundsForReview({
+        supabaseAdmin: input.supabaseAdmin,
+        afterId,
+        cutoff,
       });
-    }
-  }
-
-  for (const attempt of claimedAttempts) {
-    try {
-      outcomes.push(
-        await reconcileAgedClaimedContributionRefundAttempt({
-          supabaseAdmin: input.supabaseAdmin,
-          attempt,
-        }),
-      );
     } catch {
-      console.error("[refunds] claimed_refund_reconciliation_failed");
-      outcomes.push({
-        action: "refund_claim_reconciliation_failed",
-        handled: true,
-        donationId: attempt.donationId,
-      });
+      console.error("[refunds] legacy_refund_scan_failed");
+      return { ...totals, scanFailed: true };
     }
+    const rows =
+      wrapped && startAfter !== null
+        ? page.filter((attempt) => attempt.id <= startAfter)
+        : page;
+    for (const attempt of rows) {
+      if (spent()) return { ...totals, capped: true };
+      totals.scanned++;
+      try {
+        if (
+          await adoptLegacyRefundForReview({
+            supabaseAdmin: input.supabaseAdmin,
+            attempt,
+          })
+        )
+          totals.adopted++;
+      } catch {
+        console.error("[refunds] legacy_refund_adoption_failed");
+        totals.failed++;
+      }
+    }
+    if (page.length === REFUND_SWEEP_PAGE_SIZE && rows.length === page.length) {
+      afterId = page[page.length - 1]!.id;
+      continue;
+    }
+    if (wrapped) return totals;
+    wrapped = true;
+    afterId = null;
   }
-
-  return { scanned: attempts.length + claimedAttempts.length, outcomes };
 }

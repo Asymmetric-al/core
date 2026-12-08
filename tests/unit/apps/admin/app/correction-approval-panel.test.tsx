@@ -1,7 +1,8 @@
 /** @vitest-environment jsdom */
 
-import { QueryProvider } from "@asym/database/providers";
+import { QueryProvider, getQueryClient } from "@asym/database/providers";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -177,7 +178,7 @@ describe("CorrectionApprovalPanel", () => {
     const view = render(
       <QueryProvider>
         <CorrectionApprovalPanel
-          postedChangeIntakeId="test-intake"
+          postedChangeIntakeId="10000000-0000-4000-8000-000000000003"
           correctionRequests={[]}
           receiptDelivery={null}
         />
@@ -193,6 +194,12 @@ describe("CorrectionApprovalPanel", () => {
     expect((await view.findByRole("alert")).textContent).toContain(
       "Could not save the request.",
     );
+    expect(
+      within(view.getByRole("listitem")).getByText("Check donation"),
+    ).toBeTruthy();
+    expect(
+      fetchMock.mock.calls.map(([, init]) => init?.method ?? "GET"),
+    ).toEqual(["GET", "PATCH"]);
   });
 
   it("keeps the decidable donation request beside the posted request", async () => {
@@ -200,7 +207,7 @@ describe("CorrectionApprovalPanel", () => {
       "fetch",
       vi.fn(async () =>
         Response.json({
-          giftId: "10000000-0000-4000-8000-000000000001",
+          giftId: "10000000-0000-4000-8000-000000000011",
           currency: "usd",
           imported: false,
           funds: [],
@@ -208,11 +215,12 @@ describe("CorrectionApprovalPanel", () => {
           canRefund: false,
           requests: [
             {
-              id: "10000000-0000-4000-8000-000000000002",
+              id: "10000000-0000-4000-8000-000000000012",
               action: "amount_correction",
               proposal: { amountCents: 150 },
               reason: "Posted request",
               status: "pending",
+              decisionReason: null,
               canDecide: true,
             },
           ],
@@ -222,7 +230,7 @@ describe("CorrectionApprovalPanel", () => {
     const view = render(
       <QueryProvider>
         <CorrectionApprovalPanel
-          postedChangeIntakeId="intake"
+          postedChangeIntakeId="10000000-0000-4000-8000-000000000013"
           correctionRequests={[makeRequest()]}
         />
       </QueryProvider>,
@@ -235,25 +243,26 @@ describe("CorrectionApprovalPanel", () => {
 
   it("keeps the submitted draft and its error while the request is in flight", async () => {
     const response = Promise.withResolvers<Response>();
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        Response.json({
-          giftId: "10000000-0000-4000-8000-000000000001",
-          currency: "usd",
-          imported: false,
-          funds: [],
-          canRequest: true,
-          canRefund: false,
-          requests: [],
-        }),
-      )
-      .mockImplementationOnce(() => response.promise);
+    const fetchMock = vi.fn(
+      async (_url: RequestInfo | URL, init?: RequestInit) =>
+        init?.method === "POST"
+          ? response.promise
+          : Response.json({
+              giftId: "10000000-0000-4000-8000-000000000021",
+              currency: "usd",
+              imported: false,
+              revision: 0,
+              funds: [],
+              canRequest: true,
+              canRefund: false,
+              requests: [],
+            }),
+    );
     vi.stubGlobal("fetch", fetchMock);
     const view = render(
       <QueryProvider>
         <CorrectionApprovalPanel
-          postedChangeIntakeId="draft-intake"
+          postedChangeIntakeId="10000000-0000-4000-8000-000000000022"
           correctionRequests={[]}
         />
       </QueryProvider>,
@@ -276,28 +285,35 @@ describe("CorrectionApprovalPanel", () => {
       "Please try again",
     );
     expect((amount as HTMLInputElement).value).toBe("150");
+    expect(
+      fetchMock.mock.calls.map(([, init]) => init?.method ?? "GET"),
+    ).toEqual(["GET", "POST", "GET"]);
   });
 
   it("retains the draft and key when a successful execution response is indeterminate", async () => {
     const giftId = "10000000-0000-4000-8000-000000000001";
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        Response.json({
-          giftId,
-          currency: "usd",
-          imported: false,
-          funds: [],
-          lines: [],
-          revision: 0,
-          directActions: ["amount_correction"],
-          canRequest: true,
-          canRefund: false,
-          requests: [],
-        }),
-      )
-      .mockResolvedValueOnce(Response.json({ accepted: true }))
-      .mockResolvedValueOnce(Response.json({ id: giftId, status: "applied" }));
+    const postReplies = [
+      () => Response.json({ accepted: true }),
+      () => Response.json({ id: giftId, status: "applied" }),
+    ];
+    let postIndex = 0;
+    const fetchMock = vi.fn(
+      async (_url: RequestInfo | URL, init?: RequestInit) =>
+        init?.method === "POST"
+          ? postReplies[postIndex++]!()
+          : Response.json({
+              giftId,
+              currency: "usd",
+              imported: false,
+              funds: [],
+              lines: [],
+              revision: 0,
+              directActions: ["amount_correction"],
+              canRequest: true,
+              canRefund: false,
+              requests: [],
+            }),
+    );
     vi.stubGlobal("fetch", fetchMock);
     const v = render(
       <QueryProvider>
@@ -352,6 +368,114 @@ describe("CorrectionApprovalPanel", () => {
         />
       </QueryProvider>,
     );
+  it.each([false, true])(
+    "binds a Named confirmation to the reviewed revision (retry=%s)",
+    async (retry) => {
+      const gift = { ...postedView, directActions: ["anonymity_correction"] };
+      const client = getQueryClient();
+      client.removeQueries({ queryKey: ["posted-gift-requests"] });
+      const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) =>
+        init?.method === "POST"
+          ? Response.json({ accepted: true })
+          : Response.json(gift),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      const view = render(
+        <QueryProvider>
+          <CorrectionApprovalPanel
+            postedChangeIntakeId={"visibility-review-" + String(retry)}
+            correctionRequests={[]}
+          />
+        </QueryProvider>,
+      );
+      fireEvent.mouseDown(await view.findByLabelText("Donor visibility"));
+      const named = await view.findByRole("option", { name: "Named" });
+      fireEvent.pointerDown(named, { pointerType: "mouse", buttons: 1 });
+      fireEvent.click(named);
+      fireEvent.change(view.getByLabelText("Request reason"), {
+        target: { value: "Reviewed donor visibility" },
+      });
+      const checkbox = view.getByRole("checkbox", {
+        name: "Confirm this request",
+      });
+      const submit = view.getByRole("button", { name: "Apply correction" });
+      fireEvent.click(checkbox);
+      expect(submit).toHaveProperty("disabled", false);
+      if (retry) {
+        fireEvent.click(submit);
+        expect((await view.findByRole("alert")).textContent).toMatch(
+          /could not confirm/i,
+        );
+      }
+      await act(async () => {
+        client.setQueriesData(
+          { queryKey: ["posted-gift-requests"] },
+          {
+            ...gift,
+            revision: 2,
+            requests: [
+              {
+                id: postedGiftId,
+                action: "anonymity_correction",
+                proposal: { anonymous: true },
+                reason: "Intervening anonymity decision",
+                status: "approved",
+                canDecide: false,
+              },
+            ],
+          },
+        );
+      });
+      await view.findByText("Intervening anonymity decision");
+      const submissions = () =>
+        fetchMock.mock.calls
+          .filter(([, init]) => init?.method === "POST")
+          .map(([, init]) => JSON.parse(String(init?.body)));
+      if (retry) {
+        fireEvent.click(submit);
+        await waitFor(() => expect(submissions()).toHaveLength(2));
+        expect(submissions()[1]).toEqual(submissions()[0]);
+        expect(submissions()[1]).toMatchObject({
+          revision: 1,
+          proposal: { anonymous: false },
+        });
+      } else {
+        expect(checkbox.getAttribute("aria-checked")).toBe("false");
+        expect(submit).toHaveProperty("disabled", true);
+        fireEvent.submit(submit.closest("form")!);
+        expect(submissions()).toEqual([]);
+      }
+    },
+  );
+  it("refreshes the CRM contribution list after applying a posted correction", async () => {
+    const client = getQueryClient();
+    const list = ["admin", "crm", "records", "donations"];
+    client.setQueryData(list, []);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: unknown, init?: RequestInit) =>
+        init?.method === "POST"
+          ? Response.json({ id: postedGiftId, status: "applied" })
+          : Response.json({
+              ...postedView,
+              directActions: ["amount_correction"],
+            }),
+      ),
+    );
+    const view = renderPosted("shared-consumers");
+    fireEvent.change(await view.findByLabelText("Amount in cents"), {
+      target: { value: "1000" },
+    });
+    fireEvent.change(view.getByLabelText("Request reason"), {
+      target: { value: "Reviewed amount" },
+    });
+    fireEvent.click(
+      view.getByRole("checkbox", { name: "Confirm this request" }),
+    );
+    fireEvent.click(view.getByRole("button", { name: "Apply correction" }));
+    await view.findByText("Correction applied.");
+    expect(client.getQueryState(list)?.isInvalidated).toBe(true);
+  });
   it("starts on the permitted refund and switches away when the refreshed choices remove it", async () => {
     const fetchMock = vi
       .fn()
@@ -404,7 +528,7 @@ describe("CorrectionApprovalPanel", () => {
       )
       .mockResolvedValueOnce(Response.json({ ...view, revision: 3 }));
     vi.stubGlobal("fetch", fetchMock);
-    const v = renderPosted("10000000-0000-4000-8000-000000000022");
+    const v = renderPosted("10000000-0000-4000-8000-000000000023");
     fireEvent.change(await v.findByLabelText("Amount in cents"), {
       target: { value: "1250" },
     });

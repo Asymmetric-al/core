@@ -207,5 +207,18 @@ export async function receiptMailPayload(
       return { refusal: "corrected_receipt_file_unavailable" as const };
     throw correctedReceiptFileUnavailable();
   }
+  if (submission.metadata.restriction_reissue) {
+    try {
+      return await currentReceiptPayload(client, gift);
+    } catch (error) {
+      if (
+        error instanceof ApiHttpError &&
+        error.code === "receipt_file_not_ready"
+      ) {
+        return { refusal: "receipt_file_not_ready" as const };
+      }
+      throw error;
+    }
+  }
   return currentReceiptPayload(client, gift);
 }

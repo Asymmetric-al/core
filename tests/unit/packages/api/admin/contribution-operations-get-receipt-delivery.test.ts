@@ -12,7 +12,6 @@ import {
 } from "../../../../../packages/api/src/admin/contribution-operations/route";
 
 import type { ContributionDetailInput } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
-import type * as ProviderDashboard from "../../../../../packages/api/src/admin/contribution-operations/provider-dashboard";
 import type * as AuthContext from "@asym/auth/context";
 import type { NextRequest } from "next/server";
 
@@ -54,13 +53,11 @@ const {
   requireRoleMock,
   loadContributionDetailMock,
   loadCorrectionApprovalPolicyMock,
-  resolveViewerProviderDashboardModeMock,
 } = vi.hoisted(() => ({
   getAuthContextMock: vi.fn(),
   requireRoleMock: vi.fn(),
   loadContributionDetailMock: vi.fn(),
   loadCorrectionApprovalPolicyMock: vi.fn(),
-  resolveViewerProviderDashboardModeMock: vi.fn(),
 }));
 
 vi.mock("@asym/database/supabase/admin", () => ({
@@ -229,14 +226,6 @@ vi.mock(
   }),
 );
 
-vi.mock(
-  "../../../../../packages/api/src/admin/contribution-operations/provider-dashboard",
-  async (importOriginal) => ({
-    ...(await importOriginal<typeof ProviderDashboard>()),
-    resolveViewerProviderDashboardMode: resolveViewerProviderDashboardModeMock,
-  }),
-);
-
 const CONTRIBUTION_ID = "11111111-1111-4111-8111-111111111111";
 
 const CURRENT_ADJUSTMENT_ID = "a0000000-0000-4000-8000-000000000002";
@@ -371,7 +360,6 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     loadCorrectionApprovalPolicyMock.mockResolvedValue(
       resolveCorrectionApprovalPolicy(null),
     );
-    resolveViewerProviderDashboardModeMock.mockResolvedValue(null);
   });
 
   it.each(["", "/admin"])(

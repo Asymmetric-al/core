@@ -72,6 +72,9 @@ describe("#2270 C6/C7: authz grant-list guard across every forward migration", (
         "approved_profile_photo_uses",
         "media_asset_candidates",
         "post_comment_author_names",
+        "receipt_version_obsolete",
+        "reconciled_receipt_parent_accepted",
+        "reissued_receipt_still_due",
         "request_assignment",
       ].sort(),
     );

@@ -30,6 +30,7 @@ export function HeroSection({
 }: PublicBlockSectionProps<HeroBlockData>) {
   const image = surface.renderMedia({
     media: data.backgroundImage,
+    releaseImage: data.releaseImage,
     slot: "banner",
   });
 
@@ -84,7 +85,11 @@ export function MediaFeatureSection({
   data,
   surface,
 }: PublicBlockSectionProps<MediaFeatureBlockData>) {
-  const image = surface.renderMedia({ media: data.media, slot: "feature" });
+  const image = surface.renderMedia({
+    media: data.media,
+    releaseImage: data.releaseImage,
+    slot: "feature",
+  });
 
   return (
     <section className="flex flex-col gap-6 rounded-lg border border-border bg-card p-6 md:flex-row md:items-center">

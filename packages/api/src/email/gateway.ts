@@ -118,7 +118,10 @@ export interface MailSubmission {
   requestedAt?: string;
   receiptPayload?: (submission: MailSubmission) => Promise<
     | { superseded: true }
-    | { refusal: "corrected_receipt_file_unavailable" }
+    | {
+        refusal:
+          "corrected_receipt_file_unavailable" | "receipt_file_not_ready";
+      }
     | { attachment: MailAttachment; factsId?: string; reissueAmount?: number }
     | {
         existingKey: string;
@@ -483,6 +486,23 @@ export async function deliverMail(
       errorMessage: null,
       consent,
       withdrawn: true,
+    };
+  }
+  if (
+    sender === null &&
+    consent.allowed &&
+    Boolean(submission.metadata?.restriction_reissue)
+  ) {
+    return {
+      recordId: "",
+      status: "not_sent",
+      created: false,
+      called: false,
+      repaired: false,
+      messageId: null,
+      errorCode: "sender_missing",
+      errorMessage: null,
+      consent,
     };
   }
   const refusalMessage = consent.allowed

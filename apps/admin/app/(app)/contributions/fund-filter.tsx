@@ -128,6 +128,10 @@ function FundFilterStatus({
         Each row shows the whole gift; the total counts only the{" "}
         {gifts.fund ? "fund’s" : "organization funds’"} share.
       </p>
+      <p>
+        Checks and bank transfers received after the latest import appear here
+        once your organization records or imports them.
+      </p>
       {shownCount < gifts.giftCount ? (
         <p>
           Showing {shownCount.toLocaleString("en-US")} of{" "}

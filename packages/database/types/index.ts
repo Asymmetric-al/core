@@ -149,6 +149,8 @@ export type {
   PaymentAccountBinding,
   Follow,
   SiteFunctions,
+  DonorPortalGiftPageArgs,
+  DonorPortalGiftPageRow,
 } from "./database";
 
 export type {

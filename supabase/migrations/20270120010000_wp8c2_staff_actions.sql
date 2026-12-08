@@ -100,13 +100,20 @@ WITH direct AS (
 ), replay AS (
  SELECT h.tenant_id,h.posted_gift_id,b.line_id,b.cents FROM historical h CROSS JOIN LATERAL private.historic_designated_balances(h.tenant_id,h.posted_gift_id) b
 )
-SELECT g.tenant_id,g.id AS posted_gift_id,l.fund_id,l.missionary_id,g.legal_entity_id,g.donor_id,g.gift_date,g.currency,
+-- The line ID is unique. Keep its projection below caller joins while allowing
+-- tenant and donor filters to reach the underlying tables.
+SELECT DISTINCT g.tenant_id,g.id AS posted_gift_id,l.fund_id,l.missionary_id,g.legal_entity_id,g.donor_id,g.gift_date,g.currency,
  CASE WHEN st.is_void THEN 0::bigint ELSE coalesce(r.cents,greatest(0,l.amount+coalesce(d.change,0))::bigint) END AS effective_amount_cents,
  g.recorded_outside_asym,l.id AS posted_gift_line_id,l.line_number,
  CASE WHEN l.missionary_id IS NULL THEN l.designation WHEN l.designation IS NOT NULL THEN private.safe_receipt_designation(l.tenant_id,l.missionary_id,l.designation) END AS designation,
  st.is_anonymous,st.is_void,st.successor_id,st.revision
  FROM public.posted_gifts g JOIN private.posted_gift_line_targets l ON l.tenant_id=g.tenant_id AND l.posted_gift_id=g.id AND NOT l.is_fee_cover
- JOIN private.posted_gift_revision_state st ON st.tenant_id=g.tenant_id AND st.posted_gift_id=g.id
+ JOIN LATERAL (
+   SELECT rs.is_anonymous, rs.is_void, rs.successor_id, rs.revision
+     FROM private.posted_gift_revision_state rs
+    WHERE rs.tenant_id=g.tenant_id AND rs.posted_gift_id=g.id
+    LIMIT 1
+ ) st ON true
  LEFT JOIN direct d ON d.tenant_id=l.tenant_id AND d.posted_gift_id=l.posted_gift_id AND d.posted_gift_line_id=l.id
  LEFT JOIN replay r ON r.tenant_id=l.tenant_id AND r.posted_gift_id=l.posted_gift_id AND r.line_id=l.id;
 

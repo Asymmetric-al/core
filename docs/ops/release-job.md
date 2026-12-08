@@ -1935,6 +1935,23 @@ For a release that carries it:
 - Its committed-check, its observed locks and its Down are in the file's
   header.
 
+### Pausing refund reduction (WP8c part 2: `20261231030000`)
+
+To pause deferred refund reduction, run
+`supabase/migrations/rollback_20261231030000_wp8c2_refund_events.sql` as role
+`postgres`. It revokes `EXECUTE` from `service_role` on the four refund
+functions and keeps all signed evidence, financial entries, reservations and
+receipt protections.
+
+To resume, never reapply `20261231030000_wp8c2_refund_events.sql` by itself
+once `20270102010000_wp8c2_disputes.sql` has been applied: it would replace
+that later file's definitions. Run `scripts/sql/resume-refund-reduction.sql` as
+role `postgres` instead: it sets `lock_timeout = '5s'`, restores `EXECUTE` to
+`service_role` on the four refund functions in one transaction, and notifies
+PostgREST to reload its schema cache.
+
+On a fresh database, replay every forward migration in order instead.
+
 ### The database's certificate
 
 Every connection the job opens to a hosted database checks the server's
@@ -2103,6 +2120,10 @@ stub of the same shape (`tests/unit/scripts/release/support/test-database.ts`).
 - `cms_owner` and `cms_runtime` are login roles that `postgres` can alter.
   WP1.2's migration `*_cms_database_roles.sql` creates them without a
   password (connection limits 2 and 10); the job sets both passwords.
+
+### Resuming refund processing
+
+After `rollback_20261231030000_wp8c2_refund_events.sql` pauses refunds, run `scripts/sql/resume-refund-reduction.sql` as the migration runner. It restores the four service-role EXECUTE grants for claiming and reducing refunds in the public and tenant-guard schemas, then reloads the API schema cache. This supersedes the replay instruction in the original refund migration header. The current dispute reservations, scheduler and signed-event reducer stay in force.
 
 ## Switching it on
 
