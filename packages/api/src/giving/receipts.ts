@@ -289,7 +289,8 @@ function correctedAt(gift: ReceiptGift, at: string | null) {
     adjustments: (gift.corrections ?? []).filter(
       (correction) =>
         at === null ||
-        receiptTimestampKey(correction.createdAt) <= receiptTimestampKey(at),
+        (Number.isFinite(Date.parse(correction.createdAt)) &&
+          receiptTimestampKey(correction.createdAt) <= receiptTimestampKey(at)),
     ),
   }).effective;
 }
@@ -305,7 +306,7 @@ async function loadReceiptGift(
   const gift = await loadStagedGiftById(input);
   const { data, error } = await input.supabaseAdmin
     .from("contribution_adjustments")
-    .select("status, effective_values, created_at")
+    .select("id, status, effective_values, created_at")
     .eq("tenant_id", gift.tenantId)
     .eq("donation_id", gift.donationId)
     .eq("status", "applied")

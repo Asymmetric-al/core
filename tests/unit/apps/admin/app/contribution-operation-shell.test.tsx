@@ -1,6 +1,9 @@
 /** @vitest-environment jsdom */
 
-import { OPERATION_DEFINITIONS } from "@asym/api/admin/contribution-operations/catalog";
+import {
+  CORRECTED_RECEIPT_BOUNDARY_MESSAGE,
+  OPERATION_DEFINITIONS,
+} from "@asym/api/admin/contribution-operations/catalog";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
   act,
@@ -1601,7 +1604,7 @@ describe("ContributionOperationShell", () => {
 
     expect(
       await view.findByText(
-        /this correction changes amount\. the corrected receipt is issued with the posted correction\./i,
+        /this correction changes amount\. no corrected receipt is issued for legacy corrections; corrected receipts are issued only with posted corrections\./i,
         {},
         { timeout: 10_000 },
       ),
@@ -1638,7 +1641,7 @@ describe("ContributionOperationShell", () => {
 
       expect(
         await view.findByText(
-          /this correction changes amount\. the corrected receipt is issued with the posted correction\./i,
+          /this correction changes amount\. no corrected receipt is issued for legacy corrections; corrected receipts are issued only with posted corrections\./i,
           {},
           { timeout: 10_000 },
         ),
@@ -1709,7 +1712,7 @@ describe("ContributionOperationShell", () => {
         approvalStatus: "applied",
         receiptOutcome: {
           status: "not_required",
-          reason: "The corrected receipt is issued with the posted correction",
+          reason: CORRECTED_RECEIPT_BOUNDARY_MESSAGE,
           snapshotId: null,
           affectedFields: ["amount"],
           requested: null,
@@ -1753,9 +1756,7 @@ describe("ContributionOperationShell", () => {
 
     const resultPanel = await view.findByTestId("operation-result-panel");
     expect(
-      within(resultPanel).getByText(
-        "The corrected receipt is issued with the posted correction",
-      ),
+      within(resultPanel).getByText(CORRECTED_RECEIPT_BOUNDARY_MESSAGE),
     ).toBeTruthy();
     expect(
       view.queryByRole("button", { name: /download updated receipt pdf/i }),

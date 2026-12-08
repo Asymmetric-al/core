@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 
+import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "@asym/api/admin/contribution-operations/catalog";
 import { QueryProvider, getQueryClient } from "@asym/database/providers";
 import {
   act,
@@ -686,7 +687,7 @@ describe("CorrectionApprovalPanel", () => {
     expect(view.getByText(/^requested /i)).toBeTruthy();
     expect(
       view.getByText(
-        /this correction changes amount\. the corrected receipt is issued with the posted correction\./i,
+        /this correction changes amount\. no corrected receipt is issued for legacy corrections; corrected receipts are issued only with posted corrections\./i,
       ),
     ).toBeTruthy();
     expect(view.queryAllByRole("radio")).toHaveLength(0);
@@ -697,7 +698,7 @@ describe("CorrectionApprovalPanel", () => {
     const fetchMock = decisionFetchMock({
       receiptOutcome: {
         status: "not_required",
-        reason: "The corrected receipt is issued with the posted correction",
+        reason: CORRECTED_RECEIPT_BOUNDARY_MESSAGE,
         snapshotId: null,
         affectedFields: ["amount"],
         requested: null,
@@ -736,9 +737,7 @@ describe("CorrectionApprovalPanel", () => {
       within(result).getByText(/correction request approved/i),
     ).toBeTruthy();
     expect(
-      within(result).getByText(
-        "The corrected receipt is issued with the posted correction",
-      ),
+      within(result).getByText(CORRECTED_RECEIPT_BOUNDARY_MESSAGE),
     ).toBeTruthy();
     expect(
       view.queryByRole("button", { name: /download updated receipt pdf/i }),
@@ -789,7 +788,7 @@ describe("CorrectionApprovalPanel", () => {
     const fetchMock = decisionFetchMock({
       receiptOutcome: {
         status: "not_required",
-        reason: "The corrected receipt is issued with the posted correction",
+        reason: CORRECTED_RECEIPT_BOUNDARY_MESSAGE,
         snapshotId: null,
         affectedFields: ["amount"],
         requested: null,
@@ -806,9 +805,7 @@ describe("CorrectionApprovalPanel", () => {
 
     const result = await view.findByTestId("correction-decision-result");
     expect(
-      within(result).getByText(
-        "The corrected receipt is issued with the posted correction",
-      ),
+      within(result).getByText(CORRECTED_RECEIPT_BOUNDARY_MESSAGE),
     ).toBeTruthy();
     expect(
       view.queryByRole("button", { name: /download updated receipt pdf/i }),

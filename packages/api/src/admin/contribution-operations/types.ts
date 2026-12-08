@@ -307,6 +307,7 @@ export interface ContributionActionDependencies<TContribution = unknown> {
     sourceSurface: ContributionSourceSurface;
     expectedRevision?: string | null;
     idempotencyKey?: string | null;
+    legacyIdempotencyKey?: string | null;
     /** Requester's proposed updated receipt delivery action (ADR-CD-030). */
     receiptDeliveryProposal?: Record<string, unknown> | null;
   }) => Promise<string>;

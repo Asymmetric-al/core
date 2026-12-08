@@ -4,13 +4,16 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { resolveCorrectionApprovalPolicy } from "../../../../../packages/api/src/admin/contribution-operations/approval-policy";
+import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import {
+  POST,
   actionRequestSchema,
   assertContributionRouteActionSupported,
   decisionRequestSchema,
   isContributionRouteActionSupported,
 } from "../../../../../packages/api/src/admin/contribution-operations/route";
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import {
   projectContributionDetailForViewer,
   projectCorrectionRequestsForViewer,
@@ -282,6 +285,8 @@ describe("admin/contribution-operations GET payload projections", () => {
 
 const mocks = vi.hoisted(() => ({
   loadReceiptDeliveryContext: vi.fn(),
+  loadContributionDetailFromSupabase: vi.fn(),
+  sendStagedGiftReceipt: vi.fn(),
   loadFieldPolicies: vi.fn(),
   buildAdminCrmExportGroups: vi.fn(),
   resolveDonorPortalContext: vi.fn(),
@@ -297,6 +302,22 @@ vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   () => ({
     createRequestSessionClient: mocks.createRequestSessionClient,
+    requestCarriesSupabaseSession: () => true,
+  }),
+);
+vi.mock(
+  "../../../../../packages/api/src/admin/contribution-operations/store",
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
+    loadContributionDetailFromSupabase:
+      mocks.loadContributionDetailFromSupabase,
+  }),
+);
+vi.mock(
+  "../../../../../packages/api/src/giving/receipts",
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
+    sendStagedGiftReceipt: mocks.sendStagedGiftReceipt,
   }),
 );
 vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
@@ -456,5 +477,167 @@ describe("inert download headers across download routes (AL-2671 N6 part 3d)", (
       { params: Promise.resolve({ year: "2026" }) },
     );
     expectInertDownloadHeaders(response);
+  });
+});
+
+describe("retired currentReceipt with receiptEvidence route handling", () => {
+  const CONTRIBUTION_ID = "00000000-0000-4000-8000-000000000001";
+  const STAGED_GIFT_ID = "00000000-0000-4000-8000-000000000002";
+  const RESEND_OF_ID = "00000000-0000-4000-8000-000000000003";
+  const ADJUSTMENT_ID = "00000000-0000-4000-8000-000000000004";
+  const IDEMPOTENCY_KEY = "00000000-0000-4000-8000-000000000005";
+
+  const validEvidence = {
+    kind: "provider_case" as const,
+    identifier: "case-key-1",
+    reference: "CASE-101",
+  };
+
+  function postHandler() {
+    return POST as unknown as (ctx: {
+      request: NextRequest;
+      supabaseAdmin: unknown;
+      auth: Record<string, unknown>;
+      requestId: string;
+    }) => Promise<Response>;
+  }
+
+  function postAction(body: Record<string, unknown>) {
+    const tenantId = "tenant-1";
+    const supabaseAdmin = strictTableClient({
+      contribution_approval_policies: [],
+    });
+    mocks.loadContributionDetailFromSupabase.mockResolvedValue({
+      id: CONTRIBUTION_ID,
+      revision: "rev-1",
+      isLineBasedGift: false,
+      stagedGift: { id: STAGED_GIFT_ID, status: "received" },
+    });
+    return postHandler()({
+      request: new NextRequest(
+        "http://localhost/api/admin/contribution-operations/actions",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        },
+      ),
+      supabaseAdmin,
+      auth: {
+        isAuthenticated: true,
+        tenantId,
+        userId: "user-1",
+        profileId: "profile-1",
+        role: "staff",
+        memberships: [
+          {
+            tenantId,
+            role: "staff",
+            staffRole: "finance",
+            isActive: true,
+            isTenantAdmin: false,
+          },
+        ],
+        assignment: {
+          tenantId,
+          userId: "user-1",
+          assignmentId: "assignment-1",
+          revision: "1",
+          membershipRole: "staff",
+          staffRole: "finance",
+          isTenantAdmin: false,
+        },
+      },
+      requestId: "req-current-receipt",
+    });
+  }
+
+  it("returns retirement 409 for valid currentReceipt email selection with receiptEvidence before any RPC or mail send", async () => {
+    const rpcSpy = vi.fn();
+    mocks.createRequestSessionClient.mockResolvedValue({ rpc: rpcSpy });
+
+    const body = {
+      contributionId: CONTRIBUTION_ID,
+      stagedGiftId: STAGED_GIFT_ID,
+      actionType: "resend_receipt",
+      idempotencyKey: IDEMPOTENCY_KEY,
+      payload: {
+        resendOf: RESEND_OF_ID,
+        currentReceipt: {
+          adjustmentId: ADJUSTMENT_ID,
+          choice: "email",
+        },
+      },
+      receiptEvidence: validEvidence,
+    };
+
+    expect(actionRequestSchema.safeParse(body).success).toBe(true);
+
+    const response = await postAction(body);
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({
+      error: CORRECTED_RECEIPT_BOUNDARY_MESSAGE,
+    });
+    expect(mocks.createRequestSessionClient).not.toHaveBeenCalled();
+    expect(rpcSpy).not.toHaveBeenCalled();
+    expect(mocks.sendStagedGiftReceipt).not.toHaveBeenCalled();
+  });
+
+  it("still rejects malformed receiptEvidence or invalid currentReceipt with 400", async () => {
+    const malformedEvidence = {
+      contributionId: CONTRIBUTION_ID,
+      stagedGiftId: STAGED_GIFT_ID,
+      actionType: "resend_receipt",
+      idempotencyKey: IDEMPOTENCY_KEY,
+      payload: {
+        resendOf: RESEND_OF_ID,
+        currentReceipt: {
+          adjustmentId: ADJUSTMENT_ID,
+          choice: "email",
+        },
+      },
+      receiptEvidence: {
+        kind: "provider_case",
+        identifier: "case-key-1",
+        reference: "",
+      },
+    };
+    expect(actionRequestSchema.safeParse(malformedEvidence).success).toBe(
+      false,
+    );
+    const malformedResponse = await postAction(malformedEvidence);
+    expect(malformedResponse.status).toBe(400);
+
+    for (const invalidCurrentReceipt of [
+      { adjustmentId: ADJUSTMENT_ID, choice: "pdf" },
+      { adjustmentId: "not-a-guid", choice: "email" },
+      true,
+      null,
+    ]) {
+      expect(
+        actionRequestSchema.safeParse({
+          contributionId: CONTRIBUTION_ID,
+          stagedGiftId: STAGED_GIFT_ID,
+          actionType: "resend_receipt",
+          idempotencyKey: IDEMPOTENCY_KEY,
+          payload: {
+            resendOf: RESEND_OF_ID,
+            currentReceipt: invalidCurrentReceipt,
+          },
+          receiptEvidence: validEvidence,
+        }).success,
+      ).toBe(false);
+    }
+
+    expect(
+      actionRequestSchema.safeParse({
+        contributionId: CONTRIBUTION_ID,
+        stagedGiftId: STAGED_GIFT_ID,
+        actionType: "resend_receipt",
+        idempotencyKey: IDEMPOTENCY_KEY,
+        payload: { resendOf: RESEND_OF_ID },
+        receiptEvidence: validEvidence,
+      }).success,
+    ).toBe(true);
   });
 });

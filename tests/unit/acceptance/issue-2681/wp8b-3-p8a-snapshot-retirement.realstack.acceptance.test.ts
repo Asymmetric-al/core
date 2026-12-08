@@ -9,12 +9,19 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  SENDER,
+  holdMailPart,
+  mailDeps,
   mailSide,
+  provider,
+  recordsOf,
+  releaseMailPart,
   removeMailSides,
   serviceClient,
   setReceipt,
   type MailSide,
 } from "./wp8b-3-p3-harness";
+import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "../../../../packages/api/src/admin/contribution-operations/catalog";
 import { decideContributionCorrectionRequest } from "../../../../packages/api/src/admin/contribution-operations/correction-requests";
 import { createContributionActionDependencies } from "../../../../packages/api/src/admin/contribution-operations/dependencies";
 import { applyContributionCorrection } from "../../../../packages/api/src/admin/contribution-operations/operations";
@@ -23,6 +30,12 @@ import * as receiptDeliveryModule from "../../../../packages/api/src/admin/contr
 import * as contributionOperationsRoute from "../../../../packages/api/src/admin/contribution-operations/route";
 import * as viewerProjectionModule from "../../../../packages/api/src/admin/contribution-operations/viewer-projection";
 import * as emailCrypto from "../../../../packages/api/src/email/crypto";
+import {
+  deliverMail,
+  mailClient,
+  requestDigest,
+} from "../../../../packages/api/src/email/gateway";
+import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 import * as emailSettingsStore from "../../../../packages/api/src/email/settings-store";
 import * as givingReceipts from "../../../../packages/api/src/giving/receipts";
 import type { PlatformOperationContext } from "../../../../packages/api/src/shared/with-operation";
@@ -34,10 +47,11 @@ vi.mock("../../../../packages/api/src/shared/with-operation", () => ({
 
 const ROOT = path.resolve(__dirname, "../../../..");
 const BOUNDARY_MESSAGE =
-  "The corrected receipt is issued with the posted correction";
+  "No corrected receipt is issued for legacy corrections; corrected receipts are issued only with posted corrections";
 
 describe("AL-2681 WP8b-3 P8a: retired snapshot route and live TS surface", () => {
   it("removes the retired receipt-snapshots PDF route file and handler export", () => {
+    expect(CORRECTED_RECEIPT_BOUNDARY_MESSAGE).toBe(BOUNDARY_MESSAGE);
     expect(
       existsSync(
         path.join(
@@ -552,6 +566,147 @@ describe.skipIf(!ADMIN_URL)(
         contribution: Record<string, unknown>;
       };
       expect(restrictedPolicyBody.contribution.receiptFileVisible).toBe(false);
+    });
+
+    it("refuses a pending plain-text legacy receipt reservation for $250 after correction to $200 on sweep take-up and sendStagedGiftReceipt (real PG17)", async () => {
+      const s = await mailSide(db, "PendingLegacyReservation");
+      sides.push(s);
+      await db.query(
+        "UPDATE public.donations SET amount = 25000 WHERE id = $1",
+        [s.donation],
+      );
+      await db.query(
+        "UPDATE public.staged_gifts SET amount = 25000, receipt_status = 'pending' WHERE id = $1",
+        [s.gift],
+      );
+
+      const client = serviceClient(ADMIN_URL);
+      const before = await givingReceipts.rebuildStagedGiftReceipt({
+        supabaseAdmin: client as never,
+        tenantId: s.tenant,
+        stagedGiftId: s.gift,
+      });
+      expect(before.withheld).toBeNull();
+      const pendingSubmission = before.submission!;
+      const requestedAt = new Date(Date.now() - 12 * 60_000).toISOString();
+      const originalContent = pendingSubmission.content(
+        new Date(requestedAt),
+        requestedAt,
+      );
+      expect(originalContent.text).toContain("$250.00");
+
+      const opened = await client.rpc("mail_delivery_open_anchored", {
+        p_expected_tenant_id: s.tenant,
+        p_source_id: s.gift,
+        p_request: {
+          purpose: "receipt",
+          submission_key: pendingSubmission.submissionKey,
+          source_kind: "staged_gift",
+          source_id: s.gift,
+          staged_gift_id: s.gift,
+          recipient_kind: "donor",
+          recipient_id: s.donor,
+          follow_up: false,
+          resend_of: null,
+          consent: { allowed: true, reason: null, ruleVersion: 1 },
+          sender_ready: true,
+          requested_at: requestedAt,
+          request_digest: requestDigest(
+            pendingSubmission,
+            SENDER,
+            originalContent,
+          ),
+          metadata: {
+            donationId: s.donation,
+            source: "donation_receipt",
+            stagedGiftId: s.gift,
+            address_format: 2,
+          },
+          message_type: "transactional",
+          template_id: null,
+          template_version_id: null,
+          artifact_id: null,
+          refusal_message: null,
+        },
+      });
+      expect(opened.error).toBeNull();
+
+      const corrected = await applyContributionCorrection({
+        supabaseAdmin: client as never,
+        tenantId: s.tenant,
+        contributionId: s.donation,
+        actionType: "amount_correction",
+        payload: { amount: 20_000 },
+        reason: "Corrected from $250 to $200 before receipt went out",
+        actorProfileId: null,
+        sourceSurface: "contribution_hub",
+        actorCapabilities: ["contributions.manage_receipts"],
+        idempotencyKey: `p8a-pending-refuse-${randomUUID()}`,
+      });
+      expect(corrected.receiptOutcome).toEqual({
+        status: "not_required",
+        reason: BOUNDARY_MESSAGE,
+        snapshotId: null,
+        affectedFields: ["amount"],
+        requested: null,
+        confirmed: null,
+      });
+
+      const sink = provider();
+      const deps = mailDeps(ADMIN_URL, sink.send);
+      const after = await givingReceipts.rebuildStagedGiftReceipt({
+        supabaseAdmin: client as never,
+        tenantId: s.tenant,
+        stagedGiftId: s.gift,
+      });
+      expect(after.withheld).toBeNull();
+
+      await expect(
+        deliverMail(
+          mailClient(client),
+          {
+            ...after.submission!,
+            submissionKey: pendingSubmission.submissionKey,
+            followUp: false,
+            takeUp: true,
+            resendOf: null,
+          },
+          deps,
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        code: "corrected_receipt_file_unavailable",
+      });
+
+      await holdMailPart(db);
+      try {
+        const part = await runMailPart({
+          supabaseAdmin: client,
+          deps,
+        });
+        expect(part.called).toBe(0);
+        expect(part.sent).toBe(0);
+      } finally {
+        await releaseMailPart(db);
+      }
+
+      await expect(
+        givingReceipts.sendStagedGiftReceipt({
+          supabaseAdmin: client as never,
+          tenantId: s.tenant,
+          stagedGiftId: s.gift,
+          mail: deps,
+        }),
+      ).rejects.toMatchObject({
+        status: 409,
+        code: "corrected_receipt_file_unavailable",
+      });
+
+      expect(sink.calls).toHaveLength(0);
+      const logs = await recordsOf(db, s.tenant);
+      expect(logs).toHaveLength(1);
+      expect(logs[0]!.status).toBe("pending");
+      expect(logs[0]!.resend_message_id).toBeNull();
     });
   },
 );

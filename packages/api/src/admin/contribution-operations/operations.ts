@@ -1397,7 +1397,7 @@ export async function applyContributionCorrection(input: {
     if (raw === "receipt_decision_changed") {
       throw new ApiHttpError(
         409,
-        "The receipt changed while applying this correction. Reload the gift and review its receipt choice.",
+        "This gift's receipt changed since you loaded it. Reload the gift and review it again.",
       );
     }
     if (raw === "posted_gift_mutation_refused") {

@@ -28,9 +28,7 @@ import {
 import { resolveCorrectionApprovalPolicy } from "../../../../packages/api/src/admin/contribution-operations/approval-policy";
 import { describeCorrectionRequestChange } from "../../../../packages/api/src/admin/contribution-operations/correction-request-change";
 import { buildContributionDetail } from "../../../../packages/api/src/admin/contribution-operations/detail-read-model";
-import { resolveTenantReceiptDeliveryPolicy } from "../../../../packages/api/src/admin/contribution-operations/receipt-delivery";
 import {
-  buildContributionReceiptDeliveryView,
   projectContributionDetailForViewer,
   projectCorrectionRequestsForViewer,
 } from "../../../../packages/api/src/admin/contribution-operations/viewer-projection";
@@ -110,7 +108,6 @@ export const FIXTURE_VIEWER_CAPABILITIES: ContributionCapability[] = [
 ];
 
 const APPROVAL_POLICY = resolveCorrectionApprovalPolicy(null);
-const RECEIPT_POLICY = resolveTenantReceiptDeliveryPolicy(null);
 
 // ---------------------------------------------------------------------------
 // Deterministic helpers
@@ -3122,22 +3119,10 @@ function buildContributionDetailBody(
           viewerCapabilities: FIXTURE_VIEWER_CAPABILITIES,
         })
       : [];
-  const receiptDelivery =
-    detail.shared.receiptStatus === "sent"
-      ? buildContributionReceiptDeliveryView({
-          policy: RECEIPT_POLICY,
-          donor: {
-            email: donor?.email ?? null,
-            doNotEmail: donor?.do_not_email ?? false,
-          },
-          viewerCapabilities: FIXTURE_VIEWER_CAPABILITIES,
-        })
-      : null;
-
   return {
     ...projected,
     correctionRequests,
-    receiptDelivery,
+    receiptDelivery: null,
   } satisfies ViewerProjectedContributionDetail;
 }
 

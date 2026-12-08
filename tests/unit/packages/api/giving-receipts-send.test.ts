@@ -29,12 +29,19 @@ vi.mock("../../../../packages/api/src/email/crypto", () => ({
   decryptResendApiKey: decryptResendApiKeyMock,
 }));
 
+import {
+  defaultMailDependencies,
+  deliverMail,
+  mailClient,
+  requestDigest,
+} from "../../../../packages/api/src/email/gateway";
 import { mailRpc } from "./email/mail-gateway-emulation";
-import { requestDigest } from "../../../../packages/api/src/email/gateway";
 import {
   buildDonationReceiptEmail,
+  rebuildStagedGiftReceipt,
   sendStagedGiftReceipt,
 } from "../../../../packages/api/src/giving/receipts";
+import { strictTableClient } from "../../../../packages/api/tests/fixtures/strict-table-client";
 
 const gift = {
   id: "staged-gift-1",
@@ -70,6 +77,7 @@ const cleanDonor = {
  * and the gate's consent lookup (`.limit().maybeSingle()`) from one row.
  */
 function buildAdmin(options?: {
+  corrections?: Array<Record<string, unknown>>;
   adjustments?: Record<string, unknown>[];
   donor?: Record<string, unknown> | null;
   suppressions?: Array<{ suppression_type: string }>;
@@ -139,6 +147,11 @@ function buildAdmin(options?: {
       return chain;
     }
     if (table === "contribution_adjustments") {
+      if (options?.corrections !== undefined) {
+        return strictTableClient({
+          contribution_adjustments: options.corrections,
+        }).from(table);
+      }
       const chain: Record<string, unknown> = {};
       chain.select = vi.fn(() => chain);
       chain.eq = vi.fn(() => chain);
@@ -354,6 +367,109 @@ describe("sendStagedGiftReceipt consent gate", () => {
     expect(result).toEqual({ sendLogId: "mail-1", status: "sent" });
   });
 
+  it("uses the greater correction id for tied receipt amounts", async () => {
+    loadStagedGiftByIdMock.mockResolvedValue(gift);
+    const row = {
+      tenant_id: gift.tenantId,
+      donation_id: gift.donationId,
+      status: "applied",
+      created_at: "2020-06-01T00:00:00.000001Z",
+    };
+    const admin = buildAdmin({
+      corrections: [
+        { ...row, id: "b", effective_values: { amountCents: 4200 } },
+        { ...row, id: "a", effective_values: { amountCents: 2100 } },
+        {
+          ...row,
+          id: "c",
+          tenant_id: "other",
+          effective_values: { amountCents: 9900 },
+        },
+      ],
+    });
+
+    const rebuilt = await rebuildStagedGiftReceipt({
+      supabaseAdmin: admin.client,
+      tenantId: gift.tenantId,
+      stagedGiftId: gift.id,
+    });
+
+    expect(
+      rebuilt.submission?.content(new Date("2020-06-02T00:00:00.000Z")).text,
+    ).toContain("$42.00");
+  });
+
+  it("uses the later correction for the receipt amount when its id sorts first", async () => {
+    loadStagedGiftByIdMock.mockResolvedValue(gift);
+    const row = {
+      tenant_id: gift.tenantId,
+      donation_id: gift.donationId,
+      status: "applied",
+    };
+    const admin = buildAdmin({
+      corrections: [
+        {
+          ...row,
+          id: "b",
+          created_at: "2020-06-01T00:00:00.000001Z",
+          effective_values: { amountCents: 2100 },
+        },
+        {
+          ...row,
+          id: "a",
+          created_at: "2020-06-01T00:00:00.000002Z",
+          effective_values: { amountCents: 4200 },
+        },
+      ],
+    });
+
+    const rebuilt = await rebuildStagedGiftReceipt({
+      supabaseAdmin: admin.client,
+      tenantId: gift.tenantId,
+      stagedGiftId: gift.id,
+    });
+
+    expect(
+      rebuilt.submission?.content(new Date("2020-06-02T00:00:00.000Z")).text,
+    ).toContain("$42.00");
+  });
+
+  it.each([
+    ["25.00", "900 microseconds after", "2020-06-01T00:00:00.000900Z"],
+    ["42.00", "at", "2020-06-01T00:00:00.000000Z"],
+    ["42.00", "100 microseconds before", "2020-05-31T23:59:59.999900Z"],
+    ["42.00", "at, written at another offset,", "2020-06-01T07:00:00+07:00"],
+    ["25.00", "at an unreadable time, so not known to precede", "not a time"],
+  ])(
+    "a receipt rebuilt for the instant it was requested reads %s when a correction to 42.00 was recorded %s that instant",
+    async (amount, _when, createdAt) => {
+      loadStagedGiftByIdMock.mockResolvedValue(gift);
+      const admin = buildAdmin({
+        corrections: [
+          {
+            tenant_id: gift.tenantId,
+            donation_id: gift.donationId,
+            id: "a",
+            status: "applied",
+            created_at: createdAt,
+            effective_values: { amountCents: 4200 },
+          },
+        ],
+      });
+
+      const rebuilt = await rebuildStagedGiftReceipt({
+        supabaseAdmin: admin.client,
+        tenantId: gift.tenantId,
+        stagedGiftId: gift.id,
+      });
+
+      expect(
+        rebuilt.submission?.content(new Date("2020-06-01T00:00:00.000Z"))
+          .subject,
+      ).toContain(`$${amount}`);
+    },
+  );
+
   it("W8-R42 (item 1): a record left pending is decided afresh when it is taken up: a do-not-contact set since makes no call, and the record and the gift read suppressed", async () => {
     loadStagedGiftByIdMock.mockResolvedValue(gift);
     readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
@@ -498,6 +614,132 @@ describe("sendStagedGiftReceipt consent gate", () => {
         stagedGiftId: gift.id,
       }),
     ).rejects.toMatchObject({ code: "corrected_receipt_file_unavailable" });
+    expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses a pending plain-text legacy receipt reservation after an amount correction on sweep take-up and sendStagedGiftReceipt", async () => {
+    const legacyGift = { ...gift, amount: 25_000 };
+    loadStagedGiftByIdMock.mockResolvedValue(legacyGift);
+    readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
+    sendEmailMock.mockResolvedValue({
+      success: true,
+      messageId: "wrong-old-amount",
+      correlationId: "corr-wrong",
+      recipientCount: 1,
+    });
+    const adjustments: Record<string, unknown>[] = [];
+    const admin = buildAdmin({ adjustments });
+
+    const beforeCorrection = await rebuildStagedGiftReceipt({
+      supabaseAdmin: admin.client,
+      tenantId: legacyGift.tenantId,
+      stagedGiftId: legacyGift.id,
+    });
+    expect(beforeCorrection.withheld).toBeNull();
+    const pendingSubmission = beforeCorrection.submission!;
+    const requestedAt = new Date(Date.now() - 12 * 60_000).toISOString();
+    const correctedAt = new Date(Date.now() - 11 * 60_000).toISOString();
+    const sender = {
+      apiKey: "re_decrypted",
+      fromEmail: connectedSettings.default_from_email,
+      fromName: connectedSettings.default_from_name,
+      replyToEmail: connectedSettings.reply_to_email,
+    };
+    const originalContent = pendingSubmission.content(
+      new Date(requestedAt),
+      requestedAt,
+    );
+    expect(originalContent.text).toContain("$250.00");
+
+    admin.logs.push({
+      id: "mail-pending-legacy",
+      tenant_id: legacyGift.tenantId,
+      purpose: "receipt",
+      source_kind: "staged_gift",
+      source_id: legacyGift.id,
+      staged_gift_id: legacyGift.id,
+      recipient_kind: "donor",
+      recipient_id: cleanDonor.id,
+      status: "pending",
+      idempotency_key: pendingSubmission.submissionKey,
+      resend_of: null,
+      requested_at: requestedAt,
+      request_digest: requestDigest(pendingSubmission, sender, originalContent),
+      metadata: {
+        donationId: legacyGift.donationId,
+        source: "donation_receipt",
+        stagedGiftId: legacyGift.id,
+      },
+      retry_count: 0,
+      claimed_at: null,
+      resend_message_id: null,
+      created_at: requestedAt,
+    });
+
+    adjustments.push({
+      status: "applied",
+      effective_values: { amountCents: 20_000 },
+      created_at: correctedAt,
+    });
+
+    const rebuiltAfter = await rebuildStagedGiftReceipt({
+      supabaseAdmin: admin.client,
+      tenantId: legacyGift.tenantId,
+      stagedGiftId: legacyGift.id,
+    });
+    expect(rebuiltAfter.withheld).toBeNull();
+
+    for (const activeStatus of ["pending", "submitting"] as const) {
+      admin.logs[0]!.status = activeStatus;
+      admin.logs[0]!.claimed_at =
+        activeStatus === "submitting"
+          ? new Date(Date.now() - 11 * 60_000).toISOString()
+          : null;
+      await expect(
+        deliverMail(
+          mailClient(admin.client),
+          {
+            ...rebuiltAfter.submission!,
+            submissionKey: pendingSubmission.submissionKey,
+            followUp: false,
+            takeUp: true,
+            resendOf: null,
+          },
+          defaultMailDependencies(admin.client),
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        code: "corrected_receipt_file_unavailable",
+      });
+
+      admin.logs[0]!.status = activeStatus;
+      admin.logs[0]!.claimed_at =
+        activeStatus === "submitting"
+          ? new Date(Date.now() - 11 * 60_000).toISOString()
+          : null;
+      await expect(
+        sendStagedGiftReceipt({
+          supabaseAdmin: admin.client,
+          tenantId: legacyGift.tenantId,
+          stagedGiftId: legacyGift.id,
+        }),
+      ).rejects.toMatchObject({
+        status: 409,
+        code: "corrected_receipt_file_unavailable",
+      });
+    }
+    expect(sendEmailMock).not.toHaveBeenCalled();
+
+    admin.logs[0]!.status = "sent";
+    const replayed = await sendStagedGiftReceipt({
+      supabaseAdmin: admin.client,
+      tenantId: legacyGift.tenantId,
+      stagedGiftId: legacyGift.id,
+    });
+    expect(replayed).toEqual({
+      sendLogId: "mail-pending-legacy",
+      status: "already_sent",
+    });
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
 });

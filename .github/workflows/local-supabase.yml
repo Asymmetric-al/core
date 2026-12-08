@@ -303,6 +303,12 @@ on:
       - tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts
       - tests/unit/acceptance/issue-2675/no-super-admin-fixture.ts
       - tests/unit/acceptance/issue-2675/no-super-admin.postgrest.acceptance.test.ts
+      # The dispatch ledger's outcome command through the Data API (AL-2973,
+      # issue 3013): the caller, the in-memory table it compares PGRST202
+      # against, and the two-tenant fixture it imports.
+      - packages/api/src/workflows/ledger.ts
+      - packages/api/tests/oracles/workflow-ledger-table.ts
+      - tests/unit/acceptance/issue-2681/wp8a-p2r1a-harness.ts
 
 permissions:
   contents: read

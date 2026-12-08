@@ -321,7 +321,11 @@ async function claim(world: MailWorld, args: Row): Promise<Answer> {
 
 async function settle(world: MailWorld, args: Row): Promise<Answer> {
   const outcome = args.p_outcome;
-  if (!["sent", "failed", "uncertain", "unknown"].includes(String(outcome)))
+  if (
+    !["sent", "failed", "uncertain", "unknown", "preflight_failed"].includes(
+      String(outcome),
+    )
+  )
     return refuse("22023", "mail_outcome_invalid");
   const row = recordOf(world, args);
   if (!row) return refuse("42501", "mail_record_not_found");
@@ -330,6 +334,27 @@ async function settle(world: MailWorld, args: Row): Promise<Answer> {
     row.status === "submitting" &&
     typeof args.p_claimed_at === "string" &&
     args.p_claimed_at === row.claimed_at;
+  if (outcome === "preflight_failed") {
+    if (
+      own &&
+      row.purpose === "receipt" &&
+      Number(row.retry_count ?? 0) === 0 &&
+      row.resend_message_id === null
+    ) {
+      await writeLog(world, row, {
+        status: "pending",
+        claimed_at: null,
+      });
+    }
+    return {
+      data: {
+        id: row.id,
+        status: row.status,
+        current_claim: own,
+      },
+      error: null,
+    };
+  }
   if (outcome === "sent") {
     if (row.status === "submitting" || row.status === "unknown") {
       await writeLog(world, row, {

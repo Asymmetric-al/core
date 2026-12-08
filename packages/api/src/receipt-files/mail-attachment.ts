@@ -236,6 +236,16 @@ export async function receiptMailPayload(
           return { attachment: current.attachment, facts: current.facts };
         },
       };
+    if (active && needsCorrectedReceiptFile(gift.corrections)) {
+      if (submission.metadata.restriction_reissue)
+        return { refusal: "corrected_receipt_file_unavailable" as const };
+      return {
+        existingKey: existing.idempotency_key,
+        loadClaimedAttachment: async () => {
+          throw correctedReceiptFileUnavailable();
+        },
+      };
+    }
     const nextAttempt = ["failed", "not_sent", "suppressed"].includes(
       existing.status,
     );

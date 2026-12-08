@@ -21,8 +21,6 @@ import {
   loadContributionDetailFromSupabase,
 } from "../../../../../packages/api/src/admin/contribution-operations/operations";
 
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
-
 beforeEach(() => {
   sendEmailMock.mockReset();
 });
@@ -30,20 +28,8 @@ beforeEach(() => {
 describe("AL-2681 WP8b-3 P8a: sequential corrections never claim snapshots or mail legacy receipts", () => {
   it("applies sequential amount corrections and same-key replays with WP8c boundary outcome, zero snapshots, zero RPC claims, and zero mail", async () => {
     const state = freshState(true);
-    const rpcCalls: string[] = [];
-    const base = stub(state);
-    const trackedClient = {
-      from: (table: string) =>
-        (base as unknown as { from: (t: string) => unknown }).from(table),
-      rpc: (fn: string, args: unknown) => {
-        rpcCalls.push(fn);
-        return (
-          base as unknown as {
-            rpc: (name: string, params: unknown) => unknown;
-          }
-        ).rpc(fn, args);
-      },
-    } as unknown as AdminSupabaseClient;
+    const trackedClient = stub(state);
+    const rpcSpy = vi.spyOn(trackedClient, "rpc");
 
     const { revision: rev0 } = await loadContributionDetailFromSupabase({
       supabaseAdmin: trackedClient,
@@ -124,6 +110,7 @@ describe("AL-2681 WP8b-3 P8a: sequential corrections never claim snapshots or ma
     }
     expect(replayFirst.idempotentReplay).toBe(true);
     expect(replayFirst.adjustmentId).toBe(first.adjustmentId);
+    const rpcCalls = rpcSpy.mock.calls.map(([fn]) => fn);
     expect(rpcCalls).not.toContain("claim_correction_receipt_snapshot");
     expect(rpcCalls).not.toContain("check_correction_receipt_claim_current");
     expect(state.snapshots).toEqual([]);
