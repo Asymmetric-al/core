@@ -40,6 +40,14 @@ vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({
     client: {
       from: (table: string) => {
+        if (table === "donor_avatar_uploads") {
+          const chain = {
+            select: () => chain,
+            eq: () => chain,
+            maybeSingle: async () => ({ data: null, error: null }),
+          };
+          return chain;
+        }
         if (table !== "profiles") throw new Error(`Unexpected table: ${table}`);
         return {
           select: (columns: string) => {

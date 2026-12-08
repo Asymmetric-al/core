@@ -1886,12 +1886,14 @@ export interface LegacyDonorAvatarBackfillSummary {
   skippedUnownedOrInvalid: number;
   skippedChanged: number;
   failed: number;
+  nextAfterId: string | null;
 }
 
 export async function backfillLegacyDonorAvatars(options?: {
   tenantId?: string;
   origin?: string;
   limit?: number;
+  afterId?: string;
   dryRun?: boolean;
 }): Promise<LegacyDonorAvatarBackfillSummary> {
   const originRaw = options?.origin ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -1919,28 +1921,38 @@ export async function backfillLegacyDonorAvatars(options?: {
     skippedUnownedOrInvalid: 0,
     skippedChanged: 0,
     failed: 0,
+    nextAfterId: null,
   };
 
   let donorQuery = admin
     .from("donors")
     .select("id, tenant_id, party_id, profile_id, avatar_url")
     .not("party_id", "is", null)
+    .order("id", { ascending: true })
     .limit(limit);
   if (options?.tenantId) {
     donorQuery = donorQuery.eq("tenant_id", requireValidUuid(options.tenantId));
+  }
+  if (options?.afterId) {
+    donorQuery = donorQuery.gt("id", requireValidUuid(options.afterId));
   }
   const { data: donors, error: donorError } = await donorQuery;
   if (donorError) {
     throw new ApiHttpError(500, "Failed to list donors for avatar backfill");
   }
 
-  for (const donor of (donors ?? []) as Array<{
+  const donorRows = (donors ?? []) as Array<{
     id: string;
     tenant_id: string;
     party_id: string | null;
     profile_id: string | null;
     avatar_url: string | null;
-  }>) {
+  }>;
+  if (donorRows.length === limit) {
+    summary.nextAfterId = donorRows[donorRows.length - 1]!.id;
+  }
+
+  for (const donor of donorRows) {
     summary.scanned += 1;
     if (!donor.party_id) {
       summary.skippedUnownedOrInvalid += 1;
@@ -1969,13 +1981,23 @@ export async function backfillLegacyDonorAvatars(options?: {
     }
     const profileAvatar =
       (profileRow as { avatar_url?: string | null } | null)?.avatar_url ?? null;
-    const candidateUrl = profileAvatar || donor.avatar_url;
+    const tenantAvatar = donor.avatar_url ?? null;
+    let candidateUrl: string | null = null;
+    if (tenantAvatar) {
+      if (CUSTODY_MEDIA_PREFIX_RE.test(tenantAvatar)) {
+        summary.skippedAlreadyCustody += 1;
+        continue;
+      }
+      candidateUrl = tenantAvatar;
+    } else if (profileAvatar) {
+      if (CUSTODY_MEDIA_PREFIX_RE.test(profileAvatar)) {
+        summary.skippedUnownedOrInvalid += 1;
+        continue;
+      }
+      candidateUrl = profileAvatar;
+    }
     if (!candidateUrl) {
       summary.skippedUnownedOrInvalid += 1;
-      continue;
-    }
-    if (CUSTODY_MEDIA_PREFIX_RE.test(candidateUrl)) {
-      summary.skippedAlreadyCustody += 1;
       continue;
     }
 
@@ -2055,6 +2077,7 @@ export async function backfillLegacyDonorAvatars(options?: {
       continue;
     }
 
+    let published = false;
     try {
       const generation = crypto.randomUUID();
       const masterKey = buildMediaMasterKey(
@@ -2163,6 +2186,7 @@ export async function backfillLegacyDonorAvatars(options?: {
         summary.failed += 1;
         continue;
       }
+      published = true;
 
       const { data: attachData, error: attachError } = await admin.rpc(
         "attach_backfilled_donor_avatar",
@@ -2175,6 +2199,14 @@ export async function backfillLegacyDonorAvatars(options?: {
         },
       );
       if (attachError) {
+        await Promise.resolve(
+          admin.rpc("discard_backfilled_donor_avatar", {
+            p_tenant_id: donor.tenant_id,
+            p_donor_id: donor.id,
+            p_user_id: userId,
+            p_asset_id: assetId,
+          }),
+        ).catch(() => undefined);
         summary.failed += 1;
         continue;
       }
@@ -2188,9 +2220,20 @@ export async function backfillLegacyDonorAvatars(options?: {
         summary.skippedChanged += 1;
       }
     } catch {
-      await markFailedIfUploading(admin, donor.tenant_id, assetId).catch(
-        () => undefined,
-      );
+      if (published) {
+        await Promise.resolve(
+          admin.rpc("discard_backfilled_donor_avatar", {
+            p_tenant_id: donor.tenant_id,
+            p_donor_id: donor.id,
+            p_user_id: userId,
+            p_asset_id: assetId,
+          }),
+        ).catch(() => undefined);
+      } else {
+        await markFailedIfUploading(admin, donor.tenant_id, assetId).catch(
+          () => undefined,
+        );
+      }
       summary.failed += 1;
     }
   }

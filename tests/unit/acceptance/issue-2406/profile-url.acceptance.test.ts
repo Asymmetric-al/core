@@ -207,6 +207,9 @@ function seed() {
   m.sessionRpc
     .mockReset()
     .mockImplementation(async (name: string, args: Row) => {
+      if (name === "resolve_signed_in_media_access") {
+        return { data: true, error: null };
+      }
       if (name !== "set_donor_avatar") return { data: null, error: null };
       const assetId = args.p_asset_id as string | null;
       const nextUrl = assetId ? `/api/media/${assetId}` : null;

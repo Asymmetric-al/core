@@ -57,7 +57,9 @@ vi.mock("../../../../../packages/api/src/donor-portal/service", () => ({
   resolveDonorPortalContext: async () => ({
     profile: { id: "p-1", avatar_url: m.stored.profile },
     donor: { id: "d-1", avatar_url: m.stored.donor },
+    loginId: U,
   }),
+  readCurrentDonorAvatarUrl: async () => null,
   getDonorPortalSnapshot: async () => ({}),
 }));
 vi.mock(

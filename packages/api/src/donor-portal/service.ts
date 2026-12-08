@@ -178,6 +178,37 @@ export type DonorPortalContext = {
   loginId: string;
 };
 
+export async function readCurrentDonorAvatarUrl(
+  supabaseAdmin: AdminSupabaseClient,
+  input: { tenantId: string; donorId: string; loginId: string },
+): Promise<string | null> {
+  const avatarUploadResult = (await supabaseAdmin
+    .from("donor_avatar_uploads")
+    .select("asset_id")
+    .eq("tenant_id", input.tenantId)
+    .eq("donor_id", input.donorId)
+    .eq("user_id", input.loginId)
+    .eq("is_current", true)
+    .maybeSingle()) as SupabaseResult<
+    { asset_id?: string | null } | Array<{ asset_id?: string | null }>
+  >;
+  if (
+    avatarUploadResult.error &&
+    avatarUploadResult.error.code !== "PGRST116"
+  ) {
+    throw new ApiHttpError(
+      500,
+      avatarUploadResult.error.message || "Unable to load donor avatar",
+    );
+  }
+  const avatarRow = Array.isArray(avatarUploadResult.data)
+    ? (avatarUploadResult.data[0] ?? null)
+    : avatarUploadResult.data;
+  return avatarRow && typeof avatarRow.asset_id === "string"
+    ? `/api/media/${avatarRow.asset_id}`
+    : null;
+}
+
 export async function resolveDonorPortalContext(
   supabaseAdmin: AdminSupabaseClient,
   profileId: string,
@@ -329,28 +360,38 @@ export async function getDonorPortalSnapshot(input: {
     input.profileId,
     input.tenantId,
   );
-  const [history, lifetime, pledgesResult, preferencesResult] =
-    await Promise.all([
-      readGiftHistory(input.supabaseAdmin, input.tenantId, donor.id, loginId),
-      settledLifetime(input.supabaseAdmin, input.tenantId, donor.id, loginId),
-      input.supabaseAdmin
-        .from("donor_pledges")
-        .select(PLEDGE_SELECT)
-        .eq("tenant_id", input.tenantId)
-        .eq("donor_id", donor.id)
-        .order("created_at", { ascending: false })
-        .limit(RECENT_PLEDGE_LIMIT + 1) as unknown as Promise<
-        SupabaseResult<DonorPortalPledgeRow[]>
-      >,
-      input.supabaseAdmin
-        .from("donor_feed_preferences")
-        .select(FEED_PREFERENCES_SELECT)
-        .eq("tenant_id", input.tenantId)
-        .eq("donor_id", donor.id)
-        .maybeSingle() as unknown as Promise<
-        SupabaseResult<DonorPortalFeedPreferencesRow>
-      >,
-    ]);
+  const [
+    history,
+    lifetime,
+    pledgesResult,
+    preferencesResult,
+    currentAvatarUrl,
+  ] = await Promise.all([
+    readGiftHistory(input.supabaseAdmin, input.tenantId, donor.id, loginId),
+    settledLifetime(input.supabaseAdmin, input.tenantId, donor.id, loginId),
+    input.supabaseAdmin
+      .from("donor_pledges")
+      .select(PLEDGE_SELECT)
+      .eq("tenant_id", input.tenantId)
+      .eq("donor_id", donor.id)
+      .order("created_at", { ascending: false })
+      .limit(RECENT_PLEDGE_LIMIT + 1) as unknown as Promise<
+      SupabaseResult<DonorPortalPledgeRow[]>
+    >,
+    input.supabaseAdmin
+      .from("donor_feed_preferences")
+      .select(FEED_PREFERENCES_SELECT)
+      .eq("tenant_id", input.tenantId)
+      .eq("donor_id", donor.id)
+      .maybeSingle() as unknown as Promise<
+      SupabaseResult<DonorPortalFeedPreferencesRow>
+    >,
+    readCurrentDonorAvatarUrl(input.supabaseAdmin, {
+      tenantId: input.tenantId,
+      donorId: donor.id,
+      loginId,
+    }),
+  ]);
   const { donations, postedGiftLines, donationsComplete } = history;
   const pledgeRows = assertArrayResult(
     pledgesResult,
@@ -377,6 +418,7 @@ export async function getDonorPortalSnapshot(input: {
     lifetime,
     donationsComplete,
     postedGiftLines,
+    currentAvatarUrl,
   };
   const postedGiftIds = postedGiftIdsShown(
     buildDonorPortalSnapshot(snapshotInput).donations,

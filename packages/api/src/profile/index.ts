@@ -30,6 +30,35 @@ import { missionaryScope, workspaceArgs } from "../shared/missionary-authority";
 import { findWorkspaceRecord } from "../shared/queries";
 import { createRequestSessionClient } from "../shared/request-session-client";
 
+import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+
+async function resolveDonorOwnAvatarUrl(
+  supabaseAdmin: AdminSupabaseClient,
+  tenantId: string,
+  userId: string,
+  profileAvatarUrl: string | null | undefined,
+): Promise<string | null> {
+  const { data, error } = await supabaseAdmin
+    .from("donor_avatar_uploads")
+    .select("asset_id")
+    .eq("tenant_id", tenantId)
+    .eq("user_id", userId)
+    .eq("is_current", true)
+    .maybeSingle();
+  if (error && error.code !== "PGRST116") {
+    throw toApiHttpError(error, error.message);
+  }
+  const row = Array.isArray(data) ? (data[0] ?? null) : data;
+  const assetId =
+    row && typeof row === "object" && "asset_id" in row ? row.asset_id : null;
+  if (typeof assetId === "string") {
+    return `/api/media/${assetId}`;
+  }
+  return profileAvatarUrl && !custodyImagePath(profileAvatarUrl)
+    ? profileAvatarUrl
+    : null;
+}
+
 const profilePatchSchema = z
   .object({
     firstName: z.string().trim().max(120).optional(),
@@ -169,10 +198,21 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    let profileResponseRow: OwnProfileRow = profile;
+    if (!scope && hasContextRoleClass(ctx, "donor")) {
+      const donorAvatarUrl = await resolveDonorOwnAvatarUrl(
+        supabaseAdmin,
+        ctx.tenantId,
+        ctx.userId,
+        profile.avatar_url,
+      );
+      profileResponseRow = { ...profile, avatar_url: donorAvatarUrl };
+    }
+
     return NextResponse.json(
       {
         profile: serializeProfileResponse(
-          profile,
+          profileResponseRow,
           missionaryRow,
           missionaryRow
             ? await readOwnProfileRevision(request, ctx, missionaryRow.id)
@@ -233,11 +273,24 @@ export async function PATCH(request: NextRequest) {
     if (storedAvatar?.error)
       throw toApiHttpError(storedAvatar.error, storedAvatar.error.message);
 
+    const currentDonorAvatar =
+      isDonor && typeof patch.avatarUrl === "string"
+        ? await resolveDonorOwnAvatarUrl(
+            supabaseAdmin,
+            ctx.tenantId,
+            ctx.userId,
+            storedAvatar?.data?.avatar_url,
+          )
+        : null;
+
     let donorAvatarAssetToSet: string | null | undefined;
     if (isDonor && patch.avatarUrl !== undefined) {
       if (patch.avatarUrl === null) {
         donorAvatarAssetToSet = null;
-      } else if (patch.avatarUrl !== storedAvatar?.data?.avatar_url) {
+      } else if (
+        patch.avatarUrl !== storedAvatar?.data?.avatar_url &&
+        patch.avatarUrl !== currentDonorAvatar
+      ) {
         const canonical = custodyImagePath(patch.avatarUrl);
         if (!canonical || patch.avatarUrl.includes("?")) {
           throw new ApiHttpError(
@@ -411,9 +464,24 @@ export async function PATCH(request: NextRequest) {
 
     if (profileError) throw toApiHttpError(profileError, profileError.message);
 
+    let responseProfile: OwnProfileRow = profile;
+    if (isDonor) {
+      const donorAvatarUrl = await resolveDonorOwnAvatarUrl(
+        supabaseAdmin,
+        ctx.tenantId,
+        ctx.userId,
+        profile.avatar_url,
+      );
+      responseProfile = { ...profile, avatar_url: donorAvatarUrl };
+    }
+
     return NextResponse.json(
       {
-        profile: serializeProfileResponse(profile, missionaryRow, revision),
+        profile: serializeProfileResponse(
+          responseProfile,
+          missionaryRow,
+          revision,
+        ),
         ...(publicBlockedCode && publicProfileNotice
           ? {
               code: publicBlockedCode,

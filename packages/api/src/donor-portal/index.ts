@@ -10,7 +10,11 @@ import { getAdminClient } from "@asym/database/supabase/admin";
 import { NextResponse } from "next/server";
 
 import { getDemoDonorPortalSnapshot } from "./demo-snapshot";
-import { getDonorPortalSnapshot, resolveDonorPortalContext } from "./service";
+import {
+  getDonorPortalSnapshot,
+  readCurrentDonorAvatarUrl,
+  resolveDonorPortalContext,
+} from "./service";
 import { donorPortalPatchSchema } from "./settings-patch";
 import { readOrganizationGivingHost } from "../cms/public/site";
 import { commandClient } from "../posts/command-client";
@@ -87,7 +91,7 @@ export const PATCH = withPlatformOperation(
   async ({ supabaseAdmin, auth, request }) => {
     const ctx = auth as AuthenticatedContext;
     const patch = donorPortalPatchSchema.parse(await ensureJsonBody(request));
-    const { profile, donor } = await resolveDonorPortalContext(
+    const { profile, donor, loginId } = await resolveDonorPortalContext(
       supabaseAdmin,
       ctx.profileId,
       ctx.tenantId,
@@ -97,7 +101,16 @@ export const PATCH = withPlatformOperation(
       if (patch.avatarUrl === null) {
         avatarAssetToSet = null;
       } else {
+        const currentAvatarUrl =
+          typeof readCurrentDonorAvatarUrl === "function" && loginId
+            ? await readCurrentDonorAvatarUrl(supabaseAdmin, {
+                tenantId: ctx.tenantId,
+                donorId: donor.id,
+                loginId,
+              })
+            : null;
         const unchanged =
+          patch.avatarUrl === currentAvatarUrl ||
           patch.avatarUrl === profile.avatar_url ||
           patch.avatarUrl === donor.avatar_url;
         if (!unchanged) {
@@ -109,6 +122,55 @@ export const PATCH = withPlatformOperation(
             );
           }
           avatarAssetToSet = canonical.slice("/api/media/".length);
+        }
+      }
+    }
+
+    let avatarSessionClient: ReturnType<typeof commandClient> | null = null;
+    if (avatarAssetToSet !== undefined) {
+      avatarSessionClient = commandClient(
+        await createRequestSessionClient(request, requestScopeOf(ctx)),
+      );
+      if (avatarAssetToSet !== null) {
+        const { error: admitError } = await avatarSessionClient.rpc(
+          "admit_donor_avatar_finalize",
+          {
+            p_tenant_id: ctx.tenantId,
+            p_asset_id: avatarAssetToSet,
+          },
+        );
+        if (admitError) {
+          if (admitError.code === "42501" || admitError.code === "22023") {
+            throw new ApiHttpError(
+              400,
+              "Choose a profile photo from your uploads.",
+            );
+          }
+          console.error("[donor-portal] Avatar check failed", admitError);
+          return NextResponse.json(
+            { error: DONOR_PORTAL_UPDATE_ERROR },
+            { status: 500 },
+          );
+        }
+        const { data: ready, error: readyError } =
+          await avatarSessionClient.rpc("resolve_signed_in_media_access", {
+            p_asset_id: avatarAssetToSet,
+          });
+        if (readyError) {
+          console.error(
+            "[donor-portal] Avatar readiness check failed",
+            readyError,
+          );
+          return NextResponse.json(
+            { error: DONOR_PORTAL_UPDATE_ERROR },
+            { status: 500 },
+          );
+        }
+        if (ready !== true) {
+          throw new ApiHttpError(
+            400,
+            "Choose a profile photo from your uploads.",
+          );
         }
       }
     }
@@ -130,32 +192,6 @@ export const PATCH = withPlatformOperation(
     if (patch.phone !== undefined) {
       profileUpdate.phone = patch.phone || null;
       donorUpdate.phone = patch.phone || null;
-    }
-    if (avatarAssetToSet !== undefined) {
-      const sessionClient = await createRequestSessionClient(
-        request,
-        requestScopeOf(ctx),
-      );
-      const { error: avatarError } = await commandClient(sessionClient).rpc(
-        "set_donor_avatar",
-        {
-          p_tenant_id: ctx.tenantId,
-          p_asset_id: avatarAssetToSet,
-        },
-      );
-      if (avatarError) {
-        if (avatarError.code === "42501" || avatarError.code === "22023") {
-          throw new ApiHttpError(
-            400,
-            "Choose a profile photo from your uploads.",
-          );
-        }
-        console.error("[donor-portal] Avatar update failed", avatarError);
-        return NextResponse.json(
-          { error: DONOR_PORTAL_UPDATE_ERROR },
-          { status: 500 },
-        );
-      }
     }
     if (patch.preferredContact !== undefined) {
       donorUpdate.preferred_contact = patch.preferredContact;
@@ -211,6 +247,29 @@ export const PATCH = withPlatformOperation(
 
       if (error) {
         console.error("[donor-portal] Donor update failed", error);
+        return NextResponse.json(
+          { error: DONOR_PORTAL_UPDATE_ERROR },
+          { status: 500 },
+        );
+      }
+    }
+
+    if (avatarAssetToSet !== undefined && avatarSessionClient) {
+      const { error: avatarError } = await avatarSessionClient.rpc(
+        "set_donor_avatar",
+        {
+          p_tenant_id: ctx.tenantId,
+          p_asset_id: avatarAssetToSet,
+        },
+      );
+      if (avatarError) {
+        if (avatarError.code === "42501" || avatarError.code === "22023") {
+          throw new ApiHttpError(
+            400,
+            "Choose a profile photo from your uploads.",
+          );
+        }
+        console.error("[donor-portal] Avatar update failed", avatarError);
         return NextResponse.json(
           { error: DONOR_PORTAL_UPDATE_ERROR },
           { status: 500 },

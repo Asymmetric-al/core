@@ -249,6 +249,7 @@ beforeEach(() => {
       return donors;
     }
     if (table === "donor_pledges") return query([]);
+    if (table === "donor_avatar_uploads") return query(null);
     if (table === "donations" || table === "posts") return query([]);
     if (table !== "profiles") throw Error("unscoped access");
     return query({ id, ...expectedProfile });

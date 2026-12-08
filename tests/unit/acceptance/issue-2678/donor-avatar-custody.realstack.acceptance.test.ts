@@ -10,6 +10,7 @@ import {
   fixtureIds,
   fixtureSql,
 } from "../issue-2675/harness";
+import { fixtureSessionId } from "../shared/provider-session";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -31,13 +32,22 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       await db.query("savepoint mp2a_keep");
       try {
+        const sessionId = await fixtureSessionId(
+          db,
+          "authenticated",
+          id[caller.sub]!,
+        );
         await db.query("set local role authenticated");
         await db.query(
           `select set_config('request.jwt.claims', $1, true),
                   set_config('request.jwt.claim.sub', '', true),
                   set_config('request.headers', $2, true)`,
           [
-            JSON.stringify({ sub: id[caller.sub]!, role: "authenticated" }),
+            JSON.stringify({
+              session_id: sessionId,
+              sub: id[caller.sub]!,
+              role: "authenticated",
+            }),
             JSON.stringify(caller.headers),
           ],
         );
@@ -620,14 +630,8 @@ describe.skipIf(!ADMIN_URL)(
           { user_id: id.UDON, avatar_url: `/api/media/${assetA}` },
         ]);
 
-        const mDonBForUdon = randomUUID();
         const partyBTenantB = randomUUID();
         const donorBTenantB = randomUUID();
-        await db.query(
-          `insert into authz.memberships (id, tenant_id, user_id, role, staff_role, is_tenant_admin, is_active, revoked_at)
-           values ($1, $2, $3, 'donor', null, false, true, null)`,
-          [mDonBForUdon, id.TB, id.UDON],
-        );
         await db.query(
           `insert into public.parties (id, tenant_id, display_name) values ($1, $2, 'Drew in B')`,
           [partyBTenantB, id.TB],
@@ -644,7 +648,7 @@ describe.skipIf(!ADMIN_URL)(
           sub: "UDON",
           headers: {
             "x-asym-tenant": id.TB!,
-            "x-asym-assignment": mDonBForUdon,
+            "x-asym-assignment": id.mDonB!,
           },
         };
         const startedInB = await asKeep(
@@ -824,9 +828,9 @@ describe.skipIf(!ADMIN_URL)(
         const pageDocId = randomUUID();
         const pageVerId = randomUUID();
         await db.query(
-          `insert into public.sites (id, tenant_id, name, slug, status)
-           values ($1, $2, 'Publish Site', $3, 'active')`,
-          [siteId, id.TA, `site-${siteId.slice(0, 8)}`],
+          `insert into public.sites (id, tenant_id, name, is_default, status)
+           values ($1, $2, 'Publish Site', false, 'active')`,
+          [siteId, id.TA],
         );
         const intentRes = await asKeep(
           scopeStaffA,
@@ -839,12 +843,12 @@ describe.skipIf(!ADMIN_URL)(
             'standard',
             null::uuid,
             null::uuid,
-            'listed',
+            '{}'::uuid[],
+            '{}'::uuid[],
             null::uuid,
             null::timestamptz,
-            'en',
-            0,
-            0
+            'listed',
+            'en'
           ) as r`,
         );
         expect(intentRes.code, intentRes.message).toBeNull();
@@ -870,11 +874,30 @@ describe.skipIf(!ADMIN_URL)(
           ) as r`,
         );
         expect(publishDonorRes.code).toBe("42501");
+        const publishCareRes = await as(
+          "service_role",
+          { sub: null },
+          `select public.fulfil_site_publish(
+            ${lit(intentId)}::uuid,
+            ${lit(pageDocId)}::uuid,
+            ${lit(pageVerId)}::uuid,
+            'donor-avatar-check',
+            '{"title":"Care Media","blocks":[]}'::jsonb,
+            array[${lit(careAsset)}::uuid],
+            '{}'::uuid[],
+            '{}'::uuid[],
+            null::uuid,
+            null::timestamptz,
+            null::jsonb,
+            ${lit("5".repeat(64))}
+          ) as r`,
+        );
+        expect(publishCareRes.code).toBe("42501");
         expect(
           (
             await db.query(
-              `select id from public.media_uses where asset_id = $1::uuid and release_id is not null`,
-              [assetLogin2],
+              `select id from public.media_uses where asset_id = any($1::uuid[]) and release_id is not null`,
+              [[assetLogin2, careAsset]],
             )
           ).rowCount,
         ).toBe(0);

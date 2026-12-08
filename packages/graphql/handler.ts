@@ -267,16 +267,55 @@ const typeDefs = /* GraphQL */ `
   }
 `;
 
+async function resolveGraphQLDonorAvatarUrl(
+  supabaseAdmin: GraphQLContext["supabaseAdmin"],
+  auth: AuthenticatedContext,
+  profileAvatarUrl: unknown,
+): Promise<string | null> {
+  const { data, error } = await supabaseAdmin
+    .from("donor_avatar_uploads")
+    .select("asset_id")
+    .eq("tenant_id", auth.tenantId)
+    .eq("user_id", auth.userId)
+    .eq("is_current", true)
+    .range(0, 0);
+  if (error) {
+    throw new Error(error.message);
+  }
+  const row = Array.isArray(data) ? (data[0] ?? null) : data;
+  const assetId =
+    row && typeof row === "object" && "asset_id" in row ? row.asset_id : null;
+  if (typeof assetId === "string") {
+    return `/api/media/${assetId}`;
+  }
+  return typeof profileAvatarUrl === "string" &&
+    !custodyImagePath(profileAvatarUrl)
+    ? profileAvatarUrl
+    : null;
+}
+
 const resolvers = {
   Query: {
     me: async (_: unknown, __: unknown, ctx: GraphQLContext) => {
       if (!ctx.auth.isAuthenticated) return null;
+      const auth = ctx.auth as AuthenticatedContext;
       const { data } = await ctx.supabaseAdmin
         .from("profiles")
         .select("*")
-        .eq("id", ctx.auth.profileId)
+        .eq("id", auth.profileId)
         .single();
-      return mapProfile(data, ctx.auth);
+      if (!data) return null;
+      const resolved = hasContextRoleClass(auth, "donor")
+        ? {
+            ...data,
+            avatar_url: await resolveGraphQLDonorAvatarUrl(
+              ctx.supabaseAdmin,
+              auth,
+              data.avatar_url,
+            ),
+          }
+        : data;
+      return mapProfile(resolved, auth);
     },
 
     myProfile: async (_: unknown, __: unknown, ctx: GraphQLContext) => {
@@ -289,7 +328,18 @@ const resolvers = {
         .select("*")
         .eq("id", auth.profileId)
         .single();
-      return mapProfile(data, auth);
+      if (!data) return null;
+      const resolved = hasContextRoleClass(auth, "donor")
+        ? {
+            ...data,
+            avatar_url: await resolveGraphQLDonorAvatarUrl(
+              ctx.supabaseAdmin,
+              auth,
+              data.avatar_url,
+            ),
+          }
+        : data;
+      return mapProfile(resolved, auth);
     },
 
     missionaries: async (
@@ -561,10 +611,21 @@ const resolvers = {
             ?.avatar_url ?? null;
 
         if (isDonor) {
+          const currentDonorAvatar =
+            typeof args.input.avatarUrl === "string"
+              ? await resolveGraphQLDonorAvatarUrl(
+                  ctx.supabaseAdmin,
+                  auth,
+                  storedAvatar,
+                )
+              : null;
           let assetIdToSet: string | null | undefined;
           if (args.input.avatarUrl === null || args.input.avatarUrl === "") {
             assetIdToSet = null;
-          } else if (args.input.avatarUrl !== storedAvatar) {
+          } else if (
+            args.input.avatarUrl !== storedAvatar &&
+            args.input.avatarUrl !== currentDonorAvatar
+          ) {
             const canonical = custodyImagePath(args.input.avatarUrl);
             if (!canonical || args.input.avatarUrl.includes("?")) {
               throw createGraphQLError(
@@ -670,7 +731,17 @@ const resolvers = {
       if (error || !data)
         throw new Error(error?.message ?? "Profile not found");
 
-      return mapProfile(data, auth);
+      const resolved = hasContextRoleClass(auth, "donor")
+        ? {
+            ...data,
+            avatar_url: await resolveGraphQLDonorAvatarUrl(
+              ctx.supabaseAdmin,
+              auth,
+              data.avatar_url,
+            ),
+          }
+        : data;
+      return mapProfile(resolved, auth);
     },
 
     deletePost: async (
