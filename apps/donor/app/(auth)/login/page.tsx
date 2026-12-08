@@ -5,11 +5,14 @@ import { LoginScreen } from "@asym/ui/components/auth/LoginScreen";
 import type { Metadata } from "next";
 
 import { donorLoginCopy } from "@/lib/auth/login-copy";
+import { hostLeafMetadata } from "@/lib/core-metadata";
 
-export const metadata: Metadata = {
-  title: "Sign in",
-  description: "Sign in to the donor portal.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return hostLeafMetadata({
+    title: "Sign in",
+    description: "Sign in to the donor portal.",
+  });
+}
 
 type LoginPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;

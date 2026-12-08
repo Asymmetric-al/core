@@ -1,4 +1,4 @@
-import { pageMetadata } from "@asym/lib/seo";
+import { publicLeafMetadata } from "../../site-chrome";
 
 import type { Metadata } from "next";
 
@@ -6,7 +6,9 @@ import { CookiePolicyDocument } from "@/components/openpolicy/cookie-policy";
 import { LegalPageShell } from "@/components/openpolicy/legal-page-shell";
 import openPolicyConfig from "@/openpolicy";
 
-export const metadata: Metadata = pageMetadata.cookies;
+export async function generateMetadata(): Promise<Metadata> {
+  return publicLeafMetadata("cookies");
+}
 
 export default function CookiePolicyPage() {
   return (
