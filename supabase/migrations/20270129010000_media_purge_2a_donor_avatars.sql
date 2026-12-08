@@ -33,7 +33,8 @@
 --   - ROW EXCLUSIVE on public.field_policies
 --
 -- Forward-only / manual rollback guidance (no executable rollback .sql file):
---   Once any row exists in public.donor_avatar_uploads or public.media_uses
+--   Once any row exists in public.donor_avatar_uploads,
+--   public.donor_avatar_clears, or public.media_uses
 --   with donor_avatar_donor_id IS NOT NULL, this migration is forward-only
 --   (restoring the 5-way media_use_subject constraint would fail with 23514).
 --   Before any donor avatar custody row is written, rolling back requires
@@ -175,6 +176,13 @@ COMMENT ON TABLE public.donor_avatar_clears IS
 
 REVOKE ALL ON TABLE public.donor_avatar_clears FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 GRANT SELECT ON TABLE public.donor_avatar_clears TO service_role;
+
+CREATE POLICY tenant_guard_isolation
+  ON public.donor_avatar_clears
+  FOR ALL
+  TO tenant_guard
+  USING (tenant_id = tenant_guard.current_tenant_id())
+  WITH CHECK (tenant_id = tenant_guard.current_tenant_id());
 
 -- 2. Typed donor avatar uses on public.media_uses.
 ALTER TABLE public.media_uses
@@ -1150,7 +1158,27 @@ BEGIN
                 AND other_donor.party_id = other_link.party_id
               WHERE other_link.user_id = v_user_id
                 AND (other_donor.tenant_id <> p_tenant_id OR other_donor.id <> v_donor_id)
-                AND other_donor.avatar_url = p.avatar_url
+                AND (
+                  other_donor.avatar_url = p.avatar_url
+                  OR (
+                    NULLIF(other_donor.avatar_url, '') IS NULL
+                    AND NOT EXISTS (
+                      SELECT 1
+                        FROM public.donor_avatar_uploads AS other_da
+                       WHERE other_da.tenant_id = other_donor.tenant_id
+                         AND other_da.donor_id = other_donor.id
+                         AND other_da.user_id = v_user_id
+                         AND other_da.is_current
+                    )
+                    AND NOT EXISTS (
+                      SELECT 1
+                        FROM public.donor_avatar_clears AS other_dc
+                       WHERE other_dc.tenant_id = other_donor.tenant_id
+                         AND other_dc.donor_id = other_donor.id
+                         AND other_dc.user_id = v_user_id
+                    )
+                  )
+                )
            )
          )
          OR EXISTS (
@@ -1301,7 +1329,7 @@ BEGIN
    LIMIT 1
      FOR UPDATE;
 
-  IF COALESCE(v_donor_avatar, v_profile_avatar) IS DISTINCT FROM p_expected_legacy_url
+  IF COALESCE(NULLIF(v_donor_avatar, ''), NULLIF(v_profile_avatar, '')) IS DISTINCT FROM p_expected_legacy_url
      OR EXISTS (
        SELECT 1
          FROM public.donor_avatar_uploads AS cur_da
@@ -1406,7 +1434,7 @@ BEGIN
 
   v_avatar_url := '/api/media/' || p_asset_id::TEXT;
 
-  IF v_donor_avatar = p_expected_legacy_url OR v_donor_avatar IS NULL THEN
+  IF v_donor_avatar = p_expected_legacy_url OR NULLIF(v_donor_avatar, '') IS NULL THEN
     UPDATE public.donors
        SET avatar_url = v_avatar_url,
            updated_at = v_now
@@ -1427,7 +1455,7 @@ BEGIN
           AND (
             other_donor.avatar_url = p_expected_legacy_url
             OR (
-              other_donor.avatar_url IS NULL
+              NULLIF(other_donor.avatar_url, '') IS NULL
               AND NOT EXISTS (
                 SELECT 1
                   FROM public.donor_avatar_uploads AS other_da
@@ -1435,6 +1463,13 @@ BEGIN
                    AND other_da.donor_id = other_donor.id
                    AND other_da.user_id = p_user_id
                    AND other_da.is_current
+              )
+              AND NOT EXISTS (
+                SELECT 1
+                  FROM public.donor_avatar_clears AS other_dc
+                 WHERE other_dc.tenant_id = other_donor.tenant_id
+                   AND other_dc.donor_id = other_donor.id
+                   AND other_dc.user_id = p_user_id
               )
             )
           )

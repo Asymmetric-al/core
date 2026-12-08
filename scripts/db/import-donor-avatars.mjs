@@ -72,7 +72,7 @@ export function parseImportArgs(argv) {
       }
       options.origin = val;
     } else if (arg === "--expected-project-ref") {
-      const val = argv[++i];
+      const val = argv[++i]?.trim();
       if (!val) {
         throw new Error("Missing value for --expected-project-ref");
       }

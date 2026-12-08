@@ -1201,6 +1201,30 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual({ status: "ready" });
         await db.query("release savepoint mp2a_t21_sweep");
 
+        await db.query("savepoint mp2a_t28_null_donor_fallback");
+        await db.query(
+          `update public.donors set avatar_url = null where tenant_id = $1::uuid and id = $2::uuid`,
+          [id.TB, fx.donorBId],
+        );
+        const clearWithNullFallback = await asKeep(
+          scopeA,
+          `select public.set_donor_avatar(${lit(id.TA!)}::uuid, null::uuid) as r`,
+        );
+        expect(
+          clearWithNullFallback.code,
+          clearWithNullFallback.message,
+        ).toBeNull();
+        expect(
+          (
+            await db.query(
+              `select avatar_url from public.profiles where user_id = $1::uuid`,
+              [id.UDON],
+            )
+          ).rows[0],
+        ).toEqual({ avatar_url: legacyUrl });
+        await db.query("rollback to savepoint mp2a_t28_null_donor_fallback");
+        await db.query("release savepoint mp2a_t28_null_donor_fallback");
+
         const clearA = await asKeep(
           scopeA,
           `select public.set_donor_avatar(${lit(id.TA!)}::uuid, null::uuid) as r`,

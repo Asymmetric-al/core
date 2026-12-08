@@ -121,12 +121,15 @@ export const PATCH = withPlatformOperation(
                   }),
                 }
               : { state: "none" as const, url: null };
+        const isCustodyPatch = Boolean(custodyImagePath(patch.avatarUrl));
         const unchanged =
           avatarState.state === "cleared"
             ? false
-            : patch.avatarUrl === avatarState.url ||
-              patch.avatarUrl === profile.avatar_url ||
-              patch.avatarUrl === donor.avatar_url;
+            : isCustodyPatch
+              ? patch.avatarUrl === avatarState.url
+              : patch.avatarUrl === avatarState.url ||
+                patch.avatarUrl === profile.avatar_url ||
+                patch.avatarUrl === donor.avatar_url;
         if (!unchanged) {
           const canonical = custodyImagePath(patch.avatarUrl);
           if (!canonical || patch.avatarUrl.includes("?")) {
