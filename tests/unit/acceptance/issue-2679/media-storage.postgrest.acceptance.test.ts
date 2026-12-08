@@ -552,12 +552,17 @@ describe.skipIf(!required && !configured)(
         }
         const allowed = await read(headers);
         expect(allowed.status).toBe(200);
+        const etag = allowed.headers.get("etag");
+        expect(etag).toBeTruthy();
         const bytes = Buffer.from(await allowed.arrayBuffer());
         const metadata = await sharp(bytes).metadata();
         expect(metadata.exif).toBeUndefined();
         expect(metadata.xmp).toBeUndefined();
+        const conditionalAllowed = new Headers(headers);
+        conditionalAllowed.set("if-none-match", etag!);
+        expect((await read(conditionalAllowed)).status).toBe(304);
         const other = staffRequest("/", staffB, tenantB, mStaffB, {}).headers;
-        other.set("if-none-match", allowed.headers.get("etag")!);
+        other.set("if-none-match", etag!);
         expect((await read(other)).status).toBe(404);
         expect((await read({})).status).toBe(401);
         const cms = staffRequest(
@@ -579,6 +584,17 @@ describe.skipIf(!required && !configured)(
           )
         ).rows,
       ).toEqual(before.rows);
+      const foreignOrphanId = randomUUID();
+      await db!.query(
+        `insert into public.media_assets(id,tenant_id,created_by,care_purpose,status,declared_byte_size,declared_mime_type,mime_type,content_hash,master_key,byte_size,width,height,updated_at)
+         values($1,$2,$3,'care-thread','ready',128,'image/jpeg','image/jpeg',repeat('f',64),$4,128,1,1,clock_timestamp()-interval '3 days')`,
+        [
+          foreignOrphanId,
+          tenantB,
+          staffB.id,
+          `${tenantB}/${"f".repeat(64)}/${randomUUID()}`,
+        ],
+      );
       await db!.query(
         "update public.media_assets set updated_at=clock_timestamp()-interval '2 days' where id=any($1::uuid[])",
         [careIds],
@@ -589,6 +605,11 @@ describe.skipIf(!required && !configured)(
         [careIds],
       );
       expect(orphans.rowCount).toBe(2);
+      const foreignOrphanStatus = await db!.query<{ status: string }>(
+        "select status from public.media_assets where id=$1",
+        [foreignOrphanId],
+      );
+      expect(foreignOrphanStatus.rows).toEqual([{ status: "ready" }]);
       await db!.query(
         "update public.media_assets set deleted_at=now()-interval '36 days',purge_after=now()-interval '1 day' where id=any($1::uuid[])",
         [careIds],

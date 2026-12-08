@@ -193,6 +193,7 @@ describe.skipIf(!ADMIN_URL)(
     type CallOutcome = {
       ok: boolean;
       code: string | null;
+      hint: string | null;
       message: string;
       row: Record<string, unknown> | undefined;
       rows: Record<string, unknown>[];
@@ -225,16 +226,18 @@ describe.skipIf(!ADMIN_URL)(
         return {
           ok: true,
           code: null,
+          hint: null,
           message: "",
           row: res.rows[0] as Record<string, unknown> | undefined,
           rows: res.rows as Record<string, unknown>[],
         };
       } catch (error) {
         await db.query("rollback").catch(() => undefined);
-        const err = error as { code?: string; message?: string };
+        const err = error as { code?: string; hint?: string; message?: string };
         return {
           ok: false,
           code: err.code ?? null,
+          hint: err.hint ?? null,
           message: err.message ?? String(error),
           row: undefined,
           rows: [],
@@ -250,16 +253,18 @@ describe.skipIf(!ADMIN_URL)(
         return {
           ok: true,
           code: null,
+          hint: null,
           message: "",
           row: res.rows[0] as Record<string, unknown> | undefined,
           rows: res.rows as Record<string, unknown>[],
         };
       } catch (error) {
         await db.query("rollback").catch(() => undefined);
-        const err = error as { code?: string; message?: string };
+        const err = error as { code?: string; hint?: string; message?: string };
         return {
           ok: false,
           code: err.code ?? null,
+          hint: err.hint ?? null,
           message: err.message ?? String(error),
           row: undefined,
           rows: [],
@@ -817,6 +822,7 @@ describe.skipIf(!ADMIN_URL)(
       );
       expect(foreignAssetFulfil.ok).toBe(false);
       expect(foreignAssetFulfil.code).toBe("42501");
+      expect(foreignAssetFulfil.hint).toBe("media_asset_unavailable");
       const careAsset = randomUUID();
       await db.query(
         `insert into public.media_assets(id,tenant_id,created_by,care_purpose,status,declared_byte_size,declared_mime_type,mime_type,content_hash,master_key,byte_size,width,height)
@@ -834,7 +840,9 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256("care-image"),
         }),
       );
+      expect(careFulfil.ok).toBe(false);
       expect(careFulfil.code).toBe("42501");
+      expect(careFulfil.hint).toBe("media_asset_unavailable");
       expect(
         (
           await db.query("select id from public.media_uses where asset_id=$1", [
@@ -842,6 +850,32 @@ describe.skipIf(!ADMIN_URL)(
           ])
         ).rowCount,
       ).toBe(0);
+
+      const controlReadyAsset = randomUUID();
+      await db.query(
+        `insert into public.media_assets(id,tenant_id,created_by,care_purpose,status,declared_byte_size,declared_mime_type,mime_type,content_hash,master_key,byte_size,width,height)
+        values($1,$2,$3,null,'ready',128,'image/png','image/png',repeat('e',64),'control-ready-fixture',128,1,1)`,
+        [controlReadyAsset, id.TA, id.UST],
+      );
+      const controlFulfil = await runService(
+        fulfilPublishSql({
+          intentId: assetIntentId,
+          pageDoc: assetRow.page_doc_id!,
+          pageVersion: assetRow.page_version_id!,
+          pageSlug: "foreign-asset",
+          pageBody: { title: "Control ready image", blocks: [] },
+          mediaIds: [controlReadyAsset],
+          digest: sha256("control-ready-image"),
+        }),
+      );
+      expect(controlFulfil.ok, controlFulfil.message).toBe(true);
+      expect(
+        (
+          await db.query("select id from public.media_uses where asset_id=$1", [
+            controlReadyAsset,
+          ])
+        ).rowCount,
+      ).toBe(1);
     });
 
     it("normalizes bare home to /, updates changed paths without redirects, and refuses altered or reserved slugs", async () => {
