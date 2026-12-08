@@ -21,6 +21,7 @@ import {
 import { GET as crmExportGET } from "../../../../../packages/api/src/admin/crm/reports/export";
 import { GET as donorReceiptGET } from "../../../../../packages/api/src/donor-portal/receipts";
 import { GET as donorStatementGET } from "../../../../../packages/api/src/donor-portal/statements";
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 import { policies } from "../projection/fixtures";
 
@@ -525,7 +526,12 @@ describe("inert download headers across download routes (AL-2671 N6 part 3d)", (
         ctx: Record<string, unknown>,
       ) => Promise<Response>
     )({
-      supabaseAdmin: {},
+      supabaseAdmin: strictTableClient({
+        contribution_receipt_snapshots: [
+          { id: "snap-1", tenant_id: "tenant-1", donation_id: "don-1" },
+        ],
+        posted_gifts: [],
+      }),
       auth: {
         tenantId: "tenant-1",
         role: "admin",
