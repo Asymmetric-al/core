@@ -24,6 +24,8 @@ const LEDGER_TABLE = "workflow_dispatch_requests";
 /** Failed handoffs back off before the recovery scan retries them. */
 const RETRY_BACKOFF_MS = 60_000;
 
+const OUTCOME_WRITE_ATTEMPTS = 5;
+
 export type WorkflowDispatchRequestStatus =
   "pending" | "dispatched" | "failed" | "dead_letter";
 
@@ -180,71 +182,104 @@ interface RecordOutcomeInput {
   request: WorkflowDispatchRequest;
   result: WorkflowDispatchResult;
   now?: Date;
+  attemptCounted?: boolean;
 }
 
 async function recordDispatchOutcome(
   client: WorkflowLedgerClient,
-  { request, result, now = new Date() }: RecordOutcomeInput,
+  {
+    request,
+    result,
+    now = new Date(),
+    attemptCounted = false,
+  }: RecordOutcomeInput,
 ): Promise<WorkflowDispatchRequest> {
-  const attempts = request.dispatchAttempts + 1;
+  const recordable: WorkflowDispatchRequestStatus[] = result.dispatched
+    ? ["pending", "failed", "dead_letter"]
+    : ["pending", "failed"];
+  const lastWrite = result.dispatched
+    ? OUTCOME_WRITE_ATTEMPTS + 1
+    : OUTCOME_WRITE_ATTEMPTS;
+  let basis = request;
 
-  const patch = result.dispatched
-    ? {
-        status: "dispatched" as const,
-        dispatch_attempts: attempts,
-        event_ids: result.eventIds,
-        dispatched_at: now.toISOString(),
-        last_error_code: null,
-        last_error_message: null,
-      }
-    : {
-        status: "failed" as const,
-        dispatch_attempts: attempts,
-        last_error_code: "workflow_dispatch_failed",
-        last_error_message: result.error,
-        next_attempt_at: new Date(
-          now.getTime() + RETRY_BACKOFF_MS * attempts,
-        ).toISOString(),
-      };
+  for (let attempt = 1; attempt <= lastWrite; attempt += 1) {
+    const countGuarded = attempt <= OUTCOME_WRITE_ATTEMPTS;
+    const attempts = attemptCounted
+      ? basis.dispatchAttempts
+      : basis.dispatchAttempts + 1;
 
-  const updated = await client
-    .from(LEDGER_TABLE)
-    .update(patch)
-    .eq("id", request.id)
-    .in("status", ["pending", "failed"])
-    .select()
-    .maybeSingle();
+    const patch = result.dispatched
+      ? {
+          status: "dispatched" as const,
+          ...(countGuarded ? { dispatch_attempts: attempts } : {}),
+          event_ids: result.eventIds,
+          dispatched_at: now.toISOString(),
+          last_error_code: null,
+          last_error_message: null,
+        }
+      : {
+          status: "failed" as const,
+          dispatch_attempts: attempts,
+          last_error_code: "workflow_dispatch_failed",
+          last_error_message: result.error,
+          next_attempt_at: new Date(
+            now.getTime() + RETRY_BACKOFF_MS * attempts,
+          ).toISOString(),
+        };
 
-  if (updated.error) {
-    throw new Error(
-      `workflow_dispatch_request_update_failed: ${updated.error.message}`,
+    const write = client.from(LEDGER_TABLE).update(patch).eq("id", request.id);
+    const updated = await (
+      countGuarded
+        ? write.eq("dispatch_attempts", basis.dispatchAttempts)
+        : write
+    )
+      .in("status", recordable)
+      .select()
+      .maybeSingle();
+
+    if (updated.error) {
+      throw new Error(
+        `workflow_dispatch_request_update_failed: ${updated.error.message}`,
+      );
+    }
+
+    if (updated.data) {
+      return mapWorkflowDispatchRequestRow(
+        updated.data as WorkflowDispatchRequestRow,
+      );
+    }
+
+    // Another concurrent handoff already moved the row out of pending/failed
+    // (for example immediate dispatch vs recovery scan). Never downgrade
+    // dispatched to failed via last-writer-wins.
+    const existing = await client
+      .from(LEDGER_TABLE)
+      .select("*")
+      .eq("id", request.id)
+      .single();
+
+    if (existing.error || !existing.data) {
+      throw new Error(
+        `workflow_dispatch_request_update_failed: ${existing.error?.message ?? "missing row"}`,
+      );
+    }
+
+    const current = mapWorkflowDispatchRequestRow(
+      existing.data as WorkflowDispatchRequestRow,
     );
+
+    const settled =
+      current.status === "dispatched" ||
+      (current.status === "dead_letter" && !result.dispatched);
+
+    if (settled) {
+      return current;
+    }
+
+    basis = current;
   }
 
-  if (updated.data) {
-    return mapWorkflowDispatchRequestRow(
-      updated.data as WorkflowDispatchRequestRow,
-    );
-  }
-
-  // Another concurrent handoff already moved the row out of pending/failed
-  // (for example immediate dispatch vs recovery scan). Never downgrade
-  // dispatched to failed via last-writer-wins.
-  const existing = await client
-    .from(LEDGER_TABLE)
-    .select("*")
-    .eq("id", request.id)
-    .single();
-
-  if (existing.error || !existing.data) {
-    throw new Error(
-      `workflow_dispatch_request_update_failed: ${existing.error?.message ?? "missing row"}`,
-    );
-  }
-
-  return mapWorkflowDispatchRequestRow(
-    existing.data as WorkflowDispatchRequestRow,
-  );
+  return basis;
 }
 
 export type WorkflowDispatchOutcome =
@@ -278,6 +313,7 @@ export interface DispatchLedgerRequestResult {
 export async function dispatchLedgerRequest(
   deps: RequestWorkflowDispatchDeps,
   request: WorkflowDispatchRequest,
+  options?: { attemptCounted?: boolean },
 ): Promise<DispatchLedgerRequestResult> {
   const dispatcher = deps.dispatcher ?? dispatchWorkflowEvent;
 
@@ -301,6 +337,7 @@ export async function dispatchLedgerRequest(
     const failed = await recordDispatchOutcome(deps.client, {
       request,
       result: { dispatched: false, eventIds: [], error },
+      attemptCounted: options?.attemptCounted,
     });
 
     return { outcome: "failed", request: failed, error };
@@ -315,6 +352,7 @@ export async function dispatchLedgerRequest(
   const updated = await recordDispatchOutcome(deps.client, {
     request,
     result,
+    attemptCounted: options?.attemptCounted,
   });
 
   const outcome: DispatchLedgerRequestResult["outcome"] =
@@ -490,6 +528,11 @@ async function dispatchClaimedRequest(
         );
       if (!started.data)
         return { outcome: "pending", request: current, error: null };
+      return await dispatchLedgerRequest(
+        deps,
+        { ...current, dispatchAttempts: current.dispatchAttempts + 1 },
+        { attemptCounted: true },
+      );
     }
     return await dispatchLedgerRequest(deps, current);
   }

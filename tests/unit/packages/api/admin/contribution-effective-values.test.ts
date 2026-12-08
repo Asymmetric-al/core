@@ -96,6 +96,93 @@ describe("admin/contribution-shared/effective-values", () => {
     expect(result.effective.amountCents).toBe(18_000);
   });
 
+  it.each([
+    [
+      "a microsecond apart",
+      "2026-06-01T00:00:00.000002Z",
+      "2026-06-01T00:00:00.000001Z",
+    ],
+    [
+      "across offsets",
+      "2026-06-01T00:00:00.123456Z",
+      "2026-06-01T07:00:00.123+07:00",
+    ],
+    [
+      "short sub-millisecond fractions",
+      "2026-06-01T07:00:00.00001+07:00",
+      "2026-06-01T00:00:00.000009Z",
+    ],
+    [
+      "tenths and hundredths",
+      "2026-06-01T00:00:00.1Z",
+      "2026-05-31T19:00:00.09-05:00",
+    ],
+    [
+      "an omitted fraction",
+      "2026-06-01T00:00:00.000001Z",
+      "2026-06-01T00:00:00Z",
+    ],
+    [
+      "a valid instant after an unreadable timestamp",
+      "1969-01-01T00:00:00Z",
+      "unreadable",
+    ],
+  ])("uses creation time in both orders for %s", (_case, later, earlier) => {
+    const newer = adjustment({
+      id: "a",
+      createdAt: later,
+      effectiveValues: { amountCents: 200 },
+    });
+    const older = adjustment({
+      id: "b",
+      createdAt: earlier,
+      effectiveValues: { amountCents: 100 },
+    });
+    for (const adjustments of [
+      [newer, older],
+      [older, newer],
+    ]) {
+      expect(
+        deriveEffectiveContribution({ original, adjustments }).effective
+          .amountCents,
+      ).toBe(200);
+    }
+  });
+
+  it.each([
+    [
+      "one instant",
+      "2026-06-01T00:00:00.123456Z",
+      "2026-06-01T00:00:00.123456Z",
+    ],
+    [
+      "equivalent fractions and offsets",
+      "2026-06-01T00:00:00.0001Z",
+      "2026-06-01T07:00:00.000100+07:00",
+    ],
+    ["two unreadable timestamps", "unreadable-a", "unreadable-b"],
+  ])("uses the greater id in both orders for %s", (_case, left, right) => {
+    const greater = adjustment({
+      id: "b",
+      createdAt: left,
+      effectiveValues: { amountCents: 200 },
+    });
+    const lesser = adjustment({
+      id: "a",
+      createdAt: right,
+      effectiveValues: { amountCents: 100 },
+    });
+    for (const adjustments of [
+      [greater, lesser],
+      [lesser, greater],
+    ]) {
+      expect(
+        deriveEffectiveContribution({ original, adjustments }).effective
+          .amountCents,
+      ).toBe(200);
+    }
+  });
+
   it("returns no changes for a donation without adjustments", () => {
     const result = deriveEffectiveContribution({
       original,

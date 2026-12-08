@@ -111,6 +111,7 @@ interface ScanClientOptions {
   inboundRows?: WorkflowDispatchRequestRow[];
   inboxReadFails?: boolean;
   acquireResults: Array<{ acquired: boolean; claim_id?: string }>;
+  recordedStatus?: WorkflowDispatchRequestRow["status"];
 }
 
 type Call = [string, ...unknown[]];
@@ -173,7 +174,7 @@ function createScanClientMock(options: ScanClientOptions) {
 
   const updateMaybeSingle = vi.fn().mockImplementation(() =>
     Promise.resolve({
-      data: recoverableRow({ status: "dispatched" }),
+      data: recoverableRow({ status: options.recordedStatus ?? "dispatched" }),
       error: null,
     }),
   );
@@ -192,9 +193,10 @@ function createScanClientMock(options: ScanClientOptions) {
         onRejected,
       ),
   }));
-  const updateEq = { in: statusIn };
+  const updateEq = vi.fn();
+  updateEq.mockReturnValue({ eq: updateEq, in: statusIn });
   const update = vi.fn().mockReturnValue({
-    eq: vi.fn().mockReturnValue(updateEq),
+    eq: updateEq,
     in: batchIn,
   });
 
@@ -287,6 +289,32 @@ describe("dispatch recovery scan (#289)", () => {
       "release_workflow_work_claim",
       expect.objectContaining({ p_tenant_id: TENANT_A, p_claim_id: CLAIM_ID }),
     );
+  });
+
+  it("counts a refused redispatch as failed, and nothing else", async () => {
+    const mock = createScanClientMock({
+      rows: [recoverableRow()],
+      acquireResults: [{ acquired: true, claim_id: CLAIM_ID }],
+      recordedStatus: "failed",
+    });
+    const dispatcher = vi.fn().mockResolvedValue({
+      dispatched: false,
+      eventIds: [],
+      error: "executor refused",
+    });
+
+    const summary = await runDispatchRecoveryScan(
+      { client: mock.client, dispatcher },
+      { limit: 10 },
+    );
+
+    expect(summary).toEqual({
+      scanned: 1,
+      dispatched: 0,
+      failed: 1,
+      skippedClaimed: 0,
+      deadLettered: 0,
+    });
   });
 
   it("counts a throwing due request and continues to later requests and the inbox", async () => {
@@ -390,7 +418,6 @@ describe("dispatch recovery scan (#289)", () => {
       );
     },
   );
-
   it("skips work items that already hold an active claim", async () => {
     const mock = createScanClientMock({
       rows: [recoverableRow()],
@@ -405,6 +432,27 @@ describe("dispatch recovery scan (#289)", () => {
 
     expect(summary.skippedClaimed).toBe(1);
     expect(summary.dispatched).toBe(0);
+    expect(dispatcher).not.toHaveBeenCalled();
+  });
+
+  it("skips a work item when the claim answers acquired without a claim id", async () => {
+    const mock = createScanClientMock({
+      rows: [recoverableRow()],
+      acquireResults: [{ acquired: true }],
+    });
+    const dispatcher = vi.fn();
+
+    const summary = await runDispatchRecoveryScan(
+      { client: mock.client, dispatcher },
+      { limit: 10 },
+    );
+
+    expect(summary).toMatchObject({
+      scanned: 1,
+      skippedClaimed: 1,
+      dispatched: 0,
+      failed: 0,
+    });
     expect(dispatcher).not.toHaveBeenCalled();
   });
 
