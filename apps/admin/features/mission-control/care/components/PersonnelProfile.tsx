@@ -183,7 +183,7 @@ type CareContentNode = {
 };
 
 const HTML_IMG_SRC_PATTERN =
-  /<img(?:[\s/]+(?:[^\s>='"/]+(?:\s*=\s*(?:(?:"[^"]*"|'[^']*')\s*|[^\s>"']+\s+)|\s+))*)src\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+  /<(?:img|image)(?:[\s/]+(?:[^\s>='"/]+(?:\s*=\s*(?:(?:"[^"]*"|'[^']*')[\s/]*|[^\s>"']+[\s/]+)|[\s/]+))*)src\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
 
 function hasCustodyImageHtml(value: string): boolean {
   if (!value || isRichText(value)) return false;
@@ -323,7 +323,11 @@ function ActivityTimeline({
               </div>
               {(rich && isRichText(activity.content)) ||
               hasCustodyImage(activity.content) ? (
-                <RichTextViewer value={activity.content} size="sm" />
+                <RichTextViewer
+                  value={activity.content}
+                  size="sm"
+                  imagePolicy="care"
+                />
               ) : (
                 <p className="whitespace-pre-line text-sm text-muted-foreground">
                   {plainText(activity.content)}
@@ -928,7 +932,11 @@ function PrivateNotesTab({
                   <div className="text-sm">
                     {isRichText(note.content) ||
                     hasCustodyImageHtml(note.content) ? (
-                      <RichTextViewer value={note.content} size="sm" />
+                      <RichTextViewer
+                        value={note.content}
+                        size="sm"
+                        imagePolicy="care"
+                      />
                     ) : (
                       <p className="whitespace-pre-line">
                         {plainText(note.content)}

@@ -487,7 +487,10 @@ describe("import-care-images case-insensitive legacy storage URL detection (N5)"
         if (sql.includes("select description as body")) {
           return { rows: [{ body }], rowCount: 1 };
         }
-        if (sql.includes("from storage.objects") && params?.[0] === key) {
+        if (
+          sql.includes("from storage.objects") &&
+          (params?.[0] === key || params?.[1] === key)
+        ) {
           return {
             rows: [{ id: "obj-mixed", metadata: {}, version: "v1" }],
             rowCount: 1,

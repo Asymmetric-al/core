@@ -2,24 +2,29 @@
 --
 -- Changes:
 --   1. private.sync_care_image_uses():
---      - Case-insensitive XML/XPath extraction for <img>/<IMG> elements and
---        src/SRC attributes (rejecting duplicate mixed-case src attributes).
+--      - Case-insensitive XML/XPath extraction for <img>/<IMG>/<image>/<IMAGE>
+--        elements and src/SRC attributes (rejecting duplicate mixed-case src
+--        attributes and any srcset attribute on new care image elements).
 --      - Treat JSON objects as TipTap documents only when top-level type = 'doc';
 --        non-doc JSON objects and malformed JSON-looking strings fall through to
 --        HTML/plain-text image validation.
 --      - Fix the legacy non-XML HTML fallback src regex so first-attribute
---        <img src="..."> is extracted while data-src is ignored.
+--        <img src="..."> / <image src="..."> is extracted while data-src is ignored.
 --      - Allow plain-text log_care_activity notes (member_care_activities rows
 --        with title IS DISTINCT FROM 'Care thread update') to quote literal <img
 --        text without tripping XML parsing, while continuing to reject real HTML
---        <img>/<IMG> tags carrying src/srcset attributes. Re-create trigger
+--        <img>/<image> tags carrying src/srcset attributes (quote-aware so quoted
+--        '>' in alt=">" never terminates tag scanning). Re-create trigger
 --        sync_care_images on public.member_care_activities to also fire on
 --        UPDATE OF title.
 --   2. public.fail_abandoned_media_uploads(uuid, integer, uuid):
---      - Add optional p_disposable_tenant_id UUID DEFAULT NULL (enforcing
+--      - Supersede #3118's (20270129010000) 2-argument signature by adding
+--        optional p_disposable_tenant_id UUID DEFAULT NULL (enforcing
 --        private.is_disposable_environment(), ERRCODE 42501 when non-disposable)
---        so disposable test runs scope both abandoned upload failure and care
---        orphan retirement to the fixture tenant without touching other tenants.
+--        and preserving all three sweeps — abandoned upload failure, care orphan
+--        retirement, and donor-avatar orphan retirement — each scoped to
+--        p_disposable_tenant_id when supplied so disposable test runs never
+--        touch other tenants.
 --   3. public.tenant_membership_invitations(uuid):
 --      - Map email_send_logs status = 'bounced' with error_code = 'email.suppressed'
 --        to 'suppressed' before the generic 'bounced' branch (Train 10a T6).
@@ -34,7 +39,8 @@
 --
 -- Recovery:
 --   SELECT
---     pg_catalog.pg_get_functiondef('private.sync_care_image_uses()'::regprocedure) LIKE '%translate(local-name()%'
+--     pg_catalog.pg_get_functiondef('private.sync_care_image_uses()'::regprocedure) LIKE '%translate(local-name()%"image"%'
+--     AND pg_catalog.pg_get_functiondef('public.fail_abandoned_media_uploads(uuid,integer,uuid)'::regprocedure) LIKE '%donor_avatar_uploads%'
 --     AND pg_catalog.pg_get_functiondef('public.tenant_membership_invitations(uuid)'::regprocedure) LIKE '%email.suppressed%'
 --     AND pg_catalog.to_regprocedure('public.fail_abandoned_media_uploads(uuid,integer,uuid)') IS NOT NULL
 --     AND pg_catalog.to_regprocedure('public.fail_abandoned_media_uploads(uuid,integer)') IS NULL
@@ -214,6 +220,45 @@
 --       UPDATE public.media_assets a SET status='deleted',deleted_at=v_now,purge_after=v_now + INTERVAL '35 days',updated_at=v_now
 --         WHERE a.id=orphan_id AND a.status='ready' AND NOT private.media_asset_has_live_or_unknown_use(a.tenant_id,a.id);
 --     END LOOP;
+--     FOR orphan_id IN
+--       SELECT a.id
+--         FROM public.media_assets AS a
+--        WHERE a.status = 'ready'
+--          AND a.updated_at < v_now - INTERVAL '24 hours'
+--          AND EXISTS (
+--            SELECT 1
+--              FROM public.donor_avatar_uploads AS da
+--             WHERE da.tenant_id = a.tenant_id
+--               AND da.asset_id = a.id
+--               AND NOT da.is_current
+--          )
+--          AND NOT private.media_asset_has_live_or_unknown_use(a.tenant_id, a.id)
+--        ORDER BY a.updated_at, a.id
+--        LIMIT v_limit
+--        FOR UPDATE OF a SKIP LOCKED
+--     LOOP
+--       UPDATE public.media_assets AS a
+--          SET status = 'deleted',
+--              deleted_at = COALESCE(a.deleted_at, v_now),
+--              purge_after = COALESCE(a.purge_after, v_now + INTERVAL '35 days'),
+--              updated_at = v_now
+--        WHERE a.id = orphan_id
+--          AND a.status = 'ready'
+--          AND EXISTS (
+--            SELECT 1
+--              FROM public.donor_avatar_uploads AS da
+--             WHERE da.tenant_id = a.tenant_id
+--               AND da.asset_id = a.id
+--               AND NOT da.is_current
+--          )
+--          AND NOT private.media_asset_has_live_or_unknown_use(a.tenant_id, a.id);
+--       IF FOUND THEN
+--         UPDATE public.donor_avatar_uploads AS da
+--            SET detached_at = COALESCE(da.detached_at, v_now)
+--          WHERE da.asset_id = orphan_id
+--            AND NOT da.is_current;
+--       END IF;
+--     END LOOP;
 --     RETURN pg_catalog.jsonb_build_object('abandoned_count', v_abandoned);
 --   END;
 --   $down$;
@@ -317,8 +362,8 @@ DECLARE
   old_srcs text[] := '{}';
   unmatched_src text;
   custody_pattern constant text := '^(?:/(?:admin|missionary))?/api/media/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:[?]variant=(?:w(?:320|960|1600))?)?$';
-  plain_activity_img_pattern constant text := '<img(?:[[:space:]]|/)+(?:[^>]*[[:space:]/''"])?(?:src|srcset)[[:space:]]*=';
-  legacy_img_src_pattern constant text := '<img(?:[[:space:]]|/)+(?:[^[:space:]>=''"/]+(?:[[:space:]]*=[[:space:]]*(?:(?:"[^"]*"|''[^'']*'')[[:space:]]*|[^[:space:]>"'']+[[:space:]]+)|[[:space:]]+))*src[[:space:]]*=[[:space:]]*(?:"([^"]*)"|''([^'']*)'')';
+  plain_activity_img_pattern constant text := '<(?:img|image)(?:[[:space:]]|/)+(?:(?:[^>"'']|"[^"]*"|''[^'']*'')*(?:[[:space:]/]|"[^"]*"|''[^'']*''))?(?:src|srcset)[[:space:]]*=';
+  legacy_img_src_pattern constant text := '<(?:img|image)(?:[[:space:]]|/)+(?:[^[:space:]>=''"/]+(?:[[:space:]]*=[[:space:]]*(?:(?:"[^"]*"|''[^'']*'')[[:space:]/]*|[^[:space:]>"'']+[[:space:]/]+)|[[:space:]/]+))*src[[:space:]]*=[[:space:]]*(?:"([^"]*)"|''([^'']*)'')';
 BEGIN
   IF TG_TABLE_NAME = 'member_care_activities' THEN
     body := NEW.description;
@@ -343,7 +388,7 @@ BEGIN
   IF doc IS NULL THEN
     has_img_markup := CASE
       WHEN is_plain_activity THEN body ~* plain_activity_img_pattern
-      ELSE body ~* '<img(?:[[:space:]]|/|>)'
+      ELSE body ~* '<(?:img|image)(?:[[:space:]]|/|>)'
     END;
     IF has_img_markup AND pg_catalog.xml_is_well_formed_document('<care>' || body || '</care>') THEN
       markup := XMLPARSE(DOCUMENT '<care>' || body || '</care>');
@@ -361,7 +406,7 @@ BEGIN
       END IF;
     END IF;
     IF old_doc IS NULL
-       AND old_body ~* '<img(?:[[:space:]]|/|>)'
+       AND old_body ~* '<(?:img|image)(?:[[:space:]]|/|>)'
        AND pg_catalog.xml_is_well_formed_document('<care>' || old_body || '</care>') THEN
       old_markup := XMLPARSE(DOCUMENT '<care>' || old_body || '</care>');
     END IF;
@@ -381,7 +426,7 @@ BEGIN
       UNION ALL
       SELECT CASE WHEN ref.src_count = 1 THEN ref.src ELSE NULL END AS src
       FROM XMLTABLE(
-        '//*[translate(local-name(),"ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz")="img"]'
+        '//*[translate(local-name(),"ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz")="img" or translate(local-name(),"ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz")="image"]'
         PASSING old_markup
         COLUMNS
           src text PATH '(@*[translate(local-name(),"ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz")="src"])[1]',
@@ -390,7 +435,7 @@ BEGIN
       UNION ALL
       SELECT COALESCE(m[1], m[2]) AS src
       FROM pg_catalog.regexp_matches(
-        CASE WHEN old_doc IS NULL AND old_markup IS NULL AND old_body ~* '<img(?:[[:space:]]|/)' THEN old_body ELSE '' END,
+        CASE WHEN old_doc IS NULL AND old_markup IS NULL AND old_body ~* '<(?:img|image)(?:[[:space:]]|/)' THEN old_body ELSE '' END,
         legacy_img_src_pattern,
         'gi'
       ) AS m
@@ -409,13 +454,14 @@ BEGIN
   images AS (
     SELECT node #>> '{attrs,src}' AS src FROM nodes WHERE node ->> 'type' = 'image'
     UNION ALL
-    SELECT CASE WHEN ref.src_count = 1 THEN ref.src ELSE NULL END AS src
+    SELECT CASE WHEN ref.src_count = 1 AND ref.srcset_count = 0 THEN ref.src ELSE NULL END AS src
     FROM XMLTABLE(
-      '//*[translate(local-name(),"ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz")="img"]'
+      '//*[translate(local-name(),"ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz")="img" or translate(local-name(),"ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz")="image"]'
       PASSING markup
       COLUMNS
         src text PATH '(@*[translate(local-name(),"ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz")="src"])[1]',
-        src_count integer PATH 'count(@*[translate(local-name(),"ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz")="src"])'
+        src_count integer PATH 'count(@*[translate(local-name(),"ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz")="src"])',
+        srcset_count integer PATH 'count(@*[translate(local-name(),"ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz")="srcset"])'
     ) AS ref
   )
   SELECT images.src INTO unmatched_src
@@ -442,13 +488,14 @@ BEGIN
     )
     SELECT node #>> '{attrs,src}' AS src FROM nodes WHERE node ->> 'type' = 'image'
     UNION ALL
-    SELECT CASE WHEN ref.src_count = 1 THEN ref.src ELSE NULL END AS src
+    SELECT CASE WHEN ref.src_count = 1 AND ref.srcset_count = 0 THEN ref.src ELSE NULL END AS src
     FROM XMLTABLE(
-      '//*[translate(local-name(),"ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz")="img"]'
+      '//*[translate(local-name(),"ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz")="img" or translate(local-name(),"ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz")="image"]'
       PASSING markup
       COLUMNS
         src text PATH '(@*[translate(local-name(),"ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz")="src"])[1]',
-        src_count integer PATH 'count(@*[translate(local-name(),"ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz")="src"])'
+        src_count integer PATH 'count(@*[translate(local-name(),"ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz")="src"])',
+        srcset_count integer PATH 'count(@*[translate(local-name(),"ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz")="srcset"])'
     ) AS ref
   ) images
   CROSS JOIN LATERAL pg_catalog.regexp_matches(images.src, custody_pattern, 'i') capture;
@@ -578,6 +625,48 @@ BEGIN
      WHERE a.id = orphan_id
        AND a.status = 'ready'
        AND NOT private.media_asset_has_live_or_unknown_use(a.tenant_id, a.id);
+  END LOOP;
+
+  FOR orphan_id IN
+    SELECT a.id
+      FROM public.media_assets AS a
+     WHERE a.status = 'ready'
+       AND (p_disposable_tenant_id IS NULL OR a.tenant_id = p_disposable_tenant_id)
+       AND a.updated_at < v_now - INTERVAL '24 hours'
+       AND EXISTS (
+         SELECT 1
+           FROM public.donor_avatar_uploads AS da
+          WHERE da.tenant_id = a.tenant_id
+            AND da.asset_id = a.id
+            AND NOT da.is_current
+       )
+       AND NOT private.media_asset_has_live_or_unknown_use(a.tenant_id, a.id)
+     ORDER BY a.updated_at, a.id
+     LIMIT v_limit
+     FOR UPDATE OF a SKIP LOCKED
+  LOOP
+    UPDATE public.media_assets AS a
+       SET status = 'deleted',
+           deleted_at = COALESCE(a.deleted_at, v_now),
+           purge_after = COALESCE(a.purge_after, v_now + INTERVAL '35 days'),
+           updated_at = v_now
+     WHERE a.id = orphan_id
+       AND a.status = 'ready'
+       AND EXISTS (
+         SELECT 1
+           FROM public.donor_avatar_uploads AS da
+          WHERE da.tenant_id = a.tenant_id
+            AND da.asset_id = a.id
+            AND NOT da.is_current
+       )
+       AND NOT private.media_asset_has_live_or_unknown_use(a.tenant_id, a.id);
+
+    IF FOUND THEN
+      UPDATE public.donor_avatar_uploads AS da
+         SET detached_at = COALESCE(da.detached_at, v_now)
+       WHERE da.asset_id = orphan_id
+         AND NOT da.is_current;
+    END IF;
   END LOOP;
 
   RETURN pg_catalog.jsonb_build_object('abandoned_count', v_abandoned);

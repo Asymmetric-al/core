@@ -124,7 +124,7 @@ export function sourceKey(address, storage, tenant, author) {
     url.password ||
     url.search ||
     url.hash ||
-    !url.pathname.startsWith(prefix)
+    !url.pathname.toLowerCase().startsWith(prefix)
   )
     throw new CareImportError(
       "unverified_source_address",
@@ -159,7 +159,7 @@ export async function rewriteCareParent(
   const uniqueKeys = [];
   const seenKeys = new Set();
   for (const image of doc.images) {
-    if (!image.src.includes(legacy)) continue;
+    if (!image.src.toLowerCase().includes(legacy)) continue;
     const key = sourceKey(image.src, storage, tenant, author);
     planned.push({ image, key });
     if (!seenKeys.has(key)) {
@@ -478,7 +478,7 @@ export async function importCareParents(
   const remainingByPurpose = {};
   for (const [purpose, [table, column]] of Object.entries(parents)) {
     const { rows } = await db.query(
-      `select id from public.${table} where tenant_id=$1 and author_user_id=$2 and position($3 in ${column})>0 order by id`,
+      `select id from public.${table} where tenant_id=$1 and author_user_id=$2 and position($3 in lower(${column}))>0 order by id`,
       [tenant, author, legacy],
     );
     for (const { id } of rows) {
@@ -503,7 +503,7 @@ export async function importCareParents(
     const {
       rows: [remaining],
     } = await db.query(
-      `select count(*) from public.${table} where tenant_id=$1 and author_user_id=$2 and position($3 in ${column})>0`,
+      `select count(*) from public.${table} where tenant_id=$1 and author_user_id=$2 and position($3 in lower(${column}))>0`,
       [tenant, author, legacy],
     );
     remainingByPurpose[purpose] = Number(remaining.count);
