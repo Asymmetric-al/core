@@ -245,7 +245,7 @@ function plainText(value: string) {
   if (!isRichText(value)) {
     // Legacy editor HTML coexists with literal notes, including angle brackets.
     if (
-      !/<\/?(?:p|div|span|br|strong|em|b|i|u|s|a|ul|ol|li|blockquote|h[1-6]|pre|code|script|style)\b[^>]*>|<img\s+[^>]*\b(?:src|srcset)\s*=|<\/img\s*>/i.test(
+      !/<\/?(?:p|div|span|br|strong|em|b|i|u|s|a|ul|ol|li|blockquote|h[1-6]|pre|code|script|style)\b[^>]*>|<(?:img)\s+[^>]*\b(?:src|srcset)\s*=|<\/img\s*>/i.test(
         value,
       )
     )
