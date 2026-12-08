@@ -47,12 +47,13 @@ function imageDocument(value) {
   };
 }
 
-function sourceKey(address, storage, tenant, author) {
+export function sourceKey(address, storage, tenant, author) {
   const url = new URL(address);
   const prefix = "/storage/v1/object/public/document-uploads/";
   const shape = new RegExp(
     `^editor/${tenant}/${author}/${uuid}\\.(png|jpg|webp)$`,
   );
+  const gifShape = new RegExp(`^editor/${tenant}/${author}/${uuid}\\.gif$`);
   if (
     url.origin !== storage.origin ||
     url.username ||
@@ -63,6 +64,8 @@ function sourceKey(address, storage, tenant, author) {
   )
     throw new Error("Unverified source address");
   const key = url.pathname.slice(prefix.length);
+  if (gifShape.test(key))
+    throw new Error("Unsupported legacy GIF requires owner disposition");
   if (!shape.test(key)) throw new Error("Unverified source key");
   return key;
 }
@@ -131,6 +134,63 @@ export async function rewriteCareParent(
   return saved.size;
 }
 
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const HOSTED_STORAGE_REF = /^([a-z0-9-]+)\.supabase\.co$/i;
+const HOSTED_DB_DIRECT_REF = /^db\.([a-z0-9-]+)\.supabase\.co$/i;
+const HOSTED_DB_POOLER_HOST = /\.pooler\.supabase\.com$/i;
+const POOLER_USER_REF = /\.([a-z0-9-]+)$/i;
+const SUPABASE_HOST = /(?:^|\.)supabase\.(?:co|com)$/i;
+
+function hostedStorageRef(hostname) {
+  const match = HOSTED_STORAGE_REF.exec(hostname);
+  return match ? match[1].toLowerCase() : null;
+}
+
+function hostedDatabaseRef(url) {
+  const direct = HOSTED_DB_DIRECT_REF.exec(url.hostname);
+  if (direct) return direct[1].toLowerCase();
+  if (HOSTED_DB_POOLER_HOST.test(url.hostname)) {
+    const user = decodeURIComponent(url.username);
+    const pooler = POOLER_USER_REF.exec(user);
+    return pooler ? pooler[1].toLowerCase() : null;
+  }
+  return null;
+}
+
+export function assertMatchingImportTargets({
+  storage,
+  dbUrl,
+  expectedProjectRef,
+}) {
+  const storageUrl = storage instanceof URL ? storage : new URL(storage);
+  const databaseUrl = dbUrl instanceof URL ? dbUrl : new URL(dbUrl);
+  const storageHost = storageUrl.hostname.toLowerCase();
+  const dbHost = databaseUrl.hostname.toLowerCase();
+  const storageRef = hostedStorageRef(storageHost);
+  const dbRef = hostedDatabaseRef(databaseUrl);
+  const storageIsHostedSupabase =
+    Boolean(storageRef) || SUPABASE_HOST.test(storageHost);
+  const dbIsHostedSupabase = Boolean(dbRef) || SUPABASE_HOST.test(dbHost);
+  const expected = expectedProjectRef?.trim().toLowerCase() || null;
+
+  if (expected) {
+    if (!storageRef || !dbRef || storageRef !== expected || dbRef !== expected)
+      throw new Error(
+        "Database and Storage targets identify different projects",
+      );
+    return;
+  }
+  if (storageIsHostedSupabase || dbIsHostedSupabase) {
+    if (!storageRef || !dbRef || storageRef !== dbRef)
+      throw new Error(
+        "Database and Storage targets identify different projects",
+      );
+    return;
+  }
+  if (LOOPBACK_HOSTS.has(storageHost) !== LOOPBACK_HOSTS.has(dbHost))
+    throw new Error("Database and Storage targets identify different projects");
+}
+
 function setting(name) {
   const value = process.env[name];
   if (!value) throw new Error(`Missing ${name}`);
@@ -195,8 +255,14 @@ async function main() {
   const auth = {
     authorization: `Bearer ${setting("CARE_AUTHOR_ACCESS_TOKEN")}`,
   };
+  const dbUrl = setting("CARE_IMPORT_DATABASE_URL");
+  assertMatchingImportTargets({
+    storage,
+    dbUrl,
+    expectedProjectRef: process.env.CARE_EXPECTED_PROJECT_REF,
+  });
   const db = new pg.Client({
-    connectionString: setting("CARE_IMPORT_DATABASE_URL"),
+    connectionString: dbUrl,
   });
   async function store(key, metadata, purpose) {
     const file = await readCareOriginal({
