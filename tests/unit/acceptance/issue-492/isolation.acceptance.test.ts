@@ -1,7 +1,7 @@
 /** #492 done criteria 13, 14, 15 (static parts): not wired, names never authorize, no tables (spec r1). Owned by Acceptance. */
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { dirname, join, normalize } from "node:path";
+import { posix } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -14,23 +14,43 @@ const git = (cmd: string) =>
 const SPEC =
   /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*import\s+)["']([^"']+)["']/gm;
 
-describe("#492 criterion 13: wired only through the auth context (amended by AL-2675)", () => {
-  it("criterion 13: outside packages/auth/capabilities, only packages/auth/context.ts imports it", () => {
+const ORACLE =
+  /^(?:packages|apps)\/[^/]+\/tests\/oracles\/(?:[^/]+\/)*[^/]+\.oracle\.ts$/;
+const ORACLE_SPECIFIER = /\.oracle(?:\.[cm]?[jt]sx?)?$/;
+
+describe("#492 criterion 13: wired only through the auth context (amended by AL-2675 and AL-2973)", () => {
+  it("criterion 13: outside packages/auth/capabilities, shipped code imports it only from packages/auth/context.ts, its behavior oracle is the one test file that does, and nothing imports an oracle", () => {
     expect(existsSync(CAP_DIR), `${CAP_DIR} must exist`).toBe(true);
-    const files = git("ls-files -co --exclude-standard packages apps").filter(
-      (f) => /\.(m|c)?[jt]sx?$/.test(f) && !f.startsWith(`${CAP_DIR}/`),
+    const sources = git("ls-files -co --exclude-standard packages apps").filter(
+      (f) => /\.(m|c)?[jt]sx?$/.test(f),
     );
+    const files = sources.filter((f) => !f.startsWith(`${CAP_DIR}/`));
     expect(files.length).toBeGreaterThan(100);
     const wired = files.filter((f) =>
       [...read(f).matchAll(SPEC)].some(([, s]) =>
         s!.startsWith(".")
-          ? `${normalize(join(dirname(f), s!))}/`.startsWith(`${CAP_DIR}/`)
+          ? `${posix.normalize(posix.join(posix.dirname(f), s!))}/`.startsWith(
+              `${CAP_DIR}/`,
+            )
           : /^@asym\/auth\/capabilities(\/|$)/.test(s!),
       ),
     );
     // AL-2675 (WP2a) wires the registry behind getAuthContext:
     // contextCapabilities judges the request's one assignment.
-    expect(wired).toEqual(["packages/auth/context.ts"]);
+    expect(
+      wired.filter((f) => !ORACLE.test(f)),
+      "every importer that is not an oracle file is shipped wiring, and the auth context is the only one",
+    ).toEqual(["packages/auth/context.ts"]);
+    expect(
+      wired.filter((f) => ORACLE.test(f)),
+      "AL-2973: an oracle file is a test that drives the resolver; each one that imports the registry is named here",
+    ).toEqual(["packages/auth/tests/oracles/capability-grants.oracle.ts"]);
+    expect(
+      sources.filter((f) =>
+        [...read(f).matchAll(SPEC)].some(([, s]) => ORACLE_SPECIFIER.test(s!)),
+      ),
+      "AL-2973: no file under packages or apps imports an oracle file, so an oracle opens no route from shipped code to the registry",
+    ).toEqual([]);
   });
 });
 

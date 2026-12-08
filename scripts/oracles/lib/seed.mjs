@@ -1,0 +1,3 @@
+export const REPOSITORY_SEED = 20261204;
+
+export const EXPLORE_RUNS_MULTIPLIER = 10;

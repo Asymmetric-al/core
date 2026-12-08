@@ -23,6 +23,7 @@ import {
   isStaleContributionErrorMessage,
 } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
 import { applyContributionCorrection } from "../../../../../packages/api/src/admin/contribution-operations/operations";
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import { mailRpc } from "../email/mail-gateway-emulation";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
@@ -50,6 +51,7 @@ const donationRow = {
 
 interface StubState {
   adjustments: Array<Record<string, unknown>>;
+  adjustmentsOutOfScope?: Array<Record<string, unknown>>;
   donation?: Record<string, unknown>;
   insertCount: number;
   stagedGift?: Record<string, unknown> | null;
@@ -283,6 +285,14 @@ class QueryBuilder {
 function createStub(state: StubState): AdminSupabaseClient {
   return {
     from(table: string) {
+      if (table === "contribution_adjustments" && state.adjustmentsOutOfScope) {
+        return strictTableClient({
+          contribution_adjustments: [
+            ...state.adjustmentsOutOfScope,
+            ...state.adjustments,
+          ],
+        }).from(table);
+      }
       return new QueryBuilder(table, state);
     },
     async rpc(name: string, args: Record<string, unknown> = {}) {
@@ -1072,6 +1082,81 @@ describe("applyContributionCorrection", () => {
         expect(sendEmailMock).not.toHaveBeenCalled();
       },
     );
+
+    it("a keyed retry reads only its own tenant's corrections of its own gift: a payment completed for another tenant or on another gift, and another tenant's row under the same key, change nothing", async () => {
+      connected();
+      const completed = {
+        adjustment_type: "payment_state_correction",
+        status: "applied",
+        effective_values: { paymentStatus: "completed" },
+        reason: "Stripe state reconciled",
+        actor_profile_id: "profile-9",
+        source_surface: "contribution_hub",
+        created_at: "2026-05-31T00:00:00.000000Z",
+      };
+      const state: StubState = {
+        adjustments: [
+          {
+            id: "adj-2",
+            tenant_id: TENANT_ID,
+            donation_id: DONATION_ID,
+            adjustment_type: "amount_correction",
+            status: "applied",
+            effective_values: { amountCents: 20_000 },
+            reason: "data entry error",
+            actor_profile_id: "profile-1",
+            source_surface: "contribution_hub",
+            receipt_decision: "not_due",
+            idempotency_key: "key-scoped",
+            created_at: "2026-06-01T00:00:00.000001Z",
+          },
+        ],
+        adjustmentsOutOfScope: [
+          {
+            ...completed,
+            id: "adj-other-tenant",
+            tenant_id: "tenant-2",
+            donation_id: DONATION_ID,
+            idempotency_key: "key-other-tenant",
+          },
+          {
+            ...completed,
+            id: "adj-other-gift",
+            tenant_id: TENANT_ID,
+            donation_id: "donation-2",
+            idempotency_key: "key-other-gift",
+          },
+          {
+            ...completed,
+            id: "adj-same-key",
+            tenant_id: "tenant-2",
+            donation_id: "donation-3",
+            idempotency_key: "key-scoped",
+          },
+        ],
+        insertCount: 1,
+        donation: { ...donationRow, status: "processing" },
+        stagedGift: unsentGift("pending"),
+        donor,
+      };
+
+      const retry = await applyContributionCorrection({
+        ...baseInput(state),
+        payload: { amount: 20_000 },
+        idempotencyKey: "key-scoped",
+        actorCapabilities: ["contributions.manage_receipts"],
+      });
+
+      expect(retry).toMatchObject({
+        status: "applied",
+        idempotentReplay: true,
+        adjustmentId: "adj-2",
+        receiptOutcome: null,
+      });
+      expect(state.adjustments).toHaveLength(1);
+      expect(state.snapshots ?? []).toHaveLength(0);
+      expect(sendEmailMock).not.toHaveBeenCalled();
+    });
 
     it.each(["suppressed", "not_required"])(
       "a gift whose receipt reads %s gets no corrected receipt from a correction",

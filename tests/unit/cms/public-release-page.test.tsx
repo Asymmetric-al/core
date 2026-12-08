@@ -27,6 +27,26 @@ const readPublicSite = vi.hoisted(() =>
   vi.fn(async (_host: string) => state.site),
 );
 
+const verifySiteChromeProofSpy = vi.hoisted(() =>
+  vi.fn<
+    (
+      host: string | null | undefined,
+      pathname: string | null | undefined,
+      stamp: string | null | undefined,
+    ) => Promise<boolean>
+  >(),
+);
+
+vi.mock("@asym/auth/release-admission", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@asym/auth/release-admission")>();
+  verifySiteChromeProofSpy.mockImplementation(actual.verifySiteChromeProof);
+  return {
+    ...actual,
+    verifySiteChromeProof: verifySiteChromeProofSpy,
+  };
+});
+
 vi.mock("next/headers", () => ({
   headers: async () => {
     state.headerReads += 1;
@@ -216,6 +236,7 @@ beforeEach(async () => {
   state.site = SITE;
   readPublicRelease.mockClear();
   readPublicSite.mockClear();
+  verifySiteChromeProofSpy.mockClear();
 });
 
 afterEach(() => {
@@ -430,15 +451,17 @@ describe("the public page reads its release by host, path and release ID", () =>
     },
   );
 
-  it.each<[string, Record<string, string>]>([
-    ["missing x-asym-pathname (proxy skipped)", { host: HOST }],
+  it.each<[string, Record<string, string>, boolean]>([
+    ["missing x-asym-pathname (proxy skipped)", { host: HOST }, false],
     [
       "proxy-skipped /maplibre/ path",
       { host: HOST, "x-asym-pathname": "/maplibre/about-us" },
+      false,
     ],
     [
       "proxy-skipped /og-image.png path",
       { host: HOST, "x-asym-pathname": "/og-image.png" },
+      false,
     ],
     [
       "spoofed x-asym-pathname without server-verified proxy proof",
@@ -446,7 +469,10 @@ describe("the public page reads its release by host, path and release ID", () =>
         host: HOST,
         "x-asym-pathname": "/",
         "x-asym-release-id": R1,
+        "x-asym-site-id": S1,
+        "x-asym-name-generation": String(GEN),
       },
+      true,
     ],
     [
       "spoofed x-asym-pathname with forged proxy proof",
@@ -454,18 +480,29 @@ describe("the public page reads its release by host, path and release ID", () =>
         host: HOST,
         "x-asym-pathname": "/",
         "x-asym-release-id": R1,
+        "x-asym-site-id": S1,
+        "x-asym-name-generation": String(GEN),
         "x-asym-site-chrome":
           "v1.9999999999.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
       },
+      true,
     ],
   ])(
     "gates Site chrome so %s does not call readPublicSite or render Site chrome",
-    async (_label, values) => {
+    async (_label, values, reachesProofCheck) => {
       state.headers = new Headers(values);
       const chrome =
         await import("../../../apps/donor/app/(public)/site-chrome");
       const headerHtml = renderToStaticMarkup(await chrome.SiteHeader());
       const footerHtml = renderToStaticMarkup(await chrome.SiteFooterBrand());
+      if (reachesProofCheck) {
+        expect(verifySiteChromeProofSpy).toHaveBeenCalled();
+        for (const result of verifySiteChromeProofSpy.mock.results) {
+          await expect(result.value).resolves.toBe(false);
+        }
+      } else {
+        expect(verifySiteChromeProofSpy).not.toHaveBeenCalled();
+      }
       expect(readPublicSite).not.toHaveBeenCalled();
       expect(headerHtml).not.toContain(SITE.name);
       expect(footerHtml).toBe("");
@@ -479,26 +516,62 @@ describe("the public page reads its release by host, path and release ID", () =>
     expect(PAGE_SCOPE_HEADERS).toContain(SITE_CHROME_STAMP_HEADER);
   });
 
-  it("rejects a valid proxy proof when replayed for another host or pathname", async () => {
+  it("rejects a valid proxy proof when replayed for another host or pathname and accepts one signed for the same host and pathname", async () => {
     const otherHostStamp = await signSiteChromeProof(
       "other.localhost:3168",
       "/about-us",
     );
     const otherPathStamp = await signSiteChromeProof(HOST, "/privacy");
+    const matchingStamp = await signSiteChromeProof(HOST, "/about-us");
     expect(otherHostStamp).not.toBeNull();
     expect(otherPathStamp).not.toBeNull();
+    expect(matchingStamp).not.toBeNull();
     const chrome = await import("../../../apps/donor/app/(public)/site-chrome");
     for (const stamp of [otherHostStamp, otherPathStamp]) {
       if (!stamp) throw new Error("expected non-null proof");
+      verifySiteChromeProofSpy.mockClear();
+      readPublicSite.mockClear();
       state.headers = new Headers({
         host: HOST,
         "x-asym-pathname": "/about-us",
+        "x-asym-site-id": S1,
+        "x-asym-name-generation": String(GEN),
         "x-asym-site-chrome": stamp,
       });
       const headerHtml = renderToStaticMarkup(await chrome.SiteHeader());
+      expect(verifySiteChromeProofSpy).toHaveBeenCalledExactlyOnceWith(
+        HOST,
+        "/about-us",
+        stamp,
+      );
+      await expect(
+        verifySiteChromeProofSpy.mock.results[0]?.value,
+      ).resolves.toBe(false);
       expect(readPublicSite).not.toHaveBeenCalled();
       expect(headerHtml).not.toContain(SITE.name);
     }
+
+    if (!matchingStamp) throw new Error("expected non-null proof");
+    verifySiteChromeProofSpy.mockClear();
+    readPublicSite.mockClear();
+    state.headers = new Headers({
+      host: HOST,
+      "x-asym-pathname": "/about-us",
+      "x-asym-site-id": S1,
+      "x-asym-name-generation": String(GEN),
+      "x-asym-site-chrome": matchingStamp,
+    });
+    const validHeaderHtml = renderToStaticMarkup(await chrome.SiteHeader());
+    expect(verifySiteChromeProofSpy).toHaveBeenCalledExactlyOnceWith(
+      HOST,
+      "/about-us",
+      matchingStamp,
+    );
+    await expect(verifySiteChromeProofSpy.mock.results[0]?.value).resolves.toBe(
+      true,
+    );
+    expect(readPublicSite).toHaveBeenCalledExactlyOnceWith(HOST);
+    expect(validHeaderHtml).toContain(SITE.name);
   });
 
   it.each<[string, unknown]>([

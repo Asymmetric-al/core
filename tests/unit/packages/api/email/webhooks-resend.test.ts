@@ -169,6 +169,9 @@ vi.mock("../../../../../packages/api/src/workflows/ledger", async () => {
 });
 
 import { POST } from "../../../../../packages/api/src/email/webhooks/resend";
+import { WorkflowLedgerTable } from "../../../../../packages/api/tests/oracles/workflow-ledger-table";
+
+import type * as LedgerModule from "../../../../../packages/api/src/workflows/ledger";
 
 function createWebhookRequest(payload: unknown): NextRequest {
   return new Request("https://example.com/api/email/webhooks/resend", {
@@ -1136,6 +1139,70 @@ describe("api/email/webhooks/resend", () => {
     expect(response.status).toBe(503);
     expect(body.accepted).toBe(false);
     expect(body.code).toBe("workflow_dispatch_unrecorded");
+  });
+
+  it("acknowledges a stored inbound event when another sender refuses the same handoff just before its own refused send is recorded, and counts both", async () => {
+    const tenantId = "11111111-1111-4111-8111-111111111111";
+    storeInboundMock.mockResolvedValueOnce({
+      data: {
+        stored: true,
+        held: false,
+        created: true,
+        id: "inbound-row-1",
+        tenant_id: tenantId,
+      },
+      error: null,
+    });
+    const ledger = await vi.importActual<typeof LedgerModule>(
+      "../../../../../packages/api/src/workflows/ledger",
+    );
+    const table = new WorkflowLedgerTable();
+    table.now = "2026-02-23T10:00:00.000Z";
+    table.autoOwnInbound = true;
+    requestWorkflowDispatchMock.mockImplementationOnce((_deps, input) =>
+      ledger.requestWorkflowDispatch(
+        {
+          client: table.client(),
+          dispatcher: async () => {
+            table.beforeWrite = () => {
+              table.refusedElsewhere(table.rows[0]!.id, 1, false);
+            };
+            return {
+              dispatched: false,
+              eventIds: [],
+              error: "connect ECONNREFUSED",
+            };
+          },
+        },
+        input,
+      ),
+    );
+    verifyResendWebhookSignatureMock.mockReturnValueOnce({
+      success: true,
+      event: {
+        type: "email.received",
+        created_at: "2026-02-23T10:00:00.000Z",
+        data: {
+          resend_event_id: "evt_inbound_contended",
+          email_id: "inbound_contended_1",
+          from: "sender@example.com",
+          to: ["user@one.org"],
+          subject: "contended handoff",
+        },
+      },
+    });
+
+    const response = await POST(createWebhookRequest({ hello: "world" }));
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.accepted).toBe(true);
+    expect(body.dispatch).toBe("failed");
+    expect(table.rows).toHaveLength(1);
+    expect(table.rows[0]).toMatchObject({
+      status: "failed",
+      dispatch_attempts: 2,
+    });
   });
 
   it("reuses the same handoff for duplicate inbound webhook replays (#293)", async () => {

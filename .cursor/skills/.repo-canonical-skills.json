@@ -107,6 +107,7 @@
     "openspec-sync-specs",
     "openspec-update-change",
     "openspec-verify-change",
+    "oracles",
     "p3-help",
     "p3-mode",
     "p3-tdd",
@@ -989,6 +990,10 @@
     "openspec-verify-change": [
       "SKILL.md",
       "references/LICENSE.md",
+      "references/upstream.md"
+    ],
+    "oracles": [
+      "SKILL.md",
       "references/upstream.md"
     ],
     "p3-help": [
