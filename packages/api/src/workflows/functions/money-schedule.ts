@@ -196,7 +196,9 @@ export async function moneyScheduleHandler(
     typeof result === "object" && result !== null && "parts" in result
       ? (result as { parts: Array<{ error?: string }> }).parts
       : [];
-  const refused = parts.find((p) => p.error?.startsWith("comparison_refused"));
+  const refused = parts.find((p) =>
+    /^comparison_(refused|unrecorded)/.test(p.error ?? ""),
+  );
   if (refused?.error) throw new Error(refused.error);
   return result;
 }

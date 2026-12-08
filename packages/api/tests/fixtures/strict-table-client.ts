@@ -3,7 +3,7 @@
  * cannot import root `tests/fixtures`: TS6059). Rows hold only the selected
  * columns (an unseeded one is null), and a NULL cell never matches `eq`, `neq`
  * or `in`. Throws, naming the syntax, on an unknown table, an embed, alias,
- * cast or JSON path, select options but count exact, a dotted column (embed),
+ * cast or JSON path, select options but count exact (with optional head), a dotted column (embed),
  * null given to `eq`, `neq` or `in` (use `is`) and `is` with anything but
  * null, true or false; embeds and `or()` belong to query-shape tests and the
  * real stack. Missing methods (`gte`, `or`) are TypeErrors.
@@ -35,6 +35,7 @@ export class StrictTableQuery implements PromiseLike<Result> {
   private mode: "many" | "single" | "maybe" = "many";
   private columns: string[] | null = null;
   private counted = false;
+  private headOnly = false;
 
   constructor(
     private readonly table: string,
@@ -62,11 +63,22 @@ export class StrictTableQuery implements PromiseLike<Result> {
     return this.where(method, column, (cell) => cell !== null && keep(cell));
   }
 
-  select(columns = "*", options?: object) {
-    const exactCount = JSON.stringify(options) === '{"count":"exact"}';
-    if (options && !exactCount)
-      refuse(this.table, `select(…, ${JSON.stringify(options)})`);
-    this.counted = exactCount;
+  select(columns = "*", options?: Record<string, unknown>) {
+    if (options) {
+      const allowedKeys = Object.keys(options).every(
+        (key) => key === "count" || key === "head",
+      );
+      const exactCount = options.count === "exact";
+      const validHead =
+        options.head === undefined || typeof options.head === "boolean";
+      if (!allowedKeys || !exactCount || !validHead)
+        refuse(this.table, `select(…, ${JSON.stringify(options)})`);
+      this.counted = true;
+      this.headOnly = options.head === true;
+    } else {
+      this.counted = false;
+      this.headOnly = false;
+    }
     const parts = columns.split(/,(?![^(]*\))/).map((name) => name.trim());
     for (const part of parts)
       if (/[().!:]|->/.test(part)) refuse(this.table, `select "${part}"`);
@@ -146,7 +158,11 @@ export class StrictTableQuery implements PromiseLike<Result> {
       );
     if (this.mode === "many")
       return this.counted
-        ? { data: rows, error: null, count: matching.length }
+        ? {
+            data: this.headOnly ? null : rows,
+            error: null,
+            count: matching.length,
+          }
         : { data: rows, error: null };
     if (rows.length === 1) return { data: rows[0], error: null };
     if (this.mode === "maybe" && !rows.length)

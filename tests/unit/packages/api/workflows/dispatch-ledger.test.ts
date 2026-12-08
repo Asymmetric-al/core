@@ -2,10 +2,16 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { workflowEventEnvelopeSchema } from "../../../../../packages/api/src/workflows/events";
+import {
+  EMAIL_INBOUND_PROCESS_EVENT,
+  MEMBER_INVITATION_EVENT,
+  workflowEventEnvelopeSchema,
+} from "../../../../../packages/api/src/workflows/events";
 import {
   createOrReuseDispatchRequest,
   dispatchLedgerRequest,
+  dispatchWithWorkClaim,
+  mapWorkflowDispatchRequestRow,
   requestWorkflowDispatch,
   type WorkflowDispatchRequest,
   type WorkflowDispatchRequestRow,
@@ -1230,6 +1236,253 @@ describe("workflow dispatch ledger (#288)", () => {
     expect(result.outcome).toBe("failed");
     expect(dispatcher).not.toHaveBeenCalled();
     expect(result.error).toMatch(/workflow_envelope_invalid/);
+  });
+});
+
+describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
+  const CLAIM_ID = "55555555-5555-4555-8555-555555555555";
+  const INVITATION_ID = "66666666-6666-4666-8666-666666666666";
+  const INBOUND_ID = "77777777-7777-4777-8777-777777777777";
+  const OTHER_DISPATCH_ID = "88888888-8888-4888-8888-888888888888";
+
+  function createClaimLedgerClient(options: {
+    storedRow: WorkflowDispatchRequestRow;
+    inboundMessages?: Array<{
+      id: string;
+      tenant_id: string;
+      initial_dispatch_request_id: string | null;
+    }>;
+  }) {
+    let currentRow: WorkflowDispatchRequestRow = { ...options.storedRow };
+    const inboundRows = [...(options.inboundMessages ?? [])];
+    const queriedTables: string[] = [];
+
+    const rpc = vi.fn(async (name: string) => {
+      if (name === "acquire_workflow_work_claim") {
+        return {
+          data: {
+            acquired: true,
+            claim_id: CLAIM_ID,
+            tenant_id: currentRow.tenant_id,
+            expires_at: "2026-06-11T00:05:00.000Z",
+          },
+          error: null,
+        };
+      }
+      if (name === "release_workflow_work_claim") {
+        return {
+          data: { released: true, tenant_id: currentRow.tenant_id },
+          error: null,
+        };
+      }
+      return { data: null, error: { message: `unexpected rpc ${name}` } };
+    });
+
+    const from = vi.fn((table: string) => {
+      queriedTables.push(table);
+      if (table === "workflow_dispatch_requests") {
+        return {
+          select: () => {
+            const filters: Array<[string, unknown]> = [];
+            const chain = {
+              eq: (col: string, val: unknown) => {
+                filters.push([col, val]);
+                return chain;
+              },
+              single: async () => {
+                const matches = filters.every(
+                  ([col, val]) =>
+                    (currentRow as unknown as Record<string, unknown>)[col] ===
+                    val,
+                );
+                return matches
+                  ? { data: { ...currentRow }, error: null }
+                  : { data: null, error: { message: "missing row" } };
+              },
+            };
+            return chain;
+          },
+          update: (patch: Partial<WorkflowDispatchRequestRow>) => {
+            const eqFilters: Array<[string, unknown]> = [];
+            let inFilter: [string, unknown[]] | null = null;
+            const chain = {
+              eq: (col: string, val: unknown) => {
+                eqFilters.push([col, val]);
+                return chain;
+              },
+              in: (col: string, vals: unknown[]) => {
+                inFilter = [col, vals];
+                return chain;
+              },
+              select: () => ({
+                maybeSingle: async () => {
+                  const rowRecord = currentRow as unknown as Record<
+                    string,
+                    unknown
+                  >;
+                  const eqMatches = eqFilters.every(
+                    ([col, val]) => rowRecord[col] === val,
+                  );
+                  const inMatches =
+                    !inFilter || inFilter[1].includes(rowRecord[inFilter[0]]);
+                  if (!eqMatches || !inMatches) {
+                    return { data: null, error: null };
+                  }
+                  currentRow = { ...currentRow, ...patch };
+                  return { data: { ...currentRow }, error: null };
+                },
+              }),
+            };
+            return chain;
+          },
+        };
+      }
+      if (table === "email_inbound_messages") {
+        return {
+          select: () => {
+            const filters: Array<[string, unknown]> = [];
+            const chain = {
+              eq: (col: string, val: unknown) => {
+                filters.push([col, val]);
+                return chain;
+              },
+              maybeSingle: async () => {
+                const found =
+                  inboundRows.find((row) =>
+                    filters.every(
+                      ([col, val]) =>
+                        (row as unknown as Record<string, unknown>)[col] ===
+                        val,
+                    ),
+                  ) ?? null;
+                return { data: found, error: null };
+              },
+            };
+            return chain;
+          },
+        };
+      }
+      throw new Error(`unexpected table ${table}`);
+    });
+
+    return {
+      client: { from, rpc } as never,
+      queriedTables,
+      getRow: () => currentRow,
+      rpc,
+    };
+  }
+
+  it("dispatches a pending member invitation request without running the inbound-email ownership check", async () => {
+    const storedRow = ledgerRow({
+      product_area: "identity",
+      workflow_name: MEMBER_INVITATION_EVENT,
+      subject_type: "membership_invitation",
+      subject_id: INVITATION_ID,
+      idempotency_key: `membership/invitation/${INVITATION_ID}`,
+      status: "pending",
+      dispatch_attempts: 0,
+    });
+    const fake = createClaimLedgerClient({ storedRow });
+    const dispatcher = vi.fn().mockResolvedValue({
+      dispatched: true,
+      eventIds: ["evt-invite-1"],
+      error: null,
+    });
+
+    const result = await dispatchWithWorkClaim(
+      { client: fake.client, dispatcher },
+      mapWorkflowDispatchRequestRow(storedRow),
+      "members",
+    );
+
+    expect(result.outcome).toBe("dispatched");
+    expect(result.request.status).toBe("dispatched");
+    expect(result.request.lastErrorCode).toBeNull();
+    expect(result.request.dispatchAttempts).toBe(1);
+    expect(result.request.eventIds).toEqual(["evt-invite-1"]);
+    expect(fake.getRow().last_error_code).toBeNull();
+    expect(fake.queriedTables).not.toContain("email_inbound_messages");
+    expect(dispatcher).toHaveBeenCalledTimes(1);
+    expect(dispatcher).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: MEMBER_INVITATION_EVENT,
+        dedupeId: `${MEMBER_INVITATION_EVENT}:${REQUEST_ID}`,
+        envelope: expect.objectContaining({
+          tenantId: TENANT_ID,
+          workflowName: MEMBER_INVITATION_EVENT,
+          dispatchRequestId: REQUEST_ID,
+          subject: { type: "membership_invitation", id: INVITATION_ID },
+        }),
+      }),
+    );
+  });
+
+  it("skips resending a member invitation request when reread sees it is already dispatched", async () => {
+    const stalePending = ledgerRow({
+      product_area: "identity",
+      workflow_name: MEMBER_INVITATION_EVENT,
+      subject_type: "membership_invitation",
+      subject_id: INVITATION_ID,
+      idempotency_key: `membership/invitation/${INVITATION_ID}`,
+      status: "pending",
+      dispatch_attempts: 0,
+    });
+    const storedDispatched = ledgerRow({
+      ...stalePending,
+      status: "dispatched",
+      dispatch_attempts: 1,
+      event_ids: ["evt-earlier"],
+    });
+    const fake = createClaimLedgerClient({ storedRow: storedDispatched });
+    const dispatcher = vi.fn();
+
+    const result = await dispatchWithWorkClaim(
+      { client: fake.client, dispatcher },
+      mapWorkflowDispatchRequestRow(stalePending),
+      "members",
+    );
+
+    expect(result.outcome).toBe("already_dispatched");
+    expect(result.request.eventIds).toEqual(["evt-earlier"]);
+    expect(dispatcher).not.toHaveBeenCalled();
+    expect(fake.queriedTables).not.toContain("email_inbound_messages");
+  });
+
+  it("still retires a superseded inbound-email dispatch request as inbound_dispatch_superseded", async () => {
+    const storedRow = ledgerRow({
+      product_area: "email",
+      workflow_name: EMAIL_INBOUND_PROCESS_EVENT,
+      subject_type: "email_inbound_message",
+      subject_id: INBOUND_ID,
+      idempotency_key: `inbound-email/${INBOUND_ID}`,
+      status: "pending",
+      dispatch_attempts: 0,
+    });
+    const fake = createClaimLedgerClient({
+      storedRow,
+      inboundMessages: [
+        {
+          id: INBOUND_ID,
+          tenant_id: TENANT_ID,
+          initial_dispatch_request_id: OTHER_DISPATCH_ID,
+        },
+      ],
+    });
+    const dispatcher = vi.fn();
+
+    const result = await dispatchWithWorkClaim(
+      { client: fake.client, dispatcher },
+      mapWorkflowDispatchRequestRow(storedRow),
+      "inbound-email-dispatch",
+    );
+
+    expect(result.outcome).toBe("already_dispatched");
+    expect(result.request.status).toBe("dispatched");
+    expect(result.request.lastErrorCode).toBe("inbound_dispatch_superseded");
+    expect(fake.getRow().last_error_code).toBe("inbound_dispatch_superseded");
+    expect(fake.queriedTables).toContain("email_inbound_messages");
+    expect(dispatcher).not.toHaveBeenCalled();
   });
 });
 

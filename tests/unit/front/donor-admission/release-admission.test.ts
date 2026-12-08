@@ -25,7 +25,11 @@ vi.hoisted(() => {
 });
 
 const RELEASE_ID = "x-asym-release-id";
+const SITE_ID = "x-asym-site-id";
+const NAME_GEN = "x-asym-name-generation";
 const R1 = "00000000-0000-4000-8000-0000000000a1";
+const SITE_ID_A = "00000000-0000-4000-8000-0000000000b1";
+const GEN_A = 1;
 const FORGED = "00000000-0000-4000-8000-0000000000ff";
 const CORE = "localhost:25160";
 
@@ -99,9 +103,19 @@ const donorModule = await import("../../../../apps/donor/proxy");
 function admitted(
   releaseId: string | null,
   listed: unknown = releaseId === null ? null : true,
+  extra: Record<string, unknown> = {},
 ): Answer {
   return {
-    data: [{ tenant_id: TA, release_id: releaseId, listed }],
+    data: [
+      {
+        tenant_id: TA,
+        release_id: releaseId,
+        listed,
+        site_id: SITE_ID_A,
+        generation: GEN_A,
+        ...extra,
+      },
+    ],
     error: null,
   };
 }
@@ -620,6 +634,37 @@ describe.each([
       ]);
       expect(forwarded(res, NAME)).toBe(nameTenant);
     });
+
+    it("strips client-sent x-asym-site-id and x-asym-name-generation and forwards the admitted values beside x-asym-release-id", async () => {
+      state.admit = () => admitted(R1, true, { generation: 7 });
+      const res = await donorModule.proxy(
+        donorRequest(SITE_A, "/about-us", {
+          headers: {
+            [RELEASE_ID]: FORGED,
+            [SITE_ID]: FORGED,
+            [NAME_GEN]: "999",
+          },
+        }),
+      );
+      expect(res.headers.get("x-middleware-next")).toBe("1");
+      expect(forwarded(res, RELEASE_ID)).toBe(R1);
+      expect(forwarded(res, SITE_ID)).toBe(SITE_ID_A);
+      expect(forwarded(res, NAME_GEN)).toBe("7");
+    });
+
+    it("strips client-sent x-asym-site-id and x-asym-name-generation on the Site not-found rewrite and forwards the admitted tuple", async () => {
+      state.admit = refusedPageOfAdmittedName;
+      const res = await donorModule.proxy(
+        donorRequest(SITE_A, "/missing", {
+          headers: {
+            [SITE_ID]: FORGED,
+            [NAME_GEN]: "999",
+          },
+        }),
+      );
+      expect(forwarded(res, SITE_ID)).toBe(SITE_ID_A);
+      expect(forwarded(res, NAME_GEN)).toBe(String(GEN_A));
+    });
   },
 );
 
@@ -640,6 +685,8 @@ describe("the admission parser carries whether the page is listed", () => {
         tenantId: TA,
         releaseId: R1,
         listed,
+        siteId: SITE_ID_A,
+        generation: GEN_A,
       });
     },
   );
@@ -654,8 +701,35 @@ describe("the admission parser carries whether the page is listed", () => {
       tenantId: TA,
       releaseId: null,
       listed: null,
+      siteId: SITE_ID_A,
+      generation: GEN_A,
     });
   });
+
+  it.each<[string, Record<string, unknown>]>([
+    ["missing site_id", { site_id: undefined }],
+    ["null site_id", { site_id: null }],
+    ["non-canonical site_id", { site_id: "site-1" }],
+    ["missing generation", { generation: undefined }],
+    ["null generation", { generation: null }],
+    ["zero generation", { generation: 0 }],
+    ["negative generation", { generation: -1 }],
+    ["fractional generation", { generation: 1.5 }],
+    ["string generation", { generation: "1" }],
+  ])(
+    "refuses a page admission row with %s, the same answer as an unknown name",
+    async (_label, overrides) => {
+      const { admitPublicRequest } =
+        await import("../../../../packages/auth/release-admission");
+      await expect(
+        admitPublicRequest(
+          SITE_A,
+          "/about-us",
+          client(admitted(R1, true, overrides)),
+        ),
+      ).resolves.toEqual({ kind: "refused" });
+    },
+  );
 });
 
 describe("release admission on, on Core's names", () => {
@@ -667,6 +741,20 @@ describe("release admission on, on Core's names", () => {
       expect(admissionReads(), path).toEqual([]);
     },
   );
+
+  it("strips client-sent x-asym-site-id and x-asym-name-generation on Core's host", async () => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", undefined);
+    const res = await donorModule.proxy(
+      donorRequest(CORE, "/privacy", {
+        headers: {
+          [SITE_ID]: FORGED,
+          [NAME_GEN]: "99",
+        },
+      }),
+    );
+    expect(forwarded(res, SITE_ID)).toBeNull();
+    expect(forwarded(res, NAME_GEN)).toBeNull();
+  });
 
   it.each(["/help/site-not-found", "/help/site-not-found/"])(
     "%s, the Site's not-found route asked for on Core's name, is answered as a mistyped address is and strips spoofed x-asym-pathname",
