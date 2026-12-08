@@ -533,6 +533,48 @@ describe("Members screen", () => {
       is_tenant_admin: false,
     };
 
+    it("shows only the issuer's returned handoff, clears it on dismissal and keeps it out of cached reads", async () => {
+      const handoffUrl =
+        "https://staff.asymmetric.al/invite/" +
+        "a".repeat(32) +
+        "#" +
+        "b".repeat(43);
+      answering({
+        ok: true,
+        body: { invitation: created, delivery: "handoff", handoffUrl },
+      });
+      const view = await invite();
+      const field = await view.findByLabelText<HTMLInputElement>(
+        "Private invitation link",
+      );
+      expect(field.value === handoffUrl && field.readOnly).toBe(true);
+      expect(Boolean(field.closest("[data-sentry-block]"))).toBe(true);
+      expect(
+        JSON.stringify(
+          client
+            .getQueryCache()
+            .getAll()
+            .map((q) => q.state.data),
+        ).includes(handoffUrl),
+      ).toBe(false);
+      fireEvent.click(view.getByRole("button", { name: "Done" }));
+      fireEvent.click(view.getByRole("button", { name: /invite member/i }));
+      expect(view.queryByLabelText("Private invitation link")).toBeNull();
+    });
+
+    it.each(["queued", "already_issued"])(
+      "offers no copy link on a %s receipt",
+      async (delivery) => {
+        answering({ ok: true, body: { invitation: created, delivery } });
+        const view = await invite();
+        await view.findByRole("button", { name: "Done" });
+        expect(view.queryByLabelText("Private invitation link")).toBeNull();
+        expect(
+          view.queryByRole("button", { name: "Copy invitation link" }),
+        ).toBeNull();
+      },
+    );
+
     it("gives a reason this page does not know a truthful general sentence, never an empty alert", async () => {
       answering({
         ok: true,
@@ -589,7 +631,7 @@ describe("Members screen", () => {
     ["on", "1"],
     ["off", ""],
   ])(
-    "with the switch %s, the invite dialog never says the person must already have a Core account and says the link is emailed (fix round F9; AL-2671)",
+    "with the switch %s, the invite dialog never says the person must already have a Core account and offers the invitation (fix round F9; AL-2671)",
     async (_mode, value) => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
       vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
@@ -599,11 +641,59 @@ describe("Members screen", () => {
       const dialog = await view.findByRole("dialog");
       expect(dialog.textContent).not.toContain("already has a Core account");
       expect(dialog.textContent).toContain(
-        "We’ll email them a link to accept.",
+        "Invite a staff member or missionary",
       );
     },
   );
 
+  it.each([
+    ["waiting", "Waiting to send"],
+    ["sent", "Email sent"],
+    ["sender_unready", "Check the organization’s email settings."],
+    ["not_sent", "Email not sent."],
+    ["suppressed", "bounced or was blocked"],
+    ["bounced", "This address bounced."],
+    ["spam", "reported mail as spam"],
+    ["do_not_contact", "asked not to be contacted"],
+    ["uncertain", "Delivery could not be confirmed"],
+  ])(
+    "shows %s from the pending invitation and how to reissue when needed",
+    async (delivery, copy) => {
+      fetchMock.mockImplementation(async (url: string) => ({
+        ok: true,
+        json: async () =>
+          String(url).includes("/invitations")
+            ? {
+                invitations: [
+                  {
+                    id: "inv-status",
+                    tenant_id: "t-1",
+                    email: "pending@example.org",
+                    role: "missionary",
+                    staff_role: null,
+                    is_tenant_admin: false,
+                    purpose: "member_invite",
+                    delivery_mode: "email",
+                    status: "issued",
+                    created_at: "2026-12-01",
+                    expires_at: "2099-01-01",
+                    mail_delivery: delivery,
+                  },
+                ],
+              }
+            : { users: [] },
+      }));
+      const view = show();
+      await view.findByText("pending@example.org");
+      expect(
+        (await view.findByText(new RegExp(copy, "i"))).textContent,
+      ).toContain(copy);
+      if (!["sent", "waiting"].includes(delivery))
+        expect(
+          view.getByText(/revoke this invitation and invite again/i),
+        ).toBeTruthy();
+    },
+  );
   it("lists pending invitations for admins, revokes one with a reason, and sends expectedUpdatedAt on role changes", async () => {
     const calls: Array<{ url: string; method: string; body: unknown }> = [];
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {

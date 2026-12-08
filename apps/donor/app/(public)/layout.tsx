@@ -5,20 +5,19 @@ import {
 } from "@asym/ui/components/public/navbar";
 import { Suspense } from "react";
 
-import { SiteFooterBrand, SiteHeader } from "./site-chrome";
+import {
+  publicLayoutMetadata,
+  SiteFooterBrand,
+  SiteFooterCredit,
+  SiteHeader,
+} from "./site-chrome";
 import { FooterPortalSection } from "./website-portal-link";
 
 import type { Metadata } from "next";
 
-export const metadata: Metadata = {
-  title: {
-    default: "Page",
-    template: "%s",
-  },
-  openGraph: {
-    type: "website",
-  },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return publicLayoutMetadata();
+}
 
 export default function PublicLayout({
   children,
@@ -42,6 +41,11 @@ export default function PublicLayout({
         giving={
           <Suspense fallback={null}>
             <FooterPortalSection />
+          </Suspense>
+        }
+        credit={
+          <Suspense fallback={null}>
+            <SiteFooterCredit />
           </Suspense>
         }
       />

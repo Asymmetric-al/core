@@ -45,6 +45,7 @@ export interface InvitationDelivery {
   invitation: { selector: string; verifier: string; expiresAt: string };
   visitor: string | null;
   sender: AuthSender;
+  dispatch?: { id: string; host: string };
 }
 
 export type InvitationMailOutcome = "sent" | InvitationMailReason;
@@ -142,7 +143,7 @@ export async function mailInvitationLink(
   const request: AuthMailRequest = {
     tenantId: delivery.tenantId,
     purpose: "auth_invitation",
-    requestId: randomUUID(),
+    requestId: delivery.dispatch?.id ?? randomUUID(),
     recipient: { kind: "typed", id: delivery.inviterId, email: mailbox },
   };
   try {
@@ -196,12 +197,16 @@ export async function mailInvitationLink(
         lifetimeSeconds,
       });
       if (!issued) return "unavailable";
+      if (delivery.dispatch && issued.host !== delivery.dispatch.host) {
+        await endUnsentLink(link, "invitation");
+        return "unavailable";
+      }
       const base = !isServeUnderPathsEnabled()
         ? ""
         : surface === "staff"
           ? APP_BASE_PATHS.admin
           : APP_BASE_PATHS.missionary;
-      const url = `${linkOrigin(issued.host)}${base}/auth/link/${selector}#v1.${verifier}`;
+      const url = `${linkOrigin(issued.host)}${base}/${delivery.dispatch ? "invite" : "auth/link"}/${selector}#v1.${verifier}`;
       let asked = false;
       try {
         if (

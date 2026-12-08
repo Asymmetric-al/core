@@ -12,6 +12,8 @@ export const PUBLIC_ADMISSION_FIELDS = [
   "tenant_id",
   "release_id",
   "listed",
+  "site_id",
+  "generation",
 ] as const satisfies readonly (keyof AdmissionFunction["Returns"][number])[];
 
 export type PublicAdmission =
@@ -20,6 +22,8 @@ export type PublicAdmission =
       readonly tenantId: string;
       readonly releaseId: string | null;
       readonly listed: boolean | null;
+      readonly siteId: string | null;
+      readonly generation: number | null;
     }
   | { readonly kind: "refused" }
   | { readonly kind: "unavailable" };
@@ -199,13 +203,30 @@ function admittedRow(raw: unknown, path: string | null): PublicAdmission {
     tenant_id: tenantId,
     release_id: releaseId,
     listed,
+    site_id: siteId,
+    generation,
   } = raw as Record<string, unknown>;
   if (typeof tenantId !== "string" || !CANONICAL_ID.test(tenantId)) {
     return UNAVAILABLE;
   }
+  const validSiteId =
+    typeof siteId === "string" && CANONICAL_ID.test(siteId) ? siteId : null;
+  const validGeneration =
+    typeof generation === "number" &&
+    Number.isSafeInteger(generation) &&
+    generation > 0
+      ? generation
+      : null;
   if (path === null) {
     return releaseId === null && listed === null
-      ? { kind: "admitted", tenantId, releaseId: null, listed: null }
+      ? {
+          kind: "admitted",
+          tenantId,
+          releaseId: null,
+          listed: null,
+          siteId: validSiteId,
+          generation: validGeneration,
+        }
       : UNAVAILABLE;
   }
   if (
@@ -215,7 +236,17 @@ function admittedRow(raw: unknown, path: string | null): PublicAdmission {
   ) {
     return UNAVAILABLE;
   }
-  return { kind: "admitted", tenantId, releaseId, listed };
+  if (validSiteId === null || validGeneration === null) {
+    return REFUSED;
+  }
+  return {
+    kind: "admitted",
+    tenantId,
+    releaseId,
+    listed,
+    siteId: validSiteId,
+    generation: validGeneration,
+  };
 }
 
 export async function admitPublicRequest(

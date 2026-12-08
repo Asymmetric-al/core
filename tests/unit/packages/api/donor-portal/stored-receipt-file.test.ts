@@ -216,6 +216,7 @@ describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", (
       ],
       postedLines: [posted("pg-own", "g-1"), posted("pg-moved", null)],
       tables: {
+        posted_gift_entries: [],
         gift_receipt_facts: [
           {
             id: "f-own",
@@ -329,7 +330,11 @@ describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", (
         line("pg-older", { date: "2026-01-01" }),
         line("pg-nothing", { date: "2026-07-02", cents: 0 }),
       ],
-      tables: { gift_receipt_facts: [], gift_receipt_files: [] },
+      tables: {
+        posted_gift_entries: [],
+        gift_receipt_facts: [],
+        gift_receipt_files: [],
+      },
     });
 
     const snapshot = await getDonorPortalSnapshot({

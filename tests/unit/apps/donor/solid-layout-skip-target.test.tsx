@@ -26,6 +26,7 @@ vi.mock("../../../../apps/donor/app/(public)/site-chrome", async () => {
       );
     },
     SiteFooterBrand: () => null,
+    SiteFooterCredit: () => null,
   };
 });
 

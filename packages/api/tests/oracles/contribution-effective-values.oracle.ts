@@ -19,6 +19,8 @@ import {
 } from "../../src/admin/contribution-shared/effective-values";
 
 import type { PaymentStateCorrectionStatus } from "../../src/admin/contribution-operations/payment-status-allowlist";
+import type { DesignationAllocationInput } from "../../src/admin/contribution-shared/designation-set";
+import type { LineBasedGiftLine } from "../../src/shared/line-based-gifts";
 
 type Status = "applied" | "reversed";
 
@@ -1534,6 +1536,1045 @@ oracleProperty({
       history: { constructed: NO_CORRECTIONS },
       corrupt: (trace) =>
         replaceAt(trace, "summary", { value: { changed: [], differs: true } }),
+    },
+  ],
+});
+
+type PostedLineSpec = {
+  lineNumber: number;
+  amount: number;
+  fundId: string | null;
+  missionaryId: string | null;
+  isFeeCover: boolean;
+};
+
+type StagedAllocationSpec = {
+  id: string;
+  lineNumber: number | null | undefined;
+  amount: number;
+  fundId: string | null;
+  missionaryId: string | null;
+  memo: string | null;
+};
+
+type PostedHistory = {
+  original: OriginalContributionValues;
+  corrections: Array<Correction>;
+  postedLines: Array<PostedLineSpec>;
+  originalAllocations: Array<StagedAllocationSpec> | undefined;
+};
+
+type PostedPlan = Plan & {
+  postedLines: Array<LineBasedGiftLine>;
+  originalAllocations: Array<DesignationAllocationInput> | undefined;
+};
+
+type PostedObservation = {
+  effective: OriginalContributionValues;
+  effectiveDesignationLines: Array<Line>;
+  changedFields: Array<string>;
+  materiallyDiffers: boolean;
+};
+
+const POSTED_DONATION_ID = "donation-posted";
+const POSTED_EMPTY = "a posted gift with no projection lines";
+const POSTED_SINGLE_WITH_FEE =
+  "a single designated posted line with a fee-cover line";
+const POSTED_SPLIT = "a posted split gift with two designated lines";
+const POSTED_FEE_ONLY = "a posted gift with only a fee-cover line";
+const POSTED_NO_STAGED = "a posted gift with no original allocations";
+const POSTED_RESOLVED_WORKER =
+  "a staged worker fund matched to its resolved missionary";
+const POSTED_FUND_TRANSFER = "a posted line transferred to a different fund";
+const POSTED_NULL_FUND_WORKER =
+  "a staged allocation with null fund and null missionary posted with a missionary";
+const POSTED_POSITIONAL_MEMO =
+  "original allocations matched positionally with preserved ids and memos";
+const POSTED_AMOUNT_SHIFT =
+  "a posted split whose line amounts changed while keeping the same total";
+const POSTED_LINE_COUNT_CHANGED =
+  "a posted gift whose line count differs from staged allocations";
+const POSTED_LINE_NUMBER_MISMATCH =
+  "a posted line whose line number is absent from staged allocations";
+const POSTED_MISSIONARY_CHANGED =
+  "a posted line whose missionary changed on the same fund";
+
+const postedAmounts = fc.oneof(fc.constant(0), fc.nat({ max: 1_000_000_000 }));
+
+const postedLineSpec: fc.Arbitrary<PostedLineSpec> = fc.record({
+  lineNumber: fc.integer({ min: 1, max: 6 }),
+  amount: postedAmounts,
+  fundId: fundIds,
+  missionaryId: missionaryIds,
+  isFeeCover: fc.boolean(),
+});
+
+const stagedAllocationSpec: fc.Arbitrary<StagedAllocationSpec> = fc.record({
+  id: fc.constantFrom("alloc-1", "alloc-2", "alloc-3", "alloc-4"),
+  lineNumber: fc.oneof(
+    fc.integer({ min: 1, max: 6 }),
+    fc.constant(null),
+    fc.constant(undefined),
+  ),
+  amount: postedAmounts,
+  fundId: fundIds,
+  missionaryId: missionaryIds,
+  memo: fc.option(fc.constantFrom("in memory", "general support"), {
+    nil: null,
+  }),
+});
+
+const postedHistories: fc.Arbitrary<PostedHistory> = fc.record({
+  original: originals,
+  corrections: correctionsOf(["applied"], fc.constant(undefined)),
+  postedLines: fc.array(postedLineSpec, { minLength: 0, maxLength: 4 }),
+  originalAllocations: fc.option(
+    fc.array(stagedAllocationSpec, { minLength: 0, maxLength: 4 }),
+    untouched,
+  ),
+});
+
+function planPosted(history: PostedHistory): PostedPlan {
+  const base = planReads({
+    original: history.original,
+    corrections: history.corrections,
+  });
+  const usedPosted = new Set<number>();
+  const postedLines: Array<LineBasedGiftLine> = history.postedLines.map(
+    (line) => {
+      let lineNumber = line.lineNumber;
+      while (usedPosted.has(lineNumber)) lineNumber += 1;
+      usedPosted.add(lineNumber);
+      return {
+        donation_id: POSTED_DONATION_ID,
+        line_number: lineNumber,
+        fund_id: line.fundId,
+        fund_name: null,
+        missionary_id: line.missionaryId,
+        worker_public_name: null,
+        is_fee_cover: line.isFeeCover,
+        amount: line.amount,
+      };
+    },
+  );
+  const originalAllocations: Array<DesignationAllocationInput> | undefined =
+    history.originalAllocations?.map((line, index) => ({
+      id: `${line.id}-${index}`,
+      ...(line.lineNumber === undefined
+        ? {}
+        : { line_number: line.lineNumber }),
+      amount: line.amount,
+      fund_id: line.fundId,
+      missionary_id: line.missionaryId,
+      memo: line.memo,
+    }));
+  return {
+    ...base,
+    postedLines,
+    originalAllocations,
+  };
+}
+
+function resolvedStagedWorker(
+  staged: DesignationAllocationInput | undefined,
+  posted: LineBasedGiftLine | undefined,
+): string | null {
+  if (staged?.missionary_id !== null && staged?.missionary_id !== undefined) {
+    return staged.missionary_id;
+  }
+  if (
+    staged?.fund_id !== null &&
+    staged?.fund_id !== undefined &&
+    staged.fund_id !== "" &&
+    staged.fund_id === posted?.fund_id
+  ) {
+    return posted.missionary_id;
+  }
+  return null;
+}
+
+function stagedByLineNumber(
+  allocations: ReadonlyArray<DesignationAllocationInput> | undefined,
+) {
+  const map = new Map<number, DesignationAllocationInput>();
+  for (const [index, allocation] of (allocations ?? []).entries()) {
+    map.set(allocation.line_number ?? index + 1, allocation);
+  }
+  return map;
+}
+
+function owedPosted(plan: PostedPlan): Array<Outcome<PostedObservation>> {
+  if (plan.postedLines.length === 0) {
+    return [{ refused: "Error" }];
+  }
+  let totalAmount = 0;
+  for (const line of plan.postedLines) {
+    totalAmount += line.amount;
+  }
+  const nonFeeLines = plan.postedLines.filter((line) => !line.is_fee_cover);
+  const sole = nonFeeLines.length === 1 ? nonFeeLines[0] : undefined;
+  const effectiveFundId = sole?.fund_id ?? null;
+  const effectiveMissionaryId = sole?.missionary_id ?? null;
+  const stagedMap = stagedByLineNumber(plan.originalAllocations);
+  const hasStaged = stagedMap.size > 0;
+  const stagedTarget = sole ? stagedMap.get(sole.line_number) : undefined;
+  const baselineFundId = hasStaged
+    ? (stagedTarget?.fund_id ?? null)
+    : plan.original.fundId;
+  const baselineMissionaryId = hasStaged
+    ? resolvedStagedWorker(stagedTarget, sole)
+    : plan.original.missionaryId;
+  const designationsChanged =
+    hasStaged &&
+    (stagedMap.size !== plan.postedLines.length ||
+      plan.postedLines.some((line) => {
+        const previous = stagedMap.get(line.line_number);
+        return (
+          previous === undefined ||
+          previous.amount !== line.amount ||
+          previous.fund_id !== line.fund_id ||
+          resolvedStagedWorker(previous, line) !== line.missionary_id
+        );
+      }));
+  const effectiveDesignationLines: Array<Line> = plan.postedLines.map(
+    (line) => {
+      const previous = stagedMap.get(line.line_number);
+      return {
+        id: previous?.id ?? `${line.donation_id}:${line.line_number}`,
+        amountCents: line.amount,
+        fundId: line.fund_id,
+        missionaryId: line.missionary_id,
+        memo: previous?.memo ?? null,
+      };
+    },
+  );
+  const paymentStatuses = new Set(
+    owedEffective(plan).map((candidate) => candidate.paymentStatus),
+  );
+  return [...paymentStatuses].map((paymentStatus) => {
+    const effective: OriginalContributionValues = {
+      amountCents: totalAmount,
+      fundId: effectiveFundId,
+      missionaryId: effectiveMissionaryId,
+      paymentStatus,
+    };
+    const changedFields = [
+      ...(effective.amountCents !== plan.original.amountCents
+        ? ["amountCents"]
+        : []),
+      ...(effective.fundId !== baselineFundId ? ["fundId"] : []),
+      ...(effective.missionaryId !== baselineMissionaryId
+        ? ["missionaryId"]
+        : []),
+      ...(effective.paymentStatus !== plan.original.paymentStatus
+        ? ["paymentStatus"]
+        : []),
+      ...(designationsChanged ? ["designationLines"] : []),
+    ].sort();
+    return {
+      value: {
+        effective,
+        effectiveDesignationLines,
+        changedFields,
+        materiallyDiffers: changedFields.length > 0,
+      },
+    };
+  });
+}
+
+function postedStates(plan: PostedPlan): Array<string> {
+  const states = new Set<string>();
+  const lines = plan.postedLines;
+  if (lines.length === 0) {
+    states.add(POSTED_EMPTY);
+    return [...states];
+  }
+  const nonFee = lines.filter((line) => !line.is_fee_cover);
+  const fee = lines.filter((line) => line.is_fee_cover);
+  const staged = stagedByLineNumber(plan.originalAllocations);
+  if (nonFee.length === 1 && fee.length >= 1) {
+    states.add(POSTED_SINGLE_WITH_FEE);
+  }
+  if (nonFee.length >= 2) {
+    states.add(POSTED_SPLIT);
+  }
+  if (nonFee.length === 0 && fee.length >= 1) {
+    states.add(POSTED_FEE_ONLY);
+  }
+  if (staged.size === 0) {
+    states.add(POSTED_NO_STAGED);
+  }
+  if (staged.size > 0 && staged.size !== lines.length) {
+    states.add(POSTED_LINE_COUNT_CHANGED);
+  }
+  if (
+    staged.size > 0 &&
+    staged.size === lines.length &&
+    lines.some((line) => !staged.has(line.line_number))
+  ) {
+    states.add(POSTED_LINE_NUMBER_MISMATCH);
+  }
+  if (
+    (plan.originalAllocations ?? []).some(
+      (allocation) =>
+        (allocation.line_number === undefined ||
+          allocation.line_number === null) &&
+        allocation.memo !== null,
+    )
+  ) {
+    states.add(POSTED_POSITIONAL_MEMO);
+  }
+  for (const line of lines) {
+    const previous = staged.get(line.line_number);
+    if (!previous) continue;
+    if (
+      previous.missionary_id === null &&
+      previous.fund_id !== null &&
+      previous.fund_id === line.fund_id &&
+      line.missionary_id !== null &&
+      previous.amount === line.amount
+    ) {
+      states.add(POSTED_RESOLVED_WORKER);
+    }
+    if (
+      previous.missionary_id === null &&
+      previous.fund_id !== null &&
+      previous.fund_id !== line.fund_id
+    ) {
+      states.add(POSTED_FUND_TRANSFER);
+    }
+    if (
+      previous.missionary_id === null &&
+      previous.fund_id === null &&
+      line.fund_id === null &&
+      line.missionary_id !== null
+    ) {
+      states.add(POSTED_NULL_FUND_WORKER);
+    }
+    if (
+      previous.missionary_id !== null &&
+      previous.fund_id === line.fund_id &&
+      previous.missionary_id !== line.missionary_id &&
+      previous.amount === line.amount
+    ) {
+      states.add(POSTED_MISSIONARY_CHANGED);
+    }
+  }
+  const stagedTotal = [...staged.values()].reduce(
+    (sum, item) => sum + item.amount,
+    0,
+  );
+  const postedTotal = lines.reduce((sum, item) => sum + item.amount, 0);
+  if (
+    staged.size >= 2 &&
+    staged.size === lines.length &&
+    stagedTotal === postedTotal &&
+    lines.some((line) => {
+      const previous = staged.get(line.line_number);
+      return previous !== undefined && previous.amount !== line.amount;
+    })
+  ) {
+    states.add(POSTED_AMOUNT_SHIFT);
+  }
+  return [...states];
+}
+
+function readPosted(
+  plan: PostedPlan,
+  observe: (checkpoint: string, value: unknown) => void,
+) {
+  observe(
+    "posted",
+    outcomeOf(() => {
+      const result = deriveEffectiveContribution({
+        original: { ...plan.original },
+        adjustments: plan.readOrder.map(adjustmentRecord),
+        postedLines: plan.postedLines.map((line) => ({ ...line })),
+        ...(plan.originalAllocations === undefined
+          ? {}
+          : {
+              originalAllocations: plan.originalAllocations.map((line) => ({
+                ...line,
+              })),
+            }),
+      });
+      return {
+        effective: result.effective,
+        effectiveDesignationLines: result.effectiveDesignationLines,
+        changedFields: [...result.changedFields].sort(),
+        materiallyDiffers: result.materiallyDiffers,
+      };
+    }),
+  );
+}
+
+function checkPosted(
+  _plan: PostedPlan,
+  trace: ReadonlyArray<Observation>,
+  owed: Array<Outcome<PostedObservation>>,
+) {
+  return checkAllowed(
+    "posted",
+    "posted projection",
+    seenAt(trace, "posted"),
+    owed,
+  );
+}
+
+oracleProperty({
+  id: "contribution.effective.posted-projection-lines",
+  law: {
+    statement:
+      "For every posted gift supplied with projection lines and optional original allocations, deriving effective values refuses an empty line list, sums every posted line including fee cover into the effective amount, reports top-level fund and missionary only when a single non-fee-cover line exists, exposes every posted line with its preserved staged identity and memo, and flags designation and scalar differences against the staged allocations without mistaking a same-fund resolved missionary for a change.",
+    authority: [
+      'docs/features/mission-control/contribution-detail/docs/adr/0004-adjustment-records-for-corrections.md :: "Phase 13 D2/D3 owns header identity, designation lines, append-only postings and one effective fold."',
+      'docs/features/mission-control/contribution-detail/docs/adr/0004-adjustment-records-for-corrections.md :: "CRM, Hub, detail and reporting consume the same effective fold and expose original versus effective values when useful, with source/audit lineage."',
+      'docs/features/mission-control/contribution-detail/docs/adr/0008-multiple-designations-first-class-equal.md :: "No designation is primary by default."',
+      'docs/features/mission-control/contribution-detail/docs/adr/0008-multiple-designations-first-class-equal.md :: "The designation set must reconcile to the effective gift amount."',
+      'openspec/specs/contribution-operations/spec.md § Contribution Corrections Preserve Money And Identity Truth :: "the original gift remains explainable through before/after summary"',
+      'openspec/specs/donation-lifecycle/spec.md § A Gift Uses One Or More Exact Allocation Lines :: "The allocation set MUST conserve the payment group\'s gross amount exactly."',
+    ].join("\n"),
+    limits:
+      "Posted line amounts stay within Number.MAX_SAFE_INTEGER when summed, posted line numbers are distinct positive integers, and staged allocations either supply distinct positive line numbers or omit them for 1-based positional matching. Payment status still folds from applied legacy adjustments, so only applied adjustments are generated here. Field-name presentation order is free.",
+  },
+  owns: [
+    "src/admin/contribution-shared/effective-values.ts#deriveEffectiveContribution",
+  ],
+  histories: {
+    arbitrary: postedHistories,
+    runs: 100,
+    fixedSeeds: [20261204],
+    fixed: [
+      {
+        name: "posted projection with empty original allocations array uses header baseline",
+        history: {
+          original: {
+            amountCents: 100,
+            fundId: "fund-general",
+            missionaryId: null,
+            paymentStatus: "completed",
+          },
+          corrections: [],
+          postedLines: [
+            {
+              lineNumber: 1,
+              amount: 125,
+              fundId: "fund-relief",
+              missionaryId: "missionary-a",
+              isFeeCover: false,
+            },
+          ],
+          originalAllocations: [],
+        },
+      },
+      {
+        name: "posted projection overrides legacy amount adjustment while preserving payment status adjustment",
+        history: {
+          original: {
+            amountCents: 100,
+            fundId: "fund-general",
+            missionaryId: null,
+            paymentStatus: "pending",
+          },
+          corrections: [
+            {
+              ...blank(0, 0),
+              amountCents: 999,
+              fundId: "fund-schools",
+              paymentStatus: "completed",
+            },
+          ],
+          postedLines: [
+            {
+              lineNumber: 1,
+              amount: 200,
+              fundId: "fund-general",
+              missionaryId: null,
+              isFeeCover: false,
+            },
+            {
+              lineNumber: 2,
+              amount: 15,
+              fundId: "fund-relief",
+              missionaryId: "missionary-b",
+              isFeeCover: true,
+            },
+          ],
+          originalAllocations: [
+            {
+              id: "alloc-1",
+              lineNumber: 1,
+              amount: 200,
+              fundId: "fund-general",
+              missionaryId: null,
+              memo: "in memory",
+            },
+            {
+              id: "alloc-2",
+              lineNumber: 2,
+              amount: 15,
+              fundId: "fund-relief",
+              missionaryId: "missionary-b",
+              memo: null,
+            },
+          ],
+        },
+      },
+    ],
+    states: [
+      POSTED_EMPTY,
+      POSTED_SINGLE_WITH_FEE,
+      POSTED_SPLIT,
+      POSTED_FEE_ONLY,
+      POSTED_NO_STAGED,
+      POSTED_RESOLVED_WORKER,
+      POSTED_FUND_TRANSFER,
+      POSTED_NULL_FUND_WORKER,
+      POSTED_POSITIONAL_MEMO,
+      POSTED_AMOUNT_SHIFT,
+      POSTED_LINE_COUNT_CHANGED,
+      POSTED_LINE_NUMBER_MISMATCH,
+      POSTED_MISSIONARY_CHANGED,
+    ],
+    constructed: [
+      {
+        name: POSTED_EMPTY,
+        enters: [POSTED_EMPTY],
+        build: (generated): PostedHistory => ({
+          ...generated,
+          postedLines: [],
+        }),
+      },
+      {
+        name: POSTED_SINGLE_WITH_FEE,
+        enters: [POSTED_SINGLE_WITH_FEE],
+        build: (generated): PostedHistory => ({
+          original: {
+            ...generated.original,
+            amountCents: 100,
+            fundId: "fund-general",
+            missionaryId: null,
+          },
+          corrections: [],
+          postedLines: [
+            {
+              lineNumber: 1,
+              amount: 100,
+              fundId: "fund-relief",
+              missionaryId: "missionary-a",
+              isFeeCover: false,
+            },
+            {
+              lineNumber: 2,
+              amount: 7,
+              fundId: "fund-schools",
+              missionaryId: "missionary-b",
+              isFeeCover: true,
+            },
+          ],
+          originalAllocations: [
+            {
+              id: "alloc-1",
+              lineNumber: 1,
+              amount: 100,
+              fundId: "fund-relief",
+              missionaryId: "missionary-a",
+              memo: "in memory",
+            },
+            {
+              id: "alloc-2",
+              lineNumber: 2,
+              amount: 7,
+              fundId: "fund-schools",
+              missionaryId: "missionary-b",
+              memo: null,
+            },
+          ],
+        }),
+      },
+      {
+        name: POSTED_SPLIT,
+        enters: [POSTED_SPLIT],
+        build: (generated): PostedHistory => ({
+          original: {
+            ...generated.original,
+            amountCents: 100,
+            fundId: "fund-general",
+            missionaryId: "missionary-a",
+          },
+          corrections: [],
+          postedLines: [
+            {
+              lineNumber: 1,
+              amount: 60,
+              fundId: "fund-relief",
+              missionaryId: "missionary-a",
+              isFeeCover: false,
+            },
+            {
+              lineNumber: 2,
+              amount: 40,
+              fundId: "fund-schools",
+              missionaryId: "missionary-b",
+              isFeeCover: false,
+            },
+          ],
+          originalAllocations: [
+            {
+              id: "alloc-1",
+              lineNumber: 1,
+              amount: 60,
+              fundId: "fund-relief",
+              missionaryId: "missionary-a",
+              memo: null,
+            },
+            {
+              id: "alloc-2",
+              lineNumber: 2,
+              amount: 40,
+              fundId: "fund-schools",
+              missionaryId: "missionary-b",
+              memo: null,
+            },
+          ],
+        }),
+      },
+      {
+        name: POSTED_FEE_ONLY,
+        enters: [POSTED_FEE_ONLY],
+        build: (generated): PostedHistory => ({
+          original: generated.original,
+          corrections: [],
+          postedLines: [
+            {
+              lineNumber: 1,
+              amount: 12,
+              fundId: "fund-general",
+              missionaryId: "missionary-a",
+              isFeeCover: true,
+            },
+          ],
+          originalAllocations: [
+            {
+              id: "alloc-1",
+              lineNumber: 1,
+              amount: 12,
+              fundId: "fund-general",
+              missionaryId: "missionary-a",
+              memo: null,
+            },
+          ],
+        }),
+      },
+      {
+        name: POSTED_NO_STAGED,
+        enters: [POSTED_NO_STAGED],
+        build: (generated): PostedHistory => ({
+          original: {
+            ...generated.original,
+            amountCents: 100,
+            fundId: "fund-general",
+            missionaryId: "missionary-a",
+          },
+          corrections: [],
+          postedLines: [
+            {
+              lineNumber: 1,
+              amount: 150,
+              fundId: "fund-relief",
+              missionaryId: "missionary-b",
+              isFeeCover: false,
+            },
+          ],
+          originalAllocations: undefined,
+        }),
+      },
+      {
+        name: POSTED_RESOLVED_WORKER,
+        enters: [POSTED_RESOLVED_WORKER],
+        build: (generated): PostedHistory => ({
+          original: {
+            ...generated.original,
+            amountCents: 25_000,
+            fundId: "fund-general",
+            missionaryId: null,
+          },
+          corrections: [],
+          postedLines: [
+            {
+              lineNumber: 1,
+              amount: 25_000,
+              fundId: "fund-relief",
+              missionaryId: "missionary-a",
+              isFeeCover: false,
+            },
+          ],
+          originalAllocations: [
+            {
+              id: "alloc-1",
+              lineNumber: 1,
+              amount: 25_000,
+              fundId: "fund-relief",
+              missionaryId: null,
+              memo: null,
+            },
+          ],
+        }),
+      },
+      {
+        name: POSTED_FUND_TRANSFER,
+        enters: [POSTED_FUND_TRANSFER],
+        build: (generated): PostedHistory => ({
+          original: {
+            ...generated.original,
+            amountCents: 25_000,
+            fundId: "fund-relief",
+            missionaryId: null,
+          },
+          corrections: [],
+          postedLines: [
+            {
+              lineNumber: 1,
+              amount: 25_000,
+              fundId: "fund-schools",
+              missionaryId: "missionary-a",
+              isFeeCover: false,
+            },
+          ],
+          originalAllocations: [
+            {
+              id: "alloc-1",
+              lineNumber: 1,
+              amount: 25_000,
+              fundId: "fund-relief",
+              missionaryId: null,
+              memo: null,
+            },
+          ],
+        }),
+      },
+      {
+        name: POSTED_NULL_FUND_WORKER,
+        enters: [POSTED_NULL_FUND_WORKER],
+        build: (generated): PostedHistory => ({
+          original: {
+            ...generated.original,
+            amountCents: 500,
+            fundId: null,
+            missionaryId: null,
+          },
+          corrections: [],
+          postedLines: [
+            {
+              lineNumber: 1,
+              amount: 500,
+              fundId: null,
+              missionaryId: "missionary-c",
+              isFeeCover: false,
+            },
+          ],
+          originalAllocations: [
+            {
+              id: "alloc-1",
+              lineNumber: 1,
+              amount: 500,
+              fundId: null,
+              missionaryId: null,
+              memo: null,
+            },
+          ],
+        }),
+      },
+      {
+        name: POSTED_POSITIONAL_MEMO,
+        enters: [POSTED_POSITIONAL_MEMO],
+        build: (generated): PostedHistory => ({
+          original: {
+            ...generated.original,
+            amountCents: 300,
+            fundId: "fund-general",
+            missionaryId: null,
+          },
+          corrections: [],
+          postedLines: [
+            {
+              lineNumber: 1,
+              amount: 100,
+              fundId: "fund-general",
+              missionaryId: null,
+              isFeeCover: false,
+            },
+            {
+              lineNumber: 2,
+              amount: 200,
+              fundId: "fund-relief",
+              missionaryId: "missionary-b",
+              isFeeCover: false,
+            },
+          ],
+          originalAllocations: [
+            {
+              id: "alloc-1",
+              lineNumber: undefined,
+              amount: 100,
+              fundId: "fund-general",
+              missionaryId: null,
+              memo: "in memory",
+            },
+            {
+              id: "alloc-2",
+              lineNumber: null,
+              amount: 200,
+              fundId: "fund-relief",
+              missionaryId: "missionary-b",
+              memo: "general support",
+            },
+          ],
+        }),
+      },
+      {
+        name: POSTED_AMOUNT_SHIFT,
+        enters: [POSTED_AMOUNT_SHIFT],
+        build: (generated): PostedHistory => ({
+          original: {
+            ...generated.original,
+            amountCents: 100,
+            fundId: null,
+            missionaryId: null,
+          },
+          corrections: [],
+          postedLines: [
+            {
+              lineNumber: 1,
+              amount: 50,
+              fundId: "fund-general",
+              missionaryId: null,
+              isFeeCover: false,
+            },
+            {
+              lineNumber: 2,
+              amount: 50,
+              fundId: "fund-relief",
+              missionaryId: null,
+              isFeeCover: false,
+            },
+          ],
+          originalAllocations: [
+            {
+              id: "alloc-1",
+              lineNumber: 1,
+              amount: 60,
+              fundId: "fund-general",
+              missionaryId: null,
+              memo: null,
+            },
+            {
+              id: "alloc-2",
+              lineNumber: 2,
+              amount: 40,
+              fundId: "fund-relief",
+              missionaryId: null,
+              memo: null,
+            },
+          ],
+        }),
+      },
+      {
+        name: POSTED_LINE_COUNT_CHANGED,
+        enters: [POSTED_LINE_COUNT_CHANGED],
+        build: (generated): PostedHistory => ({
+          original: {
+            ...generated.original,
+            amountCents: 100,
+            fundId: "fund-general",
+            missionaryId: null,
+          },
+          corrections: [],
+          postedLines: [
+            {
+              lineNumber: 1,
+              amount: 100,
+              fundId: "fund-general",
+              missionaryId: null,
+              isFeeCover: false,
+            },
+            {
+              lineNumber: 2,
+              amount: 5,
+              fundId: "fund-relief",
+              missionaryId: null,
+              isFeeCover: true,
+            },
+          ],
+          originalAllocations: [
+            {
+              id: "alloc-1",
+              lineNumber: 1,
+              amount: 100,
+              fundId: "fund-general",
+              missionaryId: null,
+              memo: null,
+            },
+          ],
+        }),
+      },
+      {
+        name: POSTED_LINE_NUMBER_MISMATCH,
+        enters: [POSTED_LINE_NUMBER_MISMATCH],
+        build: (generated): PostedHistory => ({
+          original: {
+            ...generated.original,
+            amountCents: 100,
+            fundId: "fund-general",
+            missionaryId: null,
+          },
+          corrections: [],
+          postedLines: [
+            {
+              lineNumber: 2,
+              amount: 100,
+              fundId: "fund-general",
+              missionaryId: null,
+              isFeeCover: false,
+            },
+          ],
+          originalAllocations: [
+            {
+              id: "alloc-1",
+              lineNumber: 1,
+              amount: 100,
+              fundId: "fund-general",
+              missionaryId: null,
+              memo: "in memory",
+            },
+          ],
+        }),
+      },
+      {
+        name: POSTED_MISSIONARY_CHANGED,
+        enters: [POSTED_MISSIONARY_CHANGED],
+        build: (generated): PostedHistory => ({
+          original: {
+            ...generated.original,
+            amountCents: 200,
+            fundId: "fund-relief",
+            missionaryId: "missionary-a",
+          },
+          corrections: [],
+          postedLines: [
+            {
+              lineNumber: 1,
+              amount: 200,
+              fundId: "fund-relief",
+              missionaryId: "missionary-b",
+              isFeeCover: false,
+            },
+          ],
+          originalAllocations: [
+            {
+              id: "alloc-1",
+              lineNumber: 1,
+              amount: 200,
+              fundId: "fund-relief",
+              missionaryId: "missionary-a",
+              memo: null,
+            },
+          ],
+        }),
+      },
+    ],
+  },
+  resolve: planPosted,
+  model: owedPosted,
+  reached: postedStates,
+  driver: readPosted,
+  check: checkPosted,
+  calibrations: [
+    {
+      name: "a fold that returns without refusing an empty posted line list",
+      law: "posted projection",
+      history: { constructed: POSTED_EMPTY },
+      corrupt: (trace, plan) =>
+        replaceAt(trace, "posted", {
+          value: {
+            effective: plan.original,
+            effectiveDesignationLines: [],
+            changedFields: [],
+            materiallyDiffers: false,
+          },
+        }),
+    },
+    {
+      name: "a fold that excludes fee-cover lines from the effective amount",
+      law: "posted projection",
+      history: { constructed: POSTED_SINGLE_WITH_FEE },
+      corrupt: (trace, plan) => {
+        const expected = owedPosted(plan)[0];
+        if (!expected || !("value" in expected)) return trace;
+        return replaceAt(trace, "posted", {
+          value: {
+            ...expected.value,
+            effective: {
+              ...expected.value.effective,
+              amountCents: 100,
+            },
+          },
+        });
+      },
+    },
+    {
+      name: "a fold that picks the first designation line as primary on a split gift",
+      law: "posted projection",
+      history: { constructed: POSTED_SPLIT },
+      corrupt: (trace, plan) => {
+        const expected = owedPosted(plan)[0];
+        if (!expected || !("value" in expected)) return trace;
+        return replaceAt(trace, "posted", {
+          value: {
+            ...expected.value,
+            effective: {
+              ...expected.value.effective,
+              fundId: "fund-relief",
+            },
+          },
+        });
+      },
+    },
+    {
+      name: "a fold that flags a same-fund resolved worker as a designation change",
+      law: "posted projection",
+      history: { constructed: POSTED_RESOLVED_WORKER },
+      corrupt: (trace, plan) => {
+        const expected = owedPosted(plan)[0];
+        if (!expected || !("value" in expected)) return trace;
+        return replaceAt(trace, "posted", {
+          value: {
+            ...expected.value,
+            changedFields: ["designationLines", "missionaryId"],
+            materiallyDiffers: true,
+          },
+        });
+      },
+    },
+    {
+      name: "a fold that drops staged ids and memos from posted projection lines",
+      law: "posted projection",
+      history: { constructed: POSTED_POSITIONAL_MEMO },
+      corrupt: (trace, plan) => {
+        const expected = owedPosted(plan)[0];
+        if (!expected || !("value" in expected)) return trace;
+        return replaceAt(trace, "posted", {
+          value: {
+            ...expected.value,
+            effectiveDesignationLines:
+              expected.value.effectiveDesignationLines.map((line, index) => ({
+                ...line,
+                id: `${POSTED_DONATION_ID}:${index + 1}`,
+                memo: null,
+              })),
+          },
+        });
+      },
     },
   ],
 });

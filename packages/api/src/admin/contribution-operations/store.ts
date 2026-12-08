@@ -43,6 +43,7 @@ type RefundRecoveryContext = {
   legacy?: boolean;
   charge?: { id: string; amountRefunded: number } | null;
   needsPerson?: boolean;
+  auditPending?: boolean;
   reason?: string;
   approvalId: string | null;
   parameters?: Stripe.RefundCreateParams;
@@ -644,7 +645,9 @@ export async function listLegacyRefundsForReview(input: {
     .or(
       `state.eq.claimed,and(state.eq.finalized,provider_outcome->>status.in.(${LEGACY_REFUND_REVIEW_STATUSES.join(",")}))`,
     )
-    .is("recovery_context->>needsPerson", null)
+    .or(
+      "recovery_context->>needsPerson.is.null,recovery_context->>auditPending.eq.true",
+    )
     .lte("updated_at", input.cutoff)
     .order("id", { ascending: true })
     .limit(REFUND_RECONCILIATION_BATCH_SIZE);
@@ -654,6 +657,74 @@ export async function listLegacyRefundsForReview(input: {
   return ((data ?? []) as ContributionRefundAttemptRow[]).map(
     mapContributionRefundAttempt,
   );
+}
+
+type MarkedLegacyRefund = {
+  id: string;
+  tenant_id: string;
+  donation_id: string;
+  updated_at: string;
+  recovery_context: Record<string, unknown> | null;
+};
+const MARKED_LEGACY_REFUND_COLUMNS =
+  "id, tenant_id, donation_id, updated_at, recovery_context";
+
+async function finishLegacyRefundReviewAudit(
+  supabaseAdmin: SupabaseAdmin,
+  marked: MarkedLegacyRefund,
+  reason: string,
+): Promise<boolean> {
+  const eventKind = "legacy_refund_review_handoff";
+  const inserted = await supabaseAdmin
+    .from("contribution_operation_audit_events")
+    .insert({
+      id: marked.id,
+      tenant_id: marked.tenant_id,
+      donation_id: marked.donation_id,
+      resource_id: marked.donation_id,
+      resource_type: "donation",
+      operation: "refund",
+      source_surface: "automation",
+      actor_profile_id: null,
+      reason,
+      downstream_effects: {
+        eventKind,
+        refundAttemptId: marked.id,
+        needsPerson: true,
+      },
+    });
+  if (inserted.error) {
+    if (inserted.error.code !== "23505")
+      throw new Error("Could not record the legacy refund review.");
+    const existing = await supabaseAdmin
+      .from("contribution_operation_audit_events")
+      .select("id")
+      .eq("id", marked.id)
+      .eq("tenant_id", marked.tenant_id)
+      .eq("donation_id", marked.donation_id)
+      .eq("operation", "refund")
+      .eq("source_surface", "automation")
+      .eq("downstream_effects->>eventKind", eventKind)
+      .eq("downstream_effects->>refundAttemptId", marked.id)
+      .maybeSingle();
+    if (existing.error || !existing.data)
+      throw new Error("Could not verify the legacy refund review.");
+  }
+  const context = Object.fromEntries(
+    Object.entries(marked.recovery_context ?? {}).filter(
+      ([key]) => key !== "auditPending",
+    ),
+  );
+  const { error } = await supabaseAdmin
+    .from(CONTRIBUTION_REFUND_ATTEMPTS_TABLE)
+    .update({ recovery_context: context, updated_at: new Date().toISOString() })
+    .eq("tenant_id", marked.tenant_id)
+    .eq("id", marked.id)
+    .eq("updated_at", marked.updated_at)
+    .select("id")
+    .maybeSingle();
+  if (error) throw new Error("Could not finish the legacy refund review.");
+  return true;
 }
 
 export async function adoptLegacyRefundForReview(input: {
@@ -671,27 +742,44 @@ export async function adoptLegacyRefundForReview(input: {
     });
   }
 
-  const { data, error } = await supabaseAdmin
+  const pending = attempt.recoveryContext?.auditPending === true;
+  let claim = supabaseAdmin
     .from(CONTRIBUTION_REFUND_ATTEMPTS_TABLE)
-    .update({
-      recovery_context: {
-        ...attempt.recoveryContext,
-        needsPerson: true,
-        reason,
-      },
-      updated_at: new Date().toISOString(),
-    })
+    .update(
+      pending
+        ? { updated_at: new Date().toISOString() }
+        : {
+            recovery_context: {
+              ...attempt.recoveryContext,
+              needsPerson: true,
+              reason,
+              auditPending: true,
+            },
+            updated_at: new Date().toISOString(),
+          },
+    )
     .eq("tenant_id", attempt.tenantId)
     .eq("id", attempt.id)
     .eq("state", "finalized")
-    .in("provider_outcome->>status", LEGACY_REFUND_REVIEW_STATUSES)
-    .eq("updated_at", attempt.updatedAt)
-    .is("recovery_context->>needsPerson", null)
-    .select("id")
+    .eq("updated_at", attempt.updatedAt);
+  claim = pending
+    ? claim.eq("recovery_context->>auditPending", "true")
+    : claim
+        .in("provider_outcome->>status", LEGACY_REFUND_REVIEW_STATUSES)
+        .is("recovery_context->>needsPerson", null);
+  const { data, error } = await claim
+    .select(MARKED_LEGACY_REFUND_COLUMNS)
     .maybeSingle();
   if (error)
     throw new Error("Could not preserve the legacy refund for review.");
-  return data !== null;
+  if (data === null) return false;
+  const marked = data as unknown as MarkedLegacyRefund;
+  const recordedReason = marked.recovery_context?.reason;
+  return finishLegacyRefundReviewAudit(
+    supabaseAdmin,
+    marked,
+    typeof recordedReason === "string" ? recordedReason : reason,
+  );
 }
 
 export async function convergePendingContributionRefundWorkflow(input: {

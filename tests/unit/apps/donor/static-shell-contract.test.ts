@@ -31,6 +31,47 @@ const stripComments = (source: string) =>
 const read = (relativePath: string) => stripComments(readRaw(relativePath));
 
 describe("donor shell contract: public static shell + dashboard gate ordering", () => {
+  it("ships no install manifest or service worker for public organization names", () => {
+    expect(
+      existsSync(
+        fileURLToPath(
+          new URL("../../../../public/manifest.webmanifest", import.meta.url),
+        ),
+      ),
+    ).toBe(false);
+    expect(
+      existsSync(
+        fileURLToPath(
+          new URL(
+            "../../../../apps/donor/public/manifest.webmanifest",
+            import.meta.url,
+          ),
+        ),
+      ),
+    ).toBe(false);
+    for (const file of [
+      "apps/donor/app/layout.tsx",
+      "apps/donor/app/(public)/layout.tsx",
+    ]) {
+      const source = read(file);
+      expect(source).not.toMatch(
+        /manifest.webmanifest|rel=["']manifest["']|serviceWorker/,
+      );
+    }
+  });
+
+  it("ships a neutral donor icon with no text element", () => {
+    const icon = readRaw("apps/donor/app/icon.svg");
+    expect(icon).not.toMatch(/<text\b/i);
+  });
+
+  it("keeps Core identity metadata defaults out of the donor root layout", () => {
+    const source = read("apps/donor/app/layout.tsx");
+    expect(source).not.toMatch(
+      /\b(keywords|authors|creator|publisher|verification|ogImage|msvalidate\.01|openGraph|twitter)\b/,
+    );
+  });
+
   it("keeps the donor root layout free of a Suspense boundary", () => {
     const source = read("apps/donor/app/layout.tsx");
 
@@ -75,6 +116,9 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
     );
     expect(layout).toMatch(
       /<Suspense[^>]*>\s*<SiteFooterBrand \/>\s*<\/Suspense>/,
+    );
+    expect(layout).toMatch(
+      /<Suspense[^>]*>\s*<SiteFooterCredit \/>\s*<\/Suspense>/,
     );
     expect(layout).not.toMatch(/headers\(\)|readPublicSite/);
     expect(

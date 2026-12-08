@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
 
 const R1 = "00000000-0000-4000-8000-0000000000a1";
+const S1 = "00000000-0000-4000-8000-0000000000b1";
+const GEN = 1;
 const HOST = "site-a.localhost:3168";
 
 const state = vi.hoisted(() => ({
@@ -16,7 +18,9 @@ const state = vi.hoisted(() => ({
 }));
 
 const readPublicRelease = vi.hoisted(() =>
-  vi.fn(async (..._args: [string, string, string]) => state.page),
+  vi.fn(
+    async (..._args: [string, string, string, string, number]) => state.page,
+  ),
 );
 
 const readPublicSite = vi.hoisted(() =>
@@ -180,6 +184,9 @@ const ABOUT = {
 const SITE = {
   name: "Harbor Light Mission",
   menu: [{ label: "About us", href: "/about-us" }],
+  footerCredit: false,
+  siteId: S1,
+  generation: GEN,
 };
 
 async function liveHeaders(extra: Record<string, string> = {}) {
@@ -192,6 +199,8 @@ async function liveHeaders(extra: Record<string, string> = {}) {
   return new Headers({
     host,
     "x-asym-release-id": R1,
+    "x-asym-site-id": S1,
+    "x-asym-name-generation": String(GEN),
     "x-asym-pathname": pathname,
     "x-asym-site-chrome": stamp,
     ...extra,
@@ -250,10 +259,74 @@ describe("the public page refuses before any read", () => {
   );
 
   it.each<[string, Record<string, string>]>([
-    ["no host", { "x-asym-release-id": R1 }],
-    ["a blank host", { host: "  ", "x-asym-release-id": R1 }],
-    ["no release ID", { host: HOST }],
-    ["a release ID that is not one", { host: HOST, "x-asym-release-id": "1" }],
+    [
+      "no host",
+      {
+        "x-asym-release-id": R1,
+        "x-asym-site-id": S1,
+        "x-asym-name-generation": String(GEN),
+      },
+    ],
+    [
+      "a blank host",
+      {
+        host: "  ",
+        "x-asym-release-id": R1,
+        "x-asym-site-id": S1,
+        "x-asym-name-generation": String(GEN),
+      },
+    ],
+    [
+      "no release ID",
+      {
+        host: HOST,
+        "x-asym-site-id": S1,
+        "x-asym-name-generation": String(GEN),
+      },
+    ],
+    [
+      "a release ID that is not one",
+      {
+        host: HOST,
+        "x-asym-release-id": "1",
+        "x-asym-site-id": S1,
+        "x-asym-name-generation": String(GEN),
+      },
+    ],
+    [
+      "no site ID",
+      {
+        host: HOST,
+        "x-asym-release-id": R1,
+        "x-asym-name-generation": String(GEN),
+      },
+    ],
+    [
+      "a site ID that is not one",
+      {
+        host: HOST,
+        "x-asym-release-id": R1,
+        "x-asym-site-id": "not-a-uuid",
+        "x-asym-name-generation": String(GEN),
+      },
+    ],
+    [
+      "no generation",
+      {
+        host: HOST,
+        "x-asym-release-id": R1,
+        "x-asym-site-id": S1,
+      },
+    ],
+    [
+      "a generation that is not a positive integer",
+      {
+        host: HOST,
+        "x-asym-release-id": R1,
+        "x-asym-site-id": S1,
+        "x-asym-name-generation": "0",
+      },
+    ],
   ])("%s: not found, with no read", async (_label, values) => {
     state.headers = new Headers(values);
     const page = await loadPage();
@@ -274,7 +347,7 @@ describe("the public page reads its release by host, path and release ID", () =>
   ])("%s", async (_label, cmsSlug, path) => {
     const page = await loadPage();
     await page.default(propsFor(cmsSlug));
-    expect(readPublicRelease).toHaveBeenCalledWith(HOST, path, R1);
+    expect(readPublicRelease).toHaveBeenCalledWith(HOST, path, R1, S1, GEN);
   });
 
   it("takes the host the proxy admitted, trimmed, and no forwarded host", async () => {
@@ -284,7 +357,13 @@ describe("the public page reads its release by host, path and release ID", () =>
     });
     const page = await loadPage();
     await page.default(propsFor(["about-us"]));
-    expect(readPublicRelease).toHaveBeenCalledWith(HOST, "/about-us", R1);
+    expect(readPublicRelease).toHaveBeenCalledWith(
+      HOST,
+      "/about-us",
+      R1,
+      S1,
+      GEN,
+    );
   });
 
   it("is not found when admission no longer answers that release", async () => {
@@ -303,6 +382,7 @@ describe("the public page reads its release by host, path and release ID", () =>
       page.generateMetadata(propsFor(["about-us"])),
     ).resolves.toEqual({
       title: { absolute: title },
+      applicationName: SITE.name,
       description: ABOUT.description,
       alternates: { canonical: address },
       openGraph: {
@@ -314,7 +394,13 @@ describe("the public page reads its release by host, path and release ID", () =>
       },
       twitter: { card: "summary", title, description: ABOUT.description },
     });
-    expect(readPublicRelease).toHaveBeenCalledWith(HOST, "/about-us", R1);
+    expect(readPublicRelease).toHaveBeenCalledWith(
+      HOST,
+      "/about-us",
+      R1,
+      S1,
+      GEN,
+    );
     expect(readPublicSite).toHaveBeenCalledWith(HOST);
   });
 
@@ -416,7 +502,16 @@ describe("the public page reads its release by host, path and release ID", () =>
   });
 
   it.each<[string, unknown]>([
-    ["a Site whose name cannot be shown", { name: null, menu: [] }],
+    [
+      "a Site whose name cannot be shown",
+      {
+        name: null,
+        menu: [],
+        footerCredit: false,
+        siteId: S1,
+        generation: GEN,
+      },
+    ],
     ["a Site that cannot be read", null],
   ])(
     "names the page alone for %s, and still gives its own address",
@@ -425,6 +520,7 @@ describe("the public page reads its release by host, path and release ID", () =>
       const page = await loadPage();
       const metadata = await page.generateMetadata(propsFor(["about-us"]));
       expect(metadata.title).toEqual({ absolute: ABOUT.title });
+      expect(metadata).not.toHaveProperty("applicationName");
       expect(metadata.openGraph).not.toHaveProperty("siteName");
       expect(metadata.alternates).toEqual({
         canonical: `https://${HOST}/about-us`,
@@ -713,4 +809,97 @@ describe("the page draws no link a browser would read as another address than th
     expect(html.match(/href="http:\/\/checkout\/"/g)).toHaveLength(3);
     expect(html).not.toContain('href="http:/checkout"');
   });
+});
+
+describe("footer credit slot obeys default-off on organization hosts and always-on on Core", () => {
+  it("hides the credit by default on an organization host and when the Site cannot be read", async () => {
+    const { Footer } = await import("@asym/ui/components/public/footer");
+    const { SiteFooterCredit } =
+      await import("../../../apps/donor/app/(public)/site-chrome");
+
+    for (const site of [SITE, null]) {
+      state.site = site;
+      const html = renderToStaticMarkup(
+        <Footer credit={await SiteFooterCredit()} />,
+      );
+      expect(html).not.toContain("https://asymmetric.al/");
+      expect(html).not.toContain("Asymmetric.al");
+    }
+  });
+
+  it("shows the credit on an organization host only when that Site turns footerCredit on", async () => {
+    const { Footer } = await import("@asym/ui/components/public/footer");
+    const { SiteFooterCredit } =
+      await import("../../../apps/donor/app/(public)/site-chrome");
+    state.site = { ...SITE, footerCredit: true };
+    const html = renderToStaticMarkup(
+      <Footer credit={await SiteFooterCredit()} />,
+    );
+    expect(html).toContain("https://asymmetric.al/");
+    expect(html).toContain("Asymmetric.al");
+  });
+
+  it("always shows the credit on Core's own host without calling readPublicSite", async () => {
+    const { Footer } = await import("@asym/ui/components/public/footer");
+    const { SiteFooterCredit } =
+      await import("../../../apps/donor/app/(public)/site-chrome");
+    state.headers = new Headers({
+      host: "localhost:3168",
+      "x-asym-pathname": "/privacy",
+    });
+    const html = renderToStaticMarkup(
+      <Footer credit={await SiteFooterCredit()} />,
+    );
+    expect(readPublicSite).not.toHaveBeenCalled();
+    expect(html).toContain("https://asymmetric.al/");
+    expect(html).toContain("Asymmetric.al");
+  });
+});
+
+describe("Y1: chrome belongs to the admitted Site and generation of the request", () => {
+  const S2 = "00000000-0000-4000-8000-0000000000b2";
+
+  it.each<[string, { siteId: string; generation: number }]>([
+    ["another Site", { siteId: S2, generation: GEN }],
+    [
+      "a newer generation of the same Site",
+      { siteId: S1, generation: GEN + 1 },
+    ],
+  ])(
+    "returns neutral chrome, plain page title, and null soft-nav sync when readPublicSite answers %s",
+    async (_label, moved) => {
+      state.site = {
+        name: "Beacon Field Fellowship",
+        menu: [{ label: "Beacon Menu", href: "/beacon" }],
+        footerCredit: true,
+        siteId: moved.siteId,
+        generation: moved.generation,
+      };
+      const chrome =
+        await import("../../../apps/donor/app/(public)/site-chrome");
+      const layout = await import("../../../apps/donor/app/(public)/layout");
+      const { Footer } = await import("@asym/ui/components/public/footer");
+      const page = await loadPage();
+
+      const headerHtml = renderToStaticMarkup(await chrome.SiteHeader());
+      const brandHtml = renderToStaticMarkup(await chrome.SiteFooterBrand());
+      const footerHtml = renderToStaticMarkup(
+        <Footer credit={await chrome.SiteFooterCredit()} />,
+      );
+      const syncEl = await chrome.SiteChromeSync();
+      const pageMeta = await page.generateMetadata(propsFor(["about-us"]));
+      const layoutMeta = await layout.generateMetadata();
+
+      expect(headerHtml).not.toContain("Beacon Field Fellowship");
+      expect(headerHtml).not.toContain("Beacon Menu");
+      expect(brandHtml).not.toContain("Beacon Field Fellowship");
+      expect(footerHtml).not.toContain("https://asymmetric.al/");
+      expect(syncEl?.props).toEqual({ site: null });
+      expect(pageMeta.title).toEqual({ absolute: ABOUT.title });
+      expect(pageMeta).not.toHaveProperty("applicationName");
+      expect(pageMeta.openGraph).not.toHaveProperty("siteName");
+      expect(layoutMeta).not.toHaveProperty("applicationName");
+      expect(layoutMeta.openGraph).not.toHaveProperty("siteName");
+    },
+  );
 });
