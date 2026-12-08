@@ -2,28 +2,6 @@
   "version": 1,
   "gaps": [
     {
-      "key": "src/admin/contribution-shared/effective-values.ts#deriveEffectiveContribution:if-false:if ( effectiveDesignationLines ) { changedFields . push ( \"designationLines\" ) ; }",
-      "operator": "if-false",
-      "original": "effectiveDesignationLines",
-      "replacement": "false",
-      "outcome": "not-judged",
-      "law": "contribution.effective.changed-fields-match",
-      "class": "owner-question",
-      "reason": "Disabling the guard omits the designationLines label. A history may supply lines without changing any scalar, and the fold has no staged lines to compare. The accepted before/after requirement does not prescribe this label. Scalar names and a true difference flag for any scalar change are checked even when lines are supplied.",
-      "reference": "#2982; openspec/specs/contribution-operations/spec.md § Contribution Corrections Preserve Money And Identity Truth: \"the original gift remains explainable through before/after summary\""
-    },
-    {
-      "key": "src/admin/contribution-shared/effective-values.ts#deriveEffectiveContribution:delete-call:changedFields . push ( \"designationLines\" ) ;",
-      "operator": "delete-call",
-      "original": "changedFields.push(\"designationLines\");",
-      "replacement": ";",
-      "outcome": "not-judged",
-      "law": "contribution.effective.changed-fields-match",
-      "class": "owner-question",
-      "reason": "Deleting the push omits the designationLines label. The fold cannot compare the supplied set to the staged lines. The accepted requirement does not decide whether a line-only correction must contribute this label; omitting a changed scalar still violates the summary law.",
-      "reference": "#2982; openspec/specs/contribution-operations/spec.md § Contribution Corrections Preserve Money And Identity Truth: \"the original gift remains explainable through before/after summary\""
-    },
-    {
       "key": "src/admin/contribution-shared/effective-values.ts#creationTime:if-false:if ( Number . isNaN ( wholeSecond ) ) { return { wholeSecond : - Infinity , fraction : 0 } ; }",
       "operator": "if-false",
       "original": "Number.isNaN(wholeSecond)",
@@ -99,6 +77,28 @@
       "class": "outside-limits",
       "reason": "Changing strict to inclusive ID comparison can differ only for identical IDs. A stored adjustment has its own UUID primary key. Two conflicting rows at the same ID and instant cannot be read for one gift.",
       "reference": "supabase/migrations/20260611100000_contribution_adjustments.sql; contribution.effective.read-order-independent limits (distinct record IDs)."
+    },
+    {
+      "key": "src/admin/contribution-shared/effective-values.ts#originalWorker:optional-chain:const originalWorker = ( original : DesignationAllocationInput | undefined , posted : LineBasedGiftLine | undefined , ) => original ?. missionary_id ?? ( original ?. fund_id && original . fund_id === posted ?. fund_id ? posted . missionary_id : null ) ;~3",
+      "operator": "optional-chain",
+      "original": "?.",
+      "replacement": ".",
+      "outcome": "not-distinguished",
+      "law": "contribution.effective.posted-projection-lines",
+      "class": "outside-limits",
+      "reason": "originalWorker is called with originalTarget only when single is defined or with an explicit posted line, so posted is always defined whenever original.fund_id is truthy; optional chaining on posted is an equivalent guard.",
+      "reference": "packages/api/src/admin/contribution-shared/effective-values.ts#originalWorker; contribution.effective.posted-projection-lines"
+    },
+    {
+      "key": "src/admin/contribution-shared/effective-values.ts#deriveEffectiveContribution:binary-swap:const originalTarget = designated . length === 1 && single ? originals . get ( single . line_number ) : undefined ;",
+      "operator": "binary-swap",
+      "original": "&&",
+      "replacement": "||",
+      "outcome": "not-distinguished",
+      "law": "contribution.effective.posted-projection-lines",
+      "class": "outside-limits",
+      "reason": "single is defined if and only if designated.length === 1, so swapping && to || is semantically equivalent for every input.",
+      "reference": "packages/api/src/admin/contribution-shared/effective-values.ts#deriveEffectiveContribution; contribution.effective.posted-projection-lines"
     }
   ]
 }
