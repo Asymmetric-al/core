@@ -2368,10 +2368,20 @@ describe.skipIf(!required && !configured)(
         );
         expect([400, 404]).toContain(publicProfileRes.status);
 
+        const publicRenderProfileRes = await fetch(
+          `${url}/storage/v1/render/image/public/profiles/${profileKey}`,
+        );
+        expect([400, 404]).toContain(publicRenderProfileRes.status);
+
         const publicEditorRes = await fetch(
           `${url}/storage/v1/object/public/document-uploads/${editorKey}`,
         );
         expect([400, 404]).toContain(publicEditorRes.status);
+
+        const publicRenderEditorRes = await fetch(
+          `${url}/storage/v1/render/image/public/document-uploads/${editorKey}`,
+        );
+        expect([400, 404]).toContain(publicRenderEditorRes.status);
 
         const publicEmailRes = await fetch(
           `${url}/storage/v1/object/public/email-assets/${emailKey}`,
@@ -2394,6 +2404,17 @@ describe.skipIf(!required && !configured)(
         expect(Buffer.from(await ownerProfileRes.arrayBuffer())).toEqual(
           Buffer.from(probeBytes),
         );
+
+        const sameTenantNonOwnerProfileRes = await fetch(
+          `${url}/storage/v1/object/authenticated/profiles/${profileKey}`,
+          {
+            headers: {
+              apikey: anonKey!,
+              Authorization: `Bearer ${staffA.accessToken}`,
+            },
+          },
+        );
+        expect([400, 403, 404]).toContain(sameTenantNonOwnerProfileRes.status);
 
         const foreignProfileRes = await fetch(
           `${url}/storage/v1/object/authenticated/profiles/${profileKey}`,
@@ -2419,6 +2440,17 @@ describe.skipIf(!required && !configured)(
         expect(Buffer.from(await ownerEditorRes.arrayBuffer())).toEqual(
           Buffer.from(probeBytes),
         );
+
+        const sameTenantNonOwnerEditorRes = await fetch(
+          `${url}/storage/v1/object/authenticated/document-uploads/${editorKey}`,
+          {
+            headers: {
+              apikey: anonKey!,
+              Authorization: `Bearer ${donorA.accessToken}`,
+            },
+          },
+        );
+        expect([400, 403, 404]).toContain(sameTenantNonOwnerEditorRes.status);
 
         const foreignEditorRes = await fetch(
           `${url}/storage/v1/object/authenticated/document-uploads/${editorKey}`,
@@ -2478,18 +2510,24 @@ describe.skipIf(!required && !configured)(
         );
         expect(custodyRes.status).toBe(200);
       } finally {
-        await realAdminClient!.storage
-          .from("profiles")
-          .remove([profileKey])
-          .catch(() => undefined);
-        await realAdminClient!.storage
-          .from("document-uploads")
-          .remove([editorKey])
-          .catch(() => undefined);
-        await realAdminClient!.storage
-          .from("email-assets")
-          .remove([emailKey])
-          .catch(() => undefined);
+        const cleanupErrors: string[] = [];
+        for (const [bucket, key] of [
+          ["profiles", profileKey],
+          ["document-uploads", editorKey],
+          ["email-assets", emailKey],
+        ] as const) {
+          const { error } = await realAdminClient!.storage
+            .from(bucket)
+            .remove([key]);
+          if (error) {
+            cleanupErrors.push(`${bucket}/${key}: ${error.message}`);
+          }
+        }
+        if (cleanupErrors.length > 0) {
+          throw new Error(
+            `Disposable Storage closure proof cleanup failed: ${cleanupErrors.join("; ")}`,
+          );
+        }
       }
     });
   },

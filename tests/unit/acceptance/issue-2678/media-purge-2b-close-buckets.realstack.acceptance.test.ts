@@ -362,6 +362,12 @@ describe.skipIf(!ADMIN_URL)(
           expect(combined).toContain(`${target}=1`);
           expect(outcome.hint).toContain("scripts/db/import-care-images.mjs");
           expect(outcome.hint).toContain("scripts/db/import-donor-avatars.mjs");
+          expect(outcome.hint).toContain("missionaries.cover_url");
+          expect(outcome.hint).toContain("posts.content");
+          expect(outcome.hint).toContain("post_comments.content");
+          expect(outcome.hint).toContain("GIF");
+          expect(outcome.hint).toContain("unowned");
+          expect(outcome.hint).toContain("render/image/public");
 
           const after = await bucketPublicMap();
           expect(after["profiles"]!.public).toBe(true);
@@ -433,6 +439,26 @@ describe.skipIf(!ADMIN_URL)(
         `CREATE POLICY "mp2b_bad_or_bypass" ON storage.objects FOR SELECT TO anon USING (bucket_id = 'email-assets' OR true)`,
         "mp2b_bad_or_bypass",
       ],
+      [
+        "anon SELECT policy with NOT negating another bucket",
+        `CREATE POLICY "mp2b_bad_not_bucket" ON storage.objects FOR SELECT TO anon USING (NOT (bucket_id = 'email-assets'))`,
+        "mp2b_bad_not_bucket",
+      ],
+      [
+        "anon SELECT policy comparing bucket_id to itself",
+        `CREATE POLICY "mp2b_bad_self_eq" ON storage.objects FOR SELECT TO anon USING (bucket_id = bucket_id)`,
+        "mp2b_bad_self_eq",
+      ],
+      [
+        "anon SELECT policy with bucket_id = ANY (ARRAY(SELECT id FROM storage.buckets))",
+        `CREATE POLICY "mp2b_bad_any_subquery" ON storage.objects FOR SELECT TO anon USING (bucket_id = ANY (ARRAY(SELECT id FROM storage.buckets)))`,
+        "mp2b_bad_any_subquery",
+      ],
+      [
+        "anon SELECT policy with CASE WHEN true THEN true ELSE bucket_id = 'email-assets' END",
+        `CREATE POLICY "mp2b_bad_case_when" ON storage.objects FOR SELECT TO anon USING (CASE WHEN true THEN true ELSE bucket_id = 'email-assets' END)`,
+        "mp2b_bad_case_when",
+      ],
     ] as const)(
       "fails closed with ERRCODE 55000 when unsafe storage.objects policy exists: %s",
       async (_label, createPolicySql, policyName) => {
@@ -453,6 +479,26 @@ describe.skipIf(!ADMIN_URL)(
         });
       },
     );
+
+    it("allows a strictly scoped anonymous SELECT policy on an unrelated non-target bucket (negative control)", async () => {
+      const migrationSql = readMigrationSql();
+      await withRollback(async () => {
+        await db.query(
+          `UPDATE storage.buckets SET public = true WHERE id IN ('profiles', 'document-uploads')`,
+        );
+        await db.query(
+          `CREATE POLICY "mp2b_ok_anon_email_assets" ON storage.objects FOR SELECT TO anon USING (bucket_id = 'email-assets')`,
+        );
+
+        const outcome = await runMigrationInSavepoint(migrationSql);
+        expect(outcome.code, outcome.message).toBeNull();
+
+        const after = await bucketPublicMap();
+        expect(after["profiles"]!.public).toBe(false);
+        expect(after["document-uploads"]!.public).toBe(false);
+        expect(after["email-assets"]!.public).toBe(true);
+      });
+    });
 
     it("is idempotent when re-run clean, passes its read-only completion check, and its commented Down SQL restores public = true inside a rolled-back transaction", async () => {
       const migrationSql = readMigrationSql();
