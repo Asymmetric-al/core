@@ -566,8 +566,14 @@ describe.skipIf(!ADMIN_URL)(
               })
             : `<p>Note</p><img alt="attached" src="${src}">`;
           await db.query(
+            `alter table public.${table} disable trigger sync_care_images`,
+          );
+          await db.query(
             `update public.${table} set ${column}=$1 where id=$2`,
             [body, parent],
+          );
+          await db.query(
+            `alter table public.${table} enable trigger sync_care_images`,
           );
           const object = randomUUID(),
             asset = randomUUID();
@@ -628,6 +634,166 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows,
           ).toEqual([{ live: true }]);
+        });
+      },
+    );
+
+    it.each(["care-thread", "care-note"] as const)(
+      "registers media_uses for %s with empty ?variant= and refuses unapproved or malformed image addresses on new writes",
+      async (purpose) => {
+        await tx(async () => {
+          const thread = purpose === "care-thread";
+          const [table, column, parent, command] = thread
+            ? [
+                "member_care_activities",
+                "description",
+                extra.actA1,
+                "create_care_thread_post",
+              ]
+            : [
+                "member_care_private_notes",
+                "content",
+                extra.noteA1,
+                "create_care_private_note",
+              ];
+          const author = { sub: "UFC", headers: scope("TA", id.mCare!) };
+          const peer = { sub: "UCARE2", headers: scope("TA", extra.mCare2) };
+          const started = await asPersist(
+            "authenticated",
+            author,
+            `select public.start_care_media_upload('${id.TA}','${purpose}',128,'image/png') as asset`,
+          );
+          expect(started.code, started.message).toBeNull();
+          const asset = started.rows[0]!.asset as string;
+          await db.query(
+            `update public.media_assets set status='ready', content_hash=repeat('c',64), master_key='test', mime_type='image/png',width=1,height=1,byte_size=128 where id=$1`,
+            [asset],
+          );
+
+          const legacyUrl = `https://storage.example.test/storage/v1/object/public/document-uploads/editor/${id.TA}/${id.UFC}/${randomUUID()}.png`;
+          const legacyDoc = JSON.stringify({
+            type: "doc",
+            content: [{ type: "image", attrs: { src: legacyUrl } }],
+          });
+          const legacyHtml = `<p>Legacy</p><img alt="legacy" src="${legacyUrl}"/>`;
+          const bogusVariantDoc = JSON.stringify({
+            type: "doc",
+            content: [
+              {
+                type: "image",
+                attrs: { src: `/api/media/${asset}?variant=bogus` },
+              },
+            ],
+          });
+
+          for (const badBody of [legacyDoc, legacyHtml, bogusVariantDoc]) {
+            expect(
+              (
+                await as(
+                  "authenticated",
+                  author,
+                  `select id from public.${command}('${extra.mA1}','${badBody}')`,
+                )
+              ).code,
+            ).toBe("22023");
+          }
+
+          const emptyVariantBody = thread
+            ? JSON.stringify({
+                type: "doc",
+                content: [
+                  {
+                    type: "image",
+                    attrs: { src: `/api/media/${asset}?variant=` },
+                  },
+                ],
+              })
+            : `<p>Empty variant</p><img alt="empty" src="/api/media/${asset}?variant="/>`;
+          const created = await asPersist(
+            "authenticated",
+            author,
+            `select id from public.${command}('${extra.mA1}','${emptyVariantBody}')`,
+          );
+          expect(created.code, created.message).toBeNull();
+          expect(
+            (
+              await db.query(
+                "select private.media_asset_has_live_use($1,$2) as live",
+                [id.TA, asset],
+              )
+            ).rows,
+          ).toEqual([{ live: true }]);
+          expect(
+            (
+              await as(
+                "authenticated",
+                peer,
+                `select public.resolve_signed_in_media_access('${asset}') as ok`,
+              )
+            ).rows,
+          ).toEqual([{ ok: thread }]);
+
+          await db.query(
+            `alter table public.${table} disable trigger sync_care_images`,
+          );
+          await db.query(
+            `update public.${table} set ${column}=$1 where id=$2`,
+            [thread ? legacyDoc : legacyHtml, parent],
+          );
+          await db.query(
+            `alter table public.${table} enable trigger sync_care_images`,
+          );
+
+          const textEditPreservingLegacy = thread
+            ? JSON.stringify({
+                type: "doc",
+                content: [
+                  { type: "paragraph" },
+                  { type: "image", attrs: { src: legacyUrl } },
+                ],
+              })
+            : `<p>Edited text</p><img alt="legacy" src="${legacyUrl}"/>`;
+          await expect(
+            db.query(`update public.${table} set ${column}=$1 where id=$2`, [
+              textEditPreservingLegacy,
+              parent,
+            ]),
+          ).resolves.toBeTruthy();
+
+          const addedNewUnapproved = thread
+            ? JSON.stringify({
+                type: "doc",
+                content: [
+                  {
+                    type: "image",
+                    attrs: { src: `${legacyUrl}?extra=1` },
+                  },
+                ],
+              })
+            : `<p>Added</p><img alt="bad" src="${legacyUrl}?extra=1"/>`;
+          await db.query("savepoint sp_bad_care_src");
+          await expect(
+            db.query(`update public.${table} set ${column}=$1 where id=$2`, [
+              addedNewUnapproved,
+              parent,
+            ]),
+          ).rejects.toMatchObject({ code: "22023" });
+          await db.query("rollback to savepoint sp_bad_care_src");
+
+          const replacedWithCustody = thread
+            ? JSON.stringify({
+                type: "doc",
+                content: [
+                  { type: "image", attrs: { src: `/api/media/${asset}` } },
+                ],
+              })
+            : `<p>Migrated</p><img alt="custody" src="/api/media/${asset}"/>`;
+          await expect(
+            db.query(`update public.${table} set ${column}=$1 where id=$2`, [
+              replacedWithCustody,
+              parent,
+            ]),
+          ).resolves.toBeTruthy();
         });
       },
     );
