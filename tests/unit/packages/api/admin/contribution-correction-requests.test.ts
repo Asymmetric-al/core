@@ -462,7 +462,7 @@ describe("createContributionCorrectionRequestInSupabase", () => {
       receipt_delivery_proposal: {},
     });
 
-    const freshState: StubState = {
+    const decidedState: StubState = {
       request: pendingRequest(),
       auditInserts: [],
       insertedRequests: [
@@ -482,7 +482,53 @@ describe("createContributionCorrectionRequestInSupabase", () => {
         },
       ],
     };
-    const supabaseFresh = createStub(freshState);
+    const supabaseDecided = createStub(decidedState);
+
+    const reusedDecided = await executeContributionAction({
+      tenantId: TENANT_ID,
+      actorProfileId: "requester-1",
+      actorPermissions: ["finance:manage_contributions"],
+      actorCapabilities: ["contributions.request_corrections"],
+      sourceSurface: "donor_crm_record",
+      contributionId: "donation-1",
+      actionType: "amount_correction",
+      reason: "Donor reported the wrong amount",
+      confirmationToken: "confirm",
+      expectedRevision: "rev-1",
+      payload: {
+        amount: 20_000,
+        receiptDelivery: { choice: "email" },
+      },
+      approvalPolicy: resolveCorrectionApprovalPolicy(null),
+      dependencies: {
+        applyCorrection: vi.fn(),
+        createCorrectionRequest: (request) =>
+          createContributionCorrectionRequestInSupabase({
+            supabaseAdmin: supabaseDecided,
+            request,
+          }),
+        appendAuditEvent: vi.fn().mockResolvedValue("audit-3"),
+        loadContributionDetail: vi.fn().mockResolvedValue({ id: "donation-1" }),
+      },
+    });
+
+    expect(reusedDecided.correctionRequestId).toBe("request-already-approved");
+    expect(decidedState.insertedRequests).toHaveLength(2);
+
+    const foreignOnlyState: StubState = {
+      request: pendingRequest(),
+      auditInserts: [],
+      insertedRequests: [
+        {
+          id: "request-foreign-legacy",
+          tenant_id: "tenant-2",
+          donation_id: "donation-1",
+          idempotency_key: legacyKey,
+          status: "pending",
+        },
+      ],
+    };
+    const supabaseForeignOnly = createStub(foreignOnlyState);
 
     const createdFresh = await executeContributionAction({
       tenantId: TENANT_ID,
@@ -504,22 +550,22 @@ describe("createContributionCorrectionRequestInSupabase", () => {
         applyCorrection: vi.fn(),
         createCorrectionRequest: (request) =>
           createContributionCorrectionRequestInSupabase({
-            supabaseAdmin: supabaseFresh,
+            supabaseAdmin: supabaseForeignOnly,
             request,
           }),
-        appendAuditEvent: vi.fn().mockResolvedValue("audit-3"),
+        appendAuditEvent: vi.fn().mockResolvedValue("audit-4"),
         loadContributionDetail: vi.fn().mockResolvedValue({ id: "donation-1" }),
       },
     });
 
-    expect(createdFresh.correctionRequestId).toBe("request-3");
-    expect(freshState.insertedRequests).toHaveLength(3);
-    expect(freshState.insertedRequests![2]).toMatchObject({
+    expect(createdFresh.correctionRequestId).toBe("request-2");
+    expect(foreignOnlyState.insertedRequests).toHaveLength(2);
+    expect(foreignOnlyState.insertedRequests![1]).toMatchObject({
       tenant_id: TENANT_ID,
       payload: { amount: 20_000 },
       receipt_delivery_proposal: {},
     });
-    expect(freshState.insertedRequests![2]?.payload).toEqual({
+    expect(foreignOnlyState.insertedRequests![1]?.payload).toEqual({
       amount: 20_000,
     });
   });

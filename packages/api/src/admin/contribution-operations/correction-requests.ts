@@ -106,7 +106,6 @@ export async function createContributionCorrectionRequestInSupabase(input: {
       .select("id")
       .eq("tenant_id", input.request.tenantId)
       .eq("donation_id", input.request.contributionId)
-      .eq("status", "pending")
       .eq("idempotency_key", input.request.legacyIdempotencyKey)
       .maybeSingle();
 

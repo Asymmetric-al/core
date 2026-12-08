@@ -162,27 +162,33 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(async () => {
       if (db && sides.length > 0) {
         const tenants = sides.map((s) => s.tenant);
-        await db.query("BEGIN");
         try {
-          await db.query("SET LOCAL session_replication_role = replica");
-          for (const table of [
-            "contribution_operation_audit_events",
-            "contribution_corrections",
-            "contribution_correction_requests",
-            "contribution_receipt_delivery_policies",
-          ]) {
-            await db.query(
-              `DELETE FROM public.${table} WHERE tenant_id = ANY($1::uuid[])`,
-              [tenants],
-            );
+          await db.query("BEGIN");
+          try {
+            await db.query("SET LOCAL session_replication_role = replica");
+            for (const table of [
+              "contribution_operation_audit_events",
+              "contribution_corrections",
+              "contribution_correction_requests",
+              "contribution_receipt_delivery_policies",
+            ]) {
+              await db.query(
+                `DELETE FROM public.${table} WHERE tenant_id = ANY($1::uuid[])`,
+                [tenants],
+              );
+            }
+            await db.query("COMMIT");
+          } catch (error) {
+            await db.query("ROLLBACK").catch(() => undefined);
+            throw error;
           }
-          await db.query("COMMIT");
-        } catch {
-          await db.query("ROLLBACK").catch(() => undefined);
+          await removeMailSides(db, sides);
+        } finally {
+          await db.end();
         }
-        await removeMailSides(db, sides);
+      } else {
+        await db?.end();
       }
-      await db?.end();
     }, 60_000);
 
     async function newLegacyGift(label: string) {

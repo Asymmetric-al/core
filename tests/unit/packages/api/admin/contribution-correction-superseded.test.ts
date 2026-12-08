@@ -78,6 +78,13 @@ describe("AL-2681 WP8b-3 P8a: sequential corrections never claim snapshots or ma
       idempotencyKey: "key-p8a-s2",
     });
 
+    const afterSecond = await loadContributionDetailFromSupabase({
+      supabaseAdmin: trackedClient,
+      tenantId: TENANT_ID,
+      contributionId: DONATION_ID,
+    });
+    expect(afterSecond.effective.amountCents).toBe(18_000);
+
     const replayFirst = await applyContributionCorrection({
       supabaseAdmin: trackedClient,
       tenantId: TENANT_ID,
@@ -108,6 +115,12 @@ describe("AL-2681 WP8b-3 P8a: sequential corrections never claim snapshots or ma
         confirmed: null,
       });
     }
+    const afterReplay = await loadContributionDetailFromSupabase({
+      supabaseAdmin: trackedClient,
+      tenantId: TENANT_ID,
+      contributionId: DONATION_ID,
+    });
+    expect(afterReplay.effective.amountCents).toBe(18_000);
     expect(replayFirst.idempotentReplay).toBe(true);
     expect(replayFirst.adjustmentId).toBe(first.adjustmentId);
     const rpcCalls = rpcSpy.mock.calls.map(([fn]) => fn);
