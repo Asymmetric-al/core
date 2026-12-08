@@ -626,3 +626,47 @@ it("reads legacy private-note HTML without changing literal angle brackets", () 
   expect(screen.getByText("Keep <person> and 2 < 3")).toBeTruthy();
   expect(screen.queryByText(/bad\(\)/)).toBeNull();
 });
+
+it("renders imported custody HTML images through RichTextViewer across care thread, care activities, and private notes", () => {
+  const custodyId = "33333333-3333-4333-8333-333333333333";
+  const threadHtml = `<p>Thread note</p><img alt="thread-photo" src="/api/media/${custodyId}"/>`;
+  const activityHtml = `<p>Visit photo</p><img alt="visit-photo" src="/api/media/${custodyId}?variant="/>`;
+  const privateHtml = `<p>Private photo</p><img alt="private-photo" src="/admin/api/media/${custodyId}?variant=w960"/>`;
+  render(
+    <PersonnelProfile
+      personnel={person}
+      activities={[
+        entry("thread-html", "thread", threadHtml),
+        entry("activity-html", "activity", activityHtml),
+      ]}
+      privateNotes={[
+        {
+          ...entry("private-html", "activity", privateHtml),
+          isPrivate: true,
+        },
+      ]}
+    />,
+  );
+  const overviewPanel = screen.getByRole("region", { name: "Recent activity" });
+  const overviewViewer = within(overviewPanel).getByTestId("rich-viewer");
+  expect(overviewViewer.textContent).toBe(activityHtml);
+  expect(overviewViewer.getAttribute("data-size")).toBe("sm");
+
+  fireEvent.click(screen.getByRole("tab", { name: "Care thread" }));
+  const threadPanel = screen.getByRole("region", { name: "Care thread" });
+  const threadViewer = within(threadPanel).getByTestId("rich-viewer");
+  expect(threadViewer.textContent).toBe(threadHtml);
+  expect(threadViewer.getAttribute("data-size")).toBe("sm");
+
+  fireEvent.click(screen.getByRole("tab", { name: "Activity" }));
+  const activityPanel = screen.getByRole("region", { name: "Activity" });
+  const activityViewer = within(activityPanel).getByTestId("rich-viewer");
+  expect(activityViewer.textContent).toBe(activityHtml);
+  expect(activityViewer.getAttribute("data-size")).toBe("sm");
+
+  fireEvent.click(screen.getByRole("tab", { name: "Private notes" }));
+  const privatePanel = screen.getByRole("region", { name: "Private notes" });
+  const privateViewer = within(privatePanel).getByTestId("rich-viewer");
+  expect(privateViewer.textContent).toBe(privateHtml);
+  expect(privateViewer.getAttribute("data-size")).toBe("sm");
+});

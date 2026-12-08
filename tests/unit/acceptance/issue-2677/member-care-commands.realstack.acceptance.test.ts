@@ -798,6 +798,210 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
+    it.each(["care-thread", "care-note"] as const)(
+      "rejects uppercase <IMG>, non-doc JSON HTML smuggling, and malformed JSON images while preserving first-attribute src on legacy updates (%s)",
+      async (purpose) => {
+        await tx(async () => {
+          const thread = purpose === "care-thread";
+          const [table, column, parent, command] = thread
+            ? [
+                "member_care_activities",
+                "description",
+                extra.actA1,
+                "create_care_thread_post",
+              ]
+            : [
+                "member_care_private_notes",
+                "content",
+                extra.noteA1,
+                "create_care_private_note",
+              ];
+          const author = { sub: "UFC", headers: scope("TA", id.mCare!) };
+          const started = await asPersist(
+            "authenticated",
+            author,
+            `select public.start_care_media_upload('${id.TA}','${purpose}',128,'image/png') as asset`,
+          );
+          expect(started.code, started.message).toBeNull();
+          const asset = started.rows[0]!.asset as string;
+          await db.query(
+            `update public.media_assets set status='ready', content_hash=repeat('e',64), master_key='test-followup', mime_type='image/png', width=1, height=1, byte_size=128 where id=$1`,
+            [asset],
+          );
+
+          const rejectedPayloads = [
+            `<p>Upper</p><IMG src="https://external.example/pixel"/>`,
+            `<p>Mixed</p><ImG SRC="https://external.example/pixel"/>`,
+            `<p>Dup</p><img src="/api/media/${asset}" SRC="https://external.example/pixel"/>`,
+            JSON.stringify({
+              type: "other",
+              html: `<img src='https://external.example/pixel'/>`,
+            }),
+            JSON.stringify({
+              html: `<img src="https://external.example/pixel"/>`,
+            }),
+            `{"type":"doc","broken":"<img src='https://external.example/pixel'/>"`,
+          ];
+          for (const payload of rejectedPayloads) {
+            const escaped = payload.replaceAll("'", "''");
+            const res = await as(
+              "authenticated",
+              author,
+              `select id from public.${command}('${extra.mA1}','${escaped}')`,
+            );
+            expect(res.code, `payload should be rejected: ${payload}`).toBe(
+              "22023",
+            );
+          }
+
+          const upperCustody = await asPersist(
+            "authenticated",
+            author,
+            `select id from public.${command}('${extra.mA1}','<p>Upper custody</p><IMG SRC="/api/media/${asset}"/>')`,
+          );
+          expect(upperCustody.code, upperCustody.message).toBeNull();
+          expect(
+            (
+              await db.query(
+                "select private.media_asset_has_live_use($1,$2) as live",
+                [id.TA, asset],
+              )
+            ).rows,
+          ).toEqual([{ live: true }]);
+
+          const nonDocPlain = await asPersist(
+            "authenticated",
+            author,
+            `select id from public.${command}('${extra.mA1}','{"type":"other","note":"no image"}')`,
+          );
+          expect(nonDocPlain.code, nonDocPlain.message).toBeNull();
+
+          const legacyFirstAttr = `https://storage.example.test/storage/v1/object/public/document-uploads/editor/${id.TA}/${id.UFC}/${randomUUID()}.png`;
+          const decoyDataSrc = `https://external.example/decoy-${randomUUID()}.png`;
+          await db.query(
+            `alter table public.${table} disable trigger sync_care_images`,
+          );
+          await db.query(
+            `update public.${table} set ${column}=$1 where id=$2`,
+            [
+              `<p>Legacy</p><img src="${legacyFirstAttr}"><img data-src="${decoyDataSrc}">`,
+              parent,
+            ],
+          );
+          await db.query(
+            `alter table public.${table} enable trigger sync_care_images`,
+          );
+
+          await expect(
+            db.query(`update public.${table} set ${column}=$1 where id=$2`, [
+              `<p>Edited</p><img src="${legacyFirstAttr}"/>`,
+              parent,
+            ]),
+          ).resolves.toBeTruthy();
+
+          await db.query("savepoint sp_decoy_data_src");
+          await expect(
+            db.query(`update public.${table} set ${column}=$1 where id=$2`, [
+              `<p>Smuggled</p><img src="${decoyDataSrc}"/>`,
+              parent,
+            ]),
+          ).rejects.toMatchObject({ code: "22023" });
+          await db.query("rollback to savepoint sp_decoy_data_src");
+        });
+      },
+    );
+
+    it("allows plain-text log_care_activity notes quoting literal <img while rejecting real HTML img tags and scopes disposable orphan retirement", () =>
+      tx(async () => {
+        const author = { sub: "UFC", headers: scope("TA", id.mCare!) };
+
+        const literalUnclosed = await asPersist(
+          "authenticated",
+          author,
+          `select id from public.log_care_activity('${extra.mA1}','check_in','Discussed broken <img tag in newsletter & email')`,
+        );
+        expect(literalUnclosed.code, literalUnclosed.message).toBeNull();
+
+        const literalEmptyTag = await asPersist(
+          "authenticated",
+          author,
+          `select id from public.log_care_activity('${extra.mA1}','check_in','Explained <img> tags & Outlook rendering')`,
+        );
+        expect(literalEmptyTag.code, literalEmptyTag.message).toBeNull();
+
+        await db.query("savepoint sp_promote_plain_to_thread");
+        await expect(
+          db.query(
+            `update public.member_care_activities set title='Care thread update' where id=$1`,
+            [literalEmptyTag.rows[0]!.id],
+          ),
+        ).rejects.toMatchObject({ code: "22023" });
+        await db.query("rollback to savepoint sp_promote_plain_to_thread");
+
+        for (const badActivity of [
+          `Pasted <IMG src="https://external.example/pixel"/>`,
+          `Pasted <img src="https://external.example/pixel">`,
+          `Pasted <img/src="https://external.example/pixel">`,
+          `Pasted <img srcset="https://external.example/pixel 1x">`,
+        ]) {
+          const escaped = badActivity.replaceAll("'", "''");
+          const rejected = await as(
+            "authenticated",
+            author,
+            `select id from public.log_care_activity('${extra.mA1}','check_in','${escaped}')`,
+          );
+          expect(rejected.code, badActivity).toBe("22023");
+        }
+
+        const threadUnclosed = await as(
+          "authenticated",
+          author,
+          `select id from public.create_care_thread_post('${extra.mA1}','Discussed broken <img tag in newsletter')`,
+        );
+        expect(threadUnclosed.code).toBe("22023");
+
+        const orphanA = randomUUID();
+        const orphanB = randomUUID();
+        await db.query(
+          `insert into public.media_assets(id,tenant_id,created_by,care_purpose,status,declared_byte_size,declared_mime_type,mime_type,content_hash,master_key,byte_size,width,height,updated_at)
+           values
+             ($1,$2,$3,'care-thread','ready',128,'image/png','image/png',repeat('1',64),'orphan-a',128,1,1,clock_timestamp()-interval '2 days'),
+             ($4,$5,$6,'care-thread','ready',128,'image/png','image/png',repeat('2',64),'orphan-b',128,1,1,clock_timestamp()-interval '3 days')`,
+          [orphanA, id.TA, id.UFC, orphanB, id.TB, id.UB],
+        );
+        const fence = (
+          await db.query(
+            "select public.open_media_purge_run(300)->>'fencing_token' as token",
+          )
+        ).rows[0].token as string;
+        await db.query(
+          "select public.fail_abandoned_media_uploads($1, 100, $2)",
+          [fence, id.TA],
+        );
+        const states = (
+          await db.query<{ id: string; status: string }>(
+            "select id, status from public.media_assets where id in ($1, $2)",
+            [orphanA, orphanB],
+          )
+        ).rows;
+        expect(Object.fromEntries(states.map((r) => [r.id, r.status]))).toEqual(
+          {
+            [orphanA]: "deleted",
+            [orphanB]: "ready",
+          },
+        );
+
+        await db.query("savepoint sp_non_disposable_scope");
+        await db.query(`update platform.environment set kind = 'shared'`);
+        await expect(
+          db.query("select public.fail_abandoned_media_uploads($1, 100, $2)", [
+            fence,
+            id.TA,
+          ]),
+        ).rejects.toMatchObject({ code: "42501" });
+        await db.query("rollback to savepoint sp_non_disposable_scope");
+      }));
+
     async function membershipOf(userId: string) {
       const r = await db.query(
         `select id, staff_role, is_tenant_admin from authz.memberships where user_id = $1 and tenant_id = $2 and is_active and revoked_at is null`,

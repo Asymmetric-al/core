@@ -12,22 +12,28 @@ afterEach(() => {
 
 describe("rich-text-editor/rich-text-viewer", () => {
   it.each(["json", "html"])(
-    "adds the admin prefix to a care image in %s",
+    "adds the admin prefix to a care image in %s including empty variant queries",
     (kind) => {
       vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
       try {
         const src = "/api/media/33333333-3333-4333-8333-333333333333";
-        const value =
-          kind === "json"
-            ? JSON.stringify({
-                type: "doc",
-                content: [{ type: "image", attrs: { src, alt: "care" } }],
-              })
-            : `<p><img src="${src}" alt="care"/></p>`;
-        render(<RichTextViewer value={value} />);
-        expect(
-          screen.getByRole("img", { name: "care" }).getAttribute("src"),
-        ).toBe("/admin" + src);
+        for (const saved of [src, `${src}?variant=`]) {
+          const value =
+            kind === "json"
+              ? JSON.stringify({
+                  type: "doc",
+                  content: [
+                    { type: "image", attrs: { src: saved, alt: "care" } },
+                  ],
+                })
+              : `<p><img src="${saved}" alt="care"/></p>`;
+          const { unmount } = render(<RichTextViewer value={value} />);
+          expect(
+            screen.getByRole("img", { name: "care" }).getAttribute("src"),
+            saved,
+          ).toBe("/admin" + src);
+          unmount();
+        }
       } finally {
         vi.unstubAllEnvs();
       }
