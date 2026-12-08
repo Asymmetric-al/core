@@ -1,7 +1,7 @@
 import { withAppBasePath } from "./app-base-path";
 
 const CUSTODY_IMAGE =
-  /^(?:\/(?:admin|missionary))?\/api\/media\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\?variant=(w320|w960|w1600))?$/i;
+  /^(?:\/(?:admin|missionary))?\/api\/media\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\?variant=(w320|w960|w1600)?)?$/i;
 
 export function custodyImagePath(src: unknown): string | null {
   if (typeof src !== "string") return null;

@@ -305,11 +305,14 @@ describe("import-care-images approved admin origin guard (T11)", () => {
       "https://admin.asymmetric.al",
       { storage: new URL("http://127.0.0.1:54321") },
     ],
-  ])("rejects %s before any download or upload", (_label, adminUrl, options) => {
-    expect(() => assertApprovedAdminBaseUrl(adminUrl, options)).toThrow(
-      "Unapproved admin base URL",
-    );
-  });
+  ])(
+    "rejects %s before any download or upload",
+    (_label, adminUrl, options) => {
+      expect(() => assertApprovedAdminBaseUrl(adminUrl, options)).toThrow(
+        "Unapproved admin base URL",
+      );
+    },
+  );
 });
 
 describe("import-care-images parent pre-validation (T12)", () => {

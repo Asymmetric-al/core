@@ -1,5 +1,6 @@
 "use client";
 
+import { custodyImageSource } from "@asym/database/media-address";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import {
   Alert,
@@ -177,8 +178,40 @@ function ProfileCard({
 type CareContentNode = {
   text?: string;
   type?: string;
+  attrs?: { src?: unknown };
   content?: CareContentNode[];
 };
+
+const HTML_IMG_SRC_PATTERN =
+  /<img(?:[\s/]+(?:[^\s>='"/]+(?:\s*=\s*(?:(?:"[^"]*"|'[^']*')\s*|[^\s>"']+\s+)|\s+))*)src\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+
+function hasCustodyImageHtml(value: string): boolean {
+  if (!value || isRichText(value)) return false;
+  for (const match of value.matchAll(HTML_IMG_SRC_PATTERN)) {
+    const src = match[1] ?? match[2];
+    if (src && custodyImageSource(src) !== null) return true;
+  }
+  return false;
+}
+
+function hasCustodyImageNode(node: CareContentNode): boolean {
+  if (node.type === "image" && custodyImageSource(node.attrs?.src) !== null) {
+    return true;
+  }
+  return (node.content ?? []).some(hasCustodyImageNode);
+}
+
+function hasCustodyImage(value: string): boolean {
+  if (!value) return false;
+  if (isRichText(value)) {
+    try {
+      return hasCustodyImageNode(JSON.parse(value) as CareContentNode);
+    } catch {
+      return false;
+    }
+  }
+  return hasCustodyImageHtml(value);
+}
 
 function plainText(value: string) {
   if (!isRichText(value)) {
@@ -288,7 +321,8 @@ function ActivityTimeline({
                   {activity.authorName} · {entryDate(activity.date)}
                 </p>
               </div>
-              {rich && isRichText(activity.content) ? (
+              {(rich && isRichText(activity.content)) ||
+              hasCustodyImage(activity.content) ? (
                 <RichTextViewer value={activity.content} size="sm" />
               ) : (
                 <p className="whitespace-pre-line text-sm text-muted-foreground">
@@ -892,7 +926,8 @@ function PrivateNotesTab({
                     {note.authorName} · {entryDate(note.date)}
                   </p>
                   <div className="text-sm">
-                    {isRichText(note.content) ? (
+                    {isRichText(note.content) ||
+                    hasCustodyImageHtml(note.content) ? (
                       <RichTextViewer value={note.content} size="sm" />
                     ) : (
                       <p className="whitespace-pre-line">
