@@ -86,11 +86,23 @@ CREATE FUNCTION tenant_guard.read_member_invitation_dispatch(
 ) RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
 DECLARE
   work jsonb;
+  tenant_status text;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
+  tenant_status := private.share_lock_tenant(p_tenant_id);
   SELECT pg_catalog.jsonb_build_object(
     'status', r.status, 'dispatch_attempts', r.dispatch_attempts,
-    'last_error_code', r.last_error_code, 'inviter_user_id', i.invited_by
+    'last_error_code', r.last_error_code, 'inviter_user_id', i.invited_by,
+    'host_remapped', coalesce(
+      tenant_status = 'active'
+      AND i.status = 'issued'
+      AND i.invited_by IS NOT NULL
+      AND i.expires_at > pg_catalog.clock_timestamp()
+      AND i.minted_at IS NULL
+      AND i.recipient_digest = pg_catalog.sha256(pg_catalog.convert_to(i.email_normalized, 'UTF8'))
+      AND i.issuance_host IS DISTINCT FROM private.protected_link_host(p_tenant_id, 0, i.role::text),
+      false
+    )
   ) INTO work
     FROM public.workflow_dispatch_requests AS r
     JOIN public.membership_invitations AS i

@@ -291,10 +291,14 @@ const dispatchState = z.object({
   dispatch_attempts: z.number().int().nonnegative(),
   last_error_code: z.string().nullable(),
   inviter_user_id: z.guid().nullable(),
+  host_remapped: z.boolean(),
 });
 
-export async function readInvitationDispatch(ref: InvitationDispatchRef) {
-  const { data, error } = await mailClient(adminClient()).rpc(
+async function readDispatchState(
+  client: AdminClient,
+  ref: InvitationDispatchRef,
+) {
+  const { data, error } = await mailClient(client).rpc(
     "read_member_invitation_dispatch",
     {
       p_dispatch_id: ref.id,
@@ -314,7 +318,12 @@ export async function readInvitationDispatch(ref: InvitationDispatchRef) {
     attempt: work.dispatch_attempts,
     stopped: work.last_error_code?.startsWith("invitation_") ?? false,
     inviterUserId: work.inviter_user_id,
+    hostRemapped: work.host_remapped,
   };
+}
+
+export async function readInvitationDispatch(ref: InvitationDispatchRef) {
+  return readDispatchState(adminClient(), ref);
 }
 
 type InvitationFailure =
@@ -348,7 +357,10 @@ export async function mintDispatchedInvitation(
     p_dispatch_id: ref.id,
     p_attempt: attempt,
   });
-  if (minted.error?.code === "42501") return null;
+  if (minted.error?.code === "42501") {
+    const work = await readDispatchState(client, ref);
+    return work?.hostRemapped ? { outcome: "host_remapped" as const } : null;
+  }
   if (minted.error) throw new AuthMailStoreUnavailableError();
   const parsed = mintResult.safeParse(minted.data);
   if (
