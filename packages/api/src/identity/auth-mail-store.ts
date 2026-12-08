@@ -198,7 +198,15 @@ export async function deliverAuthMail(
   try {
     source = await refusalOf(client, request, anchor);
   } catch (error) {
-    if (!anchor || !("selector" in anchor)) throw error;
+    if (
+      !anchor ||
+      !("selector" in anchor) ||
+      (typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        error.code === "42501")
+    )
+      throw error;
     return { ...unaddressableMail(), errorCode: "mail_source_unavailable" };
   }
   return deliverMail(
