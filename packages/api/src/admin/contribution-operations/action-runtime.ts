@@ -736,7 +736,8 @@ export async function createPendingCorrectionRequest<TContribution>(
 ): Promise<ContributionActionResult<TContribution>> {
   assertCanRequestCorrection(input);
 
-  const payload = commandPayload(input);
+  const rawPayload = commandPayload(input);
+  const { receiptDelivery: ignoredReceiptDelivery, ...payload } = rawPayload;
   const requestInput: ExecuteContributionActionInput<TContribution> = {
     ...input,
     command: withCommandPayload(input.command, payload),
@@ -745,11 +746,24 @@ export async function createPendingCorrectionRequest<TContribution>(
     input.dependencies,
     "createCorrectionRequest",
   );
-  const { legacyIdempotencyKey, ...requestExtra } = extra;
+  const { legacyIdempotencyKey: explicitLegacyKey, ...requestExtra } = extra;
   const idempotencyKey = correctionRequestIdempotencyKey(
     requestInput,
     requestExtra,
   );
+  const legacyIdempotencyKey =
+    explicitLegacyKey !== undefined
+      ? explicitLegacyKey
+      : !normalizedToken(input.idempotencyKey) &&
+          ignoredReceiptDelivery !== undefined
+        ? correctionRequestIdempotencyKey(
+            {
+              ...input,
+              command: withCommandPayload(input.command, rawPayload),
+            },
+            { receiptDeliveryProposal: null },
+          )
+        : null;
   const correctionRequestId = await createCorrectionRequest({
     tenantId: input.tenantId,
     contributionId: input.contributionId,

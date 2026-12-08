@@ -419,8 +419,7 @@ export function ContributionDetailOverlay({
         (row.effectiveValues.amountCents !== undefined ||
           row.effectiveValues.fundId !== undefined ||
           row.effectiveValues.missionaryId !== undefined ||
-          row.effectiveValues.designationLines !== undefined ||
-          row.effectiveValues.paymentStatus !== undefined),
+          row.effectiveValues.designationLines !== undefined),
     ),
   );
   const pendingAction = resolveOverlayPendingAction({
