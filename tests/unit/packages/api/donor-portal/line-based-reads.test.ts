@@ -394,6 +394,34 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
     expect(built.summary.statementYears).toEqual([2024]);
   });
 
+  it("includes a year whose only gift is a fully refunded non-donation posted gift in statementYears", () => {
+    const built = buildDonorPortalSnapshot({
+      profile,
+      donor,
+      donations: [],
+      pledges: [],
+      feedPreferences: null,
+      postedGiftLines: [
+        {
+          tenant_id: donor.tenant_id,
+          donor_id: donor.id,
+          donation_id: null,
+          posted_gift_id: "offline-fully-refunded",
+          legal_entity_id: "entity-1",
+          fund_id: "f1",
+          missionary_id: null,
+          gift_date: "2023-06-15",
+          currency: "usd",
+          effective_amount_cents: 0,
+          recorded_outside_asym: false,
+          is_anonymous: false,
+          posted_at: "2023-06-15T00:00:00Z",
+        },
+      ],
+    });
+    expect(built.summary.statementYears).toEqual([2023]);
+  });
+
   it("shows the financial reversal separately from refunds and subtracts both exactly once", () => {
     const built = buildDonorPortalSnapshot({
       donor,

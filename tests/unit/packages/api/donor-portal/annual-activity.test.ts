@@ -168,4 +168,24 @@ describe("annual giving activity download", () => {
     if (kind !== "no linked donor") expect(h.rpc).not.toHaveBeenCalled();
     expect(h.send).not.toHaveBeenCalled();
   });
+
+  it("answers 401 with x-asym-scope-refused when a signed-in caller has a stale or revoked document scope", async () => {
+    h.auth.mockResolvedValue({
+      userId: "login",
+      profileId: "profile",
+      tenantId: null,
+      isAuthenticated: false,
+      role: null,
+      memberships: [],
+      assignment: null,
+      scopeRefused: true,
+      assignmentDenial: "revoked",
+    });
+    const res = await download();
+    expect(res.status).toBe(401);
+    expect(res.headers.get("x-asym-scope-refused")).toBe("revoked");
+    expect(res.headers.has("content-disposition")).toBe(false);
+    expect(h.rpc).not.toHaveBeenCalled();
+    expect(h.send).not.toHaveBeenCalled();
+  });
 });

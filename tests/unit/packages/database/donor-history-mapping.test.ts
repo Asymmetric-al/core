@@ -77,4 +77,22 @@ describe("donor history rows", () => {
       status: "Refunded",
     });
   });
+
+  it("surfaces donorName even when the signed-in donor has zero gifts", async () => {
+    const mod =
+      (await import("../../../../packages/database/collections/donor-history")) as Record<
+        string,
+        unknown
+      >;
+    expect(typeof mod.getDonorHistoryDonorName).toBe("function");
+    const getDonorHistoryDonorName = mod.getDonorHistoryDonorName as () =>
+      string | null;
+    expect(
+      toDonorHistoryTransactions({
+        profile: { displayName: "Avery Donor" },
+        donations: [],
+      }),
+    ).toEqual([]);
+    expect(getDonorHistoryDonorName()).toBe("Avery Donor");
+  });
 });

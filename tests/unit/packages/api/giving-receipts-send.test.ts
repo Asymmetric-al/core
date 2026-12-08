@@ -544,4 +544,67 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
     expect(sent.status).toBe("sent");
     expect(sendEmailMock).toHaveBeenCalledOnce();
   });
+
+  it("builds new ordinary receipts from posted gift_receipt_facts rather than live donor or gift fields", async () => {
+    loadStagedGiftByIdMock.mockResolvedValueOnce({
+      ...gift,
+      amount: 2500,
+      currency: "usd",
+      intakeFormat: "line_based",
+      status: "posted",
+    });
+    const admin = buildAdmin({
+      donor: { ...cleanDonor, name: "Live Edited Donor Name" },
+    });
+    const baseFrom = admin.client.from as ReturnType<typeof vi.fn>;
+    (admin.client as { from: unknown }).from = vi.fn((table: string) => {
+      if (table === "gift_receipt_facts") {
+        let checkingSuccessor = false;
+        const chain: Record<string, unknown> = {};
+        chain.select = vi.fn(() => chain);
+        chain.eq = vi.fn(() => chain);
+        chain.in = vi.fn(() => {
+          checkingSuccessor = true;
+          return chain;
+        });
+        chain.order = vi.fn(() => chain);
+        chain.limit = vi.fn(() => chain);
+        chain.maybeSingle = vi.fn(async () => ({
+          data: checkingSuccessor
+            ? null
+            : {
+                id: "facts",
+                donor_id: gift.donorId,
+                receipt_number: 77,
+                facts_version: 2,
+                fact_reason: "initial",
+                donor_legal_name: "Ada Posted Legal Name",
+                currency: "usd",
+                gift_date: "2026-05-01",
+                total_amount_cents: 4200,
+                lines_snapshot: [{ line_number: 1 }],
+              },
+          error: null,
+        }));
+        return chain;
+      }
+      return baseFrom(table);
+    });
+    const sent = await sendStagedGiftReceipt({
+      supabaseAdmin: admin.client,
+      tenantId: gift.tenantId,
+      stagedGiftId: gift.id,
+    });
+    expect(sent.status).toBe("sent");
+    const sentOptions = sendEmailMock.mock.calls[0]?.[1] as {
+      subject: string;
+      text: string;
+      html: string;
+    };
+    expect(sentOptions.subject).toBe("Your donation receipt for $42.00");
+    expect(sentOptions.text).toContain("Ada Posted Legal Name");
+    expect(sentOptions.text).not.toContain("Live Edited Donor Name");
+    expect(sentOptions.text).toContain("Receipt #77");
+    expect(sentOptions.html).toContain("Ada Posted Legal Name");
+  });
 });

@@ -74,16 +74,8 @@ describe("AL-2681 P4b the giving history's receipt cell", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("(rule 3) a gift with no stored file keeps today's cell: the old receipt, or none", () => {
+  it("(rule 3) a gift with no stored file shows No receipt with no legacy fallback button", () => {
     render(<ReceiptLink tx={gift({})} />);
-    fireEvent.click(screen.getByRole("button", { name: /Download receipt/ }));
-    expect(ownApiDownloadMock).toHaveBeenCalledWith(
-      "/api/donor/receipts/gift-1",
-      {},
-    );
-    cleanup();
-
-    render(<ReceiptLink tx={gift({ receiptUrl: null })} />);
     expect(screen.getByText("No receipt")).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
   });

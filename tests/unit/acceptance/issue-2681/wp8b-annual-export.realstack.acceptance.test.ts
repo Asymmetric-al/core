@@ -571,4 +571,25 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         source: "legacy",
       });
     }));
+
+  it("trims whitespace on donor name and falls through on blank profile email", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const owner = await viewer(A);
+      await db.query(
+        "UPDATE public.donors SET name = '   ', email = '  fallback@example.test  ' WHERE id = $1",
+        [owner.donor],
+      );
+      await db.query(
+        "UPDATE public.profiles SET display_name = '  Profile Display  ', email = '   ' WHERE user_id = $1",
+        [owner.user],
+      );
+      const annual = await asCaller(db, owner, sql, [2024]);
+      expect(annual.ok, annual.message).toBe(true);
+      expect(annual.rows).toHaveLength(1);
+      expect(annual.rows[0]).toMatchObject({
+        donor_name: "Profile Display",
+        donor_email: "fallback@example.test",
+      });
+    }));
 });
