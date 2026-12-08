@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { resolveCorrectionApprovalPolicy } from "../../../../../packages/api/src/admin/contribution-operations/approval-policy";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
-import { resolveTenantReceiptDeliveryPolicy } from "../../../../../packages/api/src/admin/contribution-operations/receipt-delivery";
 import {
   actionRequestSchema,
   assertContributionRouteActionSupported,
@@ -13,14 +12,12 @@ import {
   isContributionRouteActionSupported,
 } from "../../../../../packages/api/src/admin/contribution-operations/route";
 import {
-  buildContributionReceiptDeliveryView,
   projectContributionDetailForViewer,
   projectCorrectionRequestsForViewer,
 } from "../../../../../packages/api/src/admin/contribution-operations/viewer-projection";
 import { GET as crmExportGET } from "../../../../../packages/api/src/admin/crm/reports/export";
 import { GET as donorReceiptGET } from "../../../../../packages/api/src/donor-portal/receipts";
 import { GET as donorStatementGET } from "../../../../../packages/api/src/donor-portal/statements";
-import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 import { policies } from "../projection/fixtures";
 
@@ -253,93 +250,6 @@ describe("admin/contribution-operations GET payload projections", () => {
       },
     );
     expect(requesterView[0].viewerCanDecide).toBe(false);
-  });
-
-  it("builds the receiptDelivery block from tenant policy and donor context", () => {
-    const receiptDelivery = buildContributionReceiptDeliveryView({
-      policy: resolveTenantReceiptDeliveryPolicy(null),
-      donor: { email: null, doNotEmail: false, doNotContact: false },
-      viewerCapabilities: ["contributions.manage_receipts"],
-    });
-
-    expect(receiptDelivery).toMatchObject({
-      defaultChoice: "pdf",
-      deferReasonRequired: true,
-      requireDeliveryAction: false,
-      donor: { email: null, doNotEmail: false, doNotContact: false },
-    });
-    expect(receiptDelivery.options.map((option) => option.choice)).toEqual([
-      "email",
-      "pdf",
-      "defer",
-    ]);
-    expect(
-      receiptDelivery.options.find((option) => option.choice === "email"),
-    ).toMatchObject({ available: false });
-  });
-
-  it.each(["pending", "failed"])(
-    "while the first receipt reads %s, the receiptDelivery block asks for email or PDF and refuses deferring",
-    (receiptStatus) => {
-      const receiptDelivery = buildContributionReceiptDeliveryView({
-        policy: resolveTenantReceiptDeliveryPolicy(null),
-        donor: {
-          email: "donor@example.com",
-          doNotEmail: false,
-          doNotContact: false,
-        },
-        viewerCapabilities: ["contributions.manage_receipts"],
-        receiptStatus,
-      });
-
-      expect(receiptDelivery.requireDeliveryAction).toBe(true);
-      expect(
-        receiptDelivery.options.find((option) => option.choice === "defer"),
-      ).toMatchObject({
-        available: false,
-        blockedReason: expect.stringMatching(
-          /no receipt has gone to the donor/i,
-        ),
-      });
-      expect(
-        receiptDelivery.options
-          .filter((option) => option.available)
-          .map((option) => option.choice),
-      ).toEqual(["email", "pdf"]);
-    },
-  );
-
-  it("lists the receipt corrections a viewer with no delivery option can only request, whose approver chooses; none for a viewer with an option (AL-2681)", () => {
-    const view = (viewerCapabilities: string[]) =>
-      buildContributionReceiptDeliveryView({
-        policy: resolveTenantReceiptDeliveryPolicy(null),
-        donor: {
-          email: "donor@example.com",
-          doNotEmail: false,
-          doNotContact: false,
-        },
-        viewerCapabilities,
-        receiptStatus: "pending",
-        approvalPolicy: resolveCorrectionApprovalPolicy({
-          suppressed_gates: ["fund_correction"],
-        }),
-      });
-
-    const requester = view([
-      "contributions.view_detail",
-      "contributions.request_corrections",
-    ]);
-    expect(requester.options.some((option) => option.available)).toBe(false);
-    expect(requester).toMatchObject({
-      requireDeliveryAction: true,
-      approverChoosesFor: ["amount_correction"],
-    });
-    expect(
-      view([
-        "contributions.request_corrections",
-        "contributions.manage_receipts",
-      ]).approverChoosesFor,
-    ).toEqual([]);
   });
 
   it("keeps the concurrency revision stable when display-only receipt fields change", () => {

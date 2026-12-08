@@ -490,7 +490,6 @@ describe("decideContributionCorrectionRequest", () => {
       requestId: REQUEST_ID,
       decision: "approve",
       reason: "Finance reviewed the receipt plan",
-      receiptDelivery: { choice: "pdf" },
       deciderProfileId: "approver-1",
       deciderCapabilities: [
         "contributions.approve_corrections",

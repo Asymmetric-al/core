@@ -14,27 +14,13 @@ import {
   requiresCorrectionApproval,
   sendCorrectionNotification,
 } from "../action-runtime";
+import { withCommandPayload } from "../command";
 import { directContributionCapabilityForAction } from "../permissions";
 
 import type {
   ContributionActionResult,
   ExecuteContributionActionInput,
 } from "../types";
-
-function receiptDeliveryProposalFromPayload(
-  payload: Record<string, unknown>,
-): Record<string, unknown> | null {
-  const receiptDelivery = payload.receiptDelivery;
-  if (
-    receiptDelivery === null ||
-    typeof receiptDelivery !== "object" ||
-    Array.isArray(receiptDelivery)
-  ) {
-    return null;
-  }
-
-  return receiptDelivery as Record<string, unknown>;
-}
 
 export async function executeCorrection<TContribution>(
   input: ExecuteContributionActionInput<TContribution>,
@@ -46,9 +32,17 @@ export async function executeCorrection<TContribution>(
 
   const payload = commandPayload(input);
   if (requiresCorrectionApproval(input)) {
-    return createPendingCorrectionRequest(input, {
-      receiptDeliveryProposal: receiptDeliveryProposalFromPayload(payload),
-    });
+    const { receiptDelivery: _ignoredReceiptDelivery, ...sanitizedPayload } =
+      payload;
+    return createPendingCorrectionRequest(
+      {
+        ...input,
+        command: withCommandPayload(input.command, sanitizedPayload),
+      },
+      {
+        receiptDeliveryProposal: null,
+      },
+    );
   }
 
   assertCanExecuteDirectly(

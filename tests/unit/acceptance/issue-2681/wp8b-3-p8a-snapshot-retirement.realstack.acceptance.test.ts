@@ -371,7 +371,6 @@ describe.skipIf(!ADMIN_URL)(
             "contributions.approve_corrections",
             "contributions.manage_receipts",
           ],
-          receiptDelivery: { choice: "pdf" },
           dependencies: deps,
         });
         expect(approved.request.status).toBe("approved");
@@ -397,7 +396,6 @@ describe.skipIf(!ADMIN_URL)(
             "contributions.approve_corrections",
             "contributions.manage_receipts",
           ],
-          receiptDelivery: { choice: "email" },
           dependencies: deps,
         });
         expect(replayed.idempotentReplay).toBe(true);
