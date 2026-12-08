@@ -400,10 +400,10 @@ describe.skipIf(!ADMIN_URL)(
         };
         expect(
           await read(i.tenantA, first.dispatch_id!, first.invitation_id!),
-        ).toMatchObject({ inviter_user_id: i.adminA });
+        ).toMatchObject({ inviter_user_id: i.adminA, host_remapped: false });
         expect(
           await read(i.tenantA, second.dispatch_id!, second.invitation_id!),
-        ).toMatchObject({ inviter_user_id: i.adminA2 });
+        ).toMatchObject({ inviter_user_id: i.adminA2, host_remapped: false });
         expect(
           await read(i.tenantB, first.dispatch_id!, first.invitation_id!),
         ).toBeNull();
@@ -427,6 +427,68 @@ describe.skipIf(!ADMIN_URL)(
             ).code,
           ).toBe("42501");
         }
+      }));
+
+    it("distinguishes a live unminted Core host remap from revoked, expired, suspended, or already-minted invitations", () =>
+      tx(async (i) => {
+        await sender(i);
+        const queued = await opened(i, randomUUID());
+        const readSql = "select public.read_member_invitation_dispatch($1,$2,$3) r";
+        const read = async () => {
+          const res = await worker(readSql, [
+            i.tenantA,
+            queued.dispatch_id,
+            queued.invitation_id,
+          ]);
+          expect(res.code, res.message ?? "").toBeNull();
+          return res.rows[0]!.r as Record<string, unknown>;
+        };
+        const claim = await worker(
+          "select public.claim_workflow_dispatch_request($1,300) r",
+          [queued.dispatch_id],
+        );
+        expect(claim.rows[0]?.r).toMatchObject({ claimed: true, attempt: 1 });
+        expect(await read()).toMatchObject({ host_remapped: false });
+
+        await db.query("savepoint unminted_remapped");
+        expect(
+          (
+            await db.query(
+              "update private.core_surface_hosts set host='remapped.example' where surface='staff'",
+            )
+          ).rowCount,
+        ).toBe(1);
+        expect((await worker(mintSql, [queued.dispatch_id, 1])).code).toBe(
+          "42501",
+        );
+        expect(await read()).toMatchObject({ host_remapped: true });
+        for (const mutation of [
+          "update public.membership_invitations set status='revoked', revoked_at=now() where id=$1",
+          "update public.membership_invitations set created_at=now()-interval '2 days', expires_at=now()-interval '1 day' where id=$1",
+          "update public.tenants set status='suspended' where id=(select tenant_id from public.membership_invitations where id=$1)",
+        ]) {
+          await db.query("savepoint inactive_under_remap");
+          expect(
+            (await db.query(mutation, [queued.invitation_id])).rowCount,
+          ).toBe(1);
+          expect(await read()).toMatchObject({ host_remapped: false });
+          await db.query("rollback to savepoint inactive_under_remap");
+        }
+        await db.query("rollback to savepoint unminted_remapped");
+
+        const minted = await worker(mintSql, [queued.dispatch_id, 1]);
+        expect(minted.code, minted.message ?? "").toBeNull();
+        expect(
+          (
+            await db.query(
+              "update private.core_surface_hosts set host='remapped-after-mint.example' where surface='staff'",
+            )
+          ).rowCount,
+        ).toBe(1);
+        expect((await worker(mintSql, [queued.dispatch_id, 1])).code).toBe(
+          "42501",
+        );
+        expect(await read()).toMatchObject({ host_remapped: false });
       }));
 
     it("lists only bounded delivery outcomes from the matching tenant, invitation and dispatch", () =>

@@ -122,13 +122,30 @@ describe("member invitation dispatch", () => {
       );
     },
   );
-  it("does not send when the fenced mint refuses an invitation after preparation", async () => {
+  it("does not send or record failure when the fenced mint refuses an inactive invitation after preparation", async () => {
     h.mint.mockResolvedValue(null);
     expect(await processMemberInvitation(event, eventId)).toBe("inactive");
     expect(h.mint).toHaveBeenCalledWith(
       expect.objectContaining({ id: event.dispatchRequestId }),
       1,
     );
+    expect(h.record).not.toHaveBeenCalled();
+    expect(h.mail).not.toHaveBeenCalled();
+  });
+  it("records reissue_required when a live unminted invitation is refused after a Core host remap", async () => {
+    h.mint.mockResolvedValue({ outcome: "host_remapped" });
+    expect(await processMemberInvitation(event, eventId)).toBe(
+      "reissue_required",
+    );
+    expect(h.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: event.dispatchRequestId,
+        tenantId: event.tenantId,
+        invitationId: event.subject.id,
+      }),
+      "invitation_reissue_required",
+    );
+    expect(h.status).toHaveBeenCalledTimes(1);
     expect(h.mail).not.toHaveBeenCalled();
   });
   it("records a lost credential on a replay without a submission and never sends", async () => {
