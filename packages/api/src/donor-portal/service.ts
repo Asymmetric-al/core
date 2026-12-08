@@ -591,18 +591,29 @@ export async function getOwnedDonation(input: {
   donationId: string;
   donorId: string;
   tenantId: string;
-}): Promise<DonorPortalDonationRow> {
+}) {
   const donation = assertResult(
     (await input.supabaseAdmin
       .from("donations")
-      .select(DONATION_SELECT)
+      .select(
+        `${DONATION_SELECT}, posted_receipts:posted_gifts!posted_gifts_donation_fk(id, gift_receipt_facts!inner(id))`,
+      )
+      .limit(1, { referencedTable: "posted_receipts.gift_receipt_facts" })
       .eq("id", input.donationId)
       .eq("tenant_id", input.tenantId)
       .eq("donor_id", input.donorId)
       .eq("intake_format", "legacy_header")
-      .single()) as SupabaseResult<DonorPortalDonationRow>,
+      .single()) as SupabaseResult<
+      DonorPortalDonationRow & {
+        posted_receipts?: { id: string } | { id: string }[];
+      }
+    >,
     "Donation not found",
   );
 
-  return normalizeGiftTargets(donation);
+  return {
+    ...normalizeGiftTargets(donation),
+    postedReceiptGiftId:
+      normalizeJoinedOne(donation.posted_receipts)?.id ?? null,
+  };
 }

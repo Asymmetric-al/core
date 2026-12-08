@@ -3,12 +3,12 @@ import {
   admitPublicRequest,
   isPublicReleaseAdmissionOn,
   withinPublicReadDeadline,
-  type PublicAdmission,
 } from "@asym/auth/release-admission";
 import { createAnonymousClient } from "@asym/database/supabase/server";
 import { readPublicLinkAddress } from "@asym/lib/payments/checkout-designations";
 import { z } from "zod";
 
+import { NAME_MAX_CODE_POINTS } from "../../admin/sites/contract";
 import { givableOrganizationFunds } from "../../donate/guest/giving-accepted";
 import { type PublicOrganizationFund } from "../../donate/public-organization-funds";
 import {
@@ -24,16 +24,24 @@ export interface PublicSiteMenuItem {
 export interface PublicSite {
   name: string | null;
   menu: readonly PublicSiteMenuItem[];
+  footerCredit: boolean;
+  siteId: string;
+  generation: number;
 }
 
-const MAX_NAME = 160;
 const MAX_LABEL = 60;
 const MAX_MENU_ITEMS = 12;
 const UNSHOWABLE = /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u;
 
+const CANONICAL_SITE_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 const siteRow = z.object({
   name: z.string().nullable(),
   navigation: z.unknown(),
+  footer_credit: z.boolean(),
+  site_id: z.string().regex(CANONICAL_SITE_ID),
+  generation: z.number().int().positive().refine(Number.isSafeInteger),
 });
 
 const menuItem = z.object({ label: z.string(), href: z.unknown() });
@@ -78,8 +86,11 @@ export async function readPublicSite(host: string): Promise<PublicSite | null> {
     const row = siteRow.safeParse(data[0]);
     if (!row.success) return null;
     return {
-      name: shownText(row.data.name, MAX_NAME),
+      name: shownText(row.data.name, NAME_MAX_CODE_POINTS),
       menu: menuOf(row.data.navigation),
+      footerCredit: row.data.footer_credit,
+      siteId: row.data.site_id,
+      generation: row.data.generation,
     };
   } catch {
     return null;
@@ -117,7 +128,13 @@ export async function readOrganizationGivingHost(
   deps: {
     readHost?: typeof readOrganizationWebsiteHost;
     isPublicReleasesOn?: () => boolean;
-    admitHome?: (host: string) => Promise<PublicAdmission>;
+    admitHome?: (
+      host: string,
+    ) => Promise<
+      | { readonly kind: "admitted"; readonly releaseId: string | null }
+      | { readonly kind: "refused" }
+      | { readonly kind: "unavailable" }
+    >;
     readFunds?: (host: string) => Promise<readonly PublicOrganizationFund[]>;
   } = {},
 ): Promise<string | null> {

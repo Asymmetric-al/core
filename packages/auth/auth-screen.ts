@@ -15,6 +15,7 @@ export async function requireAnonymousVisitor(params: {
   appId: AppId;
   searchParams?: AuthScreenSearchParams;
 }): Promise<{ nextPath: string | null }> {
+  await connection();
   const rawNext = params.searchParams?.next;
   const firstNext = Array.isArray(rawNext) ? rawNext[0] : rawNext;
   const nextPath = safeNextParam(firstNext ?? null);

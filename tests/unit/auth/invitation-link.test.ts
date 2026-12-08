@@ -112,6 +112,26 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("uses the dispatch identity and frozen Core invite address for queued Members mail", async () => {
+  const id = crypto.randomUUID();
+  expect(await deliver({ dispatch: { id, host: "a.example.test" } })).toBe(
+    "sent",
+  );
+  expect(h.deliver.mock.calls[0]?.[0].requestId).toBe(id);
+  const url = String(h.deliver.mock.calls[0]?.[1].text).match(
+    /https?:\/\/[^\s]+/u,
+  )?.[0];
+  expect(new URL(url!).pathname).toMatch(/\/invite\/[A-Za-z0-9_-]{43}$/);
+  expect(new URL(url!).hash.startsWith("#v1.")).toBe(true);
+});
+it("does not submit a dispatched invitation when its Core mapping has moved", async () => {
+  expect(
+    await deliver({
+      dispatch: { id: crypto.randomUUID(), host: "other.example.test" },
+    }),
+  ).toBe("unavailable");
+  expect(h.deliver).not.toHaveBeenCalled();
+});
 describe("AL-2671 N4 2b (invariants 5, 7 and 12), through the mail gateway (AL-2681 P3b-2a): mailing an invitation on the organization's name", () => {
   it("answers unavailable for a Unicode recipient domain before issuing an invitation link", async () => {
     expect(await deliver({ email: "reader@bücher.de" })).toBe("unavailable");

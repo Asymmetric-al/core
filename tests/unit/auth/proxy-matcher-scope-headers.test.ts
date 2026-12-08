@@ -39,6 +39,8 @@ const TB = "00000000-0000-0000-0000-000000000002";
 const FORGED_ROW = "00000000-0000-4000-8000-0000000000ff";
 const PATHNAME_HEADER = "x-asym-pathname";
 const RELEASE_ID_HEADER = "x-asym-release-id";
+const SITE_ID_HEADER = "x-asym-site-id";
+const NAME_GENERATION_HEADER = "x-asym-name-generation";
 
 const network = vi.hoisted(() => {
   const reached: string[] = [];
@@ -262,6 +264,8 @@ const FORGED: Record<string, string> = {
   [ROLE_CLASS_HEADER]: "donor",
   [PATHNAME_HEADER]: "/forged",
   [RELEASE_ID_HEADER]: FORGED_ROW,
+  [SITE_ID_HEADER]: FORGED_ROW,
+  [NAME_GENERATION_HEADER]: "999",
 };
 
 describe.each([
@@ -321,6 +325,8 @@ describe.each([
           [ROLE_CLASS_HEADER]: role,
           [PATHNAME_HEADER]: address,
           [RELEASE_ID_HEADER]: null,
+          [SITE_ID_HEADER]: null,
+          [NAME_GENERATION_HEADER]: null,
         };
         expect(forwarded).toBe(decided[header]);
       },
@@ -356,4 +362,102 @@ describe("the donor proxy's matcher on a root file name no file holds", () => {
       expect(unstable_doesMiddlewareMatch({ config, url })).toBe(true);
     },
   );
+});
+
+describe("Y2: special forwards strip client-supplied x-asym-site-id and x-asym-name-generation", () => {
+  it("strips both headers on no-session Web Studio API forwards while keeping API scope claims", async () => {
+    state.userId = null;
+    state.rows = [];
+    const { proxy } = await PROXIES.admin();
+    const response = await proxy(
+      new NextRequest(
+        new URL("/web-studio/api/collections/pages", "http://localhost:3330"),
+        {
+          headers: {
+            [SITE_ID_HEADER]: FORGED_ROW,
+            [NAME_GENERATION_HEADER]: "999",
+            [RELEASE_ID_HEADER]: FORGED_ROW,
+            [TENANT_HEADER]: TA,
+          },
+        },
+      ),
+    );
+    expect(
+      response.headers.get(`x-middleware-request-${SITE_ID_HEADER}`),
+    ).toBeNull();
+    expect(
+      response.headers.get(`x-middleware-request-${NAME_GENERATION_HEADER}`),
+    ).toBeNull();
+    expect(
+      response.headers.get(`x-middleware-request-${RELEASE_ID_HEADER}`),
+    ).toBeNull();
+    expect(response.headers.get(`x-middleware-request-${TENANT_HEADER}`)).toBe(
+      TA,
+    );
+  });
+
+  it("strips both headers on admitExemptRequest for /api/ routes while keeping API scope claims", async () => {
+    const { admitExemptRequest } = await import("../../../packages/auth/front");
+    const response = await admitExemptRequest(
+      new NextRequest("http://admin.localhost/api/health/migrations", {
+        headers: {
+          host: "admin.localhost",
+          [SITE_ID_HEADER]: FORGED_ROW,
+          [NAME_GENERATION_HEADER]: "999",
+          [RELEASE_ID_HEADER]: FORGED_ROW,
+          [TENANT_HEADER]: TA,
+        },
+      }),
+      "/api/health/migrations",
+      "staff",
+    );
+    expect(
+      response.headers.get(`x-middleware-request-${SITE_ID_HEADER}`),
+    ).toBeNull();
+    expect(
+      response.headers.get(`x-middleware-request-${NAME_GENERATION_HEADER}`),
+    ).toBeNull();
+    expect(
+      response.headers.get(`x-middleware-request-${RELEASE_ID_HEADER}`),
+    ).toBeNull();
+    expect(response.headers.get(`x-middleware-request-${TENANT_HEADER}`)).toBe(
+      TA,
+    );
+  });
+
+  it("strips both headers on routeToDashboard forwards while keeping API scope claims", async () => {
+    const { routeToDashboard } = await import("../../../packages/auth/front");
+    const env = {
+      CORE_SERVE_UNDER_PATHS: "1",
+      FRONT_ADMIN_ORIGIN: "http://localhost:25161",
+      FRONT_MISSIONARY_ORIGIN: "http://localhost:25162",
+      FRONT_STAMP_KEY_ADMIN: "12345678901234567890123456789012",
+      FRONT_STAMP_KEY_MISSIONARY: "abcdefghijklmnopqrstuvwxyz123456",
+    };
+    const response = await routeToDashboard(
+      new NextRequest("http://localhost:25160/admin/api/health", {
+        headers: {
+          host: "localhost:25160",
+          [SITE_ID_HEADER]: FORGED_ROW,
+          [NAME_GENERATION_HEADER]: "999",
+          [RELEASE_ID_HEADER]: FORGED_ROW,
+          [TENANT_HEADER]: TA,
+        },
+      }),
+      env,
+    );
+    expect(response).not.toBeNull();
+    expect(
+      response!.headers.get(`x-middleware-request-${SITE_ID_HEADER}`),
+    ).toBeNull();
+    expect(
+      response!.headers.get(`x-middleware-request-${NAME_GENERATION_HEADER}`),
+    ).toBeNull();
+    expect(
+      response!.headers.get(`x-middleware-request-${RELEASE_ID_HEADER}`),
+    ).toBeNull();
+    expect(response!.headers.get(`x-middleware-request-${TENANT_HEADER}`)).toBe(
+      TA,
+    );
+  });
 });

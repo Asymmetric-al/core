@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { QueryProvider } from "@asym/database/providers";
 import * as localeFormat from "@asym/lib/hooks/use-locale-format";
 import {
@@ -941,16 +942,151 @@ describe("ContributionDetailSheet pending action focus", () => {
           receiptSent: false,
         }}
         onClose={vi.fn()}
-        receiptAttempt={{ id: "reissue", status: "not_sent" }}
+        receiptAttempt={{
+          id: "reissue",
+          status: "not_sent",
+          refusal: "corrected_receipt_file_unavailable",
+        }}
         receiptFileVisible={false}
         correctedReceiptPending
       />,
     );
     expect(view.getByText("Not sent")).toBeTruthy();
     expect(
+      view.getByText(
+        "The corrected receipt has no verified PDF. No email was sent.",
+      ),
+    ).toBeTruthy();
+    expect(
       view.getByText("The corrected receipt is waiting for its verified PDF."),
     ).toBeTruthy();
     expect(view.queryByRole("button", { name: /download/i })).toBeNull();
+  });
+
+  it("shows Being reissued in the staff file field and no download for the held file", async () => {
+    const prior = globalThis.fetch;
+    globalThis.fetch = vi.fn(async () =>
+      Response.json({
+        state: "pending",
+        reason: "awaiting_safe_reissue",
+        receiptNumber: 51,
+        factsVersion: 2,
+      }),
+    ) as typeof fetch;
+    try {
+      const view = render(
+        <ContributionDetailSheet
+          contribution={{
+            ...boneyardContributionsFixture[0]!,
+            id: "receipt-held-51",
+          }}
+          onClose={vi.fn()}
+          receiptFileVisible
+        />,
+      );
+      expect(await view.findByText("Being reissued")).toBeTruthy();
+      expect(view.queryByRole("button", { name: "Download PDF" })).toBeNull();
+    } finally {
+      globalThis.fetch = prior;
+    }
+  });
+
+  it("requires non-delivery evidence and explicit confirmation for one linked send, and retains its key after a lost response", async () => {
+    const contribution = {
+      ...boneyardContributionsFixture[0]!,
+      stagedGiftId: "80000000-0000-4000-8000-000000000003",
+    };
+    const parent = "80000000-0000-4000-8000-000000000001";
+    const adjustment = "80000000-0000-4000-8000-000000000002";
+    const calls: Record<string, unknown>[] = [];
+    const prior = globalThis.fetch;
+    const request = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      if (!init?.body) return Response.json({});
+      calls.push(JSON.parse(String(init.body)));
+      if (calls.length === 1) throw new Error("network unavailable");
+      return Response.json(
+        {
+          error:
+            "The provider evidence does not establish non-delivery for this receipt.",
+        },
+        { status: 400 },
+      );
+    });
+    globalThis.fetch = request as typeof fetch;
+    try {
+      const view = render(
+        <ContributionDetailSheet
+          contribution={contribution}
+          onClose={vi.fn()}
+          receiptAttempt={{
+            id: parent,
+            status: "unknown",
+            reconciliation: { kind: "corrected", adjustmentId: adjustment },
+          }}
+        />,
+      );
+      fireEvent.click(
+        view.getByRole("button", { name: "Review linked resend" }),
+      );
+      const confirm = view.getByRole("button", {
+        name: "Authorize one resend",
+      });
+      expect(confirm).toHaveProperty("disabled", true);
+      expect(view.getByText(/one email will go to the donor/i)).toBeTruthy();
+      fireEvent.change(
+        view.getByLabelText("Provider message ID or submission key"),
+        { target: { value: "exact-submission" } },
+      );
+      expect(confirm).toHaveProperty("disabled", true);
+      fireEvent.change(view.getByLabelText("Evidence reference"), {
+        target: { value: "case-327" },
+      });
+      expect(calls).toEqual([]);
+      expect(confirm).toHaveProperty("disabled", false);
+      fireEvent.click(confirm);
+      await view.findByRole("alert");
+      await waitFor(() => expect(confirm).toHaveProperty("disabled", false));
+      fireEvent.click(confirm);
+      await view.findByText(
+        "The provider evidence does not establish non-delivery for this receipt.",
+      );
+      expect(calls).toHaveLength(2);
+      expect(calls[0]).toMatchObject({
+        actionType: "resend_receipt",
+        stagedGiftId: contribution.stagedGiftId,
+        payload: {
+          resendOf: parent,
+          currentReceipt: { adjustmentId: adjustment, choice: "email" },
+        },
+        receiptEvidence: {
+          kind: "provider_case",
+          identifier: "exact-submission",
+          reference: "case-327",
+        },
+      });
+      expect(calls[1]?.idempotencyKey).toBe(calls[0]?.idempotencyKey);
+    } finally {
+      globalThis.fetch = prior;
+    }
+  });
+  it("shows a posted corrected delivery's hold without the evidence action", () => {
+    const view = render(
+      <ContributionDetailSheet
+        contribution={boneyardContributionsFixture[0]!}
+        onClose={vi.fn()}
+        receiptAttempt={{
+          id: "posted",
+          status: "unknown",
+          postedFileUnlinked: true,
+        }}
+      />,
+    );
+    expect(
+      view.queryByRole("button", { name: "Review linked resend" }),
+    ).toBeNull();
+    expect(
+      view.getByText(/no verified file linked to this correction/i),
+    ).toBeTruthy();
   });
 
   it("names a repeat send Resend receipt and confirms before resending", async () => {
