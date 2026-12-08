@@ -58,9 +58,11 @@ operations:
     guidance:
       - Update artifacts when implementation discoveries materially change the plan.
       - Use TDD for behavioral changes and focused tests before broad checks.
-      - Invoke the OpenSpec Guardian (docs/ai/rules/openspec-guardian.md) for
+      - Run the OpenSpec Guardian check (docs/ai/rules/openspec-guardian.md) for
         material product, data, tenant, authorization, financial, publication,
-        or communication changes.
+        or communication changes. Use its background subagent where the
+        harness has one; otherwise run it as a separate read-only pass and
+        report it as a self-check.
 
   archive:
     guidance:

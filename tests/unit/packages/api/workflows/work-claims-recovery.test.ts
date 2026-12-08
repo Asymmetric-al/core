@@ -171,15 +171,6 @@ function createScanClientMock(options: ScanClientOptions) {
     });
   });
 
-  const updateMaybeSingle = vi.fn().mockImplementation(() =>
-    Promise.resolve({
-      data: recoverableRow({ status: "dispatched" }),
-      error: null,
-    }),
-  );
-  const statusIn = vi.fn().mockReturnValue({
-    select: vi.fn().mockReturnValue({ maybeSingle: updateMaybeSingle }),
-  });
   const batchIn = vi.fn();
   batchIn.mockImplementation(() => ({
     in: batchIn,
@@ -192,11 +183,7 @@ function createScanClientMock(options: ScanClientOptions) {
         onRejected,
       ),
   }));
-  const updateEq = { in: statusIn };
-  const update = vi.fn().mockReturnValue({
-    eq: vi.fn().mockReturnValue(updateEq),
-    in: batchIn,
-  });
+  const update = vi.fn().mockReturnValue({ in: batchIn });
 
   const from = vi.fn((table: string) => {
     if (table === "workflow_dispatch_requests") return { select, update };
@@ -231,17 +218,51 @@ function createScanClientMock(options: ScanClientOptions) {
 
   const rpc = vi.fn();
   // Guarded RPCs echo the tenant they ran for (#2250).
-  rpc.mockImplementation((fn: string, args: { p_tenant_id: string }) => {
-    const echo = { tenant_id: args.p_tenant_id };
-    if (fn === "acquire_workflow_work_claim") {
-      const next = options.acquireResults.shift() ?? {
-        acquired: true,
-        claim_id: CLAIM_ID,
-      };
-      return Promise.resolve({ data: { ...next, ...echo }, error: null });
-    }
-    return Promise.resolve({ data: { released: true, ...echo }, error: null });
-  });
+  rpc.mockImplementation(
+    (
+      fn: string,
+      args: {
+        p_tenant_id?: string;
+        p_request_id?: string;
+        p_dispatched?: boolean;
+        p_attempt_already_counted?: boolean;
+      },
+    ) => {
+      if (fn === "record_workflow_dispatch_outcome") {
+        const row = [...options.rows, ...(options.inboundRows ?? [])].find(
+          (item) => item.id === args.p_request_id,
+        );
+        return Promise.resolve({
+          data: row
+            ? {
+                outcome: "recorded",
+                request: {
+                  ...row,
+                  status: args.p_dispatched ? "dispatched" : "failed",
+                  dispatch_attempts: args.p_attempt_already_counted
+                    ? row.dispatch_attempts
+                    : row.dispatch_attempts + 1,
+                },
+                tenant_id: row.tenant_id,
+              }
+            : { outcome: "unknown_anchor", request_id: args.p_request_id },
+          error: null,
+        });
+      }
+      const echo = { tenant_id: args.p_tenant_id };
+      if (fn === "acquire_workflow_work_claim") {
+        const next = options.acquireResults.shift() ?? {
+          acquired: true,
+          claim_id: CLAIM_ID,
+        };
+        return Promise.resolve({ data: { ...next, ...echo }, error: null });
+      }
+      return Promise.resolve({
+        data: { released: true, ...echo },
+        error: null,
+      });
+    },
+  );
 
   return {
     client: { from, rpc } as never,
@@ -283,10 +304,44 @@ describe("dispatch recovery scan (#289)", () => {
         p_subject_id: "outbox-1",
       }),
     );
+    expect(mock.rpc).toHaveBeenCalledWith("record_workflow_dispatch_outcome", {
+      p_request_id: row.id,
+      p_dispatched: true,
+      p_event_ids: ["evt-2"],
+      p_error_code: null,
+      p_error_message: null,
+      p_retry_backoff_seconds: null,
+      p_attempt_already_counted: false,
+    });
     expect(mock.rpc).toHaveBeenCalledWith(
       "release_workflow_work_claim",
       expect.objectContaining({ p_tenant_id: TENANT_A, p_claim_id: CLAIM_ID }),
     );
+  });
+
+  it("counts a refused redispatch as failed, and nothing else", async () => {
+    const mock = createScanClientMock({
+      rows: [recoverableRow()],
+      acquireResults: [{ acquired: true, claim_id: CLAIM_ID }],
+    });
+    const dispatcher = vi.fn().mockResolvedValue({
+      dispatched: false,
+      eventIds: [],
+      error: "executor refused",
+    });
+
+    const summary = await runDispatchRecoveryScan(
+      { client: mock.client, dispatcher },
+      { limit: 10 },
+    );
+
+    expect(summary).toEqual({
+      scanned: 1,
+      dispatched: 0,
+      failed: 1,
+      skippedClaimed: 0,
+      deadLettered: 0,
+    });
   });
 
   it("counts a throwing due request and continues to later requests and the inbox", async () => {
@@ -390,7 +445,6 @@ describe("dispatch recovery scan (#289)", () => {
       );
     },
   );
-
   it("skips work items that already hold an active claim", async () => {
     const mock = createScanClientMock({
       rows: [recoverableRow()],
@@ -405,6 +459,27 @@ describe("dispatch recovery scan (#289)", () => {
 
     expect(summary.skippedClaimed).toBe(1);
     expect(summary.dispatched).toBe(0);
+    expect(dispatcher).not.toHaveBeenCalled();
+  });
+
+  it("skips a work item when the claim answers acquired without a claim id", async () => {
+    const mock = createScanClientMock({
+      rows: [recoverableRow()],
+      acquireResults: [{ acquired: true }],
+    });
+    const dispatcher = vi.fn();
+
+    const summary = await runDispatchRecoveryScan(
+      { client: mock.client, dispatcher },
+      { limit: 10 },
+    );
+
+    expect(summary).toMatchObject({
+      scanned: 1,
+      skippedClaimed: 1,
+      dispatched: 0,
+      failed: 0,
+    });
     expect(dispatcher).not.toHaveBeenCalled();
   });
 

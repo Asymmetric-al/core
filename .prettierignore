@@ -26,6 +26,7 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 .turbo
+.oracle-gaps-*/
 
 # local env files
 .env

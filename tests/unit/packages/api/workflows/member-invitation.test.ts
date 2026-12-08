@@ -148,6 +148,14 @@ describe("member invitation dispatch", () => {
     expect(h.status).toHaveBeenCalledTimes(1);
     expect(h.mail).not.toHaveBeenCalled();
   });
+  it("returns reissue_required without overwriting last_error_code when the dispatch was already stopped concurrently", async () => {
+    h.mint.mockResolvedValue({ outcome: "stopped" });
+    expect(await processMemberInvitation(event, eventId)).toBe(
+      "reissue_required",
+    );
+    expect(h.record).not.toHaveBeenCalled();
+    expect(h.mail).not.toHaveBeenCalled();
+  });
   it("records a lost credential on a replay without a submission and never sends", async () => {
     h.mint.mockResolvedValue({ outcome: "already_minted" });
     h.status.mockResolvedValue(null);

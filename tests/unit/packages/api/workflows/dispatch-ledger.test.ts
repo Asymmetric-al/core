@@ -16,6 +16,8 @@ import {
   type WorkflowDispatchRequest,
   type WorkflowDispatchRequestRow,
 } from "../../../../../packages/api/src/workflows/ledger";
+import { runDispatchRecoveryScan } from "../../../../../packages/api/src/workflows/recovery";
+import { WorkflowLedgerTable } from "../../../../../packages/api/tests/oracles/workflow-ledger-table";
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const REQUEST_ID = "33333333-3333-4333-8333-333333333333";
@@ -56,10 +58,102 @@ function ledgerRow(
   };
 }
 
+function pendingRequest(): WorkflowDispatchRequest {
+  return {
+    id: REQUEST_ID,
+    tenantId: TENANT_ID,
+    productArea: "donations",
+    workflowName: "donations/saga.recovery.requested",
+    subject: { type: "donation_saga_outbox", id: "outbox-1" },
+    idempotencyKey: "donation-saga/outbox-1",
+    schemaVersion: 1,
+    status: "pending",
+    dispatchAttempts: 0,
+    nextAttemptAt: "2026-06-11T00:00:00.000Z",
+    lastErrorCode: null,
+    lastErrorMessage: null,
+    eventIds: [],
+    context: {},
+    dispatchedAt: null,
+    deadLetterAt: null,
+    createdAt: "2026-06-11T00:00:00.000Z",
+    updatedAt: "2026-06-11T00:00:00.000Z",
+  };
+}
+
+const DISPATCH_INPUT = {
+  tenantId: TENANT_ID,
+  productArea: "donations",
+  workflowName: "donations/saga.recovery.requested",
+  subject: { type: "donation_saga_outbox", id: "outbox-1" },
+  idempotencyKey: "donation-saga/outbox-1",
+};
+const ACCEPTED = { dispatched: true, eventIds: ["evt-late"], error: null };
+const REFUSED = {
+  dispatched: false,
+  eventIds: [],
+  error: "connect ECONNREFUSED",
+};
+const OUTCOME_COMMAND = "record_workflow_dispatch_outcome";
+const LONG_AFTER = new Date("2070-01-01T00:00:00.000Z");
+const SENT_AT = "2026-06-11T00:00:07.000Z";
+
+async function atInstant<T>(instant: string, run: () => Promise<T>) {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(instant));
+  try {
+    return await run();
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
+function ledgerTable() {
+  const table = new WorkflowLedgerTable();
+  table.now = "2026-06-11T00:00:00.000Z";
+  return { table, client: table.client() };
+}
+
+function heldSend() {
+  let entered!: () => void;
+  let answer!: (result: typeof ACCEPTED | typeof REFUSED) => void;
+  const started = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const result = new Promise<typeof ACCEPTED | typeof REFUSED>((resolve) => {
+    answer = resolve;
+  });
+  const dispatcher = vi.fn(async () => {
+    entered();
+    return result;
+  });
+  return { dispatcher, started, answer };
+}
+
+function storageCallsAfter(table: WorkflowLedgerTable, sent: () => boolean) {
+  const inner = table.client() as unknown as {
+    from(name: string): unknown;
+    rpc(name: string, args: unknown): unknown;
+  };
+  const calls: string[] = [];
+  const client = {
+    from: (name: string) => {
+      if (sent()) calls.push("from:" + name);
+      return inner.from(name);
+    },
+    rpc: (name: string, args: unknown) => {
+      if (sent()) calls.push("rpc:" + name);
+      return inner.rpc(name, args);
+    },
+  } as never;
+  return { client, calls };
+}
+
 interface LedgerClientMockOptions {
   upsertData?: WorkflowDispatchRequestRow | null;
   existingData?: WorkflowDispatchRequestRow | null;
-  updateData?: WorkflowDispatchRequestRow | null;
+  outcome?: "recorded" | "unchanged";
+  outcomeRow?: WorkflowDispatchRequestRow;
 }
 
 function createLedgerClientMock(options: LedgerClientMockOptions) {
@@ -80,23 +174,20 @@ function createLedgerClientMock(options: LedgerClientMockOptions) {
     }),
   });
 
-  const updateMaybeSingle = vi
-    .fn()
-    .mockResolvedValue({ data: options.updateData ?? null, error: null });
-  const updateIn = vi.fn().mockReturnValue({
-    select: vi.fn().mockReturnValue({ maybeSingle: updateMaybeSingle }),
-  });
-  const updateEq = {
-    in: updateIn,
-    select: vi.fn().mockReturnValue({ maybeSingle: updateMaybeSingle }),
-  };
-  const update = vi.fn().mockReturnValue({
-    eq: vi.fn().mockReturnValue(updateEq),
+  const from = vi.fn().mockReturnValue({ upsert, select });
+
+  const rpc = vi.fn().mockResolvedValue({
+    data: options.outcomeRow
+      ? {
+          outcome: options.outcome ?? "recorded",
+          request: options.outcomeRow,
+          tenant_id: options.outcomeRow.tenant_id,
+        }
+      : null,
+    error: null,
   });
 
-  const from = vi.fn().mockReturnValue({ upsert, select, update });
-
-  return { client: { from } as never, from, upsert, select, update };
+  return { client: { from, rpc } as never, from, upsert, select, rpc };
 }
 
 describe("workflow event envelope context safety (#288)", () => {
@@ -126,6 +217,102 @@ describe("workflow event envelope context safety (#288)", () => {
 
       expect(parsed.success, `expected ${key} to be rejected`).toBe(false);
     }
+  });
+
+  it("rejects a context key that names a signed URL (#2998)", () => {
+    for (const key of [
+      "signedUrl",
+      "signed_url",
+      "signed-link",
+      "SIGNEDURL",
+      "receiptSignedURL",
+      "receiptSignedUrls",
+      "presignedLink",
+      "pre_signed_download",
+      "sasUrl",
+      "signedDownloadUrl",
+      "signedReceiptUrl",
+      "signedS3Url",
+      "signedGetUrl",
+      "signedRequestUrl",
+      "signed_download_url",
+      "signed__url",
+      "signedURLForReceipt",
+      "signedURLValue",
+      "signedURLs",
+      "urlSigned",
+      "presignUrl",
+      "presign_url",
+      "sasDownloadUrl",
+      "SAS_URL",
+      "signedUri",
+      "signed_uri",
+      "sasUri",
+      "signedHref",
+      "signedURLv2",
+      "signedURLV2",
+      "signedUrlv2",
+      "signed_urlv2",
+      "sasURIv3",
+    ]) {
+      const parsed = workflowEventEnvelopeSchema.safeParse({
+        ...baseEnvelope(),
+        context: {
+          [key]: "https://files.example/receipt.pdf?X-Amz-Signature=abc",
+        },
+      });
+
+      expect(parsed.success, `expected ${key} to be rejected`).toBe(false);
+    }
+  });
+
+  it.each([
+    "assignedTo",
+    "designedFor",
+    "urlKind",
+    "designedUrl",
+    "assignedUrlKind",
+    "unsignedUrl",
+    "preAssignedTeam",
+    "kansasUrl",
+    "signedLinkage",
+    "signedAt",
+    "signedByUserId",
+    "signedAgreementId",
+    "designedDownloadUrl",
+    "assignedReviewerLink",
+    "preSignalCheck",
+    "assignedURLv2",
+    "designedUrlv2",
+    "sourceUrlId",
+    "callbackLinkId",
+    "env2RouteId",
+    "apiV2RouteId",
+  ])(
+    "accepts %s, which resembles the signed-URL family and names no signed URL",
+    (key) => {
+      const parsed = workflowEventEnvelopeSchema.safeParse({
+        ...baseEnvelope(),
+        context: { [key]: "queue" },
+      });
+
+      expect(parsed.success).toBe(true);
+    },
+  );
+
+  it.each([
+    [
+      "the staff retry of an inbound email",
+      { retryKind: "route", requestedBy: REQUEST_ID },
+    ],
+    ["a resumed inbound route", { resumedByRouteId: REQUEST_ID }],
+  ])("accepts the context of %s", (_producer, context) => {
+    const parsed = workflowEventEnvelopeSchema.safeParse({
+      ...baseEnvelope(),
+      context,
+    });
+
+    expect(parsed.success).toBe(true);
   });
 
   it("rejects oversized context values that could smuggle record snapshots", () => {
@@ -191,7 +378,11 @@ describe("workflow dispatch ledger (#288)", () => {
     const row = ledgerRow();
     const mock = createLedgerClientMock({
       upsertData: row,
-      updateData: ledgerRow({ status: "dispatched" }),
+      outcomeRow: ledgerRow({
+        status: "dispatched",
+        dispatch_attempts: 1,
+        event_ids: ["evt-9"],
+      }),
     });
     const dispatcher = vi.fn().mockResolvedValue({
       dispatched: true,
@@ -221,66 +412,27 @@ describe("workflow dispatch ledger (#288)", () => {
         }),
       }),
     );
-    expect(mock.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        status: "dispatched",
-        event_ids: ["evt-9"],
-        dispatch_attempts: 1,
-      }),
-    );
-    expect(mock.update().eq).toHaveBeenCalledWith("id", REQUEST_ID);
+    expect(mock.rpc).toHaveBeenCalledTimes(1);
+    expect(mock.rpc).toHaveBeenCalledWith(OUTCOME_COMMAND, {
+      p_request_id: REQUEST_ID,
+      p_dispatched: true,
+      p_event_ids: ["evt-9"],
+      p_error_code: null,
+      p_error_message: null,
+      p_retry_backoff_seconds: null,
+      p_attempt_already_counted: false,
+    });
   });
 
   it("does not downgrade a dispatched row when a concurrent handoff records failure", async () => {
-    const request: WorkflowDispatchRequest = {
-      id: REQUEST_ID,
-      tenantId: TENANT_ID,
-      productArea: "donations",
-      workflowName: "donations/saga.recovery.requested",
-      subject: { type: "donation_saga_outbox", id: "outbox-1" },
-      idempotencyKey: "donation-saga/outbox-1",
-      schemaVersion: 1,
-      status: "pending",
-      dispatchAttempts: 0,
-      nextAttemptAt: "2026-06-11T00:00:00.000Z",
-      lastErrorCode: null,
-      lastErrorMessage: null,
-      eventIds: [],
-      context: {},
-      dispatchedAt: null,
-      deadLetterAt: null,
-      createdAt: "2026-06-11T00:00:00.000Z",
-      updatedAt: "2026-06-11T00:00:00.000Z",
-    };
-
-    const dispatchedRow = ledgerRow({
-      status: "dispatched",
-      dispatch_attempts: 1,
-      event_ids: ["evt-winner"],
-    });
-
-    const updateMaybeSingle = vi
-      .fn()
-      .mockResolvedValueOnce({ data: null, error: null })
-      .mockResolvedValueOnce({ data: dispatchedRow, error: null });
-    const updateIn = vi.fn().mockReturnValue({
-      select: vi.fn().mockReturnValue({ maybeSingle: updateMaybeSingle }),
-    });
-    const updateEq = { in: updateIn };
-    const update = vi.fn().mockReturnValue({
-      eq: vi.fn().mockReturnValue(updateEq),
-    });
-
-    const existingSingle = vi
-      .fn()
-      .mockResolvedValue({ data: dispatchedRow, error: null });
-    const from = vi.fn().mockReturnValue({
-      update,
-      select: vi.fn().mockReturnValue({
-        eq: vi.fn().mockReturnValue({ single: existingSingle }),
+    const mock = createLedgerClientMock({
+      outcome: "unchanged",
+      outcomeRow: ledgerRow({
+        status: "dispatched",
+        dispatch_attempts: 1,
+        event_ids: ["evt-winner"],
       }),
     });
-
     const dispatcher = vi.fn().mockResolvedValue({
       dispatched: false,
       eventIds: [],
@@ -288,21 +440,23 @@ describe("workflow dispatch ledger (#288)", () => {
     });
 
     const result = await dispatchLedgerRequest(
-      { client: { from } as never, dispatcher },
-      request,
+      { client: mock.client, dispatcher },
+      pendingRequest(),
     );
 
     expect(result.outcome).toBe("dispatched");
     expect(result.request.status).toBe("dispatched");
+    expect(result.request.eventIds).toEqual(["evt-winner"]);
     expect(result.error).toBeNull();
-    expect(updateIn).toHaveBeenCalledWith("status", ["pending", "failed"]);
+    expect(mock.rpc).toHaveBeenCalledTimes(1);
+    expect(mock.from).not.toHaveBeenCalled();
   });
 
   it("records a failed immediate dispatch so a later scan can recover it", async () => {
     const row = ledgerRow();
     const mock = createLedgerClientMock({
       upsertData: row,
-      updateData: ledgerRow({ status: "failed" }),
+      outcomeRow: ledgerRow({ status: "failed", dispatch_attempts: 1 }),
     });
     const dispatcher = vi.fn().mockResolvedValue({
       dispatched: false,
@@ -322,13 +476,15 @@ describe("workflow dispatch ledger (#288)", () => {
     );
 
     expect(result.outcome).toBe("failed");
-    expect(mock.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        status: "failed",
-        dispatch_attempts: 1,
-        last_error_message: "connect ECONNREFUSED",
-      }),
-    );
+    expect(mock.rpc).toHaveBeenCalledWith(OUTCOME_COMMAND, {
+      p_request_id: REQUEST_ID,
+      p_dispatched: false,
+      p_event_ids: null,
+      p_error_code: "workflow_dispatch_failed",
+      p_error_message: "connect ECONNREFUSED",
+      p_retry_backoff_seconds: 60,
+      p_attempt_already_counted: false,
+    });
   });
 
   it("does not re-send when the dispatch request was already dispatched", async () => {
@@ -352,14 +508,472 @@ describe("workflow dispatch ledger (#288)", () => {
 
     expect(result.outcome).toBe("already_dispatched");
     expect(dispatcher).not.toHaveBeenCalled();
-    expect(mock.update).not.toHaveBeenCalled();
+    expect(mock.rpc).not.toHaveBeenCalled();
+  });
+
+  it("counts every attempt when a send in flight is accepted after the request was refused ten times and parked (#2979)", async () => {
+    const { table, client } = ledgerTable();
+    const inFlight = heldSend();
+    const first = requestWorkflowDispatch(
+      { client, dispatcher: inFlight.dispatcher },
+      DISPATCH_INPUT,
+    );
+    await inFlight.started;
+    for (let refusal = 0; refusal < 10; refusal += 1) {
+      await requestWorkflowDispatch(
+        { client, dispatcher: async () => REFUSED },
+        DISPATCH_INPUT,
+      );
+    }
+    const scanSender = vi.fn();
+    await runDispatchRecoveryScan(
+      { client, dispatcher: scanSender },
+      { now: LONG_AFTER },
+    );
+    expect(scanSender).not.toHaveBeenCalled();
+    expect(table.rows[0]).toMatchObject({
+      status: "dead_letter",
+      dispatch_attempts: 10,
+    });
+
+    inFlight.answer(ACCEPTED);
+    const result = await first;
+
+    expect(inFlight.dispatcher).toHaveBeenCalledTimes(1);
+    expect(result.outcome).toBe("dispatched");
+    expect(result.request.dispatchAttempts).toBe(11);
+    expect(table.rows).toHaveLength(1);
+    expect(table.rows[0]).toMatchObject({
+      status: "dispatched",
+      dispatch_attempts: 11,
+      event_ids: ["evt-late"],
+    });
+  });
+
+  it("counts both attempts when a send in flight is refused after another refusal was recorded", async () => {
+    const { table, client } = ledgerTable();
+    const inFlight = heldSend();
+    const first = requestWorkflowDispatch(
+      { client, dispatcher: inFlight.dispatcher },
+      DISPATCH_INPUT,
+    );
+    await inFlight.started;
+    await requestWorkflowDispatch(
+      { client, dispatcher: async () => REFUSED },
+      DISPATCH_INPUT,
+    );
+    expect(table.rows[0]).toMatchObject({
+      status: "failed",
+      dispatch_attempts: 1,
+    });
+
+    inFlight.answer(REFUSED);
+    const result = await first;
+
+    expect(result.outcome).toBe("failed");
+    expect(inFlight.dispatcher).toHaveBeenCalledTimes(1);
+    expect(table.rows[0]).toMatchObject({
+      status: "failed",
+      dispatch_attempts: 2,
+    });
+  });
+
+  it.each([
+    ["accepted", ACCEPTED],
+    ["refused", REFUSED],
+  ])(
+    "keeps another sender's delivery when its own send in flight is then %s",
+    async (_own, answer) => {
+      const { table, client } = ledgerTable();
+      const inFlight = heldSend();
+      const first = requestWorkflowDispatch(
+        { client, dispatcher: inFlight.dispatcher },
+        DISPATCH_INPUT,
+      );
+      await inFlight.started;
+      const other = await requestWorkflowDispatch(
+        {
+          client,
+          dispatcher: async () => ({
+            dispatched: true,
+            eventIds: ["evt-other"],
+            error: null,
+          }),
+        },
+        DISPATCH_INPUT,
+      );
+      expect(other.outcome).toBe("dispatched");
+
+      inFlight.answer(answer);
+      const result = await first;
+
+      expect(result.outcome).toBe("dispatched");
+      expect(result.error).toBeNull();
+      expect(result.request.eventIds).toEqual(["evt-other"]);
+      expect(table.rows).toHaveLength(1);
+      expect(table.rows[0]).toMatchObject({
+        status: "dispatched",
+        dispatch_attempts: 1,
+        event_ids: ["evt-other"],
+      });
+      const scanSender = vi.fn();
+      await runDispatchRecoveryScan(
+        { client, dispatcher: scanSender },
+        { now: LONG_AFTER },
+      );
+      expect(scanSender).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["accepted", ACCEPTED, "dispatched"],
+    ["refused", REFUSED, "failed"],
+  ])(
+    "counts a send that was %s exactly once on top of a refusal another sender records before every write that records it (#3013)",
+    async (_own, answer, status) => {
+      const { table, client } = ledgerTable();
+      let landed = 0;
+      table.beforeWrite = () => {
+        if (landed < 6 && table.refusedElsewhere(table.rows[0]!.id, 1, false))
+          landed += 1;
+      };
+      const dispatcher = vi.fn(async () => answer);
+
+      const result = await requestWorkflowDispatch(
+        { client, dispatcher },
+        DISPATCH_INPUT,
+      );
+
+      expect(dispatcher).toHaveBeenCalledTimes(1);
+      expect(landed).toBeGreaterThan(0);
+      expect(result.outcome).toBe(status);
+      expect(result.request.dispatchAttempts).toBe(landed + 1);
+      expect(table.rows[0]).toMatchObject({
+        status,
+        dispatch_attempts: landed + 1,
+      });
+    },
+  );
+
+  it("parks a request at its tenth refusal when five other senders refuse while a sixth records its own (#3013)", async () => {
+    const { table, client } = ledgerTable();
+    await createOrReuseDispatchRequest(client, DISPATCH_INPUT);
+    const id = table.rows[0]!.id;
+    table.refusedElsewhere(id, 4, false);
+    let others = 5;
+    table.beforeWrite = () => {
+      if (others > 0 && table.refusedElsewhere(id, 1, false)) others -= 1;
+    };
+
+    const result = await requestWorkflowDispatch(
+      { client, dispatcher: async () => REFUSED },
+      DISPATCH_INPUT,
+    );
+    table.beforeWrite = null;
+    for (; others > 0; others -= 1) table.refusedElsewhere(id, 1, false);
+
+    expect(result.outcome).toBe("failed");
+    expect(result.error).toBe(REFUSED.error);
+    expect(table.rows[0]).toMatchObject({
+      status: "failed",
+      dispatch_attempts: 10,
+    });
+    const eleventh = vi.fn(async () => ACCEPTED);
+    const scan = await runDispatchRecoveryScan(
+      { client, dispatcher: eleventh },
+      { now: LONG_AFTER },
+    );
+    expect(eleventh).not.toHaveBeenCalled();
+    expect(scan).toMatchObject({ dispatched: 0, deadLettered: 1 });
+    expect(table.rows[0]).toMatchObject({
+      status: "dead_letter",
+      dispatch_attempts: 10,
+    });
+  });
+
+  it.each([
+    ["accepted", ACCEPTED, "dispatched", 4],
+    ["refused", REFUSED, "failed", 4],
+  ])(
+    "counts a send that was %s on the stored count, not on the count the sender read",
+    async (_own, answer, status, attempts) => {
+      const { table, client } = ledgerTable();
+      const { request } = await createOrReuseDispatchRequest(
+        client,
+        DISPATCH_INPUT,
+      );
+      table.refusedElsewhere(table.rows[0]!.id, 3, false);
+      expect(request.dispatchAttempts).toBe(0);
+
+      const result = await dispatchLedgerRequest(
+        { client, dispatcher: async () => answer },
+        request,
+      );
+
+      expect(result.outcome).toBe(status);
+      expect(result.request.dispatchAttempts).toBe(attempts);
+      expect(table.rows[0]).toMatchObject({
+        status,
+        dispatch_attempts: attempts,
+      });
+    },
+  );
+
+  it.each([
+    ["accepted", ACCEPTED],
+    ["refused", REFUSED],
+  ])(
+    "records a send that was %s with one storage call and no read",
+    async (_own, answer) => {
+      const { table } = ledgerTable();
+      let sent = false;
+      const { client, calls } = storageCallsAfter(table, () => sent);
+      const dispatcher = vi.fn(async () => {
+        sent = true;
+        return answer;
+      });
+
+      await requestWorkflowDispatch({ client, dispatcher }, DISPATCH_INPUT);
+
+      expect(dispatcher).toHaveBeenCalledTimes(1);
+      expect(calls).toEqual(["rpc:" + OUTCOME_COMMAND]);
+    },
+  );
+
+  it("stamps a delivery with the database's clock, not the sender's", async () => {
+    const { table, client } = ledgerTable();
+
+    const result = await atInstant(SENT_AT, () =>
+      requestWorkflowDispatch(
+        { client, dispatcher: async () => ACCEPTED },
+        DISPATCH_INPUT,
+      ),
+    );
+
+    expect(table.now).not.toBe(SENT_AT);
+    expect(result.request.dispatchedAt).toBe(table.now);
+    expect(table.rows[0]).toMatchObject({
+      status: "dispatched",
+      dispatched_at: table.now,
+      last_error_code: null,
+      last_error_message: null,
+    });
+  });
+
+  it("backs a refusal off by one minute for each attempt the row has stored, from the database's clock", async () => {
+    const { table, client } = ledgerTable();
+    await createOrReuseDispatchRequest(client, DISPATCH_INPUT);
+    table.refusedElsewhere(table.rows[0]!.id, 2, false);
+
+    const result = await atInstant(SENT_AT, () =>
+      requestWorkflowDispatch(
+        { client, dispatcher: async () => REFUSED },
+        DISPATCH_INPUT,
+      ),
+    );
+
+    expect(result.request.dispatchAttempts).toBe(3);
+    expect(result.request.nextAttemptAt).toBe("2026-06-11T00:03:00.000Z");
+    expect(table.rows[0]).toMatchObject({
+      status: "failed",
+      dispatch_attempts: 3,
+      last_error_code: "workflow_dispatch_failed",
+      last_error_message: REFUSED.error,
+      next_attempt_at: "2026-06-11T00:03:00.000Z",
+    });
+  });
+
+  it.each([
+    ["an accepted", ACCEPTED],
+    ["a refused", REFUSED],
+  ])(
+    "keeps a delivery another sender recorded just before %s send is recorded",
+    async (_own, answer) => {
+      const { table, client } = ledgerTable();
+      table.beforeWrite = () => {
+        Object.assign(table.rows[0]!, {
+          status: "dispatched",
+          dispatch_attempts: 1,
+          event_ids: ["evt-other"],
+          dispatched_at: table.now,
+        });
+        table.beforeWrite = null;
+      };
+      const dispatcher = vi.fn(async () => answer);
+
+      const result = await requestWorkflowDispatch(
+        { client, dispatcher },
+        DISPATCH_INPUT,
+      );
+
+      expect(dispatcher).toHaveBeenCalledTimes(1);
+      expect(result.outcome).toBe("dispatched");
+      expect(result.error).toBeNull();
+      expect(result.request.eventIds).toEqual(["evt-other"]);
+      expect(table.rows[0]).toMatchObject({
+        status: "dispatched",
+        dispatch_attempts: 1,
+        event_ids: ["evt-other"],
+      });
+    },
+  );
+
+  it("leaves a request parked just before its refused send is recorded, with no thrown error and no count", async () => {
+    const { table, client } = ledgerTable();
+    table.beforeWrite = () => {
+      table.refusedElsewhere(table.rows[0]!.id, 1, true);
+      table.beforeWrite = null;
+    };
+    const dispatcher = vi.fn(async () => REFUSED);
+
+    const result = await requestWorkflowDispatch(
+      { client, dispatcher },
+      DISPATCH_INPUT,
+    );
+
+    expect(dispatcher).toHaveBeenCalledTimes(1);
+    expect(result.outcome).toBe("failed");
+    expect(result.error).toBe(REFUSED.error);
+    expect(result.request.status).toBe("dead_letter");
+    expect(table.rows[0]).toMatchObject({
+      status: "dead_letter",
+      dispatch_attempts: 1,
+      last_error_message: "executor refused",
+    });
+  });
+
+  it("records an accepted send on a request parked just before the record, and counts it", async () => {
+    const { table, client } = ledgerTable();
+    table.beforeWrite = () => {
+      table.refusedElsewhere(table.rows[0]!.id, 1, true);
+      table.beforeWrite = null;
+    };
+    const dispatcher = vi.fn(async () => ACCEPTED);
+
+    const result = await requestWorkflowDispatch(
+      { client, dispatcher },
+      DISPATCH_INPUT,
+    );
+
+    expect(dispatcher).toHaveBeenCalledTimes(1);
+    expect(result.outcome).toBe("dispatched");
+    expect(result.error).toBeNull();
+    expect(result.request.eventIds).toEqual(["evt-late"]);
+    expect(table.rows[0]).toMatchObject({
+      status: "dispatched",
+      dispatch_attempts: 2,
+      event_ids: ["evt-late"],
+      last_error_code: null,
+      last_error_message: null,
+    });
+  });
+
+  it.each([
+    ["an accepted", ACCEPTED, null],
+    ["a refused", REFUSED, REFUSED.error],
+  ])(
+    "writes nothing when a lease holds the request just before %s send is recorded (#2776)",
+    async (_own, answer, error) => {
+      const { table, client } = ledgerTable();
+      table.beforeWrite = () => {
+        Object.assign(table.rows[0]!, {
+          status: "processing",
+          dispatch_attempts: 1,
+        });
+        table.beforeWrite = null;
+      };
+      const dispatcher = vi.fn(async () => answer);
+
+      const result = await requestWorkflowDispatch(
+        { client, dispatcher },
+        DISPATCH_INPUT,
+      );
+
+      expect(dispatcher).toHaveBeenCalledTimes(1);
+      expect(result.outcome).toBe("failed");
+      expect(result.error).toBe(error);
+      expect(result.request.status).toBe("processing");
+      expect(table.rows[0]).toMatchObject({
+        status: "processing",
+        dispatch_attempts: 1,
+        event_ids: [],
+        dispatched_at: null,
+      });
+    },
+  );
+
+  it.each([
+    ["an accepted", ACCEPTED],
+    ["a refused", REFUSED],
+  ])(
+    "surfaces a failed outcome command after %s send and leaves the request for the scan",
+    async (_send, sent) => {
+      const { table, client } = ledgerTable();
+      const dispatcher = vi.fn(async () => {
+        table.fault = "update";
+        return sent;
+      });
+
+      await expect(
+        requestWorkflowDispatch({ client, dispatcher }, DISPATCH_INPUT),
+      ).rejects.toThrow(
+        new Error(
+          "workflow_dispatch_request_update_failed: scripted storage failure",
+        ),
+      );
+
+      table.fault = undefined;
+      expect(table.rows[0]).toMatchObject({
+        status: "pending",
+        dispatch_attempts: 0,
+      });
+      const scanSender = vi.fn(async () => ACCEPTED);
+      const scan = await runDispatchRecoveryScan(
+        { client, dispatcher: scanSender },
+        { now: LONG_AFTER },
+      );
+      expect(scan.dispatched).toBe(1);
+      expect(table.rows[0]).toMatchObject({
+        status: "dispatched",
+        dispatch_attempts: 1,
+      });
+    },
+  );
+
+  it("a scan with room for one request sends the one that has been due longest", async () => {
+    const { table, client } = ledgerTable();
+    await createOrReuseDispatchRequest(client, DISPATCH_INPUT);
+    await createOrReuseDispatchRequest(client, {
+      ...DISPATCH_INPUT,
+      subject: { type: "donation_saga_outbox", id: "outbox-2" },
+      idempotencyKey: "donation-saga/outbox-2",
+    });
+    const [later, longest] = table.rows;
+    Object.assign(later!, { next_attempt_at: "2026-06-11T00:10:00.000Z" });
+    Object.assign(longest!, { next_attempt_at: "2026-06-11T00:05:00.000Z" });
+    const dispatcher = vi.fn(async () => ACCEPTED);
+
+    const scan = await runDispatchRecoveryScan(
+      { client, dispatcher },
+      { now: LONG_AFTER, limit: 1 },
+    );
+
+    expect(scan).toMatchObject({ scanned: 1, dispatched: 1 });
+    expect(dispatcher).toHaveBeenCalledTimes(1);
+    expect(dispatcher).toHaveBeenCalledWith(
+      expect.objectContaining({
+        envelope: expect.objectContaining({ dispatchRequestId: longest!.id }),
+      }),
+    );
+    expect(longest!.status).toBe("dispatched");
+    expect(later!.status).toBe("pending");
   });
 
   it("refuses dispatch when the envelope would carry sensitive context", async () => {
     const row = ledgerRow();
     const mock = createLedgerClientMock({
       upsertData: row,
-      updateData: ledgerRow({ status: "failed" }),
+      outcomeRow: ledgerRow({ status: "failed", dispatch_attempts: 1 }),
     });
     const dispatcher = vi.fn();
 
@@ -378,6 +992,9 @@ describe("workflow dispatch ledger (#288)", () => {
     expect(result.outcome).toBe("failed");
     expect(dispatcher).not.toHaveBeenCalled();
     expect(result.error).toMatch(/workflow_envelope_invalid/);
+    expect(JSON.stringify(mock.rpc.mock.calls)).not.toContain(
+      "never put this in an event",
+    );
   });
 });
 
@@ -399,26 +1016,102 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
     const inboundRows = [...(options.inboundMessages ?? [])];
     const queriedTables: string[] = [];
 
-    const rpc = vi.fn(async (name: string) => {
-      if (name === "acquire_workflow_work_claim") {
-        return {
-          data: {
-            acquired: true,
-            claim_id: CLAIM_ID,
-            tenant_id: currentRow.tenant_id,
-            expires_at: "2026-06-11T00:05:00.000Z",
-          },
-          error: null,
-        };
-      }
-      if (name === "release_workflow_work_claim") {
-        return {
-          data: { released: true, tenant_id: currentRow.tenant_id },
-          error: null,
-        };
-      }
-      return { data: null, error: { message: `unexpected rpc ${name}` } };
-    });
+    const rpc = vi.fn(
+      async (name: string, args: Record<string, unknown> = {}) => {
+        if (name === "acquire_workflow_work_claim") {
+          return {
+            data: {
+              acquired: true,
+              claim_id: CLAIM_ID,
+              tenant_id: currentRow.tenant_id,
+              expires_at: "2026-06-11T00:05:00.000Z",
+            },
+            error: null,
+          };
+        }
+        if (name === "release_workflow_work_claim") {
+          return {
+            data: { released: true, tenant_id: currentRow.tenant_id },
+            error: null,
+          };
+        }
+        if (name === OUTCOME_COMMAND) {
+          if (args.p_request_id !== currentRow.id) {
+            return {
+              data: {
+                outcome: "unknown_anchor",
+                request_id: args.p_request_id,
+              },
+              error: null,
+            };
+          }
+          const dispatched = Boolean(args.p_dispatched);
+          const writable =
+            currentRow.status === "pending" ||
+            currentRow.status === "failed" ||
+            (dispatched && currentRow.status === "dead_letter");
+          if (!writable) {
+            return {
+              data: {
+                outcome: "unchanged",
+                request: { ...currentRow },
+                tenant_id: currentRow.tenant_id,
+              },
+              error: null,
+            };
+          }
+          const attemptAlreadyCounted = Boolean(args.p_attempt_already_counted);
+          const attempts = attemptAlreadyCounted
+            ? currentRow.dispatch_attempts
+            : currentRow.dispatch_attempts + 1;
+          const nowIso = new Date().toISOString();
+          currentRow = dispatched
+            ? {
+                ...currentRow,
+                status: "dispatched",
+                dispatch_attempts: attempts,
+                event_ids: Array.isArray(args.p_event_ids)
+                  ? [...(args.p_event_ids as string[])]
+                  : [],
+                dispatched_at: nowIso,
+                last_error_code: null,
+                last_error_message: null,
+                updated_at: nowIso,
+              }
+            : {
+                ...currentRow,
+                status: "failed",
+                dispatch_attempts: attempts,
+                last_error_code:
+                  typeof args.p_error_code === "string"
+                    ? args.p_error_code
+                    : null,
+                last_error_message:
+                  typeof args.p_error_message === "string"
+                    ? args.p_error_message
+                    : null,
+                next_attempt_at: new Date(
+                  Date.now() +
+                    (typeof args.p_retry_backoff_seconds === "number"
+                      ? args.p_retry_backoff_seconds
+                      : 0) *
+                      1000 *
+                      attempts,
+                ).toISOString(),
+                updated_at: nowIso,
+              };
+          return {
+            data: {
+              outcome: "recorded",
+              request: { ...currentRow },
+              tenant_id: currentRow.tenant_id,
+            },
+            error: null,
+          };
+        }
+        return { data: null, error: { message: `unexpected rpc ${name}` } };
+      },
+    );
 
     const from = vi.fn((table: string) => {
       queriedTables.push(table);
@@ -625,6 +1318,117 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
     expect(fake.getRow().last_error_code).toBe("inbound_dispatch_superseded");
     expect(fake.queriedTables).toContain("email_inbound_messages");
     expect(dispatcher).not.toHaveBeenCalled();
+  });
+
+  it("counts each failing inbound-resume send once and dead-letters after ten attempts with 60s * n backoff", async () => {
+    const { table, client } = ledgerTable();
+    table.autoOwnInbound = true;
+    const baseMs = Date.parse("2026-06-11T00:00:00.000Z");
+    table.now = new Date(baseMs).toISOString();
+    table.seedStored(
+      {
+        tenantId: TENANT_ID,
+        productArea: "email",
+        workflowName: EMAIL_INBOUND_PROCESS_EVENT,
+        subject: { type: "email_inbound_message", id: INBOUND_ID },
+        idempotencyKey: `inbound-email-resume/${INBOUND_ID}/1`,
+        context: {},
+      },
+      table.now,
+    );
+    const dispatcher = vi.fn(async () => REFUSED);
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      let currentMs = baseMs;
+      for (let attempt = 1; attempt <= 10; attempt += 1) {
+        vi.setSystemTime(currentMs);
+        table.now = new Date(currentMs).toISOString();
+
+        const summary = await runDispatchRecoveryScan(
+          { client, dispatcher },
+          { now: new Date(currentMs) },
+        );
+
+        const expectedNextMs = currentMs + 60_000 * attempt;
+        expect(summary).toMatchObject({
+          dispatched: 0,
+          failed: 1,
+          deadLettered: 0,
+        });
+        expect(dispatcher).toHaveBeenCalledTimes(attempt);
+        expect(table.rows[0]).toMatchObject({
+          status: "failed",
+          dispatch_attempts: attempt,
+          next_attempt_at: new Date(expectedNextMs).toISOString(),
+        });
+        currentMs = expectedNextMs;
+      }
+
+      vi.setSystemTime(currentMs);
+      table.now = new Date(currentMs).toISOString();
+      const parked = await runDispatchRecoveryScan(
+        { client, dispatcher },
+        { now: new Date(currentMs) },
+      );
+
+      expect(parked).toMatchObject({
+        dispatched: 0,
+        failed: 0,
+        deadLettered: 1,
+      });
+      expect(dispatcher).toHaveBeenCalledTimes(10);
+      expect(table.rows[0]).toMatchObject({
+        status: "dead_letter",
+        dispatch_attempts: 10,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the inbound-resume start fence against concurrent dispatch and counts an accepted send once", async () => {
+    const { table, client } = ledgerTable();
+    table.autoOwnInbound = true;
+    const seeded = table.seedStored({
+      tenantId: TENANT_ID,
+      productArea: "email",
+      workflowName: EMAIL_INBOUND_PROCESS_EVENT,
+      subject: { type: "email_inbound_message", id: INBOUND_ID },
+      idempotencyKey: `inbound-email-resume/${INBOUND_ID}/2`,
+      context: {},
+    });
+    const blockedDispatcher = vi.fn(async () => ACCEPTED);
+    table.beforeWrite = () => {
+      table.beforeWrite = null;
+      table.rows[0]!.dispatch_attempts = 1;
+    };
+
+    const fenced = await dispatchWithWorkClaim(
+      { client, dispatcher: blockedDispatcher },
+      mapWorkflowDispatchRequestRow(seeded as WorkflowDispatchRequestRow),
+      "inbound-email-resume",
+    );
+
+    expect(fenced.outcome).toBe("pending");
+    expect(blockedDispatcher).not.toHaveBeenCalled();
+
+    table.rows[0]!.dispatch_attempts = 0;
+    const acceptedDispatcher = vi.fn(async () => ACCEPTED);
+    const delivered = await dispatchWithWorkClaim(
+      { client, dispatcher: acceptedDispatcher },
+      mapWorkflowDispatchRequestRow(seeded as WorkflowDispatchRequestRow),
+      "inbound-email-resume",
+    );
+
+    expect(delivered.outcome).toBe("dispatched");
+    expect(delivered.request.dispatchAttempts).toBe(1);
+    expect(table.rows[0]).toMatchObject({
+      status: "dispatched",
+      dispatch_attempts: 1,
+      event_ids: ["evt-late"],
+    });
+    expect(acceptedDispatcher).toHaveBeenCalledTimes(1);
   });
 });
 

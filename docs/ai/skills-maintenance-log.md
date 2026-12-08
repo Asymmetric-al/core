@@ -1,6 +1,23 @@
 # Agent Skills Maintenance Log
 
-Last updated: 2026-12-03
+Last updated: 2026-12-05
+
+## Behavior oracles router — 2026-12-05
+
+Added the Core-authored `oracles` skill, a router to the five skills that ship
+inside the installed `@tanstack/oracles@0.0.1` release (`oracles-explore`,
+`oracles-design`, `oracles-review`, `oracles-evaluate-review` and
+`oracles-setup`). Nothing upstream is copied. The upstream skills link to the
+package's `docs/` folder by relative path and say to read them from the
+installed package, so a vendored copy would break those links and drift from
+the code; five pointer skills would add five entries to a listing that
+clients already truncate. Core's differences from the upstream method are
+stated once, in `docs/ai/rules/oracles.md`.
+
+`tests/unit/docs/oracles-skill.test.ts` fails while the route table, the
+release recorded in the skill's provenance and the installed package
+disagree. The skill has no lock entry. The canonical count moves from 192 to
+193 and the runtime count per client from 271 to 272.
 
 ## OpenSpec skills for 2.3.0 — 2026-12-03
 
