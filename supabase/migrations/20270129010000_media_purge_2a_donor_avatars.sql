@@ -316,6 +316,7 @@ AS $$
       ON asset.tenant_id = media_use.tenant_id
      AND asset.id = media_use.asset_id
      AND asset.status = 'ready'
+     AND asset.care_purpose IS NULL
     JOIN public.tenants AS tenant
       ON tenant.id = asset.tenant_id
      AND tenant.status = 'active'
@@ -323,6 +324,12 @@ AS $$
      AND media_use.asset_id = p_asset_id
      AND media_use.tenant_id = (SELECT authz.current_tenant_id())
      AND media_use.post_id IS NOT NULL
+     AND NOT EXISTS (
+       SELECT 1
+         FROM public.donor_avatar_uploads AS da
+        WHERE da.tenant_id = asset.tenant_id
+          AND da.asset_id = asset.id
+     )
      AND EXISTS (
        SELECT 1 FROM public.posts AS post
         WHERE post.tenant_id = media_use.tenant_id AND post.id = media_use.post_id
@@ -337,6 +344,7 @@ AS $$
       ON asset.tenant_id = upload.tenant_id
      AND asset.id = upload.asset_id
      AND asset.status = 'ready'
+     AND asset.care_purpose IS NULL
     JOIN public.tenants AS tenant
       ON tenant.id = asset.tenant_id
      AND tenant.status = 'active'
@@ -356,6 +364,12 @@ AS $$
    WHERE p_asset_id IS NOT NULL
      AND upload.asset_id = p_asset_id
      AND upload.tenant_id = (SELECT authz.current_tenant_id())
+     AND NOT EXISTS (
+       SELECT 1
+         FROM public.donor_avatar_uploads AS da
+        WHERE da.tenant_id = asset.tenant_id
+          AND da.asset_id = asset.id
+     )
      AND (
        ownership.own_pending
        OR ((SELECT authz.assignment_holds('updates.review'))
@@ -364,12 +378,20 @@ AS $$
              WHERE r.tenant_id=upload.tenant_id AND r.ministry_assignment_id=upload.ministry_assignment_id AND r.photo_asset_id=p_asset_id)))
      )
   UNION ALL
+  SELECT asset.tenant_id, NULL::UUID, NULL::INTEGER, NULL::UUID, true
+    FROM public.media_assets AS asset
+   WHERE p_asset_id IS NOT NULL
+     AND asset.id = p_asset_id
+     AND asset.care_purpose IS NOT NULL
+     AND private.care_image_access(p_asset_id, false) IS TRUE
+  UNION ALL
   SELECT da.tenant_id, NULL::UUID, NULL::INTEGER, NULL::UUID, TRUE
     FROM public.donor_avatar_uploads AS da
     JOIN public.media_assets AS asset
       ON asset.tenant_id = da.tenant_id
      AND asset.id = da.asset_id
      AND asset.status = 'ready'
+     AND asset.care_purpose IS NULL
     JOIN public.tenants AS tenant
       ON tenant.id = asset.tenant_id
      AND tenant.status = 'active'

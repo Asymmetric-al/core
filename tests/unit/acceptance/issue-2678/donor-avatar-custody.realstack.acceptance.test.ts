@@ -536,7 +536,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const careStart = await asKeep(
           scopeCareA,
-          `select public.start_care_media_upload('care-thread', 128, 'image/png') as asset`,
+          `select public.start_care_media_upload(${lit(id.TA!)}::uuid, 'care-thread', 128, 'image/png') as asset`,
         );
         expect(careStart.code, careStart.message).toBeNull();
         const careAsset = String(careStart.rows[0]!.asset);
@@ -590,6 +590,30 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([]);
+        expect(
+          (
+            await asKeep(
+              scopeCareA,
+              `select public.resolve_signed_in_media_access(${lit(careAsset)}::uuid) as ok`,
+            )
+          ).rows[0]?.ok,
+        ).toBe(true);
+        expect(
+          (
+            await asKeep(
+              scopeStaffA,
+              `select public.resolve_signed_in_media_access(${lit(careAsset)}::uuid) as ok`,
+            )
+          ).rows[0]?.ok,
+        ).toBe(false);
+        expect(
+          (
+            await asKeep(
+              scopeA,
+              `select public.resolve_signed_in_media_access(${lit(careAsset)}::uuid) as ok`,
+            )
+          ).rows[0]?.ok,
+        ).toBe(false);
 
         const startedA = await asKeep(
           scopeA,
