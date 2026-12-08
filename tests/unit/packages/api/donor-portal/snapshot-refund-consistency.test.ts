@@ -462,15 +462,20 @@ function racingLedger(input: {
           posted_gift_entries: entries,
         }).from(table);
         const originalThen = query.then.bind(query);
-        query.then = ((resolve, reject) =>
-          originalThen((result) => {
-            calls.refundRead += 1;
-            if (typeof result.count === "number") {
-              calls.refundCounts.push(result.count);
-            }
-            input.afterRefundRead?.(calls.refundRead, ledger);
-            return resolve ? resolve(result) : result;
-          }, reject)) as typeof query.then;
+        query.then = <A, B = never>(
+          resolve?: Parameters<typeof originalThen<A, B>>[0],
+          reject?: Parameters<typeof originalThen<A, B>>[1],
+        ) =>
+          Promise.resolve(originalThen())
+            .then((result) => {
+              calls.refundRead += 1;
+              if (typeof result.count === "number") {
+                calls.refundCounts.push(result.count);
+              }
+              input.afterRefundRead?.(calls.refundRead, ledger);
+              return result;
+            })
+            .then(resolve, reject);
         return query;
       }
       return new FakeQuery(() => tables[table] ?? []);
