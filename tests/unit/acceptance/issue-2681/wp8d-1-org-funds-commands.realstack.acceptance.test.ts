@@ -236,7 +236,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(
             `SELECT action, resource_id, details FROM public.audit_logs
               WHERE tenant_id = $1 AND resource_id = $2
-              ORDER BY ctid`,
+              ORDER BY action`,
             [fx.A.tenant, fundId],
           )
         ).rows;
@@ -244,6 +244,18 @@ describe.skipIf(!ADMIN_URL)(
           "organization_fund_created",
           "organization_fund_updated",
           "organization_fund_updated",
+        ]);
+        const updatedNotes = audits
+          .filter((a) => a.action === "organization_fund_updated")
+          .map(
+            (a) =>
+              (a.details as { after?: { public_note?: string } }).after
+                ?.public_note,
+          )
+          .sort();
+        expect(updatedNotes).toEqual([
+          "Still same restriction class and name",
+          "Updated public note",
         ]);
 
         let entityChangeCode = "";
