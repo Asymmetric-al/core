@@ -9,7 +9,6 @@ import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 
 import {
   ADMIN_URL,
-  GUARD_TEST_GRANTS,
   IN_MIGRATE_JOB,
   asCaller,
   attempt,
@@ -82,13 +81,12 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       const amount = options.lines.reduce((sum, l) => sum + l.amount, 0);
       const donationId = randomUUID();
-      await grant(db, GUARD_TEST_GRANTS);
       await enterAs(db, "tenant_guard", side.tenant);
       await db.query(
         `INSERT INTO public.donations
            (id, tenant_id, legal_entity_id, payment_account_binding_id, provider_account_ref, livemode,
-            amount, currency, status, is_anonymous, site_id, entry_surface, source_code_id, unlisted_source_code)
-         VALUES ($1, $2, $3, $4, $5, false, $6, 'usd', 'pending', false, $7, $8, $9, $10)`,
+            amount, currency, is_anonymous, site_id, entry_surface, source_code_id, unlisted_source_code)
+         VALUES ($1, $2, $3, $4, $5, false, $6, 'usd', false, $7, $8, $9, $10)`,
         [
           donationId,
           side.tenant,
@@ -646,6 +644,45 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
+        const reheldHolds = (await holdsOf(db, gift.id as string)).filter(
+          (h) => h.resolved_at === null,
+        );
+        expect(reheldHolds).toHaveLength(1);
+        expect(reheldHolds[0]).toMatchObject({
+          reason: "restricted_worker",
+          details: { missionary_ids: [restrictedWorker] },
+        });
+
+        const revReheld = await stagedUpdatedAt(gift.id as string);
+        const blockedByRehold = await asCaller(
+          db,
+          financeA,
+          "SELECT public.approve_and_post_staged_gift($1, $2, $3, $4, $5) AS r",
+          [
+            fx.A.tenant,
+            gift.id,
+            revReheld,
+            randomUUID(),
+            "Attempting approve before clearing post-review restricted_worker hold",
+          ],
+        );
+        expect(blockedByRehold.ok).toBe(false);
+        expect(blockedByRehold.code).toBe("23514");
+        expect(blockedByRehold.message).toContain("staged_gift_held");
+
+        outcomeOf(
+          await asCaller(
+            db,
+            financeA,
+            "SELECT public.resolve_gift_hold($1, $2, $3) AS r",
+            [
+              fx.A.tenant,
+              reheldHolds[0]!.id,
+              "Security cleared post-review restricted worker split",
+            ],
+          ),
+        );
+
         const revReady = await stagedUpdatedAt(gift.id as string);
         const idemKey = randomUUID();
         const posted = outcomeOf(
@@ -834,6 +871,9 @@ describe.skipIf(!ADMIN_URL)(
 
     it("records issuer_tax_id_missing and issuer_not_supported without receipt facts, preserves donor_account/NULL entry surfaces and missing source_code_id, and refuses unpaid, refunded, refund-reserved, deferred-event, legacy and org-B gifts", () =>
       inTx(db, async () => {
+        await db.query(
+          "LOCK TABLE public.legal_entities IN ACCESS EXCLUSIVE MODE",
+        );
         const fx = await seedTwoTenants(db);
         const financeA = await staff(db, fx.A, "finance");
 

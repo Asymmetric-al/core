@@ -8,6 +8,7 @@ const gift = (id: string, recipient: string, month: number) => ({
   id,
   date: `${thisYear}-${String(month).padStart(2, "0")}-10T10:00:00`,
   amount: 50,
+  donorName: "Avery Donor",
   recipient,
   fund: null,
   type: "One-Time" as const,
@@ -70,6 +71,12 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+});
+
+it("names the signed-in giver and explains which offline gifts can be missing", () => {
+  render(<DonorHistoryPage />);
+  expect(screen.getByText(/giving activity for Avery Donor/i)).toBeTruthy();
+  expect(screen.getByText(/checks and bank transfers.*import/i)).toBeTruthy();
 });
 
 /** What the page's polite live regions currently say. */

@@ -25,13 +25,30 @@ type Result = {
 type Operation = "read" | "insert" | "update" | "deadLetter";
 const tableName = "workflow_dispatch_requests";
 type UpsertOptions = { onConflict?: string; ignoreDuplicates?: boolean };
+type AuxQuery = {
+  select(columns?: string): AuxQuery;
+  update(fields: Fields): AuxQuery;
+  eq(field: string, value: unknown): AuxQuery;
+  is(field: string, value: unknown): AuxQuery;
+  not(field: string, operator: string, value: unknown): AuxQuery;
+  lte(field: string, value: unknown): AuxQuery;
+  order(field: string, options?: Fields): AuxQuery;
+  limit(count: number): AuxQuery;
+  maybeSingle(): Promise<Result>;
+  then<A = Result, B = never>(
+    resolve?: ((value: Result) => A | PromiseLike<A>) | null,
+    reject?: ((reason: unknown) => B | PromiseLike<B>) | null,
+  ): Promise<A | B>;
+};
 type LedgerAdapter = {
-  from(table: typeof tableName): {
-    select(columns?: string): LedgerQuery;
-    update(fields: Fields): LedgerQuery;
-    insert(input: Fields): LedgerQuery;
-    upsert(input: Fields, options: UpsertOptions): LedgerQuery;
-  };
+  from(table: string):
+    | {
+        select(columns?: string): LedgerQuery;
+        update(fields: Fields): LedgerQuery;
+        insert(input: Fields): LedgerQuery;
+        upsert(input: Fields, options: UpsertOptions): LedgerQuery;
+      }
+    | AuxQuery;
   rpc(
     name:
       | "acquire_workflow_work_claim"
@@ -156,7 +173,20 @@ class LedgerQuery {
     ) => FixtureRow[] | Result,
   ) {}
   eq(field: string, value: unknown) {
+    if (field === "tenants.status") {
+      this.filters.push(() => value === "active");
+      return this;
+    }
     return this.in(field, [value]);
+  }
+  neq(field: string, value: unknown) {
+    const column = supported(field);
+    const excluded = comparable(field, value);
+    this.filters.push((row) => {
+      const actual = comparable(field, row[column]);
+      return actual !== null && excluded !== null && actual !== excluded;
+    });
+    return this;
   }
   in(field: string, values: unknown[]) {
     const column = supported(field);
@@ -200,9 +230,13 @@ class LedgerQuery {
   select(columns = "*", ...options: unknown[]) {
     if (options.length)
       throw new UnsupportedLedgerQuery("unmodelled ledger select options");
-    if (columns !== "*")
-      for (const key of columns.split(",")) supported(key.trim());
-    this.projection = columns;
+    const stripped = columns
+      .split(",")
+      .map((part) => part.trim())
+      .filter((part) => part && part !== "tenants!inner(status)");
+    if (stripped.length !== 1 || stripped[0] !== "*")
+      for (const key of stripped) supported(key);
+    this.projection = stripped.length ? stripped.join(", ") : "*";
     return this;
   }
   single() {
@@ -254,6 +288,7 @@ export class WorkflowLedgerTable {
   fault?: Operation;
   failureOperation: Operation | null = null;
   beforeWrite: (() => void) | null = null;
+  autoOwnInbound = false;
   private sequence = 0;
   private outstanding = 0;
   assertComplete() {
@@ -577,9 +612,56 @@ export class WorkflowLedgerTable {
       error: null,
     };
   }
+  private auxTable(
+    table: "email_inbound_messages" | "tenant_email_settings" | "tenants",
+  ): AuxQuery {
+    const eqFilters = new Map<string, unknown>();
+    const resolveMany = async (): Promise<Result> => ({
+      data: [],
+      error: null,
+    });
+    const resolveOne = async (): Promise<Result> => {
+      if (table === "tenants")
+        return { data: { status: "active" }, error: null };
+      if (table === "email_inbound_messages" && this.autoOwnInbound) {
+        const subjectId = eqFilters.get("id");
+        const tenantId = eqFilters.get("tenant_id");
+        const owner = this.rows.find(
+          (row) => row.subject_id === subjectId && row.tenant_id === tenantId,
+        );
+        return {
+          data: { initial_dispatch_request_id: owner?.id ?? null },
+          error: null,
+        };
+      }
+      return { data: null, error: null };
+    };
+    const query: AuxQuery = {
+      select: () => query,
+      update: () => query,
+      eq: (field, value) => {
+        eqFilters.set(field, value);
+        return query;
+      },
+      is: () => query,
+      not: () => query,
+      lte: () => query,
+      order: () => query,
+      limit: () => query,
+      maybeSingle: () => resolveOne(),
+      then: (resolve, reject) => resolveMany().then(resolve, reject),
+    };
+    return query;
+  }
   client() {
     const adapter = {
       from: (table: string) => {
+        if (
+          table === "email_inbound_messages" ||
+          table === "tenant_email_settings" ||
+          table === "tenants"
+        )
+          return this.auxTable(table);
         if (table !== tableName)
           throw new UnsupportedLedgerQuery("unmodelled ledger table " + table);
         this.outstanding++;

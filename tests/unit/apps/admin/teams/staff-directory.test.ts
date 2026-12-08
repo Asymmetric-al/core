@@ -4,6 +4,8 @@ import {
   STAFF_SUBROLE_OPTIONS,
   loadStaffAccounts,
   memberRowKey,
+  readRouteRefusal,
+  routeErrorText,
   staffRoleLabel,
 } from "../../../../../apps/admin/app/(app)/settings/teams/staff-directory";
 
@@ -73,7 +75,9 @@ describe("staff-directory", () => {
         users: [
           {
             id: "person-1",
+            user_id: "person-1",
             membership_id: "mem-staff",
+            tenant_id: "tenant-1",
             display_name: "Alex Dual",
             email: "alex@example.org",
             role: "staff",
@@ -83,7 +87,9 @@ describe("staff-directory", () => {
           },
           {
             id: "person-1",
+            user_id: "person-1",
             membership_id: "mem-missionary",
+            tenant_id: "tenant-1",
             display_name: "Alex Dual",
             email: "alex@example.org",
             role: "missionary",
@@ -93,7 +99,9 @@ describe("staff-directory", () => {
           },
           {
             id: "donor-1",
+            user_id: "donor-1",
             membership_id: "mem-donor",
+            tenant_id: "tenant-1",
             display_name: "Dana Donor",
             email: "dana@example.org",
             role: "donor",
@@ -110,5 +118,65 @@ describe("staff-directory", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(rows.map(memberRowKey)).toEqual(["mem-staff", "mem-missionary"]);
     expect(rows.map(staffRoleLabel)).toEqual(["Finance", "Missionary"]);
+  });
+
+  it("refuses a members answer of the wrong shape as a failed load, never an empty list (review of pull request 2993, the same class)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ users: [{ id: 7, role: "staff" }] }),
+      }),
+    );
+    await expect(
+      loadStaffAccounts(new AbortController().signal),
+    ).rejects.toThrow("Could not load members.");
+  });
+});
+
+describe("the members routes' refusal envelope is read through one schema (CodeRabbit on pull request 3015, discussion r4812343470)", () => {
+  it("reads a text error and a text code", () => {
+    expect(
+      readRouteRefusal({
+        error: "Membership changed since you opened it.",
+        code: "CONCURRENT_MODIFICATION",
+        requestId: "request-1",
+      }),
+    ).toEqual({
+      error: "Membership changed since you opened it.",
+      code: "CONCURRENT_MODIFICATION",
+    });
+  });
+
+  it("keeps a text code when the error is not text, and a text error when the code is not text", () => {
+    expect(
+      readRouteRefusal({
+        error: { message: "not text" },
+        code: "CONCURRENT_MODIFICATION",
+      }),
+    ).toEqual({ error: null, code: "CONCURRENT_MODIFICATION" });
+    expect(readRouteRefusal({ error: "Role not changed.", code: 409 })).toEqual(
+      { error: "Role not changed.", code: null },
+    );
+  });
+
+  it("gives no error for a blank one, so the caller's fixed words show instead of an empty alert", () => {
+    expect(readRouteRefusal({ error: "   " }).error).toBeNull();
+    expect(routeErrorText({ error: "   " })).toBeNull();
+  });
+
+  it.each([null, undefined, "Forbidden", 403, ["error"], {}])(
+    "reads nothing from %j, never throws",
+    (payload) => {
+      expect(readRouteRefusal(payload)).toEqual({ error: null, code: null });
+      expect(routeErrorText(payload)).toBeNull();
+    },
+  );
+
+  it("routeErrorText is the envelope's error", () => {
+    expect(routeErrorText({ error: "Invitation already used." })).toBe(
+      "Invitation already used.",
+    );
+    expect(routeErrorText({ error: { message: "not text" } })).toBeNull();
   });
 });

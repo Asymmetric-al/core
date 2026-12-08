@@ -7,7 +7,6 @@ import { FilterBar } from "../../../../packages/ui/components/primitives/filter-
 import { DemoOnlyLoginCard } from "../../../../packages/ui/components/auth/DemoOnlyLoginCard";
 import { FullLoginCard } from "../../../../packages/ui/components/auth/FullLoginCard";
 import { ChartCard } from "../../../../packages/ui/components/primitives/chart-wrappers";
-import ActivityDialog from "../../../../packages/ui/components/shadcn-studio/blocks/dialog-activity";
 import ProfileDropdown from "../../../../packages/ui/components/shadcn-studio/blocks/dropdown-profile";
 import {
   CommandDialog,
@@ -97,18 +96,6 @@ describe("shared UI readiness", () => {
     expect(screen.getByRole("status").textContent).toContain(
       "No giving activity yet",
     );
-  });
-
-  it("names the activity reply field", () => {
-    render(
-      <ActivityDialog
-        defaultOpen
-        trigger={<button type="button">Open activity</button>}
-      />,
-    );
-    expect(
-      screen.getByRole("textbox", { name: "Reply to Joe Lincoln" }),
-    ).toBeTruthy();
   });
 
   it("passes the application command label to the cmdk-owned combobox name", () => {

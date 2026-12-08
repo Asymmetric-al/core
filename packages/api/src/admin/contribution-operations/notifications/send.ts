@@ -18,6 +18,7 @@ import {
   type MailOutcome,
   type MailRpcClient,
 } from "../../../email/gateway";
+import { coreSurfaceOrigin } from "../../../shared/core-surface-origin";
 
 import type { EmailConsentRecord } from "../../../email/consent";
 import type { ContributionActionType } from "../types";
@@ -44,6 +45,16 @@ export interface ContributionCorrectionNotificationSettings {
   fromName: string;
   replyToEmail?: string | null;
   taskAssignmentMode?: "actor_only" | "queue_only" | "actor_and_queue";
+}
+
+export function donorHistoryLinks() {
+  const origin = coreSurfaceOrigin("donor");
+  const history = origin ? origin + "/donor-dashboard/history" : null;
+  return {
+    donor_portal_link: history,
+    receipt_link: history,
+    statement_link: history,
+  };
 }
 
 export interface ContributionCorrectionNotificationInput {
@@ -476,8 +487,24 @@ export async function sendContributionCorrectionNotification(
     );
   }
 
+  const historyLinks = donorHistoryLinks();
+  if (
+    !historyLinks.donor_portal_link ||
+    Object.entries(historyLinks).some(
+      ([key, url]) =>
+        Object.hasOwn(input.mergeValues, key) && input.mergeValues[key] !== url,
+    )
+  ) {
+    return blockNotification(
+      input,
+      "A verified Core donor history link is required.",
+      "invalid_donor_history_link",
+    );
+  }
+
   const mergeValues = {
     ...input.mergeValues,
+    ...historyLinks,
     personal_note: input.personalNote?.trim() ?? "",
   };
   const rendered = (() => {

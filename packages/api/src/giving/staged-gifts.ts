@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { ApiHttpError } from "../shared/http-errors";
 import { asString, isRecord } from "../shared/json-coerce";
 
@@ -92,24 +94,6 @@ export function isLineBasedReadyToPostConstraintError(
     error?.code === "23514" &&
     /staged_gifts_line_based_no_ready_to_post/i.test(error.message ?? "")
   );
-}
-
-export interface ReconciliationFinding {
-  id: string;
-  reason: string;
-  details?: JsonRecord;
-}
-
-export interface GivingReconciliationResult {
-  runId: string | null;
-  status: "succeeded" | "failed";
-  checkedCounts: Record<string, number>;
-  findings: {
-    unlinkedStripeEvents: ReconciliationFinding[];
-    unstagedDonationSagaEvents: ReconciliationFinding[];
-    unpostedStagedGifts: ReconciliationFinding[];
-    pendingReceipts: ReconciliationFinding[];
-  };
 }
 
 const ALLOWED_TRANSITIONS: Record<
@@ -430,6 +414,8 @@ export async function markStagedGiftRefunded(input: {
   tenantId: string | null;
   stripeChargeId: string;
   fullRefund: boolean;
+  refundAmount: number;
+  refundIds: readonly string[];
 }) {
   if (!input.tenantId) {
     return null;
@@ -438,6 +424,7 @@ export async function markStagedGiftRefunded(input: {
   const existing = await input.supabaseAdmin
     .from("staged_gifts")
     .select("*")
+    .eq("tenant_id", input.tenantId)
     .eq("donation_id", input.donationId)
     .maybeSingle();
   requireNoError(existing.error, "Failed to read staged gift for refund.");
@@ -447,186 +434,68 @@ export async function markStagedGiftRefunded(input: {
   }
 
   const gift = toStagedGiftRow(existing.data);
-  const status = input.fullRefund ? "refunded" : gift.status;
-  const { data, error } = await input.supabaseAdmin
-    .from("staged_gifts")
-    .update({
-      status,
-      stripe_charge_id: input.stripeChargeId,
-      metadata: {
-        ...gift.metadata,
-        latestRefund: {
-          fullRefund: input.fullRefund,
-          stripeChargeId: input.stripeChargeId,
+  const hex = createHash("sha256")
+    .update(
+      JSON.stringify([
+        "staged-gift-refund",
+        input.tenantId,
+        gift.id,
+        input.stripeChargeId,
+        input.fullRefund,
+        input.refundAmount,
+        [...input.refundIds].sort(),
+      ]),
+    )
+    .digest("hex");
+  const auditId = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+  const latest = rowRecord(gift.metadata, "latestRefund");
+  const sameRefund =
+    latest.auditId === auditId &&
+    gift.stripeChargeId === input.stripeChargeId &&
+    (!input.fullRefund || gift.status === "refunded");
+  let result = gift;
+  if (!sameRefund) {
+    const { data, error } = await input.supabaseAdmin
+      .from("staged_gifts")
+      .update({
+        ...(input.fullRefund ? { status: "refunded" } : {}),
+        stripe_charge_id: input.stripeChargeId,
+        metadata: {
+          ...gift.metadata,
+          latestRefund: {
+            fullRefund: input.fullRefund,
+            stripeChargeId: input.stripeChargeId,
+            refundAmount: input.refundAmount,
+            auditId,
+          },
         },
+        updated_at: new Date().toISOString(),
+      })
+      .eq("tenant_id", input.tenantId)
+      .eq("id", gift.id)
+      .select("*")
+      .single();
+    requireNoError(error, "Failed to update staged gift refund state.");
+    result = toStagedGiftRow((data ?? {}) as JsonRecord);
+  }
+  const { error } = await input.supabaseAdmin
+    .from("staged_gift_audit_events")
+    .upsert(
+      {
+        id: auditId,
+        tenant_id: input.tenantId,
+        staged_gift_id: gift.id,
+        action: input.fullRefund
+          ? "staged_gift_refunded"
+          : "staged_gift_partially_refunded",
+        details: { stripeChargeId: input.stripeChargeId },
       },
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", gift.id)
-    .select("*")
-    .single();
-
-  requireNoError(error, "Failed to update staged gift refund state.");
-  await appendGiftAuditEvent({
-    supabaseAdmin: input.supabaseAdmin,
-    tenantId: input.tenantId,
-    stagedGiftId: gift.id,
-    action: input.fullRefund
-      ? "staged_gift_refunded"
-      : "staged_gift_partially_refunded",
-    details: {
-      stripeChargeId: input.stripeChargeId,
-    },
-  });
-
-  return toStagedGiftRow((data ?? {}) as JsonRecord);
+      { onConflict: "id", ignoreDuplicates: true },
+    );
+  requireNoError(error, "Failed to write staged gift audit event.");
+  return result;
 }
 
 export function rejectRetiredCrmPostingRetry(): never {
   throw new ApiHttpError(410, RETIRED_CRM_POSTING_MESSAGE);
-}
-
-async function insertReconciliationRun(input: {
-  supabaseAdmin: SupabaseAdminClient;
-  tenantId: string;
-  requestedByProfileId: string | null;
-  result: Omit<GivingReconciliationResult, "runId">;
-}) {
-  const { data, error } = await input.supabaseAdmin
-    .from("giving_reconciliation_runs")
-    .insert({
-      tenant_id: input.tenantId,
-      run_type: "full",
-      status: input.result.status,
-      checked_counts: input.result.checkedCounts,
-      findings: input.result.findings,
-      requested_by_profile_id: input.requestedByProfileId,
-      finished_at: new Date().toISOString(),
-    })
-    .select("id")
-    .single();
-
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  return isRecord(data) ? (asString(data.id) ?? null) : null;
-}
-
-function toFinding(row: JsonRecord, reason: string): ReconciliationFinding {
-  return {
-    id: asString(row.id) ?? "",
-    reason,
-    details: row,
-  };
-}
-
-export async function runGivingReconciliation(input: {
-  supabaseAdmin: SupabaseAdminClient;
-  tenantId: string;
-  requestedByProfileId: string | null;
-}): Promise<GivingReconciliationResult> {
-  const [unlinkedStripeEvents, completedOutbox, stagedGifts, pendingReceipts] =
-    await Promise.all([
-      input.supabaseAdmin
-        .from("stripe_raw_events")
-        .select("id,stripe_event_id,event_type,payment_intent_id,donation_id")
-        .eq("tenant_id", input.tenantId)
-        .eq("event_type", "payment_intent.succeeded")
-        .is("donation_id", null)
-        .limit(100),
-      input.supabaseAdmin
-        .from("donation_saga_outbox")
-        .select("id,donation_id,status,stripe_payment_intent_id")
-        .eq("tenant_id", input.tenantId)
-        .eq("status", "completed")
-        .limit(500),
-      input.supabaseAdmin
-        .from("staged_gifts")
-        .select("id,donation_id,status,crm_post_status,receipt_status")
-        .eq("tenant_id", input.tenantId)
-        .limit(500),
-      input.supabaseAdmin
-        .from("staged_gifts")
-        .select("id,donation_id,receipt_status,status")
-        .eq("tenant_id", input.tenantId)
-        .eq("receipt_status", "pending")
-        .limit(100),
-    ]);
-
-  for (const result of [
-    unlinkedStripeEvents,
-    completedOutbox,
-    stagedGifts,
-    pendingReceipts,
-  ]) {
-    requireNoError(result.error, "Failed to run giving reconciliation.");
-  }
-
-  const stagedByDonation = new Set(
-    ((stagedGifts.data ?? []) as JsonRecord[])
-      .map((row) => asString(row.donation_id))
-      .filter(Boolean),
-  );
-  const unstagedDonationSagaEvents = (
-    (completedOutbox.data ?? []) as JsonRecord[]
-  )
-    .filter((row) => {
-      const donationId = asString(row.donation_id);
-      return donationId ? !stagedByDonation.has(donationId) : false;
-    })
-    .map((row) =>
-      toFinding(row, "completed_donation_saga_without_staged_gift"),
-    );
-  const unpostedStagedGifts = ((stagedGifts.data ?? []) as JsonRecord[])
-    .filter((row) => {
-      const status = asString(row.status);
-      const crmPostStatus = asString(row.crm_post_status);
-      return (
-        status === "ready_to_post" &&
-        !["queued", "posted", "not_required"].includes(crmPostStatus ?? "")
-      );
-    })
-    .map((row) => toFinding(row, "ready_gift_not_approved_for_finance"));
-  const findings = {
-    pendingReceipts: ((pendingReceipts.data ?? []) as JsonRecord[]).map((row) =>
-      toFinding(row, "receipt_required_but_not_sent"),
-    ),
-    unlinkedStripeEvents: (
-      (unlinkedStripeEvents.data ?? []) as JsonRecord[]
-    ).map((row) =>
-      toFinding(row, "stripe_success_event_without_donation_link"),
-    ),
-    unpostedStagedGifts,
-    unstagedDonationSagaEvents,
-  };
-  const checkedCounts = {
-    completedDonationSagaEvents: (completedOutbox.data ?? []).length,
-    pendingReceiptStagedGifts: (pendingReceipts.data ?? []).length,
-    stagedGifts: (stagedGifts.data ?? []).length,
-    unlinkedStripeEvents: (unlinkedStripeEvents.data ?? []).length,
-  };
-  const status =
-    findings.pendingReceipts.length > 0 ||
-    findings.unlinkedStripeEvents.length > 0 ||
-    findings.unpostedStagedGifts.length > 0 ||
-    findings.unstagedDonationSagaEvents.length > 0
-      ? "failed"
-      : "succeeded";
-  const resultWithoutRun = {
-    checkedCounts,
-    findings,
-    status,
-  } satisfies Omit<GivingReconciliationResult, "runId">;
-  const runId = await insertReconciliationRun({
-    supabaseAdmin: input.supabaseAdmin,
-    tenantId: input.tenantId,
-    requestedByProfileId: input.requestedByProfileId,
-    result: resultWithoutRun,
-  });
-
-  return {
-    ...resultWithoutRun,
-    runId,
-  };
 }

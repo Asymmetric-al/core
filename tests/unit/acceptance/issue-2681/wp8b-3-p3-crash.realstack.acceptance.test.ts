@@ -1,24 +1,24 @@
 import pg from "pg";
+import { receiptFiles } from "./wp8b-3-mail-file-fixture";
+import { openMailReplay } from "./wp8b-mail-migration-replay";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
-  MAIL_PART_WAIT_MS,
+  SENDER,
   accepted,
   giftReceipt,
-  holdMailPart,
   mailDeps,
-  mailSide,
   noAnswer,
   provider,
   recordsOf,
   refused,
-  releaseMailPart,
-  removeMailSides,
-  serviceClient,
+  receiptClockClient,
   type MailSide,
+  serviceClient,
 } from "./wp8b-3-p3-harness";
+import { sendEmail } from "../../../../packages/email/resend";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -29,26 +29,34 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b 3 P3: a send that ended part way is taken up by the mail part, with its own key, or left to a person (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
-    const sides: MailSide[] = [];
-    const side = async (label: string) => {
-      const made = await mailSide(db, label);
-      sides.push(made);
-      return made;
-    };
+    let replay: Awaited<ReturnType<typeof openMailReplay>>;
+    let db: pg.Client;
+    let files: ReturnType<typeof receiptFiles>;
+    const side = (label: string) => files.side(label);
+    const fileClient = () => ({
+      ...serviceClient(replay.url),
+      storage: files.storage,
+    });
     const send = (
       s: { tenant: string; gift: string },
       deps: ReturnType<typeof mailDeps>,
     ) =>
       sendStagedGiftReceipt({
-        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        supabaseAdmin: (deps.now
+          ? {
+              ...receiptClockClient(replay.url, async () =>
+                deps.now!().toISOString(),
+              ),
+              storage: files.storage,
+            }
+          : fileClient()) as never,
         tenantId: s.tenant,
         stagedGiftId: s.gift,
         mail: deps,
       });
     const mailPart = (deps: ReturnType<typeof mailDeps>) =>
       runMailPart({
-        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        supabaseAdmin: fileClient() as never,
         deps,
         limit: 200,
       });
@@ -60,7 +68,7 @@ describe.skipIf(!ADMIN_URL)(
       const requestedAt = new Date(Date.now() - requestedMinutes * 60_000);
       await send(
         s,
-        mailDeps(ADMIN_URL, provider([noAnswer()]).send, {
+        mailDeps(replay.url, provider([noAnswer()]).send, {
           now: () => requestedAt,
         }),
       );
@@ -100,23 +108,78 @@ describe.skipIf(!ADMIN_URL)(
       vi.stubGlobal("fetch", () => {
         throw new Error("Unexpected external fetch in realstack test");
       });
+      replay = await openMailReplay(ADMIN_URL);
+      db = new pg.Client({ connectionString: replay.url });
       await db.connect();
-      await holdMailPart(db);
-    }, MAIL_PART_WAIT_MS);
+      files = receiptFiles(db);
+    }, 120000);
 
     afterAll(async () => {
       vi.unstubAllGlobals();
-      try {
-        if (sides.length > 0) await removeMailSides(db, sides);
-      } finally {
-        try {
-          await releaseMailPart(db);
-        } finally {
-          await db.end();
-        }
-      }
+      await db?.end();
+      await replay?.close();
     });
 
+    it.each([
+      ["older", "Org  <receipts@example.test>"],
+      ["unversioned current", "Org <receipts@example.test>"],
+      ["current", "Org <receipts@example.test>"],
+    ])(
+      "recovers the %s formatter's accepted bytes under the original provider key",
+      async (build, acceptedFrom) => {
+        const s = await side("Format");
+        const sender = { ...SENDER, fromName: "Org " };
+        const lost = provider([noAnswer()]);
+        await send(s, mailDeps(replay.url, lost.send, { sender }));
+        const [record] = await recordsOf(db, s.tenant);
+        expect(record).toMatchObject({ status: "submitting" });
+        if (build !== "current") {
+          await db.query(
+            "UPDATE public.email_send_logs SET metadata=metadata-'address_format' WHERE id=$1",
+            [record!.id],
+          );
+        } else {
+          expect(record!.metadata).toMatchObject({ address_format: 2 });
+        }
+        await age(record!.id, "submitting", 30);
+        const keys: string[] = [];
+        const from: string[] = [];
+        const fetcher = vi
+          .spyOn(globalThis, "fetch")
+          .mockImplementation(async (_url, init) => {
+            const payload = JSON.parse(String(init?.body));
+            keys.push(new Headers(init?.headers).get("Idempotency-Key")!);
+            from.push(payload.from);
+            return payload.from === acceptedFrom
+              ? Response.json({ id: "format-" + s.tenant })
+              : Response.json(
+                  {
+                    name: "invalid_idempotent_request",
+                    statusCode: 409,
+                    message: "Different payload for this key",
+                  },
+                  { status: 409 },
+                );
+          });
+        try {
+          const result = await send(
+            s,
+            mailDeps(replay.url, sendEmail, { sender }),
+          );
+          expect(result.status).toBe("sent");
+          expect(from.at(-1)).toBe(acceptedFrom);
+          if (build === "current") expect(from).toEqual([acceptedFrom]);
+          expect(new Set(keys)).toEqual(new Set([record!.idempotency_key]));
+          expect(await giftReceipt(db, s.gift)).toMatchObject({
+            receipt_status: "sent",
+            receipt_send_log_id: record!.id,
+          });
+          expect(await recordsOf(db, s.tenant)).toHaveLength(1);
+        } finally {
+          fetcher.mockRestore();
+        }
+      },
+    );
     it("point B, ended before open: a gift whose receipt reads pending and has no record is not sent by the mail part; the staff send opens its record and sends it", async () => {
       const s = await side("BeforeOpen");
       expect(await recordsOf(db, s.tenant)).toHaveLength(0);
@@ -125,12 +188,12 @@ describe.skipIf(!ADMIN_URL)(
         receipt_send_log_id: null,
       });
       const p = provider();
-      await mailPart(mailDeps(ADMIN_URL, p.send));
+      await mailPart(mailDeps(replay.url, p.send));
       expect(callsFor(p, s)).toHaveLength(0);
       expect(await recordsOf(db, s.tenant)).toHaveLength(0);
       expect((await giftReceipt(db, s.gift)).receipt_status).toBe("pending");
       const staff = provider([accepted()]);
-      const answer = await send(s, mailDeps(ADMIN_URL, staff.send));
+      const answer = await send(s, mailDeps(replay.url, staff.send));
       expect(answer.status).toBe("sent");
       expect(staff.calls).toHaveLength(1);
       const [record] = await recordsOf(db, s.tenant);
@@ -146,7 +209,7 @@ describe.skipIf(!ADMIN_URL)(
       const record = await ended(s, 5);
       await age(record.id, "pending", null);
       const p = provider([accepted()]);
-      const result = await mailPart(mailDeps(ADMIN_URL, p.send));
+      const result = await mailPart(mailDeps(replay.url, p.send));
       expect(result.failures).toBe(0);
       const calls = callsFor(p, s);
       expect(calls).toHaveLength(1);
@@ -162,7 +225,7 @@ describe.skipIf(!ADMIN_URL)(
         receipt_send_log_id: record.id,
       });
       const again = provider();
-      await mailPart(mailDeps(ADMIN_URL, again.send));
+      await mailPart(mailDeps(replay.url, again.send));
       expect(callsFor(again, s)).toHaveLength(0);
     });
 
@@ -171,14 +234,14 @@ describe.skipIf(!ADMIN_URL)(
       const record = await ended(s, 60);
       await age(record.id, "submitting", 1);
       const early = provider();
-      await mailPart(mailDeps(ADMIN_URL, early.send));
+      await mailPart(mailDeps(replay.url, early.send));
       expect(callsFor(early, s)).toHaveLength(0);
       expect((await recordsOf(db, s.tenant))[0]).toMatchObject({
         status: "submitting",
       });
       await age(record.id, "submitting", 30);
       const p = provider([accepted()]);
-      await mailPart(mailDeps(ADMIN_URL, p.send));
+      await mailPart(mailDeps(replay.url, p.send));
       const calls = callsFor(p, s);
       expect(calls).toHaveLength(1);
       expect(calls[0]!.options.idempotencyKey).toBe(record.idempotency_key);
@@ -197,7 +260,7 @@ describe.skipIf(!ADMIN_URL)(
       const record = await ended(s, 0);
       await pastTheDay(record.id, "submitting", 23 * 60 + 30);
       const p = provider();
-      const result = await mailPart(mailDeps(ADMIN_URL, p.send));
+      const result = await mailPart(mailDeps(replay.url, p.send));
       expect(result.expired).toBeGreaterThanOrEqual(1);
       expect(callsFor(p, s)).toHaveLength(0);
       expect((await recordsOf(db, s.tenant))[0]).toMatchObject({
@@ -209,10 +272,10 @@ describe.skipIf(!ADMIN_URL)(
         receipt_status: "pending",
       });
       const later = provider();
-      await mailPart(mailDeps(ADMIN_URL, later.send));
+      await mailPart(mailDeps(replay.url, later.send));
       expect(callsFor(later, s)).toHaveLength(0);
       const staff = provider();
-      const answer = await send(s, mailDeps(ADMIN_URL, staff.send));
+      const answer = await send(s, mailDeps(replay.url, staff.send));
       expect(answer.status).toBe("unknown");
       expect(staff.calls).toHaveLength(0);
       expect(await recordsOf(db, s.tenant)).toHaveLength(1);
@@ -224,7 +287,7 @@ describe.skipIf(!ADMIN_URL)(
       const record = await ended(s, 0);
       await pastTheDay(record.id, "pending", null);
       const p = provider();
-      await mailPart(mailDeps(ADMIN_URL, p.send));
+      await mailPart(mailDeps(replay.url, p.send));
       expect(callsFor(p, s)).toHaveLength(0);
       expect((await recordsOf(db, s.tenant))[0]).toMatchObject({
         id: record.id,
@@ -234,7 +297,7 @@ describe.skipIf(!ADMIN_URL)(
       expect((await giftReceipt(db, s.gift)).receipt_status).toBe("pending");
     });
 
-    it("F2: a receipt opened, then its gift refunded in full, is not called at take-up; a pending record leaves the sweep as not_sent and a submitting one as unknown, both gift_refunded; the gift keeps its own status, and the staff send keeps its rule", async () => {
+    it("F2: a receipt opened, then its gift refunded in full, is not called at take-up; a pending record leaves the sweep as not_sent and a submitting one as unknown, both gift_refunded; the gift keeps its own status, and a new staff attempt also withholds the refunded receipt", async () => {
       const s = await side("RefundedPending");
       const record = await ended(s, 5);
       await age(record.id, "pending", null);
@@ -250,7 +313,7 @@ describe.skipIf(!ADMIN_URL)(
         await giftReceipt(db, t.gift),
       ];
       const p = provider();
-      await mailPart(mailDeps(ADMIN_URL, p.send));
+      await mailPart(mailDeps(replay.url, p.send));
       expect(callsFor(p, s)).toHaveLength(0);
       expect(callsFor(p, t)).toHaveLength(0);
       expect(await recordsOf(db, s.tenant)).toMatchObject([
@@ -277,23 +340,31 @@ describe.skipIf(!ADMIN_URL)(
         await giftReceipt(db, t.gift),
       ]).toEqual(receipts);
       const again = provider();
-      await mailPart(mailDeps(ADMIN_URL, again.send));
+      await mailPart(mailDeps(replay.url, again.send));
       expect(callsFor(again, s)).toHaveLength(0);
       expect(callsFor(again, t)).toHaveLength(0);
       const staffAfterUnknown = provider();
       const unknown = await send(
         t,
-        mailDeps(ADMIN_URL, staffAfterUnknown.send),
+        mailDeps(replay.url, staffAfterUnknown.send),
       );
       expect(unknown.status).toBe("unknown");
       expect(staffAfterUnknown.calls).toHaveLength(0);
       const staff = provider([accepted()]);
-      const answer = await send(s, mailDeps(ADMIN_URL, staff.send));
-      expect(answer.status).toBe("sent");
-      expect(staff.calls).toHaveLength(1);
-      expect(staff.calls[0]!.options.idempotencyKey).toBe(
-        `${record.idempotency_key}/after/${record.id}`,
-      );
+      const answer = await send(s, mailDeps(replay.url, staff.send));
+      expect(answer.status).toBe("not_sent");
+      expect(staff.calls).toHaveLength(0);
+      expect(await recordsOf(db, s.tenant)).toMatchObject([
+        { id: record.id, status: "not_sent", error_code: "gift_refunded" },
+        {
+          id: answer.sendLogId,
+          status: "not_sent",
+          error_code: "gift_refunded",
+          resend_of: record.id,
+          idempotency_key: `${record.idempotency_key}/after/${record.id}`,
+        },
+      ]);
+      expect(await giftReceipt(db, s.gift)).toEqual(receipts[0]);
     });
 
     it("F3: a refusal on a repeat never reads failed: a record taken back after a call that had no answer gets 401, reads unknown (refused_after_unanswered) under its own key, the gift stays pending, and a staff send answers unknown with no call", async () => {
@@ -301,7 +372,7 @@ describe.skipIf(!ADMIN_URL)(
       const record = await ended(s, 60);
       await age(record.id, "submitting", 30);
       const p = provider([refused(401)]);
-      await mailPart(mailDeps(ADMIN_URL, p.send));
+      await mailPart(mailDeps(replay.url, p.send));
       const calls = callsFor(p, s);
       expect(calls).toHaveLength(1);
       expect(calls[0]!.options.idempotencyKey).toBe(record.idempotency_key);
@@ -314,7 +385,7 @@ describe.skipIf(!ADMIN_URL)(
       ]);
       expect((await giftReceipt(db, s.gift)).receipt_status).toBe("pending");
       const staff = provider();
-      const answer = await send(s, mailDeps(ADMIN_URL, staff.send));
+      const answer = await send(s, mailDeps(replay.url, staff.send));
       expect(answer.status).toBe("unknown");
       expect(staff.calls).toHaveLength(0);
       expect(await recordsOf(db, s.tenant)).toHaveLength(1);
@@ -332,7 +403,7 @@ describe.skipIf(!ADMIN_URL)(
           refusedLocally: true,
         },
       ]);
-      await mailPart(mailDeps(ADMIN_URL, p.send));
+      await mailPart(mailDeps(replay.url, p.send));
       expect(callsFor(p, local)).toHaveLength(1);
       expect((await recordsOf(db, local.tenant))[0]).toMatchObject({
         id: localRecord.id,
@@ -344,7 +415,7 @@ describe.skipIf(!ADMIN_URL)(
       const first = await send(
         timedOut,
         mailDeps(
-          ADMIN_URL,
+          replay.url,
           provider([{ ...refused(401), retryCount: 1, unansweredAttempts: 1 }])
             .send,
         ),
@@ -362,7 +433,7 @@ describe.skipIf(!ADMIN_URL)(
       const second = await send(
         answered,
         mailDeps(
-          ADMIN_URL,
+          replay.url,
           provider([{ ...refused(422), retryCount: 1, unansweredAttempts: 0 }])
             .send,
         ),
@@ -400,8 +471,8 @@ describe.skipIf(!ADMIN_URL)(
       );
       const p = provider([accepted()]);
       await runMailPart({
-        supabaseAdmin: serviceClient(ADMIN_URL) as never,
-        deps: mailDeps(ADMIN_URL, p.send),
+        supabaseAdmin: fileClient() as never,
+        deps: mailDeps(replay.url, p.send),
       });
       const calls = callsFor(p, s);
       expect(calls).toHaveLength(1);
@@ -425,20 +496,20 @@ describe.skipIf(!ADMIN_URL)(
       const past = new Date(Date.now() - (23 * 60 + 30) * 60_000);
       await send(
         s,
-        mailDeps(ADMIN_URL, provider([noAnswer()]).send, { now: () => past }),
+        mailDeps(replay.url, provider([noAnswer()]).send, { now: () => past }),
       );
       const [record] = await recordsOf(db, s.tenant);
       const id = record!.id;
       await age(id, "pending", null);
       const staff = provider([accepted()]);
-      const answer = await send(s, mailDeps(ADMIN_URL, staff.send));
+      const answer = await send(s, mailDeps(replay.url, staff.send));
       expect(staff.calls).toHaveLength(0);
       expect(answer.status).toBe("in_progress");
       expect(await recordsOf(db, s.tenant)).toMatchObject([
         { id, status: "pending" },
       ]);
       const p = provider();
-      await mailPart(mailDeps(ADMIN_URL, p.send));
+      await mailPart(mailDeps(replay.url, p.send));
       expect(callsFor(p, s)).toHaveLength(0);
       expect(await recordsOf(db, s.tenant)).toMatchObject([
         { id, status: "unknown", error_code: "not_taken_up" },
@@ -454,7 +525,7 @@ describe.skipIf(!ADMIN_URL)(
         `moved-${s.tenant.slice(0, 8)}@example.test`,
       ]);
       const p = provider();
-      await mailPart(mailDeps(ADMIN_URL, p.send));
+      await mailPart(mailDeps(replay.url, p.send));
       expect(callsFor(p, s)).toHaveLength(0);
       const [after] = await recordsOf(db, s.tenant);
       expect(after).toMatchObject({
@@ -475,7 +546,7 @@ describe.skipIf(!ADMIN_URL)(
         `moved-${moved.tenant.slice(0, 8)}@example.test`,
       ]);
       const q = provider();
-      await mailPart(mailDeps(ADMIN_URL, q.send));
+      await mailPart(mailDeps(replay.url, q.send));
       expect(callsFor(q, moved)).toHaveLength(0);
       expect((await recordsOf(db, moved.tenant))[0]).toMatchObject({
         status: "unknown",
@@ -509,7 +580,7 @@ describe.skipIf(!ADMIN_URL)(
         [s.gift, donor],
       );
       const p = provider();
-      await mailPart(mailDeps(ADMIN_URL, p.send));
+      await mailPart(mailDeps(replay.url, p.send));
       expect(callsFor(p, s)).toHaveLength(0);
       expect((await recordsOf(db, s.tenant))[0]).toMatchObject({
         id: record.id,
@@ -530,10 +601,10 @@ describe.skipIf(!ADMIN_URL)(
         "UPDATE public.donors SET do_not_contact = true WHERE id = ANY($1::uuid[])",
         [[s.donor, first.donor]],
       );
-      await send(first, mailDeps(ADMIN_URL, provider().send));
+      await send(first, mailDeps(replay.url, provider().send));
       const audits: Record<string, unknown>[] = [];
       const p = provider([accepted()]);
-      await mailPart(mailDeps(ADMIN_URL, p.send, { audits }));
+      await mailPart(mailDeps(replay.url, p.send, { audits }));
       expect(callsFor(p, s)).toHaveLength(0);
       const [after] = await recordsOf(db, s.tenant);
       expect(after).toMatchObject({
@@ -577,7 +648,7 @@ describe.skipIf(!ADMIN_URL)(
       });
       expect(await recordsOf(db, s.tenant)).toHaveLength(1);
       const again = provider();
-      await mailPart(mailDeps(ADMIN_URL, again.send));
+      await mailPart(mailDeps(replay.url, again.send));
       expect(callsFor(again, s)).toHaveLength(0);
       expect(callsFor(again, kept)).toHaveLength(0);
     });
@@ -591,7 +662,7 @@ describe.skipIf(!ADMIN_URL)(
         [s.donor],
       );
       const p = provider();
-      await mailPart(mailDeps(ADMIN_URL, p.send));
+      await mailPart(mailDeps(replay.url, p.send));
       expect(callsFor(p, s)).toHaveLength(0);
       const [after] = await recordsOf(db, s.tenant);
       expect(after).toMatchObject({
@@ -606,7 +677,7 @@ describe.skipIf(!ADMIN_URL)(
       });
       expect((await giftReceipt(db, s.gift)).receipt_status).toBe("pending");
       const staff = provider();
-      const answer = await send(s, mailDeps(ADMIN_URL, staff.send));
+      const answer = await send(s, mailDeps(replay.url, staff.send));
       expect(answer.status).toBe("unknown");
       expect(staff.calls).toHaveLength(0);
       expect(await recordsOf(db, s.tenant)).toHaveLength(1);
@@ -625,7 +696,7 @@ describe.skipIf(!ADMIN_URL)(
       await age(record.id, "pending", null);
       const otherGift = await giftReceipt(db, b.gift);
       const p = provider();
-      const result = await mailPart(mailDeps(ADMIN_URL, p.send));
+      const result = await mailPart(mailDeps(replay.url, p.send));
       expect(result.failures).toBeGreaterThanOrEqual(1);
       expect(callsFor(p, a)).toHaveLength(0);
       expect(callsFor(p, b)).toHaveLength(0);
@@ -640,7 +711,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(await giftReceipt(db, b.gift)).toEqual(otherGift);
       await pastTheDay(record.id, "pending", null);
       const later = provider();
-      await mailPart(mailDeps(ADMIN_URL, later.send));
+      await mailPart(mailDeps(replay.url, later.send));
       expect(callsFor(later, a)).toHaveLength(0);
       expect(JSON.stringify(later.calls)).not.toContain(b.email);
       expect((await recordsOf(db, a.tenant))[0]).toMatchObject({

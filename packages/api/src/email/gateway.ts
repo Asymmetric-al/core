@@ -34,7 +34,8 @@ export type MailPurpose =
   | "auth_invitation"
   | "auth_address_change_current"
   | "auth_address_change_new"
-  | "auth_address_changed";
+  | "auth_address_changed"
+  | "auth_account_claim";
 
 export type MailSourceKind =
   | "staged_gift"
@@ -107,13 +108,31 @@ export interface MailSubmission {
   followUp: boolean;
   takeUp?: boolean;
   resendOf?: string | null;
+  reconciled?: boolean;
   templateId?: string | null;
   templateVersionId?: string | null;
   artifactId?: string | null;
   metadata: Record<string, string | number | string[] | null>;
   refusalMessage?: (consent: EmailConsentRecord) => string | null;
   beforeOpen?: () => Promise<boolean>;
-  content: (requestedAt: Date) => MailContent;
+  requestedAt?: string;
+  receiptPayload?: (submission: MailSubmission) => Promise<
+    | { superseded: true }
+    | {
+        refusal:
+          "corrected_receipt_file_unavailable" | "receipt_file_not_ready";
+      }
+    | { attachment: MailAttachment; factsId?: string; reissueAmount?: number }
+    | {
+        existingKey: string;
+        loadClaimedAttachment?: () => Promise<MailAttachment>;
+      }
+  >;
+  content: (
+    requestedAt: Date,
+    timestamp?: string,
+    receiptAmount?: number,
+  ) => MailContent;
 }
 
 export type MailRefusal = Pick<
@@ -318,7 +337,7 @@ function outcomeOf(
   };
 }
 
-function unaddressable(): MailOutcome {
+export function unaddressableMail(): MailOutcome {
   return {
     recordId: "",
     status: "not_sent",
@@ -392,13 +411,16 @@ export async function refuseMail(
   client: MailRpcClient,
   refusal: MailRefusal,
   deps: MailDependencies,
+  checkedConsent?: EmailConsentRecord,
 ): Promise<MailOutcome | null> {
-  if (!isBareMailbox(refusal.recipient.email)) return unaddressable();
+  if (!isBareMailbox(refusal.recipient.email)) return unaddressableMail();
   const now = deps.now?.() ?? new Date();
-  const consent = await deps.evaluateConsent(consentInput(refusal));
+  const consent =
+    checkedConsent ?? (await deps.evaluateConsent(consentInput(refusal)));
   if (consent.allowed) return null;
-  const opened = await call(client, "mail_delivery_open", {
-    p_tenant_id: refusal.tenantId,
+  const opened = await call(client, "mail_delivery_open_anchored", {
+    p_expected_tenant_id: refusal.tenantId,
+    p_source_id: refusal.source.id,
     p_request: {
       purpose: refusal.purpose,
       submission_key: refusal.submissionKey,
@@ -433,8 +455,10 @@ export async function deliverMail(
   submission: MailSubmission,
   deps: MailDependencies,
 ): Promise<MailOutcome> {
-  if (!isBareMailbox(submission.recipient.email)) return unaddressable();
-  const now = deps.now?.() ?? new Date();
+  if (!isBareMailbox(submission.recipient.email)) return unaddressableMail();
+  const requestTime =
+    submission.requestedAt ?? (deps.now?.() ?? new Date()).toISOString();
+  const now = new Date(requestTime);
   const sender = await deps.readSender(submission.tenantId);
   const consent = await deps.evaluateConsent(consentInput(submission));
   if (submission.beforeOpen && !(await submission.beforeOpen())) {
@@ -451,28 +475,79 @@ export async function deliverMail(
       withdrawn: true,
     };
   }
+  if (
+    sender === null &&
+    consent.allowed &&
+    Boolean(submission.metadata?.restriction_reissue)
+  ) {
+    return {
+      recordId: "",
+      status: "not_sent",
+      created: false,
+      called: false,
+      repaired: false,
+      messageId: null,
+      errorCode: "sender_missing",
+      errorMessage: null,
+      consent,
+    };
+  }
   const refusalMessage = consent.allowed
     ? null
     : withoutAddress(submission.refusalMessage?.(consent) ?? null);
-  const first = submission.content(now);
+  const payload =
+    sender && consent.allowed
+      ? await submission.receiptPayload?.(submission)
+      : undefined;
+  const loadClaimedAttachment =
+    payload && "loadClaimedAttachment" in payload
+      ? payload.loadClaimedAttachment
+      : undefined;
+  const attachment =
+    payload && "attachment" in payload ? payload.attachment : null;
+  const superseded = payload && "superseded" in payload;
+  const existingKey =
+    payload && "existingKey" in payload ? payload.existingKey : null;
+  const contentAt = (time: Date, timestamp: string) => {
+    const content = submission.content(
+      time,
+      timestamp,
+      payload && "attachment" in payload ? payload.reissueAmount : undefined,
+    );
+    return attachment ? { ...content, attachments: [attachment] } : content;
+  };
+  const first = contentAt(now, requestTime);
   const digest = requestDigest(submission, sender, first);
-  const opened = await call(client, "mail_delivery_open", {
-    p_tenant_id: submission.tenantId,
+  const opened = await call(client, "mail_delivery_open_anchored", {
+    p_expected_tenant_id: submission.tenantId,
+    p_source_id: submission.source.id,
     p_request: {
       purpose: submission.purpose,
-      submission_key: submission.submissionKey,
+      submission_key: existingKey ?? submission.submissionKey,
       source_kind: submission.source.kind,
       source_id: submission.source.id,
       staged_gift_id: submission.stagedGiftId,
       recipient_kind: submission.recipient.kind,
       recipient_id: submission.recipient.id,
-      follow_up: submission.followUp,
-      resend_of: submission.resendOf ?? null,
+      follow_up: !existingKey && submission.followUp,
+      resend_of: existingKey ? null : (submission.resendOf ?? null),
+      ...(submission.reconciled ? { reconciled: true } : {}),
       consent,
-      sender_ready: sender !== null,
-      requested_at: now.toISOString(),
+      sender_ready: sender !== null && !existingKey,
+      requested_at: requestTime,
       request_digest: digest,
-      metadata: submission.metadata,
+      metadata: {
+        ...submission.metadata,
+        ...(payload && "refusal" in payload
+          ? { receipt_file_refusal: payload.refusal }
+          : {}),
+        ...(submission.resendOf ? { reviewed_receipt: true } : {}),
+        address_format: 2,
+        ...(attachment ? { receipt_attachment_version: 1 } : {}),
+        ...(payload && "attachment" in payload && payload.factsId
+          ? { receipt_facts_id: payload.factsId }
+          : {}),
+      },
       message_type: "transactional",
       template_id: submission.templateId ?? null,
       template_version_id: submission.templateVersionId ?? null,
@@ -491,34 +566,114 @@ export async function deliverMail(
     return outcomeOf(opened, consent, { created, called: false });
   }
 
+  if (payload && "refusal" in payload)
+    throw new Error("A withheld corrected receipt cannot be submitted.");
+
   const requestedAt = asString(opened.requested_at);
-  const content =
-    created || !requestedAt ? first : submission.content(new Date(requestedAt));
+  let content =
+    created || !requestedAt
+      ? first
+      : contentAt(new Date(requestedAt), requestedAt);
+  if (attachment && !created && requestedAt) {
+    const legacy = submission.content(new Date(requestedAt), requestedAt);
+    if (requestDigest(submission, sender, legacy) === opened.request_digest)
+      content = legacy;
+  }
+  if (
+    !created &&
+    requestedAt &&
+    submission.purpose === "receipt" &&
+    requestDigest(submission, sender, content) !== opened.request_digest
+  ) {
+    const originalTime = new Date(requestedAt);
+    const endOfMillisecond = originalTime.toISOString().replace("Z", "999Z");
+    const candidate = submission.content(originalTime, endOfMillisecond);
+    if (requestDigest(submission, sender, candidate) === opened.request_digest)
+      content = candidate;
+  }
   const claimDigest = created
     ? digest
     : requestDigest(submission, sender, content);
-  const claim = await call(client, "mail_delivery_claim", {
-    p_tenant_id: submission.tenantId,
+  const claim = await call(client, "mail_delivery_claim_anchored", {
+    p_expected_tenant_id: submission.tenantId,
+    p_source_id: submission.source.id,
     p_id: opened.id,
-    p_request_digest: claimDigest,
+    p_request_digest:
+      loadClaimedAttachment || (submission.receiptPayload && !consent.allowed)
+        ? (asString(opened.request_digest) ?? "")
+        : claimDigest,
     p_consent: consent,
     p_refusal_message: refusalMessage,
+    p_withhold: superseded ? "gift_refunded" : null,
     p_take_up: submission.takeUp === true,
   });
   if (claim.refused === true) {
     await auditSuppressed(deps, submission, consent, asString(claim.id));
   }
-  if (claim.claimed !== true || sender === null) {
+  if (claim.claimed !== true || sender === null || !consent.allowed) {
     return outcomeOf(claim, consent, { created, called: false });
   }
 
+  if (superseded) {
+    throw new Error(
+      "The delivery claim did not withhold a superseded receipt.",
+    );
+  }
+
+  if (loadClaimedAttachment) {
+    try {
+      content = { ...content, attachments: [await loadClaimedAttachment()] };
+    } catch (error) {
+      if (claim.repeat === false) {
+        await call(client, "mail_delivery_settle_anchored", {
+          p_expected_tenant_id: submission.tenantId,
+          p_source_id: submission.source.id,
+          p_id: opened.id,
+          p_outcome: "preflight_failed",
+          p_message_id: null,
+          p_error_code: null,
+          p_error_message: null,
+          p_claimed_at: asString(claim.claimed_at),
+        });
+      }
+      throw error;
+    }
+    if (requestDigest(submission, sender, content) !== opened.request_digest) {
+      const settled = await call(client, "mail_delivery_settle_anchored", {
+        p_expected_tenant_id: submission.tenantId,
+        p_source_id: submission.source.id,
+        p_id: opened.id,
+        p_outcome: "unknown",
+        p_message_id: null,
+        p_error_code: "request_changed",
+        p_error_message: null,
+        p_claimed_at: asString(claim.claimed_at),
+      });
+      return outcomeOf(settled, consent, { created, called: false });
+    }
+  }
   const key = asString(claim.submission_key) ?? submission.submissionKey;
   let result: EmailSendResult;
   try {
-    result = await deps.sendEmail(sender.apiKey, {
+    const options = {
       ...requestOf(submission, sender, content),
       idempotencyKey: key,
-    });
+    };
+    const unversionedRetry =
+      claim.repeat === true && claim.address_format !== 2;
+    result = await deps.sendEmail(
+      sender.apiKey,
+      unversionedRetry
+        ? { ...options, legacyAddressFormatting: true }
+        : options,
+    );
+    if (
+      unversionedRetry &&
+      result.providerStatus === 409 &&
+      result.providerErrorName === "invalid_idempotent_request"
+    ) {
+      result = await deps.sendEmail(sender.apiKey, options);
+    }
   } catch (error) {
     result = {
       success: false,
@@ -536,8 +691,9 @@ export async function deliverMail(
   const error = result.errors?.[0];
   const sent = verdict.outcome === "sent";
   const errorMessage = sent ? null : withoutAddress(error?.message);
-  const settled = await call(client, "mail_delivery_settle", {
-    p_tenant_id: submission.tenantId,
+  const settled = await call(client, "mail_delivery_settle_anchored", {
+    p_expected_tenant_id: submission.tenantId,
+    p_source_id: submission.source.id,
     p_id: opened.id,
     p_outcome: verdict.outcome,
     p_message_id: result.messageId ?? null,
@@ -545,20 +701,25 @@ export async function deliverMail(
     p_error_message: errorMessage,
     p_claimed_at: asString(claim.claimed_at),
   });
-  return {
-    ...outcomeOf(settled, consent, { created, called: true }),
-    errorMessage,
-  };
+  const outcome = outcomeOf(settled, consent, { created, called: true });
+  if (!("error_message" in settled) && settled.current_claim !== false)
+    outcome.errorMessage = errorMessage;
+  return outcome;
 }
 
 export async function abandonMail(
   client: MailRpcClient,
-  input: { tenantId: string; id: string },
+  input: { tenantId: string; id: string; sourceId: string },
 ) {
-  const row = await call(client, "mail_delivery_claim", {
-    p_tenant_id: input.tenantId,
+  const row = await call(client, "mail_delivery_claim_anchored", {
+    p_expected_tenant_id: input.tenantId,
+    p_source_id: input.sourceId,
+    p_consent: null,
+    p_take_up: false,
+    p_refusal_message: null,
     p_id: input.id,
     p_request_digest: "",
+    p_withhold: null,
   });
   return {
     claimed: row.claimed === true,
@@ -568,10 +729,14 @@ export async function abandonMail(
 
 export async function withholdMail(
   client: MailRpcClient,
-  input: { tenantId: string; id: string; code: string },
+  input: { tenantId: string; id: string; sourceId: string; code: string },
 ) {
-  const row = await call(client, "mail_delivery_claim", {
-    p_tenant_id: input.tenantId,
+  const row = await call(client, "mail_delivery_claim_anchored", {
+    p_expected_tenant_id: input.tenantId,
+    p_source_id: input.sourceId,
+    p_consent: null,
+    p_take_up: false,
+    p_refusal_message: null,
     p_id: input.id,
     p_request_digest: "",
     p_withhold: input.code,
@@ -587,14 +752,15 @@ export async function repairMailGift(
   input: {
     tenantId: string;
     purpose: MailPurpose;
-    source: { kind: MailSourceKind; id: string };
+    stagedGiftId: string;
+    sourceId: string;
   },
 ) {
-  const row = await call(client, "mail_delivery_repair", {
-    p_tenant_id: input.tenantId,
+  const row = await call(client, "mail_delivery_repair_anchored", {
+    p_expected_tenant_id: input.tenantId,
+    p_gift_id: input.stagedGiftId,
     p_purpose: input.purpose,
-    p_source_kind: input.source.kind,
-    p_source_id: input.source.id,
+    p_source_id: input.sourceId,
   });
   return { repaired: row.repaired === true, recordId: asString(row.id) };
 }

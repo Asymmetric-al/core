@@ -114,6 +114,7 @@ describe.skipIf(!ADMIN_URL)(
             recipient: { kind: "typed", id: who.user, email: asked },
           },
           addressChangeNewMail("Org New", LINK),
+          { selector: issued.fresh.selector },
         );
         expect(outcome.status, spelling).toBe("sent");
         seen.push({

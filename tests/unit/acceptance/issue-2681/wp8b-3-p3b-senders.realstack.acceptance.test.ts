@@ -3,8 +3,10 @@ import { createHash, randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { laneChannel } from "./notification-lane-harness";
 import {
   ADMIN_URL,
+  SENDER,
   IN_MIGRATE_JOB,
   MAIL_PART_WAIT_MS,
   accepted,
@@ -25,6 +27,13 @@ import {
   mailClient,
   type MailSubmission,
 } from "../../../../packages/api/src/email/gateway";
+import { sendEveNotificationEmail } from "../../../../packages/api/src/eve/notifications/delivery";
+import {
+  claimEveNotificationRecord,
+  listEveNotificationRecipients,
+} from "../../../../packages/api/src/eve/notifications/store";
+import { prepareEveNotificationEnvelope } from "../../../../packages/api/src/eve/notifications/envelope";
+import { finding } from "../../packages/api/eve-notification-test-fixture";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -53,12 +62,25 @@ describe.skipIf(!ADMIN_URL)(
       p.calls.filter((c) =>
         String(c.options.idempotencyKey ?? "").includes(s.tenant),
       );
-    const testSend = (
+    const testSend = async (
       s: MailSide,
       asker: string,
       email = s.email,
-    ): MailSubmission => {
+    ): Promise<MailSubmission> => {
       const request = randomUUID();
+      await login(`asker-${asker}@example.test`, asker);
+      const membership = await db.query(
+        "INSERT INTO authz.memberships(tenant_id,user_id,role,staff_role,is_tenant_admin) VALUES($1,$2,'staff','finance',true) RETURNING id",
+        [s.tenant, asker],
+      );
+      expect(
+        await serviceClient(ADMIN_URL).rpc("mail_prepare_test_request", {
+          p_expected_tenant_id: s.tenant,
+          p_membership_id: membership.rows[0].id,
+          p_settings_id: null,
+          p_request_id: request,
+        }),
+      ).toEqual({ data: { id: request }, error: null });
       return {
         tenantId: s.tenant,
         purpose: "test_send",
@@ -82,8 +104,7 @@ describe.skipIf(!ADMIN_URL)(
       };
     };
 
-    const login = async (email: string) => {
-      const user = randomUUID();
+    const login = async (email: string, user: string = randomUUID()) => {
       users.push(user);
       await db.query(
         "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
@@ -116,7 +137,26 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(async () => {
       vi.unstubAllGlobals();
       try {
-        if (sides.length > 0) await removeMailSides(db, sides);
+        if (sides.length > 0) {
+          const tenants = sides.map((side) => side.tenant);
+          await db.query(
+            "DELETE FROM public.eve_notification_records WHERE tenant_id=ANY($1::uuid[])",
+            [tenants],
+          );
+          await db.query(
+            "DELETE FROM authz.memberships WHERE tenant_id=ANY($1::uuid[])",
+            [tenants],
+          );
+          await db.query(
+            "DELETE FROM public.eve_notification_channel_configs WHERE tenant_id=ANY($1::uuid[])",
+            [tenants],
+          );
+          await db.query(
+            "DELETE FROM public.eve_notification_recipient_configs WHERE tenant_id=ANY($1::uuid[])",
+            [tenants],
+          );
+          await removeMailSides(db, sides);
+        }
         if (users.length > 0) {
           await db.query(
             "DELETE FROM public.profiles WHERE id = ANY($1::uuid[])",
@@ -141,7 +181,7 @@ describe.skipIf(!ADMIN_URL)(
       const first = provider([noAnswer()]);
       const outcome = await deliverMail(
         mailClient(serviceClient(ADMIN_URL)),
-        testSend(s, asker),
+        await testSend(s, asker),
         mailDeps(ADMIN_URL, first.send),
       );
       expect(outcome).toMatchObject({ called: true, status: "submitting" });
@@ -185,7 +225,7 @@ describe.skipIf(!ADMIN_URL)(
       const p = provider();
       const outcome = await deliverMail(
         mailClient(serviceClient(ADMIN_URL)),
-        testSend(s, randomUUID()),
+        await testSend(s, randomUUID()),
         mailDeps(ADMIN_URL, p.send),
       );
       expect(p.calls).toHaveLength(0);
@@ -218,7 +258,7 @@ describe.skipIf(!ADMIN_URL)(
       const p = provider();
       const outcome = await deliverMail(
         mailClient(serviceClient(ADMIN_URL)),
-        testSend(s, randomUUID()),
+        await testSend(s, randomUUID()),
         mailDeps(ADMIN_URL, p.send),
       );
       expect(p.calls).toHaveLength(0);
@@ -254,7 +294,7 @@ describe.skipIf(!ADMIN_URL)(
       const p = provider();
       const outcome = await deliverMail(
         mailClient(serviceClient(ADMIN_URL)),
-        testSend(s, randomUUID()),
+        await testSend(s, randomUUID()),
         mailDeps(ADMIN_URL, p.send),
       );
       expect(p.calls).toHaveLength(0);
@@ -285,7 +325,7 @@ describe.skipIf(!ADMIN_URL)(
         const p = provider();
         const outcome = await deliverMail(
           mailClient(serviceClient(ADMIN_URL)),
-          testSend(s, randomUUID()),
+          await testSend(s, randomUUID()),
           mailDeps(ADMIN_URL, p.send),
         );
         expect(p.calls).toHaveLength(0);
@@ -308,7 +348,7 @@ describe.skipIf(!ADMIN_URL)(
       const p = provider();
       const outcome = await deliverMail(
         mailClient(serviceClient(ADMIN_URL)),
-        testSend(s, randomUUID()),
+        await testSend(s, randomUUID()),
         mailDeps(ADMIN_URL, p.send),
       );
       expect(p.calls).toHaveLength(0);
@@ -330,10 +370,10 @@ describe.skipIf(!ADMIN_URL)(
       );
       await linkAccount(elsewhere.tenant, user, elsewhere.donor);
       const p = provider();
-      const send = (to: string) =>
+      const send = async (to: string) =>
         deliverMail(
           mailClient(serviceClient(ADMIN_URL)),
-          testSend(s, randomUUID(), to),
+          await testSend(s, randomUUID(), to),
           mailDeps(ADMIN_URL, p.send),
         );
       const answer = (outcome: Awaited<ReturnType<typeof send>>) => ({
@@ -415,12 +455,12 @@ describe.skipIf(!ADMIN_URL)(
       [0, "pending"],
       [1, "retryable_failed"],
     ])(
-      "a deferral puts a leased notification with %i attempts back as %s, due at the time given, with no attempt counted; a stale lease token is refused and changes nothing",
+      "a deferral puts a leased notification with %i attempts back as %s, due after the delay given on the database's clock, with no attempt counted; a stale lease token is refused and changes nothing",
       async (attempts, status) => {
         const s = await side("Deferral");
         const id = randomUUID();
         const lease = randomUUID();
-        const due = "2027-01-02T03:04:05.000Z";
+        const delay = 3_600;
         await db.query(
           `INSERT INTO public.eve_notification_records
              (id, tenant_id, channel, destination_class, safe_envelope, dedupe_key,
@@ -454,12 +494,15 @@ describe.skipIf(!ADMIN_URL)(
             ).rows[0];
           const defer = (token: string) =>
             serviceClient(ADMIN_URL).rpc("defer_eve_notification_attempt", {
-              p_tenant_id: s.tenant,
               p_notification_id: id,
               p_lease_token: token,
-              p_next_attempt_at: due,
+              p_delay_seconds: delay,
               p_provider_response_class: "rate_limited",
             });
+          const dbNow = async () =>
+            new Date(
+              (await db.query("SELECT clock_timestamp() AS t")).rows[0].t,
+            ).getTime();
           const leased = await row();
 
           const stale = await defer(randomUUID());
@@ -468,7 +511,9 @@ describe.skipIf(!ADMIN_URL)(
           );
           expect(await row()).toEqual(leased);
 
+          const before = await dbNow();
           expect((await defer(lease)).error).toBeNull();
+          const after = await dbNow();
           const deferred = await row();
           expect(deferred).toMatchObject({
             status,
@@ -477,7 +522,9 @@ describe.skipIf(!ADMIN_URL)(
             lease_expires_at: null,
             provider_response_class: "rate_limited",
           });
-          expect(new Date(deferred.next_attempt_at).toISOString()).toBe(due);
+          const dueAt = new Date(deferred.next_attempt_at).getTime();
+          expect(dueAt).toBeGreaterThanOrEqual(before + delay * 1_000);
+          expect(dueAt).toBeLessThanOrEqual(after + delay * 1_000);
           expect(
             (
               await db.query(
@@ -498,37 +545,82 @@ describe.skipIf(!ADMIN_URL)(
     it("an operator notification's record names the notification and the recipient's profile, and its key is the notification's", async () => {
       const s = await side("Notice");
       const notification = randomUUID();
-      const profile = randomUUID();
-      const p = provider([accepted()]);
-      const outcome = await deliverMail(
-        mailClient(serviceClient(ADMIN_URL)),
-        {
-          tenantId: s.tenant,
-          purpose: "operator_notification",
-          source: { kind: "operator_notification", id: notification },
-          stagedGiftId: null,
-          recipient: {
-            kind: "profile",
-            id: profile,
-            email: s.email,
-            name: null,
-            donorId: null,
-          },
-          submissionKey: `eve-notification/${s.tenant}/${notification}`,
-          followUp: false,
-          metadata: {
-            source: "eve_operator_notification",
-            notificationId: notification,
-          },
-          content: () => ({
-            subject: "Eve operator notification",
-            html: "<p>Finding</p>",
-            text: "Finding",
-          }),
-        },
-        mailDeps(ADMIN_URL, p.send),
+      const other = await side("NoticeOther");
+      const profile = await login(s.email);
+      await db.query(
+        "INSERT INTO authz.memberships(tenant_id,user_id,role,staff_role,is_tenant_admin) SELECT org,$1,'staff','finance',true FROM unnest($2::uuid[]) org",
+        [profile, [s.tenant, other.tenant]],
       );
-      expect(outcome).toMatchObject({ called: true, status: "sent" });
+      await laneChannel(db, s.tenant, "email");
+      await db.query(
+        "INSERT INTO public.eve_notification_recipient_configs(tenant_id,profile_id,enabled,opted_out) VALUES($1,$2,true,false)",
+        [s.tenant, profile],
+      );
+      const envelope = prepareEveNotificationEnvelope({
+        finding: { ...finding, tenantId: s.tenant, safeEvidence: {} },
+        now: new Date().toISOString(),
+      });
+      const key = `eve-notification/${s.tenant}/${notification}`;
+      await db.query(
+        `INSERT INTO public.eve_notification_records(id,tenant_id,channel,destination_class,recipient_profile_id,safe_envelope,dedupe_key,idempotency_key,status,next_attempt_at,delivery_expires_at,retention_category,retention_expires_at)
+        VALUES($1,$2,'email','owner',$3,$4,$5,$6,'pending',now(),now()+interval '1 day','notification_record',now()+interval '1 week')`,
+        [
+          notification,
+          s.tenant,
+          profile,
+          envelope,
+          createHash("sha256").update(notification).digest("hex"),
+          key,
+        ],
+      );
+      const client = serviceClient(ADMIN_URL) as never;
+      const record = await claimEveNotificationRecord({
+        notificationId: notification,
+        supabaseAdmin: client,
+      });
+      expect(record).toMatchObject({
+        id: notification,
+        tenantId: s.tenant,
+        recipientProfileId: profile,
+        idempotencyKey: key,
+      });
+      const [recipient] = await listEveNotificationRecipients({
+        supabaseAdmin: client,
+        tenantId: s.tenant,
+      });
+      expect(recipient).toMatchObject({
+        profileId: profile,
+        email: s.email,
+        enabled: true,
+        optedOut: false,
+      });
+      const p = provider([accepted()]);
+      const send = (tenantId: string, id: string) =>
+        sendEveNotificationEmail({
+          record: { ...record!, tenantId, id },
+          recipient: recipient!,
+          sender: SENDER,
+          send: p.send,
+          supabaseAdmin: client,
+        });
+      await expect(send(other.tenant, notification)).rejects.toMatchObject({
+        code: "42501",
+        message: "mail_anchor_not_found",
+      });
+      await expect(send(other.tenant, randomUUID())).rejects.toMatchObject({
+        code: "42501",
+        message: "mail_anchor_not_found",
+      });
+      expect(p.calls).toHaveLength(0);
+      expect(await recordsOf(db, other.tenant)).toEqual([]);
+      expect(await send(s.tenant, notification)).toMatchObject({
+        success: true,
+      });
+      expect(await send(s.tenant, notification)).toMatchObject({
+        success: true,
+      });
+      expect(p.calls).toHaveLength(1);
+      expect(p.calls[0]!.options.to).toMatchObject({ email: s.email });
       expect(p.calls[0]!.options.idempotencyKey).toBe(
         `eve-notification/${s.tenant}/${notification}`,
       );

@@ -10,6 +10,8 @@ import {
 } from "../../workflows/notification-policy";
 import { summarizeWorkflowRuns } from "../../workflows/summaries";
 
+import type { WorkflowSummariesAnswer } from "./summaries-answers";
+
 async function loadOverrides(
   client: NonNullable<ReturnType<typeof getAdminClient>["client"]>,
   tenantId: string,
@@ -51,7 +53,7 @@ export const GET = withPlatformOperation(
       counts: countWorkflowNotifications(
         withNotifications.map((summary) => summary.notification),
       ),
-    });
+    } satisfies WorkflowSummariesAnswer);
   },
   { capability: "admin.dashboard.access" },
 );

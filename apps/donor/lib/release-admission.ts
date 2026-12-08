@@ -1,31 +1,104 @@
 import { frontNotFound } from "@asym/auth/front";
 import { anonymousPassThrough } from "@asym/auth/middleware";
+import { anonymousRequest } from "@asym/auth/organization-name";
 import {
   admitPublicRequest,
   isPublicReleaseAdmissionOn,
+  signSiteChromeProof,
 } from "@asym/auth/release-admission";
-import { verifiedNameUnavailable } from "@asym/auth/verified-name";
+import {
+  PAGE_SCOPE_HEADERS,
+  PATHNAME_HEADER,
+  ROLE_CLASS_HEADER,
+  SITE_CHROME_STAMP_HEADER,
+} from "@asym/auth/request-headers";
+import {
+  lookUpVerifiedName,
+  verifiedNameUnavailable,
+} from "@asym/auth/verified-name";
+import { NextResponse } from "next/server";
 
-import { isCodeOwnedPath } from "./route-policy";
+import { isCodeOwnedPath, SITE_NOT_FOUND_ROUTE } from "./route-policy";
 
-import type { NextRequest, NextResponse } from "next/server";
+import type { ResolvedDonorPath } from "./route-policy";
+import type { NextRequest } from "next/server";
 
 export { isPublicReleaseAdmissionOn };
+
+export function homeRedirect(request: NextRequest): NextResponse {
+  const home = request.nextUrl.clone();
+  home.pathname = "/";
+  return NextResponse.redirect(home, {
+    status: 308,
+    headers: { "cache-control": "no-store" },
+  });
+}
+
+export async function answerHomeAlias(
+  request: NextRequest,
+  host: string,
+): Promise<NextResponse> {
+  if (isPublicReleaseAdmissionOn()) {
+    const admission = await admitPublicRequest(host, "/");
+    if (admission.kind === "unavailable") return verifiedNameUnavailable();
+    if (admission.kind === "refused") return frontNotFound();
+  } else {
+    const name = await lookUpVerifiedName(host, "website");
+    if (name.kind === "unavailable") return verifiedNameUnavailable();
+    if (name.kind !== "admitted") return frontNotFound();
+  }
+  return homeRedirect(request);
+}
+
+async function siteNotFound(
+  request: NextRequest,
+  host: string,
+  resolved: ResolvedDonorPath,
+): Promise<NextResponse> {
+  if (
+    resolved.transport !== "none" ||
+    (request.method !== "GET" && request.method !== "HEAD")
+  ) {
+    return frontNotFound();
+  }
+  const status = await admitPublicRequest(host, null);
+  if (status.kind === "unavailable") return verifiedNameUnavailable();
+  if (status.kind === "refused") return frontNotFound();
+  const headers = new Headers(anonymousRequest(request).headers);
+  headers.delete(ROLE_CLASS_HEADER);
+  for (const name of PAGE_SCOPE_HEADERS) headers.delete(name);
+  headers.set(PATHNAME_HEADER, SITE_NOT_FOUND_ROUTE);
+  const siteChromeStamp = await signSiteChromeProof(host, SITE_NOT_FOUND_ROUTE);
+  if (siteChromeStamp) {
+    headers.set(SITE_CHROME_STAMP_HEADER, siteChromeStamp);
+  }
+  return NextResponse.rewrite(new URL(SITE_NOT_FOUND_ROUTE, request.url), {
+    headers: { "cache-control": "no-store", "X-Robots-Tag": "noindex" },
+    request: { headers },
+  });
+}
 
 export async function admitOnOrganizationName(
   request: NextRequest,
   host: string,
-  pathname: string,
+  resolved: ResolvedDonorPath,
   forwardNameTenant: boolean,
 ): Promise<NextResponse> {
-  const admission = await admitPublicRequest(
-    host,
-    isCodeOwnedPath(pathname) ? null : pathname,
-  );
+  const { pathname } = resolved;
+  const codeOwned = isCodeOwnedPath(pathname);
+  const admission = await admitPublicRequest(host, codeOwned ? null : pathname);
   if (admission.kind === "unavailable") return verifiedNameUnavailable();
-  if (admission.kind === "refused") return frontNotFound();
-  return anonymousPassThrough(request, pathname, "donor", {
+  if (admission.kind === "refused") {
+    return codeOwned ? frontNotFound() : siteNotFound(request, host, resolved);
+  }
+  const siteChromeStamp = await signSiteChromeProof(host, pathname);
+  const response = await anonymousPassThrough(request, pathname, "donor", {
     ...(forwardNameTenant ? { nameTenantId: admission.tenantId } : {}),
     ...(admission.releaseId ? { releaseId: admission.releaseId } : {}),
+    ...(siteChromeStamp ? { siteChromeStamp } : {}),
   });
+  if (admission.listed === false) {
+    response.headers.set("X-Robots-Tag", "noindex");
+  }
+  return response;
 }

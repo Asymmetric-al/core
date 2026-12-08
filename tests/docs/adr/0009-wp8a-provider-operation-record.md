@@ -427,13 +427,22 @@ gift_already_completed`, never `gift_closed`), `closed` once it is
     account in test mode only, stores the event, claims it and applies or
     defers it in its own request. It is mounted and answers `503` while
     `STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET` is unset.
-53. **Connected refunds and disputes are kept for WP8c (ruling 2):** the
-    event is `deferred` (a terminal status the claim answers), one Mission
-    Control task per gift (or per event when no intake is known) carries
-    every such event's link, and no money row changes. The deferral locks
-    as the apply does (the event, the account, the gift) and refuses
-    `55000 lease_lost` unless the event's lease is live and the account's
-    sync lease names the event (fix round F2).
+53. **Connected refund and dispute evidence (W8-R39).** The webhook defers
+    the signed event under its event and account lease. The money schedule
+    claims deferred refunds and disputes and checks the winning attempt again
+    before writing. A confirmed refund debits the gift’s lines and fee. A
+    subsequent failure credits the same allocations. Both use the stored
+    account, mode and refund ID, including for a suspended organization.
+    An inquiry opens a finance task. An open dispute reserves the contested
+    amount and holds posting. On a posted gift, a loss debits the allocations
+    and a subsequent win restores them once. Before posting, a loss puts
+    the gift in finance review. A later win leaves that review in place.
+    Reviewed posting books a loss once if the dispute is still lost.
+    Mission Control reuses an open or in-progress
+    task for the same dispute on that gift and opens another after closure.
+    Each potentially delivered receipt links to the corresponding facts
+    revision. A pending provider response can still confirm the original
+    delivery after the financial change commits.
 54. **One scheduled function (W8-R40).** `money-schedule` runs every thirty
     minutes with no step, no retry and one at a time: worker, sweep, events
     and reconciliation, each leaving at once with nothing due and failing
@@ -572,6 +581,103 @@ source_site)` admits a website ask only on an active Site's website name
     and subscription events and names no pledge (NB-02); the legacy refund lookup reads
     only the organization's own `legacy_header` gifts (record 955). The
     legacy SQL stays callable until WP8b's contract step.
+68. **The payments comparison pass (the review of WP8c pull request 1).**
+    A pass reads one window: the lower bound of its PaymentIntent list,
+    thirty days before the clock when the pass starts, is stored with the
+    pass's cursor (`payments_window_from`) and handed back by reconcile, so
+    a pass that spans ticks lists its unread tail from the bound it began
+    with; every page carries its bound (`created_gte`) and the cursor it
+    continued from (`starting_after`, none when it starts the pass), and
+    the database refuses a page of the pass listed from another bound
+    (`comparison_window_changed`) or continued from a cursor it does not
+    hold (`comparison_cursor_changed`). The cursor check applies to pages
+    that supply `starting_after`. Older pages omit it and are accepted. Only
+    a page the database answers `compared` completes a pass or moves the
+    cursor, and only to the cursor it stored; `unknown_anchor` fails the
+    account (`comparison_unfinished unknown_anchor`), for the next tick;
+    any other answer throws as a refusal. Every call of the step is inside
+    the tick's budget: an account's provider is read only with time for the
+    read, reconcile and one whole page (a list and its comparison), a page
+    is begun only with time for both, a list that returns with less than
+    the comparison's bound left is not compared, and reconcile and each
+    comparison are bounded (five seconds, the call aborted at its bound);
+    one that passes its bound is counted `unfinished` and ends the tick
+    (decision 69). A pass the budget leaves unfinished is deferred, not
+    counted done. Across the schedule an `unknown_anchor` answer is a
+    failure, never work done.
+69. **Every database call of the money schedule is bounded (the review of
+    WP8c pull request 1, as ruled).** Each call goes through one helper that
+    aborts it at five seconds, and a row is begun only with time for the
+    bounds of all its calls: a sweep or posting row its one command; an
+    event its claim, its apply and its failure record, and an account event
+    its account read as well; an operation its claim, its send and its
+    report; an account its provider read, reconcile and, when it will
+    compare, one whole page. A call past its bound is counted `unfinished`,
+    neither work done nor a refusal, with the error `deadline_passed` and
+    the call's name, and ends the tick; the database may still commit it.
+    The send of a cancel an apply queued is counted on the event's row in
+    the same way. Why stopping the wait is safe, call by call:
+    - `purge_intake_attempts` deletes expired rows only, and the next tick's
+      purge removes what this one did not; its passed bound ends the tick
+      before the due read.
+    - `money_due_work` only reads; every part fails quietly for the next
+      tick, as a failed read does.
+    - `claim_provider_operation` and `record_provider_operation_result` (the
+      worker and the queued cancel): the claim holds a 120-second lease
+      with an attempt number. A claim whose answer was lost stays claimed
+      until its lease ends, and the operation is then claimed again with
+      the next attempt; the provider call carries the operation's
+      idempotency key, so a resend returns the same object, and a result is
+      recorded only for its own attempt.
+    - `abandon_unpaid_intake` closes the intake under its row lock: a late
+      commit leaves it closed, so it is no longer due, and a second call
+      answers `closed`.
+    - `claim_provider_event` holds a 120-second lease with an attempt
+      number: a claim whose answer was lost stays claimed until its lease
+      ends, and the event is then due again.
+    - `apply_payment_outcome` and `apply_account_event` lock the event row,
+      refuse a stale attempt or a lost lease (`55000`), and replay an
+      attempt already processed: a late commit leaves the event processed,
+      which the next claim answers as final, and one that never commits
+      lets the claim lapse at its lease's end. No failure is recorded for an
+      attempt whose outcome is not known. A cancel the apply queued and the
+      tick did not send is an ordinary queued operation, sent by the worker
+      later.
+    - `defer_payment_event` locks the event row and takes only the attempt
+      that holds a live claim; it replays nothing. A late commit leaves the
+      event `deferred`, which `money_due_work` no longer lists, so nothing
+      repeats it; one that never commits lets the claim lapse, and the
+      event is claimed again with the next attempt. A repeat of an attempt
+      that did commit raises `55000 event_not_claimed`, which the schedule
+      counts as a failure and records no failure for.
+    - `record_provider_event_failure`: one that is lost leaves the event to
+      be claimed again when its lease ends, rather than after the retry
+      delay.
+    - `auto_post_staged_gift` posts in approval's locks: a late commit
+      leaves the gift posted, and a second call answers `already_posted`.
+    - `reconcile_payment_account` stamps the account and opens at most one
+      drift task, reusing an open one.
+    - `compare_provider_payments`: a late commit moves the stored cursor,
+      so the next tick resumes from it, and a page from the cursor it moved
+      away from is refused; each case is opened once.
+      No call of the schedule was found unsafe to stop waiting for. The
+      intake route's inline send (`sendOneOperation`) is not the schedule's
+      tick and keeps its own 25-second budget. For an ended test-mode binding, the same schedule can read late
+      checkout and delayed debit activity for the period in
+      `private.ended_payment_policy.tail_days` (initially 30 days). One turn
+      reads at most one 100-intent page or one previously known unresolved
+      intent. List passes retain their creation bound and cursor across ticks.
+      A signed repair case can supply the payment reference even without an intake.
+      Its original signed event supplies the account and mode. Each unresolved
+      reference appears once and keeps its existing finance case when available.
+      Both the read and its reply name the frozen binding. A replaced binding,
+      a closed account or a confirmed loss of access stops provider reads.
+      On access loss, Finance receives one linked case. On expiry it receives a task
+      for each still-unresolved intent, in groups of 25 per turn. Expiry
+      makes no payment final. Signed payment, refund and dispute evidence
+      still applies, and staff cannot enqueue a refund on an ended binding.
+      An active tick that receives `no_binding` leaves comparison to the ended
+      binding. Pausing the ended worker retains its cursor and staff tasks.
 
 ## Pins moved (D-18), each with the reason in the edited title
 
@@ -626,3 +732,21 @@ source_site)` admits a website ask only on an active Site's website name
 | `issue-2681/wp8a-rest1-sessions…`, F3, the claim during a disconnect (2b)                                             | The claim takes the binding `FOR SHARE` (decision 57), so it waits for the disconnect and is refused `binding_inactive`; the request reported after the disconnect's read stays `retry_wait`, never sent on the closed account                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `issue-2678/worker-gift.postgrest…`, the `/api/donate` leg (2b, from `develop`)                                       | It drove the legacy route, which retires (decision 66); the `POST /api/donations` and GraphQL legs stay until C                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `issue-2406/profile-url.acceptance`, criterion 18 (2b)                                                                | Its fake answers `public.donor_portal_login_lifetime`, which the portal now calls (decision 60), with zero                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `packages/api/workflows/money-schedule.test.ts`, R3's second case (comparison pass)                                   | A tick begins no page it cannot finish (decision 68): the page a slow reconcile once forced is not begun, and the account is deferred with its pass where the database has it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `packages/api/workflows/money-schedule.test.ts`, R3's first case (decision 69)                                        | The expected provider reads fell from one to zero. With 11 seconds left, the tick defers the account before reading because the row needs time for the account read, reconcile and a full comparison page.                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `packages/api/workflows/money-schedule.test.ts`, the account whose read itself leaves too little time (decision 68)   | The fixture starts with 35 seconds left and spends 16 on the provider read. It now asserts exactly one read before the tick defers the account, because the remaining 19 seconds cannot cover reconcile and a full page.                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `packages/api/workflows/money-schedule.test.ts`, the queued cancel after a fourth decline (decision 69)               | The event moved from handled to unfinished because the claim for its queued cancel timed out. The tick records `deadline_passed claim_provider_operation` and defers the next event.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `packages/api/workflows/money-schedule.test.ts`, item 20's pages and the fakes (comparison pass)                      | Each page carries the window bound (`created_gte`) and the cursor it continued from (`starting_after`, null on the first page), so the database can check both before advancing the pass. The fakes return `compared` with the stored cursor and completion flag, and default to `in_line` on reconcile (decision 68).                                                                                                                                                                                                                                                                                                                                                             |
+| `issue-2681/wp8b-3-p3b-2a-auth-mail.realstack…`, fix 8 (comparison pass review)                                       | The title said a submitting notice is answered as it is; it gets no call only while its claim is under ten minutes old, and after them one more under the same key, as ruled and pinned by the case after it                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `packages/api/workflows/money-schedule.test.ts`, the slow comparison and slow reconcile (decision 69)                 | A call past its bound is counted `unfinished`, not a failure, with the error `deadline_passed` and the call's name, as every bounded call of the schedule is                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `packages/api/workflows/money-schedule.test.ts`, the default runner's client (decision 69)                            | Every call of the schedule now hands its bound to the call, so the fake client answers as the Supabase builder does, with `abortSignal`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+
+## Staff decisions on parked work
+
+The selected staff assignment needs `contributions.use_provider_actions` to read or resolve parked work. The queue pages operation, event and case keys before loading evidence. Donation field policy controls the displayed processor references and financial amounts.
+
+A decision records the actor, assignment, reason, item and generation together. Retry extends the attempt allowance while preserving the attempt count. A previously sent operation needs room for the full lease on its original binding. Abandonment requires nonperformance evidence. A later signed success opens a contradiction case and dead-letters the delivery. Redelivery of the same collection retains its case.
+
+An exact verified collection uses the existing payment applier. An unmatched collection, partial capture or amount contradiction uses the original verified event and staff allocations totaling the collected amount. It creates a held gift with no fee and requires staff review before posting. The resolution retains both intake identities when a sealed checkout and a held collection have distinct records.
+
+The repair-case privilege test checks each granted column. The four case-opening columns and six decision columns belong to the guard. The task-link test retains duplicate rejection for an attempt and rejects new dead-letter links missing their attempt. The allocation-writer inventory includes the held writer and its sole staff caller. Its fund locks and its closed- and hidden-fund refusals are covered on PostgreSQL.

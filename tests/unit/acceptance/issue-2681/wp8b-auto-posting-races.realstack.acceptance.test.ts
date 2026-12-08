@@ -338,6 +338,136 @@ describe.skipIf(!ADMIN_URL)(
         }));
     }
 
+    for (const form of ["direct_line", "fund_line"] as const) {
+      for (const first of ["restriction", "split"] as const) {
+        it(`a ${form} re-split racing restriction records one current hold when ${first} commits first`, () =>
+          withTwoSessions(async (a, b, fx) => {
+            const admin = await staff(db, fx.A, "admin");
+            const manager = await staff(db, fx.A, "finance");
+            const w = await worker(db, fx.A, "standard");
+            const party = (
+              await db.query(
+                "SELECT party_id FROM public.missionaries WHERE id=$1",
+                [w],
+              )
+            ).rows[0].party_id;
+            const target =
+              form === "fund_line"
+                ? { fund_id: await workerFund(fx.A, w) }
+                : { missionary_id: w };
+            const gift = await committedPaidGift(fx.A, {
+              lines: [{ amount: 6000 }],
+            });
+            const split = async (c: pg.Client) => {
+              await prepareCallerTx(c, manager);
+              return launch(
+                c,
+                "SELECT public.review_staged_gift_allocations($1,$2,$3::jsonb,$4,$5) AS r",
+                [
+                  fx.A.tenant,
+                  gift.id,
+                  JSON.stringify([{ ...target, amount: 6000 }]),
+                  gift.rev,
+                  "Reviewed allocation",
+                ],
+              );
+            };
+            const restrict = async (c: pg.Client) => {
+              await prepareCallerTx(c, admin);
+              return launch(
+                c,
+                "SELECT public.restrict_worker_publication($1,$2,'high_risk',NULL,NULL,'Risk changed') AS r",
+                [fx.A.tenant, party],
+              );
+            };
+            const lead = first === "restriction" ? restrict : split;
+            const follow = first === "restriction" ? split : restrict;
+            const result = await race(
+              a,
+              b,
+              async () => {
+                const done = await lead(a);
+                expect(done.ok, done.message).toBe(true);
+              },
+              () => follow(b),
+            );
+            expect(result.waited).toBe(true);
+            expect(result.followed.ok, result.followed.message).toBe(true);
+            expect(await holdReasons(gift.id)).toEqual(["restricted_worker"]);
+            expect(await postedOf(gift.id)).toEqual([]);
+          }));
+      }
+    }
+
+    for (const form of ["direct", "fund"] as const)
+      for (const first of ["approve", "restrict"] as const) {
+        it(`manual approval racing ${form} restriction holds or reissues when ${first} commits first`, () =>
+          withTwoSessions(async (a, b, fx) => {
+            const admin = await staff(db, fx.A, "admin"),
+              manager = await staff(db, fx.A, "finance");
+            const w = await worker(db, fx.A, "standard");
+            const party = (
+              await db.query(
+                "SELECT party_id FROM public.missionaries WHERE tenant_id=$1 AND id=$2",
+                [fx.A.tenant, w],
+              )
+            ).rows[0].party_id;
+            const line =
+              form === "fund"
+                ? { fund: await workerFund(fx.A, w) }
+                : { missionary: w };
+            const gift = await committedPaidGift(fx.A, {
+              lines: [{ ...line, amount: 4500 }],
+            });
+            const approve = async (c: pg.Client) => {
+              await prepareCallerTx(c, manager);
+              return launch(c, APPROVE, [
+                fx.A.tenant,
+                gift.id,
+                gift.rev,
+                randomUUID(),
+                "Approved by finance",
+              ]);
+            };
+            const restrict = async (c: pg.Client) => {
+              await prepareCallerTx(c, admin);
+              return launch(
+                c,
+                "SELECT public.restrict_worker_publication($1,$2,'high_risk',NULL,true,'Field restriction') AS r",
+                [fx.A.tenant, party],
+              );
+            };
+            const lead = first === "approve" ? approve : restrict,
+              follow = first === "approve" ? restrict : approve;
+            const result = await race(
+              a,
+              b,
+              async () => {
+                const done = await lead(a);
+                expect(done.ok, done.message).toBe(true);
+              },
+              () => follow(b),
+            );
+            expect(result.waited).toBe(true);
+            if (first === "restrict") {
+              expect(result.followed.ok).toBe(false);
+              expect(await holdReasons(gift.id)).toEqual(["restricted_worker"]);
+              expect(await postedOf(gift.id)).toEqual([]);
+            } else {
+              expect(result.followed.ok, result.followed.message).toBe(true);
+              expect(await postedOf(gift.id)).toHaveLength(1);
+              expect(
+                (
+                  await db.query(
+                    "SELECT q.previous_facts_id FROM private.receipt_reissues q JOIN public.posted_gifts g ON g.id=q.posted_gift_id WHERE q.tenant_id=$1 AND g.staged_gift_id=$2",
+                    [fx.A.tenant, gift.id],
+                  )
+                ).rowCount,
+              ).toBe(1);
+            }
+          }));
+      }
+
     for (const order of ["worker_first", "review_first"] as const) {
       it(`worker vs. review and re-split (${order}): one post; a review committed first is what the worker posts, a review after the post is refused 23514`, () =>
         withTwoSessions(async (s1, s2, fx) => {
@@ -469,6 +599,15 @@ describe.skipIf(!ADMIN_URL)(
               async () => {
                 await prepareCallerTx(s1, adminA);
                 expect((await restrict(s1)).ok).toBe(true);
+                await s1.query("RESET ROLE");
+                expect(
+                  (
+                    await s1.query(
+                      "SELECT reason FROM public.staged_gift_holds WHERE tenant_id=$1 AND staged_gift_id=$2 AND resolved_at IS NULL",
+                      [fx.A.tenant, gift.id],
+                    )
+                  ).rows,
+                ).toEqual([{ reason: "restricted_worker" }]);
               },
               async () => {
                 await prepareServiceTx(s2);
@@ -478,7 +617,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(waited).toBe(true);
             expect(answerOf(followed)).toMatchObject({
               outcome: "held",
-              recorded: ["restricted_worker"],
+              recorded: [],
             });
             expect(await postedOf(gift.id)).toEqual([]);
             expect(await holdReasons(gift.id)).toEqual(["restricted_worker"]);
@@ -591,6 +730,187 @@ describe.skipIf(!ADMIN_URL)(
             expect(await postedOf(gift.id)).toEqual([
               expect.objectContaining({ posted_by_mode: "auto" }),
             ]);
+          }
+        }));
+    }
+
+    async function postedWorkerReceipt(side: Side) {
+      const admin = await staff(db, side, "admin");
+      await settingOn(admin);
+      const workerId = await worker(db, side, "standard");
+      const gift = await committedPaidGift(side, {
+        lines: [{ missionary: workerId, amount: 2500 }],
+      });
+      await committed(async () => {
+        await db.query("SET LOCAL ROLE service_role");
+        expect((await db.query(AUTO_POST, [gift.id])).rows[0].r.outcome).toBe(
+          "posted",
+        );
+      });
+      const receipt = (
+        await db.query(
+          `SELECT f.id AS facts,f.posted_gift_id AS posted,r.id AS file,m.party_id AS party
+           FROM public.posted_gifts g JOIN public.gift_receipt_facts f ON (f.tenant_id,f.posted_gift_id)=(g.tenant_id,g.id)
+           JOIN public.gift_receipt_files r ON (r.tenant_id,r.facts_id)=(f.tenant_id,f.id)
+           JOIN public.missionaries m ON m.tenant_id=g.tenant_id AND m.id=$2 WHERE g.staged_gift_id=$1`,
+          [gift.id, workerId],
+        )
+      ).rows[0]!;
+      const restrict = async (client: pg.Client) => {
+        await prepareCallerTx(client, admin);
+        return launch(
+          client,
+          "SELECT public.restrict_worker_publication($1,$2,'high_risk',NULL,true,'Safety review') AS r",
+          [side.tenant, receipt.party],
+        );
+      };
+      return { ...receipt, restrict };
+    }
+
+    for (const restrictionFirst of [true, false]) {
+      it(`serializes restriction and render completion, restriction first ${restrictionFirst}`, () =>
+        withTwoSessions(async (s1, s2, fx) => {
+          const receipt = await postedWorkerReceipt(fx.A);
+          await db.query(
+            "UPDATE public.gift_receipt_files SET created_at='1900-01-01' WHERE id=$1",
+            [receipt.file],
+          );
+          const [file] = (
+            await db.query("SELECT public.gift_receipt_file_claim(1) AS r")
+          ).rows[0].r.rows;
+          expect(file.id).toBe(receipt.file);
+          await db.query(
+            "INSERT INTO storage.objects(bucket_id,name,metadata) VALUES ('gift-files',$1,'{\"size\":50}')",
+            [file.storage_key],
+          );
+          const finish = async (client: pg.Client) => {
+            await prepareServiceTx(client);
+            return launch(
+              client,
+              "SELECT public.gift_receipt_file_finish($1,$2,$3,50) AS r",
+              [file.id, file.claim_token, "b".repeat(64)],
+            );
+          };
+          const first = restrictionFirst ? receipt.restrict : finish,
+            second = restrictionFirst ? finish : receipt.restrict;
+          const result = await race(
+            s1,
+            s2,
+            async () => {
+              const a = await first(s1);
+              expect(a.ok, a.message).toBe(true);
+              if (!restrictionFirst)
+                expect(answerOf(a)).toEqual({ outcome: "ready" });
+            },
+            () => second(s2),
+          );
+          expect(result.waited).toBe(true);
+          expect(result.followed.ok, result.followed.message).toBe(true);
+          if (restrictionFirst)
+            expect(answerOf(result.followed)).toEqual({
+              outcome: "stale_claim",
+            });
+          expect(
+            (
+              await db.query(
+                "SELECT public.receipt_file_reissue_pending(r) AS held FROM public.gift_receipt_files r WHERE id=$1",
+                [file.id],
+              )
+            ).rows,
+          ).toEqual([{ held: true }]);
+          expect(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM private.receipt_reissues WHERE previous_facts_id=$1",
+                [receipt.facts],
+              )
+            ).rows,
+          ).toEqual([{ n: 1 }]);
+        }));
+    }
+
+    for (const financialFirst of [true, false]) {
+      it(`financial succession and the file worker keep the latest money and permitted name, financial first ${financialFirst}`, () =>
+        withTwoSessions(async (s1, s2, fx) => {
+          const receipt = await postedWorkerReceipt(fx.A);
+          expect((await receipt.restrict(s1)).ok).toBe(true);
+          await s1.query("COMMIT");
+          const financial = async (client: pg.Client) => {
+            await client.query("BEGIN");
+            await client.query(
+              "SELECT pg_advisory_xact_lock(hashtextextended($1::text,2681))",
+              [receipt.posted],
+            );
+            return launch(
+              client,
+              `INSERT INTO public.gift_receipt_facts(tenant_id,posted_gift_id,legal_entity_id,donor_id,receipt_number,
+              facts_version,fact_reason,donor_legal_name,donor_address,issuer_legal_name,issuer_country_code,issuer_tax_id,
+              currency,gift_date,total_amount_cents,tax_deductible_amount_cents,issued_at,lines_snapshot)
+              SELECT tenant_id,posted_gift_id,legal_entity_id,donor_id,receipt_number,facts_version+1,'correction',donor_legal_name,
+              donor_address,issuer_legal_name,issuer_country_code,issuer_tax_id,currency,gift_date,1700,1700,issued_at,
+              jsonb_set(jsonb_set(lines_snapshot,'{0,amount_cents}','1700'),'{0,label}',to_jsonb('Former name'::text))
+              FROM public.gift_receipt_facts WHERE tenant_id=$1 AND posted_gift_id=$2
+              ORDER BY facts_version DESC LIMIT 1 RETURNING id`,
+              [fx.A.tenant, receipt.posted],
+            );
+          };
+          const process = async (client: pg.Client) => {
+            await client.query("BEGIN");
+            return launch(
+              client,
+              "SELECT private.process_receipt_reissues(25)",
+            );
+          };
+          const first = financialFirst ? financial : process,
+            second = financialFirst ? process : financial;
+          const result = await race(
+            s1,
+            s2,
+            async () => {
+              const a = await first(s1);
+              expect(a.ok, a.message).toBe(true);
+            },
+            () => second(s2),
+          );
+          expect(result.waited).toBe(true);
+          expect(result.followed.ok, result.followed.message).toBe(true);
+          await db.query("SELECT private.process_receipt_reissues(25)");
+          const rows = (
+            await db.query(
+              "SELECT fact_reason, total_amount_cents::int AS cents,lines_snapshot->0->>'label' AS label FROM public.gift_receipt_facts WHERE tenant_id=$1 AND posted_gift_id=$2 ORDER BY facts_version",
+              [fx.A.tenant, receipt.posted],
+            )
+          ).rows;
+          expect(rows.at(-1)).toEqual({
+            fact_reason: "worker_restricted",
+            cents: 1700,
+            label: "Project",
+          });
+          expect(
+            rows.filter(
+              (r) => r.cents === 1700 && r.fact_reason === "worker_restricted",
+            ),
+          ).toHaveLength(1);
+          if (
+            (
+              await db.query(
+                "SELECT to_regprocedure('private.posted_receipt_claim_current(uuid,uuid)') IS NOT NULL AS installed",
+              )
+            ).rows[0].installed
+          ) {
+            const proof = await db.query(
+              `SELECT f.fact_reason,private.posted_receipt_claim_current($1,f.id) AS allowed,
+              private.posted_receipt_claim_current($3,f.id) AS foreign_allowed
+              FROM public.gift_receipt_facts f WHERE f.tenant_id=$1 AND f.posted_gift_id=$2 ORDER BY f.facts_version`,
+              [fx.A.tenant, receipt.posted, fx.B.tenant],
+            );
+            expect(proof.rows.slice(0, -1).every((f) => !f.allowed)).toBe(true);
+            expect(proof.rows.at(-1)).toEqual({
+              fact_reason: "worker_restricted",
+              allowed: true,
+              foreign_allowed: false,
+            });
+            expect(proof.rows.every((f) => !f.foreign_allowed)).toBe(true);
           }
         }));
     }

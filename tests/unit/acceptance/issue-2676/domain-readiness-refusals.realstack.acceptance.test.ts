@@ -11,7 +11,12 @@ import {
   type Org,
 } from "./domain-world";
 import { domainRecordSchema } from "../../../../packages/api/src/domains/contract";
-import { verifyAndRecordLiveProofs } from "../../../../packages/api/src/domains/onboarding-service";
+import {
+  CHECK_DEADLINE_MS,
+  DATABASE_RECORD_FLOOR_MS,
+  RECORD_DEADLINE_MS,
+  verifyAndRecordLiveProofs,
+} from "../../../../packages/api/src/domains/onboarding-service";
 import {
   createManualAttachmentReadbackPort,
   type DomainOnboardingPorts,
@@ -318,6 +323,26 @@ describe.skipIf(!ADMIN_URL)(
       expect(await codeOf(w.activate(org))).toBe("23514");
     });
 
+    it("the database's back-dating floor is DATABASE_RECORD_FLOOR_MS, which the check's deadline and its record's bound add up to: a failed refusals check five seconds past it is refused as back-dated, five seconds inside it is recorded", async () => {
+      const org = await w.seedClaimedAndAttached("floor");
+      const floorSeconds = DATABASE_RECORD_FLOOR_MS / 1_000;
+      const refusalOf = async (seconds: number) => {
+        try {
+          await w.recordShifted(s1, org, [FAIL_REFUSALS], seconds);
+          return "";
+        } catch (error) {
+          return String((error as Error).message);
+        }
+      };
+      expect(await refusalOf(-(floorSeconds + 5))).toBe(
+        "record_site_domain_check: cannot back-date proof evidence",
+      );
+      expect(await refusalOf(-(floorSeconds - 5))).toBe("");
+      expect(CHECK_DEADLINE_MS + RECORD_DEADLINE_MS).toBe(
+        DATABASE_RECORD_FLOOR_MS,
+      );
+    });
+
     it("a supplied time ahead of the database's own fails with 23514, even by one second, and leaves the name unready; a time the database issued is recorded and admits activation", async () => {
       const org = await w.seedClaimedAndAttached("future");
       await recordThroughHttps(org);
@@ -332,6 +357,20 @@ describe.skipIf(!ADMIN_URL)(
       expect((await w.domainRow(org)).state).toBe("ready");
       await w.activate(org);
       expect((await w.domainRow(org)).activation_proved_at).not.toBeNull();
+    });
+
+    it("a check the function host ends after its start and before any record leaves nothing: the name is not ready and activation is refused; the next check, started later, records and the name is ready; a late write carrying the ended check's start is then refused as back-dated", async () => {
+      const org = await w.seedClaimedAndAttached("host-ended");
+      await recordThroughHttps(org);
+      const endedStart = await w.clock();
+      expect((await w.domainRow(org)).sign_in_ready_at).toBeNull();
+      expect(await codeOf(w.activate(org))).toBe("23514");
+      await w.record(s1, org, [PASS_REFUSALS], await w.clock());
+      expect((await w.domainRow(org)).state).toBe("ready");
+      expect(await codeOf(w.record(s1, org, [FAIL_REFUSALS], endedStart))).toBe(
+        "23514",
+      );
+      expect((await w.domainRow(org)).state).toBe("ready");
     });
 
     it("a check whose start the database issued first, passing after a later-issued check failed, is refused, and activation fails with 23514", async () => {
@@ -418,5 +457,34 @@ describe.skipIf(!ADMIN_URL)(
       expect((await w.domainRow(org)).sign_in_ready_at).toBeNull();
       expect(await codeOf(w.activate(org))).toBe("23514");
     });
+
+    it("a record that waits on a row another session holds gives up after its own lock bound of 5 seconds, under the service's record bound, refused 55P03 with nothing written (AL-2671 N5 part 2 PR 2 fix round, note N8)", async () => {
+      const org = await w.seedClaimedAndAttached("lock-bound");
+      await recordThroughHttps(org);
+      const at = await w.clock();
+      await w.record(s1, org, [PASS_REFUSALS], at, true);
+      const started = Date.now();
+      const pending = codeOf(w.record(s2, org, [FAIL_REFUSALS], at));
+      const first = await Promise.race([
+        pending,
+        new Promise<string>((resolve) =>
+          setTimeout(() => resolve("still waiting"), 9_000),
+        ),
+      ]);
+      const waited = Date.now() - started;
+      await s1.query("rollback");
+      await pending;
+      expect(first).toBe("55P03");
+      expect(waited).toBeGreaterThanOrEqual(4_500);
+      expect(waited).toBeLessThan(RECORD_DEADLINE_MS);
+      expect((await w.domainRow(org)).sign_in_ready_at).toBeNull();
+      expect(
+        (
+          await observer.query(
+            "select pg_catalog.array_to_string(p.proconfig, ',') as config from pg_catalog.pg_proc as p where p.oid = 'public.record_domain_check(bigint,timestamptz,text,uuid,uuid,jsonb)'::regprocedure",
+          )
+        ).rows[0]!.config,
+      ).toBe('search_path="",lock_timeout=5s');
+    }, 30_000);
   },
 );

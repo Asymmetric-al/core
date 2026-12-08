@@ -9,6 +9,9 @@ import {
   CardHeader,
   CardTitle,
 } from "@asym/ui/components/shadcn/card";
+import { Suspense } from "react";
+
+import { SiteChromeSync } from "../../../site-chrome";
 
 import type { Metadata } from "next";
 
@@ -24,6 +27,9 @@ export default function HelpAboutPage() {
 
   return (
     <div className="bg-card min-h-dvh selection:bg-success/30">
+      <Suspense fallback={null}>
+        <SiteChromeSync />
+      </Suspense>
       <section className="pt-28 pb-16 sm:pt-32 sm:pb-20">
         <div className="container-responsive max-w-3xl">
           <div className="space-y-2">

@@ -1,5 +1,3 @@
-import { spawnSync } from "node:child_process";
-
 import { createClient } from "@supabase/supabase-js";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -7,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   anon,
   database,
+  publishable,
   required,
   url,
 } from "../issue-2678/identity-keys.postgrest-fixture";
@@ -17,16 +16,6 @@ import {
 } from "./public-admission-fixture";
 
 import type { Seeded } from "./public-admission-fixture";
-
-function stackPublishableKey() {
-  const status = spawnSync(
-    process.execPath,
-    ["scripts/supabase-cli.mjs", "status", "-o", "env"],
-    { encoding: "utf8" },
-  );
-  if (status.status !== 0) return undefined;
-  return /^PUBLISHABLE_KEY="?([^"\r\n]+?)"?$/m.exec(status.stdout)?.[1];
-}
 
 const CLEANUP = [
   "site_release_heads",
@@ -45,9 +34,10 @@ describe.skipIf(!required && !(url && anon && database))(
   () => {
     const id = admissionIds();
     const tenants = [id.TA, id.TS, id.TB];
-    const publishable = url && anon ? stackPublishableKey() : undefined;
     let db: pg.Client | undefined;
     let seeded: Seeded;
+    let hostAGeneration: number;
+    let hostA3Generation: number;
 
     beforeAll(async () => {
       if (
@@ -63,6 +53,15 @@ describe.skipIf(!required && !(url && anon && database))(
       await db.query("begin");
       try {
         seeded = await seedAdmission(db, id);
+        const { rows } = await db.query<{ host: string; generation: string }>(
+          "select host, generation::text from public.site_domains where host = any($1::text[])",
+          [[id.hosts.a, id.hosts.a3]],
+        );
+        const byHost = new Map(
+          rows.map((row) => [row.host, Number(row.generation)]),
+        );
+        hostAGeneration = byHost.get(id.hosts.a)!;
+        hostA3Generation = byHost.get(id.hosts.a3)!;
         await db.query("commit");
       } catch (error) {
         await db.query("rollback");
@@ -117,6 +116,8 @@ describe.skipIf(!required && !(url && anon && database))(
               tenant_id: id.TA,
               release_id: seeded.releases["/about-us"],
               listed: true,
+              site_id: id.sites.a,
+              generation: hostAGeneration,
             },
           ]);
           const linkOnly = await admit(id.hosts.a, "/w-restricted-link");
@@ -125,12 +126,33 @@ describe.skipIf(!required && !(url && anon && database))(
               tenant_id: id.TA,
               release_id: seeded.releases["/w-restricted-link"],
               listed: false,
+              site_id: id.sites.a,
+              generation: hostAGeneration,
             },
           ]);
           const status = await admit(id.hosts.a, null);
           expect(status.data).toEqual([
-            { tenant_id: id.TA, release_id: null, listed: null },
+            {
+              tenant_id: id.TA,
+              release_id: null,
+              listed: null,
+              site_id: id.sites.a,
+              generation: hostAGeneration,
+            },
           ]);
+          const statusA3 = await admit(id.hosts.a3, null);
+          expect(statusA3.error).toBeNull();
+          expect(statusA3.data).toEqual([
+            {
+              tenant_id: id.TA,
+              release_id: null,
+              listed: null,
+              site_id: id.sites.a3,
+              generation: hostA3Generation,
+            },
+          ]);
+          expect(id.sites.a3).not.toBe(id.sites.a);
+          expect(hostA3Generation).not.toBe(hostAGeneration);
         });
 
         it.each<[string, () => string | null, string | null]>([

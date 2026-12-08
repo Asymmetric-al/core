@@ -1,3 +1,5 @@
+import { sanitizePublicCmsHref } from "../cms/public-page";
+
 type CheckoutHrefInput = {
   amount?: number | string | null;
   frequency?: string | null;
@@ -80,11 +82,9 @@ export const NON_PAGE_FIRST_SEGMENTS: ReadonlySet<string> = new Set([
   "care",
   "checkout",
   "cookies",
-  "donate",
   "donor-dashboard",
   "forgot-password",
   "funds",
-  "give",
   "help",
   "invite",
   "lang",
@@ -254,6 +254,7 @@ function readInternalPagePath(active: readonly string[]): string | null {
   if (active.length > 10) return null;
   const first = active[0] ?? "";
   if (first === "home" || NON_PAGE_FIRST_SEGMENTS.has(first)) return null;
+  if (first === "give" && active.length > 1) return null;
   for (const seg of active) {
     if (seg.length < 1 || seg.length > 80 || !SAFE_PAGE_SEGMENT_RE.test(seg)) {
       return null;
@@ -292,12 +293,7 @@ export function inspectCoreAddressCandidate(
     fundIds: [],
     unreadable: false,
   };
-  const link =
-    typeof href === "string"
-      ? href
-          .replace(LINK_TAB_OR_NEWLINE_RE, "")
-          .replace(LINK_EDGE_CONTROL_RE, "")
-      : "";
+  const link = typeof href === "string" ? stripLinkControls(href) : "";
   if (!link || link.startsWith("#")) {
     return empty;
   }
@@ -358,11 +354,42 @@ export function inspectCoreAddressCandidate(
   collectPathSegmentRefsWithPrefixes(segments, workerIds, fundIds);
   return {
     host,
-    internalPagePaths: extractInternalPagePaths(segments),
+    internalPagePaths:
+      parsed.pathname === "/index" || parsed.pathname === "/index/"
+        ? ["/"]
+        : extractInternalPagePaths(segments),
     workerIds: [...workerIds].sort(),
     fundIds: [...fundIds].sort(),
     unreadable: false,
   };
+}
+
+function stripLinkControls(href: string): string {
+  return href
+    .replace(LINK_TAB_OR_NEWLINE_RE, "")
+    .replace(LINK_EDGE_CONTROL_RE, "");
+}
+
+export function readPublicLinkAddress(value: unknown): string | null {
+  const href = sanitizePublicCmsHref(value);
+  if (href === null || href.startsWith("#")) return href;
+  const link = stripLinkControls(href);
+  const form = readLinkForm(link);
+  if (form === "unreadable") return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(link, RELATIVE_BASE);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return form === "skip" ? href : null;
+  }
+  if (form === "skip") return null;
+  if (form === "absolute") return parsed.href;
+  return parsed.origin === RELATIVE_BASE && !parsed.pathname.startsWith("//")
+    ? `${parsed.pathname}${parsed.search}${parsed.hash}`
+    : null;
 }
 
 export function readCoreLinkTargets(
@@ -429,6 +456,16 @@ export function resolveCheckoutFundId(
 ): string | null {
   const trimmed = trimToNull(fundId);
   return trimmed && UUID.test(trimmed) ? trimmed : null;
+}
+
+const CHECKOUT_AMOUNT = /^\d{1,8}(\.\d{1,2})?$/;
+
+export function parseCheckoutAmountCents(
+  raw: string | null | undefined,
+): number | null {
+  if (!raw || !CHECKOUT_AMOUNT.test(raw)) return null;
+  const cents = Math.round(Number(raw) * 100);
+  return cents > 0 ? cents : null;
 }
 
 export function buildCheckoutHref({

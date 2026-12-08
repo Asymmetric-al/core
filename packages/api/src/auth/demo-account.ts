@@ -18,6 +18,7 @@ import { serverEnv } from "@asym/env";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse } from "next/server";
 
+import { refuseUnlessCoreName } from "./core-name-only";
 import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
 
 import type { UserRole } from "@asym/database/types";
@@ -216,7 +217,9 @@ function toSafeDemoError(rawMessage: string | undefined) {
   return "Demo login is not configured.";
 }
 
-export async function GET() {
+export async function GET(request: Request) {
+  const refusal = refuseUnlessCoreName(request);
+  if (refusal) return refusal;
   if (isE2EAuthBypassEnabled()) {
     const readiness = getE2EBypassReadiness();
     const available = readiness.ready;
@@ -245,6 +248,8 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const refusal = refuseUnlessCoreName(request);
+  if (refusal) return refusal;
   if (!isDemoEndpointEnabled()) {
     return NextResponse.json(
       {

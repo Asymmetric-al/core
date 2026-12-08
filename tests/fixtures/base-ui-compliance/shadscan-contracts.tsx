@@ -101,11 +101,9 @@ export function ShadscanContracts() {
       </div>
       {mode === "navigation" ? (
         <NavbarClient
-          variant="solid"
           siteName="GiveHope"
           shortName="GH"
           navLinks={[{ label: "Workers", href: "#main-content" }]}
-          cta={{ label: "Give", href: "#main-content" }}
         />
       ) : (
         <>

@@ -1,4 +1,5 @@
 import { executeContributionAction } from "./actions";
+import { DONOR_RELINK_DECISION_UNSUPPORTED_MESSAGE } from "./answers";
 import {
   assertCanDecideCorrectionRequest,
   resolveCorrectionApprovalPolicy,
@@ -309,8 +310,7 @@ const TERMINAL_RECEIPT_LOG_STATUSES = new Set([
   "complained",
 ]);
 
-export const DONOR_RELINK_DECISION_UNSUPPORTED_MESSAGE =
-  "Approving a donor relink request through the correction decision endpoint is not supported until database-enforced relink approvals ship.";
+export { DONOR_RELINK_DECISION_UNSUPPORTED_MESSAGE };
 
 async function isApprovedAdjustmentReceiptIncomplete(input: {
   supabaseAdmin: SupabaseAdmin;
@@ -339,19 +339,19 @@ async function isApprovedAdjustmentReceiptIncomplete(input: {
     return false;
   }
 
-  const logRes = await input.supabaseAdmin
-    .from("email_send_logs")
-    .select("status")
-    .eq("tenant_id", input.tenantId)
-    .eq("metadata->>receiptSnapshotId", snapshotId)
-    .order("requested_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  const logRes = await input.supabaseAdmin.rpc(
+    "correction_receipt_latest_attempt",
+    {
+      p_tenant_id: input.tenantId,
+      p_snapshot_id: snapshotId,
+    },
+  );
 
   if (logRes.error) {
     throw new Error(logRes.error.message);
   }
-  const status = isRecord(logRes.data) ? asString(logRes.data.status) : null;
+  const attempt = Array.isArray(logRes.data) ? logRes.data[0] : null;
+  const status = isRecord(attempt) ? asString(attempt.status) : null;
   return !status || !TERMINAL_RECEIPT_LOG_STATUSES.has(status);
 }
 

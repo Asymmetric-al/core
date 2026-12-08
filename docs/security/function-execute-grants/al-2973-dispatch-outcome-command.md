@@ -5,7 +5,7 @@
 | `tenant_guard.record_workflow_dispatch_outcome(uuid, uuid, boolean, text[], text, text, integer)` | DEFINER  | `tenant_guard` (owner), `service_role` |
 | `public.record_workflow_dispatch_outcome(uuid, boolean, text[], text, text, integer)`             | INVOKER  | `postgres` (owner), `service_role`     |
 
-`20261219010000_al2973_dispatch_outcome_command.sql` adds the command the live
+`20270130010000_al2973_dispatch_outcome_command.sql` adds the command the live
 dispatch ledger records the outcome of a send with. The guard function enters
 the request's organization as a worker, requires `READ COMMITTED`, locks the
 request row, and in that one transaction counts the attempt and writes the
@@ -21,6 +21,6 @@ One table grant changes. The guard's `UPDATE` on
 `UPDATE` of `status`, `dispatch_attempts`, `next_attempt_at`,
 `lease_expires_at`, `last_error_code`, `last_error_message`, `event_ids`,
 `dispatched_at`, `dead_letter_at` and `updated_at`: the columns this command
-and the three lease commands of `20261123030300` write. Its `SELECT` and its
-`tenant_guard_isolation` policy are unchanged, and it holds no `INSERT` or
-`DELETE` there.
+and the three lease commands of `20261123030300` write. Its `SELECT`, its
+`tenant_guard_isolation` policy, and the seven-column `INSERT` granted by
+WP3c-2a (`20270114010000`) are unchanged, and it holds no `DELETE` there.

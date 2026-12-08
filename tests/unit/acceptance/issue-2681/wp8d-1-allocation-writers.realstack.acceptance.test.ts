@@ -104,6 +104,13 @@ const SQL_WRITERS: ReadonlyArray<{
   reason: string;
 }> = [
   {
+    fn: "private.parked_held_collection",
+    rpc: "resolve_parked_provider_work",
+    callers: ["packages/api/src/admin/contribution-operations/parked.ts"],
+    reason:
+      "the selected staff command locks each destination and refuses a closed or hidden fund before recording held staff lines",
+  },
+  {
     fn: "public.replace_staged_gift_allocations",
     rpc: "replace_staged_gift_allocations",
     callers: [],
@@ -117,7 +124,7 @@ const SQL_WRITERS: ReadonlyArray<{
       "packages/api/src/stripe/payment-events-webhook.ts",
     ],
     reason:
-      "copies only the gift's public.donation_intake_lines, which only tenant_guard.begin_line_gift writes, after it takes FOR KEY SHARE on each named fund and refuses a closed fund or a hidden one; a gift begun before its fund closed still posts to it (add-organization-level-funds, Closed Fund Rule)",
+      "copies sealed checkout lines after fund eligibility checks; a gift begun before its fund closed still posts to it (add-organization-level-funds, Closed Fund Rule)",
   },
   {
     fn: "tenant_guard.review_staged_gift_allocations",
@@ -227,17 +234,29 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual(SQL_WRITERS.map((writer) => writer.fn).sort());
     });
 
-    it("tenant_guard.money_apply_payment_event is reached only through tenant_guard.apply_payment_outcome and copies only lines tenant_guard.begin_line_gift wrote after refusing a closed or hidden fund under FOR KEY SHARE", async () => {
+    it("payment apply and held adoption have only their listed callers and both intake-line writers lock and check fund availability", async () => {
       expect(
         (await functionsWhere(String.raw`money_apply_payment_event\M`)).filter(
           (fn) => fn !== "tenant_guard.money_apply_payment_event",
         ),
-      ).toEqual(["tenant_guard.apply_payment_outcome"]);
+      ).toEqual([
+        "tenant_guard.apply_payment_outcome",
+        "tenant_guard.resolve_parked_provider_work",
+      ]);
       expect(
         await functionsWhere(
           String.raw`(insert\s+into|update|delete\s+from)\s+public\.donation_intake_lines\M`,
         ),
-      ).toEqual(["tenant_guard.begin_line_gift"]);
+      ).toEqual([
+        "private.parked_held_collection",
+        "tenant_guard.begin_line_gift",
+      ]);
+      expect(
+        await functionsWhere(String.raw`private\.parked_held_collection\M`),
+      ).toEqual(["tenant_guard.resolve_parked_provider_work"]);
+      const [held] = await bodiesOf("private.parked_held_collection");
+      expect(held).toContain("ORDER BY f.id FOR SHARE");
+      expect(held).toContain("f.is_active AND f.public_visibility<>'hidden'");
       const [begin, ...others] = await bodiesOf("tenant_guard.begin_line_gift");
       expect(others).toEqual([]);
       expect(begin).toMatch(

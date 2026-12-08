@@ -106,6 +106,9 @@ afterEach(() => {
 describe.each([
   ["unset", undefined],
   ["false", "false"],
+  ["empty, read as off", ""],
+  ["True, read as off", "True"],
+  ["yes, read as off", "yes"],
 ] as const)("release admission %s", (_switchLabel, releases) => {
   describe.each([
     ["paths unset", undefined],
@@ -140,17 +143,43 @@ describe.each([
       expect(state.sessionReads, label).toBe(0);
     }
 
+    it.each([
+      "/",
+      "/about-us",
+      "/about-us.rsc",
+      "/about-us.segments/_tree.segment.rsc",
+      "/index.rsc",
+      "/about",
+      "/faq",
+      "/financials",
+      "/ways-to-give",
+      "/privacy/missing",
+    ])(
+      "%s, a path only the public catch-all would answer, is the empty 404 with no lookup",
+      async (path) => {
+        const proxy = await loadProxy(true);
+        await answerOf(proxy, SITE_A, path, {}, 404);
+        expect(state.lookups, path).toEqual([]);
+        expect(state.lookupClients, path).toBe(0);
+      },
+    );
+
+    it.each(["/help/not-found", "/help/not-found.rsc"])(
+      "%s, the application's not-found route, which only Core's names are rewritten to, is the empty 404 with no lookup",
+      async (path) => {
+        const proxy = await loadProxy(true);
+        await answerOf(proxy, SITE_A, path, {}, 404);
+        expect(state.lookups, path).toEqual([]);
+        expect(state.lookupClients, path).toBe(0);
+      },
+    );
+
     it.each<[string, string, Init, Expected]>([
-      [SITE_A, "/", {}, "pass"],
-      [SITE_A, "/about-us", {}, "pass"],
-      [SITE_A, "/about-us.rsc", {}, "pass"],
-      [SITE_A, "/about-us.segments/_tree.segment.rsc", {}, "pass"],
       [SITE_A, "/give/x", {}, 404],
       [SITE_A, "/workers", {}, 404],
       [SITE_A, "/privacy", {}, "pass"],
       [SITE_A, "/checkout", {}, "pass"],
       [SITE_A, "/api/checkout/config", {}, "pass"],
-      [SITE_A, "/api/media/x", {}, "pass"],
       [SITE_A, "/api/health", {}, "pass"],
       [SITE_A, "/api/donate", SAME_ORIGIN_POST, "pass"],
       [UNKNOWN, "/", {}, 404],
@@ -162,7 +191,7 @@ describe.each([
     it.each<[string, string, Init, Expected]>([
       [SITE_A, "/checkout", {}, 404],
       [SITE_A, "/api/checkout/config", {}, 404],
-      [SITE_A, "/about-us", {}, "pass"],
+      [SITE_A, "/privacy", {}, "pass"],
     ])("giving closed: %s%s", async (host, path, init, expected) => {
       const proxy = await loadProxy(false);
       await answerOf(proxy, host, path, init, expected);
@@ -171,7 +200,26 @@ describe.each([
     it("an unavailable lookup answers 503", async () => {
       state.answer = () => ({ data: null, error: { message: "down" } });
       const proxy = await loadProxy(true);
-      await answerOf(proxy, SITE_A, "/about-us", {}, 503);
+      await answerOf(proxy, SITE_A, "/privacy", {}, 503);
+    });
+
+    it("the media route passes to its own handler with no lookup and no name, even while the lookup is down (AL-2680 WP7 4f part 1, N1)", async () => {
+      state.answer = () => ({ data: null, error: { message: "down" } });
+      const proxy = await loadProxy(true);
+      vi.stubEnv("PUBLIC_RELEASES_ENABLED", releases);
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths);
+      for (const host of [SITE_A, UNKNOWN]) {
+        const res = await proxy(donorRequest(host, "/api/media/x"));
+        expect(res.status, host).toBe(200);
+        expect(res.headers.get("x-middleware-next"), host).toBe("1");
+        expect(res.headers.get("x-robots-tag"), host).toBeNull();
+        expect(res.headers.get("set-cookie"), host).toBeNull();
+        expect(forwarded(res, NAME), host).toBeNull();
+        expect(forwarded(res, "x-asym-release-id"), host).toBeNull();
+      }
+      expect(state.lookups).toEqual([]);
+      expect(state.admissionReads).toBe(0);
+      expect(state.sessionReads).toBe(0);
     });
   });
 });

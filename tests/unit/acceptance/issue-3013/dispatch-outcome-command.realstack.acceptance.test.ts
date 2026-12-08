@@ -1187,9 +1187,13 @@ describe.skipIf(!ADMIN_URL)(
                     to_regprocedure($2) IS NOT NULL AS guarded,
                     has_table_privilege('tenant_guard', $3, 'UPDATE') AS whole_table,
                     (SELECT count(*)::int
-                       FROM pg_attribute AS a
+                       FROM pg_attribute AS a,
+                            LATERAL aclexplode(a.attacl) AS x
                       WHERE a.attrelid = $3::regclass
-                        AND a.attacl IS NOT NULL) AS column_grants`,
+                        AND a.attnum > 0
+                        AND NOT a.attisdropped
+                        AND x.grantee = 'tenant_guard'::regrole
+                        AND x.privilege_type = 'UPDATE') AS column_grants`,
             [WRAPPER, GUARDED, TABLE],
           )
         ).rows[0];

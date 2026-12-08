@@ -30,8 +30,13 @@ export function accountReaderFor(secretKey: string): AccountReader {
   };
 }
 
-type PaymentIntentLister = {
+type ConnectedPaymentIntents = {
   paymentIntents: {
+    retrieve(
+      id: string,
+      params: { expand: string[] },
+      options: { stripeAccount: string },
+    ): Promise<Record<string, unknown>>;
     list(
       params: Record<string, unknown>,
       options: { stripeAccount: string },
@@ -63,12 +68,20 @@ function providerPayment(intent: Record<string, unknown>): ProviderPayment {
   };
 }
 
-export function paymentReaderFor(secretKey: string): PaymentReader {
+export function paymentReaderFor(secretKey: string): Required<PaymentReader> {
   const stripe = createStripeClient(assertStripeTestModeKey(secretKey), {
     timeout: ACCOUNT_READ_DEADLINE_MS,
     maxNetworkRetries: 0,
-  }) as unknown as PaymentIntentLister;
+  }) as unknown as ConnectedPaymentIntents;
   return {
+    retrieve: async (accountId, intentId) =>
+      providerPayment(
+        await stripe.paymentIntents.retrieve(
+          intentId,
+          { expand: ["latest_charge"] },
+          { stripeAccount: accountId },
+        ),
+      ),
     list: async (accountId, page) => {
       const listed = await stripe.paymentIntents.list(
         {
@@ -90,12 +103,30 @@ export function paymentReaderFor(secretKey: string): PaymentReader {
 const testKey = () =>
   assertStripeTestModeKey(serverEnv.STRIPE_SECRET_KEY ?? "");
 
-function scheduleRuntime() {
-  const client = requireWorkflowAdminClient("money_schedule") as unknown as {
-    rpc: MoneyScheduleRpc;
+type ScheduleAnswer = Awaited<ReturnType<MoneyScheduleRpc>>;
+
+type ScheduleClient = {
+  rpc(
+    fn: string,
+    args: Record<string, unknown>,
+  ): PromiseLike<ScheduleAnswer> & {
+    abortSignal(signal: AbortSignal): PromiseLike<ScheduleAnswer>;
   };
+};
+
+export function scheduleRpc(): MoneyScheduleRpc {
+  const client = requireWorkflowAdminClient(
+    "money_schedule",
+  ) as unknown as ScheduleClient;
+  return async (fn, args, options) => {
+    const call = client.rpc(fn, args);
+    return options?.signal ? call.abortSignal(options.signal) : call;
+  };
+}
+
+function scheduleRuntime() {
   return {
-    rpc: ((fn, args) => client.rpc(fn, args)) as MoneyScheduleRpc,
+    rpc: scheduleRpc(),
     paymentAdapter: () => createStripePaymentAdapter({ secretKey: testKey() }),
   };
 }

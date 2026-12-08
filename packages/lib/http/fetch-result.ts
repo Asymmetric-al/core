@@ -37,10 +37,10 @@ export function readErrorMessage(payload: unknown): string | null {
     return null;
   }
   const { error, message } = payload as { error?: unknown; message?: unknown };
-  if (typeof error === "string" && error.length > 0) {
+  if (typeof error === "string" && error.trim().length > 0) {
     return error;
   }
-  if (typeof message === "string" && message.length > 0) {
+  if (typeof message === "string" && message.trim().length > 0) {
     return message;
   }
   return null;

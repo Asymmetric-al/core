@@ -21,6 +21,7 @@ import { GIFT_TYPE_LABELS, STATUS_VARIANTS, type Transaction } from "./types";
 import { makeDisplayDate } from "@/lib/dates";
 import {
   formatGiftMoney,
+  historyGiftStatus,
   originalGiftUnits,
   refundedGiftUnits,
 } from "@/lib/gift-status";
@@ -81,7 +82,15 @@ function receiptLabel(tx: Transaction) {
  */
 export function ReceiptLink({ tx }: { tx: Transaction }) {
   const { download, buttonProps } = useOwnApiDownload();
-  const receiptUrl = tx.receiptUrl;
+  const storedFile = tx.status === "Paid" ? tx.receiptFile : undefined;
+  if (storedFile?.state === "pending") {
+    return (
+      <span className="text-sm text-muted-foreground">
+        Receipt not ready yet
+      </span>
+    );
+  }
+  const receiptUrl = storedFile?.url ?? tx.receiptUrl;
   if (tx.status !== "Paid" || !receiptUrl) {
     return <span className="sr-only">No receipt</span>;
   }
@@ -165,11 +174,17 @@ export const columns: ColumnDef<Transaction>[] = [
     cell: ({ row }) => {
       const { currency } = row.original;
       const refund = refundedGiftUnits(row.original);
+      const reversed = row.original.reversedAmountCents ?? 0;
       return (
         <div className="text-right text-sm tabular-nums">
           <p className="font-medium text-foreground">
             {formatGiftMoney(originalGiftUnits(row.original), currency)}
           </p>
+          {reversed > 0 && (
+            <p className="text-muted-foreground">
+              {formatGiftMoney(reversed, currency)} reversed
+            </p>
+          )}
           {refund > 0 && (
             <p className="text-muted-foreground">
               {formatGiftMoney(refund, currency)} refunded
@@ -202,7 +217,11 @@ export const columns: ColumnDef<Transaction>[] = [
     header: ({ column }) => <SortableHeader column={column} title="Status" />,
     cell: ({ row }) => {
       const status = row.original.status;
-      return <Badge variant={STATUS_VARIANTS[status]}>{status}</Badge>;
+      return (
+        <Badge variant={STATUS_VARIANTS[status]}>
+          {historyGiftStatus(row.original)}
+        </Badge>
+      );
     },
     filterFn: (row, id, value) => value.includes(row.getValue(id)),
     meta: { label: "Status" },

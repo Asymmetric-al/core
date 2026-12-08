@@ -21,12 +21,12 @@ import {
   renderEveDiscordNotification,
   renderEveEmailNotification,
 } from "./envelope";
-import { createEveNotificationChannelDefaults } from "./registry";
 import {
+  EveNotificationReportRefusal,
   completeEveNotificationAttempt,
-  createEveNotificationRecord,
   deferEveNotificationAttempt,
-  ensureEveNotificationChannelConfigs,
+  enqueueEveNotificationRecord,
+  ensureEveNotificationChannelsForFinding,
   listEveNotificationRecipients,
   loadEveNotificationChannels,
 } from "./store";
@@ -55,14 +55,73 @@ interface ProviderOutcome {
 
 const MAIL_TAKE_UP_WAIT_SECONDS = 660;
 
+const MIN_DELAY_SECONDS = 1;
+const MAX_DELAY_SECONDS = 86_400;
+const DEADLINE_RECHECK_SECONDS = MIN_DELAY_SECONDS;
+
+function boundedDelaySeconds(seconds: number) {
+  return Math.min(
+    MAX_DELAY_SECONDS,
+    Math.max(MIN_DELAY_SECONDS, Math.ceil(seconds)),
+  );
+}
+
+type DeliveryWindow = NonNullable<EveNotificationRecord["deliveryWindow"]>;
+
+function deliveryMsLeft(window: DeliveryWindow, nowMs = performance.now()) {
+  return window.secondsLeft * 1_000 - (nowMs - window.measuredFromMs);
+}
+
+function msUntilSurelyClosed(
+  window: DeliveryWindow,
+  nowMs = performance.now(),
+) {
+  return window.secondsLeft * 1_000 - (nowMs - window.answeredAtMs);
+}
+
+export class EveNotificationDeliveredUnrecorded extends Error {
+  constructor() {
+    super(
+      "The provider accepted the notification; its delivery is unrecorded.",
+    );
+  }
+}
+
+export class EveNotificationDeferralUnrecorded extends Error {
+  constructor() {
+    super("The notification deferral was not recorded.");
+  }
+}
+
+async function recordDeferred(defer: () => Promise<void>) {
+  try {
+    await defer();
+  } catch (error) {
+    if (error instanceof EveNotificationReportRefusal) throw error;
+    throw new EveNotificationDeferralUnrecorded();
+  }
+}
+
+async function recordDelivered(complete: () => Promise<void>) {
+  try {
+    await complete();
+  } catch (first) {
+    if (first instanceof EveNotificationReportRefusal) throw first;
+    await complete().catch((second: unknown) => {
+      throw second instanceof EveNotificationReportRefusal
+        ? second
+        : new EveNotificationDeliveredUnrecorded();
+    });
+  }
+}
+
 export function resolveEveNotificationAttemptState(input: {
   attemptCount: number;
   maxAttempts: number;
-  now: Date;
   outcome: Pick<ProviderOutcome, "retryable" | "success" | "waitSeconds">;
   retryBaseSeconds: number;
 }): {
-  nextAttemptAt?: string;
+  retryDelaySeconds?: number;
   retryable: boolean;
   status: "delivered" | "retryable_failed" | "terminal_failed";
 } {
@@ -80,9 +139,7 @@ export function resolveEveNotificationAttemptState(input: {
     input.outcome.waitSeconds ?? 0,
   );
   return {
-    nextAttemptAt: new Date(
-      input.now.getTime() + waitSeconds * 1_000,
-    ).toISOString(),
+    retryDelaySeconds: boundedDelaySeconds(waitSeconds),
     retryable,
     status,
   };
@@ -167,12 +224,10 @@ export async function enqueueEveEngineeringFindingNotifications(input: {
     supabaseAdmin: input.supabaseAdmin,
   });
   if (!governance) throw new Error("Eve governance state is unavailable.");
-  await ensureEveNotificationChannelConfigs({
-    configs: createEveNotificationChannelDefaults({
-      policyVersion: governance.stateVersion,
-      tenantId: input.request.finding.tenantId,
-    }),
+  await ensureEveNotificationChannelsForFinding({
+    findingId: input.request.finding.id,
     supabaseAdmin: input.supabaseAdmin,
+    tenantId: input.request.finding.tenantId,
   });
   const [channels, recipients] = await Promise.all([
     loadEveNotificationChannels({
@@ -184,10 +239,14 @@ export async function enqueueEveEngineeringFindingNotifications(input: {
       tenantId: input.request.finding.tenantId,
     }),
   ]);
+  const preparedAt = new Date().toISOString();
   const envelope = prepareEveNotificationEnvelope({
     finding: input.request.finding,
-    now: new Date().toISOString(),
+    now: preparedAt,
   });
+  const deliverySeconds = Math.round(
+    (Date.parse(envelope.expiresAt) - Date.parse(preparedAt)) / 1_000,
+  );
   const identity = notificationIdentity({
     sourceTrigger: input.request.sourceTrigger,
     tenantId: input.request.finding.tenantId,
@@ -237,11 +296,13 @@ export async function enqueueEveEngineeringFindingNotifications(input: {
         destinationClass: destination.destinationClass,
         envelope,
       });
-      const saved = await createEveNotificationRecord({
+      const saved = await enqueueEveNotificationRecord({
         channel: channel.channel,
         dedupeKey,
+        deliverySeconds,
         destinationClass: destination.destinationClass,
         envelope,
+        findingId: input.request.finding.id,
         idempotencyKey: `eve-notification/${dedupeKey}`,
         recipientProfileId: destination.recipientProfileId,
         supabaseAdmin: input.supabaseAdmin,
@@ -259,7 +320,7 @@ export async function enqueueEveEngineeringFindingNotifications(input: {
           redactionVersion: envelope.redactionVersion,
         },
         identity,
-        recordId: saved.record.id,
+        recordId: saved.notificationId,
         result: saved.created ? "succeeded" : "skipped",
         supabaseAdmin: input.supabaseAdmin,
       });
@@ -515,36 +576,104 @@ export async function deliverEveNotificationRecord(input: {
   consultPolicy: (targetKey: string) => Promise<EvePolicyConsultResult>;
   governance: EveGovernanceSnapshot;
   identity: EveVerifiedAuditIdentity;
-  now: Date;
   record: EveNotificationRecord;
   supabaseAdmin: AdminSupabaseClient;
   dependencies?: EveNotificationDeliveryDependencies;
 }): Promise<void> {
   const clock = input.dependencies?.now ?? (() => new Date());
-  const gate = evaluateEveNotificationGate({
-    config: input.config,
-    expiresAt: input.record.deliveryExpiresAt,
-    governance: input.governance,
-    now: input.now.toISOString(),
-    severity: input.record.envelope.severity,
-    sourcePolicyVersion: input.record.envelope.policyVersion,
-  });
-  if (!gate.allowed) {
+  if (
+    input.record.channel === "discord" &&
+    input.record.tenantId.toLowerCase() !==
+      process.env.EVE_GITHUB_TENANT_ID?.trim().toLowerCase()
+  ) {
+    await completeEveNotificationAttempt({
+      errorCode: "discord_channel_of_another_organization",
+      providerResponseClass: "configuration_error",
+      record: input.record,
+      status: "terminal_failed",
+      supabaseAdmin: input.supabaseAdmin,
+    });
+    await auditNotification({
+      action: "notification.delivery_failed",
+      evidence: {
+        attempt: input.record.attemptCount + 1,
+        channel: input.record.channel,
+        providerResponseClass: "configuration_error",
+        retryable: false,
+      },
+      identity: input.identity,
+      recordId: input.record.id,
+      result: "failed",
+      supabaseAdmin: input.supabaseAdmin,
+    });
+    return;
+  }
+  const window = input.record.deliveryWindow;
+  if (!window) {
+    throw new Error(
+      "Notification delivery window is unknown: only a claim's answer gives it.",
+    );
+  }
+  const endSuppressed = async (reason: string) => {
     await completeEveNotificationAttempt({
       providerResponseClass: "policy_suppressed",
       record: input.record,
-      status:
-        gate.reason === "notification_expired" ? "cancelled" : "suppressed",
+      status: reason === "notification_expired" ? "cancelled" : "suppressed",
       supabaseAdmin: input.supabaseAdmin,
     });
     await auditNotification({
       action: "notification.delivery_suppressed",
-      evidence: { channel: input.record.channel, reason: gate.reason },
+      evidence: { channel: input.record.channel, reason },
       identity: input.identity,
       recordId: input.record.id,
       result: "skipped",
       supabaseAdmin: input.supabaseAdmin,
     });
+  };
+  const deferForDeadlineRecheck = async () => {
+    await recordDeferred(() =>
+      deferEveNotificationAttempt({
+        delaySeconds: DEADLINE_RECHECK_SECONDS,
+        providerResponseClass: "deadline_unconfirmed",
+        record: input.record,
+        supabaseAdmin: input.supabaseAdmin,
+      }),
+    );
+    await auditNotification({
+      action: "notification.delivery_deferred",
+      evidence: {
+        attempt: input.record.attemptCount + 1,
+        channel: input.record.channel,
+        providerResponseClass: "deadline_unconfirmed",
+      },
+      identity: input.identity,
+      recordId: input.record.id,
+      result: "skipped",
+      supabaseAdmin: input.supabaseAdmin,
+    });
+  };
+  const gateSampleMs = performance.now();
+  const gateNowMs = performance.timeOrigin + gateSampleMs;
+  const gate = evaluateEveNotificationGate({
+    config: input.config,
+    expiresAt: new Date(
+      gateNowMs + deliveryMsLeft(window, gateSampleMs),
+    ).toISOString(),
+    governance: input.governance,
+    now: new Date(gateNowMs).toISOString(),
+    severity: input.record.envelope.severity,
+    sourcePolicyVersion: input.record.envelope.policyVersion,
+  });
+  if (
+    !gate.allowed &&
+    gate.reason === "notification_expired" &&
+    msUntilSurelyClosed(window, gateSampleMs) > 0
+  ) {
+    await deferForDeadlineRecheck();
+    return;
+  }
+  if (!gate.allowed) {
+    await endSuppressed(gate.reason);
     return;
   }
   let recipient: EveNotificationRecipient | undefined;
@@ -573,6 +702,22 @@ export async function deliverEveNotificationRecord(input: {
   const policy = await input.consultPolicy(
     `eve_notification:${input.record.id}:${input.record.attemptCount + 1}`,
   );
+  if (
+    policy.reason === "budget_exhausted" &&
+    typeof policy.retryAfterSeconds === "number" &&
+    Number.isFinite(policy.retryAfterSeconds)
+  ) {
+    const retryAfterSeconds = policy.retryAfterSeconds;
+    await recordDeferred(() =>
+      deferEveNotificationAttempt({
+        delaySeconds: boundedDelaySeconds(retryAfterSeconds),
+        providerResponseClass: "budget_exhausted",
+        record: input.record,
+        supabaseAdmin: input.supabaseAdmin,
+      }),
+    );
+    return;
+  }
   if (policy.decision !== "allow") {
     await completeEveNotificationAttempt({
       errorCode: policy.reason,
@@ -595,6 +740,15 @@ export async function deliverEveNotificationRecord(input: {
     result: "started",
     supabaseAdmin: input.supabaseAdmin,
   });
+  const deadlineCheckNowMs = performance.now();
+  if (deliveryMsLeft(window, deadlineCheckNowMs) <= 0) {
+    if (msUntilSurelyClosed(window, deadlineCheckNowMs) > 0) {
+      await deferForDeadlineRecheck();
+      return;
+    }
+    await endSuppressed("notification_expired");
+    return;
+  }
   let outcome: ProviderOutcome;
   try {
     outcome =
@@ -644,16 +798,15 @@ export async function deliverEveNotificationRecord(input: {
     });
     return;
   }
-  const outcomeAt = clock();
   if (outcome.deferred) {
-    await deferEveNotificationAttempt({
-      nextAttemptAt: new Date(
-        outcomeAt.getTime() + (outcome.waitSeconds ?? 0) * 1_000,
-      ).toISOString(),
-      providerResponseClass: outcome.responseClass,
-      record: input.record,
-      supabaseAdmin: input.supabaseAdmin,
-    });
+    await recordDeferred(() =>
+      deferEveNotificationAttempt({
+        delaySeconds: boundedDelaySeconds(outcome.waitSeconds ?? 0),
+        providerResponseClass: outcome.responseClass,
+        record: input.record,
+        supabaseAdmin: input.supabaseAdmin,
+      }),
+    );
     await auditNotification({
       action: "notification.delivery_deferred",
       evidence: {
@@ -672,19 +825,20 @@ export async function deliverEveNotificationRecord(input: {
   const attempt = resolveEveNotificationAttemptState({
     attemptCount: input.record.attemptCount,
     maxAttempts: input.config.maxAttempts,
-    now: outcomeAt,
     outcome,
     retryBaseSeconds: input.config.retryBaseSeconds,
   });
-  await completeEveNotificationAttempt({
-    errorCode: outcome.errorCode,
-    nextAttemptAt: attempt.nextAttemptAt,
-    providerMessageId: outcome.messageId,
-    providerResponseClass: outcome.responseClass,
-    record: input.record,
-    status: attempt.status,
-    supabaseAdmin: input.supabaseAdmin,
-  });
+  const complete = () =>
+    completeEveNotificationAttempt({
+      errorCode: outcome.errorCode,
+      providerMessageId: outcome.messageId,
+      providerResponseClass: outcome.responseClass,
+      record: input.record,
+      retryDelaySeconds: attempt.retryDelaySeconds,
+      status: attempt.status,
+      supabaseAdmin: input.supabaseAdmin,
+    });
+  await (outcome.success ? recordDelivered(complete) : complete());
   await auditNotification({
     action: outcome.success
       ? "notification.delivery_succeeded"

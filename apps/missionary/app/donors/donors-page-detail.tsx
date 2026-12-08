@@ -289,6 +289,11 @@ export function DonorsPageDetail() {
                     </TabsContent>
 
                     <TabsContent value="giving" className="mt-0">
+                      <p className="mb-3 text-sm text-muted-foreground">
+                        Checks and bank transfers received after the latest
+                        import appear here once your organization records or
+                        imports them.
+                      </p>
                       <DataTableResponsive
                         label="Giving history"
                         columns={givingHistoryColumns}

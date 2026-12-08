@@ -1,3 +1,4 @@
+import { readyMailFile } from "./receipt-files/ready-mail-file-fixture";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
@@ -71,6 +72,7 @@ const cleanDonor = {
  */
 function buildAdmin(options?: {
   corrections?: Array<Record<string, unknown>>;
+  adjustments?: Record<string, unknown>[];
   donor?: Record<string, unknown> | null;
   suppressions?: Array<{ suppression_type: string }>;
 }) {
@@ -106,6 +108,7 @@ function buildAdmin(options?: {
     return answer ?? { data: null, error: { code: "42883", message: name } };
   });
 
+  const { tables: receiptTables, storage } = readyMailFile(gift, logs);
   const from = vi.fn((table: string) => {
     if (table === "donors") {
       const chain: Record<string, unknown> = {};
@@ -138,15 +141,25 @@ function buildAdmin(options?: {
       return chain;
     }
     if (table === "contribution_adjustments") {
-      return strictTableClient({
-        contribution_adjustments: options?.corrections ?? [],
-      }).from(table);
+      if (options?.corrections !== undefined) {
+        return strictTableClient({
+          contribution_adjustments: options.corrections,
+        }).from(table);
+      }
+      const chain: Record<string, unknown> = {};
+      chain.select = vi.fn(() => chain);
+      chain.eq = vi.fn(() => chain);
+      chain.order = vi.fn(() =>
+        settle({ data: options?.adjustments ?? [], error: null }),
+      );
+      return chain;
     }
-    throw new Error(`Unexpected table: ${table}`);
+    return receiptTables.from(table);
   });
 
   return {
-    client: { from, rpc } as never,
+    client: { from, rpc, storage } as never,
+    storage,
     logs,
     gift: giftRow,
   };
@@ -253,6 +266,59 @@ describe("sendStagedGiftReceipt consent gate", () => {
     expect(result).toEqual({ sendLogId: "mail-1", status: "suppressed" });
   });
 
+  it("replays a confirmed delivery without depending on the PDF store", async () => {
+    loadStagedGiftByIdMock.mockResolvedValue(gift);
+    readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
+    sendEmailMock.mockResolvedValue({
+      success: true,
+      messageId: "recorded",
+      correlationId: "recorded",
+      recipientCount: 1,
+    });
+    const admin = buildAdmin();
+    const send = () =>
+      sendStagedGiftReceipt({
+        supabaseAdmin: admin.client,
+        tenantId: gift.tenantId,
+        stagedGiftId: gift.id,
+      });
+    expect((await send()).status).toBe("sent");
+    const storage = vi.spyOn(admin.storage, "from").mockImplementation(() => {
+      throw new Error("Storage unavailable");
+    });
+    expect((await send()).status).toBe("already_sent");
+    expect(storage).not.toHaveBeenCalled();
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([404, 503])(
+    "distinguishes storage metadata error %i from a withdrawn name",
+    async (status) => {
+      loadStagedGiftByIdMock.mockResolvedValue(gift);
+      readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
+      const admin = buildAdmin();
+      const file = admin.storage.from("gift-files");
+      vi.spyOn(admin.storage, "from").mockReturnValue({
+        ...file,
+        info: async () => ({
+          data: null,
+          error: { statusCode: String(status) },
+        }),
+      } as never);
+      const send = sendStagedGiftReceipt({
+        supabaseAdmin: admin.client,
+        tenantId: gift.tenantId,
+        stagedGiftId: gift.id,
+      });
+      if (status === 404)
+        await expect(send).rejects.toMatchObject({
+          status: 409,
+          code: "receipt_file_not_ready",
+        });
+      else await expect(send).rejects.toThrow(/storage metadata/i);
+      expect(sendEmailMock).not.toHaveBeenCalled();
+    },
+  );
   it("proceeds with a normal send when consent allows it", async () => {
     loadStagedGiftByIdMock.mockResolvedValue(gift);
     readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
@@ -297,8 +363,6 @@ describe("sendStagedGiftReceipt consent gate", () => {
 
   it("uses the greater correction id for tied receipt amounts", async () => {
     loadStagedGiftByIdMock.mockResolvedValue(gift);
-    readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
-    sendEmailMock.mockResolvedValue({ success: true, messageId: "msg-1" });
     const row = {
       tenant_id: gift.tenantId,
       donation_id: gift.donationId,
@@ -318,24 +382,19 @@ describe("sendStagedGiftReceipt consent gate", () => {
       ],
     });
 
-    await sendStagedGiftReceipt({
+    const rebuilt = await rebuildStagedGiftReceipt({
       supabaseAdmin: admin.client,
       tenantId: gift.tenantId,
       stagedGiftId: gift.id,
     });
 
-    expect(sendEmailMock).toHaveBeenCalledWith(
-      "re_decrypted",
-      expect.objectContaining({
-        text: expect.stringContaining("$42.00"),
-      }),
-    );
+    expect(
+      rebuilt.submission?.content(new Date("2020-06-02T00:00:00.000Z")).text,
+    ).toContain("$42.00");
   });
 
   it("uses the later correction for the receipt amount when its id sorts first", async () => {
     loadStagedGiftByIdMock.mockResolvedValue(gift);
-    readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
-    sendEmailMock.mockResolvedValue({ success: true, messageId: "msg-1" });
     const row = {
       tenant_id: gift.tenantId,
       donation_id: gift.donationId,
@@ -358,18 +417,15 @@ describe("sendStagedGiftReceipt consent gate", () => {
       ],
     });
 
-    await sendStagedGiftReceipt({
+    const rebuilt = await rebuildStagedGiftReceipt({
       supabaseAdmin: admin.client,
       tenantId: gift.tenantId,
       stagedGiftId: gift.id,
     });
 
-    expect(sendEmailMock).toHaveBeenCalledWith(
-      "re_decrypted",
-      expect.objectContaining({
-        text: expect.stringContaining("$42.00"),
-      }),
-    );
+    expect(
+      rebuilt.submission?.content(new Date("2020-06-02T00:00:00.000Z")).text,
+    ).toContain("$42.00");
   });
 
   it.each([
@@ -471,6 +527,88 @@ describe("sendStagedGiftReceipt consent gate", () => {
     );
     expect(JSON.stringify(admin.logs)).not.toContain("ada@example.com");
     expect(result).toEqual({ sendLogId: "mail-1", status: "suppressed" });
+  });
+
+  it("recovers the opened PDF under its own digest when a later adjustment requires no replacement", async () => {
+    loadStagedGiftByIdMock.mockResolvedValue({
+      ...gift,
+      status: "posted",
+      intakeFormat: "line_based",
+    });
+    readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
+    sendEmailMock
+      .mockResolvedValueOnce({
+        success: false,
+        correlationId: "lost",
+        recipientCount: 1,
+        errors: [{ code: "unknown", message: "No answer" }],
+      })
+      .mockResolvedValueOnce({
+        success: true,
+        messageId: "accepted",
+        correlationId: "same",
+        recipientCount: 1,
+      });
+    const adjustments: Record<string, unknown>[] = [];
+    const admin = buildAdmin({ adjustments });
+    const send = () =>
+      sendStagedGiftReceipt({
+        supabaseAdmin: admin.client,
+        tenantId: gift.tenantId,
+        stagedGiftId: gift.id,
+      });
+    expect((await send()).status).toBe("in_progress");
+    const row = admin.logs[0]!;
+    row.claimed_at = new Date(Date.now() - 11 * 60_000).toISOString();
+    adjustments.push({
+      status: "applied",
+      effective_values: { amountCents: 1800 },
+      created_at: new Date(
+        Date.parse(String(row.requested_at)) + 100,
+      ).toISOString(),
+      receipt_decision: "not_due",
+    });
+    expect((await send()).status).toBe("sent");
+    expect(sendEmailMock.mock.calls[1]![1]).toEqual(
+      sendEmailMock.mock.calls[0]![1],
+    );
+    expect(admin.logs).toHaveLength(1);
+  });
+  it("does not send the original PDF for a corrected designation when payment completes again", async () => {
+    loadStagedGiftByIdMock.mockResolvedValue({
+      ...gift,
+      status: "posted",
+      intakeFormat: "line_based",
+    });
+    readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
+    sendEmailMock.mockResolvedValue({
+      success: true,
+      messageId: "wrong-file",
+      correlationId: "recorded",
+      recipientCount: 1,
+    });
+    const admin = buildAdmin({
+      adjustments: [
+        {
+          status: "applied",
+          effective_values: { fundId: "replacement-fund" },
+          created_at: "2026-05-01T00:00:00Z",
+        },
+        {
+          status: "applied",
+          effective_values: { paymentStatus: "completed" },
+          created_at: "2026-05-02T00:00:00Z",
+        },
+      ],
+    });
+    await expect(
+      sendStagedGiftReceipt({
+        supabaseAdmin: admin.client,
+        tenantId: gift.tenantId,
+        stagedGiftId: gift.id,
+      }),
+    ).rejects.toMatchObject({ code: "corrected_receipt_file_unavailable" });
+    expect(sendEmailMock).not.toHaveBeenCalled();
   });
 
   it("sends updated receipt snapshots with corrected content and a snapshot idempotency key", async () => {

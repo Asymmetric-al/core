@@ -1,17 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { STAFF_SUBROLES, type MemberRoleChangeAnswer } from "./command-answers";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
-
-const STAFF_SUBROLES = [
-  "finance",
-  "mobilizer",
-  "development",
-  "hr",
-  "member_care",
-] as const;
 
 const changeRoleBodySchema = z.object({
   membershipId: z.string().uuid("A valid membership id is required"),
@@ -42,7 +35,7 @@ interface ChangeRoleRpcClient {
       p_expected_updated_at: string;
     },
   ): Promise<{
-    data: Record<string, unknown> | null;
+    data: MemberRoleChangeAnswer["result"] | null;
     error: { code?: string; message?: string } | null;
   }>;
 }
@@ -128,7 +121,7 @@ export const POST = withOperation(
     }
 
     return NextResponse.json(
-      { result: data },
+      { result: data } satisfies MemberRoleChangeAnswer,
       { status: 200, headers: NO_STORE_HEADERS },
     );
   },

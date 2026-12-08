@@ -73,17 +73,13 @@ describe("the staff proxy's matcher agrees with Next.js's on the configuration t
     );
   });
 
-  it("keeps the staff table's four rules, all temporary", () => {
+  it("keeps the staff table's three rules, all temporary, and sends nothing under the old media route", () => {
     expect(staffRedirects).toEqual([
       { source: "/mc", destination: "/", permanent: false },
       { source: "/mc/", destination: "/", permanent: false },
       { source: "/mc/:path*", destination: "/:path*", permanent: false },
-      {
-        source: "/api/media/file/:path*",
-        destination: "/web-studio/api/media/file/:path*",
-        permanent: false,
-      },
     ]);
+    expect(mine(staffRedirects, "/api/media/file/a.png")).toBeNull();
   });
 
   it("matches a remainder with an empty segment, so the proxy can refuse its destination", () => {

@@ -117,17 +117,21 @@ const ROUTE_PATHS_WITH_EXTENSIONS: Record<keyof typeof PROXIES, string[]> = {
   donor: ["/donor-dashboard/history/x.json", "/donor-dashboard/x.xml"],
 };
 
-/** Next.js assets and one file name at the root with a static extension. */
-const NEXT_AND_ROOT_FILES = [
+const NEXT_FILES = [
   "/_next/static/chunks/main.js",
   "/_next/image",
   "/_next/data/build/page.json",
+];
+
+const ROOT_FILE_NAMES = [
   "/favicon.ico",
-  "/icon.svg",
   "/robots.txt",
   "/sitemap.xml",
   "/manifest.webmanifest",
 ];
+
+/** Next.js assets and one file name at the root with a static extension. */
+const NEXT_AND_ROOT_FILES = [...NEXT_FILES, "/icon.svg", ...ROOT_FILE_NAMES];
 
 /** The files of `public/maplibre`, the one public folder (Mission Control and the donor portal). */
 const MAPLIBRE_FILES = [
@@ -140,7 +144,13 @@ const MAPLIBRE_FILES = [
 /** What each app's matcher skips. */
 const STATIC_PATHS: Record<keyof typeof PROXIES, string[]> = {
   admin: [...NEXT_AND_ROOT_FILES, ...MAPLIBRE_FILES],
-  donor: [...NEXT_AND_ROOT_FILES, ...MAPLIBRE_FILES],
+  donor: [
+    "/_next/static/chunks/main.js",
+    "/_next/image",
+    "/icon.svg",
+    "/og-image.png",
+    ...MAPLIBRE_FILES,
+  ],
   missionary: NEXT_AND_ROOT_FILES,
 };
 
@@ -224,6 +234,7 @@ describe.each(Object.keys(PROXIES) as Array<keyof typeof PROXIES>)(
       const folders = [
         ...config.matcher
           .join("\n")
+          .replaceAll("|api/monitoring$|", "|")
           .matchAll(/(?:\(\?!|\|)([\w-]+(?:\/[\w-]+)*)\//g),
       ]
         .map((match) => match[1]!)
@@ -336,3 +347,13 @@ describe.each([
     );
   },
 );
+
+describe("the donor proxy's matcher on a root file name no file holds", () => {
+  it.each([...ROOT_FILE_NAMES, "/_next/data/build/page.json"])(
+    "runs on %s",
+    async (url) => {
+      const { config } = await PROXIES.donor();
+      expect(unstable_doesMiddlewareMatch({ config, url })).toBe(true);
+    },
+  );
+});

@@ -30,9 +30,6 @@ vi.mock("@asym/database/hooks", () => ({
   }),
   useUpdateDonorPortal: () => ({ isPending: false, mutateAsync: vi.fn() }),
 }));
-vi.mock("@asym/database/supabase", () => ({
-  createBrowserClient: () => ({ auth: {} }),
-}));
 vi.mock("@asym/lib/view-transitions", () => ({
   useWithinViewTransitionRouteLayer: () => false,
 }));

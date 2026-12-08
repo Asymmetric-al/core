@@ -65,11 +65,11 @@ afterEach(() => {
 describe("AL-2671 N6 PR 1 fix round 1, R6: a path that ends or refuses a session leaves nothing behind, with the module's one cache header", () => {
   it("sign-out over HTTPS clears a pre-release session cookie and an orphaned signal, and answers the module's cache header", async () => {
     const response = await signOut(
-      new Request("https://donor.ministry.org/api/auth/signout", {
+      new Request("https://donor.asymmetric.al/api/auth/signout", {
         method: "POST",
         headers: {
-          host: "donor.ministry.org",
-          origin: "https://donor.ministry.org",
+          host: "donor.asymmetric.al",
+          origin: "https://donor.asymmetric.al",
           cookie: RELEASE_DAY,
         },
       }),

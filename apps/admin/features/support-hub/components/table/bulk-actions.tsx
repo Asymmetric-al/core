@@ -31,6 +31,7 @@ import {
 } from "../../hooks/use-support-mutations";
 import { SUPPORT_AGENT_SETUP_MESSAGE } from "../../lib/agent-setup";
 import {
+  describeBulkReport,
   runBulkMutations,
   type BulkMutationReport,
 } from "../../lib/bulk-mutations";
@@ -59,18 +60,8 @@ function toastBulkReport(
   successMessage: string,
   failureMessage: string,
 ) {
-  if (report.total === 0) return;
-  if (report.failed === 0) {
-    toast.success(successMessage);
-    return;
-  }
-  if (report.succeeded > 0) {
-    toast.warning(
-      `${failureMessage} ${report.succeeded}/${report.total} succeeded.`,
-    );
-    return;
-  }
-  toast.error(report.firstError?.message ?? failureMessage);
+  const said = describeBulkReport(report, successMessage, failureMessage);
+  if (said) toast[said.tone](said.message);
 }
 
 /**

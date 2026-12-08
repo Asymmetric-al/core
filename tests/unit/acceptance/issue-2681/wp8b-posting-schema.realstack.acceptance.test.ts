@@ -6,6 +6,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
+  POSTED_IMMUTABLE_TABLES,
   buildPostedImmutabilityProbe,
   evaluateTenantRlsCatalog,
   queryTenantRlsCatalog,
@@ -168,14 +169,9 @@ describe.skipIf(!ADMIN_URL)(
       };
     }
 
-    it("attaches ENABLE ALWAYS (tgenabled = 'A') triggers refusing UPDATE, DELETE and TRUNCATE on all four immutable tables", () =>
+    it("attaches ENABLE ALWAYS (tgenabled = 'A') triggers refusing UPDATE, DELETE and TRUNCATE on every immutable posted table", () =>
       inTx(db, async () => {
-        for (const table of [
-          "posted_gifts",
-          "posted_gift_lines",
-          "posted_gift_entries",
-          "gift_receipt_facts",
-        ]) {
+        for (const table of POSTED_IMMUTABLE_TABLES) {
           const triggers = (
             await db.query(
               `SELECT t.tgname, t.tgenabled, pg_get_triggerdef(t.oid) AS def
@@ -520,7 +516,9 @@ describe.skipIf(!ADMIN_URL)(
               t.trigger.endsWith("_no_truncate"),
           )
           .map((t) => t.function);
-        expect(privatePathTriggers.length).toBe(8);
+        expect(privatePathTriggers).toHaveLength(
+          2 * POSTED_IMMUTABLE_TABLES.length,
+        );
         for (const fn of privatePathTriggers) {
           expect(fn).toBe("private.refuse_posted_fact_mutation()");
         }

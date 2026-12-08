@@ -8,17 +8,11 @@ const ROOT = path.resolve(__dirname, "../../..");
 
 const h = vi.hoisted(() => ({
   ownApiFetch: vi.fn(),
-  createBrowserClient: vi.fn(() => {
-    throw new Error("the browser's data client was made");
-  }),
   user: null as unknown,
   signOut: vi.fn(),
 }));
 
 vi.mock("@asym/database/own-api", () => ({ ownApiFetch: h.ownApiFetch }));
-vi.mock("@asym/database/supabase", () => ({
-  createBrowserClient: h.createBrowserClient,
-}));
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async () => ({
     auth: {
@@ -30,7 +24,6 @@ vi.mock("@asym/database/supabase/server", () => ({
 
 beforeEach(() => {
   h.ownApiFetch.mockReset();
-  h.createBrowserClient.mockClear();
   h.signOut.mockReset().mockResolvedValue({ error: null });
   h.user = { id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d" };
 });
@@ -43,7 +36,11 @@ describe("AL-2671 N6 PR 1, invariant 3: other sessions end on the server", () =>
   it("the route ends every other session of the request's own session and keeps this one", async () => {
     const { POST } =
       await import("../../../packages/api/src/auth/other-sessions");
-    const response = await POST();
+    const response = await POST(
+      new Request("http://localhost/api/auth/other-sessions", {
+        method: "POST",
+      }),
+    );
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toContain("no-store");
     expect(h.signOut).toHaveBeenCalledWith({ scope: "others" });
@@ -53,11 +50,27 @@ describe("AL-2671 N6 PR 1, invariant 3: other sessions end on the server", () =>
     const { POST } =
       await import("../../../packages/api/src/auth/other-sessions");
     h.user = null;
-    expect((await POST()).status).toBe(401);
+    expect(
+      (
+        await POST(
+          new Request("http://localhost/api/auth/other-sessions", {
+            method: "POST",
+          }),
+        )
+      ).status,
+    ).toBe(401);
     expect(h.signOut).not.toHaveBeenCalled();
     h.user = { id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d" };
     h.signOut.mockResolvedValue({ error: { status: 503 } });
-    expect((await POST()).status).toBe(503);
+    expect(
+      (
+        await POST(
+          new Request("http://localhost/api/auth/other-sessions", {
+            method: "POST",
+          }),
+        )
+      ).status,
+    ).toBe(503);
   });
 
   it("the button asks the route, and makes no provider client", async () => {
@@ -72,7 +85,6 @@ describe("AL-2671 N6 PR 1, invariant 3: other sessions end on the server", () =>
     expect(h.ownApiFetch).toHaveBeenCalledWith("/api/auth/other-sessions", {
       method: "POST",
     });
-    expect(h.createBrowserClient).not.toHaveBeenCalled();
   });
 
   it.each(["donor", "missionary"])(

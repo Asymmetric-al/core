@@ -1,3 +1,4 @@
+import { acquireWorkClaim, releaseWorkClaim } from "./claims";
 import {
   dispatchWorkflowEvent,
   type WorkflowDispatchInput,
@@ -5,9 +6,11 @@ import {
 } from "./dispatch";
 import { envelopeInvalidMessage } from "./envelope-guard";
 import {
+  EMAIL_INBOUND_PROCESS_EVENT,
   workflowEventEnvelopeSchema,
   type WorkflowEventEnvelope,
 } from "./events";
+import { isInboundTenantActive } from "../email/inbound-tenant";
 import { isRecord } from "../shared/json-coerce";
 
 import type { getAdminClient } from "@asym/database/supabase/admin";
@@ -237,7 +240,7 @@ async function recordDispatchOutcome(
 }
 
 export type WorkflowDispatchOutcome =
-  "dispatched" | "failed" | "already_dispatched";
+  "dispatched" | "failed" | "already_dispatched" | "pending";
 
 export interface RequestWorkflowDispatchResult {
   outcome: WorkflowDispatchOutcome;
@@ -316,6 +319,209 @@ export async function dispatchLedgerRequest(
   };
 }
 
+function isInboundRequest(request: CreateDispatchRequestInput): boolean {
+  return (
+    request.productArea === "email" &&
+    request.workflowName === EMAIL_INBOUND_PROCESS_EVENT &&
+    request.subject.type === "email_inbound_message"
+  );
+}
+
+export function isInitialInboundKey(rowId: string, key: string): boolean {
+  return (
+    key.startsWith("inbound-email/") || key === `inbound-email-row/${rowId}`
+  );
+}
+
+function isInitialInbound(request: CreateDispatchRequestInput): boolean {
+  return (
+    isInboundRequest(request) &&
+    isInitialInboundKey(request.subject.id, request.idempotencyKey)
+  );
+}
+
+export function isInboundResumeKey(rowId: string, key: string): boolean {
+  return key.startsWith(`inbound-email-resume/${rowId}/`);
+}
+
+function rereadsBeforeDispatch(request: CreateDispatchRequestInput): boolean {
+  return (
+    isInitialInbound(request) ||
+    (isInboundRequest(request) &&
+      isInboundResumeKey(request.subject.id, request.idempotencyKey))
+  );
+}
+
+function isInboundResume(request: WorkflowDispatchRequest): boolean {
+  return (
+    isInboundRequest(request) &&
+    isInboundResumeKey(request.subject.id, request.idempotencyKey)
+  );
+}
+
+async function ownsInboundHandoff(
+  client: WorkflowLedgerClient,
+  request: WorkflowDispatchRequest,
+): Promise<boolean> {
+  if (
+    isInboundResume(request) &&
+    request.status === "pending" &&
+    request.dispatchAttempts === 0
+  ) {
+    const claimed = await client
+      .from("email_inbound_messages")
+      .update({ initial_dispatch_request_id: request.id })
+      .eq("id", request.subject.id)
+      .eq("tenant_id", request.tenantId)
+      .is("initial_dispatch_request_id", null)
+      .select("id");
+    if (claimed.error)
+      throw new Error("inbound_dispatch_link_failed: " + claimed.error.message);
+    if ((claimed.data ?? []).length > 0) return true;
+  }
+  const current = await client
+    .from("email_inbound_messages")
+    .select("initial_dispatch_request_id")
+    .eq("id", request.subject.id)
+    .eq("tenant_id", request.tenantId)
+    .maybeSingle();
+  if (current.error)
+    throw new Error("inbound_dispatch_link_failed: " + current.error.message);
+  return (
+    (current.data as { initial_dispatch_request_id?: string | null } | null)
+      ?.initial_dispatch_request_id === request.id
+  );
+}
+
+async function retireSupersededInbound(
+  client: WorkflowLedgerClient,
+  request: WorkflowDispatchRequest,
+): Promise<Omit<RequestWorkflowDispatchResult, "reused">> {
+  const retired = await client
+    .from(LEDGER_TABLE)
+    .update({
+      status: "dispatched",
+      dispatched_at: new Date().toISOString(),
+      last_error_code: isInboundResume(request)
+        ? "inbound_resume_superseded"
+        : "inbound_dispatch_superseded",
+      last_error_message: null,
+    })
+    .eq("tenant_id", request.tenantId)
+    .eq("id", request.id)
+    .in("status", ["pending", "failed"])
+    .select()
+    .maybeSingle();
+  if (retired.error)
+    throw new Error(
+      "workflow_dispatch_request_update_failed: " + retired.error.message,
+    );
+  return {
+    outcome: "already_dispatched",
+    request: retired.data
+      ? mapWorkflowDispatchRequestRow(
+          retired.data as WorkflowDispatchRequestRow,
+        )
+      : request,
+    error: null,
+  };
+}
+
+async function dispatchClaimedRequest(
+  deps: RequestWorkflowDispatchDeps,
+  request: WorkflowDispatchRequest,
+): Promise<Omit<RequestWorkflowDispatchResult, "reused">> {
+  if (rereadsBeforeDispatch(request)) {
+    const { data, error } = await deps.client
+      .from(LEDGER_TABLE)
+      .select("*")
+      .eq("tenant_id", request.tenantId)
+      .eq("id", request.id)
+      .single();
+    if (error || !data)
+      throw new Error(
+        "workflow_dispatch_request_lookup_failed: " +
+          (error?.message ?? "missing row"),
+      );
+    const current = mapWorkflowDispatchRequestRow(
+      data as WorkflowDispatchRequestRow,
+    );
+    if (current.status === "dispatched")
+      return { outcome: "already_dispatched", request: current, error: null };
+    if (
+      (current.status !== "pending" && current.status !== "failed") ||
+      current.dispatchAttempts !== request.dispatchAttempts
+    )
+      return {
+        outcome: "failed",
+        request: current,
+        error: current.lastErrorMessage,
+      };
+    const resume = isInboundResume(current);
+    if (resume && !(await isInboundTenantActive(deps.client, current.tenantId)))
+      return { outcome: "pending", request: current, error: null };
+    if (!(await ownsInboundHandoff(deps.client, current)))
+      return retireSupersededInbound(deps.client, current);
+    if (resume) {
+      const started = await deps.client
+        .from(LEDGER_TABLE)
+        .update({ dispatch_attempts: current.dispatchAttempts + 1 })
+        .eq("id", current.id)
+        .eq("tenant_id", current.tenantId)
+        .eq("status", current.status)
+        .eq("dispatch_attempts", current.dispatchAttempts)
+        .select("id")
+        .maybeSingle();
+      if (started.error)
+        throw new Error(
+          "inbound_dispatch_attempt_failed: " + started.error.message,
+        );
+      if (!started.data)
+        return { outcome: "pending", request: current, error: null };
+    }
+    return await dispatchLedgerRequest(deps, current);
+  }
+  return await dispatchLedgerRequest(deps, request);
+}
+
+export async function dispatchWithWorkClaim(
+  deps: RequestWorkflowDispatchDeps,
+  request: WorkflowDispatchRequest,
+  claimedBy: string,
+  nextResumeKey?: string,
+): Promise<RequestWorkflowDispatchResult> {
+  const claim = await acquireWorkClaim(deps.client, {
+    tenantId: request.tenantId,
+    subject: request.subject,
+    claimedBy,
+  });
+  if (!claim.acquired || !claim.claimId)
+    return { outcome: "pending", request, reused: true, error: null };
+  try {
+    const prepared = nextResumeKey
+      ? await createOrReuseDispatchRequest(deps.client, {
+          tenantId: request.tenantId,
+          productArea: request.productArea,
+          workflowName: request.workflowName,
+          subject: request.subject,
+          idempotencyKey: nextResumeKey,
+        })
+      : { request, reused: true };
+    const result = await dispatchClaimedRequest(deps, prepared.request);
+    return { ...result, reused: prepared.reused };
+  } finally {
+    const released = await releaseWorkClaim(deps.client, {
+      tenantId: request.tenantId,
+      claimId: claim.claimId,
+    }).catch(() => false);
+    if (!released) {
+      console.warn("[workflows] dispatch_claim_release_failed", {
+        requestId: request.id,
+      });
+    }
+  }
+}
+
 /**
  * The stable dispatch ledger interface: create or reuse the product-owned
  * dispatch request, attempt the immediate workflow handoff, and record the
@@ -367,7 +573,9 @@ export async function requestWorkflowDispatch(
     return { outcome: "already_dispatched", request, reused, error: null };
   }
 
-  const result = await dispatchLedgerRequest(deps, request);
+  const result = isInitialInbound(request)
+    ? await dispatchWithWorkClaim(deps, request, "inbound-email-dispatch")
+    : await dispatchLedgerRequest(deps, request);
 
   return {
     outcome: result.outcome,

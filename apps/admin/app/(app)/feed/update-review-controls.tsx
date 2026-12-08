@@ -66,6 +66,7 @@ export function ReasonDialog({
   onSubmit,
   children,
   onOpen,
+  held = false,
 }: {
   trigger: string;
   triggerLabel: string;
@@ -75,6 +76,7 @@ export function ReasonDialog({
   onSubmit: (reason: string) => Promise<string | null>;
   children?: ReactNode;
   onOpen?: () => void;
+  held?: boolean;
 }) {
   const id = useId();
   const { dialogVisibility } = useContext(ModerationNotice);
@@ -103,6 +105,7 @@ export function ReasonDialog({
       }}
     >
       <DialogTrigger
+        disabled={held}
         render={
           <Button variant="outline" size="sm" aria-label={triggerLabel}>
             {trigger}
@@ -180,13 +183,13 @@ export function ReasonDialog({
 
 type BoundVersion = {
   version: ModerationPost["content_version"];
-  content: string;
+  content: ModerationPost["content"];
   name: string;
   changed: boolean;
 };
 
 function RejectDialog({ post, name }: { post: ModerationPost; name: string }) {
-  const { reject } = useModerationActions();
+  const { reject, held } = useModerationActions();
   const [bound, setBound] = useState<BoundVersion>({
     version: post.content_version,
     content: post.content,
@@ -200,6 +203,7 @@ function RejectDialog({ post, name }: { post: ModerationPost; name: string }) {
       title={`Don’t approve “${bound.name}”`}
       description="The update stays off every feed but its author’s and a reviewer’s. Its author sees your reason."
       submitLabel="Don’t approve"
+      held={held.post(post.id)}
       onOpen={() =>
         setBound({
           version: post.content_version,
@@ -246,7 +250,7 @@ export function UpdateReviewActions({
   post: ModerationPost;
   name: string;
 }) {
-  const { review } = useModerationActions();
+  const { review, held } = useModerationActions();
   const approve = useSubmit();
   if (post.status !== "published") return null;
   if (post.review_state === "submitted")
@@ -256,7 +260,7 @@ export function UpdateReviewActions({
           <Button
             size="sm"
             aria-label={`Approve ${name}`}
-            disabled={approve.pending}
+            disabled={approve.pending || held.post(post.id)}
             onClick={() =>
               void approve.run(() => review({ ...post, name }, "approve"))
             }
@@ -280,6 +284,7 @@ export function UpdateReviewActions({
         title={`Withdraw “${name}”`}
         description="The update leaves every feed but its author’s and a reviewer’s at the next request. Its author sees your reason."
         submitLabel="Withdraw update"
+        held={held.post(post.id)}
         onSubmit={(reason) => review({ ...post, name }, "withdraw", reason)}
       />
     );
@@ -300,13 +305,14 @@ export function PublicationPolicyDialog({
   const id = useId();
   const label =
     path === "profile" ? "Profile publication policy" : "Publication policy";
-  const { setPolicy } = useModerationActions();
+  const { setPolicy, held } = useModerationActions();
   const [choice, setChoice] = useState<PublicationMode>(mode);
   return (
     <ReasonDialog
       trigger="Publication policy"
       triggerLabel={`${label} for ${author}`}
       title={`${label} for ${author}`}
+      held={held.policy(ministryAssignmentId, path)}
       description={
         path === "profile"
           ? "Choose whether changes to the public profile need approval."

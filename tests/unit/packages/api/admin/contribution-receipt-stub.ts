@@ -839,12 +839,17 @@ async function runClaimCorrectionReceiptSnapshotStub(
         (log) =>
           log.tenant_id === tenantId &&
           (log.metadata as Record<string, unknown> | undefined)
-            ?.receiptSnapshotId === snap!.id,
+            ?.receiptSnapshotId === snap!.id &&
+          !state.emailSendLogs.some(
+            (other) =>
+              other.tenant_id === log.tenant_id && other.resend_of === log.id,
+          ),
       )
-      .sort((a, b) =>
-        String(b.requested_at ?? "").localeCompare(
-          String(a.requested_at ?? ""),
-        ),
+      .sort(
+        (a, b) =>
+          String(b.requested_at ?? "").localeCompare(
+            String(a.requested_at ?? ""),
+          ) || String(b.id).localeCompare(String(a.id)),
       );
     const latestLog = matchingLogs[0];
     const lastStatus =
@@ -1076,6 +1081,7 @@ export function stub(state: State): AdminSupabaseClient {
                 existing_donation_id: winner.donation_id,
                 existing_adjustment_type: winner.adjustment_type,
                 existing_effective_values: winner.effective_values,
+                stored_receipt_decision: winner.receipt_decision,
                 decision_recorded: Boolean(args.p_correction_request_id),
               },
             ],
@@ -1099,6 +1105,7 @@ export function stub(state: State): AdminSupabaseClient {
                 existing_donation_id: existing.donation_id,
                 existing_adjustment_type: existing.adjustment_type,
                 existing_effective_values: existing.effective_values,
+                stored_receipt_decision: existing.receipt_decision,
                 decision_recorded: Boolean(args.p_correction_request_id),
               },
             ],
@@ -1121,6 +1128,7 @@ export function stub(state: State): AdminSupabaseClient {
           adjustment_type: args.p_adjustment_type,
           status: "applied",
           effective_values: args.p_effective_values ?? {},
+          receipt_decision: args.p_expected_receipt_decision,
           reason: args.p_reason,
           actor_profile_id: args.p_actor_profile_id ?? null,
           source_surface: args.p_source_surface,
@@ -1139,6 +1147,7 @@ export function stub(state: State): AdminSupabaseClient {
               existing_donation_id: row.donation_id,
               existing_adjustment_type: row.adjustment_type,
               existing_effective_values: row.effective_values,
+              stored_receipt_decision: row.receipt_decision,
               decision_recorded: Boolean(args.p_correction_request_id),
             },
           ],

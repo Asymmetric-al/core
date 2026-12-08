@@ -14,7 +14,8 @@ rollback instructions.
 - [Architecture overview](./guides/architecture/overview.md): apps, routes and
   data flow.
 - [Data-access boundary](./guides/architecture/data-access-boundary.md): where
-  business data logic and browser table access may live.
+  business data logic lives, and how page code reaches data only through its
+  own app's API, with Storage by path the one exception.
 - [Developer guide](./guides/development/getting-started.md): environment
   variables, troubleshooting and everyday commands.
 - [Build runbook](./guides/development/build-runbook.md): build modes, Turbo

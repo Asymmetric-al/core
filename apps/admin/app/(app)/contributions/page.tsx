@@ -61,6 +61,10 @@ export default async function Page() {
   return (
     <Suspense fallback={<ContributionsPageFallback />}>
       <PageClient
+        canUseProviderActions={hasContextCapability(
+          auth,
+          "contributions.use_provider_actions",
+        )}
         canManageContributions={canManageContributions}
         canChooseOrganizationFunds={canChooseOrganizationFunds(auth)}
       />

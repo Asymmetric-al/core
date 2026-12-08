@@ -14,58 +14,16 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { mailRpc } from "./email/mail-gateway-emulation";
+import {
+  NOW,
+  TENANT_ID,
+  finding,
+  governance,
+  storedRecord,
+} from "./eve-notification-test-fixture";
 import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
 
-import type { EveEngineeringFinding } from "@asym/api/eve/engineering-monitors";
-import type { EveGovernanceSnapshot } from "@asym/api/eve/governance";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
-
-const TENANT_ID = "11111111-1111-4111-8111-111111111111";
-const NOW = "2026-07-18T09:30:00.000Z";
-
-const finding: EveEngineeringFinding = {
-  id: "22222222-2222-4222-8222-222222222222",
-  tenantId: TENANT_ID,
-  monitorId: "monitor:ci_failure",
-  runId: "33333333-3333-4333-8333-333333333333",
-  signalType: "ci_failure",
-  targetId: "workflow:42",
-  targetRevision: "abc123",
-  firstObservedAt: NOW,
-  lastObservedAt: NOW,
-  severity: "high",
-  status: "open",
-  dedupeKey: "a".repeat(64),
-  policyVersion: 7,
-  safeEvidence: {
-    checkId: "42",
-    workflowName: "CI @core",
-    safeUrl: "https://github.com/Asymmetric-al/core/actions/runs/42?token=nope",
-    repository: "Asymmetric-al/core",
-    ignoredRawLog: "never include this",
-  },
-  decisionSummary: "The current CI revision failed deterministic checks.",
-  observationCount: 1,
-};
-
-const governance: EveGovernanceSnapshot = {
-  source: "persisted",
-  releaseEnabled: true,
-  emergencyOff: false,
-  killSwitchState: {
-    all_automation: false,
-    active_runs: false,
-    github_actions: false,
-    production_writes: false,
-    sandbox_networking: false,
-    dynamic_workflows: false,
-    model_policy_changes: false,
-    force_approval: false,
-  },
-  policyStatus: "ready",
-  stateVersion: 7,
-  updatedAt: NOW,
-};
 
 describe("Eve operator notifications", () => {
   afterEach(() => {
@@ -175,25 +133,43 @@ describe("Eve operator notifications", () => {
     ).toBe("notification_expired");
   });
 
-  it("backs off retryable attempts and stops at the configured bound", () => {
+  it("backs off retryable attempts and stops at the configured bound, as a delay in whole seconds the database applies on its own clock (item 5)", () => {
     expect(
       resolveEveNotificationAttemptState({
         attemptCount: 0,
         maxAttempts: 3,
-        now: new Date(NOW),
         outcome: { retryable: true, success: false },
         retryBaseSeconds: 60,
       }),
     ).toEqual({
-      nextAttemptAt: "2026-07-18T09:31:00.000Z",
+      retryDelaySeconds: 60,
       retryable: true,
       status: "retryable_failed",
     });
     expect(
       resolveEveNotificationAttemptState({
+        attemptCount: 1,
+        maxAttempts: 3,
+        outcome: { retryable: true, success: false, waitSeconds: 90.2 },
+        retryBaseSeconds: 30,
+      }),
+    ).toEqual({
+      retryDelaySeconds: 91,
+      retryable: true,
+      status: "retryable_failed",
+    });
+    expect(
+      resolveEveNotificationAttemptState({
+        attemptCount: 9,
+        maxAttempts: 20,
+        outcome: { retryable: true, success: false },
+        retryBaseSeconds: 3_600,
+      }).retryDelaySeconds,
+    ).toBe(86_400);
+    expect(
+      resolveEveNotificationAttemptState({
         attemptCount: 2,
         maxAttempts: 3,
-        now: new Date(NOW),
         outcome: { retryable: true, success: false },
         retryBaseSeconds: 60,
       }),
@@ -225,22 +201,119 @@ describe("Eve operator notifications", () => {
     ).toThrow("data boundary");
   });
 
-  it("audits notification delivery without claiming a governance run", async () => {
+  it("item 3: the Discord webhook is only the channel of the organization EVE_GITHUB_TENANT_ID names: another organization's Discord record is never posted, ends as a terminal failure whose reason names no content, and is audited", async () => {
     vi.stubEnv(
       "EVE_DISCORD_WEBHOOK_URL",
       "https://discord.com/api/webhooks/123/notification-test",
     );
+    vi.stubEnv("EVE_GITHUB_TENANT_ID", TENANT_ID);
+    const other = "88888888-8888-4888-8888-888888888888";
+    const recordId = "abcdefab-cdef-4abc-8def-abcdefabcdef";
     const insertAudit = vi.fn().mockResolvedValue({ error: null });
-    const completeAttempt = vi.fn().mockResolvedValue({ error: null });
+    const rpc = vi.fn(async (_name: string, args: Record<string, unknown>) => ({
+      data: { tenant_id: other, notification_id: args.p_notification_id },
+      error: null,
+    }));
     const supabaseAdmin = {
       from: vi.fn((table: string) => {
         if (table === "eve_audit_events") return { insert: insertAudit };
+        if (table === "eve_notification_records")
+          return storedRecord(recordId, other);
+        throw new Error(`Unexpected table: ${table}`);
+      }),
+      rpc,
+    } as unknown as AdminSupabaseClient;
+    const envelope = prepareEveNotificationEnvelope({
+      finding: { ...finding, tenantId: other },
+      now: NOW,
+    });
+    const fetchDiscord = vi.fn();
+    const consultPolicy = vi.fn();
+
+    await deliverEveNotificationRecord({
+      config: {
+        ...createEveNotificationChannelDefaults({
+          policyVersion: 7,
+          tenantId: other,
+        })[1]!,
+        enabled: true,
+        paused: false,
+      },
+      consultPolicy,
+      governance,
+      identity: createServiceEveAuditIdentity({
+        initiatorId: recordId,
+        initiatorType: "schedule",
+        serviceId: "eve-notification-delivery",
+        tenantId: other,
+      }),
+      record: {
+        id: recordId,
+        tenantId: other,
+        channel: "discord",
+        destinationClass: "discord:ops-primary",
+        envelope,
+        dedupeKey: "d".repeat(64),
+        idempotencyKey: `eve-notification/${"d".repeat(64)}`,
+        status: "sending",
+        attemptCount: 0,
+        nextAttemptAt: NOW,
+        deliveryExpiresAt: envelope.expiresAt,
+        leaseToken: "55555555-5555-4555-8555-555555555555",
+      },
+      supabaseAdmin,
+      dependencies: { fetchDiscord },
+    });
+
+    expect(fetchDiscord).not.toHaveBeenCalled();
+    expect(consultPolicy).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc.mock.calls[0]![0]).toBe("complete_eve_notification_attempt");
+    expect(rpc.mock.calls[0]![1]).toMatchObject({
+      p_notification_id: recordId,
+      p_status: "terminal_failed",
+      p_error_code: "discord_channel_of_another_organization",
+      p_provider_response_class: "configuration_error",
+      p_provider_message_id: null,
+    });
+    expect(insertAudit).toHaveBeenCalledTimes(1);
+    const [auditRow] = insertAudit.mock.calls[0]!;
+    expect(auditRow).toEqual(
+      expect.objectContaining({
+        action: "notification.delivery_failed",
+        target: `notification:${recordId}`,
+        run_id: null,
+      }),
+    );
+    const written = JSON.stringify(auditRow);
+    expect(written).not.toContain(envelope.decisionSummary);
+    expect(written).not.toContain("workflow:42");
+  });
+
+  it("audits notification delivery without claiming a governance run", async () => {
+    const recordId = "44444444-4444-4444-8444-444444444444";
+    vi.stubEnv(
+      "EVE_DISCORD_WEBHOOK_URL",
+      "https://discord.com/api/webhooks/123/notification-test",
+    );
+    vi.stubEnv("EVE_GITHUB_TENANT_ID", TENANT_ID);
+    const insertAudit = vi.fn().mockResolvedValue({ error: null });
+    const completeAttempt = vi.fn(
+      async (_name: string, args: Record<string, unknown>) => ({
+        data: { tenant_id: TENANT_ID, notification_id: args.p_notification_id },
+        error: null,
+      }),
+    );
+    const supabaseAdmin = {
+      from: vi.fn((table: string) => {
+        if (table === "eve_audit_events") return { insert: insertAudit };
+        if (table === "eve_notification_records")
+          return storedRecord(recordId, TENANT_ID);
         throw new Error(`Unexpected table: ${table}`);
       }),
       rpc: completeAttempt,
     } as unknown as AdminSupabaseClient;
     const envelope = prepareEveNotificationEnvelope({ finding, now: NOW });
-    const recordId = "44444444-4444-4444-8444-444444444444";
 
     await deliverEveNotificationRecord({
       config: {
@@ -265,7 +338,6 @@ describe("Eve operator notifications", () => {
         serviceId: "eve-notification-delivery",
         tenantId: TENANT_ID,
       }),
-      now: new Date(NOW),
       record: {
         id: recordId,
         tenantId: TENANT_ID,
@@ -279,6 +351,11 @@ describe("Eve operator notifications", () => {
         nextAttemptAt: NOW,
         deliveryExpiresAt: envelope.expiresAt,
         leaseToken: "55555555-5555-4555-8555-555555555555",
+        deliveryWindow: {
+          secondsLeft: 3_600,
+          measuredFromMs: performance.now(),
+          answeredAtMs: performance.now(),
+        },
       },
       supabaseAdmin,
       dependencies: {
@@ -538,14 +615,11 @@ describe("Eve operator notifications by email go through the mail gateway", () =
     const attempt = resolveEveNotificationAttemptState({
       attemptCount: 0,
       maxAttempts: 3,
-      now: new Date(NOW),
       outcome: first,
       retryBaseSeconds: 60,
     });
     expect(attempt.status).toBe("retryable_failed");
-    expect(Date.parse(attempt.nextAttemptAt!)).toBeGreaterThan(
-      Date.parse(NOW) + 10 * 60_000,
-    );
+    expect(attempt.retryDelaySeconds).toBeGreaterThan(10 * 60);
 
     mail.advance(11);
     const second = await mail.send(sendEmail);
@@ -661,7 +735,13 @@ describe("Eve operator notifications by email wait out the mail claim's window",
           };
         if (name.endsWith("_eve_notification_attempt")) {
           attempts.push([name, args]);
-          return { data: null, error: null };
+          return {
+            data: {
+              tenant_id: TENANT_ID,
+              notification_id: args.p_notification_id,
+            },
+            error: null,
+          };
         }
         return (
           (await mailRpc(world, name, args)) ?? {
@@ -685,11 +765,15 @@ describe("Eve operator notifications by email wait out the mail claim's window",
       nextAttemptAt: NOW,
       deliveryExpiresAt: "2026-07-19T09:30:00.000Z",
       leaseToken: lease,
+      deliveryWindow: {
+        secondsLeft: 86_400,
+        measuredFromMs: performance.now(),
+        answeredAtMs: performance.now(),
+      },
     });
     const deliver = (
       target: ReturnType<typeof record>,
       sendEmail: ReturnType<typeof vi.fn>,
-      sweptAt: Date,
     ) => {
       const dependencies = {
         sendEmail: sendEmail as never,
@@ -719,7 +803,6 @@ describe("Eve operator notifications by email wait out the mail claim's window",
           serviceId: "eve-notification-delivery",
           tenantId: TENANT_ID,
         }),
-        now: sweptAt,
         record: target,
         supabaseAdmin,
         dependencies,
@@ -739,9 +822,8 @@ describe("Eve operator notifications by email wait out the mail claim's window",
     };
   }
 
-  it("a sweep whose earlier sends take two minutes: an unanswered call waits past the claim's ten minutes from when it ended, so the next sweep calls once more under the same key and delivers on the second of two attempts", async () => {
+  it("a sweep whose earlier sends take two minutes: an unanswered call waits past the claim's ten minutes from when it ended, as a delay the database applies when the attempt completes, so the next sweep calls once more under the same key and delivers on the second of two attempts", async () => {
     const run = sweep();
-    const sweptAt = new Date(NOW);
     const slow = vi.fn(async () => {
       run.advance(2);
       return {
@@ -753,8 +835,8 @@ describe("Eve operator notifications by email wait out the mail claim's window",
     });
     const unanswered = unansweredOnce();
 
-    await run.deliver(run.record(earlier, "d"), slow, sweptAt);
-    await run.deliver(run.record(later, "e"), unanswered, sweptAt);
+    await run.deliver(run.record(earlier, "d"), slow);
+    await run.deliver(run.record(later, "e"), unanswered);
 
     const first = run.attempts.find(
       ([, args]) => args.p_notification_id === later,
@@ -763,13 +845,11 @@ describe("Eve operator notifications by email wait out the mail claim's window",
       p_status: "retryable_failed",
       p_provider_response_class: "provider_unanswered",
     });
-    const claimedAt = Date.parse(NOW) + 2 * 60_000;
-    expect(Date.parse(String(first.p_next_attempt_at))).toBeGreaterThan(
-      claimedAt + 10 * 60_000,
-    );
+    expect(first).not.toHaveProperty("p_next_attempt_at");
+    expect(Number(first.p_retry_delay_seconds)).toBeGreaterThan(10 * 60);
 
-    run.set(new Date(String(first.p_next_attempt_at)));
-    await run.deliver(run.record(later, "e", 1), unanswered, run.at());
+    run.advance(Number(first.p_retry_delay_seconds) / 60);
+    await run.deliver(run.record(later, "e", 1), unanswered);
 
     expect(unanswered).toHaveBeenCalledTimes(2);
     expect(unanswered.mock.calls[1]![1]).toMatchObject({
@@ -789,9 +869,9 @@ describe("Eve operator notifications by email wait out the mail claim's window",
     const run = sweep();
     const unanswered = unansweredOnce();
 
-    await run.deliver(run.record(later, "e"), unanswered, run.at());
+    await run.deliver(run.record(later, "e"), unanswered);
     run.advance(5);
-    await run.deliver(run.record(later, "e", 1), unanswered, run.at());
+    await run.deliver(run.record(later, "e", 1), unanswered);
 
     expect(unanswered).toHaveBeenCalledTimes(1);
     expect(run.attempts.map(([name, args]) => [name, args.p_status])).toEqual([
@@ -800,18 +880,18 @@ describe("Eve operator notifications by email wait out the mail claim's window",
     ]);
     const deferred = run.attempts[1]![1];
     expect(deferred).toEqual({
-      p_tenant_id: TENANT_ID,
       p_notification_id: later,
       p_lease_token: lease,
-      p_next_attempt_at: expect.any(String),
+      p_delay_seconds: expect.any(Number),
       p_provider_response_class: "provider_call_in_window",
     });
-    expect(Date.parse(String(deferred.p_next_attempt_at))).toBeGreaterThan(
-      Date.parse(NOW) + 10 * 60_000,
-    );
+    expect(Number.isInteger(deferred.p_delay_seconds)).toBe(true);
+    expect(
+      run.at().getTime() + Number(deferred.p_delay_seconds) * 1_000,
+    ).toBeGreaterThan(Date.parse(NOW) + 10 * 60_000);
 
-    run.set(new Date(String(deferred.p_next_attempt_at)));
-    await run.deliver(run.record(later, "e", 1), unanswered, run.at());
+    run.advance(Number(deferred.p_delay_seconds) / 60);
+    await run.deliver(run.record(later, "e", 1), unanswered);
 
     expect(unanswered).toHaveBeenCalledTimes(2);
     expect(run.attempts.at(-1)).toEqual([

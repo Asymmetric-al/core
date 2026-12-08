@@ -14,11 +14,11 @@ import {
 } from "./identity-keys.postgrest-fixture";
 import { renderContributionReceiptSnapshotPdf } from "../../../../packages/api/src/admin/contribution-operations/receipt-pdf";
 import { GET as getDonations } from "../../../../packages/api/src/donations";
+import { loadAnnualActivity } from "../../../../packages/api/src/donor-portal/annual-activity";
 import { buildDonorPortalSnapshot } from "../../../../packages/api/src/donor-portal/model";
 import {
   getDonorPortalSnapshot,
   getOwnedDonation,
-  getOwnedStatementDonations,
   resolveDonorPortalContext,
 } from "../../../../packages/api/src/donor-portal/service";
 import { GET as getComments } from "../../../../packages/api/src/posts/comments";
@@ -307,19 +307,23 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           expect(named([row])).toEqual([[gift, name]]);
           receipts.push(row);
         }
-        const statement = await getOwnedStatementDonations({
-          supabaseAdmin: client as never,
-          donorId: ids.dGiver!,
-          tenantId: TA,
-          year: new Date().getUTCFullYear(),
+        const giverClient = createClient(url!, anon!, {
+          auth: { persistSession: false, autoRefreshToken: false },
+          global: {
+            headers: {
+              Authorization: `Bearer ${token.giver}`,
+              "x-asym-tenant": TA,
+              "x-asym-assignment": ids.mGiver!,
+            },
+          },
         });
+        const statement = await loadAnnualActivity(
+          giverClient,
+          new Date().getUTCFullYear(),
+        );
         expect(
-          statement.map((row) => [row.id, row.missionary?.worker_public_name]),
+          statement.gifts.map(({ id, designation }) => [id, designation]),
         ).toEqual([
-          [ids.gV, "Party Vale"],
-          [ids.gW, "Cedar"],
-        ]);
-        expect(named(statement)).toEqual([
           [ids.gV, "Party Vale"],
           [ids.gW, "Cedar"],
         ]);
@@ -681,7 +685,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           }
         });
 
-        it("r2a test 5: a stored receipt snapshot rendered again names each line's worker by the projection at the download (W Cedar, V Party Vale, then Birch once V is restricted), shows a restricted worker without an alias, a worker that is gone and a line with no worker as —, keeps every other stored field, and leaves the stored row as it was", async () => {
+        it("r2a test 5: a stored receipt snapshot rendered again names each line's worker by the projection at the download (W Cedar, V Party Vale, then Birch once V is restricted), shows a restricted worker without an alias and a worker that is gone as Project and a line with no worker as — (AL-2681 P4a: the Missionary cell prints a worker's published name or Project), keeps every other stored field, and leaves the stored row as it was", async () => {
           const snapshotId = randomUUID();
           const gone = randomUUID();
           const line = (
@@ -756,8 +760,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           const expected = (vName: string) => [
             ["Fund W", "Cedar", "Memo W", "$10.00"],
             ["Fund V", vName, "Memo V", "$20.00"],
-            ["Fund X", "—", "Memo X", "$5.00"],
-            ["Fund Gone", "—", "Memo Gone", "$3.00"],
+            ["Fund X", "Project", "Memo X", "$5.00"],
+            ["Fund Gone", "Project", "Memo Gone", "$3.00"],
             ["Fund Orphan", "—", "Memo Orphan", "$1.00"],
           ];
           const frame = (html: string) => [

@@ -490,22 +490,50 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
-    it("a worker restricted after the gift was staged, or a threshold lowered under it, sends the gift to a person: the worker records the hold once, marks the gift held, posts nothing, and keeps it there after the reason ceases", () =>
+    it("a worker restricted after the gift was staged holds the gift immediately, a lowered threshold holds on auto-post, auto-post still records restricted_worker as a backstop, and held gifts stay with a person after the reason ceases", () =>
       inTx(db, async () => {
         const { fx, adminA } = await world();
         await setting(adminA, true);
         const w = await worker(db, fx.A, "standard");
+        const wBackstop = await worker(db, fx.A, "standard");
         const restricted = await paidGift(fx.A, {
           lines: [{ amount: 1000 }, { missionary: w, amount: 2500 }],
         });
+        const backstop = await paidGift(fx.A, {
+          lines: [{ missionary: wBackstop, amount: 2100 }],
+        });
         const large = await paidGift(fx.A, { lines: [{ amount: 9000 }] });
         expect(await holdsOf(db, restricted.id)).toEqual([]);
+        expect(await holdsOf(db, backstop.id)).toEqual([]);
         expect(await holdsOf(db, large.id)).toEqual([]);
 
         await setLevel(adminA, w, "high_risk");
         await setThreshold(db, fx.A, 5000);
 
+        const [immediateHold, ...immediateOthers] = await holdsOf(
+          db,
+          restricted.id,
+        );
+        expect(immediateOthers).toEqual([]);
+        expect(immediateHold).toMatchObject({
+          reason: "restricted_worker",
+          details: { missionary_ids: [w] },
+          resolved_at: null,
+        });
+        expect(await holdsOf(db, large.id)).toEqual([]);
+
+        await role(db, null);
+        await db.query(
+          "UPDATE public.parties SET security_level = 'high_risk' WHERE id = (SELECT party_id FROM public.missionaries WHERE id = $1)",
+          [wBackstop],
+        );
+        expect(await holdsOf(db, backstop.id)).toEqual([]);
+
         expect(await outcome(restricted.id)).toMatchObject({
+          outcome: "held",
+          recorded: [],
+        });
+        expect(await outcome(backstop.id)).toMatchObject({
           outcome: "held",
           recorded: ["restricted_worker"],
         });
@@ -520,21 +548,32 @@ describe.skipIf(!ADMIN_URL)(
           details: { missionary_ids: [w] },
           resolved_at: null,
         });
+        const [backstopHold, ...backstopOthers] = await holdsOf(
+          db,
+          backstop.id,
+        );
+        expect(backstopOthers).toEqual([]);
+        expect(backstopHold).toMatchObject({
+          reason: "restricted_worker",
+          details: { missionary_ids: [wBackstop] },
+          resolved_at: null,
+        });
         expect(reasons(await holdsOf(db, large.id))).toEqual(["large_gift"]);
         expect((await holdsOf(db, large.id))[0]!.details).toEqual({
           amount: 9000,
           currency: "usd",
           threshold_cents: 5000,
         });
-        for (const id of [restricted.id, large.id])
+        for (const id of [restricted.id, backstop.id, large.id])
           expect(await stateOf(id)).toMatchObject({
             status: "needs_review",
             review_reason: "held",
           });
 
         await setLevel(adminA, w, "standard");
+        await setLevel(adminA, wBackstop, "standard");
         await setThreshold(db, fx.A, 1_000_000);
-        for (const id of [restricted.id, large.id]) {
+        for (const id of [restricted.id, backstop.id, large.id]) {
           expect(await outcome(id)).toMatchObject({
             outcome: "held",
             recorded: [],
@@ -545,7 +584,7 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
-    it("a gift to a worker's own fund goes to a person once that worker is restricted after staging: the worker finds the fund's worker, records restricted_worker naming them once, and posts nothing", () =>
+    it("a gift to a worker's own fund is held immediately once that worker is restricted after staging: restriction finds the fund's worker, records restricted_worker naming them once, and auto-post keeps it held without posting", () =>
       inTx(db, async () => {
         const { fx, adminA } = await world();
         await setting(adminA, true);
@@ -568,9 +607,16 @@ describe.skipIf(!ADMIN_URL)(
         await setLevel(adminA, w, "high_risk");
 
         for (const { id } of [throughFund, bothForms]) {
+          const [immediateHold, ...immediateOthers] = await holdsOf(db, id);
+          expect(immediateOthers).toEqual([]);
+          expect(immediateHold).toMatchObject({
+            reason: "restricted_worker",
+            details: { missionary_ids: [w] },
+            resolved_at: null,
+          });
           expect(await outcome(id)).toMatchObject({
             outcome: "held",
-            recorded: ["restricted_worker"],
+            recorded: [],
           });
           const [hold, ...others] = await holdsOf(db, id);
           expect(others).toEqual([]);
