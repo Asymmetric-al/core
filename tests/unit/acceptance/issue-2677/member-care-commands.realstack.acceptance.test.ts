@@ -376,6 +376,15 @@ describe.skipIf(!ADMIN_URL)(
           expect((await as("authenticated", peer, read)).rows).toEqual([
             { ok: purpose === "care-thread" },
           ]);
+          const resolveTenant = `select tenant_id, reviewer_assignment_id from public.resolve_signed_in_media_tenant('${asset}')`;
+          expect(
+            (await as("authenticated", author, resolveTenant)).rows,
+          ).toEqual([{ tenant_id: id.TA, reviewer_assignment_id: id.mCare }]);
+          expect((await as("authenticated", peer, resolveTenant)).rows).toEqual(
+            purpose === "care-thread"
+              ? [{ tenant_id: id.TA, reviewer_assignment_id: extra.mCare2 }]
+              : [],
+          );
           expect(
             (
               await as(
@@ -479,7 +488,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(
             (
               await db.query(
-                "select status,purge_after>now() as delayed from public.media_assets where id=$1",
+                "select status,purge_after>=deleted_at+interval '35 days' as delayed from public.media_assets where id=$1",
                 [asset],
               )
             ).rows,
@@ -487,6 +496,48 @@ describe.skipIf(!ADMIN_URL)(
         });
       },
     );
+
+    it("returns 42501 from start_care_media_upload when the caller has no active tenant assignment", () =>
+      tx(async () => {
+        const author = { sub: "UFC", headers: scope("TA", id.mCare!) };
+        await db.query(
+          "update authz.memberships set revoked_at=now(),is_active=false where id=$1",
+          [id.mCare],
+        );
+        expect(
+          (
+            await as(
+              "authenticated",
+              author,
+              "select public.start_care_media_upload('care-thread',128,'image/png')",
+            )
+          ).code,
+        ).toBe("42501");
+        expect(
+          (
+            await as(
+              "authenticated",
+              { sub: "UCARE2" },
+              "select public.start_care_media_upload('care-note',128,'image/png')",
+            )
+          ).code,
+        ).toBe("42501");
+        expect(
+          (
+            await as(
+              "authenticated",
+              {
+                sub: "UCARE2",
+                headers: {
+                  "x-asym-tenant": "not-a-uuid",
+                  "x-asym-assignment": extra.mCare2,
+                },
+              },
+              "select public.start_care_media_upload('care-thread',128,'image/png')",
+            )
+          ).code,
+        ).toBe("42501");
+      }));
 
     it.each(["care-thread", "care-note"] as const)(
       "imports a verified %s reference once and preserves the original",

@@ -585,12 +585,12 @@ describe.skipIf(!required && !configured)(
       );
       await runDisposableMediaPurgeAndSweep({ tenantId: tenantA });
       const orphans = await db!.query(
-        "select master_key from public.media_assets where id=any($1::uuid[]) and status='deleted' and purge_after>now()",
+        "select master_key from public.media_assets where id=any($1::uuid[]) and status='deleted' and purge_after>=deleted_at+interval '35 days'",
         [careIds],
       );
       expect(orphans.rowCount).toBe(2);
       await db!.query(
-        "update public.media_assets set deleted_at=now()-interval '32 days',purge_after=now()-interval '1 day' where id=any($1::uuid[])",
+        "update public.media_assets set deleted_at=now()-interval '36 days',purge_after=now()-interval '1 day' where id=any($1::uuid[])",
         [careIds],
       );
       const swept = await runDisposableMediaPurgeAndSweep({
