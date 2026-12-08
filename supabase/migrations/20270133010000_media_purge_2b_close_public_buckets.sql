@@ -91,14 +91,14 @@ BEGIN
               'Legacy public URLs remain in tables before closing profiles and document-uploads: %s',
               v_summary
             ),
-            HINT = 'Run scripts/db/import-care-images.mjs and scripts/db/import-donor-avatars.mjs and resolve remaining legacy public URL references before retrying.';
+            HINT = 'Run scripts/db/import-care-images.mjs and scripts/db/import-donor-avatars.mjs, and complete manual disposition for missionaries.cover_url, posts.content, post_comments.content, legacy GIFs, unowned keys, and render/image/public URLs before retrying.';
   END IF;
 END
 $preflight$;
 
 -- Step B: Storage RLS safety assertion (zero permissive anon/PUBLIC SELECT or
--- ALL policies on storage.objects covering profiles, document-uploads, or
--- broad predicates without strict non-target bucket scoping).
+-- ALL policies on storage.objects unless strictly allowlisted to a single
+-- literal non-target bucket equality predicate).
 DO $policy_guard$
 DECLARE
   v_offenders text;
@@ -137,9 +137,8 @@ BEGIN
      AND (
        p.qual IS NULL
        OR pg_catalog.btrim(p.qual) = ''
-       OR p.qual ~* '\m(profiles|document-uploads)\M'
-       OR p.qual !~* '\mbucket_id\s*='
-       OR p.qual ~* '\m(OR|NOT)\M'
+       OR p.qual ~* '''(profiles|document-uploads)'''
+       OR pg_catalog.btrim(p.qual) !~* '^\(*\s*bucket_id\s*=\s*''[^'']+''(?:::text)?\s*\)*$'
      );
 
   IF v_offenders IS NOT NULL THEN
