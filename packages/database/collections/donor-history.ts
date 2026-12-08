@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
+import { registerScopedStateCleanup } from "../document-storage-cleanup";
 import { getQueryClient } from "../providers/query-client";
 
 // Route-backed transition collection. Donor history needs receipt/payment
@@ -182,6 +183,12 @@ function setDonorHistoryDonorName(name: string | null) {
   donorHistoryDonorName = name;
   for (const listener of donorHistoryDonorNameListeners) listener();
 }
+
+export function resetDonorHistoryDonorName() {
+  setDonorHistoryDonorName(null);
+}
+
+registerScopedStateCleanup(resetDonorHistoryDonorName);
 
 export function toDonorHistoryTransactions(portal: DonorPortalHistory) {
   const displayName = portal.profile?.displayName?.trim() || null;

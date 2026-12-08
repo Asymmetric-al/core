@@ -267,18 +267,23 @@ function normalizeCurrency(currency: string | null | undefined): string {
   return (currency || "usd").toUpperCase();
 }
 
+function trimmedText(value: string | null | undefined): string | null {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : null;
+}
+
 function displayNameFromParts(row: {
   display_name?: string | null;
   full_name?: string | null;
   first_name?: string | null;
   last_name?: string | null;
 }) {
-  const direct = row.display_name || row.full_name;
-  if (direct?.trim()) return direct.trim();
+  const direct = trimmedText(row.display_name) ?? trimmedText(row.full_name);
+  if (direct) return direct;
 
   const parts = [row.first_name, row.last_name]
-    .filter((part): part is string => Boolean(part?.trim()))
-    .map((part) => part.trim());
+    .map((part) => trimmedText(part))
+    .filter((part): part is string => part !== null);
 
   return parts.join(" ");
 }
@@ -819,9 +824,9 @@ export function buildDonorPortalSnapshot(input: {
   });
 
   const displayName =
-    input.donor.name ||
-    displayNameFromParts(input.profile) ||
-    input.profile.email ||
+    trimmedText(input.donor.name) ??
+    trimmedText(displayNameFromParts(input.profile)) ??
+    trimmedText(input.profile.email) ??
     "Donor";
 
   const donorAvatar =
@@ -840,7 +845,7 @@ export function buildDonorPortalSnapshot(input: {
     profile: {
       id: input.profile.id,
       displayName,
-      email: input.profile.email || input.donor.email,
+      email: trimmedText(input.profile.email) ?? trimmedText(input.donor.email),
       phone: input.profile.phone || input.donor.phone || input.donor.mobile,
       avatarUrl,
     },

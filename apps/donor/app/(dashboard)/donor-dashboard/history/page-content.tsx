@@ -601,11 +601,8 @@ export default function DonorHistoryPage() {
     [transactionsQuery.data],
   );
   const donorName =
-    transactions.find((gift) => gift.donorName)?.donorName ??
-    ("donorName" in transactionsQuery
-      ? ((transactionsQuery as { donorName?: string | null }).donorName ??
-        undefined)
-      : undefined);
+    transactionsQuery.donorName ??
+    transactions.find((gift) => gift.donorName)?.donorName;
   const oldestLoaded = transactions.find((gift) => gift.olderGiftsOmitted);
   const complete =
     !oldestLoaded ||
