@@ -1945,19 +1945,10 @@ receipt protections.
 
 To resume, never reapply `20261231030000_wp8c2_refund_events.sql` by itself
 once `20270102010000_wp8c2_disputes.sql` has been applied: it would replace
-that later file's definitions. Restore the grants in one transaction instead:
-
-```sql
-BEGIN;
-SET LOCAL ROLE tenant_guard;
-GRANT EXECUTE ON FUNCTION tenant_guard.claim_deferred_refund(uuid,uuid),
-  tenant_guard.reduce_deferred_refund(uuid,uuid,integer) TO service_role;
-RESET ROLE;
-GRANT EXECUTE ON FUNCTION public.claim_deferred_refund(uuid),
-  public.reduce_deferred_refund(uuid,integer) TO service_role;
-NOTIFY pgrst,'reload schema';
-COMMIT;
-```
+that later file's definitions. Run `scripts/sql/resume-refund-reduction.sql` as
+role `postgres` instead: it sets `lock_timeout = '5s'`, restores `EXECUTE` to
+`service_role` on the four refund functions in one transaction, and notifies
+PostgREST to reload its schema cache.
 
 On a fresh database, replay every forward migration in order instead.
 
