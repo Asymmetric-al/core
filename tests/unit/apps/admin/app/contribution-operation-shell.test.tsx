@@ -1,6 +1,9 @@
 /** @vitest-environment jsdom */
 
-import { OPERATION_DEFINITIONS } from "@asym/api/admin/contribution-operations/catalog";
+import {
+  CORRECTED_RECEIPT_BOUNDARY_MESSAGE,
+  OPERATION_DEFINITIONS,
+} from "@asym/api/admin/contribution-operations/catalog";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
   act,
@@ -547,9 +550,6 @@ describe("ContributionOperationShell", () => {
     fireEvent.change(view.getByLabelText("Reason"), {
       target: { value: "Donor reported the wrong amount" },
     });
-    fireEvent.click(
-      view.getByRole("radio", { name: /send updated receipt by email/i }),
-    );
     fireEvent.click(view.getByRole("checkbox"));
     fireEvent.submit(form!);
 
@@ -1574,7 +1574,7 @@ describe("ContributionOperationShell", () => {
     expect(hubFetchCount).toBeGreaterThanOrEqual(2);
   });
 
-  it("renders receipt delivery options with inline blocked reasons", async () => {
+  it("shows affected receipt fields and the posted-correction boundary with no delivery choice radios", async () => {
     const donationId = "00000000-0000-4000-8000-0000000000dd";
     const fetchMock = fetchMockForShell(
       {
@@ -1604,42 +1604,17 @@ describe("ContributionOperationShell", () => {
 
     expect(
       await view.findByText(
-        /this correction changes receipt fields: amount/i,
+        /this correction changes amount\. no corrected receipt is issued for legacy corrections; corrected receipts are issued only with posted corrections\./i,
         {},
         { timeout: 10_000 },
       ),
     ).toBeTruthy();
-
-    const emailRadio = view.getByRole("radio", {
-      name: /send updated receipt by email/i,
-    });
-    const pdfRadio = view.getByRole("radio", {
-      name: /generate updated receipt pdf/i,
-    });
-    const deferRadio = view.getByRole("radio", {
-      name: /don't send now \(defer with reason\)/i,
-    });
-
-    // The blocked option stays visible with its reason inline beneath it.
-    expect(
-      view.getByText("The donor has no email address on file."),
-    ).toBeTruthy();
-
-    // No choice is pre-selected: delivery is an explicit human decision
-    // (a silently pre-filled default must never email a donor untouched).
-    expect(pdfRadio.getAttribute("aria-checked")).toBe("false");
-    expect(deferRadio.getAttribute("aria-checked")).toBe("false");
-    fireEvent.click(pdfRadio);
-    expect(pdfRadio.getAttribute("aria-checked")).toBe("true");
-
-    // Clicking the blocked option does not select it.
-    fireEvent.click(emailRadio);
-    expect(emailRadio.getAttribute("aria-checked")).toBe("false");
-    expect(pdfRadio.getAttribute("aria-checked")).toBe("true");
+    expect(view.queryAllByRole("radio")).toHaveLength(0);
+    expect(view.queryByLabelText("Defer reason")).toBeNull();
   });
 
   it.each(["pending", "failed"])(
-    "offers the corrected receipt's delivery choice when the gift's first receipt reads %s",
+    "shows the posted-correction boundary without delivery radios when the gift's first receipt reads %s",
     async (receiptStatus) => {
       const donationId = "00000000-0000-4000-8000-0000000000de";
       const base = makeReceiptDeliveryDetail(donationId);
@@ -1666,18 +1641,16 @@ describe("ContributionOperationShell", () => {
 
       expect(
         await view.findByText(
-          /this correction changes receipt fields: amount/i,
+          /this correction changes amount\. no corrected receipt is issued for legacy corrections; corrected receipts are issued only with posted corrections\./i,
           {},
           { timeout: 10_000 },
         ),
       ).toBeTruthy();
-      expect(
-        view.getByRole("radio", { name: /generate updated receipt pdf/i }),
-      ).toBeTruthy();
+      expect(view.queryAllByRole("radio")).toHaveLength(0);
     },
   );
 
-  it("submits no receipt delivery when the field is left untouched", async () => {
+  it("submits receipt-affecting corrections without a legacy receiptDelivery payload", async () => {
     const donationId = "00000000-0000-4000-8000-0000000000ef";
     const fetchMock = fetchMockForShell(
       {
@@ -1707,7 +1680,7 @@ describe("ContributionOperationShell", () => {
     );
 
     await view.findByText(
-      /this correction changes receipt fields: amount/i,
+      /this correction changes amount\./i,
       {},
       { timeout: 10_000 },
     );
@@ -1722,198 +1695,15 @@ describe("ContributionOperationShell", () => {
 
     await view.findByTestId("operation-result-panel");
 
-    // Regression (#263 verification): an untouched delivery field must not
-    // ride along in the payload — the server records deferred-by-omission
-    // and no donor email is ever triggered by a silent default.
     const actionCall = fetchMock.mock.calls.find(([url]) =>
       String(url).includes("/actions"),
     );
     const body = JSON.parse((actionCall![1] as RequestInit).body as string);
+    expect(body.payload).toEqual({ amount: 15_000 });
     expect(body.payload.receiptDelivery).toBeUndefined();
   });
 
-  function closedDeliveryDetail(
-    donationId: string,
-    approverChoosesFor: string[],
-  ) {
-    const detail = makeDetail({
-      receiptDelivery: makeReceiptDelivery({
-        options: ["email", "pdf", "defer"].map((choice) => ({
-          choice,
-          available: false,
-          blockedReason: `No ${choice} for this viewer.`,
-        })),
-        defaultChoice: null,
-        requireDeliveryAction: true,
-        approverChoosesFor,
-      }),
-    });
-    return {
-      ...detail,
-      id: donationId,
-      shared: { ...detail.shared, donationId },
-    };
-  }
-
-  async function fillAmountCorrection(
-    detail: ReturnType<typeof closedDeliveryDetail>,
-  ) {
-    const fetchMock = fetchMockForShell(
-      {
-        auditEventId: "audit-12",
-        correctionRequestId: "request-12",
-        approvalStatus: "pending_approval",
-        taskIds: [],
-        canonicalContribution: {},
-      },
-      detail,
-    );
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
-    const view = render(
-      <QueryProvider>
-        <ContributionOperationShell
-          open
-          onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
-          donationId={detail.id}
-          sourceSurface="donor_crm_record"
-        />
-      </QueryProvider>,
-    );
-    await view.findByText(
-      /this correction changes receipt fields: amount/i,
-      {},
-      { timeout: 10_000 },
-    );
-    fireEvent.change(view.getByLabelText("Amount (USD)"), {
-      target: { value: "150" },
-    });
-    fireEvent.change(view.getByLabelText("Reason"), {
-      target: { value: "Donor reported the wrong amount" },
-    });
-    fireEvent.click(view.getByRole("checkbox"));
-    return { view, fetchMock };
-  }
-
-  it("files the request of a viewer with no delivery option without a choice, and says the approver chooses (AL-2681)", async () => {
-    const { view, fetchMock } = await fillAmountCorrection(
-      closedDeliveryDetail("00000000-0000-4000-8000-0000000000ec", [
-        "amount_correction",
-        "fund_correction",
-      ]),
-    );
-
-    expect(
-      view.getByText(
-        "The approver chooses how the updated receipt goes when they approve this request.",
-      ),
-    ).toBeTruthy();
-    const submit = view.getByRole("button", { name: "Correct gift amount" });
-    expect(submit).toHaveProperty("disabled", false);
-    fireEvent.click(submit);
-
-    await view.findByTestId("operation-result-panel");
-    const actionCall = fetchMock.mock.calls.find(([url]) =>
-      String(url).includes("/actions"),
-    );
-    const body = JSON.parse((actionCall![1] as RequestInit).body as string);
-    expect(body.payload.receiptDelivery).toBeUndefined();
-  });
-
-  it("still holds the submit of a viewer with no delivery option whose correction applies directly (AL-2681)", async () => {
-    const { view, fetchMock } = await fillAmountCorrection(
-      closedDeliveryDetail("00000000-0000-4000-8000-0000000000eb", []),
-    );
-
-    expect(
-      view.queryByText(
-        "The approver chooses how the updated receipt goes when they approve this request.",
-      ),
-    ).toBeNull();
-    expect(
-      view.getByRole("button", { name: "Correct gift amount" }),
-    ).toHaveProperty("disabled", true);
-    expect(
-      fetchMock.mock.calls.some(([url]) => String(url).includes("/actions")),
-    ).toBe(false);
-  });
-
-  it("requires a defer reason and submits the receipt delivery selection", async () => {
-    const donationId = "00000000-0000-4000-8000-0000000000ee";
-    const fetchMock = fetchMockForShell(
-      {
-        auditEventId: "audit-2",
-        adjustmentId: "adj-1",
-        approvalStatus: "applied",
-        taskIds: [],
-        canonicalContribution: {},
-      },
-      makeReceiptDeliveryDetail(donationId),
-    );
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
-
-    const view = render(
-      <QueryProvider>
-        <ContributionOperationShell
-          open
-          onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
-          donationId={donationId}
-          sourceSurface="donor_crm_record"
-        />
-      </QueryProvider>,
-    );
-
-    await view.findByText(
-      /this correction changes receipt fields: amount/i,
-      {},
-      { timeout: 10_000 },
-    );
-    fireEvent.change(view.getByLabelText("Amount (USD)"), {
-      target: { value: "200" },
-    });
-    fireEvent.change(view.getByLabelText("Reason"), {
-      target: { value: "Donor reported the wrong amount" },
-    });
-    fireEvent.click(view.getByRole("checkbox"));
-
-    // Defer requires a reason while the tenant policy demands one.
-    fireEvent.click(view.getByRole("radio", { name: /don't send now/i }));
-    const submit = view.getByRole("button", { name: "Correct gift amount" });
-    expect(submit).toHaveProperty("disabled", true);
-    expect(
-      view.getByText(
-        /a reason is required when deferring the updated receipt/i,
-      ),
-    ).toBeTruthy();
-
-    fireEvent.change(view.getByLabelText("Defer reason"), {
-      target: { value: "Donor asked us to wait" },
-    });
-    expect(submit).toHaveProperty("disabled", false);
-    fireEvent.click(submit);
-
-    await view.findByTestId("operation-result-panel");
-    const actionCall = fetchMock.mock.calls.find(([url]) =>
-      String(url).includes("/actions"),
-    );
-    const body = JSON.parse((actionCall![1] as RequestInit).body as string);
-    expect(body.payload).toMatchObject({
-      amount: 20_000,
-      receiptDelivery: {
-        choice: "defer",
-        deferReason: "Donor asked us to wait",
-      },
-    });
-  });
-
-  it("shows a PDF download link when the result generated an updated receipt", async () => {
+  it("shows the posted-correction receipt boundary in the result panel with no legacy PDF download button", async () => {
     const donationId = "00000000-0000-4000-8000-0000000000ff";
     const fetchMock = fetchMockForShell(
       {
@@ -1921,12 +1711,12 @@ describe("ContributionOperationShell", () => {
         adjustmentId: "adj-2",
         approvalStatus: "applied",
         receiptOutcome: {
-          status: "pdf_generated",
-          reason: null,
-          snapshotId: "snap-9",
+          status: "not_required",
+          reason: CORRECTED_RECEIPT_BOUNDARY_MESSAGE,
+          snapshotId: null,
           affectedFields: ["amount"],
-          requested: { choice: "pdf", deferReason: null },
-          confirmed: { choice: "pdf", deferReason: null },
+          requested: null,
+          confirmed: null,
         },
         taskIds: [],
         canonicalContribution: {},
@@ -1951,7 +1741,7 @@ describe("ContributionOperationShell", () => {
     );
 
     await view.findByText(
-      /this correction changes receipt fields: amount/i,
+      /this correction changes amount\./i,
       {},
       { timeout: 10_000 },
     );
@@ -1962,34 +1752,22 @@ describe("ContributionOperationShell", () => {
       target: { value: "Donor reported the wrong amount" },
     });
     fireEvent.click(view.getByRole("checkbox"));
-    // Explicitly choose PDF; it is submitted with the correction payload.
-    fireEvent.click(
-      view.getByRole("radio", { name: /generate updated receipt pdf/i }),
-    );
     fireEvent.click(view.getByRole("button", { name: "Correct gift amount" }));
 
-    await view.findByTestId("operation-result-panel");
-    expect(view.getByText(/receipt: pdf generated/i)).toBeTruthy();
-    // WP2b, AL-2675: an own-API download with the document's scope, not a
-    // link (a page load carries no tenant header). Where this read the
-    // link's href, it now reads the address the click downloads.
-    const control = view.getByRole("button", {
-      name: /download updated receipt pdf/i,
-    });
-    fireEvent.click(control);
-    expect(ownApiDownloadMock).toHaveBeenCalledWith(
-      "/api/admin/contribution-operations/receipt-snapshots/snap-9/pdf",
-      {},
-    );
+    const resultPanel = await view.findByTestId("operation-result-panel");
+    expect(
+      within(resultPanel).getByText(CORRECTED_RECEIPT_BOUNDARY_MESSAGE),
+    ).toBeTruthy();
+    expect(
+      view.queryByRole("button", { name: /download updated receipt pdf/i }),
+    ).toBeNull();
+    expect(ownApiDownloadMock).not.toHaveBeenCalled();
 
     const actionCall = fetchMock.mock.calls.find(([url]) =>
       String(url).includes("/actions"),
     );
     const body = JSON.parse((actionCall![1] as RequestInit).body as string);
-    expect(body.payload.receiptDelivery).toEqual({
-      choice: "pdf",
-      deferReason: null,
-    });
+    expect(body.payload.receiptDelivery).toBeUndefined();
   });
 
   function renderRefundShell(
@@ -2137,9 +1915,6 @@ describe("ContributionOperationShell", () => {
     fireEvent.change(view.getByLabelText("Reason"), {
       target: { value: "Donor reported the wrong amount" },
     });
-    fireEvent.click(
-      view.getByRole("radio", { name: /send updated receipt by email/i }),
-    );
     fireEvent.click(view.getByRole("checkbox"));
     const submit = view.getByRole("button", { name: "Correct gift amount" });
     submit.focus();
@@ -2165,9 +1940,7 @@ describe("ContributionOperationShell", () => {
     expect(amountInput.matches(":disabled")).toBe(true);
     expect(view.getByLabelText("Reason").matches(":disabled")).toBe(true);
     expect(view.getByRole("checkbox").hasAttribute("data-disabled")).toBe(true);
-    for (const radio of view.getAllByRole("radio")) {
-      expect(radio.hasAttribute("data-disabled")).toBe(true);
-    }
+    expect(view.queryAllByRole("radio")).toHaveLength(0);
     expect(view.getByRole("button", { name: "Cancel" })).toHaveProperty(
       "disabled",
       true,

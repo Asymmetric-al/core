@@ -8,6 +8,7 @@ import {
   contributionOperatorRefusalSchema,
 } from "@asym/api/admin/contribution-operations/answers";
 import {
+  CORRECTED_RECEIPT_BOUNDARY_MESSAGE,
   correctionReplacesReceipt,
   giftTakesCorrectedReceipt,
   parseAmountToCents,
@@ -77,19 +78,9 @@ import {
   useContributionDetail,
 } from "./contribution-detail-query";
 import {
-  ReceiptDeliveryChoiceField,
-  type ContributionReceiptDeliveryContext,
-  type ReceiptDeliveryProposal,
-  type ReceiptDeliveryValue,
-} from "./receipt-delivery-choice";
-import {
-  approverChoosesDelivery,
-  receiptDeliveryChoiceLabel,
+  formatReceiptFieldList,
   receiptOutcomeStatusLabel,
-  resolveInitialReceiptDeliveryValue,
-  resolveReceiptDeliveryError,
 } from "./receipt-delivery-model";
-import { ReceiptSnapshotDownload } from "./receipt-snapshot-download";
 import { heldWriteTitle } from "./unknown-outcome-title";
 
 // Type-only imports are erased at compile time, so pulling this one type
@@ -165,8 +156,6 @@ type ShellPhase =
   | {
       name: "success";
       result: ContributionActionResult;
-      /** The delivery selection submitted with this operation, if any. */
-      submittedReceiptDelivery: ReceiptDeliveryProposal | null;
       refreshFailed: boolean;
     }
   | { name: "failure"; message: string; staleSave: boolean; unknown: boolean };
@@ -267,37 +256,17 @@ async function submitOperation(input: {
   return answer.result;
 }
 
-/**
- * Receipt-outcome lines for the in-place result panel (AL-263): status,
- * requested vs confirmed delivery when the approver changed it, the defer
- * reason, and a download link for generated updated-receipt PDFs.
- */
 function ReceiptOutcomeResultItems({
   outcome,
 }: {
   outcome: ReceiptDeliveryOutcome;
 }) {
-  const { requested, confirmed, changedByApprover, deferReason } =
-    resolveReceiptOutcomePresentation(outcome);
-
   return (
     <>
-      <li>Receipt: {receiptOutcomeStatusLabel(outcome.status)}</li>
-      {outcome.status === "superseded" && outcome.reason && (
-        <li>{outcome.reason}</li>
+      {outcome.status !== "not_required" && (
+        <li>Receipt: {receiptOutcomeStatusLabel(outcome.status)}</li>
       )}
-      {changedByApprover && requested && confirmed && (
-        <li>
-          Requested: {receiptDeliveryChoiceLabel(requested.choice)} · Confirmed:{" "}
-          {receiptDeliveryChoiceLabel(confirmed.choice)}
-        </li>
-      )}
-      {deferReason && <li>Defer reason: {deferReason}</li>}
-      {outcome.status === "pdf_generated" && outcome.snapshotId && (
-        <li>
-          <ReceiptSnapshotDownload snapshotId={outcome.snapshotId} />
-        </li>
-      )}
+      {outcome.reason && <li>{outcome.reason}</li>}
     </>
   );
 }
@@ -398,7 +367,6 @@ function OperationResultPanel({
   result,
   operation,
   donationId,
-  submittedReceiptDelivery,
   refreshFailed,
   onOpenFullDetail,
   onClose,
@@ -406,7 +374,6 @@ function OperationResultPanel({
   result: ContributionActionResult;
   operation: OperationDefinition;
   donationId: string | null;
-  submittedReceiptDelivery: ReceiptDeliveryProposal | null;
   refreshFailed: boolean;
   onOpenFullDetail?: (donationId: string) => void;
   onClose: () => void;
@@ -439,7 +406,6 @@ function OperationResultPanel({
       )}
       <OperationResultDetails
         result={result}
-        submittedReceiptDelivery={submittedReceiptDelivery}
         providerOutcome={providerOutcome}
         tone={tone}
       />
@@ -817,41 +783,22 @@ function OperationFundPicker({
 }
 
 function OperationReceiptField({
-  receiptDelivery,
+  showReceiptBoundaryNotice,
   operation,
-  deliveryValue,
-  captureDraftRevision,
-  setDelivery,
-  deliveryError,
-  submitting,
 }: {
-  receiptDelivery: ContributionReceiptDeliveryContext | null;
+  showReceiptBoundaryNotice: boolean;
   operation: OperationDefinition;
-  deliveryValue: ReceiptDeliveryValue;
-  captureDraftRevision: () => void;
-  setDelivery: React.Dispatch<
-    React.SetStateAction<ReceiptDeliveryValue | null>
-  >;
-  deliveryError: string | null;
-  submitting: boolean;
 }) {
   return (
-    receiptDelivery && (
-      <ReceiptDeliveryChoiceField
-        affectedFields={operation.receiptFields}
-        receiptDelivery={receiptDelivery}
-        approverChooses={approverChoosesDelivery(
-          receiptDelivery,
-          operation.actionType,
-        )}
-        value={deliveryValue}
-        onChange={(nextDelivery) => {
-          captureDraftRevision();
-          setDelivery(nextDelivery);
-        }}
-        error={deliveryError}
-        disabled={submitting}
-      />
+    showReceiptBoundaryNotice && (
+      <Alert role="note">
+        <Info aria-hidden="true" />
+        <AlertDescription>
+          This correction changes{" "}
+          {formatReceiptFieldList(operation.receiptFields)}.{" "}
+          {CORRECTED_RECEIPT_BOUNDARY_MESSAGE}.
+        </AlertDescription>
+      </Alert>
     )
   );
 }
@@ -1151,12 +1098,10 @@ function OperationResultHeadline({
 
 function OperationResultDetails({
   result,
-  submittedReceiptDelivery,
   providerOutcome,
   tone,
 }: {
   result: ContributionActionResult;
-  submittedReceiptDelivery: ReceiptDeliveryProposal | null;
   providerOutcome: ContributionActionResult["providerOutcome"];
   tone: OperationResultTone;
 }) {
@@ -1166,16 +1111,6 @@ function OperationResultDetails({
         <li>Approval request: {result.correctionRequestId}</li>
       )}
       {result.adjustmentId && <li>Adjustment: {result.adjustmentId}</li>}
-      {result.approvalStatus === "pending_approval" &&
-        submittedReceiptDelivery && (
-          <li>
-            Proposed receipt delivery:{" "}
-            {receiptDeliveryChoiceLabel(submittedReceiptDelivery.choice)}
-            {submittedReceiptDelivery.deferReason
-              ? ` — ${submittedReceiptDelivery.deferReason}`
-              : null}
-          </li>
-        )}
       {providerOutcome?.referenceId && (
         <li
           className={
@@ -1194,7 +1129,8 @@ function OperationResultDetails({
           <li>Provider error code: {providerOutcome.errorCode}</li>
         )}
       {result.receiptOutcome &&
-        result.receiptOutcome.status !== "not_required" && (
+        (result.receiptOutcome.status !== "not_required" ||
+          Boolean(result.receiptOutcome.reason)) && (
           <ReceiptOutcomeResultItems outcome={result.receiptOutcome} />
         )}
       <li>Audit event: {result.auditEventId}</li>
@@ -1360,14 +1296,12 @@ function resolveOperationValidation({
   operation,
   detail,
   values,
-  delivery,
   isRefundOperation,
   remainingRefundableCents,
 }: {
   operation: OperationDefinition;
   detail: OperationDetail;
   values: OperationFieldValues;
-  delivery: ReceiptDeliveryValue | null;
   isRefundOperation: boolean;
   remainingRefundableCents: number | null;
 }) {
@@ -1376,9 +1310,6 @@ function resolveOperationValidation({
     if (!operation.fields.includes("amount")) {
       return null;
     }
-    // The same strict parser builds the payload, so the amount checked
-    // here is the amount submitted ("1,500.00" is $1,500.00; "600abc" and
-    // "0.005" are not amounts at all).
     const cents = parseAmountToCents(values.amountDollars);
     if (cents === null || cents <= 0) {
       return "Enter a valid amount.";
@@ -1386,7 +1317,6 @@ function resolveOperationValidation({
     if (!isRefundOperation) {
       return null;
     }
-    // The server revalidates refunds against current truth on submit.
     if (remainingRefundableCents !== null && cents > remainingRefundableCents) {
       return `Enter an amount up to ${formatSharedContributionAmount(
         remainingRefundableCents,
@@ -1400,29 +1330,12 @@ function resolveOperationValidation({
       ? "Choose the destination fund."
       : null;
 
-  // Updated receipt delivery (AL-263): only receipt-affecting operations on
-  // gifts whose receipt went or is still due render the choice, and only when
-  // the server supplied the delivery context. The server stays the authority.
-  const receiptDelivery: ContributionReceiptDeliveryContext | null =
+  const showReceiptBoundaryNotice = Boolean(
     detail &&
     operation.receiptFields.length > 0 &&
     correctionReplacesReceipt(detail.shared.receiptStatus) &&
-    giftTakesCorrectedReceipt(detail)
-      ? (detail.receiptDelivery ?? null)
-      : null;
-  const deliveryValue: ReceiptDeliveryValue =
-    delivery ??
-    (receiptDelivery
-      ? resolveInitialReceiptDeliveryValue({ receiptDelivery })
-      : { choice: null, deferReason: "" });
-  const deliveryError = resolveReceiptDeliveryError({
-    receiptDelivery,
-    value: deliveryValue,
-    approverChooses: approverChoosesDelivery(
-      receiptDelivery,
-      operation.actionType,
-    ),
-  });
+    giftTakesCorrectedReceipt(detail),
+  );
 
   const reasonError =
     operation.requiresReason && !values.reason.trim()
@@ -1433,15 +1346,13 @@ function resolveOperationValidation({
       ? "Confirm the change to continue."
       : null;
   const validationMessage =
-    amountError ?? fundError ?? deliveryError ?? reasonError ?? confirmError;
+    amountError ?? fundError ?? reasonError ?? confirmError;
 
   return {
     amountCurrencyCode,
     amountError,
     fundError,
-    receiptDelivery,
-    deliveryValue,
-    deliveryError,
+    showReceiptBoundaryNotice,
     reasonError,
     confirmError,
     validationMessage,
@@ -1478,22 +1389,6 @@ function resolveOperationRefund({
     : null;
 
   return { remainingRefundableCents, pendingRefundMessage };
-}
-
-function resolveReceiptOutcomePresentation(outcome: ReceiptDeliveryOutcome) {
-  const requested = outcome.requested ?? null;
-  const confirmed = outcome.confirmed ?? null;
-  const changedByApprover =
-    requested !== null &&
-    confirmed !== null &&
-    (requested.choice !== confirmed.choice ||
-      (requested.deferReason ?? null) !== (confirmed.deferReason ?? null));
-  const deferReason =
-    outcome.status === "deferred"
-      ? (confirmed?.deferReason ?? outcome.reason)
-      : null;
-
-  return { requested, confirmed, changedByApprover, deferReason };
 }
 
 function operationDraftKey(
@@ -1541,21 +1436,6 @@ function resolveOperationLoadState(
     draftStillValid: detailStale && !hasBackgroundConflict && !staleSave,
     needsStaleDraftRecovery,
   };
-}
-
-function receiptDeliverySelectionFor(
-  receiptDelivery: ContributionReceiptDeliveryContext | null,
-  deliveryValue: ReceiptDeliveryValue,
-): ReceiptDeliveryProposal | null {
-  return receiptDelivery && deliveryValue.choice
-    ? {
-        choice: deliveryValue.choice,
-        deferReason:
-          deliveryValue.choice === "defer"
-            ? deliveryValue.deferReason.trim() || null
-            : null,
-      }
-    : null;
 }
 
 function operationSubmitPayload(
@@ -1748,10 +1628,7 @@ function ContributionOperationDialog({
     setValues,
     fundError,
     fundId,
-    receiptDelivery,
-    deliveryValue,
-    setDelivery,
-    deliveryError,
+    showReceiptBoundaryNotice,
     reasonError,
     reasonId,
     markReasonTouched,
@@ -1931,13 +1808,8 @@ function ContributionOperationDialog({
                 />
 
                 <OperationReceiptField
-                  receiptDelivery={receiptDelivery}
+                  showReceiptBoundaryNotice={showReceiptBoundaryNotice}
                   operation={operation}
-                  deliveryValue={deliveryValue}
-                  captureDraftRevision={captureDraftRevision}
-                  setDelivery={setDelivery}
-                  deliveryError={deliveryError}
-                  submitting={phase.name === "submitting"}
                 />
 
                 <OperationReasonField
@@ -1992,7 +1864,6 @@ function ContributionOperationDialog({
               result={phase.result}
               operation={operation}
               donationId={donationId}
-              submittedReceiptDelivery={phase.submittedReceiptDelivery}
               refreshFailed={phase.refreshFailed}
               onOpenFullDetail={onOpenFullDetail}
               onClose={onClose}
@@ -2042,7 +1913,6 @@ function useContributionOperationSession({
     reason: "",
     confirmed: false,
   });
-  const [delivery, setDelivery] = useState<ReceiptDeliveryValue | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState("");
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [draftRevision, setDraftRevision] = useState<string | null>(null);
@@ -2066,7 +1936,6 @@ function useContributionOperationSession({
     setPhase({ name: "form" });
     setValues({ reason: "", confirmed: false });
     setTouchedFields({ reason: false, confirmed: false });
-    setDelivery(null);
     setIdempotencyKey(crypto.randomUUID());
     setDraftRevision(null);
     setDraftStagedGiftUpdatedAt(null);
@@ -2168,9 +2037,7 @@ function useContributionOperationSession({
     amountCurrencyCode,
     amountError,
     fundError,
-    receiptDelivery,
-    deliveryValue,
-    deliveryError,
+    showReceiptBoundaryNotice,
     reasonError,
     confirmError,
     validationMessage,
@@ -2178,7 +2045,6 @@ function useContributionOperationSession({
     operation,
     detail,
     values,
-    delivery,
     isRefundOperation,
     remainingRefundableCents,
   });
@@ -2229,10 +2095,6 @@ function useContributionOperationSession({
     ) {
       return;
     }
-    const receiptDeliverySelection = receiptDeliverySelectionFor(
-      receiptDelivery,
-      deliveryValue,
-    );
     const payload = operationSubmitPayload(
       operation,
       values,
@@ -2261,9 +2123,7 @@ function useContributionOperationSession({
             }
           : {}),
         idempotencyKey,
-        payload: receiptDeliverySelection
-          ? { ...payload, receiptDelivery: receiptDeliverySelection }
-          : payload,
+        payload,
       });
     } catch (error) {
       // Failure preserves the entered form state for recovery (ADR-CD-033).
@@ -2291,7 +2151,6 @@ function useContributionOperationSession({
     setPhase({
       name: "success",
       result,
-      submittedReceiptDelivery: receiptDeliverySelection,
       refreshFailed: false,
     });
     void refreshAfterOperation(result);
@@ -2341,10 +2200,7 @@ function useContributionOperationSession({
     setValues: setValues,
     fundError: fundError,
     fundId: fundId,
-    receiptDelivery: receiptDelivery,
-    deliveryValue: deliveryValue,
-    setDelivery: setDelivery,
-    deliveryError: deliveryError,
+    showReceiptBoundaryNotice: showReceiptBoundaryNotice,
     reasonError: touchedFields.reason ? reasonError : null,
     reasonId: reasonId,
     markReasonTouched: () =>
@@ -2356,7 +2212,7 @@ function useContributionOperationSession({
     requirementHint: resolveRequirementHint({
       reasonOutstanding: Boolean(reasonError) && !touchedFields.reason,
       confirmOutstanding: Boolean(confirmError) && !touchedFields.confirmed,
-      otherError: Boolean(amountError ?? fundError ?? deliveryError),
+      otherError: Boolean(amountError ?? fundError),
     }),
     hasBackgroundConflict: hasBackgroundConflict,
     detailStale: detailStale,

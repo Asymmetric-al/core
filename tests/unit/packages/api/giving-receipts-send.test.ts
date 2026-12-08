@@ -29,11 +29,16 @@ vi.mock("../../../../packages/api/src/email/crypto", () => ({
   decryptResendApiKey: decryptResendApiKeyMock,
 }));
 
+import {
+  defaultMailDependencies,
+  deliverMail,
+  mailClient,
+  requestDigest,
+} from "../../../../packages/api/src/email/gateway";
 import { mailRpc } from "./email/mail-gateway-emulation";
 import {
   rebuildStagedGiftReceipt,
   sendStagedGiftReceipt,
-  sendUpdatedReceiptSnapshotEmail,
 } from "../../../../packages/api/src/giving/receipts";
 import { strictTableClient } from "../../../../packages/api/tests/fixtures/strict-table-client";
 
@@ -611,87 +616,130 @@ describe("sendStagedGiftReceipt consent gate", () => {
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
 
-  it("sends updated receipt snapshots with corrected content and a snapshot idempotency key", async () => {
-    loadStagedGiftByIdMock.mockResolvedValue({
-      ...gift,
-      amount: 2500,
-    });
+  it("refuses a pending plain-text legacy receipt reservation after an amount correction on sweep take-up and sendStagedGiftReceipt", async () => {
+    const legacyGift = { ...gift, amount: 25_000 };
+    loadStagedGiftByIdMock.mockResolvedValue(legacyGift);
     readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
     sendEmailMock.mockResolvedValue({
       success: true,
-      messageId: "msg-updated",
-      correlationId: "corr-updated",
+      messageId: "wrong-old-amount",
+      correlationId: "corr-wrong",
       recipientCount: 1,
-      retryCount: 0,
     });
-    const admin = buildAdmin();
+    const adjustments: Record<string, unknown>[] = [];
+    const admin = buildAdmin({ adjustments });
 
-    const result = await sendUpdatedReceiptSnapshotEmail({
+    const beforeCorrection = await rebuildStagedGiftReceipt({
       supabaseAdmin: admin.client,
-      tenantId: "tenant-1",
-      stagedGiftId: "staged-gift-1",
-      snapshotId: "snapshot-1",
-      content: {
-        version: 1,
-        donationId: "donation-1",
-        donorName: "Ada Lovelace",
-        giftDate: "2026-05-12",
-        currencyCode: "USD",
-        effective: {
-          amountCents: 2000,
-          fundId: null,
-          missionaryId: null,
-          paymentStatus: "completed",
-        },
-        designationLines: [
-          {
-            id: "line-1",
-            amountCents: 2000,
-            fundId: null,
-            fundName: "General Fund",
-            missionaryId: null,
-            missionaryName: null,
-            memo: null,
-          },
-        ],
-        affectedFields: ["amount"],
-        adjustmentId: "adjustment-1",
-        generatedAt: "2026-05-13T00:00:00.000Z",
+      tenantId: legacyGift.tenantId,
+      stagedGiftId: legacyGift.id,
+    });
+    expect(beforeCorrection.withheld).toBeNull();
+    const pendingSubmission = beforeCorrection.submission!;
+    const requestedAt = new Date(Date.now() - 12 * 60_000).toISOString();
+    const correctedAt = new Date(Date.now() - 11 * 60_000).toISOString();
+    const sender = {
+      apiKey: "re_decrypted",
+      fromEmail: connectedSettings.default_from_email,
+      fromName: connectedSettings.default_from_name,
+      replyToEmail: connectedSettings.reply_to_email,
+    };
+    const originalContent = pendingSubmission.content(
+      new Date(requestedAt),
+      requestedAt,
+    );
+    expect(originalContent.text).toContain("$250.00");
+
+    admin.logs.push({
+      id: "mail-pending-legacy",
+      tenant_id: legacyGift.tenantId,
+      purpose: "receipt",
+      source_kind: "staged_gift",
+      source_id: legacyGift.id,
+      staged_gift_id: legacyGift.id,
+      recipient_kind: "donor",
+      recipient_id: cleanDonor.id,
+      status: "pending",
+      idempotency_key: pendingSubmission.submissionKey,
+      resend_of: null,
+      requested_at: requestedAt,
+      request_digest: requestDigest(pendingSubmission, sender, originalContent),
+      metadata: {
+        donationId: legacyGift.donationId,
+        source: "donation_receipt",
+        stagedGiftId: legacyGift.id,
       },
+      retry_count: 0,
+      claimed_at: null,
+      resend_message_id: null,
+      created_at: requestedAt,
     });
 
-    expect(sendEmailMock).toHaveBeenCalledWith(
-      "re_decrypted",
-      expect.objectContaining({
-        subject: "Updated donation receipt for $20.00",
-        html: expect.stringContaining("updated receipt amount"),
-        text: expect.stringContaining("updated receipt amount is $20.00"),
-        idempotencyKey:
-          "contribution-receipt-snapshot/tenant-1/snapshot-1/email",
-        tags: [{ name: "asym_record", value: "1" }],
-      }),
-    );
-    expect(sendEmailMock.mock.calls[0]?.[1]).not.toHaveProperty("customArgs");
-    expect(sendEmailMock.mock.calls[0]?.[1].idempotencyKey).not.toBe(
-      "donation-receipt/tenant-1/donation-1/staged-gift-1",
-    );
-    expect(admin.logs).toEqual([
-      expect.objectContaining({
-        idempotency_key:
-          "contribution-receipt-snapshot/tenant-1/snapshot-1/email",
-        purpose: "updated_receipt",
-        source_kind: "receipt_snapshot",
-        source_id: "snapshot-1",
-        metadata: expect.objectContaining({
-          source: "updated_donation_receipt",
-          receiptSnapshotId: "snapshot-1",
-          adjustmentId: "adjustment-1",
+    adjustments.push({
+      status: "applied",
+      effective_values: { amountCents: 20_000 },
+      created_at: correctedAt,
+    });
+
+    const rebuiltAfter = await rebuildStagedGiftReceipt({
+      supabaseAdmin: admin.client,
+      tenantId: legacyGift.tenantId,
+      stagedGiftId: legacyGift.id,
+    });
+    expect(rebuiltAfter.withheld).toBeNull();
+
+    for (const activeStatus of ["pending", "submitting"] as const) {
+      admin.logs[0]!.status = activeStatus;
+      admin.logs[0]!.claimed_at =
+        activeStatus === "submitting"
+          ? new Date(Date.now() - 11 * 60_000).toISOString()
+          : null;
+      await expect(
+        deliverMail(
+          mailClient(admin.client),
+          {
+            ...rebuiltAfter.submission!,
+            submissionKey: pendingSubmission.submissionKey,
+            followUp: false,
+            takeUp: true,
+            resendOf: null,
+          },
+          defaultMailDependencies(admin.client),
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        code: "corrected_receipt_file_unavailable",
+      });
+
+      admin.logs[0]!.status = activeStatus;
+      admin.logs[0]!.claimed_at =
+        activeStatus === "submitting"
+          ? new Date(Date.now() - 11 * 60_000).toISOString()
+          : null;
+      await expect(
+        sendStagedGiftReceipt({
+          supabaseAdmin: admin.client,
+          tenantId: legacyGift.tenantId,
+          stagedGiftId: legacyGift.id,
         }),
-        status: "sent",
-        tenant_id: "tenant-1",
-      }),
-    ]);
-    expect(result).toEqual({ sendLogId: "mail-1", status: "sent" });
+      ).rejects.toMatchObject({
+        status: 409,
+        code: "corrected_receipt_file_unavailable",
+      });
+    }
+    expect(sendEmailMock).not.toHaveBeenCalled();
+
+    admin.logs[0]!.status = "sent";
+    const replayed = await sendStagedGiftReceipt({
+      supabaseAdmin: admin.client,
+      tenantId: legacyGift.tenantId,
+      stagedGiftId: legacyGift.id,
+    });
+    expect(replayed).toEqual({
+      sendLogId: "mail-pending-legacy",
+      status: "already_sent",
+    });
+    expect(sendEmailMock).not.toHaveBeenCalled();
   });
 });
 

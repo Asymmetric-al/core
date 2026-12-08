@@ -304,6 +304,9 @@ export function giftTakesCorrectedReceipt(
 export const FIRST_RECEIPT_NOT_GONE_REASON =
   "No receipt has gone to the donor for this gift yet, so the corrected receipt replaces it: choose email or PDF.";
 
+export const CORRECTED_RECEIPT_BOUNDARY_MESSAGE =
+  "No corrected receipt is issued for legacy corrections; corrected receipts are issued only with posted corrections";
+
 export const UNPOSTED_LINE_BASED_RECEIPT_REASON =
   "Receipts cannot be sent for a line-based gift until it is approved and posted.";
 export const UNPOSTED_LINE_BASED_RECEIPT_NEXT_STEP =

@@ -116,23 +116,18 @@ export {
   isContributionRouteCrmRetryScopeSupported,
   type ContributionCrmRetryScope,
 } from "./crm-retry-support";
+export { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "./catalog";
 export {
-  buildReceiptSnapshotContent,
+  assertReceiptSnapshotPdfCapability,
   computeReceiptAffectedFields,
-  evaluateReceiptDeliveryOptions,
+  holdsReceiptSnapshotPdfCapability,
   parseReceiptDeliverySelection,
-  parseReceiptSnapshotContent,
-  resolveConfirmedReceiptDelivery,
   resolveTenantReceiptDeliveryPolicy,
-  validateReceiptDeliverySelection,
   type ReceiptDeliveryChoice,
   type ReceiptDeliveryDonorContext,
   type ReceiptDeliveryOption,
   type ReceiptDeliveryOutcome,
   type ReceiptDeliverySelection,
-  type ReceiptSnapshotContentV1,
-  type ReceiptSnapshotDesignationLineV1,
-  type ReceiptSnapshotSourceDetail,
   type ResolvedReceiptDeliverySelection,
   type TenantReceiptDeliveryPolicy,
   type TenantReceiptDeliveryPolicyRow,
@@ -142,12 +137,6 @@ export {
   type StripeDashboardUrls,
   type StripeDashboardUrlsInput,
 } from "./provider-dashboard";
-export {
-  assertReceiptSnapshotPdfCapability,
-  buildUpdatedReceiptHtml,
-  renderContributionReceiptSnapshotPdf,
-  type RenderedContributionReceiptSnapshotPdf,
-} from "./receipt-pdf";
 export {
   buildCorrectionActionAvailability,
   buildCorrectionRequestAvailability,
@@ -159,7 +148,6 @@ export {
   viewerCanUseContributionOperation,
 } from "./viewer-action-availability";
 export {
-  buildContributionReceiptDeliveryView,
   projectContributionActionResultForViewer,
   projectContributionDetailForViewer,
   projectCorrectionRequestsForViewer,

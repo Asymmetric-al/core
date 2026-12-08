@@ -1,7 +1,6 @@
 import { applyContributionCorrection } from "../../../../../packages/api/src/admin/contribution-operations/operations";
 import { mailRpc } from "../email/mail-gateway-emulation";
 
-import type { ReceiptSnapshotContentV1 } from "../../../../../packages/api/src/admin/contribution-operations/receipt-delivery";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 export type Row = Record<string, unknown>;
@@ -1277,7 +1276,11 @@ export const workerNameLookups = (state: State) =>
   ).length;
 
 export const namesOf = (content: unknown) =>
-  (content as ReceiptSnapshotContentV1).designationLines.map((line) => [
-    line.missionaryId,
-    line.missionaryName,
-  ]);
+  (
+    content as {
+      designationLines: Array<{
+        missionaryId: string | null;
+        missionaryName: string | null;
+      }>;
+    }
+  ).designationLines.map((line) => [line.missionaryId, line.missionaryName]);

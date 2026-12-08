@@ -7,11 +7,6 @@ import {
   type CorrectionApprovalPolicyRow,
 } from "./approval-policy";
 import { parseContributionCommand } from "./command";
-import {
-  parseReceiptDeliverySelection,
-  resolveConfirmedReceiptDelivery,
-  type ReceiptDeliverySelection,
-} from "./receipt-delivery";
 import { loadContributionRefundAttempt, refundInProgress } from "./store";
 import { ApiHttpError, ApiOperatorRefusal } from "../../shared/http-errors";
 import { asString, isRecord } from "../../shared/json-coerce";
@@ -98,9 +93,30 @@ export async function createContributionCorrectionRequestInSupabase(input: {
     sourceSurface: ContributionSourceSurface;
     expectedRevision?: string | null;
     idempotencyKey?: string | null;
+    legacyIdempotencyKey?: string | null;
     receiptDeliveryProposal?: Record<string, unknown> | null;
   };
 }): Promise<string> {
+  if (
+    input.request.legacyIdempotencyKey &&
+    input.request.legacyIdempotencyKey !== input.request.idempotencyKey
+  ) {
+    const existingLegacy = await input.supabaseAdmin
+      .from("contribution_correction_requests")
+      .select("id")
+      .eq("tenant_id", input.request.tenantId)
+      .eq("donation_id", input.request.contributionId)
+      .eq("idempotency_key", input.request.legacyIdempotencyKey)
+      .maybeSingle();
+
+    if (existingLegacy.error) {
+      throw new Error(existingLegacy.error.message);
+    }
+    if (isRecord(existingLegacy.data)) {
+      return asString(existingLegacy.data.id) ?? "";
+    }
+  }
+
   const insertResult = await input.supabaseAdmin
     .from("contribution_correction_requests")
     .insert({
@@ -114,7 +130,7 @@ export async function createContributionCorrectionRequestInSupabase(input: {
       status: "pending",
       expected_revision: input.request.expectedRevision ?? null,
       idempotency_key: input.request.idempotencyKey ?? null,
-      receipt_delivery_proposal: input.request.receiptDeliveryProposal ?? {},
+      receipt_delivery_proposal: {},
     })
     .select("id")
     .single();
@@ -252,12 +268,6 @@ export interface DecideCorrectionRequestInput {
   policy?: CorrectionApprovalPolicy;
   expectedRevision?: string | null;
   expectedStagedGiftUpdatedAt?: string | null;
-  /**
-   * Approver's updated receipt delivery choice (ADR-CD-030). When omitted,
-   * the requester's proposal stands; when provided, it overrides and the
-   * change is audited.
-   */
-  receiptDelivery?: ReceiptDeliverySelection | null;
   /** Optional hook creating requester follow-up work on rejection (#262). */
   createFollowUpTask?: (input: {
     tenantId: string;
@@ -303,65 +313,7 @@ async function recordCorrectionDecisionOutcome(input: {
   });
 }
 
-const TERMINAL_RECEIPT_LOG_STATUSES = new Set([
-  "sent",
-  "suppressed",
-  "bounced",
-  "complained",
-]);
-
 export { DONOR_RELINK_DECISION_UNSUPPORTED_MESSAGE };
-
-async function isApprovedAdjustmentReceiptIncomplete(input: {
-  supabaseAdmin: SupabaseAdmin;
-  tenantId: string;
-  adjustmentId: string;
-  choice: "email" | "pdf";
-}): Promise<boolean> {
-  const snapRes = await input.supabaseAdmin
-    .from("contribution_receipt_snapshots")
-    .select("id")
-    .eq("tenant_id", input.tenantId)
-    .eq("adjustment_id", input.adjustmentId)
-    .eq("kind", input.choice)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  if (snapRes.error) {
-    throw new Error(snapRes.error.message);
-  }
-  const snapshotId = isRecord(snapRes.data) ? asString(snapRes.data.id) : null;
-  if (!snapshotId) {
-    const decision = await input.supabaseAdmin
-      .from("contribution_adjustments")
-      .select("receipt_decision")
-      .eq("tenant_id", input.tenantId)
-      .eq("id", input.adjustmentId)
-      .maybeSingle();
-    if (decision.error)
-      throw new Error("Could not read the correction's receipt decision.");
-    return decision.data?.receipt_decision !== "not_due";
-  }
-  if (input.choice === "pdf") {
-    return false;
-  }
-
-  const logRes = await input.supabaseAdmin.rpc(
-    "correction_receipt_latest_attempt",
-    {
-      p_tenant_id: input.tenantId,
-      p_snapshot_id: snapshotId,
-    },
-  );
-
-  if (logRes.error) {
-    throw new Error(logRes.error.message);
-  }
-  const attempt = Array.isArray(logRes.data) ? logRes.data[0] : null;
-  const status = isRecord(attempt) ? asString(attempt.status) : null;
-  return !status || !TERMINAL_RECEIPT_LOG_STATUSES.has(status);
-}
 
 /**
  * Approves or rejects a pending correction request (ADR-CD-027).
@@ -383,7 +335,6 @@ export async function decideContributionCorrectionRequest(
     );
   }
 
-  let resumingApprovedAdjustmentReceipt = false;
   if (request.status !== "pending") {
     const sameOutcome =
       (request.status === "approved" && input.decision === "approve") ||
@@ -407,37 +358,18 @@ export async function decideContributionCorrectionRequest(
             throw refundInProgress(attempt.recoveryContext);
           }
         }
-      } else if (
-        request.status === "approved" &&
-        input.decision === "approve" &&
-        request.appliedAdjustmentId
-      ) {
-        const choice = parseReceiptDeliverySelection(
-          request.payload.confirmedReceiptDelivery,
-        )?.choice;
-        if (choice === "email" || choice === "pdf") {
-          resumingApprovedAdjustmentReceipt =
-            await isApprovedAdjustmentReceiptIncomplete({
-              supabaseAdmin: input.supabaseAdmin,
-              tenantId: input.tenantId,
-              adjustmentId: request.appliedAdjustmentId,
-              choice,
-            });
-        }
       }
-      if (!resumingApprovedAdjustmentReceipt) {
-        const replayDecision =
-          request.status === "approved" ? "approved" : "rejected";
-        await recordCorrectionDecisionOutcome({
-          supabaseAdmin: input.supabaseAdmin,
-          tenantId: input.tenantId,
-          request,
-          decision: replayDecision,
-          decisionReason: request.decisionReason,
-          recordOutcome: input.recordOutcome,
-        });
-        return { request, idempotentReplay: true };
-      }
+      const replayDecision =
+        request.status === "approved" ? "approved" : "rejected";
+      await recordCorrectionDecisionOutcome({
+        supabaseAdmin: input.supabaseAdmin,
+        tenantId: input.tenantId,
+        request,
+        decision: replayDecision,
+        decisionReason: request.decisionReason,
+        recordOutcome: input.recordOutcome,
+      });
+      return { request, idempotentReplay: true };
     } else {
       throw new ApiHttpError(
         409,
@@ -538,21 +470,7 @@ export async function decideContributionCorrectionRequest(
     };
   }
 
-  const receiptDelivery = resolveConfirmedReceiptDelivery({
-    proposal: parseReceiptDeliverySelection(request.receiptDeliveryProposal),
-    approverSelection: resumingApprovedAdjustmentReceipt
-      ? parseReceiptDeliverySelection(request.payload.confirmedReceiptDelivery)
-      : (input.receiptDelivery ?? null),
-  });
-  const applicationPayload = {
-    ...request.payload,
-    ...(receiptDelivery.confirmed
-      ? {
-          receiptDelivery: receiptDelivery.confirmed,
-          requestedReceiptDelivery: receiptDelivery.requested,
-        }
-      : {}),
-  };
+  const applicationPayload = { ...request.payload };
 
   const decisionReason = input.reason?.trim() || null;
   const result = await executeContributionAction({
@@ -562,13 +480,11 @@ export async function decideContributionCorrectionRequest(
     actorCapabilities: input.deciderCapabilities,
     approvalPolicy: policy,
     approvedRequestId: request.id,
-    correctionRequestApproval: resumingApprovedAdjustmentReceipt
-      ? null
-      : {
-          requestId: request.id,
-          deciderProfileId: input.deciderProfileId,
-          decisionReason,
-        },
+    correctionRequestApproval: {
+      requestId: request.id,
+      deciderProfileId: input.deciderProfileId,
+      decisionReason,
+    },
     sourceSurface: request.sourceSurface,
     contributionId: request.donationId,
     command: parseContributionCommand(request.actionType, applicationPayload),
@@ -601,7 +517,7 @@ export async function decideContributionCorrectionRequest(
     },
   });
 
-  if (!result.decisionRecorded && !resumingApprovedAdjustmentReceipt) {
+  if (!result.decisionRecorded) {
     const updated = await recordDecision({
       supabaseAdmin: input.supabaseAdmin,
       tenantId: input.tenantId,
@@ -633,9 +549,9 @@ export async function decideContributionCorrectionRequest(
         decision: "approved",
         adjustmentId: result.adjustmentId ?? null,
         receiptSnapshotId: result.receiptOutcome?.snapshotId ?? null,
-        receiptDeliveryRequested: receiptDelivery.requested,
-        receiptDeliveryConfirmed: receiptDelivery.confirmed,
-        receiptDeliveryChangedByApprover: receiptDelivery.changedByApprover,
+        receiptDeliveryRequested: null,
+        receiptDeliveryConfirmed: null,
+        receiptDeliveryChangedByApprover: false,
       },
     },
   });

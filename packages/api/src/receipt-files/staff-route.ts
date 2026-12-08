@@ -4,7 +4,7 @@ import { receiptFileMayBeReleased } from "./publication";
 import { receiptFileRenderingOn } from "./render-job";
 import { loadReceiptDeliveryContext } from "../admin/contribution-operations/operations";
 import { resolveContributionCapabilities } from "../admin/contribution-operations/permissions";
-import { assertReceiptSnapshotPdfCapability } from "../admin/contribution-operations/receipt-pdf";
+import { assertReceiptSnapshotPdfCapability } from "../admin/contribution-operations/receipt-delivery";
 import { ApiHttpError, toErrorResponse } from "../shared/http-errors";
 import { asString, isRecord } from "../shared/json-coerce";
 import {

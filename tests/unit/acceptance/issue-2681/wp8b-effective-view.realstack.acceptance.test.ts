@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import pg from "pg";
-import { sendUpdatedReceiptSnapshotEmail } from "../../../../packages/api/src/giving/receipts";
+import { sendLegacySnapshotReceiptFixture } from "./wp8b-3-legacy-receipt-fixture";
 import {
   freshState,
   stub as receiptClient,
@@ -3820,7 +3820,7 @@ describe.skipIf(!ADMIN_URL)(
           state.stagedGift.tenant_id = fx.A.tenant;
           state.stagedGift.donation_id = legacyDonationId;
           const dispatch = (snapshotId: string) =>
-            sendUpdatedReceiptSnapshotEmail({
+            sendLegacySnapshotReceiptFixture({
               supabaseAdmin: receiptClient(state),
               tenantId: fx.A.tenant,
               stagedGiftId: String(state.stagedGift.id),

@@ -182,15 +182,6 @@ export interface ContributionActionResult<TContribution = unknown> {
 }
 
 export interface ContributionActionDependencies<TContribution = unknown> {
-  deliverCurrentReceipt?: (input: {
-    tenantId: string;
-    contributionId: string;
-    stagedGiftId: string;
-    adjustmentId: string;
-    choice: "email" | "pdf";
-    resendOf?: string;
-    actorCapabilities: readonly string[];
-  }) => Promise<ReceiptDeliveryOutcome>;
   sendReceipt?: (input: {
     resendOf?: string;
     tenantId: string;
@@ -316,6 +307,7 @@ export interface ContributionActionDependencies<TContribution = unknown> {
     sourceSurface: ContributionSourceSurface;
     expectedRevision?: string | null;
     idempotencyKey?: string | null;
+    legacyIdempotencyKey?: string | null;
     /** Requester's proposed updated receipt delivery action (ADR-CD-030). */
     receiptDeliveryProposal?: Record<string, unknown> | null;
   }) => Promise<string>;

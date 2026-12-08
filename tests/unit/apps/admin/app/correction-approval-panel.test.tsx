@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 
+import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "@asym/api/admin/contribution-operations/catalog";
 import { QueryProvider, getQueryClient } from "@asym/database/providers";
 import {
   act,
@@ -18,12 +19,13 @@ import {
 // eslint-disable-next-line no-restricted-imports -- AL-1894: App panel regression test at its public UI boundary.
 import { CorrectionApprovalPanel } from "../../../../../apps/admin/app/(app)/contributions/correction-approval-panel";
 
-import type { ContributionActionResult } from "@asym/api/admin/contribution-operations";
+import type {
+  ContributionActionResult,
+  ContributionReceiptDeliveryView,
+} from "@asym/api/admin/contribution-operations";
 
 // eslint-disable-next-line no-restricted-imports -- AL-1894: App panel regression test at its public UI boundary.
 import type { ContributionCorrectionRequestView } from "../../../../../apps/admin/app/(app)/contributions/correction-approval-panel";
-// eslint-disable-next-line no-restricted-imports -- AL-1894: App panel regression test at its public UI boundary.
-import type { ContributionReceiptDeliveryContext } from "../../../../../apps/admin/app/(app)/contributions/receipt-delivery-choice";
 
 // WP2b, AL-2675: the updated-receipt PDF is an own-API download; only the
 // download itself is replaced, ownApiFetch stays real.
@@ -53,8 +55,8 @@ const REQUEST_ID = "req-1";
 const DECISION_URL = `/api/admin/contribution-operations/correction-requests/${REQUEST_ID}/decision`;
 
 function makeReceiptDelivery(
-  overrides: Partial<ContributionReceiptDeliveryContext> = {},
-): ContributionReceiptDeliveryContext {
+  overrides: Partial<ContributionReceiptDeliveryView> = {},
+): ContributionReceiptDeliveryView {
   return {
     options: [
       { choice: "email", available: true, blockedReason: null },
@@ -115,7 +117,7 @@ function renderPanel({
   receiptDelivery = makeReceiptDelivery(),
 }: {
   correctionRequests?: ContributionCorrectionRequestView[];
-  receiptDelivery?: ContributionReceiptDeliveryContext | null;
+  receiptDelivery?: ContributionReceiptDeliveryView | null;
 } = {}) {
   return render(
     <QueryProvider>
@@ -677,93 +679,32 @@ describe("CorrectionApprovalPanel", () => {
     ).toBe(false);
   });
 
-  it("labels and prefills the requester's proposed receipt delivery", () => {
+  it("shows affected receipt fields and the posted-correction boundary with no delivery choice radios", () => {
     const view = renderPanel();
 
     expect(view.getByText("Amount correction")).toBeTruthy();
     expect(view.getByText("Donor reported the wrong amount")).toBeTruthy();
     expect(view.getByText(/^requested /i)).toBeTruthy();
     expect(
-      view.getByText(/requester proposed: generate updated receipt pdf/i),
+      view.getByText(
+        /this correction changes amount\. no corrected receipt is issued for legacy corrections; corrected receipts are issued only with posted corrections\./i,
+      ),
     ).toBeTruthy();
-    expect(
-      view
-        .getByRole("radio", { name: /generate updated receipt pdf/i })
-        .getAttribute("aria-checked"),
-    ).toBe("true");
+    expect(view.queryAllByRole("radio")).toHaveLength(0);
+    expect(view.queryByLabelText("Defer reason")).toBeNull();
   });
 
-  it("shows the donor's email on its own line under the email option", () => {
-    const view = renderPanel();
-    // The address is not run into the label, where it wrapped at a hyphen
-    // on phones; the radio keeps a short name.
-    const radio = view.getByRole("radio", {
-      name: "Send updated receipt by email",
-    });
-    expect(radio).toBeTruthy();
-    const address = view.getByText("donor@example.org");
-    expect(address.closest("label")).toBeNull();
-  });
-
-  it("posts the approver's changed delivery selection with the decision", async () => {
+  it("omits retired receiptDelivery on approval even when a legacy defer proposal had no defer reason (N4)", async () => {
     const fetchMock = decisionFetchMock({
       receiptOutcome: {
-        status: "emailed",
-        reason: null,
+        status: "not_required",
+        reason: CORRECTED_RECEIPT_BOUNDARY_MESSAGE,
         snapshotId: null,
         affectedFields: ["amount"],
-        requested: { choice: "pdf", deferReason: null },
-        confirmed: { choice: "email", deferReason: null },
+        requested: null,
+        confirmed: null,
       },
     });
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
-
-    const view = renderPanel();
-    fireEvent.click(
-      view.getByRole("radio", { name: /send updated receipt by email/i }),
-    );
-    fireEvent.click(view.getByRole("button", { name: "Approve" }));
-
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    const [url, init] = fetchMock.mock.calls[0]!;
-    expect(String(url)).toBe(DECISION_URL);
-    const body = JSON.parse((init as RequestInit).body as string);
-    expect(body).toEqual({
-      decision: "approve",
-      reason: null,
-      receiptDelivery: { choice: "email", deferReason: null },
-    });
-
-    expect(await view.findByText(/correction request approved/i)).toBeTruthy();
-    expect(view.getByText("Receipt: Emailed to the donor")).toBeTruthy();
-  });
-
-  it("posts a null receipt delivery when the approver keeps the proposal", async () => {
-    const fetchMock = decisionFetchMock(null);
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
-
-    const view = renderPanel();
-    fireEvent.click(view.getByRole("button", { name: "Approve" }));
-
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    const body = JSON.parse(
-      (fetchMock.mock.calls[0]![1] as RequestInit).body as string,
-    );
-    expect(body).toEqual({
-      decision: "approve",
-      reason: null,
-      receiptDelivery: null,
-    });
-  });
-
-  it("blocks approval and wires the defer error when a required defer reason is empty", async () => {
-    const fetchMock = decisionFetchMock(null);
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -778,34 +719,30 @@ describe("CorrectionApprovalPanel", () => {
     });
 
     const approve = view.getByRole("button", { name: "Approve" });
-    const deferReason = view.getByLabelText("Defer reason");
-
-    expect(approve).toHaveProperty("disabled", true);
-    expect(deferReason.getAttribute("aria-invalid")).toBe("true");
-    const describedBy = deferReason.getAttribute("aria-describedby");
-    expect(describedBy).toBeTruthy();
-    expect(document.getElementById(describedBy!)?.textContent).toMatch(
-      /a reason is required when deferring the updated receipt/i,
-    );
-
-    fireEvent.change(deferReason, {
-      target: { value: "Donor asked us to wait" },
-    });
     expect(approve).toHaveProperty("disabled", false);
     fireEvent.click(approve);
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    const body = JSON.parse(
-      (fetchMock.mock.calls[0]![1] as RequestInit).body as string,
-    );
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(String(url)).toBe(DECISION_URL);
+    const body = JSON.parse((init as RequestInit).body as string);
     expect(body).toEqual({
       decision: "approve",
       reason: null,
-      receiptDelivery: {
-        choice: "defer",
-        deferReason: "Donor asked us to wait",
-      },
     });
+    expect("receiptDelivery" in body).toBe(false);
+
+    const result = await view.findByTestId("correction-decision-result");
+    expect(
+      within(result).getByText(/correction request approved/i),
+    ).toBeTruthy();
+    expect(
+      within(result).getByText(CORRECTED_RECEIPT_BOUNDARY_MESSAGE),
+    ).toBeTruthy();
+    expect(
+      view.queryByRole("button", { name: /download updated receipt pdf/i }),
+    ).toBeNull();
+    expect(ownApiDownloadMock).not.toHaveBeenCalled();
   });
 
   it("requires a decision reason to reject and posts the rejection", async () => {
@@ -843,19 +780,19 @@ describe("CorrectionApprovalPanel", () => {
     expect(body).toEqual({
       decision: "reject",
       reason: "Not a valid correction",
-      receiptDelivery: null,
     });
+    expect("receiptDelivery" in body).toBe(false);
   });
 
-  it("shows a PDF download link when approval generated an updated receipt", async () => {
+  it("does not render a legacy snapshot PDF download button after approval", async () => {
     const fetchMock = decisionFetchMock({
       receiptOutcome: {
-        status: "pdf_generated",
-        reason: null,
-        snapshotId: "snap-7",
+        status: "not_required",
+        reason: CORRECTED_RECEIPT_BOUNDARY_MESSAGE,
+        snapshotId: null,
         affectedFields: ["amount"],
-        requested: { choice: "pdf", deferReason: null },
-        confirmed: { choice: "pdf", deferReason: null },
+        requested: null,
+        confirmed: null,
       },
     });
     Object.defineProperty(globalThis, "fetch", {
@@ -866,18 +803,13 @@ describe("CorrectionApprovalPanel", () => {
     const view = renderPanel();
     fireEvent.click(view.getByRole("button", { name: "Approve" }));
 
-    // WP2b, AL-2675: the PDF route is the app's own API, so the control
-    // downloads it through the own-API wrapper; a link that opened it in a
-    // new tab was a page load with no tenant header. Where this read the
-    // link's href, it now reads the address the click downloads.
-    const control = await view.findByRole("button", {
-      name: /download updated receipt pdf/i,
-    });
-    expect(view.getByText("Receipt: PDF generated")).toBeTruthy();
-    fireEvent.click(control);
-    expect(ownApiDownloadMock).toHaveBeenCalledWith(
-      "/api/admin/contribution-operations/receipt-snapshots/snap-7/pdf",
-      {},
-    );
+    const result = await view.findByTestId("correction-decision-result");
+    expect(
+      within(result).getByText(CORRECTED_RECEIPT_BOUNDARY_MESSAGE),
+    ).toBeTruthy();
+    expect(
+      view.queryByRole("button", { name: /download updated receipt pdf/i }),
+    ).toBeNull();
+    expect(ownApiDownloadMock).not.toHaveBeenCalled();
   });
 });

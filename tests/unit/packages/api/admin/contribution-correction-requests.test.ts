@@ -1,7 +1,11 @@
+import { createHash } from "node:crypto";
+
 import { ApiHttpError } from "../../../../../packages/api/src/shared/http-errors";
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import { describe, expect, it, vi } from "vitest";
 
 import { resolveCorrectionApprovalPolicy } from "../../../../../packages/api/src/admin/contribution-operations/approval-policy";
+import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
 import { executeContributionActionFromBag as executeContributionAction } from "./contribution-operations-test-helpers";
 import {
   createContributionCorrectionRequestInSupabase,
@@ -55,11 +59,33 @@ function pendingRequest(): RequestRow {
   };
 }
 
+function correctionRequestRows(
+  state: StubState,
+): Array<Record<string, unknown>> {
+  const inserted = state.insertedRequests ?? [];
+  const rows: Array<Record<string, unknown>> = [
+    ...inserted,
+    ...(inserted.some((row) => row.id === state.request.id)
+      ? []
+      : [{ ...state.request }]),
+  ];
+  if (!rows.some((row) => row.tenant_id !== TENANT_ID)) {
+    rows.unshift({
+      ...pendingRequest(),
+      id: "request-foreign",
+      tenant_id: "tenant-2",
+      idempotency_key: "foreign-tenant-key",
+    });
+  }
+  return rows;
+}
+
 class QueryBuilder {
   private operation: "select" | "insert" | "update" = "select";
   private insertPayload: Record<string, unknown> | null = null;
   private updatePayload: Record<string, unknown> | null = null;
-  private idempotencyKeyFilter: string | null = null;
+  private tenantIdFilter: string | null = null;
+  private idFilter: string | null = null;
   private statusFilter: string | null = null;
 
   constructor(
@@ -87,11 +113,14 @@ class QueryBuilder {
   }
 
   eq(column: string, value: unknown) {
+    if (column === "tenant_id" && typeof value === "string") {
+      this.tenantIdFilter = value;
+    }
+    if (column === "id" && typeof value === "string") {
+      this.idFilter = value;
+    }
     if (column === "status" && typeof value === "string") {
       this.statusFilter = value;
-    }
-    if (column === "idempotency_key" && typeof value === "string") {
-      this.idempotencyKeyFilter = value;
     }
     return this;
   }
@@ -123,7 +152,9 @@ class QueryBuilder {
         const duplicate =
           typeof idempotencyKey === "string" &&
           insertedRequests.some(
-            (request) => request.idempotency_key === idempotencyKey,
+            (request) =>
+              request.tenant_id === this.insertPayload?.tenant_id &&
+              request.idempotency_key === idempotencyKey,
           );
 
         if (duplicate) {
@@ -148,21 +179,16 @@ class QueryBuilder {
 
       if (this.operation === "update") {
         if (
-          this.statusFilter &&
-          this.state.request.status !== this.statusFilter
+          (this.tenantIdFilter &&
+            this.state.request.tenant_id !== this.tenantIdFilter) ||
+          (this.idFilter && this.state.request.id !== this.idFilter) ||
+          (this.statusFilter && this.state.request.status !== this.statusFilter)
         ) {
           return { data: [], error: null };
         }
         Object.assign(this.state.request, this.updatePayload);
         return { data: [{ id: this.state.request.id }], error: null };
       }
-      if (this.idempotencyKeyFilter) {
-        const existing = (this.state.insertedRequests ?? []).find(
-          (request) => request.idempotency_key === this.idempotencyKeyFilter,
-        );
-        return { data: existing ?? null, error: null };
-      }
-      return { data: { ...this.state.request }, error: null };
     }
     if (
       this.table === "contribution_adjustments" &&
@@ -198,6 +224,23 @@ class QueryBuilder {
 function createStub(state: StubState): AdminSupabaseClient {
   return {
     from(table: string) {
+      if (table === "contribution_correction_requests") {
+        return {
+          select(columns?: string, options?: Record<string, unknown>) {
+            return strictTableClient({
+              contribution_correction_requests: correctionRequestRows(state),
+            })
+              .from(table)
+              .select(columns, options);
+          },
+          insert(payload: Record<string, unknown>) {
+            return new QueryBuilder(table, state).insert(payload);
+          },
+          update(payload: Record<string, unknown>) {
+            return new QueryBuilder(table, state).update(payload);
+          },
+        };
+      }
       return new QueryBuilder(table, state);
     },
   } as unknown as AdminSupabaseClient;
@@ -226,7 +269,15 @@ describe("createContributionCorrectionRequestInSupabase", () => {
     const state: StubState = {
       request: pendingRequest(),
       auditInserts: [],
-      insertedRequests: [],
+      insertedRequests: [
+        {
+          id: "request-foreign",
+          tenant_id: "tenant-2",
+          donation_id: "donation-1",
+          idempotency_key: "request-key-1",
+          status: "pending",
+        },
+      ],
     };
     const supabaseAdmin = createStub(state);
     const request = {
@@ -251,15 +302,271 @@ describe("createContributionCorrectionRequestInSupabase", () => {
       request,
     });
 
-    expect(firstId).toBe("request-1");
+    expect(firstId).toBe("request-2");
     expect(secondId).toBe(firstId);
-    expect(state.insertedRequests).toHaveLength(1);
-    expect(state.insertedRequests![0]).toMatchObject({
+    expect(state.insertedRequests).toHaveLength(2);
+    expect(state.insertedRequests![1]).toMatchObject({
       tenant_id: TENANT_ID,
       donation_id: "donation-1",
       status: "pending",
       expected_revision: "rev-1",
-      receipt_delivery_proposal: { choice: "defer" },
+    });
+    expect(state.insertedRequests![1]?.receipt_delivery_proposal).toEqual({});
+  });
+
+  it("surfaces PGRST116 when duplicate idempotency rows exist for the same tenant", async () => {
+    const state: StubState = {
+      request: pendingRequest(),
+      auditInserts: [],
+      insertedRequests: [
+        {
+          id: "request-foreign",
+          tenant_id: "tenant-2",
+          donation_id: "donation-1",
+          idempotency_key: "dup-key",
+          status: "pending",
+        },
+        {
+          id: "request-dup-1",
+          tenant_id: TENANT_ID,
+          donation_id: "donation-1",
+          idempotency_key: "dup-key",
+          status: "pending",
+        },
+        {
+          id: "request-dup-2",
+          tenant_id: TENANT_ID,
+          donation_id: "donation-1",
+          idempotency_key: "dup-key",
+          status: "pending",
+        },
+      ],
+    };
+
+    await expect(
+      createContributionCorrectionRequestInSupabase({
+        supabaseAdmin: createStub(state),
+        request: {
+          tenantId: TENANT_ID,
+          contributionId: "donation-1",
+          actionType: "amount_correction",
+          payload: { amount: 20_000 },
+          reason: "Duplicate lookup check",
+          requestedByProfileId: "requester-1",
+          sourceSurface: "donor_crm_record",
+          idempotencyKey: "dup-key",
+        },
+      }),
+    ).rejects.toThrow("not exactly one row");
+  });
+
+  it("returns an existing pre-upgrade pending request on keyless retry with receiptDelivery without inserting a duplicate, while keeping new rows sanitized and explicit keys unchanged", async () => {
+    const preUpgradeContext =
+      '{"actorProfileId":"requester-1","confirmationToken":"confirm","expectedRevision":"rev-1","payload":{"amount":20000,"receiptDelivery":{"choice":"email"}},"reason":"Donor reported the wrong amount","receiptDeliveryProposal":{"choice":"email"},"sourceSurface":"donor_crm_record","stagedGiftId":null}';
+    const legacyKey = [
+      "correction-request",
+      TENANT_ID,
+      "donation-1",
+      "amount_correction",
+      `confirmation-${createHash("sha256").update(preUpgradeContext).digest("hex").slice(0, 32)}`,
+    ].join("/");
+
+    const stateWithLegacy: StubState = {
+      request: pendingRequest(),
+      auditInserts: [],
+      insertedRequests: [
+        {
+          id: "request-foreign-legacy",
+          tenant_id: "tenant-2",
+          donation_id: "donation-1",
+          idempotency_key: legacyKey,
+          status: "pending",
+        },
+        {
+          id: "request-pre-upgrade",
+          tenant_id: TENANT_ID,
+          donation_id: "donation-1",
+          idempotency_key: legacyKey,
+          status: "pending",
+        },
+      ],
+    };
+    const supabaseWithLegacy = createStub(stateWithLegacy);
+
+    const retried = await executeContributionAction({
+      tenantId: TENANT_ID,
+      actorProfileId: "requester-1",
+      actorPermissions: ["finance:manage_contributions"],
+      actorCapabilities: ["contributions.request_corrections"],
+      sourceSurface: "donor_crm_record",
+      contributionId: "donation-1",
+      actionType: "amount_correction",
+      reason: "Donor reported the wrong amount",
+      confirmationToken: "confirm",
+      expectedRevision: "rev-1",
+      payload: {
+        amount: 20_000,
+        receiptDelivery: { choice: "email" },
+      },
+      approvalPolicy: resolveCorrectionApprovalPolicy(null),
+      dependencies: {
+        applyCorrection: vi.fn(),
+        createCorrectionRequest: (request) =>
+          createContributionCorrectionRequestInSupabase({
+            supabaseAdmin: supabaseWithLegacy,
+            request,
+          }),
+        appendAuditEvent: vi.fn().mockResolvedValue("audit-1"),
+        loadContributionDetail: vi.fn().mockResolvedValue({ id: "donation-1" }),
+      },
+    });
+
+    expect(retried.correctionRequestId).toBe("request-pre-upgrade");
+    expect(stateWithLegacy.insertedRequests).toHaveLength(2);
+
+    const explicitRetry = await executeContributionAction({
+      tenantId: TENANT_ID,
+      actorProfileId: "requester-1",
+      actorPermissions: ["finance:manage_contributions"],
+      actorCapabilities: ["contributions.request_corrections"],
+      sourceSurface: "donor_crm_record",
+      contributionId: "donation-1",
+      actionType: "amount_correction",
+      reason: "Donor reported the wrong amount",
+      confirmationToken: "confirm",
+      expectedRevision: "rev-1",
+      idempotencyKey: "explicit-key-1",
+      payload: {
+        amount: 20_000,
+        receiptDelivery: { choice: "email" },
+      },
+      approvalPolicy: resolveCorrectionApprovalPolicy(null),
+      dependencies: {
+        applyCorrection: vi.fn(),
+        createCorrectionRequest: (request) =>
+          createContributionCorrectionRequestInSupabase({
+            supabaseAdmin: supabaseWithLegacy,
+            request,
+          }),
+        appendAuditEvent: vi.fn().mockResolvedValue("audit-2"),
+        loadContributionDetail: vi.fn().mockResolvedValue({ id: "donation-1" }),
+      },
+    });
+
+    expect(explicitRetry.correctionRequestId).toBe("request-3");
+    expect(stateWithLegacy.insertedRequests).toHaveLength(3);
+    expect(stateWithLegacy.insertedRequests![2]).toMatchObject({
+      tenant_id: TENANT_ID,
+      idempotency_key: "explicit-key-1",
+      payload: { amount: 20_000 },
+      receipt_delivery_proposal: {},
+    });
+
+    const decidedState: StubState = {
+      request: pendingRequest(),
+      auditInserts: [],
+      insertedRequests: [
+        {
+          id: "request-foreign-legacy",
+          tenant_id: "tenant-2",
+          donation_id: "donation-1",
+          idempotency_key: legacyKey,
+          status: "pending",
+        },
+        {
+          id: "request-already-approved",
+          tenant_id: TENANT_ID,
+          donation_id: "donation-1",
+          idempotency_key: legacyKey,
+          status: "approved",
+        },
+      ],
+    };
+    const supabaseDecided = createStub(decidedState);
+
+    const reusedDecided = await executeContributionAction({
+      tenantId: TENANT_ID,
+      actorProfileId: "requester-1",
+      actorPermissions: ["finance:manage_contributions"],
+      actorCapabilities: ["contributions.request_corrections"],
+      sourceSurface: "donor_crm_record",
+      contributionId: "donation-1",
+      actionType: "amount_correction",
+      reason: "Donor reported the wrong amount",
+      confirmationToken: "confirm",
+      expectedRevision: "rev-1",
+      payload: {
+        amount: 20_000,
+        receiptDelivery: { choice: "email" },
+      },
+      approvalPolicy: resolveCorrectionApprovalPolicy(null),
+      dependencies: {
+        applyCorrection: vi.fn(),
+        createCorrectionRequest: (request) =>
+          createContributionCorrectionRequestInSupabase({
+            supabaseAdmin: supabaseDecided,
+            request,
+          }),
+        appendAuditEvent: vi.fn().mockResolvedValue("audit-3"),
+        loadContributionDetail: vi.fn().mockResolvedValue({ id: "donation-1" }),
+      },
+    });
+
+    expect(reusedDecided.correctionRequestId).toBe("request-already-approved");
+    expect(decidedState.insertedRequests).toHaveLength(2);
+
+    const foreignOnlyState: StubState = {
+      request: pendingRequest(),
+      auditInserts: [],
+      insertedRequests: [
+        {
+          id: "request-foreign-legacy",
+          tenant_id: "tenant-2",
+          donation_id: "donation-1",
+          idempotency_key: legacyKey,
+          status: "pending",
+        },
+      ],
+    };
+    const supabaseForeignOnly = createStub(foreignOnlyState);
+
+    const createdFresh = await executeContributionAction({
+      tenantId: TENANT_ID,
+      actorProfileId: "requester-1",
+      actorPermissions: ["finance:manage_contributions"],
+      actorCapabilities: ["contributions.request_corrections"],
+      sourceSurface: "donor_crm_record",
+      contributionId: "donation-1",
+      actionType: "amount_correction",
+      reason: "Donor reported the wrong amount",
+      confirmationToken: "confirm",
+      expectedRevision: "rev-1",
+      payload: {
+        amount: 20_000,
+        receiptDelivery: { choice: "email" },
+      },
+      approvalPolicy: resolveCorrectionApprovalPolicy(null),
+      dependencies: {
+        applyCorrection: vi.fn(),
+        createCorrectionRequest: (request) =>
+          createContributionCorrectionRequestInSupabase({
+            supabaseAdmin: supabaseForeignOnly,
+            request,
+          }),
+        appendAuditEvent: vi.fn().mockResolvedValue("audit-4"),
+        loadContributionDetail: vi.fn().mockResolvedValue({ id: "donation-1" }),
+      },
+    });
+
+    expect(createdFresh.correctionRequestId).toBe("request-2");
+    expect(foreignOnlyState.insertedRequests).toHaveLength(2);
+    expect(foreignOnlyState.insertedRequests![1]).toMatchObject({
+      tenant_id: TENANT_ID,
+      payload: { amount: 20_000 },
+      receipt_delivery_proposal: {},
+    });
+    expect(foreignOnlyState.insertedRequests![1]?.payload).toEqual({
+      amount: 20_000,
     });
   });
 });
@@ -444,7 +751,7 @@ describe("decideContributionCorrectionRequest", () => {
     expect(outcome.result?.providerOutcome?.status).toBe("succeeded");
   });
 
-  it("passes requester and approver receipt delivery choices into the approved correction payload", async () => {
+  it("ignores legacy requester and approver receipt delivery choices on approval", async () => {
     const state: StubState = { request: pendingRequest(), auditInserts: [] };
     state.request.receipt_delivery_proposal = {
       choice: "defer",
@@ -458,7 +765,6 @@ describe("decideContributionCorrectionRequest", () => {
       requestId: REQUEST_ID,
       decision: "approve",
       reason: "Finance reviewed the receipt plan",
-      receiptDelivery: { choice: "pdf" },
       deciderProfileId: "approver-1",
       deciderCapabilities: [
         "contributions.approve_corrections",
@@ -472,11 +778,6 @@ describe("decideContributionCorrectionRequest", () => {
         expectedRevision: null,
         payload: {
           amount: 20_000,
-          receiptDelivery: { choice: "pdf" },
-          requestedReceiptDelivery: {
-            choice: "defer",
-            deferReason: "Requester asked finance to wait",
-          },
         },
       }),
     );
@@ -486,10 +787,10 @@ describe("decideContributionCorrectionRequest", () => {
           (event.downstreamEffects as Record<string, unknown> | undefined)
             ?.receiptDeliveryChangedByApprover === true,
       ),
-    ).toBe(true);
+    ).toBe(false);
   });
 
-  it("approves requests when the applied correction reports failed receipt delivery", async () => {
+  it("approves requests when the applied correction reports the retired corrected-receipt boundary", async () => {
     const state: StubState = { request: pendingRequest(), auditInserts: [] };
     state.request.receipt_delivery_proposal = { choice: "email" };
     const dependencies = approverDependencies(state);
@@ -500,13 +801,12 @@ describe("decideContributionCorrectionRequest", () => {
       adjustmentId: "adj-1",
       idempotentReplay: false,
       receiptOutcome: {
-        status: "failed" as const,
-        reason:
-          "The updated receipt email could not be sent. Check email send logs for provider details.",
-        snapshotId: "snap-1",
+        status: "not_required" as const,
+        reason: CORRECTED_RECEIPT_BOUNDARY_MESSAGE,
+        snapshotId: null,
         affectedFields: ["amount"],
-        requested: { choice: "email" as const },
-        confirmed: { choice: "email" as const },
+        requested: null,
+        confirmed: null,
       },
     });
 
@@ -526,22 +826,17 @@ describe("decideContributionCorrectionRequest", () => {
     expect(state.request.status).toBe("approved");
     expect(state.request.applied_adjustment_id).toBe("adj-1");
     expect(outcome.result?.receiptOutcome).toMatchObject({
-      status: "failed",
-      snapshotId: "snap-1",
+      status: "not_required",
+      reason: CORRECTED_RECEIPT_BOUNDARY_MESSAGE,
+      snapshotId: null,
     });
     expect(state.auditInserts).toContainEqual(
       expect.objectContaining({
         downstreamEffects: expect.objectContaining({
           decision: "approved",
-          receiptSnapshotId: "snap-1",
-          receiptDeliveryRequested: {
-            choice: "email",
-            deferReason: null,
-          },
-          receiptDeliveryConfirmed: {
-            choice: "email",
-            deferReason: null,
-          },
+          receiptSnapshotId: null,
+          receiptDeliveryRequested: null,
+          receiptDeliveryConfirmed: null,
         }),
       }),
     );
@@ -780,15 +1075,28 @@ describe("decideContributionCorrectionRequest", () => {
     const clientWithAttempts = {
       from(table: string) {
         if (table === "contribution_refund_attempts") {
-          return {
-            select() {
-              return this;
-            },
-            eq() {
-              return this;
-            },
-            maybeSingle: async () => ({
-              data: {
+          return strictTableClient({
+            contribution_refund_attempts: [
+              {
+                id: "attempt-foreign",
+                tenant_id: "tenant-2",
+                donation_id: "donation-1",
+                idempotency_key: key,
+                requested_amount: 5000,
+                state: "finalized",
+                provider_outcome: {
+                  provider: "stripe",
+                  status: "succeeded",
+                  referenceId: "re_foreign",
+                },
+                provider_reference_id: "re_foreign",
+                correction_id: null,
+                claimed_at: "2026-12-01T00:00:00.000Z",
+                finalized_at: "2026-12-01T00:01:00.000Z",
+                created_at: "2026-12-01T00:00:00.000Z",
+                updated_at: "2026-12-01T00:01:00.000Z",
+              },
+              {
                 id: "attempt-k2",
                 tenant_id: TENANT_ID,
                 donation_id: "donation-1",
@@ -814,9 +1122,8 @@ describe("decideContributionCorrectionRequest", () => {
                 created_at: "2026-12-01T00:00:00.000Z",
                 updated_at: "2026-12-01T00:00:00.000Z",
               },
-              error: null,
-            }),
-          };
+            ],
+          }).from(table);
         }
         return base.from(table);
       },
@@ -909,131 +1216,47 @@ describe("decideContributionCorrectionRequest", () => {
     expect(rejected.request.status).toBe("rejected");
   });
 
-  it.each(["missing", "failed"] as const)(
-    "K7: replaying approval with a %s receipt completes delivery exactly once",
-    async (initial) => {
-      const state: StubState = { request: pendingRequest(), auditInserts: [] };
-      state.request.status = "approved";
-      state.request.applied_adjustment_id = "adj-k7";
-      state.request.payload.confirmedReceiptDelivery = { choice: "email" };
-      state.request.decided_by_profile_id = "approver-1";
-      state.request.receipt_delivery_proposal = { choice: "defer" };
-      let receiptSent = false;
+  it("K7: replaying an approved correction returns idempotentReplay without querying legacy receipt snapshots", async () => {
+    const state: StubState = { request: pendingRequest(), auditInserts: [] };
+    state.request.status = "approved";
+    state.request.applied_adjustment_id = "adj-k7";
+    state.request.payload.confirmedReceiptDelivery = { choice: "email" };
+    state.request.decided_by_profile_id = "approver-1";
+    state.request.receipt_delivery_proposal = { choice: "defer" };
 
-      const base = createStub(state);
-      const attempts = [
-        {
-          id: "parent",
-          resend_of: null,
-          status: "failed",
-          requested_at: "2026-01-01",
-        },
-        {
-          id: "retry",
-          resend_of: "parent",
-          status: "sent",
-          requested_at: "2026-01-01",
-        },
-      ];
-      const clientWithReceipts = {
-        rpc: async (name: string, args: Record<string, unknown>) => {
-          expect(name).toBe("correction_receipt_latest_attempt");
-          expect(args).toEqual({
-            p_tenant_id: TENANT_ID,
-            p_snapshot_id: "snap-k7",
-          });
-          const visible = receiptSent ? attempts : attempts.slice(0, 1);
-          return {
-            data: visible.filter(
-              (attempt) => !visible.some((row) => row.resend_of === attempt.id),
-            ),
-            error: null,
-          };
-        },
-        from(table: string) {
-          if (table === "contribution_receipt_snapshots") {
-            return {
-              select() {
-                return this;
-              },
-              eq() {
-                return this;
-              },
-              order() {
-                return this;
-              },
-              limit() {
-                return this;
-              },
-              maybeSingle: async () => ({
-                data:
-                  receiptSent || initial === "failed"
-                    ? { id: "snap-k7", kind: "email" }
-                    : null,
-                error: null,
-              }),
-            };
-          }
-          return base.from(table);
-        },
-      } as unknown as AdminSupabaseClient;
+    const base = createStub(state);
+    const rpcSpy = vi.fn();
+    const snapshotQuerySpy = vi.fn();
+    const clientWithGuards = {
+      rpc: rpcSpy,
+      from(table: string) {
+        if (table === "contribution_receipt_snapshots") {
+          snapshotQuerySpy();
+        }
+        return base.from(table);
+      },
+    } as unknown as AdminSupabaseClient;
 
-      const dependencies = approverDependencies(state);
-      dependencies.applyCorrection.mockImplementation(async () => {
-        receiptSent = true;
-        return {
-          before: { amount: 25_000 },
-          after: { amount: 20_000 },
-          status: "applied" as const,
-          adjustmentId: "adj-k7",
-          idempotentReplay: true,
-          receiptOutcome: {
-            status: "emailed" as const,
-            reason: null,
-            snapshotId: "snap-k7",
-            affectedFields: ["amount"],
-            requested: { choice: "email" as const },
-            confirmed: { choice: "email" as const },
-          },
-        };
-      });
+    const dependencies = approverDependencies(state);
 
-      const firstReplay = await decideContributionCorrectionRequest({
-        supabaseAdmin: clientWithReceipts,
-        tenantId: TENANT_ID,
-        requestId: REQUEST_ID,
-        decision: "approve",
-        deciderProfileId: "approver-1",
-        deciderCapabilities: [
-          "contributions.approve_corrections",
-          "contributions.apply_corrections",
-        ],
-        dependencies,
-      });
+    const replay = await decideContributionCorrectionRequest({
+      supabaseAdmin: clientWithGuards,
+      tenantId: TENANT_ID,
+      requestId: REQUEST_ID,
+      decision: "approve",
+      deciderProfileId: "approver-1",
+      deciderCapabilities: [
+        "contributions.approve_corrections",
+        "contributions.apply_corrections",
+      ],
+      dependencies,
+    });
 
-      expect(dependencies.applyCorrection).toHaveBeenCalledTimes(1);
-      expect(firstReplay.result?.receiptOutcome).toMatchObject({
-        status: "emailed",
-        snapshotId: "snap-k7",
-      });
-
-      const secondReplay = await decideContributionCorrectionRequest({
-        supabaseAdmin: clientWithReceipts,
-        tenantId: TENANT_ID,
-        requestId: REQUEST_ID,
-        decision: "approve",
-        deciderProfileId: "approver-1",
-        deciderCapabilities: [
-          "contributions.approve_corrections",
-          "contributions.apply_corrections",
-        ],
-        dependencies,
-      });
-
-      expect(dependencies.applyCorrection).toHaveBeenCalledTimes(1);
-      expect(secondReplay.idempotentReplay).toBe(true);
-    },
-  );
+    expect(replay.idempotentReplay).toBe(true);
+    expect(dependencies.applyCorrection).not.toHaveBeenCalled();
+    expect(snapshotQuerySpy).not.toHaveBeenCalled();
+    expect(rpcSpy).not.toHaveBeenCalled();
+  });
 });
 
 it("does not resume an approved correction whose stored decision is not_due when the snapshot is absent", async () => {

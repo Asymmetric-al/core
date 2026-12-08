@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import pg from "pg";
-import { buildUpdatedReceiptHtml } from "../../../../packages/api/src/admin/contribution-operations/receipt-pdf";
+import { receiptFileTemplate } from "../../../../packages/api/src/receipt-files/template";
 import {
   afterAll,
   afterEach,
@@ -719,32 +719,31 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
     expect(withAlias.rows[0]?.name).toBe("Cedar");
 
     const buildHtml = (missionaryName: string | null) =>
-      buildUpdatedReceiptHtml({
-        version: 1,
-        donationId: "00000000-0000-4000-8000-00000000d111",
-        donorName: "Jordan Donor",
-        giftDate: "2026-11-30",
-        currencyCode: "USD",
-        effective: {
-          amountCents: 5000,
-          fundId: "00000000-0000-4000-8000-00000000f001",
-          missionaryId: id.mA,
-          paymentStatus: "completed",
+      receiptFileTemplate(1)!({
+        facts: {
+          receipt_number: 1001,
+          facts_version: 2,
+          fact_reason: "correction",
+          donor_legal_name: "Jordan Donor",
+          donor_address: null,
+          issuer_legal_name: "Test Mission",
+          issuer_country_code: "US",
+          issuer_tax_id: "12-3456789",
+          currency: "usd",
+          gift_date: "2026-11-30",
+          total_amount_cents: 5000,
+          tax_deductible_amount_cents: 5000,
+          issued_at: "2026-11-30T12:00:00.000Z",
         },
-        designationLines: [
+        lines: [
           {
-            id: "00000000-0000-4000-8000-000000001001",
-            fundId: "00000000-0000-4000-8000-00000000f001",
-            fundName: "General Mission",
-            missionaryId: id.mA,
-            missionaryName,
-            amountCents: 5000,
-            memo: null,
+            line_number: 1,
+            amount_cents: 5000,
+            kind: "worker",
+            name: missionaryName,
+            restriction_class: null,
           },
         ],
-        affectedFields: ["designation"],
-        adjustmentId: null,
-        generatedAt: "2026-11-30T12:00:00.000Z",
       }).html;
 
     const aliasHtml = buildHtml(withAlias.rows[0]?.name ?? null);
@@ -762,7 +761,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
     );
     expect(withoutAlias.rows[0]?.name).toBeNull();
     const blankHtml = buildHtml(withoutAlias.rows[0]?.name ?? null);
-    expect(blankHtml).toContain("<td>General Mission</td><td>—</td>");
+    expect(blankHtml).toContain("<td>Project</td>");
     expect(blankHtml).not.toContain("Approved Display Name");
     expect(blankHtml).not.toContain("Staff Display Name");
 

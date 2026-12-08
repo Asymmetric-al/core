@@ -12,7 +12,6 @@ import {
   service,
   url,
 } from "./identity-keys.postgrest-fixture";
-import { renderContributionReceiptSnapshotPdf } from "../../../../packages/api/src/admin/contribution-operations/receipt-pdf";
 import { GET as getDonations } from "../../../../packages/api/src/donations";
 import { loadAnnualActivity } from "../../../../packages/api/src/donor-portal/annual-activity";
 import { buildDonorPortalSnapshot } from "../../../../packages/api/src/donor-portal/model";
@@ -30,7 +29,6 @@ import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
 import type { AuthContext } from "../../../../packages/auth/context";
 import type * as AuthModule from "../../../../packages/auth/context";
-import type { DocRaptorClient } from "@asym/docraptor-client";
 
 const s = vi.hoisted(() => ({
   auth: null as unknown,
@@ -682,114 +680,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               content: `r2a ${role}`,
               author: { id: who, tenantId: TA, role },
             });
-          }
-        });
-
-        it("r2a test 5: a stored receipt snapshot rendered again names each line's worker by the projection at the download (W Cedar, V Party Vale, then Birch once V is restricted), shows a restricted worker without an alias and a worker that is gone as Project and a line with no worker as — (AL-2681 P4a: the Missionary cell prints a worker's published name or Project), keeps every other stored field, and leaves the stored row as it was", async () => {
-          const snapshotId = randomUUID();
-          const gone = randomUUID();
-          const line = (
-            key: string,
-            cents: number,
-            missionaryId: string | null,
-            missionaryName: string,
-          ) => ({
-            id: `line-${key}`,
-            amountCents: cents,
-            fundId: null,
-            fundName: `Fund ${key}`,
-            missionaryId,
-            missionaryName,
-            memo: `Memo ${key}`,
-          });
-          const content = {
-            version: 1,
-            donationId: ids.gW,
-            donorName: "Giver Household",
-            giftDate: "2026-11-01",
-            currencyCode: "USD",
-            effective: {
-              amountCents: 3900,
-              fundId: null,
-              missionaryId: ids.mW,
-              paymentStatus: "completed",
-            },
-            designationLines: [
-              line("W", 1000, ids.mW!, "Profile Rowan"),
-              line("V", 2000, ids.mV!, "Party Vale"),
-              line("X", 500, ids.mX!, "Profile Xu"),
-              line("Gone", 300, gone, "Profile Gone"),
-              line("Orphan", 100, null, "Profile Orphan"),
-            ],
-            affectedFields: ["amount"],
-            adjustmentId: null,
-            generatedAt: "2026-11-02T00:00:00.000Z",
-          };
-          await fx.db!.query(
-            "insert into public.contribution_receipt_snapshots (id, tenant_id, donation_id, kind, content) values ($1, $2, $3, 'pdf', $4)",
-            [snapshotId, TA, ids.gW, JSON.stringify(content)],
-          );
-          const render = async () => {
-            const html: string[] = [];
-            const docraptorClient = {
-              async renderSync(input: { html: string }) {
-                html.push(input.html);
-                return {
-                  kind: "sync",
-                  pdf: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
-                  contentType: "application/pdf",
-                  request: {},
-                };
-              },
-            } as unknown as DocRaptorClient;
-            await renderContributionReceiptSnapshotPdf({
-              supabaseAdmin: serviceClient() as never,
-              tenantId: TA,
-              snapshotId,
-              docraptorClient,
-            });
-            expect(html).toHaveLength(1);
-            return html[0]!;
-          };
-          const rowsOf = (html: string) =>
-            [
-              ...html.matchAll(
-                /<tr><td>(.*?)<\/td><td>(.*?)<\/td><td>(.*?)<\/td><td class="amount">(.*?)<\/td><\/tr>/g,
-              ),
-            ].map((m) => m.slice(1));
-          const expected = (vName: string) => [
-            ["Fund W", "Cedar", "Memo W", "$10.00"],
-            ["Fund V", vName, "Memo V", "$20.00"],
-            ["Fund X", "Project", "Memo X", "$5.00"],
-            ["Fund Gone", "Project", "Memo Gone", "$3.00"],
-            ["Fund Orphan", "—", "Memo Orphan", "$1.00"],
-          ];
-          const frame = (html: string) => [
-            html.includes("<dd>Giver Household</dd>"),
-            html.includes("<dd>November 1, 2026</dd>"),
-            html.includes("<dd>$39.00</dd>"),
-            html.includes("This update reflects a correction to: amount."),
-            html.includes(`Donation ID: ${ids.gW}`),
-          ];
-          try {
-            const first = await render();
-            expect(rowsOf(first)).toEqual(expected("Party Vale"));
-            expect(frame(first)).toEqual([true, true, true, true, true]);
-            await restrictV();
-            const second = await render().finally(restoreV);
-            expect(rowsOf(second)).toEqual(expected("Birch"));
-            expect(frame(second)).toEqual([true, true, true, true, true]);
-            expect(JSON.stringify([first, second])).not.toMatch(FORBIDDEN);
-            const stored = await fx.db!.query(
-              "select content from public.contribution_receipt_snapshots where id = $1",
-              [snapshotId],
-            );
-            expect(stored.rows[0].content).toEqual(content);
-          } finally {
-            await fx.db!.query(
-              "delete from public.contribution_receipt_snapshots where id = $1",
-              [snapshotId],
-            );
           }
         });
 

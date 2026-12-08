@@ -4,6 +4,7 @@ import {
   contributionActionAnswerSchema,
   contributionOperatorRefusalSchema,
 } from "@asym/api/admin/contribution-operations/answers";
+import { isStaleContributionErrorMessage } from "@asym/api/admin/contribution-operations/catalog";
 import {
   receiptFileStateSchema,
   type ReceiptFilePendingReason,
@@ -33,10 +34,14 @@ import { useId, useState } from "react";
 
 import {
   ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY,
+  contributionDetailQueryKey,
   invalidateContributionOperationQueries,
 } from "./contribution-detail-query";
 
-import { writeRouteWithRefusal } from "@/features/mission-control/route-answer";
+import {
+  RefusedWrite,
+  writeRouteWithRefusal,
+} from "@/features/mission-control/route-answer";
 
 type ReceiptFileFieldState =
   ReceiptFileState | { state: "none" } | { state: "forbidden" };
@@ -169,14 +174,12 @@ export function LinkedReceiptResendForm({
   contributionId,
   stagedGiftId,
   parentId,
-  adjustmentId,
   revision,
   disabled,
 }: {
   contributionId: string;
   stagedGiftId: string;
   parentId: string;
-  adjustmentId?: string;
   revision?: string | null;
   disabled: boolean;
 }) {
@@ -206,9 +209,6 @@ export function LinkedReceiptResendForm({
               idempotencyKey: key,
               payload: {
                 resendOf: parentId,
-                ...(adjustmentId
-                  ? { currentReceipt: { adjustmentId, choice: "email" } }
-                  : {}),
               },
               receiptEvidence: {
                 kind,
@@ -225,6 +225,16 @@ export function LinkedReceiptResendForm({
             "The outcome is unknown. Retry this request to check the same delivery.",
         },
       ),
+    onError: (error) => {
+      if (
+        (error instanceof RefusedWrite && error.status === 409) ||
+        isStaleContributionErrorMessage(error.message)
+      ) {
+        void queryClient.invalidateQueries({
+          queryKey: contributionDetailQueryKey(contributionId),
+        });
+      }
+    },
     onSuccess: async (answer) => {
       const status =
         answer.result.receiptOutcome?.status ??
@@ -258,7 +268,7 @@ export function LinkedReceiptResendForm({
           if (!mutation.isPending) setOpen(value);
         }}
       >
-        <DialogContent>
+        <DialogContent scrollable>
           <DialogHeader>
             <DialogTitle>Authorize one linked resend?</DialogTitle>
             <DialogDescription>

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "@asym/api/admin/contribution-operations/catalog";
 import { QueryProvider } from "@asym/database/providers";
 import * as localeFormat from "@asym/lib/hooks/use-locale-format";
 import {
@@ -859,9 +860,8 @@ describe("ContributionDetailSheet pending action focus", () => {
     },
   );
 
-  it("keeps current corrected email and PDF available on a re-completed legacy gift", async () => {
-    const send = vi.fn(),
-      pdf = vi.fn();
+  it("shows the retired corrected-receipt boundary and disables resend on a legacy corrected gift without snapshot PDF download", () => {
+    const send = vi.fn();
     const contribution = {
       ...boneyardContributionsFixture[0]!,
       stagedGiftId: "staged",
@@ -873,38 +873,84 @@ describe("ContributionDetailSheet pending action focus", () => {
         onClose={vi.fn()}
         actionAvailability={[receiptEntry]}
         onSendReceipt={send}
-        onPrepareLegacyPdf={pdf}
         receiptFileVisible
-        legacyReceipt={{
-          adjustmentId: "current",
-          snapshotId: null,
-          emailAllowed: true,
-          hasCurrentDelivery: false,
-          canPreparePdf: true,
-        }}
+        hasLegacyCorrectionReceipt
         receiptAttempt={{ id: "earlier", status: "failed" }}
       />,
     );
     expect(
       view.getByText(
-        "No email delivery is recorded for the current correction.",
+        "No corrected receipt is issued for legacy corrections; corrected receipts are issued only with posted corrections",
       ),
     ).toBeTruthy();
-    fireEvent.click(
-      view.getByRole("button", { name: "Download current receipt PDF" }),
+    expect(
+      view.queryByRole("button", { name: /download current receipt pdf/i }),
+    ).toBeNull();
+    expect(
+      view.queryByRole("button", { name: /download updated receipt pdf/i }),
+    ).toBeNull();
+    const resendButton = view.getByRole("button", { name: "Resend receipt" });
+    expect(resendButton).toHaveProperty("disabled", true);
+    fireEvent.click(resendButton);
+    expect(view.queryByRole("alertdialog")).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("disables resend for a completed legacy gift with an applied correction and ordinary sent receipt while keeping resend enabled for uncorrected gifts", async () => {
+    const correctedSend = vi.fn();
+    const contribution = {
+      ...boneyardContributionsFixture[0]!,
+      stagedGiftId: "staged-sent-legacy",
+      receiptSent: true,
+    };
+    const correctedView = render(
+      <ContributionDetailSheet
+        contribution={contribution}
+        onClose={vi.fn()}
+        actionAvailability={[receiptEntry]}
+        onSendReceipt={correctedSend}
+        hasLegacyCorrectionReceipt
+        receiptAttempt={{ id: "sent-1", status: "sent" }}
+      />,
     );
-    expect(pdf).toHaveBeenCalledWith("staged", contribution.id, "current");
-    fireEvent.click(view.getByRole("button", { name: "Resend receipt" }));
-    fireEvent.click(
-      within(await view.findByRole("alertdialog")).getByRole("button", {
-        name: "Resend receipt",
-      }),
+    expect(
+      correctedView.getByText(CORRECTED_RECEIPT_BOUNDARY_MESSAGE),
+    ).toBeTruthy();
+    const disabledResend = correctedView.getByRole("button", {
+      name: "Resend receipt",
+    });
+    expect(disabledResend).toHaveProperty("disabled", true);
+    fireEvent.click(disabledResend);
+    expect(correctedView.queryByRole("alertdialog")).toBeNull();
+    expect(correctedSend).not.toHaveBeenCalled();
+    correctedView.unmount();
+
+    const uncorrectedSend = vi.fn();
+    const uncorrectedView = render(
+      <ContributionDetailSheet
+        contribution={contribution}
+        onClose={vi.fn()}
+        actionAvailability={[receiptEntry]}
+        onSendReceipt={uncorrectedSend}
+        hasLegacyCorrectionReceipt={false}
+        receiptAttempt={{ id: "sent-1", status: "sent" }}
+      />,
     );
-    expect(send).toHaveBeenCalledWith(
-      "staged",
+    const enabledResend = uncorrectedView.getByRole("button", {
+      name: "Resend receipt",
+    });
+    expect(enabledResend).toHaveProperty("disabled", false);
+    fireEvent.click(enabledResend);
+    fireEvent.click(
+      within(await uncorrectedView.findByRole("alertdialog")).getByRole(
+        "button",
+        { name: "Resend receipt" },
+      ),
+    );
+    expect(uncorrectedSend).toHaveBeenCalledWith(
+      "staged-sent-legacy",
       contribution.id,
-      "earlier",
-      "current",
+      "sent-1",
     );
   });
   it("shows why a re-completed gift with an outstanding corrected receipt is waiting for its current file", () => {
@@ -997,7 +1043,6 @@ describe("ContributionDetailSheet pending action focus", () => {
       stagedGiftId: "80000000-0000-4000-8000-000000000003",
     };
     const parent = "80000000-0000-4000-8000-000000000001";
-    const adjustment = "80000000-0000-4000-8000-000000000002";
     const calls: Record<string, unknown>[] = [];
     const prior = globalThis.fetch;
     const request = vi.fn(async (_url: unknown, init?: RequestInit) => {
@@ -1021,7 +1066,7 @@ describe("ContributionDetailSheet pending action focus", () => {
           receiptAttempt={{
             id: parent,
             status: "unknown",
-            reconciliation: { kind: "corrected", adjustmentId: adjustment },
+            reconciliation: { kind: "ordinary" },
           }}
         />,
       );
@@ -1056,7 +1101,6 @@ describe("ContributionDetailSheet pending action focus", () => {
         stagedGiftId: contribution.stagedGiftId,
         payload: {
           resendOf: parent,
-          currentReceipt: { adjustmentId: adjustment, choice: "email" },
         },
         receiptEvidence: {
           kind: "provider_case",
@@ -1064,6 +1108,15 @@ describe("ContributionDetailSheet pending action focus", () => {
           reference: "case-327",
         },
       });
+      expect(
+        (calls[0]?.payload as Record<string, unknown> | undefined)
+          ?.currentReceipt,
+      ).toBeUndefined();
+      expect(calls[0]?.idempotencyKey).toEqual(
+        expect.stringMatching(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+        ),
+      );
       expect(calls[1]?.idempotencyKey).toBe(calls[0]?.idempotencyKey);
     } finally {
       globalThis.fetch = prior;

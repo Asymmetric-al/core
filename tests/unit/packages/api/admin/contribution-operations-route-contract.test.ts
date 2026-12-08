@@ -4,24 +4,23 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { resolveCorrectionApprovalPolicy } from "../../../../../packages/api/src/admin/contribution-operations/approval-policy";
+import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
-import { resolveTenantReceiptDeliveryPolicy } from "../../../../../packages/api/src/admin/contribution-operations/receipt-delivery";
 import {
+  POST,
   actionRequestSchema,
   assertContributionRouteActionSupported,
   decisionRequestSchema,
-  GET_RECEIPT_SNAPSHOT_PDF,
   isContributionRouteActionSupported,
 } from "../../../../../packages/api/src/admin/contribution-operations/route";
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import {
-  buildContributionReceiptDeliveryView,
   projectContributionDetailForViewer,
   projectCorrectionRequestsForViewer,
 } from "../../../../../packages/api/src/admin/contribution-operations/viewer-projection";
 import { GET as crmExportGET } from "../../../../../packages/api/src/admin/crm/reports/export";
 import { GET as donorReceiptGET } from "../../../../../packages/api/src/donor-portal/receipts";
 import { GET as donorStatementGET } from "../../../../../packages/api/src/donor-portal/statements";
-import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 import { policies } from "../projection/fixtures";
 
@@ -148,42 +147,24 @@ describe("admin/contribution-operations route contract", () => {
     }
   });
 
-  it("accepts correction decision payloads", () => {
-    expect(
-      decisionRequestSchema.parse({
-        decision: "approve",
-        reason: "Finance reviewed the request",
-        receiptDelivery: { choice: "defer", deferReason: "Batch later" },
-      }),
-    ).toEqual({
+  it("accepts correction decision payloads and strips retired receiptDelivery choices (N4)", () => {
+    const parsed = decisionRequestSchema.parse({
       decision: "approve",
       reason: "Finance reviewed the request",
       receiptDelivery: { choice: "defer", deferReason: "Batch later" },
     });
+    expect(parsed).toEqual({
+      decision: "approve",
+      reason: "Finance reviewed the request",
+    });
+    expect("receiptDelivery" in parsed).toBe(false);
   });
 
-  it("gates the receipt snapshot PDF route on the tenant pdf capability and streams binary", () => {
-    const pdfSection = routeSource.slice(
-      routeSource.indexOf("export const GET_RECEIPT_SNAPSHOT_PDF ="),
-    );
-
-    expect(pdfSection).toContain("assertReceiptSnapshotPdfCapability({");
-    expect(pdfSection).toContain(
-      "viewerCapabilities: resolveContributionCapabilities(auth),",
-    );
-    expect(pdfSection).toContain("renderContributionReceiptSnapshotPdf({");
-    expect(pdfSection).toContain('"cache-control": "private, no-store"');
-    expect(pdfSection).toContain('"x-content-type-options": "nosniff"');
-    // The filename is sanitized to safe token characters before it reaches
-    // the Content-Disposition header.
-    expect(pdfSection).toContain('rendered.filename.replace(/[^\\w.-]/g, "_")');
-    expect(pdfSection).toContain(
-      '"content-disposition": `attachment; filename="${safeFilename}"`',
-    );
-    expect(pdfSection).toContain('"content-type": rendered.contentType');
-    // AL-2675: the outer gate is the registry's gifts capability; the
-    // receipt capability is checked inside.
-    expect(pdfSection).toContain('capability: "admin.gifts.manage"');
+  it("removes GET_RECEIPT_SNAPSHOT_PDF and keeps receiptFileVisible gated by tenant PDF capability", () => {
+    expect(routeSource).not.toContain("export const GET_RECEIPT_SNAPSHOT_PDF");
+    expect(routeSource).not.toContain("contribution_receipt_snapshots");
+    expect(routeSource).toContain("holdsReceiptSnapshotPdfCapability({");
+    expect(routeSource).toContain("receiptFileVisible: pdfVisible");
   });
 });
 
@@ -274,93 +255,6 @@ describe("admin/contribution-operations GET payload projections", () => {
     expect(requesterView[0].viewerCanDecide).toBe(false);
   });
 
-  it("builds the receiptDelivery block from tenant policy and donor context", () => {
-    const receiptDelivery = buildContributionReceiptDeliveryView({
-      policy: resolveTenantReceiptDeliveryPolicy(null),
-      donor: { email: null, doNotEmail: false, doNotContact: false },
-      viewerCapabilities: ["contributions.manage_receipts"],
-    });
-
-    expect(receiptDelivery).toMatchObject({
-      defaultChoice: "pdf",
-      deferReasonRequired: true,
-      requireDeliveryAction: false,
-      donor: { email: null, doNotEmail: false, doNotContact: false },
-    });
-    expect(receiptDelivery.options.map((option) => option.choice)).toEqual([
-      "email",
-      "pdf",
-      "defer",
-    ]);
-    expect(
-      receiptDelivery.options.find((option) => option.choice === "email"),
-    ).toMatchObject({ available: false });
-  });
-
-  it.each(["pending", "failed"])(
-    "while the first receipt reads %s, the receiptDelivery block asks for email or PDF and refuses deferring",
-    (receiptStatus) => {
-      const receiptDelivery = buildContributionReceiptDeliveryView({
-        policy: resolveTenantReceiptDeliveryPolicy(null),
-        donor: {
-          email: "donor@example.com",
-          doNotEmail: false,
-          doNotContact: false,
-        },
-        viewerCapabilities: ["contributions.manage_receipts"],
-        receiptStatus,
-      });
-
-      expect(receiptDelivery.requireDeliveryAction).toBe(true);
-      expect(
-        receiptDelivery.options.find((option) => option.choice === "defer"),
-      ).toMatchObject({
-        available: false,
-        blockedReason: expect.stringMatching(
-          /no receipt has gone to the donor/i,
-        ),
-      });
-      expect(
-        receiptDelivery.options
-          .filter((option) => option.available)
-          .map((option) => option.choice),
-      ).toEqual(["email", "pdf"]);
-    },
-  );
-
-  it("lists the receipt corrections a viewer with no delivery option can only request, whose approver chooses; none for a viewer with an option (AL-2681)", () => {
-    const view = (viewerCapabilities: string[]) =>
-      buildContributionReceiptDeliveryView({
-        policy: resolveTenantReceiptDeliveryPolicy(null),
-        donor: {
-          email: "donor@example.com",
-          doNotEmail: false,
-          doNotContact: false,
-        },
-        viewerCapabilities,
-        receiptStatus: "pending",
-        approvalPolicy: resolveCorrectionApprovalPolicy({
-          suppressed_gates: ["fund_correction"],
-        }),
-      });
-
-    const requester = view([
-      "contributions.view_detail",
-      "contributions.request_corrections",
-    ]);
-    expect(requester.options.some((option) => option.available)).toBe(false);
-    expect(requester).toMatchObject({
-      requireDeliveryAction: true,
-      approverChoosesFor: ["amount_correction"],
-    });
-    expect(
-      view([
-        "contributions.request_corrections",
-        "contributions.manage_receipts",
-      ]).approverChoosesFor,
-    ).toEqual([]);
-  });
-
   it("keeps the concurrency revision stable when display-only receipt fields change", () => {
     const baseline = buildContributionDetail(
       detailInputWithCorrectionRequests([pendingRequest]),
@@ -392,7 +286,8 @@ describe("admin/contribution-operations GET payload projections", () => {
 
 const mocks = vi.hoisted(() => ({
   loadReceiptDeliveryContext: vi.fn(),
-  renderContributionReceiptSnapshotPdf: vi.fn(),
+  loadContributionDetailFromSupabase: vi.fn(),
+  sendStagedGiftReceipt: vi.fn(),
   loadFieldPolicies: vi.fn(),
   buildAdminCrmExportGroups: vi.fn(),
   resolveDonorPortalContext: vi.fn(),
@@ -409,6 +304,22 @@ vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   () => ({
     createRequestSessionClient: mocks.createRequestSessionClient,
+    requestCarriesSupabaseSession: () => true,
+  }),
+);
+vi.mock(
+  "../../../../../packages/api/src/admin/contribution-operations/store",
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
+    loadContributionDetailFromSupabase:
+      mocks.loadContributionDetailFromSupabase,
+  }),
+);
+vi.mock(
+  "../../../../../packages/api/src/giving/receipts",
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
+    sendStagedGiftReceipt: mocks.sendStagedGiftReceipt,
   }),
 );
 vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
@@ -427,18 +338,6 @@ vi.mock(
     return {
       ...actual,
       loadReceiptDeliveryContext: mocks.loadReceiptDeliveryContext,
-    };
-  },
-);
-vi.mock(
-  "../../../../../packages/api/src/admin/contribution-operations/receipt-pdf",
-  async (importOriginal) => {
-    const actual = await importOriginal<Record<string, unknown>>();
-    return {
-      ...actual,
-      assertReceiptSnapshotPdfCapability: () => undefined,
-      renderContributionReceiptSnapshotPdf:
-        mocks.renderContributionReceiptSnapshotPdf,
     };
   },
 );
@@ -481,11 +380,6 @@ beforeEach(() => {
   mocks.loadReceiptDeliveryContext.mockResolvedValue({
     policy: { requireManageCapabilityForPdf: false },
   });
-  mocks.renderContributionReceiptSnapshotPdf.mockResolvedValue({
-    pdf: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
-    filename: "receipt-snap-1.pdf",
-    contentType: "application/pdf",
-  });
   mocks.loadFieldPolicies.mockResolvedValue(
     policies("mission_control", "crm_report_groups", [{ fieldKey: "label" }]),
   );
@@ -520,29 +414,6 @@ beforeEach(() => {
 });
 
 describe("inert download headers across download routes (AL-2671 N6 part 3d)", () => {
-  it("sets nosniff, private no-store, and attachment on receipt PDF download", async () => {
-    const response = await (
-      GET_RECEIPT_SNAPSHOT_PDF as unknown as (
-        ctx: Record<string, unknown>,
-      ) => Promise<Response>
-    )({
-      supabaseAdmin: strictTableClient({
-        contribution_receipt_snapshots: [
-          { id: "snap-1", tenant_id: "tenant-1", donation_id: "don-1" },
-        ],
-        posted_gifts: [],
-      }),
-      auth: {
-        tenantId: "tenant-1",
-        role: "admin",
-        capabilities: ["admin.gifts.manage"],
-      },
-      requestId: "req-1",
-      routeContext: { params: Promise.resolve({ snapshotId: "snap-1" }) },
-    });
-    expectInertDownloadHeaders(response);
-  });
-
   it("sets nosniff, private no-store, and attachment on CRM report export", async () => {
     const auth = {
       isAuthenticated: true,
@@ -629,5 +500,167 @@ describe("inert download headers across download routes (AL-2671 N6 part 3d)", (
       { params: Promise.resolve({ year: "2026" }) },
     );
     expectInertDownloadHeaders(response);
+  });
+});
+
+describe("retired currentReceipt with receiptEvidence route handling", () => {
+  const CONTRIBUTION_ID = "00000000-0000-4000-8000-000000000001";
+  const STAGED_GIFT_ID = "00000000-0000-4000-8000-000000000002";
+  const RESEND_OF_ID = "00000000-0000-4000-8000-000000000003";
+  const ADJUSTMENT_ID = "00000000-0000-4000-8000-000000000004";
+  const IDEMPOTENCY_KEY = "00000000-0000-4000-8000-000000000005";
+
+  const validEvidence = {
+    kind: "provider_case" as const,
+    identifier: "case-key-1",
+    reference: "CASE-101",
+  };
+
+  function postHandler() {
+    return POST as unknown as (ctx: {
+      request: NextRequest;
+      supabaseAdmin: unknown;
+      auth: Record<string, unknown>;
+      requestId: string;
+    }) => Promise<Response>;
+  }
+
+  function postAction(body: Record<string, unknown>) {
+    const tenantId = "tenant-1";
+    const supabaseAdmin = strictTableClient({
+      contribution_approval_policies: [],
+    });
+    mocks.loadContributionDetailFromSupabase.mockResolvedValue({
+      id: CONTRIBUTION_ID,
+      revision: "rev-1",
+      isLineBasedGift: false,
+      stagedGift: { id: STAGED_GIFT_ID, status: "received" },
+    });
+    return postHandler()({
+      request: new NextRequest(
+        "http://localhost/api/admin/contribution-operations/actions",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        },
+      ),
+      supabaseAdmin,
+      auth: {
+        isAuthenticated: true,
+        tenantId,
+        userId: "user-1",
+        profileId: "profile-1",
+        role: "staff",
+        memberships: [
+          {
+            tenantId,
+            role: "staff",
+            staffRole: "finance",
+            isActive: true,
+            isTenantAdmin: false,
+          },
+        ],
+        assignment: {
+          tenantId,
+          userId: "user-1",
+          assignmentId: "assignment-1",
+          revision: "1",
+          membershipRole: "staff",
+          staffRole: "finance",
+          isTenantAdmin: false,
+        },
+      },
+      requestId: "req-current-receipt",
+    });
+  }
+
+  it("returns retirement 409 for valid currentReceipt email selection with receiptEvidence before any RPC or mail send", async () => {
+    const rpcSpy = vi.fn();
+    mocks.createRequestSessionClient.mockResolvedValue({ rpc: rpcSpy });
+
+    const body = {
+      contributionId: CONTRIBUTION_ID,
+      stagedGiftId: STAGED_GIFT_ID,
+      actionType: "resend_receipt",
+      idempotencyKey: IDEMPOTENCY_KEY,
+      payload: {
+        resendOf: RESEND_OF_ID,
+        currentReceipt: {
+          adjustmentId: ADJUSTMENT_ID,
+          choice: "email",
+        },
+      },
+      receiptEvidence: validEvidence,
+    };
+
+    expect(actionRequestSchema.safeParse(body).success).toBe(true);
+
+    const response = await postAction(body);
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({
+      error: CORRECTED_RECEIPT_BOUNDARY_MESSAGE,
+    });
+    expect(mocks.createRequestSessionClient).not.toHaveBeenCalled();
+    expect(rpcSpy).not.toHaveBeenCalled();
+    expect(mocks.sendStagedGiftReceipt).not.toHaveBeenCalled();
+  });
+
+  it("still rejects malformed receiptEvidence or invalid currentReceipt with 400", async () => {
+    const malformedEvidence = {
+      contributionId: CONTRIBUTION_ID,
+      stagedGiftId: STAGED_GIFT_ID,
+      actionType: "resend_receipt",
+      idempotencyKey: IDEMPOTENCY_KEY,
+      payload: {
+        resendOf: RESEND_OF_ID,
+        currentReceipt: {
+          adjustmentId: ADJUSTMENT_ID,
+          choice: "email",
+        },
+      },
+      receiptEvidence: {
+        kind: "provider_case",
+        identifier: "case-key-1",
+        reference: "",
+      },
+    };
+    expect(actionRequestSchema.safeParse(malformedEvidence).success).toBe(
+      false,
+    );
+    const malformedResponse = await postAction(malformedEvidence);
+    expect(malformedResponse.status).toBe(400);
+
+    for (const invalidCurrentReceipt of [
+      { adjustmentId: ADJUSTMENT_ID, choice: "pdf" },
+      { adjustmentId: "not-a-guid", choice: "email" },
+      true,
+      null,
+    ]) {
+      expect(
+        actionRequestSchema.safeParse({
+          contributionId: CONTRIBUTION_ID,
+          stagedGiftId: STAGED_GIFT_ID,
+          actionType: "resend_receipt",
+          idempotencyKey: IDEMPOTENCY_KEY,
+          payload: {
+            resendOf: RESEND_OF_ID,
+            currentReceipt: invalidCurrentReceipt,
+          },
+          receiptEvidence: validEvidence,
+        }).success,
+      ).toBe(false);
+    }
+
+    expect(
+      actionRequestSchema.safeParse({
+        contributionId: CONTRIBUTION_ID,
+        stagedGiftId: STAGED_GIFT_ID,
+        actionType: "resend_receipt",
+        idempotencyKey: IDEMPOTENCY_KEY,
+        payload: { resendOf: RESEND_OF_ID },
+        receiptEvidence: validEvidence,
+      }).success,
+    ).toBe(true);
   });
 });

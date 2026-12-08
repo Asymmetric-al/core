@@ -3,6 +3,7 @@ import {
   correctionDecisionAnswerSchema,
 } from "@asym/api/admin/contribution-operations/answers";
 import {
+  CORRECTED_RECEIPT_BOUNDARY_MESSAGE,
   contributionActionTitle,
   isStaleContributionErrorMessage,
 } from "@asym/api/admin/contribution-operations/catalog";
@@ -29,24 +30,20 @@ import { toast } from "sonner";
 import { invalidateContributionOperationQueries } from "./contribution-detail-query";
 import { PostedGiftApprovalPanel } from "./posted-gift-approval-panel";
 import {
-  ReceiptDeliveryChoiceField,
-  type ContributionReceiptDeliveryContext,
-  type ReceiptDeliveryProposal,
-  type ReceiptDeliveryValue,
-} from "./receipt-delivery-choice";
-import {
+  formatReceiptFieldList,
   receiptOutcomeStatusLabel,
-  resolveInitialReceiptDeliveryValue,
-  resolveReceiptDeliveryError,
 } from "./receipt-delivery-model";
-import { ReceiptSnapshotDownload } from "./receipt-snapshot-download";
 import {
   correctionDecisionThing,
   UNKNOWN_DECISION_TITLES,
 } from "./unknown-outcome-title";
 
 import type { HeldWrite } from "@/features/mission-control/use-reread-after-unknown";
-import type { ReceiptDeliveryOutcome } from "@asym/api/admin/contribution-operations";
+import type {
+  ContributionReceiptDeliveryView,
+  ReceiptDeliveryOutcome,
+  ResolvedReceiptDeliverySelection,
+} from "@asym/api/admin/contribution-operations";
 
 import {
   isUnknownOutcome,
@@ -97,7 +94,7 @@ export interface ContributionCorrectionRequestView {
    * the request cannot be approved here.
    */
   proposedChange?: CorrectionChangeLine[] | null;
-  receiptDeliveryProposal?: ReceiptDeliveryProposal | null;
+  receiptDeliveryProposal?: ResolvedReceiptDeliverySelection | null;
   receiptAffectedFields?: string[];
   viewerCanDecide?: boolean;
 }
@@ -113,8 +110,6 @@ async function postCorrectionRequestDecision(input: {
   reason: string | null;
   expectedRevision?: string | null;
   expectedStagedGiftUpdatedAt?: string | null;
-  /** Null means the approver kept the requester's proposal. */
-  receiptDelivery: ReceiptDeliveryProposal | null;
 }): Promise<CorrectionDecisionSuccess> {
   const answer = await writeRouteWithRefusal(
     () =>
@@ -135,7 +130,6 @@ async function postCorrectionRequestDecision(input: {
                     input.expectedStagedGiftUpdatedAt,
                 }
               : {}),
-            receiptDelivery: input.receiptDelivery,
           }),
           headers: { "content-type": "application/json" },
           method: "POST",
@@ -202,7 +196,7 @@ type LegacyPanelProps = {
   correctionRequests: ContributionCorrectionRequestView[];
   detailRevision?: string | null;
   stagedGiftUpdatedAt?: string | null;
-  receiptDelivery?: ContributionReceiptDeliveryContext | null;
+  receiptDelivery?: ContributionReceiptDeliveryView | null;
   writeHold?: GiftWriteHold;
   onDecided?: () => void;
 };
@@ -231,7 +225,6 @@ function LegacyApprovalPanel({
   correctionRequests,
   detailRevision,
   stagedGiftUpdatedAt,
-  receiptDelivery,
   writeHold,
   onDecided,
 }: LegacyPanelProps) {
@@ -275,7 +268,6 @@ function LegacyApprovalPanel({
           request={request}
           detailRevision={detailRevision}
           stagedGiftUpdatedAt={stagedGiftUpdatedAt}
-          receiptDelivery={receiptDelivery ?? null}
           writeHold={writeHold}
           onDecided={(outcome) => {
             setDecidedOutcomes((previous) => ({
@@ -297,14 +289,12 @@ function CorrectionApprovalRequestCard({
   request,
   detailRevision,
   stagedGiftUpdatedAt,
-  receiptDelivery,
   writeHold,
   onDecided,
 }: {
   request: ContributionCorrectionRequestView;
   detailRevision?: string | null;
   stagedGiftUpdatedAt?: string | null;
-  receiptDelivery: ContributionReceiptDeliveryContext | null;
   writeHold: GiftWriteHold | undefined;
   onDecided: (outcome: CorrectionDecisionSuccess) => void;
 }) {
@@ -314,28 +304,14 @@ function CorrectionApprovalRequestCard({
       false) ||
     (writeHold?.held(correctionDecisionThing("reject", request.id)) ?? false);
   const decisionReasonId = useId();
-  const [delivery, setDelivery] = useState<ReceiptDeliveryValue | null>(null);
   const [decisionReason, setDecisionReason] = useState("");
   const [decisionReasonError, setDecisionReasonError] = useState<string | null>(
     null,
   );
 
-  const proposal = request.receiptDeliveryProposal ?? null;
   const changeLines = request.proposedChange ?? null;
   const changeUnreadable = changeLines === null;
   const affectedFields = request.receiptAffectedFields ?? [];
-  const showDelivery = Boolean(receiptDelivery) && affectedFields.length > 0;
-  const deliveryValue: ReceiptDeliveryValue =
-    delivery ??
-    (receiptDelivery
-      ? resolveInitialReceiptDeliveryValue({ receiptDelivery, proposal })
-      : { choice: null, deferReason: "" });
-  const deliveryError = showDelivery
-    ? resolveReceiptDeliveryError({
-        receiptDelivery,
-        value: deliveryValue,
-      })
-    : null;
 
   const decisionMutation = useMutation({
     mutationFn: postCorrectionRequestDecision,
@@ -385,29 +361,7 @@ function CorrectionApprovalRequestCard({
     if (decision === "approve" && changeUnreadable) {
       return;
     }
-    if (decision === "approve" && deliveryError) {
-      // The delivery field already shows the error inline.
-      return;
-    }
     setDecisionReasonError(null);
-
-    // Only send a delivery selection when the approver changed the
-    // requester's proposal; null tells the server to keep the proposal.
-    const selection: ReceiptDeliveryProposal | null =
-      showDelivery && deliveryValue.choice
-        ? {
-            choice: deliveryValue.choice,
-            deferReason:
-              deliveryValue.choice === "defer"
-                ? deliveryValue.deferReason.trim() || null
-                : null,
-          }
-        : null;
-    const changedFromProposal =
-      selection !== null &&
-      (proposal === null ||
-        selection.choice !== proposal.choice ||
-        (selection.deferReason ?? null) !== (proposal.deferReason ?? null));
 
     decisionMutation.mutate({
       requestId: request.id,
@@ -419,8 +373,6 @@ function CorrectionApprovalRequestCard({
       ...(decision === "approve" && stagedGiftUpdatedAt !== undefined
         ? { expectedStagedGiftUpdatedAt: stagedGiftUpdatedAt }
         : {}),
-      receiptDelivery:
-        decision === "approve" && changedFromProposal ? selection : null,
     });
   };
 
@@ -481,15 +433,13 @@ function CorrectionApprovalRequestCard({
         {request.reason}
       </p>
 
-      {showDelivery && receiptDelivery && (
-        <ReceiptDeliveryChoiceField
-          affectedFields={affectedFields}
-          receiptDelivery={receiptDelivery}
-          value={deliveryValue}
-          onChange={setDelivery}
-          proposal={proposal}
-          error={deliveryError}
-        />
+      {affectedFields.length > 0 && (
+        <Alert role="note">
+          <AlertDescription>
+            This correction changes {formatReceiptFieldList(affectedFields)}.{" "}
+            {CORRECTED_RECEIPT_BOUNDARY_MESSAGE}.
+          </AlertDescription>
+        </Alert>
       )}
 
       <Field data-invalid={Boolean(decisionReasonError)}>
@@ -538,10 +488,7 @@ function CorrectionApprovalRequestCard({
         </Button>
         <Button
           disabled={
-            decisionMutation.isPending ||
-            decisionHeld ||
-            changeUnreadable ||
-            Boolean(deliveryError)
+            decisionMutation.isPending || decisionHeld || changeUnreadable
           }
           focusableWhenDisabled={pendingDecision === "approve"}
           aria-busy={pendingDecision === "approve" || undefined}
@@ -582,15 +529,16 @@ function CorrectionDecisionResult({
           ? "Correction request approved."
           : "Correction request rejected."}
       </p>
-      {receiptOutcome && receiptOutcome.status !== "not_required" && (
-        <p className="text-xs text-muted-foreground">
-          Receipt: {receiptOutcomeStatusLabel(receiptOutcome.status)}
-        </p>
-      )}
-      {receiptOutcome?.status === "pdf_generated" &&
-        receiptOutcome.snapshotId && (
-          <ReceiptSnapshotDownload snapshotId={receiptOutcome.snapshotId} />
-        )}
+      {receiptOutcome &&
+        (receiptOutcome.reason ? (
+          <p className="text-xs text-muted-foreground">
+            {receiptOutcome.reason}
+          </p>
+        ) : receiptOutcome.status !== "not_required" ? (
+          <p className="text-xs text-muted-foreground">
+            Receipt: {receiptOutcomeStatusLabel(receiptOutcome.status)}
+          </p>
+        ) : null)}
     </div>
   );
 }

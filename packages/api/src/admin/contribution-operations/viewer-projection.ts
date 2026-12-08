@@ -2,12 +2,9 @@ import {
   canDecideCorrectionRequest,
   resolveCorrectionApprovalPolicy,
 } from "./approval-policy";
-import { firstReceiptNotGone } from "./catalog";
 import { stripeDashboardUrls } from "./provider-dashboard";
-import { evaluateReceiptDeliveryOptions } from "./receipt-delivery";
 import {
   buildCorrectionActionAvailability,
-  buildCorrectionRequestAvailability,
   isContributionOperationActionType,
   isCorrectionRequestActionType,
   stripeReplayAvailability,
@@ -21,7 +18,6 @@ import type {
   ReceiptDeliveryChoice,
   ReceiptDeliveryDonorContext,
   ReceiptDeliveryOption,
-  TenantReceiptDeliveryPolicy,
 } from "./receipt-delivery";
 import type {
   ContributionActionResult,
@@ -98,13 +94,6 @@ export type ViewerProjectedContributionDetail = Omit<
   receiptDelivery?: ContributionReceiptDeliveryView | null;
   receiptFileVisible?: boolean;
   correctedReceiptPending?: boolean;
-  legacyReceipt?: {
-    adjustmentId: string;
-    snapshotId: string | null;
-    emailAllowed: boolean;
-    hasCurrentDelivery?: boolean;
-    canPreparePdf: boolean;
-  } | null;
   receiptAttempt?: { id: string; status: string } | null;
 };
 
@@ -122,39 +111,6 @@ export type ProjectContributionDetailOptions =
 
 const REDACTED_HISTORICAL_CRM_ERROR =
   "Historical CRM posting failed. Provider details are available to authorized operators.";
-
-/**
- * Pure viewer projection of the tenant receipt delivery policy + donor
- * context, evaluated against the viewer's capabilities (#263).
- */
-export function buildContributionReceiptDeliveryView(input: {
-  policy: TenantReceiptDeliveryPolicy;
-  donor: ReceiptDeliveryDonorContext;
-  viewerCapabilities: string[];
-  receiptStatus?: string | null;
-  approvalPolicy?: CorrectionApprovalPolicy | null;
-}): ContributionReceiptDeliveryView {
-  const notGone = firstReceiptNotGone(input.receiptStatus);
-  const evaluated = evaluateReceiptDeliveryOptions({
-    policy: input.policy,
-    donor: input.donor,
-    actorCapabilities: input.viewerCapabilities,
-    firstReceiptNotGone: notGone,
-  });
-
-  return {
-    options: evaluated.options,
-    defaultChoice: evaluated.defaultChoice,
-    deferReasonRequired: input.policy.deferReasonRequired,
-    requireDeliveryAction: input.policy.requireDeliveryAction || notGone,
-    donor: input.donor,
-    approverChoosesFor: evaluated.options.some((option) => option.available)
-      ? []
-      : buildCorrectionRequestAvailability(
-          input.approvalPolicy ?? resolveCorrectionApprovalPolicy(null),
-        ).map((entry) => entry.actionType),
-  };
-}
 
 /**
  * Pure per-request decision projection (#263). Mirrors the decision
