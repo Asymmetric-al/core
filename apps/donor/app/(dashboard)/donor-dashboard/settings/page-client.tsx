@@ -43,6 +43,7 @@ import { cn } from "@asym/ui/lib/utils";
 import { Loader2, Lock, Mail, UserRound } from "lucide-react";
 import React, {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useId,
@@ -101,9 +102,21 @@ function settingsLoading(snapshot: SettingsSnapshot) {
   return snapshot.isLoading || (snapshot.isPending && snapshot.isPaused);
 }
 
+type SaveStatus = "idle" | "saved" | "saved_refresh_failed";
+
+const SAVED_REFRESH_FAILED_MESSAGE =
+  "Saved, though the page couldn’t refresh your latest details.";
+
 type SettingsRetry = ReturnType<typeof useLoadRetry>;
 
-const SettingsRetryContext = createContext<SettingsRetry | null>(null);
+type SettingsRetryState = {
+  retry: SettingsRetry;
+  keepFormOnRefreshError: boolean;
+  beginSaveRefreshGuard: () => void;
+  endSaveRefreshGuard: (refreshFailed?: boolean) => void;
+};
+
+const SettingsRetryContext = createContext<SettingsRetryState | null>(null);
 
 // The tab panel a TabError, or its pressed Try again, is in.
 function tabPanel(from: HTMLElement | null) {
@@ -117,19 +130,63 @@ function tabPanel(from: HTMLElement | null) {
 // of dropping to the page.
 function SettingsRetryProvider({ children }: { children: React.ReactNode }) {
   const snapshot = useDonorPortalSnapshot();
+  const [activeSaves, setActiveSaves] = useState(0);
+  const [refreshFailedAfterSave, setRefreshFailedAfterSave] = useState(false);
+  const { refetch } = snapshot;
+  const recoveredAfterRefreshFailure =
+    refreshFailedAfterSave &&
+    activeSaves === 0 &&
+    Boolean(snapshot.data) &&
+    !snapshot.error &&
+    !snapshot.isFetching;
+  if (recoveredAfterRefreshFailure) {
+    setRefreshFailedAfterSave(false);
+  }
+  const effectiveRefreshFailedAfterSave =
+    refreshFailedAfterSave && !recoveredAfterRefreshFailure;
+  const snapshotErrorStatus = responseStatus(snapshot.error);
+  const isAuthOrScopeRefusal =
+    snapshotErrorStatus === 401 || snapshotErrorStatus === 403;
+  const keepFormOnRefreshError =
+    Boolean(snapshot.data) &&
+    !isAuthOrScopeRefusal &&
+    (activeSaves > 0 || effectiveRefreshFailedAfterSave);
+  const handleRetry = useCallback(() => {
+    setRefreshFailedAfterSave(false);
+    return refetch();
+  }, [refetch]);
   const retry = useLoadRetry({
-    error: Boolean(snapshot.error) || !snapshot.data,
+    error:
+      !snapshot.data || (Boolean(snapshot.error) && !keepFormOnRefreshError),
     loading: settingsLoading(snapshot),
-    onRetry: snapshot.refetch,
+    onRetry: handleRetry,
     landing: tabPanel,
   });
-  return <SettingsRetryContext value={retry}>{children}</SettingsRetryContext>;
+  const beginSaveRefreshGuard = useCallback(() => {
+    setActiveSaves((count) => count + 1);
+  }, []);
+  const endSaveRefreshGuard = useCallback((refreshFailed?: boolean) => {
+    setActiveSaves((count) => Math.max(0, count - 1));
+    if (refreshFailed !== undefined) setRefreshFailedAfterSave(refreshFailed);
+  }, []);
+  return (
+    <SettingsRetryContext
+      value={{
+        retry,
+        keepFormOnRefreshError,
+        beginSaveRefreshGuard,
+        endSaveRefreshGuard,
+      }}
+    >
+      {children}
+    </SettingsRetryContext>
+  );
 }
 
-function useSettingsRetry(): SettingsRetry {
-  const retry = useContext(SettingsRetryContext);
-  if (!retry) throw new Error("Settings tabs need a SettingsRetryProvider.");
-  return retry;
+function useSettingsRetry(): SettingsRetryState {
+  const state = useContext(SettingsRetryContext);
+  if (!state) throw new Error("Settings tabs need a SettingsRetryProvider.");
+  return state;
 }
 
 function TabError({
@@ -250,7 +307,7 @@ function DetailsCard({
   onFieldChange,
   onSave,
   pending,
-  success,
+  saveStatus,
 }: {
   canWrite: boolean;
   errorMessage: string | null;
@@ -259,7 +316,7 @@ function DetailsCard({
   onFieldChange: (key: TextField, value: string) => void;
   onSave: () => void;
   pending: boolean;
-  success: boolean;
+  saveStatus: SaveStatus;
 }) {
   const formRef = useRef<HTMLFormElement>(null);
   const saveRef = useRef<HTMLButtonElement>(null);
@@ -306,7 +363,13 @@ function DetailsCard({
         footer={
           <div className="flex w-full flex-col-reverse items-center justify-between gap-3 sm:flex-row">
             <p role="status" aria-atomic="true" className="sr-only">
-              {pending ? "Saving…" : success ? "Saved." : ""}
+              {pending
+                ? "Saving…"
+                : saveStatus === "saved_refresh_failed"
+                  ? SAVED_REFRESH_FAILED_MESSAGE
+                  : saveStatus === "saved"
+                    ? "Saved."
+                    : ""}
             </p>
             <p
               role={errorMessage ? "alert" : undefined}
@@ -315,7 +378,12 @@ function DetailsCard({
                 errorMessage ? "text-destructive" : "text-muted-foreground",
               )}
             >
-              {errorMessage ?? (success ? "Saved." : "")}
+              {errorMessage ??
+                (saveStatus === "saved_refresh_failed"
+                  ? SAVED_REFRESH_FAILED_MESSAGE
+                  : saveStatus === "saved"
+                    ? "Saved."
+                    : "")}
             </p>
             <Button ref={saveRef} type="submit" disabled={pending || !canWrite}>
               {pending ? (
@@ -403,7 +471,12 @@ function DetailsCard({
 function ProfileTab() {
   const snapshot = useDonorPortalSnapshot();
   const update = useUpdateDonorPortal();
-  const retry = useSettingsRetry();
+  const {
+    retry,
+    keepFormOnRefreshError,
+    beginSaveRefreshGuard,
+    endSaveRefreshGuard,
+  } = useSettingsRetry();
 
   const retained =
     useRetainedDraft<Omit<ProfileFormFields, "email">>("donor-profile");
@@ -414,7 +487,7 @@ function ProfileTab() {
   }, [snapshot.error, revokeRead]);
   const baseline = buildProfileFormState({ ...snapshot.data?.profile });
   const form = { ...baseline, ...retained.value };
-  const [success, setSuccess] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [nameError, setNameError] = useState<NameError | null>(null);
 
@@ -434,7 +507,7 @@ function ProfileTab() {
         next.phone !== baseline.phone ||
         next.avatarUrl !== baseline.avatarUrl,
     });
-    setSuccess(false);
+    setSaveStatus("idle");
     setErrorMessage(null);
     if (nameError?.field === key) setNameError(null);
   };
@@ -464,12 +537,20 @@ function ProfileTab() {
       });
     const save = retained.beginSave();
     if (!save) return;
+    beginSaveRefreshGuard();
     try {
-      await update.mutateAsync(savePatch.patch);
+      const result = await update.mutateAsync(savePatch.patch);
+      const refreshFailed = Boolean(result?.refreshError);
+      endSaveRefreshGuard(refreshFailed);
       const current = save.isCurrent();
       const matched = retained.finishSave(save, true);
-      if (current) setSuccess(matched);
+      if (current) {
+        setSaveStatus(
+          matched ? (refreshFailed ? "saved_refresh_failed" : "saved") : "idle",
+        );
+      }
     } catch (error) {
+      endSaveRefreshGuard();
       retained.finishSave(save, false);
       if (!save.isCurrent()) return;
       const status = responseStatus(error);
@@ -491,7 +572,11 @@ function ProfileTab() {
   // again keeps focus. The form never starts from settings that did not load.
   if (settingsLoading(snapshot) && !retry.retrying)
     return <TabLoading label="Loading profile" />;
-  if (snapshot.error || !snapshot.data || retry.retrying)
+  if (
+    !snapshot.data ||
+    (snapshot.error && !keepFormOnRefreshError) ||
+    retry.retrying
+  )
     return <TabError retry={retry} />;
 
   const initials =
@@ -527,7 +612,7 @@ function ProfileTab() {
           void handleSave();
         }}
         pending={update.isPending || retained.isSaving}
-        success={success}
+        saveStatus={saveStatus}
       />
     </motion.div>
   );
@@ -567,7 +652,9 @@ function PreferenceSwitch({
 function EmailPrivacyTab() {
   const snapshot = useDonorPortalSnapshot();
   const update = useUpdateDonorPortal();
-  const [status, setStatus] = useState<"idle" | "saved" | "error">("idle");
+  const [status, setStatus] = useState<
+    "idle" | "saved" | "saved_refresh_failed" | "error"
+  >("idle");
   // Shown optimistically while a save is in flight; the snapshot wins after.
   const [pending, setPending] = useState<{
     news?: boolean;
@@ -578,11 +665,20 @@ function EmailPrivacyTab() {
   // could land out of order and restore a value the donor already changed.
   const queue = useRef<Promise<void>>(Promise.resolve());
   const latest = useRef<Partial<Record<"news" | "showName", number>>>({});
-  const retry = useSettingsRetry();
+  const {
+    retry,
+    keepFormOnRefreshError,
+    beginSaveRefreshGuard,
+    endSaveRefreshGuard,
+  } = useSettingsRetry();
 
   if (settingsLoading(snapshot) && !retry.retrying)
     return <TabLoading label="Loading email settings" />;
-  if (snapshot.error || !snapshot.data || retry.retrying) {
+  if (
+    !snapshot.data ||
+    (snapshot.error && !keepFormOnRefreshError) ||
+    retry.retrying
+  ) {
     return <TabError retry={retry} />;
   }
 
@@ -604,10 +700,16 @@ function EmailPrivacyTab() {
     const turn = (latest.current[key] ?? 0) + 1;
     latest.current[key] = turn;
     const run = queue.current.then(async () => {
+      beginSaveRefreshGuard();
       try {
-        await update.mutateAsync(patch);
-        if (latest.current[key] === turn) setStatus("saved");
+        const result = await update.mutateAsync(patch);
+        const refreshFailed = Boolean(result?.refreshError);
+        endSaveRefreshGuard(refreshFailed);
+        if (latest.current[key] === turn) {
+          setStatus(refreshFailed ? "saved_refresh_failed" : "saved");
+        }
       } catch {
+        endSaveRefreshGuard();
         if (latest.current[key] === turn) setStatus("error");
       } finally {
         if (latest.current[key] === turn) {
@@ -665,9 +767,11 @@ function EmailPrivacyTab() {
       >
         {status === "saved"
           ? "Saved."
-          : status === "error"
-            ? "Couldn’t save that change. Try again."
-            : ""}
+          : status === "saved_refresh_failed"
+            ? SAVED_REFRESH_FAILED_MESSAGE
+            : status === "error"
+              ? "Couldn’t save that change. Try again."
+              : ""}
       </p>
     </motion.div>
   );
