@@ -76,12 +76,10 @@ beforeEach(() => {
       data: { publicUrl: `https://storage.example/${key}` },
     }),
   });
-  h.session
-    .mockReset()
-    .mockResolvedValue({
-      rpc: vi.fn().mockResolvedValue({ data: USER, error: null }),
-      storage: { from: h.from },
-    });
+  h.session.mockReset().mockResolvedValue({
+    rpc: vi.fn().mockResolvedValue({ data: USER, error: null }),
+    storage: { from: h.from },
+  });
 });
 
 describe("AL-2671 N6 PR 1, invariant 3: the upload routes take the request's own session", () => {

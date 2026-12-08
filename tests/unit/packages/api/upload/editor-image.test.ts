@@ -178,6 +178,18 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
     },
   );
 
+  it("maps a 42501 start_care_media_upload refusal to 403 with no storage call", async () => {
+    h.client.mockResolvedValue({
+      rpc: vi.fn().mockResolvedValue({ data: null, error: { code: "42501" } }),
+      storage: { from: h.from },
+    });
+    const res = await adminPOST(req());
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: expect.any(String) });
+    expect(h.issue).not.toHaveBeenCalled();
+    expect(h.from).not.toHaveBeenCalled();
+  });
+
   it("maps a storage failure to a generic 502", async () => {
     h.client.mockResolvedValue({
       rpc: vi.fn().mockResolvedValue({ data: USER, error: null }),

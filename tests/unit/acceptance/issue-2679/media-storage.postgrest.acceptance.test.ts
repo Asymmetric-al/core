@@ -605,7 +605,6 @@ describe.skipIf(!required && !configured)(
               .exists(orphan.master_key)
           ).data,
         ).toBe(false);
-      // A retained legacy object has a storage-owned size and ETag. Download it as its author.
       const legacyKey = `editor/${tenantA}/${staffA.id}/${randomUUID()}.jpg`;
       const legacyBucket = realAdminClient!.storage.from("document-uploads");
       const originalBytes = new Uint8Array(await createDirtyJpeg(32, 16));

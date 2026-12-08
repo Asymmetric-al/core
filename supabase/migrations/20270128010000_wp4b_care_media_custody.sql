@@ -57,8 +57,21 @@ BEGIN
 END;
 $$;
 CREATE FUNCTION public.start_care_media_upload(p_purpose text,p_byte_size bigint,p_mime_type text)
-RETURNS uuid LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path='' AS $$
- SELECT tenant_guard.start_care_media_upload(authz.current_tenant_id(),p_purpose,p_byte_size,p_mime_type);
+RETURNS uuid LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path='' AS $$
+DECLARE
+  v_tenant_id uuid;
+BEGIN
+  BEGIN
+    v_tenant_id := authz.current_tenant_id();
+  EXCEPTION WHEN invalid_text_representation THEN
+    v_tenant_id := NULL;
+  END;
+  IF v_tenant_id IS NULL THEN
+    RAISE EXCEPTION 'Member care uploads require an active tenant assignment.'
+      USING ERRCODE = '42501';
+  END IF;
+  RETURN tenant_guard.start_care_media_upload(v_tenant_id,p_purpose,p_byte_size,p_mime_type);
+END;
 $$;
 REVOKE ALL ON FUNCTION tenant_guard.start_care_media_upload(uuid,text,bigint,text),public.start_care_media_upload(text,bigint,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.start_care_media_upload(uuid,text,bigint,text),public.start_care_media_upload(text,bigint,text) TO authenticated;
@@ -217,7 +230,7 @@ AS $$
           AND member.revoked_at IS NULL
           AND (asset.care_purpose IS NULL OR (member.role='staff' AND member.staff_role='member_care'
                AND 'care.access'=ANY(authz.assignment_capabilities(member.id)) AND (asset.created_by=auth.uid() OR
-                   (asset.care_purpose='care-thread' AND EXISTS (SELECT 1 FROM public.media_uses u WHERE u.asset_id=asset.id AND u.care_activity_id IS NOT NULL)))))
+                   (asset.care_purpose='care-thread' AND EXISTS (SELECT 1 FROM public.media_uses u WHERE u.tenant_id=asset.tenant_id AND u.asset_id=asset.id AND u.care_activity_id IS NOT NULL)))))
      );
 $$;
 
@@ -379,7 +392,7 @@ BEGIN
       AND a.updated_at < v_now - INTERVAL '24 hours' AND NOT private.media_asset_has_live_or_unknown_use(a.tenant_id,a.id)
       ORDER BY a.updated_at,a.id LIMIT v_limit FOR UPDATE SKIP LOCKED
   LOOP
-    UPDATE public.media_assets a SET status='deleted',deleted_at=v_now,purge_after=v_now + INTERVAL '30 days',updated_at=v_now
+    UPDATE public.media_assets a SET status='deleted',deleted_at=v_now,purge_after=v_now + INTERVAL '35 days',updated_at=v_now
       WHERE a.id=orphan_id AND a.status='ready' AND NOT private.media_asset_has_live_or_unknown_use(a.tenant_id,a.id);
   END LOOP;
 
@@ -387,3 +400,5 @@ BEGIN
 END;
 $$;
 COMMIT;
+
+SELECT pg_catalog.pg_notify('pgrst', 'reload schema');

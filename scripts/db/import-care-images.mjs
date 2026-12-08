@@ -15,7 +15,7 @@ function imageDocument(value) {
   try {
     parsed = JSON.parse(value);
   } catch {
-    /* Historical HTML. */
+    parsed = undefined;
   }
   if (parsed?.type === "doc") {
     const images = [];
@@ -38,7 +38,6 @@ function imageDocument(value) {
       element.setAttribute("src", value);
     },
   }));
-  // Well-formed fragments let the database register exactly the same image elements.
   return {
     images,
     serialize: () =>
@@ -68,8 +67,6 @@ function sourceKey(address, storage, tenant, author) {
   return key;
 }
 
-// The operator supplies a database connection and a live care session for the original
-// author. The session can only create its own uploads. Only the operator rewrites parents.
 export async function rewriteCareParent(
   db,
   { purpose, id, tenant, author, storage, store },
