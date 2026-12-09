@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
   redirectInTenant: vi.fn(),
   tenantHref: vi.fn(),
+  createClient: vi.fn(),
+  confirmOperatorSession: vi.fn(),
 }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
@@ -22,6 +24,14 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
 vi.mock("@asym/auth/tenant-server", () => ({
   redirectInTenant: mocks.redirectInTenant,
   tenantHref: mocks.tenantHref,
+}));
+
+vi.mock("@asym/auth/operator-mfa", () => ({
+  confirmOperatorSession: mocks.confirmOperatorSession,
+}));
+
+vi.mock("@asym/database/supabase/server", () => ({
+  createClient: mocks.createClient,
 }));
 
 vi.mock("../../../../../apps/admin/app/(app)/settings/eve/page-client", () => ({
@@ -40,7 +50,29 @@ beforeEach(() => {
   mocks.redirectInTenant.mockImplementation(async (target: string) => {
     throw new RedirectSignal(target);
   });
+  mocks.createClient.mockResolvedValue({ rpc: vi.fn() });
+  mocks.confirmOperatorSession.mockResolvedValue(false);
 });
+
+const TENANT_ID = "00000000-0000-0000-0000-000000000001";
+
+const tenantAdministrator = {
+  isAuthenticated: true,
+  userId: "user-2",
+  email: "admin@example.test",
+  profileId: "profile-2",
+  role: "staff",
+  tenantId: TENANT_ID,
+  memberships: [
+    {
+      tenantId: TENANT_ID,
+      role: "staff",
+      staffRole: "executive",
+      isTenantAdmin: true,
+      isActive: true,
+    },
+  ],
+};
 
 describe("Eve operations page gate", () => {
   it("redirects a signed-out visitor to /login with the tenant /settings/eve next target", async () => {
@@ -83,5 +115,22 @@ describe("Eve operations page gate", () => {
 
     await expect(EvePage()).rejects.toThrow(RedirectSignal);
     expect(mocks.redirectInTenant).toHaveBeenCalledWith("/no-access");
+  });
+
+  it("redirects a tenant administrator without a verified operator session to /no-access", async () => {
+    mocks.getAuthContext.mockResolvedValue(tenantAdministrator);
+    mocks.confirmOperatorSession.mockResolvedValue(false);
+
+    await expect(EvePage()).rejects.toThrow(RedirectSignal);
+    expect(mocks.confirmOperatorSession).toHaveBeenCalledTimes(1);
+    expect(mocks.redirectInTenant).toHaveBeenCalledWith("/no-access");
+  });
+
+  it("opens the page for a tenant administrator the database confirms as an operator", async () => {
+    mocks.getAuthContext.mockResolvedValue(tenantAdministrator);
+    mocks.confirmOperatorSession.mockResolvedValue(true);
+
+    await expect(EvePage()).resolves.toBeTruthy();
+    expect(mocks.redirectInTenant).not.toHaveBeenCalled();
   });
 });

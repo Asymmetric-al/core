@@ -233,6 +233,7 @@ describe("signed-in media GET route (/api/media/[assetId])", () => {
       assetId,
       variant: "w960",
       ifNoneMatch: null,
+      sessionClient: expect.anything(),
     });
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("image/webp");
@@ -1057,6 +1058,7 @@ describe("WP7 2a: /api/media/[assetId] serves a ministry image to whoever may re
       assetId,
       variant: null,
       ifNoneMatch: null,
+      sessionClient: expect.anything(),
     });
     expect(response.headers.get("cache-control")).toBe("private, no-cache");
     expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);

@@ -1209,6 +1209,11 @@ function searchPathProblem(schema, searchPath) {
   return searchPath.includes("$user") ? `${searchPath} names "$user"` : null;
 }
 
+function definerSearchPathProblem(searchPath) {
+  if (typeof searchPath !== "string") return "unset";
+  return searchPath === '""' ? null : searchPath;
+}
+
 /** Parses the exception list: { listed: Set<table>, failures }. */
 /**
  * Walks deparsed policy text and calls `visit(index, depth)` for every
@@ -1783,7 +1788,7 @@ export function evaluateTenantRlsCatalog(
         d.function,
         `a SECURITY DEFINER function in platform is owned by ${PLATFORM_OWNER}, not ${d.owner} (plan 7.2)`,
       );
-    const pathProblem = searchPathProblem(d.schema, d.search_path);
+    const pathProblem = definerSearchPathProblem(d.search_path);
     if (pathProblem === "unset")
       failFn(
         "DEFINER_SEARCH_PATH_UNSET",
@@ -1794,7 +1799,7 @@ export function evaluateTenantRlsCatalog(
       failFn(
         "DEFINER_SEARCH_PATH_UNSAFE",
         d.function,
-        `search_path ${pathProblem}: use SET search_path = '' (required in tenant_guard and platform)`,
+        `search_path ${pathProblem}: use SET search_path = ''`,
       );
     if (d.public_execute)
       failFn(

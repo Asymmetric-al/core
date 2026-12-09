@@ -164,6 +164,41 @@
       "follow_up": "#2265"
     },
     {
+      "file": "packages/api/src/auth/doorway-password.ts",
+      "kind": "service_role_key",
+      "count": 2,
+      "lines": [
+        397,
+        491
+      ],
+      "path_ref": "Auth doorway (AL-2671)",
+      "reason": "A caller of the Auth module's visitorForwardingFetch, which attaches the provider's secret key to the visitor's own GoTrue calls; counted as a service_role_key site under coordinator ruling D-2910 (AL-2910, audit 2 finding M-2, 9 December 2026). The fetch forwards the key only to the GoTrue paths on its allowlist (token, user, otp, verify, recover, factors), throws for /auth/v1/admin/* and refuses redirects; the doorway password flow uses it for the signing-key watch and for its sign-in client. Pinned by tests/unit/auth/auth-links.test.ts and tests/unit/scripts/service-role-client-gate.test.ts.",
+      "follow_up": "none: a new site needs a ruling"
+    },
+    {
+      "file": "packages/api/src/auth/password.ts",
+      "kind": "service_role_key",
+      "count": 2,
+      "lines": [
+        208,
+        279
+      ],
+      "path_ref": "Auth password (AL-2671)",
+      "reason": "A caller of the Auth module's visitorForwardingFetch, which attaches the provider's secret key to the visitor's own GoTrue calls; counted as a service_role_key site under coordinator ruling D-2910 (AL-2910, audit 2 finding M-2, 9 December 2026). The fetch forwards the key only to the GoTrue paths on its allowlist (token, user, otp, verify, recover, factors), throws for /auth/v1/admin/* and refuses redirects; the password reset and change flows use it for their per-request Auth clients. Pinned by tests/unit/auth/auth-links.test.ts and tests/unit/scripts/service-role-client-gate.test.ts.",
+      "follow_up": "none: a new site needs a ruling"
+    },
+    {
+      "file": "packages/api/src/auth/sign-in.ts",
+      "kind": "service_role_key",
+      "count": 1,
+      "lines": [
+        102
+      ],
+      "path_ref": "Auth sign-in (AL-2671)",
+      "reason": "A caller of the Auth module's visitorForwardingFetch, which attaches the provider's secret key to the visitor's own GoTrue calls; counted as a service_role_key site under coordinator ruling D-2910 (AL-2910, audit 2 finding M-2, 9 December 2026). The fetch forwards the key only to the GoTrue paths on its allowlist (token, user, otp, verify, recover, factors), throws for /auth/v1/admin/* and refuses redirects; the password sign-in uses it for its per-request Auth client. Pinned by tests/unit/auth/auth-links.test.ts and tests/unit/scripts/service-role-client-gate.test.ts.",
+      "follow_up": "none: a new site needs a ruling"
+    },
+    {
       "file": "packages/api/src/cms/publish/fulfil.ts",
       "kind": "admin_client",
       "count": 1,
@@ -272,6 +307,94 @@
       "path_ref": "X (excluded: health)",
       "reason": "Database health probe and the migration-head check: this one site serves /api/health/db and each app's /api/health/migrations, which reads public.platform_health() for the release job (plan 7.4, WP1, AL-2674). Neither reads tenant data; excluded from the guard by #2250 (cross-tenant by design). Frozen by Q4; follow-up #2265.",
       "follow_up": "#2265"
+    },
+    {
+      "file": "packages/api/src/identity/auth-mail-store.ts",
+      "kind": "admin_client",
+      "count": 1,
+      "lines": [
+        57
+      ],
+      "path_ref": "identity module",
+      "reason": "An identity-module file, counted file by file under coordinator ruling D-2910 (AL-2910, audit 2 finding M-2, 9 December 2026) instead of the directory exemption the gate gave packages/api/src/identity before: the auth mail store writes the e-mail send log and the dispatch request and mints member invitations through mint_member_invitation. A second site here, or a new file in the module that reaches the service-role client, fails the gate like any other file.",
+      "follow_up": "none: a new site needs a ruling"
+    },
+    {
+      "file": "packages/api/src/identity/domains.ts",
+      "kind": "admin_client",
+      "count": 1,
+      "lines": [
+        55
+      ],
+      "path_ref": "identity module",
+      "reason": "An identity-module file, counted file by file under coordinator ruling D-2910 (AL-2910, audit 2 finding M-2, 9 December 2026) instead of the directory exemption the gate gave packages/api/src/identity before: the domain worker calls issue_domain_check_start, record_domain_check and claim_verified_domain. A second site here, or a new file in the module that reaches the service-role client, fails the gate like any other file.",
+      "follow_up": "none: a new site needs a ruling"
+    },
+    {
+      "file": "packages/api/src/identity/operator-code-ledger.ts",
+      "kind": "admin_client",
+      "count": 1,
+      "lines": [
+        18
+      ],
+      "path_ref": "identity module",
+      "reason": "An identity-module file, counted file by file under coordinator ruling D-2910 (AL-2910, audit 2 finding M-2, 9 December 2026) instead of the directory exemption the gate gave packages/api/src/identity before: the operator one-time-code ledger reads and writes its rows in audit_logs. A second site here, or a new file in the module that reaches the service-role client, fails the gate like any other file.",
+      "follow_up": "none: a new site needs a ruling"
+    },
+    {
+      "file": "packages/api/src/identity/protected-links.ts",
+      "kind": "admin_client",
+      "count": 1,
+      "lines": [
+        40
+      ],
+      "path_ref": "identity module",
+      "reason": "An identity-module file, counted file by file under coordinator ruling D-2910 (AL-2910, audit 2 finding M-2, 9 December 2026) instead of the directory exemption the gate gave packages/api/src/identity before: the protected-link store calls its named service-role functions. A second site here, or a new file in the module that reaches the service-role client, fails the gate like any other file.",
+      "follow_up": "none: a new site needs a ruling"
+    },
+    {
+      "file": "packages/api/src/identity/record-staff-proof.ts",
+      "kind": "admin_client",
+      "count": 1,
+      "lines": [
+        8
+      ],
+      "path_ref": "identity module",
+      "reason": "An identity-module file, counted file by file under coordinator ruling D-2910 (AL-2910, audit 2 finding M-2, 9 December 2026) instead of the directory exemption the gate gave packages/api/src/identity before: the staff proof calls record_staff_proof. A second site here, or a new file in the module that reaches the service-role client, fails the gate like any other file.",
+      "follow_up": "none: a new site needs a ruling"
+    },
+    {
+      "file": "packages/api/src/identity/sign-in-limits.ts",
+      "kind": "admin_client",
+      "count": 1,
+      "lines": [
+        23
+      ],
+      "path_ref": "identity module",
+      "reason": "An identity-module file, counted file by file under coordinator ruling D-2910 (AL-2910, audit 2 finding M-2, 9 December 2026) instead of the directory exemption the gate gave packages/api/src/identity before: the sign-in limit ledger calls its named service-role functions. A second site here, or a new file in the module that reaches the service-role client, fails the gate like any other file.",
+      "follow_up": "none: a new site needs a ruling"
+    },
+    {
+      "file": "packages/api/src/identity/tenant-guard.ts",
+      "kind": "admin_client",
+      "count": 1,
+      "lines": [
+        67
+      ],
+      "path_ref": "identity module",
+      "reason": "An identity-module file, counted file by file under coordinator ruling D-2910 (AL-2910, audit 2 finding M-2, 9 December 2026) instead of the directory exemption the gate gave packages/api/src/identity before: withTenant resolves its service-role client here when the caller passes none. A second site here, or a new file in the module that reaches the service-role client, fails the gate like any other file.",
+      "follow_up": "none: a new site needs a ruling"
+    },
+    {
+      "file": "packages/api/src/operator/mfa.ts",
+      "kind": "service_role_key",
+      "count": 1,
+      "lines": [
+        85
+      ],
+      "path_ref": "Operator MFA (ADR-0241)",
+      "reason": "A caller of the Auth module's visitorForwardingFetch, which attaches the provider's secret key to the visitor's own GoTrue calls; counted as a service_role_key site under coordinator ruling D-2910 (AL-2910, audit 2 finding M-2, 9 December 2026). The fetch forwards the key only to the GoTrue paths on its allowlist (token, user, otp, verify, recover, factors), throws for /auth/v1/admin/* and refuses redirects; the operator second-factor challenge and verification use it for their per-request Auth client. Pinned by tests/unit/auth/auth-links.test.ts and tests/unit/scripts/service-role-client-gate.test.ts.",
+      "follow_up": "none: a new site needs a ruling"
     },
     {
       "file": "packages/api/src/pdf-templates/store.ts",

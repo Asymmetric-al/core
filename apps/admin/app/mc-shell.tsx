@@ -78,8 +78,6 @@ import { cn } from "@asym/ui/lib/utils";
 import { ChevronRight, Info, Shield, UserRound, Users } from "lucide-react";
 import { useState } from "react";
 
-import { EveGlobalPanel } from "./eve/global-panel";
-
 import type { MCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import type { ReactNode } from "react";
 
@@ -435,7 +433,6 @@ function AppHeader() {
             capabilities={capabilities}
             onNavigate={(href) => requestAction(() => router.push(href))}
           />
-          <EveGlobalPanel placement="header" />
           <ProfileDropdown
             trigger={
               <Button
@@ -520,11 +517,7 @@ export function MCShell({
   return (
     <MCProvider initialState={initialState}>
       {isPayloadAdmin ? (
-        <>
-          {children}
-          {/* Web Studio has no app header, so Eve floats there. */}
-          <EveGlobalPanel placement="floating" />
-        </>
+        children
       ) : (
         <ShellNavigationProvider>
           <ApplicationShell>{children}</ApplicationShell>

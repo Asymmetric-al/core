@@ -12,7 +12,6 @@ import {
   ItemTitle,
 } from "@asym/ui/components/shadcn/item";
 import {
-  Bot,
   ChevronRight,
   CreditCard,
   Landmark,
@@ -63,14 +62,6 @@ const SECTIONS: Array<{ title: string; items: AdminDestination[] }> = [
           "Connect Stripe accounts per legal entity and inspect binding status.",
         href: "/settings/payments",
         icon: CreditCard,
-        roles: ["admin"],
-      },
-      {
-        title: "Eve",
-        description: "The assistant's release gate and emergency switches.",
-        href: "/settings/eve",
-        icon: Bot,
-        // The Eve page admits admins only (eve/workspace-access.ts).
         roles: ["admin"],
       },
     ],

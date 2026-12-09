@@ -23,5 +23,5 @@ export const GET = withOperation(
       );
     }
   },
-  { tenantAdministrator: true },
+  { tenantAdministrator: true, platformOperator: true },
 );

@@ -366,6 +366,58 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
     expect(calls).toHaveLength(4);
     expect(links.visitorForwardingFetch(null)).toBeUndefined();
   });
+
+  it("AL-2910 (audit M-2): keeps the secret key to the GoTrue allowlist, refuses administration in any case and follows no redirect", async () => {
+    const calls = stubProvider(() => json(200, {}));
+    const forward = links.visitorForwardingFetch(VISITOR)!;
+
+    for (const path of ["admin", "admin/users", "ADMIN/users", "Admin/"]) {
+      await expect(
+        forward(`${URL_BASE}/auth/v1/${path}`, {
+          method: "POST",
+          headers: { apikey: PUBLIC_KEY },
+          body: "{}",
+        }),
+      ).rejects.toThrow("Visitor forwarding refuses provider administration.");
+    }
+    expect(calls).toHaveLength(0);
+
+    for (const path of ["logout", "settings", "invite", "sso", "token/x"]) {
+      await forward(`${URL_BASE}/auth/v1/${path}`, {
+        method: "POST",
+        headers: { apikey: PUBLIC_KEY },
+        body: "{}",
+      });
+    }
+    expect(calls).toHaveLength(5);
+    for (const call of calls) {
+      expect(call.headers.get("apikey")).toBe(PUBLIC_KEY);
+      expect(call.headers.has("sb-forwarded-for")).toBe(false);
+      expect(call.headers.get("authorization")).not.toBe(`Bearer ${SECRET}`);
+    }
+
+    for (const path of [
+      "otp",
+      "verify",
+      "recover",
+      "factors",
+      "factors/factor-1/challenge",
+    ]) {
+      await forward(`${URL_BASE}/auth/v1/${path}`, {
+        method: "POST",
+        headers: { apikey: PUBLIC_KEY },
+        body: "{}",
+      });
+    }
+    expect(calls).toHaveLength(10);
+    for (const call of calls.slice(5)) {
+      expect(call.headers.get("apikey")).toBe(SECRET);
+      expect(call.headers.get("sb-forwarded-for")).toBe(VISITOR);
+    }
+    expect(
+      vi.mocked(globalThis.fetch).mock.calls.map(([, init]) => init?.redirect),
+    ).toEqual([...Array(5).fill(undefined), ...Array(5).fill("error")]);
+  });
 });
 
 const addressBody = z

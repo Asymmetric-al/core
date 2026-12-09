@@ -412,14 +412,6 @@ export const navigation: NavItem[] = [
         requiredCapability: "contributions.manage_settings",
         keywords: ["organization funds", "fund shortcuts", "restricted funds"],
       },
-      // The Eve page admits admins only (eve/workspace-access.ts).
-      {
-        id: "admin-eve",
-        title: "Eve",
-        href: "/settings/eve",
-        roles: ["admin"],
-        keywords: ["assistant", "ai"],
-      },
       {
         id: "admin-sites",
         title: "Sites",

@@ -10,6 +10,7 @@ import {
   POST_REVEAL,
 } from "../../../../../packages/api/src/admin/workers/commands";
 import { inviteEnvelopeSchema } from "../../../../../packages/api/src/admin/workers/envelopes";
+import { UNSUPPORTED_MUTATION_TYPE } from "../../../../../packages/auth/request-headers";
 import {
   GET,
   GET_LEGAL_ENTITIES,
@@ -517,10 +518,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         params(),
       );
       expect(text.status).toBe(415);
-      expect(await read(text)).toEqual({
-        error: "Check the form and try again.",
-        code: "INVALID_INPUT",
-      });
+      expect(await read(text)).toEqual({ error: UNSUPPORTED_MUTATION_TYPE });
       const long = await handler(
         post(`/api/admin/workers/${WORKER}/x`, {
           ...body,
