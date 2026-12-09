@@ -264,12 +264,8 @@ describe("round13 local dashboard HTTP fixture", () => {
       {
         id: "20000000-0000-4000-8000-000000000001",
         donation_id: CORRECTED_GIFT_ID,
-        adjustment_type: "amount_correction",
         status: "applied",
         effective_values: { amountCents: 8000 },
-        reason: "Synthetic QA amount correction, not a provider operation.",
-        actor_profile_id: "30000000-0000-4000-8000-000000000001",
-        source_surface: "qa_fixture",
         created_at: "2026-11-01T00:00:00.000Z",
       },
     ]);
@@ -537,50 +533,6 @@ describe("round13 local dashboard HTTP fixture", () => {
     const stats = await getDashboardStats(client as never, FIXTURE_TENANT_ID);
     expect(getAdminClientMock).not.toHaveBeenCalled();
 
-    const rejectedExtra = await fixtureRequest(
-      fixture,
-      "/rest/v1/contribution_adjustments?" +
-        new URLSearchParams({
-          select: `${CORRECTION_SELECT},reason`,
-          tenant_id: `eq.${FIXTURE_TENANT_ID}`,
-          status: "eq.applied",
-          donation_id: `in.(${CORRECTED_GIFT_ID})`,
-          order: "created_at.asc,id.asc",
-          offset: "0",
-          limit: "1000",
-        }),
-    );
-    expect(rejectedExtra.status).toBe(400);
-
-    const rejectedWildcard = await fixtureRequest(
-      fixture,
-      "/rest/v1/contribution_adjustments?" +
-        new URLSearchParams({
-          select: "*",
-          tenant_id: `eq.${FIXTURE_TENANT_ID}`,
-          status: "eq.applied",
-          donation_id: `in.(${CORRECTED_GIFT_ID})`,
-          order: "created_at.asc,id.asc",
-          offset: "0",
-          limit: "1000",
-        }),
-    );
-    expect(rejectedWildcard.status).toBe(400);
-
-    const rejectedTenantArg = await fixtureRequest(
-      fixture,
-      "/rest/v1/rpc/posted_gift_effective_lines_for_staff?offset=0&limit=1000",
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          p_tenant_id: FIXTURE_TENANT_ID,
-          p_date_from: "2025-11-01",
-        }),
-      },
-    );
-    expect(rejectedTenantArg.status).toBe(400);
-
     expect(stats).toMatchObject({
       crmRecordCount: 48,
       totalMissionaries: 12,
@@ -628,5 +580,45 @@ describe("round13 local dashboard HTTP fixture", () => {
         (request) => request.tenantId === FIXTURE_TENANT_ID,
       ),
     ).toBe(true);
+  });
+
+  it("rejects extra, missing, or wildcard adjustment columns and tenant args on the staff posted-lines RPC", async () => {
+    const fixture = await startDashboardHttpFixture({ asOf: AS_OF });
+    running.push(fixture);
+
+    for (const select of [
+      `${CORRECTION_SELECT},reason`,
+      "id,donation_id,status,effective_values",
+      "*",
+    ]) {
+      const response = await fixtureRequest(
+        fixture,
+        "/rest/v1/contribution_adjustments?" +
+          new URLSearchParams({
+            select,
+            tenant_id: `eq.${FIXTURE_TENANT_ID}`,
+            status: "eq.applied",
+            donation_id: `in.(${CORRECTED_GIFT_ID})`,
+            order: "created_at.asc,id.asc",
+            offset: "0",
+            limit: "1000",
+          }),
+      );
+      expect(response.status, select).toBe(400);
+    }
+
+    const rejectedTenantArg = await fixtureRequest(
+      fixture,
+      "/rest/v1/rpc/posted_gift_effective_lines_for_staff?offset=0&limit=1000",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          p_tenant_id: FIXTURE_TENANT_ID,
+          p_date_from: "2025-11-01",
+        }),
+      },
+    );
+    expect(rejectedTenantArg.status).toBe(400);
   });
 });

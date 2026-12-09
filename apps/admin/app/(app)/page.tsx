@@ -1,6 +1,11 @@
 import { getAuthContext } from "@asym/auth/context";
+import { getProtectedAppRedirectPath } from "@asym/auth/redirects";
+import { redirectInTenant } from "@asym/auth/tenant-server";
 
-import { loadDashboardStats } from "./dashboard-stats-loader";
+import {
+  DashboardAuthorizationError,
+  loadDashboardStats,
+} from "./dashboard-stats-loader";
 
 import type { Metadata } from "next";
 
@@ -9,12 +14,19 @@ import { MissionControlHome } from "@/features/mission-control/components/tiles/
 export const metadata: Metadata = { title: "Home" };
 
 export default async function MissionControlDashboard() {
-  const auth = await getAuthContext();
+  const auth = await getAuthContext(undefined, { roleClass: "staff" });
 
-  if (!auth.isAuthenticated || !auth.tenantId) {
-    return <MissionControlHome />;
+  try {
+    const stats = await loadDashboardStats(auth);
+    return <MissionControlHome stats={stats} />;
+  } catch (error) {
+    if (error instanceof DashboardAuthorizationError) {
+      const refused = getProtectedAppRedirectPath(
+        auth,
+        `/login?next=${encodeURIComponent("/")}`,
+      );
+      return redirectInTenant(refused ?? "/no-access");
+    }
+    throw error;
   }
-
-  const stats = await loadDashboardStats(auth.tenantId);
-  return <MissionControlHome stats={stats} />;
 }

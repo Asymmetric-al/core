@@ -746,7 +746,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         },
         {
           posted_gift_effective_lines_for_staff: (args) =>
-            filterPostedLines(POSTED_LINES_STAFF, args),
+            filterPostedLines(POSTED_LINES_TENANT, args),
         },
       );
       getAdminClientMock.mockImplementation(() => {

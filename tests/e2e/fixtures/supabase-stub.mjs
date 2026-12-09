@@ -376,6 +376,39 @@ const server = http.createServer((req, res) => {
     if (url.pathname === "/rest/v1/rpc/current_user_assignments" && person) {
       return send(res, 200, assignmentRows(person));
     }
+    if (url.pathname === "/rest/v1/rpc/current_tenant_shell") {
+      if (!person) {
+        return send(res, 403, {
+          code: "42501",
+          message: "permission denied for function current_tenant_shell",
+        });
+      }
+      const headerTenant = String(req.headers["x-asym-tenant"] ?? "").trim();
+      const headerAssignment = String(
+        req.headers["x-asym-assignment"] ?? "",
+      ).trim();
+      if (!headerTenant) return send(res, 200, []);
+      const matches = person.memberships.filter(
+        (m) =>
+          m.tenantId === headerTenant &&
+          (!headerAssignment || m.id === headerAssignment),
+      );
+      if (matches.length !== 1) return send(res, 200, []);
+      const selected = matches[0];
+      if (selected.role !== "staff") return send(res, 200, []);
+      const sessionState = staffSessionState(
+        person,
+        bearerClaimsOf(req)?.session_id,
+        headerTenant,
+        false,
+      );
+      if (sessionState.state !== "active") return send(res, 200, []);
+      const name = tenantNames[headerTenant];
+      if (!name) return send(res, 200, []);
+      return send(res, 200, [
+        { id: headerTenant, name, slug: slugOf(name) },
+      ]);
+    }
     if (url.pathname === "/rest/v1/rpc/current_user_organizations" && person) {
       // As the function does: a name only for a tenant the caller holds a row in.
       const tenantIds = [
