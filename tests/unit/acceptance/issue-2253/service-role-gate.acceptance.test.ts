@@ -373,7 +373,23 @@ const scannedTree = () =>
         !/^tests\/|(^|\/)(__tests__|e2e|node_modules|\.next|dist)\//.test(f),
     )
     .filter((f) => f !== GATE && f !== "packages/database/supabase/admin.ts");
+const SOURCE_SPECS = ["apps", "packages", "scripts", "tooling"].flatMap((dir) =>
+  ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"].map(
+    (ext) => `${dir}/*.${ext}`,
+  ),
+);
+const listedBy = (pattern: RegExp, scanned: string[]) => {
+  const r = spawnSync(
+    "git",
+    ["grep", "-l", "-z", "-P", "-e", pattern.source, "--", ...SOURCE_SPECS],
+    { encoding: "utf8" },
+  );
+  expect(r.status, `git grep: ${r.stderr}`).toBe(0);
+  const keep = new Set(scanned);
+  return r.stdout.split("\0").filter((f) => keep.has(f));
+};
 const FORWARD_RE = /(?<![A-Za-z0-9_$.])visitorForwardingFetch\s*\(/g;
+const FORWARD_NAME = /(?<![A-Za-z0-9_$.])visitorForwardingFetch/;
 const listedOf = (kind: string) =>
   Object.fromEntries(
     (doc()?.entries ?? [])
@@ -416,7 +432,7 @@ describe("#2253 service-role gate on the real tree (9, 11)", () => {
     const files = scannedTree();
     expect(files.length).toBeGreaterThan(1000);
     const counted = Object.fromEntries(
-      files
+      listedBy(KEY_RE, files)
         .map((f) => [f, readFileSync(f, "utf8").match(KEY_RE)?.length ?? 0])
         .filter(([, n]) => n),
     );
@@ -429,7 +445,7 @@ describe("#2253 service-role gate on the real tree (9, 11)", () => {
     );
     expect(files.length).toBeGreaterThan(1000);
     const counted = Object.fromEntries(
-      files
+      listedBy(FORWARD_NAME, files)
         .map((f) => [f, readFileSync(f, "utf8").match(FORWARD_RE)?.length ?? 0])
         .filter(([, n]) => n),
     );
