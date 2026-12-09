@@ -95,8 +95,15 @@ describe.skipIf(!ADMIN_URL)(
           values (${q("leA")}, ${q("TA")}, 'acc2676 A', 'US', 'usd', 'acc2676 A');
         insert into public.funds (id, tenant_id, legal_entity_id, name)
           values (${q("fundA")}, ${q("TA")}, ${q("leA")}, 'General');
-        insert into public.missionaries (id, tenant_id, profile_id)
-          select ${q("misA")}, ${q("TA")}, p.id from public.profiles p where p.user_id = ${q("UMIS")};
+        with party as (
+          insert into public.parties (id, tenant_id, display_name)
+          values (${q("misA")}, ${q("TA")}, 'Missionary Alpha')
+          returning id
+        )
+        insert into public.missionaries (id, tenant_id, profile_id, legal_entity_id, party_id)
+          select ${q("misA")}, ${q("TA")}, p.id, ${q("leA")}, party.id
+            from public.profiles p, party
+           where p.user_id = ${q("UMIS")};
         insert into public.account_links (tenant_id, user_id, party_id, linked_via)
           select m.tenant_id, ${q("UMIS")}, m.party_id, 'profile_backfill'
             from public.missionaries m where m.id = ${q("misA")};

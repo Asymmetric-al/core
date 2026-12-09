@@ -324,6 +324,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/operator/mfa/enrol`                                      | Node.js (no `runtime` segment export) | Platform operator TOTP enrolment; the key is answered uncached          |
 | admin      | `/api/operator/mfa/remove`                                     | Node.js (no `runtime` segment export) | Removes a platform operator's factor on the server                      |
 | admin      | `/api/operator/mfa/verify`                                     | Node.js (no `runtime` segment export) | Operator code check, one provider call under Core's limit               |
+| admin      | `/api/operator/tenants/[tenantId]/status`                      | Node.js (no `runtime` segment export) | AAL2 operator tenant lifecycle status transition (`OPERATIONS_NAMES`)   |
 | admin      | `/api/pdf-templates`                                           | Node.js (no `runtime` segment export) | PDF Studio template store                                               |
 | admin      | `/api/pdf-templates/[templateId]`                              | Node.js (no `runtime` segment export) | PDF Studio template store                                               |
 | admin      | `/api/pdf-templates/native/migration-report`                   | Node.js (no `runtime` segment export) | Native PDF Studio migration report                                      |
