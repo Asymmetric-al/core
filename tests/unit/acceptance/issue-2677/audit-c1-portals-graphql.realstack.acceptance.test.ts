@@ -616,19 +616,24 @@ describe.skipIf(!ADMIN_URL)(
       ];
       for (const c of cases) {
         await db.query("SAVEPOINT sp_audit_c1_publishable");
-        await db.query(
-          "UPDATE public.parties SET do_not_publish = $2, security_level = $3 WHERE id = $1",
-          [ids.partyMissOtherA, c.doNotPublish, c.level],
-        );
-        await db.query("SET LOCAL ROLE service_role");
-        const res = await db.query<{ publishable: boolean }>(
-          "SELECT public.worker_is_publishable(m) AS publishable FROM public.missionaries m WHERE m.id = $1",
-          [ids.workerOtherA],
-        );
-        await db.query("RESET ROLE");
-        await db.query("ROLLBACK TO SAVEPOINT sp_audit_c1_publishable");
-        await db.query("RELEASE SAVEPOINT sp_audit_c1_publishable");
-        expect(res.rows[0]?.publishable, JSON.stringify(c)).toBe(c.expected);
+        let publishable: boolean | undefined;
+        try {
+          // A restricted or high-risk worker must carry a public alias.
+          await db.query(
+            "UPDATE public.parties SET do_not_publish = $2, security_level = $3, public_alias = 'AuditC1 Field Alias' WHERE id = $1",
+            [ids.partyMissOtherA, c.doNotPublish, c.level],
+          );
+          await db.query("SET LOCAL ROLE service_role");
+          const res = await db.query<{ publishable: boolean }>(
+            "SELECT public.worker_is_publishable(m) AS publishable FROM public.missionaries m WHERE m.id = $1",
+            [ids.workerOtherA],
+          );
+          publishable = res.rows[0]?.publishable;
+        } finally {
+          await db.query("ROLLBACK TO SAVEPOINT sp_audit_c1_publishable");
+          await db.query("RELEASE SAVEPOINT sp_audit_c1_publishable");
+        }
+        expect(publishable, JSON.stringify(c)).toBe(c.expected);
       }
 
       const signedIn = await asCaller(
