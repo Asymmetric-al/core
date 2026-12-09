@@ -432,11 +432,11 @@ What each leftover row means, and the two honest ways out:
   either belongs to that donor and was never linked (an unconfirmed email at
   the catch-up, or a login that also named another Party), or the column is
   stale (the person later claimed or was linked to another Party). A staff
-  decision links the login to the donor's Party (`linked_via =
-  'profile_backfill'`), which is possible only when the login holds no other
-  link in that organization and no other login links that Party; otherwise,
-  or when the login must not reach the record, the legacy column is cleared on
-  purpose.
+  decision links the login to the donor's Party
+  (`linked_via = 'profile_backfill'`), which is possible only when the login
+  holds no other link in that organization and no other login links that
+  Party; otherwise, or when the login must not reach the record, the legacy
+  column is cleared on purpose.
 - **A worker row whose `profile_id` login has no link to its Party.** The same
   two choices: link the login to the worker's Party, or clear the column so
   the worker has no login until it accepts an invitation.
