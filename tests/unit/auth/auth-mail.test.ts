@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ settings: vi.fn() }));
 
-vi.mock("../../../packages/api/src/email/settings-store", () => ({
-  readTenantEmailSettings: h.settings,
+vi.mock("../../../packages/api/src/email/sender-secrets", () => ({
+  readSystemTenantSender: h.settings,
 }));
 vi.mock("../../../packages/api/src/email/crypto", () => ({
   decryptResendApiKey: (value: string) => `plain:${value}`,

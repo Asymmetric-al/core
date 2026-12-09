@@ -35,7 +35,6 @@ export const REVIEW_LATER = [
   ),
   "TENANT_CONDITION_MISSING|posts|tanstack browser read",
   "TENANT_CONDITION_MISSING|locations|tanstack browser read",
-  "STALE_HAS_POLICY|locations|",
 ].sort();
 
 export function reviewKey(failure: GateFailure) {

@@ -127,6 +127,15 @@ function staffContext(isTenantAdmin: boolean): AuthContext {
     email: "staff@example.test",
     tenantId: TENANT,
     role: isTenantAdmin ? "admin" : "staff",
+    assignment: {
+      assignmentId: "00000000-0000-4000-8000-0000000000d1",
+      userId: "00000000-0000-4000-8000-0000000000b1",
+      tenantId: TENANT,
+      membershipRole: "staff",
+      staffRole: "development",
+      isTenantAdmin,
+      revision: "2026-11-19T00:00:00Z",
+    },
     memberships: [
       {
         tenantId: TENANT,
@@ -141,13 +150,18 @@ function staffContext(isTenantAdmin: boolean): AuthContext {
   };
 }
 
+const SESSION = { headers: { cookie: "__Host-sb-127-auth-token=session" } };
+
 const HANDLERS = [
   {
     name: "email templates",
     reached: () => h.listEmailTemplates,
     call: () =>
       emailTemplatesGET(
-        new NextRequest("https://admin.example.test/api/email/templates"),
+        new NextRequest(
+          "https://admin.example.test/api/email/templates",
+          SESSION,
+        ),
       ),
   },
   {
@@ -155,7 +169,10 @@ const HANDLERS = [
     reached: () => h.listPdfTemplates,
     call: () =>
       pdfTemplatesGET(
-        new NextRequest("https://admin.example.test/api/pdf-templates"),
+        new NextRequest(
+          "https://admin.example.test/api/pdf-templates",
+          SESSION,
+        ),
       ),
   },
   {
@@ -165,6 +182,7 @@ const HANDLERS = [
       automationsGET(
         new NextRequest(
           "https://admin.example.test/api/admin/mission-control-automations",
+          SESSION,
         ),
       ),
   },
@@ -184,7 +202,7 @@ beforeEach(() => {
 
 describe("AL-2675 WP2 acceptance: administrator handlers read the flag", () => {
   it.each(HANDLERS)(
-    "$name refuses a staff member without the flag before its data layer",
+    "$name refuses a staff member without the flag before its data layer (D-18: AL-2677 WP4b Wave 3: these handlers now run on the caller's session, so the fixture carries the selected assignment and the session cookie)",
     async ({ call, reached }) => {
       h.auth.mockResolvedValue(staffContext(false));
       const response = await call();
@@ -194,7 +212,7 @@ describe("AL-2675 WP2 acceptance: administrator handlers read the flag", () => {
   );
 
   it.each(HANDLERS)(
-    "$name admits the same staff row with the flag",
+    "$name admits the same staff row with the flag (D-18: AL-2677 WP4b Wave 3: these handlers now run on the caller's session, so the fixture carries the selected assignment and the session cookie)",
     async ({ call, reached }) => {
       h.auth.mockResolvedValue(staffContext(true));
       const response = await call();

@@ -1,11 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { logSystemAuditEventMock } = vi.hoisted(() => ({
-  logSystemAuditEventMock: vi.fn().mockResolvedValue(undefined),
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  logSystemAuditEvent: logSystemAuditEventMock,
+const { suppressionAuditMock } = vi.hoisted(() => ({
+  suppressionAuditMock: vi.fn(),
 }));
 
 import { sendContributionCorrectionNotification } from "../../../../../packages/api/src/admin/contribution-operations/notifications/send";
@@ -32,11 +28,18 @@ function mailGateway(consent: Record<string, unknown> = allowedConsent) {
     evaluateConsent,
     mail: {
       client: {
-        rpc: async (name: string, args: Record<string, unknown>) =>
-          (await mailRpc(world, name, args)) ?? {
-            data: null,
-            error: { code: "42883", message: `no ${name}` },
-          },
+        rpc: async (name: string, args: Record<string, unknown>) => {
+          if (name === "record_mail_suppression_audit") {
+            suppressionAuditMock(args);
+            return { data: "audit-1", error: null };
+          }
+          return (
+            (await mailRpc(world, name, args)) ?? {
+              data: null,
+              error: { code: "42883", message: `no ${name}` },
+            }
+          );
+        },
       },
       evaluateConsent,
     },
@@ -543,12 +546,11 @@ describe("sendContributionCorrectionNotification", () => {
       purpose: "correction_notice",
       recipient_id: "donor_1",
     });
-    expect(logSystemAuditEventMock).toHaveBeenCalledTimes(1);
-    expect(logSystemAuditEventMock).toHaveBeenCalledWith(
+    expect(suppressionAuditMock).toHaveBeenCalledTimes(1);
+    expect(suppressionAuditMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        action: "email_send_suppressed",
-        resourceType: "email_send",
-        details: expect.objectContaining({
+        p_email_send_log_id: "mail-1",
+        p_details: expect.objectContaining({
           source: "correction_notice",
           reason: "do_not_contact",
           recipientKind: "donor",
@@ -556,9 +558,7 @@ describe("sendContributionCorrectionNotification", () => {
         }),
       }),
     );
-    expect(JSON.stringify(logSystemAuditEventMock.mock.calls)).not.toContain(
-      "@",
-    );
+    expect(JSON.stringify(suppressionAuditMock.mock.calls)).not.toContain("@");
     expect(logNotificationEvent).toHaveBeenCalledWith(
       expect.objectContaining({
         decision: "suppressed",
@@ -599,7 +599,7 @@ describe("sendContributionCorrectionNotification", () => {
     });
     expect(result.decision).toBe("sent");
     expect(sendEmail).toHaveBeenCalled();
-    expect(logSystemAuditEventMock).not.toHaveBeenCalled();
+    expect(suppressionAuditMock).not.toHaveBeenCalled();
   });
 
   it("honors tenant policy overrides when deciding suppression requirements", async () => {

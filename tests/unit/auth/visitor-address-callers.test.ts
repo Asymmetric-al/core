@@ -36,6 +36,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
   }),
   createAdminClient: () => ({
     from: () => ({ insert: mocks.insert }),
+    rpc: mocks.rpc,
   }),
 }));
 
@@ -120,7 +121,7 @@ afterEach(() => {
 });
 
 describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 part 3e)", () => {
-  it("comment DELETE ignores spoofed x-forwarded-for behind the front and rejects unvalidated raw lists", async () => {
+  it("comment DELETE ignores spoofed x-forwarded-for behind the front and rejects unvalidated raw lists (D-18: AL-2677 WP4b Wave 3: the delete runs as the caller's delete_admin_post_comment_thread command)", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
     const req = new Request(
@@ -128,6 +129,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
       {
         method: "DELETE",
         headers: {
+          authorization: "Bearer fixture",
           "x-forwarded-for": "198.51.100.99, 10.0.0.1",
           "x-asym-front-visitor": "198.51.100.7",
         },
@@ -138,7 +140,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
     });
     expect(res.status).toBe(200);
     expect(mocks.rpc).toHaveBeenCalledWith(
-      "atomic_delete_comment_thread",
+      "delete_admin_post_comment_thread",
       expect.objectContaining({ p_ip_address: "198.51.100.7" }),
     );
 
@@ -149,14 +151,17 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
       "https://admin.example.test/api/admin/comments/c1",
       {
         method: "DELETE",
-        headers: { "x-forwarded-for": "spoofed-value, 198.51.100.7" },
+        headers: {
+          authorization: "Bearer fixture",
+          "x-forwarded-for": "spoofed-value, 198.51.100.7",
+        },
       },
     );
     await deleteComment(rawReq as never, {
       params: Promise.resolve({ commentId: "c1" }),
     });
     expect(mocks.rpc).toHaveBeenCalledWith(
-      "atomic_delete_comment_thread",
+      "delete_admin_post_comment_thread",
       expect.objectContaining({ p_ip_address: null }),
     );
   });
@@ -208,7 +213,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
     );
   });
 
-  it("audit logger ignores spoofed x-forwarded-for and x-real-ip behind the front and never reads x-real-ip", async () => {
+  it("audit logger ignores spoofed x-forwarded-for and x-real-ip behind the front and never reads x-real-ip (D-18: AL-2677 WP4b Wave 3 ruling 2: the logger records exports through record_export_audit)", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
     const req = new Request("https://admin.example.test/api/admin/action", {
@@ -219,12 +224,16 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
         "x-asym-front-visitor": "198.51.100.42",
       },
     });
-    await createAuditLogger(STAFF_AUTH, req).logRequired("create", "donation");
-    expect(mocks.insert).toHaveBeenCalledWith(
-      expect.objectContaining({ ip_address: "198.51.100.42" }),
+    await createAuditLogger(STAFF_AUTH, req).logExport(
+      "crm_export_created",
+      "crm_report",
+    );
+    expect(mocks.rpc).toHaveBeenCalledWith(
+      "record_export_audit",
+      expect.objectContaining({ p_ip_address: "198.51.100.42" }),
     );
 
-    mocks.insert.mockClear();
+    mocks.rpc.mockClear();
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
     vi.stubEnv("CORE_APP_BASE_PATH", "");
     const realIpOnly = new Request(
@@ -234,12 +243,13 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
         headers: { "x-real-ip": "203.0.113.88" },
       },
     );
-    await createAuditLogger(STAFF_AUTH, realIpOnly).logRequired(
-      "create",
-      "donation",
+    await createAuditLogger(STAFF_AUTH, realIpOnly).logExport(
+      "crm_export_created",
+      "crm_report",
     );
-    expect(mocks.insert).toHaveBeenCalledWith(
-      expect.objectContaining({ ip_address: null }),
+    expect(mocks.rpc).toHaveBeenCalledWith(
+      "record_export_audit",
+      expect.objectContaining({ p_ip_address: null }),
     );
   });
 

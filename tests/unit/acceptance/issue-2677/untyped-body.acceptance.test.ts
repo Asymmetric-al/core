@@ -7,7 +7,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * The shared JSON reader is the second line: it decides by the bytes it
  * reads, and a non-empty body whose media type is not JSON gets 415.
  */
-const h = vi.hoisted(() => ({ update: vi.fn(), admin: vi.fn() }));
+const h = vi.hoisted(() => ({
+  update: vi.fn(),
+  admin: vi.fn(),
+  session: { rpc: vi.fn() },
+}));
 vi.mock("@asym/database/supabase/admin", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   getAdminClient: h.admin,
@@ -18,10 +22,31 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
     isAuthenticated: true,
     tenantId: "tenant-1",
     userId: "user-1",
+    role: "admin",
+    assignment: {
+      assignmentId: "assignment-1",
+      userId: "user-1",
+      tenantId: "tenant-1",
+      membershipRole: "staff",
+      staffRole: "development",
+      isTenantAdmin: true,
+      revision: "2026-11-19T00:00:00Z",
+    },
   }),
   requireTenantAdministrator: () => undefined,
   requireCapability: () => undefined,
+  requestScopeOf: () => ({
+    tenantId: "tenant-1",
+    assignmentId: "assignment-1",
+  }),
 }));
+vi.mock(
+  "../../../../packages/api/src/shared/request-session-client",
+  async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    createRequestSessionClient: async () => h.session,
+  }),
+);
 
 import { PATCH as commentPATCH } from "../../../../packages/api/src/admin/comments/comment";
 import { POST as emailAssetPOST } from "../../../../packages/api/src/email/assets";
@@ -38,7 +63,10 @@ const write = (method: string, body?: string, type?: string) =>
   new Request(url, {
     method,
     body: body === undefined ? undefined : new TextEncoder().encode(body),
-    headers: type ? { "content-type": type } : {},
+    headers: {
+      authorization: "Bearer fixture",
+      ...(type ? { "content-type": type } : {}),
+    },
   });
 
 beforeEach(() => vi.clearAllMocks());
@@ -120,45 +148,34 @@ describe("readers of multipart bodies need the type themselves", () => {
 
 describe("a handler that reads through the shared reader", () => {
   beforeEach(() => {
-    const comments = {
-      select: () => comments,
-      eq: () => comments,
-      single: async () => ({
-        data: { id: "c-1", post: { tenant_id: "tenant-1" } },
-        error: null,
-      }),
-      update: (values: unknown) => {
-        h.update(values);
-        return {
-          eq: () => ({
-            select: () => ({
-              single: async () => ({ data: { id: "c-1" }, error: null }),
-            }),
-          }),
-        };
+    h.session.rpc.mockImplementation(
+      async (_name: string, args: Record<string, unknown>) => {
+        h.update(args);
+        return { data: { id: "c-1", user_id: null }, error: null };
       },
-    };
-    h.admin.mockReturnValue({ client: { from: () => comments }, error: null });
+    );
   });
   const edit = (request: Request) =>
     commentPATCH(request as never, {
       params: Promise.resolve({ commentId: "c-1" }),
     });
 
-  it("answers an untyped JSON body with 415 and changes nothing", async () => {
+  it("answers an untyped JSON body with 415 and changes nothing (D-18: AL-2677 WP4b Wave 3: the refusal now carries withOperation's request id)", async () => {
     const response = await edit(write("PATCH", json));
     expect(response.status).toBe(415);
     expect(await response.json()).toEqual({
       error: "Unsupported mutation content type.",
+      requestId: expect.any(String),
     });
     expect(h.update).not.toHaveBeenCalled();
   });
 
-  it("still applies a typed JSON body", async () => {
+  it("still applies a typed JSON body (D-18: AL-2677 WP4b Wave 3: the edit is the update_admin_post_comment command)", async () => {
     const response = await edit(write("PATCH", json, "application/json"));
     expect(response.status).toBe(200);
-    expect(h.update).toHaveBeenCalledWith(
-      expect.objectContaining({ content: "Edited" }),
+    expect(h.session.rpc).toHaveBeenCalledWith(
+      "update_admin_post_comment",
+      expect.objectContaining({ p_content: "Edited" }),
     );
   });
 });

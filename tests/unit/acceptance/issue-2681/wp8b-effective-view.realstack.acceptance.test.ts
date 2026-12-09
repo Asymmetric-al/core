@@ -47,12 +47,16 @@ import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const mail = vi.hoisted(() => vi.fn());
 vi.mock("@asym/email", () => ({ sendEmail: mail }));
-vi.mock("../../../../packages/api/src/email/settings-store", () => ({
-  readTenantEmailSettings: async () => ({
+vi.mock("../../../../packages/api/src/email/sender-secrets", () => ({
+  readSystemTenantSender: async (tenantId: string) => ({
+    id: tenantId,
+    tenant_id: tenantId,
     is_connected: true,
+    domain_authenticated: true,
     resend_api_key_encrypted: "fixture",
     default_from_email: "receipts@example.test",
     default_from_name: "Receipt fixture",
+    reply_to_email: null,
   }),
 }));
 vi.mock("../../../../packages/api/src/email/crypto", () => ({

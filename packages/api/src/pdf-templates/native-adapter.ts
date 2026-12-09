@@ -45,6 +45,7 @@ import {
   type PdfTemplateRow,
 } from "./store";
 
+import type { RequestSessionClient } from "../shared/request-session-client";
 import type { AuthenticatedContext } from "@asym/auth/context";
 
 export type CorePdfTemplateCategory = PdfTemplateCategory;
@@ -59,6 +60,7 @@ export interface CorePdfStudioAdapterOptions {
     | "tenantId"
     | "userId"
   >;
+  client: RequestSessionClient;
   env?: PDFStudioNativeBuilderEnv;
 }
 
@@ -225,7 +227,11 @@ export function createCorePdfStudioAdapter(
     },
     templates: {
       async loadTemplate(input) {
-        const row = await readPdfTemplate(input.tenantId, input.templateId);
+        const row = await readPdfTemplate(
+          options.client,
+          input.tenantId,
+          input.templateId,
+        );
         if (!row) {
           throw new Error("PDF template not found.");
         }
@@ -235,7 +241,11 @@ export function createCorePdfStudioAdapter(
       async saveTemplate(input) {
         const template = DocumentTemplateV1Schema.parse(input.template);
         const tenantId = options.auth.tenantId;
-        const existing = await readPdfTemplate(tenantId, template.id);
+        const existing = await readPdfTemplate(
+          options.client,
+          tenantId,
+          template.id,
+        );
         const category = mapNativeCategoryToCoreCategory(template.category);
         const patch = {
           category,
@@ -251,13 +261,14 @@ export function createCorePdfStudioAdapter(
 
         if (existing) {
           await updatePdfTemplate({
+            client: options.client,
             patch,
             templateId: template.id,
             tenantId,
           });
         } else {
           await createPdfTemplate({
-            profileId: options.auth.profileId,
+            client: options.client,
             template: patch,
             tenantId,
           });

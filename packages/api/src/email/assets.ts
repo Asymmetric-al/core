@@ -1,19 +1,11 @@
-import {
-  getAuthContext,
-  requireTenantAdministrator,
-  type AuthenticatedContext,
-} from "@asym/auth/context";
-import { getAdminClient } from "@asym/database/supabase/admin";
 import { serverEnv } from "@asym/env";
 import { generateCloudinarySignature } from "@asym/lib/cloudinary-server";
-import { type NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import sharp, { type Metadata } from "sharp";
 
-import {
-  ApiHttpError,
-  ApiResponseContractError,
-  toErrorResponse,
-} from "../shared/http-errors";
+import { ApiHttpError, ApiResponseContractError } from "../shared/http-errors";
+import { withOperation } from "../shared/with-operation";
+import { uploadEmailAsset } from "../storage/media-store";
 import {
   extensionForImageType,
   IMAGE_TOO_LARGE,
@@ -22,7 +14,9 @@ import {
   MAX_PROFILE_IMAGE_BYTES,
   readForm,
   type ProfileImageType,
-} from "../upload/image";
+} from "../upload/image-format";
+
+import type { AuthenticatedContext } from "@asym/auth/context";
 
 sharp.cache(false);
 
@@ -40,15 +34,6 @@ const FORMAT_TO_IMAGE_TYPE: Record<string, ProfileImageType> = {
 };
 const EMAIL_ASSET_MAX_PIXELS = 25_000_000;
 const TEMPLATE_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
-const SUPABASE_EMAIL_ASSETS_BUCKET = "email-assets";
-
-async function requireAdminContext(
-  request?: Request,
-): Promise<AuthenticatedContext> {
-  const auth = await getAuthContext(request);
-  requireTenantAdministrator(auth);
-  return auth as AuthenticatedContext;
-}
 
 type VerifiedImageFile = {
   file: File;
@@ -186,15 +171,6 @@ async function validateImageFile(
   };
 }
 
-function getTenantAssetPath(input: {
-  tenantId: string;
-  templateId: string | null;
-  extension: string;
-}): string {
-  const templateSegment = input.templateId || "draft";
-  return `email-assets/${input.tenantId}/${templateSegment}/${crypto.randomUUID()}.${input.extension}`;
-}
-
 function isCloudinaryEnabled() {
   return serverEnv.NEXT_PUBLIC_CLOUDINARY_ENABLED === true;
 }
@@ -263,41 +239,17 @@ async function uploadToSupabaseStorage(input: {
   templateId: string | null;
   verified: VerifiedImageFile;
 }) {
-  const { client, error } = getAdminClient();
-  if (!client) {
-    throw new ApiHttpError(503, error || "Admin client unavailable");
-  }
-
-  const path = getTenantAssetPath({
-    tenantId: input.ctx.tenantId,
+  const uploaded = await uploadEmailAsset(input.ctx, {
     templateId: input.templateId,
     extension: input.verified.extension,
+    contentType: input.verified.contentType,
+    file: input.verified.file,
   });
-  const { error: uploadError } = await client.storage
-    .from(SUPABASE_EMAIL_ASSETS_BUCKET)
-    .upload(path, input.verified.file, {
-      contentType: input.verified.contentType,
-      upsert: false,
-    });
-
-  if (uploadError) {
-    throw new ApiHttpError(502, uploadError.message);
-  }
-
-  const { data } = client.storage
-    .from(SUPABASE_EMAIL_ASSETS_BUCKET)
-    .getPublicUrl(path);
-
-  return {
-    provider: "supabase" as const,
-    url: data.publicUrl,
-    path,
-  };
+  return { provider: "supabase" as const, ...uploaded };
 }
 
-export async function POST(request: NextRequest) {
-  try {
-    const ctx = await requireAdminContext(request);
+export const POST = withOperation(
+  async ({ auth: ctx, request }) => {
     const formData = await readForm(request);
     const templateId = parseTemplateId(formData.get("templateId"));
     const verified = await validateImageFile(formData.get("file"));
@@ -317,7 +269,6 @@ export async function POST(request: NextRequest) {
       },
       { status: 201 },
     );
-  } catch (error) {
-    return toErrorResponse(error);
-  }
-}
+  },
+  { tenantAdministrator: true },
+);

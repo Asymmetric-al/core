@@ -1,30 +1,9 @@
-import {
-  getAuthContext,
-  requireTenantAdministrator,
-  type AuthenticatedContext,
-} from "@asym/auth/context";
-import { getAdminClient } from "@asym/database/supabase/admin";
-import {
-  getFirstBlockingDeliverabilityWarning,
-  testEmailContent,
-  toTestSendBlockingErrorCode,
-  validateResendApiKey,
-} from "@asym/email";
-import { type NextRequest, NextResponse } from "next/server";
+import { testEmailContent } from "@asym/email";
 import { z } from "zod";
 
-import { decryptResendApiKey } from "./crypto";
-import { type ResendTestSendAnswer } from "./resend-answers";
-import {
-  isTenantEmailSettingsStorageUnavailable,
-  readTenantEmailSettings,
-} from "./settings-store";
-import { deliverTestSend, statusFromErrorCode } from "./test-send-mail";
-import {
-  ApiHttpError,
-  ensureJsonBody,
-  toErrorResponse,
-} from "../shared/http-errors";
+import { deliverAuthorizedTestSend } from "./sender-secrets";
+import { ensureJsonBody } from "../shared/http-errors";
+import { withOperation } from "../shared/with-operation";
 
 const sendTestEmailSchema = z.object({
   apiKey: z.string().min(1, "Resend API key is required").optional(),
@@ -40,103 +19,38 @@ const sendTestEmailSchema = z.object({
     .optional(),
 });
 
-export async function POST(request: NextRequest) {
-  try {
-    const auth = await getAuthContext(request);
-    requireTenantAdministrator(auth);
-    const ctx = auth as AuthenticatedContext;
-
+export const POST = withOperation(
+  async ({ auth, request }) => {
     const body = sendTestEmailSchema.parse(await ensureJsonBody(request));
-    let storedSettings = null;
-
-    try {
-      storedSettings = await readTenantEmailSettings(ctx.tenantId);
-    } catch (error) {
-      if (!isTenantEmailSettingsStorageUnavailable(error)) {
-        throw error;
-      }
-    }
-
-    const resolvedApiKey =
-      body.apiKey ??
-      (storedSettings?.resend_api_key_encrypted
-        ? decryptResendApiKey(storedSettings.resend_api_key_encrypted)
-        : null);
-    if (!resolvedApiKey) {
-      throw new ApiHttpError(
-        400,
-        "Resend API key is required. Connect Resend first or pass apiKey explicitly.",
-      );
-    }
-
-    const resolvedFromEmail =
-      body.fromEmail ?? storedSettings?.default_from_email;
-    if (!resolvedFromEmail) {
-      throw new ApiHttpError(
-        400,
-        "From email is required. Configure a default sender or pass fromEmail.",
-      );
-    }
-
-    const resolvedFromName = body.fromName ?? storedSettings?.default_from_name;
-    if (!resolvedFromName) {
-      throw new ApiHttpError(
-        400,
-        "From name is required. Configure a default sender or pass fromName.",
-      );
-    }
-
-    const validation = await validateResendApiKey(resolvedApiKey, {
-      defaultFromEmail: resolvedFromEmail,
-    });
-
-    if (!validation.valid) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: validation.error ?? "Failed to validate Resend API key",
-          code: validation.errorCode,
-        } satisfies ResendTestSendAnswer,
-        { status: statusFromErrorCode(validation.errorCode) },
-      );
-    }
-
-    const blockingWarning = getFirstBlockingDeliverabilityWarning(
-      validation.warnings,
-    );
-    if (blockingWarning) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: blockingWarning.message,
-          code: toTestSendBlockingErrorCode(blockingWarning),
-        } satisfies ResendTestSendAnswer,
-        { status: 422 },
-      );
-    }
-
-    const { client: supabaseAdmin } = getAdminClient();
-    return await deliverTestSend({
-      supabaseAdmin,
-      tenantId: ctx.tenantId,
-      askerId: ctx.profileId,
-      settingsId: storedSettings?.id ?? null,
+    return deliverAuthorizedTestSend({
+      tenantId: auth.tenantId,
+      membershipId: auth.assignment?.assignmentId,
+      actorUserId: auth.userId,
+      askerId: auth.profileId,
       toEmail: body.toEmail,
-      sender: {
-        apiKey: resolvedApiKey,
-        fromEmail: resolvedFromEmail,
-        fromName: resolvedFromName,
-        replyToEmail: null,
+      apiKey: body.apiKey,
+      fromEmail: body.fromEmail,
+      fromName: body.fromName,
+      replyToFromSettings: false,
+      refusals: {
+        apiKey:
+          "Resend API key is required. Connect Resend first or pass apiKey explicitly.",
+        fromEmail:
+          "From email is required. Configure a default sender or pass fromEmail.",
+        fromName:
+          "From name is required. Configure a default sender or pass fromName.",
       },
-      keyPrefix: `test-send/${ctx.tenantId}`,
-      metadata: { source: "admin_test_send" },
-      content: testEmailContent({
-        fromEmail: resolvedFromEmail,
-        fromName: resolvedFromName,
-        toEmail: body.toEmail,
+      keyPrefix: `test-send/${auth.tenantId}`,
+      compose: (sender) => ({
+        content: testEmailContent({
+          fromEmail: sender.fromEmail,
+          fromName: sender.fromName,
+          toEmail: body.toEmail,
+        }),
+        metadata: { source: "admin_test_send" },
       }),
+      includeWarnings: false,
     });
-  } catch (error) {
-    return toErrorResponse(error);
-  }
-}
+  },
+  { tenantAdministrator: true },
+);

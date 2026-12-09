@@ -54,7 +54,7 @@ vi.mock("@asym/database/supabase/server", () => ({
 
 vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: vi.fn(() => ({
-    logRequired: vi.fn(),
+    logExport: vi.fn(),
     log: vi.fn(),
     logDonation: vi.fn(),
     logPost: vi.fn(),
@@ -419,11 +419,7 @@ describe("withOperation", () => {
     });
     mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
     mockedCreateAuditLogger.mockReturnValue({
-      logRequired: vi.fn(),
-      log: vi.fn(),
-      logDonation: vi.fn(),
-      logPost: vi.fn(),
-      logRoleChange: vi.fn(),
+      logExport: vi.fn(),
     });
 
     const handler = withOperation(
@@ -448,11 +444,7 @@ describe("withOperation", () => {
     });
     mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
     mockedCreateAuditLogger.mockReturnValue({
-      logRequired: vi.fn(),
-      log: vi.fn(),
-      logDonation: vi.fn(),
-      logPost: vi.fn(),
-      logRoleChange: vi.fn(),
+      logExport: vi.fn(),
     });
 
     const handler = withOperation(

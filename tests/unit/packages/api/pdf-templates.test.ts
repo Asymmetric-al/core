@@ -9,7 +9,9 @@ const {
   listPdfTemplatesMock,
   readPdfTemplateMock,
   updatePdfTemplateMock,
+  sessionClient,
 } = vi.hoisted(() => ({
+  sessionClient: { kind: "session" },
   getAuthContextMock: vi.fn(),
   requireRoleMock: vi.fn(),
   archivePdfTemplateMock: vi.fn(),
@@ -27,7 +29,19 @@ vi.mock("@asym/auth/context", () => ({
   requireTenantAdministrator: requireRoleMock,
   requireRoleClass: requireRoleMock,
   requireAuth: () => undefined,
+  requestScopeOf: () => ({
+    tenantId: "tenant_1",
+    assignmentId: "assignment_1",
+  }),
 }));
+
+vi.mock(
+  "../../../../packages/api/src/shared/request-session-client",
+  async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    createRequestSessionClient: async () => sessionClient,
+  }),
+);
 
 vi.mock("../../../../packages/api/src/pdf-templates/store", () => ({
   archivePdfTemplate: archivePdfTemplateMock,
@@ -56,7 +70,10 @@ import {
 const TEMPLATE_ID = "6ff7cd0e-ad92-455f-9bfc-6da56ce7ff6d";
 
 function request(path: string, init?: RequestInit) {
-  return new NextRequest(`https://admin.example.com${path}`, init);
+  return new NextRequest(`https://admin.example.com${path}`, {
+    ...init,
+    headers: { ...init?.headers, authorization: "Bearer fixture" },
+  });
 }
 
 function jsonRequest(path: string, body: unknown, method = "POST") {
@@ -84,7 +101,7 @@ describe("api/pdf-templates", () => {
     requireRoleMock.mockReturnValue(undefined);
   });
 
-  it("lists active tenant PDF templates and preserves filters", async () => {
+  it("lists active tenant PDF templates and preserves filters (D-18: AL-2677 WP4b Wave 3: the store runs on the caller's session client)", async () => {
     listPdfTemplatesMock.mockResolvedValueOnce([
       {
         id: TEMPLATE_ID,
@@ -103,14 +120,18 @@ describe("api/pdf-templates", () => {
 
     expect(response.status).toBe(200);
     expect(body.templates).toHaveLength(1);
-    expect(listPdfTemplatesMock).toHaveBeenCalledWith("tenant_1", {
-      category: "annual_statement",
-      status: "draft",
-      includeArchived: true,
-    });
+    expect(listPdfTemplatesMock).toHaveBeenCalledWith(
+      sessionClient,
+      "tenant_1",
+      {
+        category: "annual_statement",
+        status: "draft",
+        includeArchived: true,
+      },
+    );
   });
 
-  it("creates tenant-scoped document templates without provider calls", async () => {
+  it("creates tenant-scoped document templates without provider calls (D-18: AL-2677 WP4b Wave 3: the store runs on the caller's session client)", async () => {
     createPdfTemplateMock.mockResolvedValueOnce({
       id: TEMPLATE_ID,
       tenant_id: "tenant_1",
@@ -135,8 +156,8 @@ describe("api/pdf-templates", () => {
     expect(response.status).toBe(201);
     expect(body.template.id).toBe(TEMPLATE_ID);
     expect(createPdfTemplateMock).toHaveBeenCalledWith({
+      client: sessionClient,
       tenantId: "tenant_1",
-      profileId: "profile_1",
       template: expect.objectContaining({
         name: "Tax Receipt",
         category: "tax_receipt",
@@ -145,7 +166,7 @@ describe("api/pdf-templates", () => {
     });
   });
 
-  it("accepts native missionary report templates while keeping DocRaptor server-only", async () => {
+  it("accepts native missionary report templates while keeping DocRaptor server-only (D-18: AL-2677 WP4b Wave 3: the store runs on the caller's session client)", async () => {
     createPdfTemplateMock.mockResolvedValueOnce({
       id: TEMPLATE_ID,
       tenant_id: "tenant_1",
@@ -177,8 +198,8 @@ describe("api/pdf-templates", () => {
     expect(response.status).toBe(201);
     expect(body.template.engine).toBe("asym_pdf_document_builder");
     expect(createPdfTemplateMock).toHaveBeenCalledWith({
+      client: sessionClient,
       tenantId: "tenant_1",
-      profileId: "profile_1",
       template: expect.objectContaining({
         category: "missionary_report",
         engine: "asym_pdf_document_builder",
@@ -218,7 +239,7 @@ describe("api/pdf-templates", () => {
     expect(body.error).toBe("PDF template not found");
   });
 
-  it("updates existing templates through the tenant-scoped store", async () => {
+  it("updates existing templates through the tenant-scoped store (D-18: AL-2677 WP4b Wave 3: the store runs on the caller's session client)", async () => {
     updatePdfTemplateMock.mockResolvedValueOnce({
       id: TEMPLATE_ID,
       tenant_id: "tenant_1",
@@ -242,6 +263,7 @@ describe("api/pdf-templates", () => {
     expect(response.status).toBe(200);
     expect(body.template.status).toBe("published");
     expect(updatePdfTemplateMock).toHaveBeenCalledWith({
+      client: sessionClient,
       tenantId: "tenant_1",
       templateId: TEMPLATE_ID,
       patch: expect.objectContaining({
@@ -251,7 +273,7 @@ describe("api/pdf-templates", () => {
     });
   });
 
-  it("archives templates instead of hard-deleting operational history", async () => {
+  it("archives templates instead of hard-deleting operational history (D-18: AL-2677 WP4b Wave 3: the store runs on the caller's session client)", async () => {
     archivePdfTemplateMock.mockResolvedValueOnce(undefined);
 
     const response = await DELETE_TEMPLATE(
@@ -261,6 +283,7 @@ describe("api/pdf-templates", () => {
 
     expect(response.status).toBe(204);
     expect(archivePdfTemplateMock).toHaveBeenCalledWith(
+      sessionClient,
       "tenant_1",
       TEMPLATE_ID,
     );

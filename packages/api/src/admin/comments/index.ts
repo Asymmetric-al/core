@@ -1,43 +1,34 @@
-import {
-  getAuthContext,
-  requireCapability,
-  type AuthenticatedContext,
-} from "@asym/auth/context";
-import { custodyImagePath } from "@asym/database/media-address";
-import { getAdminClient } from "@asym/database/supabase/admin";
-import { type NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 
-import { toErrorResponse } from "../../shared/http-errors";
-import { listTenantMembers } from "../../shared/tenant-members";
+import { readCommentAuthors, type CommentAuthor } from "./authors";
+import { withOperation } from "../../shared/with-operation";
 
 import type { ModerationCommentsAnswer } from "../moderation-answers";
 
-export async function GET(request: NextRequest) {
-  try {
-    const { client: supabaseAdmin, error: adminError } = getAdminClient();
-    if (!supabaseAdmin) {
-      return NextResponse.json({ error: adminError }, { status: 503 });
-    }
-
-    const auth = await getAuthContext(request);
-    requireCapability(auth, "admin.dashboard.access");
-    const ctx = auth as AuthenticatedContext;
-
+export const GET = withOperation(
+  async ({ auth, sessionClient, request }) => {
     const { searchParams } = new URL(request.url);
     const limit = parseInt(searchParams.get("limit") || "50");
     const offset = parseInt(searchParams.get("offset") || "0");
     const postId = searchParams.get("postId");
 
-    let query = supabaseAdmin
+    let query = sessionClient
       .from("post_comments")
       .select(
         `
-        *,
+        id,
+        post_id,
+        user_id,
+        parent_id,
+        content,
+        created_at,
+        updated_at,
+        tenant_id,
         post:posts!post_comments_same_tenant_post_fkey!inner(id, content, missionary_id, tenant_id)
       `,
         { count: "exact" },
       )
-      .eq("post.tenant_id", ctx.tenantId);
+      .eq("post.tenant_id", auth.tenantId);
 
     if (postId) {
       query = query.eq("post_id", postId);
@@ -59,61 +50,16 @@ export async function GET(request: NextRequest) {
           .filter((id): id is string => !!id),
       ),
     ];
-    const authors = new Map<
-      string,
-      {
-        id: string;
-        first_name: string | null;
-        last_name: string | null;
-        avatar_url: string | null;
-        full_name: string;
-      }
-    >();
-    if (authorIds.length > 0) {
-      // Comments reference auth.users. An author is shown when their login
-      // holds a membership in this tenant, revoked ones included since their
-      // comments remain (AL-2675, NR-68); profiles are then read by id.
-      let profileToUser: Map<string, string>;
-      try {
-        const members = await listTenantMembers(supabaseAdmin, ctx.tenantId, {
-          userIds: authorIds,
-          includeRevoked: true,
-        });
-        profileToUser = new Map(members.map((m) => [m.profileId, m.userId]));
-      } catch (memberError) {
-        return NextResponse.json(
-          { error: (memberError as Error).message },
-          { status: 500 },
-        );
-      }
-      const { data: profiles, error: profileError } =
-        profileToUser.size > 0
-          ? await supabaseAdmin
-              .from("profiles")
-              .select("id, first_name, last_name, full_name, avatar_url")
-              .in("id", [...profileToUser.keys()])
-          : { data: [], error: null };
-      if (profileError)
-        return NextResponse.json(
-          { error: profileError.message },
-          { status: 500 },
-        );
-      for (const profile of profiles ?? []) {
-        authors.set(profileToUser.get(profile.id) ?? profile.id, {
-          ...profile,
-          avatar_url:
-            profile.avatar_url && !custodyImagePath(profile.avatar_url)
-              ? profile.avatar_url
-              : null,
-          full_name:
-            profile.full_name?.trim() ||
-            [profile.first_name, profile.last_name]
-              .filter(Boolean)
-              .join(" ")
-              .trim(),
-        });
-      }
+    let authors: Map<string, CommentAuthor>;
+    try {
+      authors = await readCommentAuthors(sessionClient, authorIds);
+    } catch (authorError) {
+      return NextResponse.json(
+        { error: (authorError as Error).message },
+        { status: 500 },
+      );
     }
+
     return NextResponse.json({
       comments: (comments ?? []).map((comment) => ({
         ...comment,
@@ -121,7 +67,6 @@ export async function GET(request: NextRequest) {
       })),
       total: count ?? null,
     } satisfies ModerationCommentsAnswer);
-  } catch (e) {
-    return toErrorResponse(e);
-  }
-}
+  },
+  { capability: "admin.dashboard.access" },
+);

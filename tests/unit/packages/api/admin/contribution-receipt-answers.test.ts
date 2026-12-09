@@ -9,8 +9,8 @@ const { sendEmailMock, readTenantEmailSettingsMock, decryptResendApiKeyMock } =
   }));
 
 vi.mock("@asym/email", () => ({ sendEmail: sendEmailMock }));
-vi.mock("../../../../../packages/api/src/email/settings-store", () => ({
-  readTenantEmailSettings: readTenantEmailSettingsMock,
+vi.mock("../../../../../packages/api/src/email/sender-secrets", () => ({
+  readSystemTenantSender: readTenantEmailSettingsMock,
 }));
 vi.mock("../../../../../packages/api/src/email/crypto", () => ({
   decryptResendApiKey: decryptResendApiKeyMock,
@@ -18,9 +18,26 @@ vi.mock("../../../../../packages/api/src/email/crypto", () => ({
 const { auditMock } = vi.hoisted(() => ({
   auditMock: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("@asym/lib/audit/logger", () => ({
-  logSystemAuditEvent: auditMock,
-}));
+vi.mock("./contribution-receipt-stub", async (orig) => {
+  const actual = await orig<typeof StubModule>();
+  return {
+    ...actual,
+    stub: (state: State) => {
+      const client = actual.stub(state);
+      const rpc = client.rpc.bind(client) as (
+        name: string,
+        args?: Record<string, unknown>,
+      ) => Promise<unknown>;
+      return Object.assign(client, {
+        rpc: async (name: string, args: Record<string, unknown> = {}) => {
+          if (name !== "record_mail_suppression_audit") return rpc(name, args);
+          await auditMock(args);
+          return { data: "audit", error: null };
+        },
+      });
+    },
+  };
+});
 
 import { executeContributionActionFromBag as executeContributionAction } from "./contribution-operations-test-helpers";
 import {
@@ -34,6 +51,7 @@ import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "../../../../../packages/api/
 import { applyContributionCorrection } from "../../../../../packages/api/src/admin/contribution-operations/operations";
 import { sendStagedGiftReceipt } from "../../../../../packages/api/src/giving/receipts";
 
+import type * as StubModule from "./contribution-receipt-stub";
 import type { Row, State } from "./contribution-receipt-stub";
 import type { ContributionActionType } from "../../../../../packages/api/src/admin/contribution-operations/types";
 
@@ -551,9 +569,7 @@ describe("AL-2681 A2 fix round Z1: a row that reads bounced or complained is as 
       receipt_status: "sent",
       receipt_send_log_id: "send-log-1",
     });
-    expect(auditMock).not.toHaveBeenCalledWith(
-      expect.objectContaining({ action: "email_send_suppressed" }),
-    );
+    expect(auditMock).not.toHaveBeenCalled();
   });
 
   it("a re-send of the original receipt on a record that reads bounced: nothing is called, the record keeps the bounce and the provider's id, the gift reads sent with it, and the answer is bounced (AL-2681 P3 Q1, Q5)", async () => {
@@ -659,8 +675,6 @@ describe("AL-2681 A2 fix round Z5: where the row reads sent, the gift reads sent
     });
     expect(state.emailSendLogs).toEqual([sentRow(RECEIPT_KEY)]);
     expect(sendEmailMock).not.toHaveBeenCalled();
-    expect(auditMock).not.toHaveBeenCalledWith(
-      expect.objectContaining({ action: "email_send_suppressed" }),
-    );
+    expect(auditMock).not.toHaveBeenCalled();
   });
 });

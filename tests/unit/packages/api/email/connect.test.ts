@@ -11,7 +11,9 @@ const {
   upsertTenantEmailSettingsMock,
   disconnectTenantEmailSettingsMock,
   tenantEmailSettingsStorageUnavailableError,
+  sessionClient,
 } = vi.hoisted(() => ({
+  sessionClient: { kind: "session" },
   getAuthContextMock: vi.fn(),
   requireRoleMock: vi.fn(),
   validateResendApiKeyMock: vi.fn(),
@@ -37,7 +39,19 @@ vi.mock("@asym/auth/context", () => ({
   requireTenantAdministrator: requireRoleMock,
   requireRoleClass: requireRoleMock,
   requireAuth: () => undefined,
+  requestScopeOf: () => ({
+    tenantId: "tenant_1",
+    assignmentId: "assignment_1",
+  }),
 }));
+
+vi.mock(
+  "../../../../../packages/api/src/shared/request-session-client",
+  async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    createRequestSessionClient: async () => sessionClient,
+  }),
+);
 
 vi.mock("@asym/email", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@asym/email")>();
@@ -74,8 +88,18 @@ import {
 function createPostRequest(body: unknown): NextRequest {
   return new Request("https://example.com/api/email/connect", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      authorization: "Bearer fixture",
+    },
     body: JSON.stringify(body),
+  }) as NextRequest;
+}
+
+function sessionRequest(method = "GET"): NextRequest {
+  return new Request("https://example.com/api/email/connect", {
+    method,
+    headers: { authorization: "Bearer fixture" },
   }) as NextRequest;
 }
 
@@ -205,7 +229,7 @@ describe("api/email/connect", () => {
   it("hydrates disconnected state when settings do not exist", async () => {
     readTenantEmailSettingsMock.mockResolvedValueOnce(null);
 
-    const response = await GET();
+    const response = await GET(sessionRequest());
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -226,7 +250,7 @@ describe("api/email/connect", () => {
       validation_snapshot: null,
     });
 
-    const response = await GET();
+    const response = await GET(sessionRequest());
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -285,7 +309,7 @@ describe("api/email/connect", () => {
       },
     });
 
-    const response = await GET();
+    const response = await GET(sessionRequest());
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -328,7 +352,7 @@ describe("api/email/connect", () => {
       validation_snapshot: null,
     });
 
-    const response = await GET();
+    const response = await GET(sessionRequest());
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -348,16 +372,19 @@ describe("api/email/connect", () => {
     expect(validateResendApiKeyMock).not.toHaveBeenCalled();
   });
 
-  it("disconnects tenant integration and clears persisted key", async () => {
+  it("disconnects tenant integration and clears persisted key (D-18: AL-2677 WP4b Wave 3: the caller's session client disconnects)", async () => {
     disconnectTenantEmailSettingsMock.mockResolvedValueOnce({});
 
-    const response = await DELETE();
+    const response = await DELETE(sessionRequest("DELETE"));
     const body = await response.json();
 
     expect(response.status).toBe(200);
     expect(body.connected).toBe(false);
     expect(body.sendReady).toBe(false);
-    expect(disconnectTenantEmailSettingsMock).toHaveBeenCalledWith("tenant_1");
+    expect(disconnectTenantEmailSettingsMock).toHaveBeenCalledWith(
+      sessionClient,
+      "tenant_1",
+    );
   });
 
   it("returns disconnected session-only state when persistence storage is unavailable", async () => {
@@ -365,7 +392,7 @@ describe("api/email/connect", () => {
       tenantEmailSettingsStorageUnavailableError,
     );
 
-    const response = await GET();
+    const response = await GET(sessionRequest());
     const body = await response.json();
 
     expect(response.status).toBe(200);

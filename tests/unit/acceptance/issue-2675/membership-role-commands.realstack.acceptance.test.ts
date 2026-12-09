@@ -167,7 +167,9 @@ describe.skipIf(!ADMIN_URL)(
         "select updated_at::text as at from authz.memberships where id::text = $1",
         [row],
       );
-      return r.rows[0] ? `'${r.rows[0].at}'::timestamptz` : "null";
+      return r.rows[0]
+        ? `'${r.rows[0].at}'::timestamptz`
+        : "'-infinity'::timestamptz";
     }
 
     async function change(
@@ -737,7 +739,7 @@ describe.skipIf(!ADMIN_URL)(
           await unchanged();
         }));
 
-      it("refuses a revoked or unknown row as not found", () =>
+      it("refuses a revoked or unknown row as not found (D-18, AL-2677 WP4b Wave 3: the concurrency token is now required, so an unknown row is sent one that matches no row and still answers not found)", () =>
         tx(async () => {
           for (const row of ["mRev", randomUUID()]) {
             const a = await change("UADM", row, { role: "donor" });

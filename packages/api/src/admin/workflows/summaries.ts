@@ -1,19 +1,40 @@
-import { type AuthenticatedContext } from "@asym/auth/context";
-import { type getAdminClient } from "@asym/database/supabase/admin";
 import { NextResponse } from "next/server";
+import { z } from "zod";
 
-import { withPlatformOperation } from "../../shared/with-operation";
+import { withOperation } from "../../shared/with-operation";
 import {
   countWorkflowNotifications,
   evaluateWorkflowNotification,
   type WorkflowNotificationOverrides,
 } from "../../workflows/notification-policy";
-import { summarizeWorkflowRuns } from "../../workflows/summaries";
 
 import type { WorkflowSummariesAnswer } from "./summaries-answers";
+import type { RequestSessionClient } from "../../shared/request-session-client";
+import type { WorkflowRunSummary } from "../../workflows/summaries";
+
+const summaryRowSchema = z.object({
+  dispatch_request_id: z.string(),
+  product_area: z.string(),
+  workflow_name: z.string(),
+  subject_type: z.string(),
+  subject_id: z.string(),
+  state: z.enum([
+    "dispatching",
+    "processing",
+    "retrying",
+    "action_required",
+    "completed",
+    "failed",
+    "dead_letter",
+  ]),
+  attempts: z.number(),
+  last_error_code: z.string().nullable(),
+  created_at: z.string(),
+  dispatched_at: z.string().nullable(),
+});
 
 async function loadOverrides(
-  client: NonNullable<ReturnType<typeof getAdminClient>["client"]>,
+  client: RequestSessionClient,
   tenantId: string,
 ): Promise<WorkflowNotificationOverrides> {
   const { data, error } = await client
@@ -30,19 +51,38 @@ async function loadOverrides(
   return (data?.overrides ?? {}) as WorkflowNotificationOverrides;
 }
 
+async function loadSummaries(
+  client: RequestSessionClient,
+): Promise<WorkflowRunSummary[]> {
+  const { data, error } = await client.rpc("admin_workflow_run_summaries");
+  if (error) throw new Error("workflow_summaries_failed: run summaries");
+  return z
+    .array(summaryRowSchema)
+    .parse(data ?? [])
+    .map((row) => ({
+      dispatchRequestId: row.dispatch_request_id,
+      productArea: row.product_area,
+      workflowName: row.workflow_name,
+      subjectType: row.subject_type,
+      subjectId: row.subject_id,
+      state: row.state,
+      attempts: row.attempts,
+      lastErrorCode: row.last_error_code,
+      createdAt: row.created_at,
+      dispatchedAt: row.dispatched_at,
+    }));
+}
+
 /**
  * Mission Control workflow run summaries: product-owned status with
  * notification levels. No raw Inngest step logs, secrets, provider
  * internals, signed URLs, stack traces, or cross-tenant details.
  */
-export const GET = withPlatformOperation(
-  async ({ supabaseAdmin, auth }) => {
-    const ctx = auth as AuthenticatedContext;
+export const GET = withOperation(
+  async ({ sessionClient, auth }) => {
+    const overrides = await loadOverrides(sessionClient, auth.tenantId);
+    const summaries = await loadSummaries(sessionClient);
 
-    const overrides = await loadOverrides(supabaseAdmin, ctx.tenantId);
-    const summaries = await summarizeWorkflowRuns(supabaseAdmin, ctx.tenantId);
-
-    // One policy evaluation per row, reused for both display and counts.
     const withNotifications = summaries.map((summary) => ({
       ...summary,
       notification: evaluateWorkflowNotification(summary, overrides),

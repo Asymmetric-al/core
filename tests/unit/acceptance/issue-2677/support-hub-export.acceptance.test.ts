@@ -8,8 +8,8 @@ import { describe, expect, it, vi } from "vitest";
 import { GET } from "../../../../packages/api/src/admin/support-hub/report-export";
 import { policies } from "../../packages/api/projection/fixtures";
 
-const { insert, policy, data } = vi.hoisted(() => ({
-  insert: vi.fn(),
+const { auditRpc, policy, data } = vi.hoisted(() => ({
+  auditRpc: vi.fn(),
   policy: vi.fn(),
   data: {
     conversations: [] as Record<string, unknown>[],
@@ -21,7 +21,7 @@ const { insert, policy, data } = vi.hoisted(() => ({
 
 vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
 vi.mock("@asym/database/supabase/admin", () => ({
-  createAdminClient: () => ({ from: () => ({ insert }) }),
+  createAdminClient: () => ({ rpc: auditRpc }),
   getAdminClient: () => {
     throw new Error("getAdminClient must not be called on governed export");
   },
@@ -201,11 +201,11 @@ describe("AL-2677 WP4b PR 2: governed Support Hub report export", () => {
       const response = await run("slice=volume&format=csv", headers);
       expect(response.status).toBe(403);
       expect(policy).not.toHaveBeenCalled();
-      expect(insert).not.toHaveBeenCalled();
+      expect(auditRpc).not.toHaveBeenCalled();
     },
   );
 
-  it("enforces field-policy projection, omits forbidden and unclassified columns, excludes private notes, audits session actor, and sets hardening headers", async () => {
+  it("enforces field-policy projection, omits forbidden and unclassified columns, excludes private notes, audits session actor, and sets hardening headers (D-18: AL-2677 WP4b Wave 3: export audit goes through record_export_audit)", async () => {
     vi.clearAllMocks();
     data.conversations = [
       {
@@ -301,7 +301,7 @@ describe("AL-2677 WP4b PR 2: governed Support Hub report export", () => {
         { fieldKey: "secondary", visible: true, exportable: true },
       ]),
     );
-    insert.mockResolvedValue({ error: null });
+    auditRpc.mockResolvedValue({ error: null });
 
     const response = await run(
       "slice=messages-sent&format=csv&from=2026-06-01T00:00:00.000Z&to=2026-06-02T00:00:00.000Z&columns=id,tenant_id,unclassified_secret,key,label,value&actorId=forged",
@@ -328,13 +328,14 @@ describe("AL-2677 WP4b PR 2: governed Support Hub report export", () => {
     expect(csv).not.toContain("CONFIDENTIAL_PRIVATE_NOTE");
     expect(csv).not.toContain("11111111-1111-4111-8111-111111111111");
 
-    expect(insert).toHaveBeenCalledTimes(1);
-    expect(insert.mock.calls[0]?.[0]).toMatchObject({
-      user_id: "22222222-2222-4222-8222-222222222222",
-      tenant_id: "11111111-1111-4111-8111-111111111111",
+    expect(auditRpc).toHaveBeenCalledTimes(1);
+    expect(auditRpc.mock.calls[0]?.[0]).toBe("record_export_audit");
+    expect(auditRpc.mock.calls[0]?.[1]).toMatchObject({
+      p_membership_id: "33333333-3333-4333-8333-333333333333",
+      p_actor_user_id: "22222222-2222-4222-8222-222222222222",
     });
-    expect(JSON.stringify(insert.mock.calls[0])).not.toContain("forged");
-    expect(JSON.stringify(insert.mock.calls[0])).not.toContain(
+    expect(JSON.stringify(auditRpc.mock.calls[0])).not.toContain("forged");
+    expect(JSON.stringify(auditRpc.mock.calls[0])).not.toContain(
       "CONFIDENTIAL_PRIVATE_NOTE",
     );
   });
@@ -345,7 +346,7 @@ describe("AL-2677 WP4b PR 2: governed Support Hub report export", () => {
     const policyFail = await run("slice=volume&format=csv");
     expect(policyFail.status).toBe(500);
     expect(policyFail.headers.get("content-type")).not.toContain("csv");
-    expect(insert).not.toHaveBeenCalled();
+    expect(auditRpc).not.toHaveBeenCalled();
 
     policy.mockResolvedValueOnce(
       policies("mission_control", "support_hub_report_buckets", []),
@@ -353,7 +354,7 @@ describe("AL-2677 WP4b PR 2: governed Support Hub report export", () => {
     const revokedEmpty = await run("slice=volume&format=json");
     expect(revokedEmpty.status).toBe(500);
     expect(revokedEmpty.headers.get("content-disposition")).toBeNull();
-    expect(insert).not.toHaveBeenCalled();
+    expect(auditRpc).not.toHaveBeenCalled();
 
     policy.mockResolvedValueOnce(
       policies("mission_control", "support_hub_report_buckets", [
@@ -362,7 +363,7 @@ describe("AL-2677 WP4b PR 2: governed Support Hub report export", () => {
         { fieldKey: "value", visible: true, exportable: true },
       ]),
     );
-    insert.mockResolvedValueOnce({
+    auditRpc.mockResolvedValueOnce({
       error: { message: "audit table unavailable" },
     });
     const auditFail = await run("slice=volume&format=csv");
@@ -394,7 +395,7 @@ describe("AL-2677 WP4b PR 2: governed Support Hub report export", () => {
     ];
     data.messages = [];
     policy.mockImplementation(async () => loadManifestSupportReportPolicies());
-    insert.mockResolvedValue({ error: null });
+    auditRpc.mockResolvedValue({ error: null });
 
     const csvRes = await run(
       "slice=first-response&format=csv&from=2026-06-01T00:00:00.000Z&to=2026-06-02T00:00:00.000Z",

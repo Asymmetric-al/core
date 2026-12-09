@@ -71,6 +71,12 @@ const BASE_SUPER_ADMIN_BRANCH_KEYS = Object.freeze([
   "public.support_teams support hub staff select",
   "public.support_tickets support tickets select",
 ]);
+const SUPERSEDED_BRANCH_KEYS: readonly string[] = Object.freeze([
+  "public.pdf_templates authz staff tenant select pdf_templates",
+]);
+const RESTORED_BRANCH_KEYS = BASE_SUPER_ADMIN_BRANCH_KEYS.filter(
+  (key) => !SUPERSEDED_BRANCH_KEYS.includes(key),
+);
 
 describe("AL-2675 WP2c rest B: the migration's form", () => {
   it("takes its locks under a limit, creates the helper first, alters the policies by table name and drops the function last, without CASCADE", () => {
@@ -149,7 +155,7 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("the function is gone, no policy of any schema names the role, 77 reads stand on the helper and no write calls it (AL-2680: WP7 pull request 1 adds two, posts tenant read's staff branch and publication_policies_staff_read; pull request 2a two more, media_uses_staff_read and ministry_media_uploads_staff_read; AL-2681 WP8b PR 2a adds four more: posted gifts staff tenant select, posted gift lines staff tenant select, posted gift entries staff tenant select and gift receipt facts staff tenant select; AL-2680 WP7 pull request 3 adds three more: publication_reach_defaults_staff_read, site_releases_staff_read and site_release_heads_staff_read; AL-2678 Media Purge PR 2a adds one more: donor_avatar_uploads_staff_read; AL-2677 WP4b PR 1 adds one more: mission control attention items staff select; AL-2677 WP4b PR 2 adds three more: email inbound messages staff select, support inbound routing reviews staff select and support bulk move operations staff select)", async () => {
+    it("the function is gone, no policy of any schema names the role, 79 reads stand on the helper and no write calls it (AL-2680: WP7 pull request 1 adds two, posts tenant read's staff branch and publication_policies_staff_read; pull request 2a two more, media_uses_staff_read and ministry_media_uploads_staff_read; AL-2681 WP8b PR 2a adds four more: posted gifts staff tenant select, posted gift lines staff tenant select, posted gift entries staff tenant select and gift receipt facts staff tenant select; AL-2680 WP7 pull request 3 adds three more: publication_reach_defaults_staff_read, site_releases_staff_read and site_release_heads_staff_read; AL-2678 Media Purge PR 2a adds one more: donor_avatar_uploads_staff_read; AL-2677 WP4b PR 1 adds one more: mission control attention items staff select; AL-2677 WP4b PR 2 adds three more: email inbound messages staff select, support inbound routing reviews staff select and support bulk move operations staff select; AL-2677 WP4b Wave 3 adds three more: locations staff tenant select, post_comments staff tenant select and workflow_notification_policies staff tenant select)", async () => {
       expect(
         (await rows("select to_regprocedure('authz.is_super_admin()') r"))[0]!
           .r,
@@ -164,7 +170,7 @@ describe.skipIf(!ADMIN_URL)(
         `${p.using_text} ${p.check_text}`.includes("authz.staff_read()"),
       );
       expect(onHelper.filter((p) => p.cmd !== "r")).toEqual([]);
-      expect(onHelper).toHaveLength(77);
+      expect(onHelper).toHaveLength(79);
       expect(onHelper.map((policy) => policy.key)).toEqual(
         expect.arrayContaining([
           "public.posted_gift_successors finance reads posted successors",
@@ -174,6 +180,9 @@ describe.skipIf(!ADMIN_URL)(
           "public.email_inbound_messages email inbound messages staff select",
           "public.support_inbound_routing_reviews support inbound routing reviews staff select",
           "public.support_bulk_move_operations support bulk move operations staff select",
+          "public.locations locations staff tenant select",
+          "public.post_comments post_comments staff tenant select",
+          "public.workflow_notification_policies workflow_notification_policies staff tenant select",
         ]),
       );
     });
@@ -182,7 +191,7 @@ describe.skipIf(!ADMIN_URL)(
       before: Map<string, Record<string, unknown>>,
       after: Record<string, unknown>[],
     ) => {
-      const expectedBranches = new Set<string>(BASE_SUPER_ADMIN_BRANCH_KEYS);
+      const expectedBranches = new Set<string>(RESTORED_BRANCH_KEYS);
       const restoredBranches: string[] = [];
       for (const p of after) {
         const key = p.key as string;
@@ -198,9 +207,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(p.check_text, key).toBe(was.check_text);
       }
       expect(after).toHaveLength(before.size);
-      expect(restoredBranches.sort()).toEqual([
-        ...BASE_SUPER_ADMIN_BRANCH_KEYS,
-      ]);
+      expect(restoredBranches.sort()).toEqual([...RESTORED_BRANCH_KEYS]);
     };
 
     const downSql = () =>
@@ -208,10 +215,15 @@ describe.skipIf(!ADMIN_URL)(
         .replace(/^BEGIN;/, "")
         .replace(/COMMIT;\s*$/, "");
 
-    it("the Down, run in a transaction that is rolled back, restores the function with its grants and every branch, and drops the helper (D-18, AL-2681 PR 2a: every later migration is first taken off the ledger inside that transaction, since 20261127050000 to 20261127050400 sort after this file)", async () => {
+    it("the Down, run in a transaction that is rolled back, restores the function with its grants and every branch, and drops the helper (D-18, AL-2681 PR 2a: every later migration is first taken off the ledger inside that transaction, since 20261127050000 to 20261127050400 sort after this file; AL-2677 WP4b Wave 3 replaces pdf_templates' staff policy with a tenant-administrator read that names neither function, so that branch has no policy left to restore and the new read stands unchanged)", async () => {
       const before = new Map(
         (await rows(POLICIES)).map((p) => [p.key as string, p]),
       );
+      for (const key of SUPERSEDED_BRANCH_KEYS)
+        expect(before.has(key), key).toBe(false);
+      expect(
+        before.has("public.pdf_templates pdf_templates tenant admin select"),
+      ).toBe(true);
       await db.query("begin");
       try {
         await db.query(

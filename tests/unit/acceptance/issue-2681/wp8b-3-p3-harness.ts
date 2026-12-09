@@ -86,13 +86,25 @@ const restTypes = {
         : pg.types.getTypeParser(oid, format)) as typeof pg.types.getTypeParser,
 };
 
-export function serviceClient(url: string) {
+export type SessionContext = { claims: string; headers: string };
+
+export function sessionClient(url: string, session: SessionContext) {
+  return serviceClient(url, session);
+}
+
+export function serviceClient(url: string, session?: SessionContext) {
   const run = async <T>(fn: (c: pg.Client) => Promise<T>) => {
     const c = new pg.Client({ connectionString: url, types: restTypes });
     await c.connect();
     try {
       await c.query("BEGIN");
-      await c.query("SET LOCAL ROLE service_role");
+      if (session) {
+        await c.query(
+          "SELECT set_config('request.jwt.claims', $1, true), set_config('request.headers', $2, true)",
+          [session.claims, session.headers],
+        );
+        await c.query("SET LOCAL ROLE authenticated");
+      } else await c.query("SET LOCAL ROLE service_role");
       const out = await fn(c);
       await c.query("COMMIT");
       return out;

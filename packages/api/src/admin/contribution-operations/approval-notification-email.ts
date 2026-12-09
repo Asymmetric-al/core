@@ -1,14 +1,14 @@
 import { sendEmail } from "@asym/email";
-import { logSystemAuditEvent } from "@asym/lib/audit/logger";
 
 import { evaluateEmailConsentRecord } from "../../email/consent";
 import { decryptResendApiKey } from "../../email/crypto";
 import {
   deliverMail,
   mailClient,
+  suppressionAudit,
   type MailDependencies,
 } from "../../email/gateway";
-import { readTenantEmailSettings } from "../../email/settings-store";
+import { readSystemTenantSender } from "../../email/sender-secrets";
 import { tenantMemberProfileIds } from "../../shared/tenant-members";
 
 import type { PlannedApprovalNotification } from "./approval-notifications";
@@ -68,7 +68,7 @@ export interface ApprovalEmailDependencies {
 export async function resolveApprovalEmailSendingSettings(
   tenantId: string,
 ): Promise<ApprovalEmailSendingSettings | null> {
-  const settings = await readTenantEmailSettings(tenantId);
+  const settings = await readSystemTenantSender(tenantId);
   const encryptedApiKey = settings?.resend_api_key_encrypted ?? null;
   const fromEmail = settings?.default_from_email ?? null;
   const fromName = settings?.default_from_name ?? null;
@@ -245,7 +245,7 @@ export async function deliverApprovalEmailNotifications(input: {
           donorId: consentInput.donorId,
           messageType: "transactional",
         })),
-    audit: logSystemAuditEvent,
+    audit: suppressionAudit(input.supabaseAdmin),
   };
   const client = mailClient(input.supabaseAdmin);
   const result: ApprovalEmailDeliveryResult = {

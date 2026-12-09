@@ -1,8 +1,3 @@
-import {
-  getAuthContext,
-  requireTenantAdministrator,
-  type AuthenticatedContext,
-} from "@asym/auth/context";
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -24,11 +19,8 @@ import {
   updatePdfTemplate,
   type PdfTemplateListFilters,
 } from "./store";
-import {
-  ApiHttpError,
-  ensureJsonBody,
-  toErrorResponse,
-} from "../shared/http-errors";
+import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
+import { withOperation } from "../shared/with-operation";
 
 const pdfTemplateCategorySchema = z.enum(PDF_TEMPLATE_CATEGORIES);
 const pdfTemplateStatusSchema = z.enum(PDF_TEMPLATE_STATUSES);
@@ -85,14 +77,6 @@ const pdfTemplatePatchSchema = pdfTemplateMutationSchema.partial().extend({
 
 const templateIdSchema = z.string().uuid("Template id must be a UUID");
 
-async function requireAdminContext(
-  request?: Request,
-): Promise<AuthenticatedContext> {
-  const auth = await getAuthContext(request);
-  requireTenantAdministrator(auth);
-  return auth as AuthenticatedContext;
-}
-
 function parseTemplateFilters(request: NextRequest): PdfTemplateListFilters {
   const category = request.nextUrl.searchParams.get("category");
   const status = request.nextUrl.searchParams.get("status");
@@ -113,28 +97,29 @@ async function parseTemplateId(context: TemplateContext): Promise<string> {
   return templateIdSchema.parse(templateId);
 }
 
-export async function GET(request: NextRequest) {
-  try {
-    const ctx = await requireAdminContext(request);
+export const GET = withOperation(
+  async ({ auth, request, sessionClient }) => {
     const filters = parseTemplateFilters(request);
-    const templates = await listPdfTemplates(ctx.tenantId, filters);
+    const templates = await listPdfTemplates(
+      sessionClient,
+      auth.tenantId,
+      filters,
+    );
 
     return NextResponse.json(
       { success: true, templates } satisfies PdfTemplatesAnswer,
       { status: 200 },
     );
-  } catch (error) {
-    return toErrorResponse(error);
-  }
-}
+  },
+  { tenantAdministrator: true },
+);
 
-export async function POST(request: NextRequest) {
-  try {
-    const ctx = await requireAdminContext(request);
+export const POST = withOperation(
+  async ({ auth, request, sessionClient }) => {
     const body = pdfTemplateMutationSchema.parse(await ensureJsonBody(request));
     const template = await createPdfTemplate({
-      tenantId: ctx.tenantId,
-      profileId: ctx.profileId,
+      client: sessionClient,
+      tenantId: auth.tenantId,
       template: body,
     });
 
@@ -142,19 +127,18 @@ export async function POST(request: NextRequest) {
       { success: true, template } satisfies PdfTemplateAnswer,
       { status: 201 },
     );
-  } catch (error) {
-    return toErrorResponse(error);
-  }
-}
+  },
+  { tenantAdministrator: true },
+);
 
-export async function GET_TEMPLATE(
-  request: NextRequest,
-  context: TemplateContext,
-) {
-  try {
-    const ctx = await requireAdminContext(request);
-    const templateId = await parseTemplateId(context);
-    const template = await readPdfTemplate(ctx.tenantId, templateId);
+export const GET_TEMPLATE = withOperation<TemplateContext>(
+  async ({ auth, sessionClient }, context) => {
+    const templateId = await parseTemplateId(context!);
+    const template = await readPdfTemplate(
+      sessionClient,
+      auth.tenantId,
+      templateId,
+    );
 
     if (!template || template.status === "archived") {
       throw new ApiHttpError(404, "PDF template not found");
@@ -164,21 +148,17 @@ export async function GET_TEMPLATE(
       { success: true, template } satisfies PdfTemplateAnswer,
       { status: 200 },
     );
-  } catch (error) {
-    return toErrorResponse(error);
-  }
-}
+  },
+  { tenantAdministrator: true },
+);
 
-export async function PUT_TEMPLATE(
-  request: NextRequest,
-  context: TemplateContext,
-) {
-  try {
-    const ctx = await requireAdminContext(request);
-    const templateId = await parseTemplateId(context);
+export const PUT_TEMPLATE = withOperation<TemplateContext>(
+  async ({ auth, request, sessionClient }, context) => {
+    const templateId = await parseTemplateId(context!);
     const body = pdfTemplatePatchSchema.parse(await ensureJsonBody(request));
     const template = await updatePdfTemplate({
-      tenantId: ctx.tenantId,
+      client: sessionClient,
+      tenantId: auth.tenantId,
       templateId,
       patch: body,
     });
@@ -187,28 +167,17 @@ export async function PUT_TEMPLATE(
       { success: true, template } satisfies PdfTemplateAnswer,
       { status: 200 },
     );
-  } catch (error) {
-    return toErrorResponse(error);
-  }
-}
+  },
+  { tenantAdministrator: true },
+);
 
-export async function PATCH_TEMPLATE(
-  request: NextRequest,
-  context: TemplateContext,
-) {
-  return PUT_TEMPLATE(request, context);
-}
+export const PATCH_TEMPLATE = PUT_TEMPLATE;
 
-export async function DELETE_TEMPLATE(
-  request: NextRequest,
-  context: TemplateContext,
-) {
-  try {
-    const ctx = await requireAdminContext(request);
-    const templateId = await parseTemplateId(context);
-    await archivePdfTemplate(ctx.tenantId, templateId);
+export const DELETE_TEMPLATE = withOperation<TemplateContext>(
+  async ({ auth, sessionClient }, context) => {
+    const templateId = await parseTemplateId(context!);
+    await archivePdfTemplate(sessionClient, auth.tenantId, templateId);
     return new NextResponse(null, { status: 204 });
-  } catch (error) {
-    return toErrorResponse(error);
-  }
-}
+  },
+  { tenantAdministrator: true },
+);

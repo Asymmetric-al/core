@@ -138,12 +138,8 @@ describe("#2250 routed callers (criterion 10)", () => {
     );
   });
 
-  it.each([
-    "workflows/ledger",
-    "workflows/adapters/inbound-email",
-    "admin/support-hub/move-service",
-  ])(
-    "every releaseWorkClaim call in packages/api/src/%s.ts passes tenantId",
+  it.each(["workflows/ledger", "admin/support-hub/move-service"])(
+    "every releaseWorkClaim call in packages/api/src/%s.ts passes tenantId (D-18: AL-2677 WP4b Wave 3: the uncalled staff retry dispatch left workflows/adapters/inbound-email, taking its only claim release with it)",
     (file) => {
       const calls = [
         ...read(`packages/api/src/${file}.ts`).matchAll(

@@ -48,7 +48,7 @@ vi.mock("@asym/database/supabase/config", async (importOriginal) => {
 
 vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: vi.fn(() => ({
-    logRequired: vi.fn(),
+    logExport: vi.fn(),
     log: vi.fn(),
   })),
 }));

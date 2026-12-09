@@ -1,10 +1,5 @@
-import {
-  getAuthContext,
-  requireTenantAdministrator,
-  type AuthenticatedContext,
-} from "@asym/auth/context";
 import { validateMergeTags } from "@asym/email/merge-tag-render";
-import { type NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import {
@@ -28,12 +23,8 @@ import {
   updateEmailTemplate,
   type EmailTemplateRow,
 } from "./template-store";
-import { requireFreshProof } from "../identity/require-fresh-proof";
-import {
-  ApiHttpError,
-  ensureJsonBody,
-  toErrorResponse,
-} from "../shared/http-errors";
+import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
+import { withOperation } from "../shared/with-operation";
 
 const emailBuilderSchema = z.enum(["unlayer", "react_email"]);
 const emailCategorySchema = z.enum(["transactional", "campaign", "system"]);
@@ -157,86 +148,69 @@ export function validateEmailTemplateForActivation(input: {
   }
 }
 
-async function requireAdminContext(
-  request?: Request,
-): Promise<AuthenticatedContext> {
-  const auth = await getAuthContext(request);
-  requireTenantAdministrator(auth);
-  return auth as AuthenticatedContext;
-}
-
-export async function GET(request: NextRequest) {
-  try {
-    const ctx = await requireAdminContext(request);
-    const templates = await listEmailTemplates(ctx.tenantId);
-    return NextResponse.json(
-      { success: true, templates } satisfies EmailTemplatesAnswer,
-      { status: 200 },
-    );
-  } catch (error) {
-    return toErrorResponse(error);
-  }
-}
-
-export async function POST(request: NextRequest) {
-  try {
-    const ctx = await requireAdminContext(request);
-    const body = templateMutationSchema.parse(await ensureJsonBody(request));
-
-    validateTemplateMergeTags(body);
-
-    const result = await createEmailTemplate({
-      tenantId: ctx.tenantId,
-      profileId: ctx.profileId,
-      template: body,
-    });
-
-    return NextResponse.json(
-      { success: true, ...result } satisfies EmailTemplateSavedAnswer,
-      { status: 201 },
-    );
-  } catch (error) {
-    return toErrorResponse(error);
-  }
-}
-
 type TemplateContext = { params: Promise<{ templateId: string }> };
 type RestoreContext = {
   params: Promise<{ templateId: string; version: string }>;
 };
 
-export async function GET_TEMPLATE(
-  request: NextRequest,
-  context: TemplateContext,
-) {
-  try {
-    const ctx = await requireAdminContext(request);
-    const { templateId } = await context.params;
-    const template = await readEmailTemplate(ctx.tenantId, templateId);
+const ADMINISTRATOR = { tenantAdministrator: true } as const;
+
+export const GET = withOperation(async ({ auth, sessionClient }) => {
+  const templates = await listEmailTemplates(sessionClient, auth.tenantId);
+  return NextResponse.json(
+    { success: true, templates } satisfies EmailTemplatesAnswer,
+    { status: 200 },
+  );
+}, ADMINISTRATOR);
+
+export const POST = withOperation(async ({ auth, request, sessionClient }) => {
+  const body = templateMutationSchema.parse(await ensureJsonBody(request));
+
+  validateTemplateMergeTags(body);
+
+  const result = await createEmailTemplate({
+    client: sessionClient,
+    tenantId: auth.tenantId,
+    template: body,
+  });
+
+  return NextResponse.json(
+    { success: true, ...result } satisfies EmailTemplateSavedAnswer,
+    { status: 201 },
+  );
+}, ADMINISTRATOR);
+
+export const GET_TEMPLATE = withOperation<TemplateContext>(
+  async ({ auth, sessionClient }, context) => {
+    const { templateId } = await context!.params;
+    const template = await readEmailTemplate(
+      sessionClient,
+      auth.tenantId,
+      templateId,
+    );
 
     if (!template) {
       throw new ApiHttpError(404, "Email template not found");
     }
 
     return NextResponse.json({ success: true, template }, { status: 200 });
-  } catch (error) {
-    return toErrorResponse(error);
-  }
-}
+  },
+  ADMINISTRATOR,
+);
 
-export async function PATCH_TEMPLATE(
-  request: NextRequest,
-  context: TemplateContext,
-) {
-  try {
-    const ctx = await requireAdminContext(request);
-    const { templateId } = await context.params;
+export const PATCH_TEMPLATE = withOperation<TemplateContext>(
+  async ({ auth, request, sessionClient }, context) => {
+    const { templateId } = await context!.params;
     const body = templatePatchSchema.parse(await ensureJsonBody(request));
 
     validateTemplateMergeTags(body);
 
     if (patchNeedsEffectiveValidation(body)) {
-      const current = await readEmailTemplate(ctx.tenantId, templateId);
+      const current = await readEmailTemplate(
+        sessionClient,
+        auth.tenantId,
+        templateId,
+      );
 
       if (!current) {
         throw new ApiHttpError(404, "Email template not found");
@@ -248,8 +222,8 @@ export async function PATCH_TEMPLATE(
     }
 
     const result = await updateEmailTemplate({
-      tenantId: ctx.tenantId,
-      profileId: ctx.profileId,
+      client: sessionClient,
+      tenantId: auth.tenantId,
       templateId,
       patch: body,
     });
@@ -258,54 +232,41 @@ export async function PATCH_TEMPLATE(
       { success: true, ...result } satisfies EmailTemplateSavedAnswer,
       { status: 200 },
     );
-  } catch (error) {
-    return toErrorResponse(error);
-  }
-}
+  },
+  ADMINISTRATOR,
+);
 
-export async function DELETE_TEMPLATE(
-  request: NextRequest,
-  context: TemplateContext,
-) {
-  try {
-    const ctx = await requireAdminContext(request);
-    const { templateId } = await context.params;
-    await deleteEmailTemplate(ctx.tenantId, templateId);
+export const DELETE_TEMPLATE = withOperation<TemplateContext>(
+  async ({ auth, sessionClient }, context) => {
+    const { templateId } = await context!.params;
+    await deleteEmailTemplate(sessionClient, auth.tenantId, templateId);
     return new NextResponse(null, { status: 204 });
-  } catch (error) {
-    return toErrorResponse(error);
-  }
-}
+  },
+  ADMINISTRATOR,
+);
 
-export async function POST_DUPLICATE(
-  request: NextRequest,
-  context: TemplateContext,
-) {
-  try {
-    const ctx = await requireAdminContext(request);
-    const { templateId } = await context.params;
+export const POST_DUPLICATE = withOperation<TemplateContext>(
+  async ({ auth, sessionClient }, context) => {
+    const { templateId } = await context!.params;
     const result = await duplicateEmailTemplate({
-      tenantId: ctx.tenantId,
-      profileId: ctx.profileId,
+      client: sessionClient,
+      tenantId: auth.tenantId,
       templateId,
     });
 
     return NextResponse.json({ success: true, ...result }, { status: 201 });
-  } catch (error) {
-    return toErrorResponse(error);
-  }
-}
+  },
+  ADMINISTRATOR,
+);
 
-export async function POST_EXPORT(
-  request: NextRequest,
-  context: TemplateContext,
-) {
-  try {
-    const ctx = await requireAdminContext(request);
-    const refusal = await requireFreshProof(request, ctx);
-    if (refusal) return refusal;
-    const { templateId } = await context.params;
-    const template = await requireEmailTemplate(ctx.tenantId, templateId);
+export const POST_EXPORT = withOperation<TemplateContext>(
+  async ({ auth, sessionClient }, context) => {
+    const { templateId } = await context!.params;
+    const template = await requireEmailTemplate(
+      sessionClient,
+      auth.tenantId,
+      templateId,
+    );
 
     if (!template.html_content || !template.text_content) {
       throw new ApiHttpError(
@@ -330,34 +291,28 @@ export async function POST_EXPORT(
       },
       { status: 200 },
     );
-  } catch (error) {
-    return toErrorResponse(error);
-  }
-}
+  },
+  { tenantAdministrator: true, freshProof: true },
+);
 
-export async function GET_VERSIONS(
-  request: NextRequest,
-  context: TemplateContext,
-) {
-  try {
-    const ctx = await requireAdminContext(request);
-    const { templateId } = await context.params;
-    await requireEmailTemplate(ctx.tenantId, templateId);
-    const versions = await listEmailTemplateVersions(ctx.tenantId, templateId);
+export const GET_VERSIONS = withOperation<TemplateContext>(
+  async ({ auth, sessionClient }, context) => {
+    const { templateId } = await context!.params;
+    await requireEmailTemplate(sessionClient, auth.tenantId, templateId);
+    const versions = await listEmailTemplateVersions(
+      sessionClient,
+      auth.tenantId,
+      templateId,
+    );
 
     return NextResponse.json({ success: true, versions }, { status: 200 });
-  } catch (error) {
-    return toErrorResponse(error);
-  }
-}
+  },
+  ADMINISTRATOR,
+);
 
-export async function POST_RESTORE(
-  request: NextRequest,
-  context: RestoreContext,
-) {
-  try {
-    const ctx = await requireAdminContext(request);
-    const { templateId, version } = await context.params;
+export const POST_RESTORE = withOperation<RestoreContext>(
+  async ({ auth, sessionClient }, context) => {
+    const { templateId, version } = await context!.params;
     const parsedVersion = Number.parseInt(version, 10);
 
     if (!Number.isInteger(parsedVersion) || parsedVersion <= 0) {
@@ -368,14 +323,13 @@ export async function POST_RESTORE(
     }
 
     const result = await restoreEmailTemplateVersion({
-      tenantId: ctx.tenantId,
-      profileId: ctx.profileId,
+      client: sessionClient,
+      tenantId: auth.tenantId,
       templateId,
       version: parsedVersion,
     });
 
     return NextResponse.json({ success: true, ...result }, { status: 200 });
-  } catch (error) {
-    return toErrorResponse(error);
-  }
-}
+  },
+  ADMINISTRATOR,
+);

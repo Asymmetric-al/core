@@ -37,13 +37,13 @@ const TARGETS = `select c.relname t, c.relrowsecurity rls, c.relforcerowsecurity
   where n.nspname = 'public' and c.relkind in ('r', 'p') and exists (select 1 from pg_attribute a
     where a.attrelid = c.oid and a.attname = 'tenant_id' and a.attnum > 0 and not a.attisdropped)
   order by 1`;
-/** Criterion 3 fixture tables: F (donors, donations, funds), S (outbox, email_templates), D. */
+/** Criterion 3 fixture tables: F (donors, donations, funds), S (outbox, email_suppressions), D. */
 const PARITY = [
   "donors",
   "donations",
   "funds",
   "donation_saga_outbox",
-  "email_templates",
+  "email_suppressions",
   "donor_merge_candidates",
   "crm_table_preference_audit_events",
 ];
@@ -100,7 +100,7 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
         select tenant_id, id, donor_id, 100, 'acc2251-' || id from public.donations where tenant_id in (:A, :B);
       insert into public.donor_merge_candidates (tenant_id, existing_donor_id, confidence) values (:A, :DA, 'low'), (:B, :DB, 'low');
       insert into public.crm_table_preference_audit_events (tenant_id,table_id) values (:A,'acc2251'),(:B,'acc2251');
-      insert into public.email_templates (tenant_id, name) values (:A, 'acc2251'), (:B, 'acc2251');
+      insert into public.email_suppressions (tenant_id, email, suppression_type) values (:A, 'acc2251@example.test', 'bounce'), (:B, 'acc2251@example.test', 'bounce');
       -- D-18: each giving target names an entity with explicit country, currency, and legal_name (W8-R1).
       insert into public.legal_entities(id,tenant_id,name,country_code,currency,legal_name) values (:A,:A,'A','US','usd','A'),(:B,:B,'B','US','usd','B');
       insert into public.funds (tenant_id, name, legal_entity_id) values (:A, 'acc2251', :A), (:B, 'acc2251', :B);`;
@@ -252,7 +252,7 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
       expect(ins.code, "D-table insert").toBe("42501");
     }, true));
 
-  it("criterion 3: anon, authenticated (tenant A) and service_role see the same rows and errors as with FORCE off", () =>
+  it("criterion 3: anon, authenticated (tenant A) and service_role see the same rows and errors as with FORCE off (D-18: AL-2677 WP4b Wave 3: email_templates gains staff policies and leaves S, so email_suppressions stands for S)", () =>
     tx(async () => {
       const forced = (await targets()).filter(
         (x) => PARITY.includes(x.t) && x.rls && x.force,

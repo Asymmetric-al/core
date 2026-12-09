@@ -134,8 +134,18 @@ function createMissionControlAutomationsSupabaseStub(
   resultsByTable: Record<string, QueryResult | QueryResult[]>,
 ) {
   const calls: QueryCall[] = [];
+  const commands: Array<{ name: string; args: Record<string, unknown> }> = [];
   const callsByTable = new Map<string, number>();
   const supabaseAdmin = {
+    rpc(name: string, args: Record<string, unknown>) {
+      commands.push({ name, args });
+      const configured = resultsByTable[name] ?? { data: null };
+      const result = Array.isArray(configured) ? configured[0] : configured;
+      return Promise.resolve({
+        data: result?.data ?? null,
+        error: result?.error ?? null,
+      });
+    },
     from(table: string) {
       const configured = resultsByTable[table] ?? { data: [] };
       const index = callsByTable.get(table) ?? 0;
@@ -147,7 +157,7 @@ function createMissionControlAutomationsSupabaseStub(
     },
   } as unknown as AdminSupabaseClient;
 
-  return { calls, supabaseAdmin };
+  return { calls, commands, supabaseAdmin };
 }
 
 function automationRuleRow(overrides: Record<string, unknown> = {}) {
@@ -391,7 +401,6 @@ describe("mission control automation preview and evaluation", () => {
     await expect(
       saveMissionControlAutomationRule({
         tenantId: "tenant_1",
-        actorProfileId: "actor_1",
         rule: {
           name: "Unsafe active rule",
           mode: "advanced",
@@ -401,7 +410,7 @@ describe("mission control automation preview and evaluation", () => {
           runMode: "automatic",
           enabled: true,
         },
-        supabaseAdmin: {} as never,
+        client: {} as never,
       }),
     ).rejects.toMatchObject({
       status: 400,
@@ -413,7 +422,6 @@ describe("mission control automation preview and evaluation", () => {
     await expect(
       saveMissionControlAutomationRule({
         tenantId: "tenant_1",
-        actorProfileId: "actor_1",
         rule: {
           id: "rule_active_disabled",
           name: "Contradictory active rule",
@@ -425,7 +433,7 @@ describe("mission control automation preview and evaluation", () => {
           enabled: false,
           activationStatus: "active",
         },
-        supabaseAdmin: {} as never,
+        client: {} as never,
       }),
     ).rejects.toMatchObject({
       status: 400,
@@ -433,10 +441,10 @@ describe("mission control automation preview and evaluation", () => {
     });
   });
 
-  it("preserves provided non-active lifecycle status on disabled updates", async () => {
-    const { calls, supabaseAdmin } =
+  it("preserves provided non-active lifecycle status on disabled updates (D-18: AL-2677 WP4b Wave 3: the save is the save_mission_control_automation_rule command)", async () => {
+    const { commands, supabaseAdmin } =
       createMissionControlAutomationsSupabaseStub({
-        mission_control_automation_rules: {
+        save_mission_control_automation_rule: {
           data: automationRuleRow({
             id: "rule_ready",
             activation_status: "ready",
@@ -446,7 +454,6 @@ describe("mission control automation preview and evaluation", () => {
 
     const savedRule = await saveMissionControlAutomationRule({
       tenantId: "tenant_1",
-      actorProfileId: "actor_1",
       rule: {
         id: "rule_ready",
         name: "Ready rule",
@@ -458,21 +465,27 @@ describe("mission control automation preview and evaluation", () => {
         enabled: false,
         activationStatus: "ready",
       },
-      supabaseAdmin,
+      client: supabaseAdmin,
     });
 
-    const updatePayload = calls.find(
-      (call) => call.table === "mission_control_automation_rules",
-    )?.mutation?.payload as Record<string, unknown> | undefined;
-
-    expect(updatePayload).toMatchObject({ activation_status: "ready" });
+    expect(commands).toEqual([
+      {
+        name: "save_mission_control_automation_rule",
+        args: expect.objectContaining({
+          p_tenant_id: "tenant_1",
+          p_rule_id: "rule_ready",
+          p_enabled: false,
+          p_activation_status: "ready",
+        }),
+      },
+    ]);
     expect(savedRule.activationStatus).toBe("ready");
   });
 
-  it("does not overwrite lifecycle status on disabled updates when status is omitted", async () => {
-    const { calls, supabaseAdmin } =
+  it("does not overwrite lifecycle status on disabled updates when status is omitted (D-18: AL-2677 WP4b Wave 3: the save is the save_mission_control_automation_rule command)", async () => {
+    const { commands, supabaseAdmin } =
       createMissionControlAutomationsSupabaseStub({
-        mission_control_automation_rules: {
+        save_mission_control_automation_rule: {
           data: automationRuleRow({
             id: "rule_paused",
             activation_status: "paused",
@@ -482,7 +495,6 @@ describe("mission control automation preview and evaluation", () => {
 
     const savedRule = await saveMissionControlAutomationRule({
       tenantId: "tenant_1",
-      actorProfileId: "actor_1",
       rule: {
         id: "rule_paused",
         name: "Paused rule",
@@ -493,14 +505,18 @@ describe("mission control automation preview and evaluation", () => {
         runMode: "automatic",
         enabled: false,
       },
-      supabaseAdmin,
+      client: supabaseAdmin,
     });
 
-    const updatePayload = calls.find(
-      (call) => call.table === "mission_control_automation_rules",
-    )?.mutation?.payload as Record<string, unknown> | undefined;
-
-    expect(updatePayload).not.toHaveProperty("activation_status");
+    expect(commands).toEqual([
+      {
+        name: "save_mission_control_automation_rule",
+        args: expect.objectContaining({
+          p_rule_id: "rule_paused",
+          p_activation_status: null,
+        }),
+      },
+    ]);
     expect(savedRule.activationStatus).toBe("paused");
   });
 
@@ -621,7 +637,7 @@ describe("mission control automation dashboard summary", () => {
     });
 
     const dashboard = await loadMissionControlAutomationDashboard({
-      supabaseAdmin,
+      client: supabaseAdmin,
       tenantId: "tenant_1",
     });
 
@@ -661,7 +677,7 @@ describe("mission control automation dashboard summary", () => {
     });
 
     const dashboard = await loadMissionControlAutomationDashboard({
-      supabaseAdmin,
+      client: supabaseAdmin,
       tenantId: "tenant_1",
     });
 
@@ -712,7 +728,7 @@ describe("mission control automation dashboard summary", () => {
     });
 
     const dashboard = await loadMissionControlAutomationDashboard({
-      supabaseAdmin,
+      client: supabaseAdmin,
       tenantId: "tenant_1",
     });
 
@@ -778,7 +794,7 @@ describe("mission control automation dashboard summary", () => {
     });
 
     const dashboard = await loadMissionControlAutomationDashboard({
-      supabaseAdmin,
+      client: supabaseAdmin,
       tenantId: "tenant_1",
     });
 
@@ -828,7 +844,7 @@ describe("mission control automation dashboard summary", () => {
     });
 
     const dashboard = await loadMissionControlAutomationDashboard({
-      supabaseAdmin,
+      client: supabaseAdmin,
       tenantId: "tenant_1",
     });
 
@@ -879,7 +895,7 @@ describe("mission control automation dashboard summary", () => {
       });
 
     const dashboard = await loadMissionControlAutomationDashboard({
-      supabaseAdmin,
+      client: supabaseAdmin,
       tenantId: "tenant_1",
     });
 
@@ -954,7 +970,7 @@ describe("mission control automation dashboard summary", () => {
       });
 
     const dashboard = await loadMissionControlAutomationDashboard({
-      supabaseAdmin,
+      client: supabaseAdmin,
       tenantId: "tenant_1",
     });
 
@@ -1003,7 +1019,7 @@ describe("mission control automation dashboard summary", () => {
     });
 
     const dashboard = await loadMissionControlAutomationDashboard({
-      supabaseAdmin,
+      client: supabaseAdmin,
       tenantId: "tenant_1",
     });
 
@@ -1031,7 +1047,7 @@ describe("mission control automation dashboard summary", () => {
       });
 
     const dashboard = await loadMissionControlAutomationDashboard({
-      supabaseAdmin,
+      client: supabaseAdmin,
       tenantId: "tenant_1",
     });
 
@@ -1060,7 +1076,7 @@ describe("mission control automation dashboard summary", () => {
 
     await expect(
       loadMissionControlAutomationDashboard({
-        supabaseAdmin,
+        client: supabaseAdmin,
         tenantId: "tenant_1",
       }),
     ).rejects.toThrow("rules unavailable");
@@ -1088,7 +1104,7 @@ describe("mission control automation dashboard summary", () => {
     });
 
     const dashboard = await loadMissionControlAutomationDashboard({
-      supabaseAdmin,
+      client: supabaseAdmin,
       tenantId: "tenant_1",
     });
 
@@ -1107,7 +1123,7 @@ describe("mission control automation dashboard summary", () => {
       });
 
     await loadMissionControlAutomationDashboard({
-      supabaseAdmin,
+      client: supabaseAdmin,
       tenantId: "tenant_1",
     });
 
@@ -1141,7 +1157,7 @@ describe("mission control automation dashboard summary", () => {
 
     await expect(
       loadMissionControlAutomationDashboard({
-        supabaseAdmin,
+        client: supabaseAdmin,
         tenantId: "tenant_1",
       }),
     ).rejects.toThrow("activity log unavailable");
@@ -1154,7 +1170,7 @@ describe("mission control automation dashboard summary", () => {
     });
 
     const dashboard = await loadMissionControlAutomationDashboard({
-      supabaseAdmin,
+      client: supabaseAdmin,
       tenantId: "tenant_1",
     });
 
@@ -1194,7 +1210,7 @@ describe("automation activity beyond one page", () => {
     });
 
     const dashboard = await loadMissionControlAutomationDashboard({
-      supabaseAdmin,
+      client: supabaseAdmin,
       tenantId: "tenant_1",
     });
 

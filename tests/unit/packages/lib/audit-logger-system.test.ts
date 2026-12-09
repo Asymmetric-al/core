@@ -1,12 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { insertMock, fromMock, createAdminClientMock } = vi.hoisted(() => {
-  const insert = vi.fn().mockResolvedValue({ error: null });
-  const from = vi.fn(() => ({ insert }));
+const { rpcMock, createAdminClientMock } = vi.hoisted(() => {
+  const rpc = vi.fn().mockResolvedValue({ data: "audit-1", error: null });
   return {
-    insertMock: insert,
-    fromMock: from,
-    createAdminClientMock: vi.fn(() => ({ from })),
+    rpcMock: rpc,
+    createAdminClientMock: vi.fn(() => ({ rpc })),
   };
 });
 
@@ -14,63 +12,83 @@ vi.mock("@asym/database/supabase/admin", () => ({
   createAdminClient: createAdminClientMock,
 }));
 
-import {
-  createAuditLogger,
-  logSystemAuditEvent,
-} from "../../../../packages/lib/audit/logger";
+import { createAuditLogger } from "../../../../packages/lib/audit/logger";
 
-describe("logSystemAuditEvent", () => {
-  it("records a system audit event with a null actor", async () => {
-    await logSystemAuditEvent({
-      tenantId: "tenant-1",
-      action: "email_send_suppressed",
-      resourceType: "email_send",
-      resourceId: "donation-1",
-      details: { reason: "do_not_email", channel: "email" },
+const CONTEXT = {
+  tenantId: "tenant-1",
+  userId: "user-1",
+  email: null,
+  profileId: "profile-1",
+  memberships: [],
+  role: "admin",
+  isAuthenticated: true,
+  assignment: {
+    assignmentId: "membership-1",
+    userId: "user-1",
+    tenantId: "tenant-1",
+    membershipRole: "staff",
+    staffRole: "finance",
+    isTenantAdmin: false,
+    revision: "rev-1",
+  },
+} as const;
+
+function request() {
+  return new Request("https://example.test", {
+    method: "POST",
+    headers: { "user-agent": "vitest" },
+    body: JSON.stringify({ userId: "other", tenantId: "other-tenant" }),
+  });
+}
+
+beforeEach(() => {
+  rpcMock.mockClear();
+  createAdminClientMock.mockClear();
+});
+
+describe("createAuditLogger export audit (AL-2677 WP4b Wave 3 ruling 2)", () => {
+  it("records the export through record_export_audit with the selected membership and the session actor, not a body identity", async () => {
+    await createAuditLogger(CONTEXT as never, request()).logExport(
+      "crm_export_created",
+      "crm_report",
+      "donors",
+      { rows: 3 },
+    );
+
+    expect(rpcMock).toHaveBeenCalledWith("record_export_audit", {
+      p_membership_id: "membership-1",
+      p_actor_user_id: "user-1",
+      p_action: "crm_export_created",
+      p_resource_type: "crm_report",
+      p_resource_id: "donors",
+      p_details: { rows: 3 },
+      p_ip_address: null,
+      p_user_agent: "vitest",
     });
-
-    expect(fromMock).toHaveBeenCalledWith("audit_logs");
-    expect(insertMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        tenant_id: "tenant-1",
-        user_id: null,
-        action: "email_send_suppressed",
-        resource_type: "email_send",
-        resource_id: "donation-1",
-        details: { reason: "do_not_email", channel: "email" },
-        ip_address: null,
-        user_agent: null,
-      }),
-    );
   });
 
-  const logger = createAuditLogger(
-    {
-      tenantId: "tenant-1",
-      userId: "user-1",
-      email: null,
-      profileId: "profile-1",
-      memberships: [],
-      role: "admin",
-      isAuthenticated: true,
-    },
-    new Request("https://example.test", {
-      method: "POST",
-      body: JSON.stringify({ userId: "other" }),
-    }),
-  );
-
-  it("writes required events with the session actor, not a body identity", async () => {
-    await logger.logRequired("create", "donation", "donation-1");
-
-    expect(insertMock).toHaveBeenCalledWith(
-      expect.objectContaining({ user_id: "user-1", action: "create" }),
-    );
-  });
-  it("refuses a required event if storage fails without disclosing the database message", async () => {
-    insertMock.mockResolvedValueOnce({ error: { message: "private note" } });
+  it("refuses an export audit without a selected membership before touching the database", async () => {
+    const { assignment: _assignment, ...withoutAssignment } = CONTEXT;
     await expect(
-      logger.logRequired("crm_export_created", "crm_report"),
+      createAuditLogger(withoutAssignment as never, request()).logExport(
+        "support_report_exported",
+        "support_report",
+      ),
+    ).rejects.toThrow(/^Audit write failed$/);
+    expect(createAdminClientMock).not.toHaveBeenCalled();
+    expect(rpcMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses the export if the audit command fails without disclosing the database message", async () => {
+    rpcMock.mockResolvedValueOnce({
+      data: null,
+      error: { code: "42501", message: "private note" },
+    });
+    await expect(
+      createAuditLogger(CONTEXT as never, request()).logExport(
+        "crm_export_created",
+        "crm_report",
+      ),
     ).rejects.toThrow(/^Audit write failed$/);
   });
 });

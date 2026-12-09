@@ -111,20 +111,9 @@ const S_PATHS: Record<string, string> = {
   contribution_receipt_delivery_policies:
     "admin/contribution-operations/operations.ts",
   email_suppressions: "email/consent.ts",
-  email_template_system_bindings:
-    "admin/contribution-operations/notifications/store.ts",
-  email_template_versions: "email/template-store.ts",
-  email_templates: "email/template-store.ts",
   gift_receipt_records: "giving/receipt-record.ts",
-  locations: "admin/locations/index.ts",
-  mission_control_automation_activity_logs:
-    "admin/mission-control-automations/store.ts",
-  mission_control_automation_rules:
-    "admin/mission-control-automations/store.ts",
   mission_control_queues: "admin/mission-control-tasks/store.ts",
   mission_control_task_events: "admin/mission-control-tasks/store.ts",
-  workflow_notification_policies:
-    "admin/workflows/notification-policy.ts admin/workflows/summaries.ts",
 };
 export const S = Object.fromEntries(
   Object.entries(S_PATHS).map(([t, f]) => [t, words(f)]),
@@ -173,4 +162,7 @@ export const F = words(`
   support_messages support_notification_preferences support_saved_views
   support_signatures support_sla_policies support_teams support_tickets
   tenant_email_settings workflow_dispatch_requests workflow_work_claims
+  email_template_system_bindings email_template_versions email_templates
+  locations mission_control_automation_activity_logs
+  mission_control_automation_rules workflow_notification_policies
 `);

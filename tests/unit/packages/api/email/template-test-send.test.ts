@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const {
   getAuthContextMock,
   requireRoleMock,
-  readTenantEmailSettingsMock,
+  testSenderMock,
   decryptResendApiKeyMock,
   validateResendApiKeyMock,
   getFirstBlockingDeliverabilityWarningMock,
@@ -15,7 +15,6 @@ const {
   insertMock,
   consentState,
   websiteHostState,
-  tenantEmailSettingsStorageUnavailableError,
 } = vi.hoisted(() => {
   // The real consent gate runs against this client (we intentionally do NOT
   // mock the consent module — path-based module mocks are unreliable in the
@@ -73,7 +72,7 @@ const {
   return {
     getAuthContextMock: vi.fn(),
     requireRoleMock: vi.fn(),
-    readTenantEmailSettingsMock: vi.fn(),
+    testSenderMock: vi.fn(),
     decryptResendApiKeyMock: vi.fn(),
     validateResendApiKeyMock: vi.fn(),
     getFirstBlockingDeliverabilityWarningMock: vi.fn(
@@ -94,13 +93,6 @@ const {
     insertMock: insert,
     consentState: state,
     websiteHostState: hostState,
-    tenantEmailSettingsStorageUnavailableError: Object.assign(
-      new Error("storage unavailable"),
-      {
-        name: "TenantEmailSettingsStorageUnavailableError",
-        status: 503,
-      },
-    ),
   };
 });
 
@@ -121,7 +113,7 @@ vi.mock("@asym/auth/context", () => ({
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   () => ({
-    requestCarriesSupabaseSession: () => websiteHostState.host !== null,
+    requestCarriesSupabaseSession: () => true,
     createRequestSessionClient: async () => ({
       rpc: async (name: string) =>
         name === "organization_website_host"
@@ -167,12 +159,6 @@ vi.mock("@asym/email", async () => {
 
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: getAdminClientMock,
-}));
-
-vi.mock("../../../../../packages/api/src/email/settings-store", () => ({
-  readTenantEmailSettings: readTenantEmailSettingsMock,
-  isTenantEmailSettingsStorageUnavailable: (error: unknown) =>
-    error === tenantEmailSettingsStorageUnavailableError,
 }));
 
 vi.mock("../../../../../packages/api/src/email/crypto", () => ({
@@ -240,7 +226,10 @@ function consentTables() {
 function createRequest(body: unknown): NextRequest {
   return new Request("https://example.com/api/email/templates/test-send", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      authorization: "Bearer fixture",
+    },
     body: JSON.stringify(body),
   }) as NextRequest;
 }
@@ -267,10 +256,14 @@ describe("api/email/templates/test-send", () => {
     getAuthContextMock.mockResolvedValue({
       tenantId: "tenant_1",
       profileId: "profile_1",
+      userId: "user_1",
       role: "admin",
+      assignment: { assignmentId: "assignment_1" },
     });
     requireRoleMock.mockReturnValue(undefined);
-    readTenantEmailSettingsMock.mockResolvedValue({
+    testSenderMock.mockResolvedValue({
+      id: "saved-settings",
+      is_connected: true,
       resend_api_key_encrypted: "encrypted",
       default_from_email: "from@example.com",
       default_from_name: "From Team",
@@ -288,12 +281,13 @@ describe("api/email/templates/test-send", () => {
     });
     logs = [];
     const world = { logs, gift: () => undefined };
-    rpc.mockImplementation(
-      async (name, args) =>
-        (await mailRpc(world, name, args)) ?? {
-          data: null,
-          error: { code: "42883", message: name },
-        },
+    rpc.mockImplementation(async (name, args) =>
+      name === "mail_read_test_sender"
+        ? { data: await testSenderMock(args), error: null }
+        : ((await mailRpc(world, name, args)) ?? {
+            data: null,
+            error: { code: "42883", message: name },
+          }),
     );
     getAdminClientMock.mockReturnValue({
       client: {
@@ -309,7 +303,7 @@ describe("api/email/templates/test-send", () => {
     });
   });
 
-  it("sends the current edited template content through Resend", async () => {
+  it("sends the current edited template content through Resend (D-18: AL-2677 WP4b Wave 3: the mail hub reads the sender through mail_read_test_sender)", async () => {
     const response = await POST(
       createRequest({
         toEmail: "recipient@example.com",
@@ -326,6 +320,10 @@ describe("api/email/templates/test-send", () => {
 
     expect(response.status).toBe(200);
     expect(body.success).toBe(true);
+    expect(rpc).toHaveBeenCalledWith("mail_read_test_sender", {
+      p_membership_id: "assignment_1",
+      p_actor_user_id: "user_1",
+    });
     expect(rpc).toHaveBeenCalledWith("mail_prepare_test_request", {
       p_expected_tenant_id: "tenant_1",
       p_membership_id: "admin-membership",

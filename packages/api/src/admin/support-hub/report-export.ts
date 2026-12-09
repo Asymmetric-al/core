@@ -159,7 +159,7 @@ export const GET = withOperation(
         params.format,
         params.columns,
       );
-      await audit.logRequired(
+      await audit.logExport(
         "support_report_exported",
         "support_report",
         params.slice,

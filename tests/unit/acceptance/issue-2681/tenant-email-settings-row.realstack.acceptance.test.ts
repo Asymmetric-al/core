@@ -18,7 +18,6 @@ const COLUMN_TYPES: Record<string, string> = {
   default_from_email: "text",
   default_from_name: "text",
   reply_to_email: "text",
-  resend_api_key_encrypted: "text",
   resend_api_key_hint: "text",
   domain_authenticated: "boolean",
   dkim_verified: "boolean",
@@ -74,15 +73,16 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(() => db.connect());
     afterAll(() => db.end());
 
-    it("every field of TenantEmailSettingsRow is a column of public.tenant_email_settings with the type recorded for it, nullable exactly when the column is, the stored key among them", async () => {
+    it("every field of TenantEmailSettingsRow is a column of public.tenant_email_settings with the type recorded for it, nullable exactly when the column is, the stored key not among them and the fields exactly the columns a signed-in reader may select (D-18, AL-2677 WP4b Wave 3: Ruling 3 makes the mail hub the stored key's only reader, so the store reads the row through the caller's token and authenticated holds no SELECT on the key)", async () => {
+      const { rows } = await db.query(
+        `SELECT column_name, data_type, is_nullable,
+                has_column_privilege('authenticated', 'public.tenant_email_settings',
+                  column_name, 'SELECT') AS signed_in
+           FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'tenant_email_settings'`,
+      );
       const columns = new Map(
-        (
-          await db.query(
-            `SELECT column_name, data_type, is_nullable
-               FROM information_schema.columns
-              WHERE table_schema = 'public' AND table_name = 'tenant_email_settings'`,
-          )
-        ).rows.map(
+        rows.map(
           (r: {
             column_name: string;
             data_type: string;
@@ -94,7 +94,19 @@ describe.skipIf(!ADMIN_URL)(
         ),
       );
       const fields = rowFields();
-      expect(fields.map((f) => f.name)).toContain("resend_api_key_encrypted");
+      expect(fields.map((f) => f.name)).not.toContain(
+        "resend_api_key_encrypted",
+      );
+      expect(columns.get("resend_api_key_encrypted")).toEqual({
+        type: "text",
+        nullable: true,
+      });
+      expect(
+        rows
+          .filter((r: { signed_in: boolean }) => r.signed_in)
+          .map((r: { column_name: string }) => r.column_name)
+          .sort(),
+      ).toEqual(fields.map((f) => f.name).sort());
       expect(fields.length).toBeGreaterThan(10);
       expect(fields.map((f) => [f.name, columns.get(f.name) ?? null])).toEqual(
         fields.map((f) => [

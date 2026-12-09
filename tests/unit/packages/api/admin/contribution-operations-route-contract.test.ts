@@ -424,7 +424,7 @@ describe("inert download headers across download routes (AL-2671 N6 part 3d)", (
         "http://localhost/api/admin/crm/reports/export?slice=donors",
         { headers: { "sec-fetch-site": "same-origin" } },
       ),
-      audit: { logRequired: vi.fn().mockResolvedValue(undefined) },
+      audit: { logExport: vi.fn().mockResolvedValue(undefined) },
       requestId: "req-2",
       sessionClient: {},
     });

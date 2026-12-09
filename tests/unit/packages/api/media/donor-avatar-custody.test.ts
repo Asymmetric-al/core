@@ -38,7 +38,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
 vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({ logRequired: vi.fn(), log: vi.fn() })),
+  createAuditLogger: vi.fn(() => ({ logExport: vi.fn() })),
 }));
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),

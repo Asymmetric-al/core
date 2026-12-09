@@ -1,4 +1,3 @@
-import { getAdminClient } from "@asym/database/supabase/admin";
 import { getContributionCorrectionRequiredTags } from "@asym/email/contribution-correction-tags";
 
 import {
@@ -10,9 +9,11 @@ import {
   type EmailTemplateRowAnswer,
   type EmailTemplateVersionRowAnswer,
 } from "./template-answers";
+import { commandHttpError } from "../shared/command-rpc";
 import { ApiHttpError } from "../shared/http-errors";
 
 import type { EmailBuilderKind } from "@asym/email/email-builder-types";
+import type { RequestSessionClient } from "../shared/request-session-client";
 import type { EmailTemplateCategory } from "@asym/email/types";
 
 const EMAIL_TEMPLATES_TABLE = "email_templates";
@@ -61,9 +62,7 @@ const TEMPLATE_VERSION_COLUMNS = [
   "created_by",
 ].join(", ");
 
-type AdminSupabaseClient = NonNullable<
-  ReturnType<typeof getAdminClient>["client"]
->;
+type TemplateClient = RequestSessionClient;
 
 type DesignedRow<Row> = Omit<Row, "design_json" | "editor_metadata"> & {
   design_json: Record<string, unknown>;
@@ -120,14 +119,6 @@ export class EmailTemplateStorageUnavailableError extends ApiHttpError {
   }
 }
 
-function getAdminSupabaseClient(): AdminSupabaseClient {
-  const { client, error } = getAdminClient();
-  if (!client) {
-    throw new ApiHttpError(503, error || "Admin client unavailable");
-  }
-  return client;
-}
-
 function isStorageMissing(error: { code?: string; message?: string }): boolean {
   const message = error.message?.toLowerCase() ?? "";
   return (
@@ -161,69 +152,23 @@ function getValidContributionCorrectionBinding(
     : null;
 }
 
-async function deactivateContributionCorrectionTemplateBindings(input: {
-  supabaseAdmin: AdminSupabaseClient;
-  tenantId: string;
-  templateId: string;
-}) {
-  const { error } = await input.supabaseAdmin
-    .from(EMAIL_TEMPLATE_SYSTEM_BINDINGS_TABLE)
-    .update({
-      is_active: false,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("tenant_id", input.tenantId)
-    .eq("template_id", input.templateId);
+type TemplateBinding = {
+  family_key: string;
+  variant_key: string;
+  required_merge_tags: string[];
+};
 
-  if (error) throwSupabaseError(error);
-}
-
-async function syncContributionCorrectionTemplateBinding(input: {
-  supabaseAdmin: AdminSupabaseClient;
-  template: EmailTemplateRow;
-  previousTemplate?: EmailTemplateRow | null;
-}) {
-  const binding = getValidContributionCorrectionBinding(
-    input.template.editor_metadata,
-  );
-  const previousBinding = input.previousTemplate
-    ? getValidContributionCorrectionBinding(
-        input.previousTemplate.editor_metadata,
-      )
-    : null;
-
-  if (!binding && !previousBinding) {
-    return;
-  }
-
-  await deactivateContributionCorrectionTemplateBindings({
-    supabaseAdmin: input.supabaseAdmin,
-    tenantId: input.template.tenant_id,
-    templateId: input.template.id,
-  });
-
-  if (!input.template.is_active || !binding) {
-    return;
-  }
-
-  const { error } = await input.supabaseAdmin
-    .from(EMAIL_TEMPLATE_SYSTEM_BINDINGS_TABLE)
-    .upsert(
-      {
-        tenant_id: input.template.tenant_id,
-        template_id: input.template.id,
+function bindingOf(metadata: Record<string, unknown>): TemplateBinding | null {
+  const binding = getValidContributionCorrectionBinding(metadata);
+  return binding
+    ? {
         family_key: binding.family,
         variant_key: binding.variant,
-        required_merge_tags: getContributionCorrectionRequiredTags(binding),
-        is_active: true,
-        updated_at: new Date().toISOString(),
-      },
-      {
-        onConflict: "tenant_id,family_key,variant_key",
-      },
-    );
-
-  if (error) throwSupabaseError(error);
+        required_merge_tags: [
+          ...getContributionCorrectionRequiredTags(binding),
+        ],
+      }
+    : null;
 }
 
 function normalizeStorageError(error: {
@@ -243,14 +188,40 @@ function throwSupabaseError(error: { code?: string; message?: string }): never {
   throw new ApiHttpError(500, error.message ?? "Email template storage error");
 }
 
-function toTemplatePayload(
-  tenantId: string,
-  profileId: string | null,
-  input: EmailTemplateMutationInput,
-) {
-  const exportedAt = new Date().toISOString();
+function throwCommandError(error: {
+  code?: string;
+  message?: string;
+  details?: string;
+}): never {
+  const storageError = normalizeStorageError(error);
+  if (storageError) throw storageError;
+  if (error.code === "P0002" && error.details === "version_not_found")
+    throw new ApiHttpError(404, "Email template version not found");
+  throw commandHttpError(error, {
+    notFound: "Email template not found",
+    fallback: "Email template storage error",
+  });
+}
+
+function savedTemplate(data: unknown): {
+  template: EmailTemplateRow;
+  version: EmailTemplateVersionRow;
+} {
+  if (
+    !data ||
+    typeof data !== "object" ||
+    !("template" in data) ||
+    !("version" in data)
+  )
+    throw new ApiHttpError(500, "Email template storage error");
+  return data as {
+    template: EmailTemplateRow;
+    version: EmailTemplateVersionRow;
+  };
+}
+
+function toTemplatePayload(input: EmailTemplateMutationInput) {
   return {
-    tenant_id: tenantId,
     name: input.name,
     description: input.description ?? null,
     category: input.category ?? "campaign",
@@ -258,25 +229,18 @@ function toTemplatePayload(
     builder_version: input.builderVersion ?? null,
     design_json: input.designJson,
     html_content: input.htmlContent ?? null,
-    html_exported_at: input.htmlContent ? exportedAt : null,
     text_content: input.textContent ?? null,
-    text_exported_at: input.textContent ? exportedAt : null,
     default_subject: input.defaultSubject ?? null,
     default_preheader: input.defaultPreheader ?? null,
     editor_metadata: input.editorMetadata ?? {},
     legacy_unlayer_project_id: input.legacyUnlayerProjectId ?? null,
     is_active: input.isActive ?? true,
     is_system: input.isSystem ?? false,
-    created_by: profileId,
-    updated_at: exportedAt,
   };
 }
 
 function toPatchPayload(input: EmailTemplatePatchInput) {
-  const exportedAt = new Date().toISOString();
-  const payload: Record<string, unknown> = {
-    updated_at: exportedAt,
-  };
+  const payload: Record<string, unknown> = {};
 
   if (input.name !== undefined) payload.name = input.name;
   if (input.description !== undefined) payload.description = input.description;
@@ -286,14 +250,8 @@ function toPatchPayload(input: EmailTemplatePatchInput) {
     payload.builder_version = input.builderVersion;
   }
   if (input.designJson !== undefined) payload.design_json = input.designJson;
-  if (input.htmlContent !== undefined) {
-    payload.html_content = input.htmlContent;
-    payload.html_exported_at = input.htmlContent ? exportedAt : null;
-  }
-  if (input.textContent !== undefined) {
-    payload.text_content = input.textContent;
-    payload.text_exported_at = input.textContent ? exportedAt : null;
-  }
+  if (input.htmlContent !== undefined) payload.html_content = input.htmlContent;
+  if (input.textContent !== undefined) payload.text_content = input.textContent;
   if (input.defaultSubject !== undefined) {
     payload.default_subject = input.defaultSubject;
   }
@@ -311,39 +269,11 @@ function toPatchPayload(input: EmailTemplatePatchInput) {
   return payload;
 }
 
-async function createTemplateVersion(
-  supabaseAdmin: AdminSupabaseClient,
-  template: EmailTemplateRow,
-  profileId: string | null,
-): Promise<EmailTemplateVersionRow> {
-  const { data, error } = await supabaseAdmin
-    .from(EMAIL_TEMPLATE_VERSIONS_TABLE)
-    .insert({
-      template_id: template.id,
-      tenant_id: template.tenant_id,
-      version: template.version,
-      builder: template.builder,
-      builder_version: template.builder_version,
-      design_json: template.design_json,
-      html_content: template.html_content,
-      text_content: template.text_content,
-      subject: template.default_subject,
-      preheader: template.default_preheader,
-      editor_metadata: template.editor_metadata,
-      created_by: profileId,
-    })
-    .select(TEMPLATE_VERSION_COLUMNS)
-    .single();
-
-  if (error) throwSupabaseError(error);
-  return data as unknown as EmailTemplateVersionRow;
-}
-
 export async function listEmailTemplates(
+  client: TemplateClient,
   tenantId: string,
 ): Promise<EmailTemplateRow[]> {
-  const supabaseAdmin = getAdminSupabaseClient();
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await client
     .from(EMAIL_TEMPLATES_TABLE)
     .select(TEMPLATE_COLUMNS)
     .eq("tenant_id", tenantId)
@@ -355,11 +285,11 @@ export async function listEmailTemplates(
 }
 
 export async function readEmailTemplate(
+  client: TemplateClient,
   tenantId: string,
   templateId: string,
 ): Promise<EmailTemplateRow | null> {
-  const supabaseAdmin = getAdminSupabaseClient();
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await client
     .from(EMAIL_TEMPLATES_TABLE)
     .select(TEMPLATE_COLUMNS)
     .eq("tenant_id", tenantId)
@@ -371,10 +301,11 @@ export async function readEmailTemplate(
 }
 
 export async function requireEmailTemplate(
+  client: TemplateClient,
   tenantId: string,
   templateId: string,
 ): Promise<EmailTemplateRow> {
-  const template = await readEmailTemplate(tenantId, templateId);
+  const template = await readEmailTemplate(client, tenantId, templateId);
   if (!template) {
     throw new ApiHttpError(404, "Email template not found");
   }
@@ -382,121 +313,83 @@ export async function requireEmailTemplate(
 }
 
 export async function createEmailTemplate(input: {
+  client: TemplateClient;
   tenantId: string;
-  profileId: string | null;
   template: EmailTemplateMutationInput;
 }): Promise<{ template: EmailTemplateRow; version: EmailTemplateVersionRow }> {
-  const supabaseAdmin = getAdminSupabaseClient();
-  const { data, error } = await supabaseAdmin
-    .from(EMAIL_TEMPLATES_TABLE)
-    .insert(toTemplatePayload(input.tenantId, input.profileId, input.template))
-    .select(TEMPLATE_COLUMNS)
-    .single();
-
-  if (error) throwSupabaseError(error);
-  const template = data as unknown as EmailTemplateRow;
-  const version = await createTemplateVersion(
-    supabaseAdmin,
-    template,
-    input.profileId,
-  );
-  await syncContributionCorrectionTemplateBinding({
-    supabaseAdmin,
-    template,
+  const { data, error } = await input.client.rpc("create_email_template", {
+    p_tenant_id: input.tenantId,
+    p_payload: toTemplatePayload(input.template),
+    p_binding: bindingOf(input.template.editorMetadata ?? {}),
   });
-  return { template, version };
+  if (error) throwCommandError(error);
+  return savedTemplate(data);
 }
 
 export async function updateEmailTemplate(input: {
+  client: TemplateClient;
   tenantId: string;
-  profileId: string | null;
   templateId: string;
   patch: EmailTemplatePatchInput;
 }): Promise<{ template: EmailTemplateRow; version: EmailTemplateVersionRow }> {
-  const supabaseAdmin = getAdminSupabaseClient();
-  const current = await requireEmailTemplate(input.tenantId, input.templateId);
-  const { data, error } = await supabaseAdmin
-    .from(EMAIL_TEMPLATES_TABLE)
-    .update({
-      ...toPatchPayload(input.patch),
-      version: current.version + 1,
-    })
-    .eq("tenant_id", input.tenantId)
-    .eq("id", input.templateId)
-    .select(TEMPLATE_COLUMNS)
-    .single();
-
-  if (error) throwSupabaseError(error);
-  const template = data as unknown as EmailTemplateRow;
-  const version = await createTemplateVersion(
-    supabaseAdmin,
-    template,
-    input.profileId,
+  const current = await requireEmailTemplate(
+    input.client,
+    input.tenantId,
+    input.templateId,
   );
-  await syncContributionCorrectionTemplateBinding({
-    supabaseAdmin,
-    template,
-    previousTemplate: current,
+  const binding = bindingOf(
+    input.patch.editorMetadata ?? current.editor_metadata,
+  );
+  const { data, error } = await input.client.rpc("update_email_template", {
+    p_tenant_id: input.tenantId,
+    p_template_id: input.templateId,
+    p_expected_version: current.version,
+    p_patch: toPatchPayload(input.patch),
+    p_binding: binding,
+    p_sync_bindings: Boolean(binding || bindingOf(current.editor_metadata)),
   });
-  return { template, version };
+  if (error) throwCommandError(error);
+  return savedTemplate(data);
 }
 
 export async function deleteEmailTemplate(
+  client: TemplateClient,
   tenantId: string,
   templateId: string,
 ): Promise<void> {
-  const supabaseAdmin = getAdminSupabaseClient();
-  const { error } = await supabaseAdmin
-    .from(EMAIL_TEMPLATES_TABLE)
-    .update({ is_active: false, updated_at: new Date().toISOString() })
-    .eq("tenant_id", tenantId)
-    .eq("id", templateId);
-
-  if (error) throwSupabaseError(error);
-  await deactivateContributionCorrectionTemplateBindings({
-    supabaseAdmin,
-    tenantId,
-    templateId,
+  const { error } = await client.rpc("delete_email_template", {
+    p_tenant_id: tenantId,
+    p_template_id: templateId,
   });
+  if (error) throwCommandError(error);
 }
 
 export async function duplicateEmailTemplate(input: {
+  client: TemplateClient;
   tenantId: string;
-  profileId: string | null;
   templateId: string;
 }): Promise<{ template: EmailTemplateRow; version: EmailTemplateVersionRow }> {
-  const source = await requireEmailTemplate(input.tenantId, input.templateId);
-  return createEmailTemplate({
-    tenantId: input.tenantId,
-    profileId: input.profileId,
-    template: {
-      name: `${source.name} (Copy)`,
-      description: source.description,
-      category: source.category,
-      builder: source.builder,
-      builderVersion: source.builder_version,
-      designJson: source.design_json,
-      htmlContent: source.html_content,
-      textContent: source.text_content,
-      defaultSubject: source.default_subject,
-      defaultPreheader: source.default_preheader,
-      editorMetadata: {
-        ...source.editor_metadata,
-        duplicatedFromTemplateId: source.id,
-      },
-      legacyUnlayerProjectId: source.legacy_unlayer_project_id,
-      isActive: true,
-      isSystem: false,
-    },
+  const source = await requireEmailTemplate(
+    input.client,
+    input.tenantId,
+    input.templateId,
+  );
+  const { data, error } = await input.client.rpc("duplicate_email_template", {
+    p_tenant_id: input.tenantId,
+    p_template_id: input.templateId,
+    p_expected_version: source.version,
+    p_binding: bindingOf(source.editor_metadata),
   });
+  if (error) throwCommandError(error);
+  return savedTemplate(data);
 }
 
 export async function listEmailTemplateVersions(
+  client: TemplateClient,
   tenantId: string,
   templateId: string,
 ): Promise<EmailTemplateVersionRow[]> {
-  const supabaseAdmin = getAdminSupabaseClient();
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await client
     .from(EMAIL_TEMPLATE_VERSIONS_TABLE)
     .select(TEMPLATE_VERSION_COLUMNS)
     .eq("tenant_id", tenantId)
@@ -508,14 +401,17 @@ export async function listEmailTemplateVersions(
 }
 
 export async function restoreEmailTemplateVersion(input: {
+  client: TemplateClient;
   tenantId: string;
-  profileId: string | null;
   templateId: string;
   version: number;
 }): Promise<{ template: EmailTemplateRow; version: EmailTemplateVersionRow }> {
-  const supabaseAdmin = getAdminSupabaseClient();
-  const current = await requireEmailTemplate(input.tenantId, input.templateId);
-  const { data: versionRow, error: versionError } = await supabaseAdmin
+  const current = await requireEmailTemplate(
+    input.client,
+    input.tenantId,
+    input.templateId,
+  );
+  const { data: versionRow, error: versionError } = await input.client
     .from(EMAIL_TEMPLATE_VERSIONS_TABLE)
     .select(TEMPLATE_VERSION_COLUMNS)
     .eq("tenant_id", input.tenantId)
@@ -529,41 +425,18 @@ export async function restoreEmailTemplateVersion(input: {
   }
 
   const restored = versionRow as unknown as EmailTemplateVersionRow;
-  const { data, error } = await supabaseAdmin
-    .from(EMAIL_TEMPLATES_TABLE)
-    .update({
-      builder: restored.builder,
-      builder_version: restored.builder_version,
-      design_json: restored.design_json,
-      html_content: restored.html_content,
-      html_exported_at: restored.html_content ? new Date().toISOString() : null,
-      text_content: restored.text_content,
-      text_exported_at: restored.text_content ? new Date().toISOString() : null,
-      default_subject: restored.subject,
-      default_preheader: restored.preheader,
-      editor_metadata: {
-        ...restored.editor_metadata,
-        restoredFromVersion: restored.version,
-      },
-      version: current.version + 1,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("tenant_id", input.tenantId)
-    .eq("id", input.templateId)
-    .select(TEMPLATE_COLUMNS)
-    .single();
-
-  if (error) throwSupabaseError(error);
-  const template = data as unknown as EmailTemplateRow;
-  const version = await createTemplateVersion(
-    supabaseAdmin,
-    template,
-    input.profileId,
+  const binding = bindingOf(restored.editor_metadata);
+  const { data, error } = await input.client.rpc(
+    "restore_email_template_version",
+    {
+      p_tenant_id: input.tenantId,
+      p_template_id: input.templateId,
+      p_version: input.version,
+      p_expected_version: current.version,
+      p_binding: binding,
+      p_sync_bindings: Boolean(binding || bindingOf(current.editor_metadata)),
+    },
   );
-  await syncContributionCorrectionTemplateBinding({
-    supabaseAdmin,
-    template,
-    previousTemplate: current,
-  });
-  return { template, version };
+  if (error) throwCommandError(error);
+  return savedTemplate(data);
 }

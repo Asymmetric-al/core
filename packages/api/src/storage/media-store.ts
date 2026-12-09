@@ -1913,3 +1913,35 @@ export async function removeExpiredEveReplayArtifactObject(input: {
     input,
   );
 }
+
+const EMAIL_ASSET_TEMPLATE_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+const EMAIL_ASSET_EXTENSIONS = new Set(["png", "jpg", "webp", "gif"]);
+
+export async function uploadEmailAsset(
+  auth: AuthenticatedContext,
+  input: {
+    templateId: string | null;
+    extension: string;
+    contentType: string;
+    file: File;
+  },
+): Promise<{ url: string; path: string }> {
+  const tenantId = requireAdmittedTenantId(auth);
+  if (
+    (input.templateId !== null &&
+      !EMAIL_ASSET_TEMPLATE_RE.test(input.templateId)) ||
+    !EMAIL_ASSET_EXTENSIONS.has(input.extension)
+  ) {
+    throw new ApiHttpError(400, "Invalid email asset.");
+  }
+  const path = `email-assets/${tenantId}/${input.templateId || "draft"}/${crypto.randomUUID()}.${input.extension}`;
+  const bucket = requireMediaAdminClient().storage.from("email-assets");
+  const { error } = await bucket.upload(path, input.file, {
+    contentType: input.contentType,
+    upsert: false,
+  });
+  if (error) {
+    throw new ApiHttpError(502, error.message);
+  }
+  return { url: bucket.getPublicUrl(path).data.publicUrl, path };
+}

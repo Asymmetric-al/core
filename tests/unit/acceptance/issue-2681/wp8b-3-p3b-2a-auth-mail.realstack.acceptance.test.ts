@@ -88,6 +88,7 @@ const ALLOWED_FUNCTIONS = [
   "mail_delivery_open_anchored",
   "mail_delivery_claim_anchored",
   "mail_delivery_settle_anchored",
+  "mail_read_tenant_sender",
 ];
 const LINK = "https://staff.example.test/auth/link/selector#v1.verifier";
 const SELF_SERVICE: AuthMailPurpose[] = [
@@ -102,12 +103,14 @@ const SELF_SERVICE: AuthMailPurpose[] = [
 function recording(inner: ReturnType<typeof serviceClient>) {
   const log = {
     functions: [] as string[],
+    calls: [] as [string, Record<string, unknown>][],
     reads: [] as Read[],
     writes: [] as string[],
   };
   const client = {
     rpc: (name: string, args: Record<string, unknown>) => {
       log.functions.push(name);
+      log.calls.push([name, args]);
       return inner.rpc(name, args);
     },
     from: (table: string) => {
@@ -1211,7 +1214,7 @@ describe.skipIf(!ADMIN_URL)(
       ]);
     });
 
-    it("the store calls only the suppression and identity keys, the logins at the address and the gateway's open, claim and settle, writes no table, and reads every table by the server's organization", async () => {
+    it("the store calls only the suppression and identity keys, the logins at the address, the mail hub's sender read and the gateway's open, claim and settle, writes no table, and reads every table and the sender by the server's organization (D-18, AL-2677 WP4b Wave 3: Ruling 3 moves the sender read from a table read of tenant_email_settings to the mail hub's mail_read_tenant_sender, which takes the server's organization)", async () => {
       const s = await side("Bound");
       const user = await login(s.email);
       await db.query("UPDATE public.donors SET profile_id = $2 WHERE id = $1", [
@@ -1269,10 +1272,16 @@ describe.skipIf(!ADMIN_URL)(
       const { log } = recorder;
       expect(new Set(log.functions)).toEqual(new Set(ALLOWED_FUNCTIONS));
       expect(log.writes).toEqual([]);
+      const senderReads = log.calls.filter(
+        ([name]) => name === "mail_read_tenant_sender",
+      );
+      expect(senderReads.length).toBeGreaterThan(0);
+      expect(new Set(senderReads.map(([, args]) => JSON.stringify(args)))).toEqual(
+        new Set([JSON.stringify({ p_tenant_id: s.tenant })]),
+      );
       const tables = new Set(log.reads.map((read) => read.table));
       expect(tables).toEqual(
         new Set([
-          "tenant_email_settings",
           "email_suppressions",
           "donors",
           "account_links",

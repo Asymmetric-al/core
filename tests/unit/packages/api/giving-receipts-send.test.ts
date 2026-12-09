@@ -3,27 +3,24 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   sendEmailMock,
-  logSystemAuditEventMock,
+  suppressionAuditMock,
   loadStagedGiftByIdMock,
   readTenantEmailSettingsMock,
   decryptResendApiKeyMock,
 } = vi.hoisted(() => ({
   sendEmailMock: vi.fn(),
-  logSystemAuditEventMock: vi.fn().mockResolvedValue(undefined),
+  suppressionAuditMock: vi.fn(),
   loadStagedGiftByIdMock: vi.fn(),
   readTenantEmailSettingsMock: vi.fn(),
   decryptResendApiKeyMock: vi.fn(() => "re_decrypted"),
 }));
 
 vi.mock("@asym/email", () => ({ sendEmail: sendEmailMock }));
-vi.mock("@asym/lib/audit/logger", () => ({
-  logSystemAuditEvent: logSystemAuditEventMock,
-}));
 vi.mock("../../../../packages/api/src/giving/staged-gifts", () => ({
   loadStagedGiftById: loadStagedGiftByIdMock,
 }));
-vi.mock("../../../../packages/api/src/email/settings-store", () => ({
-  readTenantEmailSettings: readTenantEmailSettingsMock,
+vi.mock("../../../../packages/api/src/email/sender-secrets", () => ({
+  readSystemTenantSender: readTenantEmailSettingsMock,
 }));
 vi.mock("../../../../packages/api/src/email/crypto", () => ({
   decryptResendApiKey: decryptResendApiKeyMock,
@@ -112,6 +109,10 @@ function buildAdmin(options?: {
         : undefined,
   };
   const rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
+    if (name === "record_mail_suppression_audit") {
+      suppressionAuditMock(args);
+      return { data: "audit-1", error: null };
+    }
     const answer = await mailRpc(world, name, args);
     return answer ?? { data: null, error: { code: "42883", message: name } };
   });
@@ -184,8 +185,7 @@ function buildAdmin(options?: {
 describe("sendStagedGiftReceipt consent gate", () => {
   beforeEach(() => {
     sendEmailMock.mockReset();
-    logSystemAuditEventMock.mockReset();
-    logSystemAuditEventMock.mockResolvedValue(undefined);
+    suppressionAuditMock.mockReset();
     loadStagedGiftByIdMock.mockReset();
     readTenantEmailSettingsMock.mockReset();
     decryptResendApiKeyMock.mockReset();
@@ -229,12 +229,10 @@ describe("sendStagedGiftReceipt consent gate", () => {
         recipient_id: "donor-1",
       }),
     ]);
-    expect(logSystemAuditEventMock).toHaveBeenCalledWith(
+    expect(suppressionAuditMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        action: "email_send_suppressed",
-        resourceType: "email_send",
-        resourceId: "mail-1",
-        details: expect.objectContaining({
+        p_email_send_log_id: "mail-1",
+        p_details: expect.objectContaining({
           source: "receipt",
           channel: "email",
           reason: "do_not_contact",
@@ -244,7 +242,7 @@ describe("sendStagedGiftReceipt consent gate", () => {
         }),
       }),
     );
-    expect(JSON.stringify(logSystemAuditEventMock.mock.calls)).not.toContain(
+    expect(JSON.stringify(suppressionAuditMock.mock.calls)).not.toContain(
       "ada@example.com",
     );
     expect(JSON.stringify(admin.logs)).not.toContain("ada@example.com");
@@ -270,10 +268,10 @@ describe("sendStagedGiftReceipt consent gate", () => {
     });
 
     expect(sendEmailMock).not.toHaveBeenCalled();
-    expect(logSystemAuditEventMock).toHaveBeenCalledWith(
+    expect(suppressionAuditMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        action: "email_send_suppressed",
-        details: expect.objectContaining({
+        p_email_send_log_id: "mail-1",
+        p_details: expect.objectContaining({
           reason: "suppressed",
           suppressionType: "bounce",
         }),
@@ -362,7 +360,7 @@ describe("sendStagedGiftReceipt consent gate", () => {
       }),
     );
     expect(sendEmailMock.mock.calls[0]?.[1]).not.toHaveProperty("customArgs");
-    expect(logSystemAuditEventMock).not.toHaveBeenCalled();
+    expect(suppressionAuditMock).not.toHaveBeenCalled();
     expect(admin.logs).toEqual([
       expect.objectContaining({
         status: "sent",
@@ -508,7 +506,7 @@ describe("sendStagedGiftReceipt consent gate", () => {
     });
     admin.logs[0]!.status = "pending";
     donor.do_not_contact = true;
-    logSystemAuditEventMock.mockClear();
+    suppressionAuditMock.mockClear();
 
     const result = await sendStagedGiftReceipt(input);
 
@@ -531,11 +529,10 @@ describe("sendStagedGiftReceipt consent gate", () => {
       last_error_message:
         "Recipient has opted out of all outbound contact (do_not_contact).",
     });
-    expect(logSystemAuditEventMock).toHaveBeenCalledWith(
+    expect(suppressionAuditMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        action: "email_send_suppressed",
-        resourceId: "mail-1",
-        details: expect.objectContaining({
+        p_email_send_log_id: "mail-1",
+        p_details: expect.objectContaining({
           reason: "do_not_contact",
           recordId: "mail-1",
         }),

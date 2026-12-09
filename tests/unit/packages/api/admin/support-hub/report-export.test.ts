@@ -26,7 +26,7 @@ const { auditInsert, loadPoliciesMock, tables } = vi.hoisted(() => ({
 
 vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
 vi.mock("@asym/database/supabase/admin", () => ({
-  createAdminClient: () => ({ from: () => ({ insert: auditInsert }) }),
+  createAdminClient: () => ({ rpc: auditInsert }),
 }));
 vi.mock("../../../../../../packages/api/src/shared/with-operation", () => ({
   withOperation: (handler: unknown) => handler,

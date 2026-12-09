@@ -1,5 +1,5 @@
 import { decryptResendApiKey } from "../email/crypto";
-import { readTenantEmailSettings } from "../email/settings-store";
+import { readSystemTenantSender } from "../email/sender-secrets";
 
 export interface AuthMail {
   subject: string;
@@ -17,7 +17,7 @@ export interface AuthSender {
 export async function readAuthSender(
   tenantId: string,
 ): Promise<AuthSender | null> {
-  const row = await readTenantEmailSettings(tenantId);
+  const row = await readSystemTenantSender(tenantId);
   if (
     !row?.is_connected ||
     !row.domain_authenticated ||
