@@ -177,9 +177,17 @@ describe("authenticated mutation admission", () => {
       expect(
         (await submit({ origin, "sec-fetch-site": "same-site" })).status,
       ).toBe(403);
-      expect(
-        (await submit({ "content-type": "text/plain" }, "{}")).status,
-      ).toBe(415);
+      const wrongType = await submit({ "content-type": "text/plain" }, "{}");
+      expect(wrongType.status).toBe(415);
+      expect(wrongType.headers.get("cache-control")).toBe("no-store");
+      expect(await wrongType.json()).toEqual({
+        error: "Check the form and try again.",
+        code: "INVALID_INPUT",
+        requestId: expect.any(String),
+      });
+      const untyped = await submit({}, "{}");
+      expect(untyped.status).toBe(415);
+      expect(await untyped.json()).toMatchObject({ code: "INVALID_INPUT" });
       expect((await submit({})).status).toBe(200);
     },
   );
