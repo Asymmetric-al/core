@@ -169,7 +169,8 @@ package and returns to the owner.
       dashboard anti-framing and keeping nothing sensitive in browser storage;
       (7) the staff session gate (task 8.2). **Both organization-owned names and
       Core's own names (public-page protections, wherever a page renders):** (2)
-      content security policy and security headers on every page; (3)
+      content security policy (sent report-only; enforcing it is task 8.3) and
+      security headers on every page; (3)
       third-party scripts only on giving pages, plus the first-party data path
       and the browser-exception list with map tiles on map pages (ruling 7); (4)
       the four content gaps (the rich-text cleaner on published CMS content, a
@@ -180,6 +181,11 @@ package and returns to the owner.
 - [x] 8.2 The staff session gate on Core's own names (no staff session on an
       organization-owned name): 12 hours, 60 minutes idle, fresh proof for 10
       minutes (ruling 9). Live before WP11.
+- [ ] 8.3 Send the content security policy as an enforcing
+      `Content-Security-Policy` header, once a release has run with the
+      report-only policy and its reports are read (N6 part 3h,
+      `docs/security/content-policy.md`). Until then the policy reports and
+      blocks nothing.
 
 ## 9. N7: replacement and loss
 
