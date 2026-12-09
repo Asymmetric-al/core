@@ -5,6 +5,7 @@ import { hasValidStampKey } from "@asym/auth/front-stamp";
 
 import { isWebsiteName } from "./contract";
 import { EXPECTED_PROJECT_IDS } from "./host-validator";
+import { isRefused, REFUSAL_PROBES } from "./website-refusals";
 import {
   claimVerifiedDomain,
   issueDomainCheckStart,
@@ -14,7 +15,7 @@ import {
 } from "../identity/domains";
 
 import type { DomainAttemptRecord, DomainRecord } from "./contract";
-import type { DomainOnboardingPorts, RefusalProbeAnswer } from "./ports";
+import type { DomainOnboardingPorts } from "./ports";
 
 export interface HostingProviderVerificationPrompt {
   label: "Verify with the hosting provider";
@@ -86,25 +87,7 @@ function resolveProbeKey(
   return hasValidStampKey(primary) ? primary : null;
 }
 
-export const REFUSAL_PROBES = [
-  { method: "GET", path: "/login" },
-  { method: "GET", path: "/auth/callback" },
-  { method: "POST", path: "/api/auth/sign-in" },
-  { method: "GET", path: "/donor-dashboard" },
-] as const;
-
-function isRefused(answer: RefusalProbeAnswer): boolean {
-  return (
-    answer.kind === "answered" &&
-    answer.status === 404 &&
-    answer.location === null &&
-    answer.setCookieCount === 0 &&
-    (answer.cacheControl ?? "")
-      .toLowerCase()
-      .split(",")
-      .some((directive) => directive.trim() === "no-store")
-  );
-}
+export { REFUSAL_PROBES } from "./website-refusals";
 
 export async function verifyAndClaimAttempt(input: {
   attempt: DomainAttemptRecord;
