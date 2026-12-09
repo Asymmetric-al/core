@@ -13,6 +13,15 @@ import {
   read,
 } from "../issue-2675/harness";
 import { fixtureSessionId } from "../shared/provider-session";
+import {
+  claim,
+  guardIntake,
+  paymentIntent,
+  report,
+  replica,
+  seedTwoTenants,
+} from "../issue-2681/wp8a-p2r1a-harness";
+import { giftIntake, pay, storeEvent } from "../issue-2681/wp8a-rest1-harness";
 
 const NO_CALLER = "platform: a platform command needs a signed-in caller";
 const NOT_OPERATOR = "platform: the caller is not a platform operator";
@@ -751,6 +760,344 @@ describe.skipIf(!ADMIN_URL)(
         }
         expect((await tenantState(id.TA!)).status).toBe("closed");
         expect(await statusAuditRows(id.TA!)).toHaveLength(2);
+      }));
+
+    async function expectClosure(tenant: string, allowed: boolean) {
+      await db.query("savepoint close_attempt");
+      const out = await callStatus(
+        OPERATOR,
+        tenant,
+        "closed",
+        "End operations",
+      );
+      if (allowed) {
+        expect(out.code, out.message).toBeNull();
+        expect(out.rows[0]?.r).toMatchObject({
+          tenantId: tenant,
+          status: "closed",
+          changed: true,
+        });
+      } else {
+        expect([out.code, out.message]).toEqual([
+          "40001",
+          "tenant_has_active_obligations",
+        ]);
+      }
+      await db.query("rollback to savepoint close_attempt");
+    }
+
+    it.each(["pending", "processing", "completed", "abandoned"] as const)(
+      "checks a linked PaymentIntent on a %s intake before any gift is staged",
+      (status) =>
+        tx(async () => {
+          const { A } = await seedTwoTenants(db);
+          const intake = await guardIntake(db, A);
+          const pi = paymentIntent();
+          expect(await claim(db, intake.operationId)).toMatchObject({
+            outcome: "claimed",
+          });
+          expect(
+            await report(db, intake.operationId, 1, {
+              result: "succeeded",
+              provider_object_id: pi,
+            }),
+          ).toMatchObject({ outcome: "linked" });
+          expect(
+            (
+              await db.query(
+                `update public.donations set status=$2, abandoned_by=case when $2::text='abandoned' then 'staff' end
+            where id=$1 and stripe_payment_intent_id=$3 returning status`,
+                [intake.donationId, status, pi],
+              )
+            ).rows,
+          ).toEqual([{ status }]);
+          expect(
+            (
+              await db.query(
+                "select id from public.staged_gifts where donation_id=$1",
+                [intake.donationId],
+              )
+            ).rows,
+          ).toEqual([]);
+          await expectClosure(id.TA!, true);
+          await expectClosure(
+            A.tenant,
+            status === "completed" || status === "abandoned",
+          );
+        }),
+    );
+
+    it.each([
+      "queued",
+      "sending",
+      "retry_wait",
+      "parked",
+      "dead_letter",
+      "refused",
+      "adopted",
+      "abandoned",
+    ] as const)(
+      "checks a %s provider operation independently of donation status",
+      (status) =>
+        tx(async () => {
+          const { A } = await seedTwoTenants(db);
+          const intake = await guardIntake(db, A);
+          expect(
+            (
+              await db.query(
+                "update public.donations set status='completed' where id=$1",
+                [intake.donationId],
+              )
+            ).rowCount,
+          ).toBe(1);
+          if (status !== "queued") {
+            expect(await claim(db, intake.operationId)).toMatchObject({
+              outcome: "claimed",
+            });
+            expect(
+              await replica(
+                db,
+                `update public.donation_saga_outbox set status=$2,
+              lease_expires_at=case when $2='sending' then lease_expires_at end,
+              outcome_unknown=$2 in ('parked','retry_wait'),
+              parked_at=case when $2 in ('parked','adopted','abandoned') then now() end,
+              park_reason=case when $2 in ('parked','adopted','abandoned') then 'outcome_unknown' end,
+              provider_object_id=case when $2='adopted' then 'pi_adopted' end
+              where id=$1 returning status`,
+                [intake.operationId, status],
+              ),
+            ).toEqual([{ status }]);
+          }
+          await expectClosure(id.TA!, true);
+          await expectClosure(
+            A.tenant,
+            ["refused", "adopted", "abandoned"].includes(status),
+          );
+        }),
+    );
+
+    it.each(["pending", "processing", "failed", "dead_letter", "completed"])(
+      "checks a %s legacy saga",
+      (status) =>
+        tx(async () => {
+          await db.query(
+            `insert into public.donation_saga_outbox(tenant_id,donation_id,donor_id,amount,currency,idempotency_key,status)
+          values ($1,$2,$3,2550,'usd',$4,$5)`,
+            [id.TA, id.donA, id.donorA, randomUUID(), status],
+          );
+          await expectClosure(id.TB!, true);
+          await expectClosure(id.TA!, status === "completed");
+        }),
+    );
+
+    it.each([
+      "received",
+      "processing",
+      "failed",
+      "dead_letter",
+      "deferred",
+      "processed",
+      "ignored",
+    ])("checks a %s connected-account event", (status) =>
+      tx(async () => {
+        const { A } = await seedTwoTenants(db);
+        const event = await storeEvent(db, A, {});
+        expect(
+          (
+            await db.query(
+              `update public.stripe_connect_events set processing_status=$2,
+          lease_expires_at=case when $2='processing' then now()+interval '1 minute' end,
+          dead_letter_at=case when $2='dead_letter' then now() end where id=$1`,
+              [event.id, status],
+            )
+          ).rowCount,
+        ).toBe(1);
+        await expectClosure(id.TA!, true);
+        await expectClosure(
+          A.tenant,
+          ["processed", "ignored"].includes(status),
+        );
+      }),
+    );
+
+    it.each([
+      "received",
+      "processing",
+      "failed",
+      "dead_letter",
+      "processed",
+      "ignored",
+    ])("checks a %s legacy Stripe event", (status) =>
+      tx(async () => {
+        expect(
+          await replica(
+            db,
+            `insert into public.stripe_raw_events(tenant_id,stripe_event_id,event_type,payload_sha256,processing_status)
+          values ($1,$2,'refund.updated',repeat('a',64),$3) returning processing_status`,
+            [id.TA, randomUUID(), status],
+          ),
+        ).toEqual([{ processing_status: status }]);
+        await expectClosure(id.TB!, true);
+        await expectClosure(id.TA!, ["processed", "ignored"].includes(status));
+      }),
+    );
+
+    it("waits for an unposted dispute loss", () =>
+      tx(async () => {
+        const { A } = await seedTwoTenants(db);
+        const intake = await giftIntake(db, A, { status: "completed" });
+        const event = await storeEvent(db, A, {});
+        await db.query(
+          "update public.stripe_connect_events set processing_status='processed' where id=$1",
+          [event.id],
+        );
+        await db.query(
+          "update public.donations set stripe_payment_intent_id=$2 where id=$1",
+          [intake.donationId, event.pi],
+        );
+        const loss = await db.query(
+          `insert into public.gift_disputes(tenant_id,donation_id,provider_account_ref,livemode,payment_intent_id,dispute_id,amount_cents,currency,status,last_event_id,observed_at)
+        values ($1,$2,$3,false,$4,'dp_loss',100,'usd','lost',$5,now()) returning id`,
+          [A.tenant, intake.donationId, A.account, event.pi, event.id],
+        );
+        await expectClosure(A.tenant, false);
+        expect(
+          (
+            await db.query(
+              "update public.gift_disputes set loss_posted=true where id=$1",
+              [loss.rows[0].id],
+            )
+          ).rowCount,
+        ).toBe(1);
+        await expectClosure(A.tenant, true);
+      }));
+
+    it("waits for the exact refund whose local update failed", () =>
+      tx(async () => {
+        const { A } = await seedTwoTenants(db);
+        const { donationId } = await giftIntake(db, A, { status: "completed" });
+        await db.query(
+          `insert into public.contribution_refund_attempts(tenant_id,donation_id,idempotency_key,requested_amount,state,provider_reference_id,provider_outcome,finalized_at)
+        values ($1,$2,'refund',1000,'finalized','re_expected','{"status":"local_update_failed"}',now())`,
+          [A.tenant, donationId],
+        );
+        const recordRefund = (reference: string) =>
+          db.query(
+            `insert into private.gift_refunds(tenant_id,donation_id,account,livemode,refund_id,amount,currency,state,posted)
+           values ($1,$2,$3,false,$4,1000,'usd','confirmed',true)`,
+            [A.tenant, donationId, A.account, reference],
+          );
+        expect((await recordRefund("re_other")).rowCount).toBe(1);
+        await expectClosure(A.tenant, false);
+        expect((await recordRefund("re_expected")).rowCount).toBe(1);
+        await expectClosure(A.tenant, true);
+      }));
+
+    it("recognizes a fully refunded legacy donation only for its recorded refund ID", () =>
+      tx(async () => {
+        await db.query(
+          `insert into public.contribution_refund_attempts
+          (tenant_id, donation_id, idempotency_key, requested_amount, state, provider_reference_id, provider_outcome, finalized_at)
+          values ($1, $2, 'legacy-refund', 2550, 'finalized', 're_expected', '{"status":"local_update_failed"}', now())`,
+          [id.TA, id.donA],
+        );
+        expect(
+          (
+            await db.query(
+              `update public.donations set status='refunded', refund_amount=amount,
+          stripe_refund_ids=array['re_other'] where id=$1`,
+              [id.donA],
+            )
+          ).rowCount,
+        ).toBe(1);
+        await expectClosure(id.TA!, false);
+        expect(
+          (
+            await db.query(
+              "update public.donations set stripe_refund_ids=array['re_expected'] where id=$1",
+              [id.donA],
+            )
+          ).rowCount,
+        ).toBe(1);
+        await expectClosure(id.TA!, true);
+      }));
+
+    it("allows a full pre-post refund once signed evidence settles the staged gift", () =>
+      tx(async () => {
+        const { A } = await seedTwoTenants(db);
+        const intake = await giftIntake(db, A);
+        const { pi } = await pay(db, intake);
+        const event = await storeEvent(db, A, { type: "refund.updated", pi });
+        const refund = {
+          id: "re_beforeposting",
+          object: "refund",
+          amount: intake.amount,
+          currency: "usd",
+          status: "succeeded",
+          payment_intent: pi,
+        };
+        await db.query("select set_config('app.current_tenant_id',$1,true)", [
+          A.tenant,
+        ]);
+        expect(
+          (
+            await db.query(
+              "select private.apply_refund_evidence($1,$2,$3,$4,$5,null) as outcome",
+              [A.tenant, event.id, refund, intake.donationId, pi],
+            )
+          ).rows,
+        ).toEqual([{ outcome: "confirmed" }]);
+        expect(
+          (
+            await db.query(
+              "update public.stripe_connect_events set processing_status='processed' where id=$1",
+              [event.id],
+            )
+          ).rowCount,
+        ).toBe(1);
+        expect(
+          (
+            await db.query(
+              `select s.status, f.state,f.posted,p.id as posted_gift from public.staged_gifts s
+        join private.gift_refunds f using (tenant_id,donation_id) left join public.posted_gifts p using (tenant_id,donation_id)
+        where s.tenant_id=$1 and s.donation_id=$2`,
+              [A.tenant, intake.donationId],
+            )
+          ).rows,
+        ).toEqual([
+          {
+            status: "refunded",
+            state: "confirmed",
+            posted: false,
+            posted_gift: null,
+          },
+        ]);
+        await expectClosure(A.tenant, true);
+        expect(
+          (
+            await db.query(
+              "update private.gift_refunds set state='pending' where tenant_id=$1 and donation_id=$2",
+              [A.tenant, intake.donationId],
+            )
+          ).rowCount,
+        ).toBe(1);
+        await expectClosure(A.tenant, false);
+      }));
+
+    it("blocks a confirmed unposted refund on a non-refunded staged gift", () =>
+      tx(async () => {
+        await db.query(
+          `insert into public.staged_gifts (tenant_id, donation_id, donor_id, amount, currency, status)
+          values ($1, $2, $3, 2550, 'usd', 'failed')`,
+          [id.TA, id.donA, id.donorA],
+        );
+        await expectClosure(id.TA!, true);
+        await db.query(
+          `insert into private.gift_refunds(tenant_id,donation_id,account,livemode,refund_id,amount,currency,state)
+        values($1,$2,'acct_test',false,'re_unposted',1000,'usd','confirmed')`,
+          [id.TA, id.donA],
+        );
+        await expectClosure(id.TA!, false);
       }));
 
     it("executes the migration -- Down rollback cleanly inside a rolled-back transaction", () =>

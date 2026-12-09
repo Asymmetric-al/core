@@ -94,6 +94,27 @@ BEGIN
             AND dp.status IN ('active', 'past_due', 'paused')
        )
        OR EXISTS (
+         SELECT 1 FROM public.donations AS d
+          WHERE d.tenant_id = p_tenant_id AND d.status IN ('pending', 'processing')
+       )
+       OR EXISTS (
+         SELECT 1 FROM public.donation_saga_outbox AS dso
+          WHERE dso.tenant_id = p_tenant_id
+            AND ((dso.kind = 'legacy_saga' AND dso.status <> 'completed')
+              OR (dso.kind = 'provider_request' AND (dso.outcome_unknown OR
+                  dso.status IN ('queued', 'sending', 'retry_wait', 'parked', 'dead_letter'))))
+       )
+       OR EXISTS (
+         SELECT 1 FROM public.stripe_connect_events AS e
+          WHERE e.tenant_id = p_tenant_id
+            AND e.processing_status IN ('received', 'processing', 'failed', 'dead_letter', 'deferred')
+       )
+       OR EXISTS (
+         SELECT 1 FROM public.stripe_raw_events AS e
+          WHERE e.tenant_id = p_tenant_id
+            AND e.processing_status IN ('received', 'processing', 'failed', 'dead_letter')
+       )
+       OR EXISTS (
          SELECT 1
            FROM public.staged_gifts AS sg
           WHERE sg.tenant_id = p_tenant_id
@@ -111,18 +132,35 @@ BEGIN
           WHERE cra.tenant_id = p_tenant_id
             AND (
               cra.state = 'claimed'
-              OR COALESCE(cra.provider_outcome ->> 'status', '') IN (
-                'pending',
-                'requires_action',
-                'local_update_failed'
-              )
+              OR cra.provider_outcome ->> 'status' IN ('pending', 'requires_action')
+              OR (cra.provider_outcome ->> 'status' = 'local_update_failed' AND NOT EXISTS (
+                SELECT 1 FROM public.donations AS d
+                 WHERE d.tenant_id = cra.tenant_id AND d.id = cra.donation_id
+                   AND ((d.intake_format = 'legacy_header' AND d.status = 'refunded'
+                         AND d.refund_amount = d.amount AND cra.provider_reference_id = ANY(d.stripe_refund_ids))
+                     OR EXISTS (
+                       SELECT 1 FROM private.gift_refunds AS f
+                        WHERE f.tenant_id = d.tenant_id AND f.donation_id = d.id
+                          AND f.account = d.provider_account_ref AND f.livemode = d.livemode
+                          AND f.currency = d.currency AND f.refund_id = cra.provider_reference_id
+                          AND f.amount = cra.requested_amount AND f.state = 'confirmed'
+                     ))
+              ))
             )
        )
        OR EXISTS (
          SELECT 1
            FROM private.gift_refunds AS gr
           WHERE gr.tenant_id = p_tenant_id
-            AND (gr.state = 'pending' OR (gr.state = 'confirmed' AND NOT gr.posted))
+            AND (gr.state = 'pending' OR (gr.state = 'confirmed' AND NOT gr.posted AND NOT EXISTS (
+              SELECT 1 FROM public.staged_gifts AS sg
+                JOIN public.donations AS d ON d.tenant_id = sg.tenant_id AND d.id = sg.donation_id
+               WHERE sg.tenant_id = gr.tenant_id AND sg.donation_id = gr.donation_id
+                 AND d.intake_format = 'line_based' AND sg.status = 'refunded' AND NOT EXISTS (
+                   SELECT 1 FROM public.posted_gifts AS pg
+                    WHERE pg.tenant_id = sg.tenant_id AND pg.donation_id = sg.donation_id
+                 )
+            )))
        )
        OR EXISTS (
          SELECT 1
@@ -134,7 +172,7 @@ BEGIN
          SELECT 1
            FROM public.gift_disputes AS gd
           WHERE gd.tenant_id = p_tenant_id
-            AND gd.status IN ('warning', 'open')
+            AND (gd.status IN ('warning', 'open') OR (gd.status = 'lost' AND NOT gd.loss_posted))
        )
        OR EXISTS (
          SELECT 1

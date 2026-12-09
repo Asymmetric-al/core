@@ -9,7 +9,8 @@ const { values } = parseArgs({
     "txt-sha256": { type: "string" },
   },
 });
-const { host, address, "txt-sha256": digest } = values;
+const { address, "txt-sha256": digest } = values;
+const host = values.host?.trim().toLowerCase().replace(/\.+$/, "");
 if (
   !host ||
   !address ||
@@ -24,9 +25,7 @@ if (
     const report = await inspectCutover({
       host,
       address,
-      control: digest
-        ? { name: "_asym-verify." + host.toLowerCase(), digest }
-        : undefined,
+      control: digest ? { name: "_asym-verify." + host, digest } : undefined,
     });
     console.log(JSON.stringify(report, null, 2));
     process.exitCode = report.ok ? 0 : 1;

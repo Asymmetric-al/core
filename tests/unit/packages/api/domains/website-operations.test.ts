@@ -45,24 +45,25 @@ it("checks the website, its TXT control and the four credential-free refusals", 
     ["GET", "/donor-dashboard"],
   ]);
 });
-it.each(["https", "login", "cookie", "cache", "control"])(
-  "detects a failed %s check",
-  async (failure) => {
-    const io = ports();
-    if (failure === "control") io.resolveTxt.mockResolvedValue([]);
-    io.probe.mockImplementation(async ({ url }) => {
-      if (url.endsWith("/")) return answer(failure === "https" ? 503 : 200);
-      return {
-        ...answer(failure === "login" && url.endsWith("/login") ? 200 : 404),
-        setCookieCount: Number(failure === "cookie"),
-        cacheControl: failure === "cache" ? "public" : "no-store",
-      };
-    });
-    expect(Object.values(await checkWebsite(host, control, io))).toContain(
-      false,
-    );
-  },
-);
+it.each([
+  ["https", { control: true, https: false, refusals: true }],
+  ["login", { control: true, https: true, refusals: false }],
+  ["cookie", { control: true, https: true, refusals: false }],
+  ["cache", { control: true, https: true, refusals: false }],
+  ["control", { control: false, https: true, refusals: true }],
+] as const)("detects a failed %s check", async (failure, expected) => {
+  const io = ports();
+  if (failure === "control") io.resolveTxt.mockResolvedValue([]);
+  io.probe.mockImplementation(async ({ url }) => {
+    if (url.endsWith("/")) return answer(failure === "https" ? 503 : 200);
+    return {
+      ...answer(failure === "login" && url.endsWith("/login") ? 200 : 404),
+      setCookieCount: Number(failure === "cookie"),
+      cacheControl: failure === "cache" ? "public" : "no-store",
+    };
+  });
+  expect(await checkWebsite(host, control, io)).toEqual(expected);
+});
 it("checks the proposed IP with the website name as SNI before DNS moves", async () => {
   const io = {
     ...ports(),

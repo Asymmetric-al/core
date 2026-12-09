@@ -71,6 +71,51 @@ describe.skipIf(!ADMIN_URL)(
     function target(tenant = id.TA, targetId = invite, kind = "invitation") {
       return `select public.operator_handoff_target('${tenant}','${targetId}','${kind}','${email}') as result`;
     }
+    it("hands off a reissued first-admin invitation only while it is eligible", async () => {
+      const op = { sub: "UB", aal: "aal2" };
+      await db.query("select set_config('request.jwt.claims',$1,true)", [
+        JSON.stringify({ sub: id.UB, role: "authenticated", aal: "aal2" }),
+      ]);
+      await db.query("set local role authenticated");
+      const reissue = await db.query(
+        "select platform.issue_admin_invitation($1,$2,'development','Replace expired handoff')->>'invitation_id' as id",
+        [id.TA, email],
+      );
+      await db.query("reset role");
+      const replacement = reissue.rows[0]!.id as string;
+      expect(replacement).not.toBe(invite);
+      expect(
+        (
+          await db.query(
+            "select status from public.membership_invitations where id=$1",
+            [invite],
+          )
+        ).rows,
+      ).toEqual([{ status: "revoked" }]);
+      const mint = (invitation: string) =>
+        call(
+          "authenticated",
+          op,
+          `select public.issue_operator_handoff('${id.TA}','${invitation}','invitation','${email}','${id.UDEV}',repeat('b',43),sha256('digest'),'sealed',sha256('inner')) as link`,
+        );
+      expect((await mint(invite)).code).toBe("42501");
+      const handoff = await mint(replacement);
+      expect(handoff.code, handoff.message).toBeNull();
+      expect(handoff.rows[0]?.link).toMatchObject({ host: "admin.core.org" });
+      for (const admin of [true, false]) {
+        expect(
+          (
+            await db.query(
+              "update public.membership_invitations set purpose='member_invite', is_tenant_admin=$2 where id=$1",
+              [replacement, admin],
+            )
+          ).rowCount,
+        ).toBe(1);
+        expect(
+          (await call("authenticated", op, target(id.TA, replacement))).code,
+        ).toBe("42501");
+      }
+    });
     it("refuses non-operators, AAL1, wrong tenants, inactive invitations and mail-ready recoveries", async () => {
       for (const [sub, aal] of [
         ["UDEV", "aal2"],

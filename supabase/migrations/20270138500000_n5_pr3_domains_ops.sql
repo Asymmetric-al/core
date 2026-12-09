@@ -97,8 +97,9 @@ BEGIN
   IF p_kind='invitation' THEN
     SELECT i.selector, i.expires_at, i.role::text INTO invitation_selector, expires, surface
       FROM platform.tenant_provisioning p JOIN public.membership_invitations i
-        ON i.tenant_id=p.tenant_id AND i.id=p.admin_invitation_id
-     WHERE p.tenant_id=p_tenant_id AND i.id=p_target_id AND i.status='issued'
+        ON i.tenant_id=p.tenant_id
+     WHERE p.tenant_id=p_tenant_id AND p.core_completed_at IS NOT NULL
+       AND i.id=p_target_id AND i.status='issued' AND i.revoked_at IS NULL AND i.accepted_at IS NULL
        AND i.expires_at>clock_timestamp()+interval '1 minute'
        AND i.email_normalized=mailbox AND i.is_tenant_admin AND i.purpose='operator_admin_invite'
        AND i.delivery_mode='operator_handoff' AND i.role='staff'

@@ -22,8 +22,8 @@ import { withOperatorOperation } from "../shared/with-operator-operation";
 
 const inputSchema = z.strictObject({
   kind: z.enum(["invitation", "recovery"]),
-  tenantId: z.guid(),
-  targetId: z.guid(),
+  tenantId: z.guid().toLowerCase(),
+  targetId: z.guid().toLowerCase(),
   email: z.email().max(320),
 });
 const targetSchema = z.object({
