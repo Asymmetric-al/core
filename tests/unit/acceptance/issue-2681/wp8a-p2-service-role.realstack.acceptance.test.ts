@@ -771,6 +771,18 @@ describe.skipIf(!ADMIN_URL)(
         f.code === "NO_POLICY_UNLISTED" &&
         f.table === "mission_control_attention_items";
       expect(gate.failures.filter(attentionPolicyAddedLater)).toHaveLength(1);
+      const supportHubPolicyAddedLater = (f: {
+        code: string;
+        table?: string;
+      }) =>
+        f.code === "NO_POLICY_UNLISTED" &&
+        [
+          "email_inbound_messages",
+          "support_bulk_move_operations",
+          "support_inbound_routes",
+          "support_inbound_routing_reviews",
+        ].includes(f.table ?? "");
+      expect(gate.failures.filter(supportHubPolicyAddedLater)).toHaveLength(4);
       const later = (f: {
         code: string;
         table?: string;
@@ -781,6 +793,7 @@ describe.skipIf(!ADMIN_URL)(
         staffSessionLeafAddedLater(f) ||
         launchPolicyAddedLater(f) ||
         attentionPolicyAddedLater(f) ||
+        supportHubPolicyAddedLater(f) ||
         redeemReviewedLater(f) ||
         startReviewedLater(f) ||
         acceptReviewedLater(f) ||
@@ -820,12 +833,16 @@ describe.skipIf(!ADMIN_URL)(
           .map((f) => f.table),
       ).toEqual([
         "contribution_receipt_snapshots",
+        "email_inbound_messages",
         "email_send_logs",
         "eve_budget_emergency_overrides",
         "eve_launch_manifests",
         "eve_launch_records",
         "eve_policy_decisions",
         "mission_control_attention_items",
+        "support_bulk_move_operations",
+        "support_inbound_routes",
+        "support_inbound_routing_reviews",
         "tenant_email_settings",
       ]);
       expect(later({ code: "NO_POLICY_UNLISTED", table: "donations" })).toBe(

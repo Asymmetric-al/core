@@ -1,5 +1,9 @@
-import { getAuthContext, requireCapability } from "@asym/auth/context";
-import { getAdminClient } from "@asym/database/supabase/admin";
+import {
+  getAuthContext,
+  requestScopeOf,
+  requireCapability,
+} from "@asym/auth/context";
+import { createClient } from "@asym/database/supabase/server";
 
 import { parseSupportTicketListParams } from "./query";
 import {
@@ -8,6 +12,7 @@ import {
   getSupportTicket,
   listSupportTickets,
   listSupportContacts,
+  type SupportSupabaseClient,
 } from "./service";
 
 import type {
@@ -18,10 +23,9 @@ import type {
   SupportQueue,
   SupportTicket,
 } from "./types";
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 interface SupportLoaderContext {
-  supabaseAdmin: AdminSupabaseClient;
+  supabase: SupportSupabaseClient;
   tenantId: string;
 }
 
@@ -37,32 +41,28 @@ export interface SupportTicketDetailReadModel {
 async function getSupportLoaderContext(): Promise<SupportLoaderContext> {
   const auth = await getAuthContext();
   requireCapability(auth, "admin.dashboard.access");
-
-  const { client, error } = getAdminClient();
-  if (error || !client) {
-    throw new Error(error ?? "Support Hub requires an admin Supabase client.");
-  }
+  const supabase = await createClient(requestScopeOf(auth));
 
   return {
-    supabaseAdmin: client,
+    supabase,
     tenantId: auth.tenantId,
   };
 }
 
 export async function loadSupportHubReadModel(): Promise<SupportHubReadModel> {
-  const { supabaseAdmin, tenantId } = await getSupportLoaderContext();
+  const { supabase, tenantId } = await getSupportLoaderContext();
 
-  return getSupportSummary(supabaseAdmin, tenantId);
+  return getSupportSummary(supabase, tenantId);
 }
 
 export async function loadSupportTicketList(
   searchParams: URLSearchParams,
 ): Promise<SupportHubReadModel> {
-  const { supabaseAdmin, tenantId } = await getSupportLoaderContext();
+  const { supabase, tenantId } = await getSupportLoaderContext();
   const params = parseSupportTicketListParams(searchParams);
   const [model, tickets] = await Promise.all([
-    getSupportMetadata(supabaseAdmin, tenantId),
-    listSupportTickets(supabaseAdmin, tenantId, params),
+    getSupportMetadata(supabase, tenantId),
+    listSupportTickets(supabase, tenantId, params),
   ]);
 
   return {
@@ -74,10 +74,10 @@ export async function loadSupportTicketList(
 export async function loadSupportTicketDetail(
   id: string,
 ): Promise<SupportTicketDetailReadModel> {
-  const { supabaseAdmin, tenantId } = await getSupportLoaderContext();
+  const { supabase, tenantId } = await getSupportLoaderContext();
   const [model, ticket] = await Promise.all([
-    getSupportMetadata(supabaseAdmin, tenantId),
-    getSupportTicket(supabaseAdmin, tenantId, id),
+    getSupportMetadata(supabase, tenantId),
+    getSupportTicket(supabase, tenantId, id),
   ]);
 
   return {
@@ -91,12 +91,12 @@ export async function loadSupportTicketDetail(
 }
 
 export async function loadSupportContacts(): Promise<SupportContact[]> {
-  const { supabaseAdmin, tenantId } = await getSupportLoaderContext();
-  return listSupportContacts(supabaseAdmin, tenantId);
+  const { supabase, tenantId } = await getSupportLoaderContext();
+  return listSupportContacts(supabase, tenantId);
 }
 
 export async function loadSupportTicketIntake() {
-  const { supabaseAdmin, tenantId } = await getSupportLoaderContext();
-  const model = await getSupportMetadata(supabaseAdmin, tenantId);
+  const { supabase, tenantId } = await getSupportLoaderContext();
+  const model = await getSupportMetadata(supabase, tenantId);
   return { contacts: model.contacts, queues: model.queues };
 }

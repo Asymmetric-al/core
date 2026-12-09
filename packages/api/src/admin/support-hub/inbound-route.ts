@@ -2,12 +2,8 @@ import { type AuthenticatedContext } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { ensureJsonBody } from "../../shared/http-errors";
-import { withPlatformOperation } from "../../shared/with-operation";
-import {
-  deleteInboundRoute,
-  updateInboundRoute,
-} from "../../workflows/adapters/inbound-routing";
+import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
+import { withOperation } from "../../shared/with-operation";
 
 const updateRouteSchema = z
   .object({
@@ -20,13 +16,26 @@ interface RouteParams {
   params: Promise<{ routeId: string }>;
 }
 
+function assertRouteManageError(
+  error: { code?: string; message?: string } | null,
+) {
+  if (!error) return;
+  if (error.code === "42501") {
+    throw new ApiHttpError(403, "Forbidden");
+  }
+  if (error.code === "P0002") {
+    throw new ApiHttpError(404, "Inbound route not found.");
+  }
+  throw new ApiHttpError(500, "Inbound route update failed.");
+}
+
 /**
  * Tenant Route Management: tenant admins edit or disable an active saved
  * inbound route. Changes apply to future routing; already routed messages
  * keep their historical routing audit trail.
  */
-export const PATCH = withPlatformOperation<RouteParams>(
-  async ({ supabaseAdmin, auth, request }, routeContext) => {
+export const PATCH = withOperation<RouteParams>(
+  async ({ sessionClient, auth, request }, routeContext) => {
     const ctx = auth as AuthenticatedContext;
 
     const { routeId } = await (routeContext as RouteParams).params;
@@ -40,17 +49,13 @@ export const PATCH = withPlatformOperation<RouteParams>(
       );
     }
 
-    await updateInboundRoute(supabaseAdmin, {
-      tenantId: ctx.tenantId,
-      routeId: routeIdParsed.data,
-      actorProfileId: ctx.userId,
-      patch: {
-        ...(parsed.data.inboxId ? { inbox_id: parsed.data.inboxId } : {}),
-        ...(parsed.data.isActive === undefined
-          ? {}
-          : { is_active: parsed.data.isActive }),
-      },
+    const { error } = await sessionClient.rpc("support_update_inbound_route", {
+      p_tenant_id: ctx.tenantId,
+      p_route_id: routeIdParsed.data,
+      p_inbox_id: parsed.data.inboxId ?? null,
+      p_is_active: parsed.data.isActive ?? null,
     });
+    assertRouteManageError(error);
 
     return NextResponse.json({ updated: true });
   },
@@ -60,8 +65,8 @@ export const PATCH = withPlatformOperation<RouteParams>(
 /**
  * Deleting a route removes the future active rule only; audit history stays.
  */
-export const DELETE = withPlatformOperation<RouteParams>(
-  async ({ supabaseAdmin, auth }, routeContext) => {
+export const DELETE = withOperation<RouteParams>(
+  async ({ sessionClient, auth }, routeContext) => {
     const ctx = auth as AuthenticatedContext;
 
     const { routeId } = await (routeContext as RouteParams).params;
@@ -70,11 +75,11 @@ export const DELETE = withPlatformOperation<RouteParams>(
       return NextResponse.json({ error: "Invalid route id." }, { status: 400 });
     }
 
-    await deleteInboundRoute(supabaseAdmin, {
-      tenantId: ctx.tenantId,
-      routeId: routeIdParsed.data,
-      actorProfileId: ctx.userId,
+    const { error } = await sessionClient.rpc("support_delete_inbound_route", {
+      p_tenant_id: ctx.tenantId,
+      p_route_id: routeIdParsed.data,
     });
+    assertRouteManageError(error);
 
     return NextResponse.json({ deleted: true });
   },

@@ -130,15 +130,15 @@ function ComposerSendIcon({
 function resolveComposerSendLabels(isReply: boolean, isSending: boolean) {
   const sendLabel = isReply
     ? isSending
-      ? "Sending"
-      : "Send reply"
+      ? "Recording"
+      : "Record reply"
     : isSending
       ? "Saving"
       : "Add note";
   const sendAccessibleLabel = isReply
     ? isSending
-      ? "Sending reply to donor"
-      : "Send reply to donor"
+      ? "Recording reply"
+      : "Record reply"
     : isSending
       ? "Saving internal note"
       : "Add internal note";

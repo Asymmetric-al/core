@@ -10,7 +10,7 @@ import type {
 export interface RunMacroInput {
   conversationId: string;
   macroId: string;
-  authorAgentId: string;
+  authorAgentId?: string;
 }
 
 export interface RunMacroOutcome {
@@ -38,6 +38,12 @@ const HOUR_MS = 60 * 60 * 1000;
 export async function runSupportMacroOnServer(
   input: RunMacroInput,
 ): Promise<RunMacroResult> {
+  if (supportHubAdapter.macros.run) {
+    return supportHubAdapter.macros.run({
+      conversationId: input.conversationId,
+      macroId: input.macroId,
+    });
+  }
   const conversation = await supportHubAdapter.conversations.get(
     input.conversationId,
   );

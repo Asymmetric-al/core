@@ -9,6 +9,16 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
 }));
 
 vi.mock(
+  "../../../../../../packages/api/src/shared/request-session-client",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../../../../../packages/api/src/shared/request-session-client")
+    >()),
+    createRequestSessionClient: vi.fn(async () => ({})),
+  }),
+);
+
+vi.mock(
   "../../../../../../packages/api/src/admin/support-hub/adapter",
   async () => {
     const actual = await vi.importActual<
@@ -49,6 +59,15 @@ function signIn(email: string, role: "staff" | "admin") {
     email,
     tenantId: SUPPORT_HUB_DEMO_TENANT_ID,
     role,
+    assignment: {
+      assignmentId: `assignment-${email}`,
+      tenantId: SUPPORT_HUB_DEMO_TENANT_ID,
+      userId: `auth-${email}`,
+      membershipRole: "staff",
+      staffRole: "operations",
+      isTenantAdmin: role === "admin",
+      revision: "1",
+    },
     // AL-2675: authority is the membership the request acts under.
     memberships: membershipsForRole(role, SUPPORT_HUB_DEMO_TENANT_ID),
     profileId: `profile-${email}`,
@@ -56,10 +75,15 @@ function signIn(email: string, role: "staff" | "admin") {
   });
 }
 
+const SESSION_COOKIE = "__Host-sb-127-auth-token=session";
+
 function json(method: string, body: unknown): Request {
   return new Request("https://example.org/api/admin/support", {
     method,
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      cookie: SESSION_COOKIE,
+    },
     body: JSON.stringify(body),
   });
 }
@@ -101,7 +125,9 @@ describe("notification preferences routes", () => {
   it("lists only the staff member's own preferences and says what they can change", async () => {
     signIn("care@givehope.org", "staff");
     const response = await getPreferences(
-      new Request("https://example.org/api/admin/support"),
+      new Request("https://example.org/api/admin/support", {
+        headers: { cookie: SESSION_COOKIE },
+      }),
     );
     const body = (await response.json()) as {
       preferences: Array<{ agentId: string }>;
@@ -160,7 +186,11 @@ describe("saved view routes", () => {
 
     signIn("care@givehope.org", "staff");
     const listed = (await (
-      await getViews(new Request("https://example.org/api/admin/support"))
+      await getViews(
+        new Request("https://example.org/api/admin/support", {
+          headers: { cookie: SESSION_COOKIE },
+        }),
+      )
     ).json()) as { savedViews: Array<{ id: string }> };
     expect(listed.savedViews.map((row) => row.id)).not.toContain(id);
 
@@ -172,6 +202,7 @@ describe("saved view routes", () => {
     const remove = await deleteView(
       new Request("https://example.org/api/admin/support", {
         method: "DELETE",
+        headers: { cookie: SESSION_COOKIE },
       }),
       params(id),
     );

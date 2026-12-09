@@ -59,7 +59,7 @@ export const setConversationPrioritySchema = z.object({
 
 export const addPrivateNoteSchema = z.object({
   conversationId: idSchema,
-  authorAgentId: idSchema,
+  authorAgentId: idSchema.optional(),
   bodyText: z.string().min(1),
   bodyHtml: z.string().optional(),
 });
@@ -81,7 +81,7 @@ export const sendReplyPayloadSchema = z.object({
 
 export const sendReplySchema = z.object({
   conversationId: idSchema,
-  authorAgentId: idSchema,
+  authorAgentId: idSchema.optional(),
   mode: z.enum(["send", "draft"]).default("send"),
   payload: sendReplyPayloadSchema,
 });

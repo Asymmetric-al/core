@@ -93,7 +93,7 @@ describe("ComposerActions a11y / mode switch", () => {
       />,
     );
     expect(
-      screen.getByRole("button", { name: /Send reply to donor/i }),
+      screen.getByRole("button", { name: /^Record reply$/i }),
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: /Save draft/i })).toBeTruthy();
   });
@@ -128,7 +128,7 @@ describe("ComposerActions a11y / mode switch", () => {
       />,
     );
     const sendButton = screen.getByRole("button", {
-      name: /Sending reply to donor/i,
+      name: /^Recording reply$/i,
     });
     expect(sendButton.getAttribute("aria-busy")).toBe("true");
     expect((sendButton as HTMLButtonElement).disabled).toBe(false);
@@ -152,7 +152,7 @@ describe("ComposerActions a11y / mode switch", () => {
       />,
     );
     const sendButton = screen.getByRole("button", {
-      name: /Send reply to donor/i,
+      name: /^Record reply$/i,
     });
     expect((sendButton as HTMLButtonElement).disabled).toBe(true);
   });
@@ -244,7 +244,7 @@ describe("Composer initiating action through the real mutation hooks", () => {
       target: { value: bodyJson },
     });
     fireEvent.click(
-      screen.getByRole("button", { name: "Send reply to donor", exact: true }),
+      screen.getByRole("button", { name: "Record reply", exact: true }),
     );
     await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
     const request = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
@@ -271,8 +271,8 @@ describe("Composer initiating action through the real mutation hooks", () => {
   it.each([
     {
       mode: "reply",
-      initial: "Send reply to donor",
-      pending: "Sending reply to donor",
+      initial: "Record reply",
+      pending: "Recording reply",
       peer: "Save draft",
       mutationMode: "send",
       endpoint: "replies",
@@ -281,7 +281,7 @@ describe("Composer initiating action through the real mutation hooks", () => {
       mode: "reply",
       initial: "Save draft",
       pending: "Saving draft",
-      peer: "Send reply to donor",
+      peer: "Record reply",
       mutationMode: "draft",
       endpoint: "replies",
     },

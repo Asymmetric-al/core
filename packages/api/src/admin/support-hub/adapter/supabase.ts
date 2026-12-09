@@ -1,11 +1,12 @@
 import { EMPTY_SUPPORT_CONTACT_REF } from "@asym/database/collections/support-hub.schema";
-import { getAdminClient } from "@asym/database/supabase/admin";
+import { z } from "zod";
 
 import { SupportCannedResponseError } from "../canned-response-error";
 import {
+  getSupportHubRequestSessionClient,
   getSupportHubRequestTenantId,
-  runWithSupportHubTenant,
 } from "../request-context";
+import { macroActionSchema } from "../schemas";
 
 import type {
   AddPrivateNoteInput,
@@ -31,6 +32,7 @@ import type {
   ToggleConversationLabelInput,
   UnsnoozeConversationInput,
 } from "./types";
+import type { RequestSessionClient } from "../../../shared/request-session-client";
 import type {
   SupportAssignee,
   SupportAutomationRule,
@@ -54,9 +56,21 @@ import type {
 
 type JsonRecord = Record<string, unknown>;
 type SupabaseRow = JsonRecord;
-type AdminSupabaseClient = NonNullable<
-  ReturnType<typeof getAdminClient>["client"]
->;
+type SessionSupabaseClient = RequestSessionClient;
+
+const supportMacroRunResultSchema = z.object({
+  macroId: z.string(),
+  conversationId: z.string(),
+  outcomes: z.array(
+    z.object({
+      index: z.number().int().nonnegative(),
+      action: macroActionSchema,
+      status: z.enum(["ok", "skipped", "failed"]),
+      message: z.string(),
+    }),
+  ),
+  ok: z.boolean(),
+});
 
 interface TenantSnapshot {
   labels: Map<string, SupportLabel>;
@@ -64,18 +78,20 @@ interface TenantSnapshot {
   teams: Map<string, SupportTeam>;
 }
 
-const SYSTEM_PARTICIPANT: SupportParticipant = {
-  id: "system",
-  role: "system",
-  name: "Mission Control",
-  email: null,
-  avatarUrl: null,
-};
+class SupportHubDbError extends Error {
+  readonly code?: string;
 
-function client(): AdminSupabaseClient {
-  const { client: supabase, error } = getAdminClient();
+  constructor(message: string, code?: string) {
+    super(message);
+    this.name = "SupportHubDbError";
+    this.code = code;
+  }
+}
+
+function client(): SessionSupabaseClient {
+  const supabase = getSupportHubRequestSessionClient();
   if (!supabase) {
-    throw new Error(error ?? "Support Hub Supabase adapter unavailable.");
+    throw new Error("SUPPORT_HUB_SESSION_REQUIRED");
   }
   return supabase;
 }
@@ -150,7 +166,10 @@ function assertDb(
       409,
     );
   }
-  throw new Error(`${operation}: ${error.message ?? error.code ?? "failed"}`);
+  throw new SupportHubDbError(
+    `${operation}: ${error.message ?? error.code ?? "failed"}`,
+    error.code,
+  );
 }
 
 async function allRows(
@@ -520,32 +539,6 @@ async function getConversationOrThrow(
   return conversation;
 }
 
-function participantForAgent(
-  agent: SupportAssignee | null,
-): SupportParticipant {
-  if (!agent) return SYSTEM_PARTICIPANT;
-  return {
-    id: agent.id,
-    role: "agent",
-    name: agent.name,
-    email: agent.email,
-    avatarUrl: agent.avatarUrl,
-  };
-}
-
-function donorParticipant(
-  email: string,
-  name: string | null,
-): SupportParticipant {
-  return {
-    id: `donor:${email.toLowerCase()}`,
-    role: "donor",
-    name: name ?? email,
-    email,
-    avatarUrl: null,
-  };
-}
-
 function toMessage(
   row: SupabaseRow,
   attachments: SupportMessageAttachment[],
@@ -587,107 +580,13 @@ function toAttachment(row: SupabaseRow): SupportMessageAttachment {
   };
 }
 
-async function insertMessage(input: {
-  id: string;
-  conversation: SupportConversation;
-  type: SupportMessage["type"];
-  direction: SupportMessage["direction"];
-  isPrivate: boolean;
-  deliveryState: SupportMessage["deliveryState"];
-  author: SupportParticipant;
-  body: SupportMessage["body"];
-  emailHeaders: SupportEmailHeaders | null;
-  inboundEmailId?: string | null;
-  outboundSendLogId?: string | null;
-  attachments?: Array<{
-    filename: string;
-    contentType: string;
-    sizeBytes: number;
-    url?: string | null;
-  }>;
-  postedAt?: string;
-}): Promise<SupportMessage> {
-  const scope = tenantId();
-  const stamp = input.postedAt ?? nowIso();
-  const { data, error } = await client()
-    .from("support_messages")
-    .insert({
-      tenant_id: scope,
-      id: input.id,
-      conversation_id: input.conversation.id,
-      type: input.type,
-      direction: input.direction,
-      is_private: input.isPrivate,
-      delivery_state: input.deliveryState,
-      author: input.author,
-      body: input.body,
-      email_headers: input.emailHeaders,
-      inbound_email_id: input.inboundEmailId ?? null,
-      outbound_send_log_id: input.outboundSendLogId ?? null,
-      posted_at: stamp,
-    })
-    .select()
-    .single();
-  assertDb(error, "support_messages.insert");
-
-  const attachmentRows = (input.attachments ?? []).map((attachment) => ({
-    tenant_id: scope,
-    id: genId("att"),
-    message_id: input.id,
-    filename: attachment.filename,
-    content_type: attachment.contentType,
-    size_bytes: attachment.sizeBytes,
-    url: attachment.url ?? null,
-  }));
-
-  if (attachmentRows.length > 0) {
-    const { error: attachmentError } = await client()
-      .from("support_message_attachments")
-      .insert(attachmentRows);
-    assertDb(attachmentError, "support_message_attachments.insert");
-  }
-
-  return toMessage(
-    data as SupabaseRow,
-    attachmentRows.map((row) => toAttachment(row)),
+function toCommandMessage(payload: unknown): SupportMessage {
+  const record = asJsonRecord(payload);
+  const messageRow = asJsonRecord(record.message);
+  const attachments = asJsonArray<SupabaseRow>(record.attachments).map(
+    toAttachment,
   );
-}
-
-async function bumpConversationAfterMessage(
-  conversation: SupportConversation,
-  message: SupportMessage,
-): Promise<void> {
-  const isInbound = message.direction === "inbound";
-  const patch: JsonRecord = {
-    message_count: conversation.messageCount + 1,
-    last_message_at: message.postedAt,
-    updated_at: nowIso(),
-  };
-
-  if (isInbound) {
-    patch.last_customer_message_at = message.postedAt;
-    patch.last_message_direction = "inbound";
-    patch.unread_count = conversation.unreadCount + 1;
-    if (conversation.status === "resolved") {
-      patch.status = "open";
-      patch.resolved_at = null;
-    }
-  } else if (message.type === "email" && message.deliveryState !== "draft") {
-    patch.last_message_direction = "outbound";
-    patch.first_responded_at =
-      conversation.firstRespondedAt ?? message.postedAt;
-    patch.snoozed_until = null;
-    if (conversation.status === "snoozed") {
-      patch.status = "open";
-    }
-  }
-
-  const { error } = await client()
-    .from("support_conversations")
-    .update(patch)
-    .eq("tenant_id", tenantId())
-    .eq("id", conversation.id);
-  assertDb(error, "support_conversations.message_bump");
+  return toMessage(messageRow, attachments);
 }
 
 export const supabaseSupportHubAdapter: SupportHubAdapter = {
@@ -926,65 +825,27 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
   },
   messages: {
     async sendReply(input: SendReplyInput) {
-      const conversation = await getConversationOrThrow(input.conversationId);
-      const agentRows = await allRows("support_agents");
-      const agent =
-        agentRows.map(toAgent).find((row) => row.id === input.authorAgentId) ??
-        null;
-      const isDraft = input.mode === "draft";
-      const message = await insertMessage({
-        id: genId("msg-reply"),
-        conversation,
-        type: "email",
-        direction: "outbound",
-        isPrivate: false,
-        deliveryState: isDraft ? "draft" : "queued",
-        author: participantForAgent(agent),
-        body: {
-          json: input.payload.json ?? null,
-          html: input.payload.html,
-          text: input.payload.text,
-        },
-        emailHeaders: {
-          messageId: `<${genId("support-reply")}@support.asymmetric.al>`,
-          inReplyTo: null,
-          references: [],
-          subject: `Re: ${conversation.subject}`,
-          from: agent?.email ?? "support@asymmetric.al",
-          to: [conversation.externalContactEmail],
-          cc: [],
-          bcc: [],
-        },
-        attachments: input.payload.attachments,
+      const { data, error } = await client().rpc("support_send_reply", {
+        p_tenant_id: tenantId(),
+        p_conversation_id: input.conversationId,
+        p_mode: input.mode,
+        p_body_json: input.payload.json ?? null,
+        p_body_html: input.payload.html,
+        p_body_text: input.payload.text,
+        p_attachments: input.payload.attachments ?? [],
       });
-      if (!isDraft) {
-        await bumpConversationAfterMessage(conversation, message);
-      }
-      return message;
+      assertDb(error, "support_send_reply");
+      return toCommandMessage(data);
     },
     async addPrivateNote(input: AddPrivateNoteInput) {
-      const conversation = await getConversationOrThrow(input.conversationId);
-      const agentRows = await allRows("support_agents");
-      const agent =
-        agentRows.map(toAgent).find((row) => row.id === input.authorAgentId) ??
-        null;
-      const message = await insertMessage({
-        id: genId("msg-note"),
-        conversation,
-        type: "note",
-        direction: "outbound",
-        isPrivate: true,
-        deliveryState: "delivered",
-        author: participantForAgent(agent),
-        body: {
-          json: null,
-          html: input.bodyHtml ?? `<p>${input.bodyText}</p>`,
-          text: input.bodyText,
-        },
-        emailHeaders: null,
+      const { data, error } = await client().rpc("support_add_private_note", {
+        p_tenant_id: tenantId(),
+        p_conversation_id: input.conversationId,
+        p_body_text: input.bodyText,
+        p_body_html: input.bodyHtml ?? null,
       });
-      await bumpConversationAfterMessage(conversation, message);
-      return message;
+      assertDb(error, "support_add_private_note");
+      return toCommandMessage(data);
     },
   },
   labels: {
@@ -1027,6 +888,19 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
     },
     async delete(id) {
       await deleteById("support_macros", id);
+    },
+    async run(input) {
+      const { data, error } = await client().rpc("support_run_macro", {
+        p_tenant_id: tenantId(),
+        p_conversation_id: input.conversationId,
+        p_macro_id: input.macroId,
+      });
+      assertDb(error, "support_run_macro");
+      const parsed = supportMacroRunResultSchema.safeParse(data);
+      if (!parsed.success) {
+        throw new Error("support_run_macro returned an unexpected payload.");
+      }
+      return parsed.data;
     },
   },
   cannedResponses: {
@@ -1348,179 +1222,3 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
     },
   },
 };
-
-export async function routeInboundEmailToSupabaseSupportHub(input: {
-  tenantId: string;
-  resendEmailId: string;
-  inboxId: string;
-  fromAddress: string;
-  fromName: string | null;
-  toAddresses: string[];
-  ccAddresses: string[];
-  bccAddresses: string[];
-  subject: string | null;
-  inReplyToHeader: string | null;
-  referencesHeaders: string[];
-  bodyText: string;
-  bodyHtml: string | null;
-  receivedAt: string;
-  inboundEmailRowId?: string | null;
-  messageIdHeader?: string | null;
-}): Promise<{ conversationId: string; messageId: string; created: boolean }> {
-  return runWithTenant(input.tenantId, async () => {
-    const inbox = (await supabaseSupportHubAdapter.inboxes.list()).find(
-      (row) => row.id === input.inboxId,
-    );
-    if (!inbox) {
-      throw new Error(`Unknown support inbox: ${input.inboxId}`);
-    }
-
-    const existing = await findThreadedConversation(input);
-    await assertInboundTenantActive(input.tenantId);
-    const created = !existing;
-    const conversation =
-      existing ??
-      (await createInboundConversation({
-        inbox,
-        fromAddress: input.fromAddress,
-        fromName: input.fromName,
-        subject: input.subject ?? "(no subject)",
-        receivedAt: input.receivedAt,
-      }));
-    if (created) await assertInboundTenantActive(input.tenantId);
-
-    const message = await insertMessage({
-      id: genId("msg-inbound"),
-      conversation,
-      type: "email",
-      direction: "inbound",
-      isPrivate: false,
-      deliveryState: "delivered",
-      author: donorParticipant(input.fromAddress, input.fromName),
-      body: {
-        json: null,
-        html: input.bodyHtml ?? `<p>${input.bodyText}</p>`,
-        text: input.bodyText,
-      },
-      emailHeaders: {
-        messageId: input.messageIdHeader ?? null,
-        inReplyTo: input.inReplyToHeader,
-        references: input.referencesHeaders,
-        subject: input.subject,
-        from: input.fromAddress,
-        to: input.toAddresses,
-        cc: input.ccAddresses,
-        bcc: input.bccAddresses,
-      },
-      inboundEmailId: input.inboundEmailRowId ?? null,
-      postedAt: input.receivedAt,
-    });
-    await bumpConversationAfterMessage(conversation, message);
-
-    return {
-      conversationId: conversation.id,
-      messageId: message.id,
-      created,
-    };
-  });
-}
-
-async function assertInboundTenantActive(scopedTenantId: string) {
-  const { data, error } = await client()
-    .from("tenants")
-    .select("status")
-    .eq("id", scopedTenantId)
-    .maybeSingle();
-  if (error)
-    throw new Error(
-      `inbound_tenant_status_failed: ${error.message ?? error.code ?? "failed"}`,
-    );
-  if ((data as SupabaseRow | null)?.status !== "active")
-    throw new Error("inbound_tenant_inactive");
-}
-
-async function runWithTenant<T>(scopedTenantId: string, fn: () => Promise<T>) {
-  return runWithSupportHubTenant(scopedTenantId, fn);
-}
-
-async function findThreadedConversation(input: {
-  inReplyToHeader: string | null;
-  referencesHeaders: string[];
-  fromAddress: string;
-  subject: string | null;
-}): Promise<SupportConversation | null> {
-  const headerCandidates = [
-    input.inReplyToHeader,
-    ...input.referencesHeaders,
-  ].filter((value): value is string => Boolean(value));
-
-  if (headerCandidates.length > 0) {
-    const { data, error } = await client()
-      .from("support_messages")
-      .select("conversation_id, email_headers")
-      .eq("tenant_id", tenantId())
-      .in("email_headers->>messageId", headerCandidates)
-      .limit(1);
-    assertDb(error, "support_messages.thread_lookup");
-    const conversationId = asString(
-      (data?.[0] as SupabaseRow | undefined)?.conversation_id,
-    );
-    if (conversationId) {
-      return supabaseSupportHubAdapter.conversations.get(conversationId);
-    }
-  }
-
-  const normalizedSubject = normalizeSubject(input.subject);
-  const conversations = await supabaseSupportHubAdapter.conversations.list({
-    q: input.fromAddress,
-  });
-  return (
-    conversations.find(
-      (conversation) =>
-        conversation.externalContactEmail.toLowerCase() ===
-          input.fromAddress.toLowerCase() &&
-        normalizeSubject(conversation.subject) === normalizedSubject &&
-        conversation.status !== "resolved",
-    ) ?? null
-  );
-}
-
-async function createInboundConversation(input: {
-  inbox: SupportInbox;
-  fromAddress: string;
-  fromName: string | null;
-  subject: string;
-  receivedAt: string;
-}): Promise<SupportConversation> {
-  const id = genId("conv");
-  const { error } = await client().from("support_conversations").insert({
-    tenant_id: tenantId(),
-    id,
-    inbox_id: input.inbox.id,
-    subject: input.subject,
-    status: "open",
-    priority: "normal",
-    channel: "email",
-    external_contact_email: input.fromAddress,
-    external_contact_name: input.fromName,
-    contact_ref: null,
-    unread_count: 0,
-    message_count: 0,
-    first_message_at: input.receivedAt,
-    last_message_at: input.receivedAt,
-    last_customer_message_at: input.receivedAt,
-    last_message_direction: "inbound",
-    board_order: 0,
-    created_at: input.receivedAt,
-    updated_at: input.receivedAt,
-  });
-  assertDb(error, "support_conversations.insert");
-  return getConversationOrThrow(id);
-}
-
-function normalizeSubject(subject: string | null): string {
-  return (subject ?? "")
-    .replace(/^\s*(re|fw|fwd):\s*/i, "")
-    .trim()
-    .toLowerCase();
-}

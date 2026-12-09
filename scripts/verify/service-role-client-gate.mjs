@@ -86,16 +86,6 @@ packages/api/src/admin/contributions/replay.ts operation_admin_context 1
 packages/api/src/admin/contributions/summary.ts admin_client 1
 packages/api/src/admin/locations/index.ts admin_client 1
 packages/api/src/admin/mission-control-automations/route.ts operation_admin_context 2
-packages/api/src/admin/support-hub/adapter/supabase.ts admin_client 1
-packages/api/src/admin/support-hub/inbound-retry.ts operation_admin_context 1
-packages/api/src/admin/support-hub/inbound-route.ts operation_admin_context 2
-packages/api/src/admin/support-hub/inbound-routes.ts operation_admin_context 2
-packages/api/src/admin/support-hub/move.ts operation_admin_context 3
-packages/api/src/admin/support/index.ts admin_client 1
-packages/api/src/admin/support/loaders.ts admin_client 1
-packages/api/src/admin/support/ticket.ts admin_client 1
-packages/api/src/admin/support/tickets.ts admin_client 1
-packages/api/src/admin/support/tickets.ts operation_admin_context 1
 packages/api/src/admin/workflows/notification-policy.ts operation_admin_context 2
 packages/api/src/admin/workflows/summaries.ts operation_admin_context 1
 packages/api/src/auth/auth-links.ts service_role_key 1 ruling:D-266-Q2

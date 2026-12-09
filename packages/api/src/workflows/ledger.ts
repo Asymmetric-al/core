@@ -29,6 +29,13 @@ const DISPATCH_FAILED_CODE = "workflow_dispatch_failed";
 /** Failed handoffs back off before the recovery scan retries them. */
 const RETRY_BACKOFF_SECONDS = 60;
 
+export function workflowDispatchEventId(
+  workflowName: string,
+  requestId: string,
+): string {
+  return `${workflowName}:${requestId}`;
+}
+
 export type WorkflowDispatchRequestStatus =
   "pending" | "processing" | "dispatched" | "failed" | "dead_letter";
 
@@ -306,7 +313,7 @@ export async function dispatchLedgerRequest(
   const result = await dispatcher({
     name: request.workflowName,
     envelope: parsedEnvelope.data,
-    dedupeId: `${request.workflowName}:${request.id}`,
+    dedupeId: workflowDispatchEventId(request.workflowName, request.id),
   });
 
   const updated = await recordDispatchOutcome(deps.client, {

@@ -4,7 +4,6 @@ import { supportHubReadModel } from "@asym/database/collections/support-workspac
 import { z } from "zod";
 
 import { ApiHttpError } from "../../shared/http-errors";
-import { tenantMemberProfileIds } from "../../shared/tenant-members";
 
 import type {
   CreateSupportTicketInput,
@@ -13,7 +12,9 @@ import type {
   SupportTicket,
   SupportTicketListParams,
 } from "./types";
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type { RequestSessionClient } from "../../shared/request-session-client";
+
+export type SupportSupabaseClient = Pick<RequestSessionClient, "from" | "rpc">;
 
 type SupportTicketRow = {
   id: string;
@@ -115,12 +116,12 @@ function mapContactRow(row: SupportContactRow): SupportContact {
 }
 
 export async function getSupportSummary(
-  supabaseAdmin: AdminSupabaseClient,
+  supabase: SupportSupabaseClient,
   tenantId: string,
 ): Promise<SupportHubReadModel> {
   const [metadata, tickets] = await Promise.all([
-    getSupportMetadata(supabaseAdmin, tenantId),
-    listSupportTickets(supabaseAdmin, tenantId),
+    getSupportMetadata(supabase, tenantId),
+    listSupportTickets(supabase, tenantId),
   ]);
 
   return {
@@ -130,10 +131,10 @@ export async function getSupportSummary(
 }
 
 export async function getSupportMetadata(
-  supabaseAdmin: AdminSupabaseClient,
+  supabase: SupportSupabaseClient,
   tenantId: string,
 ): Promise<SupportHubReadModel> {
-  const contacts = await listSupportContacts(supabaseAdmin, tenantId);
+  const contacts = await listSupportContacts(supabase, tenantId);
 
   return {
     generatedAt: new Date().toISOString(),
@@ -146,11 +147,11 @@ export async function getSupportMetadata(
 }
 
 export async function listSupportTickets(
-  supabaseAdmin: AdminSupabaseClient,
+  supabase: SupportSupabaseClient,
   tenantId: string,
   params: SupportTicketListParams = {},
 ): Promise<SupportTicket[]> {
-  let query = supabaseAdmin
+  let query = supabase
     .from("support_tickets")
     .select("*")
     .eq("tenant_id", tenantId);
@@ -185,11 +186,11 @@ export async function listSupportTickets(
 }
 
 export async function getSupportTicket(
-  supabaseAdmin: AdminSupabaseClient,
+  supabase: SupportSupabaseClient,
   tenantId: string,
   id: string,
 ): Promise<SupportTicket | null> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await supabase
     .from("support_tickets")
     .select("*")
     .eq("tenant_id", tenantId)
@@ -208,79 +209,59 @@ export async function getSupportTicket(
   if (!ticket.assignedTo) return ticket;
   // The assignee is named when their login holds a membership in this
   // tenant, a revoked one included (AL-2675, NR-68).
-  const [assignee] = await tenantMemberProfileIds(
-    supabaseAdmin,
-    tenantId,
-    [ticket.assignedTo],
-    { includeRevoked: true },
+  const { data: names, error: namesError } = await supabase.rpc(
+    "support_member_names",
+    {
+      p_tenant_id: tenantId,
+      p_profile_ids: [ticket.assignedTo],
+    },
   );
-  const { data: profile, error: profileError } = assignee
-    ? await supabaseAdmin
-        .from("profiles")
-        .select("first_name, last_name")
-        .eq("id", assignee)
-        .maybeSingle()
-    : { data: null, error: null };
-  const assignedToName =
-    profileError || !profile
-      ? undefined
-      : [profile.first_name, profile.last_name]
-          .filter(Boolean)
-          .join(" ")
-          .trim() || undefined;
+  const profile =
+    !namesError && Array.isArray(names)
+      ? (names[0] as
+          { first_name?: string | null; last_name?: string | null } | undefined)
+      : undefined;
+  const assignedToName = !profile
+    ? undefined
+    : [profile.first_name, profile.last_name]
+        .filter(Boolean)
+        .join(" ")
+        .trim() || undefined;
   return { ...ticket, assignedToName };
 }
 
 export async function createSupportTicket(
-  supabaseAdmin: AdminSupabaseClient,
+  supabase: SupportSupabaseClient,
   tenantId: string,
-  userId: string,
+  _userId: string,
   input: CreateSupportTicketInput,
 ): Promise<SupportTicket> {
-  let contactName = input.contactName;
-  let contactEmail = input.contactEmail;
-  if (input.contactId) {
-    if (!z.string().uuid().safeParse(input.contactId).success)
-      throw new ApiHttpError(422, "Choose a valid saved contact.");
-    const { data: contact, error: contactError } = await supabaseAdmin
-      .from("support_contacts")
-      .select("id, name, email")
-      .eq("tenant_id", tenantId)
-      .eq("id", input.contactId)
-      .maybeSingle();
-    if (contactError)
-      throw new ApiHttpError(
-        500,
-        "The contact couldn’t be checked. Try again.",
-      );
-    if (!contact)
-      throw new ApiHttpError(422, "Choose a contact in this workspace.");
-    contactName = contact.name;
-    contactEmail = contact.email;
+  if (
+    input.contactId &&
+    !z.string().uuid().safeParse(input.contactId).success
+  ) {
+    throw new ApiHttpError(422, "Choose a valid saved contact.");
   }
   const publicId = createSupportTicketPublicId();
-  const { data, error } = await supabaseAdmin
-    .from("support_tickets")
-    .insert({
-      channel: "form",
-      contact_id: input.contactId ?? null,
-      contact_email_snapshot: contactEmail || null,
-      contact_name_snapshot: contactName,
-      created_by: userId,
-      priority: input.priority,
-      public_id: publicId,
-      queue_id: input.queueId,
-      status: "open",
-      subject: input.subject,
-      summary: input.summary,
-      tags: [],
-      tenant_id: tenantId,
-      follow_up_at: null,
-    })
-    .select("*")
-    .single();
+  const { data, error } = await supabase.rpc("support_create_ticket", {
+    p_tenant_id: tenantId,
+    p_public_id: publicId,
+    p_contact_id: input.contactId ?? null,
+    p_contact_name: input.contactName,
+    p_contact_email: input.contactEmail || null,
+    p_priority: input.priority,
+    p_queue_id: input.queueId,
+    p_subject: input.subject,
+    p_summary: input.summary,
+  });
 
   if (error) {
+    if (error.code === "22023") {
+      throw new ApiHttpError(422, "Choose a contact in this workspace.");
+    }
+    if (error.code === "42501") {
+      throw new ApiHttpError(403, "Forbidden.");
+    }
     console.error("Support ticket creation failed", {
       code: error.code,
       tenantId,
@@ -292,10 +273,10 @@ export async function createSupportTicket(
 }
 
 export async function listSupportContacts(
-  supabaseAdmin: AdminSupabaseClient,
+  supabase: SupportSupabaseClient,
   tenantId: string,
 ): Promise<SupportContact[]> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await supabase
     .from("support_contacts")
     .select("*")
     .eq("tenant_id", tenantId)

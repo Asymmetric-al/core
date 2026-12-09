@@ -1,0 +1,1198 @@
+import { randomUUID } from "node:crypto";
+
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  asRole,
+  fixtureIds,
+  fixtureSql,
+} from "../issue-2675/harness";
+import { fixtureSessionId } from "../shared/provider-session";
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "requires TENANT_GUARD_IT_ADMIN_DATABASE_URL in the migrate job",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2677 WP4b PR 2: Support Hub server lanes, P12 authorship, routing authority, locks, and worker commands (real stack)",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const id = fixtureIds();
+    const extra = {
+      UMOB: randomUUID(),
+      mMob: randomUUID(),
+      UHR: randomUUID(),
+      mHr: randomUUID(),
+      UMISS: randomUUID(),
+      mMiss: randomUUID(),
+      UINACT: randomUUID(),
+      mInact: randomUUID(),
+      UNOAG: randomUUID(),
+      mNoAg: randomUUID(),
+      inboundA1: randomUUID(),
+      inboundA2: randomUUID(),
+      inboundB1: randomUUID(),
+      reviewA1: randomUUID(),
+      reviewB1: randomUUID(),
+      routeA1: randomUUID(),
+      routeB1: randomUUID(),
+      contactA1: randomUUID(),
+      contactB1: randomUUID(),
+      batchA1: randomUUID(),
+      batchB1: randomUUID(),
+      ticketA1: randomUUID(),
+      ticketB1: randomUUID(),
+    };
+    const allIds: Record<string, string> = { ...id, ...extra };
+    const as = asRole(db, allIds);
+    const asKeep = async (
+      role: string,
+      caller: { sub?: string | null; headers?: Record<string, string> },
+      sql: string,
+    ) => {
+      await db.query("savepoint keep_cmd");
+      try {
+        const sessionId = await fixtureSessionId(
+          db,
+          role,
+          caller.sub ? allIds[caller.sub] : null,
+          caller.headers?.["x-asym-tenant"],
+        );
+        await db.query(`set local role ${role}`);
+        const sub = caller.sub ? allIds[caller.sub]! : "";
+        const claims = caller.sub
+          ? JSON.stringify({ session_id: sessionId, sub, role })
+          : "";
+        await db.query(
+          `select set_config('request.jwt.claims', $1, true),
+                  set_config('request.jwt.claim.sub', $2, true),
+                  set_config('request.headers', $3, true)`,
+          [claims, sub, JSON.stringify(caller.headers ?? {})],
+        );
+        const res = await db.query(sql);
+        await db.query("reset role");
+        await db.query(
+          `select set_config('request.jwt.claims', '', true),
+                  set_config('request.jwt.claim.sub', '', true),
+                  set_config('request.headers', '{}', true)`,
+        );
+        await db.query("release savepoint keep_cmd");
+        return {
+          rows: res.rows as Record<string, unknown>[],
+          code: null as string | null,
+          message: "",
+        };
+      } catch (error) {
+        await db.query("rollback to savepoint keep_cmd");
+        await db.query("release savepoint keep_cmd");
+        const err = error as { code?: string; message?: string };
+        return {
+          rows: [] as Record<string, unknown>[],
+          code: err.code ?? "ERROR",
+          message: err.message ?? "",
+        };
+      }
+    };
+    const scope = (tenantKey: "TA" | "TB", assignmentKey: string) => ({
+      "x-asym-tenant": allIds[tenantKey]!,
+      "x-asym-assignment": allIds[assignmentKey]!,
+    });
+
+    const INBOX_A1 = "inbox-a1";
+    const INBOX_A2 = "inbox-a2";
+    const INBOX_B1 = "inbox-b1";
+    const CONV_A1 = "conv-a1";
+    const CONV_A2 = "conv-a2";
+    const CONV_B1 = "conv-b1";
+    const AGENT_ADM = "agent-a-adm";
+    const AGENT_DEV = "agent-a-dev";
+    const AGENT_FIN = "agent-a-fin";
+    const AGENT_MOB = "agent-a-mob";
+    const AGENT_HR = "agent-a-hr";
+    const AGENT_INACT = "agent-a-inact";
+    const AGENT_B = "agent-b-1";
+    const MACRO_A1 = "macro-a1";
+    const LABEL_A1 = "label-a1";
+
+    async function seedSupportFixture(client: pg.Client) {
+      const q = (key: string) => `'${allIds[key]}'`;
+      const extraUsers = ["UMOB", "UHR", "UMISS", "UINACT", "UNOAG"];
+      await client.query(fixtureSql(allIds));
+      await client.query(
+        `insert into auth.users (id) select unnest(array[${extraUsers.map(q).join(", ")}]::uuid[]);
+         delete from authz.memberships where user_id = any(array[${extraUsers.map(q).join(", ")}]::uuid[]);
+         update public.profiles set first_name = 'Emery', last_name = 'Revoked' where user_id = ${q("UREV")};
+         update public.profiles set first_name = 'Finley', last_name = 'Bravo' where user_id = ${q("UB")};
+         update public.profiles set first_name = 'Blair', last_name = 'Admin' where user_id = ${q("UADM")};
+         update public.profiles set first_name = 'Casey', last_name = 'Dev' where user_id = ${q("UDEV")};
+         insert into authz.memberships (id, user_id, tenant_id, role, staff_role, is_tenant_admin, is_active) values
+           (${q("mMob")}, ${q("UMOB")}, ${q("TA")}, 'staff', 'mobilizer', false, true),
+           (${q("mHr")}, ${q("UHR")}, ${q("TA")}, 'staff', 'hr', false, true),
+           (${q("mMiss")}, ${q("UMISS")}, ${q("TA")}, 'missionary', null, false, true),
+           (${q("mInact")}, ${q("UINACT")}, ${q("TA")}, 'staff', 'development', false, true),
+           (${q("mNoAg")}, ${q("UNOAG")}, ${q("TA")}, 'staff', 'finance', false, true);`,
+      );
+      await client.query(
+        `insert into public.support_inboxes (tenant_id, id, name, inbound_address, from_address, from_name, is_default) values
+           (${q("TA")}, '${INBOX_A1}', 'Care A1', 'care-a1@example.org', 'care-a1@example.org', 'Care A1', true),
+           (${q("TA")}, '${INBOX_A2}', 'Finance A2', 'fin-a2@example.org', 'fin-a2@example.org', 'Finance A2', false),
+           (${q("TB")}, '${INBOX_B1}', 'Care B1', 'care-b1@example.org', 'care-b1@example.org', 'Care B1', true);
+         insert into public.support_agents (tenant_id, id, user_id, name, email, is_active) values
+           (${q("TA")}, '${AGENT_ADM}', ${q("UADM")}, 'Blair Admin', 'admin-a@example.org', true),
+           (${q("TA")}, '${AGENT_DEV}', ${q("UDEV")}, 'Casey Dev', 'dev-a@example.org', true),
+           (${q("TA")}, '${AGENT_FIN}', ${q("UFC")}, 'Avery Fin', 'fin-a@example.org', true),
+           (${q("TA")}, '${AGENT_MOB}', ${q("UMOB")}, 'Morgan Mob', 'mob-a@example.org', true),
+           (${q("TA")}, '${AGENT_HR}', ${q("UHR")}, 'Harper Hr', 'hr-a@example.org', true),
+           (${q("TA")}, '${AGENT_INACT}', ${q("UINACT")}, 'Inactive Agent', 'inactive-a@example.org', false),
+           (${q("TB")}, '${AGENT_B}', ${q("UB")}, 'Finley Bravo', 'b@example.org', true);
+         insert into public.support_labels (tenant_id, id, name, slug, tone) values
+           (${q("TA")}, '${LABEL_A1}', 'Receipts', 'receipts', 'blue');
+         insert into public.support_macros (tenant_id, id, owner_agent_id, name, actions) values
+           (${q("TA")}, '${MACRO_A1}', null, 'Close with note',
+             '[{"kind":"set_status","status":"pending"},{"kind":"add_private_note","bodyText":"Macro note body"}]'::jsonb);
+         insert into public.support_conversations (tenant_id, id, inbox_id, subject, status, priority, external_contact_email, external_contact_name, assignee_agent_id) values
+           (${q("TA")}, '${CONV_A1}', '${INBOX_A1}', 'Donor receipt help', 'open', 'normal', 'donor-a@example.org', 'Donor A', '${AGENT_DEV}'),
+           (${q("TA")}, '${CONV_A2}', '${INBOX_A1}', 'Resolved item', 'resolved', 'high', 'donor-a2@example.org', 'Donor A2', '${AGENT_INACT}'),
+           (${q("TB")}, '${CONV_B1}', '${INBOX_B1}', 'Tenant B conversation', 'open', 'normal', 'donor-b@example.org', 'Donor B', '${AGENT_B}');
+         insert into public.support_saved_views (tenant_id, id, owner_agent_id, name, slug, scope, filter) values
+           (${q("TA")}, 'view-a-ws', null, 'Workspace View', 'workspace-view', 'workspace', '{"view":"all","layout":"list","status":"all","q":"","labelSlugs":[],"assignee":"all"}'::jsonb),
+           (${q("TA")}, 'view-a-adm', '${AGENT_ADM}', 'Admin Personal', 'admin-personal', 'personal', '{"view":"mine","layout":"list","status":"open","q":"","labelSlugs":[],"assignee":"all"}'::jsonb),
+           (${q("TA")}, 'view-a-dev', '${AGENT_DEV}', 'Dev Personal', 'dev-personal', 'personal', '{"view":"mine","layout":"list","status":"open","q":"","labelSlugs":[],"assignee":"all"}'::jsonb),
+           (${q("TA")}, 'view-a-fin', '${AGENT_FIN}', 'Fin Personal', 'fin-personal', 'personal', '{"view":"mine","layout":"list","status":"open","q":"","labelSlugs":[],"assignee":"all"}'::jsonb),
+           (${q("TA")}, 'view-a-mob', '${AGENT_MOB}', 'Mob Personal', 'mob-personal', 'personal', '{"view":"mine","layout":"list","status":"open","q":"","labelSlugs":[],"assignee":"all"}'::jsonb),
+           (${q("TA")}, 'view-a-hr', '${AGENT_HR}', 'Hr Personal', 'hr-personal', 'personal', '{"view":"mine","layout":"list","status":"open","q":"","labelSlugs":[],"assignee":"all"}'::jsonb),
+           (${q("TB")}, 'view-b-ws', null, 'Tenant B View', 'b-view', 'workspace', '{"view":"all","layout":"list","status":"all","q":"","labelSlugs":[],"assignee":"all"}'::jsonb);
+         insert into public.support_notification_preferences (tenant_id, id, agent_id) values
+           (${q("TA")}, 'pref-a-adm', '${AGENT_ADM}'),
+           (${q("TA")}, 'pref-a-dev', '${AGENT_DEV}'),
+           (${q("TA")}, 'pref-a-fin', '${AGENT_FIN}'),
+           (${q("TA")}, 'pref-a-mob', '${AGENT_MOB}'),
+           (${q("TA")}, 'pref-a-hr', '${AGENT_HR}'),
+           (${q("TB")}, 'pref-b-1', '${AGENT_B}');
+         insert into public.email_inbound_messages (id, tenant_id, resend_email_id, event_type, from_email, subject, to_recipients, payload, body_retrieval_status, body_retrieval_attempts, attachment_retrieval_status, conversation_id) values
+           (${q("inboundA1")}, ${q("TA")}, 're_a1_' || ${q("inboundA1")}, 'email.received', 'donor-a@example.org', 'Inbound A1', array['care-a1@example.org'], '{"raw":"secret"}'::jsonb, 'failed', 2, 'failed', '${CONV_A1}'),
+           (${q("inboundA2")}, ${q("TA")}, 're_a2_' || ${q("inboundA2")}, 'email.received', 'donor-a2@example.org', 'Inbound A2', array['unknown-a@example.org'], '{"raw":"secret2"}'::jsonb, 'available', 1, 'none', null),
+           (${q("inboundB1")}, ${q("TB")}, 're_b1_' || ${q("inboundB1")}, 'email.received', 'donor-b@example.org', 'Inbound B1', array['care-b1@example.org'], '{"raw":"secretB"}'::jsonb, 'failed', 1, 'failed', '${CONV_B1}');
+         insert into public.support_inbound_routes (id, tenant_id, scope, match_value, inbox_id, is_active) values
+           (${q("routeA1")}, ${q("TA")}, 'recipient', 'help-a@example.org', '${INBOX_A1}', true),
+           (${q("routeB1")}, ${q("TB")}, 'recipient', 'help-b@example.org', '${INBOX_B1}', true);
+         insert into public.support_inbound_routing_reviews (id, tenant_id, inbound_email_id, status, reason, candidate_inbox_ids) values
+           (${q("reviewA1")}, ${q("TA")}, ${q("inboundA2")}, 'pending', 'no_route', '{}'::text[]),
+           (${q("reviewB1")}, ${q("TB")}, ${q("inboundB1")}, 'pending', 'no_route', '{}'::text[]);
+         insert into public.support_bulk_move_operations (id, tenant_id, destination_inbox_id, reason, items, status) values
+           (${q("batchA1")}, ${q("TA")}, '${INBOX_A2}', 'Initial cleanup move', '[{"conversationId":"${CONV_A1}","status":"failed","code":"move_failed"}]'::jsonb, 'partial'),
+           (${q("batchB1")}, ${q("TB")}, '${INBOX_B1}', 'Tenant B batch move', '[{"conversationId":"${CONV_B1}","status":"failed","code":"move_failed"}]'::jsonb, 'partial');
+         insert into public.support_contacts (id, tenant_id, name, email, relationship) values
+           (${q("contactA1")}, ${q("TA")}, 'Grace Contact', 'grace-a@example.org', 'donor'),
+           (${q("contactB1")}, ${q("TB")}, 'Bravo Contact', 'bravo-b@example.org', 'donor');
+         insert into public.support_tickets (id, tenant_id, public_id, created_by, assigned_to_profile_id, queue_id, status, priority, channel, subject, summary)
+         select ${q("ticketA1")}, ${q("TA")}, 'SUP-A-1', ${q("UADM")}, p.id, 'donor_care', 'open', 'normal', 'form', 'Ticket A1', 'Assigned to revoked member'
+           from public.profiles p where p.user_id = ${q("UREV")} limit 1;
+         insert into public.support_tickets (id, tenant_id, public_id, created_by, assigned_to_profile_id, queue_id, status, priority, channel, subject, summary)
+         select ${q("ticketB1")}, ${q("TB")}, 'SUP-B-1', ${q("UB")}, p.id, 'donor_care', 'open', 'normal', 'form', 'Ticket B1', 'Tenant B ticket'
+           from public.profiles p where p.user_id = ${q("UB")} limit 1;`,
+      );
+    }
+
+    const inTx = (name: string, fn: () => Promise<void>) =>
+      it(name, async () => {
+        await db.query("BEGIN");
+        try {
+          await seedSupportFixture(db);
+          await fn();
+        } finally {
+          await db.query("ROLLBACK");
+        }
+      });
+
+    beforeAll(() => db.connect());
+    afterAll(() => db.end());
+
+    inTx(
+      "isolates conversations across organizations and refuses missionary/donor reply commands with 42501",
+      async () => {
+        const own = await as(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select id from public.support_conversations order by id`,
+        );
+        expect(own.code).toBeNull();
+        expect(own.rows.map((r) => r.id)).toEqual([CONV_A1, CONV_A2]);
+
+        const wrongTenantHeader = await as(
+          "authenticated",
+          {
+            sub: "UDEV",
+            headers: {
+              "x-asym-tenant": allIds.TB!,
+              "x-asym-assignment": allIds.mDev!,
+            },
+          },
+          `select id from public.support_conversations`,
+        );
+        expect(wrongTenantHeader.rows).toEqual([]);
+
+        const foreignId = await as(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select id from public.support_conversations where id = '${CONV_B1}'`,
+        );
+        expect(foreignId.rows).toEqual([]);
+
+        for (const [sub, assignment] of [
+          ["UMISS", "mMiss"],
+          ["UDON", "mDonA"],
+        ] as const) {
+          const denied = await as(
+            "authenticated",
+            { sub, headers: scope("TA", assignment) },
+            `select public.support_send_reply('${allIds.TA}'::uuid, '${CONV_A1}', 'send', null, '<p>hi</p>', 'hi', '[]'::jsonb)`,
+          );
+          expect(denied.code).toBe("42501");
+        }
+
+        const msgCount = await db.query(
+          `select count(*)::int as n from public.support_messages where tenant_id = $1`,
+          [allIds.TA],
+        );
+        expect(msgCount.rows[0].n).toBe(0);
+
+        for (const [sub, tenantKey, assignment] of [
+          ["UMISS", "TA", "mMiss"],
+          ["UDON", "TA", "mDonA"],
+          ["UB", "TB", "mB"],
+        ] as const) {
+          const inboxWrite = await as(
+            "authenticated",
+            { sub, headers: scope(tenantKey, assignment) },
+            `insert into public.support_inboxes (tenant_id, id, name, inbound_address, from_address, from_name, is_default) values ('${allIds.TA}'::uuid, 'inbox-forged', 'Forged', 'forged@example.org', 'forged@example.org', 'Forged', false)`,
+          );
+          expect(inboxWrite.code, `${sub} support_inboxes`).toBe("42501");
+
+          const assignmentWrite = await as(
+            "authenticated",
+            { sub, headers: scope(tenantKey, assignment) },
+            `insert into public.support_assignments (tenant_id, conversation_id, assignee_agent_id, team_id, reason) values ('${allIds.TA}'::uuid, '${CONV_A1}', '${AGENT_DEV}', null, 'manual')`,
+          );
+          expect(assignmentWrite.code, `${sub} support_assignments`).toBe(
+            "42501",
+          );
+
+          const savedViewWrite = await as(
+            "authenticated",
+            { sub, headers: scope(tenantKey, assignment) },
+            `insert into public.support_saved_views (tenant_id, id, owner_agent_id, name, slug, scope, filter) values ('${allIds.TA}'::uuid, 'view-forged', '${AGENT_DEV}', 'Forged', 'forged', 'personal', '{}'::jsonb)`,
+          );
+          expect(savedViewWrite.code, `${sub} support_saved_views`).toBe(
+            "42501",
+          );
+        }
+
+        const forgedAssigner = await as(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `insert into public.support_assignments (tenant_id, conversation_id, assignee_agent_id, team_id, reason, assigned_by_profile_id) values ('${allIds.TA}'::uuid, '${CONV_A1}', '${AGENT_DEV}', null, 'manual', '${randomUUID()}'::uuid)`,
+        );
+        expect(forgedAssigner.code).toBe("42501");
+      },
+    );
+
+    inTx(
+      "enforces P12 active support agent authorship on reply, private note, and macro; refuses non-active callers with 42501 and writes nothing",
+      async () => {
+        const reply = await as(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_send_reply('${allIds.TA}'::uuid, '${CONV_A1}', 'send', null, '<p>Hello donor</p>', 'Hello donor', '[]'::jsonb) as res`,
+        );
+        expect(reply.code, reply.message).toBeNull();
+        const replyPayload = reply.rows[0]?.res as {
+          message: {
+            author: { id: string; role: string };
+            type: string;
+            is_private: boolean;
+          };
+        };
+        expect(replyPayload.message.author).toMatchObject({
+          id: AGENT_DEV,
+          role: "agent",
+        });
+        expect(replyPayload.message.type).toBe("email");
+        expect(replyPayload.message.is_private).toBe(false);
+
+        const note = await as(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_add_private_note('${allIds.TA}'::uuid, '${CONV_A1}', 'Internal check', '<p>Internal check</p>') as res`,
+        );
+        expect(note.code, note.message).toBeNull();
+        const notePayload = note.rows[0]?.res as {
+          message: {
+            author: { id: string; role: string };
+            type: string;
+            is_private: boolean;
+            delivery_state: string;
+          };
+        };
+        expect(notePayload.message).toMatchObject({
+          type: "note",
+          is_private: true,
+          delivery_state: "delivered",
+          author: expect.objectContaining({ id: AGENT_DEV, role: "agent" }),
+        });
+
+        for (const [sub, assignment] of [
+          ["UINACT", "mInact"],
+          ["UNOAG", "mNoAg"],
+        ] as const) {
+          const rDenied = await as(
+            "authenticated",
+            { sub, headers: scope("TA", assignment) },
+            `select public.support_send_reply('${allIds.TA}'::uuid, '${CONV_A1}', 'send', null, '<p>x</p>', 'x', '[]'::jsonb)`,
+          );
+          expect(rDenied.code).toBe("42501");
+
+          const nDenied = await as(
+            "authenticated",
+            { sub, headers: scope("TA", assignment) },
+            `select public.support_add_private_note('${allIds.TA}'::uuid, '${CONV_A1}', 'No agent note', null)`,
+          );
+          expect(nDenied.code).toBe("42501");
+
+          const mDenied = await as(
+            "authenticated",
+            { sub, headers: scope("TA", assignment) },
+            `select public.support_run_macro('${allIds.TA}'::uuid, '${CONV_A1}', '${MACRO_A1}')`,
+          );
+          expect(mDenied.code).toBe("42501");
+        }
+
+        const macroOk = await asKeep(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_run_macro('${allIds.TA}'::uuid, '${CONV_A1}', '${MACRO_A1}') as res`,
+        );
+        expect(macroOk.code, macroOk.message).toBeNull();
+        const convAfter = await db.query(
+          `select status from public.support_conversations where tenant_id = $1 and id = $2`,
+          [allIds.TA, CONV_A1],
+        );
+        expect(convAfter.rows[0].status).toBe("pending");
+        const macroNote = await db.query(
+          `select author, body->>'text' as body_text from public.support_messages
+            where tenant_id = $1 and conversation_id = $2 and type = 'note' and body->>'text' = 'Macro note body'`,
+          [allIds.TA, CONV_A1],
+        );
+        expect(macroNote.rows).toHaveLength(1);
+        expect(macroNote.rows[0].author).toMatchObject({
+          id: AGENT_DEV,
+          role: "agent",
+        });
+
+        const directAudit = await as(
+          "authenticated",
+          { sub: "UADM", headers: scope("TA", "mAdm") },
+          `insert into public.support_audit_log (tenant_id, verb, body, metadata) values ('${allIds.TA}'::uuid, 'x', 'y', '{}'::jsonb)`,
+        );
+        expect(directAudit.code).toBe("42501");
+
+        const directMsg = await as(
+          "authenticated",
+          { sub: "UADM", headers: scope("TA", "mAdm") },
+          `insert into public.support_messages (tenant_id, id, conversation_id, type, direction, is_private, delivery_state, author, body) values ('${allIds.TA}'::uuid, 'm-direct', '${CONV_A1}', 'email', 'outbound', false, 'queued', '{}'::jsonb, '{}'::jsonb)`,
+        );
+        expect(directMsg.code).toBe("42501");
+
+        const directInboxMove = await as(
+          "authenticated",
+          { sub: "UADM", headers: scope("TA", "mAdm") },
+          `update public.support_conversations set inbox_id = '${INBOX_A2}' where tenant_id = '${allIds.TA}'::uuid and id = '${CONV_A1}'`,
+        );
+        expect(directInboxMove.code).toBe("42501");
+      },
+    );
+
+    inTx(
+      "ensures tenant admin and all five staff sub-roles keep entitled reads including revoked assignee names and email_inbound_messages",
+      async () => {
+        const revokedProfileId = (
+          await db.query(
+            `select id from public.profiles where user_id = $1 limit 1`,
+            [allIds.UREV],
+          )
+        ).rows[0].id as string;
+        const foreignProfileId = (
+          await db.query(
+            `select id from public.profiles where user_id = $1 limit 1`,
+            [allIds.UB],
+          )
+        ).rows[0].id as string;
+
+        const staffRoles: Array<[string, string, string]> = [
+          ["UADM", "mAdm", AGENT_ADM],
+          ["UFC", "mFin", AGENT_FIN],
+          ["UFC", "mCare", AGENT_FIN],
+          ["UDEV", "mDev", AGENT_DEV],
+          ["UMOB", "mMob", AGENT_MOB],
+          ["UHR", "mHr", AGENT_HR],
+        ];
+
+        for (const [sub, assignment, agentId] of staffRoles) {
+          const views = await as(
+            "authenticated",
+            { sub, headers: scope("TA", assignment) },
+            `select id from public.support_saved_views order by id`,
+          );
+          expect(views.code, `${sub}/${assignment} views`).toBeNull();
+          const viewIds = views.rows.map((r) => r.id);
+          expect(viewIds).toContain("view-a-ws");
+          expect(viewIds).not.toContain("view-b-ws");
+
+          const prefs = await as(
+            "authenticated",
+            { sub, headers: scope("TA", assignment) },
+            `select agent_id from public.support_notification_preferences order by agent_id`,
+          );
+          expect(prefs.code, `${sub}/${assignment} prefs`).toBeNull();
+          expect(prefs.rows.map((r) => r.agent_id)).toContain(agentId);
+          expect(prefs.rows.map((r) => r.agent_id)).not.toContain(AGENT_B);
+
+          const memberNames = await as(
+            "authenticated",
+            { sub, headers: scope("TA", assignment) },
+            `select profile_id, first_name, last_name from public.support_member_names('${allIds.TA}'::uuid, array['${revokedProfileId}'::uuid, '${foreignProfileId}'::uuid])`,
+          );
+          expect(memberNames.code, `${sub}/${assignment} names`).toBeNull();
+          expect(memberNames.rows).toEqual([
+            {
+              profile_id: revokedProfileId,
+              first_name: "Emery",
+              last_name: "Revoked",
+            },
+          ]);
+
+          const inbound = await as(
+            "authenticated",
+            { sub, headers: scope("TA", assignment) },
+            `select id, attachment_retrieval_status, conversation_id from public.email_inbound_messages order by id`,
+          );
+          expect(inbound.code, `${sub}/${assignment} inbound`).toBeNull();
+          expect(inbound.rows.map((r) => r.id)).toEqual(
+            [allIds.inboundA1, allIds.inboundA2].sort(),
+          );
+        }
+      },
+    );
+
+    inTx(
+      "enforces routing authority: tenant admin manages routes; non-admin staff cannot read, update, or delete routes but can save-and-resume",
+      async () => {
+        const nonAdminList = await as(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select id from public.support_inbound_routes`,
+        );
+        expect(nonAdminList.code).toBeNull();
+        expect(nonAdminList.rows).toEqual([]);
+
+        const nonAdminUpdate = await as(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_update_inbound_route('${allIds.TA}'::uuid, '${allIds.routeA1}'::uuid, '${INBOX_A2}', true)`,
+        );
+        expect(nonAdminUpdate.code).toBe("42501");
+
+        const nonAdminDelete = await as(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_delete_inbound_route('${allIds.TA}'::uuid, '${allIds.routeA1}'::uuid)`,
+        );
+        expect(nonAdminDelete.code).toBe("42501");
+
+        const adminList = await as(
+          "authenticated",
+          { sub: "UADM", headers: scope("TA", "mAdm") },
+          `select id from public.support_inbound_routes`,
+        );
+        expect(adminList.code).toBeNull();
+        expect(adminList.rows).toEqual([{ id: allIds.routeA1 }]);
+
+        const adminUpdate = await as(
+          "authenticated",
+          { sub: "UADM", headers: scope("TA", "mAdm") },
+          `select public.support_update_inbound_route('${allIds.TA}'::uuid, '${allIds.routeA1}'::uuid, '${INBOX_A2}', false) as res`,
+        );
+        expect(adminUpdate.code, adminUpdate.message).toBeNull();
+
+        const adminDelete = await as(
+          "authenticated",
+          { sub: "UADM", headers: scope("TA", "mAdm") },
+          `select public.support_delete_inbound_route('${allIds.TA}'::uuid, '${allIds.routeA1}'::uuid) as res`,
+        );
+        expect(adminDelete.code, adminDelete.message).toBeNull();
+
+        const staffSave = await as(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_save_inbound_route_and_resume('${allIds.TA}'::uuid, '${allIds.inboundA2}'::uuid, '${INBOX_A1}', 'recipient', 'unknown-a@example.org', false) as res`,
+        );
+        expect(staffSave.code, staffSave.message).toBeNull();
+        expect((staffSave.rows[0]?.res as { status: string }).status).toBe(
+          "saved",
+        );
+
+        const crossRetry = await as(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_request_inbound_retry('${allIds.TA}'::uuid, '${allIds.inboundB1}'::uuid, 'body') as res`,
+        );
+        expect(crossRetry.code, crossRetry.message).toBeNull();
+        expect((crossRetry.rows[0]?.res as { status: string }).status).toBe(
+          "not_found",
+        );
+      },
+    );
+
+    inTx(
+      "worker commands write only in anchor tenant, refuse mismatched anchors, reject authenticated/anon, and deduplicate routing under row lock",
+      async () => {
+        const bodyOk = await asKeep(
+          "service_role",
+          { sub: null },
+          `select public.inbound_email_record_body('${allIds.TA}'::uuid, '${allIds.inboundA1}'::uuid, 'available', 3, 'Recovered body', '<p>Recovered body</p>', '<m-1@example.org>', null, array[]::text[], null) as res`,
+        );
+        expect(bodyOk.code, bodyOk.message).toBeNull();
+        const persisted = await db.query(
+          `select parsed_text, parsed_html, body_retrieval_status, body_retrieval_attempts, body_retrieval_error
+             from public.email_inbound_messages where tenant_id = $1 and id = $2`,
+          [allIds.TA, allIds.inboundA1],
+        );
+        expect(persisted.rows[0]).toEqual({
+          parsed_text: "Recovered body",
+          parsed_html: "<p>Recovered body</p>",
+          body_retrieval_status: "available",
+          body_retrieval_attempts: 3,
+          body_retrieval_error: null,
+        });
+
+        const firstRoute = await asKeep(
+          "service_role",
+          { sub: null },
+          `select public.inbound_email_route_to_support_hub('${allIds.TA}'::uuid, '${allIds.inboundA2}'::uuid, '${INBOX_A1}', 'donor-a2@example.org', 'Donor A2', array['unknown-a@example.org']::text[], array[]::text[], array[]::text[], 'Dedupe subject', '<dedupe-1@example.org>', null, array[]::text[], 'Hello dedupe', '<p>Hello dedupe</p>', now()) as res`,
+        );
+        expect(firstRoute.code, firstRoute.message).toBeNull();
+        const firstPayload = firstRoute.rows[0]?.res as {
+          outcome: string;
+          conversation_id: string;
+          message_id: string;
+          created: boolean;
+        };
+        expect(firstPayload.outcome).toBe("routed");
+        expect(firstPayload.created).toBe(true);
+
+        const secondRoute = await asKeep(
+          "service_role",
+          { sub: null },
+          `select public.inbound_email_route_to_support_hub('${allIds.TA}'::uuid, '${allIds.inboundA2}'::uuid, '${INBOX_A1}', 'donor-a2@example.org', 'Donor A2', array['unknown-a@example.org']::text[], array[]::text[], array[]::text[], 'Dedupe subject', '<dedupe-1@example.org>', null, array[]::text[], 'Hello dedupe', '<p>Hello dedupe</p>', now()) as res`,
+        );
+        expect(secondRoute.code, secondRoute.message).toBeNull();
+        expect(secondRoute.rows[0]?.res).toEqual({
+          outcome: "routed",
+          conversation_id: firstPayload.conversation_id,
+          message_id: firstPayload.message_id,
+          created: false,
+        });
+        const routedCount = await db.query(
+          `select count(*)::int as n from public.support_messages where tenant_id = $1 and inbound_email_id = $2`,
+          [allIds.TA, allIds.inboundA2],
+        );
+        expect(routedCount.rows[0].n).toBe(1);
+
+        const mismatched = await as(
+          "service_role",
+          { sub: null },
+          `select public.inbound_email_record_body('${allIds.TB}'::uuid, '${allIds.inboundA1}'::uuid, 'available', 4, 'Cross', null, null, null, array[]::text[], null)`,
+        );
+        expect(mismatched.code).toBe("42501");
+
+        const missing = await as(
+          "service_role",
+          { sub: null },
+          `select public.inbound_email_record_body('${allIds.TA}'::uuid, '${randomUUID()}'::uuid, 'available', 4, 'Missing', null, null, null, array[]::text[], null)`,
+        );
+        expect(missing.code).toBe("42501");
+
+        for (const role of ["authenticated", "anon"] as const) {
+          const viaWrapper = await as(
+            role,
+            role === "authenticated"
+              ? { sub: "UADM", headers: scope("TA", "mAdm") }
+              : { sub: null },
+            `select public.inbound_email_record_body('${allIds.TA}'::uuid, '${allIds.inboundA1}'::uuid, 'failed', 4, null, null, null, null, null, null)`,
+          );
+          expect(viaWrapper.code).toBe("42501");
+
+          const direct = await as(
+            role,
+            role === "authenticated"
+              ? { sub: "UADM", headers: scope("TA", "mAdm") }
+              : { sub: null },
+            `select tenant_guard.inbound_email_record_body('${allIds.TA}'::uuid, '${allIds.inboundA1}'::uuid, 'failed', 4, null, null, null, null, null, null)`,
+          );
+          expect(direct.code).toBe("42501");
+        }
+      },
+    );
+
+    inTx(
+      "enforces dispatch custody, dead-letter honesty, bulk-move bounds, route guards, macro snooze reset, and atomic support_audit_log entries",
+      async () => {
+        const replyOk = await asKeep(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_send_reply('${allIds.TA}'::uuid, '${CONV_A1}', 'send', null, '<p>Audited</p>', 'Audited', '[]'::jsonb) as res`,
+        );
+        expect(replyOk.code, replyOk.message).toBeNull();
+
+        const noteOk = await asKeep(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_add_private_note('${allIds.TA}'::uuid, '${CONV_A1}', 'Audited note', null) as res`,
+        );
+        expect(noteOk.code, noteOk.message).toBeNull();
+
+        const ticketOk = await asKeep(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_create_ticket('${allIds.TA}'::uuid, 'SUP-AUD-1', null, 'Donor', 'donor@example.org', 'normal', 'donor_care', 'Audit check', 'Summary') as res`,
+        );
+        expect(ticketOk.code, ticketOk.message).toBeNull();
+
+        await db.query(
+          `update public.support_conversations
+              set status = 'snoozed', snoozed_until = now() + interval '2 hours'
+            where tenant_id = $1 and id = $2`,
+          [allIds.TA, CONV_A1],
+        );
+        await db.query(
+          `insert into public.support_macros (tenant_id, id, owner_agent_id, name, actions)
+           values ($1, 'macro-snooze-status', null, 'Set snoozed status', '[{"kind":"set_status","status":"snoozed"}]'::jsonb)`,
+          [allIds.TA],
+        );
+        const macroSnooze = await asKeep(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_run_macro('${allIds.TA}'::uuid, '${CONV_A1}', 'macro-snooze-status') as res`,
+        );
+        expect(macroSnooze.code, macroSnooze.message).toBeNull();
+        const snoozeCheck = await db.query(
+          `select status, snoozed_until from public.support_conversations where tenant_id = $1 and id = $2`,
+          [allIds.TA, CONV_A1],
+        );
+        expect(snoozeCheck.rows[0]).toEqual({
+          status: "snoozed",
+          snoozed_until: null,
+        });
+
+        const retryOk = await asKeep(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_request_inbound_retry('${allIds.TA}'::uuid, '${allIds.inboundA1}'::uuid, 'body') as res`,
+        );
+        expect(retryOk.code, retryOk.message).toBeNull();
+        const retryPayload = retryOk.rows[0]?.res as {
+          status: string;
+          claim_id: string;
+          request: { id: string; status: string };
+        };
+        expect(retryPayload.status).toBe("retry_dispatched");
+        expect(retryPayload.request.status).toBe("pending");
+
+        const wrongUserRelease = await asKeep(
+          "authenticated",
+          { sub: "UADM", headers: scope("TA", "mAdm") },
+          `select public.support_finish_inbound_dispatch('${allIds.TA}'::uuid, null, '${retryPayload.claim_id}'::uuid, '${allIds.inboundA1}'::uuid, 'body', null, null) as res`,
+        );
+        expect(wrongUserRelease.code, wrongUserRelease.message).toBeNull();
+        expect(wrongUserRelease.rows[0]?.res).toEqual({
+          outcome: "released_only",
+          claim_released: false,
+        });
+
+        const wrongKindRelease = await asKeep(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_finish_inbound_dispatch('${allIds.TA}'::uuid, null, '${retryPayload.claim_id}'::uuid, '${allIds.inboundA1}'::uuid, 'attachments', null, null) as res`,
+        );
+        expect(wrongKindRelease.code, wrongKindRelease.message).toBeNull();
+        expect(wrongKindRelease.rows[0]?.res).toEqual({
+          outcome: "released_only",
+          claim_released: false,
+        });
+
+        const ownRelease = await asKeep(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_finish_inbound_dispatch('${allIds.TA}'::uuid, null, '${retryPayload.claim_id}'::uuid, '${allIds.inboundA1}'::uuid, 'body', null, null) as res`,
+        );
+        expect(ownRelease.code, ownRelease.message).toBeNull();
+        expect(ownRelease.rows[0]?.res).toEqual({
+          outcome: "released_only",
+          claim_released: true,
+        });
+        const pendingAfterRelease = await db.query(
+          `select status from public.workflow_dispatch_requests where id = $1`,
+          [retryPayload.request.id],
+        );
+        expect(pendingAfterRelease.rows[0].status).toBe("pending");
+
+        const recordFailure = await asKeep(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_finish_inbound_dispatch('${allIds.TA}'::uuid, '${retryPayload.request.id}'::uuid, null, '${allIds.inboundA1}'::uuid, 'body', 'workflow_dispatch_failed', 'network down') as res`,
+        );
+        expect(recordFailure.code, recordFailure.message).toBeNull();
+        expect(
+          (recordFailure.rows[0]?.res as { outcome: string; status: string })
+            .status,
+        ).toBe("failed");
+
+        await db.query(
+          `update public.workflow_dispatch_requests
+              set status = 'dead_letter', dead_letter_at = now()
+            where id = $1`,
+          [retryPayload.request.id],
+        );
+        await db.query(
+          `update public.email_inbound_messages
+              set body_retrieval_status = 'failed'
+            where tenant_id = $1 and id = $2`,
+          [allIds.TA, allIds.inboundA1],
+        );
+
+        const finishDeadLetter = await asKeep(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_finish_inbound_dispatch('${allIds.TA}'::uuid, '${retryPayload.request.id}'::uuid, null, '${allIds.inboundA1}'::uuid, 'body', 'workflow_dispatch_failed', 'should not alter') as res`,
+        );
+        expect(finishDeadLetter.code, finishDeadLetter.message).toBeNull();
+        expect(finishDeadLetter.rows[0]?.res).toMatchObject({
+          outcome: "unchanged",
+          status: "dead_letter",
+        });
+
+        const retryDeadLetter = await asKeep(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_request_inbound_retry('${allIds.TA}'::uuid, '${allIds.inboundA1}'::uuid, 'body') as res`,
+        );
+        expect(retryDeadLetter.code, retryDeadLetter.message).toBeNull();
+        expect(retryDeadLetter.rows[0]?.res).toMatchObject({
+          status: "dead_letter",
+          claim_id: null,
+          reused: true,
+        });
+        const stillFailedBody = await db.query(
+          `select body_retrieval_status from public.email_inbound_messages where id = $1`,
+          [allIds.inboundA1],
+        );
+        expect(stillFailedBody.rows[0].body_retrieval_status).toBe("failed");
+
+        const auditVerbs = await db.query(
+          `select verb from public.support_audit_log where tenant_id = $1 order by created_at asc`,
+          [allIds.TA],
+        );
+        const verbs = auditVerbs.rows.map((r) => r.verb);
+        expect(verbs).toEqual(
+          expect.arrayContaining([
+            "reply_recorded",
+            "private_note_added",
+            "ticket_created",
+            "macro_executed",
+            "inbound_retry_requested",
+            "inbound_retry_dead_letter",
+          ]),
+        );
+
+        const emptyBulk = await as(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_bulk_move_conversations('${allIds.TA}'::uuid, array[]::text[], '${INBOX_A2}', 'Valid reason here', false)`,
+        );
+        expect(emptyBulk.code).toBe("22023");
+
+        const over100 = Array.from({ length: 101 }, (_, i) => `'c-${i}'`).join(
+          ",",
+        );
+        const oversizedBulk = await as(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_bulk_move_conversations('${allIds.TA}'::uuid, array[${over100}]::text[], '${INBOX_A2}', 'Valid reason here', false)`,
+        );
+        expect(oversizedBulk.code).toBe("22023");
+
+        const tabReasonMove = await as(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_move_conversation('${allIds.TA}'::uuid, '${CONV_A1}', '${INBOX_A2}', E'\\t\\nabc\\n\\t', false) as res`,
+        );
+        expect(tabReasonMove.code).toBeNull();
+        expect(tabReasonMove.rows[0]?.res).toMatchObject({
+          status: "failed",
+          code: "reason_invalid",
+        });
+
+        const missingInboxBulk = await asKeep(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_bulk_move_conversations('${allIds.TA}'::uuid, array['${CONV_A1}']::text[], 'inbox-does-not-exist', 'Valid move reason', false) as res`,
+        );
+        expect(missingInboxBulk.code, missingInboxBulk.message).toBeNull();
+        expect(missingInboxBulk.rows[0]?.res).toMatchObject({
+          batchOperationId: null,
+          status: "partial",
+          moved: 0,
+          failed: 1,
+        });
+
+        for (const [sub, assignment] of [
+          ["UINACT", "mInact"],
+          ["UNOAG", "mNoAg"],
+        ] as const) {
+          const deniedRoute = await as(
+            "authenticated",
+            { sub, headers: scope("TA", assignment) },
+            `select public.support_save_inbound_route_and_resume('${allIds.TA}'::uuid, '${allIds.inboundA2}'::uuid, '${INBOX_A1}', 'recipient', 'unknown-a@example.org', false)`,
+          );
+          expect(deniedRoute.code).toBe("42501");
+        }
+
+        const missingInboundRoute = await as(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_save_inbound_route_and_resume('${allIds.TA}'::uuid, '${randomUUID()}'::uuid, '${INBOX_A1}', 'recipient', 'missing-email@example.org', false)`,
+        );
+        expect(missingInboundRoute.code).toBe("P0002");
+
+        for (let idx = 0; idx < 52; idx += 1) {
+          const fillerInbound = randomUUID();
+          await db.query(
+            `insert into public.email_inbound_messages (id, tenant_id, resend_email_id, event_type, from_email, subject, to_recipients, payload, body_retrieval_status)
+             values ($1, $2, $3, 'email.received', 'sender@example.org', 'Filler', array['"Fake <target-route@example.org>" <other-' || $4 || '@example.org>']::text[], '{}'::jsonb, 'available')`,
+            [
+              fillerInbound,
+              allIds.TA,
+              `re_filler_${fillerInbound}`,
+              String(idx),
+            ],
+          );
+          await db.query(
+            `insert into public.support_inbound_routing_reviews (tenant_id, inbound_email_id, status, reason, candidate_inbox_ids, created_at)
+             values ($1, $2, 'pending', 'no_route', '{}'::text[], now() - interval '2 hours' + ($3 || ' seconds')::interval)`,
+            [allIds.TA, fillerInbound, String(idx)],
+          );
+        }
+        const matchingInbound = randomUUID();
+        await db.query(
+          `insert into public.email_inbound_messages (id, tenant_id, resend_email_id, event_type, from_email, subject, to_recipients, payload, body_retrieval_status)
+           values ($1, $2, $3, 'email.received', 'sender@example.org', 'Match', array['"Display <ignore@evil.example>" <target-route@example.org>']::text[], '{}'::jsonb, 'available')`,
+          [matchingInbound, allIds.TA, `re_match_${matchingInbound}`],
+        );
+        await db.query(
+          `insert into public.support_inbound_routing_reviews (tenant_id, inbound_email_id, status, reason, candidate_inbox_ids, created_at)
+           values ($1, $2, 'pending', 'no_route', '{}'::text[], now())`,
+          [allIds.TA, matchingInbound],
+        );
+
+        const routeResume = await asKeep(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_save_inbound_route_and_resume('${allIds.TA}'::uuid, '${allIds.inboundA2}'::uuid, '${INBOX_A1}', 'recipient', 'target-route@example.org', false) as res`,
+        );
+        expect(routeResume.code, routeResume.message).toBeNull();
+        expect(routeResume.rows[0]?.res).toMatchObject({
+          status: "saved",
+          resumed_pending_reviews: 1,
+        });
+        const matchReviewStatus = await db.query(
+          `select status from public.support_inbound_routing_reviews where tenant_id = $1 and inbound_email_id = $2`,
+          [allIds.TA, matchingInbound],
+        );
+        expect(matchReviewStatus.rows[0].status).toBe("resolved");
+      },
+    );
+
+    describe("two concurrent committed sessions", () => {
+      const s1 = new pg.Client({ connectionString: ADMIN_URL });
+      const s2 = new pg.Client({ connectionString: ADMIN_URL });
+      const tA = randomUUID();
+      const tB = randomUUID();
+      const uDev = randomUUID();
+      const uAdm = randomUUID();
+      const mDev = randomUUID();
+      const mAdm = randomUUID();
+      const routeId = randomUUID();
+      const inboxId = `inbox-conc-${tA.slice(0, 8)}`;
+      const inboxId2 = `inbox-conc2-${tA.slice(0, 8)}`;
+      const convId = `conv-conc-${tA.slice(0, 8)}`;
+      const agentDev = `agent-conc-dev-${tA.slice(0, 8)}`;
+      const agentAdm = `agent-conc-adm-${tA.slice(0, 8)}`;
+
+      beforeAll(async () => {
+        await s1.connect();
+        await s2.connect();
+        await s1.query(
+          `insert into public.tenants (id, name, slug) values ($1::uuid, 'Conc A', $3), ($2::uuid, 'Conc B', $4)`,
+          [tA, tB, `conc-a-${tA}`, `conc-b-${tB}`],
+        );
+        await s1.query(`insert into auth.users (id) values ($1), ($2)`, [
+          uDev,
+          uAdm,
+        ]);
+        await s1.query(
+          `delete from authz.memberships where user_id = any($1::uuid[])`,
+          [[uDev, uAdm]],
+        );
+        await s1.query(
+          `insert into authz.memberships (id, user_id, tenant_id, role, staff_role, is_tenant_admin, is_active) values
+             ($1, $2, $3, 'staff', 'development', false, true),
+             ($4, $5, $3, 'staff', 'development', true, true)`,
+          [mDev, uDev, tA, mAdm, uAdm],
+        );
+        await s1.query(
+          `insert into public.support_inboxes (tenant_id, id, name, inbound_address, from_address, from_name, is_default) values
+             ($1, $2, 'Main', 'main@conc.example', 'main@conc.example', 'Main', true),
+             ($1, $3, 'Second', 'second@conc.example', 'second@conc.example', 'Second', false)`,
+          [tA, inboxId, inboxId2],
+        );
+        await s1.query(
+          `insert into public.support_agents (tenant_id, id, user_id, name, email, is_active) values
+             ($1, $2, $3, 'Dev Conc', 'dev@conc.example', true),
+             ($1, $4, $5, 'Adm Conc', 'adm@conc.example', true)`,
+          [tA, agentDev, uDev, agentAdm, uAdm],
+        );
+        await s1.query(
+          `insert into public.support_conversations (tenant_id, id, inbox_id, subject, status, priority, external_contact_email) values
+             ($1, $2, $3, 'Concurrent thread', 'open', 'normal', 'donor@conc.example')`,
+          [tA, convId, inboxId],
+        );
+        await s1.query(
+          `insert into public.support_inbound_routes (id, tenant_id, scope, match_value, inbox_id, is_active) values
+             ($1, $2, 'recipient', 'conc@conc.example', $3, true)`,
+          [routeId, tA, inboxId],
+        );
+      });
+
+      afterAll(async () => {
+        try {
+          await s1.query("ROLLBACK").catch(() => undefined);
+          await s2.query("ROLLBACK").catch(() => undefined);
+          await s1.query(
+            `delete from public.support_audit_log where tenant_id = $1`,
+            [tA],
+          );
+          await s1.query(
+            `delete from public.support_inbound_routes where tenant_id = $1`,
+            [tA],
+          );
+          await s1.query(
+            `delete from public.support_messages where tenant_id = $1`,
+            [tA],
+          );
+          await s1.query(
+            `delete from public.support_conversations where tenant_id = $1`,
+            [tA],
+          );
+          await s1.query(
+            `delete from public.support_agents where tenant_id = $1`,
+            [tA],
+          );
+          await s1.query(
+            `delete from public.support_inboxes where tenant_id = $1`,
+            [tA],
+          );
+          await s1.query(
+            `delete from authz.memberships where user_id = any($1::uuid[])`,
+            [[uDev, uAdm]],
+          );
+          await s1.query(
+            `delete from public.profiles where user_id = any($1::uuid[])`,
+            [[uDev, uAdm]],
+          );
+          await s1.query(`delete from auth.users where id = any($1::uuid[])`, [
+            [uDev, uAdm],
+          ]);
+          await s1.query(
+            `delete from public.tenants where id = any($1::uuid[])`,
+            [[tA, tB]],
+          );
+        } finally {
+          await s1.end();
+          await s2.end();
+        }
+      });
+
+      async function runAsUser(
+        client: pg.Client,
+        userId: string,
+        assignmentId: string,
+        sql: string,
+      ) {
+        const sessionId = await fixtureSessionId(
+          client,
+          "authenticated",
+          userId,
+        );
+        await client.query("BEGIN");
+        try {
+          await client.query("SET LOCAL ROLE authenticated");
+          await client.query(
+            `select set_config('request.jwt.claims', $1, true),
+                    set_config('request.jwt.claim.sub', $2, true),
+                    set_config('request.headers', $3, true)`,
+            [
+              JSON.stringify({
+                session_id: sessionId,
+                sub: userId,
+                role: "authenticated",
+              }),
+              userId,
+              JSON.stringify({
+                "x-asym-tenant": tA,
+                "x-asym-assignment": assignmentId,
+              }),
+            ],
+          );
+          const res = await client.query(sql);
+          await client.query("COMMIT");
+          return { code: null as string | null, rows: res.rows };
+        } catch (error) {
+          await client.query("ROLLBACK");
+          const err = error as { code?: string };
+          return { code: err.code ?? "ERROR", rows: [] };
+        }
+      }
+
+      it("refuses reply and export policy read after session 1 revokes staff and commits", async () => {
+        const beforePolicies = await runAsUser(
+          s2,
+          uDev,
+          mDev,
+          `select field_key from public.field_policies where record_type = 'support_hub_report_buckets' and surface = 'mission_control' order by field_key`,
+        );
+        expect(beforePolicies.code).toBeNull();
+        expect(beforePolicies.rows.map((r) => r.field_key)).toEqual([
+          "id",
+          "key",
+          "label",
+          "secondary",
+          "tenant_id",
+          "value",
+        ]);
+
+        await s1.query(
+          `update authz.memberships set is_active = false, revoked_at = now() where id = $1`,
+          [mDev],
+        );
+        const reply = await runAsUser(
+          s2,
+          uDev,
+          mDev,
+          `select public.support_send_reply('${tA}'::uuid, '${convId}', 'send', null, '<p>after revoke</p>', 'after revoke', '[]'::jsonb)`,
+        );
+        expect(reply.code).toBe("42501");
+
+        const policies = await runAsUser(
+          s2,
+          uDev,
+          mDev,
+          `select field_key from public.field_policies where record_type = 'support_hub_report_buckets' and surface = 'mission_control'`,
+        );
+        expect(policies.code).toBeNull();
+        expect(policies.rows).toEqual([]);
+
+        await s1.query(
+          `update authz.memberships set is_active = true, revoked_at = null where id = $1`,
+          [mDev],
+        );
+      });
+
+      it("refuses routing change after session 1 removes is_tenant_admin and commits", async () => {
+        await s1.query(
+          `update authz.memberships set is_tenant_admin = false where id = $1`,
+          [mAdm],
+        );
+        const update = await runAsUser(
+          s2,
+          uAdm,
+          mAdm,
+          `select public.support_update_inbound_route('${tA}'::uuid, '${routeId}'::uuid, '${inboxId2}', false)`,
+        );
+        expect(update.code).toBe("42501");
+
+        const routeStillActive = await s1.query(
+          `select is_active, inbox_id from public.support_inbound_routes where id = $1`,
+          [routeId],
+        );
+        expect(routeStillActive.rows[0]).toEqual({
+          is_active: true,
+          inbox_id: inboxId,
+        });
+
+        await s1.query(
+          `update authz.memberships set is_tenant_admin = true where id = $1`,
+          [mAdm],
+        );
+      });
+
+      it("refuses reply after waiting on the tenant lock when session 1 suspends A and commits", async () => {
+        const s2Pid = (await s2.query("select pg_backend_pid() as pid")).rows[0]
+          .pid as number;
+        await s1.query("BEGIN");
+        await s1.query(
+          `update public.tenants set status = 'suspended' where id = $1`,
+          [tA],
+        );
+
+        const pending = runAsUser(
+          s2,
+          uDev,
+          mDev,
+          `select public.support_send_reply('${tA}'::uuid, '${convId}', 'send', null, '<p>during suspend</p>', 'during suspend', '[]'::jsonb)`,
+        );
+
+        let waited = false;
+        for (let i = 0; i < 120; i += 1) {
+          const blockers = (
+            await db.query("select pg_blocking_pids($1) as pids", [s2Pid])
+          ).rows[0].pids as number[];
+          if (blockers.length > 0) {
+            waited = true;
+            break;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+        expect(waited).toBe(true);
+
+        await s1.query("COMMIT");
+        const result = await pending;
+        expect(result.code).toBe("42501");
+
+        const written = await s1.query(
+          `select count(*)::int as n from public.support_messages where tenant_id = $1`,
+          [tA],
+        );
+        expect(written.rows[0].n).toBe(0);
+
+        await s1.query(
+          `update public.tenants set status = 'active' where id = $1`,
+          [tA],
+        );
+      });
+    });
+  },
+);

@@ -297,6 +297,7 @@ function ComposerTabs({ mode, donorName, disabled }: ComposerTabsProps) {
           <>
             Replying to{" "}
             <span className="font-medium text-foreground">{donorName}</span>
+            {" · Stored in Support Hub only (not sent by email)."}
           </>
         ) : (
           "Notes are visible to the team only."

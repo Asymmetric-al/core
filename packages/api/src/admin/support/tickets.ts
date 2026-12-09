@@ -1,16 +1,10 @@
-import {
-  getAuthContext,
-  requireCapability,
-  type AuthenticatedContext,
-} from "@asym/auth/context";
-import { getAdminClient } from "@asym/database/supabase/admin";
-import { type NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { parseSupportTicketListParams } from "./query";
 import { createSupportTicket, listSupportTickets } from "./service";
-import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
-import { withPlatformOperation } from "../../shared/with-operation";
+import { ensureJsonBody } from "../../shared/http-errors";
+import { withOperation } from "../../shared/with-operation";
 
 import type { SupportTicketCreatedAnswer } from "./ticket-answers";
 
@@ -24,34 +18,20 @@ const createSupportTicketSchema = z.object({
   summary: z.string().trim().min(1, "Summary is required."),
 });
 
-function requireAdminSupabase() {
-  const { client, error } = getAdminClient();
-  if (!client) {
-    throw new Error(error || "Admin client unavailable");
-  }
-
-  return client;
-}
-
-export async function GET(request: NextRequest) {
-  try {
-    const auth = await getAuthContext(request);
-    requireCapability(auth, "admin.dashboard.access");
-    const ctx = auth as AuthenticatedContext;
+export const GET = withOperation(
+  async ({ auth, request, sessionClient }) => {
     const searchParams = new URL(request.url).searchParams;
     const params = parseSupportTicketListParams(searchParams);
-    const supabaseAdmin = requireAdminSupabase();
 
     return NextResponse.json(
-      await listSupportTickets(supabaseAdmin, ctx.tenantId, params),
+      await listSupportTickets(sessionClient, auth.tenantId, params),
     );
-  } catch (error) {
-    return toErrorResponse(error, "Failed to load support tickets.");
-  }
-}
+  },
+  { capability: "admin.dashboard.access" },
+);
 
-export const POST = withPlatformOperation(
-  async ({ auth, request, supabaseAdmin }) => {
+export const POST = withOperation(
+  async ({ auth, request, sessionClient }) => {
     const body = await ensureJsonBody(request);
     const parsed = createSupportTicketSchema.safeParse(body);
 
@@ -66,7 +46,7 @@ export const POST = withPlatformOperation(
     }
 
     const ticket = await createSupportTicket(
-      supabaseAdmin,
+      sessionClient,
       auth.tenantId,
       auth.userId,
       {

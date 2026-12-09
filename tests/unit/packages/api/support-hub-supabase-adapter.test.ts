@@ -8,35 +8,13 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// vi.mock factories are hoisted above the imports, so the mock function must
-// be declared via vi.hoisted() to be available inside the factory.
-
-const { getAdminClientMock } = vi.hoisted(() => ({
-  getAdminClientMock: vi.fn(),
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
-}));
-// Same module as the adapter when worktree `node_modules` is a symlink to
-// another clone: `packages/api` resolves `@asym/database` locally.
-vi.mock("../../../../packages/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
-}));
-
-import { runWithSupportHubTenant } from "../../../../packages/api/src/admin/support-hub/request-context";
+import { runWithSupportHubRequestContext } from "../../../../packages/api/src/admin/support-hub/request-context";
 import { supabaseSupportHubAdapter } from "../../../../packages/api/src/admin/support-hub/adapter/supabase";
 import { supportConversationsAnswer } from "../../../../packages/api/src/admin/support-hub/answers";
 import { fetchSupportConversations } from "../../../../packages/database/collections/support-hub";
 import { supportApiGet } from "../../../../apps/admin/features/support-hub/lib/api-client";
 
-/**
- * Minimal chainable mock of the Supabase PostgREST query builder: every
- * method returns the builder itself, and awaiting it resolves `resolveWith`.
- */
 function createQueryMock(resolveWith: { data: unknown; error: null | object }) {
-  const mock: Record<string, ReturnType<typeof vi.fn>> = {};
-
   const queryBuilder: Record<string, unknown> = {};
   const methods = [
     "select",
@@ -58,7 +36,6 @@ function createQueryMock(resolveWith: { data: unknown; error: null | object }) {
     queryBuilder[name] = vi.fn().mockReturnValue(queryBuilder);
   }
 
-  // Make the builder thenable so `const { data, error } = await builder` works.
   (queryBuilder as Record<string, unknown>).then = (
     resolve: (v: unknown) => void,
   ) => {
@@ -71,17 +48,24 @@ function createQueryMock(resolveWith: { data: unknown; error: null | object }) {
   } & { then: (resolve: (v: unknown) => void) => Promise<unknown> };
 }
 
-/** Build a `from()` spy that returns the given query builder for any table. */
 function buildFromSpy(qb: ReturnType<typeof createQueryMock>) {
   return vi.fn().mockReturnValue(qb);
 }
 
-/** Wire up `getAdminClientMock` to use the given `from` spy. */
+let activeSessionClient: { from: ReturnType<typeof vi.fn> } | null = null;
+
 function setClient(fromSpy: ReturnType<typeof vi.fn>) {
-  getAdminClientMock.mockReturnValue({
-    client: { from: fromSpy },
-    error: null,
-  });
+  activeSessionClient = { from: fromSpy };
+}
+
+function runWithSupportHubTenant<T>(
+  tenantId: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  return runWithSupportHubRequestContext(
+    { tenantId, sessionClient: activeSessionClient as never },
+    fn,
+  );
 }
 
 const TENANT = "tenant-test-001";

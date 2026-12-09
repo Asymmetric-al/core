@@ -28,6 +28,7 @@ const NOT_A_TENANT_READER = new Set([
   "withdraw_site_releases_for_parties true",
   "set_donor_avatar true",
   "attach_backfilled_donor_avatar true",
+  "support_member_names true",
 ]);
 
 function profilesTenantIdReads(source: string): string[] {
@@ -429,6 +430,11 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
       expect(
         profilesTenantIdReads(String(attachBackfilledDonorAvatarSrc)),
       ).toEqual([]);
+      const supportMemberNamesSrc = await one(
+        "SELECT prosrc FROM pg_proc WHERE oid = 'public.support_member_names(uuid,uuid[])'::regprocedure",
+      );
+      expect(String(supportMemberNamesSrc)).toMatch(/\bm\.tenant_id\b/);
+      expect(profilesTenantIdReads(String(supportMemberNamesSrc))).toEqual([]);
       const mailSource = await one(
         "SELECT prosrc FROM pg_proc WHERE oid='private.require_mail_source(uuid,uuid,jsonb)'::regprocedure",
       );

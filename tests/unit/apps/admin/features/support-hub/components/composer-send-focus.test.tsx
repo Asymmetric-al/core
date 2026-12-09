@@ -228,7 +228,7 @@ async function sendReplyFrom(requests: ReturnType<typeof planRequests>) {
     `<p>${REPLY}</p>`,
   );
   const send = screen.getByRole("button", {
-    name: "Send reply to donor",
+    name: "Record reply",
     exact: true,
   });
   await waitFor(() => expect(send.hasAttribute("disabled")).toBe(false));
@@ -291,9 +291,9 @@ const modes = [
   {
     tab: "Reply",
     textbox: "Reply message",
-    send: "Send reply to donor",
-    sending: "Sending reply to donor",
-    done: "Reply queued.",
+    send: "Record reply",
+    sending: "Recording reply",
+    done: "Reply recorded in Support Hub",
   },
   {
     tab: "Internal note",
@@ -662,7 +662,7 @@ describe("Support composer focus through a send", () => {
       "<p>Thanks for your gift.</p>",
     );
     const send = screen.getByRole("button", {
-      name: "Send reply to donor",
+      name: "Record reply",
       exact: true,
     });
     const elsewhere = screen.getByRole("button", { name: "Next conversation" });
