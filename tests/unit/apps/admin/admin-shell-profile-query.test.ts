@@ -141,7 +141,7 @@ describe("admin shell identity", () => {
       },
     });
   });
-  it("fails closed and renders no shell when current_tenant_shell refuses, returns empty, or errors", async () => {
+  it("fails closed to /no-access on authoritative denial, empty tenant, or mismatched tenant", async () => {
     profileQuery.mockResolvedValue({ data: null, error: null });
     rpcMock.mockResolvedValue({ data: [], error: null });
     await expect(getTenantShell("/")).rejects.toThrow(
@@ -150,7 +150,7 @@ describe("admin shell identity", () => {
 
     rpcMock.mockResolvedValue({
       data: null,
-      error: { message: "permission denied" },
+      error: { code: "42501", message: "permission denied" },
     });
     await expect(getTenantShell("/")).rejects.toThrow(
       "NEXT_REDIRECT:/no-access",
@@ -170,6 +170,46 @@ describe("admin shell identity", () => {
       "NEXT_REDIRECT:/no-access",
     );
     expect(getAdminClientMock).not.toHaveBeenCalled();
+  });
+
+  it("throws a retryable unavailable error instead of redirecting to /no-access on transient RPC, profile, or transport errors", async () => {
+    profileQuery.mockResolvedValue({ data: null, error: null });
+    rpcMock.mockResolvedValue({
+      data: null,
+      error: { code: "08006", message: "connection failure" },
+    });
+    await expect(getTenantShell("/")).rejects.toMatchObject({
+      name: "AdminShellUnavailableError",
+      retryable: true,
+    });
+    expect(redirectInTenantMock).not.toHaveBeenCalled();
+
+    rpcMock.mockResolvedValue({
+      data: [
+        {
+          id: "00000000-0000-4000-8000-000000000001",
+          name: "Our tenant",
+          slug: "ours",
+        },
+      ],
+      error: null,
+    });
+    profileQuery.mockResolvedValue({
+      data: null,
+      error: { code: "57P03", message: "cannot connect now" },
+    });
+    await expect(getTenantShell("/")).rejects.toMatchObject({
+      name: "AdminShellUnavailableError",
+      retryable: true,
+    });
+    expect(redirectInTenantMock).not.toHaveBeenCalled();
+
+    profileQuery.mockRejectedValue(new TypeError("fetch failed"));
+    await expect(getTenantShell("/")).rejects.toMatchObject({
+      name: "AdminShellUnavailableError",
+      retryable: true,
+    });
+    expect(redirectInTenantMock).not.toHaveBeenCalled();
   });
 
   it("forwards selected assignment capabilities without granting care.access to non-care admins", async () => {
@@ -315,9 +355,9 @@ describe("admin shell identity", () => {
       expect(getAdminClientMock).not.toHaveBeenCalled();
 
       process.env.NEXT_PUBLIC_SUPABASE_URL = "http://127.0.0.1:54321";
-      await expect(getTenantShell("/support")).rejects.toThrow(
-        "NEXT_REDIRECT:/no-access",
-      );
+      await expect(getTenantShell("/support")).rejects.toMatchObject({
+        name: "AdminShellUnavailableError",
+      });
       expect(rpcMock).toHaveBeenCalledWith("current_tenant_shell");
 
       rpcMock.mockClear();
@@ -327,9 +367,9 @@ describe("admin shell identity", () => {
         tenantId: seededTenantId,
         revision: "1",
       };
-      await expect(getTenantShell("/support")).rejects.toThrow(
-        "NEXT_REDIRECT:/no-access",
-      );
+      await expect(getTenantShell("/support")).rejects.toMatchObject({
+        name: "AdminShellUnavailableError",
+      });
       expect(rpcMock).toHaveBeenCalledWith("current_tenant_shell");
 
       rpcMock.mockClear();
@@ -339,9 +379,9 @@ describe("admin shell identity", () => {
         tenantId: seededTenantId,
         revision: "e2e-bypass",
       };
-      await expect(getTenantShell("/support")).rejects.toThrow(
-        "NEXT_REDIRECT:/no-access",
-      );
+      await expect(getTenantShell("/support")).rejects.toMatchObject({
+        name: "AdminShellUnavailableError",
+      });
       expect(rpcMock).toHaveBeenCalledWith("current_tenant_shell");
     } finally {
       if (prevBypass === undefined) {

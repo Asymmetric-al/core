@@ -173,4 +173,99 @@ describe("useAdminContributionsInfiniteGrid", () => {
     const { result } = renderGrid(errors);
     await expectRows(() => result.current.rows, errors, ALL_IDS);
   });
+
+  it("parses and exposes delayed ACH processing contributions and rejects unknown statuses", async () => {
+    const achRow = {
+      id: "gift-ach-1",
+      donorName: "Grace Hopper",
+      status: "processing" as const,
+      paymentMethod: "Bank Transfer" as const,
+      amount: 15000,
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(String(input), "http://localhost");
+        if (url.pathname === "/api/admin/contributions/summary") {
+          return {
+            ok: true,
+            json: async () => ({
+              totalReceived: 0,
+              successfulCount: 0,
+              pendingAmount: 15000,
+              pendingCount: 1,
+              averageGift: 0,
+              recurringCount: 0,
+            }),
+          };
+        }
+        return {
+          ok: true,
+          json: async () => ({
+            rows: [achRow],
+            hasMore: false,
+            nextCursor: null,
+          }),
+        };
+      }),
+    );
+
+    const errors: Error[] = [];
+    const { result } = renderGrid(errors);
+    await expectRows(() => result.current.rows, errors, ["gift-ach-1"]);
+    const loaded = result.current.rows[0]!;
+    expect(loaded.status).toBe("processing");
+
+    const statusLabel = (status: typeof loaded.status): string => {
+      switch (status) {
+        case "completed":
+          return "Completed";
+        case "pending":
+          return "Pending";
+        case "processing":
+          return "Processing";
+        case "failed":
+          return "Failed";
+        case "refunded":
+          return "Refunded";
+      }
+    };
+    expect(statusLabel(loaded.status)).toBe("Processing");
+
+    getQueryClient().clear();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(String(input), "http://localhost");
+        if (url.pathname === "/api/admin/contributions/summary") {
+          return {
+            ok: true,
+            json: async () => ({
+              totalReceived: 0,
+              successfulCount: 0,
+              pendingAmount: 0,
+              pendingCount: 0,
+              averageGift: 0,
+              recurringCount: 0,
+            }),
+          };
+        }
+        return {
+          ok: true,
+          json: async () => ({
+            rows: [
+              { id: "gift-bad", donorName: "Bad", status: "unknown_state" },
+            ],
+            hasMore: false,
+            nextCursor: null,
+          }),
+        };
+      }),
+    );
+
+    const invalid = renderGrid(errors);
+    await waitFor(() => {
+      expect(invalid.result.current.isError).toBe(true);
+    });
+  });
 });
