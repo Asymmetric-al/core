@@ -106,11 +106,21 @@ function recordingClient(selects: Map<string, string[]>) {
   };
   return {
     rpc(name: string) {
-      if (name === "missionary_workspace_record")
+      if (
+        name === "missionary_own_workspace_record" ||
+        name === "missionary_workspace_record"
+      )
         return this.from("missionaries");
-      if (name === "missionary_workspace_tasks")
+      if (name === "missionary_own_partners") return this.from("donors");
+      if (
+        name === "missionary_own_tasks" ||
+        name === "missionary_workspace_tasks"
+      )
         return this.from("missionary_tasks");
-      if (name === "posted_gift_effective_lines_for_tenant")
+      if (
+        name === "missionary_posted_effective_lines" ||
+        name === "posted_gift_effective_lines_for_tenant"
+      )
         return this.from("posted_gift_effective_lines");
       throw Error(`Unexpected RPC ${name}`);
     },
@@ -141,7 +151,7 @@ describe("missionary portal snapshot reads", () => {
   it("select only columns the migrations create (D-18, AL-2678 WP5 part 2-r2s: a one-argument function on a table's row type is a PostgREST computed column of that table)", async () => {
     const selects = new Map<string, string[]>();
     await getMissionaryPortalSnapshot({
-      supabaseAdmin: recordingClient(selects) as never,
+      sessionClient: recordingClient(selects) as never,
       assignmentId: "assignment-1",
       tenantId: "tenant-1",
       profileId: "profile-1",
@@ -156,13 +166,14 @@ describe("missionary portal snapshot reads", () => {
         ),
     );
 
-    expect(selects.has("missionary_tasks")).toBe(true);
+    expect(selects.has("missionaries")).toBe(true);
+    expect(selects.has("donations")).toBe(true);
     expect(missing).toEqual([]);
   });
 
   it("creates tasks with only columns the migrations create", () => {
     const migration = readdirSync(MIGRATIONS).find((name) =>
-      name.endsWith("_missionary_handler_authority.sql"),
+      name.endsWith("_wp4b_wave2a_portals.sql"),
     )!;
     const source = readFileSync(path.join(MIGRATIONS, migration), "utf8");
     const payload = source.match(

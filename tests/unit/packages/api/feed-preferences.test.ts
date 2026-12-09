@@ -161,12 +161,39 @@ function mockFeedPreferencesRoute(options?: {
     throw new Error(`Unexpected table: ${table}`);
   });
 
+  const rpc = vi.fn(async (fn: string) => {
+    if (fn !== "donor_own_feed_context") {
+      throw new Error(`Unexpected rpc: ${fn}`);
+    }
+    if (options?.link?.error) {
+      return { data: null, error: options.link.error };
+    }
+    if (options?.donors?.error) {
+      return { data: null, error: options.donors.error };
+    }
+    if (options?.link && !options.link.data) {
+      return { data: [], error: null };
+    }
+    const donorList = options?.donors?.data ?? [{ id: "donor-1" }];
+    if (donorList.length === 0) {
+      return { data: [], error: null };
+    }
+    if (donorList.length > 1) {
+      return {
+        data: null,
+        error: { code: "21000", message: "multiple donor records" },
+      };
+    }
+    return { data: [{ donor_id: donorList[0]!.id }], error: null };
+  });
+
   createClientMock.mockResolvedValue({
     auth: { getUser },
     from,
+    rpc,
   });
 
-  return { donorQuery, from, getUser, linkQuery, preferencesQuery };
+  return { donorQuery, from, getUser, linkQuery, preferencesQuery, rpc };
 }
 
 const DEFAULT_RESPONSE = {
@@ -229,32 +256,15 @@ describe("feed preferences route", () => {
   });
 
   it("finds the donor through the caller's account link and its Party in the assignment's tenant, never by profile_id, email or claim (AL-2678 WP5 rest, ruling Q1 (b))", async () => {
-    const { donorQuery, from, linkQuery, preferencesQuery } =
-      mockFeedPreferencesRoute();
+    const { from, preferencesQuery, rpc } = mockFeedPreferencesRoute();
 
     const response = await GET(createGetRequest());
 
     expect(response.status).toBe(200);
     expect(from).not.toHaveBeenCalledWith("profiles");
-    expect(linkQuery.select).toHaveBeenCalledWith("party_id");
-    expect(linkQuery.eq.mock.calls).toEqual([
-      ["tenant_id", TENANT_ID],
-      ["user_id", "user-1"],
-    ]);
-    expect(donorQuery.select).toHaveBeenCalledWith("id");
-    expect(donorQuery.eq.mock.calls).toEqual([
-      ["tenant_id", TENANT_ID],
-      ["party_id", "party-1"],
-    ]);
-    expect(donorQuery.in).not.toHaveBeenCalled();
-    expect(donorQuery.limit).toHaveBeenCalledWith(2);
-    for (const query of [linkQuery, donorQuery]) {
-      expect(query.eq).not.toHaveBeenCalledWith("email", expect.anything());
-      expect(query.eq).not.toHaveBeenCalledWith(
-        "profile_id",
-        expect.anything(),
-      );
-    }
+    expect(from).not.toHaveBeenCalledWith("account_links");
+    expect(from).not.toHaveBeenCalledWith("donors");
+    expect(rpc).toHaveBeenCalledWith("donor_own_feed_context");
     expect(preferencesQuery.eq).toHaveBeenCalledWith("donor_id", "donor-1");
     expect(
       preferencesQuery.eq,
@@ -263,26 +273,25 @@ describe("feed preferences route", () => {
   });
 
   it("enforces tenant scoping to the resolved donor assignment's tenant, not the first membership or the caller's x-asym-tenant header, when the caller belongs to two tenants", async () => {
-    const { donorQuery, linkQuery, preferencesQuery } =
-      mockFeedPreferencesRoute({
-        tenantId: SECOND_TENANT_ID,
-        assignmentId: SECOND_DONOR_ASSIGNMENT_ID,
-        memberships: [
-          {
-            tenantId: TENANT_ID,
-            role: "donor",
-            staffRole: null,
-            isActive: true,
-          },
-          {
-            tenantId: SECOND_TENANT_ID,
-            role: "donor",
-            staffRole: null,
-            isActive: true,
-          },
-        ],
-        donors: { data: [{ id: "donor-second-tenant" }], error: null },
-      });
+    const { preferencesQuery, rpc } = mockFeedPreferencesRoute({
+      tenantId: SECOND_TENANT_ID,
+      assignmentId: SECOND_DONOR_ASSIGNMENT_ID,
+      memberships: [
+        {
+          tenantId: TENANT_ID,
+          role: "donor",
+          staffRole: null,
+          isActive: true,
+        },
+        {
+          tenantId: SECOND_TENANT_ID,
+          role: "donor",
+          staffRole: null,
+          isActive: true,
+        },
+      ],
+      donors: { data: [{ id: "donor-second-tenant" }], error: null },
+    });
 
     const getRequest = new Request(
       "http://localhost/api/donor/feed-preferences",
@@ -318,14 +327,8 @@ describe("feed preferences route", () => {
         assignmentId: SECOND_DONOR_ASSIGNMENT_ID,
       });
     }
-    expect(
-      linkQuery.eq.mock.calls,
-      "account_links tenant scoping must use the second resolved tenant",
-    ).toContainEqual(["tenant_id", SECOND_TENANT_ID]);
-    expect(
-      donorQuery.eq.mock.calls,
-      "donors tenant scoping must use the second resolved tenant",
-    ).toContainEqual(["tenant_id", SECOND_TENANT_ID]);
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(rpc).toHaveBeenCalledWith("donor_own_feed_context");
     expect(
       preferencesQuery.eq,
       "GET donor_feed_preferences must enforce tenant scoping to the second resolved tenant",
@@ -353,8 +356,7 @@ describe("feed preferences route", () => {
   ])(
     "returns the default GET response and a POST 404 when the caller has %s",
     async (_name, options) => {
-      const { donorQuery, preferencesQuery } =
-        mockFeedPreferencesRoute(options);
+      const { from, preferencesQuery, rpc } = mockFeedPreferencesRoute(options);
 
       const getResponse = await GET(createGetRequest());
       const postResponse = await POST(createJsonRequest({ followOrg: true }));
@@ -364,7 +366,8 @@ describe("feed preferences route", () => {
       expect(postResponse.status).toBe(404);
       expect(await postResponse.json()).toEqual({ error: "Donor not found" });
       expect(preferencesQuery.upsert).not.toHaveBeenCalled();
-      if ("link" in options) expect(donorQuery.limit).not.toHaveBeenCalled();
+      expect(rpc).toHaveBeenCalledWith("donor_own_feed_context");
+      expect(from).not.toHaveBeenCalledWith("donor_feed_preferences");
     },
   );
 

@@ -1,22 +1,34 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getAdminClientMock, getAuthContextMock, requireRoleMock } = vi.hoisted(
-  () => ({
-    getAdminClientMock: vi.fn(),
+const { createRequestSessionClientMock, getAuthContextMock, requireRoleMock } =
+  vi.hoisted(() => ({
+    createRequestSessionClientMock: vi.fn(),
     getAuthContextMock: vi.fn(),
     requireRoleMock: vi.fn(),
+  }));
+
+vi.mock(
+  "../../../../../packages/api/src/shared/request-session-client",
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
+    createRequestSessionClient: createRequestSessionClientMock,
   }),
 );
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
-}));
-
 vi.mock("@asym/auth/context", () => ({
   getAuthContext: getAuthContextMock,
+  requestScopeOf: (ctx: {
+    tenantId?: string;
+    assignment?: { assignmentId?: string };
+  }) =>
+    ctx.tenantId
+      ? {
+          tenantId: ctx.tenantId,
+          assignmentId: ctx.assignment?.assignmentId ?? "assignment-1",
+        }
+      : null,
   requireAuth: vi.fn(),
   requireRole: requireRoleMock,
-  // AL-2675: the gates that replaced requireRole, stubbed alike.
   requireCapability: requireRoleMock,
   requireTenantAdministrator: requireRoleMock,
   requireRoleClass: requireRoleMock,
@@ -86,16 +98,18 @@ function createUpdateMock<T>(result: QueryResult<T>) {
 }
 
 function request(path = "/api/donor/portal") {
-  return new Request(`https://donor.example.test${path}`) as never;
+  return new Request(`https://donor.example.test${path}`, {
+    headers: { authorization: "Bearer test-token" },
+  }) as never;
 }
 
 describe("donor portal auth and ownership", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     requireRoleMock.mockImplementation(() => undefined);
-    getAdminClientMock.mockReturnValue({
-      client: { from: vi.fn() },
-      error: null,
+    createRequestSessionClientMock.mockResolvedValue({
+      from: vi.fn(),
+      rpc: vi.fn(),
     });
     getAuthContextMock.mockResolvedValue({
       isAuthenticated: true,
@@ -122,14 +136,9 @@ describe("donor portal auth and ownership", () => {
     );
   });
 
-  it("returns the deterministic E2E donor portal snapshot when admin Supabase is unavailable", async () => {
+  it("returns the deterministic E2E donor portal snapshot when E2E bypass is active for synthetic e2e user", async () => {
     const originalBypass = process.env.E2E_AUTH_BYPASS;
     process.env.E2E_AUTH_BYPASS = "true";
-    getAdminClientMock.mockReturnValue({
-      client: null,
-      error:
-        "Admin endpoints are disabled because SUPABASE_SERVICE_ROLE_KEY is not configured.",
-    });
     getAuthContextMock.mockResolvedValue({
       isAuthenticated: true,
       userId: "e2e-donor-user",
@@ -165,7 +174,7 @@ describe("donor portal auth and ownership", () => {
 
   it("returns a generic donor profile update error without exposing backend details (D-18, AL-2678 WP5 rest: the donor is read through the caller's account link and its Party, as a list of at most two)", async () => {
     const profileLookup = createQueryMock({
-      data: { id: "profile-1", tenant_id: "tenant-1" },
+      data: { id: "profile-1", user_id: "user-1", tenant_id: "tenant-1" },
       error: null,
     });
     const linkLookup = createQueryMock({
@@ -173,14 +182,10 @@ describe("donor portal auth and ownership", () => {
       error: null,
     });
     const donorLookup = createQueryMock({
-      data: [{ id: "donor-1", tenant_id: "tenant-1", profile_id: "profile-1" }],
+      data: [{ id: "donor-1", tenant_id: "tenant-1" }],
       error: null,
     });
-    const profileUpdate = createUpdateMock({
-      data: null,
-      error: { message: "duplicate key value violates private constraint" },
-    });
-    const profileQueries = [profileLookup, profileUpdate];
+    const profileQueries = [profileLookup];
     const donorQueries = [donorLookup];
     const supabase = {
       from: vi.fn((table: string) => {
@@ -189,16 +194,27 @@ describe("donor portal auth and ownership", () => {
         if (table === "donors") return donorQueries.shift();
         throw new Error(`Unexpected table ${table}`);
       }),
+      rpc: vi.fn(async (fn: string) => {
+        if (fn === "update_donor_portal_profile") {
+          return {
+            data: null,
+            error: {
+              message: "duplicate key value violates private constraint",
+            },
+          };
+        }
+        throw new Error(`Unexpected rpc ${fn}`);
+      }),
     };
-    getAdminClientMock.mockReturnValue({
-      client: supabase,
-      error: null,
-    });
+    createRequestSessionClientMock.mockResolvedValue(supabase);
 
     const response = await patchDonorPortal(
       new Request("https://donor.example.test/api/donor/portal", {
         body: JSON.stringify({ firstName: "Ada" }),
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          authorization: "Bearer test-token",
+        },
         method: "PATCH",
       }) as never,
     );

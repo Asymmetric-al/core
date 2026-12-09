@@ -15,20 +15,22 @@ import {
   TENANT_A,
   type TenantFixture,
 } from "./fixtures";
-import { adminDatabase, describeLive, serviceClient } from "./live-stack";
+import { adminDatabase, describeLive, userClient } from "./live-stack";
 import {
   getMissionaryPortalSnapshot,
   listMissionaryTasks,
   resolveMissionaryPortalContext,
 } from "../../../packages/api/src/missionary-portal/service";
 
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type { RequestSessionClient } from "../../../packages/api/src/shared/request-session-client";
 import type pg from "pg";
 
 describeLive("missionary portal reads stay inside their tenant", (stack) => {
   let db: pg.Client;
   let b: TenantFixture;
-  let client: AdminSupabaseClient;
+  let clientA: RequestSessionClient;
+  let clientB: RequestSessionClient;
+  let wrongTenantClient: RequestSessionClient;
   let aDonorIds: string[];
   let aTaskIds: string[];
   let aAssignmentId: string;
@@ -37,7 +39,6 @@ describeLive("missionary portal reads stay inside their tenant", (stack) => {
   beforeAll(async () => {
     db = await adminDatabase(stack);
     b = await createTenantFixture(db);
-    client = serviceClient(stack) as unknown as AdminSupabaseClient;
     aAssignmentId = await membershipIdForRole(
       db,
       SEED_USER_A,
@@ -50,6 +51,18 @@ describeLive("missionary portal reads stay inside their tenant", (stack) => {
       b.tenantId,
       "missionary",
     );
+    clientA = (await userClient(stack, db, SEED_USER_A, {
+      "x-asym-tenant": TENANT_A,
+      "x-asym-assignment": aAssignmentId,
+    })) as unknown as RequestSessionClient;
+    clientB = (await userClient(stack, db, b.userId, {
+      "x-asym-tenant": b.tenantId,
+      "x-asym-assignment": bAssignmentId,
+    })) as unknown as RequestSessionClient;
+    wrongTenantClient = (await userClient(stack, db, b.userId, {
+      "x-asym-tenant": TENANT_A,
+      "x-asym-assignment": bAssignmentId,
+    })) as unknown as RequestSessionClient;
     aDonorIds = (
       await db.query<{ id: string }>(
         "select id::text from public.donors where tenant_id = $1 and missionary_id = $2",
@@ -79,7 +92,7 @@ describeLive("missionary portal reads stay inside their tenant", (stack) => {
 
   it("returns tenant A's snapshot with A's donors and tasks and nothing of B's", async () => {
     const snapshot = await getMissionaryPortalSnapshot({
-      supabaseAdmin: client,
+      sessionClient: clientA,
       profileId: SEED_USER_A,
       tenantId: TENANT_A,
       assignmentId: aAssignmentId,
@@ -93,7 +106,7 @@ describeLive("missionary portal reads stay inside their tenant", (stack) => {
 
   it("returns tenant B's snapshot with B's donor and task and nothing of A's", async () => {
     const snapshot = await getMissionaryPortalSnapshot({
-      supabaseAdmin: client,
+      sessionClient: clientB,
       profileId: b.userId,
       tenantId: b.tenantId,
       assignmentId: bAssignmentId,
@@ -110,20 +123,19 @@ describeLive("missionary portal reads stay inside their tenant", (stack) => {
   it("refuses B's missionary under tenant A", async () => {
     await expect(
       resolveMissionaryPortalContext({
-        supabaseAdmin: client,
+        sessionClient: wrongTenantClient,
         profileId: b.userId,
         tenantId: TENANT_A,
         assignmentId: bAssignmentId,
       }),
     ).rejects.toMatchObject({
-      status: 409,
-      code: "WORKER_RECORD_NOT_SET_UP",
+      status: 403,
     });
   });
 
   it("lists exactly B's task, with B's donor embedded", async () => {
     const tasks = await listMissionaryTasks({
-      supabaseAdmin: client,
+      sessionClient: clientB,
       profileId: b.userId,
       tenantId: b.tenantId,
       assignmentId: bAssignmentId,

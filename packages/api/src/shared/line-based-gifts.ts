@@ -1,3 +1,5 @@
+import { toApiHttpError } from "./http-errors";
+
 export const COUNTED_INTAKE_FILTER =
   "intake_format.eq.legacy_header,status.in.(processing,completed,failed,refunded)";
 
@@ -117,6 +119,7 @@ export type PostedEffectiveLineForStaff = {
   currency: string;
   effective_amount_cents: number;
   recorded_outside_asym: boolean;
+  posted_at?: string | null;
 };
 
 export type PostedEffectiveLineForTenant = PostedEffectiveLineForStaff & {
@@ -139,14 +142,23 @@ type PostedLinesQuery = {
   range(
     from: number,
     to: number,
-  ): PromiseLike<{ data: unknown; error: { message: string } | null }>;
+  ): PromiseLike<{
+    data: unknown;
+    error: {
+      code?: string;
+      message?: string;
+      hint?: string | null;
+      details?: string | null;
+    } | null;
+  }>;
 };
 
 type PostedLinesRpcClient = {
   rpc(
     fn:
       | "posted_gift_effective_lines_for_tenant"
-      | "posted_gift_effective_lines_for_staff",
+      | "posted_gift_effective_lines_for_staff"
+      | "missionary_posted_effective_lines",
     args: Record<string, unknown>,
   ): PostedLinesQuery;
 };
@@ -180,6 +192,7 @@ function mapStaffPostedLine(
     currency: String(row.currency),
     effective_amount_cents: Number(row.effective_amount_cents),
     recorded_outside_asym: Boolean(row.recorded_outside_asym),
+    ...(typeof row.posted_at === "string" ? { posted_at: row.posted_at } : {}),
   };
 }
 
@@ -194,13 +207,49 @@ export async function loadPostedEffectiveLinesForStaff(
       .rpc("posted_gift_effective_lines_for_staff", args)
       .range(from, from + POSTED_LINES_PAGE - 1);
     if (error) {
-      throw new Error(
+      throw toApiHttpError(
+        error,
         error.message || "Unable to load posted gift effective lines",
       );
     }
     const page = (Array.isArray(data) ? data : []) as Record<string, unknown>[];
     for (const row of page) {
       rows.push(mapStaffPostedLine(row));
+    }
+    if (page.length < POSTED_LINES_PAGE) return rows;
+    from += page.length;
+  }
+}
+
+export async function loadPostedEffectiveLinesForMissionary(
+  client: unknown,
+  input: { dateFrom?: string | null } = {},
+): Promise<PostedEffectiveLineForTenant[]> {
+  const rows: PostedEffectiveLineForTenant[] = [];
+  const args: Record<string, unknown> = input.dateFrom
+    ? { p_date_from: input.dateFrom }
+    : {};
+  for (let from = 0; ;) {
+    const { data, error } = await (client as PostedLinesRpcClient)
+      .rpc("missionary_posted_effective_lines", args)
+      .range(from, from + POSTED_LINES_PAGE - 1);
+    if (error) {
+      throw toApiHttpError(
+        error,
+        error.message || "Unable to load posted gift effective lines",
+      );
+    }
+    const page = (Array.isArray(data) ? data : []) as Record<string, unknown>[];
+    for (const row of page) {
+      rows.push({
+        ...mapStaffPostedLine(row),
+        donor_id: typeof row.donor_id === "string" ? row.donor_id : "",
+        donation_id:
+          typeof row.donation_id === "string" ? row.donation_id : null,
+        is_anonymous: row.is_anonymous !== false,
+        fee_cover_amount_cents: Number(row.fee_cover_amount_cents ?? 0),
+        posted_at: typeof row.posted_at === "string" ? row.posted_at : "",
+      });
     }
     if (page.length < POSTED_LINES_PAGE) return rows;
     from += page.length;

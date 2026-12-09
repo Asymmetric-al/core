@@ -27,9 +27,8 @@ const REST = "packages/api/src/donations/index.ts";
 const GQL = "packages/graphql/handler.ts";
 const SELECT_TS = "packages/api/src/donations/select.ts";
 const NAME = "DONATION_WITH_PARTIES_SELECT";
-// D-18 (22 Nov 2026): no key hint, so the embed resolves before and after WP3a's composite key (plan 7.4).
 const SPEC_SELECT =
-  "*, donor:donors(id, profile:profiles!profile_id(*)), missionary:missionaries(id, tenant_id, worker_public_profile, mission_field, funding_goal, current_funding, created_at, updated_at, worker_public_name, profile:profiles!profile_id(id))";
+  "*, donor:donors(id), missionary:missionaries(id, tenant_id, worker_public_profile, mission_field, funding_goal, current_funding, created_at, updated_at, worker_public_name)";
 const read = (f: string) => (existsSync(f) ? readFileSync(f, "utf8") : "");
 
 const SUPPORTER = "SUPPORTER_DONATION_SELECT";
@@ -42,12 +41,6 @@ type Site = {
 };
 type Filter = "donor" | "missionary" | "id";
 const SITES: Site[] = [
-  {
-    name: "1 REST GET /api/donations",
-    file: REST,
-    start: /^export async function GET\b/m,
-    filter: "donor",
-  },
   {
     name: "3 GraphQL myDonations",
     file: GQL,
@@ -178,7 +171,7 @@ describe("#2269 static (C1, C2, C8)", () => {
       ),
   );
   it.each([
-    [REST, 1],
+    [REST, 0],
     [GQL, 2],
     [SELECT_TS, 0],
   ] as const)(
@@ -189,6 +182,12 @@ describe("#2269 static (C1, C2, C8)", () => {
       if (n === 0) expect(src).not.toContain("@asym/database/supabase/admin");
     },
   );
+  it("C1 (D-18, AL-2677 WP4b Wave 2A): REST GET /api/donations reads through caller-token donor_own_donations RPC with zero profiles!profile_id embeds", () => {
+    const src = read(REST);
+    expect(src).toContain('"donor_own_donations"');
+    expect(src).not.toContain("profiles!profile_id");
+    expect(read(SELECT_TS)).not.toContain("profiles!profile_id");
+  });
 });
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -311,32 +310,31 @@ describe.skipIf(!ADMIN_URL)(`#2269 C3 real catalog (R) (${D18})`, () => {
           ? `d.missionary_id = (select id from public.missionaries where profile_id = '${by.profile}' and tenant_id = '${TA}') and d.tenant_id = '${TA}'`
           : `d.donor_id = ${by.donor ? `'${by.donor}'` : `(select id from public.donors where profile_id = '${by.profile}' and tenant_id = '${TA}')`} and d.tenant_id = '${TA}'`;
     return rows(
-      `select d.id, d.tenant_id, d__donor.id donor, d__donor__profile.id profile, d__missionary__profile.id mprofile
+      `select d.id, d.tenant_id, d__donor.id donor, d__missionary.id missionary
        from public.donations d ${j.join(" ")} where ${where} order by d.amount`,
     );
   }
 
   it.each(SITES.map((s) => [s.name, s] as const))(
-    "C3: %s resolves every embed and returns the OQ1 donor shape (profiled + guest)",
+    "C3: %s resolves every embed and returns the OQ1 donor shape (profiled + guest) without profiles!profile_id (D-18, AL-2677 WP4b Wave 2A)",
     async (_n, site) => {
-      const want = (id: string, donor: string, profile: string | null) => ({
+      const want = (id: string, donor: string) => ({
         id,
         tenant_id: TA,
         donor,
-        profile,
-        mprofile: PM,
+        missionary: MI,
       });
       if (site.filter === "id") {
-        expect(await run(site, { id: G1 })).toEqual([want(G1, DN1, PD)]);
-        expect(await run(site, { id: G2 })).toEqual([want(G2, DN2, null)]);
+        expect(await run(site, { id: G1 })).toEqual([want(G1, DN1)]);
+        expect(await run(site, { id: G2 })).toEqual([want(G2, DN2)]);
       } else if (site.filter === "missionary") {
         expect(await run(site, { profile: PM })).toEqual([
-          want(G1, DN1, PD),
-          want(G2, DN2, null),
+          want(G1, DN1),
+          want(G2, DN2),
         ]);
       } else {
-        expect(await run(site, { profile: PD })).toEqual([want(G1, DN1, PD)]);
-        expect(await run(site, { donor: DN2 })).toEqual([want(G2, DN2, null)]);
+        expect(await run(site, { profile: PD })).toEqual([want(G1, DN1)]);
+        expect(await run(site, { donor: DN2 })).toEqual([want(G2, DN2)]);
       }
     },
   );

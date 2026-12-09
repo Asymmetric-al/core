@@ -39,6 +39,16 @@ vi.mock("@asym/database/supabase/admin", () => ({
   }),
 }));
 
+vi.mock(
+  "../../../packages/api/src/shared/request-session-client",
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
+    createRequestSessionClient: async () => ({
+      rpc: mocks.rpc,
+    }),
+  }),
+);
+
 vi.mock("next/cache", () => ({
   revalidateTag: vi.fn(),
 }));
@@ -161,6 +171,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
       {
         method: "DELETE",
         headers: {
+          authorization: "Bearer fixture",
           "x-forwarded-for": "198.51.100.99, 10.0.0.1",
           "x-asym-front-visitor": "203.0.113.11",
         },
@@ -171,7 +182,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
     });
     expect(res.status).toBe(200);
     expect(mocks.rpc).toHaveBeenCalledWith(
-      "missionary_workspace_post_delete",
+      "delete_own_ministry_update",
       expect.objectContaining({ p_ip_address: "203.0.113.11" }),
     );
 
@@ -182,14 +193,17 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
       `https://missionary.example.test/api/posts/${postId}`,
       {
         method: "DELETE",
-        headers: { "x-forwarded-for": "198.51.100.8, 10.0.0.2" },
+        headers: {
+          authorization: "Bearer fixture",
+          "x-forwarded-for": "198.51.100.8, 10.0.0.2",
+        },
       },
     );
     await deletePost(rawReq as never, {
       params: Promise.resolve({ postId }),
     });
     expect(mocks.rpc).toHaveBeenCalledWith(
-      "missionary_workspace_post_delete",
+      "delete_own_ministry_update",
       expect.objectContaining({ p_ip_address: "198.51.100.8" }),
     );
   });

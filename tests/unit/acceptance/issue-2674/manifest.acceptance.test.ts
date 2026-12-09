@@ -174,6 +174,7 @@ function droppable(m: Manifest) {
 
 const RULED_DEPARTURES: Record<string, Record<string, string>> = {
   "missionaries.id": { category: "public", public: "v--" },
+  "missionaries.social_links": { category: "contact", missionary: "ve-" },
 };
 
 describe("AL-2674 manifest: the committed file", () => {

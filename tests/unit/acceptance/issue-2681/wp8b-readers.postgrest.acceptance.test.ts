@@ -17,6 +17,16 @@ import {
   uniqueEmail,
   type Fixture,
 } from "./wp8a-rest1-harness";
+import { loadContributionDetailFromSupabase } from "../../../../packages/api/src/admin/contribution-operations/operations";
+import { sweepAgedPendingContributionRefunds } from "../../../../packages/api/src/admin/contribution-operations/pending-refund-sweep";
+import { refundContributionThroughStripe } from "../../../../packages/api/src/admin/contribution-operations/refunds";
+import {
+  adoptLegacyRefundForReview,
+  claimContributionRefundAttempt,
+  listLegacyRefundsForReview,
+  loadContributionRefundAttemptByProviderReference,
+  loadContributionRefundAttempt,
+} from "../../../../packages/api/src/admin/contribution-operations/store";
 import { getAdminCrmDonorDetail } from "../../../../packages/api/src/admin/crm/detail/service";
 import { parseAdminCrmParams } from "../../../../packages/api/src/admin/crm/query";
 import { serializeAdminCrmReportCsv } from "../../../../packages/api/src/admin/crm/reports/export-projection";
@@ -25,28 +35,18 @@ import {
   buildAdminCrmExportGroups,
   buildAdminCrmReport,
 } from "../../../../packages/api/src/admin/crm/reports/service";
-import { policies } from "../../packages/api/projection/fixtures";
 import { listAdminCrmRecords } from "../../../../packages/api/src/admin/crm/service";
 import { getDonorPortalSnapshot } from "../../../../packages/api/src/donor-portal/service";
-import { findOwnDonor } from "../../../../packages/api/src/shared/queries";
 import { readMissionaryGiftHistory } from "../../../../packages/api/src/missionaries/metrics";
 import { getMissionaryPortalSnapshot } from "../../../../packages/api/src/missionary-portal/service";
 import { getDashboardStats } from "../../../../packages/api/src/reads/dashboard-stats";
-
-import {
-  adoptLegacyRefundForReview,
-  claimContributionRefundAttempt,
-  listLegacyRefundsForReview,
-  loadContributionRefundAttemptByProviderReference,
-  loadContributionRefundAttempt,
-} from "../../../../packages/api/src/admin/contribution-operations/store";
-import { sweepAgedPendingContributionRefunds } from "../../../../packages/api/src/admin/contribution-operations/pending-refund-sweep";
-import { loadContributionDetailFromSupabase } from "../../../../packages/api/src/admin/contribution-operations/operations";
-import { refundContributionThroughStripe } from "../../../../packages/api/src/admin/contribution-operations/refunds";
+import { findOwnDonor } from "../../../../packages/api/src/shared/queries";
 import {
   reconcileAgedClaimedContributionRefundAttempt,
   reconcileStripeRefundLifecycle,
 } from "../../../../packages/api/src/stripe/refunds";
+import { policies } from "../../packages/api/projection/fixtures";
+
 import type { RequestSessionClient } from "../../../../packages/api/src/shared/request-session-client";
 
 const url = process.env.WP8A_REST_IT_URL;
@@ -143,7 +143,7 @@ describe.skipIf(!ready)(
     }
 
     function asScopedSession(
-      who: "financeA" | "financeB" | "donorA" | "donorB",
+      who: "financeA" | "financeB" | "donorA" | "donorB" | "workerA",
     ): RequestSessionClient {
       const tenant = who.endsWith("A") ? fx.A.tenant : fx.B.tenant;
       return createClient(url!, anon!, {
@@ -1095,7 +1095,7 @@ describe.skipIf(!ready)(
 
     it("1. donor portal snapshot counts legacy and posted fee-covered gift once at charged amount (10300), excludes in-review gift, and isolates Org B", async () => {
       const snapA = await getDonorPortalSnapshot({
-        supabaseAdmin: admin() as never,
+        sessionClient: asScopedSession("donorA"),
         profileId: logins.donorA!.id,
         tenantId: fx.A.tenant,
       });
@@ -1119,7 +1119,7 @@ describe.skipIf(!ready)(
       expect(snapA.summary.giftCount).toBe(2);
 
       const snapB = await getDonorPortalSnapshot({
-        supabaseAdmin: admin() as never,
+        sessionClient: asScopedSession("donorB"),
         profileId: logins.donorB!.id,
         tenantId: fx.B.tenant,
       });
@@ -1152,7 +1152,7 @@ describe.skipIf(!ready)(
 
     it("3. missionary portal snapshot counts legacy and both posted gifts at designated amounts only, redacts anonymous donor, excludes in-review gift, and updates donorRelationships", async () => {
       const portalA = await getMissionaryPortalSnapshot({
-        supabaseAdmin: admin() as never,
+        sessionClient: asScopedSession("workerA"),
         profileId: logins.workerA!.id,
         tenantId: fx.A.tenant,
         assignmentId: assignments.workerA!,
@@ -1359,6 +1359,7 @@ describe.skipIf(!ready)(
 
     it("7. A4 household attribution hold: guest gift sharing account holder email is hidden from both people until Finance settles ownership", async () => {
       const spouseLogin = await signedIn("spouse-a");
+      let spouseAssignmentId = "";
       let spouseDonorId = "";
       let heldDonationId = "";
       let heldStagedGiftId = "";
@@ -1367,6 +1368,13 @@ describe.skipIf(!ready)(
       try {
         await commit(async () => {
           await role(db, null);
+          spouseAssignmentId = (
+            await db.query(
+              `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
+               VALUES ($1, $2, 'donor', true) RETURNING id`,
+              [spouseLogin.id, fx.A.tenant],
+            )
+          ).rows[0].id as string;
           const spouseParty = (
             await db.query(
               "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, 'Pat Spouse') RETURNING id",
@@ -1417,13 +1425,24 @@ describe.skipIf(!ready)(
           holdId = holdRows.find((h) => h.reason === "name_mismatch")!.id;
         });
 
+        const spouseClient = createClient(url!, anon!, {
+          auth: { persistSession: false, autoRefreshToken: false },
+          global: {
+            headers: {
+              Authorization: `Bearer ${spouseLogin.token}`,
+              "x-asym-tenant": fx.A.tenant,
+              "x-asym-assignment": spouseAssignmentId,
+            },
+          },
+        }) as unknown as RequestSessionClient;
+
         const holderBefore = await getDonorPortalSnapshot({
-          supabaseAdmin: admin() as never,
+          sessionClient: asScopedSession("donorA"),
           profileId: logins.donorA!.id,
           tenantId: fx.A.tenant,
         });
         const spouseBefore = await getDonorPortalSnapshot({
-          supabaseAdmin: admin() as never,
+          sessionClient: spouseClient,
           profileId: spouseLogin.id,
           tenantId: fx.A.tenant,
         });
@@ -1471,12 +1490,12 @@ describe.skipIf(!ready)(
         });
 
         const holderAfter = await getDonorPortalSnapshot({
-          supabaseAdmin: admin() as never,
+          sessionClient: asScopedSession("donorA"),
           profileId: logins.donorA!.id,
           tenantId: fx.A.tenant,
         });
         const spouseAfter = await getDonorPortalSnapshot({
-          supabaseAdmin: admin() as never,
+          sessionClient: spouseClient,
           profileId: spouseLogin.id,
           tenantId: fx.A.tenant,
         });
@@ -1489,6 +1508,9 @@ describe.skipIf(!ready)(
         ]);
       } finally {
         await role(db, null);
+        await db.query("DELETE FROM authz.memberships WHERE user_id = $1", [
+          spouseLogin.id,
+        ]);
         await db.query("DELETE FROM public.account_links WHERE user_id = $1", [
           spouseLogin.id,
         ]);

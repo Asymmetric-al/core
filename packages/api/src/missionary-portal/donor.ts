@@ -1,16 +1,16 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 
-import { runMissionaryPortalOperation } from "./route-helpers";
 import {
   ApiHttpError,
   ensureJsonBody,
   toApiHttpError,
 } from "../shared/http-errors";
-import { missionaryScope, workspaceArgs } from "../shared/missionary-authority";
+import { missionaryScope } from "../shared/missionary-authority";
 import { requireRouteUuid } from "../shared/route-uuid";
+import { withOperation } from "../shared/with-operation";
 
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type { RequestSessionClient } from "../shared/request-session-client";
 
 const donorActivityTypeSchema = z.enum(["note", "call", "meeting", "email"]);
 
@@ -63,11 +63,13 @@ type DonorActivityType = z.infer<typeof donorActivityTypeSchema>;
 type DonorUpdateInput = z.infer<typeof donorUpdateSchema>;
 
 type WorkspaceDonorInput = {
-  supabaseAdmin: AdminSupabaseClient;
+  sessionClient: Pick<RequestSessionClient, "rpc">;
   tenantId: string;
   assignmentId: string;
   donorId: string;
 };
+
+type DonorParams = { params: Promise<{ donorId: string }> };
 
 const DONOR_ACTIVITY_TITLES: Record<DonorActivityType, string> = {
   note: "Note",
@@ -135,9 +137,9 @@ export async function recordMissionaryDonorActivity(
     now?: Date;
   },
 ) {
-  const result = await input.supabaseAdmin
-    .rpc("missionary_workspace_activity_create", {
-      ...workspaceArgs(input),
+  const result = await input.sessionClient
+    .rpc("record_missionary_partner_activity", {
+      p_tenant_id: input.tenantId,
       p_donor_id: input.donorId,
       p_type: input.activityType,
       p_title: DONOR_ACTIVITY_TITLES[input.activityType],
@@ -153,14 +155,11 @@ async function writeMissionaryDonor(
   input: WorkspaceDonorInput & { patch: Record<string, unknown> },
   fallbackMessage: string,
 ) {
-  const result = await input.supabaseAdmin.rpc(
-    "missionary_workspace_donor_write",
-    {
-      ...workspaceArgs(input),
-      p_donor_id: input.donorId,
-      p_patch: input.patch,
-    },
-  );
+  const result = await input.sessionClient.rpc("update_missionary_partner", {
+    p_tenant_id: input.tenantId,
+    p_donor_id: input.donorId,
+    p_patch: input.patch,
+  });
   assertMutationSucceeded(result, fallbackMessage);
 }
 
@@ -182,59 +181,55 @@ export function updateMissionaryDonor(
   );
 }
 
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: Promise<{ donorId: string }> },
-) {
-  const { donorId } = await params;
+const patchDonorHandler = withOperation<DonorParams>(
+  async ({ sessionClient, auth, request }, routeContext) => {
+    const { donorId } = await routeContext!.params;
+    const scope = missionaryScope(auth);
+    requireRouteUuid(donorId);
+    const input = donorPatchSchema.parse(await ensureJsonBody(request));
+    const target = {
+      sessionClient,
+      tenantId: scope.tenantId,
+      assignmentId: scope.assignmentId,
+      donorId,
+    };
 
-  return runMissionaryPortalOperation(
-    request,
-    async ({ supabaseAdmin, auth }) => {
-      const scope = missionaryScope(auth);
-      requireRouteUuid(donorId);
-      const input = donorPatchSchema.parse(await ensureJsonBody(request));
-      const target = {
-        supabaseAdmin,
-        tenantId: scope.tenantId,
-        assignmentId: scope.assignmentId,
-        donorId,
-      };
+    if ("tags" in input) {
+      await updateMissionaryDonorTags({ ...target, tags: input.tags });
+    } else {
+      await updateMissionaryDonor({ ...target, patch: input });
+    }
 
-      if ("tags" in input) {
-        await updateMissionaryDonorTags({ ...target, tags: input.tags });
-      } else {
-        await updateMissionaryDonor({ ...target, patch: input });
-      }
+    return NextResponse.json({ ok: true });
+  },
+  { roleClasses: ["missionary"] },
+);
 
-      return NextResponse.json({ ok: true });
-    },
-  );
+const postActivityHandler = withOperation<DonorParams>(
+  async ({ sessionClient, auth, request }, routeContext) => {
+    const { donorId } = await routeContext!.params;
+    const scope = missionaryScope(auth);
+    requireRouteUuid(donorId);
+    const input = donorActivitySchema.parse(await ensureJsonBody(request));
+
+    await recordMissionaryDonorActivity({
+      sessionClient,
+      donorId,
+      tenantId: scope.tenantId,
+      assignmentId: scope.assignmentId,
+      activityType: input.activityType,
+      note: input.note,
+    });
+
+    return NextResponse.json({ ok: true }, { status: 201 });
+  },
+  { roleClasses: ["missionary"] },
+);
+
+export function PATCH(request: NextRequest, context: DonorParams) {
+  return patchDonorHandler(request, context);
 }
 
-export async function POST_ACTIVITY(
-  request: NextRequest,
-  { params }: { params: Promise<{ donorId: string }> },
-) {
-  const { donorId } = await params;
-
-  return runMissionaryPortalOperation(
-    request,
-    async ({ supabaseAdmin, auth }) => {
-      const scope = missionaryScope(auth);
-      requireRouteUuid(donorId);
-      const input = donorActivitySchema.parse(await ensureJsonBody(request));
-
-      await recordMissionaryDonorActivity({
-        supabaseAdmin,
-        donorId,
-        tenantId: scope.tenantId,
-        assignmentId: scope.assignmentId,
-        activityType: input.activityType,
-        note: input.note,
-      });
-
-      return NextResponse.json({ ok: true }, { status: 201 });
-    },
-  );
+export function POST_ACTIVITY(request: NextRequest, context: DonorParams) {
+  return postActivityHandler(request, context);
 }

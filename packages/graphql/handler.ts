@@ -536,9 +536,17 @@ const resolvers = {
         lineBasedIds,
       );
 
-      return data
-        .filter((row) => !heldIds.has(String((row as { id: unknown }).id)))
-        .map(mapDonation);
+      const visibleRows = data.filter(
+        (row) => !heldIds.has(String((row as { id: unknown }).id)),
+      ) as unknown as Record<string, unknown>[];
+      const hydrated = await hydrateDonationParties(
+        ctx.supabaseAdmin,
+        auth.tenantId,
+        visibleRows,
+        "donor",
+      );
+
+      return hydrated.map(mapDonation);
     },
 
     mySupporters: async (
@@ -573,9 +581,14 @@ const resolvers = {
         .range(offset, offset + limit - 1);
       if (error) throw donationsQueryFailed("Donations query", error);
 
-      return (data as unknown as Record<string, unknown>[]).map(
-        mapSupporterDonation,
+      const hydrated = await hydrateDonationParties(
+        ctx.supabaseAdmin,
+        auth.tenantId,
+        data as unknown as Record<string, unknown>[],
+        "supporter",
       );
+
+      return hydrated.map(mapSupporterDonation);
     },
 
     auditLogs: async (
@@ -1035,6 +1048,216 @@ function mapPost(data: Record<string, unknown>) {
     createdAt: data.created_at,
     updatedAt: data.updated_at,
   };
+}
+
+const HYDRATED_PROFILE_SELECT =
+  "id, tenant_id, user_id, role, first_name, last_name, email, avatar_url, created_at, updated_at";
+
+function unwrapRelation(value: unknown): Record<string, unknown> | null {
+  const resolved = Array.isArray(value) ? value[0] : value;
+  return resolved && typeof resolved === "object"
+    ? (resolved as Record<string, unknown>)
+    : null;
+}
+
+async function hydrateDonationParties(
+  supabaseAdmin: SupabaseClient,
+  tenantId: string,
+  rows: Record<string, unknown>[],
+  mode: "donor" | "supporter",
+): Promise<Record<string, unknown>[]> {
+  if (rows.length === 0) return rows;
+
+  const donorIds = new Set<string>();
+  const missionaryIds = new Set<string>();
+
+  for (const row of rows) {
+    const donor = unwrapRelation(row.donor);
+    if (
+      donor &&
+      !Object.hasOwn(donor, "profile") &&
+      typeof donor.id === "string" &&
+      (mode === "donor" ||
+        !isAnonymousToRecipient({
+          givingPreferences: donor.giving_preferences,
+          restrictedParty: donor.donor_is_restricted_party,
+        }))
+    ) {
+      donorIds.add(donor.id);
+    }
+
+    const missionary = unwrapRelation(row.missionary);
+    if (
+      missionary &&
+      !Object.hasOwn(missionary, "profile") &&
+      typeof missionary.id === "string"
+    ) {
+      missionaryIds.add(missionary.id);
+    }
+  }
+
+  if (donorIds.size === 0 && missionaryIds.size === 0) {
+    return rows;
+  }
+
+  const [donorPartyRes, missionaryPartyRes] = await Promise.all([
+    donorIds.size > 0
+      ? supabaseAdmin
+          .from("donors")
+          .select("id, party_id")
+          .eq("tenant_id", tenantId)
+          .in("id", [...donorIds])
+      : Promise.resolve({ data: [], error: null }),
+    missionaryIds.size > 0
+      ? supabaseAdmin
+          .from("missionaries")
+          .select("id, party_id")
+          .eq("tenant_id", tenantId)
+          .in("id", [...missionaryIds])
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+
+  if (donorPartyRes.error) {
+    throw donationsQueryFailed("Donor party hydration", donorPartyRes.error);
+  }
+  if (missionaryPartyRes.error) {
+    throw donationsQueryFailed(
+      "Missionary party hydration",
+      missionaryPartyRes.error,
+    );
+  }
+
+  const donorPartyById = new Map<string, string>();
+  const missionaryPartyById = new Map<string, string>();
+  const partyIds = new Set<string>();
+
+  for (const row of (donorPartyRes.data ?? []) as Array<{
+    id?: unknown;
+    party_id?: unknown;
+  }>) {
+    if (typeof row.id === "string" && typeof row.party_id === "string") {
+      donorPartyById.set(row.id, row.party_id);
+      partyIds.add(row.party_id);
+    }
+  }
+  for (const row of (missionaryPartyRes.data ?? []) as Array<{
+    id?: unknown;
+    party_id?: unknown;
+  }>) {
+    if (typeof row.id === "string" && typeof row.party_id === "string") {
+      missionaryPartyById.set(row.id, row.party_id);
+      partyIds.add(row.party_id);
+    }
+  }
+
+  const userIdByParty = new Map<string, string>();
+  if (partyIds.size > 0) {
+    const linksRes = await supabaseAdmin
+      .from("account_links")
+      .select("party_id, user_id, created_at")
+      .eq("tenant_id", tenantId)
+      .in("party_id", [...partyIds])
+      .order("created_at", { ascending: true })
+      .order("user_id", { ascending: true });
+    if (linksRes.error) {
+      throw donationsQueryFailed("Account link hydration", linksRes.error);
+    }
+    for (const link of (linksRes.data ?? []) as Array<{
+      party_id?: unknown;
+      user_id?: unknown;
+    }>) {
+      if (
+        typeof link.party_id === "string" &&
+        typeof link.user_id === "string" &&
+        !userIdByParty.has(link.party_id)
+      ) {
+        userIdByParty.set(link.party_id, link.user_id);
+      }
+    }
+  }
+
+  const profileByUserId = new Map<string, Record<string, unknown>>();
+  const uniqueUserIds = [...new Set(userIdByParty.values())];
+  if (uniqueUserIds.length > 0) {
+    const [byUserIdRes, byIdRes] = await Promise.all([
+      supabaseAdmin
+        .from("profiles")
+        .select(HYDRATED_PROFILE_SELECT)
+        .in("user_id", uniqueUserIds),
+      supabaseAdmin
+        .from("profiles")
+        .select(HYDRATED_PROFILE_SELECT)
+        .in("id", uniqueUserIds),
+    ]);
+    if (byUserIdRes.error) {
+      throw donationsQueryFailed("Profile hydration", byUserIdRes.error);
+    }
+    if (byIdRes.error) {
+      throw donationsQueryFailed("Profile hydration", byIdRes.error);
+    }
+    for (const row of (byIdRes.data ?? []) as Record<string, unknown>[]) {
+      if (typeof row.id === "string") {
+        profileByUserId.set(row.id, row);
+      }
+    }
+    for (const row of (byUserIdRes.data ?? []) as Record<string, unknown>[]) {
+      if (typeof row.user_id === "string") {
+        profileByUserId.set(row.user_id, row);
+      }
+    }
+  }
+
+  return rows.map((row) => {
+    const donor = unwrapRelation(row.donor);
+    const missionary = unwrapRelation(row.missionary);
+
+    let nextDonor = row.donor;
+    if (donor && !Object.hasOwn(donor, "profile")) {
+      const donorId = typeof donor.id === "string" ? donor.id : null;
+      const eligible = donorId !== null && donorIds.has(donorId);
+      const partyId = eligible ? donorPartyById.get(donorId) : undefined;
+      const userId = partyId ? userIdByParty.get(partyId) : undefined;
+      const rawProfile = userId ? (profileByUserId.get(userId) ?? null) : null;
+      const hydratedProfile =
+        rawProfile && mode === "supporter"
+          ? {
+              ...rawProfile,
+              avatar_url: custodyImagePath(rawProfile.avatar_url)
+                ? null
+                : rawProfile.avatar_url,
+            }
+          : rawProfile;
+      nextDonor = {
+        ...donor,
+        profile: hydratedProfile,
+      };
+    }
+
+    let nextMissionary = row.missionary;
+    if (missionary && !Object.hasOwn(missionary, "profile")) {
+      const missionaryId =
+        typeof missionary.id === "string" ? missionary.id : null;
+      const partyId = missionaryId
+        ? missionaryPartyById.get(missionaryId)
+        : undefined;
+      const userId = partyId ? userIdByParty.get(partyId) : undefined;
+      const rawProfile = userId ? (profileByUserId.get(userId) ?? null) : null;
+      nextMissionary = {
+        ...missionary,
+        profile: rawProfile
+          ? { id: rawProfile.id }
+          : userId
+            ? { id: userId }
+            : null,
+      };
+    }
+
+    return {
+      ...row,
+      donor: nextDonor,
+      missionary: nextMissionary,
+    };
+  });
 }
 
 /** Logs the PostgREST error and returns a generic, unmasked GraphQL error. */

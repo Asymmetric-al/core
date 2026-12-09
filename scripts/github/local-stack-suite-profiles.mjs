@@ -2,6 +2,7 @@ export const localStackProfiles = {
   missionary: {
     apiUrl: ["MISSIONARY_IT_SUPABASE_URL"],
     databaseUrl: ["MISSIONARY_IT_ADMIN_DATABASE_URL"],
+    anonKey: ["MISSIONARY_IT_ANON_KEY"],
     serviceRoleKey: ["MISSIONARY_IT_SERVICE_ROLE_KEY"],
   },
   tenant: {

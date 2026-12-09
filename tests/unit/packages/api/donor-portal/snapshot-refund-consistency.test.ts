@@ -287,7 +287,7 @@ function refundLandsAfterFirstPostedRead() {
   };
   const client = {
     rpc(fn: string, args: Row = {}) {
-      if (fn === "donor_portal_gift_page") {
+      if (fn === "donor_own_gift_page" || fn === "donor_portal_gift_page") {
         const answer = giftPageRows(
           donations,
           postedLines,
@@ -299,10 +299,32 @@ function refundLandsAfterFirstPostedRead() {
         return new FakeQuery(() => answer);
       }
       if (
+        fn === "donor_own_lifetime" ||
         fn === "donor_portal_lifetime" ||
         fn === "donor_portal_login_lifetime"
       ) {
         return new FakeQuery(() => [{ given_cents: 0, gift_count: 0 }]);
+      }
+      if (fn === "donor_own_refund_entry_count") {
+        const ids = new Set<string>(
+          Array.isArray(args.p_posted_gift_ids)
+            ? (args.p_posted_gift_ids as string[])
+            : [],
+        );
+        const count = postedGiftEntries.filter(
+          (row) =>
+            row.tenant_id === TENANT &&
+            ids.has(String(row.posted_gift_id)) &&
+            (row.entry_kind === "refund_reversal" ||
+              row.entry_kind === "refund_reinstatement"),
+        ).length;
+        return Promise.resolve({ data: count, error: null });
+      }
+      if (fn === "donor_own_avatar_state") {
+        return Promise.resolve({
+          data: [{ state: "none", asset_id: null }],
+          error: null,
+        });
       }
       return new FakeQuery(() => []);
     },
@@ -426,7 +448,7 @@ function racingLedger(input: {
   const stagedByDonation = { "don-raced": { status: "posted" } };
   const client = {
     rpc(fn: string, args: Row = {}) {
-      if (fn === "donor_portal_gift_page") {
+      if (fn === "donor_own_gift_page" || fn === "donor_portal_gift_page") {
         const answer = giftPageRows(
           donations,
           input.legacy ? [] : [{ ...line }],
@@ -444,6 +466,7 @@ function racingLedger(input: {
         return new FakeQuery(() => answer);
       }
       if (
+        fn === "donor_own_lifetime" ||
         fn === "donor_portal_lifetime" ||
         fn === "donor_portal_login_lifetime"
       ) {
@@ -453,6 +476,32 @@ function racingLedger(input: {
         calls.lifetime += 1;
         input.afterLifetime?.(calls.lifetime, ledger);
         return new FakeQuery(() => answer);
+      }
+      if (fn === "donor_own_refund_entry_count") {
+        const ids = new Set<string>(
+          Array.isArray(args.p_posted_gift_ids)
+            ? (args.p_posted_gift_ids as string[])
+            : [],
+        );
+        const count = entries.filter(
+          (row) =>
+            row.tenant_id === TENANT &&
+            ids.has(String(row.posted_gift_id)) &&
+            (row.entry_kind === "refund_reversal" ||
+              row.entry_kind === "refund_reinstatement"),
+        ).length;
+        return Promise.resolve({ data: count, error: null }).then((result) => {
+          calls.refundRead += 1;
+          calls.refundCounts.push(count);
+          input.afterRefundRead?.(calls.refundRead, ledger);
+          return result;
+        });
+      }
+      if (fn === "donor_own_avatar_state") {
+        return Promise.resolve({
+          data: [{ state: "none", asset_id: null }],
+          error: null,
+        });
       }
       return new FakeQuery(() => []);
     },
@@ -486,7 +535,7 @@ function racingLedger(input: {
 
 const snapshotOf = (client: never) =>
   getDonorPortalSnapshot({
-    supabaseAdmin: client,
+    sessionClient: client,
     profileId: "prof-1",
     tenantId: TENANT,
   });
@@ -494,7 +543,7 @@ const snapshotOf = (client: never) =>
 describe("donor portal snapshot: posted amounts and refunds from one consistent read (AL-2681 WP8c-2 Piece 7b)", () => {
   it("shows the original amount of a recent and an off-page gift unchanged when a refund lands between the posted and refund reads", async () => {
     const snapshot = await getDonorPortalSnapshot({
-      supabaseAdmin: refundLandsAfterFirstPostedRead(),
+      sessionClient: refundLandsAfterFirstPostedRead(),
       profileId: "prof-1",
       tenantId: TENANT,
     });

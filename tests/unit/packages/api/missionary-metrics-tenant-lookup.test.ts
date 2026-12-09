@@ -76,21 +76,27 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
   getAuthContext: h.auth,
 }));
-function resolve(name: string, args: { p_tenant_id: string }) {
-  if (name === "posted_gift_effective_lines_for_tenant") {
+function resolve(name: string) {
+  if (
+    name === "missionary_posted_effective_lines" ||
+    name === "posted_gift_effective_lines_for_tenant"
+  ) {
     return read("posted_gift_effective_lines");
   }
-  const row =
-    TABLES.missionaries!.find((r) => r.tenant_id === args.p_tenant_id) ?? null;
+  const row = TABLES.missionaries!.find((r) => r.tenant_id === TENANT) ?? null;
   return {
     select: () => ({
       maybeSingle: async () => ({ data: row, error: null }),
     }),
   };
 }
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: { from: read, rpc: resolve }, error: null }),
-}));
+vi.mock(
+  "../../../../packages/api/src/shared/request-session-client",
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
+    createRequestSessionClient: async () => ({ from: read, rpc: resolve }),
+  }),
+);
 vi.mock("@asym/env", () => ({
   serverEnv: {
     NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321",
@@ -134,7 +140,9 @@ beforeEach(() => {
 describe("the missionary metrics route for a person with a missionary record in two organizations", () => {
   it("finds the record of the resolved organization, through the workspace's resolver, instead of answering 500", async () => {
     const response = await GET(
-      new NextRequest(`http://localhost/api/missionaries/${PROFILE}/metrics`),
+      new NextRequest(`http://localhost/api/missionaries/${PROFILE}/metrics`, {
+        headers: { authorization: "Bearer caller-token" },
+      }),
       { params: Promise.resolve({ id: PROFILE }) },
     );
 

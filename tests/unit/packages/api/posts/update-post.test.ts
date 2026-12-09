@@ -229,7 +229,7 @@ describe("PATCH /api/posts/[postId]: an edit goes through the own-ministry lane 
     });
     const unlinked = await PATCH(request(body), params);
     expect(unlinked.status).toBe(409);
-    expect(await unlinked.json()).toEqual({
+    expect(await unlinked.json()).toMatchObject({
       error:
         "Your sign-in isn’t connected to a worker record in this organization yet. An administrator here can connect it by inviting you to your record.",
       code: "WORKER_RECORD_NOT_SET_UP",

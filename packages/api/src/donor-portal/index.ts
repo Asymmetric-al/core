@@ -1,12 +1,10 @@
 import {
   getAuthContext,
-  requestScopeOf,
   requireRoleClass,
   type AuthenticatedContext,
 } from "@asym/auth/context";
 import { isE2EAuthBypassEnabled } from "@asym/auth/e2e-auth";
 import { custodyImagePath } from "@asym/database/media-address";
-import { getAdminClient } from "@asym/database/supabase/admin";
 import { NextResponse } from "next/server";
 
 import { getDemoDonorPortalSnapshot } from "./demo-snapshot";
@@ -24,8 +22,7 @@ import {
   ensureJsonBody,
   toErrorResponse,
 } from "../shared/http-errors";
-import { createRequestSessionClient } from "../shared/request-session-client";
-import { withPlatformOperation } from "../shared/with-operation";
+import { withOperation } from "../shared/with-operation";
 
 import type { NextRequest } from "next/server";
 
@@ -45,57 +42,54 @@ function fullNameFromPatch(input: {
   return parts.length > 0 ? parts.join(" ") : undefined;
 }
 
-function isSyntheticE2EContext(auth: AuthenticatedContext): boolean {
-  return isE2EAuthBypassEnabled() && auth.userId.startsWith("e2e-");
-}
-
-export async function GET(request: NextRequest): Promise<NextResponse> {
-  const requestId = crypto.randomUUID();
-
-  try {
-    void request.headers.get("cookie");
-
-    const authContext = await getAuthContext(request);
-    requireRoleClass(authContext, ["donor"]);
-    const auth = authContext as AuthenticatedContext;
-
-    const { client: supabaseAdmin, error: adminError } = getAdminClient();
-    if (!supabaseAdmin) {
-      if (isSyntheticE2EContext(auth)) {
-        return NextResponse.json({
-          portal: getDemoDonorPortalSnapshot(auth.tenantId),
-        });
-      }
-
-      return NextResponse.json(
-        { error: adminError, requestId },
-        { status: 503 },
-      );
-    }
-
+const getDonorPortal = withOperation(
+  async ({ sessionClient, auth, request }) => {
+    const ctx = auth as AuthenticatedContext;
     const [portal, organizationWebsiteHost] = await Promise.all([
       getDonorPortalSnapshot({
-        supabaseAdmin,
-        profileId: auth.profileId,
-        tenantId: auth.tenantId,
+        sessionClient,
+        profileId: ctx.profileId,
+        tenantId: ctx.tenantId,
+        assignment: ctx.assignment,
       }),
-      readOrganizationGivingHost(request, auth),
+      readOrganizationGivingHost(request, ctx),
     ]);
 
     return NextResponse.json({
       portal: { ...portal, organizationWebsiteHost },
     });
-  } catch (error) {
-    return toErrorResponse(error, "Internal error", requestId);
+  },
+  { roleClasses: ["donor"] },
+);
+
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  if (isE2EAuthBypassEnabled()) {
+    try {
+      const authContext = await getAuthContext(request);
+      if (
+        authContext.isAuthenticated &&
+        typeof authContext.userId === "string" &&
+        authContext.userId.startsWith("e2e-") &&
+        authContext.tenantId
+      ) {
+        requireRoleClass(authContext, ["donor"]);
+        return NextResponse.json({
+          portal: getDemoDonorPortalSnapshot(authContext.tenantId),
+        });
+      }
+    } catch (error) {
+      return toErrorResponse(error);
+    }
   }
+  return getDonorPortal(request);
 }
 
-export const PATCH = withPlatformOperation(
-  async ({ supabaseAdmin, auth, request }) => {
+export const PATCH = withOperation(
+  async ({ sessionClient, auth, request }) => {
     const ctx = auth as AuthenticatedContext;
     const patch = donorPortalPatchSchema.parse(await ensureJsonBody(request));
     const { profile, donor, loginId } = await resolveDonorPortalContext(
-      supabaseAdmin,
+      sessionClient,
       ctx.profileId,
       ctx.tenantId,
     );
@@ -106,7 +100,7 @@ export const PATCH = withPlatformOperation(
       } else {
         const avatarState =
           typeof readCurrentDonorAvatarState === "function" && loginId
-            ? await readCurrentDonorAvatarState(supabaseAdmin, {
+            ? await readCurrentDonorAvatarState(sessionClient, {
                 tenantId: ctx.tenantId,
                 donorId: donor.id,
                 loginId,
@@ -114,7 +108,7 @@ export const PATCH = withPlatformOperation(
             : typeof readCurrentDonorAvatarUrl === "function" && loginId
               ? {
                   state: "none" as const,
-                  url: await readCurrentDonorAvatarUrl(supabaseAdmin, {
+                  url: await readCurrentDonorAvatarUrl(sessionClient, {
                     tenantId: ctx.tenantId,
                     donorId: donor.id,
                     loginId,
@@ -143,56 +137,52 @@ export const PATCH = withPlatformOperation(
       }
     }
 
-    let avatarSessionClient: ReturnType<typeof commandClient> | null = null;
-    if (avatarAssetToSet !== undefined) {
-      avatarSessionClient = commandClient(
-        await createRequestSessionClient(request, requestScopeOf(ctx)),
+    const rpcClient = commandClient(sessionClient);
+    if (avatarAssetToSet !== undefined && avatarAssetToSet !== null) {
+      const { error: admitError } = await rpcClient.rpc(
+        "admit_donor_avatar_finalize",
+        {
+          p_tenant_id: ctx.tenantId,
+          p_asset_id: avatarAssetToSet,
+        },
       );
-      if (avatarAssetToSet !== null) {
-        const { error: admitError } = await avatarSessionClient.rpc(
-          "admit_donor_avatar_finalize",
-          {
-            p_tenant_id: ctx.tenantId,
-            p_asset_id: avatarAssetToSet,
-          },
-        );
-        if (admitError) {
-          if (admitError.code === "42501" || admitError.code === "22023") {
-            throw new ApiHttpError(
-              400,
-              "Choose a profile photo from your uploads.",
-            );
-          }
-          console.error("[donor-portal] Avatar check failed", admitError);
-          return NextResponse.json(
-            { error: DONOR_PORTAL_UPDATE_ERROR },
-            { status: 500 },
-          );
-        }
-        const { data: ready, error: readyError } =
-          await avatarSessionClient.rpc("resolve_signed_in_media_access", {
-            p_asset_id: avatarAssetToSet,
-          });
-        if (readyError) {
-          console.error(
-            "[donor-portal] Avatar readiness check failed",
-            readyError,
-          );
-          return NextResponse.json(
-            { error: DONOR_PORTAL_UPDATE_ERROR },
-            { status: 500 },
-          );
-        }
-        if (ready !== true) {
+      if (admitError) {
+        if (admitError.code === "42501" || admitError.code === "22023") {
           throw new ApiHttpError(
             400,
             "Choose a profile photo from your uploads.",
           );
         }
+        console.error("[donor-portal] Avatar check failed", admitError);
+        return NextResponse.json(
+          { error: DONOR_PORTAL_UPDATE_ERROR },
+          { status: 500 },
+        );
+      }
+      const { data: ready, error: readyError } = await rpcClient.rpc(
+        "resolve_signed_in_media_access",
+        {
+          p_asset_id: avatarAssetToSet,
+        },
+      );
+      if (readyError) {
+        console.error(
+          "[donor-portal] Avatar readiness check failed",
+          readyError,
+        );
+        return NextResponse.json(
+          { error: DONOR_PORTAL_UPDATE_ERROR },
+          { status: 500 },
+        );
+      }
+      if (ready !== true) {
+        throw new ApiHttpError(
+          400,
+          "Choose a profile photo from your uploads.",
+        );
       }
     }
 
-    const now = new Date().toISOString();
     const profileUpdate: Record<string, unknown> = {};
     const donorUpdate: Record<string, unknown> = {};
 
@@ -238,15 +228,29 @@ export const PATCH = withPlatformOperation(
       profileUpdate.full_name = fullName;
     }
 
-    if (Object.keys(profileUpdate).length > 0) {
-      const { error } = await supabaseAdmin
-        .from("profiles")
-        .update({ ...profileUpdate, updated_at: now })
-        // The caller's own profile; the tenant is the resolved donor
-        // assignment's. A profile's tenant column is no authority (AL-2675).
-        .eq("id", ctx.profileId);
+    if (
+      Object.keys(profileUpdate).length > 0 ||
+      Object.keys(donorUpdate).length > 0
+    ) {
+      const { error } = await rpcClient.rpc("update_donor_portal_profile", {
+        p_tenant_id: ctx.tenantId,
+        p_profile_patch: profileUpdate,
+        p_donor_patch: donorUpdate,
+      });
 
       if (error) {
+        if (error.code === "42501") {
+          throw new ApiHttpError(403, "Forbidden");
+        }
+        if (error.code === "21000") {
+          throw new ApiHttpError(
+            409,
+            "Multiple donor records for this account",
+          );
+        }
+        if (error.code === "P0002") {
+          throw new ApiHttpError(404, "Donor profile not found");
+        }
         console.error("[donor-portal] Profile update failed", error);
         return NextResponse.json(
           { error: DONOR_PORTAL_UPDATE_ERROR },
@@ -255,30 +259,11 @@ export const PATCH = withPlatformOperation(
       }
     }
 
-    if (Object.keys(donorUpdate).length > 0) {
-      const { error } = await supabaseAdmin
-        .from("donors")
-        .update({ ...donorUpdate, updated_at: now })
-        .eq("id", donor.id)
-        .eq("tenant_id", ctx.tenantId);
-
-      if (error) {
-        console.error("[donor-portal] Donor update failed", error);
-        return NextResponse.json(
-          { error: DONOR_PORTAL_UPDATE_ERROR },
-          { status: 500 },
-        );
-      }
-    }
-
-    if (avatarAssetToSet !== undefined && avatarSessionClient) {
-      const { error: avatarError } = await avatarSessionClient.rpc(
-        "set_donor_avatar",
-        {
-          p_tenant_id: ctx.tenantId,
-          p_asset_id: avatarAssetToSet,
-        },
-      );
+    if (avatarAssetToSet !== undefined) {
+      const { error: avatarError } = await rpcClient.rpc("set_donor_avatar", {
+        p_tenant_id: ctx.tenantId,
+        p_asset_id: avatarAssetToSet,
+      });
       if (avatarError) {
         if (avatarError.code === "42501" || avatarError.code === "22023") {
           throw new ApiHttpError(
@@ -297,9 +282,10 @@ export const PATCH = withPlatformOperation(
     try {
       const [portal, organizationWebsiteHost] = await Promise.all([
         getDonorPortalSnapshot({
-          supabaseAdmin,
+          sessionClient,
           profileId: ctx.profileId,
           tenantId: ctx.tenantId,
+          assignment: ctx.assignment,
         }),
         readOrganizationGivingHost(request, ctx),
       ]);

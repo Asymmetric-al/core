@@ -30,6 +30,9 @@ const NOT_A_TENANT_READER = new Set([
   "attach_backfilled_donor_avatar true",
   "support_member_names true",
   "derive_eve_run_summary_tenant true",
+  "donor_own_donations true",
+  "update_donor_portal_profile true",
+  "update_own_profile true",
 ]);
 
 function profilesTenantIdReads(source: string): string[] {
@@ -477,6 +480,20 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
         "SELECT prosrc FROM pg_proc WHERE oid='public.member_care_directory_rows(uuid,uuid,integer)'::regprocedure",
       );
       expect(profilesTenantIdReads(String(careDirSrc))).toEqual([]);
+      const donorOwnDonationsSrc = await one(
+        "SELECT prosrc FROM pg_proc WHERE oid = 'public.donor_own_donations(integer,integer)'::regprocedure",
+      );
+      expect(profilesTenantIdReads(String(donorOwnDonationsSrc))).toEqual([]);
+      const updateDonorPortalProfileSrc = await one(
+        "SELECT prosrc FROM pg_proc WHERE oid = 'public.update_donor_portal_profile(uuid,jsonb,jsonb)'::regprocedure",
+      );
+      expect(
+        profilesTenantIdReads(String(updateDonorPortalProfileSrc)),
+      ).toEqual([]);
+      const updateOwnProfileSrc = await one(
+        "SELECT prosrc FROM pg_proc WHERE oid = 'public.update_own_profile(uuid,jsonb,jsonb)'::regprocedure",
+      );
+      expect(profilesTenantIdReads(String(updateOwnProfileSrc))).toEqual([]);
     },
   );
 

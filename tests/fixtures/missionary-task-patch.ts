@@ -10,10 +10,11 @@ export async function exerciseMovedDonorPatch(
     scope: { person: string; tenant: string; assignment: string; task: string },
     patch: { title?: string; donor_id?: string | null },
   ) => Promise<{ title: string; donor_id: string | null }>,
+  existingPersonId?: string,
 ) {
   const tenant = "00000000-0000-0000-0000-000000000001";
   const otherTenant = "00000000-0000-0000-0000-000000000002";
-  const person = randomUUID();
+  const person = existingPersonId ?? randomUUID();
   const owner = randomUUID();
   const assignment = randomUUID();
   const moved = randomUUID();
@@ -23,10 +24,14 @@ export async function exerciseMovedDonorPatch(
   const scope = { person, tenant, assignment, task };
   await db.query("begin");
   try {
-    await db.query("insert into auth.users(id) values ($1),($2)", [
-      person,
-      owner,
-    ]);
+    if (existingPersonId) {
+      await db.query("insert into auth.users(id) values ($1)", [owner]);
+    } else {
+      await db.query("insert into auth.users(id) values ($1),($2)", [
+        person,
+        owner,
+      ]);
+    }
     await db.query(
       "insert into authz.memberships(id,tenant_id,user_id,role) values ($1,$2,$3,'missionary')",
       [assignment, tenant, person],
@@ -118,10 +123,14 @@ export async function exerciseMovedDonorPatch(
       await db.query("delete from public.parties where id = any($1::uuid[])", [
         parties.rows.map((row) => row.party_id),
       ]);
-      await db.query("delete from auth.users where id in ($1,$2)", [
-        person,
-        owner,
-      ]);
+      if (existingPersonId) {
+        await db.query("delete from auth.users where id = $1", [owner]);
+      } else {
+        await db.query("delete from auth.users where id in ($1,$2)", [
+          person,
+          owner,
+        ]);
+      }
     }
   }
 }

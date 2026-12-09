@@ -192,6 +192,8 @@ describe.skipIf(!ready)(
       await db.connect();
       fx = await commit(() => seedTwoTenants(db));
       logins.alice = await signedIn("alice");
+      logins.bee = await signedIn("bee");
+      logins.carol = await signedIn("carol");
       logins.missionary = await signedIn("missionary");
       logins.staffer = await signedIn("staffer");
       logins.finance = await signedIn("finance");
@@ -282,18 +284,10 @@ describe.skipIf(!ready)(
         ids.attributed = attributed.donationId;
         await pay(db, attributed);
 
-        ids.bee = (
-          await db.query<{ id: string }>(
-            "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES (gen_random_uuid(), 'rest1-reads-bee-' || gen_random_uuid() || '@example.test', now()) RETURNING id",
-          )
-        ).rows[0]!.id;
-        const beeEmail = (
-          await db.query("SELECT email FROM auth.users WHERE id = $1", [
-            ids.bee,
-          ])
-        ).rows[0].email as string;
+        ids.bee = logins.bee!.id;
+        const beeEmail = logins.bee!.email;
         const beeParty = await linkedParty(ids.bee, "Bee Giver");
-        await membership(ids.bee, "donor");
+        assignments.bee = await membership(ids.bee, "donor");
         ids.beeDonor = (
           await db.query(
             "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'Bee Giver') RETURNING id",
@@ -368,13 +362,9 @@ describe.skipIf(!ready)(
           "finance",
         );
 
-        ids.carol = (
-          await db.query<{ id: string }>(
-            "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES (gen_random_uuid(), 'rest1-reads-carol-' || gen_random_uuid() || '@example.test', now()) RETURNING id",
-          )
-        ).rows[0]!.id;
+        ids.carol = logins.carol!.id;
         const carolParty = await linkedParty(ids.carol, "Carol Many");
-        await membership(ids.carol, "donor");
+        assignments.carol = await membership(ids.carol, "donor");
         ids.carolDonor = (
           await db.query(
             "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'Carol Many') RETURNING id",
@@ -389,11 +379,7 @@ describe.skipIf(!ready)(
              FROM generate_series(1, 251) AS g`,
           [fx.A.tenant, ids.carolDonor, fx.A.fund],
         );
-        const carolEmail = (
-          await db.query("SELECT email FROM auth.users WHERE id = $1", [
-            ids.carol,
-          ])
-        ).rows[0].email as string;
+        const carolEmail = logins.carol!.email;
         const carolLine = await giftIntake(db, fx.A, {
           actor: { user: ids.carol, email: carolEmail, confirmed: true },
         });
@@ -436,8 +422,12 @@ describe.skipIf(!ready)(
       }
     });
 
-    const authFor = (tenant: string, user = ids.login!): AuthContext =>
-      ({
+    const loginKeyFor = (user: string) =>
+      user === ids.bee ? "bee" : user === ids.carol ? "carol" : "alice";
+
+    const authFor = (tenant: string, user = ids.login!): AuthContext => {
+      const who = loginKeyFor(user);
+      return {
         userId: user,
         email: null,
         tenantId: tenant,
@@ -446,7 +436,8 @@ describe.skipIf(!ready)(
         profileId: user,
         isAuthenticated: true,
         assignment: {
-          assignmentId: "00000000-0000-4000-8000-000000000001",
+          assignmentId:
+            assignments[who] ?? "00000000-0000-4000-8000-000000000001",
           userId: user,
           tenantId: tenant,
           revision: "1",
@@ -454,7 +445,8 @@ describe.skipIf(!ready)(
           staffRole: null,
           isTenantAdmin: false,
         },
-      }) as AuthContext;
+      } as AuthContext;
+    };
 
     const financeFor = (tenant: string): AuthContext =>
       ({
@@ -485,10 +477,15 @@ describe.skipIf(!ready)(
       }) satisfies AuthContext;
 
     async function portal(tenant: string, user = ids.login!) {
+      const who = loginKeyFor(user);
       s.auth = authFor(tenant, user);
+      s.session = asUser(who, tenant);
       const response = await getPortal(
         new Request("http://localhost/api/donor/portal", {
-          headers: { "x-asym-tenant": tenant },
+          headers: {
+            "x-asym-tenant": tenant,
+            authorization: `Bearer ${logins[who]!.token}`,
+          },
         }) as never,
       );
       return {
@@ -502,13 +499,13 @@ describe.skipIf(!ready)(
         .map((g) => g.id)
         .sort();
 
-    const asUser = (who: string) =>
+    const asUser = (who: string, tenant = fx.A.tenant) =>
       createClient(url!, anon!, {
         auth: { persistSession: false, autoRefreshToken: false },
         global: {
           headers: {
             Authorization: `Bearer ${logins[who]!.token}`,
-            "x-asym-tenant": fx.A.tenant,
+            "x-asym-tenant": tenant,
             "x-asym-assignment": assignments[who]!,
           },
         },

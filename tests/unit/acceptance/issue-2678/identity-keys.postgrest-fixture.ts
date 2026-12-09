@@ -314,8 +314,18 @@ export function identityKeysFixture() {
         ],
       );
       await db.query(
-        "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
-        [TA, user.giver, ids.pGiver],
+        "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill'), ($1, $4, $5, 'profile_backfill'), ($1, $6, $7, 'profile_backfill'), ($1, $8, $9, 'profile_backfill')",
+        [
+          TA,
+          user.giver,
+          ids.pGiver,
+          worker.W,
+          ids.pW,
+          worker.V,
+          ids.pV,
+          worker.X,
+          ids.pX,
+        ],
       );
       const giftYear = new Date().getUTCFullYear();
       await db.query(

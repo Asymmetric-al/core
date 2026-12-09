@@ -1,14 +1,7 @@
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type { RequestSessionClient } from "../shared/request-session-client";
 
-/**
- * The signed-in person's full profile. Every caller passes the profile of the
- * request's resolved assignment, whose live membership in the request's tenant
- * the resolver has just checked, so this reads no membership again (council
- * round 1 on WP2a, F12). It reads by id, never by the profile's tenant column
- * (AL-2675, NR-68).
- */
 export async function findFullProfileById(
-  supabase: AdminSupabaseClient,
+  supabase: Pick<RequestSessionClient, "from">,
   profileId: string,
 ) {
   return supabase
