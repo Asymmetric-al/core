@@ -417,6 +417,84 @@ describe.skipIf(!ADMIN_URL)(
         expect(deleted.ok, deleted.message ?? "").toBe(true);
       }));
 
+    it("names the locations picker's workers through the Party's account link, not missionaries.profile_id", async () => {
+      const handler = readFileSync(
+        "packages/api/src/admin/locations/index.ts",
+        "utf8",
+      );
+      expect(handler).toContain("admin_missionary_directory_rows");
+      expect(handler).not.toMatch(/profile_id|profiles!|\.from\("missionaries"\)/);
+
+      await inTx(db, async () => {
+        const A = await eveOrg(db, "Wave3 picker A");
+        const B = await eveOrg(db, "Wave3 picker B");
+        const staffA = await caller(db, A, "staff");
+        const staffB = await caller(db, B, "staff");
+        await db.query(
+          "INSERT INTO public.legal_entities (id, tenant_id, name, country_code, currency, legal_name) VALUES ($1, $1, 'Wave3 LE', 'US', 'usd', 'Wave3 LE')",
+          [A],
+        );
+        const login = randomUUID();
+        await db.query(
+          "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
+          [login, `wave3-worker-${login.slice(0, 8)}@example.test`],
+        );
+        await db.query(
+          "UPDATE public.profiles SET full_name = 'Linked Worker Wave3' WHERE user_id = $1",
+          [login],
+        );
+        const worker = async (label: string, linkTo: string | null) => {
+          const party = (
+            await db.query(
+              "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, $2) RETURNING id",
+              [A, label],
+            )
+          ).rows[0].id as string;
+          if (linkTo)
+            await db.query(
+              "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) VALUES ($1, $2, $3, 'profile_backfill')",
+              [A, linkTo, party],
+            );
+          return (
+            await db.query(
+              "INSERT INTO public.missionaries (tenant_id, party_id, profile_id, legal_entity_id) VALUES ($1, $2, NULL, $1) RETURNING id",
+              [A, party],
+            )
+          ).rows[0].id as string;
+        };
+        const linked = await worker("Party Linked Wave3", login);
+        const unlinked = await worker("Party Unlinked Wave3", null);
+
+        const read = "SELECT id, full_name FROM public.admin_missionary_directory_rows(200, 0)";
+        const rows = (await asCaller(db, staffA, read)).rows as Array<{
+          id: string;
+          full_name: string | null;
+        }>;
+        expect(rows).toEqual(
+          expect.arrayContaining([
+            { id: linked, full_name: "Linked Worker Wave3" },
+            { id: unlinked, full_name: null },
+          ]),
+        );
+        expect(
+          (await asCaller(db, staffB, read)).rows.map((row) => row.id),
+        ).not.toEqual(expect.arrayContaining([linked]));
+
+        const partner = await asCaller(
+          db,
+          staffA,
+          "SELECT public.upsert_admin_location($1::uuid, NULL, 'Partner', 1, 2, 'partner', $2, NULL, 'draft') AS r",
+          [A, linked],
+        );
+        expect(partner.ok, partner.message ?? "").toBe(true);
+        expect(partner.rows[0]?.r).toMatchObject({
+          tenant_id: A,
+          type: "partner",
+          linked_id: null,
+        });
+      });
+    });
+
     it("keeps automations, the notification policy and PDF templates with the tenant administrator", () =>
       inTx(db, async () => {
         const T = await eveOrg(db, "Wave3 admin only");

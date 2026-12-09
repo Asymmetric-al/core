@@ -52,6 +52,7 @@ const deleteLocationSchema = z.object({
 const directoryRowSchema = z.object({
   id: z.string(),
   full_name: z.string().nullable(),
+  display_name: z.string().nullable(),
 });
 
 async function readMissionaryNames(sessionClient: RequestSessionClient) {
@@ -66,7 +67,10 @@ async function readMissionaryNames(sessionClient: RequestSessionClient) {
     for (const row of rows)
       names.push({
         id: row.id,
-        full_name: row.full_name?.trim() || "Unnamed missionary",
+        full_name:
+          row.full_name?.trim() ||
+          row.display_name?.trim() ||
+          "Unnamed missionary",
       });
     if (rows.length < DIRECTORY_PAGE) break;
   }
