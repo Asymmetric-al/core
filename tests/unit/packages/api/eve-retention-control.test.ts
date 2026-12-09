@@ -568,11 +568,22 @@ describe("Eve retention controls", () => {
     },
   );
 
-  it("the route runs the artifact and hold commands as the caller's own session, and refuses a request with no session or no assignment before any command", async () => {
+  it("the route runs the artifact and hold commands as the caller's own session, and refuses a request with no session, no assignment or no operator session before any command", async () => {
     let current: AuthenticatedContext = administrator;
+    let operator = true;
     const sessionClient = {
-      rpc: vi.fn(async () => ({ data: { holdId: "hold-1" }, error: null })),
+      rpc: vi.fn(async (fn: string) =>
+        fn === "platform_operator_session"
+          ? operator
+            ? { data: { operator_id: administrator.userId }, error: null }
+            : { data: null, error: { code: "42501", message: "refused" } }
+          : { data: { holdId: "hold-1" }, error: null },
+      ),
     };
+    const commands = () =>
+      sessionClient.rpc.mock.calls.filter(
+        ([fn]) => fn !== "platform_operator_session",
+      );
     try {
       const { POST, createClient } = await retentionRoute({
         auth: () => current,
@@ -594,37 +605,45 @@ describe("Eve retention controls", () => {
         );
 
       const noSession = await send(false);
-      expect(noSession.status).toBe(401);
-      expect(await noSession.json()).toMatchObject({
-        code: "SESSION_REQUIRED",
-      });
+      expect(noSession.status).toBe(403);
+      expect(createClient).not.toHaveBeenCalled();
+
+      operator = false;
+      expect((await send(true)).status).toBe(403);
+      expect(commands()).toEqual([]);
+      operator = true;
+      createClient.mockClear();
 
       current = {
         ...administrator,
         assignment: null,
       } as unknown as AuthenticatedContext;
       expect((await send(true)).status).toBe(403);
-      expect(createClient).not.toHaveBeenCalled();
-      expect(sessionClient.rpc).not.toHaveBeenCalled();
+      expect(createClient.mock.calls.every((call) => call[0] === null)).toBe(
+        true,
+      );
+      expect(commands()).toEqual([]);
 
       current = administrator;
+      createClient.mockClear();
       const held = await send(true);
       expect(held.status).toBe(200);
       expect(await held.json()).toMatchObject({ result: { holdId: "hold-1" } });
-      expect(createClient).toHaveBeenCalledOnce();
-      expect(createClient.mock.calls[0]?.[0]).toEqual({
-        tenantId: auth.tenantId,
-        assignmentId: "asg-1",
-      });
-      expect(sessionClient.rpc).toHaveBeenCalledExactlyOnceWith(
-        "set_eve_retention_hold",
-        {
-          p_hold_type: "legal",
-          p_scope_type: "category",
-          p_target_id: "audit_record",
-          p_reason: "Kept for review",
-        },
-      );
+      expect(createClient.mock.calls.map((call) => call[0])).toEqual([
+        { tenantId: auth.tenantId, assignmentId: "asg-1" },
+        { tenantId: auth.tenantId, assignmentId: "asg-1" },
+      ]);
+      expect(commands()).toEqual([
+        [
+          "set_eve_retention_hold",
+          {
+            p_hold_type: "legal",
+            p_scope_type: "category",
+            p_target_id: "audit_record",
+            p_reason: "Kept for review",
+          },
+        ],
+      ]);
     } finally {
       unmockRetentionRoute();
     }

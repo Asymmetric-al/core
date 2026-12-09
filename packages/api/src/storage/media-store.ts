@@ -775,7 +775,12 @@ export async function issueSignedUpload(
   const admin = requireMediaAdminClient();
 
   const row = await fetchMediaAssetRow(admin, tenantId, assetId);
-  if (!row || row.status !== "uploading") {
+  if (
+    !row ||
+    !auth.userId ||
+    row.created_by !== auth.userId ||
+    row.status !== "uploading"
+  ) {
     throw new ApiHttpError(404, "Media upload not found");
   }
 
@@ -813,6 +818,7 @@ export async function issueSignedUpload(
     .eq("id", assetId)
     .eq("tenant_id", tenantId)
     .eq("status", "uploading")
+    .eq("created_by", auth.userId)
     .select("id")
     .maybeSingle();
   if (confirmError) {
@@ -991,7 +997,11 @@ export async function finalizeMediaUpload(
   const admin = requireMediaAdminClient();
 
   const existing = await fetchMediaAssetRow(admin, tenantId, assetId);
-  if (!existing) {
+  if (
+    !existing ||
+    ((!input.lane || input.lane === "cms") &&
+      (!auth.userId || existing.created_by !== auth.userId))
+  ) {
     throw new ApiHttpError(404, "Media asset not found");
   }
   if (
@@ -1364,11 +1374,56 @@ interface ReadVariantInput {
   ifNoneMatch?: string | null;
 }
 
+async function askMediaAccess(
+  sessionClient: CommandClient,
+  fn: "resolve_signed_in_media_access" | "resolve_staff_media_access",
+  assetId: string,
+): Promise<unknown> {
+  const { data, error } = await sessionClient.rpc(fn, { p_asset_id: assetId });
+  if (error) throw new ApiHttpError(503, "Media authorization unavailable");
+  return data;
+}
+
+async function requireReadableMedia(
+  auth: AuthenticatedContext,
+  tenantId: string,
+  assetId: string,
+  sessionClient: CommandClient,
+): Promise<void> {
+  if (
+    (await askMediaAccess(
+      sessionClient,
+      "resolve_signed_in_media_access",
+      assetId,
+    )) === true
+  )
+    return;
+  const assignmentId = auth.assignment?.assignmentId;
+  const staffRows = assignmentId
+    ? await askMediaAccess(sessionClient, "resolve_staff_media_access", assetId)
+    : null;
+  const admitted =
+    Array.isArray(staffRows) &&
+    staffRows.some((row: unknown) => {
+      const access = row as { tenant_id?: unknown; assignment_id?: unknown };
+      return (
+        typeof row === "object" &&
+        row !== null &&
+        access.tenant_id === tenantId &&
+        access.assignment_id === assignmentId
+      );
+    });
+  if (!admitted) throw new ApiHttpError(404, "Media asset not found");
+}
+
 export async function readMediaVariant(
   auth: AuthenticatedContext,
-  input: ReadVariantInput,
+  input: ReadVariantInput & { sessionClient: CommandClient },
 ): Promise<ReadMediaVariantResult> {
-  return readVariantBytes(requireAdmittedTenantId(auth), input, "exact");
+  const tenantId = requireAdmittedTenantId(auth);
+  const assetId = requireValidUuid(input.assetId);
+  await requireReadableMedia(auth, tenantId, assetId, input.sessionClient);
+  return readVariantBytes(tenantId, input, "exact");
 }
 
 export async function readPublicMediaVariant(

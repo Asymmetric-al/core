@@ -24,6 +24,7 @@ const NOT_AN_OPERATOR = {
   },
 };
 const AN_OPERATOR = { data: { operator_id: "user_1" }, error: null };
+let operatorSession: { data: unknown; error: unknown } = AN_OPERATOR;
 
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async () => ({ rpc: operatorRpcMock, from: sessionFromMock }),
@@ -121,6 +122,7 @@ describe("Eve governance admin route", () => {
       isAuthenticated: true,
     });
     createAuditLoggerMock.mockReturnValue({});
+    operatorSession = AN_OPERATOR;
     operatorRpcMock.mockImplementation(
       async (fn: string, args?: { p_tenant_id?: string }) => {
         if (fn === "read_eve_governance_view_for_operator") {
@@ -150,6 +152,7 @@ describe("Eve governance admin route", () => {
             error: null,
           };
         }
+        if (fn === "platform_operator_session") return operatorSession;
         return NOT_AN_OPERATOR;
       },
     );
@@ -202,16 +205,15 @@ describe("Eve governance admin route", () => {
     });
   });
 
-  it("returns persisted governance status to authorized admins", async () => {
+  it("returns persisted governance status to a verified platform operator", async () => {
     const { GET } =
       await import("../../../../packages/api/src/eve/governance/route");
 
     const response = await GET(createRequest());
 
     expect(response.status).toBe(200);
-    // AL-2675: the route asks for the tenant administrator.
-    expect(requireRoleMock).toHaveBeenCalledWith(expect.anything());
-    expect(requireRoleMock.mock.calls[0]).toHaveLength(1);
+    expect(operatorRpcMock).toHaveBeenCalledWith("platform_operator_session");
+    expect(requireRoleMock).toHaveBeenCalledTimes(1);
     expect(loadEveGovernanceAdminViewMock).toHaveBeenCalledWith({
       sessionClient: expect.objectContaining({ from: expect.any(Function) }),
       tenantId: "tenant_1",
@@ -380,7 +382,7 @@ describe("Eve governance admin route", () => {
       );
     });
 
-    it("GET returns tenant A's history and no event of tenant B, without asking the operator check", async () => {
+    it("GET returns tenant A's history and no event of tenant B, after the operator check", async () => {
       const { GET } =
         await import("../../../../packages/api/src/eve/governance/route");
 
@@ -394,8 +396,7 @@ describe("Eve governance admin route", () => {
         body.auditHistory.map((event) => [event.id, event.tenantId]),
       ).toEqual([["00000000-0000-4000-8000-0000000000e1", TENANT_A]]);
       expect(JSON.stringify(body)).not.toContain(TENANT_B);
-      // The GET no longer needs the fact, so it does not ask for it.
-      expect(operatorRpcMock).not.toHaveBeenCalled();
+      expect(operatorRpcMock).toHaveBeenCalledWith("platform_operator_session");
     });
 
     it("PATCH by a confirmed operator returns tenant A's history and no event of tenant B", async () => {
@@ -428,7 +429,8 @@ describe("Eve governance admin route", () => {
     });
   });
 
-  it("keeps a super_admin role name that the operator check refuses to its own tenant (WP2c)", async () => {
+  it("refuses a super_admin role name that the operator check refuses (ADR-0241)", async () => {
+    operatorSession = NOT_AN_OPERATOR;
     getAuthContextMock.mockResolvedValue({
       userId: "user_1",
       email: "super-admin@example.com",
@@ -452,10 +454,21 @@ describe("Eve governance admin route", () => {
 
     const response = await GET(createRequest());
 
-    expect(response.status).toBe(200);
-    expect(loadRecentEveAuditEventsMock).toHaveBeenCalledWith(
-      expect.objectContaining({ tenantId: "tenant_1" }),
-    );
+    expect(response.status).toBe(403);
+    expect(loadEveGovernanceAdminViewMock).not.toHaveBeenCalled();
+    expect(loadRecentEveAuditEventsMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses the governance read and tracer to a tenant administrator who is not a confirmed operator (ADR-0241)", async () => {
+    operatorSession = NOT_AN_OPERATOR;
+    const { GET, POST } =
+      await import("../../../../packages/api/src/eve/governance/route");
+
+    expect((await GET(createRequest())).status).toBe(403);
+    expect((await POST(createRequest("POST"))).status).toBe(403);
+    expect(loadEveGovernanceAdminViewMock).not.toHaveBeenCalled();
+    expect(loadRecentEveAuditEventsMock).not.toHaveBeenCalled();
+    expect(traceEveAuditEventMock).not.toHaveBeenCalled();
   });
 
   it("records an explicit safe tracer verification under verified admin identity", async () => {
@@ -559,6 +572,7 @@ describe("Eve governance admin route", () => {
   });
 
   it("refuses the kill switch to a tenant administrator who is not a confirmed operator (WP2c)", async () => {
+    operatorSession = NOT_AN_OPERATOR;
     const { PATCH } =
       await import("../../../../packages/api/src/eve/governance/route");
 

@@ -4,13 +4,18 @@ import {
 } from "./identity";
 import { assertEveSessionOwnership, claimEveSessionOwnership } from "./store";
 import { ApiHttpError } from "../../shared/api-http-error";
+import { confirmPlatformOperator } from "../../shared/platform-operator";
 
 import type { EveAdminSessionIdentity, EveSessionAuthSnapshot } from "./types";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 export type EveRouteAuthFailure =
-  "forbidden" | "ownership_denied" | "service_unavailable" | "unauthenticated";
+  | "forbidden"
+  | "not_operator"
+  | "ownership_denied"
+  | "service_unavailable"
+  | "unauthenticated";
 
 export class EveRouteAuthError extends Error {
   constructor(
@@ -32,6 +37,30 @@ export function getEveSessionIdFromRoute(request: Request): string | null {
   return candidate ? decodeURIComponent(candidate) : null;
 }
 
+async function requireEveOperator(
+  request: Request,
+  userId: string,
+  client: RequestSessionClient | undefined,
+): Promise<void> {
+  if (!client) {
+    throw new EveRouteAuthError("service_unavailable", 503);
+  }
+  let operator: boolean;
+  try {
+    operator = await confirmPlatformOperator({
+      request,
+      userId,
+      scope: null,
+      client,
+    });
+  } catch {
+    throw new EveRouteAuthError("service_unavailable", 503);
+  }
+  if (!operator) {
+    throw new EveRouteAuthError("not_operator", 403);
+  }
+}
+
 export async function authorizeEveAdminRouteRequestWithSession(
   request: Request,
   options?: {
@@ -51,6 +80,11 @@ export async function authorizeEveAdminRouteRequestWithSession(
   }
 
   const sessionClient = options?.sessionClient ?? resolution.sessionClient;
+  await requireEveOperator(
+    resolution.sessionRequest ?? request,
+    resolution.identity.actorId,
+    sessionClient,
+  );
   const sessionId = getEveSessionIdFromRoute(request);
   if (!sessionId) {
     return { identity: resolution.identity, sessionClient };

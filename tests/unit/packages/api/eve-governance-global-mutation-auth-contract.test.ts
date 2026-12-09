@@ -69,10 +69,14 @@ function readHandlerSource(
 
 /** The wrapper's gate option, read from the route source. */
 function readGate(handlerSource: string): OperationOptions {
-  const admin = /\{\s*tenantAdministrator:\s*true\s*\}/.test(handlerSource);
-  const operator = /\{\s*platformOperator:\s*true\s*\}/.test(handlerSource);
-  expect(admin !== operator).toBe(true);
-  return admin ? { tenantAdministrator: true } : { platformOperator: true };
+  const gate = handlerSource.match(/\n {2}(\{[^\n]*\}),\n\);\s*$/)?.[1];
+  expect(gate).toBeDefined();
+  const admin = /\btenantAdministrator:\s*true\b/.test(gate!);
+  const operator = /\bplatformOperator:\s*true\b/.test(gate!);
+  expect(operator).toBe(true);
+  return admin
+    ? { tenantAdministrator: true, platformOperator: true }
+    : { platformOperator: true };
 }
 
 const getGate = readGate(readHandlerSource("GET", "POST"));
@@ -218,9 +222,15 @@ describe("Eve governance global mutation authorization contract", () => {
     expect(setEveKillSwitch).toHaveBeenCalledTimes(1);
   });
 
-  it("admits GET and POST for the flagged staff row only (AL-2675)", async () => {
-    expect(getGate).toEqual({ tenantAdministrator: true });
-    expect(postGate).toEqual({ tenantAdministrator: true });
+  it("admits GET and POST for a confirmed platform operator only (ADR-0241)", async () => {
+    expect(getGate).toEqual({
+      tenantAdministrator: true,
+      platformOperator: true,
+    });
+    expect(postGate).toEqual({
+      tenantAdministrator: true,
+      platformOperator: true,
+    });
 
     const handler = vi.fn(async () => NextResponse.json({ ok: true }));
     const get = withPlatformOperation(handler, getGate);
@@ -242,6 +252,19 @@ describe("Eve governance global mutation authorization contract", () => {
       post(createRequest("POST")),
     ]);
     expect(adminResponses.map((response) => response.status)).toEqual([
+      403, 403,
+    ]);
+    expect(handler).not.toHaveBeenCalled();
+
+    operatorRpcMock.mockResolvedValue({
+      data: { operator_id: tenantAdmin.userId },
+      error: null,
+    });
+    const operatorResponses = await Promise.all([
+      get(createRequest("GET")),
+      post(createRequest("POST")),
+    ]);
+    expect(operatorResponses.map((response) => response.status)).toEqual([
       200, 200,
     ]);
     expect(handler).toHaveBeenCalledTimes(2);

@@ -83,6 +83,8 @@ beforeEach(() => {
             email: "staff@example.test",
           });
         if (path === "/rest/v1/profiles") return Response.json({ id: USER });
+        if (path === "/rest/v1/rpc/platform_operator_session")
+          return Response.json({ operator_id: USER });
         if (path === "/rest/v1/rpc/current_user_assignments")
           return Response.json(
             [FLAGGED, UNFLAGGED].map((row) => ({

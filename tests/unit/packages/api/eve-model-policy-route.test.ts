@@ -100,11 +100,8 @@ describe("Eve model-policy admin route", () => {
     });
     createAuditLoggerMock.mockReturnValue({});
     operatorRpcMock.mockResolvedValue({
-      data: null,
-      error: {
-        code: "42501",
-        message: "platform: the caller is not a platform operator",
-      },
+      data: { operator_id: "user_1" },
+      error: null,
     });
     canManageMock.mockResolvedValue(true);
     loadPoliciesMock.mockResolvedValue([]);
@@ -118,12 +115,10 @@ describe("Eve model-policy admin route", () => {
     const response = await GET(request());
 
     expect(response.status).toBe(200);
-    // AL-2675: the route asks for the tenant administrator.
-    expect(requireRoleMock).toHaveBeenCalledWith(expect.anything());
-    expect(requireRoleMock.mock.calls[0]).toHaveLength(1);
-    // AL-2675 (WP2c): the platform gate is the shared operator check.
+    expect(requireRoleMock).toHaveBeenCalledTimes(1);
+    expect(operatorRpcMock).toHaveBeenCalledWith("platform_operator_session");
     expect(canManageMock).toHaveBeenCalledWith(
-      expect.objectContaining({ platformOperator: false }),
+      expect.objectContaining({ platformOperator: true }),
     );
     expect(await response.json()).toEqual({
       canManage: true,
@@ -217,6 +212,40 @@ describe("Eve model-policy admin route", () => {
         mutation: { action: "override_budget", overrideId },
       }),
     );
+  });
+
+  it("refuses every method to a tenant administrator who is not a confirmed operator (ADR-0241)", async () => {
+    operatorRpcMock.mockResolvedValue({
+      data: null,
+      error: {
+        code: "42501",
+        message: "platform: the caller is not a platform operator",
+      },
+    });
+    const { createDefaultEveModelPolicy } =
+      await import("../../../../packages/api/src/eve/model-policy/schema");
+    const { GET, PATCH, POST } =
+      await import("../../../../packages/api/src/eve/model-policy/route");
+
+    expect((await GET(request())).status).toBe(403);
+    expect(
+      (await POST(request("POST", { policy: createDefaultEveModelPolicy() })))
+        .status,
+    ).toBe(403);
+    expect(
+      (
+        await PATCH(
+          request("PATCH", {
+            action: "rollback",
+            expectedActivePolicyId: "00000000-0000-4000-8000-000000000004",
+          }),
+        )
+      ).status,
+    ).toBe(403);
+    expect(canManageMock).not.toHaveBeenCalled();
+    expect(loadPoliciesMock).not.toHaveBeenCalled();
+    expect(createDraftMock).not.toHaveBeenCalled();
+    expect(rollbackMock).not.toHaveBeenCalled();
   });
 
   it("rejects an unknown model-policy action before mutation", async () => {

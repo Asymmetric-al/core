@@ -132,7 +132,7 @@ export const GET = withOperation(
       );
     }
   },
-  { tenantAdministrator: true },
+  { tenantAdministrator: true, platformOperator: true },
 );
 
 export const POST = withPlatformOperation(
@@ -163,12 +163,7 @@ export const POST = withPlatformOperation(
     }
     try {
       const data = parsed.data;
-      const tenantAdministratorStep =
-        data.kind === "manifest" ||
-        (data.kind === "safety_control" && data.mode === "emergency_off");
-      const platformOperator =
-        !tenantAdministratorStep && (await isPlatformOperator());
-      if (!tenantAdministratorStep && !platformOperator) {
+      if (!(await isPlatformOperator())) {
         return NextResponse.json(
           { error: "A confirmed platform operator is required.", requestId },
           { status: 403 },
@@ -194,7 +189,7 @@ export const POST = withPlatformOperation(
           auth,
           enabled: data.enabled,
           permission: data.permission,
-          platformOperator,
+          platformOperator: true,
           profileId: data.profileId,
           reason: data.reason,
           sessionClient,
@@ -249,5 +244,5 @@ export const POST = withPlatformOperation(
       );
     }
   },
-  { tenantAdministrator: true },
+  { tenantAdministrator: true, platformOperator: true },
 );

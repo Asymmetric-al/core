@@ -24,7 +24,7 @@ import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const channelRowSchema = z.object({
-  tenant_id: z.string().uuid(),
+  tenant_id: z.guid(),
   channel: z.enum(EVE_NOTIFICATION_CHANNELS),
   enabled: z.boolean(),
   paused: z.boolean(),
@@ -59,7 +59,7 @@ const envelopeSchema = z.object({
 
 const recordRowSchema = z.object({
   id: z.string().uuid(),
-  tenant_id: z.string().uuid(),
+  tenant_id: z.guid(),
   channel: z.enum(EVE_NOTIFICATION_CHANNELS),
   destination_class: z.string(),
   recipient_profile_id: z.string().uuid().nullable(),
@@ -137,7 +137,7 @@ const workerNotificationContextSchema = z.union([
     notification_id: z.string().uuid(),
   }),
   z.object({
-    tenant_id: z.string().uuid(),
+    tenant_id: z.guid(),
     notification_id: z.string().uuid(),
     channel: z.enum(EVE_NOTIFICATION_CHANNELS),
     channel_config: channelRowSchema.nullable(),
