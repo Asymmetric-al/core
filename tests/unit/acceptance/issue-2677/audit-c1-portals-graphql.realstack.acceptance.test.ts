@@ -689,6 +689,9 @@ describe.skipIf(!ADMIN_URL)(
         "frequency",
       ];
       for (const field of sevenIgnored) {
+        expect(donorPolicy[field]?.missionary ?? "", field).toMatch(
+          /^[v-][e-][x-]$/,
+        );
         expect(donorPolicy[field]?.missionary?.[1], field).not.toBe("e");
       }
 

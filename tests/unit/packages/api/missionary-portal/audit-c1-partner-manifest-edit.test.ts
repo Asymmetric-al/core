@@ -71,6 +71,7 @@ describe("Audit C1 F1 (D-16): a missionary edits only the partner fields the fie
       expect(donors[field]?.missionary?.[1], field).toBe("e");
     }
     for (const field of NOT_MISSIONARY_EDITABLE) {
+      expect(donors[field]?.missionary ?? "", field).toMatch(/^[v-][e-][x-]$/);
       expect(donors[field]?.missionary?.[1], field).not.toBe("e");
     }
   });
