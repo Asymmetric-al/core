@@ -750,7 +750,9 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         },
       );
       getAdminClientMock.mockImplementation(() => {
-        throw new Error("getAdminClient must not be called by getDashboardStats");
+        throw new Error(
+          "getAdminClient must not be called by getDashboardStats",
+        );
       });
 
       const stats = await getDashboardStats(client as never, TENANT);

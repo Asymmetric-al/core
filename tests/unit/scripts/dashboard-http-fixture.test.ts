@@ -29,8 +29,7 @@ vi.mock("next/cache", () => ({ cacheLife: vi.fn(), cacheTag: vi.fn() }));
 const AS_OF = "2026-11-12T12:00:00.000Z";
 const GIFT_SELECT =
   "id,amount,refund_amount,currency,status,gift_date,created_at";
-const CORRECTION_SELECT =
-  "id,donation_id,status,effective_values,created_at";
+const CORRECTION_SELECT = "id,donation_id,status,effective_values,created_at";
 const CORRECTED_GIFT_ID = "10000000-0000-4000-8000-000000000037";
 const running: Array<Awaited<ReturnType<typeof startDashboardHttpFixture>>> =
   [];

@@ -405,9 +405,7 @@ const server = http.createServer((req, res) => {
       if (sessionState.state !== "active") return send(res, 200, []);
       const name = tenantNames[headerTenant];
       if (!name) return send(res, 200, []);
-      return send(res, 200, [
-        { id: headerTenant, name, slug: slugOf(name) },
-      ]);
+      return send(res, 200, [{ id: headerTenant, name, slug: slugOf(name) }]);
     }
     if (url.pathname === "/rest/v1/rpc/current_user_organizations" && person) {
       // As the function does: a name only for a tenant the caller holds a row in.

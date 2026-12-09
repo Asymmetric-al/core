@@ -153,7 +153,9 @@ it.skipIf(!ADMIN_URL)(
       expect(await writeViaCommand("aFin", "TA", "TB", "standard")).toBe(
         "42501",
       );
-      expect(await writeViaCommand("aAdm", "TA", "TA", "restricted")).toBeNull();
+      expect(
+        await writeViaCommand("aAdm", "TA", "TA", "restricted"),
+      ).toBeNull();
       expect(await writeViaCommand("aFin", "TA", "TA", "restricted")).toBe(
         "42501",
       );

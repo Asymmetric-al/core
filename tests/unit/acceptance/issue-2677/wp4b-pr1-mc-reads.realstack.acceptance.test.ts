@@ -1077,8 +1077,9 @@ describe.skipIf(!ADMIN_URL)(
             assignmentHeader: adminUserA.assignmentId,
           },
           async (db) => ({
-            shell: (await db.query("select * from public.current_tenant_shell()"))
-              .rows,
+            shell: (
+              await db.query("select * from public.current_tenant_shell()")
+            ).rows,
             dir: (
               await db.query(
                 "select * from public.admin_missionary_directory_rows()",

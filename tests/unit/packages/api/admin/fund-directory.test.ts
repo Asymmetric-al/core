@@ -13,7 +13,9 @@ vi.mock("@asym/database/supabase/admin", () => ({
 vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
   withOperation: (handler: unknown) => handler,
   withPlatformOperation: () => {
-    throw new Error("fund-directory must use withOperation, not withPlatformOperation");
+    throw new Error(
+      "fund-directory must use withOperation, not withPlatformOperation",
+    );
   },
 }));
 

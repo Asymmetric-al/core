@@ -313,9 +313,9 @@ describe("api/reads/dashboard-stats", () => {
         gift(200, { refund: null }),
       ]),
     ]);
-    expect((await getDashboardStats(activeClient, "tenant-1")).revenueThisMonthCents).toBe(
-      1050,
-    );
+    expect(
+      (await getDashboardStats(activeClient, "tenant-1")).revenueThisMonthCents,
+    ).toBe(1050);
   });
 
   it("applies the canonical corrected amount before subtracting refunds in both the month and trend", async () => {
@@ -792,9 +792,9 @@ describe("api/reads/dashboard-stats", () => {
       [giftPage(Array.from({ length: 1000 }, () => gift(100))), emptyPage],
       {},
     );
-    expect((await getDashboardStats(activeClient, "tenant-1")).revenueThisMonthCents).toBe(
-      100000,
-    );
+    expect(
+      (await getDashboardStats(activeClient, "tenant-1")).revenueThisMonthCents,
+    ).toBe(100000);
     expect(emptyPage.range).toHaveBeenCalledWith(1000, 1999);
   });
 
@@ -852,8 +852,10 @@ describe("api/reads/dashboard-stats", () => {
           gift(1200, { at: THIS_MONTH }),
         ]),
       ]);
-      const { givingTrend, revenueThisMonthCents } =
-        await getDashboardStats(activeClient, "tenant-1");
+      const { givingTrend, revenueThisMonthCents } = await getDashboardStats(
+        activeClient,
+        "tenant-1",
+      );
       const byMonth = Object.fromEntries(
         givingTrend.months.map((month) => [month.month, month]),
       );
@@ -886,8 +888,10 @@ describe("api/reads/dashboard-stats", () => {
           gift(800, { at: "2025-11-01T00:00:00+00:00" }),
         ]),
       ]);
-      const { givingTrend, revenueThisMonthCents } =
-        await getDashboardStats(activeClient, "tenant-1");
+      const { givingTrend, revenueThisMonthCents } = await getDashboardStats(
+        activeClient,
+        "tenant-1",
+      );
       const net = Object.fromEntries(
         givingTrend.months.map((month) => [month.month, month.netCents]),
       );
@@ -938,8 +942,10 @@ describe("api/reads/dashboard-stats", () => {
 
     it("keeps a gift stamped after now in the current month, as Net giving this month does", async () => {
       mockClient([giftPage([gift(900, { at: "2026-12-02T00:00:00.000Z" })])]);
-      const { givingTrend, revenueThisMonthCents } =
-        await getDashboardStats(activeClient, "tenant-1");
+      const { givingTrend, revenueThisMonthCents } = await getDashboardStats(
+        activeClient,
+        "tenant-1",
+      );
 
       expect(givingTrend.months.at(-1)?.netCents).toBe(900);
       expect(revenueThisMonthCents).toBe(900);

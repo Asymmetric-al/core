@@ -2080,7 +2080,10 @@ export function evaluateTenantRlsCatalog(
     return {
       fn,
       schema: head.slice(0, dot).replace(/^"|"$/g, "").toLowerCase(),
-      name: head.slice(dot + 1).replace(/^"|"$/g, "").toLowerCase(),
+      name: head
+        .slice(dot + 1)
+        .replace(/^"|"$/g, "")
+        .toLowerCase(),
     };
   };
   const policyFnsBySchemaAndName = new Map();
@@ -2249,7 +2252,8 @@ export function evaluateTenantRlsCatalog(
   ]);
   const blankStrings = (sql) => sql.replace(/'(?:''|[^'])*'/g, "''");
   const parseSearchPathSchemas = (sp) => {
-    if (sp === null || sp === undefined) return { schemas: null, dynamic: true };
+    if (sp === null || sp === undefined)
+      return { schemas: null, dynamic: true };
     const parts = String(sp)
       .split(",")
       .map((item) => item.trim().replace(/^"|"$/g, "").trim())
