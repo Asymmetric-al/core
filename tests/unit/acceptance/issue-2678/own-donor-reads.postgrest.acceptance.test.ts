@@ -430,10 +430,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       });
     });
 
-    it("staff of A get no donor but their own, although row security lets them read every donor of A", async () => {
+    it("staff of A get no donor but their own, although row security lets them read every donor of A (D-18: WP4b Wave 2A enforces an active donor assignment on /api/donor/feed-preferences, refusing staff with 403)", async () => {
       expect(await readAll("staff")).toMatchObject({
         resolver: { status: "none" },
-        feed: "default",
+        feed: 403,
         graphql: [],
       });
       expect(await readAll("staffOwn")).toMatchObject({

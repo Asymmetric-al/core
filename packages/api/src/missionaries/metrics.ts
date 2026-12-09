@@ -11,6 +11,7 @@ import { ApiHttpError, toApiHttpError } from "../shared/http-errors";
 import {
   loadPostedEffectiveLinesForMissionary,
   loadPostedEffectiveLinesForStaff,
+  loadPostedEffectiveLinesForTenant,
   loadPostedGiftAnonymityForStaff,
 } from "../shared/line-based-gifts";
 import { resolveWorkspaceWorker } from "../shared/missionary-authority";
@@ -141,10 +142,31 @@ async function staffWorkerFor(
     .eq("tenant_id", tenantId)
     .eq("id", id)
     .maybeSingle();
-  return {
-    data: byWorker.data as StaffWorkerRow | null,
-    error: byWorker.error,
-  };
+  if (byWorker.error || byWorker.data) {
+    return {
+      data: byWorker.data as StaffWorkerRow | null,
+      error: byWorker.error,
+    };
+  }
+  const byLink = await sessionClient
+    .from("account_links")
+    .select("party_id")
+    .eq("tenant_id", tenantId)
+    .eq("user_id", id)
+    .limit(2);
+  if (byLink.error) return { data: null, error: byLink.error };
+  const links = (byLink.data ?? []) as Array<{ party_id?: string | null }>;
+  const partyId = links.length === 1 ? links[0]?.party_id : null;
+  if (!partyId) return { data: null, error: null };
+  const byParty = await sessionClient
+    .from("missionaries")
+    .select("id, tenant_id")
+    .eq("tenant_id", tenantId)
+    .eq("party_id", partyId)
+    .limit(2);
+  if (byParty.error) return { data: null, error: byParty.error };
+  const rows = (byParty.data ?? []) as StaffWorkerRow[];
+  return { data: rows.length === 1 ? (rows[0] ?? null) : null, error: null };
 }
 
 const GIFT_HISTORY_PAGE_SIZE = 1000;
@@ -197,7 +219,11 @@ export async function readMissionaryGiftHistory(
   reader: Pick<RequestSessionClient, "from" | "rpc">,
   missionaryId: string,
   windowStartIso: string,
-  options?: { tenantId?: string; useStaffReader?: boolean },
+  options?: {
+    tenantId?: string;
+    useStaffReader?: boolean;
+    useMissionaryReader?: boolean;
+  },
 ) {
   const gifts = [];
   for (let from = 0; ;) {
@@ -223,9 +249,27 @@ export async function readMissionaryGiftHistory(
     from += page.length;
   }
 
+  let tenantId = options?.tenantId;
+  if (
+    !options?.useStaffReader &&
+    !options?.useMissionaryReader &&
+    !tenantId &&
+    typeof (reader as { rpc?: unknown }).rpc === "function"
+  ) {
+    const workerRow = await reader
+      .from("missionaries")
+      .select("tenant_id")
+      .eq("id", missionaryId)
+      .maybeSingle();
+    if (workerRow.error) return { data: null, error: workerRow.error };
+    const row = workerRow.data as { tenant_id?: string | null } | null;
+    if (row?.tenant_id) tenantId = row.tenant_id;
+  }
+
   if (
     options?.useStaffReader ||
-    typeof (reader as { rpc?: unknown }).rpc === "function"
+    options?.useMissionaryReader ||
+    (tenantId && typeof (reader as { rpc?: unknown }).rpc === "function")
   ) {
     try {
       const dateFrom = windowStartIso.slice(0, 10);
@@ -234,7 +278,13 @@ export async function readMissionaryGiftHistory(
             missionaryId,
             dateFrom,
           })
-        : await loadPostedEffectiveLinesForMissionary(reader, { dateFrom });
+        : options?.useMissionaryReader
+          ? await loadPostedEffectiveLinesForMissionary(reader, { dateFrom })
+          : await loadPostedEffectiveLinesForTenant(reader, {
+              tenantId: tenantId!,
+              missionaryId,
+              dateFrom,
+            });
       const [postedAnonymity, postedAtByGift] =
         options?.useStaffReader && postedLines.length > 0
           ? await Promise.all([
@@ -340,7 +390,7 @@ async function giftHistoryAnswer(
     sessionClient,
     workerId,
     windowStart.toISOString(),
-    { tenantId, useStaffReader },
+    { tenantId, useStaffReader, useMissionaryReader: !useStaffReader },
   );
 
   if (error) {

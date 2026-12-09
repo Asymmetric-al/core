@@ -122,7 +122,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         });
         expect(created.ok, `Auth fixture ${who}: ${created.status}`).toBe(true);
         user[who] = (await created.json()).id;
-        if (who.startsWith("staff")) {
+        if (who.startsWith("staff") || who === "P") {
           const login = await api("auth/v1/token?grant_type=password", {
             body: credentials,
           });

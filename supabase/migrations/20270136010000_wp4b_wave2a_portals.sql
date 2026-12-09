@@ -2119,7 +2119,7 @@ BEGIN
                    'current_funding', m.current_funding,
                    'created_at', m.created_at,
                    'updated_at', m.updated_at,
-                   'worker_public_name', public.donor_worker_label(m),
+                   'worker_public_name', public.worker_public_name(m),
                    'profile', CASE
                      WHEN ml.user_id IS NOT NULL THEN pg_catalog.jsonb_build_object('id', ml.user_id)
                      ELSE NULL
