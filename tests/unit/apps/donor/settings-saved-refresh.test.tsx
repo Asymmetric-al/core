@@ -205,13 +205,11 @@ describe("donor settings committed save when portal refresh fails", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
     await waitFor(() => expect(transport.patchBodies).toHaveLength(2));
-    expect(transport.patchBodies[1]).toEqual({
+    expect(transport.patchBodies[0]).toEqual({
       firstName: "Janet",
       lastName: "Smith",
-      displayName: "Janet Smith",
-      phone: "555-0199",
-      avatarUrl: null,
     });
+    expect(transport.patchBodies[1]).toEqual({ phone: "555-0199" });
   });
 
   it("keeps Email & privacy switches updated without TabError and confirms the committed save on refresh failure", async () => {

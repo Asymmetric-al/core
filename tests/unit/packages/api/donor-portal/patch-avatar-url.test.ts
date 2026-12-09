@@ -147,13 +147,18 @@ beforeEach(() => {
 });
 
 describe("PATCH /api/donor/portal avatarUrl (#2406)", () => {
-  it("attaches a canonical custody avatar through set_donor_avatar without direct table avatar writes", async () => {
+  it("attaches a canonical custody avatar inside the one update_donor_portal_profile call without direct table avatar writes", async () => {
     const r = await patch({ avatarUrl: CUSTODY });
     expect(r.status).toBe(200);
-    expect(m.sessionRpc).toHaveBeenCalledWith("set_donor_avatar", {
+    expect(m.sessionRpc).toHaveBeenCalledWith("update_donor_portal_profile", {
       p_tenant_id: T,
-      p_asset_id: ASSET,
+      p_profile_patch: {},
+      p_donor_patch: { avatar_asset_id: ASSET },
     });
+    expect(m.sessionRpc).not.toHaveBeenCalledWith(
+      "set_donor_avatar",
+      expect.anything(),
+    );
     expect(checkProfileImageUrl).not.toHaveBeenCalled();
     expect(avatarWrites()).toEqual([]);
   });
@@ -192,17 +197,22 @@ describe("PATCH /api/donor/portal avatarUrl (#2406)", () => {
     },
   );
 
-  it("rejects legacy public URL even when NEXT_PUBLIC_SUPABASE_URL is unset; null still clears via set_donor_avatar", async () => {
+  it("rejects legacy public URL even when NEXT_PUBLIC_SUPABASE_URL is unset; null still clears inside update_donor_portal_profile", async () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", undefined);
     const r = await patch({ firstName: "Changed", avatarUrl: OWN });
     expect(r.status).toBe(400);
     expect(m.writes).toEqual([]);
     expect(m.sessionRpc).not.toHaveBeenCalled();
     expect((await patch({ avatarUrl: null })).status).toBe(200);
-    expect(m.sessionRpc).toHaveBeenCalledWith("set_donor_avatar", {
+    expect(m.sessionRpc).toHaveBeenCalledWith("update_donor_portal_profile", {
       p_tenant_id: T,
-      p_asset_id: null,
+      p_profile_patch: {},
+      p_donor_patch: { avatar_asset_id: null },
     });
+    expect(m.sessionRpc).not.toHaveBeenCalledWith(
+      "set_donor_avatar",
+      expect.anything(),
+    );
     expect(avatarWrites()).toEqual([]);
   });
 
@@ -226,7 +236,7 @@ describe("PATCH /api/donor/portal avatarUrl (#2406)", () => {
     );
   });
 
-  it("commits profiles and donors before set_donor_avatar so a 500 write failure never mutates the avatar", async () => {
+  it("commits profiles, donors and the avatar in one call so a 500 write failure never mutates the avatar", async () => {
     m.writeErrors = { donors: { message: "db failure" } };
     const r = await patch({
       firstName: "Changed",
