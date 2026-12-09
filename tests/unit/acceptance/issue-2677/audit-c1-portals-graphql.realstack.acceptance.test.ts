@@ -1019,6 +1019,92 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("G4: update_donor_portal_profile fills a name part the patch leaves out from the locked row and builds full_name from the parts", async () => {
+      await db.query("SAVEPOINT sp_audit_c1_g4");
+      try {
+        const cases: Array<{
+          label: string;
+          before: [string | null, string | null, string | null];
+          patch: Record<string, unknown>;
+          after: [string | null, string | null, string | null];
+        }> = [
+          {
+            label: "a personal full name only, last name changed",
+            before: [null, null, "Mary Ann Lee"],
+            patch: { last_name: "Smith" },
+            after: ["Mary", "Smith", "Mary Smith"],
+          },
+          {
+            label: "a first name committed before the save",
+            before: ["Grace", null, "Mary Ann Lee"],
+            patch: { last_name: "Smith" },
+            after: ["Grace", "Smith", "Grace Smith"],
+          },
+          {
+            label: "a personal full name only, first name changed",
+            before: [null, null, "Mary Ann Lee"],
+            patch: { first_name: "Ada" },
+            after: ["Ada", "Ann Lee", "Ada Ann Lee"],
+          },
+          {
+            label: "structured parts, first name changed",
+            before: ["Mary Ann", "Lee", "Mary Ann Lee"],
+            patch: { first_name: "Grace" },
+            after: ["Grace", "Lee", "Grace Lee"],
+          },
+          {
+            label: "structured parts, first name cleared",
+            before: ["Mary", "Lee", "Mary Lee"],
+            patch: { first_name: null },
+            after: [null, "Lee", "Lee"],
+          },
+          {
+            label: "a supplied full name beside a name part",
+            before: ["Mary", "Lee", "Mary Lee"],
+            patch: { last_name: "Smith", full_name: "The Lee Household" },
+            after: ["Mary", "Smith", "Mary Smith"],
+          },
+          {
+            label: "a label-only save",
+            before: [null, null, "Mary Ann Lee"],
+            patch: { display_name: "The Lee Household" },
+            after: [null, null, "Mary Ann Lee"],
+          },
+        ];
+        for (const { label, before, patch, after } of cases) {
+          await db.query(
+            "UPDATE public.profiles SET first_name = $2, last_name = $3, full_name = $4 WHERE user_id = $1",
+            [ids.userDonorA, ...before],
+          );
+          const saved = await asCaller(
+            donorACtx,
+            "SELECT public.update_donor_portal_profile($1::uuid, $2::jsonb, $3::jsonb) AS res",
+            [ids.tenantA, JSON.stringify(patch), JSON.stringify({})],
+          );
+          expect(saved.ok, !saved.ok ? saved.message : label).toBe(true);
+          const row = await db.query<{
+            first_name: string | null;
+            last_name: string | null;
+            full_name: string | null;
+          }>(
+            "SELECT first_name, last_name, full_name FROM public.profiles WHERE user_id = $1",
+            [ids.userDonorA],
+          );
+          expect(
+            [
+              row.rows[0]?.first_name ?? null,
+              row.rows[0]?.last_name ?? null,
+              row.rows[0]?.full_name ?? null,
+            ],
+            label,
+          ).toEqual(after);
+        }
+      } finally {
+        await db.query("ROLLBACK TO SAVEPOINT sp_audit_c1_g4");
+        await db.query("RELEASE SAVEPOINT sp_audit_c1_g4");
+      }
+    });
+
     it("F6: every command that locks a donor and its profile takes the donor first", async () => {
       const defs = await db.query<{ name: string; def: string }>(
         `SELECT p.proname AS name, pg_catalog.pg_get_functiondef(p.oid) AS def

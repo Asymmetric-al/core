@@ -14,7 +14,7 @@ import {
   readCurrentDonorAvatarUrl,
   resolveDonorPortalContext,
 } from "./service";
-import { donorPortalPatchSchema, personalNameParts } from "./settings-patch";
+import { donorPortalPatchSchema } from "./settings-patch";
 import { readOrganizationGivingHost } from "../cms/public/site";
 import { commandClient } from "../posts/command-client";
 import {
@@ -31,22 +31,6 @@ const DONOR_PORTAL_REFRESH_ERROR =
   "Your changes were saved. Reload to see your latest giving history.";
 
 const AVATAR_CHOICE_ERROR = "Choose a profile photo from your uploads.";
-
-function fullNameFromPatch(
-  input: { firstName?: string; lastName?: string },
-  current: { first_name?: string | null; last_name?: string | null },
-) {
-  if (input.firstName === undefined && input.lastName === undefined) {
-    return undefined;
-  }
-  const parts = [
-    input.firstName ?? current.first_name,
-    input.lastName ?? current.last_name,
-  ]
-    .filter((part): part is string => Boolean(part?.trim()))
-    .map((part) => part.trim());
-  return parts.length > 0 ? parts.join(" ") : null;
-}
 
 const getDonorPortal = withOperation(
   async ({ sessionClient, auth, request }) => {
@@ -183,20 +167,11 @@ export const PATCH = withOperation(
     const profileUpdate: Record<string, unknown> = {};
     const donorUpdate: Record<string, unknown> = {};
 
-    const storedName = personalNameParts({
-      firstName: profile.first_name,
-      lastName: profile.last_name,
-      fullName: profile.full_name,
-    });
     if (patch.firstName !== undefined) {
       profileUpdate.first_name = patch.firstName || null;
-    } else if (storedName.fromFullName && patch.lastName !== undefined) {
-      profileUpdate.first_name = storedName.firstName || null;
     }
     if (patch.lastName !== undefined) {
       profileUpdate.last_name = patch.lastName || null;
-    } else if (storedName.fromFullName && patch.firstName !== undefined) {
-      profileUpdate.last_name = storedName.lastName || null;
     }
     if (patch.displayName !== undefined) {
       profileUpdate.display_name = patch.displayName || null;
@@ -230,14 +205,6 @@ export const PATCH = withOperation(
     }
     if (avatarAssetToSet !== undefined) {
       donorUpdate.avatar_asset_id = avatarAssetToSet;
-    }
-
-    const fullName = fullNameFromPatch(patch, {
-      first_name: storedName.firstName,
-      last_name: storedName.lastName,
-    });
-    if (fullName !== undefined) {
-      profileUpdate.full_name = fullName;
     }
 
     if (

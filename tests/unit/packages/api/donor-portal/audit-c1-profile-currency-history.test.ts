@@ -402,7 +402,7 @@ describe("Audit C1 F8.2: a profile with a personal full name but no structured n
     });
   });
 
-  it("keeps the first name when the donor changes only the last name of a prefilled full name", async () => {
+  it("sends only the changed last name of a prefilled full name and leaves the first name to the database", async () => {
     const stored = { ...seams.profile };
     Object.assign(seams.profile, {
       first_name: null,
@@ -425,11 +425,7 @@ describe("Audit C1 F8.2: a profile with a personal full name but no structured n
         "update_donor_portal_profile",
         {
           p_tenant_id: TENANT,
-          p_profile_patch: {
-            first_name: "Mary",
-            last_name: "Smith",
-            full_name: "Mary Smith",
-          },
+          p_profile_patch: { last_name: "Smith" },
           p_donor_patch: {},
         },
       );
@@ -502,7 +498,7 @@ describe("Audit C1 G3: a display label is never written to the personal full nam
     },
   );
 
-  it("a patch with a label and a personal name part builds full_name from the personal name only", async () => {
+  it("a patch with a label and a personal name part sends the part and the label, never full_name", async () => {
     expect(
       await save({ displayName: "The Lee Household", firstName: "Ada" }),
     ).toEqual([
@@ -513,13 +509,83 @@ describe("Audit C1 G3: a display label is never written to the personal full nam
           p_profile_patch: {
             first_name: "Ada",
             display_name: "The Lee Household",
-            full_name: "Ada Lee",
           },
           p_donor_patch: { name: "The Lee Household" },
         },
       ],
     ]);
   });
+});
+
+describe("Audit C1 G4: the route sends only the name parts the donor changed", () => {
+  beforeEach(() => {
+    seams.ctx = {
+      userId: "user-1",
+      tenantId: TENANT,
+      profileId: "profile-1",
+      role: "donor",
+    };
+    seams.sessionRpc.mockReset();
+    seams.sessionRpc.mockResolvedValue({
+      data: { tenant_id: TENANT, donor_id: "donor-1", profile_id: "profile-1" },
+      error: null,
+    });
+    vi.mocked(getDonorPortalSnapshot).mockResolvedValue({} as never);
+  });
+
+  it.each([
+    ["a personal full name only", null, null, "Mary Ann Lee"],
+    ["structured name parts", "Mary Ann", "Lee", "Mary Ann Lee"],
+    ["no name at all", null, null, null],
+  ])(
+    "for a donor with %s, each name change sends that part alone",
+    async (_label, firstName, lastName, fullName) => {
+      const stored = { ...seams.profile };
+      Object.assign(seams.profile, {
+        first_name: firstName,
+        last_name: lastName,
+        full_name: fullName,
+      });
+      try {
+        const sent: unknown[] = [];
+        for (const body of [
+          { firstName: "Grace" },
+          { lastName: "Smith" },
+          { firstName: "" },
+          { firstName: "Grace", lastName: "Smith" },
+        ]) {
+          seams.sessionRpc.mockClear();
+          const res = await PATCH(
+            new NextRequest("https://app.test/api/donor/portal", {
+              method: "PATCH",
+              headers: {
+                "content-type": "application/json",
+                authorization: "Bearer test-token",
+              },
+              body: JSON.stringify(body),
+            }),
+          );
+          expect(res.status).toBe(200);
+          sent.push(
+            ...seams.sessionRpc.mock.calls
+              .filter(([fn]) => fn === "update_donor_portal_profile")
+              .map(
+                ([, args]) =>
+                  (args as { p_profile_patch: unknown }).p_profile_patch,
+              ),
+          );
+        }
+        expect(sent).toEqual([
+          { first_name: "Grace" },
+          { last_name: "Smith" },
+          { first_name: null },
+          { first_name: "Grace", last_name: "Smith" },
+        ]);
+      } finally {
+        Object.assign(seams.profile, stored);
+      }
+    },
+  );
 });
 
 describe("Audit 3 M10 + L3: currency minor-unit exponent, per-currency YTD totals, and accurate receiptCount", () => {

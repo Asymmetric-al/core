@@ -9,7 +9,8 @@
 --     field-policy manifest denies on the missionary surface (audit 2 H-2),
 --     and has_active_pledge from live pledges to the worker (audit 3 M6).
 --   * public.update_donor_portal_profile: saves profile, donor and photo in
---     one command and fails instead of saving part (audit 3 H3 + M5).
+--     one command and fails instead of saving part (audit 3 H3 + M5), and
+--     builds full_name from the name parts under the profile lock (audit C1 G4).
 --   * public.missionary_own_legacy_adjustments(uuid[]): applied corrections
 --     on the worker's own legacy gifts, staff memo stripped (audit 3 H5).
 --   * public.donor_own_giving_years(): every year the donor gave in
@@ -22,6 +23,7 @@
 --   to_regprocedure('public.donor_own_giving_years()') IS NOT NULL AS own_giving_years,
 --   pg_catalog.pg_get_functiondef('tenant_guard.update_missionary_partner(uuid,uuid,jsonb)'::regprocedure) !~ 'donor\.(type|status|frequency|title|notes|address|tags)\M' AS partner_manifest_fields_only,
 --   pg_catalog.pg_get_functiondef('public.update_donor_portal_profile(uuid,jsonb,jsonb)'::regprocedure) LIKE '%invalid_avatar_asset%' AS atomic_profile_save,
+--   pg_catalog.pg_get_functiondef('public.update_donor_portal_profile(uuid,jsonb,jsonb)'::regprocedure) LIKE '%regexp_split_to_array%' AS profile_name_from_parts,
 --   (SELECT p.proowner::regrole::text FROM pg_catalog.pg_proc AS p
 --     WHERE p.oid = 'tenant_guard.update_missionary_partner(uuid,uuid,jsonb)'::regprocedure) = 'tenant_guard' AS partner_command_owner;
 -- Check ends
@@ -790,7 +792,11 @@ GRANT EXECUTE ON FUNCTION public.missionary_own_partners(UUID[], INTEGER, INTEGE
 --    donor and photo change commit together or not at all; a profile change
 --    for a caller without a profile row, or a write that touches no row,
 --    fails with P0002 instead of saving the rest. It locks the donor row
---    before the profile row, as set_donor_avatar does.
+--    before the profile row, as set_donor_avatar does. A save that changes
+--    a name part takes the part it leaves out from the locked profile row
+--    (from its full name, first word then the rest, when both parts are
+--    blank) and builds full_name from the two parts, never from a label
+--    (audit C1 G3 + G4).
 -- =============================================================================
 
 CREATE OR REPLACE FUNCTION public.update_donor_portal_profile(
@@ -812,6 +818,10 @@ DECLARE
   v_donor_ids UUID[];
   v_donor_id UUID;
   v_profile_id UUID;
+  v_first_name TEXT;
+  v_last_name TEXT;
+  v_full_name TEXT;
+  v_name_words TEXT[];
   v_profile_patch JSONB := COALESCE(p_profile_patch, '{}'::JSONB);
   v_donor_patch JSONB := COALESCE(p_donor_patch, '{}'::JSONB);
   v_donor_fields JSONB;
@@ -892,8 +902,8 @@ BEGIN
       AND d.id = v_donor_id
       FOR UPDATE;
 
-  SELECT p.id
-    INTO v_profile_id
+  SELECT p.id, p.first_name, p.last_name, p.full_name
+    INTO v_profile_id, v_first_name, v_last_name, v_full_name
     FROM public.profiles AS p
    WHERE p.user_id = v_user_id OR p.id = v_user_id
    ORDER BY (p.user_id IS NOT DISTINCT FROM v_user_id) DESC
@@ -930,6 +940,37 @@ BEGIN
     IF v_profile_id IS NULL THEN
       RAISE EXCEPTION 'Profile not found for this account'
         USING ERRCODE = 'P0002', HINT = 'profile_not_found';
+    END IF;
+
+    IF v_profile_patch ? 'first_name' OR v_profile_patch ? 'last_name' THEN
+      IF COALESCE(v_first_name, '') !~ '\S'
+         AND COALESCE(v_last_name, '') !~ '\S'
+         AND COALESCE(v_full_name, '') ~ '\S' THEN
+        v_name_words := pg_catalog.regexp_split_to_array(
+          pg_catalog.regexp_replace(v_full_name, '^\s+|\s+$', '', 'g'),
+          '\s+'
+        );
+        v_first_name := v_name_words[1];
+        v_last_name := NULLIF(pg_catalog.array_to_string(v_name_words[2:], ' '), '');
+      END IF;
+      IF v_profile_patch ? 'first_name' THEN
+        v_first_name := v_profile_patch ->> 'first_name';
+      END IF;
+      IF v_profile_patch ? 'last_name' THEN
+        v_last_name := v_profile_patch ->> 'last_name';
+      END IF;
+      v_profile_patch := v_profile_patch || pg_catalog.jsonb_build_object(
+        'first_name', v_first_name,
+        'last_name', v_last_name,
+        'full_name', NULLIF(
+          pg_catalog.concat_ws(
+            ' ',
+            NULLIF(pg_catalog.regexp_replace(v_first_name, '^\s+|\s+$', '', 'g'), ''),
+            NULLIF(pg_catalog.regexp_replace(v_last_name, '^\s+|\s+$', '', 'g'), '')
+          ),
+          ''
+        )
+      );
     END IF;
 
     UPDATE public.profiles AS p

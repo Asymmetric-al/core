@@ -42,19 +42,18 @@ export function splitDisplayName(displayName: string | null | undefined): {
   return { firstName, lastName: rest.join(" ") };
 }
 
-export function personalNameParts(input: {
+function personalNameParts(input: {
   firstName?: string | null;
   lastName?: string | null;
   fullName?: string | null;
-}): { firstName: string; lastName: string; fromFullName: boolean } {
+}): { firstName: string; lastName: string } {
   const partsMissing = !input.firstName?.trim() && !input.lastName?.trim();
   if (partsMissing && input.fullName?.trim()) {
-    return { ...splitDisplayName(input.fullName), fromFullName: true };
+    return splitDisplayName(input.fullName);
   }
   return {
     firstName: input.firstName ?? "",
     lastName: input.lastName ?? "",
-    fromFullName: false,
   };
 }
 
