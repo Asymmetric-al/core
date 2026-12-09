@@ -23,7 +23,8 @@
 --       'donor_own_avatar_state', 'donor_own_donations',
 --       'donor_own_feed_context', 'update_donor_portal_profile',
 --       'feed_post_authors', 'react_to_ministry_update',
---       'update_own_profile', 'user_membership_tenants'
+--       'update_own_profile', 'staff_resolve_metrics_worker',
+--       'staff_donor_recipient_anonymity', 'user_membership_tenants'
 --     ))) AS new_public_count,
 --   (SELECT count(*) FROM public.field_policies
 --     WHERE tenant_id IS NULL AND record_type = 'missionaries' AND field_key = 'social_links'
@@ -53,6 +54,8 @@
 --    AND surface IN ('mission_control', 'donor', 'public', 'export');
 --
 -- DROP FUNCTION IF EXISTS public.user_membership_tenants(uuid);
+-- DROP FUNCTION IF EXISTS public.staff_donor_recipient_anonymity(uuid[]);
+-- DROP FUNCTION IF EXISTS public.staff_resolve_metrics_worker(uuid);
 -- DROP FUNCTION IF EXISTS public.update_own_profile(uuid, jsonb, jsonb);
 -- DROP FUNCTION IF EXISTS public.react_to_ministry_update(uuid, uuid, text);
 -- DROP FUNCTION IF EXISTS public.feed_post_authors(uuid[]);
@@ -85,6 +88,7 @@
 -- DROP FUNCTION IF EXISTS tenant_guard.decide_follower_request(uuid, text, uuid, text, text);
 -- RESET ROLE;
 -- DROP FUNCTION IF EXISTS private.caller_can_read_post(uuid, uuid, authz.membership_role, uuid, public.posts);
+-- DROP FUNCTION IF EXISTS private.require_caller_staff_scope();
 -- DROP FUNCTION IF EXISTS private.require_caller_donor_scope();
 -- DROP FUNCTION IF EXISTS private.require_caller_missionary_worker();
 -- DROP FUNCTION IF EXISTS private.donor_is_anonymous_to_recipient_by_id(uuid, uuid);
@@ -396,6 +400,52 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION private.require_caller_donor_scope()
+  FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION private.require_caller_staff_scope(
+  OUT out_tenant_id UUID,
+  OUT out_user_id UUID,
+  OUT out_assignment_id UUID
+)
+RETURNS RECORD
+LANGUAGE plpgsql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_role authz.membership_role;
+BEGIN
+  out_user_id := auth.uid();
+  IF out_user_id IS NULL THEN
+    RAISE EXCEPTION 'staff metrics access requires authentication'
+      USING ERRCODE = '42501';
+  END IF;
+
+  SELECT r.membership_id, r.tenant_id, r.role
+    INTO out_assignment_id, out_tenant_id, v_role
+    FROM authz.request_assignment() AS r;
+
+  IF out_assignment_id IS NULL
+     OR out_tenant_id IS NULL
+     OR v_role IS DISTINCT FROM 'staff'::authz.membership_role THEN
+    RAISE EXCEPTION 'active staff assignment required'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+      FROM public.tenants AS t
+     WHERE t.id = out_tenant_id
+       AND t.status = 'active'
+  ) THEN
+    RAISE EXCEPTION 'tenant is not active'
+      USING ERRCODE = '42501';
+  END IF;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION private.require_caller_staff_scope()
   FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION private.caller_can_read_post(
@@ -2845,6 +2895,117 @@ $$;
 REVOKE ALL ON FUNCTION public.update_own_profile(UUID, JSONB, JSONB)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.update_own_profile(UUID, JSONB, JSONB)
+  TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.staff_resolve_metrics_worker(
+  p_identifier UUID
+)
+RETURNS TABLE(id UUID, tenant_id UUID)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_scope RECORD;
+  v_party_ids UUID[];
+  v_worker_ids UUID[];
+BEGIN
+  SELECT s.out_tenant_id AS tenant_id,
+         s.out_user_id AS user_id,
+         s.out_assignment_id AS assignment_id
+    INTO v_scope
+    FROM private.require_caller_staff_scope() AS s;
+
+  IF p_identifier IS NULL THEN
+    RETURN;
+  END IF;
+
+  RETURN QUERY
+  SELECT m.id, m.tenant_id
+    FROM public.missionaries AS m
+   WHERE m.tenant_id = v_scope.tenant_id
+     AND m.id = p_identifier;
+
+  IF FOUND THEN
+    RETURN;
+  END IF;
+
+  SELECT COALESCE(pg_catalog.array_agg(DISTINCT al.party_id), '{}'::UUID[])
+    INTO v_party_ids
+    FROM public.account_links AS al
+   WHERE al.tenant_id = v_scope.tenant_id
+     AND al.user_id = p_identifier;
+
+  IF pg_catalog.cardinality(v_party_ids) <> 1 THEN
+    RETURN;
+  END IF;
+
+  SELECT COALESCE(pg_catalog.array_agg(m.id ORDER BY m.id), '{}'::UUID[])
+    INTO v_worker_ids
+    FROM public.missionaries AS m
+   WHERE m.tenant_id = v_scope.tenant_id
+     AND m.party_id = v_party_ids[1];
+
+  IF pg_catalog.cardinality(v_worker_ids) <> 1 THEN
+    RETURN;
+  END IF;
+
+  RETURN QUERY
+  SELECT m.id, m.tenant_id
+    FROM public.missionaries AS m
+   WHERE m.tenant_id = v_scope.tenant_id
+     AND m.id = v_worker_ids[1];
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.staff_resolve_metrics_worker(UUID)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.staff_resolve_metrics_worker(UUID)
+  TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.staff_donor_recipient_anonymity(
+  p_donor_ids UUID[]
+)
+RETURNS TABLE(id UUID, is_anonymous_to_recipient BOOLEAN)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_scope RECORD;
+BEGIN
+  SELECT s.out_tenant_id AS tenant_id,
+         s.out_user_id AS user_id,
+         s.out_assignment_id AS assignment_id
+    INTO v_scope
+    FROM private.require_caller_staff_scope() AS s;
+
+  IF p_donor_ids IS NULL OR pg_catalog.cardinality(p_donor_ids) = 0 THEN
+    RETURN;
+  END IF;
+
+  RETURN QUERY
+  SELECT d.id,
+         (
+           public.donor_is_restricted_party(d) IS NOT FALSE
+           OR NOT COALESCE(
+             pg_catalog.jsonb_typeof(d.giving_preferences) = 'object'
+             AND pg_catalog.jsonb_typeof(d.giving_preferences -> 'defaultAnonymousToRecipient') = 'boolean'
+             AND (d.giving_preferences ->> 'defaultAnonymousToRecipient') = 'false',
+             FALSE
+           )
+         ) AS is_anonymous_to_recipient
+    FROM public.donors AS d
+   WHERE d.tenant_id = v_scope.tenant_id
+     AND d.id = ANY (p_donor_ids);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.staff_donor_recipient_anonymity(UUID[])
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.staff_donor_recipient_anonymity(UUID[])
   TO authenticated;
 
 -- =============================================================================

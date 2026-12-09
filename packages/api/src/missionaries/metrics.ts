@@ -148,25 +148,32 @@ async function staffWorkerFor(
       error: byWorker.error,
     };
   }
-  const byLink = await sessionClient
-    .from("account_links")
-    .select("party_id")
-    .eq("tenant_id", tenantId)
-    .eq("user_id", id)
-    .limit(2);
-  if (byLink.error) return { data: null, error: byLink.error };
-  const links = (byLink.data ?? []) as Array<{ party_id?: string | null }>;
-  const partyId = links.length === 1 ? links[0]?.party_id : null;
-  if (!partyId) return { data: null, error: null };
-  const byParty = await sessionClient
-    .from("missionaries")
-    .select("id, tenant_id")
-    .eq("tenant_id", tenantId)
-    .eq("party_id", partyId)
-    .limit(2);
-  if (byParty.error) return { data: null, error: byParty.error };
-  const rows = (byParty.data ?? []) as StaffWorkerRow[];
-  return { data: rows.length === 1 ? (rows[0] ?? null) : null, error: null };
+  const byRpc = await (
+    sessionClient as unknown as {
+      rpc(
+        fn: "staff_resolve_metrics_worker",
+        args: { p_identifier: string },
+      ): {
+        maybeSingle(): PromiseLike<{
+          data: unknown;
+          error: PermissionErrorLike | null;
+        }>;
+      };
+    }
+  )
+    .rpc("staff_resolve_metrics_worker", { p_identifier: id })
+    .maybeSingle();
+  const raw = Array.isArray(byRpc.data) ? byRpc.data[0] : byRpc.data;
+  const resolved =
+    raw &&
+    typeof raw === "object" &&
+    typeof (raw as { id?: unknown }).id === "string"
+      ? (raw as StaffWorkerRow)
+      : null;
+  return {
+    data: resolved,
+    error: byRpc.error,
+  };
 }
 
 const GIFT_HISTORY_PAGE_SIZE = 1000;
@@ -406,15 +413,50 @@ async function giftHistoryAnswer(
   ];
   let donors: GiftDonorRow[] = [];
   if (donorIds.length > 0) {
-    const donorRead = useStaffReader
-      ? await sessionClient
-          .from("donors")
-          .select("id, giving_preferences, donor_is_restricted_party")
-          .in("id", donorIds)
-      : await sessionClient
-          .rpc("missionary_own_partners", { p_donor_ids: donorIds })
-          .select("id, giving_preferences, donor_is_restricted_party");
-    donors = (donorRead.data ?? []) as unknown as GiftDonorRow[];
+    if (useStaffReader) {
+      const donorRead = await (
+        sessionClient as unknown as {
+          rpc(
+            fn: "staff_donor_recipient_anonymity",
+            args: { p_donor_ids: string[] },
+          ): PromiseLike<{
+            data: unknown;
+            error: PermissionErrorLike | null;
+          }>;
+        }
+      ).rpc("staff_donor_recipient_anonymity", { p_donor_ids: donorIds });
+      if (donorRead.error && isPermissionError(donorRead.error)) {
+        throw new ApiHttpError(403, "Forbidden");
+      }
+      const rows = Array.isArray(donorRead.data)
+        ? (donorRead.data as Array<{
+            id?: unknown;
+            is_anonymous_to_recipient?: unknown;
+          }>)
+        : [];
+      donors = rows.flatMap((row) =>
+        typeof row.id === "string"
+          ? [
+              {
+                id: row.id,
+                giving_preferences: {
+                  defaultAnonymousToRecipient:
+                    row.is_anonymous_to_recipient !== false,
+                },
+                donor_is_restricted_party: false,
+              },
+            ]
+          : [],
+      );
+    } else {
+      const donorRead = await sessionClient
+        .rpc("missionary_own_partners", { p_donor_ids: donorIds })
+        .select("id, giving_preferences, donor_is_restricted_party");
+      if (donorRead.error && isPermissionError(donorRead.error)) {
+        throw new ApiHttpError(403, "Forbidden");
+      }
+      donors = (donorRead.data ?? []) as unknown as GiftDonorRow[];
+    }
   }
 
   return NextResponse.json(

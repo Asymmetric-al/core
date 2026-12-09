@@ -198,6 +198,9 @@ const as = (who: Person, role: "missionary" | "staff" | "donor") => {
       tenantId: TA,
       membershipRole: role,
       assignmentId: assignment[who],
+      revision: "1",
+      staffRole: role === "staff" ? "development" : null,
+      isTenantAdmin: false,
     },
   };
 };

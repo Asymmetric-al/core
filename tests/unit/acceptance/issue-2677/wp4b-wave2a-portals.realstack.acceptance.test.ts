@@ -2001,5 +2001,191 @@ describe.skipIf(!ADMIN_URL)(
         await admin.query("COMMIT");
       }
     });
+
+    it("staff_resolve_metrics_worker and staff_donor_recipient_anonymity enforce live staff scope, resolve via account_links without profile_id, and fold restricted/opt-in anonymity", async () => {
+      const staffUserA = randomUUID();
+      const staffMemA = randomUUID();
+      const staffUserS = randomUUID();
+      const staffMemS = randomUUID();
+      const restrictedParty = randomUUID();
+      const restrictedDonor = randomUUID();
+
+      await admin.query("BEGIN");
+      try {
+        await admin.query(
+          "INSERT INTO auth.users (id, email) SELECT u, u::text || '@w2a.test' FROM unnest($1::uuid[]) AS u",
+          [[staffUserA, staffUserS]],
+        );
+        await admin.query(
+          `INSERT INTO public.profiles (id, user_id, email, first_name, last_name, full_name, display_name)
+           SELECT u, u, u::text || '@w2a.test', 'Staff', 'User', 'Staff User', 'Staff User'
+             FROM unnest($1::uuid[]) AS u
+           ON CONFLICT (id) DO UPDATE SET user_id = EXCLUDED.user_id`,
+          [[staffUserA, staffUserS]],
+        );
+        await admin.query(
+          `INSERT INTO authz.memberships (id, user_id, tenant_id, role, staff_role)
+           VALUES ($1, $2, $3, 'staff', 'development'),
+                  ($4, $5, $6, 'staff', 'development')`,
+          [
+            staffMemA,
+            staffUserA,
+            ids.tenantA,
+            staffMemS,
+            staffUserS,
+            ids.tenantS,
+          ],
+        );
+        await admin.query(
+          `INSERT INTO public.parties (id, tenant_id, display_name, security_level, security_level_source, public_alias)
+           VALUES ($1, $2, 'Restricted Donor Party', 'restricted', 'manual', 'AliasR')`,
+          [restrictedParty, ids.tenantA],
+        );
+        await admin.query(
+          `INSERT INTO public.donors (id, tenant_id, party_id, ministry_assignment_id, giving_preferences, name, email)
+           VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, '{"defaultAnonymousToRecipient": false}', 'Restricted Donor', $5::text)`,
+          [
+            restrictedDonor,
+            ids.tenantA,
+            restrictedParty,
+            ids.workerA,
+            `${restrictedDonor}@w2a.test`,
+          ],
+        );
+        await admin.query("COMMIT");
+      } catch (err) {
+        await admin.query("ROLLBACK");
+        throw err;
+      }
+
+      try {
+        const staffA = {
+          userId: staffUserA,
+          tenantId: ids.tenantA,
+          assignmentId: staffMemA,
+        };
+        const staffS = {
+          userId: staffUserS,
+          tenantId: ids.tenantS,
+          assignmentId: staffMemS,
+        };
+
+        const byWorkerId = await asCaller<{ id: string; tenant_id: string }>(
+          admin,
+          staffA,
+          "SELECT * FROM public.staff_resolve_metrics_worker($1)",
+          [ids.workerA],
+        );
+        expect(byWorkerId).toEqual({
+          ok: true,
+          rows: [{ id: ids.workerA, tenant_id: ids.tenantA }],
+        });
+
+        const byUserId = await asCaller<{ id: string; tenant_id: string }>(
+          admin,
+          staffA,
+          "SELECT * FROM public.staff_resolve_metrics_worker($1)",
+          [ids.userMissA],
+        );
+        expect(byUserId).toEqual({
+          ok: true,
+          rows: [{ id: ids.workerA, tenant_id: ids.tenantA }],
+        });
+
+        const crossTenantWorker = await asCaller(
+          admin,
+          staffA,
+          "SELECT * FROM public.staff_resolve_metrics_worker($1)",
+          [ids.workerB],
+        );
+        expect(crossTenantWorker).toEqual({ ok: true, rows: [] });
+
+        const anonRes = await asCaller<{
+          id: string;
+          is_anonymous_to_recipient: boolean;
+        }>(
+          admin,
+          staffA,
+          "SELECT * FROM public.staff_donor_recipient_anonymity($1::uuid[]) ORDER BY id",
+          [[ids.donorA, ids.donorAnonA, restrictedDonor, ids.donorB]],
+        );
+        expect(anonRes.ok).toBe(true);
+        if (anonRes.ok) {
+          expect(
+            Object.fromEntries(
+              anonRes.rows.map((r) => [r.id, r.is_anonymous_to_recipient]),
+            ),
+          ).toEqual({
+            [ids.donorA]: false,
+            [ids.donorAnonA]: true,
+            [restrictedDonor]: true,
+          });
+        }
+
+        const suspendedResolve = await asCaller(
+          admin,
+          staffS,
+          "SELECT * FROM public.staff_resolve_metrics_worker($1)",
+          [ids.workerS],
+        );
+        expect(suspendedResolve).toMatchObject({ ok: false, code: "42501" });
+
+        const suspendedAnon = await asCaller(
+          admin,
+          staffS,
+          "SELECT * FROM public.staff_donor_recipient_anonymity($1::uuid[])",
+          [[ids.donorS]],
+        );
+        expect(suspendedAnon).toMatchObject({ ok: false, code: "42501" });
+
+        const missionaryRefused = await asCaller(
+          admin,
+          {
+            userId: ids.userMissA,
+            tenantId: ids.tenantA,
+            assignmentId: ids.memMissA,
+          },
+          "SELECT * FROM public.staff_resolve_metrics_worker($1)",
+          [ids.workerA],
+        );
+        expect(missionaryRefused).toMatchObject({ ok: false, code: "42501" });
+
+        const donorRefused = await asCaller(
+          admin,
+          {
+            userId: ids.userDonorA,
+            tenantId: ids.tenantA,
+            assignmentId: ids.memDonorA,
+          },
+          "SELECT * FROM public.staff_donor_recipient_anonymity($1::uuid[])",
+          [[ids.donorA]],
+        );
+        expect(donorRefused).toMatchObject({ ok: false, code: "42501" });
+      } finally {
+        await admin.query("BEGIN");
+        await admin.query("DELETE FROM public.donors WHERE id = $1", [
+          restrictedDonor,
+        ]);
+        await admin.query(
+          "DELETE FROM private.party_restricted WHERE party_id = $1",
+          [restrictedParty],
+        );
+        await admin.query("DELETE FROM public.parties WHERE id = $1", [
+          restrictedParty,
+        ]);
+        await admin.query(
+          "DELETE FROM authz.memberships WHERE id = ANY($1::uuid[])",
+          [[staffMemA, staffMemS]],
+        );
+        await admin.query(
+          "DELETE FROM public.profiles WHERE id = ANY($1::uuid[])",
+          [[staffUserA, staffUserS]],
+        );
+        await admin.query("DELETE FROM auth.users WHERE id = ANY($1::uuid[])", [
+          [staffUserA, staffUserS],
+        ]);
+        await admin.query("COMMIT");
+      }
+    });
   },
 );
