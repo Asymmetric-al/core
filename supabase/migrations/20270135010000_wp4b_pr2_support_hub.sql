@@ -2546,14 +2546,14 @@ BEGIN
        AND rev.inbound_email_id <> p_inbound_email_id
        AND EXISTS (
          SELECT 1
-           FROM pg_catalog.unnest(
-                  COALESCE(m.to_recipients, '{}'::TEXT[])
-                  || COALESCE(m.cc_recipients, '{}'::TEXT[])
-                  || COALESCE(m.bcc_recipients, '{}'::TEXT[])
-                ) AS r(raw_addr)
-          CROSS JOIN LATERAL (
-            SELECT pg_catalog.lower(private.mail_bare_address(r.raw_addr)) AS clean_addr
-          ) AS norm
+           FROM (
+             SELECT pg_catalog.lower(private.mail_bare_address(r.raw_addr)) AS clean_addr
+               FROM pg_catalog.unnest(
+                      COALESCE(m.to_recipients, '{}'::TEXT[])
+                      || COALESCE(m.cc_recipients, '{}'::TEXT[])
+                      || COALESCE(m.bcc_recipients, '{}'::TEXT[])
+                    ) AS r(raw_addr)
+           ) AS norm
           WHERE norm.clean_addr IS NOT NULL
             AND (
               (p_scope = 'domain_default' AND pg_catalog.split_part(norm.clean_addr, '@', 2) = v_match_value)
