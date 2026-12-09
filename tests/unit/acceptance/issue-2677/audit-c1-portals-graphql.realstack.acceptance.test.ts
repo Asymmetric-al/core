@@ -926,6 +926,34 @@ describe.skipIf(!ADMIN_URL)(
       expect(noProfileDonor.rows[0]?.phone).toBe("555-0300");
     });
 
+    it("F6: every command that locks a donor and its profile takes the donor first", async () => {
+      const defs = await db.query<{ name: string; def: string }>(
+        `SELECT p.proname AS name, pg_catalog.pg_get_functiondef(p.oid) AS def
+           FROM pg_catalog.pg_proc AS p
+          WHERE p.oid IN (
+            'public.update_donor_portal_profile(uuid,jsonb,jsonb)'::regprocedure,
+            'public.set_donor_avatar(uuid,uuid)'::regprocedure,
+            'public.attach_backfilled_donor_avatar(uuid,uuid,uuid,uuid,text)'::regprocedure
+          )`,
+      );
+      expect(defs.rows.map((row) => row.name).sort()).toEqual([
+        "attach_backfilled_donor_avatar",
+        "set_donor_avatar",
+        "update_donor_portal_profile",
+      ]);
+      const firstRowLock = (def: string, table: string) =>
+        def.search(
+          new RegExp(`(FROM|JOIN) public\\.${table} AS \\w+[^;]*?FOR UPDATE`),
+        );
+      for (const { name, def } of defs.rows) {
+        const donorLock = firstRowLock(def, "donors");
+        const profileLock = firstRowLock(def, "profiles");
+        expect(donorLock, name).toBeGreaterThan(-1);
+        expect(profileLock, name).toBeGreaterThan(-1);
+        expect(donorLock, name).toBeLessThan(profileLock);
+      }
+    });
+
     it("M6: missionary_own_partners derives has_active_pledge from live worker-scoped donor_pledges instead of stale donors.has_active_pledge", async () => {
       const allPartners = await asCaller<{
         id: string;

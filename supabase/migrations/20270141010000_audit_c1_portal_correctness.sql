@@ -788,7 +788,8 @@ GRANT EXECUTE ON FUNCTION public.missionary_own_partners(UUID[], INTEGER, INTEGE
 -- 4. Donor settings save is one atomic command (audit 3 H3 + M5): profile,
 --    donor and photo change commit together or not at all; a profile change
 --    for a caller without a profile row, or a write that touches no row,
---    fails with P0002 instead of saving the rest.
+--    fails with P0002 instead of saving the rest. It locks the donor row
+--    before the profile row, as set_donor_avatar does.
 -- =============================================================================
 
 CREATE OR REPLACE FUNCTION public.update_donor_portal_profile(
@@ -884,6 +885,12 @@ BEGIN
   END IF;
   v_donor_id := v_donor_ids[1];
 
+  PERFORM 1
+     FROM public.donors AS d
+    WHERE d.tenant_id = p_tenant_id
+      AND d.id = v_donor_id
+      FOR UPDATE;
+
   SELECT p.id
     INTO v_profile_id
     FROM public.profiles AS p
@@ -891,12 +898,6 @@ BEGIN
    ORDER BY (p.user_id IS NOT DISTINCT FROM v_user_id) DESC
    LIMIT 1
      FOR UPDATE;
-
-  PERFORM 1
-     FROM public.donors AS d
-    WHERE d.tenant_id = p_tenant_id
-      AND d.id = v_donor_id
-      FOR UPDATE;
 
   v_donor_fields := v_donor_patch - 'avatar_asset_id';
 
