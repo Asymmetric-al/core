@@ -59,13 +59,13 @@ vi.mock("@asym/lib/monitoring/sentry", () => ({
   captureError: vi.fn(),
 }));
 
-// eslint-disable-next-line no-restricted-imports -- Support Hub page regression at route boundary.
+// eslint-disable-next-line no-restricted-imports -- AL-2671: Support Hub page regression at route boundary.
 import SupportContactsPage from "../../../../../../apps/admin/app/(app)/support/contacts/page";
-// eslint-disable-next-line no-restricted-imports -- Support Hub page regression at route boundary.
+// eslint-disable-next-line no-restricted-imports -- AL-2671: Support Hub page regression at route boundary.
 import SupportTicketDetailPage from "../../../../../../apps/admin/app/(app)/support/tickets/[id]/page";
-// eslint-disable-next-line no-restricted-imports -- Support Hub page regression at route boundary.
+// eslint-disable-next-line no-restricted-imports -- AL-2671: Support Hub page regression at route boundary.
 import SupportTicketsPage from "../../../../../../apps/admin/app/(app)/support/tickets/page";
-// eslint-disable-next-line no-restricted-imports -- Support Hub load-error classifier regression.
+// eslint-disable-next-line no-restricted-imports -- AL-2671: Support Hub load-error classifier regression.
 import {
   isSupportQueryValidationError,
   shouldRethrowSupportLoadError,
