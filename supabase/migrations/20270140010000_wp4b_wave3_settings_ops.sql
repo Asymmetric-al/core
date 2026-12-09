@@ -1093,21 +1093,16 @@ BEGIN
        AND c.id = p_comment_id
     UNION ALL
     SELECT child.id, thread.depth + 1
-      FROM public.post_comments AS child
-      JOIN thread ON child.parent_id = thread.id
-     WHERE child.tenant_id = v_ctx.tenant_id
+      FROM public.post_comments AS child, thread
+     WHERE child.parent_id = thread.id
+       AND child.tenant_id = v_ctx.tenant_id
        AND thread.depth < 64
-  ),
-  deleted AS (
-    DELETE FROM public.post_comments AS c
-     USING thread
-     WHERE c.tenant_id = v_ctx.tenant_id
-       AND c.id = thread.id
-    RETURNING 1
   )
-  SELECT pg_catalog.count(*)::INTEGER
-    INTO v_deleted_count
-    FROM deleted;
+  DELETE FROM public.post_comments AS c
+   USING thread
+   WHERE c.tenant_id = v_ctx.tenant_id
+     AND c.id = thread.id;
+  GET DIAGNOSTICS v_deleted_count = ROW_COUNT;
 
   UPDATE public.posts AS p
      SET comment_count = GREATEST(COALESCE(p.comment_count, 0) - v_deleted_count, 0),
