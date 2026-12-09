@@ -100,7 +100,7 @@ it("ties a missing-name error to its field and moves focus there", () => {
   const firstName = textbox("First name");
   const lastName = textbox("Last name");
   expect(firstName.required).toBe(true);
-  expect(lastName.required).toBe(true);
+  expect(lastName.required).toBe(false);
   expect(firstName.getAttribute("aria-invalid")).toBeNull();
 
   fireEvent.change(firstName, { target: { value: "  " } });
@@ -120,10 +120,11 @@ it("ties a missing-name error to its field and moves focus there", () => {
 
   fireEvent.change(lastName, { target: { value: "" } });
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-  expect(lastName.getAttribute("aria-invalid")).toBe("true");
-  expect(describedText(lastName)).toBe("Last name is required.");
-  expect(document.activeElement).toBe(lastName);
-  expect(fixture.mutateAsync).not.toHaveBeenCalled();
+  expect(lastName.getAttribute("aria-invalid")).toBeNull();
+  expect(fixture.mutateAsync).toHaveBeenCalledWith({
+    firstName: "Ava",
+    lastName: "",
+  });
 });
 
 it("shows a read-only profile as read-only instead of discarding edits", async () => {

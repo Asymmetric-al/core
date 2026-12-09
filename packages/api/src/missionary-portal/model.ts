@@ -49,6 +49,9 @@ export type MissionaryPortalDonationRow = {
   id: string;
   donor_id: string | null;
   amount: number;
+  refund_amount?: number | null;
+  fund_id?: string | null;
+  missionary_id?: string | null;
   currency: string | null;
   status: string | null;
   donation_type: string | null;

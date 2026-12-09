@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 
 import {
-  act,
   cleanup,
   fireEvent,
   render,
@@ -18,7 +17,6 @@ import {
 
 import { DonorsPageDetail } from "../../../../apps/missionary/app/donors/donors-page-detail";
 import { DonorsPageDetailContact } from "../../../../apps/missionary/app/donors/donors-page-detail-contact";
-import { DonorsPageActivityDialogs } from "../../../../apps/missionary/app/donors/donors-page-dialogs";
 import { DonorsPageDetailOverview } from "../../../../apps/missionary/app/donors/donors-page-detail-overview";
 import { DonorsPageRoster } from "../../../../apps/missionary/app/donors/donors-page-roster";
 import {
@@ -30,7 +28,6 @@ import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
 const mocks = vi.hoisted(() => ({
   rows: [] as Donor[],
-  updateTags: vi.fn(),
   invalidate: vi.fn(),
 }));
 
@@ -53,7 +50,6 @@ vi.mock("@asym/database/query-keys", () => ({
   invalidateSupabaseTableQuery: async () => {},
 }));
 vi.mock("../../../../apps/missionary/app/donors/donor-mutation-client", () => ({
-  updateDonorTags: mocks.updateTags,
   insertDonorActivity: vi.fn(),
 }));
 
@@ -93,28 +89,12 @@ function ActionsProbe() {
       <button type="button" onClick={() => view.donors.selectById("donor-2")}>
         Select second partner
       </button>
-      <button
-        type="button"
-        onClick={() => view.tagEditor.toggleTag("monthly-partner")}
-      >
-        Add monthly tag
-      </button>
-      <output data-testid="tag-draft">
-        {view.tagEditor.selectedTags.join(",")}
-      </output>
       <button type="button" onClick={view.editDialog.open}>
         Open profile
-      </button>
-      <button type="button" onClick={view.tagEditor.open}>
-        Open tags
-      </button>
-      <button type="button" onClick={() => void view.tagEditor.save()}>
-        Save tags
       </button>
       <output data-testid="profile-open">
         {String(view.editDialog.isOpen)}
       </output>
-      <output data-testid="tags-open">{String(view.tagEditor.isOpen)}</output>
     </>
   );
 }
@@ -131,7 +111,6 @@ function EditablePage() {
 
 beforeEach(() => {
   mocks.rows = [donor(1)];
-  mocks.updateTags.mockReset().mockResolvedValue({ ok: true });
   vi.stubGlobal(
     "matchMedia",
     vi.fn((query: string) => ({
@@ -153,55 +132,6 @@ afterEach(() => {
 });
 
 describe("Partners roster safety", () => {
-  it("keeps tag edits across same-partner refreshes and resets for a different partner", () => {
-    mocks.rows = [donor(1), { ...donor(2), tags: ["second-partner"] }];
-    const view = render(<EditablePage />);
-    fireEvent.click(
-      screen.getByRole("button", { name: "Select first partner" }),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Open tags" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add monthly tag" }));
-    expect(screen.getByTestId("tag-draft").textContent).toBe(
-      "stored-tag,monthly-partner",
-    );
-
-    mocks.rows = [{ ...donor(1), tags: ["refreshed-tag"] }, mocks.rows[1]];
-    view.rerender(<EditablePage />);
-    fireEvent.click(
-      screen.getByRole("button", { name: "Select first partner" }),
-    );
-    expect(screen.getByTestId("tag-draft").textContent).toBe(
-      "stored-tag,monthly-partner",
-    );
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "Select second partner" }),
-    );
-    expect(screen.getByTestId("tag-draft").textContent).toBe("second-partner");
-  });
-  it("edits named partner tags through labeled shared checkboxes without discarding existing tags", async () => {
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <DonorsPageViewProvider>
-          <ActionsProbe />
-          <DonorsPageActivityDialogs />
-        </DonorsPageViewProvider>
-      </QueryClientProvider>,
-    );
-    fireEvent.click(
-      screen.getByRole("button", { name: "Select first partner" }),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Open tags" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Monthly Partner" }));
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Save Tags" }));
-    });
-    expect(mocks.updateTags).toHaveBeenCalledExactlyOnceWith({
-      donorId: "donor-1",
-      tags: ["stored-tag", "monthly-partner"],
-    });
-  });
-
   it("selects one activity kind through an explicitly named group", () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
@@ -342,55 +272,34 @@ describe("Partners roster safety", () => {
     expect(screen.getByText("Partner 15")).toBeTruthy();
   });
 
-  it("does not open profile or tag editing or save redacted anonymous tags", async () => {
+  it("does not open profile editing for an anonymous partner", () => {
     mocks.rows = [donor(1, true)];
     render(<EditablePage />);
     fireEvent.click(
       screen.getByRole("button", { name: "Select first partner" }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Open profile" }));
-    fireEvent.click(screen.getByRole("button", { name: "Open tags" }));
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Save tags" }));
-    });
     expect(screen.getByTestId("profile-open").textContent).toBe("false");
-    expect(screen.getByTestId("tags-open").textContent).toBe("false");
-    expect(mocks.updateTags).not.toHaveBeenCalled();
   });
 
-  it("keeps named partner edits available with their unredacted tag draft", async () => {
+  it("keeps named partner profile edits available", () => {
     render(<EditablePage />);
     fireEvent.click(
       screen.getByRole("button", { name: "Select first partner" }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Open profile" }));
-    fireEvent.click(screen.getByRole("button", { name: "Open tags" }));
     expect(screen.getByTestId("profile-open").textContent).toBe("true");
-    expect(screen.getByTestId("tags-open").textContent).toBe("true");
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Save tags" }));
-    });
-    expect(mocks.updateTags).toHaveBeenCalledExactlyOnceWith({
-      donorId: "donor-1",
-      tags: ["stored-tag"],
-    });
   });
 
-  it("closes edit surfaces and refuses tag save when a refreshed row becomes anonymous", async () => {
+  it("closes the profile editor when a refreshed row becomes anonymous", () => {
     const view = render(<EditablePage />);
     fireEvent.click(
       screen.getByRole("button", { name: "Select first partner" }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Open profile" }));
-    fireEvent.click(screen.getByRole("button", { name: "Open tags" }));
     mocks.rows = [donor(1, true)];
     view.rerender(<EditablePage />);
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Save tags" }));
-    });
     expect(screen.getByTestId("profile-open").textContent).toBe("false");
-    expect(screen.getByTestId("tags-open").textContent).toBe("false");
-    expect(mocks.updateTags).not.toHaveBeenCalled();
   });
 });
 

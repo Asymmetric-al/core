@@ -15,6 +15,7 @@ import {
   missionaryScope,
   resolveWorkspaceWorker,
 } from "../shared/missionary-authority";
+import { readAllPages } from "../shared/read-all-pages";
 import { withOperation } from "../shared/with-operation";
 
 import type { RequestSessionClient } from "../shared/request-session-client";
@@ -116,6 +117,7 @@ export interface MissionaryDonorSourceRow {
   last_gift_amount?: number | null;
   frequency?: string | null;
   joined_date?: string | null;
+  first_gift_date?: string | null;
   created_at?: string | null;
   birthday?: string | null;
   anniversary?: string | null;
@@ -184,6 +186,7 @@ const PROJECTED_PARTNER_FIELDS = [
   "total_given",
   "last_gift_date",
   "last_gift_amount",
+  "first_gift_date",
   "frequency",
   "has_active_pledge",
 ] as const;
@@ -461,7 +464,7 @@ export function buildMissionaryDonorRows(input: {
           (pledge) => pledge.status.toLowerCase() === "active",
         ),
         joined_date: earliestDate([
-          donor.joined_date ?? donor.created_at,
+          donor.joined_date ?? donor.first_gift_date ?? donor.created_at,
           ...pledges.map((pledge) => pledge.start_date),
           ...(giftDatesByDonor.get(donor.id) ?? []),
         ]),
@@ -534,7 +537,23 @@ export interface MissionaryDonorRowsPage {
 
 const DEFAULT_DONOR_PAGE_SIZE = 50;
 const MAX_DONOR_PAGE_SIZE = 100;
-const RELATED_ROWS_LIMIT = 2000;
+
+async function readRelatedRows<T>(
+  page: (
+    from: number,
+    to: number,
+  ) => PromiseLike<{
+    data: unknown;
+    error: { code?: string; message: string } | null;
+  }>,
+  fallbackMessage: string,
+): Promise<T[]> {
+  return readAllPages<T>(async (from, to) => {
+    const { data, error } = await page(from, to);
+    if (error) throw toApiHttpError(error, error.message || fallbackMessage);
+    return { data: Array.isArray(data) ? (data as T[]) : [], error: null };
+  });
+}
 
 function normalizePaginationInteger(
   value: number | null | undefined,
@@ -623,45 +642,40 @@ export async function getMissionaryDonorRows(input: {
     };
   }
 
-  const [activitiesRes, pledgesRes, postedLines, donorPolicies] =
-    await Promise.all([
-      input.sessionClient
-        .rpc("missionary_own_donor_activities", {
-          p_donor_ids: donorIds,
-        })
-        .select(
-          "id, donor_id, type, date, created_at, title, description, amount, status, gift_type, note",
-        )
-        .order("date", { ascending: false, nullsFirst: false })
-        .order("created_at", { ascending: false })
-        .limit(RELATED_ROWS_LIMIT),
-      input.sessionClient
-        .from("donor_pledges")
-        .select(
-          "id, donor_id, missionary_id, amount, currency, frequency, status, start_date, created_at, end_date, next_payment_date, total_paid, total_expected, payments_completed, payments_remaining, payment_method",
-        )
-        .eq("tenant_id", input.tenantId)
-        .eq("missionary_id", workerId)
-        .in("donor_id", donorIds)
-        .order("created_at", { ascending: false })
-        .limit(RELATED_ROWS_LIMIT),
-      loadPostedEffectiveLinesForMissionary(input.sessionClient),
-      loadPortalFieldPolicy(input.sessionClient, "missionary", "donors"),
-    ]);
-
-  if (activitiesRes.error) {
-    throw toApiHttpError(
-      activitiesRes.error,
-      activitiesRes.error.message || "Unable to load donor activities",
-    );
-  }
-
-  if (pledgesRes.error) {
-    throw toApiHttpError(
-      pledgesRes.error,
-      pledgesRes.error.message || "Unable to load recurring donations",
-    );
-  }
+  const [activities, pledges, postedLines, donorPolicies] = await Promise.all([
+    readRelatedRows<DonorActivitySourceRow>(
+      (from, to) =>
+        input.sessionClient
+          .rpc("missionary_own_donor_activities", {
+            p_donor_ids: donorIds,
+          })
+          .select(
+            "id, donor_id, type, date, created_at, title, description, amount, status, gift_type, note",
+          )
+          .order("date", { ascending: false, nullsFirst: false })
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: true })
+          .range(from, to),
+      "Unable to load donor activities",
+    ),
+    readRelatedRows<DonorPledgeSourceRow>(
+      (from, to) =>
+        input.sessionClient
+          .from("donor_pledges")
+          .select(
+            "id, donor_id, missionary_id, amount, currency, frequency, status, start_date, created_at, end_date, next_payment_date, total_paid, total_expected, payments_completed, payments_remaining, payment_method",
+          )
+          .eq("tenant_id", input.tenantId)
+          .eq("missionary_id", workerId)
+          .in("donor_id", donorIds)
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: true })
+          .range(from, to),
+      "Unable to load recurring donations",
+    ),
+    loadPostedEffectiveLinesForMissionary(input.sessionClient),
+    loadPortalFieldPolicy(input.sessionClient, "missionary", "donors"),
+  ]);
 
   const postedGifts = new Map<
     string,
@@ -728,11 +742,8 @@ export async function getMissionaryDonorRows(input: {
     return {
       id: merged.id,
       ministry_assignment_id: workerId,
-      type: merged.type,
-      status: merged.status,
-      joined_date: merged.joined_date,
-      created_at: merged.created_at,
-      score: merged.score,
+      first_gift_date:
+        (projected.first_gift_date as string | null | undefined) ?? null,
       address: (projected.address as MissionaryDonorSourceRow["address"]) ?? {},
       title: (projected.title as string | null | undefined) ?? null,
       notes: (projected.notes as string | null | undefined) ?? null,
@@ -768,9 +779,8 @@ export async function getMissionaryDonorRows(input: {
   const donors = buildMissionaryDonorRows({
     workerId,
     donors: enrichedDonors,
-    activities: (activitiesRes.data ??
-      []) as unknown as DonorActivitySourceRow[],
-    pledges: (pledgesRes.data ?? []) as unknown as DonorPledgeSourceRow[],
+    activities,
+    pledges,
     postedGiftDatesByDonor,
   });
 

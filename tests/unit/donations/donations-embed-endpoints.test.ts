@@ -221,7 +221,7 @@ function donationsRequest(expected = DONATION_WITH_PARTIES_SELECT) {
   return req!;
 }
 const FIELDS = "id amount donor { id email } missionary { id profile { id } }";
-const mappedMissionary = { id: missionary.id, profile: { id: "profile-m" } };
+const mappedMissionary = { id: missionary.id, profile: null };
 
 beforeEach(() => {
   s.tables.clear();
@@ -236,6 +236,7 @@ describe("#2269 GraphQL donations reads (U)", () => {
     s.auth = as("profile-d", "donor");
     s.tables.set("account_links", [{ party_id: "party-d" }]);
     s.tables.set("donors", [{ id: profiled.id }]);
+    s.tables.set("missionaries", [{ id: missionary.id }]);
     s.tables.set("donations", [
       donation("g1", profiled),
       donation("g2", guest),
@@ -413,7 +414,18 @@ describe("#2269 GraphQL donations reads (U)", () => {
       { id: "donor-1", party_id: "party-d" },
       { id: "donor-guest", party_id: null },
     ]);
-    s.tables.set("missionaries", [{ id: "missionary-1", party_id: "party-m" }]);
+    s.tables.set("missionaries", [
+      {
+        id: "missionary-1",
+        tenant_id: T,
+        party_id: "party-m",
+        worker_is_publishable: true,
+        worker_public_profile: { story: "Reviewed story", photo_url: photoUrl },
+        worker_public_name: "Cedar",
+        created_at: date,
+        updated_at: date,
+      },
+    ]);
     s.tables.set("profiles", [
       profile("profile-d", "donor"),
       profile("profile-m", "missionary"),
@@ -481,7 +493,7 @@ describe("#2269 GraphQL donations reads (U)", () => {
           id: "missionary-1",
           publicName: "Cedar",
           bio: "Reviewed story",
-          profile: { id: "profile-m", avatarUrl: photoUrl },
+          profile: { id: "missionary-1", avatarUrl: photoUrl },
         },
       },
       {
@@ -491,7 +503,7 @@ describe("#2269 GraphQL donations reads (U)", () => {
           id: "missionary-1",
           publicName: "Cedar",
           bio: "Reviewed story",
-          profile: { id: "profile-m", avatarUrl: photoUrl },
+          profile: { id: "missionary-1", avatarUrl: photoUrl },
         },
       },
     ]);
@@ -597,7 +609,7 @@ describe("#2269 GraphQL donations reads (U)", () => {
         },
         missionary: {
           id: "missionary-1",
-          profile: { id: "profile-m", avatarUrl: workerPhoto },
+          profile: { id: "missionary-1", avatarUrl: workerPhoto },
         },
       },
       {
@@ -605,7 +617,7 @@ describe("#2269 GraphQL donations reads (U)", () => {
         donor: null,
         missionary: {
           id: "missionary-1",
-          profile: { id: "profile-m", avatarUrl: workerPhoto },
+          profile: { id: "missionary-1", avatarUrl: workerPhoto },
         },
       },
       {
@@ -613,7 +625,7 @@ describe("#2269 GraphQL donations reads (U)", () => {
         donor: null,
         missionary: {
           id: "missionary-1",
-          profile: { id: "profile-m", avatarUrl: workerPhoto },
+          profile: { id: "missionary-1", avatarUrl: workerPhoto },
         },
       },
     ]);

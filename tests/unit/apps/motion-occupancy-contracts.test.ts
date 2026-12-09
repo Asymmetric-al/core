@@ -86,27 +86,6 @@ describe("sibling strip exits", () => {
   });
 });
 
-describe("stable tag-check slot", () => {
-  const source = readRepo(
-    "apps",
-    "missionary",
-    "app",
-    "donors",
-    "donors-page-dialogs.tsx",
-  );
-  const dialogs = extractFunction(source, "DonorsPageActivityDialogs");
-
-  it("keeps the tag checkbox mounted so selecting a tag does not shift the label", () => {
-    const tags = dialogs.slice(dialogs.indexOf("AVAILABLE_TAGS.map"));
-    expect(tags).toContain("<Checkbox");
-    expect(tags).toContain("<FieldLabel");
-    expect(tags).not.toMatch(
-      /selectedTags\.includes\([^)]+\)\s*&&[\s\S]{0,80}<Check\b/,
-    );
-    expect(tags).not.toMatch(/<Check className="size-3 mr-1"/);
-  });
-});
-
 describe("reserved form-error line", () => {
   const source = readRepo(
     "apps",

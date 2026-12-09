@@ -30,17 +30,7 @@ const DONOR_PORTAL_UPDATE_ERROR = "Unable to update donor profile.";
 const DONOR_PORTAL_REFRESH_ERROR =
   "Your changes were saved. Reload to see your latest giving history.";
 
-function fullNameFromPatch(input: {
-  firstName?: string;
-  lastName?: string;
-  displayName?: string;
-}) {
-  if (input.displayName?.trim()) return input.displayName.trim();
-  const parts = [input.firstName, input.lastName]
-    .filter((part): part is string => Boolean(part?.trim()))
-    .map((part) => part.trim());
-  return parts.length > 0 ? parts.join(" ") : undefined;
-}
+const AVATAR_CHOICE_ERROR = "Choose a profile photo from your uploads.";
 
 const getDonorPortal = withOperation(
   async ({ sessionClient, auth, request }) => {
@@ -127,10 +117,7 @@ export const PATCH = withOperation(
         if (!unchanged) {
           const canonical = custodyImagePath(patch.avatarUrl);
           if (!canonical || patch.avatarUrl.includes("?")) {
-            throw new ApiHttpError(
-              400,
-              "Choose a profile photo from your uploads.",
-            );
+            throw new ApiHttpError(400, AVATAR_CHOICE_ERROR);
           }
           avatarAssetToSet = canonical.slice("/api/media/".length);
         }
@@ -148,10 +135,7 @@ export const PATCH = withOperation(
       );
       if (admitError) {
         if (admitError.code === "42501" || admitError.code === "22023") {
-          throw new ApiHttpError(
-            400,
-            "Choose a profile photo from your uploads.",
-          );
+          throw new ApiHttpError(400, AVATAR_CHOICE_ERROR);
         }
         console.error("[donor-portal] Avatar check failed", admitError);
         return NextResponse.json(
@@ -176,10 +160,7 @@ export const PATCH = withOperation(
         );
       }
       if (ready !== true) {
-        throw new ApiHttpError(
-          400,
-          "Choose a profile photo from your uploads.",
-        );
+        throw new ApiHttpError(400, AVATAR_CHOICE_ERROR);
       }
     }
 
@@ -222,10 +203,8 @@ export const PATCH = withOperation(
     if (patch.givingPreferences !== undefined) {
       donorUpdate.giving_preferences = patch.givingPreferences;
     }
-
-    const fullName = fullNameFromPatch(patch);
-    if (fullName !== undefined) {
-      profileUpdate.full_name = fullName;
+    if (avatarAssetToSet !== undefined) {
+      donorUpdate.avatar_asset_id = avatarAssetToSet;
     }
 
     if (
@@ -242,6 +221,14 @@ export const PATCH = withOperation(
         if (error.code === "42501") {
           throw new ApiHttpError(403, "Forbidden");
         }
+        if (error.code === "22023") {
+          throw new ApiHttpError(
+            400,
+            error.hint === "invalid_avatar_asset"
+              ? AVATAR_CHOICE_ERROR
+              : "Please check your profile details.",
+          );
+        }
         if (error.code === "21000") {
           throw new ApiHttpError(
             409,
@@ -252,26 +239,6 @@ export const PATCH = withOperation(
           throw new ApiHttpError(404, "Donor profile not found");
         }
         console.error("[donor-portal] Profile update failed", error);
-        return NextResponse.json(
-          { error: DONOR_PORTAL_UPDATE_ERROR },
-          { status: 500 },
-        );
-      }
-    }
-
-    if (avatarAssetToSet !== undefined) {
-      const { error: avatarError } = await rpcClient.rpc("set_donor_avatar", {
-        p_tenant_id: ctx.tenantId,
-        p_asset_id: avatarAssetToSet,
-      });
-      if (avatarError) {
-        if (avatarError.code === "42501" || avatarError.code === "22023") {
-          throw new ApiHttpError(
-            400,
-            "Choose a profile photo from your uploads.",
-          );
-        }
-        console.error("[donor-portal] Avatar update failed", avatarError);
         return NextResponse.json(
           { error: DONOR_PORTAL_UPDATE_ERROR },
           { status: 500 },
