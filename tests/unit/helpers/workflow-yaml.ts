@@ -442,6 +442,11 @@ export const MODELLED_KEYS_BY_JOB: Record<
         "if",
         "run",
       ],
+      "name:Verify hosted non-superuser migration replay (--nosuperuser)": [
+        "name",
+        "if",
+        "run",
+      ],
     },
   },
   ...Object.fromEntries(

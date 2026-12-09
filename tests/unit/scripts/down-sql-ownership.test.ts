@@ -47,7 +47,7 @@ describe("down-sql-ownership static gate", () => {
     expect(violations).toEqual([
       expect.objectContaining({
         file: "20270199010000_bad_down.sql",
-        fn: "tenant_guard.foo",
+        fn: "tenant_guard.foo(uuid)",
         kind: "DROP FUNCTION",
       }),
     ]);
@@ -69,7 +69,7 @@ describe("down-sql-ownership static gate", () => {
     expect(violations).toEqual([
       expect.objectContaining({
         file: "rollback_20270199010000_bad.sql",
-        fn: "tenant_guard.foo",
+        fn: "tenant_guard.foo(uuid)",
         kind: "DROP FUNCTION",
       }),
     ]);
@@ -91,10 +91,10 @@ describe("down-sql-ownership static gate", () => {
     });
 
     expect(violations.map((v) => `${v.kind}:${v.fn}`)).toEqual([
-      "REVOKE ON FUNCTION:tenant_guard.alpha",
-      "GRANT ON FUNCTION:tenant_guard.beta",
-      "ALTER FUNCTION:tenant_guard.gamma",
-      "DROP FUNCTION:tenant_guard.delta",
+      "REVOKE ON FUNCTION:tenant_guard.alpha(uuid)",
+      "GRANT ON FUNCTION:tenant_guard.beta(uuid)",
+      "ALTER FUNCTION:tenant_guard.gamma(uuid)",
+      "DROP FUNCTION:tenant_guard.delta(uuid)",
     ]);
   });
 
@@ -185,6 +185,74 @@ describe("down-sql-ownership static gate", () => {
     const result = verifyDownSqlOwnership({ migrationsDir: dir });
     expect(result.ok).toBe(true);
     expect(result.violations).toEqual([]);
+  });
+
+  it("keys ownership by normalized signature so overloaded tenant_guard functions with different owners do not collide", () => {
+    const dir = makeMigrationsDir({
+      "20261024150000_overloads.sql": [
+        "-- Down:",
+        "--   BEGIN;",
+        "--   DROP FUNCTION tenant_guard.overloaded(uuid);",
+        "--   DROP FUNCTION tenant_guard.overloaded(uuid, text);",
+        "--   COMMIT;",
+        "BEGIN;",
+        "CREATE FUNCTION tenant_guard.overloaded(p_id UUID) RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;",
+        "ALTER FUNCTION tenant_guard.overloaded(UUID) OWNER TO postgres;",
+        "CREATE FUNCTION tenant_guard.overloaded(p_id UUID, p_note TEXT DEFAULT '') RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;",
+        "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+        "ALTER FUNCTION tenant_guard.overloaded(UUID, TEXT) OWNER TO tenant_guard;",
+        "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+        "COMMIT;",
+      ].join("\n"),
+    });
+
+    const result = verifyDownSqlOwnership({
+      migrationsDir: dir,
+      error: () => {},
+    });
+    expect(result.ok).toBe(false);
+    expect(result.violations).toEqual([
+      expect.objectContaining({
+        file: "20261024150000_overloads.sql",
+        kind: "DROP FUNCTION",
+        fn: "tenant_guard.overloaded(uuid,text)",
+      }),
+    ]);
+  });
+
+  it("preserves tenant_guard ownership when a later migration runs CREATE OR REPLACE FUNCTION as postgres", () => {
+    const dir = makeMigrationsDir({
+      "20261024150000_create_owned.sql": [
+        "BEGIN;",
+        "CREATE FUNCTION tenant_guard.cmd(p_id UUID) RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;",
+        "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+        "ALTER FUNCTION tenant_guard.cmd(UUID) OWNER TO tenant_guard;",
+        "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+        "COMMIT;",
+      ].join("\n"),
+      "20261025150000_replace_as_postgres.sql": [
+        "-- Down:",
+        "--   BEGIN;",
+        "--   DROP FUNCTION tenant_guard.cmd(uuid);",
+        "--   COMMIT;",
+        "BEGIN;",
+        "CREATE OR REPLACE FUNCTION tenant_guard.cmd(p_id UUID) RETURNS void LANGUAGE sql AS $$ SELECT 2 $$;",
+        "COMMIT;",
+      ].join("\n"),
+    });
+
+    const result = verifyDownSqlOwnership({
+      migrationsDir: dir,
+      error: () => {},
+    });
+    expect(result.ok).toBe(false);
+    expect(result.violations).toEqual([
+      expect.objectContaining({
+        file: "20261025150000_replace_as_postgres.sql",
+        kind: "DROP FUNCTION",
+        fn: "tenant_guard.cmd(uuid)",
+      }),
+    ]);
   });
 
   it("passes across all migrations and rollback files in supabase/migrations", () => {

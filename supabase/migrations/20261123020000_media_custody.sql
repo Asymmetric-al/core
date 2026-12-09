@@ -27,6 +27,7 @@
 -- production databases; production rollback leaves media custody in place and
 -- uses a forward recovery migration so live references and delayed-purge
 -- tombstones are never lost):
+--   BEGIN;
 --   DROP FUNCTION public.publish_media_finalize(UUID, UUID, TEXT, TIMESTAMPTZ);
 --   DROP FUNCTION public.declare_media_finalize(UUID, UUID, TEXT, TEXT, JSONB, TEXT, BIGINT, INTEGER, INTEGER, TIMESTAMPTZ);
 --   DROP FUNCTION public.resolve_staff_media_access(UUID);
@@ -40,6 +41,7 @@
 --   DELETE FROM public.field_policies WHERE record_type = 'media_assets' AND tenant_id IS NULL;
 --   DROP TABLE public.media_assets;
 --   DELETE FROM storage.buckets WHERE id = 'cms-media';
+--   COMMIT;
 
 BEGIN;
 

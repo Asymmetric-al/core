@@ -68,9 +68,15 @@ function stripSqlForBracketCheck(sql: string) {
     }
 
     if (ch === "'") {
+      const escapes =
+        /[eE]/.test(sql[i - 1] ?? "") &&
+        !/[A-Za-z0-9_$]/.test(sql[i - 2] ?? "");
       i += 1;
       while (i < n) {
-        if (sql[i] === "'" && sql[i + 1] === "'") {
+        if (escapes && sql[i] === "\\") {
+          if (sql[i + 1] === "\n") out += "\n";
+          i += 2;
+        } else if (sql[i] === "'" && sql[i + 1] === "'") {
           i += 2;
         } else if (sql[i] === "'") {
           i += 1;
@@ -115,6 +121,15 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
   let hasCreate = false;
   let inTenantGuardRole = false;
   let grantLine = 1;
+  const savepoints: Array<{
+    name: string;
+    hasCreate: boolean;
+    inTenantGuardRole: boolean;
+    grantLine: number;
+  }> = [];
+
+  const normalizeSavepointName = (raw: string) =>
+    raw.replace(/"/g, "").trim().toLowerCase();
 
   let start = 0;
   let line = 1;
@@ -171,7 +186,65 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
       inTenantGuardRole = false;
       continue;
     }
-    if (/^COMMIT$/i.test(stmt.text)) {
+    const savepointMatch = /^SAVEPOINT\s+("?[A-Za-z_][A-Za-z0-9_]*"?)$/i.exec(
+      stmt.text,
+    );
+    if (savepointMatch) {
+      savepoints.push({
+        name: normalizeSavepointName(savepointMatch[1]!),
+        hasCreate,
+        inTenantGuardRole,
+        grantLine,
+      });
+      continue;
+    }
+    const releaseMatch =
+      /^RELEASE(?:\s+SAVEPOINT)?\s+("?[A-Za-z_][A-Za-z0-9_]*"?)$/i.exec(
+        stmt.text,
+      );
+    if (releaseMatch) {
+      const target = normalizeSavepointName(releaseMatch[1]!);
+      for (let idx = savepoints.length - 1; idx >= 0; idx -= 1) {
+        if (savepoints[idx]!.name === target) {
+          savepoints.length = idx;
+          break;
+        }
+      }
+      continue;
+    }
+    const rollbackToMatch =
+      /^ROLLBACK(?:\s+(?:WORK|TRANSACTION))?\s+TO(?:\s+SAVEPOINT)?\s+("?[A-Za-z_][A-Za-z0-9_]*"?)$/i.exec(
+        stmt.text,
+      );
+    if (rollbackToMatch) {
+      const target = normalizeSavepointName(rollbackToMatch[1]!);
+      for (let idx = savepoints.length - 1; idx >= 0; idx -= 1) {
+        const snapshot = savepoints[idx]!;
+        if (snapshot.name === target) {
+          hasCreate = snapshot.hasCreate;
+          inTenantGuardRole = snapshot.inTenantGuardRole;
+          grantLine = snapshot.grantLine;
+          savepoints.length = idx + 1;
+          break;
+        }
+      }
+      continue;
+    }
+    if (/^(?:ROLLBACK|ABORT)(?:\s+(?:WORK|TRANSACTION))?$/i.test(stmt.text)) {
+      hasCreate = false;
+      inTenantGuardRole = false;
+      savepoints.length = 0;
+      continue;
+    }
+    if (/^(?:BEGIN|START\s+TRANSACTION)\b/i.test(stmt.text)) {
+      savepoints.length = 0;
+      continue;
+    }
+    if (
+      /^(?:COMMIT|END)(?:\s+(?:WORK|TRANSACTION))?(?:\s+AND\s+(?:NO\s+)?CHAIN)?$/i.test(
+        stmt.text,
+      )
+    ) {
       if (hasCreate) {
         findings.push(
           `line ${grantLine}: dangling CREATE privilege on schema tenant_guard at COMMIT`,
@@ -179,6 +252,7 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
         hasCreate = false;
       }
       inTenantGuardRole = false;
+      savepoints.length = 0;
       continue;
     }
 
@@ -351,6 +425,45 @@ ALTER FUNCTION tenant_guard.f(UUID) OWNER TO tenant_guard;`),
           "CREATE OR REPLACE FUNCTION tenant_guard.foo() RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;",
           "RESET ROLE;",
           "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+          "COMMIT;",
+        ].join("\n"),
+      ),
+    ).toEqual([]);
+
+    expect(
+      missingTenantGuardCreateBrackets(
+        [
+          "BEGIN;",
+          "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "SAVEPOINT sp_after_grant;",
+          "ALTER FUNCTION tenant_guard.foo() OWNER TO tenant_guard;",
+          "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+          "ROLLBACK TO SAVEPOINT sp_after_grant;",
+          "COMMIT;",
+        ].join("\n"),
+      ),
+    ).toEqual([expect.stringContaining("dangling CREATE")]);
+
+    expect(
+      missingTenantGuardCreateBrackets(
+        [
+          "BEGIN;",
+          "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "SAVEPOINT sp_short;",
+          "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+          "ROLLBACK TO sp_short;",
+          "COMMIT;",
+        ].join("\n"),
+      ),
+    ).toEqual([expect.stringContaining("dangling CREATE")]);
+
+    expect(
+      missingTenantGuardCreateBrackets(
+        [
+          "BEGIN;",
+          "SAVEPOINT sp_before_grant;",
+          "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "ROLLBACK TO SAVEPOINT sp_before_grant;",
           "COMMIT;",
         ].join("\n"),
       ),

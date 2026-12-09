@@ -316,12 +316,32 @@ describe("nextjs-app-architecture skill", () => {
     expect(components).toContain("requestScopeOf");
     expect(components).toContain("ADMIN_ALLOWED_ROLES");
     expect(components).toContain("createClient(scope)");
-    expect(components).toContain("getDashboardStats(");
+    const extractDashboardStatsCalls = (content: string) =>
+      [...content.matchAll(/getDashboardStats\s*\(([^)]*)\)/g)].map((match) =>
+        match[1]!.replace(/\s+/g, " ").trim(),
+      );
+
     expect(components).toContain("sessionClient");
-    expect(components).not.toContain("getDashboardStats(auth.tenantId)");
-    expect(components).not.toContain("getDashboardStats(tenantId)");
-    expect(queriesActions).toContain("getDashboardStats(client, tenantId)");
-    expect(queriesActions).not.toContain("getDashboardStats(tenantId)");
+    const componentDashboardStatsCalls = extractDashboardStatsCalls(components);
+    expect(componentDashboardStatsCalls.length).toBeGreaterThanOrEqual(2);
+    for (const args of componentDashboardStatsCalls) {
+      expect(args).toMatch(
+        /^sessionClient(?:\s+as\s+unknown\s+as\s+DashboardStatsClient)?,\s*(?:auth\.)?tenantId\s*,?$/,
+      );
+    }
+    expect(components).not.toMatch(
+      /getDashboardStats\s*\(\s*(?:auth\.)?tenantId\s*,?\s*\)/,
+    );
+
+    const queriesDashboardStatsCalls =
+      extractDashboardStatsCalls(queriesActions);
+    expect(queriesDashboardStatsCalls.length).toBeGreaterThanOrEqual(1);
+    for (const args of queriesDashboardStatsCalls) {
+      expect(args).toMatch(/^client\s*,\s*tenantId\s*,?$/);
+    }
+    expect(queriesActions).not.toMatch(
+      /getDashboardStats\s*\(\s*(?:auth\.)?tenantId\s*,?\s*\)/,
+    );
     expect(components).toContain("WrongDashboardStatsBadge");
     expect(components).not.toMatch(
       /export async function DashboardStatsBadge\(\{\s*tenantId/,

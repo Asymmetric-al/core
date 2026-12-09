@@ -1,3 +1,13 @@
+export function isSupportQueryValidationError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
+
+  const status =
+    "status" in error ? (error as { status?: unknown }).status : undefined;
+  return status === 400 || status === 422;
+}
+
 export function shouldRethrowSupportLoadError(error: unknown): boolean {
   if (typeof error !== "object" || error === null) {
     return false;
@@ -14,7 +24,13 @@ export function shouldRethrowSupportLoadError(error: unknown): boolean {
 
   const status =
     "status" in error ? (error as { status?: unknown }).status : undefined;
-  if (status === 401 || status === 403) {
+  if (
+    typeof status === "number" &&
+    status >= 400 &&
+    status < 500 &&
+    status !== 408 &&
+    status !== 429
+  ) {
     return true;
   }
 

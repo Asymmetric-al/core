@@ -119,12 +119,14 @@ describe.skipIf(!ADMIN_URL)(
                AND (p.proname LIKE 'support_%' OR p.proname LIKE 'inbound_email_%')) AS tg_fns,
            (SELECT count(*)::int FROM public.field_policies
              WHERE record_type = 'support_hub_report_buckets' AND tenant_id IS NULL) AS fp_rows,
-           pg_catalog.to_regprocedure('public.support_member_names(uuid,uuid[])') IS NULL AS reader_dropped`,
+           pg_catalog.to_regprocedure('public.support_member_names(uuid,uuid[])') IS NULL AS reader_dropped,
+           pg_catalog.has_schema_privilege('tenant_guard', 'tenant_guard', 'CREATE') AS has_create`,
       );
       expect(afterDown.rows[0]).toEqual({
         tg_fns: 0,
         fp_rows: 0,
         reader_dropped: true,
+        has_create: false,
       });
 
       await db.query(upSql);
@@ -165,7 +167,8 @@ describe.skipIf(!ADMIN_URL)(
                 AND polname = 'crm_notes_tenant_insert'
            ) AS insert_policy_restored,
            (SELECT r.rolname FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner
-             WHERE p.oid = 'tenant_guard.create_crm_note(uuid,uuid,text,text,text,text,text,text,uuid)'::regprocedure) AS note_owner`,
+             WHERE p.oid = 'tenant_guard.create_crm_note(uuid,uuid,text,text,text,text,text,text,uuid)'::regprocedure) AS note_owner,
+           pg_catalog.has_schema_privilege('tenant_guard', 'tenant_guard', 'CREATE') AS has_create`,
       );
       expect(afterDown.rows[0]).toEqual({
         shell_dropped: true,
@@ -173,6 +176,7 @@ describe.skipIf(!ADMIN_URL)(
         authors_dropped: true,
         insert_policy_restored: true,
         note_owner: "tenant_guard",
+        has_create: false,
       });
 
       await db.query(upSql);

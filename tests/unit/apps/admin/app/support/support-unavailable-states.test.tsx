@@ -4,10 +4,6 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { resolveAsyncElement } from "../../../../helpers/resolve-async-element";
-
-import type { ReactNode } from "react";
-
 const mocks = vi.hoisted(() => ({
   loadSupportTicketList: vi.fn(),
   loadSupportTicketDetail: vi.fn(),
@@ -42,14 +38,12 @@ vi.mock("@asym/auth/tenant-navigation", () => ({
 }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/context")>()),
+  ...(await importOriginal<Record<string, unknown>>()),
   getAuthContext: mocks.getAuthContext,
 }));
 
 vi.mock("@asym/api/shared/request-session-client", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("../../../../../../packages/api/src/shared/request-session-client")
-  >()),
+  ...(await importOriginal<Record<string, unknown>>()),
   createRequestSessionClient: mocks.createRequestSessionClient,
   requestCarriesSupabaseSession: () => true,
 }));
@@ -65,14 +59,25 @@ vi.mock("@asym/lib/monitoring/sentry", () => ({
   captureError: vi.fn(),
 }));
 
+// eslint-disable-next-line no-restricted-imports -- Support Hub page regression at route boundary.
 import SupportContactsPage from "../../../../../../apps/admin/app/(app)/support/contacts/page";
+// eslint-disable-next-line no-restricted-imports -- Support Hub page regression at route boundary.
 import SupportTicketDetailPage from "../../../../../../apps/admin/app/(app)/support/tickets/[id]/page";
+// eslint-disable-next-line no-restricted-imports -- Support Hub page regression at route boundary.
 import SupportTicketsPage from "../../../../../../apps/admin/app/(app)/support/tickets/page";
+// eslint-disable-next-line no-restricted-imports -- Support Hub load-error classifier regression.
+import {
+  isSupportQueryValidationError,
+  shouldRethrowSupportLoadError,
+} from "../../../../../../apps/admin/features/support-hub/components/workspace/support-load-error";
 import { GET as getSupportSummaryRoute } from "../../../../../../packages/api/src/admin/support/index";
 import { GET as getSupportTicketRoute } from "../../../../../../packages/api/src/admin/support/ticket";
 import { GET as getSupportTicketsRoute } from "../../../../../../packages/api/src/admin/support/tickets";
 import { ApiHttpError } from "../../../../../../packages/api/src/shared/http-errors";
 import { membershipsForRole } from "../../../../../fixtures/auth-memberships";
+import { resolveAsyncElement } from "../../../../helpers/resolve-async-element";
+
+import type { ReactNode } from "react";
 
 function makeQuery(result: unknown) {
   const query: Record<string, ReturnType<typeof vi.fn>> & {
@@ -233,5 +238,77 @@ describe("Support tickets, detail, and contacts outage vs empty states", () => {
     await expect(
       SupportTicketsPage({ searchParams: Promise.resolve({}) }),
     ).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("renders a filter validation state keeping the filter form on HTTP 400 instead of masking it as temporary unavailability", async () => {
+    const oversizedSearch = "a".repeat(130);
+    mocks.loadSupportTicketList.mockRejectedValue(
+      new ApiHttpError(400, "Invalid support ticket query."),
+    );
+
+    render(
+      await SupportTicketsPage({
+        searchParams: Promise.resolve({ search: oversizedSearch }),
+      }),
+    );
+
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toMatch(/invalid ticket filters/i);
+    expect(alert.textContent).not.toMatch(/temporarily unavailable/i);
+    expect(
+      screen.getByRole("search", { name: /filter tickets/i }),
+    ).toBeTruthy();
+    expect(
+      (screen.getByLabelText(/search tickets/i) as HTMLInputElement).value,
+    ).toBe(oversizedSearch);
+    expect(
+      screen.getByRole("link", { name: /reset filters/i }).getAttribute("href"),
+    ).toBe("/support/tickets");
+    expect(screen.queryByRole("button", { name: /try again/i })).toBeNull();
+  });
+
+  it("classifies 4xx validation/client errors separately from retryable 5xx/availability load errors", async () => {
+    expect(
+      isSupportQueryValidationError(new ApiHttpError(400, "Bad query")),
+    ).toBe(true);
+    expect(
+      isSupportQueryValidationError(new ApiHttpError(422, "Invalid")),
+    ).toBe(true);
+    expect(isSupportQueryValidationError(new ApiHttpError(503, "Down"))).toBe(
+      false,
+    );
+
+    expect(
+      shouldRethrowSupportLoadError(new ApiHttpError(400, "Bad query")),
+    ).toBe(true);
+    expect(shouldRethrowSupportLoadError(new ApiHttpError(401, "Unauth"))).toBe(
+      true,
+    );
+    expect(shouldRethrowSupportLoadError(new ApiHttpError(403, "Denied"))).toBe(
+      true,
+    );
+    expect(
+      shouldRethrowSupportLoadError(new ApiHttpError(404, "Missing")),
+    ).toBe(true);
+    expect(
+      shouldRethrowSupportLoadError(new ApiHttpError(422, "Invalid")),
+    ).toBe(true);
+    expect(
+      shouldRethrowSupportLoadError(new ApiHttpError(408, "Timeout")),
+    ).toBe(false);
+    expect(
+      shouldRethrowSupportLoadError(new ApiHttpError(429, "Limited")),
+    ).toBe(false);
+    expect(shouldRethrowSupportLoadError(new ApiHttpError(503, "Down"))).toBe(
+      false,
+    );
+    expect(shouldRethrowSupportLoadError(new Error("ECONNRESET"))).toBe(false);
+
+    mocks.loadSupportTicketDetail.mockRejectedValue(
+      new ApiHttpError(400, "Bad request"),
+    );
+    await expect(
+      SupportTicketDetailPage({ params: Promise.resolve({ id: "bad" }) }),
+    ).rejects.toMatchObject({ status: 400 });
   });
 });

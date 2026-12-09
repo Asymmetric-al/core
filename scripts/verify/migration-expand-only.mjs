@@ -46,10 +46,35 @@ function stripCommentsAndLiteralsFromSql(sql) {
       continue;
     }
 
-    if (ch === "'") {
+    if (ch === '"') {
+      out += ch;
       i += 1;
       while (i < n) {
-        if (sql[i] === "'" && sql[i + 1] === "'") {
+        if (sql[i] === '"' && sql[i + 1] === '"') {
+          out += '""';
+          i += 2;
+        } else if (sql[i] === '"') {
+          out += '"';
+          i += 1;
+          break;
+        } else {
+          out += sql[i];
+          i += 1;
+        }
+      }
+      continue;
+    }
+
+    if (ch === "'") {
+      const escapes =
+        /[eE]/.test(sql[i - 1] ?? "") &&
+        !/[A-Za-z0-9_$]/.test(sql[i - 2] ?? "");
+      i += 1;
+      while (i < n) {
+        if (escapes && sql[i] === "\\") {
+          if (sql[i + 1] === "\n") out += "\n";
+          i += 2;
+        } else if (sql[i] === "'" && sql[i + 1] === "'") {
           i += 2;
         } else if (sql[i] === "'") {
           i += 1;
@@ -118,40 +143,226 @@ function splitStatementsWithLines(text) {
   return statements;
 }
 
+const MULTI_WORD_SQL_TYPES = new Set([
+  "double precision",
+  "character varying",
+  "bit varying",
+  "timestamp with time zone",
+  "timestamp without time zone",
+  "time with time zone",
+  "time without time zone",
+]);
+
+const SQL_TYPE_ALIASES = new Map([
+  ["int", "integer"],
+  ["int4", "integer"],
+  ["int2", "smallint"],
+  ["int8", "bigint"],
+  ["bool", "boolean"],
+  ["float4", "real"],
+  ["float8", "double precision"],
+  ["decimal", "numeric"],
+  ["varchar", "character varying"],
+  ["char", "character"],
+  ["varbit", "bit varying"],
+  ["timestamptz", "timestamp with time zone"],
+  ["timestamp", "timestamp without time zone"],
+  ["timetz", "time with time zone"],
+  ["time", "time without time zone"],
+  ["serial", "integer"],
+  ["serial4", "integer"],
+  ["bigserial", "bigint"],
+  ["serial8", "bigint"],
+  ["smallserial", "smallint"],
+  ["serial2", "smallint"],
+]);
+
 function normalizeFnName(raw) {
   return raw.replace(/"/g, "").replace(/\s+/g, "").toLowerCase();
+}
+
+function extractBalancedParens(text, openIndex) {
+  if (text[openIndex] !== "(") return null;
+  let depth = 0;
+  for (let i = openIndex; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === "(") depth += 1;
+    else if (ch === ")") {
+      depth -= 1;
+      if (depth === 0) {
+        return { inner: text.slice(openIndex + 1, i), endIndex: i + 1 };
+      }
+    }
+  }
+  return null;
+}
+
+function splitTopLevelCommas(text) {
+  const parts = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === "(") depth += 1;
+    else if (ch === ")") depth = Math.max(0, depth - 1);
+    else if (ch === "," && depth === 0) {
+      parts.push(text.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(text.slice(start));
+  return parts;
+}
+
+function stripTopLevelDefault(rawParam) {
+  let depth = 0;
+  for (let i = 0; i < rawParam.length; i += 1) {
+    const ch = rawParam[i];
+    if (ch === "(") depth += 1;
+    else if (ch === ")") depth = Math.max(0, depth - 1);
+    else if (depth === 0) {
+      if (ch === "=") {
+        return rawParam.slice(0, i);
+      }
+      if (
+        (ch === "d" || ch === "D") &&
+        !/[A-Za-z0-9_$]/.test(rawParam[i - 1] ?? "") &&
+        /^DEFAULT\b/i.test(rawParam.slice(i))
+      ) {
+        return rawParam.slice(0, i);
+      }
+    }
+  }
+  return rawParam;
+}
+
+function normalizeSqlType(rawType) {
+  let cleaned = rawType
+    .replace(/\([^)]*\)/g, "")
+    .replace(/\s+ARRAY(?:\s*\[\s*\d*\s*\])?/gi, "[]")
+    .replace(/\s*\[\s*\d*\s*\]/g, "[]")
+    .replace(/"/g, "")
+    .replace(/\s*\.\s*/g, ".")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+
+  let arraySuffix = "";
+  while (cleaned.endsWith("[]")) {
+    arraySuffix += "[]";
+    cleaned = cleaned.slice(0, -2).trim();
+  }
+
+  cleaned = cleaned.replace(/^pg_catalog\./, "");
+  const canonical = SQL_TYPE_ALIASES.get(cleaned) ?? cleaned;
+  return `${canonical}${arraySuffix}`;
+}
+
+function normalizeParameterType(rawParam) {
+  let text = stripTopLevelDefault(rawParam).trim();
+  if (!text) return null;
+
+  const modeMatch = /^(INOUT|IN|OUT|VARIADIC)\b\s*/i.exec(text);
+  if (modeMatch) {
+    if (modeMatch[1].toUpperCase() === "OUT") {
+      return null;
+    }
+    text = text.slice(modeMatch[0].length).trim();
+  }
+
+  let cleaned = text
+    .replace(/\([^)]*\)/g, "")
+    .replace(/\s+ARRAY(?:\s*\[\s*\d*\s*\])?/gi, "[]")
+    .replace(/\s*\[\s*\d*\s*\]/g, "[]")
+    .replace(/"/g, "")
+    .replace(/\s*\.\s*/g, ".")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+
+  if (!cleaned) return null;
+
+  let arraySuffix = "";
+  while (cleaned.endsWith("[]")) {
+    arraySuffix += "[]";
+    cleaned = cleaned.slice(0, -2).trim();
+  }
+
+  const tokens = cleaned.split(" ");
+  let typeText;
+  if (
+    tokens.length === 1 ||
+    MULTI_WORD_SQL_TYPES.has(cleaned) ||
+    cleaned.startsWith("interval ")
+  ) {
+    typeText = cleaned;
+  } else if (
+    tokens.length >= 3 &&
+    (tokens[1] === "in" ||
+      tokens[1] === "out" ||
+      tokens[1] === "inout" ||
+      tokens[1] === "variadic")
+  ) {
+    if (tokens[1] === "out") {
+      return null;
+    }
+    typeText = tokens.slice(2).join(" ");
+  } else {
+    typeText = tokens.slice(1).join(" ");
+  }
+
+  return normalizeSqlType(`${typeText}${arraySuffix}`);
+}
+
+function normalizeArgList(argsText) {
+  if (!argsText.trim()) return "";
+  const types = [];
+  for (const part of splitTopLevelCommas(argsText)) {
+    const normalized = normalizeParameterType(part);
+    if (normalized) {
+      types.push(normalized);
+    }
+  }
+  return types.join(",");
+}
+
+function extractCreateFunctionSignature(trimmed, pattern) {
+  const match = pattern.exec(trimmed);
+  if (!match) return null;
+  const name = normalizeFnName(match[1]);
+  const openParenIndex = match.index + match[0].length - 1;
+  const parens = extractBalancedParens(trimmed, openParenIndex);
+  if (!parens) return null;
+  return `${name}(${normalizeArgList(parens.inner)})`;
 }
 
 function extractFunctionTargets(listText) {
   const targets = [];
   const fnRe =
-    /((?:"?[A-Za-z_][A-Za-z0-9_]*"?\s*\.\s*)?"?[A-Za-z_][A-Za-z0-9_]*"?)\s*(?:\(([^)]*)\))?/g;
-  let depth = 0;
-  let start = 0;
-  const parts = [];
+    /^((?:"?[A-Za-z_][A-Za-z0-9_]*"?\s*\.\s*)?"?[A-Za-z_][A-Za-z0-9_]*"?)\s*(\()?/i;
 
-  for (let i = 0; i < listText.length; i += 1) {
-    const ch = listText[i];
-    if (ch === "(") depth += 1;
-    else if (ch === ")") depth = Math.max(0, depth - 1);
-    else if (ch === "," && depth === 0) {
-      parts.push(listText.slice(start, i));
-      start = i + 1;
-    }
-  }
-  parts.push(listText.slice(start));
-
-  for (const part of parts) {
+  for (const part of splitTopLevelCommas(listText)) {
     const trimmed = part.trim();
     if (!trimmed) continue;
-    fnRe.lastIndex = 0;
     const match = fnRe.exec(trimmed);
     if (!match) continue;
     const name = normalizeFnName(match[1]);
-    const args = (match[2] ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+    if (match[2] === "(") {
+      const openParenIndex = match.index + match[0].length - 1;
+      const parens = extractBalancedParens(trimmed, openParenIndex);
+      if (parens) {
+        targets.push({
+          name,
+          signature: `${name}(${normalizeArgList(parens.inner)})`,
+          hasArgs: true,
+        });
+        continue;
+      }
+    }
     targets.push({
       name,
-      signature: match[2] !== undefined ? `${name}(${args})` : name,
+      signature: name,
+      hasArgs: false,
     });
   }
   return targets;
@@ -208,16 +419,61 @@ export function extractDefinedFunctionNames(sql) {
   const cleaned = stripCommentsAndLiteralsFromSql(sql);
   const statements = splitStatementsWithLines(cleaned);
   const defined = new Set();
+  const createRe =
+    /^CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+((?:"?[A-Za-z_][A-Za-z0-9_]*"?\s*\.\s*)?"?[A-Za-z_][A-Za-z0-9_]*"?)\s*\(/i;
   for (const { text } of statements) {
-    const match =
-      /^CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+((?:"?[A-Za-z_][A-Za-z0-9_]*"?\s*\.\s*)?"?[A-Za-z_][A-Za-z0-9_]*"?)/i.exec(
-        text.trim(),
-      );
-    if (match) {
-      defined.add(normalizeFnName(match[1]));
+    const signature = extractCreateFunctionSignature(text.trim(), createRe);
+    if (signature) {
+      defined.add(signature);
     }
   }
   return defined;
+}
+
+function analyzeAlterTableActions(trimmed) {
+  const headerMatch =
+    /^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(?:"[^"]+"|[A-Za-z_][A-Za-z0-9_]*)(?:\s*\.\s*(?:"[^"]+"|[A-Za-z_][A-Za-z0-9_]*))?(?:\s*\*)?\s+([\s\S]+)$/i.exec(
+      trimmed,
+    );
+  const actionsText = headerMatch ? headerMatch[1] : trimmed;
+  let hasDropColumn = false;
+  let hasRename = false;
+  let hasAlterColumnType = false;
+
+  for (const rawAction of splitTopLevelCommas(actionsText)) {
+    const action = rawAction.trim();
+    if (!action) continue;
+
+    if (
+      /^DROP\s+COLUMN\b/i.test(action) ||
+      (/^DROP\s+(?:IF\s+EXISTS\s+)?(?:"[^"]+"|[A-Za-z_][A-Za-z0-9_]*)/i.test(
+        action,
+      ) &&
+        !/^DROP\s+(?:CONSTRAINT|INDEX|TRIGGER|RULE|POLICY|DEFAULT|NOT\s+NULL|EXPRESSION|IDENTITY)\b/i.test(
+          action,
+        ))
+    ) {
+      hasDropColumn = true;
+    }
+
+    if (
+      /^RENAME\s+(?:COLUMN\b|TO\b|CONSTRAINT\b|(?:(?:"[^"]+"|[A-Za-z_][A-Za-z0-9_]*)\s+TO\b))/i.test(
+        action,
+      )
+    ) {
+      hasRename = true;
+    }
+
+    if (
+      /^ALTER\s+(?:COLUMN\s+)?(?:"[^"]+"|[A-Za-z_][A-Za-z0-9_]*)\s+(?:SET\s+DATA\s+)?TYPE\b/i.test(
+        action,
+      )
+    ) {
+      hasAlterColumnType = true;
+    }
+  }
+
+  return { hasDropColumn, hasRename, hasAlterColumnType };
 }
 
 export function findDestructiveStatements(sql, { existingFunctions } = {}) {
@@ -227,26 +483,53 @@ export function findDestructiveStatements(sql, { existingFunctions } = {}) {
   const freshlyCreatedFunctions = new Set();
   const pendingRevokes = new Map();
 
+  const flushPendingRevokes = () => {
+    for (const revoke of pendingRevokes.values()) {
+      findings.push({
+        kind: "REVOKE_FUNCTION_EXECUTE",
+        line: revoke.line,
+        detail: `REVOKE ON FUNCTION ${revoke.signature} FROM ${revoke.role} without matching GRANT EXECUTE`,
+      });
+    }
+    pendingRevokes.clear();
+  };
+
+  const createFreshRe =
+    /^CREATE\s+FUNCTION\s+((?:"?[A-Za-z_][A-Za-z0-9_]*"?\s*\.\s*)?"?[A-Za-z_][A-Za-z0-9_]*"?)\s*\(/i;
+  const createOrReplaceRe =
+    /^CREATE\s+OR\s+REPLACE\s+FUNCTION\s+((?:"?[A-Za-z_][A-Za-z0-9_]*"?\s*\.\s*)?"?[A-Za-z_][A-Za-z0-9_]*"?)\s*\(/i;
+
   for (const { text, line } of statements) {
     const trimmed = text.trim();
 
-    const createFreshMatch =
-      /^CREATE\s+FUNCTION\s+((?:"?[A-Za-z_][A-Za-z0-9_]*"?\s*\.\s*)?"?[A-Za-z_][A-Za-z0-9_]*"?)/i.exec(
+    if (
+      /^(?:COMMIT|END)(?:\s+(?:WORK|TRANSACTION))?(?:\s+AND\s+(?:NO\s+)?CHAIN)?$/i.test(
         trimmed,
-      );
-    if (createFreshMatch) {
-      freshlyCreatedFunctions.add(normalizeFnName(createFreshMatch[1]));
+      )
+    ) {
+      flushPendingRevokes();
       continue;
     }
 
-    const createOrReplaceMatch =
-      /^CREATE\s+OR\s+REPLACE\s+FUNCTION\s+((?:"?[A-Za-z_][A-Za-z0-9_]*"?\s*\.\s*)?"?[A-Za-z_][A-Za-z0-9_]*"?)/i.exec(
-        trimmed,
-      );
-    if (createOrReplaceMatch) {
-      const fnName = normalizeFnName(createOrReplaceMatch[1]);
-      if (existingFunctions && !existingFunctions.has(fnName)) {
-        freshlyCreatedFunctions.add(fnName);
+    const createFreshSignature = extractCreateFunctionSignature(
+      trimmed,
+      createFreshRe,
+    );
+    if (createFreshSignature) {
+      freshlyCreatedFunctions.add(createFreshSignature);
+      continue;
+    }
+
+    const createOrReplaceSignature = extractCreateFunctionSignature(
+      trimmed,
+      createOrReplaceRe,
+    );
+    if (createOrReplaceSignature) {
+      if (
+        existingFunctions &&
+        !existingFunctions.has(createOrReplaceSignature)
+      ) {
+        freshlyCreatedFunctions.add(createOrReplaceSignature);
       }
       continue;
     }
@@ -270,25 +553,23 @@ export function findDestructiveStatements(sql, { existingFunctions } = {}) {
     }
 
     if (/^ALTER\s+TABLE\b/i.test(trimmed)) {
-      if (/\bDROP\s+COLUMN\b/i.test(trimmed)) {
+      const { hasDropColumn, hasRename, hasAlterColumnType } =
+        analyzeAlterTableActions(trimmed);
+      if (hasDropColumn) {
         findings.push({
           kind: "DROP_COLUMN",
           line,
           detail: trimmed.replace(/\s+/g, " ").slice(0, 140),
         });
       }
-      if (/\bRENAME\s+(?:COLUMN|TO|CONSTRAINT)\b/i.test(trimmed)) {
+      if (hasRename) {
         findings.push({
           kind: "ALTER_TABLE_RENAME",
           line,
           detail: trimmed.replace(/\s+/g, " ").slice(0, 140),
         });
       }
-      if (
-        /\bALTER\s+(?:COLUMN\s+)?(?:"?[A-Za-z_][A-Za-z0-9_]*"?)\s+(?:SET\s+DATA\s+)?TYPE\b/i.test(
-          trimmed,
-        )
-      ) {
+      if (hasAlterColumnType) {
         findings.push({
           kind: "ALTER_COLUMN_TYPE",
           line,
@@ -308,7 +589,9 @@ export function findDestructiveStatements(sql, { existingFunctions } = {}) {
         const targets = extractFunctionTargets(revokeMatch[2]);
         const roles = extractProtectedRoles(revokeMatch[3]);
         for (const target of targets) {
-          if (freshlyCreatedFunctions.has(target.name)) continue;
+          if (target.hasArgs && freshlyCreatedFunctions.has(target.signature)) {
+            continue;
+          }
           for (const role of roles) {
             const key = `${target.signature}|${role}`;
             if (!pendingRevokes.has(key)) {
@@ -336,20 +619,13 @@ export function findDestructiveStatements(sql, { existingFunctions } = {}) {
         for (const target of targets) {
           for (const role of roles) {
             pendingRevokes.delete(`${target.signature}|${role}`);
-            pendingRevokes.delete(`${target.name}|${role}`);
           }
         }
       }
     }
   }
 
-  for (const revoke of pendingRevokes.values()) {
-    findings.push({
-      kind: "REVOKE_FUNCTION_EXECUTE",
-      line: revoke.line,
-      detail: `REVOKE ON FUNCTION ${revoke.signature} FROM ${revoke.role} without matching GRANT EXECUTE`,
-    });
-  }
+  flushPendingRevokes();
 
   return findings.sort((a, b) => a.line - b.line);
 }

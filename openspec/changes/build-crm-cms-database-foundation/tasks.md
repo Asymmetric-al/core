@@ -18,23 +18,25 @@ current-behaviour documents its code changes, and states its rollback.
 
 ## 0. Thin proofs (settle plan section 15.2 risks first)
 
-- [x] 0.1 TP5 (#2675): serve one Mission Control section under a tenant path
+- [ ] 0.1 TP5 (#2675): serve one Mission Control section under a tenant path
       segment by proxy rewrite and measure navigation and prefetching, with the
       sub-role suffix; written measurement, not merged code. Before WP2b's first
       release.
-- [x] 0.2 TP1 (#2677): one caller-token CRM list and detail read, with the policy
+- [ ] 0.2 TP1 (#2677): one caller-token CRM list and detail read, with the policy
       cost measured on 50,000 seeded rows and the membership check written with a
       constant argument. Before WP2b's second release.
 - [ ] 0.3 TP3 (#2680): one release-backed public page with admission in the
       proxy, a withdrawn page answering 404 and its image refused, and the
       200-visitor burst measurement. Before WP7.
-- [x] 0.4 TP2 (#2681): one fully constrained money command ("apply payment
+- [ ] 0.4 TP2 (#2681): one fully constrained money command ("apply payment
       outcome" with its wrapper) called with no tenant set: a valid anchor
       succeeds, an unknown one changes nothing, another tenant's anchor cannot
       select this one. First issue of WP8a.
-- [x] 0.5 TP4 (#2681): one provider operation recovered after a lost response,
+- [ ] 0.5 TP4 (#2681): one provider operation recovered after a lost response,
       parked after the provider's window and creating nothing. First issue of
       WP8a.
+
+TP5 (`be0efc3f2`), TP1, TP2 (`c05e97ee4`), and TP4 (`2124e84e8`) are recorded as `integrated (report only)` in implementation record §5 (delegate reports committed, not independently re-run by the coordinator, so they remain unchecked per lines 6–7); TP3 remains unassigned.
 
 ## 1. WP0 — Stop the dangerous things (#2672)
 
@@ -77,12 +79,14 @@ current-behaviour documents its code changes, and states its rollback.
       return address.
 - [x] 3.5 WP1.5 the read-only census of both hosted projects, with exports kept
       outside the repository, for the owner's sign-off (D-01, D-02).
-- [x] 3.6 WP1.6 the platform proofs on a disposable hosted project (blocked on
-      D-03; local runs first): non-bypass definer functions with the `auth`
-      grant, custom login roles through the pooler, Payload start-up as
-      `cms_runtime`, and the tenant and assignment headers across origins.
+- [x] 3.6 WP1.6 the platform proofs on a disposable hosted project (D-03
+      cleared via hosted preview rebuilds; merged in #2724): non-bypass definer
+      functions with the `auth` grant, custom login roles through the pooler,
+      Payload start-up as `cms_runtime`, and the tenant and assignment headers
+      across origins.
 - [x] 3.7 WP1.7 development rebuilt from source through the release job's one-off
-      first rebuild, on the census sign-off (blocked on D-01).
+      first rebuild, on the census sign-off (D-01 signed off via D-15/D-37;
+      verified on development through Releases 1–10).
 - [ ] 3.8 Acceptance: schema fingerprint equality; `cms_runtime` cannot create a
       table or read `public.donors`; no demo policy, default grant or retired
       table remains; the manifest gate; no deployment outside the job; the

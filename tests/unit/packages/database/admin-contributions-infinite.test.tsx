@@ -4,15 +4,91 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { useAdminContributionsInfiniteGrid } from "../../../../packages/database/hooks/admin-contributions-infinite";
+import {
+  parseAdminContributionsListResponse,
+  useAdminContributionsInfiniteGrid,
+  type ContributionGridRow,
+} from "../../../../packages/database/hooks/admin-contributions-infinite";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../packages/database/providers/query-provider";
 
-const CONTRIBUTIONS = [
-  { id: "gift-1", donorName: "Ada", status: "completed", amount: 40 },
-  { id: "gift-2", donorName: "Ben", status: "pending", amount: 10 },
-  { id: "gift-3", donorName: "Cy", status: "failed", amount: 30 },
-  { id: "gift-4", donorName: "Di", status: "pending", amount: 20 },
+function makeContributionRow(
+  overrides: Partial<ContributionGridRow> & Pick<ContributionGridRow, "id">,
+): ContributionGridRow {
+  const amount = overrides.amount ?? 100;
+  return {
+    donorId: "donor-1",
+    donorName: "Ada",
+    donorEmail: "ada@example.org",
+    donorAvatar: null,
+    donorType: "individual",
+    donorPhone: null,
+    donorLocation: null,
+    organizationName: null,
+    amount,
+    amountGross: overrides.amountGross ?? amount,
+    amountNet: amount,
+    amountFee: 0,
+    amountTaxDeductible: amount,
+    currency: "USD",
+    date: "2026-12-01",
+    contributionDate: "2026-12-01",
+    createdAt: "2026-12-01T12:00:00.000Z",
+    updatedAt: "2026-12-01T12:00:00.000Z",
+    settlementDate: null,
+    depositDate: null,
+    status: "completed",
+    subStatus: null,
+    type: "One-time",
+    paymentMethod: "Credit Card",
+    source: "Online",
+    fundId: "fund-1",
+    fundCode: "GEN",
+    fundName: "General Fund",
+    missionaryId: null,
+    missionaryName: null,
+    campaignId: null,
+    receiptStatus: "sent",
+    receiptSent: true,
+    receiptSentAt: "2026-12-01T12:05:00.000Z",
+    annualStatementEligible: true,
+    entryMethod: "api",
+    reconciliationStatus: "reconciled",
+    transactionId: "tx-1",
+    externalTransactionId: null,
+    processorTransactionId: null,
+    notes: null,
+    notesPreview: null,
+    isAnonymous: false,
+    ...overrides,
+  };
+}
+
+const CONTRIBUTIONS: ContributionGridRow[] = [
+  makeContributionRow({
+    id: "gift-1",
+    donorName: "Ada",
+    status: "completed",
+    amount: 40,
+  }),
+  makeContributionRow({
+    id: "gift-2",
+    donorName: "Ben",
+    status: "pending",
+    amount: 10,
+  }),
+  makeContributionRow({
+    id: "gift-3",
+    donorName: "Cy",
+    status: "failed",
+    amount: 30,
+  }),
+  makeContributionRow({
+    id: "gift-4",
+    donorName: "Di",
+    status: "pending",
+    amount: 20,
+  }),
 ];
 
 function contributionsFetch() {
@@ -175,13 +251,20 @@ describe("useAdminContributionsInfiniteGrid", () => {
   });
 
   it("parses and exposes delayed ACH processing contributions and rejects unknown statuses", async () => {
-    const achRow = {
+    const achRow = makeContributionRow({
       id: "gift-ach-1",
       donorName: "Grace Hopper",
-      status: "processing" as const,
-      paymentMethod: "Bank Transfer" as const,
+      status: "processing",
+      paymentMethod: "Bank Transfer",
       amount: 15000,
-    };
+      createdAt: null,
+      updatedAt: null,
+      settlementDate: null,
+      depositDate: null,
+      receiptStatus: "not_sent",
+      receiptSent: false,
+      receiptSentAt: null,
+    });
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
@@ -267,5 +350,32 @@ describe("useAdminContributionsInfiniteGrid", () => {
     await waitFor(() => {
       expect(invalid.result.current.isError).toBe(true);
     });
+  });
+
+  it("validates the complete ContributionGridRow schema including nullable timestamps and rejects partial rows", () => {
+    const validRow = makeContributionRow({
+      id: "gift-nullable-ts",
+      status: "processing",
+      createdAt: null,
+      updatedAt: null,
+      settlementDate: null,
+      depositDate: null,
+      receiptSentAt: null,
+    });
+
+    const parsed = parseAdminContributionsListResponse({
+      rows: [{ ...validRow, extraServerField: "ignored" }],
+      nextCursor: null,
+      hasMore: false,
+    });
+    expect(parsed.rows).toEqual([validRow]);
+
+    expect(() =>
+      parseAdminContributionsListResponse({
+        rows: [{ id: "gift-partial", status: "completed" }],
+        nextCursor: null,
+        hasMore: false,
+      }),
+    ).toThrow();
   });
 });

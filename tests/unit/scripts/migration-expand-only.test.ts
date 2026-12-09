@@ -1,6 +1,8 @@
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -10,6 +12,7 @@ import {
   verifyMigrationExpandOnly,
 } from "../../../scripts/verify/migration-expand-only.mjs";
 
+const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const tempDirs: string[] = [];
 
 afterEach(() => {
@@ -159,7 +162,7 @@ describe("migration-expand-only guard", () => {
     expect(passResult.violations).toEqual([]);
   });
 
-  it("gracefully handles an unavailable base ref without crashing", () => {
+  it("gracefully handles an unavailable base ref without crashing when --require-base is omitted, and fails when --require-base is set", () => {
     const logs: string[] = [];
     const result = verifyMigrationExpandOnly({
       base: "refs/heads/definitely-does-not-exist-b1-guard",
@@ -168,6 +171,29 @@ describe("migration-expand-only guard", () => {
     expect(result.ok).toBe(true);
     expect(result.skippedBase).toBe(true);
     expect(logs.join("\n")).toContain("definitely-does-not-exist-b1-guard");
+
+    const errors: string[] = [];
+    const strictResult = verifyMigrationExpandOnly({
+      base: "refs/heads/definitely-does-not-exist-b1-guard",
+      requireBase: true,
+      error: (line: string) => errors.push(line),
+    });
+    expect(strictResult.ok).toBe(false);
+    expect(strictResult.skippedBase).toBe(false);
+    expect(errors.join("\n")).toContain("--require-base");
+
+    const cli = spawnSync(
+      process.execPath,
+      [
+        path.join(repoRoot, "scripts/verify/migration-expand-only.mjs"),
+        "--base",
+        "refs/heads/definitely-does-not-exist-b1-guard",
+        "--require-base",
+      ],
+      { cwd: repoRoot, encoding: "utf8" },
+    );
+    expect(cli.status).not.toBe(0);
+    expect(cli.stderr).toContain("--require-base");
   });
 
   it("allows CREATE OR REPLACE FUNCTION + REVOKE/GRANT for brand-new functions while still flagging revokes on pre-existing functions", () => {
@@ -181,11 +207,120 @@ describe("migration-expand-only guard", () => {
     ).toEqual([]);
     expect(
       findDestructiveStatements(sql, {
-        existingFunctions: new Set(["public.brand_new_helper"]),
+        existingFunctions: new Set(["public.brand_new_helper()"]),
       }),
     ).toEqual([
       expect.objectContaining({
         kind: "REVOKE_FUNCTION_EXECUTE",
+      }),
+    ]);
+  });
+
+  it("parses PostgreSQL E'...' backslash-escaped literals without swallowing subsequent destructive DDL", () => {
+    const sql = [
+      "BEGIN;",
+      "SELECT E'escaped quote \\' and backslash \\\\';",
+      "DROP TABLE public.after_escape_string;",
+      "SELECT e'trailing backslash \\\\';",
+      "DROP FUNCTION public.after_lowercase_escape(uuid);",
+      "SELECT 'ordinary doubled '' quote with trailing backslash \\';",
+      "DROP TABLE public.after_ordinary_string;",
+      "COMMIT;",
+    ].join("\n");
+
+    const findings = findDestructiveStatements(sql);
+    expect(findings.map((f) => f.kind)).toEqual([
+      "DROP_TABLE",
+      "DROP_FUNCTION",
+      "DROP_TABLE",
+    ]);
+  });
+
+  it("detects ALTER TABLE DROP and RENAME without the optional COLUMN keyword while allowing non-column drops", () => {
+    const destructiveSql = [
+      "BEGIN;",
+      "ALTER TABLE public.profiles DROP legacy_role;",
+      "ALTER TABLE public.profiles DROP IF EXISTS old_tenant_id CASCADE;",
+      "ALTER TABLE public.donors RENAME legacy_name TO display_name;",
+      "ALTER TABLE public.funds DROP CONSTRAINT funds_code_check, DROP deprecated_flag;",
+      "COMMIT;",
+    ].join("\n");
+
+    const findings = findDestructiveStatements(destructiveSql);
+    expect(findings.map((f) => f.kind)).toEqual([
+      "DROP_COLUMN",
+      "DROP_COLUMN",
+      "ALTER_TABLE_RENAME",
+      "DROP_COLUMN",
+    ]);
+
+    const safeSql = [
+      "BEGIN;",
+      "ALTER TABLE public.funds DROP CONSTRAINT IF EXISTS funds_code_check;",
+      "ALTER TABLE public.funds ALTER COLUMN code DROP DEFAULT;",
+      "ALTER TABLE public.funds ALTER COLUMN code DROP NOT NULL;",
+      "ALTER TABLE public.funds DROP INDEX IF EXISTS idx_legacy;",
+      "ALTER TABLE public.funds DROP TRIGGER IF EXISTS trg_legacy;",
+      "ALTER TABLE public.funds DROP RULE IF EXISTS rule_legacy;",
+      "ALTER TABLE public.funds DROP POLICY IF EXISTS pol_legacy;",
+      "ALTER TABLE public.funds ADD COLUMN drop_reason text;",
+      "COMMIT;",
+    ].join("\n");
+
+    expect(findDestructiveStatements(safeSql)).toEqual([]);
+  });
+
+  it("keys new-function revoke exemptions by normalized signature so adding an overload cannot exempt revoking an existing overload", () => {
+    const sql = [
+      "BEGIN;",
+      "CREATE FUNCTION public.lookup_donor(p_id UUID, p_include_archived BOOLEAN DEFAULT false) RETURNS void LANGUAGE sql AS $$ SELECT NULL $$;",
+      "REVOKE ALL ON FUNCTION public.lookup_donor(uuid, boolean) FROM PUBLIC, anon, authenticated, service_role;",
+      "GRANT EXECUTE ON FUNCTION public.lookup_donor(uuid, boolean) TO authenticated;",
+      "REVOKE EXECUTE ON FUNCTION public.lookup_donor(uuid) FROM authenticated;",
+      "COMMIT;",
+    ].join("\n");
+
+    const findings = findDestructiveStatements(sql, {
+      existingFunctions: new Set(["public.lookup_donor(uuid)"]),
+    });
+    expect(findings).toEqual([
+      expect.objectContaining({
+        kind: "REVOKE_FUNCTION_EXECUTE",
+        detail: expect.stringContaining("public.lookup_donor(uuid)"),
+      }),
+    ]);
+  });
+
+  it("finalizes pending revokes at COMMIT and END boundaries so a later transaction cannot cancel an already-committed revoke", () => {
+    const acrossCommit = [
+      "BEGIN;",
+      "REVOKE EXECUTE ON FUNCTION public.existing_reader(uuid) FROM authenticated;",
+      "COMMIT;",
+      "BEGIN;",
+      "GRANT EXECUTE ON FUNCTION public.existing_reader(uuid) TO authenticated;",
+      "COMMIT;",
+    ].join("\n");
+
+    expect(findDestructiveStatements(acrossCommit)).toEqual([
+      expect.objectContaining({
+        kind: "REVOKE_FUNCTION_EXECUTE",
+        line: 2,
+      }),
+    ]);
+
+    const acrossEnd = [
+      "BEGIN;",
+      "REVOKE EXECUTE ON FUNCTION public.existing_reader(uuid) FROM service_role;",
+      "END;",
+      "BEGIN;",
+      "GRANT EXECUTE ON FUNCTION public.existing_reader(uuid) TO service_role;",
+      "END;",
+    ].join("\n");
+
+    expect(findDestructiveStatements(acrossEnd)).toEqual([
+      expect.objectContaining({
+        kind: "REVOKE_FUNCTION_EXECUTE",
+        line: 2,
       }),
     ]);
   });

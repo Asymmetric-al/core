@@ -50,8 +50,9 @@ package and returns to the owner.
       ~~Sign-in and signed-in data reads/writes on tenant names; a home with no
       website at `/`.~~ (Struck 2 December 2026, item 61: no sign-in or
       dashboard-only home runs on an organization-owned name.)
-- [x] 3.3 The added function calls and outbound data measured and reported
-      before N6 is built (ruling 7).
+- [ ] 3.3 The added function calls and outbound data measured and reported
+      before N6 is built (ruling 7). (Reopened: Ruling 7 Vercel function-call
+      and outbound-data figures await N6 measurement and committed report.)
 
 ## 4. N2: the organization from the domain
 
@@ -96,7 +97,7 @@ package and returns to the owner.
       administrator's operator-issued link on Core's own name.
 - [ ] 7.2 The no-holding-page move proved before any live website is onboarded
       (ruling 12).
-- [x] 7.3 Sign-in hand-off, signed-in checkout binding, host refusals and
+- [ ] 7.3 Sign-in hand-off, signed-in checkout binding, host refusals and
       Core-hosted mailed links (N5 part 2, item 61 / Gate 17; required **before
       any organization-owned name is activated**): (a) a sign-in link on an
       organization-owned public website hands off to Core's own name, with
@@ -135,7 +136,10 @@ package and returns to the owner.
       `packages/api/src/auth/email-change-request.ts`) never produce an
       organization-owned name, tested with an organization whose home name is
       its own (no outstanding link has to be moved because no organization-owned
-      name has been active).
+      name has been active). (Reopened for multi-membership donor checkout:
+      parts (a), (c), (d), and single-membership checkout landed in N5 part 2,
+      while `apps/donor/proxy.ts` and `packages/auth/principal/assignment.ts`
+      currently reject dual active donor assignments on `/checkout`.)
 - [x] 7.4 Website activation readiness proof changed atomically (N5 part 2, item
       61): define what proves an organization-owned public website ready once it
       carries no sign-in (DNS control, provider attachment, routing, HTTPS via
@@ -147,7 +151,15 @@ package and returns to the owner.
       `site_domains_activation_after_sign_in`) together in the same pull request
       (along with home designation, `reviewUrl` and onboarding checklist
       handling for website-only names). Until that pull request merges, all
-      three stay as they are; never drop proof 5 alone.
+      three stay as they are; never drop proof 5 alone. (Shipped via the
+      approved expand-only retained-constraint design in
+      `supabase/migrations/20261216010000_n5_2_readiness_refusals.sql`
+      (#2997/#3009): `sign_in_ready_at` and its two constraints
+      `site_domains_sign_in_after_https` /
+      `site_domains_activation_after_sign_in` stay in place, while
+      `private.record_site_domain_check` and `private.activate_site_domain`
+      record and require passing `'refusals'` observations and refuse new
+      `'sign_in_ready'` observations.)
 
 ## 8. N6: hardening
 

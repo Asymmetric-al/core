@@ -14,11 +14,18 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
+
+import { psqlConnection } from "../../../scripts/lib/psql.mjs";
+import {
+  HOSTED_ROLE,
+  buildHostedRoleSetupStatement,
+  buildHostedRoleUrl,
+  runNosuperuserReplay,
+} from "../../../scripts/verify/supabase-migrations.mjs";
 import {
   AUTHENTICATED_DEFINERS,
   KEPT_READS,
 } from "../../../scripts/verify/tenant-rls-catalog.mjs";
-
 import {
   ownMinistryCommandRows,
   ownMinistryHelperRows,
@@ -815,5 +822,110 @@ describe("supabase migrations verifier", () => {
     expect(nosuperuserWithoutDb.status).not.toBe(0);
     expect(nosuperuserWithoutDb.stderr).toContain("Missing DATABASE_URL");
     expect(nosuperuserWithoutDb.stderr).not.toContain("Unknown argument");
+  });
+
+  it("strips any query password parameter when building the hosted-role URL so PGPASSWORD uses the generated password", () => {
+    const baseUrl = new URL(
+      "postgresql://postgres:admin-pass@127.0.0.1:25432/disposable_test?password=stale-query-pass&application_name=verify",
+    );
+    const hostedUrl = buildHostedRoleUrl(
+      baseUrl,
+      HOSTED_ROLE,
+      "generated-hosted-secret",
+    );
+    const parsed = new URL(hostedUrl);
+    expect(parsed.username).toBe(HOSTED_ROLE);
+    expect(parsed.searchParams.has("password")).toBe(false);
+    expect(parsed.searchParams.get("application_name")).toBe("verify");
+
+    const conn = psqlConnection(hostedUrl, {});
+    expect(conn.env.PGPASSWORD).toBe("generated-hosted-secret");
+    expect(conn.connection).toContain(`user='${HOSTED_ROLE}'`);
+    expect(conn.connection).not.toContain("stale-query-pass");
+  });
+
+  it("wraps hosted-role provisioning in a single transaction and still runs cleanup if provisioning fails", () => {
+    const setupSql = buildHostedRoleSetupStatement(HOSTED_ROLE, "pw'123");
+    expect(setupSql.startsWith("BEGIN;\n")).toBe(true);
+    expect(setupSql.endsWith("\nCOMMIT;")).toBe(true);
+    expect(setupSql).toContain("PASSWORD 'pw''123'");
+
+    const calls: Array<{
+      databaseUrl: string;
+      args: string[];
+      input?: string;
+    }> = [];
+    const errors: string[] = [];
+    const status = runNosuperuserReplay({
+      databaseUrl: "postgresql://postgres:postgres@127.0.0.1:25432/testdb",
+      hostedDatabaseUrl:
+        "postgresql://supabase_hosted_postgres:gen@127.0.0.1:25432/testdb",
+      hostedPassword: "gen",
+      postCutover: ["20261118000000_after.sql"],
+      migrationsRoot: "/fake/migrations",
+      log: () => {},
+      error: (msg: string) => errors.push(msg),
+      runStatement: (call: {
+        databaseUrl: string;
+        args: string[];
+        input?: string;
+      }) => {
+        calls.push(call);
+        if (calls.length === 1) {
+          return { status: 3, error: undefined };
+        }
+        return { status: 0, error: undefined };
+      },
+    });
+
+    expect(status).toBe(3);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]!.input).toContain("CREATE ROLE supabase_hosted_postgres");
+    expect(calls[1]!.input).toContain("DROP ROLE supabase_hosted_postgres;");
+  });
+
+  it("propagates cleanup failure with nonzero status and preserves an earlier replay failure when both fail", () => {
+    const cleanupOnlyErrors: string[] = [];
+    const cleanupFailStatus = runNosuperuserReplay({
+      databaseUrl: "postgresql://postgres:postgres@127.0.0.1:25432/testdb",
+      hostedDatabaseUrl:
+        "postgresql://supabase_hosted_postgres:gen@127.0.0.1:25432/testdb",
+      hostedPassword: "gen",
+      postCutover: ["20261118000000_after.sql"],
+      migrationsRoot: "/fake/migrations",
+      log: () => {},
+      error: (msg: string) => cleanupOnlyErrors.push(msg),
+      runStatement: ({ input }: { input?: string }) => {
+        if (input?.includes("DROP ROLE")) {
+          return { status: 2, error: undefined };
+        }
+        return { status: 0, error: undefined };
+      },
+    });
+    expect(cleanupFailStatus).toBe(2);
+    expect(cleanupOnlyErrors.join("\n")).toContain("Failed to clean up");
+
+    const bothFailErrors: string[] = [];
+    const bothFailStatus = runNosuperuserReplay({
+      databaseUrl: "postgresql://postgres:postgres@127.0.0.1:25432/testdb",
+      hostedDatabaseUrl:
+        "postgresql://supabase_hosted_postgres:gen@127.0.0.1:25432/testdb",
+      hostedPassword: "gen",
+      postCutover: ["20261118000000_after.sql"],
+      migrationsRoot: "/fake/migrations",
+      log: () => {},
+      error: (msg: string) => bothFailErrors.push(msg),
+      runStatement: ({ args, input }: { args: string[]; input?: string }) => {
+        if (args.includes("-f")) {
+          return { status: 7, error: undefined };
+        }
+        if (input?.includes("DROP ROLE")) {
+          return { status: null, error: new Error("cleanup boom") };
+        }
+        return { status: 0, error: undefined };
+      },
+    });
+    expect(bothFailStatus).toBe(7);
+    expect(bothFailErrors.join("\n")).toContain("cleanup boom");
   });
 });
