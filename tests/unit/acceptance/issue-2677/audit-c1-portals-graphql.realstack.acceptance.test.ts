@@ -926,6 +926,99 @@ describe.skipIf(!ADMIN_URL)(
       expect(noProfileDonor.rows[0]?.phone).toBe("555-0300");
     });
 
+    it("F7: update_donor_portal_profile fails and changes neither field when set_donor_avatar refuses an owned upload that is not ready or is purged", async () => {
+      await db.query("SAVEPOINT sp_audit_c1_f7");
+      try {
+        const current = async () => {
+          const profile = await db.query<{
+            first_name: string | null;
+            full_name: string | null;
+          }>(
+            "SELECT first_name, full_name FROM public.profiles WHERE user_id = $1",
+            [ids.userDonorA],
+          );
+          const donor = await db.query<{
+            phone: string | null;
+            avatar_url: string | null;
+          }>("SELECT phone, avatar_url FROM public.donors WHERE id = $1", [
+            ids.donorA,
+          ]);
+          return { profile: profile.rows[0], donor: donor.rows[0] };
+        };
+        const startUpload = async () => {
+          const started = await asCaller<{ r: { asset_id: string } }>(
+            donorACtx,
+            "SELECT public.start_donor_avatar_upload($1::uuid, 4096, 'image/webp') AS r",
+            [ids.tenantA],
+          );
+          expect(started.ok, !started.ok ? started.message : "").toBe(true);
+          return started.ok ? started.rows[0]!.r.asset_id : "";
+        };
+
+        const notReady = await startUpload();
+        const purged = await startUpload();
+        await markAssetReady(ids.tenantA, purged, "d".repeat(64));
+        await db.query(
+          `UPDATE public.media_assets
+              SET status = 'deleted',
+                  deleted_at = now() - interval '2 days',
+                  purge_after = now() - interval '1 day',
+                  purged_at = now()
+            WHERE tenant_id = $1 AND id = $2`,
+          [ids.tenantA, purged],
+        );
+        const assets = await db.query<{
+          id: string;
+          status: string;
+          purged: boolean;
+        }>(
+          `SELECT a.id, a.status, a.purged_at IS NOT NULL AS purged
+             FROM public.media_assets AS a
+             JOIN public.donor_avatar_uploads AS da
+               ON da.tenant_id = a.tenant_id
+              AND da.asset_id = a.id
+            WHERE a.tenant_id = $1
+              AND da.donor_id = $2
+              AND da.user_id = $3
+              AND a.id = ANY ($4::uuid[])`,
+          [ids.tenantA, ids.donorA, ids.userDonorA, [notReady, purged]],
+        );
+        expect(new Map(assets.rows.map((a) => [a.id, a]))).toEqual(
+          new Map([
+            [notReady, { id: notReady, status: "uploading", purged: false }],
+            [purged, { id: purged, status: "deleted", purged: true }],
+          ]),
+        );
+
+        for (const assetId of [notReady, purged]) {
+          const before = await current();
+          expect(before.profile?.first_name).not.toBe("AfterWrite");
+          expect(before.donor?.phone).not.toBe("555-0777");
+          const refused = await asCaller(
+            donorACtx,
+            "SELECT public.update_donor_portal_profile($1::uuid, $2::jsonb, $3::jsonb) AS res",
+            [
+              ids.tenantA,
+              JSON.stringify({
+                first_name: "AfterWrite",
+                full_name: "AfterWrite Person",
+              }),
+              JSON.stringify({ phone: "555-0777", avatar_asset_id: assetId }),
+            ],
+          );
+          expect(refused.ok, assetId).toBe(false);
+          if (!refused.ok) {
+            expect(refused.code, assetId).toBe("22023");
+            expect(refused.hint, assetId).toBe("invalid_avatar_asset");
+          }
+          expect(await current(), assetId).toEqual(before);
+        }
+      } finally {
+        await db.query("ROLLBACK TO SAVEPOINT sp_audit_c1_f7");
+        await db.query("RELEASE SAVEPOINT sp_audit_c1_f7");
+      }
+    });
+
     it("F6: every command that locks a donor and its profile takes the donor first", async () => {
       const defs = await db.query<{ name: string; def: string }>(
         `SELECT p.proname AS name, pg_catalog.pg_get_functiondef(p.oid) AS def

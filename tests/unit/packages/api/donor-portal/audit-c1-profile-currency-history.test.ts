@@ -272,6 +272,66 @@ describe("Audit 3 H3 + M5: donor structured name separation and atomic settings 
     );
     expect(rolledBack.status).toBe(400);
   });
+
+  it("Audit C1 F7: answers 400 when the one save carrying a profile field, a donor field and an owned photo is refused after its writes", async () => {
+    seams.sessionRpc.mockImplementation(async (fn: string) => {
+      if (fn === "admit_donor_avatar_finalize")
+        return { data: null, error: null };
+      if (fn === "resolve_signed_in_media_access")
+        return { data: true, error: null };
+      if (fn === "update_donor_portal_profile")
+        return {
+          data: null,
+          error: {
+            code: "22023",
+            hint: "invalid_avatar_asset",
+            message:
+              "update_donor_portal_profile: the photo is not a finished upload of yours",
+          },
+        };
+      return { data: null, error: null };
+    });
+
+    const res = await PATCH(
+      new NextRequest("https://app.test/api/donor/portal", {
+        method: "PATCH",
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer test-token",
+        },
+        body: JSON.stringify({
+          firstName: "Marianne",
+          phone: "+1-555-0777",
+          avatarUrl: `/api/media/${ASSET}`,
+        }),
+      }),
+    );
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({
+      error: "Choose a profile photo from your uploads.",
+    });
+    const saves = seams.sessionRpc.mock.calls.filter(
+      ([fn]) => fn === "update_donor_portal_profile",
+    );
+    expect(saves).toEqual([
+      [
+        "update_donor_portal_profile",
+        {
+          p_tenant_id: TENANT,
+          p_profile_patch: expect.objectContaining({
+            first_name: "Marianne",
+            phone: "+1-555-0777",
+          }),
+          p_donor_patch: { phone: "+1-555-0777", avatar_asset_id: ASSET },
+        },
+      ],
+    ]);
+    expect(seams.sessionRpc.mock.calls.map(([fn]) => fn)).not.toContain(
+      "set_donor_avatar",
+    );
+    expect(getDonorPortalSnapshot).not.toHaveBeenCalled();
+  });
 });
 
 describe("Audit 3 M10 + L3: currency minor-unit exponent, per-currency YTD totals, and accurate receiptCount", () => {
