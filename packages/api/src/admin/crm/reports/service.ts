@@ -2,6 +2,12 @@ import {
   CRM_LOOKUP_CHUNK_SIZE,
   loadCrmMissionaryLabels,
 } from "../member-labels";
+import {
+  effectiveGiftCurrency,
+  lineCurrency,
+  summarizeReportCurrencies,
+  summarizeRowCurrencies,
+} from "./currency-policy";
 import { reportGroupRevision } from "./report-revision";
 import { ApiHttpError } from "../../../shared/http-errors";
 import {
@@ -278,8 +284,15 @@ async function fetchFundLabels(
   return new Map(((data ?? []) as FundLabelRow[]).map((row) => [row.id, row]));
 }
 
-function lineCurrency(value: string | null | undefined): string | null {
-  return value ? value.toLowerCase() : null;
+function canonicalGiftAt(
+  giftDate: string | null | undefined,
+  createdAt: string | null,
+): string | null {
+  const trimmed = giftDate?.trim();
+  if (trimmed) {
+    return DATE_ONLY.test(trimmed) ? `${trimmed}T00:00:00.000Z` : trimmed;
+  }
+  return createdAt;
 }
 
 async function fetchDonors(
@@ -337,9 +350,10 @@ function toReportGifts(
   const gifts: ReportGift[] = [];
 
   for (const donation of donations) {
+    const donationAdjustments = adjustmentsByDonationId.get(donation.id) ?? [];
     const { effective, effectiveDesignationLines } =
       deriveEffectiveContribution({
-        adjustments: adjustmentsByDonationId.get(donation.id) ?? [],
+        adjustments: donationAdjustments,
         original: {
           amountCents: toContributionCents(donation.amount),
           fundId: donation.fund_id,
@@ -374,14 +388,19 @@ function toReportGifts(
       designations.map((line) => Math.max(0, line.amountCents)),
     );
 
+    const currency = effectiveGiftCurrency(
+      donation.currency,
+      donationAdjustments,
+    );
+
     gifts.push({
-      createdAt: donation.created_at,
+      createdAt: canonicalGiftAt(donation.gift_date, donation.created_at),
       donorId: donation.donor_id,
       id: donation.id,
       isAnonymous: donation.is_anonymous === true,
       lines: designations.map((line, index) => ({
         amountCents: shares[index] ?? 0,
-        currency: lineCurrency(donation.currency),
+        currency,
         fundId: line.fundId,
         missionaryId: line.missionaryId,
       })),
@@ -419,6 +438,7 @@ function aggregateGifts(input: {
 }): ReportAggregate {
   type Accumulator = CrmReportRow & {
     currencies: Set<string>;
+    hasUnknownCurrency: boolean;
     donorIds: Set<string>;
     giftIds: Set<string>;
   };
@@ -428,13 +448,14 @@ function aggregateGifts(input: {
     gift: ReportGift,
     rawGroupId: string | null,
     cents: number,
-    currency?: string | null,
+    lineCurrencies: Array<string | null>,
   ) => {
     const groupId = rawGroupId ?? "unassigned";
     const id = groupId === "unassigned" ? null : groupId;
     const row = rows.get(groupId) ?? {
       amountCents: 0,
       currencies: new Set<string>(),
+      hasUnknownCurrency: false,
       donorCount: 0,
       donorIds: new Set<string>(),
       giftCount: 0,
@@ -447,7 +468,17 @@ function aggregateGifts(input: {
     };
 
     row.amountCents += cents;
-    if (currency) row.currencies.add(currency);
+    if (lineCurrencies.length === 0) {
+      row.hasUnknownCurrency = true;
+    } else {
+      for (const currency of lineCurrencies) {
+        if (currency) {
+          row.currencies.add(currency);
+        } else {
+          row.hasUnknownCurrency = true;
+        }
+      }
+    }
     row.giftIds.add(gift.id);
     if (gift.donorId) {
       row.donorIds.add(gift.donorId);
@@ -469,10 +500,21 @@ function aggregateGifts(input: {
       for (const line of gift.lines) {
         if (line.amountCents <= 0) continue;
         if (input.includeLine && !input.includeLine(line)) continue;
-        add(gift, input.getLineGroupId(line), line.amountCents, line.currency);
+        add(gift, input.getLineGroupId(line), line.amountCents, [
+          line.currency,
+        ]);
       }
     } else {
-      add(gift, input.getGiftGroupId?.(gift) ?? null, gift.netAmountCents);
+      const activeLines = gift.lines.filter((line) => line.amountCents > 0);
+      const giftCurrencies = (
+        activeLines.length > 0 ? activeLines : gift.lines
+      ).map((line) => line.currency);
+      add(
+        gift,
+        input.getGiftGroupId?.(gift) ?? null,
+        gift.netAmountCents,
+        giftCurrencies,
+      );
     }
   }
 
@@ -487,13 +529,20 @@ function aggregateGifts(input: {
     distinctGiftCount: giftIds.size,
     giftIdsByRow: new Map(visible.map((row) => [row.id, row.giftIds])),
     rows: visible
-      .map(({ currencies, donorIds: _donorIds, giftIds: _giftIds, ...row }) =>
-        input.getLineMetadata
-          ? {
-              ...row,
-              metadata: { ...row.metadata, currencies: [...currencies].sort() },
-            }
-          : row,
+      .map(
+        ({
+          currencies,
+          hasUnknownCurrency,
+          donorIds: _donorIds,
+          giftIds: _giftIds,
+          ...row
+        }) => ({
+          ...row,
+          metadata: {
+            ...row.metadata,
+            ...summarizeRowCurrencies(currencies, hasUnknownCurrency),
+          },
+        }),
       )
       .sort((left, right) => right.amountCents - left.amountCents),
   };
@@ -847,6 +896,7 @@ export function buildReportResponse(
     distinctGiftCount: number;
   },
 ): AdminCrmReportResponse {
+  const currencySummary = summarizeReportCurrencies(params.slice, rows);
   return {
     audit: {
       exportRequired: true,
@@ -862,6 +912,10 @@ export function buildReportResponse(
     slice: params.slice,
     totals: {
       amountCents: rows.reduce((sum, row) => sum + row.amountCents, 0),
+      currency: currencySummary.currency,
+      currencies: currencySummary.currencies,
+      hasMixedCurrencies: currencySummary.hasMixedCurrencies,
+      hasUnknownCurrency: currencySummary.hasUnknownCurrency,
       // Row counts overlap (one donor gives to several funds, one gift splits
       // across funds), so gift reports pass distinct people and gifts. The
       // row sum is only a fallback for rows that cannot overlap.

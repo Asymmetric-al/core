@@ -114,18 +114,21 @@
 -- text, text, text, bytea, bytea, text, bytea, bytea, integer, boolean,
 -- bigint), public.login_link_epoch(uuid),
 -- public.issue_invitation_link(bigint, text, uuid, text, text, text, bytea,
--- bytea, integer), tenant_guard.finish_address_change(uuid, text, text, bytea,
--- bigint, text, uuid, uuid, boolean), tenant_guard.record_address_change(uuid,
--- text, text, bytea, bigint, text, uuid), tenant_guard.issue_address_change(uuid,
--- bigint, text, uuid, text, text, text, bytea, bytea, text, bytea, bytea,
--- integer, boolean, bigint), tenant_guard.issue_invitation_link(uuid, bigint, text, uuid,
--- text, text, text, bytea, bytea, integer),
+-- bytea, integer),
 -- private.finish_address_change_request(uuid, uuid, uuid, boolean,
 -- timestamptz), private.record_address_change_side(uuid, text, uuid, bigint,
 -- timestamptz), private.open_address_change(uuid, uuid, text, text, bigint,
 -- uuid, uuid), private.address_change_admits(uuid, uuid, text),
 -- private.bound_invitation_admits_link(uuid, uuid, text, text, uuid,
--- timestamptz); DROP TABLE private.login_address_changes; DELETE the
+-- timestamptz);
+-- SET LOCAL ROLE tenant_guard;
+-- DROP FUNCTION tenant_guard.finish_address_change(uuid, text, text, bytea,
+-- bigint, text, uuid, uuid, boolean), tenant_guard.record_address_change(uuid,
+-- text, text, bytea, bigint, text, uuid), tenant_guard.issue_address_change(uuid,
+-- bigint, text, uuid, text, text, text, bytea, bytea, text, bytea, bytea,
+-- integer, boolean, bigint), tenant_guard.issue_invitation_link(uuid, bigint, text, uuid,
+-- text, text, text, bytea, bytea, integer);
+-- RESET ROLE; DROP TABLE private.login_address_changes; DELETE the
 -- address-change links (kinds 'address_change_current' and
 -- 'address_change_new') and the invitation links; then CREATE OR REPLACE
 -- public.extend_link_issuance_lease, tenant_guard.issue_protected_link,

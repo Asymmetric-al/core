@@ -11,12 +11,25 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import * as React from "react";
+import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
+import type { SharedContributionPaymentStatus } from "../types/contribution-shared";
 import type { ColumnFiltersState, SortingState } from "@tanstack/react-table";
 
-interface ContributionGridRow {
+export const adminContributionStatusSchema = z.enum([
+  "completed",
+  "pending",
+  "processing",
+  "failed",
+  "refunded",
+]);
+
+export type ContributionGridStatus =
+  SharedContributionPaymentStatus | "processing";
+
+export interface ContributionGridRow {
   id: string;
   donorId: string | null;
   donorName: string;
@@ -34,11 +47,11 @@ interface ContributionGridRow {
   currency: string;
   date: string;
   contributionDate: string;
-  createdAt: string;
-  updatedAt: string;
+  createdAt: string | null;
+  updatedAt: string | null;
   settlementDate: string | null;
   depositDate: string | null;
-  status: "completed" | "pending" | "failed" | "refunded";
+  status: ContributionGridStatus;
   subStatus: string | null;
   type: "One-time" | "Recurring" | "Pledge" | "In-kind";
   paymentMethod:
@@ -68,6 +81,72 @@ interface AdminContributionsListResponse {
   rows: ContributionGridRow[];
   nextCursor: string | null;
   hasMore: boolean;
+}
+
+export const adminContributionRowSchema = z.object({
+  id: z.string().min(1),
+  donorId: z.string().nullable(),
+  donorName: z.string(),
+  donorEmail: z.string(),
+  donorAvatar: z.string().nullable(),
+  donorType: z.string().nullable(),
+  donorPhone: z.string().nullable(),
+  donorLocation: z.string().nullable(),
+  organizationName: z.string().nullable(),
+  amount: z.number(),
+  amountGross: z.number(),
+  amountNet: z.number().nullable(),
+  amountFee: z.number().nullable(),
+  amountTaxDeductible: z.number().nullable(),
+  currency: z.string(),
+  date: z.string(),
+  contributionDate: z.string(),
+  createdAt: z.string().nullable(),
+  updatedAt: z.string().nullable(),
+  settlementDate: z.string().nullable(),
+  depositDate: z.string().nullable(),
+  status: adminContributionStatusSchema,
+  subStatus: z.string().nullable(),
+  type: z.enum(["One-time", "Recurring", "Pledge", "In-kind"]),
+  paymentMethod: z.enum([
+    "Credit Card",
+    "Bank Transfer",
+    "Check",
+    "Cash",
+    "PayPal",
+    "Other",
+  ]),
+  source: z.enum(["Online", "Mobile", "In-person", "Mail", "Phone", "Import"]),
+  fundId: z.string().nullable(),
+  fundCode: z.string().nullable(),
+  fundName: z.string(),
+  missionaryId: z.string().nullable(),
+  missionaryName: z.string().nullable(),
+  campaignId: z.string().nullable(),
+  receiptStatus: z.enum(["sent", "pending", "failed", "not_sent"]),
+  receiptSent: z.boolean(),
+  receiptSentAt: z.string().nullable(),
+  annualStatementEligible: z.boolean(),
+  entryMethod: z.enum(["api", "manual", "import"]),
+  reconciliationStatus: z.enum(["unreconciled", "review", "reconciled"]),
+  transactionId: z.string().nullable(),
+  externalTransactionId: z.string().nullable(),
+  processorTransactionId: z.string().nullable(),
+  notes: z.string().nullable(),
+  notesPreview: z.string().nullable(),
+  isAnonymous: z.boolean(),
+}) satisfies z.ZodType<ContributionGridRow>;
+
+const adminContributionsListResponseSchema = z.object({
+  rows: z.array(adminContributionRowSchema),
+  nextCursor: z.string().nullable(),
+  hasMore: z.boolean(),
+}) satisfies z.ZodType<AdminContributionsListResponse>;
+
+export function parseAdminContributionsListResponse(
+  payload: unknown,
+): AdminContributionsListResponse {
+  return adminContributionsListResponseSchema.parse(payload);
 }
 
 interface AdminContributionsSummary {
@@ -277,7 +356,7 @@ async function fetchContributionPage({
     );
   }
 
-  return (await response.json()) as AdminContributionsListResponse;
+  return parseAdminContributionsListResponse(await response.json());
 }
 
 async function fetchContributionSummary() {
@@ -350,6 +429,8 @@ export function useAdminContributionsInfiniteGrid() {
     staleTime: 30_000,
     gcTime: 5 * 60 * 1000,
     refetchOnWindowFocus: false,
+    retry: (failureCount, error) =>
+      !(error instanceof z.ZodError) && failureCount < 3,
     placeholderData: (previousData) => previousData,
     maxPages: 8,
   });

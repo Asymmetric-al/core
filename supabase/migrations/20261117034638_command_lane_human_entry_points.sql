@@ -62,7 +62,9 @@
 --
 -- Down (run by hand, in one transaction):
 --   DROP FUNCTION public.resolve_command_assignment(UUID);
+--   SET LOCAL ROLE tenant_guard;
 --   DROP FUNCTION tenant_guard.resolve_command_assignment(UUID);
+--   RESET ROLE;
 --   DROP FUNCTION tenant_guard.begin_human_command(UUID);
 --   DROP TYPE tenant_guard.command_context;
 --   DROP POLICY tenant_guard_own_assignments ON authz.memberships;

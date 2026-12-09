@@ -48,6 +48,10 @@ export interface AdminCrmReportResponse {
     giftCount: number;
     donorCount: number;
     rowCount: number;
+    currency?: string | null;
+    currencies?: string[];
+    hasMixedCurrencies?: boolean;
+    hasUnknownCurrency?: boolean;
   };
   audit: {
     exportRequired: true;

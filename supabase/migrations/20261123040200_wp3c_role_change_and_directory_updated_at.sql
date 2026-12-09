@@ -14,7 +14,9 @@
 --
 -- Down (run by hand, in one transaction):
 --   DROP FUNCTION public.change_membership_role(UUID, UUID, TEXT, TEXT, BOOLEAN, TEXT, TIMESTAMPTZ);
+--   SET LOCAL ROLE tenant_guard;
 --   DROP FUNCTION tenant_guard.change_membership_role(UUID, UUID, TEXT, TEXT, BOOLEAN, TEXT, TIMESTAMPTZ);
+--   RESET ROLE;
 --   DROP FUNCTION public.tenant_member_directory(UUID);
 --   Restore the 6-arg change_membership_role functions from
 --   20261119135500_wp2c_membership_role_commands.sql and

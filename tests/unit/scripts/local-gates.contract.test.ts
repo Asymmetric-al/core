@@ -9,9 +9,9 @@ describe("local gates contract", () => {
     scripts: Record<string, string>;
   };
 
-  it("keeps bun run check as lint, typecheck, then test:unit", () => {
+  it("keeps bun run check as lint, typecheck, test:unit, then verify:down-sql-ownership", () => {
     expect(packageJson.scripts.check).toBe(
-      "bun run lint && bun run typecheck && bun run test:unit",
+      "bun run lint && bun run typecheck && bun run test:unit && bun run verify:down-sql-ownership",
     );
   });
 

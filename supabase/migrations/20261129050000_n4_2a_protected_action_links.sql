@@ -64,23 +64,27 @@
 -- text), public.login_recovery_unused(uuid, timestamptz),
 -- public.advance_login_link_epoch(uuid),
 -- public.admit_recovery_recipient(bigint, text),
--- tenant_guard.admit_recovery_recipient(uuid, bigint, text),
 -- public.consume_protected_landing(text, text, bytea, bigint, text, uuid),
--- tenant_guard.consume_protected_landing(uuid, text, text, bytea, bigint, text, uuid),
 -- public.confirm_protected_landing(text, text, bytea, bigint, text, uuid),
--- tenant_guard.confirm_protected_landing(uuid, text, text, bytea, bigint, text, uuid),
 -- public.open_protected_landing(text, text, bytea, bigint, text),
--- tenant_guard.open_protected_landing(uuid, text, text, bytea, bigint, text),
 -- public.read_protected_landing(text, text, bytea, bigint),
--- tenant_guard.read_protected_landing(uuid, text, text, bytea, bigint),
 -- public.seal_protected_landing(text, text, bytea, bigint, bytea),
--- tenant_guard.seal_protected_landing(uuid, text, text, bytea, bigint, bytea),
 -- public.redeem_protected_link(text, text, bytea, bigint, bytea, bytea),
--- tenant_guard.redeem_protected_link(uuid, text, text, bytea, bigint, bytea, bytea),
 -- public.issue_protected_link(bigint, text, text, uuid, text, text, bytea,
--- bytea, integer), tenant_guard.issue_protected_link(uuid, bigint, text, text,
--- uuid, text, text, bytea, bytea, integer), private.login_by_email(text),
+-- bytea, integer), private.login_by_email(text),
 -- private.advance_login_link_epoch(uuid), private.login_link_epoch(uuid);
+-- SET LOCAL ROLE tenant_guard;
+-- DROP FUNCTION
+-- tenant_guard.admit_recovery_recipient(uuid, bigint, text),
+-- tenant_guard.consume_protected_landing(uuid, text, text, bytea, bigint, text, uuid),
+-- tenant_guard.confirm_protected_landing(uuid, text, text, bytea, bigint, text, uuid),
+-- tenant_guard.open_protected_landing(uuid, text, text, bytea, bigint, text),
+-- tenant_guard.read_protected_landing(uuid, text, text, bytea, bigint),
+-- tenant_guard.seal_protected_landing(uuid, text, text, bytea, bigint, bytea),
+-- tenant_guard.redeem_protected_link(uuid, text, text, bytea, bigint, bytea, bytea),
+-- tenant_guard.issue_protected_link(uuid, bigint, text, text,
+-- uuid, text, text, bytea, bytea, integer);
+-- RESET ROLE;
 -- REVOKE SELECT (generation, tenant_id) ON public.site_domains FROM
 -- service_role;
 -- DROP TABLE public.protected_action_links, private.link_issuance_leases,

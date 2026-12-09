@@ -35,9 +35,9 @@
 -- Rollback (additive; revert while nothing depends on it), in one transaction:
 --   DROP FUNCTION public.create_site(uuid, text), public.set_site_status(uuid, uuid, text),
 --     public.set_account_brand(uuid, text), public.designate_home(uuid, text),
---     tenant_guard.create_site(uuid, text), tenant_guard.set_site_status(uuid, uuid, text),
---     tenant_guard.set_account_brand(uuid, text), tenant_guard.designate_home(uuid, text),
 --     private.share_lock_site_domain(uuid, text);
+--   SET LOCAL ROLE tenant_guard; DROP FUNCTION tenant_guard.create_site(uuid, text), tenant_guard.set_site_status(uuid, uuid, text),
+--     tenant_guard.set_account_brand(uuid, text), tenant_guard.designate_home(uuid, text); RESET ROLE;
 --   REVOKE INSERT, UPDATE ON public.sites, public.donor_account_brands FROM tenant_guard;
 --   REVOKE UPDATE ON public.donor_portal_hosts FROM tenant_guard;
 BEGIN;
