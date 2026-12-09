@@ -156,11 +156,10 @@ describe("missionary donor mutations", () => {
       notes: null,
       address: {
         street: "1 Analytical Engine Way",
-        street2: "",
+        street2: null,
         city: "London",
-        state: "",
-        zip: "",
-        country: "USA",
+        state: null,
+        zip: null,
       },
     });
     expect(args.p_patch).not.toHaveProperty("email");

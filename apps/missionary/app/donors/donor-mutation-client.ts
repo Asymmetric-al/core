@@ -1,7 +1,7 @@
 import { ownApiFetch } from "@asym/database/own-api";
 import { readRouteRefusal } from "@asym/database/worker-record-state";
 
-import type { EditDonorFormValues } from "./edit-donor-form-model";
+import type { EditDonorPatch } from "./edit-donor-form-model";
 
 export type DonorActivityType = "note" | "call" | "meeting" | "email";
 export type DonorMutationResult =
@@ -73,7 +73,7 @@ export function updateDonorTags(options: {
 
 export function updateDonorDetails(options: {
   donorId: string;
-  value: EditDonorFormValues;
+  value: EditDonorPatch;
 }): Promise<DonorMutationResult> {
   return requestDonorMutation(options.donorId, "", {
     method: "PATCH",

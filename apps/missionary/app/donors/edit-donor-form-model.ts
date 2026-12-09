@@ -83,3 +83,16 @@ export function createInitialEditDonorFormValues(
     zip: donor?.address?.zip || "",
   };
 }
+
+export type EditDonorPatch = Partial<EditDonorFormValues>;
+
+export function buildEditDonorPatch(
+  initial: EditDonorFormValues,
+  values: EditDonorFormValues,
+): EditDonorPatch {
+  const patch: Record<string, unknown> = {};
+  for (const key of Object.keys(values) as Array<keyof EditDonorFormValues>) {
+    if (values[key] !== initial[key]) patch[key] = values[key];
+  }
+  return patch as EditDonorPatch;
+}

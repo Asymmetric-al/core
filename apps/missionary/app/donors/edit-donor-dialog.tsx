@@ -18,10 +18,12 @@ import { toast } from "sonner";
 
 import { updateDonorDetails } from "./donor-mutation-client";
 import {
+  buildEditDonorPatch,
   createInitialEditDonorFormValues,
   editDonorSchema,
   type EditDonorFormValues,
   type EditDonorFormSource,
+  type EditDonorPatch,
 } from "./edit-donor-form-model";
 
 const DONOR_TYPE_OPTIONS = [
@@ -55,7 +57,7 @@ export interface EditDonorDialogProps {
   open: boolean;
 }
 
-async function updateDonor(donorId: string, value: EditDonorFormValues) {
+async function updateDonor(donorId: string, value: EditDonorPatch) {
   const outcome = await updateDonorDetails({ donorId, value });
   if (!outcome.ok) {
     throw Object.assign(new Error(String(outcome.error)), {
@@ -377,8 +379,14 @@ function useEditDonorForm(
         return;
       }
 
+      const patch = buildEditDonorPatch(initialValues, value);
+      if (Object.keys(patch).length === 0) {
+        onOpenChange(false);
+        return;
+      }
+
       try {
-        await updateDonor(donor.id, value);
+        await updateDonor(donor.id, patch);
         toast.success("Partner updated successfully");
         formApi.reset(value);
         onOpenChange(false);

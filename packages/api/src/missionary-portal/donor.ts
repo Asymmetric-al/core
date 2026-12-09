@@ -55,7 +55,11 @@ const donorUpdateSchema = z
     state: z.string().max(80),
     zip: z.string().max(40),
   })
-  .strict();
+  .partial()
+  .strict()
+  .refine((patch) => Object.keys(patch).length > 0, {
+    message: "Change at least one field",
+  });
 
 const donorPatchSchema = z.union([donorTagsSchema, donorUpdateSchema]);
 
@@ -83,35 +87,42 @@ function optionalText(value: string): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
+const ADDRESS_FIELDS = ["street", "street2", "city", "state", "zip"] as const;
+const OPTIONAL_TEXT_FIELDS = [
+  "phone",
+  "mobile",
+  "work_phone",
+  "location",
+  "website",
+  "organization",
+  "title",
+  "spouse",
+  "birthday",
+  "anniversary",
+  "notes",
+] as const;
+
 function toDonorUpdatePayload(input: DonorUpdateInput) {
-  return {
-    name: input.name.trim(),
-    phone: optionalText(input.phone),
-    mobile: optionalText(input.mobile),
-    work_phone: optionalText(input.work_phone),
-    ...(input.preferred_contact === null
-      ? {}
-      : { preferred_contact: input.preferred_contact }),
-    type: input.type,
-    status: input.status,
-    frequency: input.frequency.trim(),
-    location: optionalText(input.location),
-    website: optionalText(input.website),
-    organization: optionalText(input.organization),
-    title: optionalText(input.title),
-    spouse: optionalText(input.spouse),
-    birthday: optionalText(input.birthday),
-    anniversary: optionalText(input.anniversary),
-    notes: optionalText(input.notes),
-    address: {
-      street: input.street.trim(),
-      street2: input.street2.trim(),
-      city: input.city.trim(),
-      state: input.state.trim(),
-      zip: input.zip.trim(),
-      country: "USA",
-    },
-  };
+  const payload: Record<string, unknown> = {};
+  if (input.name !== undefined) payload.name = input.name.trim();
+  for (const field of OPTIONAL_TEXT_FIELDS) {
+    const value = input[field];
+    if (value !== undefined) payload[field] = optionalText(value);
+  }
+  if (input.preferred_contact !== undefined) {
+    payload.preferred_contact = input.preferred_contact;
+  }
+  if (input.type !== undefined) payload.type = input.type;
+  if (input.status !== undefined) payload.status = input.status;
+  if (input.frequency !== undefined) payload.frequency = input.frequency.trim();
+
+  const address: Record<string, string | null> = {};
+  for (const field of ADDRESS_FIELDS) {
+    const value = input[field];
+    if (value !== undefined) address[field] = optionalText(value);
+  }
+  if (Object.keys(address).length > 0) payload.address = address;
+  return payload;
 }
 
 function assertMutationSucceeded(

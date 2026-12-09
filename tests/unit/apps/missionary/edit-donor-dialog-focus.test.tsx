@@ -54,6 +54,9 @@ it("parks focus on the form while saving, then returns it to Save on failure", a
   );
   vi.spyOn(console, "error").mockImplementation(() => {});
   await openDialog(donor);
+  fireEvent.change(screen.getByLabelText("Full name"), {
+    target: { value: "Avery Stone-Lee" },
+  });
   pressSave();
   await screen.findByRole("button", { name: "Saving…" });
   const form = screen.getByRole("dialog").querySelector("form");
@@ -150,4 +153,36 @@ it("saves a change of name alone for a partner with no e-mail, with no e-mail fi
   ];
   expect(value.name).toBe("Avery Stone Jr");
   expect(value).not.toHaveProperty("email");
+});
+
+it("closes without a request when Save is pressed with nothing changed (audit 3 H2: a save sends only what changed)", async () => {
+  const onOpenChange = vi.fn();
+  render(<EditDonorDialog donor={donor} open onOpenChange={onOpenChange} />);
+  pressSave();
+  await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  expect(boundary.update).not.toHaveBeenCalled();
+});
+
+it("sends only the changed field, never the address it did not touch (audit 3 H2)", async () => {
+  boundary.update.mockResolvedValueOnce({ ok: true });
+  render(
+    <EditDonorDialog
+      donor={{
+        ...donor,
+        phone: "+1-416-555-0100",
+        address: { street: "100 King St W", city: "Toronto", zip: "M5X 1A9" },
+      }}
+      open
+      onOpenChange={vi.fn()}
+    />,
+  );
+  fireEvent.change(screen.getByLabelText("Primary phone"), {
+    target: { value: "+1-416-555-0199" },
+  });
+  pressSave();
+  await waitFor(() => expect(boundary.update).toHaveBeenCalledTimes(1));
+  const [{ value }] = boundary.update.mock.calls[0] as [
+    { value: Record<string, unknown> },
+  ];
+  expect(value).toEqual({ phone: "+1-416-555-0199" });
 });
