@@ -22,13 +22,16 @@
 --     public.log_care_activity(UUID, TEXT, TEXT),
 --     public.upsert_care_requirement(UUID, TEXT, INTEGER, TEXT, UUID),
 --     public.set_manual_attention_flag(UUID, BOOLEAN),
+--     private.profile_display_name(UUID);
+--   SET LOCAL ROLE tenant_guard;
+--   DROP FUNCTION IF EXISTS
 --     tenant_guard.create_care_thread_post(UUID, UUID, TEXT),
 --     tenant_guard.create_care_private_note(UUID, UUID, TEXT),
 --     tenant_guard.upsert_care_goal(UUID, UUID, TEXT, TEXT, DATE, UUID),
 --     tenant_guard.log_care_activity(UUID, UUID, TEXT, TEXT),
 --     tenant_guard.upsert_care_requirement(UUID, UUID, TEXT, INTEGER, TEXT, UUID),
---     tenant_guard.set_manual_attention_flag(UUID, UUID, BOOLEAN),
---     private.profile_display_name(UUID);
+--     tenant_guard.set_manual_attention_flag(UUID, UUID, BOOLEAN);
+--   RESET ROLE;
 --   -- Note: private.share_lock_tenant(UUID) is also created identically by
 --   -- 20261123020000_media_custody.sql; do not drop it while media custody
 --   -- remains applied.

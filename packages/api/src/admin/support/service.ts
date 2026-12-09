@@ -48,29 +48,87 @@ type SupportContactRow = {
 };
 
 function escapeSearchTerm(value: string) {
-  return value.replace(/[%(),]/g, " ").trim();
+  return value
+    .replace(/[%(),{}\\"*]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
-function isMissingSupportTableError(error: {
-  code?: string;
-  message?: string;
-}) {
-  const message = error.message ?? "";
-  const lowerMessage = message.toLowerCase();
-  const mentionsSupportTable =
-    /\b(?:public\.)?support_(?:contacts|tickets)\b/i.test(message);
-  const hasMissingTableCode =
-    error.code === "PGRST205" || error.code === "42P01";
-  const hasMissingTableMessage =
+function supportTagSearchVariants(value: string): string[] {
+  const cleaned = escapeSearchTerm(value);
+  if (!cleaned) {
+    return [];
+  }
+
+  const lower = cleaned.toLowerCase();
+  if (lower === "null") {
+    return [];
+  }
+
+  const upper = cleaned.toUpperCase();
+  const capitalized = `${lower[0]!.toUpperCase()}${lower.slice(1)}`;
+
+  return Array.from(new Set([cleaned, lower, upper, capitalized]));
+}
+
+type SupportQueryError = {
+  code?: string | null;
+  message?: string | null;
+  status?: number | null;
+};
+
+function isUnavailableSupportError(error: SupportQueryError) {
+  if (error.status === 503) {
+    return true;
+  }
+
+  const code = error.code ?? "";
+  if (
+    code === "PGRST205" ||
+    code === "42P01" ||
+    code.startsWith("08") ||
+    code.startsWith("57P")
+  ) {
+    return true;
+  }
+
+  const lowerMessage = (error.message ?? "").toLowerCase();
+  return (
     lowerMessage.includes("schema cache") ||
     lowerMessage.includes("does not exist") ||
     lowerMessage.includes("undefined_table") ||
     lowerMessage.includes("could not find the table") ||
-    lowerMessage.includes("relation");
-
-  return (
-    mentionsSupportTable && (hasMissingTableCode || hasMissingTableMessage)
+    lowerMessage.includes("connection failure") ||
+    lowerMessage.includes("connection refused") ||
+    lowerMessage.includes("temporarily unavailable")
   );
+}
+
+function supportReadError(
+  error: SupportQueryError,
+  unavailableMessage: string,
+) {
+  if (
+    error.status === 401 ||
+    error.code === "PGRST301" ||
+    error.code === "PGRST302"
+  ) {
+    return new ApiHttpError(401, "Unauthorized.");
+  }
+
+  if (
+    error.status === 403 ||
+    error.code === "42501" ||
+    /\bpermission denied\b/i.test(error.message ?? "")
+  ) {
+    return new ApiHttpError(403, "Forbidden.");
+  }
+
+  if (isUnavailableSupportError(error)) {
+    return new ApiHttpError(503, unavailableMessage);
+  }
+
+  return new ApiHttpError(500, error.message || unavailableMessage);
 }
 
 function createSupportTicketPublicId() {
@@ -166,20 +224,30 @@ export async function listSupportTickets(
 
   if (params.search) {
     const term = escapeSearchTerm(params.search);
-    query = query.or(
-      `subject.ilike.%${term}%,summary.ilike.%${term}%,contact_name_snapshot.ilike.%${term}%,contact_email_snapshot.ilike.%${term}%`,
-    );
+    if (term) {
+      const tagClauses = supportTagSearchVariants(term).map(
+        (variant) => `tags.cs.{${variant}}`,
+      );
+      query = query.or(
+        [
+          `subject.ilike.%${term}%`,
+          `summary.ilike.%${term}%`,
+          `contact_name_snapshot.ilike.%${term}%`,
+          `contact_email_snapshot.ilike.%${term}%`,
+          ...tagClauses,
+        ].join(","),
+      );
+    }
   }
 
   const { data, error } = await query.order("updated_at", {
     ascending: false,
   });
   if (error) {
-    if (isMissingSupportTableError(error)) {
-      return [];
-    }
-
-    throw new ApiHttpError(500, error.message);
+    throw supportReadError(
+      error,
+      "Support tickets are temporarily unavailable. Try again.",
+    );
   }
 
   return ((data ?? []) as SupportTicketRow[]).map(mapTicketRow);
@@ -197,11 +265,10 @@ export async function getSupportTicket(
     .eq("public_id", id)
     .maybeSingle();
   if (error) {
-    if (isMissingSupportTableError(error)) {
-      return null;
-    }
-
-    throw new ApiHttpError(500, error.message);
+    throw supportReadError(
+      error,
+      "This support ticket is temporarily unavailable. Try again.",
+    );
   }
 
   if (!data) return null;
@@ -282,11 +349,10 @@ export async function listSupportContacts(
     .eq("tenant_id", tenantId)
     .order("last_seen_at", { ascending: false });
   if (error) {
-    if (isMissingSupportTableError(error)) {
-      return [];
-    }
-
-    throw new ApiHttpError(500, error.message);
+    throw supportReadError(
+      error,
+      "Support contacts are temporarily unavailable. Try again.",
+    );
   }
 
   return ((data ?? []) as SupportContactRow[]).map(mapContactRow);

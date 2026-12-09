@@ -9,7 +9,6 @@ import {
 } from "@asym/auth/domain-probe";
 
 import { joinDnsTxtChunks } from "./host-validator";
-import { readAuthSender } from "../auth/auth-mail";
 
 import type { ExpectedProjectKey } from "./host-validator";
 import type { ClientRequest, IncomingMessage } from "node:http";
@@ -726,6 +725,7 @@ export function createDefaultProbeTransportPort(
 export function createDefaultAuthMailPort(): DomainAuthMailPort {
   return {
     async isTenantMailReady(tenantId: string): Promise<boolean> {
+      const { readAuthSender } = await import("../auth/auth-mail");
       const sender = await readAuthSender(tenantId);
       return sender !== null;
     },

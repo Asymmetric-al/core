@@ -12,7 +12,7 @@ When a server read also seeds a browser data cache, follow `references/single-pa
 
 ## Queries
 
-Vendor placement: create `features/<domain>/<domain>-queries.ts` with `import 'server-only'` and plain async exports. **Core:** skip that file; call an existing published server-read subpath from a Server Component. For example, `getDashboardStats(tenantId)` is exported by `@asym/api/reads/dashboard-stats` and returns `DashboardStats`; its caller must first prove current authorization, including the role/app shell gate for service-role/admin-client reads, and derive the Tenant from trusted server context. It is not a client-callable action.
+Vendor placement: create `features/<domain>/<domain>-queries.ts` with `import 'server-only'` and plain async exports. **Core:** skip that file; call an existing published server-read subpath from a Server Component. For example, `getDashboardStats(client, tenantId)` is exported by `@asym/api/reads/dashboard-stats` and returns `DashboardStats`; its caller must first prove current authorization, derive `requestScopeOf(auth)` and `auth.tenantId` from trusted server context (`@asym/auth/context`), and pass the caller-scoped session client created via `@asym/database/supabase/server` (not a service-role/admin client). It is not a client-callable action.
 
 Resource queries own `notFound()` when a requested record is absent. Route pages only compose the feature and pass route values down; they do not perform data lookups or decide resource existence.
 

@@ -1,0 +1,8 @@
+{
+  "reasons": [
+    "AL-2671 N5 domain operations keeps site_domains owner-only. The guarded worker calls the private writer for a stored generation in its entered tenant."
+  ],
+  "entries": [
+    "private.save_website_recheck(uuid,bigint,timestamp with time zone,boolean,boolean,boolean,text,timestamp with time zone) EXECUTE"
+  ]
+}

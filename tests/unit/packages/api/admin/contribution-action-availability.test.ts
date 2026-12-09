@@ -482,3 +482,156 @@ describe("admin/contribution-operations/catalog receipt send eligibility", () =>
     ).toBe("The payment is not completed yet.");
   });
 });
+
+describe("posted line-based gift availability guidance", () => {
+  it("keeps legacy refund and correction executors blocked while directing eligible staff to Posted gift requests instead of waiting for a future release", async () => {
+    const { buildInlineContributionActions } =
+      await import("../../../../../packages/api/src/admin/contribution-operations/inline-actions");
+    const { buildCorrectionActionAvailability } =
+      await import("../../../../../packages/api/src/admin/contribution-operations/viewer-action-availability");
+
+    const availability = buildContributionActionAvailability({
+      stagedGift: {
+        id: "staged-posted-1",
+        status: "posted",
+        receiptStatus: "sent",
+        crmPostStatus: "posted",
+      },
+      paymentStatus: "completed",
+      isLineBasedGift: true,
+      isPostedLineBasedGift: true,
+      refund: {
+        amountCents: 10_000,
+        refundedAmountCents: 0,
+        hasProviderCharge: true,
+      },
+    });
+
+    const refund = availabilityFor(availability, "refund");
+    expect(refund.available).toBe(false);
+    expect(refund.blockedReason).toMatch(/Posted gift requests/i);
+    expect(refund.blockedReason).not.toMatch(/not available yet|release/i);
+    expect(refund.nextStep).toMatch(/Posted gift requests/i);
+    expect(refund.nextStep).not.toMatch(/wait for/i);
+
+    const corrections = buildCorrectionActionAvailability({
+      isLineBasedGift: true,
+      isPostedLineBasedGift: true,
+    });
+    for (const entry of corrections) {
+      expect(entry.available).toBe(false);
+      expect(entry.blockedReason).toMatch(/Posted gift requests/i);
+      expect(entry.blockedReason).not.toMatch(/not available yet|release/i);
+      expect(entry.nextStep).toMatch(/Posted gift requests/i);
+      expect(entry.nextStep).not.toMatch(/wait for/i);
+    }
+
+    const inline = buildInlineContributionActions({
+      availability,
+      providerPaymentIntentId: "pi_posted_1",
+      viewerCapabilities: [
+        "contributions.request_corrections",
+        "contributions.run_refunds",
+      ],
+      isLineBasedGift: true,
+      isPostedLineBasedGift: true,
+    });
+    for (const actionType of [
+      "refund",
+      "amount_correction",
+      "fund_correction",
+    ] as const) {
+      const entry = inline.entries.find(
+        (candidate) => candidate.actionType === actionType,
+      );
+      expect(entry?.available, actionType).toBe(false);
+      expect(entry?.blockedReason, actionType).toMatch(/Posted gift requests/i);
+      expect(entry?.nextStep, actionType).toMatch(/Posted gift requests/i);
+    }
+  });
+
+  it("communicates the actual refund ineligibility reason on posted line-based gifts that cannot be refunded", async () => {
+    const { buildInlineContributionActions } =
+      await import("../../../../../packages/api/src/admin/contribution-operations/inline-actions");
+
+    const offline = buildContributionActionAvailability({
+      stagedGift: {
+        id: "staged-offline",
+        status: "posted",
+        receiptStatus: "sent",
+        crmPostStatus: "posted",
+      },
+      paymentStatus: "completed",
+      isLineBasedGift: true,
+      isPostedLineBasedGift: true,
+      refund: {
+        amountCents: 10_000,
+        refundedAmountCents: 0,
+        hasProviderCharge: false,
+      },
+    });
+    expect(availabilityFor(offline, "refund")).toMatchObject({
+      available: false,
+      blockedReason:
+        "This gift has no payment provider charge to refund against.",
+      nextStep: expect.stringMatching(/Posted gift requests/i),
+    });
+
+    const fullyRefunded = buildContributionActionAvailability({
+      stagedGift: {
+        id: "staged-refunded",
+        status: "posted",
+        receiptStatus: "sent",
+        crmPostStatus: "posted",
+      },
+      paymentStatus: "refunded",
+      isLineBasedGift: true,
+      isPostedLineBasedGift: true,
+      refund: {
+        amountCents: 10_000,
+        refundedAmountCents: 10_000,
+        hasProviderCharge: true,
+      },
+    });
+    expect(availabilityFor(fullyRefunded, "refund")).toMatchObject({
+      available: false,
+      blockedReason: "This gift is already fully refunded.",
+    });
+
+    const uncompleted = buildContributionActionAvailability({
+      stagedGift: {
+        id: "staged-processing",
+        status: "posted",
+        receiptStatus: "pending",
+        crmPostStatus: "posted",
+      },
+      paymentStatus: "processing",
+      isLineBasedGift: true,
+      isPostedLineBasedGift: true,
+      refund: {
+        amountCents: 10_000,
+        refundedAmountCents: 0,
+        hasProviderCharge: true,
+      },
+    });
+    expect(availabilityFor(uncompleted, "refund")).toMatchObject({
+      available: false,
+      blockedReason: "Only completed payments can be refunded.",
+    });
+
+    const inlineOffline = buildInlineContributionActions({
+      availability: offline,
+      providerPaymentIntentId: null,
+      viewerCapabilities: [
+        "contributions.request_corrections",
+        "contributions.run_refunds",
+      ],
+      isLineBasedGift: true,
+      isPostedLineBasedGift: true,
+    });
+    expect(
+      inlineOffline.entries.find((entry) => entry.actionType === "refund")
+        ?.blockedReason,
+    ).toBe("This gift has no payment provider charge to refund against.");
+  });
+});

@@ -427,7 +427,7 @@
         232
       ],
       "path_ref": "P4a-receipt-file-staff-route",
-      "reason": "The staff receipt-file state and download admitted under coordinator ruling W8-R44 (6 December 2026): two withPlatformOperation GET handlers behind admin.gifts.manage that write nothing and call no function through this client. They read posted_gifts, gift_receipt_facts, contribution_receipt_delivery_policies and gift_receipt_files by the session's organization, and the gift-files bucket only at the key the file row returned. The organization comes only from the session and the gift only from the route's own parameter, never from a query string or a body. The gift's current facts version is found first, then the tenant policy's PDF capability is asked, and only then is the file row read. Under P5b the authorized reader may also read referenced fund owners, worker public names and their Party do_not_publish flags within the same organization, and the rendering metadata at that file key, to withhold a file pending safe reissue; an unknown gift, another organization's, one with no receipt and a malformed id answer the same 404. Pinned by tests/unit/packages/api/receipt-files/staff-route.test.ts. P6 reads the same scoped file\u2019s receipt_file_reissue_pending marker and withholds the download while it is set. When live names differ, the same tenant and checked storage key may read receipt_file_frozen_projection on that ready file to compare its permitted frozen labels with the printed digest.",
+      "reason": "The staff receipt-file state and download admitted under coordinator ruling W8-R44 (6 December 2026): two withPlatformOperation GET handlers behind admin.gifts.manage that write nothing and call no function through this client. They read posted_gifts, gift_receipt_facts, contribution_receipt_delivery_policies and gift_receipt_files by the session's organization, and the gift-files bucket only at the key the file row returned. The organization comes only from the session and the gift only from the route's own parameter, never from a query string or a body. The gift's current facts version is found first, then the tenant policy's PDF capability is asked, and only then is the file row read. Under P5b the authorized reader may also read referenced fund owners, worker public names and their Party do_not_publish flags within the same organization, and the rendering metadata at that file key, to withhold a file pending safe reissue; an unknown gift, another organization's, one with no receipt and a malformed id answer the same 404. Pinned by tests/unit/packages/api/receipt-files/staff-route.test.ts. P6 reads the same scoped file’s receipt_file_reissue_pending marker and withholds the download while it is set. When live names differ, the same tenant and checked storage key may read receipt_file_frozen_projection on that ready file to compare its permitted frozen labels with the printed digest.",
       "follow_up": "#2261"
     },
     {
@@ -538,6 +538,17 @@
       ],
       "path_ref": "P4a-receipt-file-schedule",
       "reason": "The receipt-file schedule admitted under coordinator ruling W8-R43 (6 December 2026): one step-free */30 function, with no retries and one run at a time, that takes at most ten files a run and, with no production PDF renderer, claims nothing. Through this client it calls only public.gift_receipt_file_hold, public.gift_receipt_file_claim, public.gift_receipt_file_finish and public.gift_receipt_file_fail, and reads and writes only the gift-files object at the key the claimed row carries, never overwriting; it reads and writes no table. No organization, key or file id comes from an event, an input or a setting: the claimed rows say whose and where. Pinned by tests/unit/packages/api/receipt-files/render-job.test.ts. P6 handles restriction reissue and rollout recovery inside the existing file claim and offline hold commands. The renderer sends no mail.",
+      "follow_up": "#2261"
+    },
+    {
+      "file": "packages/api/src/workflows/functions/website-recheck.ts",
+      "kind": "workflow_admin_wrapper",
+      "count": 1,
+      "lines": [
+        111
+      ],
+      "path_ref": "N5 website recheck",
+      "reason": "Coordinator ruling D-2671-Q3 authorizes the six-hour worker to call only website_recheck_page and record_website_recheck. The page contains up to twenty attached website generations. Each write derives the tenant from its stored generation. Durable steps return only a pagination cursor.",
       "follow_up": "#2261"
     },
     {

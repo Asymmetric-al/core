@@ -27,6 +27,7 @@ import {
 } from "../../../packages/env/src/database-url.mjs";
 import {
   LOOPBACK_HOSTS,
+  buildPsqlQueryInvocation,
   isLoopbackDatabaseUrl,
   psqlConnection,
   runPsqlQuery,
@@ -341,6 +342,65 @@ describe("runPsqlQuery", () => {
         psqlBin: "definitely-not-a-psql-binary",
       }),
     ).toThrow(/could not run psql/);
+  });
+
+  it("uses -1 and stdin (-f -) on Windows when SQL exceeds 16KB to avoid ENAMETOOLONG while preserving single-transaction semantics", () => {
+    const connection =
+      "host='127.0.0.1' port='5432' dbname='d' user='postgres'";
+    const largeSql = `SELECT '${"x".repeat(20_000)}';`;
+    const smallSql = "SELECT 1;";
+
+    const winLarge = buildPsqlQueryInvocation({
+      connection,
+      sql: largeSql,
+      platform: "win32",
+    });
+    expect(winLarge.args).toEqual([
+      connection,
+      "-X",
+      "-q",
+      "-v",
+      "ON_ERROR_STOP=1",
+      "-1",
+      "-At",
+      "-f",
+      "-",
+    ]);
+    expect(winLarge.input).toBe(largeSql);
+
+    const winSmall = buildPsqlQueryInvocation({
+      connection,
+      sql: smallSql,
+      platform: "win32",
+    });
+    expect(winSmall.args).toEqual([
+      connection,
+      "-X",
+      "-q",
+      "-v",
+      "ON_ERROR_STOP=1",
+      "-At",
+      "-c",
+      smallSql,
+    ]);
+    expect(winSmall.input).toBeUndefined();
+
+    const linuxLarge = buildPsqlQueryInvocation({
+      connection,
+      sql: largeSql,
+      platform: "linux",
+    });
+    expect(linuxLarge.args).toEqual([
+      connection,
+      "-X",
+      "-q",
+      "-v",
+      "ON_ERROR_STOP=1",
+      "-At",
+      "-c",
+      largeSql,
+    ]);
+    expect(linuxLarge.input).toBeUndefined();
   });
 });
 

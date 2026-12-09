@@ -86,8 +86,8 @@
 -- version, 20261126200200.
 --
 -- Down (only after the build that calls it is rolled back; one transaction):
--- DROP FUNCTION public.add_partner(uuid,uuid,text,text,text,text,text,uuid),
--- tenant_guard.add_partner(uuid,uuid,text,text,text,text,text,uuid); DROP
+-- DROP FUNCTION public.add_partner(uuid,uuid,text,text,text,text,text,uuid);
+-- SET LOCAL ROLE tenant_guard; DROP FUNCTION tenant_guard.add_partner(uuid,uuid,text,text,text,text,text,uuid); RESET ROLE; DROP
 -- POLICY tenant_guard_isolation ON public.donors; REVOKE the column grants
 -- of section 4 from tenant_guard (giving_preferences among the INSERT
 -- grants on donors); restore authz.assignment_capabilities(uuid) from
