@@ -647,92 +647,163 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("H2: update_missionary_partner preserves international address on partial edits, merges supplied keys, removes null/blank keys, rejects non-object address, and clears on null", async () => {
-      const phoneOnly = await asCaller(
-        missACtx,
-        "SELECT public.update_missionary_partner($1::uuid, $2::uuid, $3::jsonb) AS id",
-        [ids.tenantA, ids.donorA, JSON.stringify({ phone: "555-0199" })],
-      );
-      expect(phoneOnly.ok, !phoneOnly.ok ? phoneOnly.message : "").toBe(true);
-
-      const afterPhone = await db.query<{
-        phone: string;
-        address: Record<string, string>;
-      }>("SELECT phone, address FROM public.donors WHERE id = $1", [
-        ids.donorA,
-      ]);
-      expect(afterPhone.rows[0]?.phone).toBe("555-0199");
-      expect(afterPhone.rows[0]?.address).toEqual({
+    it("F1: update_missionary_partner writes only the eleven fields the manifest lets a missionary edit and ignores the seven others in the same call", async () => {
+      const staffAddress = {
         street: "10 Downing St",
         city: "London",
         state: "Greater London",
         zip: "SW1A 2AA",
         country: "United Kingdom",
         custom_zone: "W1",
-      });
+      };
+      await db.query(
+        `UPDATE public.donors
+            SET type = 'Church',
+                status = 'At Risk',
+                title = 'Staff title',
+                notes = 'Staff care note',
+                address = $2::jsonb,
+                tags = ARRAY['staff-tag-1', 'staff-tag-2'],
+                frequency = 'Quarterly'
+          WHERE id = $1`,
+        [ids.donorA, JSON.stringify(staffAddress)],
+      );
 
-      const mergeCity = await asCaller(
+      const manifest = JSON.parse(
+        readRepoFile("docs/security/field-policies/manifest.json"),
+      ) as {
+        record_types: {
+          donors: Record<string, { missionary?: string }>;
+        };
+      };
+      const donorPolicy = manifest.record_types.donors;
+      const sevenIgnored = [
+        "type",
+        "status",
+        "title",
+        "notes",
+        "address",
+        "tags",
+        "frequency",
+      ];
+      for (const field of sevenIgnored) {
+        expect(donorPolicy[field]?.missionary?.[1], field).not.toBe("e");
+      }
+
+      const mixed = await asCaller(
         missACtx,
         "SELECT public.update_missionary_partner($1::uuid, $2::uuid, $3::jsonb) AS id",
         [
           ids.tenantA,
           ids.donorA,
-          JSON.stringify({ address: { city: "Manchester", street2: "" } }),
+          JSON.stringify({
+            phone: "555-0199",
+            type: "Individual",
+            status: "Active",
+            title: "Missionary title",
+            notes: "Missionary note",
+            address: { street: "1 Other Rd", city: "Leeds" },
+            tags: ["missionary-tag"],
+            frequency: "Monthly",
+          }),
         ],
       );
-      expect(mergeCity.ok, !mergeCity.ok ? mergeCity.message : "").toBe(true);
-      const afterMerge = await db.query<{ address: Record<string, string> }>(
-        "SELECT address FROM public.donors WHERE id = $1",
-        [ids.donorA],
-      );
-      expect(afterMerge.rows[0]?.address).toEqual({
-        street: "10 Downing St",
-        city: "Manchester",
-        state: "Greater London",
-        zip: "SW1A 2AA",
-        country: "United Kingdom",
-        custom_zone: "W1",
-      });
-
-      const removeZip = await asCaller(
-        missACtx,
-        "SELECT public.update_missionary_partner($1::uuid, $2::uuid, $3::jsonb) AS id",
-        [ids.tenantA, ids.donorA, JSON.stringify({ address: { zip: null } })],
-      );
-      expect(removeZip.ok, !removeZip.ok ? removeZip.message : "").toBe(true);
-      const afterRemove = await db.query<{ address: Record<string, string> }>(
-        "SELECT address FROM public.donors WHERE id = $1",
-        [ids.donorA],
-      );
-      expect(afterRemove.rows[0]?.address).toEqual({
-        street: "10 Downing St",
-        city: "Manchester",
-        state: "Greater London",
-        country: "United Kingdom",
-        custom_zone: "W1",
-      });
-
-      const invalidType = await asCaller(
-        missACtx,
-        "SELECT public.update_missionary_partner($1::uuid, $2::uuid, $3::jsonb) AS id",
-        [ids.tenantA, ids.donorA, JSON.stringify({ address: "not-an-object" })],
-      );
-      expect(invalidType.ok).toBe(false);
-      if (!invalidType.ok) {
-        expect(invalidType.code).toBe("22023");
+      expect(mixed.ok, !mixed.ok ? mixed.message : "").toBe(true);
+      if (mixed.ok) {
+        expect(mixed.rows[0]?.id).toBe(ids.donorA);
       }
 
-      const clearAll = await asCaller(
-        missACtx,
-        "SELECT public.update_missionary_partner($1::uuid, $2::uuid, $3::jsonb) AS id",
-        [ids.tenantA, ids.donorA, JSON.stringify({ address: null })],
-      );
-      expect(clearAll.ok, !clearAll.ok ? clearAll.message : "").toBe(true);
-      const afterClear = await db.query<{ address: unknown }>(
-        "SELECT address FROM public.donors WHERE id = $1",
+      const afterMixed = await db.query<{
+        phone: string;
+        type: string;
+        status: string;
+        title: string;
+        notes: string;
+        address: Record<string, string>;
+        tags: string[];
+        frequency: string;
+      }>(
+        "SELECT phone, type, status, title, notes, address, tags, frequency FROM public.donors WHERE id = $1",
         [ids.donorA],
       );
-      expect(afterClear.rows[0]?.address).toBeNull();
+      expect(afterMixed.rows[0]).toEqual({
+        phone: "555-0199",
+        type: "Church",
+        status: "At Risk",
+        title: "Staff title",
+        notes: "Staff care note",
+        address: staffAddress,
+        tags: ["staff-tag-1", "staff-tag-2"],
+        frequency: "Quarterly",
+      });
+
+      const clearing = await asCaller(
+        missACtx,
+        "SELECT public.update_missionary_partner($1::uuid, $2::uuid, $3::jsonb) AS id",
+        [
+          ids.tenantA,
+          ids.donorA,
+          JSON.stringify({
+            mobile: "555-0177",
+            type: null,
+            status: null,
+            title: null,
+            notes: null,
+            address: null,
+            tags: null,
+            frequency: null,
+          }),
+        ],
+      );
+      expect(clearing.ok, !clearing.ok ? clearing.message : "").toBe(true);
+      const afterClearing = await db.query<Record<string, unknown>>(
+        "SELECT mobile, type, status, title, notes, address, tags, frequency FROM public.donors WHERE id = $1",
+        [ids.donorA],
+      );
+      expect(afterClearing.rows[0]).toEqual({
+        mobile: "555-0177",
+        type: "Church",
+        status: "At Risk",
+        title: "Staff title",
+        notes: "Staff care note",
+        address: staffAddress,
+        tags: ["staff-tag-1", "staff-tag-2"],
+        frequency: "Quarterly",
+      });
+
+      const eleven = {
+        name: "UK Partner A Renamed",
+        phone: "555-0111",
+        mobile: "555-0112",
+        work_phone: "555-0113",
+        preferred_contact: "text",
+        location: "Manchester",
+        website: "https://partner.example",
+        organization: "Partner Org",
+        spouse: "Partner Spouse",
+        birthday: "1980-02-03",
+        anniversary: "2005-06-07",
+      };
+      await db.query("SAVEPOINT sp_audit_c1_eleven");
+      try {
+        const allowed = await asCaller(
+          missACtx,
+          "SELECT public.update_missionary_partner($1::uuid, $2::uuid, $3::jsonb) AS id",
+          [ids.tenantA, ids.donorA, JSON.stringify(eleven)],
+        );
+        expect(allowed.ok, !allowed.ok ? allowed.message : "").toBe(true);
+        const afterAllowed = await db.query<Record<string, unknown>>(
+          `SELECT name, phone, mobile, work_phone, preferred_contact, location,
+                  website, organization, spouse,
+                  birthday::text AS birthday, anniversary::text AS anniversary
+             FROM public.donors WHERE id = $1`,
+          [ids.donorA],
+        );
+        expect(afterAllowed.rows[0]).toEqual(eleven);
+      } finally {
+        await db.query("ROLLBACK TO SAVEPOINT sp_audit_c1_eleven");
+        await db.query("RELEASE SAVEPOINT sp_audit_c1_eleven");
+      }
     });
 
     it("M5: update_donor_portal_profile commits profile + donor + avatar atomically, rolls back everything on invalid avatar, and fails with P0002 when profile row is missing", async () => {

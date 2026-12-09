@@ -31,30 +31,35 @@ const donorTypeSchema = z.enum(["Individual", "Organization", "Church"]);
 const donorStatusSchema = z.enum(["Active", "Lapsed", "New", "At Risk"]);
 const preferredContactSchema = z.enum(["email", "phone", "text"]);
 
+const missionaryEditableFields = {
+  name: z.string().trim().min(2).max(240),
+  phone: z.string().max(80),
+  mobile: z.string().max(80),
+  work_phone: z.string().max(80),
+  preferred_contact: preferredContactSchema.nullable(),
+  location: z.string().max(240),
+  website: z.string().max(300),
+  organization: z.string().max(240),
+  spouse: z.string().max(180),
+  birthday: z.string().max(40),
+  anniversary: z.string().max(40),
+};
+
+const fieldsNotWrittenByMissionary = {
+  type: donorTypeSchema,
+  status: donorStatusSchema,
+  frequency: z.string().trim().max(120),
+  title: z.string().max(180),
+  notes: z.string().max(4000),
+  street: z.string().max(240),
+  street2: z.string().max(240),
+  city: z.string().max(180),
+  state: z.string().max(80),
+  zip: z.string().max(40),
+};
+
 const donorUpdateSchema = z
-  .object({
-    name: z.string().trim().min(2).max(240),
-    phone: z.string().max(80),
-    mobile: z.string().max(80),
-    work_phone: z.string().max(80),
-    preferred_contact: preferredContactSchema.nullable(),
-    type: donorTypeSchema,
-    status: donorStatusSchema,
-    frequency: z.string().trim().max(120),
-    location: z.string().max(240),
-    website: z.string().max(300),
-    organization: z.string().max(240),
-    title: z.string().max(180),
-    spouse: z.string().max(180),
-    birthday: z.string().max(40),
-    anniversary: z.string().max(40),
-    notes: z.string().max(4000),
-    street: z.string().max(240),
-    street2: z.string().max(240),
-    city: z.string().max(180),
-    state: z.string().max(80),
-    zip: z.string().max(40),
-  })
+  .object({ ...missionaryEditableFields, ...fieldsNotWrittenByMissionary })
   .partial()
   .strict()
   .refine((patch) => Object.keys(patch).length > 0, {
@@ -87,7 +92,6 @@ function optionalText(value: string): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-const ADDRESS_FIELDS = ["street", "street2", "city", "state", "zip"] as const;
 const OPTIONAL_TEXT_FIELDS = [
   "phone",
   "mobile",
@@ -95,11 +99,9 @@ const OPTIONAL_TEXT_FIELDS = [
   "location",
   "website",
   "organization",
-  "title",
   "spouse",
   "birthday",
   "anniversary",
-  "notes",
 ] as const;
 
 function toDonorUpdatePayload(input: DonorUpdateInput) {
@@ -112,16 +114,6 @@ function toDonorUpdatePayload(input: DonorUpdateInput) {
   if (input.preferred_contact != null) {
     payload.preferred_contact = input.preferred_contact;
   }
-  if (input.type !== undefined) payload.type = input.type;
-  if (input.status !== undefined) payload.status = input.status;
-  if (input.frequency !== undefined) payload.frequency = input.frequency.trim();
-
-  const address: Record<string, string | null> = {};
-  for (const field of ADDRESS_FIELDS) {
-    const value = input[field];
-    if (value !== undefined) address[field] = optionalText(value);
-  }
-  if (Object.keys(address).length > 0) payload.address = address;
   return payload;
 }
 

@@ -186,3 +186,34 @@ it("sends only the changed field, never the address it did not touch (audit 3 H2
   ];
   expect(value).toEqual({ phone: "+1-416-555-0199" });
 });
+
+it("offers inputs only for the fields the manifest lets a missionary edit: no type, status, title, notes or address parts (audit C1 F1, D-16)", async () => {
+  await openDialog(donor);
+  for (const label of [
+    "Full name",
+    "Primary phone",
+    "Mobile / Text",
+    "Work phone",
+    "Website",
+    "Display Location (e.g. Denver, CO)",
+    "Organization",
+    "Spouse",
+    "Birthday",
+    "Anniversary",
+  ]) {
+    expect(screen.getByLabelText(label), label).toBeTruthy();
+  }
+  for (const label of [
+    "Type",
+    "Status",
+    "Title / Role",
+    "Internal notes",
+    "Street address",
+    "Apt, Suite, etc.",
+    "City",
+    "State",
+    "ZIP",
+  ]) {
+    expect(screen.queryByLabelText(label), label).toBeNull();
+  }
+});

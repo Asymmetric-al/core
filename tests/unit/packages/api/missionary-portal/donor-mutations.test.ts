@@ -143,26 +143,25 @@ describe("missionary donor mutations", () => {
       mobile: "555-0101",
       work_phone: null,
       preferred_contact: "email",
-      type: "Individual",
-      status: "Active",
-      frequency: "Monthly",
       location: null,
       website: null,
       organization: null,
-      title: null,
       spouse: null,
       birthday: null,
       anniversary: null,
-      notes: null,
-      address: {
-        street: "1 Analytical Engine Way",
-        street2: null,
-        city: "London",
-        state: null,
-        zip: null,
-      },
     });
     expect(args.p_patch).not.toHaveProperty("email");
     expect(args.p_patch).not.toHaveProperty("updated_at");
+    for (const field of [
+      "type",
+      "status",
+      "frequency",
+      "title",
+      "notes",
+      "address",
+      "tags",
+    ]) {
+      expect(args.p_patch, field).not.toHaveProperty(field);
+    }
   });
 });

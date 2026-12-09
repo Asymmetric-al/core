@@ -3,8 +3,8 @@
 -- signatures, owners and grants, and adds three readers:
 --   * public.worker_is_publishable(public.missionaries): a service-key
 --     computed column the GraphQL route filters on (audit 2 H-1).
---   * tenant_guard.update_missionary_partner: merges a supplied address onto
---     the stored one instead of replacing it (audit 3 H2).
+--   * tenant_guard.update_missionary_partner: writes only the partner fields
+--     the field-policy manifest lets a missionary edit, ignoring the rest.
 --   * public.missionary_own_partners: NULL for the donor columns the
 --     field-policy manifest denies on the missionary surface (audit 2 H-2),
 --     and has_active_pledge from live pledges to the worker (audit 3 M6).
@@ -20,7 +20,7 @@
 --   to_regprocedure('public.worker_is_publishable(public.missionaries)') IS NOT NULL AS worker_is_publishable,
 --   to_regprocedure('public.missionary_own_legacy_adjustments(uuid[])') IS NOT NULL AS own_legacy_adjustments,
 --   to_regprocedure('public.donor_own_giving_years()') IS NOT NULL AS own_giving_years,
---   pg_catalog.pg_get_functiondef('tenant_guard.update_missionary_partner(uuid,uuid,jsonb)'::regprocedure) LIKE '%v_address_cleared%' AS partner_address_merge,
+--   pg_catalog.pg_get_functiondef('tenant_guard.update_missionary_partner(uuid,uuid,jsonb)'::regprocedure) !~ 'donor\.(type|status|frequency|title|notes|address|tags)\M' AS partner_manifest_fields_only,
 --   pg_catalog.pg_get_functiondef('public.update_donor_portal_profile(uuid,jsonb,jsonb)'::regprocedure) LIKE '%invalid_avatar_asset%' AS atomic_profile_save,
 --   (SELECT p.proowner::regrole::text FROM pg_catalog.pg_proc AS p
 --     WHERE p.oid = 'tenant_guard.update_missionary_partner(uuid,uuid,jsonb)'::regprocedure) = 'tenant_guard' AS partner_command_owner;
@@ -492,10 +492,10 @@ GRANT EXECUTE ON FUNCTION public.worker_is_publishable(public.missionaries)
   TO service_role;
 
 -- =============================================================================
--- 2. Partner edits merge the address instead of replacing it (audit 3 H2).
---    Supplied keys are set, keys sent as null or blank are removed, every
---    other key (country, region codes, keys the form never shows) is kept;
---    address: null still clears the whole address.
+-- 2. A missionary writes only the partner fields the field-policy manifest
+--    lets a missionary edit (D-16). type, status, frequency, title, notes,
+--    address and tags are ignored, not refused, so the build that is live
+--    while this migration is applied still saves.
 -- =============================================================================
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
@@ -515,50 +515,12 @@ DECLARE
   v_ctx tenant_guard.command_context;
   v_worker UUID;
   v_patch JSONB;
-  v_address JSONB;
-  v_address_set JSONB;
-  v_address_cleared TEXT[];
   v_donor UUID;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'partners.add');
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'partners.add');
   v_worker := tenant_guard.own_ministry(v_ctx);
   v_patch := COALESCE(p_patch, '{}'::JSONB);
-  v_address_set := '{}'::JSONB;
-  v_address_cleared := '{}'::TEXT[];
-
-  IF v_patch ? 'address' THEN
-    v_address := v_patch -> 'address';
-    IF pg_catalog.jsonb_typeof(v_address) NOT IN ('object', 'null') THEN
-      RAISE EXCEPTION 'update_missionary_partner: address must be an object or null'
-        USING ERRCODE = '22023', HINT = 'invalid_partner_address';
-    END IF;
-
-    IF pg_catalog.jsonb_typeof(v_address) = 'object' THEN
-      SELECT COALESCE(
-               pg_catalog.jsonb_object_agg(entry.key, entry.value)
-                 FILTER (WHERE NOT entry.cleared),
-               '{}'::JSONB
-             ),
-             COALESCE(
-               pg_catalog.array_agg(entry.key) FILTER (WHERE entry.cleared),
-               '{}'::TEXT[]
-             )
-        INTO v_address_set, v_address_cleared
-        FROM (
-          SELECT kv.key,
-                 kv.value,
-                 (
-                   pg_catalog.jsonb_typeof(kv.value) = 'null'
-                   OR (
-                     pg_catalog.jsonb_typeof(kv.value) = 'string'
-                     AND pg_catalog.btrim(kv.value #>> '{}') = ''
-                   )
-                 ) AS cleared
-            FROM pg_catalog.jsonb_each(v_address) AS kv
-        ) AS entry;
-    END IF;
-  END IF;
 
   UPDATE public.donors AS donor
      SET name = CASE WHEN v_patch ? 'name' THEN v_patch->>'name' ELSE donor.name END,
@@ -566,13 +528,9 @@ BEGIN
          mobile = CASE WHEN v_patch ? 'mobile' THEN v_patch->>'mobile' ELSE donor.mobile END,
          work_phone = CASE WHEN v_patch ? 'work_phone' THEN v_patch->>'work_phone' ELSE donor.work_phone END,
          preferred_contact = CASE WHEN v_patch ? 'preferred_contact' THEN v_patch->>'preferred_contact' ELSE donor.preferred_contact END,
-         type = CASE WHEN v_patch ? 'type' THEN v_patch->>'type' ELSE donor.type END,
-         status = CASE WHEN v_patch ? 'status' THEN v_patch->>'status' ELSE donor.status END,
-         frequency = CASE WHEN v_patch ? 'frequency' THEN v_patch->>'frequency' ELSE donor.frequency END,
          location = CASE WHEN v_patch ? 'location' THEN v_patch->>'location' ELSE donor.location END,
          website = CASE WHEN v_patch ? 'website' THEN v_patch->>'website' ELSE donor.website END,
          organization = CASE WHEN v_patch ? 'organization' THEN v_patch->>'organization' ELSE donor.organization END,
-         title = CASE WHEN v_patch ? 'title' THEN v_patch->>'title' ELSE donor.title END,
          spouse = CASE WHEN v_patch ? 'spouse' THEN v_patch->>'spouse' ELSE donor.spouse END,
          birthday = CASE
            WHEN v_patch ? 'birthday' THEN NULLIF(v_patch->>'birthday', '')::DATE
@@ -581,28 +539,6 @@ BEGIN
          anniversary = CASE
            WHEN v_patch ? 'anniversary' THEN NULLIF(v_patch->>'anniversary', '')::DATE
            ELSE donor.anniversary
-         END,
-         notes = CASE WHEN v_patch ? 'notes' THEN v_patch->>'notes' ELSE donor.notes END,
-         address = CASE
-           WHEN NOT (v_patch ? 'address') THEN donor.address
-           WHEN pg_catalog.jsonb_typeof(v_patch -> 'address') = 'null' THEN NULL
-           ELSE NULLIF(
-             (
-               CASE
-                 WHEN pg_catalog.jsonb_typeof(donor.address) = 'object' THEN donor.address
-                 ELSE '{}'::JSONB
-               END || v_address_set
-             ) - v_address_cleared,
-             '{}'::JSONB
-           )
-         END,
-         tags = CASE
-           WHEN v_patch ? 'tags' THEN
-             CASE
-               WHEN pg_catalog.jsonb_typeof(v_patch->'tags') = 'null' THEN NULL
-               ELSE ARRAY(SELECT pg_catalog.jsonb_array_elements_text(v_patch->'tags'))
-             END
-           ELSE donor.tags
          END,
          updated_at = pg_catalog.now()
    WHERE donor.id = p_donor_id
