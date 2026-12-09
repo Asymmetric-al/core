@@ -7,6 +7,11 @@ import {
 } from "../missionary-portal/currency";
 import { isAnonymousToRecipient } from "../missionary-portal/redaction";
 import { SETTLED_DONATION_STATUS_SET } from "../reads/settled-donation-statuses";
+import {
+  loadAppliedLegacyAdjustments,
+  loadOwnLegacyAdjustments,
+  toWorkerLegacyGift,
+} from "../shared/effective-legacy-gifts";
 import { ApiHttpError, toApiHttpError } from "../shared/http-errors";
 import {
   loadPostedEffectiveLinesForMissionary,
@@ -237,7 +242,7 @@ export async function readMissionaryGiftHistory(
     let query = reader
       .from("donations")
       .select(
-        "id, amount, refund_amount, currency, donation_type, created_at, gift_date, status, donor_id",
+        "id, amount, refund_amount, currency, donation_type, created_at, gift_date, status, donor_id, fund_id, missionary_id",
       )
       .eq("missionary_id", missionaryId)
       .neq("intake_format", "line_based")
@@ -254,6 +259,38 @@ export async function readMissionaryGiftHistory(
     if (page.length === 0) break;
     gifts.push(...page);
     from += page.length;
+  }
+
+  if (gifts.length > 0) {
+    const raise = (error: { code?: string; message: string }): never => {
+      throw error;
+    };
+    const giftIds = gifts.map((gift) => gift.id);
+    let adjustments: Awaited<ReturnType<typeof loadOwnLegacyAdjustments>>;
+    try {
+      adjustments = options?.useMissionaryReader
+        ? await loadOwnLegacyAdjustments(reader, giftIds, raise)
+        : await loadAppliedLegacyAdjustments(
+            reader,
+            giftIds,
+            options?.tenantId,
+            raise,
+          );
+    } catch (adjustmentError) {
+      return {
+        data: null,
+        error: adjustmentError as PermissionErrorLike,
+      };
+    }
+    const effectiveGifts = gifts.flatMap((gift) => {
+      const worker = toWorkerLegacyGift(
+        gift,
+        adjustments.get(gift.id) ?? [],
+        missionaryId,
+      );
+      return worker ? [worker] : [];
+    });
+    gifts.splice(0, gifts.length, ...effectiveGifts);
   }
 
   let tenantId = options?.tenantId;

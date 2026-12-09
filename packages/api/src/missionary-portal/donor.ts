@@ -109,7 +109,7 @@ function toDonorUpdatePayload(input: DonorUpdateInput) {
     const value = input[field];
     if (value !== undefined) payload[field] = optionalText(value);
   }
-  if (input.preferred_contact !== undefined) {
+  if (input.preferred_contact != null) {
     payload.preferred_contact = input.preferred_contact;
   }
   if (input.type !== undefined) payload.type = input.type;

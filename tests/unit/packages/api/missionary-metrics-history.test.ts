@@ -33,6 +33,10 @@ function donationsTable(rows: Row[], failAtFrom?: number) {
           filters.push((row) => String(row[column]) >= value);
           return query;
         },
+        in(column: string, values: unknown[]) {
+          filters.push((row) => values.includes(row[column]));
+          return query;
+        },
         order(column: string) {
           orders.push(column);
           return query;
