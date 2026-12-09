@@ -50,7 +50,7 @@ const tenantB = "00000000-0000-0000-0000-000000000002";
 const dualUser = "44444444-4444-4444-4444-444444444444";
 
 describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
-  "Mission Control reads as the selected staff assignment (D-18, AL-2678: fixture missionaries name a Party, activities carry their tenant, and the Parties the donor trigger adds are removed with their donors)",
+  "Mission Control reads as the selected staff assignment (D-18, AL-2678: fixture missionaries name a Party, the worker named from the directory sits on the Party its login is linked to (WP5-Expand: a login reaches a worker only through its account link, and that login already holds its one link in this organization), activities carry their tenant, and the Parties the donor trigger adds are removed with their donors)",
   () => {
     const dualA = randomUUID();
     const dualB = randomUUID();
@@ -117,16 +117,20 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         "insert into authz.memberships (id,user_id,tenant_id,role,staff_role,is_active,revoked_at) values ($1,$2,$3,'staff','development',false,now())",
         [revokedOwner, "33333333-3333-3333-3333-333333333333", tenantA],
       );
+      const dualParty = await db.query<{ party_id: string }>(
+        "select party_id from public.account_links where tenant_id=$1 and user_id=$2",
+        [tenantA, dualUser],
+      );
+      expect(dualParty.rows).toHaveLength(1);
       await db.query(
-        "with party as (insert into public.parties (id,tenant_id,display_name) values ($1,$3,'Fixture Alpha'),($2,$4,'Fixture Beta') returning id) insert into public.missionaries (id,tenant_id,profile_id,location,legal_entity_id,party_id) values ($1,$3,$5,'Fixture Alpha',$7,$1),($2,$4,$6,'Fixture Beta',$8,$2)",
+        "with party as (insert into public.parties (id,tenant_id,display_name) values ($2,$4,'Fixture Beta') returning id) insert into public.missionaries (id,tenant_id,location,legal_entity_id,party_id) values ($1,$3,'Fixture Alpha',$5,$7),($2,$4,'Fixture Beta',$6,$2)",
         [
           ...workerIds,
           tenantA,
           tenantB,
-          dualUser,
-          "33333333-3333-3333-3333-333333333333",
           entityA,
           entityB,
+          dualParty.rows[0]!.party_id,
         ],
       );
       await db.query(
@@ -1218,7 +1222,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
       }
     });
 
-    it("resolves every label across two lookup chunks through PostgREST (D-18, AL-2678: each fixture missionary names a Party)", async () => {
+    it("resolves every label across two lookup chunks through PostgREST (D-18, AL-2678: each fixture missionary names a Party, and its login reaches it through that Party's profile_backfill account link, as the migration history's backfill gives a real row, not through missionaries.profile_id)", async () => {
       const ids = Array.from({ length: 151 }, () => randomUUID());
       const source = "unnest($1::uuid[]) with ordinality as f(id,n)";
       try {
@@ -1240,8 +1244,12 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           [ids, tenantA],
         );
         await db.query(
-          `insert into public.missionaries(id,tenant_id,profile_id,legal_entity_id,party_id) select f.id,$2::uuid,p.id,$3::uuid,f.id from ${source} join public.profiles p on p.user_id=f.id`,
+          `insert into public.missionaries(id,tenant_id,legal_entity_id,party_id) select f.id,$2::uuid,$3::uuid,f.id from ${source}`,
           [ids, tenantA, entityA],
+        );
+        await db.query(
+          `insert into public.account_links(tenant_id,user_id,party_id,linked_via) select $2::uuid,p.id,f.id,'profile_backfill' from ${source} join public.profiles p on p.user_id=f.id`,
+          [ids, tenantA],
         );
         await db.query(
           `insert into public.funds(id,tenant_id,name,legal_entity_id) select id,$2::uuid,'Fund '||n,$3::uuid from ${source}`,
@@ -1302,6 +1310,10 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             `delete from public.${table} where id=any($1::uuid[])`,
             [ids],
           );
+        await db.query(
+          "delete from public.account_links where tenant_id=$1 and party_id=any($2::uuid[])",
+          [tenantA, ids],
+        );
         await db.query(
           "delete from public.parties where id=any($1::uuid[]) or id=any($2::uuid[])",
           [ids, bulkParties],

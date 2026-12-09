@@ -435,7 +435,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       expect(await body(status)).toEqual([]);
     });
 
-    it("WP5 rest 2 item zero (b) through the Data API: a login already tied by its own donor to another Party of the organization redeems a valid claim token and gets the uniform refusal; nothing is linked, the claimed donor is untouched, the refusal is audited as caller_has_other_party and the pair is recorded once (red: linked)", async () => {
+    it("WP5 rest 2 item zero (b) through the Data API: a login already tied by its own donor to another Party of the organization redeems a valid claim token and gets the uniform refusal; nothing is linked (its one link stays on its own Party), the claimed donor is untouched, the refusal is audited as caller_already_linked and the pair is recorded once (red: linked) (D-18, AL-2678 WP5-Expand: the tie to its own donor is the login's account link, not donors.profile_id, and the audited reason is the one the function gives a caller who already holds a link, as in party-lock)", async () => {
       const db = fx.db!;
       const mail = `wp5-plain-${TA}@example.test`;
       const own = randomUUID();
@@ -449,8 +449,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           [own, claimable, TA],
         );
         await db.query(
-          "insert into public.donors (id, tenant_id, party_id, profile_id, name, email) values ($1, $5, $2, $6, 'Plain', null), ($3, $5, $4, null, 'Plain claimable', $7)",
-          [ownDonor, own, claimedDonor, claimable, TA, user.plain, mail],
+          "insert into public.donors (id, tenant_id, party_id, name, email) values ($1, $5, $2, 'Plain', null), ($3, $5, $4, 'Plain claimable', $6)",
+          [ownDonor, own, claimedDonor, claimable, TA, mail],
+        );
+        await db.query(
+          "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
+          [TA, user.plain, own],
         );
         await db.query(
           "update private.donor_email_provenance set email_source = 'staff' where tenant_id = $1 and donor_id = $2",
@@ -471,7 +475,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           { status: "refused" },
         ]);
         const after = await db.query(
-          `select (select count(*)::int from public.account_links where tenant_id = $1 and user_id = $2) links,
+          `select (select array_agg(party_id) from public.account_links where tenant_id = $1 and user_id = $2) links,
                   (select party_id from public.donors where id = $3) claimed_party,
                   (select array_agg(details->>'reason') from public.audit_logs where tenant_id = $1 and user_id = $2 and action = 'account_claim_refused') reasons,
                   (select array_agg(existing_donor_id::text || '>' || incoming_donor_id::text) from public.donor_merge_candidates where tenant_id = $1 and status = 'open' and $3 in (existing_donor_id, incoming_donor_id)) pairs`,
@@ -479,9 +483,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
         expect(after.rows).toEqual([
           {
-            links: 0,
+            links: [own],
             claimed_party: claimable,
-            reasons: ["caller_has_other_party"],
+            reasons: ["caller_already_linked"],
             pairs: [`${ownDonor}>${claimedDonor}`],
           },
         ]);
@@ -493,6 +497,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         await db.query(
           "delete from public.account_claim_requests where tenant_id = $1 and donor_id = $2",
           [TA, claimedDonor],
+        );
+        await db.query(
+          "delete from public.account_links where tenant_id = $1 and user_id = $2",
+          [TA, user.plain],
+        );
+        await db.query(
+          "delete from authz.memberships where tenant_id = $1 and user_id = $2 and role = 'donor'",
+          [TA, user.plain],
         );
         await db.query("delete from public.donors where id = any($1::uuid[])", [
           [ownDonor, claimedDonor],

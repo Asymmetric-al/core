@@ -951,7 +951,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           .map((r) => r.status as string)
           .sort(),
         worker: await rows(
-          "select profile_id from public.missionaries where tenant_id = $1 and party_id = $2",
+          "select (select case when count(*) = 1 then (array_agg(al.user_id))[1] end from public.account_links al where al.tenant_id = m.tenant_id and al.party_id = m.party_id) as login from public.missionaries m where m.tenant_id = $1 and m.party_id = $2",
           [TA, party],
         ),
         links: await rows(
@@ -1035,7 +1035,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       expect(await issuedCount()).toBe(before);
     });
 
-    it("W7 (fix round of 2869): two people invited to one worker accept through POST /api/invitations/accept with their real tokens: the first becomes the worker's login; the second reads 409 WORKER_HAS_LOGIN (55006) with its sentence, and nothing is written for them: no membership, no link, the worker's login unchanged, their invitation still issued (guard: the route's mapping was proven against a mock only)", async () => {
+    it("W7 (fix round of 2869): two people invited to one worker accept through POST /api/invitations/accept with their real tokens: the first becomes the worker's login; the second reads 409 WORKER_HAS_LOGIN (55006) with its sentence, and nothing is written for them: no membership, no link, the worker's login unchanged, their invitation still issued (guard: the route's mapping was proven against a mock only) (D-18, AL-2678 WP5-Expand: accepting writes the account link and no longer missionaries.profile_id, so the worker's login is read from its Party's sole account link)", async () => {
       const w = await newWorker("Worker Jacana");
       const first = await freshLogin("jacana-first");
       const second = await freshLogin("jacana-second");
@@ -1062,7 +1062,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       expect(after).toEqual(before);
       expect(after).toEqual({
         invitations: ["accepted", "issued"],
-        worker: [{ profile_id: first.userId }],
+        worker: [{ login: first.userId }],
         links: [{ user_id: first.userId, linked_via: "invitation" }],
         memberships: [],
       });
@@ -1098,13 +1098,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       }
     });
 
-    it("W7 (fix round of 2869): D, a donor of the organization on another Party, accepts an invitation to a worker through POST /api/invitations/accept with D's real token and reads 409 LOGIN_TIED_ELSEWHERE (21000) with its sentence; nothing is written: the worker keeps no login, no link, D keeps only the donor membership, the invitation is still issued (guard: the route's mapping was proven against a mock only)", async () => {
+    it("W7 (fix round of 2869): D, a donor of the organization on another Party, accepts an invitation to a worker through POST /api/invitations/accept with D's real token and reads 409 LOGIN_TIED_ELSEWHERE (21000) with its sentence; nothing is written: the worker keeps no login, no link, D keeps only the donor membership, the invitation is still issued (guard: the route's mapping was proven against a mock only) (D-18, AL-2678 WP5-Expand: the worker's login is read from its Party's sole account link, not missionaries.profile_id)", async () => {
       const w = await newWorker("Worker Kiskadee");
       const { link } = await invited(w.worker, `r2b1-d-${TA}@example.test`);
       const before = await ties(w.party, user.D);
       expect(before).toEqual({
         invitations: ["issued"],
-        worker: [{ profile_id: null }],
+        worker: [{ login: null }],
         links: [],
         memberships: ["donor"],
       });
