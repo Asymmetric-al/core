@@ -21,6 +21,16 @@ export type TestAccountCloseClient = {
 
 type CloseStep = "retrieve" | "close";
 
+export const DOCUMENTED_CLOSE_REFUSAL = "stripe_loss_liable_cannot_be_deleted";
+
+function isDocumentedCloseRefusal(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  return (
+    ("code" in error && error.code === DOCUMENTED_CLOSE_REFUSAL) ||
+    ("rawType" in error && error.rawType === DOCUMENTED_CLOSE_REFUSAL)
+  );
+}
+
 function stripeErrorDetail(error: unknown): string {
   if (typeof error !== "object" || error === null) return "";
   const fields: Array<[string, unknown]> = [
@@ -49,6 +59,7 @@ function stepFailure(step: CloseStep, accountId: string, error: unknown) {
 export async function closeStripeTestAccount(
   client: TestAccountCloseClient,
   accountId: string,
+  report: (line: string) => void,
 ): Promise<void> {
   let appliedConfigurations: AppliedConfigurations;
   try {
@@ -62,6 +73,11 @@ export async function closeStripeTestAccount(
       applied_configurations: appliedConfigurations,
     });
   } catch (error) {
-    throw stepFailure("close", accountId, error);
+    if (!isDocumentedCloseRefusal(error)) {
+      throw stepFailure("close", accountId, error);
+    }
+    report(
+      `Stripe refused to close test-mode account ${accountId} (${DOCUMENTED_CLOSE_REFUSAL}): close it by hand in the Stripe test dashboard.`,
+    );
   }
 }

@@ -37,7 +37,11 @@ describe.skipIf(!secret || !optedIn)(
         legalName: "GiveHope Test Entity",
       };
       const first = await ensureConnectedAccountForIntent(connect, intent);
-      onTestFinished(() => closeStripeTestAccount(stripe, first.id));
+      onTestFinished(() =>
+        closeStripeTestAccount(stripe, first.id, (line) => {
+          console.warn(line);
+        }),
+      );
       expect(first.livemode).toBe(false);
       const replay = await ensureConnectedAccountForIntent(connect, intent);
       expect(replay.id).toBe(first.id);

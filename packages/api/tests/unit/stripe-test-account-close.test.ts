@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  DOCUMENTED_CLOSE_REFUSAL,
   closeStripeTestAccount,
   type TestAccountCloseClient,
 } from "../fixtures/stripe-test-account-close";
@@ -27,10 +28,12 @@ function fakeClient(overrides: Partial<Accounts> = {}) {
 async function closeFailure(
   client: TestAccountCloseClient,
 ): Promise<Error & { cause?: unknown }> {
-  const outcome = await closeStripeTestAccount(client, ACCOUNT_ID).then(
+  const report = vi.fn<(line: string) => void>();
+  const outcome = await closeStripeTestAccount(client, ACCOUNT_ID, report).then(
     () => undefined,
     (error: unknown) => error,
   );
+  expect(report).not.toHaveBeenCalled();
   if (!(outcome instanceof Error)) {
     throw new Error("expected the close helper to throw an Error");
   }
@@ -40,13 +43,57 @@ async function closeFailure(
 describe("closeStripeTestAccount with a fake Stripe client", () => {
   it("closes the account with the configurations it retrieved", async () => {
     const { client, accounts } = fakeClient();
+    const report = vi.fn<(line: string) => void>();
 
-    await closeStripeTestAccount(client, ACCOUNT_ID);
+    await closeStripeTestAccount(client, ACCOUNT_ID, report);
 
     expect(accounts.retrieve).toHaveBeenCalledWith(ACCOUNT_ID);
     expect(accounts.close).toHaveBeenCalledWith(ACCOUNT_ID, {
       applied_configurations: ["merchant"],
     });
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it.each(["code", "rawType"])(
+    "reports the documented close refusal (in %s) in one line and does not throw",
+    async (field) => {
+      const { client } = fakeClient({
+        close: vi.fn<Accounts["close"]>(async () => {
+          throw stripeError({
+            type: "StripeInvalidRequestError",
+            [field]: DOCUMENTED_CLOSE_REFUSAL,
+            requestId: "req_refused",
+          });
+        }),
+      });
+      const report = vi.fn<(line: string) => void>();
+
+      await expect(
+        closeStripeTestAccount(client, ACCOUNT_ID, report),
+      ).resolves.toBeUndefined();
+
+      expect(report).toHaveBeenCalledTimes(1);
+      const [line] = report.mock.calls[0] ?? [""];
+      expect(line).not.toContain("\n");
+      expect(line).toContain(ACCOUNT_ID);
+      expect(line).toContain(DOCUMENTED_CLOSE_REFUSAL);
+      expect(line).toContain("by hand in the Stripe test dashboard");
+    },
+  );
+
+  it("still fails when the retrieve step carries the refusal code", async () => {
+    const original = stripeError({ code: DOCUMENTED_CLOSE_REFUSAL });
+    const { client, accounts } = fakeClient({
+      retrieve: vi.fn<Accounts["retrieve"]>(async () => {
+        throw original;
+      }),
+    });
+
+    const failure = await closeFailure(client);
+
+    expect(failure.message).toContain("retrieve");
+    expect(failure.cause).toBe(original);
+    expect(accounts.close).not.toHaveBeenCalled();
   });
 
   it("names the retrieve step, keeps the error as cause and does not close", async () => {
