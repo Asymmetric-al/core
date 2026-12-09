@@ -162,7 +162,9 @@ export const adminEveRouteAuth: AuthFn<Request> = async (request) => {
       message:
         error.status === 503
           ? "Eve session authorization is unavailable."
-          : "The current admin does not own this Eve session.",
+          : error.reason === "not_operator"
+            ? "Eve requires a platform operator whose session passed a second factor."
+            : "The current admin does not own this Eve session.",
     });
   }
 };
