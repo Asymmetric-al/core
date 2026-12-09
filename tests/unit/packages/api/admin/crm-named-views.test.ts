@@ -717,4 +717,61 @@ describe("admin/crm/table-preferences/named-views", () => {
     expect(rows.map((row) => row.id)).toEqual(["view-2"]);
     expect(rows.some((row) => row.is_default)).toBe(false);
   });
+
+  it("throws 500 when list, create, update, or delete receives a malformed row (#2763)", async () => {
+    const listBuilder: Record<string, unknown> = {};
+    for (const m of ["select", "eq"]) {
+      listBuilder[m] = () => listBuilder;
+    }
+    listBuilder.order = async () => ({
+      data: [{ id: "v1", name: 42, is_default: "yes" }],
+      error: null,
+    });
+    await expect(
+      listCrmNamedViews({
+        sessionClient: { from: () => listBuilder } as never,
+        ...SCOPE,
+      }),
+    ).rejects.toMatchObject({ status: 500 });
+
+    await expect(
+      createCrmNamedView({
+        sessionClient: {
+          rpc: async () => ({
+            data: [{ id: "v1", name: 42, is_default: "yes" }],
+            error: null,
+          }),
+        } as never,
+        ...WRITE_SCOPE,
+        name: "Bad",
+      }),
+    ).rejects.toMatchObject({ status: 500 });
+
+    await expect(
+      updateCrmNamedView({
+        sessionClient: {
+          rpc: async () => ({
+            data: [{ id: "v1", name: 42, is_default: "yes" }],
+            error: null,
+          }),
+        } as never,
+        ...WRITE_SCOPE,
+        viewId: "v1",
+        name: "Bad",
+      }),
+    ).rejects.toMatchObject({ status: 500 });
+
+    await expect(
+      deleteCrmNamedView({
+        sessionClient: {
+          rpc: async () => ({
+            data: [{ deleted: "yes", reason: null }],
+            error: null,
+          }),
+        } as never,
+        ...WRITE_SCOPE,
+        viewId: "v1",
+      }),
+    ).rejects.toMatchObject({ status: 500 });
+  });
 });

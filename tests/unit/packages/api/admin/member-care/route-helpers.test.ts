@@ -82,7 +82,7 @@ describe("member care route helpers", () => {
     expect(response.status).toBe(422);
   });
 
-  it("maps postgres 22023 to 422, 42501 to 403, and P0002 to static 500", async () => {
+  it("maps postgres 22023 to 422, 42501 to 403, and P0002 to static 404 (W4b-R15)", async () => {
     const invalid = toMutationErrorResponse(
       Object.assign(new Error("SENSITIVE_VALUE invalid"), { code: "22023" }),
       "Fallback",
@@ -101,9 +101,18 @@ describe("member care route helpers", () => {
       Object.assign(new Error("Missionary not found."), { code: "P0002" }),
       "Failed to create thread post.",
     );
-    expect(missing.status).toBe(500);
+    expect(missing.status).toBe(404);
     expect(await missing.json()).toEqual({
-      error: "Failed to create thread post.",
+      error: "Not found",
+    });
+
+    const foreign = toApiErrorResponse(
+      Object.assign(new Error("Foreign tenant missionary"), { code: "P0002" }),
+      "Internal error",
+    );
+    expect(foreign.status).toBe(404);
+    expect(await foreign.json()).toEqual({
+      error: "Not found",
     });
   });
 
