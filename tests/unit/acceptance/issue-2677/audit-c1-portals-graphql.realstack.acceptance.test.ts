@@ -61,9 +61,12 @@ describe("AL-2677 Audit C1 static migration & grant ledger contract", () => {
     expect(body).toMatch(
       /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.donor_own_giving_years\s*\(/i,
     );
+    expect(body).toMatch(
+      /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.worker_is_publishable\s*\(/i,
+    );
   });
 
-  it("registers the two new authenticated SECURITY DEFINER readers in tenant-rls-catalog and documents all 5 functions in the grant fragment", () => {
+  it("registers the two new authenticated SECURITY DEFINER readers in tenant-rls-catalog and documents every audit C1 function in the grant fragment", () => {
     const catalog = readRepoFile("scripts/verify/tenant-rls-catalog.mjs");
     expect(catalog).toContain('"public.donor_own_giving_years()"');
     expect(catalog).toContain(
@@ -78,6 +81,7 @@ describe("AL-2677 Audit C1 static migration & grant ledger contract", () => {
     expect(grantDoc).toContain("public.missionary_own_partners");
     expect(grantDoc).toContain("public.missionary_own_legacy_adjustments");
     expect(grantDoc).toContain("public.donor_own_giving_years");
+    expect(grantDoc).toContain("public.worker_is_publishable");
   });
 });
 
@@ -87,7 +91,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 describe.skipIf(!ADMIN_URL)(
-  "AL-2677 Audit C1 real-stack PG17 proofs (H2, M5, M6, H5, M7)",
+  "AL-2677 Audit C1 real-stack PG17 proofs (H-1, H2, M5, M6, H5, M7)",
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     let savepointSeq = 0;
@@ -600,6 +604,42 @@ describe.skipIf(!ADMIN_URL)(
       tenantId: ids.tenantA,
       assignmentId: ids.memDonorNoProfile,
     };
+
+    it("H-1: worker_is_publishable admits only published standard and sensitive workers, and only service_role may call it", async () => {
+      const cases = [
+        { doNotPublish: false, level: "standard", expected: true },
+        { doNotPublish: false, level: "sensitive", expected: true },
+        { doNotPublish: true, level: "standard", expected: false },
+        { doNotPublish: true, level: "sensitive", expected: false },
+        { doNotPublish: false, level: "restricted", expected: false },
+        { doNotPublish: false, level: "high_risk", expected: false },
+      ];
+      for (const c of cases) {
+        await db.query("SAVEPOINT sp_audit_c1_publishable");
+        await db.query(
+          "UPDATE public.parties SET do_not_publish = $2, security_level = $3 WHERE id = $1",
+          [ids.partyMissOtherA, c.doNotPublish, c.level],
+        );
+        await db.query("SET LOCAL ROLE service_role");
+        const res = await db.query<{ publishable: boolean }>(
+          "SELECT public.worker_is_publishable(m) AS publishable FROM public.missionaries m WHERE m.id = $1",
+          [ids.workerOtherA],
+        );
+        await db.query("RESET ROLE");
+        await db.query("ROLLBACK TO SAVEPOINT sp_audit_c1_publishable");
+        await db.query("RELEASE SAVEPOINT sp_audit_c1_publishable");
+        expect(res.rows[0]?.publishable, JSON.stringify(c)).toBe(c.expected);
+      }
+
+      const signedIn = await asCaller(
+        missACtx,
+        "SELECT public.worker_is_publishable(NULL::public.missionaries) AS publishable",
+      );
+      expect(signedIn.ok).toBe(false);
+      if (!signedIn.ok) {
+        expect(signedIn.code).toBe("42501");
+      }
+    });
 
     it("H2: update_missionary_partner preserves international address on partial edits, merges supplied keys, removes null/blank keys, rejects non-object address, and clears on null", async () => {
       const phoneOnly = await asCaller(

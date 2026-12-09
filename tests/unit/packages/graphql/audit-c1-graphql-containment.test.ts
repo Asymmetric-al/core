@@ -155,6 +155,7 @@ describe("Audit 2 H-1 & L-4: GraphQL worker publication containment and profile 
       {
         id: "m-standard",
         tenant_id: TENANT,
+        worker_is_publishable: true,
         party_id: "party-standard",
         worker_public_name: "Standard Worker",
         worker_public_profile: { story: "Serving in Japan" },
@@ -169,6 +170,7 @@ describe("Audit 2 H-1 & L-4: GraphQL worker publication containment and profile 
       {
         id: "m-sensitive",
         tenant_id: TENANT,
+        worker_is_publishable: true,
         party_id: "party-sensitive",
         worker_public_name: "Sensitive Alias",
         worker_public_profile: { story: "Regional work" },
@@ -183,6 +185,7 @@ describe("Audit 2 H-1 & L-4: GraphQL worker publication containment and profile 
       {
         id: "m-dnp",
         tenant_id: TENANT,
+        worker_is_publishable: false,
         party_id: "party-dnp",
         worker_public_name: null,
         worker_public_profile: null,
@@ -197,6 +200,7 @@ describe("Audit 2 H-1 & L-4: GraphQL worker publication containment and profile 
       {
         id: "m-restricted",
         tenant_id: TENANT,
+        worker_is_publishable: false,
         party_id: "party-restricted",
         worker_public_name: "Cedar",
         worker_public_profile: null,
@@ -211,6 +215,7 @@ describe("Audit 2 H-1 & L-4: GraphQL worker publication containment and profile 
       {
         id: "m-high-risk",
         tenant_id: TENANT,
+        worker_is_publishable: false,
         party_id: "party-high-risk",
         worker_public_name: "Pine",
         worker_public_profile: null,
@@ -264,17 +269,18 @@ describe("Audit 2 H-1 & L-4: GraphQL worker publication containment and profile 
       },
     });
 
+    // The publication rule lives in SQL (public.worker_is_publishable, proved
+    // in the AL-2677 audit C1 real-stack suite); no source outside Mission
+    // Control may read parties (AL-2678 worker-names guard).
     const missionaryTraces = traces.filter((t) => t.table === "missionaries");
     expect(missionaryTraces.length).toBeGreaterThanOrEqual(5);
     for (const trace of missionaryTraces) {
-      expect(trace.selects[0]).toContain("parties!inner");
+      expect(trace.selects[0]).not.toMatch(/\bparties\b/);
       expect(trace.selects[0]).not.toContain("profiles!profile_id");
+      expect(trace.selects[0]).not.toMatch(/\bprofile_id\b/);
       expect(trace.selects[0]).not.toMatch(/\btenant_id\b/);
-      expect(trace.eqFilters).toContainEqual(["party.do_not_publish", false]);
-      expect(trace.inFilters).toContainEqual([
-        "party.security_level",
-        ["standard", "sensitive"],
-      ]);
+      expect(trace.eqFilters).toContainEqual(["worker_is_publishable", true]);
+      expect(trace.eqFilters).toContainEqual(["tenant_id", TENANT]);
     }
   });
 
