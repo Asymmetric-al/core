@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { ApiHttpError } from "../../shared/http-errors";
 
 import type { RequestSessionClient } from "../../shared/request-session-client";
@@ -5,11 +7,24 @@ import type { RequestSessionClient } from "../../shared/request-session-client";
 export const CRM_LOOKUP_CHUNK_SIZE = 150;
 
 type DirectoryClient = Pick<RequestSessionClient, "rpc">;
-type DirectoryRow = {
-  profile_id: string;
-  display_name: string | null;
-  email: string | null;
-};
+
+const directoryRowSchema = z.object({
+  profile_id: z.string().min(1),
+  display_name: z.string().nullable(),
+  email: z.string().nullable(),
+});
+
+const directoryRowsSchema = z.array(directoryRowSchema);
+
+const missionaryLabelRowSchema = z.object({
+  id: z.string().min(1),
+  profile_id: z.string().nullable(),
+  member_profile_id: z.string().nullable(),
+  display_name: z.string().nullable(),
+  email: z.string().nullable(),
+});
+
+const missionaryLabelRowsSchema = z.array(missionaryLabelRowSchema);
 
 export async function loadCrmMemberLabels(
   client: DirectoryClient,
@@ -24,7 +39,11 @@ export async function loadCrmMemberLabels(
       p_profile_ids: ids.slice(offset, offset + CRM_LOOKUP_CHUNK_SIZE),
     });
     if (error) throw new ApiHttpError(500, error.message);
-    for (const row of (data ?? []) as DirectoryRow[]) {
+    const parsed = directoryRowsSchema.safeParse(data ?? []);
+    if (!parsed.success) {
+      throw new ApiHttpError(500, "Invalid tenant member directory row.");
+    }
+    for (const row of parsed.data) {
       labels.set(row.profile_id, row.display_name || row.email || "Member");
     }
   }
@@ -44,13 +63,11 @@ export async function loadCrmMissionaryLabels(
       p_ids: ids.slice(offset, offset + CRM_LOOKUP_CHUNK_SIZE),
     });
     if (error) throw new ApiHttpError(500, error.message);
-    for (const row of (data ?? []) as Array<
-      Omit<DirectoryRow, "profile_id"> & {
-        id: string;
-        profile_id: string | null;
-        member_profile_id: string | null;
-      }
-    >) {
+    const parsed = missionaryLabelRowsSchema.safeParse(data ?? []);
+    if (!parsed.success) {
+      throw new ApiHttpError(500, "Invalid CRM missionary label row.");
+    }
+    for (const row of parsed.data) {
       const name = row.member_profile_id
         ? row.display_name || row.email || "Member"
         : "Former member";
