@@ -1,3 +1,4 @@
+import { donorIdsLinkedToMatchingLogins } from "./linked-login-search";
 import { buildContributionGridRow } from "./model";
 import {
   encodeContributionCursor,
@@ -7,7 +8,7 @@ import {
 import { SETTLED_DONATION_STATUSES } from "../../reads/settled-donation-statuses";
 import { ApiHttpError } from "../../shared/http-errors";
 import { COUNTED_INTAKE_FILTER } from "../../shared/line-based-gifts";
-import { accountLinksOf, linkedLoginsByParty } from "../../shared/queries";
+import { linkedLoginsByParty } from "../../shared/queries";
 import {
   applyEffectiveContributionToDonation,
   loadSharedContributionRowInputs,
@@ -133,41 +134,6 @@ function escapeSearchValue(value: string) {
 
 function normalizeSearchIds(ids: Iterable<string>) {
   return Array.from(new Set(ids)).filter(Boolean);
-}
-
-async function donorIdsLinkedToMatchingLogins(
-  supabaseAdmin: AdminSupabase,
-  tenantId: string,
-  term: string,
-): Promise<string[]> {
-  const profiles = await supabaseAdmin
-    .from("profiles")
-    .select("id")
-    .or(
-      `display_name.ilike.%${term}%,first_name.ilike.%${term}%,last_name.ilike.%${term}%,full_name.ilike.%${term}%,email.ilike.%${term}%`,
-    )
-    .limit(200);
-  if (profiles.error) {
-    throw new ApiHttpError(500, profiles.error.message);
-  }
-  const links = await accountLinksOf(
-    supabaseAdmin,
-    tenantId,
-    "user_id",
-    ((profiles.data ?? []) as { id: string }[]).map((row) => row.id),
-  );
-  const partyIds = [...new Set(links.map((link) => link.party_id))];
-  if (partyIds.length === 0) return [];
-  const donors = await supabaseAdmin
-    .from("donors")
-    .select("id")
-    .eq("tenant_id", tenantId)
-    .in("party_id", partyIds)
-    .limit(200);
-  if (donors.error) {
-    throw new ApiHttpError(500, donors.error.message);
-  }
-  return ((donors.data ?? []) as { id: string }[]).map((row) => row.id);
 }
 
 async function resolveMatchingDonorIds(

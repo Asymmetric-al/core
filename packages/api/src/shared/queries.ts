@@ -83,7 +83,7 @@ export async function findOwnDonor<Row = { id: string }>(
   return { status: "found", donor: rows[0]! };
 }
 
-const ACCOUNT_LINK_CHUNK = 150;
+export const ACCOUNT_LINK_CHUNK = 150;
 
 type AccountLinkRow = { party_id: string; user_id: string };
 
