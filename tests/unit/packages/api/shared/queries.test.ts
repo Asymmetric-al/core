@@ -5,6 +5,7 @@ import {
   findOwnDonor,
   findProfileById,
   findProfileByUserId,
+  linkedLoginsByParty,
 } from "../../../../../packages/api/src/shared/queries";
 import { TENANT_MEMBER_PAGE_SIZE } from "../../../../../packages/api/src/shared/tenant-members";
 import {
@@ -189,5 +190,65 @@ describe("api/shared/queries", () => {
     expect(mock.select).toHaveBeenCalledWith(
       "id, bio, tagline, location, phone, cover_url, social_links",
     );
+  });
+});
+
+describe("api/shared/queries linkedLoginsByParty (AL-2678 WP5-Expand)", () => {
+  function linksClient(rows: { party_id: string; user_id: string }[]) {
+    const calls: string[][] = [];
+    const from = vi.fn(() => {
+      let parties: string[] = [];
+      const chain = {
+        select: () => chain,
+        eq: () => chain,
+        in: (_column: string, ids: string[]) => {
+          parties = ids;
+          calls.push(ids);
+          return chain;
+        },
+        order: () =>
+          Promise.resolve({
+            data: rows.filter((row) => parties.includes(row.party_id)),
+            error: null,
+          }),
+      };
+      return chain;
+    });
+    return { supabase: { from }, from, calls };
+  }
+
+  it("names a Party's login only while it is the Party's sole account link, as the SQL readers do", async () => {
+    const mock = linksClient([
+      { party_id: "party-sole", user_id: "user-sole" },
+      { party_id: "party-shared", user_id: "user-a" },
+      { party_id: "party-shared", user_id: "user-b" },
+    ]);
+
+    const logins = await linkedLoginsByParty(
+      mock.supabase as never,
+      "tenant-1",
+      ["party-sole", "party-shared", "party-none", "party-sole"],
+    );
+
+    expect([...logins]).toEqual([["party-sole", "user-sole"]]);
+    expect(mock.from).toHaveBeenCalledWith("account_links");
+    expect(mock.calls).toEqual([["party-sole", "party-shared", "party-none"]]);
+  });
+
+  it("reads the links in chunks of 150 Parties", async () => {
+    const parties = Array.from({ length: 151 }, (_, i) => `party-${i}`);
+    const mock = linksClient(
+      parties.map((party) => ({ party_id: party, user_id: `user-${party}` })),
+    );
+
+    const logins = await linkedLoginsByParty(
+      mock.supabase as never,
+      "tenant-1",
+      parties,
+    );
+
+    expect(mock.calls.map((ids) => ids.length)).toEqual([150, 1]);
+    expect(logins.size).toBe(151);
+    expect(logins.get("party-150")).toBe("user-party-150");
   });
 });

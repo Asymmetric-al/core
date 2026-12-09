@@ -409,7 +409,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(await memberships(user)).toHaveLength(1);
     });
 
-    it("a login already holding an active plain missionary membership is tied to the worker it was invited as and keeps its one membership", async () => {
+    it("a login already holding an active plain missionary membership is tied to the worker it was invited as and keeps its one membership (D-18, AL-2678 WP5-Expand: the tie is the login's invitation account link to the worker's Party, which acceptance writes in place of the worker row's profile_id)", async () => {
       const { user, mail } = await login();
       await admin.query(
         "insert into authz.memberships (user_id, tenant_id, role, is_active) values ($1, $2, 'missionary', true)",
@@ -426,10 +426,10 @@ describe.skipIf(!ADMIN_URL)(
       ]);
       expect(
         await q(
-          "select profile_id from public.missionaries where tenant_id = $1 and party_id = $2",
-          [tenant, link.party],
+          "select al.party_id, al.linked_via from public.account_links al join public.missionaries m on m.tenant_id = al.tenant_id and m.party_id = al.party_id where al.tenant_id = $1 and al.user_id = $2",
+          [tenant, user],
         ),
-      ).toEqual([{ profile_id: user }]);
+      ).toEqual([{ party_id: link.party, linked_via: "invitation" }]);
       expect(await statusOf(link.invitation_id)).toBe("accepted");
     });
 

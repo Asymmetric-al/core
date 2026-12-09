@@ -13,14 +13,10 @@ import {
 } from "../issue-2681/wp8a-rest1-harness";
 import { ADMIN_URL, fixtureIds, fixtureSql } from "./harness";
 
-// Release 12 drops these four columns (AL-2678 WP5-Expand brief).
 const DROP_LEGACY_COLUMNS = `ALTER TABLE public.profiles DROP COLUMN role, DROP COLUMN tenant_id;
 ALTER TABLE public.donors DROP COLUMN profile_id;
 ALTER TABLE public.missionaries DROP COLUMN profile_id;`;
 
-// Wave 2A's 15 service_role-only functions (20270138010000) and the
-// GraphQL-only writer that Lane C1 retires; the contract drops them with the
-// columns, so they are the only live definitions allowed to name them.
 const RETIRED_FOR_CONTRACT_DROP = new Set([
   "authz.workspace_assignment",
   "authz.workspace_place_for_write",

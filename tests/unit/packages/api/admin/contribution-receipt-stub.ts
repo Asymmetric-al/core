@@ -32,31 +32,26 @@ export const WORKER_ROWS: Record<string, Row> = {
     id: W,
     party_id: "party-w",
     worker_public_name: "Cedar",
-    profile: profile("Profile", "Rowan"),
   },
   [V]: {
     id: V,
     party_id: "party-v",
     worker_public_name: "Party Vale",
-    profile: profile("Profile", "Vale"),
   },
   [X]: {
     id: X,
     party_id: "party-x",
     worker_public_name: null,
-    profile: profile("Profile", "Xu"),
   },
   [GONE]: {
     id: GONE,
     party_id: "party-gone",
-    profile: profile("Profile", "Gone"),
   },
   [OTHER_WORKER]: {
     id: OTHER_WORKER,
     tenant_id: "tenant-2",
     party_id: "party-other",
     worker_public_name: "Other Worker",
-    profile: profile("Other", "Worker"),
   },
 };
 
@@ -100,6 +95,22 @@ export const fundRow = (
   start_date: null,
   end_date: null,
 });
+
+export const ACCOUNT_LINK_ROWS: Row[] = [
+  { tenant_id: TENANT_ID, party_id: "party-w", user_id: "login-w" },
+  { tenant_id: TENANT_ID, party_id: "party-v", user_id: "login-v" },
+  { tenant_id: TENANT_ID, party_id: "party-x", user_id: "login-x" },
+  { tenant_id: TENANT_ID, party_id: "party-gone", user_id: "login-gone" },
+  { tenant_id: "tenant-2", party_id: "party-other", user_id: "login-other" },
+];
+
+export const PROFILE_ROWS: Row[] = [
+  { id: "login-w", ...profile("Profile", "Rowan") },
+  { id: "login-v", ...profile("Profile", "Vale") },
+  { id: "login-x", ...profile("Profile", "Xu") },
+  { id: "login-gone", ...profile("Profile", "Gone") },
+  { id: "login-other", ...profile("Other", "Worker") },
+];
 
 export const EMBEDDED = new Set(["profile"]);
 
@@ -550,6 +561,22 @@ export class QueryBuilder {
           error: null,
         };
       }
+      case "account_links":
+        return {
+          data: ACCOUNT_LINK_ROWS.filter(
+            (row) =>
+              this.inValues.includes(row.party_id) &&
+              this.eqs.every(([column, value]) => row[column] === value),
+          ).map((row) => project(row, this.columns)),
+          error: null,
+        };
+      case "profiles":
+        return {
+          data: PROFILE_ROWS.filter((row) =>
+            this.inValues.includes(row.id),
+          ).map((row) => project(row, this.columns)),
+          error: null,
+        };
       case "parties":
         return {
           data: PARTY_ROWS.filter(

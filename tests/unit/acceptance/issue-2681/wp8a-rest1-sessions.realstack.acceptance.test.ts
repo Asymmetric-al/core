@@ -403,7 +403,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(login.user).toBeTruthy();
       }));
 
-    it("addendum C6 a: two Party writers of one login at once, neither holding a lock of its own: donor_party_for_insert's own lock makes the second wait and name the first's Party, so the login has one Party and one donor", () =>
+    it("addendum C6 a: two Party writers of one login at once, neither holding a lock of its own: donor_party_for_insert's own lock makes the second wait and name the first's Party, so the login has one Party and one donor (D-18, AL-2678 WP5-Expand: the first writer ties the login to its Party with an account link, never donors.profile_id, and the second names that linked Party)", () =>
       committed(async (fx) => {
         const login = await commit(() => person(db, fx.A));
         const s1 = await opened();
@@ -424,8 +424,12 @@ describe.skipIf(!ADMIN_URL)(
         await limited(s2);
         const first = await partyFor(s1);
         await s1.query(
-          "INSERT INTO public.donors (tenant_id, party_id, profile_id, name) VALUES ($1, $2, $3, 'Dana Writer')",
-          [fx.A.tenant, first, login.user],
+          "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'Dana Writer')",
+          [fx.A.tenant, first],
+        );
+        await s1.query(
+          "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) VALUES ($1, $2, $3, 'account_claim')",
+          [fx.A.tenant, login.user, first],
         );
         const second = settle(partyFor(s2));
         await waitsOn(pidOf(s2), pidOf(s1));
@@ -437,7 +441,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           (
             await db.query(
-              "SELECT count(*)::int AS n FROM public.donors WHERE tenant_id = $1 AND profile_id = $2",
+              "SELECT count(*)::int AS n FROM public.donors d JOIN public.account_links al ON al.tenant_id = d.tenant_id AND al.party_id = d.party_id WHERE d.tenant_id = $1 AND al.user_id = $2",
               [fx.A.tenant, login.user],
             )
           ).rows[0].n,

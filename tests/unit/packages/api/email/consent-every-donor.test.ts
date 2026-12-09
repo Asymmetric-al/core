@@ -70,8 +70,6 @@ function afterEachRead(query: StrictTableQuery, after: () => void) {
   return query;
 }
 
-// Release 12 drops donors.profile_id (AL-2678 WP5): a filter on it fails the
-// way PostgREST answers an unknown column, so no read may depend on it.
 const RETIRED_DONOR_COLUMNS = new Set(["profile_id"]);
 
 function withoutRetiredColumns(query: StrictTableQuery, filtered: string[]) {

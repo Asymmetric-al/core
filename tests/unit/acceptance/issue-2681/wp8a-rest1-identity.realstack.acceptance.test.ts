@@ -192,7 +192,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("a login with no link but a worker row gives on the worker's Party (the writer's order), with no link and no membership", () =>
+    it("a worker's login is its account link (AL-2678 WP5-Expand; D-18): a worker row naming the login only in the retired missionaries.profile_id identifies nothing, so the gift goes, as in row 270, to a new unclaimed Party by the session's email with no link or membership; once the login is linked to the worker's Party it gives on that Party and writes no new Party", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const login = await person(db, fx.A, {
@@ -200,15 +200,32 @@ describe.skipIf(!ADMIN_URL)(
           partyName: "Worker Party",
         });
         const before = await identityRows(db, fx.A.tenant);
-        const intake = await giftIntake(db, fx.A, {
-          actor: { user: login.user, email: login.email, confirmed: true },
-        });
-        await pay(db, intake);
-        const after = await identityRows(db, fx.A.tenant);
-        expect(after.parties).toEqual(before.parties);
-        expect(after.donors.at(-1)).toMatchObject({ party_id: login.party });
-        expect(after.links).toEqual(before.links);
-        expect(after.memberships).toEqual(before.memberships);
+        await pay(
+          db,
+          await giftIntake(db, fx.A, {
+            actor: { user: login.user, email: login.email, confirmed: true },
+          }),
+        );
+        const unlinked = await identityRows(db, fx.A.tenant);
+        expect(count(unlinked.parties) - count(before.parties)).toBe(1);
+        expect(unlinked.donors.at(-1)).toMatchObject({ email: login.email });
+        expect(unlinked.donors.at(-1)?.party_id).not.toBe(login.party);
+        expect(unlinked.links).toEqual(before.links);
+        expect(unlinked.memberships).toEqual(before.memberships);
+
+        await db.query(
+          "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) VALUES ($1, $2, $3, 'invitation')",
+          [fx.A.tenant, login.user, login.party],
+        );
+        await pay(
+          db,
+          await giftIntake(db, fx.A, {
+            actor: { user: login.user, email: login.email, confirmed: true },
+          }),
+        );
+        const linked = await identityRows(db, fx.A.tenant);
+        expect(linked.parties).toEqual(unlinked.parties);
+        expect(linked.donors.at(-1)).toMatchObject({ party_id: login.party });
       }));
 
     it("a session whose email Auth has not confirmed is matched as a guest, by the typed email; the session's email matches nothing", () =>

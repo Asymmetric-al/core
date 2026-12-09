@@ -23,6 +23,8 @@ function fresh(): Ids {
 const q = (value: string) => `'${value}'`;
 const party = (v: Ids, key: string, tenant: string, level: string) =>
   `insert into public.parties (id, tenant_id, display_name, security_level, security_level_source, public_alias) values (${q(v[key]!)}, ${q(v[tenant]!)}, 'r2s ${key}', '${level}', 'manual', ${["standard", "sensitive"].includes(level) ? "null" : `'Alias ${key}'`});`;
+const link = (v: Ids, tenant: string, login: string, partyKey: string) =>
+  `insert into public.account_links (tenant_id, user_id, party_id, linked_via) values (${q(v[tenant]!)}, ${q(v[login]!)}, ${q(v[partyKey]!)}, 'account_claim') on conflict do nothing;`;
 const donor = (
   v: Ids,
   key: string,
@@ -30,7 +32,8 @@ const donor = (
   partyKey: string,
   login: string | null,
 ) =>
-  `insert into public.donors (id, tenant_id, party_id, profile_id, name, email) values (${q(v[key]!)}, ${q(v[tenant]!)}, ${q(v[partyKey]!)}, ${login ? q(v[login]!) : "null"}, 'r2s ${key}', 'r2s-' || ${q(v[key]!)} || '@example.test');`;
+  `insert into public.donors (id, tenant_id, party_id, name, email) values (${q(v[key]!)}, ${q(v[tenant]!)}, ${q(v[partyKey]!)}, 'r2s ${key}', 'r2s-' || ${q(v[key]!)} || '@example.test');` +
+  (login ? link(v, tenant, login, partyKey) : "");
 const worker = (
   v: Ids,
   key: string,
@@ -38,9 +41,8 @@ const worker = (
   partyKey: string,
   login: string,
 ) =>
-  `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id) values (${q(v[key]!)}, ${q(v[tenant]!)}, ${q(v[partyKey]!)}, ${q(v[login]!)}, ${q(v[tenant]!)});`;
-const link = (v: Ids, tenant: string, login: string, partyKey: string) =>
-  `insert into public.account_links (tenant_id, user_id, party_id, linked_via) values (${q(v[tenant]!)}, ${q(v[login]!)}, ${q(v[partyKey]!)}, 'account_claim');`;
+  `insert into public.missionaries (id, tenant_id, party_id, legal_entity_id) values (${q(v[key]!)}, ${q(v[tenant]!)}, ${q(v[partyKey]!)}, ${q(v[tenant]!)});` +
+  link(v, tenant, login, partyKey);
 
 type Step = { sql: string; expected: boolean };
 type Case = [string, (v: Ids) => Step[]];
@@ -108,7 +110,7 @@ const TRUTH: Case[] = [
     ],
   ],
   [
-    "T7 the donor's login is a restricted worker in another organization, with no link",
+    "T7 the donor's login is a restricted worker in another organization (D-18, AL-2678 WP5-Expand: a worker's login is its account link, so the base's 'with no link' state no longer exists)",
     (v) => [
       {
         sql:
@@ -252,7 +254,7 @@ const BASE = (v: Ids) => {
 };
 
 describe.skipIf(!ADMIN_URL)(
-  "AL-2678 WP5 part 2-r2s: public.donor_is_restricted_party, the one fact a colleague's reader asks (ruling point 2; Q4)",
+  "AL-2678 WP5 part 2-r2s: public.donor_is_restricted_party, the one fact a colleague's reader asks (ruling point 2; Q4; D-18, AL-2678 WP5-Expand: a donor's or worker's login is the account link the fixture writes to its row's Party, kept as the first link when the login already holds one in that organization)",
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(async () => {

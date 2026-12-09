@@ -310,7 +310,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(orphans.rows).toEqual([{ n: "0" }]);
         }));
 
-      it("reuses the Party a person already has in the organization: a linked missionary's first donor, stored by the Party writer's insert the dropped begin_donation_saga made (D-18, AL-2681 WP8b), makes no second Party and the person reads the new donor record as their own; a missionary with no link reuses the missionary row's Party", () =>
+      it("reuses the Party a person already has in the organization: a linked missionary's first donor, stored by the Party writer's insert the dropped begin_donation_saga made (D-18, AL-2681 WP8b), makes no second Party and the person reads the new donor record as their own; a missionary with no link reuses the missionary row's Party (D-18, AL-2678 WP5-Expand: 'with no link' named the base's tie through missionaries.profile_id; the missionary's login is now its account link to the row's Party, here the one WP8b's catch-up gave it, and that link is the only one written)", () =>
         tx(db, async () => {
           await db.query(fixtureSql(id));
           const donorMembership = randomUUID();
@@ -369,8 +369,12 @@ describe.skipIf(!ADMIN_URL)(
             [unlinkedParty, id.TA],
           );
           await db.query(
-            "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id) values ($1, $2, $3, $1)",
-            [id.TA, unlinkedParty, unlinked],
+            "insert into public.missionaries (tenant_id, party_id, legal_entity_id) values ($1, $2, $1)",
+            [id.TA, unlinkedParty],
+          );
+          await db.query(
+            "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
+            [id.TA, unlinked, unlinkedParty],
           );
           await db.query(
             `insert into public.donors (tenant_id, party_id, profile_id, giving_preferences, total_given)
@@ -387,7 +391,7 @@ describe.skipIf(!ADMIN_URL)(
             ).rows,
           ).toEqual([{ party_id: unlinkedParty }]);
           expect(await count("parties")).toBe(parties + 1);
-          expect(await count("account_links")).toBe(links);
+          expect(await count("account_links")).toBe(links + 1);
         }));
 
       it("leaves the Add Partner browser insert refused (42501): signed-in users still hold no insert on donors", () =>

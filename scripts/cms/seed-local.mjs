@@ -35,7 +35,7 @@ async function ensurePublicSeedRows() {
       WHERE id = '${DEMO_PUBLIC_TENANT_ID}'::uuid
     ),
     missionary AS (
-      SELECT m.id, m.profile_id, m.location, m.tagline, m.bio
+      SELECT m.id, m.party_id, m.location, m.tagline, m.bio
       FROM public.missionaries m
       WHERE m.tenant_id = '${DEMO_PUBLIC_TENANT_ID}'::uuid
       ORDER BY CASE WHEN m.id = '${DEMO_ADMIN_USER_ID}'::uuid THEN 0 ELSE 1 END, m.created_at, m.id
@@ -44,7 +44,11 @@ async function ensurePublicSeedRows() {
     missionary_profile AS (
       SELECT p.id, p.full_name, p.display_name
       FROM public.profiles p
-      JOIN missionary m ON m.profile_id = p.id
+      JOIN public.account_links al
+        ON al.user_id = p.user_id
+       AND al.tenant_id = '${DEMO_PUBLIC_TENANT_ID}'::uuid
+      JOIN missionary m ON m.party_id = al.party_id
+      ORDER BY p.id
       LIMIT 1
     ),
     fund AS (

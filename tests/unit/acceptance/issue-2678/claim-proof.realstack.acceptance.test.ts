@@ -616,14 +616,18 @@ describe.skipIf(!ADMIN_URL)(
           expect(await links("D")).toEqual([await partyOf("dD")]);
         }));
 
-      it("a worker record another login owns: its donor counts as linked at the start, the token step and the redemption", () =>
+      it("a worker record another login owns: its donor counts as linked at the start, the token step and the redemption (D-18, AL-2678 WP5-Expand: the other login owns the worker record through its account link to the record's Party, here the one WP8b's catch-up gave it, never missionaries.profile_id)", () =>
         savepoint(async () => {
           await login("K");
           await login("Kw");
           await giverDonor("dK", "TA", mail("K"));
           await db.query(
-            "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id) values ($1, $2, $3, $1)",
-            [id.TA, await partyOf("dK"), id.Kw],
+            "insert into public.missionaries (tenant_id, party_id, legal_entity_id) values ($1, $2, $1)",
+            [id.TA, await partyOf("dK")],
+          );
+          await db.query(
+            "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
+            [id.TA, id.Kw, await partyOf("dK")],
           );
           expect(
             await reasons("account_claim_started", "K", () => start("K")),
@@ -1149,7 +1153,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(probe.rows).toEqual([{ available: false }]);
       }));
 
-    it("(B3) stages a paid signed-in gift for staff review when another login holds the matched donor through an account link, a worker row or the donor profile", () =>
+    it("(B3) stages a paid signed-in gift for staff review when another login holds the matched donor through an account link, a worker row or the donor profile (D-18, AL-2678 WP5-Expand: a worker row's or a donor profile's login is the account link WP8b's catch-up gave it, never missionaries.profile_id or donors.profile_id)", () =>
       inTx(db, async () => {
         const w = await world(db);
         const s = await ready(w);
@@ -1167,12 +1171,12 @@ describe.skipIf(!ADMIN_URL)(
           ],
           [
             "worker row",
-            "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id) values ($1, $3, $2, $4)",
+            "with worker as (insert into public.missionaries (tenant_id, party_id, legal_entity_id) values ($1, $3, $4) returning party_id) insert into public.account_links (tenant_id, user_id, party_id, linked_via) select $1, $2, worker.party_id, 'profile_backfill' from worker",
             [w.A.tenant, s.claimant, party, w.A.entity],
           ],
           [
             "own login",
-            "update public.donors set profile_id = $2 where tenant_id = $1 and party_id = $3",
+            "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
             [w.A.tenant, s.claimant, party],
           ],
         ] as const) {

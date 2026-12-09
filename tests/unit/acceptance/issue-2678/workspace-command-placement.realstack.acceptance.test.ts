@@ -66,24 +66,68 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("state 6: a caller whose login holds two worker rows adds no partner (it would carry no key) and submits no update; nothing is written (red: Add Partner writes a donor with no key)", async () => {
+    it("state 6: a caller's login cannot hold two worker rows (D-18, AL-2678 WP5-Expand: the login is its account link, one per organization, to a Party with one worker row there; a second link or a second worker row for the Party is refused 23505, and a row naming the login only in the retired column places nothing, so Add Partner's donor and the update carry the linked worker's key; red: Add Partner writes a donor with no key)", async () => {
       await h.tx(async (id) => {
         const second = randomUUID();
         await db.query(
           "insert into public.parties (id, tenant_id, display_name) values ($1, $2, 'Second row')",
           [second, id.TA],
         );
+        await db.query("savepoint second_link");
+        const link = await db
+          .query(
+            "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation')",
+            [id.TA, id.UM, second],
+          )
+          .then(
+            () => ({ code: "inserted", constraint: null }),
+            (e: { code?: string; constraint?: string }) => ({
+              code: e.code ?? "?",
+              constraint: e.constraint ?? null,
+            }),
+          );
+        await db.query("rollback to savepoint second_link");
+        expect(link).toEqual({
+          code: "23505",
+          constraint: "account_links_tenant_user_key",
+        });
+        await db.query("savepoint second_worker");
+        const worker = await db
+          .query(
+            "insert into public.missionaries (tenant_id, party_id, legal_entity_id) values ($1, $2, $1)",
+            [id.TA, id.pMA],
+          )
+          .then(
+            () => ({ code: "inserted", constraint: null }),
+            (e: { code?: string; constraint?: string }) => ({
+              code: e.code ?? "?",
+              constraint: e.constraint ?? null,
+            }),
+          );
+        await db.query("rollback to savepoint second_worker");
+        expect(worker).toEqual({
+          code: "23505",
+          constraint: "missionaries_tenant_party_key",
+        });
         await db.query(
           "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id) values ($1, $2, $3, $1)",
           [id.TA, second, id.UM],
         );
-        const before = await rows(id.TA!);
         const who = h.caller(id, "UM", "mM", "TA");
         const added = await h.attempt(id, who, h.partner(id.TA!, randomUUID()));
-        expect({ code: added.code, hint: added.hint }).toEqual(NOT_SET_UP);
+        expect(added.code).toBeNull();
+        const donor = await db.query(
+          "select ministry_assignment_id as key from public.donors where id = $1",
+          [added.r!.donorId],
+        );
+        expect(donor.rows[0].key).toBe(id.mA);
         const update = await h.attempt(id, who, submit(id.TA!));
-        expect({ code: update.code, hint: update.hint }).toEqual(NOT_SET_UP);
-        expect(await rows(id.TA!)).toEqual(before);
+        expect(update.code).toBeNull();
+        const post = await db.query(
+          "select ministry_assignment_id as key from public.posts where id = $1",
+          [update.r],
+        );
+        expect(post.rows[0].key).toBe(id.mA);
       });
     });
 
@@ -135,29 +179,23 @@ describe.skipIf(!ADMIN_URL)(
     const RELINKS: Record<string, Relink> = {
       "staff unlink the caller's worker": async (c, id) => {
         await c.query(
-          "update public.missionaries set profile_id = null where id = $1",
-          [id.mA],
+          "delete from public.account_links where tenant_id = $1 and user_id = $2",
+          [id.TA, id.UM],
         );
       },
       "staff move the caller's login to another worker": async (c, id) => {
         await c.query(
-          "update public.missionaries set profile_id = null where id = $1",
-          [id.mA],
-        );
-        await c.query(
-          "update public.missionaries set profile_id = $2 where id = $1",
-          [id.m2, id.UM],
+          "update public.account_links set party_id = $3 where tenant_id = $1 and user_id = $2",
+          [id.TA, id.UM, id.pM2],
         );
       },
-      "staff add a second worker row for the caller's login": async (c, id) => {
-        const party = randomUUID();
+      "staff link a second login to the caller's worker's Party": async (
+        c,
+        id,
+      ) => {
         await c.query(
-          "insert into public.parties (id, tenant_id, display_name) values ($1, $2, 'Second row')",
-          [party, id.TA],
-        );
-        await c.query(
-          "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id) values ($1, $2, $3, $1)",
-          [id.TA, party, id.UM],
+          "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation')",
+          [id.TA, id.US, id.pMA],
         );
       },
       "staff set the caller's worker's login to another login": async (
@@ -165,8 +203,8 @@ describe.skipIf(!ADMIN_URL)(
         id,
       ) => {
         await c.query(
-          "update public.missionaries set profile_id = $2 where id = $1",
-          [id.mA, id.UM2],
+          "update public.account_links set user_id = $3 where tenant_id = $1 and user_id = $2",
+          [id.TA, id.UM, id.US],
         );
       },
     };
@@ -215,7 +253,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     it.each(CASES)(
-      "two sessions: %s while %s and commits is refused 42501 worker_record_not_set_up, and nothing is written: at commit the row's key is the placed worker's and the caller is still its login (C1; red: written with no key or another worker's)",
+      "two sessions: %s while %s and commits is refused 42501 worker_record_not_set_up, and nothing is written: at commit the row's key is the placed worker's and the caller is still its login (C1; D-18, AL-2678 WP5-Expand: each re-link is an account link write, whose key trigger takes the key lock of every login linked to the Parties it touches; red: written with no key or another worker's)",
       async (command, relink) => {
         const id: Record<string, string> = fixtureIds();
         const holder = new pg.Client({ connectionString: ADMIN_URL });

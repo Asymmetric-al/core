@@ -665,7 +665,7 @@ describe.skipIf(!ADMIN_URL)(
       left: unknown[];
     };
     const UNLINK_XA =
-      "update public.missionaries set profile_id = null where id = $1";
+      "with unlinked as (delete from public.account_links where tenant_id = $1 and user_id = $2 returning party_id) update public.missionaries set profile_id = null where tenant_id = $1 and party_id in (select party_id from unlinked)";
     const RACES: Record<string, Race> = {
       "a task X creates": {
         sql: "select id from public.missionary_workspace_task_write($1, $2, 'create', null, $3)",
@@ -734,7 +734,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     it.each(Object.keys(RACES))(
-      "two sessions: %s while staff unlink X's worker in A and commit is refused, and nothing is written (never-3; C6: the writers take the login's key lock before they place, so the unplaced answer is 55000; the record write, which holds the worker row, 40001; red: answered with nothing, or the entry does not exist)",
+      "two sessions: %s while staff unlink X's worker in A and commit is refused, and nothing is written (never-3; C6: the writers take the login's key lock before they place, so the unplaced answer is 55000; the record write, which holds the worker row, 40001; D-18, AL-2678 WP5-Expand: the unlink deletes the account link, whose key trigger now takes the login's key lock, and clears the retired column these retired entries still guard on; red: answered with nothing, or the entry does not exist)",
       async (label) => {
         const race = RACES[label]!;
         const pid1 = await backendPid(s1);
@@ -747,7 +747,7 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("savepoint raced");
         await s2.query("begin");
         try {
-          await s2.query(UNLINK_XA, [id.wXA]);
+          await s2.query(UNLINK_XA, [id.TA, id.X]);
           outcome = s1.query(race.sql, race.params()).then(
             () => ({ code: "answered", hint: null }),
             (e: { code?: string; hint?: string }) => ({
@@ -770,6 +770,10 @@ describe.skipIf(!ADMIN_URL)(
           await s2.query("rollback").catch(() => undefined);
           if (outcome) await outcome;
           await s1.query("rollback").catch(() => undefined);
+          await admin.query(
+            "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation') on conflict do nothing",
+            [id.TA, id.X, id.pXA],
+          );
           await admin.query(
             "update public.missionaries set profile_id = $2 where id = $1",
             [id.wXA, id.X],

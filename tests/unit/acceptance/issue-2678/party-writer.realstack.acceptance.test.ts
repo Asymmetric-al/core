@@ -193,7 +193,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(omitting).toEqual([]);
     });
 
-    it("a signed-in person's donor names the Party the Party writer gives it: the linked Party, else the worker row's, else one new Party named from the profile, and a second donor insert for the person makes no second Party (D-18, AL-2681 WP8b: begin_donation_saga, which reached the writer for a first gift at the base, is dropped; its call is 42883 and writes nothing)", () =>
+    it("a signed-in person's donor names the Party the Party writer gives it: the linked Party, else the worker row's, else one new Party named from the profile, and a second donor insert for the person makes no second Party (D-18, AL-2681 WP8b: begin_donation_saga, which reached the writer for a first gift at the base, is dropped; its call is 42883 and writes nothing) (D-18, AL-2678 WP5-Expand: the worker row's login is its account link to the row's Party, here the one WP8b's catch-up gave it, never missionaries.profile_id; that link is the only one written)", () =>
       tx(db, async () => {
         await db.query(fixtureSql(id));
         const parties = await count("parties", id.TA);
@@ -211,8 +211,12 @@ describe.skipIf(!ADMIN_URL)(
           [workerParty, id.TA],
         );
         await db.query(
-          "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id) values ($1, $2, $3, $1)",
-          [id.TA, workerParty, worker],
+          "insert into public.missionaries (tenant_id, party_id, legal_entity_id) values ($1, $2, $1)",
+          [id.TA, workerParty],
+        );
+        await db.query(
+          "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
+          [id.TA, worker, workerParty],
         );
         await gift(id.TA, worker);
         expect(await donorParty(id.TA, worker)).toEqual([
@@ -226,7 +230,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         await gift(id.TA, fresh);
         expect(await count("parties", id.TA)).toBe(parties + 2);
-        expect(await count("account_links", id.TA)).toBe(links);
+        expect(await count("account_links", id.TA)).toBe(links + 1);
 
         await droppedFor(id.TA, fresh);
       }));

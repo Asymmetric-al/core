@@ -49,6 +49,31 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 
 const STEPS = ["config", "limit", "check", "begin", "checked_begin"] as const;
 
+async function backfilledLink(
+  db: pg.Client,
+  side: Side,
+  user: string,
+  party: string,
+) {
+  await role(db, null);
+  await db.query(
+    `INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via)
+     VALUES ($1, $2, $3, 'profile_backfill') ON CONFLICT DO NOTHING`,
+    [side.tenant, user, party],
+  );
+}
+
+async function ownedPerson(
+  db: pg.Client,
+  side: Side,
+  options: NonNullable<Parameters<typeof person>[2]>,
+) {
+  const p = await person(db, side, options);
+  if ((options.worker || options.donorProfile) && p.party)
+    await backfilledLink(db, side, p.user, p.party);
+  return p;
+}
+
 async function linkDonorToLogin(
   db: pg.Client,
   side: Side,
@@ -66,17 +91,20 @@ async function linkDonorToLogin(
        VALUES ($1, $2, $3, 'account_claim')`,
       [side.tenant, user, party],
     );
-  else if (how === "donorProfile")
+  else if (how === "donorProfile") {
     await db.query("UPDATE public.donors SET profile_id = $2 WHERE id = $1", [
       donor,
       user,
     ]);
-  else
+    await backfilledLink(db, side, user, party);
+  } else {
     await db.query(
       `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id, profile_id)
        VALUES ($1, $2, $3, $4)`,
       [side.tenant, side.entity, party, user],
     );
+    await backfilledLink(db, side, user, party);
+  }
 }
 
 describe.skipIf(!ADMIN_URL)(
@@ -746,7 +774,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(await writes(db, [w.A.tenant])).toEqual(before);
         }));
 
-      it("a confirmed login whose own address is on a donor that another login owns, by its link or its donor row, is refused at every step, whatever address is typed", () =>
+      it("a confirmed login whose own address is on a donor that another login owns, by its link or its donor row, is refused at every step, whatever address is typed (D-18, AL-2678 WP5-Expand: a donor row's login owns it through the account link WP8b's catch-up gave it, never donors.profile_id alone)", () =>
         inTx(db, async () => {
           const w = await world(db);
           for (const owned of [
@@ -754,7 +782,7 @@ describe.skipIf(!ADMIN_URL)(
             { donorProfile: true },
           ] as const) {
             const shared = uniqueEmail("shared");
-            await person(db, w.A, {
+            await ownedPerson(db, w.A, {
               confirmed: true,
               ...owned,
               donorEmail: shared,
@@ -778,11 +806,11 @@ describe.skipIf(!ADMIN_URL)(
           }
         }));
 
-      it("a confirmed login whose own address is on a donor whose Party is a worker record another login owns is refused at every step, and nothing is written", () =>
+      it("a confirmed login whose own address is on a donor whose Party is a worker record another login owns is refused at every step, and nothing is written (D-18, AL-2678 WP5-Expand: the worker record's login owns it through the account link WP8b's catch-up gave it, never missionaries.profile_id alone)", () =>
         inTx(db, async () => {
           const w = await world(db);
           const shared = uniqueEmail("shared");
-          const owner = await person(db, w.A, {
+          const owner = await ownedPerson(db, w.A, {
             confirmed: true,
             worker: true,
             donor: true,
@@ -805,7 +833,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(await writes(db, [w.A.tenant])).toEqual(before);
         }));
 
-      it("the login's own record is chosen in each of its three ways (link, worker row, donor row), unconfirmed and with another donor's address typed", () =>
+      it("the login's own record is chosen in each of its three ways (link, worker row, donor row), unconfirmed and with another donor's address typed (D-18, AL-2678 WP5-Expand: the worker row and the donor row are the login's own through the account link WP8b's catch-up gave it)", () =>
         inTx(db, async () => {
           const w = await world(db);
           const typed = uniqueEmail("typed");
@@ -818,7 +846,10 @@ describe.skipIf(!ADMIN_URL)(
             { worker: true },
             { donorProfile: true },
           ] as const) {
-            const own = await person(db, w.A, { confirmed: false, ...way });
+            const own = await ownedPerson(db, w.A, {
+              confirmed: false,
+              ...way,
+            });
             await donorAssignment(db, w.A.tenant, own.user);
             const gift = answer(
               await step(db, { fund: w.A.fund }, "begin", {
@@ -946,7 +977,7 @@ describe.skipIf(!ADMIN_URL)(
           });
         }));
 
-      it("a gift begun on the donor the login's own address names, whose donor staff link to another login before settlement, is posted to no donor and waits for staff", () =>
+      it("a gift begun on the donor the login's own address names, whose donor staff link to another login before settlement, is posted to no donor and waits for staff (D-18, AL-2678 WP5-Expand: a donor row or worker row given to another login carries that login's account link, as WP8b's catch-up gave every legacy login)", () =>
         inTx(db, async () => {
           const w = await world(db);
           for (const linkedBy of ["link", "donorProfile", "worker"] as const) {

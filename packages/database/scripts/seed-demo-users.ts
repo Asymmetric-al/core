@@ -134,12 +134,10 @@ async function upsertProfile(
       id: input.userId,
       user_id: input.userId,
       email: input.email,
-      role: input.role,
       first_name: "Demo",
       last_name: input.role,
       full_name: displayName,
       display_name: displayName,
-      tenant_id: input.tenantId,
       updated_at: new Date().toISOString(),
     },
     {

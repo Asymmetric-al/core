@@ -408,10 +408,15 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
       await db.query(
-        `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id)
-         values ($1, $2, $3, $4, $2)`,
-        [worker, id.TA, party, profileId],
+        `insert into public.missionaries (id, tenant_id, party_id, legal_entity_id)
+         values ($1, $2, $3, $2)`,
+        [worker, id.TA, party],
       );
+      if (profileId)
+        await db.query(
+          "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'account_claim')",
+          [id.TA, profileId, party],
+        );
       return { party, worker, profileId };
     };
 
@@ -784,7 +789,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("item 2: a profile rename and a first publish, each in its own open transaction, never leave the new name live", () => {
-      it("the rename commits first: the publish waits for it and is refused, naming the field only", async () => {
+      it("the rename commits first: the publish waits for it and is refused, naming the field only (D-18, AL-2678 WP5-Expand: the worker's profile is its login's, reached through the account link, never missionaries.profile_id)", async () => {
         const site = await newSite("item 2 rename first");
         const corin = await newWorker({
           name: "Corin Hale",
@@ -823,7 +828,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(await statusOf(req.pageDoc!)).toBeUndefined();
       });
 
-      it("the publish commits first: the rename waits for it and withdraws the head before it commits", async () => {
+      it("the publish commits first: the rename waits for it and withdraws the head before it commits (D-18, AL-2678 WP5-Expand: the worker's profile is its login's, reached through the account link, never missionaries.profile_id)", async () => {
         const site = await newSite("item 2 publish first");
         const corin = await newWorker({
           name: "Odile Marsh",

@@ -504,7 +504,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(named.code, named.message).toBeNull();
       }));
 
-    it("the worker row comes only through the caller's account link and its Party: no link, a link to a Party with no worker row, or a worker row with no login is refused (42501) and writes nothing; two worker rows on one Party cannot exist (red: 42883)", () =>
+    it("the worker row comes only through the caller's account link and its Party: no link, a link to a Party with no worker row, or a worker row whose login is not the caller's alone is refused (42501) and writes nothing; two worker rows on one Party cannot exist (D-18, AL-2678 WP5-Expand: a worker row's login is its Party's sole account link, so the row with no login of its own is the one whose Party another login also links; red: 42883)", () =>
       tx(async (id) => {
         const as = keepAs(db, id);
         const before = await counts(id.TA!);
@@ -531,11 +531,14 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, id.UM2, id.pM2],
         );
         await db.query(
-          "update public.missionaries set profile_id = null where id = $1",
-          [id.m2],
+          "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation')",
+          [id.TA, id.US, id.pM2],
         );
-        await refusedFor("a worker row with no login");
-        expect(await counts(id.TA!)).toEqual(before);
+        await refusedFor("a worker row whose Party another login also links");
+        expect(await counts(id.TA!)).toEqual({
+          ...before,
+          links: before.links + 1,
+        });
         const unique = await db.query(
           "select pg_get_constraintdef(oid) def from pg_constraint where conname = 'missionaries_tenant_party_key'",
         );

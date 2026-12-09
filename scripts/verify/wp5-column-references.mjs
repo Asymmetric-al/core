@@ -1,6 +1,3 @@
-// AL-2678 WP5-Expand guard. Release 12 drops profiles.role, profiles.tenant_id,
-// donors.profile_id and missionaries.profile_id; Release 11 must leave no live
-// reader or writer of them outside migration history and the retirement list.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -38,14 +35,24 @@ const EXCLUDED_PATHS = [
   /^scripts\/verify\/wp5-column-references\.mjs$/,
 ];
 
-// Each entry names one file and the finding kinds it may still carry until
-// the Release 12 contract drop. An entry that no longer matches fails the run.
 export const RELEASE_12_RETIREMENT_LIST = Object.freeze([
   {
     path: "packages/api/src/admin/locations/index.ts",
     kinds: ["fk-hint"],
     reason:
       "Wave 3 owns the locations rewrite; it moves off missionaries.profile_id before the contract drop.",
+  },
+  {
+    path: "packages/api/src/auth/cleanup-demo-users.ts",
+    kinds: ["chain"],
+    reason:
+      "Wave 2A's giving-history check keeps its legacy-column fallback so no login is deleted while any row still names it; the contract drop removes the columns and this fallback together.",
+  },
+  {
+    path: "supabase/seed.sql",
+    kinds: ["sql-write"],
+    reason:
+      "The local seed still fills the legacy columns beside the account links it seeds; it runs after the full migration chain, so the contract release removes these writes in the same change as the drop.",
   },
   {
     path: "packages/graphql/handler.ts",
@@ -84,7 +91,6 @@ function blank(segment) {
   return segment.replace(/[^\n]/g, " ");
 }
 
-// Replaces comments with spaces, keeping offsets and line numbers.
 export function blankComments(text, sql) {
   let out = "";
   let i = 0;
@@ -117,8 +123,6 @@ export function blankComments(text, sql) {
   return out;
 }
 
-// The call chain after `start`: it ends at `;`, at a top-level comma, or where
-// an enclosing bracket closes.
 function chainFrom(text, start) {
   let depth = 0;
   let i = start;
@@ -154,8 +158,6 @@ function legacyInChain(chain, table) {
   return literals.some((literal) => column.test(literal)) || keyed.test(chain);
 }
 
-// Local helpers such as `const donorsOfTenant = () => client.from("donors")`
-// make their own call sites roots of the same table.
 function helperRoots(text) {
   const roots = [];
   const helper = new RegExp(

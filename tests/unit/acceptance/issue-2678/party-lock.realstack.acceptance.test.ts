@@ -99,12 +99,17 @@ async function inWorld(run: (w: World) => Promise<void>) {
         return donor;
       },
       async worker(party, user) {
-        return (
+        const id = (
           await admin.query(
-            "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id) values ($1, $2, $3, $1) returning id",
-            [tenant, party, user],
+            "insert into public.missionaries (tenant_id, party_id, legal_entity_id) values ($1, $2, $1) returning id",
+            [tenant, party],
           )
         ).rows[0].id as string;
+        await admin.query(
+          "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
+          [tenant, user, party],
+        );
+        return id;
       },
       async link(user, party) {
         await admin.query(
@@ -302,29 +307,36 @@ describe.skipIf(!ADMIN_URL)(
         expect(after.links).toEqual([{ party_id: claimed }]);
       }));
 
-    it("(a, b) a login that already holds its own donor on a new Party, stored as the dropped begin_donation_saga stored a first gift's donor, is refused by the claim with its uniform answer, nothing linked, the claimed donor untouched, the refusal audited as caller_has_other_party and the pair recorded once for staff (D-18, AL-2681 WP8b: the gift writer is dropped, so the donor is stored by the Party writer as its owner; at the base the claim also waited on the gift's writer lock)", () =>
+    it("(a, b) a login that already holds its own donor on a new Party, stored as the dropped begin_donation_saga stored a first gift's donor, is refused by the claim with its uniform answer, nothing linked, the claimed donor untouched, the refusal audited as caller_has_other_party and the pair recorded once for staff (D-18, AL-2681 WP8b: the gift writer is dropped, so the donor is stored by the Party writer as its owner; at the base the claim also waited on the gift's writer lock) (D-18, AL-2678 WP5-Expand: the login holds that donor through the account link WP8b's catch-up gave it, never donors.profile_id, so the refusal is audited as caller_already_linked and the link stays the only one)", () =>
       inWorld(async (w) => {
         const { user, mail } = await w.login();
         const claimed = await w.party("Claimable");
         const donor = await w.donor(claimed, { email: mail });
         const t = await w.claim(user, donor, mail);
-        const own = (
+        const stored = (
           await w.admin.query(
-            `insert into public.donors (tenant_id, party_id, profile_id, giving_preferences, total_given)
-             values ($1, public.donor_party_for_insert($1, $2, null, null), $2, '{}'::jsonb, 0) returning id`,
+            `insert into public.donors (tenant_id, party_id, giving_preferences, total_given)
+             values ($1, public.donor_party_for_insert($1, $2, null, null), '{}'::jsonb, 0) returning id, party_id`,
             [w.tenant, user],
           )
-        ).rows[0].id as string;
+        ).rows[0] as { id: string; party_id: string };
+        const own = stored.id;
+        await w.admin.query(
+          "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
+          [w.tenant, user, stored.party_id],
+        );
         const claim = await session(user, w.tenant);
         try {
           const answer = await redeem(claim, w.tenant, t);
           await claim.query("commit");
           const after = await state(w, user);
           expect(answer).toEqual({ status: "refused" });
-          expect(after.links).toEqual([]);
-          expect(
-            after.donors.filter((d) => d.profile_id === user).map((d) => d.id),
-          ).toEqual([own]);
+          expect(after.links).toEqual([{ party_id: stored.party_id }]);
+          expect(after.donors.find((d) => d.id === own)).toEqual({
+            id: own,
+            party_id: stored.party_id,
+            profile_id: null,
+          });
           expect(after.donors.find((d) => d.id === donor)).toEqual({
             id: donor,
             party_id: claimed,
@@ -338,9 +350,7 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows,
           ).toEqual([{ email: mail, status: "pending" }]);
-          expect(after.refusals).toEqual([
-            { reason: "caller_has_other_party" },
-          ]);
+          expect(after.refusals).toEqual([{ reason: "caller_already_linked" }]);
           expect(after.candidates).toEqual([
             {
               existing_donor_id: own,
@@ -365,10 +375,11 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
-    it("(b) a login whose sole worker row is on another Party is refused by the claim, nothing linked, and with no donor on that Party no pair is recorded (red: linked)", () =>
+    it("(b) a login whose sole worker row is on another Party is refused by the claim, nothing linked, and with no donor on that Party no pair is recorded (red: linked) (D-18, AL-2678 WP5-Expand: the login holds that worker row through its account link to the row's Party, never missionaries.profile_id, so the refusal is audited as caller_already_linked and that link stays the only one)", () =>
       inWorld(async (w) => {
         const { user, mail } = await w.login();
-        await w.worker(await w.party("Worker"), user);
+        const workerParty = await w.party("Worker");
+        await w.worker(workerParty, user);
         const claimed = await w.party("Claimable");
         const donor = await w.donor(claimed, { email: mail });
         const t = await w.claim(user, donor, mail);
@@ -379,10 +390,8 @@ describe.skipIf(!ADMIN_URL)(
           });
           await claim.query("commit");
           const after = await state(w, user);
-          expect(after.links).toEqual([]);
-          expect(after.refusals).toEqual([
-            { reason: "caller_has_other_party" },
-          ]);
+          expect(after.links).toEqual([{ party_id: workerParty }]);
+          expect(after.refusals).toEqual([{ reason: "caller_already_linked" }]);
           expect(after.candidates).toEqual([]);
         } finally {
           await finish(claim);
@@ -455,7 +464,7 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     for (const order of ["A then B", "B then A"] as const)
-      it(`(b, fix round F4 of 2859; D-18, AL-2678 WP5 claim A fix round) two logins tied to one Party with one donor, one by its sole worker row and one by an account link, claim at once, ${order}, the unlinked donor of another Party at the address they share: both refused, the second redemption waiting on the first, and one open candidate for the pair, that Party's donor and the claimed donor`, () =>
+      it(`(b, fix round F4 of 2859; D-18, AL-2678 WP5 claim A fix round) two logins tied to one Party with one donor, one by its sole worker row and one by an account link, claim at once, ${order}, the unlinked donor of another Party at the address they share: both refused, the second redemption waiting on the first, and one open candidate for the pair, that Party's donor and the claimed donor (D-18, AL-2678 WP5-Expand: the worker row's login is its account link to the Party, so both refusals are audited as caller_already_linked)`, () =>
         inWorld(async (w) => {
           const a = await w.login();
           const b = await w.login(true, a.mail.toUpperCase());
@@ -495,7 +504,10 @@ describe.skipIf(!ADMIN_URL)(
                 .map((c) => [c.existing_donor_id, c.incoming_donor_id]),
             ).toEqual([[own, donor]]);
             expect((await state(w, a.user)).refusals).toEqual([
-              { reason: "caller_has_other_party" },
+              { reason: "caller_already_linked" },
+            ]);
+            expect((await state(w, a.user)).links).toEqual([
+              { party_id: tied },
             ]);
             expect((await state(w, b.user)).refusals).toEqual([
               { reason: "caller_already_linked" },
@@ -511,7 +523,7 @@ describe.skipIf(!ADMIN_URL)(
           }
         }));
 
-    it("(a) a worker with no account link whose Party already carries a donor with no profile gets 42883 from either dropped legacy writer, and that donor stays the Party's only one (D-18, AL-2681 WP8b; at the base both gifts went to that donor)", () =>
+    it("(a) a worker with no account link whose Party already carries a donor with no profile gets 42883 from either dropped legacy writer, and that donor stays the Party's only one (D-18, AL-2681 WP8b; at the base both gifts went to that donor) (D-18, AL-2678 WP5-Expand: 'with no account link' named the base's tie through missionaries.profile_id; a worker's login is now its account link, here the one WP8b's catch-up gave it)", () =>
       inWorld(async (w) => {
         const { user } = await w.login();
         const party = await w.party("Worker");
@@ -535,7 +547,7 @@ describe.skipIf(!ADMIN_URL)(
         expect((await state(w, a.user)).donors).toEqual([]);
       }));
 
-    it("(a) a login whose Party (its sole worker row's) has no donor while the login holds a donor on another Party gets 42883 from either dropped legacy writer, and nothing is written (D-18, AL-2681 WP8b; 21000 at the base)", () =>
+    it("(a) a login whose Party (its sole worker row's) has no donor while the login holds a donor on another Party gets 42883 from either dropped legacy writer, and nothing is written (D-18, AL-2681 WP8b; 21000 at the base) (D-18, AL-2678 WP5-Expand: the worker row's login is its account link)", () =>
       inWorld(async (w) => {
         const { user } = await w.login();
         await w.worker(await w.party("Worker"), user);

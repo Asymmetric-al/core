@@ -2846,7 +2846,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("A2 and A3: screens every published field against withheld worker names at publish and withdraws caption/menu-only mentions on restriction", async () => {
+    it("A2 and A3: screens every published field against withheld worker names at publish and withdraws caption/menu-only mentions on restriction (D-18, AL-2678 WP5-Expand: the worker's login, whose profile names it, is its account link, never missionaries.profile_id)", async () => {
       const siteScreen = randomUUID();
       await db.query(
         "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, 'A2/A3 Site', false, 'active')",
@@ -2883,9 +2883,13 @@ describe.skipIf(!ADMIN_URL)(
         [mariaParty, id.TA],
       );
       await db.query(
-        `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id)
-         values ($1, $2, $3, $4, $2)`,
-        [mariaWorker, id.TA, mariaParty, mariaUser],
+        `insert into public.missionaries (id, tenant_id, party_id, legal_entity_id)
+         values ($1, $2, $3, $2)`,
+        [mariaWorker, id.TA, mariaParty],
+      );
+      await db.query(
+        "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'account_claim')",
+        [id.TA, mariaUser, mariaParty],
       );
       await db.query(
         `insert into public.ministry_profile_revisions (tenant_id, ministry_assignment_id, author_user_id, story, display_name, review_state)
@@ -4700,7 +4704,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(aliasFul.ok, aliasFul.message).toBe(true);
     });
 
-    it("N3: withdraws live releases in the same transaction when a withheld name enters or changes on any source record after restriction", async () => {
+    it("N3: withdraws live releases in the same transaction when a withheld name enters or changes on any source record after restriction (D-18, AL-2678 WP5-Expand: the worker's first login, whose profile names it, is its account link, never missionaries.profile_id)", async () => {
       const siteN3 = randomUUID();
       await db.query(
         "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, 'N3 Site', false, 'active')",
@@ -4783,9 +4787,13 @@ describe.skipIf(!ADMIN_URL)(
         [johnParty, id.TA],
       );
       await db.query(
-        `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id)
-         values ($1, $2, $3, $4, $2)`,
-        [johnWorker, id.TA, johnParty, johnUser],
+        `insert into public.missionaries (id, tenant_id, party_id, legal_entity_id)
+         values ($1, $2, $3, $2)`,
+        [johnWorker, id.TA, johnParty],
+      );
+      await db.query(
+        "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'account_claim')",
+        [id.TA, johnUser, johnParty],
       );
 
       const aliasDoc = randomUUID();

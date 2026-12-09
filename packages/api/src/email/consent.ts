@@ -197,9 +197,6 @@ async function loadEveryDonorAtAddress(
       .eq("tenant_id", input.tenantId);
   const reads = await Promise.all([
     donorsOfTenant().eq("email_normalized", key).then(rowsOrThrow),
-    loginIds.length > 0
-      ? donorsOfTenant().in("profile_id", loginIds).then(rowsOrThrow)
-      : [],
     ...loginIds.map((loginId) => ownDonorOf(input, loginId)),
   ]);
   const rows = reads.flat();

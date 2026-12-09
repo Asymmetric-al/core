@@ -236,15 +236,20 @@ below record the set as #2256 froze it, not current authorization:
     (F3) it writes that membership's tenant to the profile's tenant column
     too, because the release already running reads it there (plan 7.4). The
     column grants nothing under WP2a; the migration that drops it (WP5) ends
-    the write.
+    the write. AL-2678 WP5-Expand (`20270143010000`) ended it first: the
+    function writes the new login's identity and display columns only, names
+    neither `tenant_id` nor `role`, and has left the reader set; criterion
+    6 of `issue-2256` proves both by name.
   - `authz.post_comment_author_names` (called by `public.post_comment_authors`, WP7 2a): the commenters' display names and
     avatars of a published, approved update. The helper checks the caller’s request tenant and the update’s audience before returning any identity. It names profiles beside `posts.tenant_id` and
     `authz.memberships.tenant_id`, so the lexical scan keeps it, and reads no
     profile's tenant. Since AL-2678 (WP5 part 2-r2a) it also reads the
-    commenter's Parties by `account_links`, `missionaries.profile_id` and
-    `donors.profile_id` in every organization: a commenter linked to a
+    commenter's Parties in every organization, and since WP5-Expand
+    (`20270143010000`) by `account_links` alone, never
+    `missionaries.profile_id` or `donors.profile_id`: a commenter linked to a
     restricted or high-risk Party in any organization, or a worker with no
-    sole row in the post's organization, has no photo and is named only by an
+    sole row in the post's organization, or one whose worker Party another
+    login also links, has no photo and is named only by an
     alias or not at all.
   - `member_care_directory_rows` (AL-2677, WP4b part 1; W4b-R4; updated by WP4b
     PR 1, `20270134010000`): the Member Care directory and detail reader, gated
@@ -343,3 +348,27 @@ their ten field-policy rows, after a preflight that refuses, with counts only,
 when any of them holds a value. `public.parties`, `donors.party_id` and
 `missionaries.party_id` take their place (plan section 12, WP5). The suites of
 issue 2256 prove the absence and the replacement.
+
+### Repointed by WP5-Expand for the Release 12 drop
+
+`20270143010000_wp5_expand_repoint_legacy_columns.sql` moves every live
+function and trigger off `profiles.role`, `profiles.tenant_id`,
+`donors.profile_id` and `missionaries.profile_id`: a login's worker or donor
+is the Party its account link names, never a copy on the row, and a worker
+row answers for a login only while that login is its Party's sole account link
+(`account_links` allows several logins per Party). The assignment resolver, the
+own-ministry and Add Partner commands, the ministry-update commands, the worker
+names in CRM and contribution readers and `linkedLoginsByParty` in
+`packages/api` all apply that rule. `authenticated` gains a column grant on
+`missionaries.party_id`, the key the invoker readers
+`crm_missionary_labels` and `crm_relationships_page` follow to the account
+link; row security still decides which rows a caller sees. No trigger column
+list names `missionaries.profile_id`, so Release 12 drops the four columns
+without CASCADE. `wp5-expand-drop-readiness` in `issue-2678` drops them in a
+rolled-back transaction and runs a new login, a restricted worker's post,
+`donor_is_restricted_party`, a signed-in gift and a worker invitation on the
+result; `bun run verify:wp5-column-references` keeps application code, scripts
+and the seed off them outside its Release 12 retirement list. Wave 2A's 15
+retired service_role-only functions and the GraphQL-only
+`atomic_update_missionary_with_audit` still name the columns and are dropped
+with them.
