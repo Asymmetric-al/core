@@ -8,7 +8,7 @@ import {
 
 const tenantStatusSchema = z.enum(["active", "suspended", "closed"]);
 
-const tenantIdSchema = z.string().uuid();
+const tenantIdSchema = z.guid();
 
 const setTenantStatusBodySchema = z.object({
   status: tenantStatusSchema,
@@ -16,7 +16,7 @@ const setTenantStatusBodySchema = z.object({
 });
 
 const setTenantStatusAnswerSchema = z.object({
-  tenantId: z.string().uuid(),
+  tenantId: z.guid(),
   previousStatus: tenantStatusSchema,
   status: tenantStatusSchema,
   changed: z.boolean(),

@@ -315,6 +315,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/media/[assetId]`                                         | Node.js (no `runtime` segment export) | Signed-in staff bounded media variant delivery                          |
 | admin      | `/api/missionaries/[id]/metrics`                               | Node.js (no `runtime` segment export) | Admin client                                                            |
 | admin      | `/api/monitoring`                                              | Node.js (no `runtime` segment export) | Error tunnel to the one configured Sentry project, at most 2 MiB        |
+| admin      | `/api/operator/core-handoff`                                   | Node.js (no `runtime` segment export) | AAL2 operator Core-host first-admin and recovery handoff links          |
 | admin      | `/api/operator/domains`                                        | Node.js (no `runtime` segment export) | AAL2 operator domain onboarding read and first TXT (`OPERATIONS_NAMES`) |
 | admin      | `/api/operator/domains/attach`                                 | Node.js (no `runtime` segment export) | AAL2 operator manual attachment record (`OPERATIONS_NAMES`)             |
 | admin      | `/api/operator/domains/check`                                  | Node.js (no `runtime` segment export) | AAL2 operator proof and `/admin/login` check (`OPERATIONS_NAMES`)       |

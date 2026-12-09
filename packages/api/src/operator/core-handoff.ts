@@ -134,7 +134,16 @@ async function issueHandoff(
       { status: 201 },
     );
   } finally {
-    await releaseLinkIssuanceLease(email, lease);
+    try {
+      await releaseLinkIssuanceLease(email, lease);
+    } catch (releaseError) {
+      console.error("[operator-core-handoff] lease release failed", {
+        error:
+          releaseError instanceof Error
+            ? releaseError.message
+            : String(releaseError),
+      });
+    }
   }
 }
 

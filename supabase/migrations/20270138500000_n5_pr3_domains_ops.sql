@@ -41,6 +41,7 @@
 --                 AND i.accepted_by = p_user_id
 --                 AND i.accepted_at >= p_since)));
 -- $$;
+-- SELECT pg_notify('pgrst', 'reload schema');
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
