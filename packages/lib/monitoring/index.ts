@@ -20,4 +20,3 @@ export {
   withSSRTiming,
   createTimingMiddleware,
 } from "./ssr-timing";
-export { scanAuditLogs, recordAnomaly } from "./audit-scanner";
