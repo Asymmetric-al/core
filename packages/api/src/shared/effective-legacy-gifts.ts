@@ -1,3 +1,7 @@
+import {
+  adjustmentsCorrectCurrency,
+  effectiveGiftCurrency,
+} from "./gift-currency";
 import { readAllPages } from "./read-all-pages";
 import {
   deriveEffectiveContribution,
@@ -31,6 +35,7 @@ export function splitCents(total: number, weights: number[]): number[] {
 
 export interface LegacyGiftMoney {
   amount: number | string | null | undefined;
+  currency?: string | null;
   refund_amount?: number | string | null;
   fund_id?: string | null;
   missionary_id?: string | null;
@@ -112,13 +117,24 @@ export function toWorkerLegacyGift<T extends LegacyGiftMoney>(
   gift: T,
   adjustments: ContributionAdjustmentRecord[],
   workerId: string,
-): (T & { amount: number; refund_amount: number; status: string }) | null {
+):
+  | (T & {
+      amount: number;
+      currency: string | null;
+      refund_amount: number;
+      status: string;
+    })
+  | null {
   const effective = effectiveLegacyGift(gift, adjustments);
   const share = legacyWorkerShareCents(effective, workerId);
+  const currency = adjustmentsCorrectCurrency(adjustments)
+    ? effectiveGiftCurrency(gift.currency, adjustments)
+    : (gift.currency ?? null);
   if (!effective.settled) {
     return {
       ...gift,
       amount: share,
+      currency,
       refund_amount: 0,
       status: effective.paymentStatus,
     };
@@ -127,6 +143,7 @@ export function toWorkerLegacyGift<T extends LegacyGiftMoney>(
   return {
     ...gift,
     amount: share,
+    currency,
     refund_amount: 0,
     status: share > 0 ? "completed" : "refunded",
   };

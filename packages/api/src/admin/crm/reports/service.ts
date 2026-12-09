@@ -3,13 +3,15 @@ import {
   loadCrmMissionaryLabels,
 } from "../member-labels";
 import {
-  effectiveGiftCurrency,
-  lineCurrency,
   summarizeReportCurrencies,
   summarizeRowCurrencies,
 } from "./currency-policy";
 import { reportGroupRevision } from "./report-revision";
 import { effectiveLegacyGift } from "../../../shared/effective-legacy-gifts";
+import {
+  effectiveGiftCurrency,
+  lineCurrency,
+} from "../../../shared/gift-currency";
 import { ApiHttpError } from "../../../shared/http-errors";
 import {
   loadPostedEffectiveLinesForStaff,

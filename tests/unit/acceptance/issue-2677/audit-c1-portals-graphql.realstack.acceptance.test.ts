@@ -1049,6 +1049,48 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("F2: missionary_own_legacy_adjustments returns a corrected currency with the corrected amount", async () => {
+      const giftId = randomUUID();
+      const adjustmentId = randomUUID();
+      await db.query("SAVEPOINT sp_audit_c1_f2");
+      try {
+        await db.query(
+          `INSERT INTO public.donations (id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, intake_format, gift_date, is_anonymous)
+           VALUES ($1, $2, $3, $4, $5, 10000, 'usd', 'completed', 'legacy_header', '2025-04-01T12:00:00Z', NULL)`,
+          [giftId, ids.tenantA, ids.donorA, ids.workerA, ids.fundA],
+        );
+        await db.query(
+          `INSERT INTO public.contribution_adjustments (
+             id, tenant_id, donation_id, adjustment_type, status, effective_values, reason, source_surface
+           )
+           VALUES ($1, $2, $3, 'correction', 'applied',
+                   '{"amountCents": 8000, "currency": "eur"}'::jsonb,
+                   'Currency entered wrong', 'contribution_hub')`,
+          [adjustmentId, ids.tenantA, giftId],
+        );
+        const own = await asCaller<{
+          id: string;
+          effective_values: Record<string, unknown>;
+        }>(
+          missACtx,
+          "SELECT id, effective_values FROM public.missionary_own_legacy_adjustments($1::uuid[])",
+          [[giftId]],
+        );
+        expect(own.ok, !own.ok ? own.message : "").toBe(true);
+        if (own.ok) {
+          expect(own.rows).toEqual([
+            {
+              id: adjustmentId,
+              effective_values: { amountCents: 8000, currency: "eur" },
+            },
+          ]);
+        }
+      } finally {
+        await db.query("ROLLBACK TO SAVEPOINT sp_audit_c1_f2");
+        await db.query("RELEASE SAVEPOINT sp_audit_c1_f2");
+      }
+    });
+
     it("M7: donor_own_giving_years returns all settled legacy + non-voided posted giving years for the caller in the active tenant only", async () => {
       const years = await asCaller<{ giving_year: number }>(
         donorACtx,

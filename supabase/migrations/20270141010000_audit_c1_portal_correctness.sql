@@ -1006,9 +1006,9 @@ GRANT EXECUTE ON FUNCTION public.update_donor_portal_profile(UUID, JSONB, JSONB)
 -- =============================================================================
 -- 5. Applied corrections on the worker's own legacy gifts (audit 3 H5), so
 --    Home and Analytics count the same effective money as staff Reports.
---    Only the effective money facts leave: amount, fund, worker, payment
---    status and designation lines without their staff memo. Reason, actor
---    and source surface never do.
+--    Only the effective money facts leave: amount, currency, fund, worker,
+--    payment status and designation lines without their staff memo. Reason,
+--    actor and source surface never do.
 -- =============================================================================
 
 CREATE OR REPLACE FUNCTION public.missionary_own_legacy_adjustments(
@@ -1086,7 +1086,7 @@ BEGIN
                       ELSE '{}'::JSONB
                     END
                   ) AS kv
-            WHERE kv.key IN ('amountCents', 'fundId', 'missionaryId', 'paymentStatus', 'designationLines')
+            WHERE kv.key IN ('amountCents', 'currency', 'fundId', 'missionaryId', 'paymentStatus', 'designationLines')
          ),
          adj.created_at
     FROM public.contribution_adjustments AS adj

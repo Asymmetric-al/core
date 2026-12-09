@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 
+import { mapContributionAdjustmentRow } from "../../../../../packages/api/src/admin/contribution-shared/effective-values";
 import { buildAdminCrmReport } from "../../../../../packages/api/src/admin/crm/reports/service";
 import {
   projectMetricsMoney,
   readMissionaryGiftHistory,
 } from "../../../../../packages/api/src/missionaries/metrics";
 import { getMissionaryPortalSnapshot } from "../../../../../packages/api/src/missionary-portal/service";
+import { toWorkerLegacyGift } from "../../../../../packages/api/src/shared/effective-legacy-gifts";
 import {
   buildNeedsYou,
   recentGifts,
@@ -285,6 +287,162 @@ describe("Audit 3 H5: Missionary Home, Analytics, and Staff Reports agree on cor
     const workerRow = report.rows.find((row) => row.id === WORKER);
     expect(workerRow?.amountCents).toBe(15_075 + 6_750);
     expect(workerRow?.giftCount).toBe(2);
+  });
+});
+
+describe("Audit C1 F2: a corrected currency reaches Missionary Home and Analytics as staff Reports count it", () => {
+  it("shows a gift whose amount and currency were corrected with the corrected amount in the corrected currency everywhere, and leaves a gift with no correction as it was", async () => {
+    const legacyGift = (id: string, donorId: string, day: string) => ({
+      id,
+      tenant_id: TENANT,
+      donor_id: donorId,
+      fund_id: "fund-1",
+      missionary_id: WORKER,
+      amount: id === "gift-recurrency" ? 10_000 : 5_000,
+      refund_amount: 0,
+      currency: "usd",
+      status: "completed",
+      donation_type: "one_time",
+      is_recurring: false,
+      is_anonymous: false,
+      intake_format: "legacy_header",
+      gift_date: `2026-08-${day}T00:00:00.000Z`,
+      created_at: `2026-08-${day}T00:00:00.000Z`,
+    });
+    const partner = (id: string, name: string) => ({
+      id,
+      tenant_id: TENANT,
+      ministry_assignment_id: WORKER,
+      name,
+      email: `${id}@example.test`,
+      status: "active",
+      giving_preferences: { defaultAnonymousToRecipient: false },
+      donor_is_restricted_party: false,
+    });
+
+    const client = createFakeClient({
+      profiles: [
+        {
+          id: PROFILE,
+          email: "worker@example.test",
+          first_name: "Sam",
+          last_name: "Ortiz",
+          full_name: "Sam Ortiz",
+          display_name: "Sam Ortiz",
+          phone: null,
+        },
+      ],
+      missionaries: [
+        {
+          id: WORKER,
+          tenant_id: TENANT,
+          worker_public_profile: null,
+          mission_field: "Tokyo",
+          funding_goal: 500_000,
+          current_funding: 200_000,
+          location: "Tokyo",
+          phone: null,
+          timezone: "Asia/Tokyo",
+          region: "Asia",
+          social_links: {},
+        },
+      ],
+      donors: [
+        partner("donor-corrected", "Corrected Giver"),
+        partner("donor-plain", "Plain Giver"),
+      ],
+      funds: [{ id: "fund-1", tenant_id: TENANT, name: "Sam Support" }],
+      donations: [
+        legacyGift("gift-recurrency", "donor-corrected", "10"),
+        legacyGift("gift-plain", "donor-plain", "11"),
+      ],
+      contribution_adjustments: [
+        {
+          id: "adj-currency",
+          tenant_id: TENANT,
+          donation_id: "gift-recurrency",
+          status: "applied",
+          effective_values: { amountCents: 8_000, currency: "eur" },
+          created_at: "2026-08-12T00:00:00.000Z",
+        },
+      ],
+      donor_pledges: [],
+      posts: [],
+      missionary_tasks: [],
+    });
+
+    const snapshot = await getMissionaryPortalSnapshot({
+      sessionClient: client as never,
+      assignmentId: ASSIGNMENT,
+      profileId: PROFILE,
+      tenantId: TENANT,
+    });
+    const home = new Map(
+      recentGifts(snapshot, 10).map((gift) => [
+        gift.id,
+        [gift.amountCents, gift.currency?.toUpperCase() ?? null],
+      ]),
+    );
+
+    const historyRes = await readMissionaryGiftHistory(
+      client as never,
+      WORKER,
+      "2026-01-01T00:00:00.000Z",
+      { tenantId: TENANT, useMissionaryReader: true },
+    );
+    expect(historyRes.error).toBeNull();
+    const analytics = new Map(
+      projectMetricsMoney(historyRes.data ?? []).donations.map((gift) => [
+        gift.id,
+        [gift.amount, gift.currency],
+      ]),
+    );
+
+    const report = await buildAdminCrmReport({
+      sessionClient: client as never,
+      tenantId: TENANT,
+      params: {
+        slice: "donors",
+        filters: { search: null, dateFrom: null, dateTo: null },
+      },
+    });
+    const reports = new Map(
+      report.rows.map((row) => [
+        row.id,
+        [row.amountCents, row.metadata?.currency ?? null],
+      ]),
+    );
+
+    expect(reports.get("donor-corrected")).toEqual([8_000, "EUR"]);
+    expect(home.get("gift-recurrency")).toEqual([8_000, "EUR"]);
+    expect(analytics.get("gift-recurrency")).toEqual([8_000, "EUR"]);
+
+    expect(reports.get("donor-plain")).toEqual([5_000, "USD"]);
+    expect(home.get("gift-plain")).toEqual([5_000, "USD"]);
+    expect(analytics.get("gift-plain")).toEqual([5_000, "USD"]);
+
+    const stored = {
+      amount: 5_000,
+      currency: "Usd",
+      status: "completed",
+      missionary_id: WORKER,
+    };
+    expect(toWorkerLegacyGift(stored, [], WORKER)?.currency).toBe("Usd");
+    expect(
+      toWorkerLegacyGift(
+        stored,
+        [
+          mapContributionAdjustmentRow({
+            id: "adj-amount",
+            donation_id: "gift-stored",
+            status: "applied",
+            effective_values: { amountCents: 4_000 },
+            created_at: "2026-08-12T00:00:00.000Z",
+          }),
+        ],
+        WORKER,
+      ),
+    ).toMatchObject({ amount: 4_000, currency: "Usd" });
   });
 });
 
