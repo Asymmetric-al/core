@@ -46,7 +46,7 @@ function revalidatePostTags(postId: string) {
 }
 
 const POST_MISSIONARY_SELECT =
-  "id, missionary:missionaries!missionary_id(id, tenant_id, worker_public_profile, mission_field, funding_goal, current_funding, created_at, updated_at, worker_public_name, profile:profiles!profile_id(id))";
+  "id, missionary:missionaries!missionary_id(id, worker_public_profile, mission_field, funding_goal, current_funding, created_at, updated_at, worker_public_name)";
 
 const POST_COLUMNS =
   "id, tenant_id, content, media, like_count, prayer_count, comment_count, created_at, updated_at, worker_withheld";
@@ -104,6 +104,27 @@ async function withPostMissionaries(
   }));
 }
 
+/**
+ * Workers a signed-in member may see by GraphQL: publishable ones only
+ * (audit 2 H-1). public.worker_is_publishable(missionaries) holds the rule
+ * (not do-not-publish, security level standard or sensitive) in SQL, so no
+ * source outside Mission Control reads parties. The select names no tenant or
+ * profile column.
+ */
+const PUBLISHABLE_WORKER_SELECT =
+  "id, worker_public_profile, mission_field, funding_goal, current_funding, created_at, updated_at, worker_public_name";
+
+function publishableWorkers(
+  supabaseAdmin: SupabaseClient,
+  auth: AuthenticatedContext,
+) {
+  return supabaseAdmin
+    .from("missionaries")
+    .select(PUBLISHABLE_WORKER_SELECT)
+    .eq("tenant_id", auth.tenantId)
+    .eq("worker_is_publishable", true);
+}
+
 function yogaRpc(supabaseAdmin: SupabaseClient) {
   // Generated Supabase RPC overloads are not assignable to the structural
   // command client; narrow the wrap here instead of leaking `any` into adapters.
@@ -132,11 +153,16 @@ const typeDefs = /* GraphQL */ `
     refunded
   }
 
+  """
+  tenantId and role are the caller's own assignment on me and myProfile and
+  null on every other profile (audit 2 L-4): a profile's own columns are no
+  authority since AL-2675.
+  """
   type Profile {
     id: ID!
-    tenantId: ID!
+    tenantId: ID
     userId: ID!
-    role: UserRole!
+    role: UserRole
     firstName: String!
     lastName: String!
     email: String!
@@ -150,9 +176,13 @@ const typeDefs = /* GraphQL */ `
     avatarUrl: String
   }
 
+  """
+  A publishable worker only: do-not-publish, restricted and high-risk workers
+  are never returned (audit 2 H-1). tenantId and profile are always null.
+  """
   type Missionary {
     id: ID!
-    tenantId: ID!
+    tenantId: ID
     publicName: String
     profile: WorkerProfile
     bio: String
@@ -384,12 +414,8 @@ const resolvers = {
       const limit = args.limit || 20;
       const offset = args.offset || 0;
 
-      const { data } = await ctx.supabaseAdmin
-        .from("missionaries")
-        .select(
-          "id, tenant_id, worker_public_profile, mission_field, funding_goal, current_funding, created_at, updated_at, worker_public_name, profile:profiles!profile_id(id)",
-        )
-        .eq("tenant_id", auth.tenantId)
+      const { data } = await publishableWorkers(ctx.supabaseAdmin, auth)
+        .order("id", { ascending: true })
         .range(offset, offset + limit - 1);
 
       return (data || []).map(mapMissionary);
@@ -403,13 +429,8 @@ const resolvers = {
       requireAuth(ctx.auth);
       const auth = ctx.auth as AuthenticatedContext;
 
-      const { data } = await ctx.supabaseAdmin
-        .from("missionaries")
-        .select(
-          "id, tenant_id, worker_public_profile, mission_field, funding_goal, current_funding, created_at, updated_at, worker_public_name, profile:profiles!profile_id(id)",
-        )
+      const { data } = await publishableWorkers(ctx.supabaseAdmin, auth)
         .eq("id", args.id)
-        .eq("tenant_id", auth.tenantId)
         .single();
 
       return data ? mapMissionary(data) : null;
@@ -973,7 +994,7 @@ const resolvers = {
       const { data, error } = await ctx.supabaseAdmin
         .from("missionaries")
         .select(
-          "id, tenant_id, worker_public_profile, mission_field, funding_goal, current_funding, created_at, updated_at, worker_public_name, profile:profiles!profile_id(id)",
+          "id, worker_public_profile, mission_field, funding_goal, current_funding, created_at, updated_at, worker_public_name",
         )
         .eq("profile_id", auth.profileId)
         .eq("tenant_id", auth.tenantId)
@@ -988,20 +1009,19 @@ const resolvers = {
 
 /**
  * A profile. Given a scope (the caller's own profile, or a member found by
- * membership), the tenant and role are that membership's, never the
- * profile's own columns, which are no authority since AL-2675. Nested
- * display profiles keep the columns.
+ * membership), the tenant and role are that membership's. The profile's own
+ * columns are no authority since AL-2675, so without a scope a nested
+ * display profile carries neither (audit 2 L-4).
  */
-function mapProfile(
+export function mapProfile(
   data: Record<string, unknown> | null,
   scope?: { tenantId: string | null; role: string | null },
 ) {
   if (!data) return null;
   return {
     id: data.id,
-    tenantId: scope ? scope.tenantId : data.tenant_id,
+    ...(scope ? { tenantId: scope.tenantId, role: scope.role } : {}),
     userId: data.user_id,
-    role: scope ? scope.role : data.role,
     firstName: data.first_name,
     lastName: data.last_name,
     email: data.email,
@@ -1011,18 +1031,20 @@ function mapProfile(
   };
 }
 
-function mapWorkerProfile(data: Record<string, unknown> | null) {
-  if (!data) return null;
-  return { id: data.id, avatarUrl: data.avatar_url };
-}
-
+/**
+ * A worker. Neither the tenant nor the internal profile id leaves the server
+ * (audit 2 H-1, L-7): tenantId is always null, and profile carries only the
+ * reviewed public photo, keyed by the worker's own id, or is null.
+ */
 function mapMissionary(data: Record<string, unknown>) {
-  const reviewed = giftWorker(data);
+  const reviewed = giftWorker({ ...data, profile: { id: data.id } });
   return {
     id: data.id,
-    tenantId: data.tenant_id,
+    tenantId: null,
     publicName: data.worker_public_name ?? null,
-    profile: mapWorkerProfile(reviewed.profile),
+    profile: reviewed.profile?.avatar_url
+      ? { id: data.id, avatarUrl: reviewed.profile.avatar_url }
+      : null,
     bio: reviewed.bio,
     missionField: data.mission_field,
     fundingGoal: data.funding_goal,
@@ -1051,7 +1073,7 @@ function mapPost(data: Record<string, unknown>) {
 }
 
 const HYDRATED_PROFILE_SELECT =
-  "id, tenant_id, user_id, role, first_name, last_name, email, avatar_url, created_at, updated_at";
+  "id, user_id, first_name, last_name, email, avatar_url, created_at, updated_at";
 
 function unwrapRelation(value: unknown): Record<string, unknown> | null {
   const resolved = Array.isArray(value) ? value[0] : value;

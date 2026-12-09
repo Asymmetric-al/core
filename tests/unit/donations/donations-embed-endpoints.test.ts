@@ -221,7 +221,9 @@ function donationsRequest(expected = DONATION_WITH_PARTIES_SELECT) {
   return req!;
 }
 const FIELDS = "id amount donor { id email } missionary { id profile { id } }";
-const mappedMissionary = { id: missionary.id, profile: { id: "profile-m" } };
+// AL-2677 audit 2 L-7: a worker's internal profile id never leaves the
+// server; profile carries only a reviewed photo, keyed by the worker's id.
+const mappedMissionary = { id: missionary.id, profile: null };
 
 beforeEach(() => {
   s.tables.clear();
@@ -481,7 +483,7 @@ describe("#2269 GraphQL donations reads (U)", () => {
           id: "missionary-1",
           publicName: "Cedar",
           bio: "Reviewed story",
-          profile: { id: "profile-m", avatarUrl: photoUrl },
+          profile: { id: "missionary-1", avatarUrl: photoUrl },
         },
       },
       {
@@ -491,7 +493,7 @@ describe("#2269 GraphQL donations reads (U)", () => {
           id: "missionary-1",
           publicName: "Cedar",
           bio: "Reviewed story",
-          profile: { id: "profile-m", avatarUrl: photoUrl },
+          profile: { id: "missionary-1", avatarUrl: photoUrl },
         },
       },
     ]);
@@ -597,7 +599,7 @@ describe("#2269 GraphQL donations reads (U)", () => {
         },
         missionary: {
           id: "missionary-1",
-          profile: { id: "profile-m", avatarUrl: workerPhoto },
+          profile: { id: "missionary-1", avatarUrl: workerPhoto },
         },
       },
       {
@@ -605,7 +607,7 @@ describe("#2269 GraphQL donations reads (U)", () => {
         donor: null,
         missionary: {
           id: "missionary-1",
-          profile: { id: "profile-m", avatarUrl: workerPhoto },
+          profile: { id: "missionary-1", avatarUrl: workerPhoto },
         },
       },
       {
@@ -613,7 +615,7 @@ describe("#2269 GraphQL donations reads (U)", () => {
         donor: null,
         missionary: {
           id: "missionary-1",
-          profile: { id: "profile-m", avatarUrl: workerPhoto },
+          profile: { id: "missionary-1", avatarUrl: workerPhoto },
         },
       },
     ]);

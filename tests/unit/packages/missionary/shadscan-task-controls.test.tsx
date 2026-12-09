@@ -43,14 +43,10 @@ it("names the priority selector through SelectControlLabel", () => {
   expect(screen.getByRole("combobox", { name: "Priority" })).toBeTruthy();
 });
 
-it("clears a task date through a named keyboard control without clearing its other date", () => {
+it("clears the due date through a named keyboard control and returns focus to its picker", () => {
   render(
     <TaskDialog
-      task={{
-        ...task,
-        due_date: "2026-04-01T10:00:00.000Z",
-        reminder_date: "2026-04-01T09:00:00.000Z",
-      }}
+      task={{ ...task, due_date: "2026-04-01T10:00:00.000Z" }}
       open
       onOpenChange={vi.fn()}
     />,
@@ -61,9 +57,6 @@ it("clears a task date through a named keyboard control without clearing its oth
 
   const dueDate = screen.getByRole("button", { name: "Due date Select date" });
   expect(document.activeElement).toBe(dueDate);
-  expect(
-    screen.getByRole("button", { name: /Reminder date April/ }),
-  ).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Clear due date" })).toBeNull();
 });
 

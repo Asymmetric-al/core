@@ -17,12 +17,10 @@ describe("packages/missionary/components/task-form-model", () => {
     ).toEqual({
       title: "",
       description: "",
-      notes: "",
       task_type: "to_do",
       status: "waiting",
       priority: "none",
       due_date: null,
-      reminder_date: null,
       donor_id: "donor-1",
     });
   });
@@ -62,9 +60,8 @@ describe("packages/missionary/components/task-form-model", () => {
     expect(values.priority).toBe("high");
     expect(values.donor_id).toBe("donor-1");
     expect(values.due_date?.toISOString()).toBe("2026-04-01T10:00:00.000Z");
-    expect(values.reminder_date?.toISOString()).toBe(
-      "2026-04-01T09:00:00.000Z",
-    );
+    expect(values).not.toHaveProperty("notes");
+    expect(values).not.toHaveProperty("reminder_date");
   });
 
   it("builds a task upsert payload with nullable optional fields", () => {
@@ -73,12 +70,10 @@ describe("packages/missionary/components/task-form-model", () => {
       values: {
         title: "Follow up",
         description: "",
-        notes: "",
         task_type: "email",
         status: "not_started",
         priority: "medium",
         due_date: new Date("2026-04-01T10:00:00.000Z"),
-        reminder_date: null,
         donor_id: "",
       },
     });
@@ -87,15 +82,15 @@ describe("packages/missionary/components/task-form-model", () => {
       missionary_id: "missionary-1",
       title: "Follow up",
       description: null,
-      notes: null,
       task_type: "email",
       status: "not_started",
       priority: "medium",
       due_date: "2026-04-01T10:00:00.000Z",
-      reminder_date: null,
       donor_id: null,
       is_auto_generated: false,
     });
+    expect(payload).not.toHaveProperty("notes");
+    expect(payload).not.toHaveProperty("reminder_date");
     expect(typeof payload.updated_at).toBe("string");
   });
 });

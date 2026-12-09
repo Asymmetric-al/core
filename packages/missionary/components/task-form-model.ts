@@ -26,15 +26,17 @@ const TASK_PRIORITY_VALUES = [
   "high",
 ] as const satisfies readonly TaskPriority[];
 
+/**
+ * The fields a missionary task stores. Reminders and private notes have no
+ * column or workflow yet, so the form offers neither (audit 3 M4).
+ */
 export const taskSchema = z.object({
   title: z.string().trim().min(2, "Title must be at least 2 characters"),
   description: z.string(),
-  notes: z.string(),
   task_type: z.enum(TASK_TYPE_VALUES),
   status: z.enum(TASK_STATUS_VALUES),
   priority: z.enum(TASK_PRIORITY_VALUES),
   due_date: z.date().nullable(),
-  reminder_date: z.date().nullable(),
   donor_id: z.string(),
 });
 
@@ -55,12 +57,10 @@ export function createInitialTaskFormValues({
     return {
       title: task.title || "",
       description: task.description || "",
-      notes: task.notes || "",
       task_type: task.task_type || "to_do",
       status: task.status || "not_started",
       priority: task.priority || "none",
       due_date: task.due_date ? new Date(task.due_date) : null,
-      reminder_date: task.reminder_date ? new Date(task.reminder_date) : null,
       donor_id: task.donor_id || defaultDonorId || "",
     };
   }
@@ -68,12 +68,10 @@ export function createInitialTaskFormValues({
   return {
     title: "",
     description: "",
-    notes: "",
     task_type: "to_do",
     status: initialStatus || "not_started",
     priority: "none",
     due_date: null,
-    reminder_date: null,
     donor_id: defaultDonorId || "",
   };
 }
@@ -89,12 +87,10 @@ export function toMissionaryTaskPayload({
     missionary_id: missionaryId,
     title: values.title.trim(),
     description: values.description.trim() || null,
-    notes: values.notes.trim() || null,
     task_type: values.task_type,
     status: values.status,
     priority: values.priority,
     due_date: values.due_date?.toISOString() || null,
-    reminder_date: values.reminder_date?.toISOString() || null,
     donor_id: values.donor_id.trim() || null,
     is_auto_generated: false,
     updated_at: new Date().toISOString(),
