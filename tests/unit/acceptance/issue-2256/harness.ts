@@ -117,6 +117,7 @@ export const READER_FUNCTIONS: Record<string, boolean> = {
   // `profile_in_tenant`. An invoker: its only caller is the service role.
   selected_missionary: false,
   member_care_directory_rows: true,
+  admin_missionary_directory_rows: true,
 };
 /** §1.3 policy rows ("schema.table policy", sorted): #2256's profiles policy,
  * #2406's profiles-bucket folder policies, and #2407a's editor-image folder

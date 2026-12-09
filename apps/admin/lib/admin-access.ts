@@ -6,15 +6,16 @@ import {
   requestScopeOf,
   type AuthContext,
 } from "@asym/auth/context";
+import { isE2EAuthBypassEnabled } from "@asym/auth/e2e-auth";
 import { getProtectedAppRedirectPath } from "@asym/auth/redirects";
 import { CHOOSER_PATH } from "@asym/auth/tenant-address";
 import { readDocumentScope, redirectInTenant } from "@asym/auth/tenant-server";
-import { getAdminClient } from "@asym/database/supabase/admin";
 import { createClient } from "@asym/database/supabase/server";
 import {
   createMCBootstrapState,
   type MCBootstrapState,
 } from "@asym/lib/mission-control/bootstrap";
+import { z } from "zod";
 
 import type { DocumentScope } from "@asym/database/document-scope";
 
@@ -25,27 +26,25 @@ type AdminShellProfile = {
   last_name: string | null;
 };
 
-type AdminShellTenant = {
-  id: string;
-  name: string;
-  slug: string;
-};
+const adminShellTenantRowSchema = z.object({
+  id: z.guid(),
+  name: z.string(),
+  slug: z.string(),
+});
 
-function normalizeTenant(tenant: AdminShellTenant | null, tenantId: string) {
-  if (
-    tenant &&
-    typeof tenant.id === "string" &&
-    typeof tenant.name === "string" &&
-    typeof tenant.slug === "string"
-  ) {
-    return tenant;
+const adminShellTenantResponseSchema = z.array(adminShellTenantRowSchema);
+
+function isHermeticPlaceholderSupabaseUrl(
+  supabaseUrl: string | undefined,
+): boolean {
+  if (!supabaseUrl) return false;
+  try {
+    return (
+      new URL(supabaseUrl).hostname.toLowerCase() === "example.supabase.co"
+    );
+  } catch {
+    return false;
   }
-
-  return {
-    id: tenantId,
-    name: "",
-    slug: "",
-  };
 }
 
 const ADMIN_ALLOWED_ROLES = ["staff", "admin"] as const;
@@ -112,20 +111,54 @@ async function loadShellState(
   tenantId: string,
   userId: string,
 ): Promise<MCBootstrapState> {
+  if (
+    isE2EAuthBypassEnabled() &&
+    auth.assignment?.revision === "e2e-bypass" &&
+    isHermeticPlaceholderSupabaseUrl(process.env.NEXT_PUBLIC_SUPABASE_URL)
+  ) {
+    return createMCBootstrapState({
+      userId,
+      email: "",
+      firstName: null,
+      lastName: null,
+      avatarUrl: null,
+      role: auth.role,
+      capabilities: Array.isArray(auth.memberships)
+        ? [...contextCapabilities(auth)]
+        : [],
+      canManageMembers: hasContextCapability(auth, "people.manage_members"),
+      currentMembershipId: auth.assignment.assignmentId,
+      tenantId,
+      tenant: { id: tenantId, name: "", slug: "" },
+    });
+  }
+
   const serverClient = await createClient(requestScopeOf(auth));
-  const shellReader = getAdminClient().client ?? serverClient;
-  const [{ data: profile }, { data: tenant }] = await Promise.all([
-    shellReader
+  const [
+    { data: profile, error: profileError },
+    { data: tenantRows, error: tenantError },
+  ] = await Promise.all([
+    serverClient
       .from("profiles")
       .select("email, first_name, last_name, avatar_url")
       .eq("user_id", userId)
       .maybeSingle<AdminShellProfile>(),
-    shellReader
-      .from("tenants")
-      .select("id, name, slug")
-      .eq("id", tenantId)
-      .maybeSingle<AdminShellTenant>(),
+    serverClient.rpc("current_tenant_shell"),
   ]);
+
+  if (profileError || tenantError) {
+    return redirectInTenant("/no-access");
+  }
+
+  const parsedTenants = adminShellTenantResponseSchema.safeParse(tenantRows);
+  const tenant =
+    parsedTenants.success && parsedTenants.data.length === 1
+      ? parsedTenants.data[0]
+      : null;
+
+  if (!tenant || tenant.id !== tenantId) {
+    return redirectInTenant("/no-access");
+  }
 
   return createMCBootstrapState({
     userId,
@@ -140,6 +173,6 @@ async function loadShellState(
     canManageMembers: hasContextCapability(auth, "people.manage_members"),
     currentMembershipId: auth.assignment?.assignmentId ?? null,
     tenantId,
-    tenant: normalizeTenant(tenant ?? null, tenantId),
+    tenant,
   });
 }

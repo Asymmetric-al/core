@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
+import { createClient } from "@supabase/supabase-js";
+
 import {
   FIXTURE_ID,
   FIXTURE_SERVICE_KEY,
@@ -36,7 +38,7 @@ globalThis.fetch = async (input, options) => {
     options?.method ?? (input instanceof Request ? input.method : "GET");
   const isPostedLinesRpc =
     method === "POST" &&
-    url.pathname === "/rest/v1/rpc/posted_gift_effective_lines_for_tenant";
+    url.pathname === "/rest/v1/rpc/posted_gift_effective_lines_for_staff";
   if (
     url.origin !== baseUrl ||
     !url.pathname.startsWith("/rest/v1/") ||
@@ -90,7 +92,10 @@ if (
 
 const { getDashboardStats } =
   await import("../../../../../../../packages/api/src/reads/dashboard-stats.ts");
-const stats = await getDashboardStats(FIXTURE_TENANT_ID);
+const loopbackClient = createClient(baseUrl, FIXTURE_SERVICE_KEY, {
+  auth: { autoRefreshToken: false, persistSession: false },
+});
+const stats = await getDashboardStats(loopbackClient as never, FIXTURE_TENANT_ID);
 if (
   stats.revenueThisMonthCents !== 25000 ||
   stats.givingTrend.currency !== "USD" ||
@@ -108,7 +113,6 @@ for (const relative of [
   "server.mjs",
   "probe.ts",
   "../../../../../../../packages/api/src/reads/dashboard-stats.ts",
-  "../../../../../../../packages/database/supabase/admin.ts",
 ]) {
   sourceSha256[relative] = createHash("sha256")
     .update(await readFile(new URL(relative, import.meta.url)))
@@ -122,7 +126,7 @@ console.log(
     dataSha256,
     fixtureAsOf,
     observedAt: new Date().toISOString(),
-    adminFactory: "unmocked",
+    sessionClient: "explicit-loopback",
     transport,
     sourceSha256,
     stats,

@@ -745,13 +745,17 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
           contribution_adjustments: [],
         },
         {
-          posted_gift_effective_lines_for_tenant: (args) =>
+          posted_gift_effective_lines_for_staff: (args) =>
             filterPostedLines(POSTED_LINES_TENANT, args),
         },
       );
-      getAdminClientMock.mockReturnValue({ client, error: null });
+      getAdminClientMock.mockImplementation(() => {
+        throw new Error(
+          "getAdminClient must not be called by getDashboardStats",
+        );
+      });
 
-      const stats = await getDashboardStats(TENANT);
+      const stats = await getDashboardStats(client as never, TENANT);
 
       expect(stats.totalDonationsThisMonth).toBe(4);
       expect(stats.revenueThisMonthCents).toBe(23000);

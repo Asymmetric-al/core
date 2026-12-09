@@ -1,7 +1,5 @@
 import { z } from "zod";
 
-import { revalidateMemberCareCache } from "../../shared/cache-tags";
-
 import type { RequestSessionClient } from "../../shared/request-session-client";
 
 export const threadPostSchema = z.object({
@@ -133,7 +131,7 @@ function createCareCommandError(
 export type CreateCareThreadPostInput = z.infer<typeof threadPostSchema>;
 export async function createCareThreadPost(
   sessionClient: RequestSessionClient,
-  tenantId: string,
+  _tenantId: string,
   input: CreateCareThreadPostInput,
 ) {
   const payload = threadPostSchema.parse(input);
@@ -146,15 +144,13 @@ export async function createCareThreadPost(
     throw createCareCommandError(error, "Failed to create thread post.");
   }
 
-  const result = parseCareCommandResult(data);
-  revalidateMemberCareCache(tenantId);
-  return result;
+  return parseCareCommandResult(data);
 }
 
 export type CreateCarePrivateNoteInput = z.infer<typeof privateNoteSchema>;
 export async function createCarePrivateNote(
   sessionClient: RequestSessionClient,
-  tenantId: string,
+  _tenantId: string,
   input: CreateCarePrivateNoteInput,
 ) {
   const payload = privateNoteSchema.parse(input);
@@ -167,15 +163,13 @@ export async function createCarePrivateNote(
     throw createCareCommandError(error, "Failed to create private note.");
   }
 
-  const result = parseCareCommandResult(data);
-  revalidateMemberCareCache(tenantId);
-  return result;
+  return parseCareCommandResult(data);
 }
 
 export type UpsertCareGoalInput = z.infer<typeof careGoalSchema>;
 export async function upsertCareGoal(
   sessionClient: RequestSessionClient,
-  tenantId: string,
+  _tenantId: string,
   input: UpsertCareGoalInput,
 ) {
   const payload = careGoalSchema.parse(input);
@@ -191,15 +185,13 @@ export async function upsertCareGoal(
     throw createCareCommandError(error, "Failed to upsert care goal.");
   }
 
-  const result = parseCareCommandResult(data);
-  revalidateMemberCareCache(tenantId);
-  return result;
+  return parseCareCommandResult(data);
 }
 
 export type LogCareActivityInput = z.infer<typeof activitySchema>;
 export async function logCareActivity(
   sessionClient: RequestSessionClient,
-  tenantId: string,
+  _tenantId: string,
   input: LogCareActivityInput,
 ) {
   const payload = activitySchema.parse(input);
@@ -213,15 +205,13 @@ export async function logCareActivity(
     throw createCareCommandError(error, "Failed to log care activity.");
   }
 
-  const result = parseCareCommandResult(data);
-  revalidateMemberCareCache(tenantId);
-  return result;
+  return parseCareCommandResult(data);
 }
 
 export type UpsertCareRequirementInput = z.infer<typeof careRequirementSchema>;
 export async function upsertCareRequirement(
   sessionClient: RequestSessionClient,
-  tenantId: string,
+  _tenantId: string,
   input: UpsertCareRequirementInput,
 ) {
   const payload = careRequirementSchema.parse(input);
@@ -237,15 +227,13 @@ export async function upsertCareRequirement(
     throw createCareCommandError(error, "Failed to upsert care requirement.");
   }
 
-  const result = parseCareCommandResult(data);
-  revalidateMemberCareCache(tenantId);
-  return result;
+  return parseCareCommandResult(data);
 }
 
 export type SetManualAttentionInput = z.infer<typeof manualAttentionSchema>;
 export async function setManualAttentionFlag(
   sessionClient: RequestSessionClient,
-  tenantId: string,
+  _tenantId: string,
   input: SetManualAttentionInput,
 ) {
   const payload = manualAttentionSchema.parse(input);
@@ -258,7 +246,5 @@ export async function setManualAttentionFlag(
     throw createCareCommandError(error, "Failed to set manual attention flag.");
   }
 
-  const result = parseCareCommandResult(data);
-  revalidateMemberCareCache(tenantId);
-  return result;
+  return parseCareCommandResult(data);
 }

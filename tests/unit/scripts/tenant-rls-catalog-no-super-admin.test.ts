@@ -619,3 +619,291 @@ describe("reviewed staff session claim reader", () => {
     }
   });
 });
+
+describe("evaluateTenantRlsCatalog: unqualified calls in policy-reached functions (#2864 item 1)", () => {
+  it("resolves unqualified calls through the function's configured search_path and catches hidden super_admin or staff_read branches", () => {
+    const via = policy(
+      "donors",
+      `(${T} AND ( SELECT public.can_read_sp() AS can_read_sp))`,
+    );
+    const outer = {
+      function: "public.can_read_sp()",
+      search_path: "private, pg_catalog",
+      body: "SELECT hidden_role_test()",
+    };
+    const inner = {
+      function: "private.hidden_role_test()",
+      search_path: '""',
+      body: "SELECT EXISTS (SELECT 1 FROM public.profiles p WHERE p.user_id = auth.uid() AND p.role = 'super_admin')",
+    };
+    expect(
+      codes(
+        run([], {
+          every: [everyRow(via, "public", [outer.function])],
+          functions: [outer, inner],
+        }),
+      ),
+    ).toEqual(["POLICY_SUPER_ADMIN_BRANCH donors"]);
+
+    const writePol = policy("donors", null, {
+      policy: "donors sp write",
+      cmd: "INSERT",
+      check: `(${T} AND ( SELECT public.write_sp() AS write_sp))`,
+    });
+    const writeOuter = {
+      function: "public.write_sp()",
+      search_path: "authz",
+      body: "SELECT staff_read()",
+    };
+    const staffFn = {
+      function: "authz.staff_read()",
+      search_path: '""',
+      body: "SELECT authz.assignment_is('staff'::authz.membership_role)",
+    };
+    expect(
+      codes(
+        run([], {
+          every: [everyRow(writePol, "public", [writeOuter.function])],
+          functions: [writeOuter, staffFn],
+        }),
+      ),
+    ).toEqual(["STAFF_READ_HELPER_IN_WRITE donors"]);
+  });
+
+  it("refuses a policy-reached function with an unqualified call it cannot resolve, while allowing empty search_path and pg_catalog builtins", () => {
+    const via = policy(
+      "donors",
+      `(${T} AND ( SELECT public.unset_wrapper() AS unset_wrapper))`,
+    );
+    const unsetFn = {
+      function: "public.unset_wrapper()",
+      search_path: null,
+      body: "SELECT unresolvable_helper()",
+    };
+    expect(
+      codes(
+        run([], {
+          every: [everyRow(via, "public", [unsetFn.function])],
+          functions: [unsetFn],
+        }),
+      ),
+    ).toEqual(["POLICY_FUNCTION_UNRESOLVED_CALL donors"]);
+
+    const hiddenSafeFn = {
+      function: "private.hidden_role_test()",
+      search_path: '""',
+      body: "SELECT true",
+    };
+    const staticSpFn = {
+      function: "public.user_sp_wrapper()",
+      search_path: "private",
+      body: "SELECT hidden_role_test()",
+    };
+    expect(
+      run([], {
+        every: [everyRow(via, "public", [staticSpFn.function])],
+        functions: [staticSpFn, hiddenSafeFn],
+      }).failures,
+    ).toEqual([]);
+
+    const dynamicSpFn = {
+      ...staticSpFn,
+      search_path: '"$user", private',
+    };
+    expect(
+      codes(
+        run([], {
+          every: [everyRow(via, "public", [dynamicSpFn.function])],
+          functions: [dynamicSpFn, hiddenSafeFn],
+        }),
+      ),
+    ).toEqual(["POLICY_FUNCTION_UNRESOLVED_CALL donors"]);
+
+    const missingInSpFn = {
+      function: "public.missing_target()",
+      search_path: "private",
+      body: "SELECT never_loaded_helper()",
+    };
+    expect(
+      codes(
+        run([], {
+          every: [everyRow(via, "public", [missingInSpFn.function])],
+          functions: [missingInSpFn],
+        }),
+      ),
+    ).toEqual(["POLICY_FUNCTION_UNRESOLVED_CALL donors"]);
+
+    const emptySpFn = {
+      function: "authz.empty_sp_ok()",
+      search_path: '""',
+      body: "SELECT COALESCE(NULLIF(current_setting('request.jwt.claim.sub', true), ''), '') <> ''",
+    };
+    expect(
+      run([], {
+        every: [everyRow(via, "public", [emptySpFn.function])],
+        functions: [emptySpFn],
+      }).failures,
+    ).toEqual([]);
+
+    const authUidFn = {
+      function: "auth.uid()",
+      search_path: null,
+      body: "SELECT COALESCE(NULLIF(current_setting('request.jwt.claim.sub', true), ''), (NULLIF(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub'))::uuid",
+    };
+    expect(
+      run([], {
+        every: [everyRow(via, "public", [authUidFn.function])],
+        functions: [authUidFn],
+      }).failures,
+    ).toEqual([]);
+  });
+
+  it("indexes public functions by catalog schema and name when regprocedure omits the schema prefix and preserves signature in diagnostics", () => {
+    const via = policy(
+      "donors",
+      `(${T} AND ( SELECT public_sp_wrapper() AS public_sp_wrapper))`,
+    );
+    const outer = {
+      function: "public_sp_wrapper()",
+      signature: "public.public_sp_wrapper()",
+      schema: "public",
+      name: "public_sp_wrapper",
+      search_path: "public",
+      body: "SELECT public_hidden_role_test()",
+    };
+    const inner = {
+      function: "public_hidden_role_test()",
+      signature: "public.public_hidden_role_test()",
+      schema: "public",
+      name: "public_hidden_role_test",
+      search_path: '""',
+      body: "SELECT EXISTS (SELECT 1 FROM public.profiles p WHERE p.user_id = auth.uid() AND p.role = 'super_admin')",
+    };
+    const verdict = run([], {
+      every: [everyRow(via, "public", [outer.function])],
+      functions: [outer, inner],
+    });
+    expect(codes(verdict)).toEqual(["POLICY_SUPER_ADMIN_BRANCH donors"]);
+    expect(verdict.failures[0]?.detail).toContain(
+      "public.public_hidden_role_test()",
+    );
+  });
+
+  it("masks dollar-quoted string literals before unqualified call detection while preserving super_admin checks", () => {
+    const via = policy(
+      "donors",
+      `(${T} AND ( SELECT public.dollar_msg_ok() AS dollar_msg_ok))`,
+    );
+    const dollarSafe = {
+      function: "public.dollar_msg_ok()",
+      schema: "public",
+      name: "dollar_msg_ok",
+      search_path: "private",
+      body: "SELECT $msg$reviewed()$msg$ <> ''",
+    };
+    expect(
+      run([], {
+        every: [everyRow(via, "public", [dollarSafe.function])],
+        functions: [dollarSafe],
+      }).failures,
+    ).toEqual([]);
+
+    const dollarSuper = {
+      function: "public.dollar_super()",
+      schema: "public",
+      name: "dollar_super",
+      search_path: "private",
+      body: "SELECT $msg$reviewed()$msg$ <> '' AND EXISTS (SELECT 1 FROM public.profiles p WHERE p.role = 'super_admin')",
+    };
+    expect(
+      codes(
+        run([], {
+          every: [everyRow(via, "public", [dollarSuper.function])],
+          functions: [dollarSuper],
+        }),
+      ),
+    ).toEqual(["POLICY_SUPER_ADMIN_BRANCH donors"]);
+  });
+
+  it("ignores table and relation alias column lists while still detecting function calls followed by AS", () => {
+    const via = policy(
+      "donors",
+      `(${T} AND ( SELECT public.alias_cols_ok() AS alias_cols_ok))`,
+    );
+    const aliasCols = {
+      function: "public.alias_cols_ok()",
+      schema: "public",
+      name: "alias_cols_ok",
+      search_path: "private",
+      body: "SELECT ok FROM (VALUES (true)) AS v(ok) UNION ALL SELECT ok FROM (VALUES (true)) w(ok)",
+    };
+    expect(
+      run([], {
+        every: [everyRow(via, "public", [aliasCols.function])],
+        functions: [aliasCols],
+      }).failures,
+    ).toEqual([]);
+
+    const callBeforeAsUnresolved = {
+      function: "public.call_before_as()",
+      schema: "public",
+      name: "call_before_as",
+      search_path: "private",
+      body: "SELECT helper() AS ok",
+    };
+    expect(
+      codes(
+        run([], {
+          every: [everyRow(via, "public", [callBeforeAsUnresolved.function])],
+          functions: [callBeforeAsUnresolved],
+        }),
+      ),
+    ).toEqual(["POLICY_FUNCTION_UNRESOLVED_CALL donors"]);
+
+    const helperSuper = {
+      function: "private.helper()",
+      schema: "private",
+      name: "helper",
+      search_path: '""',
+      body: "SELECT EXISTS (SELECT 1 FROM public.profiles p WHERE p.role = 'super_admin')",
+    };
+    expect(
+      codes(
+        run([], {
+          every: [everyRow(via, "public", [callBeforeAsUnresolved.function])],
+          functions: [callBeforeAsUnresolved, helperSuper],
+        }),
+      ),
+    ).toEqual(["POLICY_SUPER_ADMIN_BRANCH donors"]);
+  });
+
+  it("preserves quoted schema identifiers containing commas in search_path", () => {
+    const via = policy(
+      "donors",
+      `(${T} AND ( SELECT public.comma_sp_wrapper() AS comma_sp_wrapper))`,
+    );
+    const outer = {
+      function: "public.comma_sp_wrapper()",
+      schema: "public",
+      name: "comma_sp_wrapper",
+      search_path: '"policy,helpers", pg_catalog',
+      body: "SELECT comma_hidden_role()",
+    };
+    const inner = {
+      function: '"policy,helpers".comma_hidden_role()',
+      signature: '"policy,helpers".comma_hidden_role()',
+      schema: "policy,helpers",
+      name: "comma_hidden_role",
+      search_path: '""',
+      body: "SELECT EXISTS (SELECT 1 FROM public.profiles p WHERE p.role = 'super_admin')",
+    };
+    expect(
+      codes(
+        run([], {
+          every: [everyRow(via, "public", [outer.function])],
+          functions: [outer, inner],
+        }),
+      ),
+    ).toEqual(["POLICY_SUPER_ADMIN_BRANCH donors"]);
+  });
+});

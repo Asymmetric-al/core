@@ -52,6 +52,10 @@ vi.mock("@asym/database/supabase/admin", () => ({
 }));
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async () => ({
+    rpc: async () => ({
+      data: [{ id: TENANT, name: "Fixture tenant", slug: "fixture" }],
+      error: null,
+    }),
     from: () => ({
       select: () => ({
         eq: () => ({ maybeSingle: async () => ({ data: null }) }),

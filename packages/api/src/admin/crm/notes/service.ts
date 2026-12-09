@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { mapCrmNoteRow } from "./model";
 import { encodeCrmNoteCursor, type AdminCrmNotesParams } from "./query";
 import { assertCrmTenantAccess } from "../../../crm/auth/access";
@@ -102,26 +104,44 @@ function commandRefusal(error: { message?: string; code?: string }): Error {
   return new Error(error.message ?? "Failed to save CRM note.");
 }
 
+const crmNoteRowSchema = z.object({
+  id: z.string().trim().min(1),
+  tenant_id: z.string().trim().min(1),
+  title: z.string().trim().min(1),
+  body: z.string().nullable().optional(),
+  author_name: z.string().nullable().optional(),
+  created_at: z.string().nullable().optional(),
+  updated_at: z.string().nullable().optional(),
+  linked_record_id: z.string().nullable().optional(),
+  linked_record_label: z.string().nullable().optional(),
+  linked_record_type: z.string().nullable().optional(),
+  visibility: z.string().nullable().optional(),
+});
+
+const createCrmNoteReplySchema = z.object({
+  commandLogId: z.string().min(1),
+  duplicate: z.boolean(),
+  note: crmNoteRowSchema,
+});
+
+const crmNotesPageSchema = z.object({
+  totalCount: z.number().int().nonnegative(),
+  rows: z.array(crmNoteRowSchema),
+});
+
 function readCommandResult(data: unknown): {
   note: JsonRecord;
   commandLogId: string;
   duplicate: boolean;
-} | null {
-  if (!data || typeof data !== "object") {
-    return null;
-  }
-  const result = data as JsonRecord;
-  if (
-    !result.note ||
-    typeof result.note !== "object" ||
-    typeof result.commandLogId !== "string"
-  ) {
-    return null;
+} {
+  const parsed = createCrmNoteReplySchema.safeParse(data);
+  if (!parsed.success) {
+    throw new ApiHttpError(500, "Failed to save CRM note.");
   }
   return {
-    commandLogId: result.commandLogId,
-    duplicate: result.duplicate === true,
-    note: result.note as JsonRecord,
+    commandLogId: parsed.data.commandLogId,
+    duplicate: parsed.data.duplicate,
+    note: parsed.data.note,
   };
 }
 
@@ -135,16 +155,12 @@ async function loadNotesPage(
     throw new Error(error.message ?? "Failed to load CRM notes.");
   }
 
-  const page = data as { totalCount?: unknown; rows?: unknown } | null;
-  if (
-    !page ||
-    typeof page.totalCount !== "number" ||
-    !Array.isArray(page.rows)
-  ) {
-    throw new Error("Failed to load CRM notes.");
+  const parsed = crmNotesPageSchema.safeParse(data);
+  if (!parsed.success) {
+    throw new ApiHttpError(500, "Failed to load CRM notes.");
   }
 
-  return { totalCount: page.totalCount, rows: page.rows as JsonRecord[] };
+  return { totalCount: parsed.data.totalCount, rows: parsed.data.rows };
 }
 
 export async function listMissionControlCrmNotes(
@@ -161,9 +177,12 @@ export async function listMissionControlCrmNotes(
     p_offset: offset,
     p_limit: options.params.limit,
   });
-  const pageRows = page.rows.flatMap((record) => {
+  const pageRows = page.rows.map((record) => {
     const row = mapCrmNoteRow(record);
-    return row ? [row] : [];
+    if (!row) {
+      throw new ApiHttpError(500, "Failed to load CRM notes.");
+    }
+    return row;
   });
   const nextOffset = offset + page.rows.length;
   const hasMore = nextOffset < page.totalCount;
@@ -218,9 +237,9 @@ export async function createMissionControlCrmNote(
   }
 
   const result = readCommandResult(data);
-  const note = result ? mapCrmNoteRow(result.note) : null;
-  if (!result || !note) {
-    throw new Error("Failed to save CRM note.");
+  const note = mapCrmNoteRow(result.note);
+  if (!note) {
+    throw new ApiHttpError(500, "Failed to save CRM note.");
   }
 
   return {

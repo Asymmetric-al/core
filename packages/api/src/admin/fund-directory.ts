@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { withPlatformOperation } from "../shared/with-operation";
+import { withOperation } from "../shared/with-operation";
 
 import type { FundDirectoryAnswer } from "./fund-directory-answers";
 
@@ -18,8 +18,8 @@ function likeContainsPattern(search: string) {
  * funds beyond one page stay findable. Every caller is held to their own
  * tenant, whatever `tenantId` asks for; a malformed one is refused.
  */
-export const GET = withPlatformOperation(
-  async ({ supabaseAdmin, auth: ctx, request }) => {
+export const GET = withOperation(
+  async ({ sessionClient, auth: ctx, request }) => {
     const { searchParams } = new URL(request.url);
     const rawLimit = Number.parseInt(searchParams.get("limit") || "50", 10);
     const rawOffset = Number.parseInt(searchParams.get("offset") || "0", 10);
@@ -36,7 +36,7 @@ export const GET = withPlatformOperation(
       return NextResponse.json({ error: "Invalid tenant." }, { status: 400 });
     }
 
-    let query = supabaseAdmin
+    let query = sessionClient
       .from("funds")
       .select("id, name, description, missionary_id, tenant_id")
       .is("system_purpose", null)

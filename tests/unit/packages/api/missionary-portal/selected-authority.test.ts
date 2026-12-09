@@ -400,11 +400,28 @@ describe("missionary handler delegation", () => {
                   : [],
             ),
       );
+      if (table === "missionaries") {
+        fake.rpc.mockResolvedValue({
+          data: null,
+          error: { code: "42501", message: "Insufficient privilege" },
+        });
+      }
       const response =
         table === "missionaries"
-          ? await adminDirectory.GET(request("GET"))
+          ? await adminDirectory.GET(
+              new NextRequest("https://app.test/api/admin/missionaries", {
+                headers: { authorization: "Bearer staff-fixture" },
+              }),
+            )
           : await crm.GET(crmRequest(id));
-      expect(fake.from).toHaveBeenCalledWith(table);
+      if (table === "missionaries") {
+        expect(fake.rpc).toHaveBeenCalledWith(
+          "admin_missionary_directory_rows",
+          { p_limit: 50, p_offset: 0 },
+        );
+      } else {
+        expect(fake.from).toHaveBeenCalledWith(table);
+      }
       expect(response.status).toBe(403);
       expect(await response.json()).toMatchObject({
         error: "Insufficient privilege",

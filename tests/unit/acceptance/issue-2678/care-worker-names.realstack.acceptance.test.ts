@@ -45,6 +45,12 @@ describe.skipIf(!ADMIN_URL)(
           [tenant, name],
         )
       ).rows[0].id as string;
+      if (profile !== null) {
+        await admin.query(
+          "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
+          [tenant, profile, party],
+        );
+      }
       return (
         await admin.query(
           "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id) values ($1, $2, $3, $1) returning id",
@@ -91,7 +97,12 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(async () => {
       try {
-        for (const table of ["missionaries", "parties", "legal_entities"])
+        for (const table of [
+          "account_links",
+          "missionaries",
+          "parties",
+          "legal_entities",
+        ])
           await admin.query(
             `delete from public.${table} where tenant_id = $1`,
             [tenant],

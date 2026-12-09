@@ -76,7 +76,6 @@ export const isExempt = (file) =>
   file.startsWith("packages/api/src/identity/");
 
 export const CEILING_ROWS = `
-apps/admin/lib/admin-access.ts admin_client 1
 packages/api/src/admin/comments/comment.ts admin_client 2
 packages/api/src/admin/comments/index.ts admin_client 1
 packages/api/src/admin/contribution-batches/route.ts operation_admin_context 2
@@ -85,12 +84,8 @@ packages/api/src/admin/contributions/index.ts admin_client 1
 packages/api/src/admin/contributions/offline-route.ts operation_admin_context 1
 packages/api/src/admin/contributions/replay.ts operation_admin_context 1
 packages/api/src/admin/contributions/summary.ts admin_client 1
-packages/api/src/admin/fund-directory.ts operation_admin_context 1
 packages/api/src/admin/locations/index.ts admin_client 1
 packages/api/src/admin/mission-control-automations/route.ts operation_admin_context 2
-packages/api/src/admin/mission-control-tasks/route.ts operation_admin_context 1
-packages/api/src/admin/missionary-directory.ts operation_admin_context 1
-packages/api/src/admin/posts/index.ts admin_client 1
 packages/api/src/admin/support-hub/adapter/supabase.ts admin_client 1
 packages/api/src/admin/support-hub/inbound-retry.ts operation_admin_context 1
 packages/api/src/admin/support-hub/inbound-route.ts operation_admin_context 2
@@ -133,7 +128,6 @@ packages/api/src/posts/index.ts admin_client 1
 packages/api/src/posts/post.ts admin_client 1
 packages/api/src/posts/reaction-route-handlers.ts admin_client 1
 packages/api/src/profile/index.ts admin_client 2
-packages/api/src/reads/dashboard-stats.ts admin_client 1
 packages/api/src/receipt-files/donor-route.ts admin_client 1 ruling:W8-R45
 packages/api/src/receipt-files/staff-route.ts operation_admin_context 2 ruling:W8-R44
 packages/api/src/shared/with-operation.ts admin_client 1
@@ -154,7 +148,6 @@ packages/eve-runtime/src/monitors/sweep.ts admin_client 1
 packages/eve-runtime/src/notifications/sweep.ts admin_client 1
 packages/graphql/handler.ts admin_client 2
 packages/lib/audit/logger.ts admin_client 1
-packages/lib/monitoring/audit-scanner.ts admin_client 2
 scripts/cms/lib/env.mjs service_role_key 7
 scripts/cms/lib/local-data.mjs service_role_key 1
 scripts/document-cutover/assess-document-cutover.ts service_role_key 2
