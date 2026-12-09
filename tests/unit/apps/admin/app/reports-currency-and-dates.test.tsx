@@ -300,7 +300,7 @@ describe("Mission Control Reports currency and lastGiftAt accuracy", () => {
   });
 
   it("formats ReportsCharts figure summaries with the supplied non-USD currency", () => {
-    render(
+    const view = render(
       <ReportsCharts
         currency="JPY"
         giving={[{ label: "Tokyo Outreach", amount: 5000 }]}
@@ -310,10 +310,8 @@ describe("Mission Control Reports currency and lastGiftAt accuracy", () => {
         isEmpty={false}
       />,
     );
-    const figures = document.querySelectorAll('[role="figure"]');
-    const summaryId = figures[0]
-      ?.getAttribute("aria-describedby")
-      ?.split(" ")[0];
+    const figure = view.getByRole("figure", { name: "Giving by fund" });
+    const summaryId = figure.getAttribute("aria-describedby")?.split(" ")[0];
     const summaryText = summaryId
       ? document.getElementById(summaryId)?.textContent
       : "";

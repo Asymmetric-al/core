@@ -11,12 +11,25 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import * as React from "react";
+import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
+import type { SharedContributionPaymentStatus } from "../types/contribution-shared";
 import type { ColumnFiltersState, SortingState } from "@tanstack/react-table";
 
-interface ContributionGridRow {
+export const adminContributionStatusSchema = z.enum([
+  "completed",
+  "pending",
+  "processing",
+  "failed",
+  "refunded",
+]);
+
+export type ContributionGridStatus =
+  SharedContributionPaymentStatus | "processing";
+
+export interface ContributionGridRow {
   id: string;
   donorId: string | null;
   donorName: string;
@@ -34,11 +47,11 @@ interface ContributionGridRow {
   currency: string;
   date: string;
   contributionDate: string;
-  createdAt: string;
-  updatedAt: string;
+  createdAt: string | null;
+  updatedAt: string | null;
   settlementDate: string | null;
   depositDate: string | null;
-  status: "completed" | "pending" | "failed" | "refunded";
+  status: ContributionGridStatus;
   subStatus: string | null;
   type: "One-time" | "Recurring" | "Pledge" | "In-kind";
   paymentMethod:
@@ -68,6 +81,25 @@ interface AdminContributionsListResponse {
   rows: ContributionGridRow[];
   nextCursor: string | null;
   hasMore: boolean;
+}
+
+const adminContributionRowSchema = z.looseObject({
+  id: z.string().min(1),
+  status: adminContributionStatusSchema,
+});
+
+const adminContributionsListResponseSchema = z.object({
+  rows: z.array(adminContributionRowSchema),
+  nextCursor: z.string().nullable(),
+  hasMore: z.boolean(),
+});
+
+export function parseAdminContributionsListResponse(
+  payload: unknown,
+): AdminContributionsListResponse {
+  return adminContributionsListResponseSchema.parse(
+    payload,
+  ) as unknown as AdminContributionsListResponse;
 }
 
 interface AdminContributionsSummary {
@@ -277,7 +309,7 @@ async function fetchContributionPage({
     );
   }
 
-  return (await response.json()) as AdminContributionsListResponse;
+  return parseAdminContributionsListResponse(await response.json());
 }
 
 async function fetchContributionSummary() {
@@ -350,6 +382,8 @@ export function useAdminContributionsInfiniteGrid() {
     staleTime: 30_000,
     gcTime: 5 * 60 * 1000,
     refetchOnWindowFocus: false,
+    retry: (failureCount, error) =>
+      !(error instanceof z.ZodError) && failureCount < 3,
     placeholderData: (previousData) => previousData,
     maxPages: 8,
   });

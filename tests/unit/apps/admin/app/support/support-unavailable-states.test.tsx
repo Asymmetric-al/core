@@ -37,6 +37,7 @@ vi.mock("@asym/auth/tenant-navigation", () => ({
       {children}
     </a>
   ),
+  useRoutePathname: () => "/support/tickets",
   useTenantRouter: () => ({ refresh: mocks.refresh }),
 }));
 
@@ -60,6 +61,10 @@ vi.mock("@asym/lib/audit/logger", () => ({
   }),
 }));
 
+vi.mock("@asym/lib/monitoring/sentry", () => ({
+  captureError: vi.fn(),
+}));
+
 import SupportContactsPage from "../../../../../../apps/admin/app/(app)/support/contacts/page";
 import SupportTicketDetailPage from "../../../../../../apps/admin/app/(app)/support/tickets/[id]/page";
 import SupportTicketsPage from "../../../../../../apps/admin/app/(app)/support/tickets/page";
@@ -67,7 +72,7 @@ import { GET as getSupportSummaryRoute } from "../../../../../../packages/api/sr
 import { GET as getSupportTicketRoute } from "../../../../../../packages/api/src/admin/support/ticket";
 import { GET as getSupportTicketsRoute } from "../../../../../../packages/api/src/admin/support/tickets";
 import { ApiHttpError } from "../../../../../../packages/api/src/shared/http-errors";
-import { membershipsForRole } from "../../../../fixtures/auth-memberships";
+import { membershipsForRole } from "../../../../../fixtures/auth-memberships";
 
 function makeQuery(result: unknown) {
   const query: Record<string, ReturnType<typeof vi.fn>> & {

@@ -19,6 +19,8 @@ import {
 
 import { SUPPORT_TICKETS_PAGE_META } from "../../../../components/table-page-meta";
 import { SupportTicketsTable } from "../../../../features/support-hub/components/tickets/SupportTicketsTable";
+import { shouldRethrowSupportLoadError } from "../../../../features/support-hub/components/workspace/support-load-error";
+import { SupportLoadErrorState } from "../../../../features/support-hub/components/workspace/SupportLoadErrorState";
 import { SupportSubNav } from "../../../../features/support-hub/components/workspace/SupportSubNav";
 import {
   SUPPORT_TICKET_STATUS_LABELS,
@@ -52,7 +54,38 @@ export default async function SupportTicketsPage({
   searchParams,
 }: SupportTicketsPageProps) {
   const params = (await searchParams) ?? {};
-  const model = await loadSupportTicketList(toSearchParams(params));
+  let model;
+  try {
+    model = await loadSupportTicketList(toSearchParams(params));
+  } catch (error) {
+    if (shouldRethrowSupportLoadError(error)) {
+      throw error;
+    }
+
+    return (
+      <PageShell
+        title={SUPPORT_TICKETS_PAGE_META.title}
+        description={SUPPORT_TICKETS_PAGE_META.description}
+        density={SUPPORT_TICKETS_PAGE_META.density}
+      >
+        <div className="space-y-6">
+          <SupportSubNav section="tickets" />
+          <SupportLoadErrorState
+            title="Support tickets couldn’t be loaded"
+            description="Support tickets are temporarily unavailable. Try again in a moment."
+            actions={
+              <ButtonLink
+                variant="outline"
+                render={
+                  <Link href={supportHubRoutes.home}>Back to Support Hub</Link>
+                }
+              />
+            }
+          />
+        </div>
+      </PageShell>
+    );
+  }
   const queueSummaries = deriveSupportQueueSummaries(model);
   const tickets = model.tickets;
   const filtered = Boolean(

@@ -17,6 +17,9 @@ import {
 import { Input } from "@asym/ui/components/shadcn/input";
 import { Label } from "@asym/ui/components/shadcn/label";
 import { Suspense } from "react";
+
+import { shouldRethrowSupportLoadError } from "../../../../features/support-hub/components/workspace/support-load-error";
+import { SupportLoadErrorState } from "../../../../features/support-hub/components/workspace/SupportLoadErrorState";
 type Props = { searchParams?: Promise<{ search?: string | string[] }> };
 export default function SupportContactsPage(props: Props) {
   return (
@@ -28,10 +31,30 @@ export default function SupportContactsPage(props: Props) {
 
 export const metadata = { title: "Support contacts" };
 async function ContactsContent({ searchParams }: Props) {
-  const [contacts, params] = await Promise.all([
-    loadSupportContacts(),
-    searchParams,
-  ]);
+  let contacts;
+  let params;
+  try {
+    [contacts, params] = await Promise.all([
+      loadSupportContacts(),
+      searchParams,
+    ]);
+  } catch (error) {
+    if (shouldRethrowSupportLoadError(error)) {
+      throw error;
+    }
+
+    return (
+      <PageShell
+        title="Support contacts"
+        description="Saved contacts in your organization."
+      >
+        <SupportLoadErrorState
+          title="Support contacts couldn’t be loaded"
+          description="Support contacts are temporarily unavailable. Try again in a moment."
+        />
+      </PageShell>
+    );
+  }
   const rawSearch = params?.search;
   const search =
     (Array.isArray(rawSearch) ? rawSearch[0] : rawSearch)?.trim() ?? "";
