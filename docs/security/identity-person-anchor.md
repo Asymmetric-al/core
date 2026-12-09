@@ -438,8 +438,10 @@ What each leftover row means, and the two honest ways out:
   Party; otherwise, or when the login must not reach the record, the legacy
   column is cleared on purpose.
 - **A worker row whose `profile_id` login has no link to its Party.** The same
-  two choices: link the login to the worker's Party, or clear the column so
-  the worker has no login until it accepts an invitation.
+  two choices: link the login to the worker's Party, or clear the column.
+  Clearing removes only the legacy association: an account link the worker's
+  Party already has stays, so the worker has no login only when its Party has
+  no account link, and then until it accepts an invitation.
 - **A worker row whose Party more than one login links.** This state cannot be
   made through the product (both link writers, the claim and the invitation
   acceptance, refuse a Party that already has a link); only direct SQL makes
