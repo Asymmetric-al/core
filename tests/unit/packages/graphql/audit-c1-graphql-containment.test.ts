@@ -512,6 +512,102 @@ describe("Audit 2 H-1 & L-4: GraphQL worker publication containment and profile 
     expect(workerReads[0]!.inFilters).toEqual([["id", giftWorkers]]);
   });
 
+  it("Audit C1 G8: myDonations returns a gift with no worker with a null missionary and the gift to a worker unchanged", async () => {
+    tables.set("account_links", [
+      {
+        tenant_id: TENANT,
+        user_id: "user-donor-1",
+        party_id: "party-donor-1",
+      },
+    ]);
+    tables.set("donors", [
+      { id: "donor-1", tenant_id: TENANT, party_id: "party-donor-1" },
+    ]);
+    const standard = (tables.get("missionaries") ?? []).find(
+      (worker) => worker.id === "m-standard",
+    )!;
+    tables.set("donations", [
+      {
+        id: "gift-fund",
+        tenant_id: TENANT,
+        donor_id: "donor-1",
+        missionary_id: null,
+        amount: 2500,
+        currency: "usd",
+        status: "completed",
+        created_at: TIMESTAMP,
+        donor: { id: "donor-1" },
+        missionary: null,
+      },
+      {
+        id: "gift-m-standard",
+        tenant_id: TENANT,
+        donor_id: "donor-1",
+        missionary_id: "m-standard",
+        amount: 1000,
+        currency: "usd",
+        status: "completed",
+        created_at: TIMESTAMP,
+        donor: { id: "donor-1" },
+        missionary: {
+          id: standard.id,
+          tenant_id: standard.tenant_id,
+          worker_public_profile: standard.worker_public_profile,
+          mission_field: standard.mission_field,
+          funding_goal: standard.funding_goal,
+          current_funding: standard.current_funding,
+          created_at: standard.created_at,
+          updated_at: standard.updated_at,
+          worker_public_name: standard.worker_public_name,
+        },
+      },
+    ]);
+
+    const body = await runGraphQL(`{
+      myDonations(limit: 20) {
+        id
+        amount
+        missionary {
+          id
+          tenantId
+          publicName
+          profile { id avatarUrl }
+          bio
+          missionField
+          fundingGoal
+          currentFunding
+          posts { id }
+          createdAt
+          updatedAt
+        }
+      }
+    }`);
+
+    expect(body.errors, JSON.stringify(body.errors)).toBeUndefined();
+    expect(body.data).toEqual({
+      myDonations: [
+        { id: "gift-fund", amount: 2500, missionary: null },
+        {
+          id: "gift-m-standard",
+          amount: 1000,
+          missionary: {
+            id: "m-standard",
+            tenantId: null,
+            publicName: "Standard Worker",
+            profile: null,
+            bio: "Serving in Japan",
+            missionField: "Tokyo",
+            fundingGoal: 500_000,
+            currentFunding: 250_000,
+            posts: [],
+            createdAt: TIMESTAMP,
+            updatedAt: TIMESTAMP,
+          },
+        },
+      ],
+    });
+  });
+
   it("omits role and tenantId from mapProfile when no request scope is supplied and never leaks raw profiles.role or profiles.tenant_id via mySupporters", async () => {
     const mapped = mapProfile({
       id: "profile-donor-2",

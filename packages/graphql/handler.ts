@@ -207,9 +207,9 @@ const typeDefs = /* GraphQL */ `
 
   """
   The root queries return publishable workers only (audit 2 H-1). In a
-  donor's own gift, a withheld worker carries its id and public name only. In
-  a worker's own mySupporters, the worker is the caller and is returned in
-  full.
+  donor's own gift, a withheld worker carries its id, its public name and the
+  record's dates (createdAt and updatedAt) only. In a worker's own
+  mySupporters, the worker is the caller and is returned in full.
   """
   type Missionary {
     id: ID!
@@ -237,7 +237,8 @@ const typeDefs = /* GraphQL */ `
     id: ID!
     tenantId: ID!
     donor: Profile
-    missionary: Missionary!
+    "Null only for a gift that has no worker, such as a gift to a fund."
+    missionary: Missionary
     amount: Int!
     currency: String!
     status: DonationStatus!
