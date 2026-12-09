@@ -41,7 +41,14 @@
 --     !~ '\m(role|tenant_id)\M' AS handle_new_user_identity_only;
 -- Check ends
 --
--- Down: supabase/migrations/rollback_20270143010000_wp5_expand_repoint_legacy_columns.sql
+-- Down: no executable rollback file is kept. Until real data is loaded, the rollback is a
+-- revert: first copy each Party's sole account-linked login back onto a worker row that has
+-- none (workers who accepted an invitation after this migration), then restore the 31
+-- previous function definitions and the three missionaries triggers from the migrations that
+-- last defined them, drop the trigger wp5_assignment_children_account_links and revoke the
+-- party_id read from authenticated. The script that does this, proved against a local replay
+-- (31 of 31 definitions restored), is in this branch's history at commit 67d2e587e. After
+-- real data is loaded: forward only.
 
 BEGIN;
 
