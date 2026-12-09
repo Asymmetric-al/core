@@ -1,9 +1,39 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import {
   buildMissionaryDonorRows,
   getMissionaryDonorRows,
 } from "../../src/missionary-portal/donors";
+
+const manifest = JSON.parse(
+  readFileSync(
+    path.resolve(
+      import.meta.dirname,
+      "../../../../docs/security/field-policies/manifest.json",
+    ),
+    "utf8",
+  ),
+) as {
+  record_types: {
+    donors: Record<string, { category: string; missionary: string }>;
+  };
+};
+
+const MANIFEST_MISSIONARY_DONOR_POLICIES = Object.entries(
+  manifest.record_types.donors,
+).map(([fieldKey, entry]) => ({
+  record_type: "donors",
+  field_key: fieldKey,
+  surface: "missionary",
+  tenant_id: null,
+  visible: entry.missionary.includes("v"),
+  editable: entry.missionary.includes("e"),
+  exportable: entry.missionary.includes("x"),
+  sensitivity_category: entry.category,
+}));
 
 /**
  * TDD — the missionary "Partners" list is built + redacted SERVER-side so the
@@ -553,6 +583,11 @@ class FakeSupabaseQuery {
     return this;
   }
 
+  is(column: string, value: unknown) {
+    this.operations.push({ method: "is", column, value });
+    return this;
+  }
+
   order(column: string, options?: unknown) {
     this.operations.push({ method: "order", column, value: options });
     return this;
@@ -611,10 +646,14 @@ function expectNoOperation(
 function createFakeSupabaseAdmin(results: Record<string, FakeQueryResult>) {
   const queries: Record<string, FakeSupabaseQuery> = {};
   let activityPage: unknown;
+  let partnersRpcArgs: Record<string, unknown> | undefined;
   return {
     queries,
     get activityPage() {
       return activityPage;
+    },
+    get partnersRpcArgs() {
+      return partnersRpcArgs;
     },
     client: {
       rpc(name: string, args?: Record<string, unknown>) {
@@ -629,7 +668,22 @@ function createFakeSupabaseAdmin(results: Record<string, FakeQueryResult>) {
           };
         }
         if (name === "missionary_own_partners") {
-          return this.from("donors");
+          partnersRpcArgs = args;
+          const base = results.donors!;
+          const pLimit =
+            typeof args?.p_limit === "number" ? args.p_limit : undefined;
+          const pOffset =
+            typeof args?.p_offset === "number" ? args.p_offset : 0;
+          const sliced =
+            base.data && pLimit !== undefined
+              ? base.data.slice(pOffset, pOffset + pLimit)
+              : base.data;
+          const query = new FakeSupabaseQuery("donors", {
+            ...base,
+            data: sliced,
+          });
+          queries.donors = query;
+          return query;
         }
         if (name === "missionary_posted_effective_lines") {
           return {
@@ -647,7 +701,12 @@ function createFakeSupabaseAdmin(results: Record<string, FakeQueryResult>) {
         return this.from("donor_activities");
       },
       from(table: string) {
-        const query = new FakeSupabaseQuery(table, results[table]!);
+        const result =
+          results[table] ??
+          (table === "field_policies"
+            ? { data: MANIFEST_MISSIONARY_DONOR_POLICIES, error: null }
+            : undefined);
+        const query = new FakeSupabaseQuery(table, result!);
         queries[table] = query;
         return query;
       },
@@ -739,6 +798,8 @@ describe("getMissionaryDonorRows", () => {
       }),
     ]);
 
+    expect(fake.partnersRpcArgs).toEqual({ p_limit: 3, p_offset: 0 });
+    expectNoOperation(fake.queries.donors!, { method: "range" });
     expect(fake.queries.donors!.operations).toEqual(
       expect.arrayContaining([
         {
@@ -829,5 +890,41 @@ describe("getMissionaryDonorRows", () => {
         offset: 0,
       }),
     ).rejects.toThrow("activity query failed");
+  });
+
+  it("A10/N5: projects address, title, notes, and tags through missionary field_policies even when assignment is omitted", async () => {
+    const fake = createFakeSupabaseAdmin({
+      donors: {
+        data: [
+          {
+            ...namedDonor,
+            title: "Pastor",
+            notes: "Private CRM note",
+            tags: ["major-donor"],
+            address: { street: "100 Main St", city: "Paris" },
+          },
+        ],
+        error: null,
+      },
+      donor_activities: { data: [], error: null },
+      donor_pledges: { data: [], error: null },
+    });
+
+    const page = await getMissionaryDonorRows({
+      sessionClient: fake.client as never,
+      assignmentId: "assignment-1",
+      profileId: missionaryProfileId,
+      tenantId: "tenant-1",
+      limit: 10,
+      offset: 0,
+    });
+
+    expect(page.donors).toHaveLength(1);
+    const row = page.donors[0]!;
+    expect(row.name).toBe("Blaise Pascal");
+    expect(row.address).toEqual({});
+    expect(row.title).toBeUndefined();
+    expect(row.notes).toBeUndefined();
+    expect(row.tags).toEqual([]);
   });
 });

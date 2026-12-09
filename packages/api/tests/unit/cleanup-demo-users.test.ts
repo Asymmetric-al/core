@@ -214,6 +214,9 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
     accounts: string[];
     missionaries?: Record<string, string>;
     donors?: Record<string, string>;
+    legacyMissionaries?: Record<string, string>;
+    legacyDonors?: Record<string, string>;
+    legacyProfileTenants?: Record<string, string>;
     links?: Record<string, { party_id: string; tenant_id: string }[]>;
     partyDonors?: Record<string, string>;
     profileTenants?: Record<string, string>;
@@ -261,6 +264,22 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
               data: needsSynth
                 ? [{ party_id: synthParty(userId), tenant_id: DEFAULT_TENANT }]
                 : explicit,
+              error: null,
+            });
+          }
+          if (table === "donors" && filters.profile_id) {
+            const id = spec.legacyDonors?.[filters.profile_id as string];
+            return resolve({ data: id ? [{ id }] : [], error: null });
+          }
+          if (table === "missionaries" && filters.profile_id) {
+            const id = spec.legacyMissionaries?.[filters.profile_id as string];
+            return resolve({ data: id ? [{ id }] : [], error: null });
+          }
+          if (table === "profiles" && filters.id) {
+            const tenantId =
+              spec.legacyProfileTenants?.[filters.id as string] ?? null;
+            return resolve({
+              data: tenantId ? [{ tenant_id: tenantId }] : [],
               error: null,
             });
           }
@@ -485,6 +504,54 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
       ["user_membership_tenants", { p_user_id: PLAIN }],
       ["actor_gifts_without_donor", { p_tenant_id: TENANT, p_user_id: PLAIN }],
     ]);
+  });
+
+  it("A9: retains a demo account with legacy profile_id missionary or donor giving history even when account_links is empty", async () => {
+    const LEGACY_DONOR = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1";
+    const LEGACY_WORKER = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2";
+    const { deleteUser } = mockAccounts({
+      accounts: [LOCKED, PLAIN],
+      legacyDonors: { [LOCKED]: LEGACY_DONOR },
+      legacyMissionaries: { [PLAIN]: LEGACY_WORKER },
+      named: [
+        { table: "donations", column: "donor_id", id: LEGACY_DONOR },
+        { table: "staged_gifts", column: "missionary_id", id: LEGACY_WORKER },
+      ],
+    });
+    const res = await route.POST(req({ authorization: "Bearer s3cret" }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      success: true,
+      deletedCount: 0,
+      retained: [
+        { id: LOCKED, reason: "giving history" },
+        { id: PLAIN, reason: "giving history" },
+      ],
+    });
+    expect(deleteUser).not.toHaveBeenCalled();
+  });
+
+  it("A9: retains a demo account whose donorless intake belongs to its profile tenant when memberships and account_links are both empty", async () => {
+    const LEGACY_TENANT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1";
+    const INTAKE = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2";
+    const { deleteUser, rpc } = mockAccounts({
+      accounts: [PLAIN],
+      legacyProfileTenants: { [PLAIN]: LEGACY_TENANT },
+      donorless: { [`${LEGACY_TENANT}/${PLAIN}`]: [INTAKE] },
+      named: [],
+    });
+    const res = await route.POST(req({ authorization: "Bearer s3cret" }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      success: true,
+      deletedCount: 0,
+      retained: [{ id: PLAIN, reason: "giving history" }],
+    });
+    expect(deleteUser).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledWith("actor_gifts_without_donor", {
+      p_tenant_id: LEGACY_TENANT,
+      p_user_id: PLAIN,
+    });
   });
 
   it("fails the run when an account without giving history could not be deleted", async () => {

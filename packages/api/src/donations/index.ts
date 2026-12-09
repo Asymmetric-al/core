@@ -2,12 +2,16 @@ import { NextResponse } from "next/server";
 
 import { giftWorker } from "./select";
 import { loadPortalFieldPolicy, projectPortalRow } from "../projection/portal";
+import { ApiHttpError } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
+
+const SQL_INT_MAX = 2_147_483_647;
 
 const DONOR_DONATION_FIELDS = [
   "amount",
   "refund_amount",
   "currency",
+  "status",
   "donation_type",
   "payment_method",
   "is_recurring",
@@ -50,16 +54,30 @@ type DonorDonationsClient = {
   }>;
 };
 
-function parsePositiveInt(value: string | null, fallback: number): number {
+function parseLimit(value: string | null, fallback: number): number {
   const parsed = Number.parseInt(value ?? "", 10);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+  if (!Number.isFinite(parsed) || parsed < 0) return fallback;
+  return Math.min(parsed, SQL_INT_MAX);
+}
+
+function parseOffset(value: string | null): number {
+  if (value === null || value.trim() === "") return 0;
+  const trimmed = value.trim();
+  if (!/^-?\d+$/.test(trimmed)) {
+    throw new ApiHttpError(400, "Invalid offset");
+  }
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed) || parsed < 0 || parsed > SQL_INT_MAX) {
+    throw new ApiHttpError(400, "Invalid offset");
+  }
+  return parsed;
 }
 
 export const GET = withOperation(
   async ({ sessionClient, auth, request }) => {
     const { searchParams } = new URL(request.url);
-    const limit = parsePositiveInt(searchParams.get("limit"), 20);
-    const offset = parsePositiveInt(searchParams.get("offset"), 0);
+    const limit = parseLimit(searchParams.get("limit"), 20);
+    const offset = parseOffset(searchParams.get("offset"));
 
     const rpcClient = sessionClient as unknown as DonorDonationsClient;
     const [donationsRes, donationPolicies, missionaryPolicies] =
@@ -115,7 +133,6 @@ export const GET = withOperation(
           donor_id: donation.donor_id ?? null,
           missionary_id: donation.missionary_id ?? null,
           fund_id: donation.fund_id ?? null,
-          status: donation.status ?? null,
           intake_format: donation.intake_format ?? null,
           created_at: donation.created_at ?? null,
           updated_at: donation.updated_at ?? null,

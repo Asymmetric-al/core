@@ -20,7 +20,7 @@ export type FollowerRequestRow = {
   updated_at: string | null;
   donor_name: string | null;
   donor_avatar_url: string | null;
-  donor_total_given: number | null;
+  donor_total_given?: number | null;
   donor_giving_preferences: unknown;
   donor_is_restricted_party: unknown;
 };
@@ -33,7 +33,7 @@ export function donorOfRequest(row: FollowerRequestRow): FollowerRequestDonor {
       row.donor_avatar_url && !custodyImagePath(row.donor_avatar_url)
         ? row.donor_avatar_url
         : null,
-    total_given: row.donor_total_given,
+    total_given: row.donor_total_given ?? null,
     giving_preferences: row.donor_giving_preferences,
     donor_is_restricted_party: row.donor_is_restricted_party,
   };

@@ -148,6 +148,50 @@ async function staffWorkerFor(
 }
 
 const GIFT_HISTORY_PAGE_SIZE = 1000;
+const POSTED_TIMESTAMP_CHUNK_SIZE = 150;
+
+async function loadPostedGiftTimestampsForStaff(
+  reader: Pick<RequestSessionClient, "from" | "rpc">,
+  postedGiftIds: string[],
+  tenantId?: string,
+): Promise<Map<string, string>> {
+  const timestamps = new Map<string, string>();
+  const uniqueIds = Array.from(new Set(postedGiftIds.filter(Boolean)));
+  if (uniqueIds.length === 0 || typeof reader.from !== "function") {
+    return timestamps;
+  }
+  for (
+    let start = 0;
+    start < uniqueIds.length;
+    start += POSTED_TIMESTAMP_CHUNK_SIZE
+  ) {
+    const chunk = uniqueIds.slice(start, start + POSTED_TIMESTAMP_CHUNK_SIZE);
+    let query = reader
+      .from("posted_gifts")
+      .select("id, posted_at")
+      .in("id", chunk);
+    if (tenantId) {
+      query = query.eq("tenant_id", tenantId);
+    }
+    const { data, error } = await query;
+    if (error) {
+      return timestamps;
+    }
+    for (const row of (Array.isArray(data) ? data : []) as Array<{
+      id?: unknown;
+      posted_at?: unknown;
+    }>) {
+      if (
+        typeof row.id === "string" &&
+        typeof row.posted_at === "string" &&
+        row.posted_at.length > 0
+      ) {
+        timestamps.set(row.id, row.posted_at);
+      }
+    }
+  }
+  return timestamps;
+}
 
 export async function readMissionaryGiftHistory(
   reader: Pick<RequestSessionClient, "from" | "rpc">,
@@ -191,13 +235,20 @@ export async function readMissionaryGiftHistory(
             dateFrom,
           })
         : await loadPostedEffectiveLinesForMissionary(reader, { dateFrom });
-      const postedAnonymity =
+      const [postedAnonymity, postedAtByGift] =
         options?.useStaffReader && postedLines.length > 0
-          ? await loadPostedGiftAnonymityForStaff(
-              reader,
-              postedLines.map((line) => line.posted_gift_id),
-            )
-          : null;
+          ? await Promise.all([
+              loadPostedGiftAnonymityForStaff(
+                reader,
+                postedLines.map((line) => line.posted_gift_id),
+              ),
+              loadPostedGiftTimestampsForStaff(
+                reader,
+                postedLines.map((line) => line.posted_gift_id),
+                options.tenantId,
+              ),
+            ])
+          : [null, null];
       const byGift = new Map<
         string,
         {
@@ -219,11 +270,12 @@ export async function readMissionaryGiftHistory(
             ? line.is_anonymous !== false
             : true;
         const postedAt =
-          "posted_at" in line &&
+          postedAtByGift?.get(line.posted_gift_id) ||
+          ("posted_at" in line &&
           typeof line.posted_at === "string" &&
           line.posted_at.length > 0
             ? line.posted_at
-            : `${line.gift_date}T00:00:00.000Z`;
+            : `${line.gift_date}T00:00:00.000Z`);
         const lineDonorId = isAnonymous ? null : line.donor_id || null;
         const existing = byGift.get(line.posted_gift_id);
         if (existing) {

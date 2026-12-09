@@ -53,7 +53,13 @@ async function hasGivingHistory(supabase: AdminClient, userId: string) {
     return (count ?? 0) > 0;
   };
   const rpcs = supabase as unknown as CleanupRpcs;
-  const [links, membershipTenants] = await Promise.all([
+  const [
+    links,
+    membershipTenants,
+    legacyMissionaries,
+    legacyDonors,
+    profileRows,
+  ] = await Promise.all([
     rowsOf<{ party_id: string; tenant_id: string }>(
       supabase
         .from("account_links")
@@ -61,6 +67,15 @@ async function hasGivingHistory(supabase: AdminClient, userId: string) {
         .eq("user_id", userId),
     ),
     rowsOf<string>(rpcs.rpc("user_membership_tenants", { p_user_id: userId })),
+    rowsOf<{ id: string }>(
+      supabase.from("missionaries").select("id").eq("profile_id", userId),
+    ),
+    rowsOf<{ id: string }>(
+      supabase.from("donors").select("id").eq("profile_id", userId),
+    ),
+    rowsOf<{ tenant_id: string | null }>(
+      supabase.from("profiles").select("tenant_id").eq("id", userId),
+    ),
   ]);
   const partyIds = [...new Set(links.map((link) => link.party_id))];
   const [missionaries, linkedDonors] =
@@ -74,8 +89,18 @@ async function hasGivingHistory(supabase: AdminClient, userId: string) {
             supabase.from("donors").select("id").in("party_id", partyIds),
           ),
         ]);
-  const missionaryIds = missionaries.map((row) => row.id);
-  const donorIds = [...new Set(linkedDonors.map((row) => row.id))];
+  const missionaryIds = [
+    ...new Set([
+      ...missionaries.map((row) => row.id),
+      ...legacyMissionaries.map((row) => row.id),
+    ]),
+  ];
+  const donorIds = [
+    ...new Set([
+      ...linkedDonors.map((row) => row.id),
+      ...legacyDonors.map((row) => row.id),
+    ]),
+  ];
   for (const table of MONEY_TABLES) {
     if (await named(table, "missionary_id", missionaryIds)) return true;
   }
@@ -86,6 +111,9 @@ async function hasGivingHistory(supabase: AdminClient, userId: string) {
     ...new Set([
       ...membershipTenants.filter((id): id is string => typeof id === "string"),
       ...links
+        .map((row) => row.tenant_id)
+        .filter((id): id is string => typeof id === "string"),
+      ...profileRows
         .map((row) => row.tenant_id)
         .filter((id): id is string => typeof id === "string"),
     ]),

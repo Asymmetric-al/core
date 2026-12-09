@@ -13,7 +13,6 @@ import type { NextRequest } from "next/server";
 interface ReactionMutationConfig {
   kind: MinistryUpdateReactionKind;
   failureMessage: string;
-  fallbackMessage: string;
 }
 
 export interface ReactionRouteConfig {

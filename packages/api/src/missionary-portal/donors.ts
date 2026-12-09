@@ -172,11 +172,15 @@ const PROJECTED_PARTNER_FIELDS = [
   "preferred_contact",
   "avatar_url",
   "location",
+  "address",
   "website",
   "organization",
+  "title",
   "birthday",
   "anniversary",
   "spouse",
+  "notes",
+  "tags",
   "total_given",
   "last_gift_date",
   "last_gift_amount",
@@ -193,11 +197,15 @@ const PARTNER_IDENTITY_FIELDS = [
   "preferred_contact",
   "avatar_url",
   "location",
+  "address",
   "website",
   "organization",
+  "title",
   "birthday",
   "anniversary",
   "spouse",
+  "notes",
+  "tags",
 ] as const;
 
 function normalizeDonorType(
@@ -575,14 +583,24 @@ export async function getMissionaryDonorRows(input: {
   const limit = normalizeLimit(input.limit);
   const offset = normalizeOffset(input.offset);
   const donorFetchLimit = limit + 1;
-  const donorFetchEnd = offset + donorFetchLimit - 1;
   const workerId = await resolveWorkspaceWorker(input.sessionClient, input);
+  const effectiveAssignment: PortalAssignment = input.assignment ?? {
+    assignmentId: input.assignmentId,
+    userId: input.profileId,
+    tenantId: input.tenantId,
+    revision: "1",
+    membershipRole: "missionary",
+    staffRole: null,
+    isTenantAdmin: false,
+  };
 
   const donorsRes = await input.sessionClient
-    .rpc("missionary_own_partners")
+    .rpc("missionary_own_partners", {
+      p_limit: donorFetchLimit,
+      p_offset: offset,
+    })
     .order("created_at", { ascending: false, nullsFirst: false })
-    .order("id", { ascending: true })
-    .range(offset, donorFetchEnd);
+    .order("id", { ascending: true });
 
   if (donorsRes.error) {
     throw toApiHttpError(
@@ -628,9 +646,7 @@ export async function getMissionaryDonorRows(input: {
         .order("created_at", { ascending: false })
         .limit(RELATED_ROWS_LIMIT),
       loadPostedEffectiveLinesForMissionary(input.sessionClient),
-      input.assignment
-        ? loadPortalFieldPolicy(input.sessionClient, "missionary", "donors")
-        : Promise.resolve(null),
+      loadPortalFieldPolicy(input.sessionClient, "missionary", "donors"),
     ]);
 
   if (activitiesRes.error) {
@@ -693,10 +709,6 @@ export async function getMissionaryDonorRows(input: {
         }
       : { ...donor, ministry_assignment_id: workerId };
 
-    if (!input.assignment || !donorPolicies) {
-      return merged;
-    }
-
     const anonymous = isAnonymousToRecipient({
       givingPreferences: merged.giving_preferences,
       restrictedParty: merged.donor_is_restricted_party,
@@ -706,7 +718,7 @@ export async function getMissionaryDonorRows(input: {
       recordType: "donors",
       purpose: "missionary.partners.list",
       policies: donorPolicies,
-      assignment: input.assignment,
+      assignment: effectiveAssignment,
       readableFields: PROJECTED_PARTNER_FIELDS,
       anonymous,
       identityFields: PARTNER_IDENTITY_FIELDS,
@@ -721,10 +733,10 @@ export async function getMissionaryDonorRows(input: {
       joined_date: merged.joined_date,
       created_at: merged.created_at,
       score: merged.score,
-      address: anonymous ? {} : merged.address,
-      title: anonymous ? null : merged.title,
-      notes: anonymous ? null : merged.notes,
-      tags: anonymous ? [] : merged.tags,
+      address: (projected.address as MissionaryDonorSourceRow["address"]) ?? {},
+      title: (projected.title as string | null | undefined) ?? null,
+      notes: (projected.notes as string | null | undefined) ?? null,
+      tags: Array.isArray(projected.tags) ? (projected.tags as string[]) : [],
       giving_preferences: merged.giving_preferences,
       donor_is_restricted_party: merged.donor_is_restricted_party,
       name: (projected.name as string | null | undefined) ?? null,

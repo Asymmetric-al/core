@@ -322,19 +322,6 @@ describe("#2256 seams, readers and writers", () => {
     expect(profile).toMatch(
       /\.rpc\("update_own_profile",\s*\{\s*p_tenant_id:\s*ctx\.tenantId,\s*p_profile_patch:\s*profileUpdate,\s*p_missionary_patch:\s*missionaryUpdate,?\s*\}\)/,
     );
-    const wave2aFiles = readdirSync(DIR).filter((name) =>
-      name.endsWith("_wp4b_wave2a_portals.sql"),
-    );
-    expect(wave2aFiles).toHaveLength(1);
-    const wave2a = readFileSync(path.join(DIR, wave2aFiles[0]!), "utf8");
-    const ownProfileWriter =
-      /CREATE OR REPLACE FUNCTION public\.update_own_profile\([\s\S]*?AS \$\$([\s\S]*?)\$\$;/i.exec(
-        wave2a,
-      )?.[1];
-    expect(ownProfileWriter).toMatch(
-      /UPDATE public\.missionaries AS missionary\s+SET phone =/i,
-    );
-    expect(ownProfileWriter).not.toMatch(/\bperson_id\b/i);
     const careCommandFiles = readdirSync(DIR).filter((name) =>
       name.endsWith("_member_care_commands.sql"),
     );

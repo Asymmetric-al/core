@@ -1,3 +1,5 @@
+import { toApiHttpError } from "./http-errors";
+
 export const COUNTED_INTAKE_FILTER =
   "intake_format.eq.legacy_header,status.in.(processing,completed,failed,refunded)";
 
@@ -117,6 +119,7 @@ export type PostedEffectiveLineForStaff = {
   currency: string;
   effective_amount_cents: number;
   recorded_outside_asym: boolean;
+  posted_at?: string | null;
 };
 
 export type PostedEffectiveLineForTenant = PostedEffectiveLineForStaff & {
@@ -139,7 +142,15 @@ type PostedLinesQuery = {
   range(
     from: number,
     to: number,
-  ): PromiseLike<{ data: unknown; error: { message: string } | null }>;
+  ): PromiseLike<{
+    data: unknown;
+    error: {
+      code?: string;
+      message?: string;
+      hint?: string | null;
+      details?: string | null;
+    } | null;
+  }>;
 };
 
 type PostedLinesRpcClient = {
@@ -181,6 +192,7 @@ function mapStaffPostedLine(
     currency: String(row.currency),
     effective_amount_cents: Number(row.effective_amount_cents),
     recorded_outside_asym: Boolean(row.recorded_outside_asym),
+    ...(typeof row.posted_at === "string" ? { posted_at: row.posted_at } : {}),
   };
 }
 
@@ -195,7 +207,8 @@ export async function loadPostedEffectiveLinesForStaff(
       .rpc("posted_gift_effective_lines_for_staff", args)
       .range(from, from + POSTED_LINES_PAGE - 1);
     if (error) {
-      throw new Error(
+      throw toApiHttpError(
+        error,
         error.message || "Unable to load posted gift effective lines",
       );
     }
@@ -221,7 +234,8 @@ export async function loadPostedEffectiveLinesForMissionary(
       .rpc("missionary_posted_effective_lines", args)
       .range(from, from + POSTED_LINES_PAGE - 1);
     if (error) {
-      throw new Error(
+      throw toApiHttpError(
+        error,
         error.message || "Unable to load posted gift effective lines",
       );
     }

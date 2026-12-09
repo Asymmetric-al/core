@@ -731,7 +731,7 @@ export function buildDonorPortalSnapshot(input: {
       startedAt: pledge.start_date,
       endsAt: pledge.end_date,
       nextChargeAt: pledge.next_charge_at || pledge.next_payment_date,
-      stripeSubscriptionId: pledge.stripe_subscription_id ?? null,
+      stripeSubscriptionId: null,
       paymentMethodLabel: paymentLabel(pledge.payment_method),
       totalPaidCents: pledge.total_paid ?? 0,
       totalExpectedCents: pledge.total_expected ?? 0,
@@ -794,9 +794,13 @@ export function buildDonorPortalSnapshot(input: {
   });
 
   const paymentMethods = new Map<string, DonorPortalPaymentMethod>();
-  recurringGifts.forEach((gift) => {
-    const key = gift.stripeSubscriptionId
-      ? `stripe:${gift.stripeSubscriptionId}`
+  input.pledges.forEach((pledge, index) => {
+    const gift = recurringGifts[index]!;
+    const isStripeBacked = Boolean(
+      pledge.has_stripe_subscription || pledge.stripe_subscription_id,
+    );
+    const key = isStripeBacked
+      ? `stripe:${pledge.id}`
       : `pledge:${gift.paymentMethodLabel}`;
     const existing = paymentMethods.get(key);
     if (existing) {

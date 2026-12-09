@@ -45,7 +45,7 @@ function createDecisionHandler(operation: "update" | "delete") {
         .select(
           operation === "delete"
             ? "id"
-            : "id, donor_id, status, access_level, created_at, updated_at, donor_name, donor_avatar_url, donor_total_given, donor_giving_preferences, donor_is_restricted_party",
+            : "id, donor_id, status, access_level, created_at, updated_at, donor_name, donor_avatar_url, donor_giving_preferences, donor_is_restricted_party",
         )
         .maybeSingle();
       if (error) throw toApiHttpError(error, error.message);

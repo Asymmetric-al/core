@@ -158,7 +158,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.member_care_directory_rows(p_tenant_id uuid, p_personnel_id uuid, p_limit integer)",
   "public.missionary_own_donor_activities(p_donor_ids uuid[])",
   "public.missionary_own_follower_requests()",
-  "public.missionary_own_partners(p_donor_ids uuid[])",
+  "public.missionary_own_partners(p_donor_ids uuid[], p_limit integer, p_offset integer)",
   "public.missionary_own_tasks()",
   "public.missionary_own_workspace_record()",
   "public.missionary_posted_effective_lines(p_date_from date)",

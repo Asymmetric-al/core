@@ -50,7 +50,7 @@ type DonorAvatarStateClient = {
       | Array<{ state?: string | null; asset_id?: string | null }>
       | { state?: string | null; asset_id?: string | null }
       | null;
-    error: { code?: string; message: string } | null;
+    error: { code?: string; hint?: string | null; message: string } | null;
   }>;
 };
 
@@ -62,6 +62,15 @@ async function resolveDonorOwnAvatarState(
     sessionClient as unknown as DonorAvatarStateClient
   ).rpc("donor_own_avatar_state");
   if (error) {
+    if (error.code === "21000" || error.hint === "multiple_donor_records") {
+      return {
+        cleared: false,
+        url:
+          profileAvatarUrl && !custodyImagePath(profileAvatarUrl)
+            ? profileAvatarUrl
+            : null,
+      };
+    }
     throw toApiHttpError(error, error.message);
   }
   const row = Array.isArray(data) ? (data[0] ?? null) : data;

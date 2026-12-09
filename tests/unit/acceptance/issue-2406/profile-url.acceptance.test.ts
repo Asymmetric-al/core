@@ -28,6 +28,10 @@ const m = vi.hoisted(() => ({
   tables: {} as Record<string, Row[]>,
   writes: [] as Write[],
   sessionRpc: vi.fn(),
+  donorAvatarState: {
+    state: "none" as "none" | "current" | "cleared",
+    asset_id: null as string | null,
+  },
 }));
 
 /** Supabase-shaped query builder over m.tables; every write is recorded. */
@@ -108,7 +112,7 @@ function fakeAdmin() {
         return Promise.resolve({ data: [], error: null });
       if (name === "donor_own_avatar_state")
         return Promise.resolve({
-          data: [{ state: "none", asset_id: null }],
+          data: [{ ...m.donorAvatarState }],
           error: null,
         });
       if (
@@ -269,6 +273,7 @@ const STORED = {
 
 function seed() {
   m.writes = [];
+  m.donorAvatarState = { state: "none", asset_id: null };
   m.sessionRpc
     .mockReset()
     .mockImplementation(async (name: string, args: Row) => {
@@ -277,6 +282,9 @@ function seed() {
       }
       if (name !== "set_donor_avatar") return { data: null, error: null };
       const assetId = args.p_asset_id as string | null;
+      m.donorAvatarState = assetId
+        ? { state: "current", asset_id: assetId }
+        : { state: "cleared", asset_id: null };
       const nextUrl = assetId ? `/api/media/${assetId}` : null;
       const profileRow = m.tables.profiles!.find((r) => r.id === PROFILE.D);
       const donorRow = m.tables.donors!.find((r) => r.profile_id === PROFILE.D);

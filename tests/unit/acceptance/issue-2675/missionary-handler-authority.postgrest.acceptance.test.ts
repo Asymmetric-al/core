@@ -411,6 +411,9 @@ describe.skipIf(!configured)(
               p_access_level: null,
             },
           ],
+          ["missionary_own_record", {}],
+          ["missionary_own_record_write", { p_patch: { bio: "wrong" } }],
+          ["missionary_directory", {}],
           ["missionary_activities", { p_donor_ids: [org.donor] }],
           [
             "missionary_activity_create",

@@ -93,6 +93,7 @@ const DONOR_PROJECTED_SELF_FIELDS = [
   "preferred_contact",
   "avatar_url",
   "location",
+  "address",
   "total_given",
   "first_gift_date",
   "last_gift_date",
@@ -102,6 +103,27 @@ const DONOR_PROJECTED_SELF_FIELDS = [
   "preferred_language",
   "has_active_pledge",
 ] as const;
+
+const APPROVED_GIVING_PREFERENCE_KEYS = [
+  "defaultAnonymousToRecipient",
+  "defaultAnonymousToPublic",
+] as const;
+
+function approvedGivingPreferences(
+  raw: unknown,
+): Record<string, unknown> | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return null;
+  }
+  const source = raw as Record<string, unknown>;
+  const safe: Record<string, unknown> = {};
+  for (const key of APPROVED_GIVING_PREFERENCE_KEYS) {
+    if (typeof source[key] === "boolean") {
+      safe[key] = source[key];
+    }
+  }
+  return safe;
+}
 
 const DONOR_PROJECTED_DONATION_FIELDS = [
   "amount",
@@ -556,6 +578,7 @@ export async function getDonorPortalSnapshot(input: {
 
   let donor: DonorPortalDonorRow = {
     ...rawDonor,
+    giving_preferences: approvedGivingPreferences(rawDonor.giving_preferences),
     stripe_customer_configured: Boolean(
       rawDonor.stripe_customer_configured ?? rawDonor.stripe_customer_id,
     ),
@@ -581,8 +604,10 @@ export async function getDonorPortalSnapshot(input: {
       default_update_frequency: rawDonor.default_update_frequency,
       do_not_contact: rawDonor.do_not_contact,
       do_not_email: rawDonor.do_not_email,
-      giving_preferences: rawDonor.giving_preferences,
-      address: rawDonor.address,
+      giving_preferences: approvedGivingPreferences(
+        rawDonor.giving_preferences,
+      ),
+      address: projected.address ?? null,
       stripe_customer_configured: Boolean(
         rawDonor.stripe_customer_configured ?? rawDonor.stripe_customer_id,
       ),
@@ -638,7 +663,7 @@ export async function getDonorPortalSnapshot(input: {
             fund: donation.fund,
             missionary: donation.missionary,
             lines: donation.lines,
-            amount: (projected.amount as number | undefined) ?? donation.amount,
+            amount: typeof projected.amount === "number" ? projected.amount : 0,
             refund_amount:
               (projected.refund_amount as number | null | undefined) ?? null,
             currency: (projected.currency as string | null | undefined) ?? null,
@@ -679,7 +704,7 @@ export async function getDonorPortalSnapshot(input: {
             has_stripe_subscription: pledge.has_stripe_subscription,
             fund: pledge.fund,
             missionary: pledge.missionary,
-            amount: (projected.amount as number | undefined) ?? pledge.amount,
+            amount: typeof projected.amount === "number" ? projected.amount : 0,
             currency: (projected.currency as string | null | undefined) ?? null,
             frequency:
               (projected.frequency as string | null | undefined) ?? null,

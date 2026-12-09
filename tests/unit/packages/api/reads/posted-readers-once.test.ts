@@ -1,4 +1,3 @@
-import { fixtureGiftPage } from "../donor-portal/portal-admin-fake";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { getAdminClientMock } = vi.hoisted(() => ({
@@ -22,6 +21,15 @@ import { getMissionaryDonorRows } from "../../../../../packages/api/src/missiona
 import { getMissionaryPortalSnapshot } from "../../../../../packages/api/src/missionary-portal/service";
 import { getDashboardStats } from "../../../../../packages/api/src/reads/dashboard-stats";
 import { loadPostedEffectiveLinesForTenant } from "../../../../../packages/api/src/shared/line-based-gifts";
+import {
+  expectedFieldPolicyRows,
+  loadManifest,
+} from "../../../../../scripts/verify/field-policy-census.mjs";
+import { fixtureGiftPage } from "../donor-portal/portal-admin-fake";
+
+const MANIFEST_FIELD_POLICIES = expectedFieldPolicyRows(
+  loadManifest(),
+) as Row[];
 
 type Row = Record<string, unknown>;
 
@@ -262,6 +270,9 @@ function createFakeClient(
       return Promise.resolve({ data: payload, error: null });
     },
     from(table: string) {
+      if (table === "field_policies" && !tables.field_policies) {
+        return new FakeQuery(MANIFEST_FIELD_POLICIES);
+      }
       return new FakeQuery(tables[table] ?? []);
     },
   };
@@ -765,6 +776,72 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       missionaryId: WORKER_1,
     });
     expect(loaded[0]?.is_anonymous).toBe(true);
+  });
+
+  it("B3: staff missionary gift history maps created_at from posted_gifts.posted_at when present and falls back to gift_date", async () => {
+    const staffLines = [
+      {
+        tenant_id: TENANT,
+        posted_gift_id: "pg-with-ts",
+        fund_id: null,
+        missionary_id: WORKER_1,
+        legal_entity_id: "le-1",
+        donor_id: DONOR,
+        gift_date: "2026-11-10",
+        currency: "usd",
+        effective_amount_cents: 4000,
+        recorded_outside_asym: false,
+      },
+      {
+        tenant_id: TENANT,
+        posted_gift_id: "pg-no-ts",
+        fund_id: null,
+        missionary_id: WORKER_1,
+        legal_entity_id: "le-1",
+        donor_id: DONOR,
+        gift_date: "2026-11-12",
+        currency: "usd",
+        effective_amount_cents: 3000,
+        recorded_outside_asym: false,
+      },
+    ];
+    const { client: staffReader } = createFakeClient(
+      {
+        donations: [],
+        posted_gifts: [
+          {
+            id: "pg-with-ts",
+            tenant_id: TENANT,
+            posted_at: "2026-11-10T18:45:12.000Z",
+          },
+        ],
+      },
+      {
+        posted_gift_effective_lines_for_staff: () => staffLines,
+        posted_gift_anonymity_for_staff: () => [
+          { posted_gift_id: "pg-with-ts", is_anonymous: false },
+          { posted_gift_id: "pg-no-ts", is_anonymous: false },
+        ],
+      },
+    );
+
+    const result = await readMissionaryGiftHistory(
+      staffReader,
+      WORKER_1,
+      "2026-01-01T00:00:00.000Z",
+      { tenantId: TENANT, useStaffReader: true },
+    );
+
+    expect(result.error).toBeNull();
+    expect(
+      (result.data ?? []).map((gift) => ({
+        id: gift.id,
+        created_at: gift.created_at,
+      })),
+    ).toEqual([
+      { id: "pg-with-ts", created_at: "2026-11-10T18:45:12.000Z" },
+      { id: "pg-no-ts", created_at: "2026-11-12T00:00:00.000Z" },
+    ]);
   });
 
   it("Mission Control dashboard stats counts each posted gift once alongside legacy gifts and excludes unposted line-based gifts", async () => {

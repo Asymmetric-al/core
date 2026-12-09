@@ -118,22 +118,19 @@ const answers: Array<[string, Answer]> = [
     },
   ],
   [
-    "the reactions' context, through the shared error response",
+    "the post like reaction route",
     async () => {
-      const { resolveReactionRouteContext } =
-        await import("../../../../packages/api/src/posts/reaction-route-utils");
-      const { toErrorResponse } =
-        await import("../../../../packages/api/src/shared/http-errors");
-      try {
-        await resolveReactionRouteContext(
-          await h.auth(),
-          {} as Parameters<typeof resolveReactionRouteContext>[1],
-          Promise.resolve({ postId: "11111111-2222-4333-8444-555555555555" }),
-        );
-      } catch (error) {
-        return toErrorResponse(error);
-      }
-      throw new Error("expected a refusal");
+      const { POST } = await import("../../../../packages/api/src/posts/like");
+      return POST(
+        request("/api/posts/11111111-2222-4333-8444-555555555555/like", {
+          method: "POST",
+        }),
+        {
+          params: Promise.resolve({
+            postId: "11111111-2222-4333-8444-555555555555",
+          }),
+        },
+      );
     },
   ],
   [

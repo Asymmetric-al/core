@@ -1,4 +1,3 @@
-import { loadAnnualActivity } from "../../../../packages/api/src/donor-portal/annual-activity";
 import { randomUUID } from "node:crypto";
 
 import { createClient } from "@supabase/supabase-js";
@@ -12,13 +11,14 @@ import {
   service,
   url,
 } from "./identity-keys.postgrest-fixture";
-import { GET as annualExport } from "../../../../packages/api/src/donor-portal/statements";
 import { GET as getDonations } from "../../../../packages/api/src/donations";
 import { GET as getPortal } from "../../../../packages/api/src/donor-portal";
+import { loadAnnualActivity } from "../../../../packages/api/src/donor-portal/annual-activity";
 import {
   getDonorPortalSnapshot,
   resolveDonorPortalContext,
 } from "../../../../packages/api/src/donor-portal/service";
+import { GET as annualExport } from "../../../../packages/api/src/donor-portal/statements";
 import { GET as getFeedPreferences } from "../../../../packages/api/src/feed-preferences";
 import { findOwnDonor } from "../../../../packages/api/src/shared/queries";
 import { createGraphQLHandler } from "../../../../packages/graphql/handler";
@@ -346,8 +346,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         tenantId: tenant,
       });
       try {
+        const userSession = asUser(who, tenant);
         const snapshot = await getDonorPortalSnapshot({
-          supabaseAdmin: service,
+          sessionClient: userSession,
           profileId: user[who],
           tenantId: tenant,
         });
@@ -355,12 +356,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           gifts: snapshot.donations.map((g) => g.id).sort(),
           pledges: snapshot.recurringGifts.map((p) => p.id).sort(),
         };
-        await resolveDonorPortalContext(service, user[who], tenant);
+        await resolveDonorPortalContext(userSession, user[who], tenant);
         out.statements = (
-          await loadAnnualActivity(
-            asUser(who, tenant),
-            new Date().getUTCFullYear(),
-          )
+          await loadAnnualActivity(userSession, new Date().getUTCFullYear())
         ).gifts
           .map((g) => g.id)
           .sort();

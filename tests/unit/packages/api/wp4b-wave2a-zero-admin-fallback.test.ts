@@ -1,8 +1,9 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type * as AuthModule from "@asym/auth/context";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
+
+import type * as AuthModule from "@asym/auth/context";
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const USER_ID = "22222222-2222-4222-8222-222222222222";
@@ -564,25 +565,24 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
     expect(revokedRes.status).toBe(403);
   });
 
-  it("propagates permission errors in resolveReactionRouteContext as 403 rather than masking them as 404", async () => {
-    const { resolveReactionRouteContext } =
-      await import("../../../../packages/api/src/posts/reaction-route-utils");
-    const fakeSupabase = {
-      from: () =>
-        makeChain({
-          data: null,
-          error: {
-            code: "42501",
-            message: "permission denied for table posts",
-          },
-        }),
-    };
-    await expect(
-      resolveReactionRouteContext(
-        makeAuth("donor") as never,
-        fakeSupabase as never,
-        Promise.resolve({ postId: POST_ID }),
-      ),
-    ).rejects.toMatchObject({ status: 403 });
+  it("propagates permission errors in reaction routes as 403 rather than masking them as 404", async () => {
+    mocks.getAuthContext.mockResolvedValue(makeAuth("donor"));
+    mocks.sessionRpc.mockResolvedValue({
+      data: null,
+      error: {
+        code: "42501",
+        message: "react_to_ministry_update: active assignment required",
+      },
+    });
+    const { POST } = await import("../../../../packages/api/src/posts/like");
+    const response = await POST(
+      new NextRequest(`http://localhost/api/posts/${POST_ID}/like`, {
+        method: "POST",
+        headers: AUTH_HEADERS,
+      }),
+      { params: Promise.resolve({ postId: POST_ID }) },
+    );
+    expect(response.status).toBe(403);
+    expect(mocks.getAdminClient).not.toHaveBeenCalled();
   });
 });

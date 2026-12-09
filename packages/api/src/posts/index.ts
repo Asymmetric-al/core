@@ -8,6 +8,7 @@ import {
   toUserPostInteractionSets,
 } from "@asym/database/supabase/post-interactions";
 import { NextResponse } from "next/server";
+import { z } from "zod";
 
 import { createMissionaryPost } from "./create";
 import { FEED_POST_SELECT, forReader, type FeedPostRow } from "./select";
@@ -23,19 +24,21 @@ import type { RequestSessionClient } from "../shared/request-session-client";
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
 
-interface FeedPostAuthorRow {
-  post_id: string;
-  author_id: string | null;
-  post_author_public_name: string | null;
-  post_author_photo: string | null;
-}
+const feedPostAuthorRowSchema = z.object({
+  post_id: z.string(),
+  author_id: z.string().nullable().optional().default(null),
+  post_author_public_name: z.string().nullable().optional().default(null),
+  post_author_photo: z.string().nullable().optional().default(null),
+});
+
+const feedPostAuthorsSchema = z.array(feedPostAuthorRowSchema);
 
 type PostAuthorRpcClient = {
   rpc(
     fn: "feed_post_authors",
     args: { p_post_ids: string[] },
   ): PromiseLike<{
-    data: FeedPostAuthorRow[] | null;
+    data: unknown;
     error: { code?: string; message: string } | null;
   }>;
 };
@@ -50,7 +53,8 @@ async function withPostAuthors<T extends FeedPostRow>(
     p_post_ids: posts.map((post) => post.id),
   });
   if (readError) throw readError;
-  const authors = new Map((data ?? []).map((row) => [row.post_id, row]));
+  const parsedRows = feedPostAuthorsSchema.parse(data ?? []);
+  const authors = new Map(parsedRows.map((row) => [row.post_id, row]));
   return posts.map((post) => {
     const row =
       post.worker_withheld === true ? undefined : authors.get(post.id);

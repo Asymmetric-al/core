@@ -92,6 +92,7 @@ const MISSIONARY_PROJECTED_DONOR_FIELDS = [
   "preferred_contact",
   "avatar_url",
   "location",
+  "tags",
   "total_given",
   "last_gift_date",
   "last_gift_amount",
@@ -108,6 +109,7 @@ const MISSIONARY_DONOR_IDENTITY_FIELDS = [
   "preferred_contact",
   "avatar_url",
   "location",
+  "tags",
 ] as const;
 
 const MISSIONARY_PROJECTED_SELF_FIELDS = [
@@ -445,7 +447,7 @@ export async function getMissionaryPortalSnapshot(
     return {
       id: mergedDonor.id,
       status: mergedDonor.status,
-      tags: anonymous ? [] : mergedDonor.tags,
+      tags: Array.isArray(projected.tags) ? (projected.tags as string[]) : [],
       giving_preferences: mergedDonor.giving_preferences,
       donor_is_restricted_party: mergedDonor.donor_is_restricted_party,
       name: (projected.name as string | null | undefined) ?? null,
@@ -559,26 +561,34 @@ export async function writeMissionaryTask(
 
   let donor: MissionaryPortalTaskRow["donor"] = null;
   if (row.donor_id) {
-    const partnerRes = (await input.sessionClient
-      .rpc("missionary_own_partners", { p_donor_ids: [row.donor_id] })
-      .select(
-        "id, name, email, avatar_url, giving_preferences, donor_is_restricted_party",
-      )
-      .maybeSingle()) as unknown as SupabaseResult<{
-      id: string;
-      name: string | null;
-      email: string | null;
-      avatar_url: string | null;
-      giving_preferences?: MissionaryPortalDonorRow["giving_preferences"];
-      donor_is_restricted_party?: boolean | null;
-    }>;
-    if (partnerRes.error && partnerRes.error.code !== "PGRST116") {
-      throw toApiHttpError(
-        partnerRes.error,
-        partnerRes.error.message || "Unable to load task donor",
+    try {
+      const partnerRes = (await input.sessionClient
+        .rpc("missionary_own_partners", { p_donor_ids: [row.donor_id] })
+        .select(
+          "id, name, email, avatar_url, giving_preferences, donor_is_restricted_party",
+        )
+        .maybeSingle()) as unknown as SupabaseResult<{
+        id: string;
+        name: string | null;
+        email: string | null;
+        avatar_url: string | null;
+        giving_preferences?: MissionaryPortalDonorRow["giving_preferences"];
+        donor_is_restricted_party?: boolean | null;
+      }>;
+      if (partnerRes.error && partnerRes.error.code !== "PGRST116") {
+        console.error(
+          "[missionary-portal] Post-write task donor enrichment failed",
+          partnerRes.error,
+        );
+      } else {
+        donor = partnerRes.data ?? null;
+      }
+    } catch (enrichError) {
+      console.error(
+        "[missionary-portal] Post-write task donor enrichment threw",
+        enrichError,
       );
     }
-    donor = partnerRes.data ?? null;
   }
 
   return mapMissionaryTask({

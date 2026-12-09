@@ -1,8 +1,8 @@
+import { resolveProjection } from "./resolver";
 import {
   loadFieldPolicies,
   type FieldPolicySet,
 } from "../field-policies/reader";
-import { resolveProjection } from "./resolver";
 
 import type { Surface } from "../field-policies/taxonomy";
 import type { RequestSessionClient } from "../shared/request-session-client";

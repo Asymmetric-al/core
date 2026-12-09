@@ -1,9 +1,12 @@
 -- WP4b Wave 2A: Missionary Workspace, Donor Portal, Social, and Profile (AL-2677).
--- Moves portal reads and writes onto caller-token RLS, tenant_guard human commands,
--- and scoped caller-token SECURITY DEFINER readers/commands; aligns missionaries.social_links
--- field policies with manifest.json; adds user_membership_tenants for cleanup-demo-users;
--- and retires the 15 service_role-only missionary_workspace_*, authz.workspace_*,
--- missionary_directory, and missionary_own_record* functions.
+-- Expand-only migration: moves portal reads and writes onto caller-token RLS,
+-- tenant_guard human commands, and scoped caller-token SECURITY DEFINER
+-- readers/commands; aligns missionaries.social_links field policies with
+-- manifest.json; and adds user_membership_tenants for cleanup-demo-users.
+-- The 15 retired service_role-only functions (missionary_workspace_*,
+-- authz.workspace_*, missionary_directory, missionary_own_record*) have zero
+-- application callers and are scheduled for contract drop in WP5 once Wave 2A
+-- is live.
 --
 -- Check begins
 -- SELECT
@@ -22,10 +25,6 @@
 --       'feed_post_authors', 'react_to_ministry_update',
 --       'update_own_profile', 'user_membership_tenants'
 --     ))) AS new_public_count,
---   (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
---     WHERE (n.nspname = 'public' AND p.proname LIKE 'missionary_workspace_%')
---        OR (n.nspname = 'authz' AND p.proname IN ('workspace_assignment', 'workspace_place_for_write'))
---        OR (n.nspname = 'public' AND p.proname IN ('missionary_directory', 'missionary_own_record', 'missionary_own_record_write'))) AS retired_remaining,
 --   (SELECT count(*) FROM public.field_policies
 --     WHERE tenant_id IS NULL AND record_type = 'missionaries' AND field_key = 'social_links'
 --       AND surface = 'missionary' AND visible AND editable AND NOT exportable
@@ -69,7 +68,7 @@
 -- DROP FUNCTION IF EXISTS public.missionary_own_follower_requests();
 -- DROP FUNCTION IF EXISTS public.missionary_own_tasks();
 -- DROP FUNCTION IF EXISTS public.missionary_own_donor_activities(uuid[]);
--- DROP FUNCTION IF EXISTS public.missionary_own_partners(uuid[]);
+-- DROP FUNCTION IF EXISTS public.missionary_own_partners(uuid[], integer, integer);
 -- DROP FUNCTION IF EXISTS public.missionary_posted_effective_lines(date);
 -- DROP FUNCTION IF EXISTS public.missionary_tenant_directory(integer, integer);
 -- DROP FUNCTION IF EXISTS public.missionary_own_workspace_record();
@@ -93,7 +92,7 @@
 -- REVOKE SELECT, INSERT, UPDATE, DELETE ON public.missionary_tasks FROM tenant_guard;
 -- REVOKE SELECT, UPDATE, DELETE ON public.follower_requests FROM tenant_guard;
 -- REVOKE UPDATE (name, phone, mobile, work_phone, preferred_contact, type, status, frequency, location, website, organization, title, spouse, birthday, anniversary, notes, address, tags, updated_at) ON public.donors FROM tenant_guard;
--- REVOKE SELECT (ministry_assignment_id, giving_preferences, phone, mobile, work_phone, preferred_contact, type, status, frequency, location, website, organization, title, spouse, birthday, anniversary, notes, tags, avatar_url, total_given) ON public.donors FROM tenant_guard;
+-- REVOKE SELECT (ministry_assignment_id, giving_preferences, phone, mobile, work_phone, preferred_contact, type, status, frequency, location, website, organization, title, spouse, birthday, anniversary, notes, tags, avatar_url) ON public.donors FROM tenant_guard;
 --
 -- DROP POLICY IF EXISTS tenant_guard_isolation ON public.donor_activities;
 -- DROP POLICY IF EXISTS tenant_guard_isolation ON public.missionary_tasks;
@@ -164,6 +163,7 @@ GRANT DELETE ON public.posts TO tenant_guard;
 GRANT SELECT (
   ministry_assignment_id,
   giving_preferences,
+  name,
   phone,
   mobile,
   work_phone,
@@ -179,9 +179,9 @@ GRANT SELECT (
   birthday,
   anniversary,
   notes,
+  address,
   tags,
-  avatar_url,
-  total_given
+  avatar_url
 ) ON public.donors TO tenant_guard;
 
 GRANT UPDATE (
@@ -254,6 +254,7 @@ SET search_path = ''
 AS $$
 DECLARE
   v_role authz.membership_role;
+  v_worker_ids UUID[];
 BEGIN
   out_user_id := auth.uid();
   IF out_user_id IS NULL THEN
@@ -282,27 +283,21 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
-  SELECT worker.id
-    INTO out_worker_id
+  SELECT COALESCE(pg_catalog.array_agg(worker.id ORDER BY worker.id), '{}'::UUID[])
+    INTO v_worker_ids
     FROM public.missionaries AS worker
     JOIN public.account_links AS link
       ON link.tenant_id = worker.tenant_id
      AND link.party_id = worker.party_id
    WHERE worker.tenant_id = out_tenant_id
-     AND link.user_id = out_user_id
-     AND worker.profile_id = out_user_id
-     AND NOT EXISTS (
-       SELECT 1
-         FROM public.missionaries AS other
-        WHERE other.tenant_id = worker.tenant_id
-          AND other.profile_id = worker.profile_id
-          AND other.id <> worker.id
-     );
+     AND link.user_id = out_user_id;
 
-  IF out_worker_id IS NULL THEN
+  IF pg_catalog.cardinality(v_worker_ids) <> 1 THEN
     RAISE EXCEPTION 'Your sign-in isn''t connected to a worker record in this organization yet.'
       USING ERRCODE = '42501', HINT = 'worker_record_not_set_up';
   END IF;
+
+  out_worker_id := v_worker_ids[1];
 END;
 $$;
 
@@ -449,7 +444,6 @@ RETURNS TABLE(
   updated_at TIMESTAMPTZ,
   donor_name TEXT,
   donor_avatar_url TEXT,
-  donor_total_given BIGINT,
   donor_giving_preferences JSONB,
   donor_is_restricted_party BOOLEAN
 )
@@ -461,6 +455,12 @@ DECLARE
   v_ctx tenant_guard.command_context;
   v_worker UUID;
   v_request public.follower_requests;
+  v_donor_name TEXT;
+  v_donor_avatar_url TEXT;
+  v_donor_giving_preferences JSONB;
+  v_is_restricted BOOLEAN;
+  v_anon_pref BOOLEAN;
+  v_visible BOOLEAN;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'partners.add');
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'partners.add');
@@ -505,64 +505,43 @@ BEGIN
     RETURN;
   END IF;
 
+  SELECT donor.name,
+         donor.avatar_url,
+         donor.giving_preferences,
+         private.donor_is_restricted_by_id(p_tenant_id, donor.id)
+    INTO v_donor_name,
+         v_donor_avatar_url,
+         v_donor_giving_preferences,
+         v_is_restricted
+    FROM public.donors AS donor
+   WHERE donor.id = v_request.donor_id
+     AND donor.tenant_id = v_request.tenant_id;
+
+  IF NOT FOUND THEN
+    RETURN;
+  END IF;
+
+  v_anon_pref := NOT COALESCE(
+    pg_catalog.jsonb_typeof(v_donor_giving_preferences) = 'object'
+    AND pg_catalog.jsonb_typeof(v_donor_giving_preferences -> 'defaultAnonymousToRecipient') = 'boolean'
+    AND (v_donor_giving_preferences ->> 'defaultAnonymousToRecipient') = 'false',
+    FALSE
+  );
+  v_visible := (v_is_restricted IS FALSE AND NOT v_anon_pref);
+
   RETURN QUERY
   SELECT v_request.id,
-         v_request.donor_id,
+         CASE WHEN v_visible THEN v_request.donor_id ELSE NULL END,
          v_request.status,
          v_request.access_level,
          v_request.created_at,
          v_request.updated_at,
-         donor.name,
-         donor.avatar_url,
-         donor.total_given,
-         donor.giving_preferences,
-         private.donor_is_restricted_by_id(p_tenant_id, donor.id)
-    FROM public.donors AS donor
-   WHERE donor.id = v_request.donor_id
-     AND donor.tenant_id = v_request.tenant_id;
+         CASE WHEN v_visible THEN v_donor_name ELSE NULL END,
+         CASE WHEN v_visible THEN v_donor_avatar_url ELSE NULL END,
+         pg_catalog.jsonb_build_object('defaultAnonymousToRecipient', v_anon_pref),
+         v_is_restricted;
 END;
 $$;
-
-REVOKE ALL ON FUNCTION tenant_guard.decide_follower_request(UUID, TEXT, UUID, TEXT, TEXT)
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.decide_follower_request(UUID, TEXT, UUID, TEXT, TEXT)
-  TO authenticated;
-ALTER FUNCTION tenant_guard.decide_follower_request(UUID, TEXT, UUID, TEXT, TEXT)
-  OWNER TO tenant_guard;
-
-CREATE OR REPLACE FUNCTION public.decide_follower_request(
-  p_tenant_id UUID,
-  p_operation TEXT,
-  p_request_id UUID,
-  p_status TEXT DEFAULT NULL,
-  p_access_level TEXT DEFAULT NULL
-)
-RETURNS TABLE(
-  id UUID,
-  donor_id UUID,
-  status TEXT,
-  access_level TEXT,
-  created_at TIMESTAMPTZ,
-  updated_at TIMESTAMPTZ,
-  donor_name TEXT,
-  donor_avatar_url TEXT,
-  donor_total_given BIGINT,
-  donor_giving_preferences JSONB,
-  donor_is_restricted_party BOOLEAN
-)
-LANGUAGE sql
-SECURITY INVOKER
-SET search_path = ''
-AS $$
-  SELECT * FROM tenant_guard.decide_follower_request(
-    p_tenant_id, p_operation, p_request_id, p_status, p_access_level
-  );
-$$;
-
-REVOKE ALL ON FUNCTION public.decide_follower_request(UUID, TEXT, UUID, TEXT, TEXT)
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.decide_follower_request(UUID, TEXT, UUID, TEXT, TEXT)
-  TO authenticated;
 
 CREATE OR REPLACE FUNCTION tenant_guard.update_missionary_partner(
   p_tenant_id UUID,
@@ -626,37 +605,12 @@ BEGIN
      AND donor.tenant_id = p_tenant_id
      AND donor.ministry_assignment_id = v_worker
      AND donor.giving_preferences @> '{"defaultAnonymousToRecipient": false}'::JSONB
-     AND NOT private.donor_is_restricted_by_id(p_tenant_id, donor.id)
+     AND private.donor_is_restricted_by_id(p_tenant_id, donor.id) IS FALSE
   RETURNING donor.id INTO v_donor;
 
   RETURN v_donor;
 END;
 $$;
-
-REVOKE ALL ON FUNCTION tenant_guard.update_missionary_partner(UUID, UUID, JSONB)
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.update_missionary_partner(UUID, UUID, JSONB)
-  TO authenticated;
-ALTER FUNCTION tenant_guard.update_missionary_partner(UUID, UUID, JSONB)
-  OWNER TO tenant_guard;
-
-CREATE OR REPLACE FUNCTION public.update_missionary_partner(
-  p_tenant_id UUID,
-  p_donor_id UUID,
-  p_patch JSONB
-)
-RETURNS UUID
-LANGUAGE sql
-SECURITY INVOKER
-SET search_path = ''
-AS $$
-  SELECT tenant_guard.update_missionary_partner(p_tenant_id, p_donor_id, p_patch);
-$$;
-
-REVOKE ALL ON FUNCTION public.update_missionary_partner(UUID, UUID, JSONB)
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.update_missionary_partner(UUID, UUID, JSONB)
-  TO authenticated;
 
 CREATE OR REPLACE FUNCTION tenant_guard.record_missionary_partner_activity(
   p_tenant_id UUID,
@@ -689,40 +643,10 @@ BEGIN
      AND donor.tenant_id = p_tenant_id
      AND donor.ministry_assignment_id = v_worker
      AND donor.giving_preferences @> '{"defaultAnonymousToRecipient": false}'::JSONB
-     AND NOT private.donor_is_restricted_by_id(p_tenant_id, donor.id)
+     AND private.donor_is_restricted_by_id(p_tenant_id, donor.id) IS FALSE
   RETURNING activity.*;
 END;
 $$;
-
-REVOKE ALL ON FUNCTION tenant_guard.record_missionary_partner_activity(UUID, UUID, TEXT, TEXT, TEXT, TIMESTAMPTZ)
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.record_missionary_partner_activity(UUID, UUID, TEXT, TEXT, TEXT, TIMESTAMPTZ)
-  TO authenticated;
-ALTER FUNCTION tenant_guard.record_missionary_partner_activity(UUID, UUID, TEXT, TEXT, TEXT, TIMESTAMPTZ)
-  OWNER TO tenant_guard;
-
-CREATE OR REPLACE FUNCTION public.record_missionary_partner_activity(
-  p_tenant_id UUID,
-  p_donor_id UUID,
-  p_type TEXT,
-  p_title TEXT,
-  p_note TEXT,
-  p_date TIMESTAMPTZ
-)
-RETURNS SETOF public.donor_activities
-LANGUAGE sql
-SECURITY INVOKER
-SET search_path = ''
-AS $$
-  SELECT * FROM tenant_guard.record_missionary_partner_activity(
-    p_tenant_id, p_donor_id, p_type, p_title, p_note, p_date
-  );
-$$;
-
-REVOKE ALL ON FUNCTION public.record_missionary_partner_activity(UUID, UUID, TEXT, TEXT, TEXT, TIMESTAMPTZ)
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.record_missionary_partner_activity(UUID, UUID, TEXT, TEXT, TEXT, TIMESTAMPTZ)
-  TO authenticated;
 
 CREATE OR REPLACE FUNCTION tenant_guard.write_missionary_task(
   p_tenant_id UUID,
@@ -852,34 +776,6 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION tenant_guard.write_missionary_task(UUID, TEXT, UUID, JSONB)
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.write_missionary_task(UUID, TEXT, UUID, JSONB)
-  TO authenticated;
-ALTER FUNCTION tenant_guard.write_missionary_task(UUID, TEXT, UUID, JSONB)
-  OWNER TO tenant_guard;
-
-CREATE OR REPLACE FUNCTION public.write_missionary_task(
-  p_tenant_id UUID,
-  p_operation TEXT,
-  p_task_id UUID DEFAULT NULL,
-  p_patch JSONB DEFAULT '{}'::JSONB
-)
-RETURNS SETOF public.missionary_tasks
-LANGUAGE sql
-SECURITY INVOKER
-SET search_path = ''
-AS $$
-  SELECT * FROM tenant_guard.write_missionary_task(
-    p_tenant_id, p_operation, p_task_id, p_patch
-  );
-$$;
-
-REVOKE ALL ON FUNCTION public.write_missionary_task(UUID, TEXT, UUID, JSONB)
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.write_missionary_task(UUID, TEXT, UUID, JSONB)
-  TO authenticated;
-
 CREATE OR REPLACE FUNCTION tenant_guard.delete_own_ministry_update(
   p_tenant_id UUID,
   p_post_id UUID,
@@ -922,12 +818,135 @@ BEGIN
 END;
 $$;
 
+REVOKE ALL ON FUNCTION tenant_guard.decide_follower_request(UUID, TEXT, UUID, TEXT, TEXT)
+  FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION tenant_guard.update_missionary_partner(UUID, UUID, JSONB)
+  FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION tenant_guard.record_missionary_partner_activity(UUID, UUID, TEXT, TEXT, TEXT, TIMESTAMPTZ)
+  FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION tenant_guard.write_missionary_task(UUID, TEXT, UUID, JSONB)
+  FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION tenant_guard.delete_own_ministry_update(UUID, UUID, TEXT, TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
+
+GRANT EXECUTE ON FUNCTION tenant_guard.decide_follower_request(UUID, TEXT, UUID, TEXT, TEXT)
+  TO authenticated;
+GRANT EXECUTE ON FUNCTION tenant_guard.update_missionary_partner(UUID, UUID, JSONB)
+  TO authenticated;
+GRANT EXECUTE ON FUNCTION tenant_guard.record_missionary_partner_activity(UUID, UUID, TEXT, TEXT, TEXT, TIMESTAMPTZ)
+  TO authenticated;
+GRANT EXECUTE ON FUNCTION tenant_guard.write_missionary_task(UUID, TEXT, UUID, JSONB)
+  TO authenticated;
 GRANT EXECUTE ON FUNCTION tenant_guard.delete_own_ministry_update(UUID, UUID, TEXT, TEXT)
   TO authenticated;
+
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+ALTER FUNCTION tenant_guard.decide_follower_request(UUID, TEXT, UUID, TEXT, TEXT)
+  OWNER TO tenant_guard;
+ALTER FUNCTION tenant_guard.update_missionary_partner(UUID, UUID, JSONB)
+  OWNER TO tenant_guard;
+ALTER FUNCTION tenant_guard.record_missionary_partner_activity(UUID, UUID, TEXT, TEXT, TEXT, TIMESTAMPTZ)
+  OWNER TO tenant_guard;
+ALTER FUNCTION tenant_guard.write_missionary_task(UUID, TEXT, UUID, JSONB)
+  OWNER TO tenant_guard;
 ALTER FUNCTION tenant_guard.delete_own_ministry_update(UUID, UUID, TEXT, TEXT)
   OWNER TO tenant_guard;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
+CREATE OR REPLACE FUNCTION public.decide_follower_request(
+  p_tenant_id UUID,
+  p_operation TEXT,
+  p_request_id UUID,
+  p_status TEXT DEFAULT NULL,
+  p_access_level TEXT DEFAULT NULL
+)
+RETURNS TABLE(
+  id UUID,
+  donor_id UUID,
+  status TEXT,
+  access_level TEXT,
+  created_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ,
+  donor_name TEXT,
+  donor_avatar_url TEXT,
+  donor_giving_preferences JSONB,
+  donor_is_restricted_party BOOLEAN
+)
+LANGUAGE sql
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT * FROM tenant_guard.decide_follower_request(
+    p_tenant_id, p_operation, p_request_id, p_status, p_access_level
+  );
+$$;
+
+REVOKE ALL ON FUNCTION public.decide_follower_request(UUID, TEXT, UUID, TEXT, TEXT)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.decide_follower_request(UUID, TEXT, UUID, TEXT, TEXT)
+  TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.update_missionary_partner(
+  p_tenant_id UUID,
+  p_donor_id UUID,
+  p_patch JSONB
+)
+RETURNS UUID
+LANGUAGE sql
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT tenant_guard.update_missionary_partner(p_tenant_id, p_donor_id, p_patch);
+$$;
+
+REVOKE ALL ON FUNCTION public.update_missionary_partner(UUID, UUID, JSONB)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.update_missionary_partner(UUID, UUID, JSONB)
+  TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.record_missionary_partner_activity(
+  p_tenant_id UUID,
+  p_donor_id UUID,
+  p_type TEXT,
+  p_title TEXT,
+  p_note TEXT,
+  p_date TIMESTAMPTZ
+)
+RETURNS SETOF public.donor_activities
+LANGUAGE sql
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT * FROM tenant_guard.record_missionary_partner_activity(
+    p_tenant_id, p_donor_id, p_type, p_title, p_note, p_date
+  );
+$$;
+
+REVOKE ALL ON FUNCTION public.record_missionary_partner_activity(UUID, UUID, TEXT, TEXT, TEXT, TIMESTAMPTZ)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.record_missionary_partner_activity(UUID, UUID, TEXT, TEXT, TEXT, TIMESTAMPTZ)
+  TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.write_missionary_task(
+  p_tenant_id UUID,
+  p_operation TEXT,
+  p_task_id UUID DEFAULT NULL,
+  p_patch JSONB DEFAULT '{}'::JSONB
+)
+RETURNS SETOF public.missionary_tasks
+LANGUAGE sql
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT * FROM tenant_guard.write_missionary_task(
+    p_tenant_id, p_operation, p_task_id, p_patch
+  );
+$$;
+
+REVOKE ALL ON FUNCTION public.write_missionary_task(UUID, TEXT, UUID, JSONB)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.write_missionary_task(UUID, TEXT, UUID, JSONB)
+  TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.delete_own_ministry_update(
   p_tenant_id UUID,
@@ -1150,7 +1169,9 @@ GRANT EXECUTE ON FUNCTION public.missionary_posted_effective_lines(DATE)
   TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.missionary_own_partners(
-  p_donor_ids UUID[] DEFAULT NULL
+  p_donor_ids UUID[] DEFAULT NULL,
+  p_limit INTEGER DEFAULT NULL,
+  p_offset INTEGER DEFAULT 0
 )
 RETURNS TABLE(
   id UUID,
@@ -1203,81 +1224,153 @@ BEGIN
     INTO v_scope
     FROM private.require_caller_missionary_worker() AS s;
 
+  IF p_donor_ids IS NULL THEN
+    RETURN QUERY
+    SELECT d.id,
+           d.tenant_id,
+           CASE WHEN flags.visible THEN d.name ELSE NULL END,
+           CASE WHEN flags.visible THEN d.email ELSE NULL END,
+           CASE WHEN flags.visible THEN d.phone ELSE NULL END,
+           CASE WHEN flags.visible THEN d.mobile ELSE NULL END,
+           CASE WHEN flags.visible THEN d.work_phone ELSE NULL END,
+           CASE WHEN flags.visible THEN d.preferred_contact ELSE NULL END,
+           CASE WHEN flags.visible THEN d.avatar_url ELSE NULL END,
+           CASE WHEN flags.visible THEN d.location ELSE NULL END,
+           d.type,
+           d.status,
+           pg_catalog.jsonb_build_object('defaultAnonymousToRecipient', flags.anon_pref),
+           d.total_given,
+           d.first_gift_date,
+           d.last_gift_date,
+           d.last_gift_amount,
+           d.gift_count,
+           d.frequency,
+           d.joined_date,
+           CASE WHEN flags.visible THEN d.tags ELSE NULL END,
+           d.score,
+           CASE WHEN flags.visible THEN d.address ELSE NULL END,
+           CASE WHEN flags.visible THEN d.website ELSE NULL END,
+           CASE WHEN flags.visible THEN d.organization ELSE NULL END,
+           CASE WHEN flags.visible THEN d.title ELSE NULL END,
+           CASE WHEN flags.visible THEN d.birthday ELSE NULL END,
+           CASE WHEN flags.visible THEN d.anniversary ELSE NULL END,
+           CASE WHEN flags.visible THEN d.spouse ELSE NULL END,
+           CASE WHEN flags.visible THEN d.notes ELSE NULL END,
+           d.has_active_pledge,
+           d.created_at,
+           d.updated_at,
+           flags.is_restricted
+      FROM public.donors AS d
+      CROSS JOIN LATERAL (
+        SELECT public.donor_is_restricted_party(d) AS is_restricted,
+               NOT COALESCE(
+                 pg_catalog.jsonb_typeof(d.giving_preferences) = 'object'
+                 AND pg_catalog.jsonb_typeof(d.giving_preferences -> 'defaultAnonymousToRecipient') = 'boolean'
+                 AND (d.giving_preferences ->> 'defaultAnonymousToRecipient') = 'false',
+                 FALSE
+               ) AS anon_pref
+      ) AS raw_flags
+      CROSS JOIN LATERAL (
+        SELECT raw_flags.is_restricted,
+               raw_flags.anon_pref,
+               (raw_flags.is_restricted IS FALSE AND NOT raw_flags.anon_pref) AS visible
+      ) AS flags
+     WHERE d.tenant_id = v_scope.tenant_id
+       AND d.ministry_assignment_id = v_scope.worker_id
+     ORDER BY d.created_at DESC NULLS LAST, d.id ASC
+     LIMIT CASE
+       WHEN p_limit IS NULL THEN NULL
+       ELSE GREATEST(0, LEAST(p_limit, 250))
+     END
+     OFFSET GREATEST(0, COALESCE(p_offset, 0));
+    RETURN;
+  END IF;
+
   RETURN QUERY
   SELECT d.id,
          d.tenant_id,
-         d.name,
-         d.email,
-         d.phone,
-         d.mobile,
-         d.work_phone,
-         d.preferred_contact,
-         d.avatar_url,
-         d.location,
-         d.type,
-         d.status,
-         d.giving_preferences,
-         d.total_given,
-         d.first_gift_date,
-         d.last_gift_date,
-         d.last_gift_amount,
-         d.gift_count,
-         d.frequency,
-         d.joined_date,
-         d.tags,
-         d.score,
-         d.address,
-         d.website,
-         d.organization,
-         d.title,
-         d.birthday,
-         d.anniversary,
-         d.spouse,
-         d.notes,
-         d.has_active_pledge,
-         d.created_at,
-         d.updated_at,
-         public.donor_is_restricted_party(d)
+         CASE WHEN flags.visible THEN d.name ELSE NULL END,
+         CASE WHEN flags.visible THEN d.email ELSE NULL END,
+         CASE WHEN flags.visible THEN d.phone ELSE NULL END,
+         CASE WHEN flags.visible THEN d.mobile ELSE NULL END,
+         CASE WHEN flags.visible THEN d.work_phone ELSE NULL END,
+         CASE WHEN flags.visible THEN d.preferred_contact ELSE NULL END,
+         CASE WHEN flags.visible THEN d.avatar_url ELSE NULL END,
+         CASE WHEN flags.visible THEN d.location ELSE NULL END,
+         CASE WHEN flags.own_ministry THEN d.type ELSE NULL END,
+         CASE WHEN flags.own_ministry THEN d.status ELSE NULL END,
+         pg_catalog.jsonb_build_object('defaultAnonymousToRecipient', flags.anon_pref),
+         CASE WHEN flags.own_ministry THEN d.total_given ELSE NULL END,
+         CASE WHEN flags.own_ministry THEN d.first_gift_date ELSE NULL END,
+         CASE WHEN flags.own_ministry THEN d.last_gift_date ELSE NULL END,
+         CASE WHEN flags.own_ministry THEN d.last_gift_amount ELSE NULL END,
+         CASE WHEN flags.own_ministry THEN d.gift_count ELSE NULL END,
+         CASE WHEN flags.own_ministry THEN d.frequency ELSE NULL END,
+         CASE WHEN flags.own_ministry THEN d.joined_date ELSE NULL END,
+         CASE WHEN flags.visible THEN d.tags ELSE NULL END,
+         CASE WHEN flags.own_ministry THEN d.score ELSE NULL END,
+         CASE WHEN flags.visible THEN d.address ELSE NULL END,
+         CASE WHEN flags.visible THEN d.website ELSE NULL END,
+         CASE WHEN flags.visible THEN d.organization ELSE NULL END,
+         CASE WHEN flags.visible THEN d.title ELSE NULL END,
+         CASE WHEN flags.visible THEN d.birthday ELSE NULL END,
+         CASE WHEN flags.visible THEN d.anniversary ELSE NULL END,
+         CASE WHEN flags.visible THEN d.spouse ELSE NULL END,
+         CASE WHEN flags.visible THEN d.notes ELSE NULL END,
+         CASE WHEN flags.own_ministry THEN d.has_active_pledge ELSE NULL END,
+         CASE WHEN flags.own_ministry THEN d.created_at ELSE NULL END,
+         CASE WHEN flags.own_ministry THEN d.updated_at ELSE NULL END,
+         flags.is_restricted
     FROM public.donors AS d
+    CROSS JOIN LATERAL (
+      SELECT (d.ministry_assignment_id = v_scope.worker_id) AS own_ministry,
+             public.donor_is_restricted_party(d) AS is_restricted,
+             NOT COALESCE(
+               pg_catalog.jsonb_typeof(d.giving_preferences) = 'object'
+               AND pg_catalog.jsonb_typeof(d.giving_preferences -> 'defaultAnonymousToRecipient') = 'boolean'
+               AND (d.giving_preferences ->> 'defaultAnonymousToRecipient') = 'false',
+               FALSE
+             ) AS anon_pref
+    ) AS raw_flags
+    CROSS JOIN LATERAL (
+      SELECT raw_flags.own_ministry,
+             raw_flags.is_restricted,
+             raw_flags.anon_pref,
+             (raw_flags.own_ministry AND raw_flags.is_restricted IS FALSE AND NOT raw_flags.anon_pref) AS visible
+    ) AS flags
    WHERE d.tenant_id = v_scope.tenant_id
+     AND d.id = ANY (p_donor_ids)
      AND (
-       (p_donor_ids IS NULL AND d.ministry_assignment_id = v_scope.worker_id)
-       OR (
-         p_donor_ids IS NOT NULL
-         AND d.id = ANY (p_donor_ids)
-         AND (
-           d.ministry_assignment_id = v_scope.worker_id
-           OR EXISTS (
-             SELECT 1
-               FROM public.donations AS g
-              WHERE g.tenant_id = v_scope.tenant_id
-                AND g.missionary_id = v_scope.worker_id
-                AND g.donor_id = d.id
-           )
-           OR EXISTS (
-             SELECT 1
-               FROM public.donor_pledges AS pl
-              WHERE pl.tenant_id = v_scope.tenant_id
-                AND pl.missionary_id = v_scope.worker_id
-                AND pl.donor_id = d.id
-           )
-           OR EXISTS (
-             SELECT 1
-               FROM public.posted_gift_effective_lines_for_tenant(
-                 v_scope.tenant_id, NULL, NULL, v_scope.worker_id, NULL, NULL
-               ) AS pg_line
-              WHERE pg_line.donor_id = d.id
-           )
-         )
+       d.ministry_assignment_id = v_scope.worker_id
+       OR EXISTS (
+         SELECT 1
+           FROM public.donations AS g
+          WHERE g.tenant_id = v_scope.tenant_id
+            AND g.missionary_id = v_scope.worker_id
+            AND g.donor_id = d.id
+       )
+       OR EXISTS (
+         SELECT 1
+           FROM public.donor_pledges AS pl
+          WHERE pl.tenant_id = v_scope.tenant_id
+            AND pl.missionary_id = v_scope.worker_id
+            AND pl.donor_id = d.id
+       )
+       OR EXISTS (
+         SELECT 1
+           FROM public.posted_gift_effective_lines_for_tenant(
+             v_scope.tenant_id, NULL, NULL, v_scope.worker_id, NULL, NULL
+           ) AS pg_line
+          WHERE pg_line.donor_id = d.id
        )
      )
-   ORDER BY d.created_at DESC, d.id;
+   ORDER BY d.created_at DESC NULLS LAST, d.id ASC;
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.missionary_own_partners(UUID[])
+REVOKE ALL ON FUNCTION public.missionary_own_partners(UUID[], INTEGER, INTEGER)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.missionary_own_partners(UUID[])
+GRANT EXECUTE ON FUNCTION public.missionary_own_partners(UUID[], INTEGER, INTEGER)
   TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.missionary_own_donor_activities(
@@ -1308,6 +1401,10 @@ BEGIN
    WHERE activity.tenant_id = v_scope.tenant_id
      AND activity.donor_id = ANY (COALESCE(p_donor_ids, '{}'::UUID[]))
      AND donor.ministry_assignment_id = v_scope.worker_id
+     AND public.donor_is_restricted_party(donor) IS FALSE
+     AND pg_catalog.jsonb_typeof(donor.giving_preferences) = 'object'
+     AND pg_catalog.jsonb_typeof(donor.giving_preferences -> 'defaultAnonymousToRecipient') = 'boolean'
+     AND (donor.giving_preferences ->> 'defaultAnonymousToRecipient') = 'false'
    ORDER BY activity.date DESC, activity.id;
 END;
 $$;
@@ -1356,7 +1453,7 @@ BEGIN
   RETURN QUERY
   SELECT task.id,
          task.tenant_id,
-         CASE WHEN donor.ministry_assignment_id = task.ministry_assignment_id THEN donor.id END,
+         CASE WHEN flags.own_donor THEN donor.id END,
          task.title::TEXT,
          task.description,
          task.task_type::TEXT,
@@ -1367,15 +1464,41 @@ BEGIN
          task.completed_at,
          task.created_at,
          task.updated_at,
-         CASE WHEN donor.ministry_assignment_id = task.ministry_assignment_id THEN donor.name END,
-         CASE WHEN donor.ministry_assignment_id = task.ministry_assignment_id THEN donor.email END,
-         CASE WHEN donor.ministry_assignment_id = task.ministry_assignment_id THEN donor.avatar_url END,
-         CASE WHEN donor.ministry_assignment_id = task.ministry_assignment_id THEN donor.giving_preferences END,
-         CASE WHEN donor.ministry_assignment_id = task.ministry_assignment_id THEN public.donor_is_restricted_party(donor) END
+         CASE WHEN flags.visible THEN donor.name END,
+         CASE WHEN flags.visible THEN donor.email END,
+         CASE WHEN flags.visible THEN donor.avatar_url END,
+         CASE
+           WHEN flags.own_donor THEN pg_catalog.jsonb_build_object('defaultAnonymousToRecipient', flags.anon_pref)
+         END,
+         CASE WHEN flags.own_donor THEN flags.is_restricted END
     FROM public.missionary_tasks AS task
     LEFT JOIN public.donors AS donor
       ON donor.id = task.donor_id
      AND donor.tenant_id = task.tenant_id
+    CROSS JOIN LATERAL (
+      SELECT (donor.id IS NOT NULL AND donor.ministry_assignment_id = task.ministry_assignment_id) AS own_donor,
+             CASE
+               WHEN donor.id IS NOT NULL AND donor.ministry_assignment_id = task.ministry_assignment_id
+                 THEN public.donor_is_restricted_party(donor)
+               ELSE NULL
+             END AS is_restricted,
+             CASE
+               WHEN donor.id IS NOT NULL AND donor.ministry_assignment_id = task.ministry_assignment_id
+                 THEN NOT COALESCE(
+                   pg_catalog.jsonb_typeof(donor.giving_preferences) = 'object'
+                   AND pg_catalog.jsonb_typeof(donor.giving_preferences -> 'defaultAnonymousToRecipient') = 'boolean'
+                   AND (donor.giving_preferences ->> 'defaultAnonymousToRecipient') = 'false',
+                   FALSE
+                 )
+               ELSE TRUE
+             END AS anon_pref
+    ) AS raw_flags
+    CROSS JOIN LATERAL (
+      SELECT raw_flags.own_donor,
+             raw_flags.is_restricted,
+             raw_flags.anon_pref,
+             (raw_flags.own_donor AND raw_flags.is_restricted IS FALSE AND NOT raw_flags.anon_pref) AS visible
+    ) AS flags
    WHERE task.tenant_id = v_scope.tenant_id
      AND task.ministry_assignment_id = v_scope.worker_id
    ORDER BY task.sort_key ASC, task.due_date ASC NULLS LAST, task.created_at DESC;
@@ -1443,20 +1566,34 @@ BEGIN
      GROUP BY d.donor_id
   )
   SELECT request.id,
-         request.donor_id,
+         CASE WHEN flags.visible THEN request.donor_id ELSE NULL END,
          request.status,
          request.access_level,
          request.created_at,
          request.updated_at,
-         donor.name,
-         donor.avatar_url,
+         CASE WHEN flags.visible THEN donor.name ELSE NULL END,
+         CASE WHEN flags.visible THEN donor.avatar_url ELSE NULL END,
          (COALESCE(lg.legacy_cents, 0::BIGINT) + COALESCE(pt.posted_cents, 0::BIGINT))::BIGINT,
-         donor.giving_preferences,
-         public.donor_is_restricted_party(donor)
+         pg_catalog.jsonb_build_object('defaultAnonymousToRecipient', flags.anon_pref),
+         flags.is_restricted
     FROM public.follower_requests AS request
     JOIN public.donors AS donor
       ON donor.id = request.donor_id
      AND donor.tenant_id = request.tenant_id
+    CROSS JOIN LATERAL (
+      SELECT public.donor_is_restricted_party(donor) AS is_restricted,
+             NOT COALESCE(
+               pg_catalog.jsonb_typeof(donor.giving_preferences) = 'object'
+               AND pg_catalog.jsonb_typeof(donor.giving_preferences -> 'defaultAnonymousToRecipient') = 'boolean'
+               AND (donor.giving_preferences ->> 'defaultAnonymousToRecipient') = 'false',
+               FALSE
+             ) AS anon_pref
+    ) AS raw_flags
+    CROSS JOIN LATERAL (
+      SELECT raw_flags.is_restricted,
+             raw_flags.anon_pref,
+             (raw_flags.is_restricted IS FALSE AND NOT raw_flags.anon_pref) AS visible
+    ) AS flags
     LEFT JOIN legacy_named AS lg
       ON lg.donor_id = donor.id
     LEFT JOIN posted_named AS pt
@@ -1787,22 +1924,62 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  v_scope RECORD;
+  v_user_id UUID := auth.uid();
+  v_assignment_id UUID;
+  v_tenant_id UUID;
+  v_role authz.membership_role;
+  v_donor_ids UUID[];
+  v_donor_id UUID;
   v_asset_id UUID;
 BEGIN
-  SELECT s.out_tenant_id AS tenant_id,
-         s.out_user_id AS user_id,
-         s.out_assignment_id AS assignment_id,
-         s.out_donor_id AS donor_id
-    INTO v_scope
-    FROM private.require_caller_donor_scope() AS s;
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'donor portal requires authentication'
+      USING ERRCODE = '42501';
+  END IF;
+
+  SELECT r.membership_id, r.tenant_id, r.role
+    INTO v_assignment_id, v_tenant_id, v_role
+    FROM authz.request_assignment() AS r;
+
+  IF v_assignment_id IS NULL
+     OR v_tenant_id IS NULL
+     OR v_role IS DISTINCT FROM 'donor'::authz.membership_role THEN
+    RAISE EXCEPTION 'active donor assignment required'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+      FROM public.tenants AS t
+     WHERE t.id = v_tenant_id
+       AND t.status = 'active'
+  ) THEN
+    RAISE EXCEPTION 'tenant is not active'
+      USING ERRCODE = '42501';
+  END IF;
+
+  SELECT COALESCE(pg_catalog.array_agg(d.id ORDER BY d.id), '{}'::UUID[])
+    INTO v_donor_ids
+    FROM public.account_links AS l
+    JOIN public.donors AS d
+      ON d.tenant_id = l.tenant_id
+     AND d.party_id = l.party_id
+   WHERE l.tenant_id = v_tenant_id
+     AND l.user_id = v_user_id;
+
+  IF pg_catalog.cardinality(v_donor_ids) > 1 THEN
+    RETURN QUERY SELECT 'none'::TEXT, NULL::UUID;
+    RETURN;
+  END IF;
+
+  v_donor_id := CASE WHEN pg_catalog.cardinality(v_donor_ids) = 1 THEN v_donor_ids[1] ELSE NULL END;
 
   SELECT da.asset_id
     INTO v_asset_id
     FROM public.donor_avatar_uploads AS da
-   WHERE da.tenant_id = v_scope.tenant_id
-     AND da.user_id = v_scope.user_id
-     AND (v_scope.donor_id IS NULL OR da.donor_id = v_scope.donor_id)
+   WHERE da.tenant_id = v_tenant_id
+     AND da.user_id = v_user_id
+     AND (v_donor_id IS NULL OR da.donor_id = v_donor_id)
      AND da.is_current
    ORDER BY da.created_at DESC
    LIMIT 1;
@@ -1815,9 +1992,9 @@ BEGIN
   IF EXISTS (
     SELECT 1
       FROM public.donor_avatar_clears AS dc
-     WHERE dc.tenant_id = v_scope.tenant_id
-       AND dc.user_id = v_scope.user_id
-       AND (v_scope.donor_id IS NULL OR dc.donor_id = v_scope.donor_id)
+     WHERE dc.tenant_id = v_tenant_id
+       AND dc.user_id = v_user_id
+       AND (v_donor_id IS NULL OR dc.donor_id = v_donor_id)
   ) THEN
     RETURN QUERY SELECT 'cleared'::TEXT, NULL::UUID;
     RETURN;
@@ -2215,7 +2392,7 @@ BEGIN
     FROM public.posts AS p
    WHERE p.tenant_id = v_tenant_id
      AND p.id = ANY (p_post_ids)
-     AND private.caller_can_read_post(v_tenant_id, v_user_id, v_role, v_assignment_id, p);
+     AND COALESCE(private.caller_can_read_post(v_tenant_id, v_user_id, v_role, v_assignment_id, p), FALSE) IS TRUE;
 END;
 $$;
 
@@ -2292,7 +2469,7 @@ BEGIN
      AND p.tenant_id = p_tenant_id
      FOR UPDATE;
 
-  IF NOT FOUND OR NOT private.caller_can_read_post(p_tenant_id, v_user_id, v_role, v_assignment_id, v_post) THEN
+  IF NOT FOUND OR COALESCE(private.caller_can_read_post(p_tenant_id, v_user_id, v_role, v_assignment_id, v_post), FALSE) IS NOT TRUE THEN
     RAISE EXCEPTION 'Post not found' USING ERRCODE = 'P0002';
   END IF;
 
@@ -2436,6 +2613,8 @@ DECLARE
   v_tenant_status TEXT;
   v_profile_patch JSONB := COALESCE(p_profile_patch, '{}'::JSONB);
   v_missionary_patch JSONB := COALESCE(p_missionary_patch, '{}'::JSONB);
+  v_avatar_url TEXT;
+  v_worker_ids UUID[];
   v_worker_id UUID;
   v_missionary public.missionaries;
   v_profile public.profiles;
@@ -2444,6 +2623,12 @@ BEGIN
   IF v_user_id IS NULL OR p_tenant_id IS NULL THEN
     RAISE EXCEPTION 'update_own_profile: authentication and tenant are required'
       USING ERRCODE = '42501';
+  END IF;
+
+  IF pg_catalog.jsonb_typeof(v_profile_patch) IS DISTINCT FROM 'object'
+     OR pg_catalog.jsonb_typeof(v_missionary_patch) IS DISTINCT FROM 'object' THEN
+    RAISE EXCEPTION 'Profile patches must be JSON objects'
+      USING ERRCODE = '22023';
   END IF;
 
   SELECT r.membership_id, r.tenant_id, r.role
@@ -2478,41 +2663,87 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
+  IF EXISTS (
+    SELECT 1
+      FROM pg_catalog.jsonb_object_keys(v_profile_patch) AS k
+     WHERE k NOT IN ('first_name', 'last_name', 'full_name', 'display_name', 'phone', 'avatar_url')
+  ) THEN
+    RAISE EXCEPTION 'Unsupported profile field'
+      USING ERRCODE = '22023';
+  END IF;
+
+  IF v_profile_patch ? 'display_name' AND v_role = 'missionary'::authz.membership_role THEN
+    RAISE EXCEPTION 'Missionary public display name must be submitted for review'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF v_profile_patch ? 'avatar_url' THEN
+    IF v_role = 'donor'::authz.membership_role THEN
+      RAISE EXCEPTION 'Donor avatars must use set_donor_avatar'
+        USING ERRCODE = '42501';
+    END IF;
+    IF v_role = 'missionary'::authz.membership_role THEN
+      RAISE EXCEPTION 'Missionary profile photos must be submitted for review'
+        USING ERRCODE = '42501';
+    END IF;
+    IF pg_catalog.jsonb_typeof(v_profile_patch -> 'avatar_url') NOT IN ('string', 'null') THEN
+      RAISE EXCEPTION 'Image URL must be an uploaded avatar in your own profile folder'
+        USING ERRCODE = '22023';
+    END IF;
+    v_avatar_url := v_profile_patch ->> 'avatar_url';
+    IF v_avatar_url IS NOT NULL THEN
+      IF v_avatar_url ~ '[?#\\]'
+         OR v_avatar_url ~* '%2e|%2f|%5c'
+         OR v_avatar_url ~ '/\.{1,2}(/|$)'
+         OR v_avatar_url !~ (
+           '^https?://[^/?#@\\]+/storage/v1/object/public/profiles/avatars/'
+           || p_tenant_id::TEXT || '/' || v_user_id::TEXT || '/[^/]+(/[^/]+)*$'
+         ) THEN
+        RAISE EXCEPTION 'Image URL must be an uploaded avatar in your own profile folder'
+          USING ERRCODE = '22023';
+      END IF;
+    END IF;
+  END IF;
+
   IF v_missionary_patch <> '{}'::JSONB THEN
     IF v_role IS DISTINCT FROM 'missionary'::authz.membership_role THEN
       RAISE EXCEPTION 'Missionary profile fields require missionary access'
         USING ERRCODE = '42501';
     END IF;
 
-    SELECT worker.id
-      INTO v_worker_id
+    IF EXISTS (
+      SELECT 1
+        FROM pg_catalog.jsonb_object_keys(v_missionary_patch) AS k
+       WHERE k NOT IN ('phone', 'location', 'mission_field', 'social_links')
+    ) THEN
+      RAISE EXCEPTION 'Missionary public profile fields must be submitted for review'
+        USING ERRCODE = '42501';
+    END IF;
+
+    PERFORM pg_catalog.pg_advisory_xact_lock(
+      pg_catalog.hashtext('ministry_assignment_key'),
+      pg_catalog.hashtext(p_tenant_id::TEXT || ':' || v_user_id::TEXT)
+    );
+
+    SELECT COALESCE(pg_catalog.array_agg(worker.id ORDER BY worker.id), '{}'::UUID[])
+      INTO v_worker_ids
       FROM public.missionaries AS worker
       JOIN public.account_links AS link
         ON link.tenant_id = worker.tenant_id
        AND link.party_id = worker.party_id
      WHERE worker.tenant_id = p_tenant_id
-       AND link.user_id = v_user_id
-       AND worker.profile_id = v_user_id
-       AND NOT EXISTS (
-         SELECT 1
-           FROM public.missionaries AS other
-          WHERE other.tenant_id = worker.tenant_id
-            AND other.profile_id = worker.profile_id
-            AND other.id <> worker.id
-       );
+       AND link.user_id = v_user_id;
 
-    IF v_worker_id IS NULL THEN
+    IF pg_catalog.cardinality(v_worker_ids) <> 1 THEN
       RAISE EXCEPTION 'Your sign-in isn''t connected to a worker record in this organization yet.'
         USING ERRCODE = '42501', HINT = 'worker_record_not_set_up';
     END IF;
+    v_worker_id := v_worker_ids[1];
 
     UPDATE public.missionaries AS missionary
        SET phone = CASE WHEN v_missionary_patch ? 'phone' THEN v_missionary_patch->>'phone' ELSE missionary.phone END,
-           bio = CASE WHEN v_missionary_patch ? 'bio' THEN v_missionary_patch->>'bio' ELSE missionary.bio END,
-           tagline = CASE WHEN v_missionary_patch ? 'tagline' THEN v_missionary_patch->>'tagline' ELSE missionary.tagline END,
            mission_field = CASE WHEN v_missionary_patch ? 'mission_field' THEN v_missionary_patch->>'mission_field' ELSE missionary.mission_field END,
            location = CASE WHEN v_missionary_patch ? 'location' THEN v_missionary_patch->>'location' ELSE missionary.location END,
-           cover_url = CASE WHEN v_missionary_patch ? 'cover_url' THEN v_missionary_patch->>'cover_url' ELSE missionary.cover_url END,
            social_links = CASE
              WHEN v_missionary_patch ? 'social_links' THEN
                CASE WHEN pg_catalog.jsonb_typeof(v_missionary_patch->'social_links') = 'null' THEN NULL ELSE v_missionary_patch->'social_links' END
@@ -2521,7 +2752,6 @@ BEGIN
            updated_at = v_now
      WHERE missionary.tenant_id = p_tenant_id
        AND missionary.id = v_worker_id
-       AND missionary.profile_id = v_user_id
        AND EXISTS (
          SELECT 1
            FROM public.account_links AS link
@@ -2618,24 +2848,15 @@ GRANT EXECUTE ON FUNCTION public.user_membership_tenants(UUID)
   TO service_role;
 
 -- =============================================================================
--- 9. Drop retired service_role-only workspace & missionary directory RPCs
+-- 9. Expand-only contract note
 -- =============================================================================
-
-DROP FUNCTION IF EXISTS public.missionary_workspace_donor_write(UUID, UUID, UUID, JSONB);
-DROP FUNCTION IF EXISTS public.missionary_workspace_post_delete(UUID, UUID, UUID, TEXT, TEXT);
-DROP FUNCTION IF EXISTS public.missionary_workspace_follower_request_write(UUID, UUID, TEXT, UUID, TEXT, TEXT);
-DROP FUNCTION IF EXISTS public.missionary_workspace_follower_requests(UUID, UUID);
-DROP FUNCTION IF EXISTS public.missionary_workspace_activity_create(UUID, UUID, UUID, TEXT, TEXT, TEXT, TIMESTAMPTZ);
-DROP FUNCTION IF EXISTS public.missionary_workspace_activities(UUID, UUID, UUID[]);
-DROP FUNCTION IF EXISTS public.missionary_workspace_task_write(UUID, UUID, TEXT, UUID, JSONB);
-DROP FUNCTION IF EXISTS public.missionary_workspace_tasks(UUID, UUID);
-DROP FUNCTION IF EXISTS public.missionary_workspace_record_write(UUID, UUID, JSONB);
-DROP FUNCTION IF EXISTS public.missionary_workspace_record(UUID, UUID);
-DROP FUNCTION IF EXISTS authz.workspace_place_for_write(UUID, UUID);
-DROP FUNCTION IF EXISTS authz.workspace_assignment(UUID, UUID);
-DROP FUNCTION IF EXISTS public.missionary_directory(UUID, UUID, UUID);
-DROP FUNCTION IF EXISTS public.missionary_own_record(UUID, UUID, UUID);
-DROP FUNCTION IF EXISTS public.missionary_own_record_write(UUID, UUID, UUID, JSONB);
+-- The 15 retired service_role-only workspace & missionary directory RPCs
+-- (public.missionary_workspace_*, authz.workspace_assignment,
+-- authz.workspace_place_for_write, public.missionary_directory,
+-- public.missionary_own_record, public.missionary_own_record_write) have zero
+-- application callers in apps/ or packages/ and remain in place here so this
+-- migration stays strictly expand-only; WP5's contract migration drops them
+-- once Wave 2A is live.
 
 COMMIT;
 

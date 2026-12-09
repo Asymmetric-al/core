@@ -244,9 +244,18 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       });
 
       it("the donor portal's own code names W by the alias and V by the Party name on gifts, recurring gifts, a receipt's gift and a statement's gifts, and a gift to X as Missionary support; no response holds a forbidden name", async () => {
-        const client = serviceClient();
+        const giverClient = createClient(url!, anon!, {
+          auth: { persistSession: false, autoRefreshToken: false },
+          global: {
+            headers: {
+              Authorization: `Bearer ${token.giver}`,
+              "x-asym-tenant": TA,
+              "x-asym-assignment": ids.mGiver!,
+            },
+          },
+        });
         const snapshot = await getDonorPortalSnapshot({
-          supabaseAdmin: client as never,
+          sessionClient: giverClient as never,
           profileId: user.giver,
           tenantId: TA,
         });
@@ -271,16 +280,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ).toEqual({
           [ids.plW!]: ["Cedar", "Cedar"],
           [ids.plV!]: ["Party Vale", "Party Vale"],
-        });
-        const giverClient = createClient(url!, anon!, {
-          auth: { persistSession: false, autoRefreshToken: false },
-          global: {
-            headers: {
-              Authorization: `Bearer ${token.giver}`,
-              "x-asym-tenant": TA,
-              "x-asym-assignment": ids.mGiver!,
-            },
-          },
         });
         const statement = await loadAnnualActivity(
           giverClient,

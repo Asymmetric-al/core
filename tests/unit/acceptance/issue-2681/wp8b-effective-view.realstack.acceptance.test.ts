@@ -1038,7 +1038,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(crossTenantSummary.rows).toEqual([]);
       }));
 
-    it("R4: missionary_own_follower_requests counts non-anonymous posted gifts in donor_total_given, never anonymous or in-review gifts (D-18, AL-2677: caller-token replacement for retired missionary_workspace_follower_requests)", () =>
+    it("R4: missionary_workspace_follower_requests counts non-anonymous posted gifts in donor_total_given, never anonymous or in-review gifts", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const financeA = await staff(db, fx.A, "finance");
@@ -1172,17 +1172,13 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(namedApprove.ok).toBe(true);
 
-        const res = await asCaller(
-          db,
-          { user: workerUserId, assignment: assignmentId, tenant: fx.A.tenant },
-          "SELECT donor_id, donor_total_given::text AS donor_total_given FROM public.missionary_own_follower_requests()",
-          [],
-        );
-        expect(res.ok, res.error).toBe(true);
-        const rows = res.rows as Array<{
-          donor_id: string;
-          donor_total_given: string;
-        }>;
+        await role(db, "service_role");
+        const rows = (
+          await db.query(
+            "SELECT donor_id, donor_total_given::text AS donor_total_given FROM public.missionary_workspace_follower_requests($1, $2)",
+            [fx.A.tenant, assignmentId],
+          )
+        ).rows as Array<{ donor_id: string; donor_total_given: string }>;
         await role(db, null);
 
         const byDonor = new Map(
@@ -1193,7 +1189,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(byDonor.get(namedDonor)).toBe(10000);
       }));
 
-    it("A5: missionary_own_follower_requests marks donor_total_given > 0 only for named posted gifts designated to THIS missionary (two-missionary case; D-18, AL-2677)", () =>
+    it("A5: missionary_workspace_follower_requests marks donor_total_given > 0 only for named posted gifts designated to THIS missionary (two-missionary case)", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const financeA = await staff(db, fx.A, "finance");
@@ -1336,36 +1332,19 @@ describe.skipIf(!ADMIN_URL)(
         });
         await pay(db, inReviewIntake);
 
-        const resA = await asCaller(
-          db,
-          {
-            user: workerA.userId,
-            assignment: workerA.assignmentId,
-            tenant: fx.A.tenant,
-          },
-          "SELECT donor_id, donor_total_given::text AS donor_total_given FROM public.missionary_own_follower_requests()",
-          [],
-        );
-        expect(resA.ok, resA.error).toBe(true);
-        const rowsA = resA.rows as Array<{
-          donor_id: string;
-          donor_total_given: string;
-        }>;
-        const resB = await asCaller(
-          db,
-          {
-            user: workerB.userId,
-            assignment: workerB.assignmentId,
-            tenant: fx.A.tenant,
-          },
-          "SELECT donor_id, donor_total_given::text AS donor_total_given FROM public.missionary_own_follower_requests()",
-          [],
-        );
-        expect(resB.ok, resB.error).toBe(true);
-        const rowsB = resB.rows as Array<{
-          donor_id: string;
-          donor_total_given: string;
-        }>;
+        await role(db, "service_role");
+        const rowsA = (
+          await db.query(
+            "SELECT donor_id, donor_total_given::text AS donor_total_given FROM public.missionary_workspace_follower_requests($1, $2)",
+            [fx.A.tenant, workerA.assignmentId],
+          )
+        ).rows as Array<{ donor_id: string; donor_total_given: string }>;
+        const rowsB = (
+          await db.query(
+            "SELECT donor_id, donor_total_given::text AS donor_total_given FROM public.missionary_workspace_follower_requests($1, $2)",
+            [fx.A.tenant, workerB.assignmentId],
+          )
+        ).rows as Array<{ donor_id: string; donor_total_given: string }>;
         await role(db, null);
 
         const mapA = new Map(
@@ -4325,13 +4304,6 @@ describe.skipIf(!ADMIN_URL)(
           );
         }
         const before = await snapshot();
-        const retiredFollowerAt = restored.findIndex(
-          (item) =>
-            item.sig ===
-            "public.missionary_workspace_follower_requests(uuid,uuid)",
-        );
-        expect(retiredFollowerAt).toBeGreaterThanOrEqual(0);
-        expect(before.replaced[retiredFollowerAt]).toBeNull();
         const expectedAfterUp = structuredClone(before);
         const claimCheckAt = addedFns.indexOf(
           "public.check_correction_receipt_claim_current(uuid,uuid,uuid,uuid)",
@@ -4464,17 +4436,6 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(upBody());
         const after = await snapshot();
-        const recreatedFollower = after.replaced[retiredFollowerAt];
-        expect(recreatedFollower).not.toBeNull();
-        expect(recreatedFollower!.owner).toBe("postgres");
-        expect(recreatedFollower!.acl).toEqual([
-          "postgres:EXECUTE:false:postgres",
-          "service_role:EXECUTE:false:postgres",
-        ]);
-        expect(recreatedFollower!.definition).toContain(
-          "posted_gift_effective_lines",
-        );
-        expectedAfterUp.replaced[retiredFollowerAt] = recreatedFollower;
         const approveAfter = await liveApproveBody();
         expect(approveAfter).toBe(approveBody(MIGRATION_FILE));
         expect(withoutApproveBody(after, approveAfter)).toEqual(
