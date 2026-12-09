@@ -263,7 +263,7 @@ below record the set as #2256 froze it, not current authorization:
     `account_links.tenant_id`, proven by `profilesTenantIdReads(...)` in
     `issue-2256`.
   - `admin_comment_authors` (AL-2677, WP4b Wave 3,
-    `20270140010000_wp4b_wave3_settings_ops.sql`): the moderation list's
+    `20270144010000_wp4b_wave3_settings_ops.sql`): the moderation list's
     commenter names and avatars (an avatar that is a private `/api/media/`
     custody path comes back `NULL`, as the route strips it), a caller-token
     `STABLE SECURITY DEFINER` reader gated on `authz.current_tenant_id()` and

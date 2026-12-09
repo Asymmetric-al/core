@@ -30,7 +30,7 @@ import {
 } from "../issue-2681/eve-human-commands-harness";
 
 const MIGRATION =
-  "supabase/migrations/20270140010000_wp4b_wave3_settings_ops.sql";
+  "supabase/migrations/20270144010000_wp4b_wave3_settings_ops.sql";
 const HUB = "packages/api/src/email/sender-secrets.ts";
 
 const RETIRED_CALLERS = [
@@ -194,7 +194,7 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
     for (const table of RETIRED_TABLES) {
       expect(listed.has(table), table).toBe(false);
       expect(retired.get(table)?.closedByMigration, table).toBe(
-        "20270140010000_wp4b_wave3_settings_ops.sql",
+        "20270144010000_wp4b_wave3_settings_ops.sql",
       );
     }
     expect(AUTHENTICATED_DEFINERS).toEqual(

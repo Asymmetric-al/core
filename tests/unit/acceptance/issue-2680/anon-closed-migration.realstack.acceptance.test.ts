@@ -27,7 +27,7 @@ const CHECK = headerBetween("-- Check begins", "-- Check ends");
 const DOWN = headerBetween("--   BEGIN;", "--   COMMIT;");
 const BODY = lines.filter((line) => !/^(BEGIN|COMMIT);$/.test(line)).join("\n");
 const WAVE3_LOCATIONS_DOWN = readFileSync(
-  "supabase/migrations/20270140010000_wp4b_wave3_settings_ops.sql",
+  "supabase/migrations/20270144010000_wp4b_wave3_settings_ops.sql",
   "utf8",
 )
   .split("\n")

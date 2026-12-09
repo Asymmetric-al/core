@@ -292,7 +292,7 @@ export const RETIRED_RLS_EXCEPTIONS = Object.freeze([
   ].map((table) =>
     Object.freeze({
       table,
-      closedByMigration: "20270140010000_wp4b_wave3_settings_ops.sql",
+      closedByMigration: "20270144010000_wp4b_wave3_settings_ops.sql",
       closedMarkerSql:
         "to_regprocedure('tenant_guard.upsert_admin_location(uuid,uuid,text,double precision,double precision,text,text,text,text)') is not null",
     }),

@@ -10,7 +10,7 @@ const PR1_MIGRATION =
 const PR2_MIGRATION =
   "supabase/migrations/20270135010000_wp4b_pr2_support_hub.sql";
 const WAVE3_MIGRATION =
-  "supabase/migrations/20270140010000_wp4b_wave3_settings_ops.sql";
+  "supabase/migrations/20270144010000_wp4b_wave3_settings_ops.sql";
 
 async function wave3PolicyName(db: pg.Client) {
   const result = await db.query<{ polname: string }>(
