@@ -254,9 +254,9 @@ AS $function$
         WHERE p_actor_role = 'super_admin'
           AND p.id = p_profile_id
           AND private.is_platform_operator(p.user_id)
-          AND (tenant_guard.caller_id() IS NULL
-              OR (p.user_id = tenant_guard.caller_id()
-                  AND COALESCE(tenant_guard.request_claims() ->> 'aal', '') = 'aal2'))
+          AND (auth.uid() IS NULL
+              OR (p.user_id = auth.uid()
+                  AND COALESCE(auth.jwt() ->> 'aal', '') = 'aal2'))
     ) OR EXISTS (
         SELECT 1 FROM public.eve_policy_permission_grants
         WHERE tenant_id = p_tenant_id AND profile_id = p_profile_id
@@ -282,9 +282,9 @@ BEGIN
          AND m.is_active
          AND m.revoked_at IS NULL
          AND private.is_platform_operator(p.user_id)
-         AND (tenant_guard.caller_id() IS NULL
-              OR (p.user_id = tenant_guard.caller_id()
-                  AND COALESCE(tenant_guard.request_claims() ->> 'aal', '') = 'aal2'))
+         AND (auth.uid() IS NULL
+              OR (p.user_id = auth.uid()
+                  AND COALESCE(auth.jwt() ->> 'aal', '') = 'aal2'))
     ) THEN
       RAISE EXCEPTION 'eve_launch_profile_tenant_mismatch';
     END IF;
