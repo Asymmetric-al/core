@@ -134,18 +134,28 @@ function fakeAdmin() {
           m.writes.push({ table: "profiles", op: "update", values: pPatch });
           Object.assign(profileRow, pPatch);
         }
-        if (Object.keys(dPatch).length > 0 && donorRow) {
-          m.writes.push({ table: "donors", op: "update", values: dPatch });
-          Object.assign(donorRow, dPatch);
+        const { avatar_asset_id: avatarAssetId, ...donorFields } = dPatch;
+        if (Object.keys(donorFields).length > 0 && donorRow) {
+          m.writes.push({ table: "donors", op: "update", values: donorFields });
+          Object.assign(donorRow, donorFields);
         }
-        return Promise.resolve({
+        const saved = {
           data: {
             tenant_id: args.p_tenant_id,
             donor_id: donorRow?.id ?? null,
             profile_id: profileRow?.id ?? null,
           },
           error: null,
-        });
+        };
+        if (!("avatar_asset_id" in dPatch)) return Promise.resolve(saved);
+        return Promise.resolve(
+          m.sessionRpc("set_donor_avatar", {
+            p_tenant_id: args.p_tenant_id,
+            p_asset_id: avatarAssetId ?? null,
+          }),
+        ).then((avatar: { error: unknown } | undefined) =>
+          avatar?.error ? { data: null, error: avatar.error } : saved,
+        );
       }
       if (name === "update_own_profile") {
         const pPatch = (args.p_profile_patch ?? {}) as Row;
@@ -726,7 +736,7 @@ describe("#2406 PATCH /api/profile", () => {
   });
 });
 
-describe("#2406 criterion 18: PATCH /api/donor/portal avatarUrl (OQ3) (D-18, AL-2678 WP5 rest: the donor is found through the account link of the profile's login, whose id is not the profile's, and that link's Party; D-18, AL-2681 fix round F2: the fake answers the read of the login's gifts without a donor, none; issue 2857 item 8: and the settled lifetime read, zero; D-18, AL-2681 PR 2b, issue 2857 item 36: which is now read by the login, donor_portal_login_lifetime)", () => {
+describe("#2406 criterion 18: PATCH /api/donor/portal avatarUrl (OQ3) (D-18, AL-2678 WP5 rest: the donor is found through the account link of the profile's login, whose id is not the profile's, and that link's Party; D-18, AL-2681 fix round F2: the fake answers the read of the login's gifts without a donor, none; issue 2857 item 8: and the settled lifetime read, zero; D-18, AL-2681 PR 2b, issue 2857 item 36: which is now read by the login, donor_portal_login_lifetime; D-18, AL-2677 audit C1: the photo is saved inside update_donor_portal_profile, which hands it to set_donor_avatar, and the fake does the same)", () => {
   it("#2406 criterion 18 (c11): canonical custody path writes profiles.avatar_url and donors.avatar_url through set_donor_avatar and refuses legacy public profiles URLs", async () => {
     await rejected("donor", "D", { avatarUrl: own("avatars", "D") });
     await accepted("donor", "D", { avatarUrl: CUSTODY_URL_D });
