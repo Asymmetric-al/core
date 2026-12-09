@@ -448,7 +448,7 @@
   "apps/missionary/app/donors/donors-page-stats.tsx": 12,
   "apps/missionary/app/donors/open-partner-from-link.tsx": 4,
   "apps/missionary/app/donors/page.tsx": 3,
-  "apps/missionary/app/donors/use-donors-page-view.tsx": 4,
+  "apps/missionary/app/donors/use-donors-page-view.tsx": 3,
   "apps/missionary/app/feed/feed-follow-requests.tsx": 13,
   "apps/missionary/app/feed/feed-model.ts": 6,
   "apps/missionary/app/feed/feed-post-card.tsx": 4,
