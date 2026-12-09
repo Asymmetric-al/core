@@ -1178,6 +1178,54 @@ describe.skipIf(!ADMIN_URL)(
         expect(recorded.ok, recorded.message ?? "").toBe(true);
       }));
 
+    it("W5 (review N7): a send refused after its provider call is audited as suppressed, and no other unknown send is", () =>
+      inTx(db, async () => {
+        const T = await eveOrg(db, "Wave3 refused after call");
+        const sends = (
+          await db.query(
+            `INSERT INTO public.email_send_logs (tenant_id, idempotency_key, correlation_id, status, error_code)
+             VALUES ($1, $2, $2, 'unknown', 'refused_after_call'),
+                    ($1, $3, $3, 'unknown', 'request_changed'),
+                    ($1, $4, $4, 'failed', 'refused_after_call')
+             RETURNING id, status, error_code`,
+            [
+              T,
+              `wave3-${randomUUID()}`,
+              `wave3-${randomUUID()}`,
+              `wave3-${randomUUID()}`,
+            ],
+          )
+        ).rows as Array<{ id: string; status: string; error_code: string }>;
+        const [refused, changed, failed] = sends.map((row) => row.id);
+        const suppression =
+          "SELECT public.record_mail_suppression_audit($1::uuid, $2::jsonb) AS r";
+        expectRefused(await asService(suppression, [changed, "{}"]), "P0002");
+        expectRefused(await asService(suppression, [failed, "{}"]), "P0002");
+        const recorded = await asService(suppression, [
+          refused,
+          JSON.stringify({ reason: "do_not_contact" }),
+        ]);
+        expect(recorded.ok, recorded.message ?? "").toBe(true);
+        expect(
+          (
+            await db.query(
+              `SELECT tenant_id, user_id, action, resource_type, resource_id, details
+                 FROM public.audit_logs WHERE id = $1`,
+              [recorded.rows[0]?.r],
+            )
+          ).rows,
+        ).toEqual([
+          {
+            tenant_id: T,
+            user_id: null,
+            action: "email_send_suppressed",
+            resource_type: "email_send",
+            resource_id: refused,
+            details: { reason: "do_not_contact" },
+          },
+        ]);
+      }));
+
     it("bounds the comment author and workflow summary readers to the caller's tenant", () =>
       inTx(db, async () => {
         const A = await eveOrg(db, "Wave3 readers A");

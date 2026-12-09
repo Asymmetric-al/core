@@ -2349,7 +2349,10 @@ BEGIN
     FROM public.email_send_logs AS l
    WHERE l.tenant_id = p_tenant_id
      AND l.id = p_email_send_log_id
-     AND l.status = 'suppressed';
+     AND (
+       l.status = 'suppressed'
+       OR (l.status = 'unknown' AND l.error_code = 'refused_after_call')
+     );
   IF NOT FOUND THEN
     RAISE EXCEPTION 'No suppressed send with that id in this organization.'
       USING ERRCODE = 'P0002';
