@@ -181,8 +181,7 @@ function useMissionaryTaskForm(options: {
         // The task routes take the missionary and the tenant from the
         // request's resolved assignment, never from the body (WP2b,
         // AL-2675). They store these fields; `missionary_tasks` has no
-        // notes, reminder or auto-generation column, so the dialog offers
-        // neither (audit 3 M4).
+        // notes, reminder or auto-generation column.
         const result = await saveMissionaryTask(task?.id ?? null, {
           title: taskData.title,
           description: taskData.description,

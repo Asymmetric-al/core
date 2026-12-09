@@ -618,7 +618,6 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("SAVEPOINT sp_audit_c1_publishable");
         let publishable: boolean | undefined;
         try {
-          // A restricted or high-risk worker must carry a public alias.
           await db.query(
             "UPDATE public.parties SET do_not_publish = $2, security_level = $3, public_alias = 'AuditC1 Field Alias' WHERE id = $1",
             [ids.partyMissOtherA, c.doNotPublish, c.level],
@@ -866,8 +865,6 @@ describe.skipIf(!ADMIN_URL)(
         expect(byId.get(ids.donorA2)?.has_active_pledge).toBe(false);
       }
 
-      // Audit 2 H-2: manifest-denied donor columns never leave the reader,
-      // whether the page or the browser calls it.
       const denied = await asCaller<Record<string, unknown>>(
         missACtx,
         `SELECT name, phone, notes, tags, address, title, type, status, score, joined_date

@@ -26,10 +26,6 @@ const TASK_PRIORITY_VALUES = [
   "high",
 ] as const satisfies readonly TaskPriority[];
 
-/**
- * The fields a missionary task stores. Reminders and private notes have no
- * column or workflow yet, so the form offers neither (audit 3 M4).
- */
 export const taskSchema = z.object({
   title: z.string().trim().min(2, "Title must be at least 2 characters"),
   description: z.string(),

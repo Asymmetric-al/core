@@ -104,13 +104,6 @@ async function withPostMissionaries(
   }));
 }
 
-/**
- * Workers a signed-in member may see by GraphQL: publishable ones only
- * (audit 2 H-1). public.worker_is_publishable(missionaries) holds the rule
- * (not do-not-publish, security level standard or sensitive) in SQL, so no
- * source outside Mission Control reads parties. The select names no tenant or
- * profile column.
- */
 const PUBLISHABLE_WORKER_SELECT =
   "id, worker_public_profile, mission_field, funding_goal, current_funding, created_at, updated_at, worker_public_name";
 
@@ -1031,11 +1024,6 @@ export function mapProfile(
   };
 }
 
-/**
- * A worker. Neither the tenant nor the internal profile id leaves the server
- * (audit 2 H-1, L-7): tenantId is always null, and profile carries only the
- * reviewed public photo, keyed by the worker's own id, or is null.
- */
 function mapMissionary(data: Record<string, unknown>) {
   const reviewed = giftWorker({ ...data, profile: { id: data.id } });
   return {

@@ -269,9 +269,6 @@ describe("Audit 2 H-1 & L-4: GraphQL worker publication containment and profile 
       },
     });
 
-    // The publication rule lives in SQL (public.worker_is_publishable, proved
-    // in the AL-2677 audit C1 real-stack suite); no source outside Mission
-    // Control may read parties (AL-2678 worker-names guard).
     const missionaryTraces = traces.filter((t) => t.table === "missionaries");
     expect(missionaryTraces.length).toBeGreaterThanOrEqual(5);
     for (const trace of missionaryTraces) {

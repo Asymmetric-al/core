@@ -221,8 +221,6 @@ function donationsRequest(expected = DONATION_WITH_PARTIES_SELECT) {
   return req!;
 }
 const FIELDS = "id amount donor { id email } missionary { id profile { id } }";
-// AL-2677 audit 2 L-7: a worker's internal profile id never leaves the
-// server; profile carries only a reviewed photo, keyed by the worker's id.
 const mappedMissionary = { id: missionary.id, profile: null };
 
 beforeEach(() => {

@@ -48,7 +48,6 @@ const profile = {
 const missionary = {
   id: "missionary-a",
   tenant_id: "tenant-a",
-  // AL-2677 audit 2 H-1: the resolvers return only publishable workers.
   worker_is_publishable: true,
   profile,
   funding_goal: 100_500,
