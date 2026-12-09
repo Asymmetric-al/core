@@ -21,8 +21,10 @@
     "./auth/demo-account": "./src/auth/demo-account.ts",
     "./auth/organization-choices": "./src/auth/organization-choices.ts",
     "./auth/signout": "./src/auth/signout.ts",
+    "./operator/core-handoff": "./src/operator/core-handoff.ts",
     "./operator/history": "./src/operator/history.ts",
     "./operator/mfa": "./src/operator/mfa.ts",
+    "./operator/tenant-status": "./src/operator/tenant-status.ts",
     "./auth/sign-in": "./src/auth/sign-in.ts",
     "./auth/other-sessions": "./src/auth/other-sessions.ts",
     "./auth/session": "./src/auth/session.ts",
@@ -318,6 +320,7 @@
     "server-only": "0.0.1",
     "sharp": "^0.35.5",
     "stripe": "22.2.0",
+    "tldts": "7.0.28",
     "zod": "4.6.7"
   },
   "devDependencies": {

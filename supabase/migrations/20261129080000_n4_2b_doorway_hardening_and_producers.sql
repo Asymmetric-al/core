@@ -76,16 +76,19 @@
 -- Down (only after the build that calls them is rolled back; in one
 -- transaction): DELETE the invitation links (kind 'invitation'); DROP
 -- FUNCTION public.name_home_generation(bigint, text),
--- tenant_guard.home_name_generation(uuid, text),
 -- public.extend_link_issuance_lease(text, uuid,
 -- integer), public.stash_protected_landing_session(text,
 -- text, bytea, bigint, text, uuid, bytea),
+-- public.press_protected_link(text, text, bytea,
+-- bigint, bytea, bytea, bytea),
+-- public.admit_link_recipient(bigint, text, text, text);
+-- SET LOCAL ROLE tenant_guard;
+-- DROP FUNCTION tenant_guard.home_name_generation(uuid, text),
 -- tenant_guard.stash_protected_landing_session(uuid, text, text, bytea,
--- bigint, text, uuid, bytea), public.press_protected_link(text, text, bytea,
--- bigint, bytea, bytea, bytea), tenant_guard.press_protected_link(uuid, text,
+-- bigint, text, uuid, bytea), tenant_guard.press_protected_link(uuid, text,
 -- text, bytea, bigint, bytea, bytea, bytea),
--- public.admit_link_recipient(bigint, text, text, text),
--- tenant_guard.admit_link_recipient(uuid, bigint, text, text, text); then
+-- tenant_guard.admit_link_recipient(uuid, bigint, text, text, text);
+-- RESET ROLE; then
 -- CREATE OR REPLACE tenant_guard.issue_protected_link,
 -- tenant_guard.redeem_protected_link, tenant_guard.seal_protected_landing,
 -- tenant_guard.read_protected_landing, tenant_guard.open_protected_landing,

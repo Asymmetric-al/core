@@ -90,6 +90,14 @@ const stages = [
     script: "verify:oracles",
   },
   {
+    id: "verify-down-sql-ownership",
+    script: "verify:down-sql-ownership",
+  },
+  {
+    id: "verify-migration-expand-only",
+    script: "verify:migration-expand-only",
+  },
+  {
     id: "lint",
     script: "lint",
   },
@@ -237,6 +245,14 @@ const STAGE_INPUTS = {
     "docs/features/",
     "scripts/oracles/",
     "scripts/lib/openspec-contracts.mjs",
+  ],
+  "verify-down-sql-ownership": [
+    "supabase/migrations/",
+    "scripts/verify/down-sql-ownership.mjs",
+  ],
+  "verify-migration-expand-only": [
+    "supabase/migrations/",
+    "scripts/verify/migration-expand-only.mjs",
   ],
   "verify-comments": [
     "apps/",

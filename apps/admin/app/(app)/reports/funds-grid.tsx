@@ -1,6 +1,6 @@
 "use client";
 
-import { formatCurrency } from "@asym/lib/utils";
+import { formatMoney } from "@asym/api/money";
 import {
   DataGridPanel,
   DataGridSearch,
@@ -22,7 +22,6 @@ import {
   EmptyTitle,
 } from "@asym/ui/components/shadcn/empty";
 import { Item, ItemContent } from "@asym/ui/components/shadcn/item";
-import { format, parseISO } from "date-fns";
 import { SearchX } from "lucide-react";
 import { useId, useState } from "react";
 
@@ -35,16 +34,40 @@ const SHARE = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 1,
 });
 
-function money(amountCents: number) {
-  return formatCurrency(amountCents / 100);
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+
+const UTC_DAY = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+function lastGiftTimestamp(value: string | null): number {
+  if (!value) return Number.NEGATIVE_INFINITY;
+  const parsed = DATE_ONLY.test(value)
+    ? new Date(`${value}T00:00:00.000Z`).getTime()
+    : new Date(value).getTime();
+  return Number.isNaN(parsed) ? Number.NEGATIVE_INFINITY : parsed;
 }
 
 function lastGift(value: string | null) {
-  return value ? format(parseISO(value), "MMM d, yyyy") : "—";
+  if (!value) return "—";
+  const timestamp = lastGiftTimestamp(value);
+  return Number.isFinite(timestamp) ? UTC_DAY.format(new Date(timestamp)) : "—";
 }
 
 function FundAmount({ fund }: { fund: FundRow }) {
-  if (fund.currencies.length > 1) {
+  if (fund.hasUnknownCurrency) {
+    return (
+      <>
+        <span className="sr-only">Currency not recorded, </span>
+        <span>Currency unavailable</span>
+        <span className="sr-only">, total not shown</span>
+      </>
+    );
+  }
+  if (fund.currencies.length > 1 || !fund.currency) {
     return (
       <>
         <span className="sr-only">Gifts in </span>
@@ -53,13 +76,16 @@ function FundAmount({ fund }: { fund: FundRow }) {
       </>
     );
   }
-  return <>{money(fund.amountCents)}</>;
+  return <>{formatMoney(fund.amountCents, fund.currency, "en-US")}</>;
 }
 
 function FundShare({ fund }: { fund: FundRow }) {
   return (
     <>
-      {fund.share === null || fund.currencies.length > 1
+      {fund.share === null ||
+      fund.hasUnknownCurrency ||
+      fund.currencies.length > 1 ||
+      !fund.currency
         ? "—"
         : SHARE.format(fund.share)}
     </>
@@ -165,6 +191,9 @@ const VALUE_COLUMNS: DataGridColumnDef<FundRow>[] = [
     header: ({ column }) => (
       <DataGridColumnHeader column={column} title="Last gift" />
     ),
+    sortFn: (rowA, rowB) =>
+      lastGiftTimestamp(rowA.original.lastGiftAt) -
+      lastGiftTimestamp(rowB.original.lastGiftAt),
     cell: ({ row }) => (
       <span className="text-sm text-muted-foreground">
         {lastGift(row.original.lastGiftAt)}

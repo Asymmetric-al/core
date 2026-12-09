@@ -77,7 +77,9 @@
 --   BEGIN;
 --   SET LOCAL lock_timeout = '5s';
 --   DROP FUNCTION public.record_workflow_dispatch_outcome(uuid, boolean, text[], text, text, integer, boolean);
+--   SET LOCAL ROLE tenant_guard;
 --   DROP FUNCTION tenant_guard.record_workflow_dispatch_outcome(uuid, uuid, boolean, text[], text, text, integer, boolean);
+--   RESET ROLE;
 --   REVOKE UPDATE ON TABLE public.workflow_dispatch_requests FROM tenant_guard;
 --   GRANT UPDATE ON TABLE public.workflow_dispatch_requests TO tenant_guard;
 --   COMMIT;

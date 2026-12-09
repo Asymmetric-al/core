@@ -163,6 +163,13 @@ jobs:
         env:
           PAYLOAD_QUALIFICATION_ADMIN_URL: ${{ env.DATABASE_URL }}
         run: bun run cms:qualify -- --database=payload_qualification
+      - name: Verify hosted non-superuser migration replay (--nosuperuser)
+        if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS hosted_nosuperuser_replay WITH (FORCE);"
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE DATABASE hosted_nosuperuser_replay;"
+          trap 'psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS hosted_nosuperuser_replay WITH (FORCE);"' EXIT
+          DATABASE_URL="postgresql://postgres:postgres@localhost:5432/hosted_nosuperuser_replay" node scripts/verify/supabase-migrations.mjs --hosted-defaults --nosuperuser
 
   migrate-program-2670-2674:
     runs-on: ubuntu-latest

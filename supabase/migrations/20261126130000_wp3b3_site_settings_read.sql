@@ -55,7 +55,9 @@
 --   BEGIN;
 --   SET LOCAL lock_timeout = '5s';
 --   DROP FUNCTION public.tenant_site_settings(uuid);
+--   SET LOCAL ROLE tenant_guard;
 --   DROP FUNCTION tenant_guard.tenant_site_settings(uuid);
+--   RESET ROLE;
 --   NOTIFY pgrst, 'reload schema';
 --   COMMIT;
 --

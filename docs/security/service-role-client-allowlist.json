@@ -294,6 +294,17 @@
       "follow_up": "#2261"
     },
     {
+      "file": "packages/api/src/workflows/functions/website-recheck.ts",
+      "kind": "workflow_admin_wrapper",
+      "count": 1,
+      "lines": [
+        111
+      ],
+      "path_ref": "N5 website recheck",
+      "reason": "Coordinator ruling D-2671-Q3 authorizes the six-hour worker to call only website_recheck_page and record_website_recheck. The page contains up to twenty attached website generations. Each write derives the tenant from its stored generation. Durable steps return only a pagination cursor.",
+      "follow_up": "#2261"
+    },
+    {
       "file": "packages/database/scripts/seed-demo-users.ts",
       "kind": "service_role_key",
       "count": 2,

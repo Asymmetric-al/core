@@ -78,9 +78,11 @@
 --   END
 --   $$;
 --   DROP FUNCTION public.apply_payment_outcome(uuid, integer),
---     tenant_guard.apply_payment_outcome(uuid, uuid, integer),
 --     tenant_guard.money_apply_payment_event(uuid),
 --     tenant_guard.money_enqueue_payment_request(uuid);
+--   SET LOCAL ROLE tenant_guard;
+--   DROP FUNCTION tenant_guard.apply_payment_outcome(uuid, uuid, integer);
+--   RESET ROLE;
 --   COMMIT;
 
 BEGIN;

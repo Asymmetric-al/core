@@ -71,8 +71,8 @@
 --     END IF;
 --   END $$;
 --   DROP FUNCTION public.compare_provider_payments(uuid, jsonb);
---   DROP FUNCTION tenant_guard.compare_provider_payments(uuid, uuid, jsonb);
 --   GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard; SET LOCAL ROLE tenant_guard;
+--   DROP FUNCTION tenant_guard.compare_provider_payments(uuid, uuid, jsonb);
 --   re-run, verbatim, the CREATE FUNCTION of tenant_guard.reconcile_payment_account
 --     from 20261127050300 as CREATE OR REPLACE;
 --   RESET ROLE; REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;

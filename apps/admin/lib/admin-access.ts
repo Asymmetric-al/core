@@ -49,6 +49,33 @@ function isHermeticPlaceholderSupabaseUrl(
 
 const ADMIN_ALLOWED_ROLES = ["staff", "admin"] as const;
 
+export class AdminShellUnavailableError extends Error {
+  readonly retryable = true;
+
+  constructor(
+    message = "Mission Control is temporarily unavailable. Try again shortly.",
+  ) {
+    super(message);
+    this.name = "AdminShellUnavailableError";
+  }
+}
+
+function isAuthoritativeAccessError(error: {
+  code?: string | null;
+  status?: number | null;
+  message?: string | null;
+}): boolean {
+  if (error.status === 401 || error.status === 403) return true;
+  if (
+    error.code === "42501" ||
+    error.code === "PGRST301" ||
+    error.code === "PGRST302"
+  ) {
+    return true;
+  }
+  return /\bpermission denied\b/i.test(error.message ?? "");
+}
+
 /**
  * The admin layouts' role gate: a signed-in user whose one live staff
  * membership resolves passes; anyone else goes to /login or /no-access.
@@ -133,21 +160,45 @@ async function loadShellState(
     });
   }
 
-  const serverClient = await createClient(requestScopeOf(auth));
-  const [
-    { data: profile, error: profileError },
-    { data: tenantRows, error: tenantError },
-  ] = await Promise.all([
-    serverClient
-      .from("profiles")
-      .select("email, first_name, last_name, avatar_url")
-      .eq("user_id", userId)
-      .maybeSingle<AdminShellProfile>(),
-    serverClient.rpc("current_tenant_shell"),
-  ]);
+  let profile: AdminShellProfile | null = null;
+  let profileError: {
+    code?: string | null;
+    status?: number | null;
+    message?: string | null;
+  } | null = null;
+  let tenantRows: unknown = null;
+  let tenantError: {
+    code?: string | null;
+    status?: number | null;
+    message?: string | null;
+  } | null = null;
+
+  try {
+    const serverClient = await createClient(requestScopeOf(auth));
+    const [profileResult, tenantResult] = await Promise.all([
+      serverClient
+        .from("profiles")
+        .select("email, first_name, last_name, avatar_url")
+        .eq("user_id", userId)
+        .maybeSingle<AdminShellProfile>(),
+      serverClient.rpc("current_tenant_shell"),
+    ]);
+    profile = profileResult.data;
+    profileError = profileResult.error;
+    tenantRows = tenantResult.data;
+    tenantError = tenantResult.error;
+  } catch {
+    throw new AdminShellUnavailableError();
+  }
 
   if (profileError || tenantError) {
-    return redirectInTenant("/no-access");
+    if (
+      (tenantError && isAuthoritativeAccessError(tenantError)) ||
+      (profileError && isAuthoritativeAccessError(profileError))
+    ) {
+      return redirectInTenant("/no-access");
+    }
+    throw new AdminShellUnavailableError();
   }
 
   const parsedTenants = adminShellTenantResponseSchema.safeParse(tenantRows);

@@ -105,7 +105,9 @@
 -- no line-based intake:
 --   SET LOCAL lock_timeout = '5s';
 --   DROP FUNCTION public.begin_line_gift(text, text, text, jsonb, bigint, text, boolean, text, jsonb, jsonb, uuid);
+--   SET LOCAL ROLE tenant_guard;
 --   DROP FUNCTION tenant_guard.begin_line_gift(uuid, text, text, text, jsonb, bigint, text, boolean, text, jsonb, jsonb, uuid);
+--   RESET ROLE;
 --   DROP TABLE public.donation_intake_requests;
 --   DROP FUNCTION private.donation_intake_requests_sealed();
 --   REVOKE INSERT ON TABLE public.donations, public.donation_intake_lines, public.donation_intake_contacts FROM tenant_guard;

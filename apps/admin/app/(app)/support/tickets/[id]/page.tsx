@@ -15,6 +15,8 @@ import {
   CardTitle,
 } from "@asym/ui/components/shadcn/card";
 
+import { shouldRethrowSupportLoadError } from "../../../../../features/support-hub/components/workspace/support-load-error";
+import { SupportLoadErrorState } from "../../../../../features/support-hub/components/workspace/SupportLoadErrorState";
 import { SupportSubNav } from "../../../../../features/support-hub/components/workspace/SupportSubNav";
 import { formatSupportRelativeTime } from "../../support-hub.derived";
 import { supportHubRoutes } from "../../support-hub.routes";
@@ -24,18 +26,35 @@ import type {
   SupportQueue,
   SupportTicket,
 } from "@asym/api/admin/support/types";
+import type { ReactNode } from "react";
 
 interface SupportTicketDetailPageProps {
   params: Promise<{ id: string }>;
 }
 
+function SupportTicketStatusPage({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description: string;
+  children: ReactNode;
+}) {
+  return (
+    <PageShell title={title} description={description}>
+      <SupportSubNav section="tickets" />
+      {children}
+    </PageShell>
+  );
+}
+
 function SupportTicketNotFoundPage({ id }: { id: string }) {
   return (
-    <PageShell
+    <SupportTicketStatusPage
       title="Support ticket not found"
       description="The requested support ticket could not be found."
     >
-      <SupportSubNav section="tickets" />
       <Card className="rounded-3xl">
         <CardHeader>
           <CardTitle>Missing ticket</CardTitle>
@@ -52,7 +71,7 @@ function SupportTicketNotFoundPage({ id }: { id: string }) {
           />
         </CardContent>
       </Card>
-    </PageShell>
+    </SupportTicketStatusPage>
   );
 }
 
@@ -146,7 +165,34 @@ export default async function SupportTicketDetailPage({
   params,
 }: SupportTicketDetailPageProps) {
   const { id } = await params;
-  const model = await loadSupportTicketDetail(id);
+  let model;
+  try {
+    model = await loadSupportTicketDetail(id);
+  } catch (error) {
+    if (shouldRethrowSupportLoadError(error)) {
+      throw error;
+    }
+
+    return (
+      <SupportTicketStatusPage
+        title="Support ticket unavailable"
+        description="This support ticket couldn’t be loaded right now."
+      >
+        <SupportLoadErrorState
+          title="Support ticket couldn’t be loaded"
+          description="This support ticket is temporarily unavailable. Try again in a moment."
+          actions={
+            <ButtonLink
+              variant="outline"
+              render={
+                <Link href={supportHubRoutes.tickets}>Back to tickets</Link>
+              }
+            />
+          }
+        />
+      </SupportTicketStatusPage>
+    );
+  }
   const { ticket } = model;
 
   if (!ticket) {

@@ -12,6 +12,7 @@ import {
   createSupportTicket,
   getSupportSummary,
   getSupportTicket,
+  listSupportContacts,
   listSupportTickets,
 } from "../../../../packages/api/src/admin/support/service";
 
@@ -135,23 +136,74 @@ describe("admin support service tenant isolation", () => {
         message: 'relation "support_contacts" does not exist',
       },
     ],
-  ])("returns an empty support workspace for %s", async (_name, error) => {
+    [
+      "Postgres connection outages",
+      {
+        code: "08006",
+        message: "connection failure",
+      },
+    ],
+  ])(
+    "throws a 503 service error instead of returning empty or null for %s",
+    async (_name, error) => {
+      const query = createQuery({
+        data: null,
+        error,
+      });
+      const from = vi.fn(() => query);
+
+      await expect(
+        listSupportTickets({ from } as never, TENANT_A),
+      ).rejects.toMatchObject({ name: "ApiHttpError", status: 503 });
+      await expect(
+        getSupportTicket({ from } as never, TENANT_A, "SUP-1"),
+      ).rejects.toMatchObject({ name: "ApiHttpError", status: 503 });
+      await expect(
+        listSupportContacts({ from } as never, TENANT_A),
+      ).rejects.toMatchObject({ name: "ApiHttpError", status: 503 });
+      await expect(
+        getSupportSummary({ from } as never, TENANT_A),
+      ).rejects.toMatchObject({ name: "ApiHttpError", status: 503 });
+    },
+  );
+
+  it("preserves 403 authorization failures on support reads", async () => {
     const query = createQuery({
       data: null,
-      error,
+      error: {
+        code: "42501",
+        message: "permission denied for table support_tickets",
+      },
     });
     const from = vi.fn(() => query);
 
-    const model = await getSupportSummary({ from } as never, TENANT_A);
-
-    expect(from).toHaveBeenCalledWith("support_tickets");
-    expect(from).toHaveBeenCalledWith("support_contacts");
-    expect(model.tickets).toEqual([]);
-    expect(model.contacts).toEqual([]);
-    expect(model.queues.map((queue) => queue.id)).toContain("donor_care");
+    await expect(
+      listSupportTickets({ from } as never, TENANT_A),
+    ).rejects.toMatchObject({ name: "ApiHttpError", status: 403 });
+    await expect(
+      getSupportTicket({ from } as never, TENANT_A, "SUP-1"),
+    ).rejects.toMatchObject({ name: "ApiHttpError", status: 403 });
+    await expect(
+      listSupportContacts({ from } as never, TENANT_A),
+    ).rejects.toMatchObject({ name: "ApiHttpError", status: 403 });
   });
 
-  it("filters ticket lists by tenant before other filters", async () => {
+  it("returns empty arrays and null strictly for successful empty queries", async () => {
+    const listQuery = createQuery({ data: [], error: null });
+    const detailQuery = createQuery({ data: null, error: null });
+
+    await expect(
+      listSupportTickets({ from: () => listQuery } as never, TENANT_A),
+    ).resolves.toEqual([]);
+    await expect(
+      listSupportContacts({ from: () => listQuery } as never, TENANT_A),
+    ).resolves.toEqual([]);
+    await expect(
+      getSupportTicket({ from: () => detailQuery } as never, TENANT_A, "SUP-1"),
+    ).resolves.toBeNull();
+  });
+
+  it("filters ticket lists by tenant before other filters and matches tags safely", async () => {
     const query = createQuery({ data: [], error: null });
     const from = vi.fn(() => query);
 
@@ -165,9 +217,112 @@ describe("admin support service tenant isolation", () => {
     expect(query.eq).toHaveBeenNthCalledWith(1, "tenant_id", TENANT_A);
     expect(query.eq).toHaveBeenCalledWith("queue_id", "donor_care");
     expect(query.eq).toHaveBeenCalledWith("status", "open");
-    expect(query.or).toHaveBeenCalledWith(
-      expect.stringContaining("subject.ilike.%receipt%"),
+    const orExpr = query.or.mock.calls[0]?.[0] as string;
+    expect(orExpr).toContain("subject.ilike.%receipt%");
+    expect(orExpr).toContain("tags.cs.{receipt}");
+  });
+
+  it("matches a tenant-scoped ticket by tag even when the tag does not appear in subject, summary, or contact", async () => {
+    const rows = [
+      {
+        id: "db-1",
+        public_id: "SUP-TAG-1",
+        tenant_id: TENANT_A,
+        contact_id: null,
+        contact_name_snapshot: "Alex Rivera",
+        contact_email_snapshot: "alex@example.org",
+        created_by: "user-1",
+        assigned_to_profile_id: null,
+        queue_id: "donor_care",
+        status: "open",
+        priority: "normal",
+        channel: "form",
+        subject: "General question",
+        summary: "Checking in on account details.",
+        tags: ["year-end-audit", "vip"],
+        follow_up_at: null,
+        created_at: "2026-05-01T00:00:00.000Z",
+        updated_at: "2026-05-02T00:00:00.000Z",
+      },
+      {
+        id: "db-2",
+        public_id: "SUP-OTHER-TENANT",
+        tenant_id: "00000000-0000-0000-0000-0000000000bb",
+        contact_id: null,
+        contact_name_snapshot: "Other Tenant",
+        contact_email_snapshot: "other@example.org",
+        created_by: "user-2",
+        assigned_to_profile_id: null,
+        queue_id: "donor_care",
+        status: "open",
+        priority: "normal",
+        channel: "form",
+        subject: "Other org",
+        summary: "Other org summary",
+        tags: ["year-end-audit"],
+        follow_up_at: null,
+        created_at: "2026-05-01T00:00:00.000Z",
+        updated_at: "2026-05-02T00:00:00.000Z",
+      },
+    ];
+
+    const filters: Array<(row: (typeof rows)[number]) => boolean> = [];
+    const builder = {
+      select: () => builder,
+      eq: (column: string, value: unknown) => {
+        filters.push(
+          (row) => (row as Record<string, unknown>)[column] === value,
+        );
+        return builder;
+      },
+      or: (expression: string) => {
+        const terms = expression.split(",");
+        filters.push((row) =>
+          terms.some((term) => {
+            const ilikeMatch = /^([a-z_]+)\.ilike\.%(.*)%$/.exec(term);
+            if (ilikeMatch) {
+              const value = String(
+                (row as Record<string, unknown>)[ilikeMatch[1]!] ?? "",
+              );
+              return value.toLowerCase().includes(ilikeMatch[2]!.toLowerCase());
+            }
+            const csMatch = /^tags\.cs\.\{([^}]+)\}$/.exec(term);
+            if (csMatch) {
+              return row.tags.includes(csMatch[1]!);
+            }
+            return false;
+          }),
+        );
+        return builder;
+      },
+      order: () =>
+        Promise.resolve({
+          data: rows.filter((row) => filters.every((fn) => fn(row))),
+          error: null,
+        }),
+    };
+
+    const tickets = await listSupportTickets(
+      { from: () => builder } as never,
+      TENANT_A,
+      { search: "YEAR-END-AUDIT" },
     );
+
+    expect(tickets.map((ticket) => ticket.id)).toEqual(["SUP-TAG-1"]);
+    expect(tickets[0]?.tags).toEqual(["year-end-audit", "vip"]);
+  });
+
+  it("sanitizes PostgREST control characters in tag search terms", async () => {
+    const query = createQuery({ data: [], error: null });
+    const from = vi.fn(() => query);
+
+    await listSupportTickets({ from } as never, TENANT_A, {
+      search: 'vip},subject.eq."pwn',
+    });
+
+    const orExpr = query.or.mock.calls[0]?.[0] as string;
+    expect(orExpr).not.toContain('subject.eq."pwn');
+    expect(orExpr).not.toContain("tags.cs.{vip}");
   });
 
   // AL-2675 (WP2a sweep; NR-68): the assignee belongs to the tenant by

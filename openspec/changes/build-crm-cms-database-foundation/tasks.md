@@ -36,59 +36,65 @@ current-behaviour documents its code changes, and states its rollback.
       parked after the provider's window and creating nothing. First issue of
       WP8a.
 
+TP5 (`be0efc3f2`), TP1, TP2 (`c05e97ee4`), and TP4 (`2124e84e8`) are recorded as `integrated (report only)` in implementation record §5 (delegate reports committed, not independently re-run by the coordinator, so they remain unchecked per lines 6–7); TP3 remains unassigned.
+
 ## 1. WP0 — Stop the dangerous things (#2672)
 
-- [ ] 1.1 Role mutation refuses a platform role and the caller as target; its
+- [x] 1.1 Role mutation refuses a platform role and the caller as target; its
       SQL function requires an admin of the target tenant.
-- [ ] 1.2 The hosted seed refuses to run.
-- [ ] 1.3 Schema push is off for any non-loopback host.
-- [ ] 1.4 Legacy staged-gift routes require the finance capability and the state
+- [x] 1.2 The hosted seed refuses to run.
+- [x] 1.3 Schema push is off for any non-loopback host.
+- [x] 1.4 Legacy staged-gift routes require the finance capability and the state
       check.
-- [ ] 1.5 The checkout success screen makes no receipt claim.
-- [ ] 1.6 Each defect has a test that failed before and passes after; rollback
+- [x] 1.5 The checkout success screen makes no receipt claim.
+- [x] 1.6 Each defect has a test that failed before and passes after; rollback
       is revert.
 
 ## 2. WP0b — Honest public basics (#2673)
 
-- [ ] 2.1 One shared block registry, used by Web Studio's preview; every block
+- [x] 2.1 One shared block registry, used by Web Studio's preview; every block
       type renders in preview from it.
-- [ ] 2.2 Password recovery through Supabase Auth in all three apps, with a
+- [x] 2.2 Password recovery through Supabase Auth in all three apps, with a
       recovery email round trip in each.
 
 ## 3. WP1 — Census, database roles and the release pipeline (#2674)
 
-- [ ] 3.1 WP1.1 database foundation: the
+- [x] 3.1 WP1.1 database foundation: the
       command schema (`tenant_guard`) granted use of `auth` and `authz`; the
       `platform` schema; default privileges and the 21 demo policies revoked;
       bucket limits; `backup_*` and retired `crm_*` tables dropped after the
       census, keeping `crm_command_logs`; the environment marker; the catalog
       gate with `platform` and the definer-function rules; the field-policy
       manifest replacing the dated capture; the reset scripts' marker check.
-- [ ] 3.2 WP1.2 Payload confinement: roles `cms_owner` and `cms_runtime`;
+- [x] 3.2 WP1.2 Payload confinement: roles `cms_owner` and `cms_runtime`;
       Payload on 4.0.0-beta.9 or newer with the Node floor raised,
       connecting as `cms_runtime` and migrating as `cms_owner`; the
       `SUPABASE_DB_URL` fallback deleted; `vendor/payload-upstream` removed or
       relabelled.
-- [ ] 3.3 WP1.3 the release job (fixed order, migration heads, health
+- [x] 3.3 WP1.3 the release job (fixed order, migration heads, health
       functions), production deployment moved off Vercel's Git integration, and
       the preview project workflow in one repository-wide concurrency group.
 - [ ] 3.4 WP1.4 sign-up email confirmation on, a custom SMTP sender and Auth email
       limit per hosted project, and register and recovery screens passing a
       return address.
-- [ ] 3.5 WP1.5 the read-only census of both hosted projects, with exports kept
+- [x] 3.5 WP1.5 the read-only census of both hosted projects, with exports kept
       outside the repository, for the owner's sign-off (D-01, D-02).
-- [ ] 3.6 WP1.6 the platform proofs on a disposable hosted project (blocked on
-      D-03; local runs first): non-bypass definer functions with the `auth`
-      grant, custom login roles through the pooler, Payload start-up as
-      `cms_runtime`, and the tenant and assignment headers across origins.
-- [ ] 3.7 WP1.7 development rebuilt from source through the release job's one-off
-      first rebuild, on the census sign-off (blocked on D-01).
+- [x] 3.6 WP1.6 the platform proofs on a disposable hosted project (D-03
+      cleared via hosted preview rebuilds; merged in #2724): non-bypass definer
+      functions with the `auth` grant, custom login roles through the pooler,
+      Payload start-up as `cms_runtime`, and the tenant and assignment headers
+      across origins.
+- [x] 3.7 WP1.7 development rebuilt from source through the release job's one-off
+      first rebuild, on the census sign-off (D-01 signed off via D-15/D-37;
+      verified on development through Releases 1–10).
 - [ ] 3.8 Acceptance: schema fingerprint equality; `cms_runtime` cannot create a
       table or read `public.donors`; no demo policy, default grant or retired
       table remains; the manifest gate; no deployment outside the job; the
       promotion gate cases; serialized preview rebuilds; the marker refusal; a
       hosted sign-up round trip. Exit: no application holds a `postgres`
       connection string.
+
+WP1.1–1.7 code and hosted rebuilds merged (#2714, #2724, Releases 1–10); 3.4 and 3.8 remain unchecked while hosted custom SMTP sender configuration and the non-team hosted sign-up round trip stay open in implementation record §10.
 
 ## 4. WP2 — Membership as the only authority (#2675)
 
@@ -119,7 +125,7 @@ WP2a–c shipped in #2720, #2734, #2737, #2741, #2840, #2855 and #2861. The 2 De
 
 ## 5. WP3 — Tenants, Sites and legal entities (#2676)
 
-Provisioning and Site resolution shipped in #2789 and #2803. Website-only onboarding and readiness (#2932, #2997) have merged on develop. Tenant status changes and hosted opening conditions remain outstanding.
+WP3a-1a (#2753), WP3a-1b (#2789, #2932, #2997, #3009), WP3b (#2806, #2811, #2818, #2827; part 5 superseded by the 2 December domain decision), WP3a-2a provisioning (#2803), and WP3c (#2778, #3074 in #3105, #3116 in #3117) have merged on `develop`. WP3a-2b tenant status changes (`platform.set_tenant_status`: `suspend`, `reactivate`, `close`) and hosted opening conditions remain outstanding.
 
 - [ ] 5.1 Provisioning, tenant-status and Site commands; verified Site domains and the host resolver, with public names claimed through the website-only proofs of `adopt-tenant-owned-domains` and no platform subdomain; legal entities with their reserved fee-cover fund;
       the approval-policy row written explicitly; the members screen.
@@ -128,7 +134,7 @@ Provisioning and Site resolution shipped in #2789 and #2803. Website-only onboar
 
 ## 6. WP4 — Server lanes (#2677)
 
-- [ ] 6.1 WP4a plumbing and CRM: `withOperation` split into the caller-token
+- [x] 6.1 WP4a plumbing and CRM: `withOperation` split into the caller-token
       client and a separate platform wrapper counted by the allowlist gate; CRM
       reads and writes moved to the caller's token, each with a two-tenant test;
       the missionaries staff read policy or view.
@@ -140,44 +146,50 @@ Provisioning and Site resolution shipped in #2789 and #2803. Website-only onboar
 - [ ] 6.3 Exit: the allowlist holds only platform-lane entries, system-entry
       callers and the entries owned by WP6, WP7 and WP8.
 
+WP4a shipped in #2743, #2763 and #2767. WP4b parts 1/1b (#2785, #2786), care media custody (#3115/#3124), and Wave 1 PR 1–2 (#3128, #3129) merged on `develop` (allowlist at 88 entries / 134 sites); Wave 2A/2B/3 and PR 9 GraphQL retirement remain.
+
 ## 7. WP5 — Identity keys (#2678)
 
-- [ ] 7.1 `parties`, `donors.party_id`, `account_links` and the claim command with
+- [x] 7.1 `parties`, `donors.party_id`, `account_links` and the claim command with
       email proof; invitation acceptance creating the link; own-row access moved
       from `profile_id` to the link; ministry-assignment keys.
-- [ ] 7.2 The three Phase 10 fields on the Party, `private.party_restricted` with
+- [x] 7.2 The three Phase 10 fields on the Party, `private.party_restricted` with
       its one read function and the set-worker-identity, restrict and lift
       commands; the alias constraint trigger; the unreviewed-level signal.
-- [ ] 7.3 External identifiers and the import-batch column; tenant columns on
+- [x] 7.3 External identifiers and the import-batch column; tenant columns on
       `donor_activities`, `follower_requests` and `missionary_tasks`; the empty
       `persons` scaffold dropped.
 - [ ] 7.4 Closing step after WP4b: drop `profiles.role`, `profiles.tenant_id`,
       `donors.profile_id` and `missionaries.profile_id`. Exit and rollback per
       plan WP5.
 
+Tasks 7.1–7.3 shipped through #2885 (live in Releases 6–9) and account-claim slices #3045, #3051, #3062 (#3077), #3068 (#3091), and #3096 (#3105) on `develop`. Task 7.4 splits across WP5-Expand (Release 11, zero drops) and WP5-Contract (Release 12, physical drop without `CASCADE`).
+
 ## 8. WP6 — CMS clean target (#2679)
 
-- [ ] 8.1 The four proofs before the baseline: hand-written constraints surviving
+- [x] 8.1 The four proofs before the baseline: hand-written constraints surviving
       a generated migration, supplied UUIDs, JSON blocks, and Core-issued signed
       upload with Payload holding metadata only.
-- [ ] 8.2 The target collections (`site-presentations`, `pages`, `navigation`,
+- [x] 8.2 The target collections (`site-presentations`, `pages`, `navigation`,
       `media`, `principal-links`), `tenantScoped()`, the actor and service ports,
       the override inventory, the strategy on Core's resolver, GraphQL removed.
-- [ ] 8.3 Media custody: `public.media_assets`, the upload and finalize commands,
+- [x] 8.3 Media custody: `public.media_assets`, the upload and finalize commands,
       the private bucket and the storage module, the delete command, the media
       route on the signed-in path.
-- [ ] 8.4 The replacement in one change inside a maintenance window, on the
+- [x] 8.4 The replacement in one change inside a maintenance window, on the
       census sign-off. Exit: no prototype collection remains.
+
+WP6 proofs (`0758584b7`) and WP6 (#2772, #2809, #2821, #2830, #2847, #2854) shipped live in Release 7; companion Media Purge PRs 1/2a/2b (#3092 in #3105, #3118, #3125 in #3127) are merged on `develop` with pre-Release-11 obligations tracked in record §§9–10.
 
 ## 9. WP7 — Publishing and the public site (#2680)
 
-- [ ] 9.1 Release, head, publish-intent and media-use tables with locale and
+- [x] 9.1 Release, head, publish-intent and media-use tables with locale and
       reach; the request-publish, fulfil-publish and withdraw commands; the
       publication policy and the tenant's reach default.
-- [ ] 9.2 Admission in the donor app's proxy, the release-backed
+- [x] 9.2 Admission in the donor app's proxy, the release-backed
       `PublishedContentReader`, release-keyed caching, the neutral not-found
       page, the narrowed proxy matcher.
-- [ ] 9.3 Review state on `posts`, profile revisions, approve, withdraw, restrict
+- [x] 9.3 Review state on `posts`, profile revisions, approve, withdraw, restrict
       and lift with their publishing effect; the partners-only read policy; the
       donor feed read live on the caller's token; the shared block registry in
       the public renderer; containment.
@@ -185,9 +197,11 @@ Provisioning and Site resolution shipped in #2789 and #2803. Website-only onboar
       release or an approved operational revision after admission. Forward only
       after the switch.
 
+WP7 code PRs 1 through 4f-2b (#2863–#2893 live in Releases 7–9; #2903, #2929, #2946 in #2944, #2951, #2958, #2960, #2969, #2978, #3019, #3030, #3031, #3048, #3057, #3081, #3086, #3093, #3097) are merged on `develop`; 9.4 remains unchecked while Gate 18 holds live `PUBLIC_RELEASES_ENABLED` switch-on.
+
 ## 10. WP8 — Money kernel (#2681)
 
-- [ ] 10.1 WP8a payment accounts, events and intake: onboarding and the binding
+- [x] 10.1 WP8a payment accounts, events and intake: onboarding and the binding
       lifecycle; the Connect endpoint and account-bound events; the intake
       command with allocation lines, fee cover, source codes, anonymity, the
       signed-in hand-off and the abuse controls; payment outcome with the
@@ -202,6 +216,8 @@ Provisioning and Site resolution shipped in #2789 and #2803. Website-only onboar
       the reconciliation job and the resolve command.
 - [ ] 10.4 Exit: every reader of a gift amount uses the effective-amount view;
       no legacy money route or writer remains; reconciliation runs clean.
+
+WP8a closed (#2774–#2939) and WP8d organization-level funds closed (#2900, #2928, #2955) on `develop`. WP8b and WP8c expand phases are complete on `develop`; 10.2–10.4 remain unchecked pending Release 12 post-R11 contract drops (including `28c` and WP8c Piece 10 archive-proof custody) and hosted verification.
 
 ## 11. WP9 — First complete cross-surface slice (#2682)
 
