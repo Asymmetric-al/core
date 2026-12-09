@@ -118,27 +118,39 @@ function publishableWorkers(
     .eq("worker_is_publishable", true);
 }
 
-async function publishableGiftWorkerIds(
+const GIFT_WORKER_SELECT =
+  "id, tenant_id, worker_public_profile, mission_field, funding_goal, current_funding, created_at, updated_at, worker_public_name, worker_is_publishable";
+
+function giftWorkerId(gift: Record<string, unknown>): string | null {
+  const workerId = unwrapRelation(gift.missionary)?.id;
+  return typeof workerId === "string" ? workerId : null;
+}
+
+async function giftWorkersById(
   supabaseAdmin: SupabaseClient,
   auth: AuthenticatedContext,
   gifts: Record<string, unknown>[],
-): Promise<Set<string>> {
+): Promise<Map<string, Record<string, unknown>>> {
   const workerIds = [
     ...new Set(
       gifts.flatMap((gift) => {
-        const workerId = unwrapRelation(gift.missionary)?.id;
-        return typeof workerId === "string" ? [workerId] : [];
+        const workerId = giftWorkerId(gift);
+        return workerId ? [workerId] : [];
       }),
     ),
   ];
-  if (workerIds.length === 0) return new Set();
-  const { data, error } = await publishableWorkers(supabaseAdmin, auth).in(
-    "id",
-    workerIds,
-  );
-  if (error) throw donationsQueryFailed("Worker publication lookup", error);
-  return new Set(
-    ((data ?? []) as Array<{ id: string }>).map((worker) => worker.id),
+  if (workerIds.length === 0) return new Map();
+  const { data, error } = await supabaseAdmin
+    .from("missionaries")
+    .select(GIFT_WORKER_SELECT)
+    .eq("tenant_id", auth.tenantId)
+    .in("id", workerIds);
+  if (error) throw donationsQueryFailed("Gift worker lookup", error);
+  return new Map(
+    ((data ?? []) as Record<string, unknown>[]).map((worker) => [
+      String(worker.id),
+      worker,
+    ]),
   );
 }
 
@@ -194,8 +206,10 @@ const typeDefs = /* GraphQL */ `
   }
 
   """
-  A publishable worker only: do-not-publish, restricted and high-risk workers
-  are never returned (audit 2 H-1). tenantId and profile are always null.
+  The root queries return publishable workers only (audit 2 H-1). In a
+  donor's own gift, a withheld worker carries its id and public name only. In
+  a worker's own mySupporters, the worker is the caller and is returned in
+  full.
   """
   type Missionary {
     id: ID!
@@ -204,8 +218,8 @@ const typeDefs = /* GraphQL */ `
     profile: WorkerProfile
     bio: String
     missionField: String
-    fundingGoal: Int!
-    currentFunding: Int!
+    fundingGoal: Int
+    currentFunding: Int
     posts: [Post!]!
     createdAt: DateTime!
     updatedAt: DateTime!
@@ -223,7 +237,7 @@ const typeDefs = /* GraphQL */ `
     id: ID!
     tenantId: ID!
     donor: Profile
-    missionary: Missionary
+    missionary: Missionary!
     amount: Int!
     currency: String!
     status: DonationStatus!
@@ -583,19 +597,12 @@ const resolvers = {
         visibleRows,
         "donor",
       );
-      const shownWorkerIds = await publishableGiftWorkerIds(
-        ctx.supabaseAdmin,
-        auth,
-        hydrated,
-      );
+      const workers = await giftWorkersById(ctx.supabaseAdmin, auth, hydrated);
 
       return hydrated.map((gift) => {
-        const workerId = unwrapRelation(gift.missionary)?.id;
-        return mapDonation(
-          typeof workerId === "string" && shownWorkerIds.has(workerId)
-            ? gift
-            : { ...gift, missionary: null },
-        );
+        const workerId = giftWorkerId(gift);
+        const worker = workerId ? workers.get(workerId) : undefined;
+        return mapDonation(gift, worker ? mapGiftWorker(worker) : null);
       });
     },
 
@@ -1079,6 +1086,23 @@ function mapMissionary(data: Record<string, unknown>) {
   };
 }
 
+function mapGiftWorker(data: Record<string, unknown>) {
+  if (data.worker_is_publishable === true) return mapMissionary(data);
+  return {
+    id: data.id,
+    tenantId: null,
+    publicName: data.worker_public_name ?? null,
+    profile: null,
+    bio: null,
+    missionField: null,
+    fundingGoal: null,
+    currentFunding: null,
+    createdAt: data.created_at,
+    updatedAt: data.updated_at,
+    posts: [],
+  };
+}
+
 function mapPost(data: Record<string, unknown>) {
   return {
     id: data.id,
@@ -1257,15 +1281,16 @@ function donationsQueryFailed(step: string, error: unknown) {
 }
 
 /** `donor` is the donor's profile, or null for a guest donor without one. */
-function mapDonation(data: Record<string, unknown>) {
+function mapDonation(
+  data: Record<string, unknown>,
+  missionary: ReturnType<typeof mapGiftWorker> | null,
+) {
   const donor = data.donor as { profile?: Record<string, unknown> } | null;
   return {
     id: data.id,
     tenantId: data.tenant_id,
     donor: mapProfile(donor?.profile ?? null),
-    missionary: data.missionary
-      ? mapMissionary(data.missionary as Record<string, unknown>)
-      : null,
+    missionary,
     amount: data.amount,
     currency: data.currency,
     status: data.status,
@@ -1287,7 +1312,12 @@ function mapSupporterDonation(data: Record<string, unknown>) {
       restrictedParty: donor.donor_is_restricted_party,
     });
   return {
-    ...mapDonation(data),
+    ...mapDonation(
+      data,
+      data.missionary
+        ? mapMissionary(data.missionary as Record<string, unknown>)
+        : null,
+    ),
     donor: hidden ? null : mapProfile(donor.profile ?? null),
   };
 }

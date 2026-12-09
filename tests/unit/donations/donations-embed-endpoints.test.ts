@@ -414,7 +414,18 @@ describe("#2269 GraphQL donations reads (U)", () => {
       { id: "donor-1", party_id: "party-d" },
       { id: "donor-guest", party_id: null },
     ]);
-    s.tables.set("missionaries", [{ id: "missionary-1", party_id: "party-m" }]);
+    s.tables.set("missionaries", [
+      {
+        id: "missionary-1",
+        tenant_id: T,
+        party_id: "party-m",
+        worker_is_publishable: true,
+        worker_public_profile: { story: "Reviewed story", photo_url: photoUrl },
+        worker_public_name: "Cedar",
+        created_at: date,
+        updated_at: date,
+      },
+    ]);
     s.tables.set("profiles", [
       profile("profile-d", "donor"),
       profile("profile-m", "missionary"),

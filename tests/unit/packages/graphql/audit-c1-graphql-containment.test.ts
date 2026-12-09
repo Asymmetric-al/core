@@ -290,7 +290,7 @@ describe("Audit 2 H-1 & L-4: GraphQL worker publication containment and profile 
     }
   });
 
-  it("Audit C1 F5: myDonations keeps each gift but returns missionary null for a do-not-publish, restricted or high-risk worker, by worker_is_publishable", async () => {
+  it("Audit C1 G1: myDonations names a withheld worker by its public name only, from one tenant-scoped read that decides and supplies every value", async () => {
     tables.set("account_links", [
       {
         tenant_id: TENANT,
@@ -301,7 +301,42 @@ describe("Audit 2 H-1 & L-4: GraphQL worker publication containment and profile 
     tables.set("donors", [
       { id: "donor-1", tenant_id: TENANT, party_id: "party-donor-1" },
     ]);
-    const workers = tables.get("missionaries") ?? [];
+    const withheldPhoto = "/api/media/9a8d64c0-6203-4d4f-8e51-3e26c6410609";
+    const withheldStory = (field: string) => ({
+      story: `Story from ${field}`,
+      photo_url: withheldPhoto,
+    });
+    const withheldFigures: Record<string, [number, number]> = {
+      "m-dnp": [600_011, 300_011],
+      "m-restricted": [700_013, 350_013],
+      "m-high-risk": [800_019, 400_019],
+    };
+    const workers = (tables.get("missionaries") ?? []).map((worker) =>
+      worker.worker_is_publishable === true
+        ? worker
+        : {
+            ...worker,
+            worker_public_profile: withheldStory(String(worker.mission_field)),
+            funding_goal: withheldFigures[String(worker.id)]![0],
+            current_funding: withheldFigures[String(worker.id)]![1],
+          },
+    );
+    workers.push({
+      id: "m-restricted-no-alias",
+      tenant_id: TENANT,
+      worker_is_publishable: false,
+      party_id: "party-restricted-no-alias",
+      worker_public_name: null,
+      worker_public_profile: withheldStory("Restricted Field D"),
+      mission_field: "Restricted Field D",
+      funding_goal: 910_017,
+      current_funding: 410_017,
+      created_at: TIMESTAMP,
+      updated_at: TIMESTAMP,
+      profile: { id: "secret-profile-restricted-no-alias" },
+      party: { do_not_publish: false, security_level: "restricted" },
+    });
+    tables.set("missionaries", workers);
     const embeddedWorker = (id: string) => {
       const worker = workers.find((row) => row.id === id)!;
       return {
@@ -313,35 +348,83 @@ describe("Audit 2 H-1 & L-4: GraphQL worker publication containment and profile 
         current_funding: worker.current_funding,
         created_at: worker.created_at,
         updated_at: worker.updated_at,
-        worker_public_name: worker.worker_public_name,
+        worker_public_name:
+          id === "m-restricted"
+            ? "Embedded Stale Cedar"
+            : id === "m-sensitive"
+              ? "Embedded Stale Sensitive"
+              : worker.worker_public_name,
       };
     };
-    const giftWorkers = ["m-standard", "m-dnp", "m-restricted", "m-high-risk"];
-    tables.set(
-      "donations",
-      giftWorkers.map((workerId, index) => ({
-        id: `gift-${workerId}`,
-        tenant_id: TENANT,
-        donor_id: "donor-1",
-        missionary_id: workerId,
-        amount: 1000 + index,
-        currency: "usd",
-        status: "completed",
-        created_at: TIMESTAMP,
-        donor: { id: "donor-1" },
-        missionary: embeddedWorker(workerId),
-      })),
-    );
+    const giftWorkers = [
+      "m-standard",
+      "m-sensitive",
+      "m-dnp",
+      "m-restricted",
+      "m-restricted-no-alias",
+      "m-high-risk",
+    ];
+    const gift = (workerId: string, index: number) => ({
+      id: `gift-${workerId}`,
+      tenant_id: TENANT,
+      donor_id: "donor-1",
+      missionary_id: workerId,
+      amount: 1000 + index,
+      currency: "usd",
+      status: "completed",
+      created_at: TIMESTAMP,
+      donor: { id: "donor-1" },
+      missionary: embeddedWorker(workerId),
+    });
+    tables.set("donations", [
+      ...giftWorkers.map(gift),
+      {
+        ...gift("m-standard", 90),
+        id: "gift-other-donor-same-tenant",
+        donor_id: "donor-2",
+        donor: { id: "donor-2" },
+      },
+      {
+        ...gift("m-standard", 91),
+        id: "gift-own-donor-other-tenant",
+        tenant_id: OTHER_TENANT,
+      },
+    ]);
 
     const body = await runGraphQL(`{
-      myDonations(limit: 10) {
+      myDonations(limit: 20) {
         id
         amount
         createdAt
-        missionary { id publicName bio missionField fundingGoal currentFunding }
+        missionary {
+          id
+          tenantId
+          publicName
+          profile { id avatarUrl }
+          bio
+          missionField
+          fundingGoal
+          currentFunding
+          posts { id }
+          createdAt
+          updatedAt
+        }
       }
     }`);
 
+    const withheld = (id: string, publicName: string | null) => ({
+      id,
+      tenantId: null,
+      publicName,
+      profile: null,
+      bio: null,
+      missionField: null,
+      fundingGoal: null,
+      currentFunding: null,
+      posts: [],
+      createdAt: TIMESTAMP,
+      updatedAt: TIMESTAMP,
+    });
     expect(body.errors, JSON.stringify(body.errors)).toBeUndefined();
     expect(body.data).toEqual({
       myDonations: [
@@ -351,51 +434,82 @@ describe("Audit 2 H-1 & L-4: GraphQL worker publication containment and profile 
           createdAt: TIMESTAMP,
           missionary: {
             id: "m-standard",
+            tenantId: null,
             publicName: "Standard Worker",
+            profile: null,
             bio: "Serving in Japan",
             missionField: "Tokyo",
             fundingGoal: 500_000,
             currentFunding: 250_000,
+            posts: [],
+            createdAt: TIMESTAMP,
+            updatedAt: TIMESTAMP,
+          },
+        },
+        {
+          id: "gift-m-sensitive",
+          amount: 1001,
+          createdAt: TIMESTAMP,
+          missionary: {
+            id: "m-sensitive",
+            tenantId: null,
+            publicName: "Sensitive Alias",
+            profile: null,
+            bio: "Regional work",
+            missionField: "Central Asia",
+            fundingGoal: 400_000,
+            currentFunding: 120_000,
+            posts: [],
+            createdAt: TIMESTAMP,
+            updatedAt: TIMESTAMP,
           },
         },
         {
           id: "gift-m-dnp",
-          amount: 1001,
+          amount: 1002,
           createdAt: TIMESTAMP,
-          missionary: null,
+          missionary: withheld("m-dnp", null),
         },
         {
           id: "gift-m-restricted",
-          amount: 1002,
+          amount: 1003,
           createdAt: TIMESTAMP,
-          missionary: null,
+          missionary: withheld("m-restricted", "Cedar"),
+        },
+        {
+          id: "gift-m-restricted-no-alias",
+          amount: 1004,
+          createdAt: TIMESTAMP,
+          missionary: withheld("m-restricted-no-alias", null),
         },
         {
           id: "gift-m-high-risk",
-          amount: 1003,
+          amount: 1005,
           createdAt: TIMESTAMP,
-          missionary: null,
+          missionary: withheld("m-high-risk", "Pine"),
         },
       ],
     });
-    expect(JSON.stringify(body)).not.toMatch(
-      /Undisclosed Field A|Restricted Field B|High Risk Field C|Cedar|Pine/,
+    const text = JSON.stringify(body);
+    expect(text).not.toMatch(
+      /Undisclosed Field A|Restricted Field B|High Risk Field C|Restricted Field D|Story from|Embedded Stale|9a8d64c0/,
     );
+    for (const figure of [
+      600_011, 300_011, 700_013, 350_013, 800_019, 400_019, 910_017, 410_017,
+    ]) {
+      expect(text).not.toContain(String(figure));
+    }
+    expect(text).not.toContain("gift-other-donor-same-tenant");
+    expect(text).not.toContain("gift-own-donor-other-tenant");
 
-    const publicationLookups = traces.filter(
-      (trace) =>
-        trace.table === "missionaries" &&
-        trace.eqFilters.some(
-          ([column, value]) =>
-            column === "worker_is_publishable" && value === true,
-        ),
+    const workerReads = traces.filter(
+      (trace) => trace.table === "missionaries",
     );
-    expect(publicationLookups).toHaveLength(1);
-    expect(publicationLookups[0]!.eqFilters).toContainEqual([
-      "tenant_id",
-      TENANT,
-    ]);
-    expect(publicationLookups[0]!.inFilters).toEqual([["id", giftWorkers]]);
+    expect(workerReads).toHaveLength(1);
+    expect(workerReads[0]!.selects).toHaveLength(1);
+    expect(workerReads[0]!.selects[0]).toMatch(/\bworker_is_publishable\b/);
+    expect(workerReads[0]!.eqFilters).toEqual([["tenant_id", TENANT]]);
+    expect(workerReads[0]!.inFilters).toEqual([["id", giftWorkers]]);
   });
 
   it("omits role and tenantId from mapProfile when no request scope is supplied and never leaks raw profiles.role or profiles.tenant_id via mySupporters", async () => {
