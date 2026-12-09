@@ -1371,22 +1371,14 @@ AS $$
 DECLARE
   v_ctx tenant_guard.command_context;
   v_profile UUID;
-  v_role TEXT;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'eve.manage');
   v_profile := private.eve_assert_tenant_admin_under_lock(p_tenant_id, v_ctx.assignment_id, v_ctx.actor_id);
 
-  IF private.is_platform_operator(v_ctx.actor_id)
-     AND COALESCE(tenant_guard.request_claims() ->> 'aal', '') = 'aal2' THEN
-    v_role := 'super_admin';
-  ELSE
-    v_role := 'admin';
-  END IF;
-
   RETURN private.eve_consult_approval_budget_for_guard(
     p_tenant_id,
     v_profile,
-    v_role,
+    'admin',
     p_action_id,
     p_target_key,
     p_approval_id,
@@ -1714,13 +1706,7 @@ BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'eve.manage');
   v_profile := private.eve_assert_tenant_admin_under_lock(p_tenant_id, v_ctx.assignment_id, v_ctx.actor_id);
 
-  IF NOT (
-    private.eve_policy_permission_held(p_tenant_id, v_profile, 'approval.policy.manage')
-    OR (
-      private.is_platform_operator(v_ctx.actor_id)
-      AND COALESCE(tenant_guard.request_claims() ->> 'aal', '') = 'aal2'
-    )
-  ) THEN
+  IF NOT private.eve_policy_permission_held(p_tenant_id, v_profile, 'approval.policy.manage') THEN
     RAISE EXCEPTION 'eve_approval_manage_permission_required' USING ERRCODE = '42501';
   END IF;
 

@@ -1045,20 +1045,36 @@ describe.skipIf(!ADMIN_URL)(
 
         const opDecideAal1 = await asOperator(
           opA,
-          "SELECT public.decide_eve_policy_approval_for_session($1::uuid, $2::uuid, true, 'Missing MFA', $3::uuid) AS ok",
+          "SELECT public.decide_eve_policy_approval_for_session($1::uuid, $2::uuid, true, 'Missing grant aal1', $3::uuid) AS ok",
           [A, opApprovalId, randomUUID()],
           "aal1",
         );
         expect(opDecideAal1.ok).toBe(false);
         expect(opDecideAal1.code).toBe("42501");
 
-        const opDecideAal2 = await asOperator(
+        const opDecideAal2NoGrant = await asOperator(
           opA,
-          "SELECT public.decide_eve_policy_approval_for_session($1::uuid, $2::uuid, true, 'Verified MFA', $3::uuid) AS ok",
+          "SELECT public.decide_eve_policy_approval_for_session($1::uuid, $2::uuid, true, 'Missing grant aal2', $3::uuid) AS ok",
           [A, opApprovalId, randomUUID()],
           "aal2",
         );
-        expect(opDecideAal2.ok, opDecideAal2.message).toBe(true);
+        expect(opDecideAal2NoGrant.ok).toBe(false);
+        expect(opDecideAal2NoGrant.code).toBe("42501");
+
+        await db.query(
+          `INSERT INTO public.eve_policy_permission_grants
+             (tenant_id, profile_id, permission, is_active, granted_by_profile_id)
+           VALUES ($1, $2, 'approval.policy.manage', true, $3)`,
+          [A, opA.user, adminA.user],
+        );
+
+        const opDecideWithGrant = await asOperator(
+          opA,
+          "SELECT public.decide_eve_policy_approval_for_session($1::uuid, $2::uuid, true, 'Explicit tenant grant', $3::uuid) AS ok",
+          [A, opApprovalId, randomUUID()],
+          "aal2",
+        );
+        expect(opDecideWithGrant.ok, opDecideWithGrant.message).toBe(true);
       }));
 
     it("preserves auth.users.id namespace for owner_actor_id and audit actor_id when profiles.id <> auth.users.id, and enforces profile resolution precedence", () =>
