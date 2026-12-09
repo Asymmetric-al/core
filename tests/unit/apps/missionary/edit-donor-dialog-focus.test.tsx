@@ -217,3 +217,58 @@ it("offers inputs only for the fields the manifest lets a missionary edit: no ty
     expect(screen.queryByLabelText(label), label).toBeNull();
   }
 });
+
+function StalePartnerPage({ source }: { source: typeof donor }) {
+  const [open, setOpen] = useState(true);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Edit partner
+      </button>
+      <EditDonorDialog donor={source} open={open} onOpenChange={setOpen} />
+    </>
+  );
+}
+
+it("Audit C1 F8.1: before the refresh after a save lands, the dialog compares with the saved values, so setting a field back is sent and Cancel shows the saved value", async () => {
+  boundary.update.mockResolvedValue({ ok: true });
+  const { rerender } = render(
+    <StalePartnerPage
+      source={{ ...donor, phone: "+1-416-555-0100" } as typeof donor}
+    />,
+  );
+  const phone = () =>
+    screen.getByLabelText("Primary phone") as HTMLInputElement;
+  const reopen = async () => {
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Edit partner" }));
+    await screen.findByRole("dialog");
+  };
+
+  fireEvent.change(phone(), { target: { value: "+1-416-555-0199" } });
+  pressSave();
+  await reopen();
+  expect(phone().value).toBe("+1-416-555-0199");
+
+  fireEvent.change(phone(), { target: { value: "+1-416-555-0123" } });
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await reopen();
+  expect(phone().value).toBe("+1-416-555-0199");
+
+  fireEvent.change(phone(), { target: { value: "+1-416-555-0100" } });
+  pressSave();
+  await waitFor(() => expect(boundary.update).toHaveBeenCalledTimes(2));
+  expect(
+    boundary.update.mock.calls.map(
+      ([call]) => (call as { value: Record<string, unknown> }).value,
+    ),
+  ).toEqual([{ phone: "+1-416-555-0199" }, { phone: "+1-416-555-0100" }]);
+
+  rerender(
+    <StalePartnerPage
+      source={{ ...donor, phone: "+1-416-555-0150" } as typeof donor}
+    />,
+  );
+  await reopen();
+  expect(phone().value).toBe("+1-416-555-0150");
+});

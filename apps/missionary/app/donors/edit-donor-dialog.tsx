@@ -68,10 +68,17 @@ export function EditDonorDialog({
     () => createInitialEditDonorFormValues(donor),
     [donor],
   );
+  const [lastSave, setLastSave] = React.useState<{
+    source: EditDonorFormValues;
+    values: EditDonorFormValues;
+  } | null>(null);
+  const savedValues =
+    lastSave?.source === initialValues ? lastSave.values : initialValues;
 
   const form = useEditDonorForm(
     donor,
-    initialValues,
+    savedValues,
+    (values) => setLastSave({ source: initialValues, values }),
     onOpenChange,
     onSuccess,
     onNotSetUp,
@@ -86,9 +93,9 @@ export function EditDonorDialog({
   }, [form, identity, initialValues]);
 
   const handleClose = React.useCallback(() => {
-    form.reset(initialValues);
+    form.reset(savedValues);
     onOpenChange(false);
-  }, [form, initialValues, onOpenChange]);
+  }, [form, savedValues, onOpenChange]);
 
   return (
     <Dialog
@@ -301,13 +308,14 @@ function EditDonorPersonalFields({
 
 function useEditDonorForm(
   donor: EditableDonor | null,
-  initialValues: EditDonorFormValues,
+  savedValues: EditDonorFormValues,
+  onSaved: (values: EditDonorFormValues) => void,
   onOpenChange: EditDonorDialogProps["onOpenChange"],
   onSuccess: EditDonorDialogProps["onSuccess"],
   onNotSetUp: EditDonorDialogProps["onNotSetUp"],
 ) {
   const form = useAsymForm({
-    defaultValues: initialValues,
+    defaultValues: savedValues,
     validators: {
       onChange: editDonorSchema,
     },
@@ -317,7 +325,7 @@ function useEditDonorForm(
         return;
       }
 
-      const patch = buildEditDonorPatch(initialValues, value);
+      const patch = buildEditDonorPatch(savedValues, value);
       if (Object.keys(patch).length === 0) {
         onOpenChange(false);
         return;
@@ -326,6 +334,7 @@ function useEditDonorForm(
       try {
         await updateDonor(donor.id, patch);
         toast.success("Partner updated successfully");
+        onSaved({ ...value });
         formApi.reset(value);
         onOpenChange(false);
         onSuccess?.();
