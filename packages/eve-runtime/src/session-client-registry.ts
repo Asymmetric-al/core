@@ -1,4 +1,8 @@
 import {
+  resolveEveSandboxNetworkDecision,
+  type EveSandboxNetworkDecision,
+} from "@asym/api/eve/sandbox";
+import {
   identityFromEveSessionAuthSnapshot,
   type EveSessionAuthSnapshot,
   type EveSessionIdentity,
@@ -154,11 +158,13 @@ export async function resolveGithubWorkerAdminClient(
   return githubWorkerAdminClientProvider();
 }
 
-export async function resolveSandboxBootstrapWorkerClient(): Promise<AdminSupabaseClient | null> {
-  if (!githubWorkerAdminClientProvider) {
-    return null;
-  }
-  return githubWorkerAdminClientProvider();
+export async function resolveSandboxBootstrapNetworkDecision(): Promise<EveSandboxNetworkDecision> {
+  const client = githubWorkerAdminClientProvider
+    ? await githubWorkerAdminClientProvider()
+    : null;
+  return resolveEveSandboxNetworkDecision(
+    client ? { supabaseAdmin: client, workerMode: true } : undefined,
+  );
 }
 
 export type EveRuntimeDbAccess =

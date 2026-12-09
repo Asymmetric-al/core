@@ -441,6 +441,28 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
       expect(profilesTenantIdReads(String(deriveRunSummaryTenantSrc))).toEqual(
         [],
       );
+      await db.query("SAVEPOINT t26_drop_profiles_tenant_id");
+      try {
+        await db.query(
+          "ALTER TABLE public.profiles DROP COLUMN tenant_id CASCADE",
+        );
+        const probeSummaryId = id();
+        await db.query(
+          `INSERT INTO public.eve_run_summaries
+             (id, action, governance_decision, decision_reason, status, initiated_by_profile_id)
+           VALUES ($1, 't26.no_profiles_tenant_id', 'allowed', 'governance_allowed', 'completed', $2)`,
+          [probeSummaryId, U.staffA],
+        );
+        expect(
+          await one(
+            "SELECT tenant_id FROM public.eve_run_summaries WHERE id = $1",
+            [probeSummaryId],
+          ),
+        ).toBe(A);
+      } finally {
+        await db.query("ROLLBACK TO SAVEPOINT t26_drop_profiles_tenant_id");
+        await db.query("RELEASE SAVEPOINT t26_drop_profiles_tenant_id");
+      }
       const adminDirSrc = await one(
         "SELECT prosrc FROM pg_proc WHERE oid='public.admin_missionary_directory_rows(integer,integer)'::regprocedure",
       );

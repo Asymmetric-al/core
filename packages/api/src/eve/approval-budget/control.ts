@@ -8,10 +8,12 @@ import {
   type EveVerifiedAuditIdentity,
 } from "../audit";
 
-import type {
-  EveBudgetScopeType,
-  EvePolicyActionId,
-  EvePolicyConsultResult,
+import {
+  EVE_RECORDED_TRUST_ZONES,
+  EVE_RECORDED_WRITE_CLASSES,
+  type EveBudgetScopeType,
+  type EvePolicyActionId,
+  type EvePolicyConsultResult,
 } from "./types";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { EveSessionIdentity } from "../session-ownership/types";
@@ -67,6 +69,24 @@ function mapError(error: { message?: string } | null): never {
   throw new Error(message);
 }
 
+const evePolicyConsultResultSchema = z.object({
+  actionId: z.string(),
+  artifactId: z.string().optional(),
+  decision: z.enum(["allow", "deny", "pause"]),
+  reason: z.enum([
+    "approval_required",
+    "budget_exhausted",
+    "budget_not_configured",
+    "governance_blocked",
+    "operational_policy_allowed",
+    "policy_denied",
+    "unknown_action",
+  ]),
+  retryAfterSeconds: z.number().int().positive().optional(),
+  trustZone: z.enum(EVE_RECORDED_TRUST_ZONES),
+  writeClass: z.enum(EVE_RECORDED_WRITE_CLASSES),
+});
+
 export async function executeEveRuntimePolicyConsult(input: {
   actionId: EvePolicyActionId;
   identity: EveSessionIdentity;
@@ -88,7 +108,7 @@ export async function executeEveRuntimePolicyConsult(input: {
       },
     );
     if (error || !data) return mapError(error);
-    return data as unknown as EvePolicyConsultResult;
+    return evePolicyConsultResultSchema.parse(data);
   }
   if (!input.supabaseAdmin) {
     throw new Error("Eve approval budget store client is unavailable.");
@@ -106,7 +126,7 @@ export async function executeEveRuntimePolicyConsult(input: {
     },
   );
   if (error || !data) return mapError(error);
-  return data as unknown as EvePolicyConsultResult;
+  return evePolicyConsultResultSchema.parse(data);
 }
 
 export async function executeEvePolicyTracer(input: {
@@ -130,7 +150,7 @@ export async function executeEvePolicyTracer(input: {
       },
     );
     if (error || !data) return mapError(error);
-    return data as unknown as EvePolicyConsultResult;
+    return evePolicyConsultResultSchema.parse(data);
   }
   if (!input.supabaseAdmin) {
     throw new Error("Eve approval budget store client is unavailable.");
@@ -165,7 +185,7 @@ export async function executeEvePolicyTracerAsIdentity(input: {
     },
   );
   if (error || !data) return mapError(error);
-  return data as unknown as EvePolicyConsultResult;
+  return evePolicyConsultResultSchema.parse(data);
 }
 export async function requestEvePolicyApproval(input: {
   actionId: EvePolicyActionId;

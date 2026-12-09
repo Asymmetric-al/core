@@ -5,7 +5,7 @@ import {
 import { defaultBackend, defineSandbox } from "eve/sandbox";
 
 import {
-  resolveSandboxBootstrapWorkerClient,
+  resolveSandboxBootstrapNetworkDecision,
   resolveSandboxClientContext,
 } from "../src/session-client-registry";
 
@@ -35,12 +35,7 @@ export default defineSandbox({
     // clone below reaches the public internet, so refuse to open the network
     // at all when governance denies it; otherwise a kill switch would still
     // leave provisioning able to egress.
-    const bootstrapWorker = await resolveSandboxBootstrapWorkerClient();
-    const decision = await resolveEveSandboxNetworkDecision(
-      bootstrapWorker
-        ? { supabaseAdmin: bootstrapWorker, workerMode: true }
-        : undefined,
-    );
+    const decision = await resolveSandboxBootstrapNetworkDecision();
     if (!decision.allowed) {
       throw new Error(
         `Sandbox bootstrap is not authorized: ${decision.reason}.`,

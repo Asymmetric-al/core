@@ -7,9 +7,11 @@
 | `private.eve_assert_tenant_admin_under_lock(uuid, uuid, uuid)`                                                                                    | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.eve_operator_active_member_profile(uuid, uuid)`                                                                                          | DEFINER  | `postgres` (owner)                      |
 | `private.eve_governance_snapshot()`                                                                                                               | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.eve_lock_governance_snapshot()`                                                                                                          | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.eve_admin_memory_has_exclusion(text)`                                                                                                    | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.eve_action_policy_entry(text)`                                                                                                           | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.eve_model_policy_catalog(integer)`                                                                                                       | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.eve_model_policy_by_id(uuid)`                                                                                                            | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.eve_approval_policy_catalog()`                                                                                                           | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.eve_retention_categories_catalog()`                                                                                                      | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.eve_model_policy_mutate(text, uuid, uuid, text, jsonb)`                                                                                  | DEFINER  | `postgres` (owner), `tenant_guard`      |
@@ -29,6 +31,7 @@
 | `tenant_guard.read_eve_retention_categories_for_session(uuid)`                                                                                    | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.record_eve_governance_decision_for_session(uuid, jsonb)`                                                                            | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.read_eve_model_policy_catalog(uuid, integer)`                                                                                       | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.read_eve_model_policy_by_id(uuid, uuid)`                                                                                            | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.create_eve_model_policy_draft_for_session(uuid, jsonb, text, uuid)`                                                                 | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.evaluate_eve_model_policy_draft_for_session(uuid, uuid, text, text, jsonb, uuid)`                                                   | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.activate_eve_model_policy_for_session(uuid, uuid, uuid, uuid)`                                                                      | DEFINER  | `tenant_guard` (owner), `authenticated` |
@@ -78,6 +81,7 @@
 | `public.read_eve_retention_categories_for_session(uuid)`                                                                                          | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.record_eve_governance_decision_for_session(uuid, jsonb)`                                                                                  | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.read_eve_model_policy_catalog(uuid, integer)`                                                                                             | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.read_eve_model_policy_by_id(uuid, uuid)`                                                                                                  | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.create_eve_model_policy_draft_for_session(uuid, jsonb, text, uuid)`                                                                       | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.evaluate_eve_model_policy_draft_for_session(uuid, uuid, text, text, jsonb, uuid)`                                                         | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.activate_eve_model_policy_for_session(uuid, uuid, uuid, uuid)`                                                                            | INVOKER  | `postgres` (owner), `authenticated`     |

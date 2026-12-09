@@ -42,7 +42,7 @@ export async function resolveEveSpecialistActivation(input: {
     ...clientArgs,
   });
 
-  const [governance, policies, overrides] =
+  const [governance, activePolicy, overrides] =
     access.kind === "session"
       ? await Promise.all([
           loadEveGovernanceSnapshot({
@@ -52,11 +52,11 @@ export async function resolveEveSpecialistActivation(input: {
           loadEveModelPolicyCatalog({
             sessionClient: access.sessionClient,
             tenantId: access.tenantId,
-            limit: 30,
+            limit: 1,
           }),
         ]).then(
           ([gov, catalog]) =>
-            [gov, catalog.policies, catalog.budgetOverrides] as const,
+            [gov, catalog.activePolicy, catalog.budgetOverrides] as const,
         )
       : await Promise.all([
           loadEveGovernanceSnapshot({
@@ -70,9 +70,15 @@ export async function resolveEveSpecialistActivation(input: {
           loadActiveEveModelBudgetOverrides({
             supabaseAdmin: access.supabaseAdmin,
           }),
-        ]);
+        ]).then(
+          ([gov, policies, budgetOverrides]) =>
+            [
+              gov,
+              policies.find((policy) => policy.status === "active") ?? null,
+              budgetOverrides,
+            ] as const,
+        );
 
-  const activePolicy = policies.find((policy) => policy.status === "active");
   if (!governance || !activePolicy) return null;
   if (
     governance.source !== "persisted" ||

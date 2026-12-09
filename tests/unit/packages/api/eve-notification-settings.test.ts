@@ -38,15 +38,50 @@ vi.mock("@asym/database/supabase/server", () => ({
         }
         return serviceClient.from(table);
       },
-      rpc: async (name: string, args: Record<string, unknown> = {}) => {
+      rpc: (name: string, args: Record<string, unknown> = {}) => {
         state.sessionCalls.push({ name, args });
-        if (name in state.replies) {
-          return state.replies[name];
+        const reply =
+          name in state.replies
+            ? state.replies[name]!
+            : {
+                data: null,
+                error: { message: `unexpected ${name}` },
+              };
+        if (name !== "tenant_member_directory") {
+          return Promise.resolve(reply);
         }
-        return {
-          data: null,
-          error: { message: `unexpected ${name}` },
+        const filters: Array<[string, unknown]> = [];
+        let pageFrom: number | null = null;
+        let pageTo: number | null = null;
+        const execute = async () => {
+          if (reply.error || !Array.isArray(reply.data)) {
+            return reply;
+          }
+          let rows = (reply.data as Array<Record<string, unknown>>).filter(
+            (row) => filters.every(([col, val]) => row[col] === val),
+          );
+          if (pageFrom !== null && pageTo !== null) {
+            rows = rows.slice(pageFrom, pageTo + 1);
+          }
+          return { data: rows, error: null };
         };
+        const builder = {
+          eq: (column: string, value: unknown) => {
+            filters.push([column, value]);
+            return builder;
+          },
+          order: () => builder,
+          range: (from: number, to: number) => {
+            pageFrom = from;
+            pageTo = to;
+            return builder;
+          },
+          then: (
+            onFulfilled?: (value: unknown) => unknown,
+            onRejected?: (reason: unknown) => unknown,
+          ) => execute().then(onFulfilled, onRejected),
+        };
+        return builder;
       },
     };
   },
@@ -464,5 +499,31 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
     );
     expect([401, 403]).toContain(signedOut.status);
     expect(commandCalls()).toEqual([]);
+  });
+
+  it("pages tenant_member_directory past 1,000 rows so no eligible admin recipient is dropped", async () => {
+    const manyAdmins = Array.from({ length: 1_050 }, (_, index) => {
+      const hex = (index + 1).toString(16).padStart(12, "0");
+      return {
+        membership_id: `00000000-0000-4000-8000-${hex}`,
+        profile_id: `10000000-0000-4000-8000-${hex}`,
+        user_id: `20000000-0000-4000-8000-${hex}`,
+        email: `admin-${index + 1}@example.test`,
+        display_name: `Admin ${index + 1}`,
+        role: "staff",
+        staff_role: "finance",
+        is_tenant_admin: true,
+        is_active: true,
+      };
+    });
+    state.replies.tenant_member_directory = { data: manyAdmins, error: null };
+
+    const response = await GET(request("GET"));
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      recipients: Array<{ profileId: string; email: string }>;
+    };
+    expect(body.recipients).toHaveLength(1_050);
+    expect(body.recipients[1_049]?.email).toBe("admin-1050@example.test");
   });
 });

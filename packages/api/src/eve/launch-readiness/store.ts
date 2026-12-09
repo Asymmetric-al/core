@@ -73,18 +73,19 @@ const activeModelPolicyBindingRowSchema = z.object({
 const manifestSelect =
   "id, tenant_id, status, content_hash, document, evaluation, audit_id, created_by_profile_id, created_at";
 
+const platformCatalogPolicyRowSchema = z
+  .object({
+    scope_type: z.string().optional(),
+    status: z.string(),
+    version: z.number().int().positive(),
+    policy_hash: z.string(),
+    eval_status: z.string(),
+  })
+  .passthrough();
+
 const platformCatalogPoliciesSchema = z.object({
-  policies: z.array(
-    z
-      .object({
-        scope_type: z.string().optional(),
-        status: z.string(),
-        version: z.number().int().positive(),
-        policy_hash: z.string(),
-        eval_status: z.string(),
-      })
-      .passthrough(),
-  ),
+  active_policy: platformCatalogPolicyRowSchema.nullable().optional(),
+  policies: z.array(platformCatalogPolicyRowSchema),
 });
 
 export async function loadActiveEveModelPolicyBinding(input: {
@@ -100,14 +101,23 @@ export async function loadActiveEveModelPolicyBinding(input: {
     }
     const { data, error } = await commandClient(input.sessionClient).rpc(
       "read_eve_model_policy_catalog",
-      { p_tenant_id: input.tenantId, p_limit: 30 },
+      { p_tenant_id: input.tenantId, p_limit: 1 },
     );
     if (error) throw new Error(error.message);
     const catalog = platformCatalogPoliciesSchema.safeParse(data);
     if (!catalog.success) return null;
-    const active = catalog.data.policies.find(
-      (row) => row.status === "active" && row.eval_status === "passed",
-    );
+    const candidate =
+      catalog.data.active_policy !== undefined
+        ? catalog.data.active_policy
+        : catalog.data.policies.find(
+            (row) => row.status === "active" && row.eval_status === "passed",
+          );
+    const active =
+      candidate &&
+      candidate.status === "active" &&
+      candidate.eval_status === "passed"
+        ? candidate
+        : null;
     const parsed = activeModelPolicyBindingRowSchema.safeParse(active);
     if (!parsed.success) return null;
     return {

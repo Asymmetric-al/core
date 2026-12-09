@@ -36,7 +36,7 @@ async function loadAdminView(input: {
     canManage,
     policies: catalog.policies,
     budgetOverrides: catalog.budgetOverrides,
-    activePolicy: catalog.policies.find((policy) => policy.status === "active"),
+    activePolicy: catalog.activePolicy ?? undefined,
   };
 }
 

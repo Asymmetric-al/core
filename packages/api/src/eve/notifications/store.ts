@@ -176,16 +176,39 @@ const directoryMemberSchema = z.object({
   is_tenant_admin: z.boolean(),
 });
 
+interface DirectoryPageQuery extends PromiseLike<{
+  data: unknown[] | null;
+  error: { message: string } | null;
+}> {
+  eq(column: string, value: string | boolean): DirectoryPageQuery;
+  order(column: string, options: { ascending: boolean }): DirectoryPageQuery;
+  range(from: number, to: number): DirectoryPageQuery;
+}
+
+interface DirectoryPageClient {
+  rpc(
+    fn: "tenant_member_directory",
+    args: { p_tenant_id: string },
+  ): DirectoryPageQuery;
+}
+
 export async function listEveNotificationRecipients(input: {
   supabaseAdmin?: AdminSupabaseClient;
   sessionClient?: RequestSessionClient;
   tenantId: string;
 }): Promise<EveNotificationRecipient[]> {
   if (input.sessionClient) {
-    const [directoryResult, preferences] = await Promise.all([
-      commandClient(input.sessionClient).rpc("tenant_member_directory", {
-        p_tenant_id: input.tenantId,
-      }),
+    const directoryClient =
+      input.sessionClient as unknown as DirectoryPageClient;
+    const [directoryRows, preferences] = await Promise.all([
+      readAllPages((from, to) =>
+        directoryClient
+          .rpc("tenant_member_directory", { p_tenant_id: input.tenantId })
+          .eq("role", "staff")
+          .eq("is_tenant_admin", true)
+          .order("membership_id", { ascending: true })
+          .range(from, to),
+      ),
       readAllPages((from, to) =>
         input
           .sessionClient!.from("eve_notification_recipient_configs")
@@ -195,7 +218,6 @@ export async function listEveNotificationRecipients(input: {
           .range(from, to),
       ),
     ]);
-    if (directoryResult.error) throw new Error(directoryResult.error.message);
     const preferenceMap = new Map(
       z
         .array(
@@ -211,9 +233,7 @@ export async function listEveNotificationRecipients(input: {
     const emailValidator = z.string().email();
     const seen = new Set<string>();
     const results: EveNotificationRecipient[] = [];
-    for (const member of z
-      .array(directoryMemberSchema)
-      .parse(directoryResult.data ?? [])) {
+    for (const member of z.array(directoryMemberSchema).parse(directoryRows)) {
       if (
         member.role !== "staff" ||
         !member.is_tenant_admin ||

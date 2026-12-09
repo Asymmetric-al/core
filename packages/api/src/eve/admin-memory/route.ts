@@ -15,7 +15,6 @@ import {
   updateEveAdminMemorySchema,
 } from "./schema";
 import { loadEveAdminMemoryAdminView } from "./store";
-import { commandClient } from "../../posts/command-client";
 import { ApiHttpError } from "../../shared/api-http-error";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
@@ -28,6 +27,21 @@ const memberRowSchema = z.object({
   user_id: z.string().min(1),
 });
 
+interface DirectoryLookupQuery extends PromiseLike<{
+  data: unknown;
+  error: { message?: string } | null;
+}> {
+  eq(column: string, value: string): DirectoryLookupQuery;
+  limit(count: number): DirectoryLookupQuery;
+}
+
+interface DirectoryLookupClient {
+  rpc(
+    fn: "tenant_member_directory",
+    args: { p_tenant_id: string },
+  ): DirectoryLookupQuery;
+}
+
 async function requireVerifiedMemoryTenant(input: {
   auth: AuthenticatedContext;
   sessionClient: RequestSessionClient;
@@ -36,10 +50,12 @@ async function requireVerifiedMemoryTenant(input: {
   // live member of the request's tenant; the profile's tenant column is no authority.
   let bound = false;
   try {
-    const { data, error } = await commandClient(input.sessionClient).rpc(
-      "tenant_member_directory",
-      { p_tenant_id: input.auth.tenantId },
-    );
+    const directory = input.sessionClient as unknown as DirectoryLookupClient;
+    const { data, error } = await directory
+      .rpc("tenant_member_directory", { p_tenant_id: input.auth.tenantId })
+      .eq("profile_id", input.auth.profileId)
+      .eq("user_id", input.auth.userId)
+      .limit(1);
     if (!error && Array.isArray(data)) {
       bound = z
         .array(memberRowSchema)

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { ApiHttpError } from "../../../../packages/api/src/shared/api-http-error";
+
 import { eveRetentionIncompleteRunAnswerSchema } from "../../../../packages/api/src/eve/retention/answer";
 import { strictTableClient } from "../../../../packages/api/tests/fixtures/strict-table-client";
 
@@ -271,6 +273,52 @@ describe("Eve retention controls", () => {
     expect(rpc).toHaveBeenNthCalledWith(2, "abandon_eve_replay_artifact", {
       p_artifact_id: ARTIFACT,
     });
+  });
+
+  it("abandons the pending artifact and preserves 503 when the storage adapter throws a pre-upload ApiHttpError", async () => {
+    const rpc = callerRpc(prepared(), abandoned);
+    const upload = vi
+      .fn()
+      .mockRejectedValue(new ApiHttpError(503, "Media storage unavailable"));
+    const remove = vi.fn();
+    const { storeEveReplayArtifact } =
+      await import("../../../../packages/api/src/eve/retention/control");
+
+    await expect(
+      storeEveReplayArtifact({
+        artifactKind: "replay",
+        content: JSON.stringify({ status: "failed" }),
+        redactedSummary: "Replay artifact",
+        sessionClient: { rpc } as never,
+        storage: { upload, remove },
+      }),
+    ).rejects.toMatchObject({
+      status: 503,
+      message: "Media storage unavailable",
+    });
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(rpc).toHaveBeenNthCalledWith(2, "abandon_eve_replay_artifact", {
+      p_artifact_id: ARTIFACT,
+    });
+  });
+
+  it("does not abandon the pending artifact on an uncertain transport error during storage upload", async () => {
+    const rpc = callerRpc(prepared());
+    const upload = vi.fn().mockRejectedValue(new Error("socket hang up"));
+    const remove = vi.fn();
+    const { storeEveReplayArtifact } =
+      await import("../../../../packages/api/src/eve/retention/control");
+
+    await expect(
+      storeEveReplayArtifact({
+        artifactKind: "replay",
+        content: JSON.stringify({ status: "failed" }),
+        redactedSummary: "Replay artifact",
+        sessionClient: { rpc } as never,
+        storage: { upload, remove },
+      }),
+    ).rejects.toThrow("socket hang up");
+    expect(rpc).toHaveBeenCalledTimes(1);
   });
 
   it("keeps pending metadata when completion and Storage cleanup both fail", async () => {

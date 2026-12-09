@@ -22,6 +22,7 @@
 --   DROP FUNCTION IF EXISTS public.read_eve_retention_categories_for_session(uuid);
 --   DROP FUNCTION IF EXISTS public.record_eve_governance_decision_for_session(uuid, jsonb);
 --   DROP FUNCTION IF EXISTS public.read_eve_model_policy_catalog(uuid, integer);
+--   DROP FUNCTION IF EXISTS public.read_eve_model_policy_by_id(uuid, uuid);
 --   DROP FUNCTION IF EXISTS public.create_eve_model_policy_draft_for_session(uuid, jsonb, text, uuid);
 --   DROP FUNCTION IF EXISTS public.evaluate_eve_model_policy_draft_for_session(uuid, uuid, text, text, jsonb, uuid);
 --   DROP FUNCTION IF EXISTS public.activate_eve_model_policy_for_session(uuid, uuid, uuid, uuid);
@@ -95,6 +96,7 @@
 --   DROP FUNCTION IF EXISTS tenant_guard.read_eve_retention_categories_for_session(uuid);
 --   DROP FUNCTION IF EXISTS tenant_guard.record_eve_governance_decision_for_session(uuid, jsonb);
 --   DROP FUNCTION IF EXISTS tenant_guard.read_eve_model_policy_catalog(uuid, integer);
+--   DROP FUNCTION IF EXISTS tenant_guard.read_eve_model_policy_by_id(uuid, uuid);
 --   DROP FUNCTION IF EXISTS tenant_guard.create_eve_model_policy_draft_for_session(uuid, jsonb, text, uuid);
 --   DROP FUNCTION IF EXISTS tenant_guard.evaluate_eve_model_policy_draft_for_session(uuid, uuid, text, text, jsonb, uuid);
 --   DROP FUNCTION IF EXISTS tenant_guard.activate_eve_model_policy_for_session(uuid, uuid, uuid, uuid);
@@ -117,10 +119,12 @@
 --   DROP FUNCTION IF EXISTS private.eve_consult_approval_budget_for_guard(uuid, uuid, text, text, text, uuid, uuid, uuid);
 --   DROP FUNCTION IF EXISTS private.eve_model_policy_mutate(text, uuid, uuid, text, jsonb);
 --   DROP FUNCTION IF EXISTS private.eve_model_policy_catalog(integer);
+--   DROP FUNCTION IF EXISTS private.eve_model_policy_by_id(uuid);
 --   DROP FUNCTION IF EXISTS private.eve_approval_policy_catalog();
 --   DROP FUNCTION IF EXISTS private.eve_retention_categories_catalog();
 --   DROP FUNCTION IF EXISTS private.eve_action_policy_entry(text);
 --   DROP FUNCTION IF EXISTS private.eve_admin_memory_has_exclusion(text);
+--   DROP FUNCTION IF EXISTS private.eve_lock_governance_snapshot();
 --   DROP FUNCTION IF EXISTS private.eve_governance_snapshot();
 --   DROP FUNCTION IF EXISTS private.eve_actor_profile_id(uuid);
 --   REVOKE SELECT, INSERT, UPDATE ON TABLE public.eve_admin_memory_entries FROM tenant_guard;
@@ -129,18 +133,17 @@
 --   REVOKE SELECT, INSERT, UPDATE ON TABLE public.eve_action_approvals FROM tenant_guard;
 --   REVOKE SELECT, INSERT, UPDATE ON TABLE public.eve_budget_usage_windows FROM tenant_guard;
 --   REVOKE SELECT ON TABLE public.eve_ai_settings_grants FROM tenant_guard;
---   REVOKE SELECT, INSERT ON TABLE public.eve_session_ownership FROM tenant_guard;
+--   REVOKE SELECT, INSERT, UPDATE (session_id) ON TABLE public.eve_session_ownership FROM tenant_guard;
 --   REVOKE SELECT, INSERT ON TABLE public.eve_shared_context_claims FROM tenant_guard;
---   REVOKE SELECT, INSERT ON TABLE public.eve_shared_context_conflicts FROM tenant_guard;
+--   REVOKE SELECT, INSERT, UPDATE (id) ON TABLE public.eve_shared_context_conflicts FROM tenant_guard;
 --   REVOKE INSERT ON TABLE public.eve_shared_context_resolutions FROM tenant_guard;
 --   REVOKE SELECT, UPDATE ON TABLE public.eve_engineering_monitor_configs FROM tenant_guard;
 --   REVOKE SELECT, INSERT, UPDATE ON TABLE public.eve_engineering_monitor_runs FROM tenant_guard;
---   REVOKE SELECT, UPDATE ON TABLE public.eve_engineering_findings FROM tenant_guard;
---   REVOKE SELECT ON TABLE public.eve_notification_channel_configs FROM tenant_guard;
---   REVOKE SELECT ON TABLE public.eve_notification_records FROM tenant_guard;
---   REVOKE SELECT, INSERT ON TABLE public.eve_audit_events FROM tenant_guard;
---   REVOKE INSERT, UPDATE ON TABLE public.eve_run_summaries FROM tenant_guard;
---   REVOKE INSERT ON TABLE public.eve_policy_decisions FROM tenant_guard;
+--   REVOKE UPDATE (downstream_outcome) ON TABLE public.eve_engineering_findings FROM tenant_guard;
+--   REVOKE SELECT (destination_key, dedupe_window_seconds, max_attempts, retry_base_seconds, policy_version, created_at, updated_at) ON TABLE public.eve_notification_channel_configs FROM tenant_guard;
+--   REVOKE SELECT (run_id, actor_id, actor_profile_id, actor_role, identity_mode, initiator_type, initiator_id, policy_id, policy_status, governance_state_version, action, target, result, tool_name, subagent_name, model_role, evidence_summary, change_summary, decision_summary, debug_metadata, redaction_version), INSERT (id, run_id, subagent_name) ON TABLE public.eve_audit_events FROM tenant_guard;
+--   REVOKE SELECT (action, target, governance_decision, decision_reason, status, state_version, accountable_trigger, summary, updated_at), INSERT (id, action, target, governance_decision, decision_reason, status, state_version, initiated_by_profile_id, accountable_trigger, summary, updated_at, tenant_id), UPDATE (action, target, governance_decision, decision_reason, status, state_version, accountable_trigger, summary, updated_at) ON TABLE public.eve_run_summaries FROM tenant_guard;
+--   REVOKE INSERT (id, actor_id, identity_mode, session_id) ON TABLE public.eve_policy_decisions FROM tenant_guard;
 --   REVOKE SELECT ON TABLE
 --     public.eve_action_approvals,
 --     public.eve_admin_memory_entries, public.eve_admin_memory_history,
@@ -205,7 +208,53 @@
 --   DROP POLICY IF EXISTS tenant_guard_isolation ON public.eve_shared_context_claims;
 --   DROP POLICY IF EXISTS tenant_guard_isolation ON public.eve_shared_context_conflicts;
 --   DROP POLICY IF EXISTS tenant_guard_isolation ON public.eve_shared_context_resolutions;
---   -- Restore private.derive_eve_run_summary_tenant() from 20261225015000_eve_retention_late_findings.sql lines 162-211.
+--   CREATE OR REPLACE FUNCTION private.derive_eve_run_summary_tenant()
+--   RETURNS TRIGGER
+--   LANGUAGE plpgsql
+--   VOLATILE
+--   PARALLEL UNSAFE
+--   SECURITY DEFINER
+--   SET search_path = ''
+--   AS $down_fn$
+--   DECLARE
+--     v_tenant UUID;
+--   BEGIN
+--     IF TG_OP = 'UPDATE'
+--        AND OLD.tenant_id IS NOT NULL
+--        AND NOT (NEW.initiated_by_profile_id IS NOT NULL
+--                 AND NEW.initiated_by_profile_id IS DISTINCT FROM OLD.initiated_by_profile_id) THEN
+--       NEW.tenant_id := OLD.tenant_id;
+--       RETURN NEW;
+--     END IF;
+--     IF NEW.initiated_by_profile_id IS NOT NULL THEN
+--       SELECT p.tenant_id INTO v_tenant
+--         FROM public.profiles AS p
+--        WHERE p.id = NEW.initiated_by_profile_id;
+--     ELSE
+--       SELECT r.tenant_id INTO v_tenant
+--         FROM public.eve_engineering_monitor_runs AS r
+--        WHERE r.id = NEW.id;
+--     END IF;
+--     IF TG_OP = 'UPDATE'
+--        AND OLD.tenant_id IS NOT NULL
+--        AND (v_tenant IS NULL
+--             OR (v_tenant <> OLD.tenant_id
+--                 AND EXISTS (
+--                   SELECT 1
+--                     FROM public.eve_retention_holds AS h
+--                    WHERE h.tenant_id = OLD.tenant_id
+--                      AND h.status = 'active'
+--                      AND ((h.scope_type = 'run_summary'
+--                            AND h.target_id IN (OLD.id::TEXT, NEW.id::TEXT))
+--                        OR (h.scope_type = 'category'
+--                            AND h.target_id IN (OLD.retention_category, NEW.retention_category)))
+--                 ))) THEN
+--       v_tenant := OLD.tenant_id;
+--     END IF;
+--     NEW.tenant_id := v_tenant;
+--     RETURN NEW;
+--   END;
+--   $down_fn$;
 --   COMMIT;
 --   SELECT pg_notify('pgrst', 'reload schema');
 
@@ -374,19 +423,43 @@ GRANT INSERT ON TABLE public.eve_admin_memory_history TO tenant_guard;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.eve_admin_memory_settings TO tenant_guard;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.eve_action_approvals TO tenant_guard;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.eve_budget_usage_windows TO tenant_guard;
-GRANT INSERT ON TABLE public.eve_policy_decisions TO tenant_guard;
-GRANT SELECT, INSERT ON TABLE public.eve_audit_events TO tenant_guard;
-GRANT INSERT, UPDATE ON TABLE public.eve_run_summaries TO tenant_guard;
+GRANT INSERT (id, actor_id, identity_mode, session_id)
+  ON TABLE public.eve_policy_decisions TO tenant_guard;
+GRANT SELECT (
+  run_id, actor_id, actor_profile_id, actor_role, identity_mode,
+  initiator_type, initiator_id, policy_id, policy_status,
+  governance_state_version, action, target, result, tool_name,
+  subagent_name, model_role, evidence_summary, change_summary,
+  decision_summary, debug_metadata, redaction_version
+),
+  INSERT (id, run_id, subagent_name)
+  ON TABLE public.eve_audit_events TO tenant_guard;
+GRANT SELECT (
+  action, target, governance_decision, decision_reason, status,
+  state_version, accountable_trigger, summary, updated_at
+),
+  INSERT (
+    id, action, target, governance_decision, decision_reason, status,
+    state_version, initiated_by_profile_id, accountable_trigger, summary,
+    updated_at, tenant_id
+  ),
+  UPDATE (
+    action, target, governance_decision, decision_reason, status,
+    state_version, accountable_trigger, summary, updated_at
+  )
+  ON TABLE public.eve_run_summaries TO tenant_guard;
 GRANT SELECT ON TABLE public.eve_ai_settings_grants TO tenant_guard;
-GRANT SELECT, INSERT ON TABLE public.eve_session_ownership TO tenant_guard;
+GRANT SELECT, INSERT, UPDATE (session_id) ON TABLE public.eve_session_ownership TO tenant_guard;
 GRANT SELECT, INSERT ON TABLE public.eve_shared_context_claims TO tenant_guard;
-GRANT SELECT, INSERT ON TABLE public.eve_shared_context_conflicts TO tenant_guard;
+GRANT SELECT, INSERT, UPDATE (id) ON TABLE public.eve_shared_context_conflicts TO tenant_guard;
 GRANT INSERT ON TABLE public.eve_shared_context_resolutions TO tenant_guard;
-GRANT SELECT ON TABLE public.eve_notification_records TO tenant_guard;
-GRANT SELECT ON TABLE public.eve_notification_channel_configs TO tenant_guard;
+GRANT SELECT (
+  destination_key, dedupe_window_seconds, max_attempts, retry_base_seconds,
+  policy_version, created_at, updated_at
+) ON TABLE public.eve_notification_channel_configs TO tenant_guard;
 GRANT SELECT, UPDATE ON TABLE public.eve_engineering_monitor_configs TO tenant_guard;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.eve_engineering_monitor_runs TO tenant_guard;
-GRANT SELECT, UPDATE ON TABLE public.eve_engineering_findings TO tenant_guard;
+GRANT UPDATE (downstream_outcome) ON TABLE public.eve_engineering_findings TO tenant_guard;
 
 -- ============================================================================
 -- 4. Private postgres-owned helpers (no profiles.tenant_id reads).
@@ -400,8 +473,8 @@ SET search_path = ''
 AS $$
   SELECT p.id
     FROM public.profiles AS p
-   WHERE p.user_id = p_user_id OR p.id = p_user_id
-   ORDER BY (p.id = p_user_id) DESC, p.id ASC
+   WHERE p.user_id = p_user_id OR (p.user_id IS NULL AND p.id = p_user_id)
+   ORDER BY (p.user_id IS NOT DISTINCT FROM p_user_id) DESC, p.id ASC
    LIMIT 1;
 $$;
 
@@ -523,6 +596,23 @@ ALTER FUNCTION private.eve_governance_snapshot() OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.eve_governance_snapshot() FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.eve_governance_snapshot() TO tenant_guard;
 
+CREATE FUNCTION private.eve_lock_governance_snapshot()
+RETURNS JSONB
+LANGUAGE sql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT pg_catalog.to_jsonb(g)
+    FROM public.eve_governance_state AS g
+   WHERE g.id = 'global'
+   FOR SHARE;
+$$;
+
+ALTER FUNCTION private.eve_lock_governance_snapshot() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.eve_lock_governance_snapshot() FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.eve_lock_governance_snapshot() TO tenant_guard;
+
 CREATE FUNCTION private.eve_admin_memory_has_exclusion(p_value TEXT)
 RETURNS BOOLEAN
 LANGUAGE sql
@@ -571,6 +661,20 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
   SELECT pg_catalog.jsonb_build_object(
+    'active_policy', (
+      SELECT pg_catalog.to_jsonb(a)
+        FROM (
+          SELECT id, scope_type, tenant_id, version, status, previous_policy_id,
+                 policy, policy_hash, eval_status, eval_summary, evaluated_at,
+                 activated_at, created_by_profile_id, created_at, updated_at
+            FROM public.eve_model_policies
+           WHERE scope_type = 'platform'
+             AND tenant_id IS NULL
+             AND status = 'active'
+           ORDER BY version DESC
+           LIMIT 1
+        ) AS a
+    ),
     'policies', COALESCE((
       SELECT pg_catalog.jsonb_agg(pg_catalog.to_jsonb(p) ORDER BY p.version DESC)
         FROM (
@@ -602,6 +706,30 @@ $$;
 ALTER FUNCTION private.eve_model_policy_catalog(INTEGER) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.eve_model_policy_catalog(INTEGER) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.eve_model_policy_catalog(INTEGER) TO tenant_guard;
+
+CREATE FUNCTION private.eve_model_policy_by_id(p_policy_id UUID)
+RETURNS JSONB
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT pg_catalog.to_jsonb(p)
+    FROM (
+      SELECT id, scope_type, tenant_id, version, status, previous_policy_id,
+             policy, policy_hash, eval_status, eval_summary, evaluated_at,
+             activated_at, created_by_profile_id, created_at, updated_at
+        FROM public.eve_model_policies
+       WHERE id = p_policy_id
+         AND scope_type = 'platform'
+         AND tenant_id IS NULL
+       LIMIT 1
+    ) AS p;
+$$;
+
+ALTER FUNCTION private.eve_model_policy_by_id(UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.eve_model_policy_by_id(UUID) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.eve_model_policy_by_id(UUID) TO tenant_guard;
 
 CREATE FUNCTION private.eve_approval_policy_catalog()
 RETURNS JSONB
@@ -889,8 +1017,8 @@ BEGIN
       evidence_summary, change_summary, decision_summary, debug_metadata,
       redaction_version
     ) VALUES (
-      v_audit_id, p_tenant_id, v_profile::TEXT, v_profile, 'admin', 'admin',
-      'authenticated_admin', v_profile::TEXT, 'eve-admin-memory', 'advisory_only',
+      v_audit_id, p_tenant_id, v_ctx.actor_id::TEXT, v_profile, 'admin', 'admin',
+      'authenticated_admin', v_ctx.actor_id::TEXT, 'eve-admin-memory', 'advisory_only',
       NULLIF(v_governance ->> 'state_version', '')::BIGINT, 'memory.excluded',
       'admin_memory:blocked', 'blocked', 'eve_admin_memory', 'not_used',
       pg_catalog.jsonb_build_object('candidateIncluded', FALSE, 'exclusionSource', 'database_guard')::TEXT,
@@ -903,6 +1031,7 @@ BEGIN
   END IF;
 
   IF p_source = 'auto_save' THEN
+    v_governance := private.eve_lock_governance_snapshot();
     IF v_governance IS NULL
        OR NOT COALESCE((v_governance ->> 'release_enabled')::BOOLEAN, FALSE)
        OR COALESCE((v_governance ->> 'emergency_off')::BOOLEAN, TRUE)
@@ -949,8 +1078,8 @@ BEGIN
     evidence_summary, change_summary, decision_summary, debug_metadata,
     redaction_version
   ) VALUES (
-    v_audit_id, p_tenant_id, v_profile::TEXT, v_profile, 'admin', 'admin',
-    'authenticated_admin', v_profile::TEXT, 'eve-admin-memory', 'advisory_only',
+    v_audit_id, p_tenant_id, v_ctx.actor_id::TEXT, v_profile, 'admin', 'admin',
+    'authenticated_admin', v_ctx.actor_id::TEXT, 'eve-admin-memory', 'advisory_only',
     NULLIF(v_governance ->> 'state_version', '')::BIGINT, 'memory.create',
     'admin_memory:' || v_new_id::TEXT, 'succeeded', 'eve_admin_memory', 'not_used',
     pg_catalog.jsonb_build_object('category', p_category, 'source', p_source, 'scope', 'admin_private')::TEXT,
@@ -1006,7 +1135,7 @@ BEGIN
   IF v_entry.is_deleted THEN
     RAISE EXCEPTION 'deleted_eve_admin_memory' USING ERRCODE = 'P0001';
   END IF;
-  IF v_entry.version <> p_expected_version THEN
+  IF p_expected_version IS NULL OR v_entry.version IS DISTINCT FROM p_expected_version THEN
     RAISE EXCEPTION 'stale_eve_admin_memory' USING ERRCODE = '40001';
   END IF;
   IF p_category IS NULL OR p_category NOT IN ('preference', 'project_context', 'decision')
@@ -1028,8 +1157,8 @@ BEGIN
       evidence_summary, change_summary, decision_summary, debug_metadata,
       redaction_version
     ) VALUES (
-      v_audit_id, p_tenant_id, v_profile::TEXT, v_profile, 'admin', 'admin',
-      'authenticated_admin', v_profile::TEXT, 'eve-admin-memory', 'advisory_only',
+      v_audit_id, p_tenant_id, v_ctx.actor_id::TEXT, v_profile, 'admin', 'admin',
+      'authenticated_admin', v_ctx.actor_id::TEXT, 'eve-admin-memory', 'advisory_only',
       NULLIF(v_governance ->> 'state_version', '')::BIGINT, 'memory.excluded',
       'admin_memory:blocked', 'blocked', 'eve_admin_memory', 'not_used',
       pg_catalog.jsonb_build_object('candidateIncluded', FALSE, 'exclusionSource', 'database_guard')::TEXT,
@@ -1067,8 +1196,8 @@ BEGIN
     evidence_summary, change_summary, decision_summary, debug_metadata,
     redaction_version
   ) VALUES (
-    v_audit_id, p_tenant_id, v_profile::TEXT, v_profile, 'admin', 'admin',
-    'authenticated_admin', v_profile::TEXT, 'eve-admin-memory', 'advisory_only',
+    v_audit_id, p_tenant_id, v_ctx.actor_id::TEXT, v_profile, 'admin', 'admin',
+    'authenticated_admin', v_ctx.actor_id::TEXT, 'eve-admin-memory', 'advisory_only',
     NULLIF(v_governance ->> 'state_version', '')::BIGINT, 'memory.update',
     'admin_memory:' || p_entry_id::TEXT, 'succeeded', 'eve_admin_memory', 'not_used',
     pg_catalog.jsonb_build_object('category', p_category, 'scope', 'admin_private')::TEXT,
@@ -1119,7 +1248,7 @@ BEGIN
   IF v_entry.is_deleted THEN
     RAISE EXCEPTION 'deleted_eve_admin_memory' USING ERRCODE = 'P0001';
   END IF;
-  IF v_entry.version <> p_expected_version THEN
+  IF p_expected_version IS NULL OR v_entry.version IS DISTINCT FROM p_expected_version THEN
     RAISE EXCEPTION 'stale_eve_admin_memory' USING ERRCODE = '40001';
   END IF;
 
@@ -1149,8 +1278,8 @@ BEGIN
     evidence_summary, change_summary, decision_summary, debug_metadata,
     redaction_version
   ) VALUES (
-    v_audit_id, p_tenant_id, v_profile::TEXT, v_profile, 'admin', 'admin',
-    'authenticated_admin', v_profile::TEXT, 'eve-admin-memory', 'advisory_only',
+    v_audit_id, p_tenant_id, v_ctx.actor_id::TEXT, v_profile, 'admin', 'admin',
+    'authenticated_admin', v_ctx.actor_id::TEXT, 'eve-admin-memory', 'advisory_only',
     NULLIF(v_governance ->> 'state_version', '')::BIGINT, 'memory.delete',
     'admin_memory:' || p_entry_id::TEXT, 'succeeded', 'eve_admin_memory', 'not_used',
     pg_catalog.jsonb_build_object('category', v_entry.category, 'scope', 'admin_private')::TEXT,
@@ -1209,8 +1338,8 @@ BEGIN
     evidence_summary, change_summary, decision_summary, debug_metadata,
     redaction_version
   ) VALUES (
-    v_audit_id, p_tenant_id, v_profile::TEXT, v_profile, 'admin', 'admin',
-    'authenticated_admin', v_profile::TEXT, 'eve-admin-memory', 'advisory_only',
+    v_audit_id, p_tenant_id, v_ctx.actor_id::TEXT, v_profile, 'admin', 'admin',
+    'authenticated_admin', v_ctx.actor_id::TEXT, 'eve-admin-memory', 'advisory_only',
     NULLIF(v_governance ->> 'state_version', '')::BIGINT, 'memory.auto_save_setting',
     'admin_memory_category:' || p_category, 'succeeded', 'eve_admin_memory', 'not_used',
     pg_catalog.jsonb_build_object('category', p_category, 'scope', 'admin_private')::TEXT,
@@ -1247,7 +1376,8 @@ BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'eve.manage');
   v_profile := private.eve_assert_tenant_admin_under_lock(p_tenant_id, v_ctx.assignment_id, v_ctx.actor_id);
 
-  IF private.is_platform_operator(v_ctx.actor_id) THEN
+  IF private.is_platform_operator(v_ctx.actor_id)
+     AND COALESCE(tenant_guard.request_claims() ->> 'aal', '') = 'aal2' THEN
     v_role := 'super_admin';
   ELSE
     v_role := 'admin';
@@ -1353,6 +1483,8 @@ BEGIN
 
   IF v_decision IS NULL AND (
     v_policy IS NULL
+    OR v_policy = 'null'::JSONB
+    OR pg_catalog.jsonb_typeof(v_policy) <> 'object'
     OR v_write_class <> 'operational'
     OR COALESCE(v_policy ->> 'operational_mode', 'deny') = 'deny'
   ) THEN
@@ -1369,7 +1501,10 @@ BEGIN
   END IF;
 
   IF v_decision IS NULL THEN
-    IF v_budget IS NULL THEN
+    IF v_budget IS NULL
+       OR v_budget = 'null'::JSONB
+       OR pg_catalog.jsonb_typeof(v_budget) <> 'object'
+       OR NULLIF(v_budget ->> 'id', '') IS NULL THEN
       v_decision := 'pause';
       v_reason := 'budget_not_configured';
     ELSE
@@ -1535,8 +1670,8 @@ BEGIN
     evidence_summary, change_summary, decision_summary, debug_metadata,
     redaction_version
   ) VALUES (
-    v_audit_id, p_tenant_id, v_profile::TEXT, v_profile, 'admin', 'admin',
-    'authenticated_admin', v_profile::TEXT, 'eve-approval-budget-policy', 'started',
+    v_audit_id, p_tenant_id, v_ctx.actor_id::TEXT, v_profile, 'admin', 'admin',
+    'authenticated_admin', v_ctx.actor_id::TEXT, 'eve-approval-budget-policy', 'started',
     NULLIF(v_governance ->> 'state_version', '')::BIGINT, 'approval.request',
     'policy_action:' || p_action_id, 'started', 'eve_approval_budget', 'not_used',
     pg_catalog.jsonb_build_object(
@@ -1581,7 +1716,10 @@ BEGIN
 
   IF NOT (
     private.eve_policy_permission_held(p_tenant_id, v_profile, 'approval.policy.manage')
-    OR private.is_platform_operator(v_ctx.actor_id)
+    OR (
+      private.is_platform_operator(v_ctx.actor_id)
+      AND COALESCE(tenant_guard.request_claims() ->> 'aal', '') = 'aal2'
+    )
   ) THEN
     RAISE EXCEPTION 'eve_approval_manage_permission_required' USING ERRCODE = '42501';
   END IF;
@@ -1623,8 +1761,8 @@ BEGIN
     evidence_summary, change_summary, decision_summary, debug_metadata,
     redaction_version
   ) VALUES (
-    v_audit_id, p_tenant_id, v_profile::TEXT, v_profile, 'admin', 'admin',
-    'authenticated_admin', v_profile::TEXT, 'eve-approval-budget-policy',
+    v_audit_id, p_tenant_id, v_ctx.actor_id::TEXT, v_profile, 'admin', 'admin',
+    'authenticated_admin', v_ctx.actor_id::TEXT, 'eve-approval-budget-policy',
     CASE WHEN p_approved THEN 'approved' ELSE 'denied' END,
     NULLIF(v_governance ->> 'state_version', '')::BIGINT, 'approval.decision',
     'policy_action:' || v_approval.action_id,
@@ -1688,12 +1826,12 @@ BEGIN
     v_id,
     NULLIF(p_event ->> 'runId', '')::UUID,
     p_tenant_id,
-    v_profile::TEXT,
+    v_ctx.actor_id::TEXT,
     v_profile,
     'admin',
     'admin',
     'authenticated_admin',
-    v_profile::TEXT,
+    v_ctx.actor_id::TEXT,
     p_event ->> 'policyId',
     p_event ->> 'policyStatus',
     COALESCE(
@@ -1836,6 +1974,24 @@ DECLARE
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'eve.manage');
   RETURN private.eve_model_policy_catalog(p_limit);
+END;
+$$;
+
+CREATE FUNCTION tenant_guard.read_eve_model_policy_by_id(
+  p_tenant_id UUID,
+  p_policy_id UUID
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'eve.manage');
+  RETURN private.eve_model_policy_by_id(p_policy_id);
 END;
 $$;
 
@@ -2139,8 +2295,8 @@ BEGIN
     session_id, tenant_id, owner_actor_id, owner_profile_id,
     identity_mode, actor_role, initiator_type, initiator_id
   ) VALUES (
-    v_session_id, p_tenant_id, v_profile::TEXT, v_profile,
-    'admin', 'admin', v_initiator_type, v_profile::TEXT
+    v_session_id, p_tenant_id, v_ctx.actor_id::TEXT, v_profile,
+    'admin', 'admin', v_initiator_type, v_ctx.actor_id::TEXT
   )
   ON CONFLICT (session_id) DO NOTHING;
 
@@ -2152,7 +2308,7 @@ BEGIN
   IF NOT FOUND
      OR v_existing.owner_profile_id IS DISTINCT FROM v_profile
      OR v_existing.identity_mode <> 'admin'
-     OR v_existing.owner_actor_id <> v_profile::TEXT THEN
+     OR v_existing.owner_actor_id <> v_ctx.actor_id::TEXT THEN
     RAISE EXCEPTION 'eve_session_ownership_denied' USING ERRCODE = '42501';
   END IF;
 
@@ -2190,7 +2346,7 @@ BEGIN
      AND o.tenant_id = p_tenant_id
      AND o.owner_profile_id = v_profile
      AND o.identity_mode = 'admin'
-     AND o.owner_actor_id = v_profile::TEXT;
+     AND o.owner_actor_id = v_ctx.actor_id::TEXT;
 
   IF NOT FOUND THEN
     RAISE EXCEPTION 'eve_session_ownership_denied' USING ERRCODE = '42501';
@@ -2415,7 +2571,8 @@ BEGIN
     'tenant_id', tenant_guard.current_tenant_id(),
     'notification_id', p_notification_id,
     'governance', private.eve_governance_snapshot(),
-    'channel', v_config
+    'channel', v_channel,
+    'channel_config', v_config
   );
 END;
 $$;
@@ -2608,6 +2765,7 @@ REVOKE ALL ON FUNCTION
   tenant_guard.read_eve_retention_categories_for_session(UUID),
   tenant_guard.record_eve_governance_decision_for_session(UUID, JSONB),
   tenant_guard.read_eve_model_policy_catalog(UUID, INTEGER),
+  tenant_guard.read_eve_model_policy_by_id(UUID, UUID),
   tenant_guard.create_eve_model_policy_draft_for_session(UUID, JSONB, TEXT, UUID),
   tenant_guard.evaluate_eve_model_policy_draft_for_session(UUID, UUID, TEXT, TEXT, JSONB, UUID),
   tenant_guard.activate_eve_model_policy_for_session(UUID, UUID, UUID, UUID),
@@ -2640,6 +2798,7 @@ GRANT EXECUTE ON FUNCTION
   tenant_guard.read_eve_retention_categories_for_session(UUID),
   tenant_guard.record_eve_governance_decision_for_session(UUID, JSONB),
   tenant_guard.read_eve_model_policy_catalog(UUID, INTEGER),
+  tenant_guard.read_eve_model_policy_by_id(UUID, UUID),
   tenant_guard.create_eve_model_policy_draft_for_session(UUID, JSONB, TEXT, UUID),
   tenant_guard.evaluate_eve_model_policy_draft_for_session(UUID, UUID, TEXT, TEXT, JSONB, UUID),
   tenant_guard.activate_eve_model_policy_for_session(UUID, UUID, UUID, UUID),
@@ -3452,7 +3611,13 @@ AS $$
 DECLARE
   v_operator UUID := platform.require_operator();
 BEGIN
-  RETURN public.expired_eve_launch_manifests(p_limit);
+  RETURN COALESCE(
+    (
+      SELECT pg_catalog.jsonb_agg(pg_catalog.to_jsonb(r))
+        FROM public.expired_eve_launch_manifests(p_limit) AS r
+    ),
+    '[]'::JSONB
+  );
 END;
 $$;
 
@@ -3660,6 +3825,12 @@ CREATE FUNCTION public.read_eve_model_policy_catalog(
   p_tenant_id UUID, p_limit INTEGER
 ) RETURNS JSONB LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path = '' AS $$
   SELECT tenant_guard.read_eve_model_policy_catalog(p_tenant_id, p_limit);
+$$;
+
+CREATE FUNCTION public.read_eve_model_policy_by_id(
+  p_tenant_id UUID, p_policy_id UUID
+) RETURNS JSONB LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path = '' AS $$
+  SELECT tenant_guard.read_eve_model_policy_by_id(p_tenant_id, p_policy_id);
 $$;
 
 CREATE FUNCTION public.create_eve_model_policy_draft_for_session(
@@ -4116,6 +4287,7 @@ REVOKE ALL ON FUNCTION
   public.read_eve_retention_categories_for_session(UUID),
   public.record_eve_governance_decision_for_session(UUID, JSONB),
   public.read_eve_model_policy_catalog(UUID, INTEGER),
+  public.read_eve_model_policy_by_id(UUID, UUID),
   public.create_eve_model_policy_draft_for_session(UUID, JSONB, TEXT, UUID),
   public.evaluate_eve_model_policy_draft_for_session(UUID, UUID, TEXT, TEXT, JSONB, UUID),
   public.activate_eve_model_policy_for_session(UUID, UUID, UUID, UUID),
@@ -4171,6 +4343,7 @@ GRANT EXECUTE ON FUNCTION
   public.read_eve_retention_categories_for_session(UUID),
   public.record_eve_governance_decision_for_session(UUID, JSONB),
   public.read_eve_model_policy_catalog(UUID, INTEGER),
+  public.read_eve_model_policy_by_id(UUID, UUID),
   public.create_eve_model_policy_draft_for_session(UUID, JSONB, TEXT, UUID),
   public.evaluate_eve_model_policy_draft_for_session(UUID, UUID, TEXT, TEXT, JSONB, UUID),
   public.activate_eve_model_policy_for_session(UUID, UUID, UUID, UUID),

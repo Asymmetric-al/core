@@ -96,6 +96,7 @@ const policySelect =
   "id, version, status, previous_policy_id, policy, policy_hash, eval_status, eval_summary, evaluated_at, activated_at, created_by_profile_id, created_at";
 
 const modelPolicyCatalogSchema = z.object({
+  active_policy: z.unknown().nullable().optional(),
   policies: z.array(z.unknown()),
   budget_overrides: z.array(z.unknown()),
 });
@@ -105,6 +106,7 @@ export async function loadEveModelPolicyCatalog(input: {
   tenantId: string;
   limit?: number;
 }): Promise<{
+  activePolicy: EveModelPolicyRecord | null;
   policies: EveModelPolicyRecord[];
   budgetOverrides: EveModelBudgetOverride[];
 }> {
@@ -114,8 +116,16 @@ export async function loadEveModelPolicyCatalog(input: {
   );
   if (error) throw new Error(error.message);
   const parsed = modelPolicyCatalogSchema.parse(data);
+  const policies = parsed.policies.map(toPolicyRecord);
+  const activePolicy =
+    parsed.active_policy === undefined
+      ? (policies.find((policy) => policy.status === "active") ?? null)
+      : parsed.active_policy
+        ? toPolicyRecord(parsed.active_policy)
+        : null;
   return {
-    policies: parsed.policies.map(toPolicyRecord),
+    activePolicy,
+    policies,
     budgetOverrides: parsed.budget_overrides.map(toBudgetOverride),
   };
 }
@@ -160,12 +170,12 @@ export async function loadEveModelPolicyById(input: {
     if (!input.tenantId) {
       throw new Error("Tenant scope is required to read Eve model policy.");
     }
-    const catalog = await loadEveModelPolicyCatalog({
-      sessionClient: input.sessionClient,
-      tenantId: input.tenantId,
-      limit: 100,
-    });
-    return catalog.policies.find((p) => p.id === input.policyId) ?? null;
+    const { data, error } = await commandClient(input.sessionClient).rpc(
+      "read_eve_model_policy_by_id",
+      { p_tenant_id: input.tenantId, p_policy_id: input.policyId },
+    );
+    if (error) throw new Error(error.message);
+    return data ? toPolicyRecord(data) : null;
   }
   if (!input.supabaseAdmin) {
     throw new Error("Eve model policy store client is unavailable.");

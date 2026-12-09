@@ -141,20 +141,28 @@ export async function storeEveReplayArtifact(input: {
   const contentType =
     input.artifactKind === "debug" ? "text/plain" : "application/json";
   const sha256 = toHex(await crypto.subtle.digest("SHA-256", encoded));
-  const uploadResult = input.storage
-    ? await input.storage.upload({
-        storagePath: pending.storagePath,
-        content: redactedContent,
-        contentType,
-      })
-    : input.supabaseAdmin
-      ? await input.supabaseAdmin.storage
-          .from(BUCKET)
-          .upload(pending.storagePath, redactedContent, {
-            contentType,
-            upsert: false,
-          })
-      : { error: { message: "Replay artifact storage unavailable." } };
+  let uploadResult: { error: { message: string } | null };
+  try {
+    uploadResult = input.storage
+      ? await input.storage.upload({
+          storagePath: pending.storagePath,
+          content: redactedContent,
+          contentType,
+        })
+      : input.supabaseAdmin
+        ? await input.supabaseAdmin.storage
+            .from(BUCKET)
+            .upload(pending.storagePath, redactedContent, {
+              contentType,
+              upsert: false,
+            })
+        : { error: { message: "Replay artifact storage unavailable." } };
+  } catch (error) {
+    if (error instanceof ApiHttpError) {
+      await abandon();
+    }
+    throw error;
+  }
   if (uploadResult.error) {
     await abandon();
     throw new Error(uploadResult.error.message);

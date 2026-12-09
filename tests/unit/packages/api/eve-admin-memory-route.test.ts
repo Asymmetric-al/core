@@ -13,6 +13,8 @@ const updateMemoryMock = vi.fn();
 const setAutoSaveMock = vi.fn();
 const deleteMemoryMock = vi.fn();
 const profileSingleMock = vi.fn();
+const directoryEqMock = vi.fn();
+const directoryLimitMock = vi.fn();
 
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: getAdminClientMock,
@@ -159,7 +161,21 @@ const routeCases: RouteCase[] = [
  */
 function createSupabaseAdmin() {
   return {
-    rpc: profileSingleMock,
+    rpc: (...args: unknown[]) => {
+      const resultPromise = Promise.resolve(profileSingleMock(...args));
+      const query = {
+        eq: (column: string, value: string) => {
+          directoryEqMock(column, value);
+          return query;
+        },
+        limit: (count: number) => {
+          directoryLimitMock(count);
+          return query;
+        },
+        then: resultPromise.then.bind(resultPromise),
+      };
+      return query;
+    },
     from: vi.fn((table: string) => {
       throw new Error(`Unexpected table: ${table}`);
     }),
@@ -214,6 +230,9 @@ describe("Eve admin-memory route tenant binding", () => {
           p_tenant_id: tenantId,
         },
       );
+      expect(directoryEqMock).toHaveBeenCalledWith("profile_id", profileId);
+      expect(directoryEqMock).toHaveBeenCalledWith("user_id", "user_1");
+      expect(directoryLimitMock).toHaveBeenCalledWith(1);
       expect(getAdminClientMock).not.toHaveBeenCalled();
       expect(loadViewMock).toHaveBeenCalledWith(
         expect.objectContaining({

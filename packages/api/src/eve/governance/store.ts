@@ -280,9 +280,9 @@ const operatorViewAuditRowSchema = z.object({
 });
 
 const operatorViewSchema = z.object({
-  system: governanceStateRowSchema.nullable(),
-  recent_runs: z.array(runSummaryRowSchema),
-  audit_history: z.array(operatorViewAuditRowSchema),
+  governance: governanceStateRowSchema.nullable(),
+  recentRuns: z.array(runSummaryRowSchema),
+  auditHistory: z.array(operatorViewAuditRowSchema),
 });
 
 export async function loadEveGovernanceOperatorView(input: {
@@ -298,11 +298,11 @@ export async function loadEveGovernanceOperatorView(input: {
   }
   const parsed = operatorViewSchema.parse(data);
   return {
-    system: parsed.system
-      ? toGovernanceSnapshot(parsed.system)
+    system: parsed.governance
+      ? toGovernanceSnapshot(parsed.governance)
       : defaultMissingGovernanceSnapshot(),
-    recentRuns: parsed.recent_runs.map(toRunSummary),
-    auditHistory: parsed.audit_history.map((row) => ({
+    recentRuns: parsed.recentRuns.map(toRunSummary),
+    auditHistory: parsed.auditHistory.map((row) => ({
       id: row.id,
       runId: row.run_id ?? undefined,
       tenantId: row.tenant_id ?? undefined,

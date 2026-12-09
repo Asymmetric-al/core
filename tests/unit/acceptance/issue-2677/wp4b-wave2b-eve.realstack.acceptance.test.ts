@@ -4,6 +4,12 @@ import { readFileSync } from "node:fs";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { executeEveRuntimePolicyConsult } from "../../../../packages/api/src/eve/approval-budget/control";
+import { loadEveGovernanceOperatorView } from "../../../../packages/api/src/eve/governance/store";
+import { loadActiveEveModelPolicyBinding } from "../../../../packages/api/src/eve/launch-readiness/store";
+import { createDefaultEveModelPolicy } from "../../../../packages/api/src/eve/model-policy/schema";
+import { loadEveModelPolicyById } from "../../../../packages/api/src/eve/model-policy/store";
+import { loadEveNotificationWorkerContext } from "../../../../packages/api/src/eve/notifications/store";
 import {
   scanEveSandboxCommand,
   scanEveSandboxWrite,
@@ -27,6 +33,7 @@ import {
   suspend,
   type Answer,
   type Caller,
+  type HumanContext,
 } from "../issue-2681/eve-human-commands-harness";
 
 const RETIRED_EXCEPTIONS = [
@@ -183,6 +190,27 @@ describe.skipIf(!ADMIN_URL)(
       return answer;
     }
 
+    async function asHumanCtx(
+      ctx: HumanContext,
+      sql: string,
+      params: unknown[] = [],
+    ): Promise<Answer> {
+      await db.query(
+        `SELECT set_config('request.jwt.claims', $1, true),
+                set_config('request.jwt.claim.sub', '', true),
+                set_config('request.headers', $2, true),
+                set_config('app.current_tenant_id', '', true)`,
+        [ctx.claims, ctx.headers],
+      );
+      await db.query("SET LOCAL ROLE authenticated");
+      const answer = await attempt(db, sql, params);
+      await db.query("RESET ROLE");
+      await db.query(
+        "SELECT set_config('request.jwt.claims', '', true), set_config('request.headers', '', true)",
+      );
+      return answer;
+    }
+
     it("gives all fifteen retired Eve tables explicit authenticated SELECT and tenant_guard_isolation policies", async () => {
       for (const table of RETIRED_EXCEPTIONS) {
         const policies = await db.query(
@@ -245,14 +273,31 @@ describe.skipIf(!ADMIN_URL)(
         expect(crossClaim.ok).toBe(false);
         expect(crossClaim.code).toBe("42501");
 
+        const ownAssert = await asCaller(
+          db,
+          adminA,
+          "SELECT public.assert_eve_session_ownership_for_session($1::uuid, $2) AS r",
+          [A, sessionA],
+        );
+        expect(ownAssert.ok).toBe(true);
+
         const crossAssert = await asCaller(
           db,
           adminA,
           "SELECT public.assert_eve_session_ownership_for_session($1::uuid, $2) AS r",
           [A, sessionB],
         );
+        const missingAssert = await asCaller(
+          db,
+          adminA,
+          "SELECT public.assert_eve_session_ownership_for_session($1::uuid, $2) AS r",
+          [A, `eve-missing-${randomUUID()}`],
+        );
         expect(crossAssert.ok).toBe(false);
+        expect(missingAssert.ok).toBe(false);
         expect(crossAssert.code).toBe("42501");
+        expect(crossAssert.code).toBe(missingAssert.code);
+        expect(crossAssert.message).toBe(missingAssert.message);
 
         const memA = await asCaller(
           db,
@@ -261,6 +306,7 @@ describe.skipIf(!ADMIN_URL)(
           [A, randomUUID()],
         );
         expect(memA.ok).toBe(true);
+        const memAId = String(memA.rows[0]?.id);
         const memB = await asCaller(
           db,
           adminB,
@@ -269,6 +315,23 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(memB.ok).toBe(true);
         const memBId = String(memB.rows[0]?.id);
+
+        const ownReadA = await asCaller(
+          db,
+          adminA,
+          "SELECT id FROM public.eve_admin_memory_entries WHERE id = $1::uuid",
+          [memAId],
+        );
+        expect(ownReadA.ok).toBe(true);
+        expect(ownReadA.rows).toEqual([{ id: memAId }]);
+        const ownReadB = await asCaller(
+          db,
+          adminB,
+          "SELECT id FROM public.eve_admin_memory_entries WHERE id = $1::uuid",
+          [memBId],
+        );
+        expect(ownReadB.ok).toBe(true);
+        expect(ownReadB.rows).toEqual([{ id: memBId }]);
 
         const crossMemWrite = await asCaller(
           db,
@@ -365,11 +428,20 @@ describe.skipIf(!ADMIN_URL)(
         const otherAdminSameTenant = await asCaller(
           db,
           adminA2,
-          "SELECT count(*)::int AS n FROM public.eve_admin_memory_entries WHERE tenant_id = $1::uuid",
-          [A],
+          "SELECT count(*)::int AS n FROM public.eve_admin_memory_entries WHERE id = $1::uuid",
+          [memAId],
         );
         expect(otherAdminSameTenant.ok).toBe(true);
         expect(otherAdminSameTenant.rows[0]?.n).toBe(0);
+
+        const crossReadMemB = await asCaller(
+          db,
+          adminA,
+          "SELECT count(*)::int AS n FROM public.eve_admin_memory_entries WHERE id = $1::uuid",
+          [memBId],
+        );
+        expect(crossReadMemB.ok).toBe(true);
+        expect(crossReadMemB.rows[0]?.n).toBe(0);
 
         const memBStillThere = await db.query(
           "SELECT is_deleted FROM public.eve_admin_memory_entries WHERE id = $1",
@@ -480,45 +552,54 @@ describe.skipIf(!ADMIN_URL)(
         expect(opExpiry.ok).toBe(true);
       }));
 
-    it("Plan L969: suspending a tenant or revoking membership immediately blocks assistant reads and writes", () =>
+    it("Plan L969: suspending a tenant or revoking membership immediately blocks assistant reads and writes on the same pre-admitted session", () =>
       inTx(db, async () => {
         const A = await eveOrg(db, "Wave2B Suspend");
         const adminA = await caller(db, A, "admin");
         const B = await eveOrg(db, "Wave2B Revoke");
         const adminB = await caller(db, B, "admin");
 
-        expect(
-          (
-            await asCaller(
-              db,
-              adminA,
-              "SELECT public.create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', 'Before suspend', 'Visible now', 'manual', $2::uuid) AS id",
-              [A, randomUUID()],
-            )
-          ).ok,
-        ).toBe(true);
-        expect(
-          (
-            await asCaller(
-              db,
-              adminB,
-              "SELECT public.create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', 'Before revoke', 'Visible now', 'manual', $2::uuid) AS id",
-              [B, randomUUID()],
-            )
-          ).ok,
-        ).toBe(true);
+        const ctxA = await humanContext(db, adminA);
+        const ctxB = await humanContext(db, adminB);
+
+        const createdA = await asHumanCtx(
+          ctxA,
+          "SELECT public.create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', 'Before suspend', 'Visible now', 'manual', $2::uuid) AS id",
+          [A, randomUUID()],
+        );
+        expect(createdA.ok).toBe(true);
+        const createdB = await asHumanCtx(
+          ctxB,
+          "SELECT public.create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', 'Before revoke', 'Visible now', 'manual', $2::uuid) AS id",
+          [B, randomUUID()],
+        );
+        expect(createdB.ok).toBe(true);
+
+        const readBeforeSuspend = await asHumanCtx(
+          ctxA,
+          "SELECT count(*)::int AS n FROM public.eve_admin_memory_entries WHERE id = $1::uuid",
+          [String(createdA.rows[0]?.id)],
+        );
+        expect(readBeforeSuspend.ok).toBe(true);
+        expect(readBeforeSuspend.rows[0]?.n).toBe(1);
+
+        const readBeforeRevoke = await asHumanCtx(
+          ctxB,
+          "SELECT count(*)::int AS n FROM public.eve_admin_memory_entries WHERE id = $1::uuid",
+          [String(createdB.rows[0]?.id)],
+        );
+        expect(readBeforeRevoke.ok).toBe(true);
+        expect(readBeforeRevoke.rows[0]?.n).toBe(1);
 
         await suspend(db, A);
-        const readAfterSuspend = await asCaller(
-          db,
-          adminA,
+        const readAfterSuspend = await asHumanCtx(
+          ctxA,
           "SELECT count(*)::int AS n FROM public.eve_admin_memory_entries",
         );
         expect(readAfterSuspend.ok).toBe(true);
         expect(readAfterSuspend.rows[0]?.n).toBe(0);
-        const writeAfterSuspend = await asCaller(
-          db,
-          adminA,
+        const writeAfterSuspend = await asHumanCtx(
+          ctxA,
           "SELECT public.create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', 'After suspend', 'Must fail', 'manual', $2::uuid) AS id",
           [A, randomUUID()],
         );
@@ -526,16 +607,14 @@ describe.skipIf(!ADMIN_URL)(
         expect(writeAfterSuspend.code).toBe("42501");
 
         await revoke(db, adminB);
-        const readAfterRevoke = await asCaller(
-          db,
-          adminB,
+        const readAfterRevoke = await asHumanCtx(
+          ctxB,
           "SELECT count(*)::int AS n FROM public.eve_admin_memory_entries",
         );
         expect(readAfterRevoke.ok).toBe(true);
         expect(readAfterRevoke.rows[0]?.n).toBe(0);
-        const writeAfterRevoke = await asCaller(
-          db,
-          adminB,
+        const writeAfterRevoke = await asHumanCtx(
+          ctxB,
           "SELECT public.create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', 'After revoke', 'Must fail', 'manual', $2::uuid) AS id",
           [B, randomUUID()],
         );
@@ -601,6 +680,621 @@ describe.skipIf(!ADMIN_URL)(
         const payload = workerCtx.rows[0]?.r as Record<string, unknown>;
         expect(payload.tenant_id).toBe(A);
         expect(payload.tenant_id).not.toBe(B);
+
+        const parsedWorkerCtx = await loadEveNotificationWorkerContext({
+          notificationId: notifIdA,
+          supabaseAdmin: {
+            rpc: async () => ({ data: payload, error: null }),
+          } as never,
+        });
+        expect(parsedWorkerCtx).toMatchObject({
+          tenantId: A,
+          channel: "discord",
+          channelConfig: expect.objectContaining({
+            tenantId: A,
+            channel: "discord",
+            destinationKey: "discord:ops-primary",
+          }),
+        });
+
+        const unknownNotifId = randomUUID();
+        const unknownCtx = await asService(
+          "SELECT public.read_eve_notification_worker_context($1::uuid) AS r",
+          [unknownNotifId],
+        );
+        expect(unknownCtx.ok).toBe(true);
+        const parsedUnknown = await loadEveNotificationWorkerContext({
+          notificationId: unknownNotifId,
+          supabaseAdmin: {
+            rpc: async () => ({ data: unknownCtx.rows[0]?.r, error: null }),
+          } as never,
+        });
+        expect(parsedUnknown).toBeNull();
+      }));
+
+    it("parses real PG17 operator governance view and executes expired manifest listing (empty and populated)", () =>
+      inTx(db, async () => {
+        const A = await eveOrg(db, "Wave2B GovView");
+        const opA = await caller(db, A, "admin");
+        await onOperatorList(db, opA);
+
+        const viewRes = await asOperator(
+          opA,
+          "SELECT public.read_eve_governance_view_for_operator($1::uuid) AS r",
+          [A],
+          "aal2",
+        );
+        expect(viewRes.ok, viewRes.message).toBe(true);
+        const parsedView = await loadEveGovernanceOperatorView({
+          tenantId: A,
+          sessionClient: {
+            rpc: async () => ({ data: viewRes.rows[0]?.r, error: null }),
+          } as never,
+        });
+        expect(parsedView.system.source).toBe("persisted");
+        expect(Array.isArray(parsedView.recentRuns)).toBe(true);
+        expect(Array.isArray(parsedView.auditHistory)).toBe(true);
+
+        const emptyManifests = await asOperator(
+          opA,
+          "SELECT public.platform_eve_retention_list_expired_manifests(10) AS r",
+          [],
+          "aal2",
+        );
+        expect(emptyManifests.ok, emptyManifests.message).toBe(true);
+        expect(emptyManifests.rows[0]?.r).toEqual([]);
+
+        const auditId = randomUUID();
+        const manifestId = randomUUID();
+        await db.query(
+          `INSERT INTO public.eve_audit_events
+             (id, tenant_id, actor_id, actor_profile_id, actor_role, identity_mode,
+              initiator_type, initiator_id, policy_id, policy_status, action, result,
+              evidence_summary, change_summary, decision_summary, redaction_version)
+           VALUES ($1, $2, $3::text, $3::uuid, 'admin', 'admin', 'authenticated_admin', $3::text,
+              'eve-launch', 'ready', 'launch.manifest', 'succeeded', '{}', '{}', 'fixture', 'eve-audit-v1')`,
+          [auditId, A, opA.user],
+        );
+        await db.query(
+          `INSERT INTO public.eve_launch_manifests
+             (id, tenant_id, status, content_hash, environment, revision, deployment_id,
+              migration_version, governance_state_version, policy_version,
+              model_policy_revision, eval_config_revision, generated_at, expires_at,
+              document, evaluation, audit_id, created_by_profile_id,
+              retention_category, retention_expires_at, created_at)
+           VALUES ($1, $2, 'completed', repeat('a', 64), 'staging', repeat('b', 40),
+              'deploy-wave2b-test', '20270137010000_wp4b_wave2b_eve', 1, 1,
+              repeat('c', 64), repeat('d', 64),
+              now() - interval '3 days', now() - interval '2 days' - interval '1 hour',
+              '{"schemaVersion":"eve-launch-manifest-v1"}'::jsonb,
+              '{"ready":false,"blockers":[]}'::jsonb,
+              $3, $4, 'launch_manifest', now() - interval '1 day', now() - interval '2 days')`,
+          [manifestId, A, auditId, opA.user],
+        );
+        const populatedManifests = await asOperator(
+          opA,
+          "SELECT public.platform_eve_retention_list_expired_manifests(10) AS r",
+          [],
+          "aal2",
+        );
+        expect(populatedManifests.ok, populatedManifests.message).toBe(true);
+        expect(populatedManifests.rows[0]?.r).toEqual([
+          { id: manifestId, tenant_id: A },
+        ]);
+      }));
+
+    it("executes PG17 FOR SHARE / FOR UPDATE / EXCLUDED RPCs, unconfigured budget pause, aal2 operator elevation, NULL version refusal, and auto-save lock", () =>
+      inTx(db, async () => {
+        const A = await eveOrg(db, "Wave2B PG17 RPCs");
+        const adminA = await caller(db, A, "admin");
+        const opA = await caller(db, A, "admin");
+        await onOperatorList(db, opA);
+
+        await db.query(
+          `UPDATE public.eve_governance_state
+              SET release_enabled = true,
+                  emergency_off = false,
+                  policy_status = 'ready',
+                  kill_switch_state = jsonb_build_object(
+                    'all_automation', false,
+                    'active_runs', false,
+                    'github_actions', false,
+                    'production_writes', false,
+                    'sandbox_networking', false,
+                    'dynamic_workflows', false,
+                    'model_policy_changes', false,
+                    'force_approval', false
+                  )
+            WHERE id = 'global'`,
+        );
+        await db.query(
+          `UPDATE public.eve_approval_policies
+              SET operational_mode = 'allow'
+            WHERE trust_zone = 'engineering'`,
+        );
+
+        const sessionId = `eve-budget-session-${randomUUID()}`;
+        const claimed = await asCaller(
+          db,
+          adminA,
+          "SELECT public.claim_eve_session_ownership_for_session($1::uuid, $2, 'authenticated_admin') AS r",
+          [A, sessionId],
+        );
+        expect(claimed.ok, claimed.message).toBe(true);
+
+        const configuredConsult = await asCaller(
+          db,
+          adminA,
+          "SELECT public.consult_eve_runtime_budget_for_session($1::uuid, 'engineering.shared_context.write', 'shared:test', $2::uuid, $3::uuid, $4) AS r",
+          [A, randomUUID(), randomUUID(), sessionId],
+        );
+        expect(configuredConsult.ok, configuredConsult.message).toBe(true);
+        const parsedConfigured = await executeEveRuntimePolicyConsult({
+          actionId: "engineering.shared_context.write",
+          identity: {
+            actorId: adminA.user,
+            actorProfileId: adminA.user,
+            actorRole: "admin",
+            identityMode: "admin",
+            initiatorId: adminA.user,
+            initiatorType: "authenticated_admin",
+            tenantId: A,
+          } as never,
+          sessionId,
+          targetKey: "shared:test",
+          sessionClient: {
+            rpc: async () => ({
+              data: configuredConsult.rows[0]?.r,
+              error: null,
+            }),
+          } as never,
+        });
+        expect(parsedConfigured).toMatchObject({
+          actionId: "engineering.shared_context.write",
+          decision: "allow",
+          reason: "operational_policy_allowed",
+        });
+
+        await db.query(
+          `UPDATE public.eve_action_policy_catalog
+              SET budget_scope_id = 'missing-budget-scope'
+            WHERE action_id = 'engineering.shared_context.write'`,
+        );
+        const unconfiguredConsult = await asCaller(
+          db,
+          adminA,
+          "SELECT public.consult_eve_runtime_budget_for_session($1::uuid, 'engineering.shared_context.write', 'shared:nobudget', $2::uuid, $3::uuid, $4) AS r",
+          [A, randomUUID(), randomUUID(), sessionId],
+        );
+        expect(unconfiguredConsult.ok, unconfiguredConsult.message).toBe(true);
+        expect(unconfiguredConsult.rows[0]?.r).toMatchObject({
+          actionId: "engineering.shared_context.write",
+          decision: "pause",
+          reason: "budget_not_configured",
+        });
+
+        const claim1 = randomUUID();
+        const claim2 = randomUUID();
+        const conflictId = randomUUID();
+        const append1 = await asCaller(
+          db,
+          adminA,
+          "SELECT public.append_eve_shared_context_claim_for_session($1::uuid, $2::jsonb, NULL::jsonb) AS r",
+          [
+            A,
+            JSON.stringify({
+              id: claim1,
+              root_session_id: sessionId,
+              session_id: sessionId,
+              accountable_run_id: sessionId,
+              writer_subagent_id: "code_reviewer",
+              schema_version: 1,
+              category: "finding",
+              field_path: "repo.status",
+              value: { ok: true },
+              provenance: { source: "test" },
+              confidence_bps: 8000,
+              risk: "low",
+              evidence: [{ kind: "test", summary: "first" }],
+              relationship: "independent",
+              related_claim_ids: [],
+            }),
+          ],
+        );
+        expect(append1.ok, append1.message).toBe(true);
+
+        const append2 = await asCaller(
+          db,
+          adminA,
+          "SELECT public.append_eve_shared_context_claim_for_session($1::uuid, $2::jsonb, $3::jsonb) AS r",
+          [
+            A,
+            JSON.stringify({
+              id: claim2,
+              root_session_id: sessionId,
+              session_id: sessionId,
+              accountable_run_id: sessionId,
+              writer_subagent_id: "security_reviewer",
+              schema_version: 1,
+              category: "finding",
+              field_path: "repo.status",
+              value: { ok: false },
+              provenance: { source: "test" },
+              confidence_bps: 9000,
+              risk: "low",
+              evidence: [{ kind: "test", summary: "second" }],
+              relationship: "contradicts",
+              related_claim_ids: [claim1],
+            }),
+            JSON.stringify({
+              id: conflictId,
+              root_session_id: sessionId,
+              field_path: "repo.status",
+              claim_ids: [claim1, claim2],
+              risk: "low",
+            }),
+          ],
+        );
+        expect(append2.ok, append2.message).toBe(true);
+
+        const resolved = await asCaller(
+          db,
+          adminA,
+          "SELECT public.resolve_eve_shared_context_conflict_for_session($1::uuid, $2::jsonb) AS r",
+          [
+            A,
+            JSON.stringify({
+              conflict_id: conflictId,
+              policy_id: "eve-shared-context-v1",
+              selected_claim_ids: [claim2],
+              evidence: [{ kind: "review", summary: "chosen" }],
+              outcome: "Selected security finding",
+            }),
+          ],
+        );
+        expect(resolved.ok, resolved.message).toBe(true);
+
+        const runSummaryId = randomUUID();
+        const decisionInsert = await asCaller(
+          db,
+          adminA,
+          "SELECT public.record_eve_governance_decision_for_session($1::uuid, $2::jsonb) AS r",
+          [
+            A,
+            JSON.stringify({
+              id: runSummaryId,
+              action: "session.test",
+              target: "repo:core",
+              decision: "allowed",
+              reason: "governance_allowed",
+              status: "started",
+              stateVersion: 1,
+              accountableTrigger: "admin_session",
+              summary: { phase: 1 },
+            }),
+          ],
+        );
+        expect(decisionInsert.ok, decisionInsert.message).toBe(true);
+
+        const decisionUpdate = await asCaller(
+          db,
+          adminA,
+          "SELECT public.record_eve_governance_decision_for_session($1::uuid, $2::jsonb) AS r",
+          [
+            A,
+            JSON.stringify({
+              id: runSummaryId,
+              action: "session.test",
+              target: "repo:core",
+              decision: "allowed",
+              reason: "governance_allowed",
+              status: "completed",
+              stateVersion: 1,
+              accountableTrigger: "admin_session",
+              summary: { phase: 2 },
+            }),
+          ],
+        );
+        expect(decisionUpdate.ok, decisionUpdate.message).toBe(true);
+        const updatedStatus = (
+          await db.query(
+            "SELECT status, summary FROM public.eve_run_summaries WHERE id = $1",
+            [runSummaryId],
+          )
+        ).rows[0];
+        expect(updatedStatus).toEqual({
+          status: "completed",
+          summary: { phase: 2 },
+        });
+
+        const autoSaved = await asCaller(
+          db,
+          adminA,
+          "SELECT public.create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', 'Auto note', 'Saved under lock', 'auto_save', $2::uuid) AS id",
+          [A, randomUUID()],
+        );
+        expect(autoSaved.ok, autoSaved.message).toBe(true);
+        const autoSavedId = String(autoSaved.rows[0]?.id);
+
+        const nullVersionUpdate = await asCaller(
+          db,
+          adminA,
+          "SELECT public.update_eve_admin_memory_entry($1::uuid, $2::uuid, NULL::bigint, 'preference', 'Title', 'Body', $3::uuid) AS v",
+          [A, autoSavedId, randomUUID()],
+        );
+        expect(nullVersionUpdate.ok).toBe(false);
+        expect(nullVersionUpdate.code).toBe("40001");
+
+        const nullVersionDelete = await asCaller(
+          db,
+          adminA,
+          "SELECT public.delete_eve_admin_memory_entry($1::uuid, $2::uuid, NULL::bigint, $3::uuid) AS v",
+          [A, autoSavedId, randomUUID()],
+        );
+        expect(nullVersionDelete.ok).toBe(false);
+        expect(nullVersionDelete.code).toBe("40001");
+
+        const opApprovalReq = await asOperator(
+          opA,
+          "SELECT public.request_eve_policy_approval_for_session($1::uuid, 'engineering.github_operation.write', 'repo:aal', $2::uuid) AS id",
+          [A, randomUUID()],
+          "aal1",
+        );
+        expect(opApprovalReq.ok, opApprovalReq.message).toBe(true);
+        const opApprovalId = String(opApprovalReq.rows[0]?.id);
+
+        const opDecideAal1 = await asOperator(
+          opA,
+          "SELECT public.decide_eve_policy_approval_for_session($1::uuid, $2::uuid, true, 'Missing MFA', $3::uuid) AS ok",
+          [A, opApprovalId, randomUUID()],
+          "aal1",
+        );
+        expect(opDecideAal1.ok).toBe(false);
+        expect(opDecideAal1.code).toBe("42501");
+
+        const opDecideAal2 = await asOperator(
+          opA,
+          "SELECT public.decide_eve_policy_approval_for_session($1::uuid, $2::uuid, true, 'Verified MFA', $3::uuid) AS ok",
+          [A, opApprovalId, randomUUID()],
+          "aal2",
+        );
+        expect(opDecideAal2.ok, opDecideAal2.message).toBe(true);
+      }));
+
+    it("preserves auth.users.id namespace for owner_actor_id and audit actor_id when profiles.id <> auth.users.id, and enforces profile resolution precedence", () =>
+      inTx(db, async () => {
+        const A = await eveOrg(db, "Wave2B DivergentProfile");
+        const adminA = await caller(db, A, "admin");
+        const distinctProfileId = randomUUID();
+        const otherUserId = randomUUID();
+        await db.query(
+          "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now()), ($3, $4, now())",
+          [
+            distinctProfileId,
+            `profile-host-${distinctProfileId.slice(0, 8)}@example.test`,
+            otherUserId,
+            `other-user-${otherUserId.slice(0, 8)}@example.test`,
+          ],
+        );
+        await db.query(
+          "ALTER TABLE public.profiles DROP CONSTRAINT profiles_user_id_matches_id",
+        );
+        await db.query("DELETE FROM public.profiles WHERE id = $1", [
+          adminA.user,
+        ]);
+        await db.query(
+          "UPDATE public.profiles SET user_id = $2 WHERE id = $1",
+          [distinctProfileId, adminA.user],
+        );
+
+        const resolvedForAdmin = (
+          await db.query(
+            "SELECT private.eve_actor_profile_id($1::uuid) AS pid",
+            [adminA.user],
+          )
+        ).rows[0]?.pid;
+        expect(resolvedForAdmin).toBe(distinctProfileId);
+
+        const resolvedForStolenId = (
+          await db.query(
+            "SELECT private.eve_actor_profile_id($1::uuid) AS pid",
+            [distinctProfileId],
+          )
+        ).rows[0]?.pid;
+        expect(resolvedForStolenId).toBeNull();
+
+        const legacySession = `eve-legacy-${randomUUID()}`;
+        await db.query(
+          `INSERT INTO public.eve_session_ownership
+             (session_id, tenant_id, owner_actor_id, owner_profile_id,
+              identity_mode, actor_role, initiator_type, initiator_id)
+           VALUES ($1, $2, $3, $4, 'admin', 'admin', 'authenticated_admin', $3)`,
+          [legacySession, A, adminA.user, distinctProfileId],
+        );
+
+        const asserted = await asCaller(
+          db,
+          adminA,
+          "SELECT public.assert_eve_session_ownership_for_session($1::uuid, $2) AS r",
+          [A, legacySession],
+        );
+        expect(asserted.ok, asserted.message).toBe(true);
+
+        const reclaimed = await asCaller(
+          db,
+          adminA,
+          "SELECT public.claim_eve_session_ownership_for_session($1::uuid, $2, 'authenticated_admin') AS r",
+          [A, legacySession],
+        );
+        expect(reclaimed.ok, reclaimed.message).toBe(true);
+
+        const auditId = randomUUID();
+        const appended = await asCaller(
+          db,
+          adminA,
+          "SELECT public.append_eve_audit_event_for_session($1::uuid, $2::jsonb) AS r",
+          [
+            A,
+            JSON.stringify({
+              id: auditId,
+              policyId: "eve-governance-kernel",
+              policyStatus: "ready",
+              action: "audit.identity_check",
+              result: "succeeded",
+              evidenceSummary: "{}",
+              changeSummary: "{}",
+              decisionSummary: "Identity consistency check",
+            }),
+          ],
+        );
+        expect(appended.ok, appended.message).toBe(true);
+        const storedAudit = (
+          await db.query(
+            "SELECT actor_id, actor_profile_id, initiator_id FROM public.eve_audit_events WHERE id = $1",
+            [auditId],
+          )
+        ).rows[0];
+        expect(storedAudit).toEqual({
+          actor_id: adminA.user,
+          actor_profile_id: distinctProfileId,
+          initiator_id: adminA.user,
+        });
+      }));
+
+    it("returns active model policy and lookup-by-ID independently of >30 newer drafts", () =>
+      inTx(db, async () => {
+        const A = await eveOrg(db, "Wave2B ModelPolicy");
+        const adminA = await caller(db, A, "admin");
+        const defaultDoc = createDefaultEveModelPolicy();
+        const activeId = randomUUID();
+        const activeHash = "1".repeat(64);
+        const evalSummary = {
+          status: "passed",
+          evaluatedAt: new Date().toISOString(),
+          checks: [{ id: "schema", passed: true, message: "ok" }],
+        };
+
+        await db.query(
+          "DELETE FROM public.eve_model_policies WHERE scope_type = 'platform' AND tenant_id IS NULL",
+        );
+        await db.query(
+          `INSERT INTO public.eve_model_policies
+             (id, scope_type, tenant_id, version, status, policy, policy_hash,
+              eval_status, eval_summary, evaluated_at, activated_at, created_by_profile_id)
+           VALUES ($1, 'platform', NULL, 1, 'active', $2::jsonb, $3,
+              'passed', $4::jsonb, now(), now(), $5)`,
+          [
+            activeId,
+            JSON.stringify(defaultDoc),
+            activeHash,
+            JSON.stringify(evalSummary),
+            adminA.user,
+          ],
+        );
+
+        for (let v = 2; v <= 36; v += 1) {
+          await db.query(
+            `INSERT INTO public.eve_model_policies
+               (id, scope_type, tenant_id, version, status, policy, policy_hash,
+                eval_status, created_by_profile_id)
+             VALUES ($1, 'platform', NULL, $2, 'draft', $3::jsonb, $4, 'not_evaluated', $5)`,
+            [
+              randomUUID(),
+              v,
+              JSON.stringify(defaultDoc),
+              v.toString(16).padStart(64, "0"),
+              adminA.user,
+            ],
+          );
+        }
+
+        const catalogRes = await asCaller(
+          db,
+          adminA,
+          "SELECT public.read_eve_model_policy_catalog($1::uuid, 30) AS r",
+          [A],
+        );
+        expect(catalogRes.ok, catalogRes.message).toBe(true);
+        const binding = await loadActiveEveModelPolicyBinding({
+          tenantId: A,
+          sessionClient: {
+            rpc: async () => ({ data: catalogRes.rows[0]?.r, error: null }),
+          } as never,
+        });
+        expect(binding).toEqual({ revision: activeHash, version: 1 });
+
+        const byIdRes = await asCaller(
+          db,
+          adminA,
+          "SELECT public.read_eve_model_policy_by_id($1::uuid, $2::uuid) AS r",
+          [A, activeId],
+        );
+        expect(byIdRes.ok, byIdRes.message).toBe(true);
+        const loadedById = await loadEveModelPolicyById({
+          tenantId: A,
+          policyId: activeId,
+          sessionClient: {
+            rpc: async () => ({ data: byIdRes.rows[0]?.r, error: null }),
+          } as never,
+        });
+        expect(loadedById?.id).toBe(activeId);
+        expect(loadedById?.version).toBe(1);
+
+        const missingRes = await asCaller(
+          db,
+          adminA,
+          "SELECT public.read_eve_model_policy_by_id($1::uuid, $2::uuid) AS r",
+          [A, randomUUID()],
+        );
+        expect(missingRes.ok, missingRes.message).toBe(true);
+        expect(missingRes.rows[0]?.r).toBeNull();
+      }));
+
+    it("executes the Down header cleanly in a rolled-back transaction without stripping prior migrations' tenant_guard grants", () =>
+      inTx(db, async () => {
+        const sql = readFileSync(
+          "supabase/migrations/20270137010000_wp4b_wave2b_eve.sql",
+          "utf8",
+        );
+        const lines = sql.split(/\r?\n/);
+        const startIdx = lines.findIndex((l) => /^--\s+BEGIN;\s*$/.test(l));
+        const endIdx = lines.findIndex(
+          (l, idx) => idx > startIdx && /^--\s+COMMIT;\s*$/.test(l),
+        );
+        expect(startIdx).toBeGreaterThan(-1);
+        expect(endIdx).toBeGreaterThan(startIdx);
+        const downSql = lines
+          .slice(startIdx + 1, endIdx)
+          .map((l) => l.replace(/^--\s{0,3}/, ""))
+          .join("\n");
+        expect(downSql).toContain(
+          "CREATE OR REPLACE FUNCTION private.derive_eve_run_summary_tenant()",
+        );
+
+        await db.query(downSql);
+
+        const notifPrivs = (
+          await db.query(
+            `SELECT has_table_privilege('tenant_guard', 'public.eve_notification_records', 'SELECT') AS sel,
+                    has_table_privilege('tenant_guard', 'public.eve_notification_records', 'DELETE') AS del`,
+          )
+        ).rows[0];
+        expect(notifPrivs).toEqual({ sel: true, del: true });
+
+        const summaryPrivs = (
+          await db.query(
+            `SELECT has_column_privilege('tenant_guard', 'public.eve_run_summaries', 'id', 'SELECT') AS sel_id,
+                    has_column_privilege('tenant_guard', 'public.eve_run_summaries', 'expires_at', 'UPDATE') AS upd_exp,
+                    has_table_privilege('tenant_guard', 'public.eve_run_summaries', 'DELETE') AS del,
+                    has_column_privilege('tenant_guard', 'public.eve_run_summaries', 'action', 'SELECT') AS sel_action`,
+          )
+        ).rows[0];
+        expect(summaryPrivs).toEqual({
+          sel_id: true,
+          upd_exp: true,
+          del: true,
+          sel_action: false,
+        });
       }));
 
     it("WP5 unblocker: private.derive_eve_run_summary_tenant() reads zero profiles.tenant_id and derives tenant from authz.memberships", () =>

@@ -1058,6 +1058,50 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0].n,
       ).toBe(0);
+
+      const multiOrg = await retentionOrg(db, "Retention multi-membership");
+      orgs.push(multiOrg);
+      await db.query(
+        `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, is_tenant_admin)
+         VALUES ($1, $2, 'staff', 'finance', true, true)`,
+        [a.profile, b.tenant],
+      );
+      try {
+        const chosenB = randomUUID();
+        straySummaries.push(chosenB);
+        await db.query(
+          `INSERT INTO public.eve_run_summaries
+             (id, action, governance_decision, decision_reason, status,
+              initiated_by_profile_id, tenant_id)
+           VALUES ($1, 'retention_lane.multi_member_b', 'allowed', 'governance_allowed', 'completed', $2, $3)`,
+          [chosenB, a.profile, b.tenant],
+        );
+        expect(await rowOf(db, "eve_run_summaries", chosenB)).toMatchObject({
+          tenant_id: b.tenant,
+        });
+
+        const unauthorizedC = randomUUID();
+        straySummaries.push(unauthorizedC);
+        await db.query(
+          `INSERT INTO public.eve_run_summaries
+             (id, action, governance_decision, decision_reason, status,
+              initiated_by_profile_id, tenant_id)
+           VALUES ($1, 'retention_lane.multi_member_unauth', 'allowed', 'governance_allowed', 'completed', $2, $3)`,
+          [unauthorizedC, a.profile, multiOrg.tenant],
+        );
+        const derivedUnauth = await rowOf(
+          db,
+          "eve_run_summaries",
+          unauthorizedC,
+        );
+        expect([a.tenant, b.tenant]).toContain(derivedUnauth?.tenant_id);
+        expect(derivedUnauth?.tenant_id).not.toBe(multiOrg.tenant);
+      } finally {
+        await db.query(
+          "DELETE FROM authz.memberships WHERE user_id = $1 AND tenant_id = $2",
+          [a.profile, b.tenant],
+        );
+      }
     });
 
     it("the unowned step leaves a row that something still cites, counted as referenced, never waits on a row another transaction holds, and never deletes a row that has an organization when it deletes", async () => {

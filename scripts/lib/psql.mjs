@@ -216,15 +216,21 @@ export function runPsqlQuery({ databaseUrl, sql, psqlBin = "psql", cwd }) {
       cwd,
       env: keptAmbientLibpqEnv(env, []),
     });
+  const useStdin = process.platform === "win32" && sql.length > 16384;
   const result = spawnSync(
     psqlBin,
-    [connection, "-X", "-q", "-v", "ON_ERROR_STOP=1", "-At", "-c", sql],
+    useStdin
+      ? [connection, "-X", "-q", "-v", "ON_ERROR_STOP=1", "-At", "-f", "-"]
+      : [connection, "-X", "-q", "-v", "ON_ERROR_STOP=1", "-At", "-c", sql],
     {
       cwd,
       env,
       encoding: "utf8",
       shell: false,
       maxBuffer: 256 * 1024 * 1024,
+      ...(useStdin
+        ? { input: sql.trimEnd().endsWith(";") ? sql : `${sql};\n` }
+        : {}),
     },
   );
   if (result.error)

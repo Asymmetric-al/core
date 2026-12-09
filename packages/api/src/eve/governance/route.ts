@@ -97,7 +97,10 @@ export const PATCH = withOperation(
       // below), and the kill switch is global.
       const mutation = await setEveKillSwitch({
         sessionClient,
-        identity: createAdminEveAuditIdentity(auth, { platformOperator: true }),
+        identity: createAdminEveAuditIdentity(auth, {
+          platformOperator: true,
+          tenantId: auth.tenantId,
+        }),
         ...eveKillSwitchMutationSchema.parse(await ensureJsonBody(request)),
       });
       // The switch is global; the history returned is the caller's own

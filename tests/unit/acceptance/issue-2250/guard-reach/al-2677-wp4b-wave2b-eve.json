@@ -10,6 +10,8 @@
     "private.eve_assert_tenant_admin_under_lock(uuid,uuid,uuid) EXECUTE",
     "private.eve_consult_approval_budget_for_guard(uuid,uuid,text,text,text,uuid,uuid,uuid) EXECUTE",
     "private.eve_governance_snapshot() EXECUTE",
+    "private.eve_lock_governance_snapshot() EXECUTE",
+    "private.eve_model_policy_by_id(uuid) EXECUTE",
     "private.eve_model_policy_catalog(integer) EXECUTE",
     "private.eve_model_policy_mutate(text,uuid,uuid,text,jsonb) EXECUTE",
     "private.eve_retention_categories_catalog() EXECUTE",
