@@ -372,3 +372,85 @@ and the seed off them outside its Release 12 retirement list. Wave 2A's 15
 retired service_role-only functions and the GraphQL-only
 `atomic_update_missionary_with_audit` still name the columns and are dropped
 with them.
+
+### WP5-Expand legacy login census
+
+WP8b's catch-up (`20261201030000_wp8b_contract.sql`) gave most legacy logins
+their account link, but it skipped these rows: a login that was deleted or
+whose email was unconfirmed, a login that names two Parties in one
+organization, a login or a Party that already had a link, and a Party that two
+logins name. After
+WP5-Expand a donor or worker row that still names a login in `profile_id`, with
+no account link from that login to the row's Party, has lost that login: every
+reader and every refusal that used the legacy owner as a second key (the
+claim's "another login owns this donor", the signed-in gift's owner check,
+`invite_worker`'s "already has a login", withheld names, comment redaction,
+`donor_is_restricted_party`, the consent opt-out found through the login) now
+ignores it. A confirmed login with that donor's address could then claim the
+donor.
+
+The migration therefore opens with a preflight. Inside its one transaction and
+before the first function is replaced it counts, with counts only:
+
+```sql
+-- Donor and worker rows whose legacy login has no account link to their Party.
+SELECT 'donors' AS rows, count(*)
+  FROM public.donors AS d
+ WHERE d.profile_id IS NOT NULL
+   AND NOT EXISTS (
+     SELECT 1 FROM public.account_links AS al
+      WHERE al.tenant_id = d.tenant_id
+        AND al.user_id = d.profile_id
+        AND al.party_id = d.party_id)
+UNION ALL
+SELECT 'missionaries', count(*)
+  FROM public.missionaries AS m
+ WHERE m.profile_id IS NOT NULL
+   AND NOT EXISTS (
+     SELECT 1 FROM public.account_links AS al
+      WHERE al.tenant_id = m.tenant_id
+        AND al.user_id = m.profile_id
+        AND al.party_id = m.party_id)
+UNION ALL
+-- Worker rows whose Party more than one login links.
+SELECT 'shared worker Parties', count(*)
+  FROM public.missionaries AS m
+ WHERE (SELECT count(*) FROM public.account_links AS al
+         WHERE al.tenant_id = m.tenant_id
+           AND al.party_id = m.party_id) > 1;
+```
+
+If any count is above zero it raises SQLSTATE `55000` with the three counts,
+and nothing is applied: the release stops whole, not half way. Run the same
+query read-only on the target database before the release; proceed at zero.
+To list the rows instead of counting them, select `tenant_id`, `id`,
+`party_id` and `profile_id` with the same conditions.
+
+What each leftover row means, and the two honest ways out:
+
+- **A donor row whose `profile_id` login has no link to its Party.** The login
+  either belongs to that donor and was never linked (an unconfirmed email at
+  the catch-up, or a login that also named another Party), or the column is
+  stale (the person later claimed or was linked to another Party). A staff
+  decision links the login to the donor's Party (`linked_via =
+  'profile_backfill'`), which is possible only when the login holds no other
+  link in that organization and no other login links that Party; otherwise,
+  or when the login must not reach the record, the legacy column is cleared on
+  purpose.
+- **A worker row whose `profile_id` login has no link to its Party.** The same
+  two choices: link the login to the worker's Party, or clear the column so
+  the worker has no login until it accepts an invitation.
+- **A worker row whose Party more than one login links.** This state cannot be
+  made through the product (both link writers, the claim and the invitation
+  acceptance, refuse a Party that already has a link); only direct SQL makes
+  it. Before this migration the worker answered for the one login its
+  `profile_id` named; after it the worker answers for neither login, and the
+  children keyed earlier (donors, posts, follows, follower requests and tasks)
+  keep their stored key until a later write re-keys them.
+  `private.ministry_assignment_key_report()` (run as a role with BYPASSRLS)
+  counts these Parties in its `missionaries` row and their children as
+  `invalid`. The way out is a staff decision on which login keeps the link;
+  the other link is removed before the release.
+
+There is no automatic linking: the catch-up skipped these rows because the
+answer is not safe to guess.

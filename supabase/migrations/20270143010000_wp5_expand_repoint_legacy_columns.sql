@@ -18,9 +18,17 @@
 --     public.crm_missionary_labels and public.crm_relationships_page follow to
 --     a worker's account link; row security still decides the rows.
 --   * 26 more functions drop their profile_id branches; account links were
---     already the first authority in each, and WP8b's catch-up gave every
---     legacy login its link. private.accept_worker_invitation no longer copies
---     the login onto the worker row; the rollback copies sole links back.
+--     already the first authority in each. WP8b's catch-up did not link every
+--     legacy login: it skipped deleted logins and unconfirmed emails, logins
+--     that name two Parties in one organization, logins and Parties that
+--     already had a link, and Parties that two logins name. The preflight
+--     below therefore stops this migration, whole and before any function
+--     changes, while a donor or worker row names a login in profile_id with no
+--     account link from that login to the row's Party, or while a worker's
+--     Party holds more than one account link; no such row exists when the
+--     functions change.
+--     private.accept_worker_invitation no longer copies the login onto the
+--     worker row; the rollback copies sole links back.
 -- No function is added or dropped, and CREATE OR REPLACE keeps every owner and
 -- grant. The four tenant_guard-owned commands are replaced as their owner.
 -- Wave 2A's 15 retired service_role-only functions and the GraphQL-only
@@ -53,6 +61,49 @@
 BEGIN;
 
 SET LOCAL lock_timeout = '5s';
+
+DO $$
+-- preflight: wp5-expand legacy logins
+DECLARE
+  unlinked_donor_rows bigint;
+  unlinked_worker_rows bigint;
+  shared_worker_parties bigint;
+BEGIN
+  SELECT pg_catalog.count(*) INTO unlinked_donor_rows
+    FROM public.donors AS d
+   WHERE d.profile_id IS NOT NULL
+     AND NOT EXISTS (
+       SELECT 1
+         FROM public.account_links AS al
+        WHERE al.tenant_id = d.tenant_id
+          AND al.user_id = d.profile_id
+          AND al.party_id = d.party_id
+     );
+
+  SELECT pg_catalog.count(*) INTO unlinked_worker_rows
+    FROM public.missionaries AS m
+   WHERE m.profile_id IS NOT NULL
+     AND NOT EXISTS (
+       SELECT 1
+         FROM public.account_links AS al
+        WHERE al.tenant_id = m.tenant_id
+          AND al.user_id = m.profile_id
+          AND al.party_id = m.party_id
+     );
+
+  SELECT pg_catalog.count(*) INTO shared_worker_parties
+    FROM public.missionaries AS m
+   WHERE (SELECT pg_catalog.count(*)
+            FROM public.account_links AS al
+           WHERE al.tenant_id = m.tenant_id
+             AND al.party_id = m.party_id) > 1;
+
+  IF unlinked_donor_rows > 0 OR unlinked_worker_rows > 0 OR shared_worker_parties > 0 THEN
+    RAISE EXCEPTION 'WP5-Expand legacy login preflight failed: % donor rows and % worker rows name a login in profile_id with no account link from that login to their Party, and % worker rows sit on a Party that more than one login links; nothing was changed; run the census in docs/security/identity-person-anchor.md (WP5-Expand legacy login census) and resolve each row before this migration',
+      unlinked_donor_rows, unlinked_worker_rows, shared_worker_parties
+      USING ERRCODE = '55000';
+  END IF;
+END $$;
 
 CREATE OR REPLACE FUNCTION private.assignment_for_profile(p_tenant_id uuid, p_profile_id uuid)
  RETURNS uuid
