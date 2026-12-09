@@ -130,7 +130,16 @@ function postsClient() {
       }),
     }),
   };
-  return { from: vi.fn(() => query), rpc: vi.fn(() => placed) };
+  return {
+    from: vi.fn(() => query),
+    rpc: vi.fn((fn: string) => {
+      h.touched.push(`session.rpc.${fn}`);
+      if (fn === "donor_own_donations") {
+        return Promise.resolve({ data: [], error: null });
+      }
+      return placed;
+    }),
+  };
 }
 
 function watchedRequest(url: string, method = "POST") {
@@ -331,7 +340,9 @@ describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor
     }));
     h.getAuthContext.mockResolvedValue(context("staff"));
     const response = await postsGET(
-      new NextRequest("http://localhost:3000/api/posts?status=draft"),
+      new NextRequest("http://localhost:3000/api/posts?status=draft", {
+        headers: { authorization: "Bearer fixture" },
+      }),
     );
     expect(response.status).toBe(403);
   });
@@ -350,7 +361,8 @@ describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor
       h.getAuthContext.mockResolvedValue(context("donor"));
       const response = await call();
       expect([401, 403]).not.toContain(response.status);
-      expect(h.touched.length).toBeGreaterThan(0);
+      expect(h.touched).toContain("session.rpc.donor_own_donations");
+      expect(h.getAdminClient).not.toHaveBeenCalled();
     },
   );
 
@@ -361,7 +373,9 @@ describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor
     }));
     h.getAuthContext.mockResolvedValue(context("missionary"));
     const response = await postsGET(
-      new NextRequest("http://localhost:4000/api/posts?status=draft"),
+      new NextRequest("http://localhost:4000/api/posts?status=draft", {
+        headers: { authorization: "Bearer fixture" },
+      }),
     );
     expect(response.status).toBe(200);
     expect(h.drafts).toContainEqual(["author_user_id", "user-missionary"]);
@@ -374,7 +388,9 @@ describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor
     }));
     h.getAuthContext.mockResolvedValue(context("donor"));
     const response = await postsGET(
-      new NextRequest("http://localhost:3000/api/posts?status=draft"),
+      new NextRequest("http://localhost:3000/api/posts?status=draft", {
+        headers: { authorization: "Bearer fixture" },
+      }),
     );
     expect(response.status).toBe(403);
   });

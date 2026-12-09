@@ -60,74 +60,70 @@ function file(
   };
 }
 
-const MAX_ROWS = 1000;
-
-function byColumn(column: string, direction: number) {
-  return (a: Row, b: Row) => {
-    const left = String(a[column]);
-    const right = String(b[column]);
-    return left === right ? 0 : left < right ? -direction : direction;
-  };
-}
-
 function fakeClient(tables: Record<string, Row[]>) {
-  const reads: Array<{
-    table: string;
-    filters: Record<string, unknown>;
-    lists: Record<string, unknown[]>;
-  }> = [];
+  const calls: Array<{ fn: string; ids: string[] }> = [];
   const flight = { open: 0, most: 0 };
   return {
-    reads,
+    calls,
     flight,
-    rpc() {
-      throw new Error("no function may be called");
+    from() {
+      throw new Error("no direct table read may be called");
     },
-    from(table: string) {
-      const filters: Record<string, unknown> = {};
-      const lists: Record<string, unknown[]> = {};
-      reads.push({ table, filters, lists });
-      let rows = [...(tables[table] ?? [])];
-      let span: [number, number] | null = null;
-      const builder = {
-        select: () => builder,
-        eq: (column: string, value: unknown) => {
-          filters[column] = value;
-          rows = rows.filter((row) => row[column] === value);
-          return builder;
-        },
-        in: (column: string, values: unknown[]) => {
-          lists[column] = values;
-          rows = rows.filter((row) => values.includes(row[column]));
-          return builder;
-        },
-        order: (column: string, options?: { ascending?: boolean }) => {
-          rows.sort(byColumn(column, options?.ascending === false ? -1 : 1));
-          return builder;
-        },
-        range: (from: number, to: number) => {
-          span = [from, to];
-          return builder;
-        },
-        then: (
-          resolve: (value: unknown) => unknown,
-          reject?: (reason: unknown) => unknown,
-        ) => {
-          flight.open += 1;
-          flight.most = Math.max(flight.most, flight.open);
-          const answer = (span ? rows.slice(span[0], span[1] + 1) : rows).slice(
-            0,
-            MAX_ROWS,
-          );
-          return new Promise((settle) => setTimeout(settle, 0))
-            .then(() => {
-              flight.open -= 1;
-              return { data: answer, error: null };
-            })
-            .then(resolve, reject);
-        },
-      };
-      return builder;
+    rpc(fn: string, args: { p_posted_gift_ids?: string[] }) {
+      if (fn !== "donor_own_receipt_file_states") {
+        throw new Error(`unexpected rpc: ${fn}`);
+      }
+      const requested = args.p_posted_gift_ids ?? [];
+      calls.push({ fn, ids: requested });
+      flight.open += 1;
+      flight.most = Math.max(flight.most, flight.open);
+      const idSet = new Set(requested);
+      const latestFacts = new Map<string, Row>();
+      for (const row of tables.gift_receipt_facts ?? []) {
+        if (row.tenant_id !== TENANT) continue;
+        const gId = String(row.posted_gift_id);
+        if (!idSet.has(gId)) continue;
+        const seen = latestFacts.get(gId);
+        if (!seen || Number(row.facts_version) > Number(seen.facts_version)) {
+          latestFacts.set(gId, row);
+        }
+      }
+      const ownFactsById = new Map<string, Row>();
+      for (const fact of latestFacts.values()) {
+        if (fact.donor_id === DONOR) {
+          ownFactsById.set(String(fact.id), fact);
+        }
+      }
+      const latestFiles = new Map<string, Row>();
+      for (const row of tables.gift_receipt_files ?? []) {
+        if (row.tenant_id !== TENANT) continue;
+        const fId = String(row.facts_id);
+        if (!ownFactsById.has(fId)) continue;
+        const seen = latestFiles.get(fId);
+        if (
+          !seen ||
+          Number(row.template_version) > Number(seen.template_version)
+        ) {
+          latestFiles.set(fId, row);
+        }
+      }
+      const answer: Row[] = [];
+      for (const [fId, fileRow] of latestFiles) {
+        const fact = ownFactsById.get(fId)!;
+        answer.push({
+          posted_gift_id: fact.posted_gift_id,
+          facts_id: fact.id,
+          facts_version: fact.facts_version,
+          template_version: fileRow.template_version,
+          status: fileRow.status,
+          claimed_at: fileRow.claimed_at,
+          receipt_file_reissue_pending: fileRow.receipt_file_reissue_pending,
+        });
+      }
+      return new Promise((settle) => setTimeout(settle, 0)).then(() => {
+        flight.open -= 1;
+        return { data: answer, error: null };
+      });
     },
   };
 }
@@ -147,7 +143,7 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
   it("reads nothing for no gifts", async () => {
     const { files, client } = await load({}, []);
     expect(files.size).toBe(0);
-    expect(client.reads).toEqual([]);
+    expect(client.calls).toEqual([]);
   });
 
   it("offers a ready file at the donor route", async () => {
@@ -214,7 +210,7 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
   });
 
   it("(rule 1) then asks whose the current version is: a gift whose current version is another donor's offers nothing, even when an earlier one was this donor's", async () => {
-    const { files, client } = await load(
+    const { files } = await load(
       {
         gift_receipt_facts: [
           facts(1),
@@ -228,15 +224,9 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
       [gift(1)],
     );
     expect(files.size).toBe(0);
-    for (const read of client.reads.filter(
-      (entry) => entry.table === "gift_receipt_files",
-    )) {
-      expect(read.lists.facts_id ?? []).not.toContain(factsId(1, 1));
-      expect(read.lists.facts_id ?? []).not.toContain(factsId(1, 2));
-    }
   });
 
-  it("reads another organization's rows never: every read is by the organization", async () => {
+  it("reads another organization's rows never: caller-token RPC filters by caller tenant", async () => {
     const { files, client } = await load(
       {
         gift_receipt_facts: [facts(1, { tenantId: OTHER_TENANT })],
@@ -247,9 +237,9 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
       [gift(1)],
     );
     expect(files.size).toBe(0);
-    for (const read of client.reads) {
-      expect(read.filters.tenant_id, read.table).toBe(TENANT);
-    }
+    expect(client.calls).toEqual([
+      { fn: "donor_own_receipt_file_states", ids: [gift(1)] },
+    ]);
   });
 
   it("serves the latest template version of the current facts", async () => {
@@ -329,13 +319,11 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
       ids,
     );
     expect(files.size).toBe(250);
-    expect(
-      client.reads.filter((read) => read.table === "gift_receipt_facts").length,
-    ).toBeGreaterThanOrEqual(3);
+    expect(client.calls).toHaveLength(3);
     expect(client.flight.most).toBe(1);
   });
 
-  it("reads only the facts and file tables, in lists of at most 100 ids, with no function", async () => {
+  it("reads through donor_own_receipt_file_states in deduplicated groups of at most 100 ids with zero direct table reads", async () => {
     const ids = Array.from({ length: 250 }, (_, index) => gift(index + 1));
     const { files, client } = await load(
       {
@@ -347,13 +335,14 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
       [...ids, ids[0]!],
     );
     expect(files.size).toBe(250);
-    expect([...new Set(client.reads.map((read) => read.table))].sort()).toEqual(
-      ["gift_receipt_facts", "gift_receipt_files"],
-    );
-    for (const read of client.reads) {
-      const list = Object.values(read.lists)[0] ?? [];
-      expect(list.length).toBeGreaterThan(0);
-      expect(list.length).toBeLessThanOrEqual(100);
+    expect(client.calls.map((c) => c.fn)).toEqual([
+      "donor_own_receipt_file_states",
+      "donor_own_receipt_file_states",
+      "donor_own_receipt_file_states",
+    ]);
+    for (const call of client.calls) {
+      expect(call.ids.length).toBeGreaterThan(0);
+      expect(call.ids.length).toBeLessThanOrEqual(100);
     }
   });
 });

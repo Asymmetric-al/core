@@ -182,7 +182,9 @@ async function api(
   });
 }
 
+let currentWho: Person = "C";
 const as = (who: Person, role: "missionary" | "staff" | "donor") => {
+  currentWho = who;
   s.auth = {
     userId: user[who],
     profileId: user[who],
@@ -196,18 +198,24 @@ const as = (who: Person, role: "missionary" | "staff" | "donor") => {
       tenantId: TA,
       membershipRole: role,
       assignmentId: assignment[who],
+      revision: "1",
+      staffRole: role === "staff" ? "development" : null,
+      isTenantAdmin: false,
     },
   };
 };
 function request(method: string, path: string, body?: unknown) {
+  const headers: Record<string, string> = {};
+  if (token[currentWho]) {
+    headers.authorization = `Bearer ${token[currentWho]}`;
+  }
+  if (body) {
+    headers["content-type"] = "application/json";
+  }
   return new NextRequest("http://localhost" + path, {
     method,
-    ...(body
-      ? {
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(body),
-        }
-      : {}),
+    headers,
+    ...(body ? { body: JSON.stringify(body) } : {}),
   });
 }
 async function answer(response: Response, status: number) {

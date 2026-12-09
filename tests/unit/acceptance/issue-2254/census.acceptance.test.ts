@@ -74,6 +74,8 @@ const json = (file: string) => JSON.parse(readFileSync(file, "utf8"));
 
 const isWorkerId = (r: Row) =>
   r.record_type === "missionaries" && r.field_key === "id";
+const isWorkerSocialLinks = (r: Row) =>
+  r.record_type === "missionaries" && r.field_key === "social_links";
 
 /** Oracle DB: live columns + v1 column + In 4 rows + #2256 v3 rows, with the spec's column shapes. */
 function oracle(): Catalog {
@@ -103,7 +105,17 @@ function oracle(): Catalog {
           visible: r.visible === true || r.surface === "public",
           sensitivity_category: "public",
         }
-      : r,
+      : isWorkerSocialLinks(r)
+        ? {
+            ...r,
+            visible:
+              r.surface === "mission_control" || r.surface === "missionary",
+            editable:
+              r.surface === "mission_control" || r.surface === "missionary",
+            exportable: false,
+            sensitivity_category: "contact",
+          }
+        : r,
   );
   const column = (
     record_type: string,

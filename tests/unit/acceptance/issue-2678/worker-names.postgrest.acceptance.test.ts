@@ -78,6 +78,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     const { TA, ids, user, token, worker, api, as, body } = fx;
 
     describe("AL-2678 r1: a worker's name outside Mission Control (plan :1003)", () => {
+      const publicEnvR1 = {
+        url: process.env.NEXT_PUBLIC_SUPABASE_URL,
+        key: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+      };
       const serviceClient = () =>
         createClient(url!, service!, {
           auth: { persistSession: false, autoRefreshToken: false },
@@ -91,9 +95,20 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           memberships: membershipsForRole("donor", TA),
           profileId: user.giver,
           isAuthenticated: true,
+          assignment: {
+            assignmentId: ids.mGiver!,
+            userId: user.giver,
+            tenantId: TA,
+            revision: "1",
+            membershipRole: "donor",
+            staffRole: null,
+            isTenantAdmin: false,
+          },
         }) as AuthContext;
 
       beforeAll(async () => {
+        process.env.NEXT_PUBLIC_SUPABASE_URL = url;
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = anon;
         const restricted = await as(
           "admin",
           "rest/v1/rpc/set_worker_identity",
@@ -131,6 +146,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           await fx.db!.query("rollback");
           throw error;
         }
+      });
+
+      afterAll(() => {
+        process.env.NEXT_PUBLIC_SUPABASE_URL = publicEnvR1.url;
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = publicEnvR1.key;
       });
 
       it("with the service key the computed columns give the alias for a restricted worker, the Party name for an unrestricted one and null for a restricted worker without an alias; a post's author the same; no body holds a forbidden name", async () => {
@@ -244,9 +264,18 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       });
 
       it("the donor portal's own code names W by the alias and V by the Party name on gifts, recurring gifts, a receipt's gift and a statement's gifts, and a gift to X as Missionary support; no response holds a forbidden name", async () => {
-        const client = serviceClient();
+        const giverClient = createClient(url!, anon!, {
+          auth: { persistSession: false, autoRefreshToken: false },
+          global: {
+            headers: {
+              Authorization: `Bearer ${token.giver}`,
+              "x-asym-tenant": TA,
+              "x-asym-assignment": ids.mGiver!,
+            },
+          },
+        });
         const snapshot = await getDonorPortalSnapshot({
-          supabaseAdmin: client as never,
+          sessionClient: giverClient as never,
           profileId: user.giver,
           tenantId: TA,
         });
@@ -271,16 +300,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ).toEqual({
           [ids.plW!]: ["Cedar", "Cedar"],
           [ids.plV!]: ["Party Vale", "Party Vale"],
-        });
-        const giverClient = createClient(url!, anon!, {
-          auth: { persistSession: false, autoRefreshToken: false },
-          global: {
-            headers: {
-              Authorization: `Bearer ${token.giver}`,
-              "x-asym-tenant": TA,
-              "x-asym-assignment": ids.mGiver!,
-            },
-          },
         });
         const statement = await loadAnnualActivity(
           giverClient,
@@ -317,7 +336,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
         s.auth = asDonor();
         const rest = await getDonations(
-          new NextRequest("http://localhost/api/donations", { method: "GET" }),
+          new NextRequest("http://localhost/api/donations", {
+            method: "GET",
+            headers: { authorization: `Bearer ${token.giver}` },
+          }),
         );
         const restBody = (await rest.json()) as {
           donations?: Array<{
@@ -384,7 +406,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       it("a donor's GET /api/donations carries none of a restricted worker's private columns (Q4)", async () => {
         s.auth = asDonor();
         const rest = await getDonations(
-          new NextRequest("http://localhost/api/donations", { method: "GET" }),
+          new NextRequest("http://localhost/api/donations", {
+            method: "GET",
+            headers: { authorization: `Bearer ${token.giver}` },
+          }),
         );
         const restBody = (await rest.json()) as {
           donations?: Array<{

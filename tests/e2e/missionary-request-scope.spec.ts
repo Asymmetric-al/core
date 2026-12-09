@@ -42,8 +42,11 @@ test("a missionary in two organizations calls the workspace's own API in each, u
   await signInAs(page, "missionary", "twoTenantMissionary", baseURL());
 
   for (const row of rows) {
+    const expectedPrefix = `/${row.tenantId}`;
     const call = page.waitForRequest(
-      (request) => new URL(request.url()).pathname === "/api/missionary/portal",
+      (request) =>
+        new URL(request.url()).pathname === "/api/missionary/portal" &&
+        new URL(request.frame().url()).pathname.startsWith(expectedPrefix),
     );
     await page.goto(tenantPath(row.tenantId, "/"));
     // The workspace renders inside a document scope: a page that lost it

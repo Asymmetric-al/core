@@ -31,6 +31,42 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   getAuthContext: async () => state.auth,
 }));
 
+function fieldPoliciesQuery() {
+  const filters: Record<string, string> = {};
+  const byRecord: Record<string, readonly string[]> = {
+    profiles: ["email", "first_name", "last_name", "avatar_url"],
+    missionaries: [
+      "phone",
+      "location",
+      "tagline",
+      "bio",
+      "cover_url",
+      "social_links",
+    ],
+  };
+  const chain = {
+    select: () => chain,
+    eq: (col: string, val: string) => {
+      filters[col] = val;
+      return chain;
+    },
+    is: async () => ({
+      data: (byRecord[filters.record_type ?? ""] ?? []).map((field_key) => ({
+        record_type: filters.record_type ?? "",
+        field_key,
+        surface: filters.surface ?? "",
+        tenant_id: null,
+        visible: true,
+        editable: true,
+        exportable: false,
+        sensitivity_category: "contact",
+      })),
+      error: null,
+    }),
+  };
+  return chain;
+}
+
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({
@@ -39,6 +75,23 @@ vi.mock(
     >()),
     createRequestSessionClient: async () => ({
       from: (table: string) => {
+        if (table === "field_policies") return fieldPoliciesQuery();
+        if (table === "profiles") {
+          return {
+            select: () => ({
+              eq: () => ({
+                single: async () => ({
+                  data: { ...state.profileRow },
+                  error: null,
+                }),
+                maybeSingle: async () => ({
+                  data: { ...state.profileRow },
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        }
         if (table !== "ministry_profile_revisions") {
           throw new Error(`Unexpected session table: ${table}`);
         }
@@ -54,10 +107,45 @@ vi.mock(
         };
         return query;
       },
-      rpc: async (fn: string, args: Record<string, unknown>) => {
+      rpc: (fn: string, args: Record<string, unknown> = {}) => {
+        if (fn === "missionary_own_workspace_record") {
+          return {
+            select: () => ({
+              maybeSingle: async () => ({
+                data: { ...state.missionaryRow },
+                error: null,
+              }),
+            }),
+          };
+        }
+        if (fn === "update_own_profile") {
+          const profilePatch = (args.p_profile_patch ?? {}) as Record<
+            string,
+            unknown
+          >;
+          const missionaryPatch = (args.p_missionary_patch ?? {}) as Record<
+            string,
+            unknown
+          >;
+          if (Object.keys(profilePatch).length > 0) {
+            state.profileUpdates.push(profilePatch);
+            Object.assign(state.profileRow, profilePatch);
+          }
+          if (Object.keys(missionaryPatch).length > 0) {
+            state.missionaryPatches.push(missionaryPatch);
+            Object.assign(state.missionaryRow, missionaryPatch);
+          }
+          return Promise.resolve({
+            data: {
+              profile: { ...state.profileRow },
+              missionary: { ...state.missionaryRow },
+            },
+            error: null,
+          });
+        }
         state.rpcCalls.push({ fn, args });
         if (state.rpcError) {
-          return { data: null, error: state.rpcError };
+          return Promise.resolve({ data: null, error: state.rpcError });
         }
         if (fn === "submit_profile_revision") {
           const nextId = `70000000-0000-4000-8000-00000000000${state.revisions.length + 1}`;
@@ -71,71 +159,13 @@ vi.mock(
               state.policyMode === "automatic" ? "approved" : "submitted",
           };
           state.revisions.push(next);
-          return { data: nextId, error: null };
+          return Promise.resolve({ data: nextId, error: null });
         }
         throw new Error(`Unexpected session RPC: ${fn}`);
       },
     }),
   }),
 );
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    client: {
-      from: (table: string) => {
-        if (table !== "profiles") throw new Error(`Unexpected table: ${table}`);
-        return {
-          select: () => ({
-            eq: () => ({
-              single: async () => ({
-                data: { ...state.profileRow },
-                error: null,
-              }),
-              maybeSingle: async () => ({
-                data: { ...state.profileRow },
-                error: null,
-              }),
-            }),
-          }),
-          update: (values: Record<string, unknown>) => ({
-            eq: async () => {
-              state.profileUpdates.push(values);
-              Object.assign(state.profileRow, values);
-              return { data: null, error: null };
-            },
-          }),
-        };
-      },
-      rpc: (name: string, args: Record<string, unknown>) => {
-        if (name === "missionary_workspace_record") {
-          return {
-            select: () => ({
-              maybeSingle: async () => ({
-                data: { ...state.missionaryRow },
-                error: null,
-              }),
-            }),
-          };
-        }
-        if (name === "missionary_workspace_record_write") {
-          const patch = (args.p_patch ?? {}) as Record<string, unknown>;
-          state.missionaryPatches.push(patch);
-          Object.assign(state.missionaryRow, patch);
-          return {
-            select: () => ({
-              maybeSingle: async () => ({
-                data: { ...state.missionaryRow },
-                error: null,
-              }),
-            }),
-          };
-        }
-        throw new Error(`Unexpected admin RPC: ${name}`);
-      },
-    },
-    error: null,
-  }),
-}));
 
 import { GET, PATCH } from "../../../../../packages/api/src/profile";
 import { submitProfileChanges } from "../../../../../packages/api/src/profile/revisions";
@@ -166,7 +196,10 @@ function missionaryAuth() {
 function patchRequest(body: Record<string, unknown>) {
   return new NextRequest("http://localhost/api/profile", {
     method: "PATCH",
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      authorization: "Bearer test-token",
+    },
     body: JSON.stringify(body),
   });
 }
@@ -315,7 +348,11 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
     state.missionaryRow.bio = storedStory;
     state.missionaryRow.tagline = "Existing tagline";
 
-    const loaded = await GET(new NextRequest("http://localhost/api/profile"));
+    const loaded = await GET(
+      new NextRequest("http://localhost/api/profile", {
+        headers: { authorization: "Bearer test-token" },
+      }),
+    );
     expect(loaded.status).toBe(200);
     const loadedBody = (await loaded.json()) as {
       profile: {
@@ -386,7 +423,11 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
       },
     ];
 
-    const loaded = await GET(new NextRequest("http://localhost/api/profile"));
+    const loaded = await GET(
+      new NextRequest("http://localhost/api/profile", {
+        headers: { authorization: "Bearer test-token" },
+      }),
+    );
     expect(loaded.status).toBe(200);
     const loadedBody = (await loaded.json()) as {
       profile: {
@@ -536,7 +577,7 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
       );
 
       expect(response.status).toBe(400);
-      expect(await response.json()).toEqual({ error: reason });
+      expect(await response.json()).toMatchObject({ error: reason });
       expect(state.missionaryPatches).toEqual([]);
       expect(state.profileUpdates).toEqual([]);
     },

@@ -31,7 +31,6 @@ export type MissionaryPortalProfileRow = {
 export type MissionaryPortalMissionaryRow = {
   id: string;
   tenant_id: string;
-  profile_id: string;
   worker_public_profile?: RawProfileForPublic | null;
   bio?: string | null;
   mission_field: string | null;

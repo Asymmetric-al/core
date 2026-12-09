@@ -1,102 +1,143 @@
-/**
- * Reaction routes resolve their tenant from the membership the request acts
- * under. Rewritten by the WP2a sweep (AL-2675; plan 12 WP2, the WP2a
- * paragraph; NR-68): the route read `profiles.tenant_id`, which a person who
- * belongs to two organizations has for one at most. The old cases (no
- * profile, no profile tenant, a post of another tenant, the happy path) map
- * to: no resolved assignment, a post of another tenant than the assignment's,
- * and the happy path for the assignment's tenant, which for a person in two
- * tenants is the selected one. Profiles are never read.
- */
-import { describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { resolveReactionRouteContext } from "../../packages/api/src/posts/reaction-route-utils";
-import { ApiHttpError } from "../../packages/api/src/shared/http-errors";
 import { membershipsForRole } from "../fixtures/auth-memberships";
 
+import type * as AuthModule from "../../packages/auth/context";
 import type { AuthContext } from "../../packages/auth/context";
 
+const mocks = vi.hoisted(() => ({
+  auth: null as AuthContext | null,
+  rpc: vi.fn(),
+  from: vi.fn(),
+  revalidateTag: vi.fn(),
+}));
+
+vi.mock("@asym/auth/context", async (importOriginal) => ({
+  ...(await importOriginal<typeof AuthModule>()),
+  getAuthContext: async () => mocks.auth,
+}));
+vi.mock(
+  "../../packages/api/src/shared/request-session-client",
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
+    createRequestSessionClient: async () => ({
+      rpc: mocks.rpc,
+      from: mocks.from,
+    }),
+  }),
+);
+vi.mock("next/cache", () => ({
+  revalidateTag: mocks.revalidateTag,
+}));
+
 function donorIn(tenantId: string): AuthContext {
+  const memberships = membershipsForRole("donor", tenantId);
+  const first = memberships[0]!;
   return {
     userId: "user-1",
     email: null,
     tenantId,
     role: "donor",
-    memberships: membershipsForRole("donor", tenantId),
+    memberships,
+    assignment: {
+      assignmentId: first.id,
+      userId: "user-1",
+      tenantId,
+      revision: "1",
+      membershipRole: "donor",
+      staffRole: null,
+      isTenantAdmin: false,
+    },
     profileId: "profile-1",
     isAuthenticated: true,
   };
 }
 
-function client(post: { data: { tenant_id: string } | null; error: unknown }) {
-  const single = vi.fn().mockResolvedValue(post);
-  const query = { eq: vi.fn(), single };
-  query.eq.mockReturnValue(query);
-  const select = vi.fn().mockReturnValue(query);
-  const from = vi.fn((table: string) => {
-    if (table === "posts") return { select };
-    throw new Error(`Unexpected table: ${table}`);
-  });
-  return { supabase: { from } as never, from, eq: query.eq };
-}
-
-describe("reaction route utils", () => {
-  it("refuses with 401 when no assignment resolved, before any lookup", async () => {
-    const c = client({ data: { tenant_id: "tenant-1" }, error: null });
-    await expect(
-      resolveReactionRouteContext(
-        { ...donorIn("tenant-1"), isAuthenticated: false, userId: null },
-        c.supabase,
-        Promise.resolve({ postId: crypto.randomUUID() }),
-      ),
-    ).rejects.toMatchObject<ApiHttpError>({
-      status: 401,
-      message: "Unauthorized",
+describe("reaction route handlers", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.rpc.mockResolvedValue({ data: { applied: true }, error: null });
+    mocks.from.mockImplementation((table: string) => {
+      throw new Error(`Unexpected table read: ${table}`);
     });
-    expect(c.from).not.toHaveBeenCalled();
   });
 
-  it("validates postId route params before any lookup", async () => {
-    const c = client({ data: { tenant_id: "tenant-1" }, error: null });
-    await expect(
-      resolveReactionRouteContext(
-        donorIn("tenant-1"),
-        c.supabase,
-        Promise.resolve({ postId: "not-a-uuid" }),
-      ),
-    ).rejects.toThrow("Invalid post ID");
-    expect(c.from).not.toHaveBeenCalled();
-  });
-
-  it("fails closed when the post is not in the assignment's tenant", async () => {
+  it("refuses with 401 when no assignment resolved, before any RPC call", async () => {
+    mocks.auth = {
+      ...donorIn("tenant-1"),
+      isAuthenticated: false,
+      userId: null,
+      tenantId: null,
+      assignment: null,
+    };
+    const { POST } = await import("../../packages/api/src/posts/like");
     const postId = crypto.randomUUID();
-    const c = client({ data: null, error: { code: "PGRST116" } });
-    await expect(
-      resolveReactionRouteContext(
-        donorIn("tenant-1"),
-        c.supabase,
-        Promise.resolve({ postId }),
-      ),
-    ).rejects.toMatchObject<ApiHttpError>({
-      status: 404,
-      message: "Post not found",
+    const res = await POST(
+      new NextRequest(`http://localhost/api/posts/${postId}/like`, {
+        method: "POST",
+      }),
+      { params: Promise.resolve({ postId }) },
+    );
+    expect(res.status).toBe(401);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it("validates postId route params before any RPC call", async () => {
+    mocks.auth = donorIn("tenant-1");
+    const { POST } = await import("../../packages/api/src/posts/like");
+    const res = await POST(
+      new NextRequest("http://localhost/api/posts/not-a-uuid/like", {
+        method: "POST",
+        headers: { authorization: "Bearer test-token" },
+      }),
+      { params: Promise.resolve({ postId: "not-a-uuid" }) },
+    );
+    expect(res.status).toBe(400);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it("fails closed with 404 when react_to_ministry_update reports P0002", async () => {
+    mocks.auth = donorIn("tenant-1");
+    mocks.rpc.mockResolvedValue({
+      data: null,
+      error: { code: "P0002", message: "Post not found" },
     });
-    expect(c.eq).toHaveBeenNthCalledWith(1, "id", postId);
-    expect(c.eq).toHaveBeenNthCalledWith(2, "tenant_id", "tenant-1");
+    const { POST } = await import("../../packages/api/src/posts/like");
+    const postId = crypto.randomUUID();
+    const res = await POST(
+      new NextRequest(`http://localhost/api/posts/${postId}/like`, {
+        method: "POST",
+        headers: { authorization: "Bearer test-token" },
+      }),
+      { params: Promise.resolve({ postId }) },
+    );
+    expect(res.status).toBe(404);
+    expect(mocks.rpc).toHaveBeenCalledWith("react_to_ministry_update", {
+      p_tenant_id: "tenant-1",
+      p_post_id: postId,
+      p_kind: "like",
+    });
   });
 
   it("acts in the selected tenant for a person in two organizations, never reading profiles", async () => {
+    mocks.auth = donorIn("tenant-2");
+    const { POST } = await import("../../packages/api/src/posts/like");
     const postId = crypto.randomUUID();
-    const c = client({ data: { tenant_id: "tenant-2" }, error: null });
-    await expect(
-      resolveReactionRouteContext(
-        donorIn("tenant-2"),
-        c.supabase,
-        Promise.resolve({ postId }),
-      ),
-    ).resolves.toEqual({ postId, userId: "user-1", tenantId: "tenant-2" });
-    expect(c.from).toHaveBeenCalledTimes(1);
-    expect(c.from).toHaveBeenCalledWith("posts");
-    expect(c.eq).toHaveBeenNthCalledWith(2, "tenant_id", "tenant-2");
+    const res = await POST(
+      new NextRequest(`http://localhost/api/posts/${postId}/like`, {
+        method: "POST",
+        headers: { authorization: "Bearer test-token" },
+      }),
+      { params: Promise.resolve({ postId }) },
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true, applied: true });
+    expect(mocks.from).not.toHaveBeenCalled();
+    expect(mocks.rpc).toHaveBeenCalledWith("react_to_ministry_update", {
+      p_tenant_id: "tenant-2",
+      p_post_id: postId,
+      p_kind: "like",
+    });
   });
 });

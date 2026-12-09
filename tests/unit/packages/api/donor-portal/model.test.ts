@@ -353,13 +353,108 @@ describe("donor portal model", () => {
     expect(snapshot.recurringGifts[0]).toMatchObject({
       id: "pledge-1",
       paymentMethodLabel: "Saved payment method",
-      stripeSubscriptionId: "sub_123",
+      stripeSubscriptionId: null,
     });
     expect(snapshot.paymentMethods[0]).toMatchObject({
+      id: "stripe:pledge-1",
       source: "stripe_subscription",
       stripeManaged: true,
       recurringGiftIds: ["pledge-1"],
     });
+    expect(JSON.stringify(snapshot)).not.toContain("sub_123");
+  });
+
+  it("B1: groups distinct Stripe-backed pledges separately by opaque pledge ID without colliding with offline pledges or exposing processor IDs", () => {
+    const basePledge = {
+      amount: 5_000,
+      currency: "usd",
+      frequency: "monthly",
+      status: "active",
+      start_date: "2026-01-01",
+      end_date: null,
+      next_payment_date: "2026-06-01",
+      next_charge_at: null,
+      payment_method: "card",
+      total_paid: 5_000,
+      total_expected: 60_000,
+      payments_completed: 1,
+      payments_remaining: 11,
+      fund: null,
+      missionary: null,
+    };
+    const snapshot = buildDonorPortalSnapshot({
+      now: new Date("2026-05-15T00:00:00.000Z"),
+      profile: {
+        id: "profile-1",
+        email: "donor@example.com",
+        first_name: "Ada",
+        last_name: "Lovelace",
+        full_name: "Ada Lovelace",
+        display_name: null,
+        phone: null,
+        avatar_url: null,
+      },
+      donor: {
+        id: "donor-1",
+        tenant_id: "tenant-1",
+        missionary_id: null,
+        name: "Ada Lovelace",
+        email: "donor@example.com",
+        phone: null,
+        mobile: null,
+        preferred_contact: "email",
+        avatar_url: null,
+        location: null,
+        status: "active",
+        giving_preferences: {},
+        total_given: 0,
+        first_gift_date: null,
+        last_gift_date: null,
+        last_gift_amount: null,
+        gift_count: 0,
+        frequency: null,
+        joined_date: "2026-01-01",
+        receipt_email_frequency: "monthly",
+        default_update_frequency: null,
+        preferred_language: "en",
+        do_not_contact: false,
+        do_not_email: false,
+        has_active_pledge: true,
+        stripe_customer_configured: true,
+      },
+      donations: [],
+      pledges: [
+        {
+          ...basePledge,
+          id: "pledge-stripe-1",
+          has_stripe_subscription: true,
+          stripe_subscription_id: "sub_secret_1",
+        },
+        {
+          ...basePledge,
+          id: "pledge-stripe-2",
+          has_stripe_subscription: true,
+        },
+        {
+          ...basePledge,
+          id: "pledge-offline-1",
+          has_stripe_subscription: false,
+        },
+      ],
+      feedPreferences: null,
+    });
+
+    expect(
+      snapshot.paymentMethods.map((m) => [m.id, m.recurringGiftIds]),
+    ).toEqual([
+      ["stripe:pledge-stripe-1", ["pledge-stripe-1"]],
+      ["stripe:pledge-stripe-2", ["pledge-stripe-2"]],
+      ["pledge:Card", ["pledge-offline-1"]],
+    ]);
+    expect(
+      snapshot.recurringGifts.every((g) => g.stripeSubscriptionId === null),
+    ).toBe(true);
+    expect(JSON.stringify(snapshot)).not.toContain("sub_secret_1");
   });
 
   it("trims whitespace-only donor name and email fallbacks to match donor_annual_activity", () => {

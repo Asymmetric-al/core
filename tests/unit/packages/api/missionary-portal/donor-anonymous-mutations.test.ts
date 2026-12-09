@@ -43,7 +43,7 @@ function entry(answer: unknown) {
   };
   return {
     rpc: vi.fn((name: string) =>
-      name === "missionary_workspace_activity_create"
+      name === "record_missionary_partner_activity"
         ? activity
         : Promise.resolve({ data: answer, error: null }),
     ),
@@ -55,7 +55,7 @@ function entry(answer: unknown) {
 
 function save(kind: "tags" | "profile" | "activity", answer: unknown) {
   const input = {
-    supabaseAdmin: entry(answer) as never,
+    sessionClient: entry(answer) as never,
     tenantId: "tenant-1",
     assignmentId: "assignment-1",
     donorId: "donor-1",

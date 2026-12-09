@@ -2,11 +2,11 @@ import { type AuthenticatedContext } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { writeMissionaryTask, listMissionaryTasks } from "./service";
+import { listMissionaryTasks, writeMissionaryTask } from "./service";
 import { ensureJsonBody } from "../shared/http-errors";
 import { missionaryScope } from "../shared/missionary-authority";
 import { requireRouteUuid } from "../shared/route-uuid";
-import { withPlatformOperation } from "../shared/with-operation";
+import { withOperation } from "../shared/with-operation";
 
 const taskStatusSchema = z.enum([
   "not_started",
@@ -38,13 +38,13 @@ const createTaskSchema = z
   })
   .strict();
 
-export const GET = withPlatformOperation(
-  async ({ supabaseAdmin, auth, request }) => {
+export const GET = withOperation(
+  async ({ sessionClient, auth, request }) => {
     const ctx = auth as AuthenticatedContext;
     const donorId = new URL(request.url).searchParams.get("donorId");
 
     const tasks = await listMissionaryTasks({
-      supabaseAdmin,
+      sessionClient,
       ...missionaryScope(ctx),
       donorId: donorId === null ? null : requireRouteUuid(donorId),
     });
@@ -54,14 +54,14 @@ export const GET = withPlatformOperation(
   { roleClasses: ["missionary"] },
 );
 
-export const POST = withPlatformOperation(
-  async ({ supabaseAdmin, auth, request }) => {
+export const POST = withOperation(
+  async ({ sessionClient, auth, request }) => {
     const ctx = auth as AuthenticatedContext;
     const scope = missionaryScope(ctx);
     const input = createTaskSchema.parse(await ensureJsonBody(request));
 
     const task = await writeMissionaryTask(
-      { supabaseAdmin, ...scope },
+      { sessionClient, ...scope },
       "create",
       null,
       {

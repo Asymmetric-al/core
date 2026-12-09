@@ -46,7 +46,8 @@ vi.mock("@asym/auth/context", () => ({
 }));
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
-  () => ({
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
     createRequestSessionClient: async () => ({ rpc: m.sessionRpc }),
   }),
 );
@@ -90,11 +91,12 @@ const OWN = `${P}/avatars/${T}/${U}/x.webp`;
 async function patch(body: Row) {
   m.ctx = { userId: U, tenantId: T, profileId: "p-1", role: "donor" };
   const res = await PATCH(
-    // Typed as the browser sends it: the shared JSON reader refuses an
-    // untyped or text/plain body (AL-2677, fix check G1).
     new NextRequest("https://app.test/api/donor/portal", {
       method: "PATCH",
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer test-token",
+      },
       body: JSON.stringify(body),
     }),
   );
@@ -107,12 +109,32 @@ beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", ORIGIN);
   vi.mocked(checkProfileImageUrl).mockClear();
   m.sessionRpc.mockReset();
-  m.sessionRpc.mockImplementation(async (name: string) => {
+  m.sessionRpc.mockImplementation(async (name: string, args?: Row) => {
     if (name === "admit_donor_avatar_finalize") {
       return { data: null, error: null };
     }
     if (name === "resolve_signed_in_media_access") {
       return { data: true, error: null };
+    }
+    if (name === "update_donor_portal_profile") {
+      const pPatch = (args?.p_profile_patch ?? {}) as Row;
+      const dPatch = (args?.p_donor_patch ?? {}) as Row;
+      if (Object.keys(pPatch).length > 0) {
+        m.writes.push({ table: "profiles", values: pPatch });
+      }
+      if (Object.keys(dPatch).length > 0) {
+        m.writes.push({ table: "donors", values: dPatch });
+      }
+      if (m.writeErrors.profiles || m.writeErrors.donors) {
+        return {
+          data: null,
+          error: m.writeErrors.profiles ?? m.writeErrors.donors,
+        };
+      }
+      return {
+        data: { tenant_id: T, donor_id: "d-1", profile_id: "p-1" },
+        error: null,
+      };
     }
     return {
       data: { avatar_url: CUSTODY },
@@ -163,7 +185,10 @@ describe("PATCH /api/donor/portal avatarUrl (#2406)", () => {
       expect(r.status).toBe(200);
       expect(m.writes.length).toBeGreaterThan(0);
       expect(avatarWrites()).toEqual([]);
-      expect(m.sessionRpc).not.toHaveBeenCalled();
+      expect(m.sessionRpc).not.toHaveBeenCalledWith(
+        "set_donor_avatar",
+        expect.anything(),
+      );
     },
   );
 

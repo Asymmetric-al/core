@@ -18,10 +18,14 @@ type QueryResult<T> = PromiseLike<{
   error: { message: string } | null;
 }>;
 
-type DonorlessIntakes = {
+type CleanupRpcs = {
   rpc(
     fn: "actor_gifts_without_donor",
     args: { p_tenant_id: string; p_user_id: string },
+  ): QueryResult<string>;
+  rpc(
+    fn: "user_membership_tenants",
+    args: { p_user_id: string },
   ): QueryResult<string>;
 };
 
@@ -48,49 +52,75 @@ async function hasGivingHistory(supabase: AdminClient, userId: string) {
     if (error) throw new Error(error.message);
     return (count ?? 0) > 0;
   };
-  const [missionaries, profileDonors, links, profiles] = await Promise.all([
-    rowsOf<{ id: string }>(
-      supabase.from("missionaries").select("id").eq("profile_id", userId),
-    ),
-    rowsOf<{ id: string }>(
-      supabase.from("donors").select("id").eq("profile_id", userId),
-    ),
+  const rpcs = supabase as unknown as CleanupRpcs;
+  const [
+    links,
+    membershipTenants,
+    legacyMissionaries,
+    legacyDonors,
+    profileRows,
+  ] = await Promise.all([
     rowsOf<{ party_id: string; tenant_id: string }>(
       supabase
         .from("account_links")
         .select("party_id, tenant_id")
         .eq("user_id", userId),
     ),
+    rowsOf<string>(rpcs.rpc("user_membership_tenants", { p_user_id: userId })),
+    rowsOf<{ id: string }>(
+      supabase.from("missionaries").select("id").eq("profile_id", userId),
+    ),
+    rowsOf<{ id: string }>(
+      supabase.from("donors").select("id").eq("profile_id", userId),
+    ),
     rowsOf<{ tenant_id: string | null }>(
       supabase.from("profiles").select("tenant_id").eq("id", userId),
     ),
   ]);
   const partyIds = [...new Set(links.map((link) => link.party_id))];
-  const linkedDonors =
+  const [missionaries, linkedDonors] =
     partyIds.length === 0
-      ? []
-      : await rowsOf<{ id: string }>(
-          supabase.from("donors").select("id").in("party_id", partyIds),
-        );
-  const missionaryIds = missionaries.map((row) => row.id);
-  const donorIds = [
-    ...new Set([...profileDonors, ...linkedDonors].map((row) => row.id)),
+      ? [[], []]
+      : await Promise.all([
+          rowsOf<{ id: string }>(
+            supabase.from("missionaries").select("id").in("party_id", partyIds),
+          ),
+          rowsOf<{ id: string }>(
+            supabase.from("donors").select("id").in("party_id", partyIds),
+          ),
+        ]);
+  const missionaryIds = [
+    ...new Set([
+      ...missionaries.map((row) => row.id),
+      ...legacyMissionaries.map((row) => row.id),
+    ]),
   ];
-  for (const table of MONEY_TABLES)
+  const donorIds = [
+    ...new Set([
+      ...linkedDonors.map((row) => row.id),
+      ...legacyDonors.map((row) => row.id),
+    ]),
+  ];
+  for (const table of MONEY_TABLES) {
     if (await named(table, "missionary_id", missionaryIds)) return true;
-  for (const table of DONOR_MONEY_TABLES)
+  }
+  for (const table of DONOR_MONEY_TABLES) {
     if (await named(table, "donor_id", donorIds)) return true;
+  }
   const tenantIds = [
-    ...new Set(
-      [...profiles, ...links]
+    ...new Set([
+      ...membershipTenants.filter((id): id is string => typeof id === "string"),
+      ...links
         .map((row) => row.tenant_id)
         .filter((id): id is string => typeof id === "string"),
-    ),
+      ...profileRows
+        .map((row) => row.tenant_id)
+        .filter((id): id is string => typeof id === "string"),
+    ]),
   ];
-  const intakes = supabase as unknown as DonorlessIntakes;
   for (const tenantId of tenantIds) {
     const gifts = await rowsOf(
-      intakes.rpc("actor_gifts_without_donor", {
+      rpcs.rpc("actor_gifts_without_donor", {
         p_tenant_id: tenantId,
         p_user_id: userId,
       }),
@@ -102,9 +132,6 @@ async function hasGivingHistory(supabase: AdminClient, userId: string) {
 
 export async function POST(request: Request) {
   const cronSecret = serverEnv.CRON_SECRET;
-  // Fail CLOSED: this endpoint deletes users via the admin (RLS-bypass) client
-  // and middleware exempts /api/*. If no CRON_SECRET is configured it must
-  // refuse rather than run unauthenticated. (finding 06 Gap 1)
   if (!cronSecret) {
     return NextResponse.json(
       { error: "Endpoint not configured" },

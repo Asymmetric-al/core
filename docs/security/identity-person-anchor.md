@@ -154,7 +154,10 @@ below record the set as #2256 froze it, not current authorization:
     worker row a selected missionary membership reaches through its login's
     account link and that link's Party, only when that row's login is the
     membership's and the login holds no other worker row there. It reads no
-    profile's tenant; its callers are the service role's workspace entries.
+    profile's tenant; retired in application code by AL-2677 WP4b Wave 2A
+    (replaced by the caller-token `missionary_own_workspace_record` /
+    `update_own_profile` / `tenant_guard` missionary workspace path) and
+    scheduled for contract drop in WP5 once Wave 2A is live.
   - `assert_eve_retention_actor`: dropped by the Eve human commands, A
     (AL-2681, `20261224010000`), with the four retention functions that
     called it. Their human commands open with
@@ -203,6 +206,15 @@ below record the set as #2256 froze it, not current authorization:
     `profiles.tenant_id` (checked lexically for qualified `profiles.tenant_id`
     references by `profilesTenantIdReads(...)` in `issue-2256`, which is not an
     exhaustive proof against unqualified references).
+  - `donor_own_donations`, `update_donor_portal_profile`, and
+    `update_own_profile` (AL-2677 WP4b Wave 2A, `20270138010000`): caller-token
+    `SECURITY DEFINER` portal reader/commands that look up or update the
+    caller's own `public.profiles` row solely by `user_id`/`id`, taking tenant
+    and assignment authority from `authz.request_assignment()` / `p_tenant_id` /
+    `authz.memberships` / `account_links` and never reading `profiles.tenant_id`
+    (checked lexically for covered qualified `profiles.tenant_id` references by
+    `profilesTenantIdReads(...)` in `issue-2256`, which is not an exhaustive
+    proof against unqualified references).
   - `atomic_update_user_role_with_audit`: dropped by WP2c (AL-2675) with
     GraphQL `updateUserRole`. The role-change and revoke commands that
     replace it (`tenant_guard.change_membership_role`,
@@ -255,7 +267,7 @@ below record the set as #2256 froze it, not current authorization:
   and `apps/admin/src/cms/auth/supabase-strategy.ts` to the caller's
   membership, and the WP2a sweep moved the last three readers:
   `packages/api/src/eve/admin-memory/route.ts` tests the caller's live
-  membership in the request's tenant, `packages/api/src/posts/reaction-route-utils.ts`
+  membership in the request's tenant, `packages/api/src/posts/reaction-route-handlers.ts`
   takes the tenant of the request's resolved assignment, and
   `packages/ui/hooks/retained-draft.tsx` scopes drafts by the page's tenant.
 - App code that filters `profiles` by tenant or role: none. The WP2a sweep

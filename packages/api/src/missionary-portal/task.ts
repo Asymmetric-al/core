@@ -1,11 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 
-import { runMissionaryPortalOperation } from "./route-helpers";
 import { writeMissionaryTask } from "./service";
 import { ensureJsonBody } from "../shared/http-errors";
 import { missionaryScope } from "../shared/missionary-authority";
 import { requireRouteUuid } from "../shared/route-uuid";
+import { withOperation } from "../shared/with-operation";
 
 const taskStatusSchema = z.enum([
   "not_started",
@@ -37,6 +37,8 @@ const updateTaskSchema = z
   })
   .strict();
 
+type TaskParams = { params: Promise<{ taskId: string }> };
+
 function taskUpdateFromInput(input: z.infer<typeof updateTaskSchema>) {
   const update: Record<string, unknown> = {
     updated_at: new Date().toISOString(),
@@ -60,46 +62,42 @@ function taskUpdateFromInput(input: z.infer<typeof updateTaskSchema>) {
   return update;
 }
 
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: Promise<{ taskId: string }> },
-) {
-  const { taskId } = await params;
+const patchTaskHandler = withOperation<TaskParams>(
+  async ({ sessionClient, auth, request }, routeContext) => {
+    const { taskId } = await routeContext!.params;
+    const scope = missionaryScope(auth);
+    const input = updateTaskSchema.parse(await ensureJsonBody(request));
 
-  return runMissionaryPortalOperation(
-    request,
-    async ({ supabaseAdmin, auth }) => {
-      const scope = missionaryScope(auth);
-      const input = updateTaskSchema.parse(await ensureJsonBody(request));
+    const task = await writeMissionaryTask(
+      { sessionClient, ...scope },
+      "update",
+      requireRouteUuid(taskId),
+      taskUpdateFromInput(input),
+    );
 
-      const task = await writeMissionaryTask(
-        { supabaseAdmin, ...scope },
-        "update",
-        requireRouteUuid(taskId),
-        taskUpdateFromInput(input),
-      );
+    return NextResponse.json({ task });
+  },
+  { roleClasses: ["missionary"] },
+);
 
-      return NextResponse.json({ task });
-    },
-  );
+const deleteTaskHandler = withOperation<TaskParams>(
+  async ({ sessionClient, auth }, routeContext) => {
+    const { taskId } = await routeContext!.params;
+    await writeMissionaryTask(
+      { sessionClient, ...missionaryScope(auth) },
+      "delete",
+      requireRouteUuid(taskId),
+    );
+
+    return NextResponse.json({ success: true });
+  },
+  { roleClasses: ["missionary"] },
+);
+
+export function PATCH(request: NextRequest, context: TaskParams) {
+  return patchTaskHandler(request, context);
 }
 
-export async function DELETE(
-  request: NextRequest,
-  { params }: { params: Promise<{ taskId: string }> },
-) {
-  const { taskId } = await params;
-
-  return runMissionaryPortalOperation(
-    request,
-    async ({ supabaseAdmin, auth }) => {
-      await writeMissionaryTask(
-        { supabaseAdmin, ...missionaryScope(auth) },
-        "delete",
-        requireRouteUuid(taskId),
-      );
-
-      return NextResponse.json({ success: true });
-    },
-  );
+export function DELETE(request: NextRequest, context: TaskParams) {
+  return deleteTaskHandler(request, context);
 }

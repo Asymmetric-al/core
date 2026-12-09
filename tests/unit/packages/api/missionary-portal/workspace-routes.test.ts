@@ -117,12 +117,100 @@ const RELEASED = [
   "missionary_activity_create",
   "missionary_follower_requests",
   "missionary_follower_request_write",
+  "missionary_directory",
+  "missionary_workspace_record",
+  "missionary_workspace_record_write",
+  "missionary_workspace_tasks",
+  "missionary_workspace_task_write",
+  "missionary_workspace_activities",
+  "missionary_workspace_activity_create",
+  "missionary_workspace_follower_requests",
+  "missionary_workspace_follower_request_write",
+  "missionary_workspace_donor_write",
+  "missionary_workspace_post_delete",
 ];
 const COMMANDS = [
   "save_ministry_update",
   "withdraw_own_ministry_update",
   "add_partner",
 ];
+const WORKER_RPCS = new Set([
+  "missionary_own_workspace_record",
+  "missionary_own_partners",
+  "missionary_own_donor_activities",
+  "missionary_own_tasks",
+  "missionary_own_follower_requests",
+  "update_missionary_partner",
+  "record_missionary_partner_activity",
+  "write_missionary_task",
+  "decide_follower_request",
+  "delete_own_ministry_update",
+  "update_own_profile",
+]);
+
+function fieldPolicyQuery() {
+  const filters: Record<string, string> = {};
+  const fieldsByRecord: Record<string, readonly string[]> = {
+    profiles: ["email", "first_name", "last_name", "avatar_url"],
+    missionaries: [
+      "bio",
+      "mission_field",
+      "funding_goal",
+      "current_funding",
+      "tagline",
+      "location",
+      "phone",
+      "cover_url",
+      "social_links",
+    ],
+    donors: [
+      "name",
+      "email",
+      "phone",
+      "mobile",
+      "work_phone",
+      "preferred_contact",
+      "avatar_url",
+      "location",
+      "website",
+      "organization",
+      "birthday",
+      "anniversary",
+      "spouse",
+      "total_given",
+      "last_gift_date",
+      "last_gift_amount",
+      "gift_count",
+      "frequency",
+      "has_active_pledge",
+    ],
+  };
+  const chain: Record<string, unknown> = {
+    select: () => chain,
+    eq: (column: string, value: string) => {
+      filters[column] = value;
+      return chain;
+    },
+    is: async () => {
+      const recordType = filters.record_type ?? "";
+      const surface = filters.surface ?? "";
+      return {
+        data: (fieldsByRecord[recordType] ?? []).map((field_key) => ({
+          record_type: recordType,
+          field_key,
+          surface,
+          tenant_id: null,
+          visible: true,
+          editable: true,
+          exportable: false,
+          sensitivity_category: "contact",
+        })),
+        error: null,
+      };
+    },
+  };
+  return chain;
+}
 
 function query(
   table: string,
@@ -205,22 +293,48 @@ beforeEach(() => {
         fake.placed ? null : COMMAND_NOT_SET_UP,
         true,
       );
-    if (!fn.startsWith("missionary_workspace_")) return query(fn, []);
+    if (!WORKER_RPCS.has(fn)) return query(fn, []);
     if (!fake.placed) return query(fn, null, NOT_SET_UP_ERROR);
-    if (fake.changed && fn.endsWith("_write"))
+    if (
+      fake.changed &&
+      (fn === "update_own_profile" ||
+        fn === "update_missionary_partner" ||
+        fn === "write_missionary_task" ||
+        fn === "decide_follower_request")
+    )
       return query(fn, null, CHANGED_ERROR);
     if (
-      fn === "missionary_workspace_post_delete" ||
-      fn === "missionary_workspace_donor_write"
+      fn === "delete_own_ministry_update" ||
+      fn === "update_missionary_partner"
     )
       return query(fn, fake.answer, null, true);
-    if (fn === "missionary_workspace_record") return query(fn, RECORD);
-    if (fn === "missionary_workspace_record_write") return query(fn, RECORD);
-    if (fn.endsWith("_write") || fn.endsWith("_create"))
+    if (fn === "missionary_own_workspace_record") return query(fn, RECORD);
+    if (fn === "update_own_profile")
+      return query(
+        fn,
+        {
+          profile: {
+            id: PROFILE,
+            email: "worker@example.test",
+            first_name: "Ada",
+            last_name: "Lovelace",
+            avatar_url: null,
+          },
+          missionary: RECORD,
+        },
+        null,
+        true,
+      );
+    if (
+      fn === "write_missionary_task" ||
+      fn === "decide_follower_request" ||
+      fn === "record_missionary_partner_activity"
+    )
       return query(fn, { id: ID, donor_id: null });
     return query(fn, []);
   });
   fake.from.mockImplementation((table: string) => {
+    if (table === "field_policies") return fieldPolicyQuery();
     if (table === "profiles")
       return query(table, {
         id: PROFILE,
@@ -350,33 +464,32 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
   );
 
   it.each(ROUTES)(
-    "%s asks the database with the organization and the selected membership only: no profile id, no released handler (never-2)",
+    "%s uses caller-token RPCs with no profile id, no assignment id, and no released handler (never-2)",
     async (_name, invoke) => {
       const response = await invoke();
       expect(response.status, await response.clone().text()).toBeLessThan(300);
       const called = fake.rpc.mock.calls.map(([fn]) => fn as string);
       for (const fn of RELEASED) expect(called).not.toContain(fn);
-      for (const [fn, args] of fake.rpc.mock.calls as [
+      for (const [fn, callArgs] of fake.rpc.mock.calls as [
         string,
-        Record<string, unknown>,
+        Record<string, unknown> | undefined,
       ][]) {
-        if (!fn.startsWith("missionary_workspace_")) continue;
-        expect(args, fn).toMatchObject({
-          p_tenant_id: TENANT,
-          p_assignment_id: MEMBERSHIP,
-        });
-        expect(args, fn).not.toHaveProperty("p_profile_id");
+        if (!callArgs || typeof callArgs !== "object") continue;
+        expect(callArgs, fn).not.toHaveProperty("p_profile_id");
+        expect(callArgs, fn).not.toHaveProperty("p_assignment_id");
       }
     },
   );
 
-  it("the dashboard reads partners and updates by the worker's key, gifts and pledges by the worker row, never by the caller's profile id (never-1)", async () => {
+  it("the dashboard reads partners through missionary_own_partners and updates/gifts/pledges by the worker row, never by the caller's profile id (never-1)", async () => {
     expect((await portal.GET(request("GET"))).status).toBe(200);
     const by = (table: string) =>
       fake.filters
         .filter(([t, kind]) => t === table && kind === "eq")
         .map(([, , column, value]) => [column, value]);
-    expect(by("donors")).toContainEqual(["ministry_assignment_id", WORKER]);
+    expect(fake.rpc.mock.calls.map(([fn]) => fn)).toContain(
+      "missionary_own_partners",
+    );
     expect(by("posts")).toContainEqual(["ministry_assignment_id", WORKER]);
     expect(by("donations")).toContainEqual(["missionary_id", WORKER]);
     expect(by("donor_pledges")).toContainEqual(["missionary_id", WORKER]);
@@ -384,14 +497,12 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
       expect(by(table)).not.toContainEqual(["missionary_id", PROFILE]);
   });
 
-  it("the partner list reads partners by the worker's key and pledges by the worker row (never-1)", async () => {
-    fake.from.mockImplementation((table: string) =>
-      query(
-        table,
-        table === "donors"
-          ? [{ id: ID, ministry_assignment_id: WORKER, name: "Pat" }]
-          : [],
-      ),
+  it("the partner list reads partners through missionary_own_partners and pledges by the worker row (never-1)", async () => {
+    const baseRpc = fake.rpc.getMockImplementation()!;
+    fake.rpc.mockImplementation((fn: string, callArgs?: unknown) =>
+      fn === "missionary_own_partners"
+        ? query(fn, [{ id: ID, ministry_assignment_id: WORKER, name: "Pat" }])
+        : baseRpc(fn, callArgs),
     );
     const response = await donors.GET(request("GET"));
     expect(response.status).toBe(200);
@@ -402,7 +513,9 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
       fake.filters
         .filter(([t, kind]) => t === table && kind === "eq")
         .map(([, , column, value]) => [column, value]);
-    expect(by("donors")).toContainEqual(["ministry_assignment_id", WORKER]);
+    expect(fake.rpc.mock.calls.map(([fn]) => fn)).toContain(
+      "missionary_own_partners",
+    );
     expect(by("donor_pledges")).toContainEqual(["missionary_id", WORKER]);
     expect(by("donors")).not.toContainEqual(["missionary_id", PROFILE]);
   });
@@ -462,16 +575,15 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
       },
     ],
   ] as const)(
-    "a partner edit (%s) is one call to missionary_workspace_donor_write, which decides placement, the key, anonymity and the restricted-person rule where it writes; the route reads and updates no donor itself (C2; red: a read, then an update by key)",
+    "a partner edit (%s) is one call to update_missionary_partner, which decides placement, the key, anonymity and the restricted-person rule where it writes; the route reads and updates no donor itself (C2; red: a read, then an update by key)",
     async (_name, body, patch) => {
       const response = await patchDonor(request("PATCH", "/x", body), params);
       expect(response.status).toBe(200);
       expect(fake.rpc.mock.calls).toEqual([
         [
-          "missionary_workspace_donor_write",
+          "update_missionary_partner",
           {
             p_tenant_id: TENANT,
-            p_assignment_id: MEMBERSHIP,
             p_donor_id: ID,
             p_patch: patch,
           },
@@ -491,14 +603,14 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     expect(response.status).toBe(404);
   });
 
-  it("a partner activity is one call to missionary_workspace_activity_create, which decides whether the partner is shown where it writes; the route reads no donor (C2; red: a read first)", async () => {
+  it("a partner activity is one call to record_missionary_partner_activity, which decides whether the partner is shown where it writes; the route reads no donor (C2; red: a read first)", async () => {
     const response = await POST_ACTIVITY(
       request("POST", "/x", { activityType: "note", note: "Met" }),
       params,
     );
     expect(response.status).toBe(201);
     expect(fake.rpc.mock.calls.map(([fn]) => fn)).toEqual([
-      "missionary_workspace_activity_create",
+      "record_missionary_partner_activity",
     ]);
     expect(fake.from).not.toHaveBeenCalledWith("donors");
   });
@@ -555,32 +667,24 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     ]);
     expect(fake.rpc.mock.calls).toEqual([
       [
-        "posted_gift_effective_lines_for_tenant",
+        "posted_gift_effective_lines_for_staff",
         expect.objectContaining({
-          p_tenant_id: TENANT,
           p_missionary_id: OTHER,
         }),
       ],
     ]);
   });
 
-  it("staff asking by a profile id read that person's worker only where no worker of the organization has that id (C9; red: one .or read)", async () => {
+  it("staff asking by a profile id does not fall back to missionaries.profile_id (AL-2677 WP5 unblocker)", async () => {
     staffReads(null, { id: WORKER, tenant_id: TENANT, profile_id: OTHER });
-    expect((await metricsFor(OTHER)).status).toBe(200);
+    expect((await metricsFor(OTHER)).status).toBe(404);
     expect(missionaryFilters().sort()).toEqual(
       [
         ["eq", "id", OTHER],
         ["eq", "tenant_id", TENANT],
-        ["eq", "profile_id", OTHER],
-        ["eq", "tenant_id", TENANT],
       ].sort(),
     );
-    expect(fake.filters).toContainEqual([
-      "donations",
-      "eq",
-      "missionary_id",
-      WORKER,
-    ]);
+    expect(fake.filters.filter(([t]) => t === "donations")).toEqual([]);
   });
 
   it("staff asking by an id no worker of the organization has, as a worker or a login, are answered 404 (C9)", async () => {
@@ -595,8 +699,8 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     );
     expect(response.status).toBe(200);
     expect(fake.rpc.mock.calls.map(([fn]) => fn)).toEqual([
-      "missionary_workspace_record",
-      "missionary_workspace_record_write",
+      "missionary_own_workspace_record",
+      "update_own_profile",
     ]);
   });
 
@@ -604,18 +708,18 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     [
       "follower requests",
       () => followers.GET(request("GET")),
-      "missionary_workspace_follower_requests",
+      "missionary_own_follower_requests",
     ],
     [
       "follower decision",
       () =>
         follower.PATCH(request("PATCH", "/x", { status: "approved" }), params),
-      "missionary_workspace_follower_request_write",
+      "decide_follower_request",
     ],
     [
       "follower delete",
       () => follower.DELETE(request("DELETE"), params),
-      "missionary_workspace_follower_request_write",
+      "decide_follower_request",
     ],
   ] as const)(
     "%s asks the database once: its entry is the check (C7; red: the record read first)",
@@ -637,7 +741,7 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     });
   });
 
-  it("an update delete is one call to missionary_workspace_post_delete with the request's address and agent; the route reads no post and never calls atomic_delete_post_with_audit (C2; red: a read, then the unchecked delete)", async () => {
+  it("an update delete is one call to delete_own_ministry_update with the request's address and agent; the route reads no post and never calls atomic_delete_post_with_audit (C2; red: a read, then the unchecked delete)", async () => {
     const response = await post.DELETE(
       new NextRequest("https://app.test/x", {
         method: "DELETE",
@@ -653,10 +757,9 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     expect(response.status).toBe(200);
     expect(fake.rpc.mock.calls).toEqual([
       [
-        "missionary_workspace_post_delete",
+        "delete_own_ministry_update",
         {
           p_tenant_id: TENANT,
-          p_assignment_id: MEMBERSHIP,
           p_post_id: ID,
           p_ip_address: "203.0.113.9",
           p_user_agent: "vitest",
@@ -691,7 +794,7 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     fake.rpc.mockImplementation((fn: string) =>
       query(
         fn,
-        fn === "missionary_workspace_record"
+        fn === "missionary_own_workspace_record"
           ? RECORD
           : [
               {

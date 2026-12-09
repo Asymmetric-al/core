@@ -11,28 +11,82 @@ const m = vi.hoisted(() => ({
 }));
 
 /** Reads return m.rows[table]; updates are recorded in m.writes. */
-function fakeAdmin() {
+function fakeSession() {
   return {
-    rpc(name: string, args: Row) {
-      if (
-        name !== "missionary_workspace_record" &&
-        name !== "missionary_workspace_record_write"
-      )
-        throw Error(name);
-      return {
-        select: () => ({
-          maybeSingle: async () => {
-            if (name.endsWith("_write"))
-              m.writes.push({
-                table: "missionaries",
-                values: args.p_patch as Row,
-              });
-            return { data: m.rows.missionaries, error: null };
+    rpc(name: string, args: Row = {}) {
+      if (name === "missionary_own_workspace_record") {
+        return {
+          select: () => ({
+            maybeSingle: async () => ({
+              data: m.rows.missionaries,
+              error: null,
+            }),
+          }),
+        };
+      }
+      if (name === "donor_own_avatar_state") {
+        return Promise.resolve({
+          data: [{ state: "none", asset_id: null }],
+          error: null,
+        });
+      }
+      if (name === "update_own_profile") {
+        const profilePatch = (args.p_profile_patch ?? {}) as Row;
+        const missionaryPatch = (args.p_missionary_patch ?? {}) as Row;
+        if (Object.keys(profilePatch).length > 0) {
+          m.writes.push({ table: "profiles", values: profilePatch });
+        }
+        if (Object.keys(missionaryPatch).length > 0) {
+          m.writes.push({ table: "missionaries", values: missionaryPatch });
+        }
+        return Promise.resolve({
+          data: {
+            profile: m.rows.profiles,
+            missionary: m.rows.missionaries,
           },
-        }),
-      };
+          error: null,
+        });
+      }
+      return m.sessionRpc(name, args);
     },
     from(table: string) {
+      if (table === "field_policies") {
+        const filters: Record<string, string> = {};
+        const byRecord: Record<string, readonly string[]> = {
+          profiles: ["email", "first_name", "last_name", "avatar_url"],
+          missionaries: [
+            "phone",
+            "location",
+            "tagline",
+            "bio",
+            "cover_url",
+            "social_links",
+          ],
+        };
+        const chain: Row = {
+          select: () => chain,
+          eq: (col: string, val: string) => {
+            filters[col] = val;
+            return chain;
+          },
+          is: async () => ({
+            data: (byRecord[filters.record_type ?? ""] ?? []).map(
+              (field_key) => ({
+                record_type: filters.record_type ?? "",
+                field_key,
+                surface: filters.surface ?? "",
+                tenant_id: null,
+                visible: true,
+                editable: true,
+                exportable: false,
+                sensitivity_category: "contact",
+              }),
+            ),
+            error: null,
+          }),
+        };
+        return chain;
+      }
       let values: Row | null = null;
       const result = () => {
         if (values) m.writes.push({ table, values });
@@ -52,9 +106,6 @@ function fakeAdmin() {
   };
 }
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: fakeAdmin(), error: null }),
-}));
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/auth/context")>()),
   getAuthContext: async () => m.ctx,
@@ -62,8 +113,9 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
 }));
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
-  () => ({
-    createRequestSessionClient: async () => ({ rpc: m.sessionRpc }),
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
+    createRequestSessionClient: async () => fakeSession(),
   }),
 );
 vi.mock(
@@ -104,6 +156,7 @@ async function patch(body: Row, role = "missionary") {
       membershipRole: role,
       tenantId: T,
       userId: U,
+      revision: "1",
     },
     isAuthenticated: true,
     memberships: membershipsForRole(role, T),
@@ -113,7 +166,10 @@ async function patch(body: Row, role = "missionary") {
     // untyped or text/plain body (AL-2677, fix check G1).
     new NextRequest("https://app.test/api/profile", {
       method: "PATCH",
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer test-token",
+      },
       body: JSON.stringify(body),
     }),
   );

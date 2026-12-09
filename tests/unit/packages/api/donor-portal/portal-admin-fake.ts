@@ -52,26 +52,90 @@ export function fakeAdmin(input: {
     lists: Record<string, unknown[]>;
   }> = [];
   const client = {
-    rpc: (fn: string, args: Row) => {
-      if (fn === "donor_portal_gift_page") {
+    rpc: (fn: string, args: Row = {}) => {
+      if (fn === "donor_own_gift_page" || fn === "donor_portal_gift_page") {
         const donations = input.donations.filter(
           (r) =>
-            (!r.tenant_id || r.tenant_id === args.p_tenant_id) &&
-            (!args.p_donor_id || !r.donor_id || r.donor_id === args.p_donor_id),
+            (!r.tenant_id || r.tenant_id === "t-1") &&
+            (!r.donor_id || r.donor_id === PORTAL_DONOR),
         );
         const postedLines = input.postedLines.filter(
           (r) =>
-            (!r.tenant_id || r.tenant_id === args.p_tenant_id) &&
-            (!args.p_donor_id || !r.donor_id || r.donor_id === args.p_donor_id),
+            (!r.tenant_id || r.tenant_id === "t-1") &&
+            (!r.donor_id || r.donor_id === PORTAL_DONOR),
         );
         return Promise.resolve({
           data: fixtureGiftPage(donations, postedLines, args),
           error: null,
         });
       }
+      if (fn === "donor_own_refund_entry_count") {
+        return Promise.resolve({ data: 0, error: null });
+      }
+      if (fn === "donor_own_pledges") {
+        return Promise.resolve({ data: [], error: null });
+      }
+      if (fn === "donor_own_avatar_state") {
+        return Promise.resolve({
+          data: [{ state: "none", asset_id: null }],
+          error: null,
+        });
+      }
+      if (fn === "donor_own_receipt_file_states") {
+        const ids = (args.p_posted_gift_ids as string[] | undefined) ?? [];
+        reads.push({
+          table: "donor_own_receipt_file_states",
+          filters: { tenant_id: "t-1" },
+          lists: { posted_gift_id: ids },
+        });
+        const idSet = new Set(ids);
+        const latestFacts = new Map<string, Row>();
+        for (const row of input.tables.gift_receipt_facts ?? []) {
+          if (row.tenant_id !== "t-1") continue;
+          const gId = String(row.posted_gift_id);
+          if (!idSet.has(gId)) continue;
+          const seen = latestFacts.get(gId);
+          if (!seen || Number(row.facts_version) > Number(seen.facts_version)) {
+            latestFacts.set(gId, row);
+          }
+        }
+        const ownFacts = new Map<string, Row>();
+        for (const f of latestFacts.values()) {
+          if (f.donor_id === PORTAL_DONOR) ownFacts.set(String(f.id), f);
+        }
+        const latestFiles = new Map<string, Row>();
+        for (const row of input.tables.gift_receipt_files ?? []) {
+          if (row.tenant_id !== "t-1") continue;
+          const fId = String(row.facts_id);
+          if (!ownFacts.has(fId)) continue;
+          const seen = latestFiles.get(fId);
+          if (
+            !seen ||
+            Number(row.template_version) > Number(seen.template_version)
+          ) {
+            latestFiles.set(fId, row);
+          }
+        }
+        const rows: Row[] = [];
+        for (const [fId, file] of latestFiles) {
+          const f = ownFacts.get(fId)!;
+          rows.push({
+            posted_gift_id: f.posted_gift_id,
+            facts_id: f.id,
+            facts_version: f.facts_version,
+            template_version: file.template_version,
+            status: file.status,
+            claimed_at: file.claimed_at,
+            receipt_file_reissue_pending: file.receipt_file_reissue_pending,
+          });
+        }
+        return Promise.resolve({ data: rows, error: null });
+      }
       return Promise.resolve({
         data:
-          fn === "donor_portal_lifetime" || fn === "donor_portal_login_lifetime"
+          fn === "donor_own_lifetime" ||
+          fn === "donor_portal_lifetime" ||
+          fn === "donor_portal_login_lifetime"
             ? [{ given_cents: 0, gift_count: 0 }]
             : [],
         error: null,

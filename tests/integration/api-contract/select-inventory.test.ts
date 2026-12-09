@@ -179,7 +179,7 @@ describe("the real packages/api inventory", () => {
     const portal = sites.filter(
       (s) =>
         s.file === "packages/api/src/missionary-portal/service.ts" &&
-        s.table === "donors",
+        s.table === "donations",
     );
     expect(portal.length).toBeGreaterThan(0);
   });

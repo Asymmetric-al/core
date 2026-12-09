@@ -122,7 +122,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         });
         expect(created.ok, `Auth fixture ${who}: ${created.status}`).toBe(true);
         user[who] = (await created.json()).id;
-        if (who.startsWith("staff")) {
+        if (who.startsWith("staff") || who === "P") {
           const login = await api("auth/v1/token?grant_type=password", {
             body: credentials,
           });
@@ -383,11 +383,18 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     });
 
     it("11. the running build's task list and task update through PostgREST: missionary_owned_tasks and the update branch of missionary_task_write return A = MA, and the service's own task list is unchanged (red: 42703)", async () => {
-      const client = createClient(url!, service!, {
+      const client = createClient(url!, anon!, {
         auth: { persistSession: false, autoRefreshToken: false },
+        global: {
+          headers: {
+            Authorization: `Bearer ${token.P}`,
+            "x-asym-tenant": TA,
+            "x-asym-assignment": ids.mPA!,
+          },
+        },
       });
       const scope = {
-        supabaseAdmin: client as never,
+        sessionClient: client as never,
         profileId: user.P,
         tenantId: TA,
         assignmentId: ids.mPA!,

@@ -28,7 +28,7 @@ const FACTORY = "@asym/database/supabase/admin";
 const OP = 'import { withOperation } from "../shared/with-operation";\n';
 const PLATFORM =
   'import { withPlatformOperation } from "../shared/with-operation";\n';
-const FILE = "packages/api/src/profile/index.ts";
+const FILE = "packages/api/src/admin/comments/comment.ts";
 const lines = (text: string, file = "packages/api/src/admin/x.ts") =>
   scanSource(file, text).sites.map((s: { kind: string; line: number }) =>
     [s.kind, s.line].join(":"),
@@ -63,20 +63,13 @@ describe("AL-2671 N4 2a (ruling D-266-Q2): the provider's secret key is a counte
 });
 
 describe("frozen ceiling", () => {
-  it.each(["donor", "missionary"])(
-    "counts the %s portal operation adapter",
-    (portal) => {
-      const helper =
-        portal === "donor"
-          ? "runDonorPortalOperation"
-          : "runMissionaryPortalOperation";
-      expect(
-        lines(
-          `import { ${helper} as run } from "../${portal}-portal/route-helpers";\nrun();`,
-        ),
-      ).toEqual(["operation_admin_context:2"]);
-    },
-  );
+  it("counts withPlatformOperation as operation_admin_context and has retired both portal route-helpers adapters", () => {
+    expect(
+      lines(
+        `${PLATFORM}export const GET = withPlatformOperation(async () => new Response());`,
+      ),
+    ).toEqual(["operation_admin_context:2"]);
+  });
 
   it("rejects a direct privileged helper import in a caller operation", () => {
     const root = mkdtempSync(path.join(tmpdir(), "caller-lane-"));
@@ -629,7 +622,7 @@ describe("evaluateServiceRoleClientGate", () => {
     );
     expect(result.failures).toEqual([
       expect.stringMatching(
-        /^REEXPORT admin_client .*profile\/index\.ts:1: .*never allowlisted/,
+        /^REEXPORT admin_client .*comments\/comment\.ts:1: .*never allowlisted/,
       ),
     ]);
   });
