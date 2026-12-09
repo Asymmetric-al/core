@@ -19,6 +19,7 @@ import {
   CEILING_ROWS,
   ceilingGrowth,
   evaluateServiceRoleClientGate,
+  isExempt,
   parseCeilingRows,
   runServiceRoleClientGate,
   scanSource,
@@ -59,6 +60,103 @@ describe("AL-2671 N4 2a (ruling D-266-Q2): the provider's secret key is a counte
           row.file === "scripts/verify/vercel-production-readiness.mjs",
       ),
     ).toMatchObject({ kind: "service_role_key", count: 2, ruling: "D-266-Q2" });
+  });
+});
+
+describe("AL-2910 (audit M-2, ruling D-2910): the visitor forwarding fetch and the identity module are counted sites", () => {
+  const IDENTITY = [
+    "auth-mail-store",
+    "domains",
+    "operator-code-ledger",
+    "protected-links",
+    "record-staff-proof",
+    "sign-in-limits",
+    "tenant-guard",
+  ].map((name) => `packages/api/src/identity/${name}.ts`);
+
+  it("counts each use of visitorForwardingFetch as a service_role_key site, by relative path", () => {
+    expect(
+      lines(
+        'import { visitorForwardingFetch } from "./auth-links";\nconst f = visitorForwardingFetch(a);\nconst g = { fetch: visitorForwardingFetch(b) };',
+        "packages/api/src/auth/sign-in.ts",
+      ),
+    ).toEqual(["service_role_key:2", "service_role_key:3"]);
+    expect(
+      lines(
+        'import { visitorForwardingFetch as forward } from "../auth/auth-links";\nexport const f = (v: string) => forward(v);',
+        "packages/api/src/operator/mfa.ts",
+      ),
+    ).toEqual(["service_role_key:2"]);
+    expect(
+      lines(
+        'import { generateProviderToken } from "./auth-links";\nexport const t = generateProviderToken;',
+        "packages/api/src/auth/invitation-link.ts",
+      ),
+    ).toEqual([]);
+  });
+
+  it("scans the identity module file by file, with no directory exemption", () => {
+    for (const file of IDENTITY) expect(isExempt(file), file).toBe(false);
+    expect(isExempt("packages/api/src/identity/later-module.ts")).toBe(false);
+    expect(isExempt("packages/database/supabase/admin.ts")).toBe(true);
+    expect(
+      lines(
+        'import { getAdminClient } from "@asym/database/supabase/admin";\nexport const c = () => getAdminClient();',
+        "packages/api/src/identity/later-module.ts",
+      ),
+    ).toEqual(["admin_client:2"]);
+  });
+
+  it("names each identity file and each visitorForwardingFetch caller in the ceiling under the ruling", () => {
+    const rows = parseCeilingRows(CEILING_ROWS).rows as Array<{
+      file: string;
+      kind: string;
+      ruling?: string;
+    }>;
+    const under = (prefix: string) =>
+      rows.filter((row) => row.file.startsWith(prefix));
+    expect(
+      under("packages/api/src/identity/").map((row) => [row.file, row.kind]),
+    ).toEqual(IDENTITY.map((file) => [file, "admin_client"]));
+    for (const file of [
+      "packages/api/src/auth/doorway-password.ts",
+      "packages/api/src/auth/password.ts",
+      "packages/api/src/auth/sign-in.ts",
+      "packages/api/src/operator/mfa.ts",
+    ])
+      expect(
+        rows.find(
+          (row) => row.file === file && row.kind === "service_role_key",
+        ),
+        file,
+      ).toMatchObject({ ruling: "D-2910" });
+    for (const row of under("packages/api/src/identity/"))
+      expect(row, row.file).toMatchObject({ ruling: "D-2910" });
+  });
+
+  it("still lets a caller operation import the identity module's guard", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "caller-identity-"));
+    const files = {
+      "packages/api/src/identity/tenant-guard.ts": `import {getAdminClient} from "${FACTORY}"; export const withTenant = () => getAdminClient();`,
+      "packages/api/src/identity/index.ts":
+        'export { withTenant } from "./tenant-guard";',
+      "packages/api/src/admin/example.ts":
+        'import {withOperation as caller} from "../shared/with-operation";\nimport {withTenant} from "../identity"; export const GET = caller(withTenant);',
+    };
+    try {
+      for (const [file, content] of Object.entries(files)) {
+        mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+        writeFileSync(path.join(root, file), content);
+      }
+      spawnSync("git", ["init", "-q"], { cwd: root });
+      expect(
+        runServiceRoleClientGate({ root }).failures.filter((f: string) =>
+          f.startsWith("CALLER_PRIVILEGED_IMPORT"),
+        ),
+      ).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 
