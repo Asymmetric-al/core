@@ -110,6 +110,7 @@
 --     tenant_id = (SELECT authz.current_tenant_id())
 --     AND (SELECT authz.assignment_is('staff'::authz.membership_role))
 --     AND (visibility <> 'restricted' OR (SELECT authz.assignment_is_tenant_admin()))
+--     AND author_profile_id IN (SELECT authz.caller_profile_ids())
 --   );
 -- GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 -- SET LOCAL ROLE tenant_guard;
@@ -290,7 +291,7 @@ AS $$
      LIMIT 1
   ) AS p ON TRUE
   WHERE m.tenant_id = (SELECT authz.current_tenant_id())
-    AND (SELECT authz.staff_read())
+    AND (SELECT authz.assignment_holds('admin.dashboard.access'))
   ORDER BY m.created_at DESC, m.id DESC
   LIMIT CASE
     WHEN p_limit IS NULL THEN 1000
@@ -463,7 +464,6 @@ CREATE POLICY "mission control attention items staff select"
 
 REVOKE INSERT ON TABLE public.crm_notes FROM authenticated;
 DROP POLICY IF EXISTS crm_notes_tenant_insert ON public.crm_notes;
-GRANT SELECT (actor_user_id) ON TABLE public.crm_command_logs TO tenant_guard;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;

@@ -4,6 +4,7 @@ import {
   CRM_ROW_ACTION_SCHEMA_VERSION,
   normalizeCrmPinnedActionId,
 } from "./row-action";
+import { crmViewSettingsLayerSchema } from "./settings-schema";
 import { ApiHttpError } from "../../../shared/http-errors";
 import { isRecord } from "../../../shared/json-coerce";
 
@@ -24,34 +25,6 @@ interface PreferenceRow {
   schema_version: number | null;
   settings: CrmViewSettingsLayer | null;
 }
-
-const crmViewSettingsLayerSchema: z.ZodType<CrmViewSettingsLayer> = z.object({
-  columns: z
-    .object({
-      designation: z.boolean().optional(),
-      statusLine: z.boolean().optional(),
-    })
-    .nullable()
-    .optional(),
-  filtersSort: z
-    .object({
-      sortField: z.enum(["giftDate", "amountCents"]).optional(),
-      sortDirection: z.enum(["asc", "desc"]).optional(),
-      paymentStatus: z.enum(["all", "completed", "refunded"]).optional(),
-      issue: z
-        .enum([
-          "all",
-          "needs_attention",
-          "receipt_affected",
-          "pending_correction",
-        ])
-        .optional(),
-    })
-    .nullable()
-    .optional(),
-  delegatedManagerProfileIds: z.array(z.string()).nullable().optional(),
-  activeViewId: z.string().nullable().optional(),
-});
 
 const preferenceRowSchema = z.object({
   pinned_action_id: z.string().nullable(),

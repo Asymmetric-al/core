@@ -1,64 +1,61 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import fixtures from "../../e2e/fixtures/tenant-people.json";
 
-async function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const srv = createServer();
-    srv.once("error", reject);
-    srv.listen(0, "127.0.0.1", () => {
-      const addr = srv.address();
-      if (!addr || typeof addr === "string") {
-        srv.close(() => reject(new Error("no ephemeral port")));
-        return;
-      }
-      const { port } = addr;
-      srv.close((err) => (err ? reject(err) : resolve(port)));
-    });
-  });
-}
-
 describe("tests/e2e/fixtures/supabase-stub.mjs current_tenant_shell RPC", () => {
   let child: ChildProcess | null = null;
   let baseUrl = "";
 
   beforeAll(async () => {
-    const port = await freePort();
-    baseUrl = `http://127.0.0.1:${port}`;
     const script = fileURLToPath(
       new URL("../../e2e/fixtures/supabase-stub.mjs", import.meta.url),
     );
     child = spawn(process.execPath, [script], {
-      env: { ...process.env, SUPABASE_STUB_PORT: String(port) },
+      env: { ...process.env, SUPABASE_STUB_PORT: "0" },
       stdio: ["ignore", "pipe", "pipe"],
     });
-    await new Promise<void>((resolve, reject) => {
+    baseUrl = await new Promise<string>((resolve, reject) => {
+      let stdout = "";
       const timeout = setTimeout(
         () => reject(new Error("supabase-stub did not start in time")),
         5000,
       );
-      child!.stdout?.on("data", (chunk) => {
-        if (String(chunk).includes("listening on")) {
-          clearTimeout(timeout);
-          resolve();
-        }
-      });
-      child!.once("exit", (code) => {
+      const onExit = (code: number | null, signal: NodeJS.Signals | null) => {
         clearTimeout(timeout);
-        reject(new Error(`supabase-stub exited early with code ${code}`));
-      });
+        child!.stdout?.off("data", onData);
+        reject(
+          new Error(
+            `supabase-stub exited early with code ${code} signal ${signal}`,
+          ),
+        );
+      };
+      const onData = (chunk: Buffer | string) => {
+        stdout += String(chunk);
+        const match = /listening on (http:\/\/127\.0\.0\.1:(\d+))/.exec(stdout);
+        if (match) {
+          clearTimeout(timeout);
+          child!.stdout?.off("data", onData);
+          child!.off("exit", onExit);
+          resolve(match[1]!);
+        }
+      };
+      child!.stdout?.on("data", onData);
+      child!.once("exit", onExit);
     });
   });
 
   afterAll(async () => {
-    if (child && child.exitCode === null) {
-      child.kill();
-      await new Promise((resolve) => child!.once("exit", resolve));
+    if (!child || child.exitCode !== null || child.signalCode !== null) {
+      return;
     }
+    const exited = new Promise<void>((resolve) => {
+      child!.once("exit", () => resolve());
+    });
+    child.kill();
+    await exited;
   });
 
   async function signIn(userId: string): Promise<string> {

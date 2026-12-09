@@ -981,10 +981,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         audit: 0,
         crm: 0,
       });
-      expect(adminGuard.revalidateTag).toHaveBeenCalledWith(
-        `member-care:${tenantA}`,
-        "max",
-      );
+      expect(adminGuard.revalidateTag).not.toHaveBeenCalled();
       expect(adminGuard.adminClientCalls).toBe(0);
 
       const tenantBAttention = (

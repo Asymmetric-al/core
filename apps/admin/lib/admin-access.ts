@@ -26,7 +26,7 @@ type AdminShellProfile = {
 };
 
 const adminShellTenantRowSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   name: z.string(),
   slug: z.string(),
 });

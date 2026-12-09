@@ -274,9 +274,9 @@ const UNQUALIFIED_CALL_PATTERN = `${CALL_BODY}
 const ON_RP_SEARCH_PATH = `exists (
         select 1
           from unnest(coalesce(rp.proconfig, array[]::text[])) cfg
-          cross join lateral unnest(string_to_array(substr(cfg, 13), ',')) sp
+          cross join lateral regexp_matches(substr(cfg, 13), '"((?:[^"]|"")*)"|([^,[:space:]"]+)', 'g') sp
          where cfg like 'search_path=%'
-           and trim(both '"' from btrim(sp)) = qn.nspname)`;
+           and coalesce(replace(sp[1], '""', '"'), lower(sp[2])) = qn.nspname)`;
 const UNQUALIFIED_CALL_MATCH = `qn.nspname not in ('pg_catalog', 'information_schema')
         and qn.nspname not like 'pg\\_%'
         and ${ON_RP_SEARCH_PATH}
@@ -793,10 +793,14 @@ select jsonb_build_object(
   'policy_functions', coalesce((
     select jsonb_agg(jsonb_build_object(
       'function', f.oid::regprocedure::text,
+      'signature', format('%I.%I(%s)', fn.nspname, f.proname, pg_get_function_identity_arguments(f.oid)),
+      'schema', fn.nspname,
+      'name', f.proname,
       'search_path', (select substr(c, 13) from unnest(f.proconfig) c where c like 'search_path=%' limit 1),
       'body', (f.prosrc || coalesce(E'\\n' || pg_get_function_sqlbody(f.oid), '')))
       order by f.oid::regprocedure::text)
     from pg_proc f
+    join pg_namespace fn on fn.oid = f.pronamespace
     where f.oid in (select distinct oid from policy_fn_reach)), '[]'::jsonb),
   'retired_rls_exceptions_open', coalesce((
     select jsonb_agg(r.table_name order by r.table_name)
@@ -2065,6 +2069,19 @@ export function evaluateTenantRlsCatalog(
       stripComments(String(f.body ?? "")),
     ]),
   );
+  const maskedBodies = new Map(
+    (snapshot.policy_functions ?? []).map((f) => [
+      f.function,
+      stripComments(String(f.body ?? ""), { blankStrings: true }),
+    ]),
+  );
+  const policyFnLabels = new Map(
+    (snapshot.policy_functions ?? []).map((f) => [
+      f.function,
+      typeof f.signature === "string" && f.signature ? f.signature : f.function,
+    ]),
+  );
+  const policyFnLabel = (fn) => policyFnLabels.get(fn) ?? fn;
   const policyFnSearchPaths = new Map(
     (snapshot.policy_functions ?? []).map((f) => [
       f.function,
@@ -2073,45 +2090,45 @@ export function evaluateTenantRlsCatalog(
   );
   const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const parsePolicyFnRef = (fn) => {
-    const paren = fn.indexOf("(");
-    const head = paren >= 0 ? fn.slice(0, paren) : fn;
-    const dot = head.indexOf(".");
-    if (dot < 0) return null;
-    return {
-      fn,
-      schema: head.slice(0, dot).replace(/^"|"$/g, "").toLowerCase(),
-      name: head
-        .slice(dot + 1)
-        .replace(/^"|"$/g, "")
-        .toLowerCase(),
-    };
+    const match =
+      /^(?:"((?:[^"]|"")*)"|([^."(]+))\.(?:"((?:[^"]|"")*)"|([^"(]+))\s*\(/.exec(
+        String(fn ?? "").trim(),
+      );
+    if (!match) return null;
+    const schema =
+      match[1] !== undefined
+        ? match[1].replaceAll('""', '"')
+        : match[2].trim().toLowerCase();
+    const name =
+      match[3] !== undefined
+        ? match[3].replaceAll('""', '"')
+        : match[4].trim().toLowerCase();
+    return { fn, schema, name };
   };
   const policyFnsBySchemaAndName = new Map();
-  for (const fn of cleanBodies.keys()) {
-    const parsed = parsePolicyFnRef(fn);
-    if (!parsed) continue;
-    const key = `${parsed.schema}.${parsed.name}`;
-    const bucket = policyFnsBySchemaAndName.get(key) ?? [];
-    bucket.push(fn);
-    policyFnsBySchemaAndName.set(key, bucket);
+  const calleeMatchers = [];
+  for (const f of snapshot.policy_functions ?? []) {
+    const parsed = parsePolicyFnRef(f.signature ?? f.function);
+    const schema =
+      typeof f.schema === "string" && f.schema ? f.schema : parsed?.schema;
+    const name = typeof f.name === "string" && f.name ? f.name : parsed?.name;
+    if (!schema || !name) continue;
+    let byName = policyFnsBySchemaAndName.get(schema);
+    if (!byName) {
+      byName = new Map();
+      policyFnsBySchemaAndName.set(schema, byName);
+    }
+    const bucket = byName.get(name) ?? [];
+    bucket.push(f.function);
+    byName.set(name, bucket);
+    calleeMatchers.push({
+      fn: f.function,
+      re: new RegExp(
+        `(?:^|[^a-z0-9_$."])"?${escapeRegex(schema.replaceAll('"', '""'))}"?\\s*\\.\\s*"?${escapeRegex(name.replaceAll('"', '""'))}"?\\s*\\(`,
+        "i",
+      ),
+    });
   }
-  const calleeMatchers = [...cleanBodies.keys()]
-    .map((fn) => {
-      const paren = fn.indexOf("(");
-      const head = paren >= 0 ? fn.slice(0, paren) : fn;
-      const dot = head.indexOf(".");
-      if (dot < 0) return null;
-      const schema = head.slice(0, dot).replace(/^"|"$/g, "");
-      const name = head.slice(dot + 1).replace(/^"|"$/g, "");
-      return {
-        fn,
-        re: new RegExp(
-          `(?:^|[^a-z0-9_$."])"?${escapeRegex(schema)}"?\\s*\\.\\s*"?${escapeRegex(name)}"?\\s*\\(`,
-          "i",
-        ),
-      };
-    })
-    .filter(Boolean);
   const POLICY_SQL_BUILTINS = new Set([
     "all",
     "and",
@@ -2250,39 +2267,50 @@ export function evaluateTenantRlsCatalog(
     "within",
     "zone",
   ]);
-  const blankStrings = (sql) => sql.replace(/'(?:''|[^'])*'/g, "''");
   const parseSearchPathSchemas = (sp) => {
     if (sp === null || sp === undefined)
       return { schemas: null, dynamic: true };
-    const parts = String(sp)
-      .split(",")
-      .map((item) => item.trim().replace(/^"|"$/g, "").trim())
-      .filter(Boolean);
-    const dynamic = parts.some((p) => {
+    const schemas = [];
+    for (const match of String(sp).matchAll(/"((?:[^"]|"")*)"|([^,\s"]+)/g)) {
+      const item =
+        match[1] !== undefined
+          ? match[1].replaceAll('""', '"')
+          : match[2].toLowerCase();
+      if (item) schemas.push(item);
+    }
+    const dynamic = schemas.some((p) => {
       const low = p.toLowerCase();
       return low === "$user" || low === "pg_temp";
     });
-    return { schemas: parts.map((p) => p.toLowerCase()), dynamic };
+    return { schemas, dynamic };
   };
-  const extractUnqualifiedCalls = (body) => {
-    const clean = blankStrings(body);
+  const extractUnqualifiedCalls = (clean) => {
     const calls = new Set();
-    const re = /(?:"([^"]+)"|([a-z_][a-z0-9_$]*))\s*\(/gi;
+    const re = /(?:"((?:[^"]|"")*)"|([a-z_][a-z0-9_$]*))\s*\(/gi;
     let m;
     while ((m = re.exec(clean)) !== null) {
-      const name = (m[1] ?? m[2] ?? "").toLowerCase();
-      if (!name || POLICY_SQL_BUILTINS.has(name)) continue;
+      const name =
+        m[1] !== undefined
+          ? m[1].replaceAll('""', '"')
+          : (m[2] ?? "").toLowerCase();
+      if (!name || POLICY_SQL_BUILTINS.has(name.toLowerCase())) continue;
       const before = clean.slice(0, m.index).trimEnd();
-      if (before.endsWith(".") || before.endsWith("::")) continue;
-      const afterParenStart = m.index + m[0].length;
-      const rest = clean.slice(afterParenStart);
-      let depth = 1;
-      let i = 0;
-      for (; i < rest.length && depth > 0; i++) {
-        if (rest[i] === "(") depth++;
-        else if (rest[i] === ")") depth--;
-      }
-      if (depth === 0 && /^\s+as\s*\(/i.test(rest.slice(i))) continue;
+      if (
+        before.endsWith(".") ||
+        before.endsWith("::") ||
+        before.endsWith(")") ||
+        /(?:^|[^a-z0-9_$."])as$/i.test(before)
+      )
+        continue;
+      const close = closingParenthesis(clean, m.index + m[0].length - 1);
+      if (
+        close >= 0 &&
+        /(?:(?:^|[^a-z0-9_$."])with(?:\s+recursive)?|\)\s*,)$/i.test(before) &&
+        /^\s+as\s+(?:(?:not\s+)?materialized\s+)?\(/i.test(
+          clean.slice(close + 1),
+        )
+      )
+        continue;
       calls.add(name);
     }
     return [...calls];
@@ -2302,7 +2330,7 @@ export function evaluateTenantRlsCatalog(
       const sp = policyFnSearchPaths.get(fn);
       const parsedSp = parseSearchPathSchemas(sp);
       if (parsedSp.schemas !== null && parsedSp.schemas.length === 0) continue;
-      const unqual = extractUnqualifiedCalls(body);
+      const unqual = extractUnqualifiedCalls(maskedBodies.get(fn) ?? body);
       for (const call of unqual) {
         if (parsedSp.schemas === null || parsedSp.dynamic) {
           unresolved.push({ fn, call });
@@ -2311,7 +2339,7 @@ export function evaluateTenantRlsCatalog(
         let matched = false;
         for (const schema of parsedSp.schemas) {
           if (schema === "pg_catalog") continue;
-          const targets = policyFnsBySchemaAndName.get(`${schema}.${call}`);
+          const targets = policyFnsBySchemaAndName.get(schema)?.get(call);
           if (targets?.length) {
             matched = true;
             for (const target of targets) {
@@ -2339,6 +2367,7 @@ export function evaluateTenantRlsCatalog(
     reached.filter(
       (fn) =>
         fn.startsWith(`${STAFF_READ_HELPER}(`) ||
+        policyFnLabel(fn).startsWith(`${STAFF_READ_HELPER}(`) ||
         STAFF_READ_CALL.test(cleanBodies.get(fn) ?? ""),
     );
   const keptReadSet = new Set(keptReadList ?? []);
@@ -2475,7 +2504,7 @@ export function evaluateTenantRlsCatalog(
       fail(
         "POLICY_FUNCTION_UNRESOLVED_CALL",
         where,
-        `policy "${e.policy}" (${e.cmd}) reaches ${u.fn} which makes an unresolved unqualified call ${u.call}(): schema-qualify the call or fix search_path so the gate can follow it`,
+        `policy "${e.policy}" (${e.cmd}) reaches ${policyFnLabel(u.fn)} which makes an unresolved unqualified call ${u.call}(): schema-qualify the call or fix search_path so the gate can follow it`,
       );
     }
     const through = reached.filter((fn) =>
@@ -2485,7 +2514,7 @@ export function evaluateTenantRlsCatalog(
       fail(
         "POLICY_SUPER_ADMIN_BRANCH",
         where,
-        `policy "${e.policy}" (${e.cmd}) names the super_admin role${through.length ? ` through ${through.join(", ")}` : ""}: no profile role grants a read; an operator reaches an organization's data only under a support grant (ADR-0228, plan 5.4)`,
+        `policy "${e.policy}" (${e.cmd}) names the super_admin role${through.length ? ` through ${through.map(policyFnLabel).join(", ")}` : ""}: no profile role grants a read; an operator reaches an organization's data only under a support grant (ADR-0228, plan 5.4)`,
       );
     const writeThrough = e.cmd !== "SELECT" ? staffReadThrough(reached) : [];
     if (
@@ -2495,7 +2524,7 @@ export function evaluateTenantRlsCatalog(
       fail(
         "STAFF_READ_HELPER_IN_WRITE",
         where,
-        `policy "${e.policy}" (${e.cmd}) writes and calls ${STAFF_READ_HELPER}()${writeThrough.length ? ` through ${writeThrough.join(", ")}` : ""}, which only reads may call: a support grant is read-only (plan 5.4)`,
+        `policy "${e.policy}" (${e.cmd}) writes and calls ${STAFF_READ_HELPER}()${writeThrough.length ? ` through ${writeThrough.map(policyFnLabel).join(", ")}` : ""}, which only reads may call: a support grant is read-only (plan 5.4)`,
       );
   }
   for (const key of policyExceptions.listed.keys())
@@ -2923,7 +2952,12 @@ function assertSnapshotShape(snapshot) {
         relation: `${e?.schema}.${e?.table} ${e?.policy}`,
       });
   for (const f of snapshot.policy_functions)
-    if (![f?.function, f?.body].every(isText))
+    if (
+      ![f?.function, f?.body].every(isText) ||
+      ("schema" in f && !isText(f.schema)) ||
+      ("name" in f && !isText(f.name)) ||
+      ("signature" in f && !isText(f.signature))
+    )
       throw incomplete("function a policy calls", f);
   if (!snapshot.retired_rls_exceptions_open.every(isText))
     throw incomplete("retired RLS exception", {

@@ -70,7 +70,15 @@ beforeEach(() => {
     userId: USER,
     tenantId: TENANT,
     role: "staff",
-    memberships: membershipsForRole("staff", TENANT),
+    memberships: [
+      {
+        tenantId: TENANT,
+        role: "staff",
+        staffRole: "member_care",
+        isActive: true,
+        isTenantAdmin: false,
+      },
+    ],
   });
   h.bearer.mockReset();
   h.upload.mockReset().mockResolvedValue({ error: null });

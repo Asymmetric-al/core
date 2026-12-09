@@ -461,5 +461,8 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, "127.0.0.1", () => {
-  console.log(`[supabase-stub] listening on http://127.0.0.1:${PORT}`);
+  const address = server.address();
+  const actualPort =
+    address && typeof address === "object" ? address.port : PORT;
+  console.log(`[supabase-stub] listening on http://127.0.0.1:${actualPort}`);
 });

@@ -65,9 +65,9 @@ vi.mock("@asym/lib/mission-control/bootstrap", () => ({
 vi.mock("@asym/auth/tenant-server", () => ({
   readDocumentScope: async () => ({
     userId: "user-1",
-    tenantId: "00000000-0000-4000-8000-000000000001",
+    tenantId: auth.tenantId,
     assignmentId: "assignment-1",
-    addressPrefix: "/00000000-0000-4000-8000-000000000001",
+    addressPrefix: `/${auth.tenantId}`,
   }),
   redirectInTenant: redirectInTenantMock,
 }));
@@ -215,5 +215,72 @@ describe("admin shell identity", () => {
       capabilities: string[];
     };
     expect(careShell.capabilities).toContain("care.access");
+  });
+
+  it("accepts the seeded tenant UUID 00000000-0000-0000-0000-000000000001 while failing closed on mismatched or non-UUID ids", async () => {
+    const seededTenantId = "00000000-0000-0000-0000-000000000001";
+    auth.tenantId = seededTenantId;
+    auth.assignment = {
+      assignmentId: "assignment-1",
+      tenantId: seededTenantId,
+    };
+    profileQuery.mockResolvedValue({
+      data: { email: "seeded-staff@example.org" },
+      error: null,
+    });
+    rpcMock.mockResolvedValue({
+      data: [
+        {
+          id: seededTenantId,
+          name: "GiveHope Demo Organization",
+          slug: "givehope-demo-organization",
+        },
+      ],
+      error: null,
+    });
+
+    const { shellState } = await getTenantShell("/");
+    expect(shellState).toMatchObject({
+      tenantId: seededTenantId,
+      tenant: {
+        id: seededTenantId,
+        name: "GiveHope Demo Organization",
+        slug: "givehope-demo-organization",
+      },
+    });
+
+    rpcMock.mockResolvedValue({
+      data: [
+        {
+          id: "00000000-0000-0000-0000-000000000002",
+          name: "Other seeded tenant",
+          slug: "other-seeded",
+        },
+      ],
+      error: null,
+    });
+    await expect(getTenantShell("/")).rejects.toThrow(
+      "NEXT_REDIRECT:/no-access",
+    );
+
+    auth.tenantId = "not-a-uuid";
+    auth.assignment = {
+      assignmentId: "assignment-1",
+      tenantId: "not-a-uuid",
+    };
+    rpcMock.mockResolvedValue({
+      data: [
+        {
+          id: "not-a-uuid",
+          name: "Malformed tenant",
+          slug: "malformed",
+        },
+      ],
+      error: null,
+    });
+    await expect(getTenantShell("/")).rejects.toThrow(
+      "NEXT_REDIRECT:/no-access",
+    );
+    expect(getAdminClientMock).not.toHaveBeenCalled();
   });
 });

@@ -1259,6 +1259,15 @@ describe.skipIf(!ADMIN_URL)(
       await writer.connect();
       const raceKey = randomUUID();
       try {
+        const suspenderPid = (
+          await suspender.query<{ pid: number }>(
+            "select pg_backend_pid() as pid",
+          )
+        ).rows[0]!.pid;
+        const writerPid = (
+          await writer.query<{ pid: number }>("select pg_backend_pid() as pid")
+        ).rows[0]!.pid;
+
         await suspender.query("begin");
         await suspender.query(
           "update public.tenants set status = 'suspended' where id = $1",
@@ -1298,12 +1307,11 @@ describe.skipIf(!ADMIN_URL)(
 
         let waiting = false;
         for (let i = 0; i < 40; i++) {
-          const lockCheck = await admin.query(
-            `select 1 from pg_stat_activity
-              where wait_event_type = 'Lock'
-                and query like '%create_crm_note%'`,
+          const lockCheck = await admin.query<{ blocked: boolean }>(
+            "select $2::int = any(pg_blocking_pids($1::int)) as blocked",
+            [writerPid, suspenderPid],
           );
-          if (lockCheck.rows.length > 0) {
+          if (lockCheck.rows[0]?.blocked === true) {
             waiting = true;
             break;
           }
