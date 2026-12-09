@@ -1,3 +1,7 @@
+import {
+  AuthRetryableFetchError,
+  AuthSessionMissingError,
+} from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as AuthContextModule from "@asym/auth/context";
@@ -172,6 +176,55 @@ describe("Eve operations page gate", () => {
       expect(mocks.redirectInTenant).not.toHaveBeenCalled();
     },
   );
+
+  it("neither opens Eve nor sends an operator to /no-access when the user lookup cannot answer", async () => {
+    const actual = await vi.importActual<typeof OperatorMfaModule>(
+      "@asym/auth/operator-mfa",
+    );
+    mocks.confirmOperatorSession.mockImplementation(
+      actual.confirmOperatorSession,
+    );
+    mocks.getAuthContext.mockResolvedValue(tenantAdministrator);
+    const rpc = vi.fn();
+    mocks.createClient.mockResolvedValue({
+      auth: {
+        getUser: async () => ({
+          data: { user: null },
+          error: new AuthRetryableFetchError("fetch failed", 0),
+        }),
+      },
+      rpc,
+    });
+
+    const outcome = await EvePage().catch((error: unknown) => error);
+
+    expect(outcome).toBeInstanceOf(Error);
+    expect(outcome).not.toBeInstanceOf(RedirectSignal);
+    expect(mocks.redirectInTenant).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("still sends a tenant administrator with no session to /no-access", async () => {
+    const actual = await vi.importActual<typeof OperatorMfaModule>(
+      "@asym/auth/operator-mfa",
+    );
+    mocks.confirmOperatorSession.mockImplementation(
+      actual.confirmOperatorSession,
+    );
+    mocks.getAuthContext.mockResolvedValue(tenantAdministrator);
+    mocks.createClient.mockResolvedValue({
+      auth: {
+        getUser: async () => ({
+          data: { user: null },
+          error: new AuthSessionMissingError(),
+        }),
+      },
+      rpc: vi.fn(),
+    });
+
+    await expect(EvePage()).rejects.toThrow(RedirectSignal);
+    expect(mocks.redirectInTenant).toHaveBeenCalledWith("/no-access");
+  });
 
   it("still sends a tenant administrator the database refuses (42501) to /no-access", async () => {
     const actual = await vi.importActual<typeof OperatorMfaModule>(

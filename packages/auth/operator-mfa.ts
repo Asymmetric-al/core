@@ -1,3 +1,5 @@
+import { providerDidNotAnswer } from "./provider-answer";
+
 export interface OperatorMfaError {
   code?: string;
   status?: number;
@@ -179,7 +181,14 @@ export async function confirmOperatorSession(
 ): Promise<boolean> {
   const {
     data: { user },
+    error: userError,
   } = await client.auth.getUser();
+  if (userError) {
+    if (!providerDidNotAnswer(userError)) return false;
+    throw new Error(
+      `The signed-in user could not be read (status ${userError.status ?? "none"}, code ${userError.code ?? "none"}).`,
+    );
+  }
   if (!user) return false;
   const { data, error } = await client.rpc("platform_operator_session");
   if (error) {
