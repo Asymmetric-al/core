@@ -39,6 +39,7 @@ export type EveAdminIdentityResolution =
       ok: true;
       identity: EveAdminSessionIdentity;
       sessionClient?: RequestSessionClient;
+      sessionRequest?: Request;
     };
 
 export interface EveSessionAuthSnapshot {

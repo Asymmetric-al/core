@@ -189,20 +189,12 @@ export const tiles: Tile[] = [
     icon: "Settings",
     purpose: "Who can use Mission Control and the services it connects to.",
     inside: "Members · Email delivery",
-    roleInside: [{ label: "Eve", roles: ["admin"] }],
     quickActions: [
       { label: "Open administration", href: "/settings", icon: "Settings" },
       {
         label: "View members",
         href: "/settings/teams",
         icon: "Users",
-      },
-      // The Eve page admits admins only (eve/workspace-access.ts).
-      {
-        label: "Eve",
-        href: "/settings/eve",
-        icon: "Settings",
-        roles: ["admin"],
       },
     ],
     roles: ["finance", "admin"],

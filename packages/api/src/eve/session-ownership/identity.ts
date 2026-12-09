@@ -225,7 +225,7 @@ export async function resolveAdminEveSessionIdentityWithClient(
   }
   return {
     ...resolved,
-    ...(sessionClient ? { sessionClient } : {}),
+    ...(sessionClient ? { sessionClient, sessionRequest: bearerRequest } : {}),
   };
 }
 

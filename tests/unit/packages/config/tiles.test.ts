@@ -12,8 +12,8 @@ const adminTile = tiles.find((tile) => tile.id === "admin") as Tile;
 const features = (line: string) => line.split(" · ");
 
 describe("Administration tile feature line", () => {
-  // The Eve page admits admins only (eve/workspace-access.ts), so the
-  // "inside" line follows the same role rule as the Eve shortcut.
+  // ADR-0241: Eve is no tenant feature, so no role's "inside" line lists
+  // it.
   it("does not list Eve to finance while listing Members to finance", () => {
     expect(features(insideForRole(adminTile, "finance"))).not.toContain("Eve");
     expect(features(insideForRole(adminTile, "finance"))).toContain("Members");
@@ -22,11 +22,10 @@ describe("Administration tile feature line", () => {
     );
   });
 
-  it("lists Eve to admins after the shared features (D-18: WP6 part 2b retires the Web Studio editors list)", () => {
+  it("lists only the shared features to admins, without Eve (ADR-0241)", () => {
     expect(features(insideForRole(adminTile, "admin"))).toEqual([
       "Members",
       "Email delivery",
-      "Eve",
     ]);
   });
 
@@ -56,17 +55,17 @@ describe("Administration tile feature line", () => {
 
 describe("super admins on Home", () => {
   // Navigation knows no super_admin role: the shell maps a super admin
-  // profile to "admin" (packages/lib/mission-control/bootstrap.ts), which the
-  // Eve page also admits, so Home must still offer them Eve.
-  it("offers Eve to a super admin through the admin role", () => {
+  // profile to "admin" (packages/lib/mission-control/bootstrap.ts). ADR-0241
+  // keeps Eve off tenant Home for that role too.
+  it("offers no Eve shortcut to a super admin through the admin role", () => {
     const role = mapRoleToMCRole("super_admin");
     expect(role).toBe("admin");
     const adminHrefs = quickActionsForRole(adminTile, role).map(
       (action) => action.href,
     );
-    expect(adminHrefs).toContain("/settings/eve");
+    expect(adminHrefs).not.toContain("/settings/eve");
     expect(adminHrefs).not.toContain("/admin/eve");
-    expect(features(insideForRole(adminTile, role))).toContain("Eve");
+    expect(features(insideForRole(adminTile, role))).not.toContain("Eve");
   });
 
   it("points the Administration tile and its quick actions at /settings routes", () => {
@@ -75,11 +74,7 @@ describe("super admins on Home", () => {
     const adminActions = quickActionsForRole(adminTile, "admin").map(
       (action) => action.href,
     );
-    expect(adminActions).toEqual([
-      "/settings",
-      "/settings/teams",
-      "/settings/eve",
-    ]);
+    expect(adminActions).toEqual(["/settings", "/settings/teams"]);
     expect(
       adminActions.filter(
         (href) => href === "/admin" || href.startsWith("/admin/"),

@@ -23,6 +23,15 @@ ALTER FUNCTION private.delete_crm_table_named_view(UUID, UUID, TEXT, TEXT, TEXT)
 ALTER FUNCTION private.save_crm_user_table_preference(UUID, UUID, TEXT, TEXT, BOOLEAN, INTEGER, JSONB) SET SCHEMA public;
 ALTER FUNCTION private.save_crm_tenant_table_default(UUID, TEXT, TEXT, BOOLEAN, INTEGER, JSONB, UUID, BOOLEAN) SET SCHEMA public;
 
+-- 20270142010000 (AL-2910) pinned these five to search_path = ''. Their
+-- original public bodies resolve unqualified names through public, so the
+-- rollback restores the setting they were created with.
+ALTER FUNCTION public.create_crm_table_named_view(UUID, UUID, TEXT, TEXT, BOOLEAN, INTEGER, TEXT, JSONB) SET search_path = public;
+ALTER FUNCTION public.update_crm_table_named_view(UUID, UUID, TEXT, TEXT, TEXT, BOOLEAN, BOOLEAN, BOOLEAN, INTEGER, TEXT, BOOLEAN, JSONB, BOOLEAN) SET search_path = public;
+ALTER FUNCTION public.delete_crm_table_named_view(UUID, UUID, TEXT, TEXT, TEXT) SET search_path = public;
+ALTER FUNCTION public.save_crm_user_table_preference(UUID, UUID, TEXT, TEXT, BOOLEAN, INTEGER, JSONB) SET search_path = public;
+ALTER FUNCTION public.save_crm_tenant_table_default(UUID, TEXT, TEXT, BOOLEAN, INTEGER, JSONB, UUID, BOOLEAN) SET search_path = public;
+
 REVOKE ALL ON FUNCTION public.create_crm_table_named_view(UUID, UUID, TEXT, TEXT, BOOLEAN, INTEGER, TEXT, JSONB) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.update_crm_table_named_view(UUID, UUID, TEXT, TEXT, TEXT, BOOLEAN, BOOLEAN, BOOLEAN, INTEGER, TEXT, BOOLEAN, JSONB, BOOLEAN) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.delete_crm_table_named_view(UUID, UUID, TEXT, TEXT, TEXT) FROM PUBLIC, anon, authenticated;

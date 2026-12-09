@@ -125,12 +125,25 @@ const SITES: [string, string, string, number[], number[]][] = [
     [2, 3, 4, 5, 6, 7, 8, 9, 10],
     [],
   ],
+  [
+    "packages/api/src/identity/guard.ts",
+    "admin_client",
+    `${call(1)}process.env.${K};`,
+    [2],
+    [],
+  ],
+  [
+    "packages/api/src/identity/guard.ts",
+    "service_role_key",
+    `${call(1)}process.env.${K};`,
+    [3],
+    [],
+  ],
 ];
 
 /** Files that are never sites (exempt paths, tests, build output), plus listed shrinks. */
 const CLEAN: Record<string, string> = {
   "packages/database/supabase/admin.ts": `export function getAdminClient() { return process.env.${K}; }`,
-  "packages/api/src/identity/guard.ts": `${call(1)}process.env.${K};`,
   "packages/api/src/workflows/admin-client.ts": `${call(1)}export function requireWorkflowAdminClient() {}`,
   "packages/api/src/shared/with-operation.ts": `${call(1)}export function withPlatformOperation(h) { return h; }`,
   "packages/api/src/health/db.ts": call(1),
@@ -189,12 +202,12 @@ const posts = (calls: number, entries: Entry[]) =>
   ]);
 
 describe("#2253 service-role gate on fixtures (8, 9, 10)", () => {
-  it("9: exempt paths, tests, build output, definitions, non-sites and shrunk entries of every kind pass (AL-2681 part C-2b: stripe-event-processing left the ceiling, so the workflow wrapper entry is inbound-email-processing at its ceiling of one)", () => {
+  it("9: exempt paths, tests, build output, definitions, non-sites and shrunk entries of every kind pass (AL-2681 part C-2b: stripe-event-processing left the ceiling, so the workflow wrapper entry is inbound-email-processing at its ceiling of one) (D-18, AL-2910 ruling D-16: the identity directory is no longer exempt, so its fixture moved to the sites of 8, 10)", () => {
     const r = gate(CLEAN, CLEAN_LIST);
     expect(r.status, r.out).toBe(0);
   });
 
-  it("8, 10: every binding form, value escape, key spelling and handler shape is a site, named with kind and :line", () => {
+  it("8, 10: every binding form, value escape, key spelling and handler shape is a site, named with kind and :line (D-18, AL-2910 ruling D-16: an identity-module file is a site of each kind it holds, no longer exempt)", () => {
     const r = gate(
       { ...CLEAN, ...Object.fromEntries(SITES.map(([f, , t]) => [f, t])) },
       CLEAN_LIST,
@@ -213,7 +226,7 @@ describe("#2253 service-role gate on fixtures (8, 9, 10)", () => {
         ).toBe(false);
     }
     expect(r.out).not.toMatch(
-      /fx-neg|a\.test|b\.spec|__tests__|e2e\/d|types\.d|dist\/e|\.next\/f|node_modules\/g|identity\/guard/,
+      /fx-neg|a\.test|b\.spec|__tests__|e2e\/d|types\.d|dist\/e|\.next\/f|node_modules\/g/,
     );
   });
 
@@ -344,6 +357,46 @@ const live = (d: Allow) => [
   new Set(d.entries.map((x) => x.file)).size,
 ];
 
+const scannedTree = () =>
+  spawnSync(
+    "git",
+    ["ls-files", "-z", "apps", "packages", "scripts", "tooling"],
+    {
+      encoding: "utf8",
+    },
+  )
+    .stdout.split("\0")
+    .filter(
+      (f) =>
+        /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/.test(f) &&
+        !/\.d\.ts$|\.(test|spec)\./.test(path.posix.basename(f)) &&
+        !/^tests\/|(^|\/)(__tests__|e2e|node_modules|\.next|dist)\//.test(f),
+    )
+    .filter((f) => f !== GATE && f !== "packages/database/supabase/admin.ts");
+const SOURCE_SPECS = ["apps", "packages", "scripts", "tooling"].flatMap((dir) =>
+  ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"].map(
+    (ext) => `${dir}/*.${ext}`,
+  ),
+);
+const listedBy = (pattern: RegExp, scanned: string[]) => {
+  const r = spawnSync(
+    "git",
+    ["grep", "-l", "-z", "-P", "-e", pattern.source, "--", ...SOURCE_SPECS],
+    { encoding: "utf8" },
+  );
+  expect(r.status, `git grep: ${r.stderr}`).toBe(0);
+  const keep = new Set(scanned);
+  return r.stdout.split("\0").filter((f) => keep.has(f));
+};
+const FORWARD_RE = /(?<![A-Za-z0-9_$.])visitorForwardingFetch\s*\(/g;
+const FORWARD_NAME = /(?<![A-Za-z0-9_$.])visitorForwardingFetch/;
+const listedOf = (kind: string) =>
+  Object.fromEntries(
+    (doc()?.entries ?? [])
+      .filter((x) => x.kind === kind)
+      .map((x) => [x.file, x.count]),
+  );
+
 describe("#2253 service-role gate on the real tree (9, 11)", () => {
   it("9: the allowlist is the frozen v1 list, at or under the reviewed ceiling (removals pass) (D-18: AL-2671 ruling-pin-tax Q1: limits read from the gate's ceiling)", () => {
     const d = doc();
@@ -375,37 +428,29 @@ describe("#2253 service-role gate on the real tree (9, 11)", () => {
     expect(ok, `${got.join("/")} <= ${CEILING_TOTALS.join("/")}`).toBe(true);
   });
 
-  it("9 (non-vacuous): service_role_key entries equal an independent key-name count over the scanned tree, the gate itself excluded", () => {
-    const files = spawnSync(
-      "git",
-      ["ls-files", "-z", "apps", "packages", "scripts", "tooling"],
-      { encoding: "utf8" },
-    )
-      .stdout.split("\0")
-      .filter(
-        (f) =>
-          /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/.test(f) &&
-          !/\.d\.ts$|\.(test|spec)\./.test(path.posix.basename(f)) &&
-          !/^tests\/|(^|\/)(__tests__|e2e|node_modules|\.next|dist)\//.test(f),
-      )
-      .filter(
-        (f) =>
-          f !== GATE &&
-          f !== "packages/database/supabase/admin.ts" &&
-          !f.startsWith("packages/api/src/identity/"),
-      );
+  it("9 (non-vacuous): service_role_key entries equal an independent key-name count over the scanned tree, the gate itself excluded (D-18, AL-2910 ruling D-16: the identity module is counted, as the gate now scans it)", () => {
+    const files = scannedTree();
     expect(files.length).toBeGreaterThan(1000);
     const counted = Object.fromEntries(
-      files
+      listedBy(KEY_RE, files)
         .map((f) => [f, readFileSync(f, "utf8").match(KEY_RE)?.length ?? 0])
         .filter(([, n]) => n),
     );
-    const listed = Object.fromEntries(
-      (doc()?.entries ?? [])
-        .filter((x) => x.kind === "service_role_key")
-        .map((x) => [x.file, x.count]),
+    expect(listedOf("service_role_key")).toEqual(counted);
+  });
+
+  it("9 (non-vacuous): visitor_forwarding_fetch entries equal an independent count of visitorForwardingFetch calls over the scanned tree, its defining module excluded (D-18, AL-2910 ruling D-16: the forwarding fetch's callers are their own kind)", () => {
+    const files = scannedTree().filter(
+      (f) => f !== "packages/api/src/auth/auth-links.ts",
     );
-    expect(listed).toEqual(counted);
+    expect(files.length).toBeGreaterThan(1000);
+    const counted = Object.fromEntries(
+      listedBy(FORWARD_NAME, files)
+        .map((f) => [f, readFileSync(f, "utf8").match(FORWARD_RE)?.length ?? 0])
+        .filter(([, n]) => n),
+    );
+    expect(Object.keys(counted).length).toBeGreaterThan(0);
+    expect(listedOf("visitor_forwarding_fetch")).toEqual(counted);
   });
 
   it("11: the gate passes on this checkout without counting itself, and its scan equals the allowlist exactly (sites, files, per kind)", () => {

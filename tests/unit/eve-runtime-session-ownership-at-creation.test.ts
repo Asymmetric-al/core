@@ -120,6 +120,9 @@ const storeState = vi.hoisted(() => ({
   getAdminClientCalls: 0,
   insertCalls: 0,
   selectCalls: 0,
+  operatorLevels: new Map<string, "aal1" | "aal2">(),
+  operatorCheckFailure: null as "error" | "throw" | null,
+  operatorChecks: [] as Array<string | null>,
 }));
 
 function createFakeAdminClient() {
@@ -229,6 +232,27 @@ function createFakeSupabaseClient(
       const entry = resolvedUserId
         ? USERS_BY_ID.get(resolvedUserId)
         : undefined;
+      if (fn === "platform_operator_session") {
+        storeState.operatorChecks.push(entry?.userId ?? null);
+        if (storeState.operatorCheckFailure === "throw") {
+          throw new Error("the operator list could not be reached");
+        }
+        if (storeState.operatorCheckFailure === "error") {
+          return {
+            data: null,
+            error: { code: "08006", message: "connection failure" },
+          };
+        }
+        return entry && storeState.operatorLevels.get(entry.userId) === "aal2"
+          ? { data: { operator_id: entry.userId }, error: null }
+          : {
+              data: null,
+              error: {
+                code: "42501",
+                message: "requires a platform operator at aal2",
+              },
+            };
+      }
       if (fn === "claim_eve_session_ownership_for_session") {
         storeState.insertCalls += 1;
         if (storeState.insertError) {
@@ -598,6 +622,13 @@ beforeEach(() => {
   storeState.getAdminClientCalls = 0;
   storeState.insertCalls = 0;
   storeState.selectCalls = 0;
+  storeState.operatorLevels = new Map([
+    [USER_P, "aal2"],
+    [USER_Q, "aal2"],
+    [USER_R, "aal2"],
+  ]);
+  storeState.operatorCheckFailure = null;
+  storeState.operatorChecks = [];
 });
 
 afterEach(() => {
@@ -999,9 +1030,22 @@ describe("Eve session ownership at creation (AL-2796)", () => {
       });
     });
 
-    it("(b) rejects with EveRouteAuthError status 503 when getAdminClient returns null, and a later turn.started for P resolves once restored", async () => {
-      storeState.adminClientAvailable = false;
-      const createFake = createFakeArgs({});
+    it("(b) rejects with EveRouteAuthError status 503 when getAdminClient returns null inside send, and a later turn.started for P resolves once restored (D-18, AL-2910 fix round H6: the operator check needs the caller's own client before send, so the client is now withdrawn inside send, where the claim still finds it missing)", async () => {
+      const createFake = createFakeArgs({
+        async onSend(_input, sendOptions) {
+          storeState.adminClientAvailable = false;
+          clearBoundAdminSessionClientsForTest();
+          if (sendOptions.auth) {
+            clearAdminSnapshotClientForTest(
+              sendOptions.auth as EveSessionAuthSnapshot,
+            );
+          }
+          return createFake.makeSession(
+            "session-1",
+            sendOptions.continuationToken,
+          );
+        },
+      });
 
       await expect(
         createRoute.handler(
@@ -1437,5 +1481,210 @@ describe("Eve session ownership at creation (AL-2796)", () => {
       });
       expect(storeState.insertCalls).toBe(insertsBefore);
     });
+  });
+});
+
+describe("AL-2910 fix round H6: every Eve channel route is a verified AAL2 platform operator's", () => {
+  const P_ADMIN = { tenant: TENANT_A, assignment: ROW_P_ADMIN_A };
+  const NOT_AN_OPERATOR =
+    "Eve requires a platform operator whose session passed a second factor.";
+  const UNAVAILABLE = "Eve session authorization is unavailable.";
+
+  const probes = [
+    {
+      method: "GET",
+      path: "/eve/v1/info",
+      params: {},
+      request: () =>
+        new Request("https://admin.example.test/eve/v1/info", {
+          method: "GET",
+          headers: bearerHeaders(TOKEN_P, P_ADMIN),
+        }),
+      admitted: { status: 200, body: { ok: true, agent: "info" } },
+    },
+    {
+      method: "POST",
+      path: "/eve/v1/session",
+      params: {},
+      request: () => createSessionRequest(TOKEN_P, P_ADMIN),
+      admitted: {
+        status: 202,
+        body: {
+          ok: true,
+          sessionId: "session-1",
+          continuationToken: expect.any(String),
+        },
+      },
+    },
+    {
+      method: "POST",
+      path: "/eve/v1/session/:sessionId",
+      params: { sessionId: "session-1" },
+      request: () => followUpRequest("session-1", TOKEN_P, P_ADMIN),
+      admitted: { status: 200, body: { ok: true, sessionId: "session-1" } },
+    },
+    {
+      method: "POST",
+      path: "/eve/v1/session/:sessionId/cancel",
+      params: { sessionId: "session-1" },
+      request: () => cancelRequest("session-1", TOKEN_P, P_ADMIN),
+      admitted: {
+        status: 202,
+        body: { ok: true, sessionId: "session-1", status: "accepted" },
+      },
+    },
+    {
+      method: "GET",
+      path: "/eve/v1/session/:sessionId/stream",
+      params: { sessionId: "session-1" },
+      request: () => streamRequest("session-1", TOKEN_P, P_ADMIN),
+      admitted: { status: 200, body: null },
+    },
+  ] as const;
+
+  const CASES = probes.map(
+    (probe) => [`${probe.method} ${probe.path}`, probe] as const,
+  );
+
+  function probeArgs(probe: (typeof probes)[number]) {
+    const fake = createFakeArgs({ params: { ...probe.params } });
+    const info = vi.fn(async () =>
+      Response.json({ ok: true, agent: "info" }, { status: 200 }),
+    );
+    const cancelTurn = vi.fn(async () => ({ status: "accepted" as const }));
+    const args = Object.assign(fake.args, {
+      __eveAgentInfoRouteResponse: info,
+      __eveRouteAgent: { cancelTurn },
+    });
+    const reached = () =>
+      info.mock.calls.length +
+      cancelTurn.mock.calls.length +
+      vi.mocked(fake.send).mock.calls.length +
+      vi.mocked(fake.args.getSession).mock.calls.length +
+      fake.getEventStreamMock.mock.calls.length;
+    return { args, reached };
+  }
+
+  async function run(probe: (typeof probes)[number]) {
+    const { args, reached } = probeArgs(probe);
+    const route = getHttpRoute(eveChannelDefault, probe.method, probe.path);
+    const response = await route.handler(probe.request(), args);
+    return { response, reached };
+  }
+
+  async function errorOf(response: Response): Promise<unknown> {
+    return ((await response.json()) as { error?: unknown }).error;
+  }
+
+  beforeEach(() => {
+    storeState.rows.set("session-1", {
+      session_id: "session-1",
+      tenant_id: TENANT_A,
+      owner_actor_id: USER_P,
+      owner_profile_id: PROFILE_P,
+      identity_mode: "admin",
+      actor_role: "admin",
+      initiator_type: "authenticated_admin",
+      initiator_id: USER_P,
+    });
+  });
+
+  function expectNothingCreatedOrRead(reached: () => number) {
+    expect(reached()).toBe(0);
+    expect(storeState.insertCalls).toBe(0);
+    expect(storeState.selectCalls).toBe(0);
+    expect([...storeState.rows.keys()]).toEqual(["session-1"]);
+  }
+
+  it("probes every route the channel mounts", () => {
+    expect(CASES.map(([name]) => name)).toEqual(
+      eveChannelDefault.routes.map((route) => `${route.method} ${route.path}`),
+    );
+  });
+
+  it.each(CASES)(
+    "%s refuses a tenant administrator who is not a platform operator with 403, before any session is created or read",
+    async (_name, probe) => {
+      storeState.operatorLevels.delete(USER_P);
+      const { response, reached } = await run(probe);
+      expect(response.status).toBe(403);
+      expect(await errorOf(response)).toBe(NOT_AN_OPERATOR);
+      expect(storeState.operatorChecks).toEqual([USER_P]);
+      expectNothingCreatedOrRead(reached);
+    },
+  );
+
+  it.each(CASES)(
+    "%s refuses a platform operator whose session has not passed a second factor with 403",
+    async (_name, probe) => {
+      storeState.operatorLevels.set(USER_P, "aal1");
+      const { response, reached } = await run(probe);
+      expect(response.status).toBe(403);
+      expect(await errorOf(response)).toBe(NOT_AN_OPERATOR);
+      expectNothingCreatedOrRead(reached);
+    },
+  );
+
+  it.each(CASES)(
+    "%s refuses when the operator check answers an error",
+    async (_name, probe) => {
+      storeState.operatorCheckFailure = "error";
+      const { response, reached } = await run(probe);
+      expect(response.status).toBe(403);
+      expect(await errorOf(response)).toBe(UNAVAILABLE);
+      expect(storeState.operatorChecks).toEqual([USER_P]);
+      expectNothingCreatedOrRead(reached);
+    },
+  );
+
+  it.each(CASES)(
+    "%s refuses when the operator check cannot be reached",
+    async (_name, probe) => {
+      storeState.operatorCheckFailure = "throw";
+      const { response, reached } = await run(probe);
+      expect(response.status).toBe(403);
+      expect(await errorOf(response)).toBe(UNAVAILABLE);
+      expectNothingCreatedOrRead(reached);
+    },
+  );
+
+  it.each(CASES)(
+    "%s refuses when the caller's own client cannot be built for the operator check",
+    async (_name, probe) => {
+      storeState.adminClientAvailable = false;
+      const { response, reached } = await run(probe);
+      expect(response.status).toBe(403);
+      expect(await errorOf(response)).toBe(UNAVAILABLE);
+      expect(storeState.operatorChecks).toEqual([]);
+      expectNothingCreatedOrRead(reached);
+    },
+  );
+
+  it.each(CASES)(
+    "%s admits a verified AAL2 platform operator, and the route's own handler answers",
+    async (_name, probe) => {
+      const { response, reached } = await run(probe);
+      expect(storeState.operatorChecks).toEqual([USER_P]);
+      expect(response.status).toBe(probe.admitted.status);
+      if (probe.admitted.body) {
+        expect(await response.json()).toEqual(probe.admitted.body);
+      }
+      expect(reached()).toBeGreaterThan(0);
+    },
+  );
+
+  it("leaves the loopback eval path without an operator check", async () => {
+    process.argv = ["node", "eve", "eval"];
+    const createFake = createFakeArgs({});
+    const response = await getHttpRoute(
+      eveChannelDefault,
+      "POST",
+      "/eve/v1/session",
+    ).handler(
+      createSessionRequest(null, {}, "http://127.0.0.1:3000/eve/v1/session"),
+      createFake.args,
+    );
+    expect(response.status).toBe(202);
+    expect(storeState.operatorChecks).toEqual([]);
   });
 });

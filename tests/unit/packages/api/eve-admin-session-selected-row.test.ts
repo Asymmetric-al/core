@@ -36,6 +36,7 @@ const mocks = vi.hoisted(() => ({
   getUser: vi.fn(),
   profile: vi.fn(),
   rpc: vi.fn(),
+  operator: true,
 }));
 
 function supabaseClient() {
@@ -47,7 +48,14 @@ function supabaseClient() {
         select: () => ({ eq: () => ({ single: mocks.profile }) }),
       };
     },
-    rpc: mocks.rpc,
+    rpc: (fn: string, args?: unknown) =>
+      fn === "platform_operator_session"
+        ? Promise.resolve(
+            mocks.operator
+              ? { data: { operator_id: USER }, error: null }
+              : { data: null, error: { code: "42501", message: "refused" } },
+          )
+        : mocks.rpc(fn, args),
     schema: () => {
       throw new Error("authz is not exposed by the Data API");
     },
@@ -120,6 +128,7 @@ describe("an Eve admin session for a person with two staff rows in one organizat
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.operator = true;
     mocks.getSession.mockResolvedValue({
       data: { session: { access_token: "cookie-access-token" } },
       error: null,
@@ -161,6 +170,18 @@ describe("an Eve admin session for a person with two staff rows in one organizat
       identityMode: "admin",
       tenantId: TA,
     });
+  });
+
+  it("is refused under the administrator row when the cookie session is not a verified platform operator's (AL-2910 fix round H6)", async () => {
+    mocks.operator = false;
+    await expect(
+      refusal(
+        sessionRequest({
+          "x-asym-tenant": TA,
+          "x-asym-assignment": development.id,
+        }),
+      ),
+    ).resolves.toEqual({ reason: "not_operator", status: 403 });
   });
 
   it("is refused as forbidden under the member care row", async () => {
@@ -221,6 +242,7 @@ describe("an Eve admin session for a person with two staff rows in one organizat
 describe("an Eve admin session for a person with one staff row", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.operator = true;
     mocks.getSession.mockResolvedValue({
       data: { session: { access_token: "cookie-access-token" } },
       error: null,

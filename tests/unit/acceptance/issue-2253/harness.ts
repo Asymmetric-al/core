@@ -40,6 +40,7 @@ export const KINDS = [
   "service_role_key",
   "workflow_admin_wrapper",
   "operation_admin_context",
+  "visitor_forwarding_fetch",
 ] as const;
 export type Kind = (typeof KINDS)[number];
 /** Addendum 1 §6 criterion 9: sites (files) per kind at c541b84b. */
@@ -48,6 +49,7 @@ export const TOTALS: Record<Kind, [number, number]> = {
   service_role_key: [29, 13],
   workflow_admin_wrapper: [8, 4],
   operation_admin_context: [70, 38],
+  visitor_forwarding_fetch: [0, 0],
 };
 /** Addendum 1 §3 key-name rule, widened by ruling D-266-Q2 to the provider's secret key. */
 export const KEY_RE =

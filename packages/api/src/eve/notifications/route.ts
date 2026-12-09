@@ -63,7 +63,7 @@ export const GET = withOperation(
       );
     }
   },
-  { tenantAdministrator: true },
+  { tenantAdministrator: true, platformOperator: true },
 );
 
 export const PATCH = withOperation(
