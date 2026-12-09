@@ -246,9 +246,9 @@ describe("launch safety control authority", () => {
         reason: "Release safety review",
       });
       const needsOperator = mode !== "emergency_off";
-      expect(confirmed).toHaveBeenCalledTimes(needsOperator ? 1 : 0);
+      expect(confirmed).toHaveBeenCalledTimes(1);
       expect(rpc).not.toHaveBeenCalled();
-      if (needsOperator && !passed) {
+      if (!passed) {
         expect(response.status).toBe(403);
         expect(sessionRpc).not.toHaveBeenCalled();
       } else {
@@ -280,8 +280,8 @@ describe("launch safety control authority", () => {
  * and a live row in the tenant alone: it cannot see the session's second
  * factor. The shared operator check is the only place that does, so every
  * launch step of the platform is refused at the route, before any control or
- * RPC runs, unless that check passed. A tenant administrator still submits a
- * manifest and engages emergency off without it.
+ * RPC runs, unless that check passed. ADR-0241: a tenant administrator gets
+ * no exemption, neither a manifest nor emergency off.
  */
 describe("the launch steps of the platform need the shared operator check", () => {
   const steps: Array<[string, Record<string, unknown>, string]> = [
@@ -349,6 +349,21 @@ describe("the launch steps of the platform need the shared operator check", () =
         reason: "Release safety review",
       },
       "set_eve_release_control",
+    ],
+    [
+      "a manifest submission",
+      { kind: "manifest", document: manifest() },
+      "create_eve_launch_manifest",
+    ],
+    [
+      "engaging emergency off",
+      {
+        kind: "safety_control",
+        mode: "emergency_off",
+        expectedStateVersion: 7,
+        reason: "Release safety review",
+      },
+      "engage_eve_emergency_off",
     ],
   ];
 
@@ -422,7 +437,7 @@ describe("the launch steps of the platform need the shared operator check", () =
   });
 
   it("answers a launch record that already exists (23505) with 409", async () => {
-    confirmed.mockResolvedValue(false);
+    confirmed.mockResolvedValue(true);
     sessionRpc.mockResolvedValue({
       data: null,
       error: { code: "23505", message: "eve_launch_manifest_exists" },
@@ -446,8 +461,31 @@ describe("the launch steps of the platform need the shared operator check", () =
     expect(await response.json()).toMatchObject({ code: "SESSION_EXPIRED" });
   });
 
-  it("lets a tenant administrator submit a manifest and engage emergency off, without the operator check", async () => {
+  it("refuses a tenant administrator a manifest and emergency off (ADR-0241)", async () => {
     confirmed.mockResolvedValue(false);
+    for (const body of [
+      { kind: "manifest", document: manifest() },
+      {
+        kind: "safety_control",
+        mode: "emergency_off",
+        expectedStateVersion: 7,
+        reason: "Release safety review",
+      },
+    ]) {
+      const refused = await post(body);
+      expect(refused.status).toBe(403);
+      expect(await refused.json()).toEqual({
+        error: NOT_AN_OPERATOR,
+        requestId: "request",
+      });
+    }
+    expect(sessionRpc).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+    expect(confirmed).toHaveBeenCalledTimes(2);
+  });
+
+  it("lets a confirmed operator submit a manifest and engage emergency off on the caller's own session", async () => {
+    confirmed.mockResolvedValue(true);
     const submitted = await post({ kind: "manifest", document: manifest() });
     expect(submitted.status).toBe(200);
     expect(sessionRpc).toHaveBeenCalledWith(
@@ -471,6 +509,6 @@ describe("the launch steps of the platform need the shared operator check", () =
       p_reason: "Release safety review",
     });
     expect(rpc).not.toHaveBeenCalled();
-    expect(confirmed).not.toHaveBeenCalled();
+    expect(confirmed).toHaveBeenCalledTimes(2);
   });
 });

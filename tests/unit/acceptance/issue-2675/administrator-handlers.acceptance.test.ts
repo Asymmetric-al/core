@@ -27,6 +27,7 @@ const h = vi.hoisted(() => ({
   listPdfTemplates: vi.fn(),
   loadAutomations: vi.fn(),
   getAdminClient: vi.fn(),
+  operator: null as string | null,
 }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
@@ -57,6 +58,12 @@ vi.mock(
 function recordingClient(label: string) {
   function query(name: string) {
     h.touched.push(`query ${label}.${name}`);
+    if (name === "platform_operator_session")
+      return Promise.resolve(
+        h.operator
+          ? { data: { operator_id: h.operator }, error: null }
+          : { data: null, error: { code: "42501", message: "not an operator" } },
+      );
     const rows = Promise.resolve({ data: [], error: null, count: 0 });
     const emptyRow = () => Promise.resolve({ data: null, error: null });
     const chain: object = new Proxy(
@@ -176,6 +183,7 @@ beforeEach(() => {
   h.listPdfTemplates.mockResolvedValue([]);
   h.loadAutomations.mockResolvedValue({ rules: [] });
   h.touched.length = 0;
+  h.operator = null;
   h.getAdminClient.mockImplementation(() => ({
     client: recordingClient("admin"),
     error: null,
@@ -341,14 +349,6 @@ const FAMILIES: Family[] = [
     200,
   ],
   [
-    "assistant (Eve) governance",
-    "requires the tenant administrator",
-    () => eveGovernanceGET(url("/api/admin/eve/governance")),
-    member("staff", "finance"),
-    member("staff", "finance", true),
-    200,
-  ],
-  [
     "member list (plan 5.1, R3: read-only directory for all live staff)",
     "requires a staff membership",
     () => usersGET(url("/api/admin/users?limit=10")),
@@ -481,4 +481,43 @@ describe("AL-2675 WP2a sweep: every moved handler family asks for its gate", () 
       );
     },
   );
+});
+
+describe("ADR-0241: the assistant (Eve) governance read is a verified platform operator's", () => {
+  const OPERATOR_CHECK_ONLY = [
+    "server.rpc",
+    "query server.platform_operator_session",
+  ];
+
+  it("refuses a staff member without the administrator flag, with 403 naming the gate, before any data access", async () => {
+    h.auth.mockResolvedValue(member("staff", "finance"));
+    const response = await eveGovernanceGET(url("/api/admin/eve/governance"));
+    expect(response.status).toBe(403);
+    expect(JSON.stringify(await response.json())).toContain(
+      "requires the tenant administrator",
+    );
+    expect(h.touched).toEqual([]);
+  });
+
+  it("refuses a tenant administrator the operator check refuses, with 403 naming the gate, before any data access", async () => {
+    h.auth.mockResolvedValue(member("staff", "finance", true));
+    const response = await eveGovernanceGET(url("/api/admin/eve/governance"));
+    expect(response.status).toBe(403);
+    expect(JSON.stringify(await response.json())).toContain(
+      "requires a platform operator",
+    );
+    expect(h.touched).toEqual(OPERATOR_CHECK_ONLY);
+  });
+
+  it("admits a verified platform operator past the gate to its data layer", async () => {
+    const auth = member("staff", "finance", true);
+    h.auth.mockResolvedValue(auth);
+    h.operator = auth.userId;
+    const response = await eveGovernanceGET(url("/api/admin/eve/governance"));
+    expect(h.touched.slice(0, 2)).toEqual(OPERATOR_CHECK_ONLY);
+    expect(h.touched.slice(2)).toContainEqual(
+      expect.stringMatching(/^query /),
+    );
+    expect(response.status).toBe(200);
+  });
 });

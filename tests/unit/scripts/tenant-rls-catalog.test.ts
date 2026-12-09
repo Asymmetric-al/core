@@ -668,6 +668,7 @@ describe("evaluateTenantRlsCatalog: SECURITY DEFINER hygiene (AL-2674, plan 5.4)
       allow("public.writes()", "public.loose()"),
     );
     expect(codes(result)).toEqual([
+      "DEFINER_SEARCH_PATH_UNSAFE public.loose()",
       "ANON_ALLOWLISTED_UNSAFE public.writes()",
       "ANON_ALLOWLISTED_UNSAFE public.loose()",
     ]);

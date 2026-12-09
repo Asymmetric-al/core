@@ -15,6 +15,7 @@ const deleteMemoryMock = vi.fn();
 const profileSingleMock = vi.fn();
 const directoryEqMock = vi.fn();
 const directoryLimitMock = vi.fn();
+const operatorSessionMock = vi.fn();
 
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: getAdminClientMock,
@@ -162,6 +163,8 @@ const routeCases: RouteCase[] = [
 function createSupabaseAdmin() {
   return {
     rpc: (...args: unknown[]) => {
+      if (args[0] === "platform_operator_session")
+        return Promise.resolve(operatorSessionMock());
       const resultPromise = Promise.resolve(profileSingleMock(...args));
       const query = {
         eq: (column: string, value: string) => {
@@ -199,6 +202,10 @@ describe("Eve admin-memory route tenant binding", () => {
     });
     getAuthContextMock.mockResolvedValue(superAdminAuth);
     createAuditLoggerMock.mockReturnValue({});
+    operatorSessionMock.mockReturnValue({
+      data: { operator_id: "user_1" },
+      error: null,
+    });
     profileSingleMock.mockResolvedValue({
       data: [{ profile_id: profileId, user_id: "user_1" }],
       error: null,
@@ -217,7 +224,7 @@ describe("Eve admin-memory route tenant binding", () => {
   });
 
   it.each(routeCases)(
-    "allows a tenant-bound super-admin to use $name",
+    "allows a verified platform operator to use $name",
     async ({ invoke, mutationMock }) => {
       const route =
         await import("../../../../packages/api/src/eve/admin-memory/route");
@@ -249,26 +256,25 @@ describe("Eve admin-memory route tenant binding", () => {
   );
 
   it.each(routeCases)(
-    "keeps ordinary tenant-bound admin $name behavior unchanged",
-    async ({ invoke, mutationMock }) => {
-      const adminAuth = {
+    "refuses a tenant administrator without a verified operator session before $name memory access",
+    async ({ invoke }) => {
+      getAuthContextMock.mockResolvedValue({
         ...superAdminAuth,
         email: "admin@example.com",
         role: "admin" as const,
-      };
-      getAuthContextMock.mockResolvedValue(adminAuth);
+      });
+      operatorSessionMock.mockReturnValue({
+        data: null,
+        error: { code: "42501", message: "operator required" },
+      });
       const route =
         await import("../../../../packages/api/src/eve/admin-memory/route");
 
       const response = await invoke(route);
 
-      expect(response.status).toBeLessThan(400);
-      expect(loadViewMock).toHaveBeenCalledOnce();
-      if (mutationMock) {
-        expect(mutationMock).toHaveBeenCalledWith(
-          expect.objectContaining({ auth: adminAuth }),
-        );
-      }
+      expect(response.status).toBe(403);
+      expect(profileSingleMock).not.toHaveBeenCalled();
+      expectNoMemoryAccess();
     },
   );
 
