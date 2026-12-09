@@ -133,6 +133,8 @@
 -- DROP POLICY IF EXISTS tenant_guard_isolation ON public.pdf_templates;
 -- REVOKE SELECT ON TABLE public.pdf_templates FROM authenticated;
 -- REVOKE SELECT, INSERT, UPDATE ON TABLE public.pdf_templates FROM tenant_guard;
+-- DROP POLICY IF EXISTS tenant_guard_isolation ON public.pdf_template_versions;
+-- REVOKE SELECT (id, tenant_id) ON TABLE public.pdf_template_versions FROM tenant_guard;
 -- CREATE POLICY "authz staff tenant select pdf_templates" ON public.pdf_templates
 --   FOR SELECT TO authenticated
 --   USING (tenant_id = (SELECT authz.current_tenant_id()) AND (SELECT authz.staff_read()));
@@ -241,6 +243,11 @@ CREATE POLICY tenant_guard_isolation ON public.pdf_templates
   FOR ALL TO tenant_guard
   USING (tenant_id = (SELECT tenant_guard.current_tenant_id()))
   WITH CHECK (tenant_id = (SELECT tenant_guard.current_tenant_id()));
+
+GRANT SELECT (id, tenant_id) ON TABLE public.pdf_template_versions TO tenant_guard;
+CREATE POLICY tenant_guard_isolation ON public.pdf_template_versions
+  FOR SELECT TO tenant_guard
+  USING (tenant_id = (SELECT tenant_guard.current_tenant_id()));
 
 CREATE POLICY "post_comments staff tenant select"
   ON public.post_comments
@@ -738,6 +745,7 @@ DECLARE
   v_ctx tenant_guard.command_context;
   v_is_tenant_admin BOOLEAN;
   v_row public.pdf_templates;
+  v_constraint TEXT;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'admin.dashboard.access');
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'admin.dashboard.access');
@@ -760,49 +768,72 @@ BEGIN
      OR pg_catalog.jsonb_typeof(p_payload -> 'design') IS DISTINCT FROM 'object'
      OR COALESCE(p_payload ->> 'status', 'draft') NOT IN ('draft', 'published')
      OR COALESCE(p_payload ->> 'page_size', 'Letter') NOT IN ('A4', 'Letter', 'Legal')
-     OR COALESCE(p_payload ->> 'orientation', 'portrait') NOT IN ('portrait', 'landscape') THEN
+     OR COALESCE(p_payload ->> 'orientation', 'portrait') NOT IN ('portrait', 'landscape')
+     OR EXISTS (
+       SELECT 1
+         FROM (VALUES
+                (p_payload ->> 'native_template_current_draft_version_id'),
+                (p_payload ->> 'native_template_current_published_version_id')
+              ) AS p(version_id)
+        WHERE p.version_id IS NOT NULL
+          AND NOT EXISTS (
+            SELECT 1
+              FROM public.pdf_template_versions AS v
+             WHERE v.id = p.version_id::UUID
+               AND v.tenant_id = v_ctx.tenant_id
+          )
+     ) THEN
     RAISE EXCEPTION 'The PDF template is not valid.' USING ERRCODE = '22023';
   END IF;
 
-  INSERT INTO public.pdf_templates AS t (
-    id, tenant_id, name, description, thumbnail, design, html, category,
-    page_size, orientation, margins, tags, status, is_default, engine,
-    native_schema_version, native_template_current_draft_version_id,
-    native_template_current_published_version_id, legacy_unlayer_project_id,
-    migration_status, migration_report, created_by, updated_at
-  )
-  VALUES (
-    COALESCE((p_payload ->> 'id')::UUID, pg_catalog.gen_random_uuid()),
-    v_ctx.tenant_id,
-    p_payload ->> 'name',
-    p_payload ->> 'description',
-    p_payload ->> 'thumbnail',
-    p_payload -> 'design',
-    p_payload ->> 'html',
-    COALESCE(p_payload ->> 'category', 'custom'),
-    COALESCE(p_payload ->> 'page_size', 'Letter'),
-    COALESCE(p_payload ->> 'orientation', 'portrait'),
-    COALESCE(
-      p_payload -> 'margins',
-      '{"top": 72, "right": 72, "bottom": 72, "left": 72}'::JSONB
-    ),
-    COALESCE(
-      ARRAY(SELECT pg_catalog.jsonb_array_elements_text(p_payload -> 'tags')),
-      '{}'::TEXT[]
-    ),
-    COALESCE(p_payload ->> 'status', 'draft'),
-    COALESCE((p_payload ->> 'is_default')::BOOLEAN, false),
-    COALESCE(p_payload ->> 'engine', 'unlayer'),
-    (p_payload ->> 'native_schema_version')::INTEGER,
-    (p_payload ->> 'native_template_current_draft_version_id')::UUID,
-    (p_payload ->> 'native_template_current_published_version_id')::UUID,
-    p_payload ->> 'legacy_unlayer_project_id',
-    COALESCE(p_payload ->> 'migration_status', 'not_started'),
-    COALESCE(p_payload -> 'migration_report', '{}'::JSONB),
-    private.caller_profile_id(),
-    pg_catalog.now()
-  )
-  RETURNING t.* INTO v_row;
+  BEGIN
+    INSERT INTO public.pdf_templates AS t (
+      id, tenant_id, name, description, thumbnail, design, html, category,
+      page_size, orientation, margins, tags, status, is_default, engine,
+      native_schema_version, native_template_current_draft_version_id,
+      native_template_current_published_version_id, legacy_unlayer_project_id,
+      migration_status, migration_report, created_by, updated_at
+    )
+    VALUES (
+      COALESCE((p_payload ->> 'id')::UUID, pg_catalog.gen_random_uuid()),
+      v_ctx.tenant_id,
+      p_payload ->> 'name',
+      p_payload ->> 'description',
+      p_payload ->> 'thumbnail',
+      p_payload -> 'design',
+      p_payload ->> 'html',
+      COALESCE(p_payload ->> 'category', 'custom'),
+      COALESCE(p_payload ->> 'page_size', 'Letter'),
+      COALESCE(p_payload ->> 'orientation', 'portrait'),
+      COALESCE(
+        p_payload -> 'margins',
+        '{"top": 72, "right": 72, "bottom": 72, "left": 72}'::JSONB
+      ),
+      COALESCE(
+        ARRAY(SELECT pg_catalog.jsonb_array_elements_text(p_payload -> 'tags')),
+        '{}'::TEXT[]
+      ),
+      COALESCE(p_payload ->> 'status', 'draft'),
+      COALESCE((p_payload ->> 'is_default')::BOOLEAN, false),
+      COALESCE(p_payload ->> 'engine', 'unlayer'),
+      (p_payload ->> 'native_schema_version')::INTEGER,
+      (p_payload ->> 'native_template_current_draft_version_id')::UUID,
+      (p_payload ->> 'native_template_current_published_version_id')::UUID,
+      p_payload ->> 'legacy_unlayer_project_id',
+      COALESCE(p_payload ->> 'migration_status', 'not_started'),
+      COALESCE(p_payload -> 'migration_report', '{}'::JSONB),
+      private.caller_profile_id(),
+      pg_catalog.now()
+    )
+    RETURNING t.* INTO v_row;
+  EXCEPTION
+    WHEN unique_violation THEN
+      GET STACKED DIAGNOSTICS v_constraint = CONSTRAINT_NAME;
+      IF v_constraint = 'pdf_templates_pkey' THEN
+        RAISE EXCEPTION 'The PDF template is not valid.' USING ERRCODE = '22023';
+      END IF;
+      RAISE;
+  END;
 
   RETURN pg_catalog.to_jsonb(v_row);
 END;
@@ -862,7 +893,21 @@ BEGIN
      OR (p_patch ? 'page_size'
          AND (p_patch ->> 'page_size') NOT IN ('A4', 'Letter', 'Legal'))
      OR (p_patch ? 'orientation'
-         AND (p_patch ->> 'orientation') NOT IN ('portrait', 'landscape')) THEN
+         AND (p_patch ->> 'orientation') NOT IN ('portrait', 'landscape'))
+     OR EXISTS (
+       SELECT 1
+         FROM (VALUES
+                (p_patch ->> 'native_template_current_draft_version_id'),
+                (p_patch ->> 'native_template_current_published_version_id')
+              ) AS p(version_id)
+        WHERE p.version_id IS NOT NULL
+          AND NOT EXISTS (
+            SELECT 1
+              FROM public.pdf_template_versions AS v
+             WHERE v.id = p.version_id::UUID
+               AND v.tenant_id = v_ctx.tenant_id
+          )
+     ) THEN
     RAISE EXCEPTION 'The PDF template change is not valid.' USING ERRCODE = '22023';
   END IF;
 

@@ -778,6 +778,94 @@ describe.skipIf(!ADMIN_URL)(
         ).toHaveLength(1);
       }));
 
+    it("W2 (review N2): the PDF commands refuse another tenant's template id and version pointers", () =>
+      inTx(db, async () => {
+        const A = await eveOrg(db, "Wave3 pdf A");
+        const B = await eveOrg(db, "Wave3 pdf B");
+        const admin = await caller(db, A, "admin");
+        const [templateA, templateB, versionA, versionB] = [
+          randomUUID(),
+          randomUUID(),
+          randomUUID(),
+          randomUUID(),
+        ];
+        await db.query(
+          `INSERT INTO public.pdf_templates (id, tenant_id, name, design)
+           VALUES ($1, $2, 'A receipt', '{}'::jsonb), ($3, $4, 'B receipt', '{}'::jsonb)`,
+          [templateA, A, templateB, B],
+        );
+        await db.query(
+          `INSERT INTO public.pdf_template_versions
+             (id, tenant_id, template_id, version_number, native_template, content_hash)
+           VALUES ($1, $2, $3, 1, '{}'::jsonb, 'a'), ($4, $5, $6, 1, '{}'::jsonb, 'b')`,
+          [versionA, A, templateA, versionB, B, templateB],
+        );
+        const create = (payload: Record<string, unknown>) =>
+          asCaller(
+            db,
+            admin,
+            "SELECT public.create_pdf_template($1::uuid, $2::jsonb) AS r",
+            [A, JSON.stringify({ name: "Copy", design: {}, ...payload })],
+          );
+        const update = (patch: Record<string, unknown>) =>
+          asCaller(
+            db,
+            admin,
+            "SELECT public.update_pdf_template($1::uuid, $2::uuid, $3::jsonb) AS r",
+            [A, templateA, JSON.stringify(patch)],
+          );
+        const pointers = [
+          "native_template_current_draft_version_id",
+          "native_template_current_published_version_id",
+        ];
+
+        expectRefused(await create({ id: templateB }), "22023");
+        expectRefused(await create({ id: templateA }), "22023");
+        for (const pointer of pointers) {
+          expectRefused(await create({ [pointer]: versionB }), "22023");
+          expectRefused(await update({ [pointer]: versionB }), "22023");
+        }
+        const rows = await db.query(
+          `SELECT id, tenant_id, name, native_template_current_draft_version_id AS draft,
+                  native_template_current_published_version_id AS published
+             FROM public.pdf_templates WHERE tenant_id = ANY ($1::uuid[]) ORDER BY name`,
+          [[A, B]],
+        );
+        expect(rows.rows).toEqual([
+          {
+            id: templateA,
+            tenant_id: A,
+            name: "A receipt",
+            draft: null,
+            published: null,
+          },
+          {
+            id: templateB,
+            tenant_id: B,
+            name: "B receipt",
+            draft: null,
+            published: null,
+          },
+        ]);
+
+        const copied = await create({
+          native_template_current_published_version_id: versionA,
+        });
+        expect(copied.ok, copied.message ?? "").toBe(true);
+        const moved = await update({
+          native_template_current_draft_version_id: versionA,
+        });
+        expect(moved.ok, moved.message ?? "").toBe(true);
+        expect(
+          (
+            await db.query(
+              "SELECT native_template_current_draft_version_id AS draft FROM public.pdf_templates WHERE id = $1",
+              [templateA],
+            )
+          ).rows,
+        ).toEqual([{ draft: versionA }]);
+      }));
+
     it("edits and deletes comment threads in the caller's tenant and refuses other tenants with not-found", () =>
       inTx(db, async () => {
         const A = await eveOrg(db, "Wave3 comments A");
