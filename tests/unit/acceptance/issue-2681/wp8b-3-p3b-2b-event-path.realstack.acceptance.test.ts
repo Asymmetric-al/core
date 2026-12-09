@@ -21,6 +21,7 @@ const {
   dispatchMock: vi.fn(),
   wiring: {
     client: null as unknown,
+    session: null as unknown,
     send: null as unknown as (...args: unknown[]) => Promise<unknown>,
   },
 }));
@@ -33,6 +34,17 @@ vi.mock("@asym/auth/context", async (original) => ({
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: wiring.client, error: null }),
 }));
+
+vi.mock(
+  "../../../../packages/api/src/shared/request-session-client",
+  async (importActual) => ({
+    ...(await importActual<
+      typeof import("../../../../packages/api/src/shared/request-session-client")
+    >()),
+    createRequestSessionClient: async () => wiring.session,
+    requestCarriesSupabaseSession: () => true,
+  }),
+);
 
 vi.mock("@asym/email", async (importActual) => ({
   ...(await importActual<typeof import("@asym/email")>()),
@@ -80,8 +92,14 @@ import {
   releaseMailPart,
   removeMailSides,
   serviceClient,
+  sessionClient,
   type MailSide,
 } from "./wp8b-3-p3-harness";
+import {
+  caller,
+  humanContext,
+  type Caller,
+} from "./eve-human-commands-harness";
 import { recoveryMail } from "../../../../packages/api/src/auth/auth-mail";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
 import { inboundMailboxSpellings } from "../../../fixtures/email-mailboxes";
@@ -94,6 +112,7 @@ import {
   suppressionKey,
 } from "../../../../packages/api/src/email/consent";
 import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
+import { resumeDeferredInboundRecovery } from "../../../../packages/api/src/email/inbound-recovery";
 import {
   GET as readConnection,
   POST as connectProvider,
@@ -140,6 +159,38 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
     );
     wiring.client = serviceClient(ADMIN_URL);
   });
+  const administrators = new Map<string, Caller>();
+  const signInAdministrator = async (tenant: string) => {
+    let who = administrators.get(tenant);
+    if (!who) {
+      who = await caller(db, tenant, "admin");
+      administrators.set(tenant, who);
+    }
+    wiring.session = sessionClient(ADMIN_URL, await humanContext(db, who));
+    authContextMock.mockResolvedValueOnce({
+      isAuthenticated: true,
+      userId: who.user,
+      tenantId: tenant,
+      role: "admin",
+      memberships: [
+        {
+          tenantId: tenant,
+          isActive: true,
+          role: "staff",
+          isTenantAdmin: true,
+        },
+      ],
+      assignment: {
+        assignmentId: who.assignment,
+        userId: who.user,
+        tenantId: tenant,
+        revision: "fixture",
+        membershipRole: "staff",
+        staffRole: "finance",
+        isTenantAdmin: true,
+      },
+    });
+  };
   afterAll(async () => {
     try {
       await db.query("BEGIN");
@@ -154,6 +205,14 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
           [[owner, other]],
         );
       }
+      const users = [...administrators.values()].map((who) => who.user);
+      await db.query(
+        "DELETE FROM authz.memberships WHERE tenant_id=ANY($1::uuid[])",
+        [[owner, other]],
+      );
+      await db.query("DELETE FROM auth.users WHERE id=ANY($1::uuid[])", [
+        users,
+      ]);
       await db.query("DELETE FROM public.tenants WHERE id=ANY($1::uuid[])", [
         [owner, other],
       ]);
@@ -179,22 +238,9 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
       { installed: true },
     ]);
   });
-  it("AL-2681 E2: an administrator reads only the inbound proof for their own connection", async () => {
+  it("AL-2681 E2: an administrator reads only the inbound proof for their own connection (D-18, AL-2677 WP4b Wave 3: the connection route runs on the administrator's own session, so the fixture signs in a real tenant administrator with an active assignment)", async () => {
     const read = async () => {
-      authContextMock.mockResolvedValueOnce({
-        isAuthenticated: true,
-        userId: randomUUID(),
-        tenantId: owner,
-        role: "admin",
-        memberships: [
-          {
-            tenantId: owner,
-            isActive: true,
-            role: "staff",
-            isTenantAdmin: true,
-          },
-        ],
-      });
+      await signInAdministrator(owner);
       const response = await readConnection(
         new Request(
           "https://example.test/api/email/connect?tenantId=" + other,
@@ -224,7 +270,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
       domain: "replacement.example.test",
     });
   });
-  it("AL-2681 E3: proof recovers recent replies only for this tenant and its provider account, once", async () => {
+  it("AL-2681 E3: proof recovers recent replies only for this tenant and its provider account, once (D-18, AL-2677 WP4b Wave 3: the connection route runs on the administrator's own session, so the fixture signs in a real tenant administrator of each organization; the route can neither read the stored key nor call the service-role store, so it answers that recovery is pending and the dispatch recovery scan recovers the replies, which the fixture runs after each connect, and the incomplete notice is read from the connection's next read)", async () => {
     const mine = randomUUID(),
       theirs = randomUUID(),
       separate = randomUUID(),
@@ -270,20 +316,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
       senderDomain: string,
       apiKey: string,
     ) => {
-      authContextMock.mockResolvedValueOnce({
-        isAuthenticated: true,
-        userId: randomUUID(),
-        tenantId: tenant,
-        role: "admin",
-        memberships: [
-          {
-            tenantId: tenant,
-            isActive: true,
-            role: "staff",
-            isTenantAdmin: true,
-          },
-        ],
-      });
+      await signInAdministrator(tenant);
       validateMock.mockResolvedValueOnce({
         valid: true,
         domainAuthentication: [
@@ -308,6 +341,14 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
         status: "proved",
         domain: senderDomain,
       });
+      expect(answer.warnings).toContainEqual(
+        expect.objectContaining({ code: "INBOUND_RECOVERY_PENDING" }),
+      );
+      await resumeDeferredInboundRecovery(
+        wiring.client as never,
+        new Date(Date.now() + 6 * 60 * 1000),
+        100,
+      );
       return answer;
     };
     const rows = async () =>
@@ -412,7 +453,13 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
       listReceivedMock.mockRejectedValueOnce(
         new Error("provider temporarily unavailable"),
       );
-      const incomplete = await connect(owner, domain, "fixture-shared");
+      await connect(owner, domain, "fixture-shared");
+      await signInAdministrator(owner);
+      const incomplete = await (
+        await readConnection(
+          new Request("https://example.test/api/email/connect") as never,
+        )
+      ).json();
       expect(incomplete.warnings).toContainEqual(
         expect.objectContaining({ code: "INBOUND_RECOVERY_INCOMPLETE" }),
       );
