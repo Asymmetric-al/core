@@ -37,12 +37,6 @@ const EXCLUDED_PATHS = [
 
 export const RELEASE_12_RETIREMENT_LIST = Object.freeze([
   {
-    path: "packages/api/src/admin/locations/index.ts",
-    kinds: ["fk-hint"],
-    reason:
-      "Wave 3 owns the locations rewrite; it moves off missionaries.profile_id before the contract drop.",
-  },
-  {
     path: "packages/api/src/auth/cleanup-demo-users.ts",
     kinds: ["chain"],
     reason:
