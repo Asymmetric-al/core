@@ -90,6 +90,11 @@ export const NEW_ROWS = SEAMS.flatMap(([record_type]) =>
  * joins `public.profiles` by id to active `authz.memberships` rows (`m.tenant_id`)
  * and no longer reads `profiles.tenant_id`, so it leaves `READER_FUNCTIONS` and
  * is verified via `profilesTenantIdReads(...)` in `person-anchor.realstack.acceptance.test.ts`.
+ *
+ * Amended by AL-2678 (WP5-Expand; D-18): `handle_new_user` writes a new
+ * login's identity and display columns only and names neither `tenant_id`
+ * nor `role`, so Release 12 can drop both; it leaves the set and criterion 6
+ * proves by name that its source names neither column.
  */
 export const READER_FUNCTIONS: Record<string, boolean> = {
   tenant_member_directory: true,
@@ -108,7 +113,6 @@ export const READER_FUNCTIONS: Record<string, boolean> = {
   // `atomic_update_user_role_with_audit` left the set with AL-2675 (WP2c, part
   // 1; record D-18): WP2c drops it with GraphQL `updateUserRole`, and the
   // role-change and revoke commands that replace it read no profile.
-  handle_new_user: true,
   post_comment_author_names: true,
   // Added by the handler-authority package of WP2 (AL-2675; D-18):
   // `authz.selected_missionary` joins profiles to `authz.memberships` by
