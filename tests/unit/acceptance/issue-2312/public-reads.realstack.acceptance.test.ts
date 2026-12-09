@@ -395,7 +395,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       it.each(H.TABLES)(
-        "1: public.%s grants match the owning contract (including the scoped CRM worker projection)",
+        "1: public.%s grants match the owning contract (including the scoped CRM worker projection; D-18, AL-2678 WP5-Expand: the worker key columns a signed-in user may read now include party_id, under the same row policies)",
         (t) =>
           tx(async () => {
             const a = await acl(t);
@@ -414,6 +414,7 @@ describe.skipIf(!ADMIN_URL)(
                 "created_at",
                 "id",
                 "location",
+                "party_id",
                 "profile_id",
                 "tenant_id",
                 "updated_at",
