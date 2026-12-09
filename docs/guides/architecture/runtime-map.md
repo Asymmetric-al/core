@@ -252,6 +252,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/support/macros/[id]`                               | Node.js (no `runtime` segment export) | Support hub adapter                                                     |
 | admin      | `/api/admin/support/notification-preferences`                  | Node.js (no `runtime` segment export) | Support hub adapter                                                     |
 | admin      | `/api/admin/support/reports`                                   | Node.js (no `runtime` segment export) | Support hub adapter                                                     |
+| admin      | `/api/admin/support/reports/export`                            | Node.js (no `runtime` segment export) | Governed Support Hub report export (`withOperation`, audited)           |
 | admin      | `/api/admin/support/saved-views`                               | Node.js (no `runtime` segment export) | Support hub adapter                                                     |
 | admin      | `/api/admin/support/saved-views/[id]`                          | Node.js (no `runtime` segment export) | Support hub adapter                                                     |
 | admin      | `/api/admin/support/signatures`                                | Node.js (no `runtime` segment export) | Support hub adapter                                                     |

@@ -132,7 +132,28 @@ function createRoutingClientMock(tables: RoutingTables) {
     return { select: () => chain({ data: null, error: null }) };
   });
 
-  return { client: { from } as never, writes, from };
+  const rpc = vi.fn((fn: string, args: Record<string, unknown> = {}) => {
+    if (fn === "inbound_email_ensure_routing_review") {
+      writes.push({
+        table: "support_inbound_routing_reviews",
+        op: "insert",
+        values: {
+          tenant_id: args.p_expected_tenant_id,
+          inbound_email_id: args.p_inbound_email_id,
+          status: "pending",
+          reason: args.p_reason,
+          candidate_inbox_ids: args.p_candidate_inbox_ids,
+        },
+      });
+      return Promise.resolve({
+        data: { id: "review-1", created: true },
+        error: null,
+      });
+    }
+    return Promise.resolve({ data: null, error: null });
+  });
+
+  return { client: { from, rpc } as never, writes, from, rpc };
 }
 
 describe("inbound route decision (#295)", () => {
@@ -406,20 +427,9 @@ describe("route save and continue (#295)", () => {
 
   it("treats an existing pending review as an idempotent replay", async () => {
     const mock = createRoutingClientMock({ inboxes: [], routes: [] });
-    const originalFrom = mock.from.getMockImplementation()!;
-    mock.from.mockImplementation((table: string) => {
-      if (table === "support_inbound_routing_reviews") {
-        const base = originalFrom(table) as Record<string, unknown>;
-        return {
-          ...base,
-          insert: () =>
-            Promise.resolve({
-              data: null,
-              error: { code: "23505", message: "duplicate key value" },
-            }),
-        };
-      }
-      return originalFrom(table);
+    mock.rpc.mockResolvedValueOnce({
+      data: null,
+      error: { code: "23505", message: "duplicate key value" },
     });
 
     // The partial unique index already holds an open pending review for this

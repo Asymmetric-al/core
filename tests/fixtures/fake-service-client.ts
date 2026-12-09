@@ -61,6 +61,28 @@ export function fakeServiceClient(
           "tenant_member_directory",
           directoryRows(data, args.p_tenant_id as string),
         );
+      if (fn === "support_member_names") {
+        const profileIds = (args.p_profile_ids as string[] | null) ?? [];
+        const profiles = data.tables.profiles ?? [];
+        const seen = new Set<string>();
+        const rows = data.memberships
+          .filter((m) => m.tenant_id === args.p_tenant_id)
+          .flatMap((m) => {
+            const profile = profiles.find((p) => p.user_id === m.user_id);
+            if (!profile) return [];
+            const id = profile.id as string;
+            if (!profileIds.includes(id) || seen.has(id)) return [];
+            seen.add(id);
+            return [
+              {
+                profile_id: id,
+                first_name: profile.first_name ?? null,
+                last_name: profile.last_name ?? null,
+              },
+            ];
+          });
+        return Promise.resolve({ data: rows, error: null });
+      }
       if (fn !== "tenant_member_profiles")
         return Promise.resolve({
           data: null,

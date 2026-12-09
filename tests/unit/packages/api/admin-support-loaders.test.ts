@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
 const {
-  getAdminClientMock,
+  createClientMock,
   getAuthContextMock,
   getSupportMetadataMock,
   getSupportSummaryMock,
@@ -10,7 +10,7 @@ const {
   listSupportTicketsMock,
   listSupportContactsMock,
 } = vi.hoisted(() => ({
-  getAdminClientMock: vi.fn(),
+  createClientMock: vi.fn(),
   getAuthContextMock: vi.fn(),
   getSupportMetadataMock: vi.fn(),
   getSupportSummaryMock: vi.fn(),
@@ -19,8 +19,8 @@ const {
   listSupportContactsMock: vi.fn(),
 }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
+vi.mock("@asym/database/supabase/server", () => ({
+  createClient: createClientMock,
 }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
@@ -53,6 +53,15 @@ import {
 } from "../../../../packages/api/src/admin/support/loaders";
 
 const authContext = {
+  assignment: {
+    assignmentId: "00000000-0000-4000-8000-000000000001",
+    isTenantAdmin: false,
+    membershipRole: "staff" as const,
+    revision: "1",
+    staffRole: "operations" as const,
+    tenantId: "tenant-1",
+    userId: "user-1",
+  },
   isAuthenticated: true,
   // AL-2675: authority is the membership the request acts under.
   memberships: membershipsForRole("staff", "tenant-1"),
@@ -62,7 +71,7 @@ const authContext = {
   userId: "user-1",
 };
 
-const supabaseAdmin = { from: vi.fn() };
+const sessionClient = { from: vi.fn() };
 
 const summary = {
   contacts: [{ id: "contact-1", name: "Maria Chen" }],
@@ -76,7 +85,7 @@ const summary = {
 describe("admin support server loaders", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    getAdminClientMock.mockReturnValue({ client: supabaseAdmin, error: null });
+    createClientMock.mockResolvedValue(sessionClient);
     getAuthContextMock.mockResolvedValue(authContext);
     getSupportMetadataMock.mockResolvedValue({ ...summary, tickets: [] });
     getSupportSummaryMock.mockResolvedValue(summary);
@@ -93,7 +102,7 @@ describe("admin support server loaders", () => {
     listSupportContactsMock.mockResolvedValue(summary.contacts);
     await expect(loadSupportContacts()).resolves.toEqual(summary.contacts);
     expect(listSupportContactsMock).toHaveBeenCalledWith(
-      supabaseAdmin,
+      sessionClient,
       "tenant-1",
     );
     await expect(loadSupportTicketIntake()).resolves.toEqual({
@@ -101,7 +110,7 @@ describe("admin support server loaders", () => {
       queues: summary.queues,
     });
     expect(getSupportMetadataMock).toHaveBeenCalledWith(
-      supabaseAdmin,
+      sessionClient,
       "tenant-1",
     );
   });
@@ -121,7 +130,7 @@ describe("admin support server loaders", () => {
 
     expect(getAuthContextMock).toHaveBeenCalled();
     expect(getSupportSummaryMock).toHaveBeenCalledWith(
-      supabaseAdmin,
+      sessionClient,
       "tenant-1",
     );
   });
@@ -134,11 +143,11 @@ describe("admin support server loaders", () => {
     expect(model).toMatchObject({ tickets: [{ id: "SUP-2" }] });
     expect(getSupportSummaryMock).not.toHaveBeenCalled();
     expect(getSupportMetadataMock).toHaveBeenCalledWith(
-      supabaseAdmin,
+      sessionClient,
       "tenant-1",
     );
     expect(listSupportTicketsMock).toHaveBeenCalledWith(
-      supabaseAdmin,
+      sessionClient,
       "tenant-1",
       {
         queueId: "donor_care",
@@ -156,11 +165,11 @@ describe("admin support server loaders", () => {
 
     expect(getSupportSummaryMock).not.toHaveBeenCalled();
     expect(getSupportMetadataMock).toHaveBeenCalledWith(
-      supabaseAdmin,
+      sessionClient,
       "tenant-1",
     );
     expect(getSupportTicketMock).toHaveBeenCalledWith(
-      supabaseAdmin,
+      sessionClient,
       "tenant-1",
       "SUP-1",
     );

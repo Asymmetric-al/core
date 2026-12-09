@@ -270,17 +270,13 @@ export function useConversationComposer({
       mergeContext,
     });
     const performSend = async () => {
-      const message = await sendReply.mutateAsync({
+      await sendReply.mutateAsync({
         conversationId,
         authorAgentId,
         payload,
         mode: "send",
       });
-      toast.success(
-        message.deliveryState === "queued"
-          ? "Reply queued."
-          : "Reply recorded.",
-      );
+      toast.success("Reply recorded in Support Hub");
       failure.clear();
       reset();
     };

@@ -149,6 +149,8 @@
     "./admin/support/ticket-answers": "./src/admin/support/ticket-answers.ts",
     "./admin/support/tickets/ticket": "./src/admin/support/ticket.ts",
     "./admin/support/types": "./src/admin/support/types.ts",
+    "./admin/support-hub/report-export": "./src/admin/support-hub/report-export.ts",
+    "./admin/support-hub/run-macro": "./src/admin/support-hub/run-macro.ts",
     "./admin/locations": "./src/admin/locations/index.ts",
     "./admin/posts": "./src/admin/posts/index.ts",
     "./admin/posts/post": "./src/admin/posts/post.ts",
