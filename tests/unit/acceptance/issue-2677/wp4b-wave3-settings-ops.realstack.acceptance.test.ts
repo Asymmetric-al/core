@@ -1,0 +1,879 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  CALLER_MAIL_HUB_ALLOWED_EXPORTS,
+  CALLER_MEDIA_STORE_ALLOWED_EXPORTS,
+  CALLER_PRIVILEGED_IMPORT_EXCEPTIONS,
+  CEILING,
+  runServiceRoleClientGate,
+} from "../../../../scripts/verify/service-role-client-gate.mjs";
+import {
+  AUTHENTICATED_DEFINERS,
+  RETIRED_RLS_EXCEPTIONS,
+} from "../../../../scripts/verify/tenant-rls-catalog.mjs";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  asCaller,
+  asRoleInTx,
+  caller,
+  eveOrg,
+  humanContext,
+  inTx,
+  type Answer,
+  type Caller,
+} from "../issue-2681/eve-human-commands-harness";
+
+const MIGRATION =
+  "supabase/migrations/20270140010000_wp4b_wave3_settings_ops.sql";
+const HUB = "packages/api/src/email/sender-secrets.ts";
+
+const RETIRED_CALLERS = [
+  "packages/api/src/admin/comments/comment.ts",
+  "packages/api/src/admin/comments/index.ts",
+  "packages/api/src/admin/locations/index.ts",
+  "packages/api/src/admin/mission-control-automations/route.ts",
+  "packages/api/src/admin/workflows/notification-policy.ts",
+  "packages/api/src/admin/workflows/summaries.ts",
+  "packages/api/src/email/assets.ts",
+  "packages/api/src/email/settings-store.ts",
+  "packages/api/src/email/template-store.ts",
+  "packages/api/src/email/template-test-send.ts",
+  "packages/api/src/email/test-send.ts",
+  "packages/api/src/pdf-templates/store.ts",
+] as const;
+
+const RETIRED_TABLES = [
+  "email_template_system_bindings",
+  "email_template_versions",
+  "email_templates",
+  "locations",
+  "mission_control_automation_activity_logs",
+  "mission_control_automation_rules",
+  "workflow_notification_policies",
+] as const;
+
+const STAFF_READ_TABLES = [
+  "locations",
+  "workflow_notification_policies",
+  "post_comments",
+] as const;
+
+const ISOLATED_TABLES = [
+  ...RETIRED_TABLES.filter(
+    (table) => table !== "mission_control_automation_activity_logs",
+  ),
+  "pdf_templates",
+  "post_comments",
+] as const;
+
+type AllowlistEntry = {
+  file: string;
+  kind: string;
+  count: number;
+  reason: string;
+};
+
+function readAllowlist() {
+  return JSON.parse(
+    readFileSync("docs/security/service-role-client-allowlist.json", "utf8"),
+  ) as { entries: AllowlistEntry[] };
+}
+
+function outsideFunctionBodies(sql: string) {
+  return sql
+    .replace(/\$\$[\s\S]*?\$\$/g, "$$$$")
+    .split("\n")
+    .filter((line) => !/^\s*--/.test(line))
+    .join("\n");
+}
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
+describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist", () => {
+  it("retires the twelve settings and ops caller entries and leaves 40 entries with 58 sites", () => {
+    const entries = readAllowlist().entries;
+    const files = new Set(entries.map((entry) => entry.file));
+    for (const file of RETIRED_CALLERS) {
+      expect(files.has(file), file).toBe(false);
+      expect(CEILING.has(`${file} admin_client`), file).toBe(false);
+      expect(readFileSync(file, "utf8")).not.toMatch(
+        /\b(?:getAdminClient|createAdminClient)\b/,
+      );
+    }
+    expect(entries).toHaveLength(40);
+    expect(entries.reduce((sum, entry) => sum + entry.count, 0)).toBe(58);
+  });
+
+  it("admits the mail hub as one ruled admin_client site", () => {
+    const hub = readAllowlist().entries.filter((entry) => entry.file === HUB);
+    expect(hub.map((entry) => [entry.kind, entry.count])).toEqual([
+      ["admin_client", 1],
+    ]);
+    expect(hub[0]!.reason).toMatch(/W4b-R26/);
+    expect(CEILING.get(`${HUB} admin_client`)).toBe(1);
+    const gate = runServiceRoleClientGate();
+    expect(gate.failures).toEqual([]);
+    expect(gate.ok).toBe(true);
+  }, 120_000);
+
+  it("pins the hub's value surface and the caller exceptions that reach it", () => {
+    const source = readFileSync(HUB, "utf8");
+    const exported = [
+      ...source.matchAll(
+        /^export\s+(?:async\s+)?(?:function|const|let|class)\s+(\w+)/gm,
+      ),
+    ]
+      .map((match) => match[1])
+      .sort();
+    expect(exported).toEqual([
+      "deliverAuthorizedTestSend",
+      "readSystemTenantSender",
+      "storedTenantEmailKeys",
+    ]);
+    expect(source.match(/\bgetAdminClient\(/g)).toHaveLength(1);
+    expect([...CALLER_PRIVILEGED_IMPORT_EXCEPTIONS].sort()).toEqual([
+      "packages/api/src/email/sender-secrets",
+      "packages/api/src/storage/media-store",
+    ]);
+    expect([...CALLER_MAIL_HUB_ALLOWED_EXPORTS]).toEqual([
+      "deliverAuthorizedTestSend",
+    ]);
+    expect(CALLER_MEDIA_STORE_ALLOWED_EXPORTS).toContain("uploadEmailAsset");
+  });
+
+  it("removes the seven retired tables from the deny-by-default exceptions and records each closure", () => {
+    const raw = readFileSync(
+      "docs/security/rls-deny-by-default-exceptions.json",
+      "utf8",
+    );
+    const listed = new Set(
+      (JSON.parse(raw) as { entries: Array<{ table: string }> }).entries.map(
+        (entry) => entry.table,
+      ),
+    );
+    for (const line of raw.split("\n").filter((l) => l.includes('"table"'))) {
+      expect(line.trim().startsWith('{"table"'), line).toBe(true);
+    }
+    const retired = new Map(
+      RETIRED_RLS_EXCEPTIONS.map((entry) => [entry.table, entry]),
+    );
+    for (const table of RETIRED_TABLES) {
+      expect(listed.has(table), table).toBe(false);
+      expect(retired.get(table)?.closedByMigration, table).toBe(
+        "20270140010000_wp4b_wave3_settings_ops.sql",
+      );
+    }
+    expect(AUTHENTICATED_DEFINERS).toEqual(
+      expect.arrayContaining([
+        "public.admin_comment_authors(p_user_ids uuid[])",
+        "public.admin_workflow_run_summaries()",
+      ]),
+    );
+  });
+
+  it("keeps the migration expand-only and free of custom app parameters", () => {
+    const sql = readFileSync(MIGRATION, "utf8");
+    const ddl = outsideFunctionBodies(sql);
+    expect(ddl).not.toMatch(
+      /\bDROP\s+(?:TABLE|COLUMN|FUNCTION|TYPE|SCHEMA|VIEW|INDEX|TRIGGER)\b/i,
+    );
+    expect(ddl).not.toMatch(/\b(?:TRUNCATE|ALTER\s+COLUMN|RENAME\s+COLUMN)\b/i);
+    expect(
+      [...ddl.matchAll(/\bDROP\s+POLICY\b[^;]*;/gi)].map((m) => m[0]),
+    ).toEqual([
+      'DROP POLICY "authz staff tenant select pdf_templates" ON public.pdf_templates;',
+    ]);
+    expect(ddl).not.toMatch(
+      /\b(?:GRANT|REVOKE)\b[^;]*\bON\s+(?:TABLE\s+)?public\.posts\b/i,
+    );
+    expect(sql).not.toMatch(/\bSET\s+(?:LOCAL\s+)?app\./i);
+    expect(sql).not.toMatch(/set_config\(\s*'app\./i);
+  });
+
+  it("deletes the dead staff inbound retry dispatcher (M3)", () => {
+    const adapter = readFileSync(
+      "packages/api/src/workflows/adapters/inbound-email.ts",
+      "utf8",
+    );
+    expect(adapter).not.toMatch(/requestInboundEmailRetryDispatch/);
+    expect(adapter).not.toMatch(/InboundRetryKind/);
+  });
+});
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2677 WP4b Wave 3: settings and ops commands (real stack)",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    beforeAll(() => db.connect());
+    afterAll(() => db.end());
+
+    async function asService(sql: string, params: unknown[] = []) {
+      return asRoleInTx(db, "service_role", sql, params);
+    }
+
+    async function detailOf(
+      who: Caller,
+      sql: string,
+      params: unknown[],
+    ): Promise<{ code?: string; detail?: string }> {
+      const ctx = await humanContext(db, who);
+      await db.query(
+        `SELECT set_config('request.jwt.claims', $1, true),
+                set_config('request.jwt.claim.sub', '', true),
+                set_config('request.headers', $2, true)`,
+        [ctx.claims, ctx.headers],
+      );
+      await db.query("SAVEPOINT wave3_detail");
+      await db.query("SET LOCAL ROLE authenticated");
+      try {
+        await db.query(sql, params);
+        return {};
+      } catch (error) {
+        const e = error as { code?: string; detail?: string };
+        return { code: e.code, detail: e.detail };
+      } finally {
+        await db.query("ROLLBACK TO SAVEPOINT wave3_detail");
+        await db.query("RESET ROLE");
+      }
+    }
+
+    function expectRefused(answer: Answer, code: string) {
+      expect(answer.ok, answer.message ?? "").toBe(false);
+      expect(answer.code, answer.message ?? "").toBe(code);
+    }
+
+    it("gives the retired tables staff_read or admin SELECT policies and tenant_guard isolation", async () => {
+      for (const table of STAFF_READ_TABLES) {
+        const policies = await db.query(
+          `SELECT qual FROM pg_policies
+            WHERE schemaname = 'public' AND tablename = $1
+              AND cmd = 'SELECT' AND 'authenticated' = ANY (roles)`,
+          [table],
+        );
+        expect(
+          policies.rows.some((row) => String(row.qual).includes("staff_read")),
+          table,
+        ).toBe(true);
+      }
+      for (const table of ISOLATED_TABLES) {
+        const isolation = await db.query(
+          `SELECT 1 FROM pg_policies
+            WHERE schemaname = 'public' AND tablename = $1
+              AND policyname = 'tenant_guard_isolation'
+              AND 'tenant_guard' = ANY (roles)`,
+          [table],
+        );
+        expect(isolation.rowCount, table).toBe(1);
+      }
+      const settings = await db.query(
+        `SELECT policyname, cmd FROM pg_policies
+          WHERE schemaname = 'public' AND tablename = 'tenant_email_settings'
+            AND 'tenant_guard' = ANY (roles)
+          ORDER BY policyname`,
+      );
+      expect(settings.rows).toEqual([
+        { policyname: "tenant_guard_isolation", cmd: "SELECT" },
+        { policyname: "tenant_guard_isolation_insert", cmd: "INSERT" },
+        { policyname: "tenant_guard_isolation_update", cmd: "UPDATE" },
+      ]);
+    });
+
+    it("never lets a session read the stored Resend key", async () => {
+      const columns = await db.query(
+        `SELECT has_column_privilege('authenticated', 'public.tenant_email_settings', 'resend_api_key_encrypted', 'SELECT') AS key,
+                has_column_privilege('authenticated', 'public.tenant_email_settings', 'default_from_email', 'SELECT') AS sender`,
+      );
+      expect(columns.rows[0]).toEqual({ key: false, sender: true });
+
+      await inTx(db, async () => {
+        const T = await eveOrg(db, "Wave3 settings");
+        const admin = await caller(db, T, "admin");
+        const staff = await caller(db, T, "staff");
+        const saved = await asCaller(
+          db,
+          admin,
+          "SELECT public.upsert_tenant_email_settings($1::uuid, $2::jsonb) AS r",
+          [
+            T,
+            JSON.stringify({
+              default_from_email: "team@example.test",
+              default_from_name: "Team",
+              resend_api_key_encrypted: "enc:v1:fixture",
+              resend_api_key_hint: "re_...1234",
+              domain_authenticated: true,
+              dkim_verified: true,
+              spf_verified: true,
+              deliverability_score: 90,
+              validation_snapshot: {},
+            }),
+          ],
+        );
+        expect(saved.ok, saved.message ?? "").toBe(true);
+        expect(JSON.stringify(saved.rows[0]?.r)).not.toContain("enc:v1");
+
+        expectRefused(
+          await asCaller(
+            db,
+            admin,
+            "SELECT resend_api_key_encrypted FROM public.tenant_email_settings",
+          ),
+          "42501",
+        );
+        const adminRead = await asCaller(
+          db,
+          admin,
+          "SELECT default_from_email FROM public.tenant_email_settings",
+        );
+        expect(adminRead.rows).toEqual([
+          { default_from_email: "team@example.test" },
+        ]);
+        const staffRead = await asCaller(
+          db,
+          staff,
+          "SELECT default_from_email FROM public.tenant_email_settings",
+        );
+        expect(staffRead.rows).toEqual([]);
+        expectRefused(
+          await asCaller(
+            db,
+            staff,
+            "SELECT public.disconnect_tenant_email_settings($1::uuid)",
+            [T],
+          ),
+          "42501",
+        );
+        const disconnected = await asCaller(
+          db,
+          admin,
+          "SELECT public.disconnect_tenant_email_settings($1::uuid) AS r",
+          [T],
+        );
+        expect(disconnected.ok, disconnected.message ?? "").toBe(true);
+        expect(
+          (
+            await db.query(
+              "SELECT is_connected FROM public.tenant_email_settings WHERE tenant_id = $1",
+              [T],
+            )
+          ).rows,
+        ).toEqual([{ is_connected: false }]);
+      });
+    });
+
+    it("lets staff write locations only in their own tenant", () =>
+      inTx(db, async () => {
+        const A = await eveOrg(db, "Wave3 locations A");
+        const B = await eveOrg(db, "Wave3 locations B");
+        const staffA = await caller(db, A, "staff");
+        const staffB = await caller(db, B, "staff");
+        const donorA = await caller(db, A, "donor");
+        const upsert =
+          "SELECT public.upsert_admin_location($1::uuid, $2::uuid, 'Base', 1, 2, 'custom', NULL, NULL, 'draft') AS r";
+
+        const created = await asCaller(db, staffA, upsert, [A, null]);
+        expect(created.ok, created.message ?? "").toBe(true);
+        const id = String((created.rows[0]?.r as { id: string }).id);
+
+        const ownRead = await asCaller(
+          db,
+          staffA,
+          "SELECT id FROM public.locations",
+        );
+        expect(ownRead.rows).toEqual([{ id }]);
+        expect(
+          (await asCaller(db, staffB, "SELECT id FROM public.locations")).rows,
+        ).toEqual([]);
+        expect(
+          (await asCaller(db, donorA, "SELECT id FROM public.locations")).rows,
+        ).toEqual([]);
+
+        expectRefused(await asCaller(db, staffB, upsert, [B, id]), "P0002");
+        expectRefused(
+          await asCaller(
+            db,
+            staffB,
+            "SELECT public.delete_admin_location($1::uuid, $2::uuid)",
+            [B, id],
+          ),
+          "P0002",
+        );
+        expectRefused(await asCaller(db, staffB, upsert, [A, null]), "42501");
+        expectRefused(await asCaller(db, donorA, upsert, [A, null]), "42501");
+
+        const deleted = await asCaller(
+          db,
+          staffA,
+          "SELECT public.delete_admin_location($1::uuid, $2::uuid) AS r",
+          [A, id],
+        );
+        expect(deleted.ok, deleted.message ?? "").toBe(true);
+      }));
+
+    it("keeps automations, the notification policy and PDF templates with the tenant administrator", () =>
+      inTx(db, async () => {
+        const T = await eveOrg(db, "Wave3 admin only");
+        const admin = await caller(db, T, "admin");
+        const staff = await caller(db, T, "staff");
+        const commands: Array<[string, unknown[]]> = [
+          [
+            "SELECT public.save_mission_control_automation_rule($1::uuid, NULL, 'Rule', 'simple', '{}'::jsonb, '[]'::jsonb, '[]'::jsonb, 'review_first', false, 'draft') AS r",
+            [T],
+          ],
+          [
+            `SELECT public.upsert_workflow_notification_policy($1::uuid, '{"urgentOnRetry":["giving"]}'::jsonb) AS r`,
+            [T],
+          ],
+          [
+            `SELECT public.create_pdf_template($1::uuid, '{"name":"Receipt","design":{}}'::jsonb) AS r`,
+            [T],
+          ],
+        ];
+        for (const [sql, params] of commands) {
+          expectRefused(await asCaller(db, staff, sql, params), "42501");
+          const answer = await asCaller(db, admin, sql, params);
+          expect(answer.ok, `${sql}: ${answer.message ?? ""}`).toBe(true);
+        }
+        expect(
+          (
+            await asCaller(
+              db,
+              staff,
+              "SELECT overrides FROM public.workflow_notification_policies",
+            )
+          ).rows,
+        ).toEqual([{ overrides: { urgentOnRetry: ["giving"] } }]);
+        expect(
+          (await asCaller(db, staff, "SELECT id FROM public.pdf_templates"))
+            .rows,
+        ).toEqual([]);
+        expect(
+          (await asCaller(db, admin, "SELECT id FROM public.pdf_templates"))
+            .rows,
+        ).toHaveLength(1);
+      }));
+
+    it("edits and deletes comment threads in the caller's tenant and refuses other tenants with not-found", () =>
+      inTx(db, async () => {
+        const A = await eveOrg(db, "Wave3 comments A");
+        const B = await eveOrg(db, "Wave3 comments B");
+        const staffA = await caller(db, A, "staff");
+        const staffB = await caller(db, B, "staff");
+        const post = randomUUID();
+        await db.query(
+          `INSERT INTO public.posts (id, tenant_id, content, status, visibility)
+           VALUES ($1, $2, 'Wave3 post', 'published', 'public')`,
+          [post, A],
+        );
+        const parent = (
+          await db.query(
+            `INSERT INTO public.post_comments (post_id, user_id, content)
+             VALUES ($1, $2, 'parent') RETURNING id`,
+            [post, staffA.user],
+          )
+        ).rows[0].id as string;
+        await db.query(
+          `INSERT INTO public.post_comments (post_id, user_id, parent_id, content)
+           VALUES ($1, $2, $3, 'reply')`,
+          [post, staffA.user, parent],
+        );
+
+        const edited = await asCaller(
+          db,
+          staffA,
+          "SELECT public.update_admin_post_comment($1::uuid, $2::uuid, 'edited') AS r",
+          [A, parent],
+        );
+        expect(edited.ok, edited.message ?? "").toBe(true);
+        expect((edited.rows[0]?.r as { content: string }).content).toBe(
+          "edited",
+        );
+
+        expectRefused(
+          await asCaller(
+            db,
+            staffB,
+            "SELECT public.update_admin_post_comment($1::uuid, $2::uuid, 'forged')",
+            [B, parent],
+          ),
+          "P0002",
+        );
+        expectRefused(
+          await asCaller(
+            db,
+            staffB,
+            "SELECT public.delete_admin_post_comment_thread($1::uuid, $2::uuid, NULL, NULL)",
+            [B, parent],
+          ),
+          "P0002",
+        );
+
+        const deleted = await asCaller(
+          db,
+          staffA,
+          "SELECT public.delete_admin_post_comment_thread($1::uuid, $2::uuid, '203.0.113.7', 'vitest') AS r",
+          [A, parent],
+        );
+        expect(deleted.ok, deleted.message ?? "").toBe(true);
+        expect(deleted.rows[0]?.r).toMatchObject({
+          deleted: true,
+          deleted_count: 2,
+        });
+        expect(
+          (
+            await db.query(
+              "SELECT count(*)::int AS n FROM public.post_comments WHERE post_id = $1",
+              [post],
+            )
+          ).rows[0].n,
+        ).toBe(0);
+        expect(
+          (
+            await db.query(
+              `SELECT user_id, action FROM public.audit_logs
+                WHERE tenant_id = $1 AND resource_id = $2`,
+              [A, parent],
+            )
+          ).rows,
+        ).toEqual([
+          { user_id: staffA.user, action: "comment_deleted_by_admin" },
+        ]);
+      }));
+
+    it("refuses stale email template writes and missing restore versions", () =>
+      inTx(db, async () => {
+        const T = await eveOrg(db, "Wave3 templates");
+        const admin = await caller(db, T, "admin");
+        const staff = await caller(db, T, "staff");
+        const create =
+          "SELECT public.create_email_template($1::uuid, $2::jsonb, NULL) AS r";
+        const payload = JSON.stringify({
+          name: "Welcome",
+          builder: "react_email",
+          design_json: {},
+        });
+        expectRefused(await asCaller(db, staff, create, [T, payload]), "42501");
+        const created = await asCaller(db, admin, create, [T, payload]);
+        expect(created.ok, created.message ?? "").toBe(true);
+        const template = (
+          created.rows[0]?.r as { template: { id: string; version: number } }
+        ).template;
+        expect(template.version).toBe(1);
+
+        expectRefused(
+          await asCaller(
+            db,
+            admin,
+            `SELECT public.update_email_template($1::uuid, $2::uuid, 99, '{"name":"Late"}'::jsonb, NULL, false)`,
+            [T, template.id],
+          ),
+          "40001",
+        );
+        expect(
+          await detailOf(
+            admin,
+            "SELECT public.restore_email_template_version($1::uuid, $2::uuid, 42, 1, NULL, false)",
+            [T, template.id],
+          ),
+        ).toEqual({ code: "P0002", detail: "version_not_found" });
+        expect(
+          await detailOf(
+            admin,
+            "SELECT public.update_email_template($1::uuid, $2::uuid, 1, '{}'::jsonb, NULL, false)",
+            [T, randomUUID()],
+          ),
+        ).toEqual({ code: "P0002", detail: "template_not_found" });
+        const missing = await asCaller(
+          db,
+          admin,
+          "SELECT public.delete_email_template($1::uuid, $2::uuid) AS r",
+          [T, randomUUID()],
+        );
+        expect(missing.rows[0]?.r).toMatchObject({ deleted: false });
+      }));
+
+    it("runs the mail and export workers on service_role only, anchored on their rows", () =>
+      inTx(db, async () => {
+        const T = await eveOrg(db, "Wave3 workers");
+        const admin = await caller(db, T, "admin");
+        const staff = await caller(db, T, "staff");
+        const donor = await caller(db, T, "donor");
+        const settings = await asCaller(
+          db,
+          admin,
+          "SELECT public.upsert_tenant_email_settings($1::uuid, $2::jsonb) AS r",
+          [
+            T,
+            JSON.stringify({
+              default_from_email: "team@example.test",
+              default_from_name: "Team",
+              resend_api_key_encrypted: "enc:v1:fixture",
+              resend_api_key_hint: "re_...1234",
+              domain_authenticated: true,
+              dkim_verified: true,
+              spf_verified: true,
+              deliverability_score: 90,
+              validation_snapshot: {},
+              inbound_domain_proven: "inbound.example.test",
+            }),
+          ],
+        );
+        expect(settings.ok, settings.message ?? "").toBe(true);
+        const row = (
+          await db.query(
+            "SELECT id, connection_verified_at::text AS connection_verified_at, last_error FROM public.tenant_email_settings WHERE tenant_id = $1",
+            [T],
+          )
+        ).rows[0] as {
+          id: string;
+          connection_verified_at: string;
+          last_error: string;
+        };
+        expect(row.last_error).toBe("inbound_recovery_pending");
+
+        for (const [sql, params] of [
+          [
+            "SELECT public.mark_tenant_email_settings_inbound_proven($1::uuid, $2::timestamptz, 'recovered')",
+            [row.id, row.connection_verified_at],
+          ],
+          [
+            "SELECT public.mail_read_test_sender($1::uuid, $2::uuid)",
+            [admin.assignment, admin.user],
+          ],
+          ["SELECT public.mail_read_tenant_sender($1::uuid)", [T]],
+        ] as Array<[string, unknown[]]>) {
+          expectRefused(await asCaller(db, admin, sql, params), "42501");
+        }
+
+        const marked = await asService(
+          "SELECT public.mark_tenant_email_settings_inbound_proven($1::uuid, $2::timestamptz, 'recovered') AS r",
+          [row.id, row.connection_verified_at],
+        );
+        expect(marked.rows[0]?.r).toBe(true);
+        expect(
+          (
+            await db.query(
+              "SELECT last_error FROM public.tenant_email_settings WHERE id = $1",
+              [row.id],
+            )
+          ).rows[0].last_error,
+        ).toBeNull();
+
+        const sender = await asService(
+          "SELECT public.mail_read_test_sender($1::uuid, $2::uuid) AS r",
+          [admin.assignment, admin.user],
+        );
+        expect(sender.rows[0]?.r).toMatchObject({
+          default_from_email: "team@example.test",
+          resend_api_key_encrypted: "enc:v1:fixture",
+        });
+        expectRefused(
+          await asService(
+            "SELECT public.mail_read_test_sender($1::uuid, $2::uuid)",
+            [staff.assignment, staff.user],
+          ),
+          "42501",
+        );
+        const system = await asService(
+          "SELECT public.mail_read_tenant_sender($1::uuid) AS r",
+          [T],
+        );
+        expect(system.rows[0]?.r).toMatchObject({
+          tenant_id: T,
+          domain_authenticated: true,
+        });
+
+        const exportAudit =
+          "SELECT public.record_export_audit($1::uuid, $2::uuid, $3, 'crm_export', NULL, '{}'::jsonb, NULL, NULL) AS r";
+        expectRefused(
+          await asService(exportAudit, [
+            staff.assignment,
+            staff.user,
+            "crm_export_deleted",
+          ]),
+          "22023",
+        );
+        expectRefused(
+          await asService(exportAudit, [
+            donor.assignment,
+            donor.user,
+            "crm_export_created",
+          ]),
+          "42501",
+        );
+        expectRefused(
+          await asService(exportAudit, [
+            staff.assignment,
+            admin.user,
+            "crm_export_created",
+          ]),
+          "42501",
+        );
+        const audited = await asService(exportAudit, [
+          staff.assignment,
+          staff.user,
+          "crm_export_created",
+        ]);
+        expect(audited.ok, audited.message ?? "").toBe(true);
+        expect(
+          (
+            await db.query(
+              "SELECT tenant_id, user_id, action FROM public.audit_logs WHERE id = $1",
+              [audited.rows[0]?.r],
+            )
+          ).rows,
+        ).toEqual([
+          { tenant_id: T, user_id: staff.user, action: "crm_export_created" },
+        ]);
+
+        const sends = (
+          await db.query(
+            `INSERT INTO public.email_send_logs (tenant_id, idempotency_key, correlation_id, status)
+             VALUES ($1, $2, $2, 'sent'), ($1, $3, $3, 'suppressed')
+             RETURNING id, status`,
+            [T, `wave3-${randomUUID()}`, `wave3-${randomUUID()}`],
+          )
+        ).rows as Array<{ id: string; status: string }>;
+        const sent = sends.find((s) => s.status === "sent")!.id;
+        const suppressed = sends.find((s) => s.status === "suppressed")!.id;
+        const suppression =
+          "SELECT public.record_mail_suppression_audit($1::uuid, '{}'::jsonb) AS r";
+        expectRefused(await asService(suppression, [sent]), "P0002");
+        expectRefused(await asService(suppression, [randomUUID()]), "P0002");
+        expectRefused(
+          await asCaller(db, admin, suppression, [suppressed]),
+          "42501",
+        );
+        const recorded = await asService(suppression, [suppressed]);
+        expect(recorded.ok, recorded.message ?? "").toBe(true);
+      }));
+
+    it("bounds the comment author and workflow summary readers to the caller's tenant", () =>
+      inTx(db, async () => {
+        const A = await eveOrg(db, "Wave3 readers A");
+        const B = await eveOrg(db, "Wave3 readers B");
+        const staffA = await caller(db, A, "staff");
+        const staffB = await caller(db, B, "staff");
+        const donorA = await caller(db, A, "donor");
+        const authors =
+          "SELECT user_id FROM public.admin_comment_authors($1::uuid[])";
+
+        expect(
+          (await asCaller(db, staffA, authors, [[staffA.user, staffB.user]]))
+            .rows,
+        ).toEqual([{ user_id: staffA.user }]);
+        expectRefused(
+          await asCaller(db, staffA, authors, [
+            Array.from({ length: 151 }, () => randomUUID()),
+          ]),
+          "22023",
+        );
+        expectRefused(
+          await asCaller(db, donorA, authors, [[staffA.user]]),
+          "42501",
+        );
+
+        await db.query(
+          `INSERT INTO public.workflow_dispatch_requests
+             (tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key)
+           VALUES ($1, 'giving', 'giving/test', 'fixture', 'a', $3),
+                  ($2, 'giving', 'giving/test', 'fixture', 'b', $4)`,
+          [A, B, `wave3-${randomUUID()}`, `wave3-${randomUUID()}`],
+        );
+        const summaries = await asCaller(
+          db,
+          staffA,
+          "SELECT subject_id, state FROM public.admin_workflow_run_summaries()",
+        );
+        expect(summaries.rows).toEqual([
+          { subject_id: "a", state: "dispatching" },
+        ]);
+        expectRefused(
+          await asCaller(
+            db,
+            donorA,
+            "SELECT * FROM public.admin_workflow_run_summaries()",
+          ),
+          "42501",
+        );
+      }));
+
+    it("keeps the dispatch insert allowlist restrictive and admits the inbound retry and resume shapes (L2)", async () => {
+      const policy = await db.query(
+        `SELECT permissive, cmd, roles::text[] AS roles, with_check
+           FROM pg_policies
+          WHERE schemaname = 'public' AND tablename = 'workflow_dispatch_requests'
+            AND policyname = 'tenant_guard_dispatch_insert_allowlist'`,
+      );
+      expect(policy.rows).toHaveLength(1);
+      const row = policy.rows[0] as {
+        permissive: string;
+        cmd: string;
+        roles: string[];
+        with_check: string;
+      };
+      expect([row.permissive, row.cmd, row.roles]).toEqual([
+        "RESTRICTIVE",
+        "INSERT",
+        ["tenant_guard"],
+      ]);
+      expect(row.with_check).toContain("membership/invitation.requested");
+      expect(row.with_check).toContain("inbound-email-retry/");
+      expect(row.with_check).toContain("inbound-email-route-resume/");
+      expect(
+        (
+          await db.query(
+            `SELECT 1 FROM pg_policies
+              WHERE tablename = 'workflow_dispatch_requests'
+                AND policyname = 'member_invitation_dispatch_insert'`,
+          )
+        ).rowCount,
+      ).toBe(0);
+    });
+
+    it("refuses a role change that omits or nulls the expected version token (L4)", () =>
+      inTx(db, async () => {
+        const T = await eveOrg(db, "Wave3 role token");
+        const admin = await caller(db, T, "admin");
+        const target = await caller(db, T, "staff");
+        expectRefused(
+          await asCaller(
+            db,
+            admin,
+            "SELECT public.change_membership_role($1::uuid, $2::uuid, 'staff', 'hr', false, 'Omitted token')",
+            [T, target.assignment],
+          ),
+          "22004",
+        );
+        expectRefused(
+          await asCaller(
+            db,
+            admin,
+            "SELECT public.change_membership_role($1::uuid, $2::uuid, 'staff', 'hr', false, 'Null token', NULL)",
+            [T, target.assignment],
+          ),
+          "22004",
+        );
+        const token = (
+          await db.query(
+            "SELECT updated_at::text AS updated_at FROM authz.memberships WHERE id = $1",
+            [target.assignment],
+          )
+        ).rows[0].updated_at as string;
+        const changed = await asCaller(
+          db,
+          admin,
+          "SELECT public.change_membership_role($1::uuid, $2::uuid, 'staff', 'hr', false, 'With token', $3::timestamptz)",
+          [T, target.assignment, token],
+        );
+        expect(changed.ok, changed.message ?? "").toBe(true);
+      }));
+  },
+);

@@ -228,7 +228,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    it("R4 & F5: drops the 6-arg signature, exposes one 7-arg function, advances updated_at via clock_timestamp, keeps old 6-arg and directory calls working, and refuses stale expected_updated_at with 40001 (D-18: AL-2676, D-16 ruling on caller_assignment Q3: member directory calls pass x-asym-tenant matching i.tenant)", () =>
+    it("R4 & F5: drops the 6-arg signature, exposes one 7-arg function, advances updated_at via clock_timestamp, refuses a 6-arg call that omits the token with 22004 (AL-2677 WP4b L4), keeps directory calls working, and refuses stale expected_updated_at with 40001 (D-18: AL-2676, D-16 ruling on caller_assignment Q3: member directory calls pass x-asym-tenant matching i.tenant)", () =>
       tx(async (i) => {
         const sigs = await db.query(
           `select
@@ -290,7 +290,20 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenant, i.mTargetDev],
           },
         );
-        expect(sixArgCall.code, sixArgCall.message ?? "").toBeNull();
+        expect(sixArgCall.code).toBe("22004");
+
+        const firstChange = await runAs(
+          db,
+          "authenticated",
+          i.admin1,
+          "select public.change_membership_role($1, $2, 'staff', 'development', true, 'First update', $3::timestamptz) as r",
+          {
+            tenant: i.tenant,
+            headers: { "x-asym-assignment": i.mAdmin1 },
+            params: [i.tenant, i.mTargetDev, initialUpdatedAt],
+          },
+        );
+        expect(firstChange.code, firstChange.message ?? "").toBeNull();
 
         const afterFirst = String(
           (
@@ -457,7 +470,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(lastAdminSelfDemote.message).toMatch(/last administrator/i);
       }));
 
-    it("R4 & F5: concurrent role changes on the same membership (sub-role+sub-role, flag+flag, flag+sub-role) with expected_updated_at refuse the loser with 40001; old-build release-window test omits expected_updated_at", async () => {
+    it("R4 & F5: concurrent role changes on the same membership (sub-role+sub-role, flag+flag, flag+sub-role) with expected_updated_at refuse the loser with 40001; a call that omits expected_updated_at is refused with 22004 (AL-2677 WP4b L4)", async () => {
       const combos: Array<{
         name: string;
         reqA: { staff: string; admin: boolean };
@@ -625,8 +638,8 @@ describe.skipIf(!ADMIN_URL)(
             pNewBuild,
             pOldBuildWindow,
           ]);
-          expect(outOld.code, outOld.message ?? "").toBeNull();
-          expect([null, "40001"]).toContain(outNew.code);
+          expect(outOld.code, outOld.message ?? "").toBe("22004");
+          expect(outNew.code, outNew.message ?? "").toBeNull();
         } finally {
           await barrier.query("rollback").catch(() => undefined);
           await cleanupFixture(barrier, iOld).catch(() => undefined);
