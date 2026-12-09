@@ -1008,7 +1008,8 @@ GRANT EXECUTE ON FUNCTION public.update_donor_portal_profile(UUID, JSONB, JSONB)
 -- 5. Applied corrections on the worker's own legacy gifts (audit 3 H5), so
 --    Home and Analytics count the same effective money as staff Reports.
 --    Only the effective money facts leave: amount, currency, fund, worker,
---    payment status and designation lines without their staff memo. Reason,
+--    payment status and designation lines without their staff memo. A worker
+--    id that is not the caller's own leaves as null, its amount kept. Reason,
 --    actor and source surface never do.
 -- =============================================================================
 
@@ -1052,13 +1053,22 @@ BEGIN
                     pg_catalog.jsonb_object_agg(
                       kv.key,
                       CASE
+                        WHEN kv.key = 'missionaryId'
+                             AND kv.value IS DISTINCT FROM pg_catalog.to_jsonb(v_scope.worker_id::TEXT) THEN 'null'::JSONB
                         WHEN kv.key = 'designationLines'
                              AND pg_catalog.jsonb_typeof(kv.value) = 'array' THEN (
                           SELECT COALESCE(
                                    pg_catalog.jsonb_agg(
                                      (
                                        SELECT COALESCE(
-                                                pg_catalog.jsonb_object_agg(line_kv.key, line_kv.value),
+                                                pg_catalog.jsonb_object_agg(
+                                                  line_kv.key,
+                                                  CASE
+                                                    WHEN line_kv.key = 'missionaryId'
+                                                         AND line_kv.value IS DISTINCT FROM pg_catalog.to_jsonb(v_scope.worker_id::TEXT) THEN 'null'::JSONB
+                                                    ELSE line_kv.value
+                                                  END
+                                                ),
                                                 '{}'::JSONB
                                               )
                                          FROM pg_catalog.jsonb_each(

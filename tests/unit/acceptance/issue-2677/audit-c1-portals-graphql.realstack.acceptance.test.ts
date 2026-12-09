@@ -5,6 +5,8 @@ import path from "node:path";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { mapContributionAdjustmentRow } from "../../../../packages/api/src/admin/contribution-shared/effective-values";
+import { toWorkerLegacyGift } from "../../../../packages/api/src/shared/effective-legacy-gifts";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { fixtureSessionId } from "../shared/provider-session";
 
@@ -1138,6 +1140,151 @@ describe.skipIf(!ADMIN_URL)(
       } finally {
         await db.query("ROLLBACK TO SAVEPOINT sp_audit_c1_f2");
         await db.query("RELEASE SAVEPOINT sp_audit_c1_f2");
+      }
+    });
+
+    it("F4: missionary_own_legacy_adjustments names no other worker and leaves the caller's share unchanged", async () => {
+      const splitGift = randomUUID();
+      const movedGift = randomUUID();
+      const returnedGift = randomUUID();
+      const splitAdj = randomUUID();
+      const movedAdj = randomUUID();
+      const awayAdj = randomUUID();
+      const backAdj = randomUUID();
+      await db.query("SAVEPOINT sp_audit_c1_f4");
+      try {
+        await db.query(
+          `INSERT INTO public.donations (id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, intake_format, gift_date, is_anonymous)
+           VALUES ($1, $4, $5, $6, $7, 10000, 'usd', 'completed', 'legacy_header', '2025-05-01T12:00:00Z', NULL),
+                  ($2, $4, $5, $6, $7, 7000, 'usd', 'completed', 'legacy_header', '2025-05-02T12:00:00Z', NULL),
+                  ($3, $4, $5, $6, $7, 5000, 'usd', 'completed', 'legacy_header', '2025-05-03T12:00:00Z', NULL)`,
+          [
+            splitGift,
+            movedGift,
+            returnedGift,
+            ids.tenantA,
+            ids.donorA,
+            ids.workerA,
+            ids.fundA,
+          ],
+        );
+        await db.query(
+          `INSERT INTO public.contribution_adjustments (
+             id, tenant_id, donation_id, adjustment_type, status, effective_values, reason, source_surface, created_at
+           )
+           VALUES
+             ($1, $8, $5, 'allocation', 'applied',
+              jsonb_build_object('designationLines', jsonb_build_array(
+                jsonb_build_object('id', 'line-own', 'amountCents', 6000, 'fundId', $9::text, 'missionaryId', $11::text, 'memo', 'STAFF ONLY F4 MEMO'),
+                jsonb_build_object('id', 'line-other', 'amountCents', 4000, 'fundId', $10::text, 'missionaryId', $12::text, 'memo', 'STAFF ONLY F4 MEMO'))),
+              'Split between two workers', 'contribution_hub', '2025-06-01T00:00:00Z'),
+             ($2, $8, $6, 'correction', 'applied',
+              jsonb_build_object('missionaryId', $12::text),
+              'Moved to another worker', 'contribution_hub', '2025-06-02T00:00:00Z'),
+             ($3, $8, $7, 'correction', 'applied',
+              jsonb_build_object('missionaryId', $12::text),
+              'Moved away', 'contribution_hub', '2025-06-03T00:00:00Z'),
+             ($4, $8, $7, 'correction', 'applied',
+              jsonb_build_object('missionaryId', $11::text),
+              'Moved back', 'contribution_hub', '2025-06-04T00:00:00Z')`,
+          [
+            splitAdj,
+            movedAdj,
+            awayAdj,
+            backAdj,
+            splitGift,
+            movedGift,
+            returnedGift,
+            ids.tenantA,
+            ids.fundA,
+            ids.fundOtherA,
+            ids.workerA,
+            ids.workerOtherA,
+          ],
+        );
+
+        const gifts = [splitGift, movedGift, returnedGift];
+        const own = await asCaller<{
+          id: string;
+          donation_id: string;
+          status: string;
+          effective_values: Record<string, unknown>;
+          created_at: string;
+        }>(
+          missACtx,
+          "SELECT id, donation_id, status, effective_values, created_at FROM public.missionary_own_legacy_adjustments($1::uuid[])",
+          [gifts],
+        );
+        expect(own.ok, !own.ok ? own.message : "").toBe(true);
+        if (!own.ok) return;
+        expect(own.rows.map((row) => [row.id, row.effective_values])).toEqual([
+          [
+            splitAdj,
+            {
+              designationLines: [
+                {
+                  id: "line-own",
+                  amountCents: 6000,
+                  fundId: ids.fundA,
+                  missionaryId: ids.workerA,
+                },
+                {
+                  id: "line-other",
+                  amountCents: 4000,
+                  fundId: ids.fundOtherA,
+                  missionaryId: null,
+                },
+              ],
+            },
+          ],
+          [movedAdj, { missionaryId: null }],
+          [awayAdj, { missionaryId: null }],
+          [backAdj, { missionaryId: ids.workerA }],
+        ]);
+        expect(JSON.stringify(own.rows)).not.toContain(ids.workerOtherA);
+        expect(JSON.stringify(own.rows)).not.toContain("STAFF ONLY F4 MEMO");
+
+        const stored = await db.query<Record<string, unknown>>(
+          `SELECT id, donation_id, status, effective_values, created_at::text AS created_at
+             FROM public.contribution_adjustments
+            WHERE donation_id = ANY ($1::uuid[])`,
+          [gifts],
+        );
+        const giftRows = await db.query<{
+          id: string;
+          amount: number;
+          currency: string;
+          status: string;
+          fund_id: string;
+          missionary_id: string;
+        }>(
+          `SELECT id, amount, currency, status, fund_id, missionary_id
+             FROM public.donations
+            WHERE id = ANY ($1::uuid[])`,
+          [gifts],
+        );
+        const byGift = (rows: Record<string, unknown>[], giftId: string) =>
+          rows
+            .filter((row) => row.donation_id === giftId)
+            .map((row) =>
+              mapContributionAdjustmentRow({
+                ...row,
+                created_at: String(row.created_at),
+              }),
+            );
+        const shares = (rows: Record<string, unknown>[]) =>
+          gifts.map((giftId) => {
+            const gift = giftRows.rows.find((row) => row.id === giftId)!;
+            return (
+              toWorkerLegacyGift(gift, byGift(rows, giftId), ids.workerA)
+                ?.amount ?? null
+            );
+          });
+        expect(shares(stored.rows)).toEqual([6000, null, 5000]);
+        expect(shares(own.rows)).toEqual(shares(stored.rows));
+      } finally {
+        await db.query("ROLLBACK TO SAVEPOINT sp_audit_c1_f4");
+        await db.query("RELEASE SAVEPOINT sp_audit_c1_f4");
       }
     });
 
