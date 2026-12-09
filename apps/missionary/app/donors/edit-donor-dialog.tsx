@@ -18,24 +18,13 @@ import { toast } from "sonner";
 
 import { updateDonorDetails } from "./donor-mutation-client";
 import {
+  buildEditDonorPatch,
   createInitialEditDonorFormValues,
   editDonorSchema,
   type EditDonorFormValues,
   type EditDonorFormSource,
+  type EditDonorPatch,
 } from "./edit-donor-form-model";
-
-const DONOR_TYPE_OPTIONS = [
-  { label: "Individual", value: "Individual" },
-  { label: "Church", value: "Church" },
-  { label: "Organization", value: "Organization" },
-] as const;
-
-const DONOR_STATUS_OPTIONS = [
-  { label: "Active", value: "Active" },
-  { label: "New", value: "New" },
-  { label: "Lapsed", value: "Lapsed" },
-  { label: "At Risk", value: "At Risk" },
-] as const;
 
 const PREFERRED_CONTACT_OPTIONS = [
   { label: "Email", value: "email" },
@@ -55,7 +44,7 @@ export interface EditDonorDialogProps {
   open: boolean;
 }
 
-async function updateDonor(donorId: string, value: EditDonorFormValues) {
+async function updateDonor(donorId: string, value: EditDonorPatch) {
   const outcome = await updateDonorDetails({ donorId, value });
   if (!outcome.ok) {
     throw Object.assign(new Error(String(outcome.error)), {
@@ -79,10 +68,17 @@ export function EditDonorDialog({
     () => createInitialEditDonorFormValues(donor),
     [donor],
   );
+  const [lastSave, setLastSave] = React.useState<{
+    source: EditDonorFormValues;
+    values: EditDonorFormValues;
+  } | null>(null);
+  const savedValues =
+    lastSave?.source === initialValues ? lastSave.values : initialValues;
 
   const form = useEditDonorForm(
     donor,
-    initialValues,
+    savedValues,
+    (values) => setLastSave({ source: initialValues, values }),
     onOpenChange,
     onSuccess,
     onNotSetUp,
@@ -97,9 +93,9 @@ export function EditDonorDialog({
   }, [form, identity, initialValues]);
 
   const handleClose = React.useCallback(() => {
-    form.reset(initialValues);
+    form.reset(savedValues);
     onOpenChange(false);
-  }, [form, initialValues, onOpenChange]);
+  }, [form, savedValues, onOpenChange]);
 
   return (
     <Dialog
@@ -168,13 +164,9 @@ export function EditDonorDialog({
             </div>
           </div>
 
-          <EditDonorAddressFields form={form} />
+          <EditDonorLocationField form={form} />
 
           <EditDonorPersonalFields form={form} />
-
-          <form.AppField name="notes">
-            {(field) => <field.TextareaField label="Internal notes" />}
-          </form.AppField>
 
           <DialogFooter className="gap-2 pt-4 sm:gap-0">
             <Button onClick={handleClose} type="button" variant="outline">
@@ -255,61 +247,20 @@ function EditDonorIdentityFields({
             <field.TextField className="sm:col-span-2" label="Full name" />
           )}
         </form.AppField>
-
-        <form.AppField name="type">
-          {(field) => (
-            <field.SelectField label="Type" options={DONOR_TYPE_OPTIONS} />
-          )}
-        </form.AppField>
-
-        <form.AppField name="status">
-          {(field) => (
-            <field.SelectField label="Status" options={DONOR_STATUS_OPTIONS} />
-          )}
-        </form.AppField>
       </div>
     </div>
   );
 }
 
-function EditDonorAddressFields({
+function EditDonorLocationField({
   form,
 }: {
   form: ReturnType<typeof useEditDonorForm>;
 }) {
   return (
     <div className="space-y-4">
-      <h4 className="text-sm font-semibold text-foreground">Address</h4>
+      <h4 className="text-sm font-semibold text-foreground">Location</h4>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <form.AppField name="street">
-          {(field) => (
-            <field.TextField className="sm:col-span-2" label="Street address" />
-          )}
-        </form.AppField>
-
-        <form.AppField name="street2">
-          {(field) => (
-            <field.TextField
-              className="sm:col-span-2"
-              label="Apt, Suite, etc."
-            />
-          )}
-        </form.AppField>
-
-        <form.AppField name="city">
-          {(field) => <field.TextField label="City" />}
-        </form.AppField>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <form.AppField name="state">
-            {(field) => <field.TextField label="State" />}
-          </form.AppField>
-
-          <form.AppField name="zip">
-            {(field) => <field.TextField label="ZIP" />}
-          </form.AppField>
-        </div>
-
         <form.AppField name="location">
           {(field) => (
             <field.TextField
@@ -339,10 +290,6 @@ function EditDonorPersonalFields({
           {(field) => <field.TextField label="Organization" />}
         </form.AppField>
 
-        <form.AppField name="title">
-          {(field) => <field.TextField label="Title / Role" />}
-        </form.AppField>
-
         <form.AppField name="spouse">
           {(field) => <field.TextField label="Spouse" />}
         </form.AppField>
@@ -361,13 +308,14 @@ function EditDonorPersonalFields({
 
 function useEditDonorForm(
   donor: EditableDonor | null,
-  initialValues: EditDonorFormValues,
+  savedValues: EditDonorFormValues,
+  onSaved: (values: EditDonorFormValues) => void,
   onOpenChange: EditDonorDialogProps["onOpenChange"],
   onSuccess: EditDonorDialogProps["onSuccess"],
   onNotSetUp: EditDonorDialogProps["onNotSetUp"],
 ) {
   const form = useAsymForm({
-    defaultValues: initialValues,
+    defaultValues: savedValues,
     validators: {
       onChange: editDonorSchema,
     },
@@ -377,9 +325,16 @@ function useEditDonorForm(
         return;
       }
 
+      const patch = buildEditDonorPatch(savedValues, value);
+      if (Object.keys(patch).length === 0) {
+        onOpenChange(false);
+        return;
+      }
+
       try {
-        await updateDonor(donor.id, value);
+        await updateDonor(donor.id, patch);
         toast.success("Partner updated successfully");
+        onSaved({ ...value });
         formApi.reset(value);
         onOpenChange(false);
         onSuccess?.();

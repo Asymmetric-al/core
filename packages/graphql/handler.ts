@@ -46,7 +46,7 @@ function revalidatePostTags(postId: string) {
 }
 
 const POST_MISSIONARY_SELECT =
-  "id, missionary:missionaries!missionary_id(id, tenant_id, worker_public_profile, mission_field, funding_goal, current_funding, created_at, updated_at, worker_public_name, profile:profiles!profile_id(id))";
+  "id, missionary:missionaries!missionary_id(id, worker_public_profile, mission_field, funding_goal, current_funding, created_at, updated_at, worker_public_name)";
 
 const POST_COLUMNS =
   "id, tenant_id, content, media, like_count, prayer_count, comment_count, created_at, updated_at, worker_withheld";
@@ -104,6 +104,56 @@ async function withPostMissionaries(
   }));
 }
 
+const PUBLISHABLE_WORKER_SELECT =
+  "id, worker_public_profile, mission_field, funding_goal, current_funding, created_at, updated_at, worker_public_name";
+
+function publishableWorkers(
+  supabaseAdmin: SupabaseClient,
+  auth: AuthenticatedContext,
+) {
+  return supabaseAdmin
+    .from("missionaries")
+    .select(PUBLISHABLE_WORKER_SELECT)
+    .eq("tenant_id", auth.tenantId)
+    .eq("worker_is_publishable", true);
+}
+
+const GIFT_WORKER_SELECT =
+  "id, tenant_id, worker_public_profile, mission_field, funding_goal, current_funding, created_at, updated_at, worker_public_name, worker_is_publishable";
+
+function giftWorkerId(gift: Record<string, unknown>): string | null {
+  const workerId = unwrapRelation(gift.missionary)?.id;
+  return typeof workerId === "string" ? workerId : null;
+}
+
+async function giftWorkersById(
+  supabaseAdmin: SupabaseClient,
+  auth: AuthenticatedContext,
+  gifts: Record<string, unknown>[],
+): Promise<Map<string, Record<string, unknown>>> {
+  const workerIds = [
+    ...new Set(
+      gifts.flatMap((gift) => {
+        const workerId = giftWorkerId(gift);
+        return workerId ? [workerId] : [];
+      }),
+    ),
+  ];
+  if (workerIds.length === 0) return new Map();
+  const { data, error } = await supabaseAdmin
+    .from("missionaries")
+    .select(GIFT_WORKER_SELECT)
+    .eq("tenant_id", auth.tenantId)
+    .in("id", workerIds);
+  if (error) throw donationsQueryFailed("Gift worker lookup", error);
+  return new Map(
+    ((data ?? []) as Record<string, unknown>[]).map((worker) => [
+      String(worker.id),
+      worker,
+    ]),
+  );
+}
+
 function yogaRpc(supabaseAdmin: SupabaseClient) {
   // Generated Supabase RPC overloads are not assignable to the structural
   // command client; narrow the wrap here instead of leaking `any` into adapters.
@@ -132,11 +182,16 @@ const typeDefs = /* GraphQL */ `
     refunded
   }
 
+  """
+  tenantId and role are the caller's own assignment on me and myProfile and
+  null on every other profile (audit 2 L-4): a profile's own columns are no
+  authority since AL-2675.
+  """
   type Profile {
     id: ID!
-    tenantId: ID!
+    tenantId: ID
     userId: ID!
-    role: UserRole!
+    role: UserRole
     firstName: String!
     lastName: String!
     email: String!
@@ -150,15 +205,21 @@ const typeDefs = /* GraphQL */ `
     avatarUrl: String
   }
 
+  """
+  The root queries return publishable workers only (audit 2 H-1). In a
+  donor's own gift, a withheld worker carries its id, its public name and the
+  record's dates (createdAt and updatedAt) only. In a worker's own
+  mySupporters, the worker is the caller and is returned in full.
+  """
   type Missionary {
     id: ID!
-    tenantId: ID!
+    tenantId: ID
     publicName: String
     profile: WorkerProfile
     bio: String
     missionField: String
-    fundingGoal: Int!
-    currentFunding: Int!
+    fundingGoal: Int
+    currentFunding: Int
     posts: [Post!]!
     createdAt: DateTime!
     updatedAt: DateTime!
@@ -176,7 +237,8 @@ const typeDefs = /* GraphQL */ `
     id: ID!
     tenantId: ID!
     donor: Profile
-    missionary: Missionary!
+    "Null only for a gift that has no worker, such as a gift to a fund."
+    missionary: Missionary
     amount: Int!
     currency: String!
     status: DonationStatus!
@@ -384,12 +446,8 @@ const resolvers = {
       const limit = args.limit || 20;
       const offset = args.offset || 0;
 
-      const { data } = await ctx.supabaseAdmin
-        .from("missionaries")
-        .select(
-          "id, tenant_id, worker_public_profile, mission_field, funding_goal, current_funding, created_at, updated_at, worker_public_name, profile:profiles!profile_id(id)",
-        )
-        .eq("tenant_id", auth.tenantId)
+      const { data } = await publishableWorkers(ctx.supabaseAdmin, auth)
+        .order("id", { ascending: true })
         .range(offset, offset + limit - 1);
 
       return (data || []).map(mapMissionary);
@@ -403,13 +461,8 @@ const resolvers = {
       requireAuth(ctx.auth);
       const auth = ctx.auth as AuthenticatedContext;
 
-      const { data } = await ctx.supabaseAdmin
-        .from("missionaries")
-        .select(
-          "id, tenant_id, worker_public_profile, mission_field, funding_goal, current_funding, created_at, updated_at, worker_public_name, profile:profiles!profile_id(id)",
-        )
+      const { data } = await publishableWorkers(ctx.supabaseAdmin, auth)
         .eq("id", args.id)
-        .eq("tenant_id", auth.tenantId)
         .single();
 
       return data ? mapMissionary(data) : null;
@@ -545,8 +598,13 @@ const resolvers = {
         visibleRows,
         "donor",
       );
+      const workers = await giftWorkersById(ctx.supabaseAdmin, auth, hydrated);
 
-      return hydrated.map(mapDonation);
+      return hydrated.map((gift) => {
+        const workerId = giftWorkerId(gift);
+        const worker = workerId ? workers.get(workerId) : undefined;
+        return mapDonation(gift, worker ? mapGiftWorker(worker) : null);
+      });
     },
 
     mySupporters: async (
@@ -973,7 +1031,7 @@ const resolvers = {
       const { data, error } = await ctx.supabaseAdmin
         .from("missionaries")
         .select(
-          "id, tenant_id, worker_public_profile, mission_field, funding_goal, current_funding, created_at, updated_at, worker_public_name, profile:profiles!profile_id(id)",
+          "id, worker_public_profile, mission_field, funding_goal, current_funding, created_at, updated_at, worker_public_name",
         )
         .eq("profile_id", auth.profileId)
         .eq("tenant_id", auth.tenantId)
@@ -988,20 +1046,19 @@ const resolvers = {
 
 /**
  * A profile. Given a scope (the caller's own profile, or a member found by
- * membership), the tenant and role are that membership's, never the
- * profile's own columns, which are no authority since AL-2675. Nested
- * display profiles keep the columns.
+ * membership), the tenant and role are that membership's. The profile's own
+ * columns are no authority since AL-2675, so without a scope a nested
+ * display profile carries neither (audit 2 L-4).
  */
-function mapProfile(
+export function mapProfile(
   data: Record<string, unknown> | null,
   scope?: { tenantId: string | null; role: string | null },
 ) {
   if (!data) return null;
   return {
     id: data.id,
-    tenantId: scope ? scope.tenantId : data.tenant_id,
+    ...(scope ? { tenantId: scope.tenantId, role: scope.role } : {}),
     userId: data.user_id,
-    role: scope ? scope.role : data.role,
     firstName: data.first_name,
     lastName: data.last_name,
     email: data.email,
@@ -1011,22 +1068,36 @@ function mapProfile(
   };
 }
 
-function mapWorkerProfile(data: Record<string, unknown> | null) {
-  if (!data) return null;
-  return { id: data.id, avatarUrl: data.avatar_url };
-}
-
 function mapMissionary(data: Record<string, unknown>) {
-  const reviewed = giftWorker(data);
+  const reviewed = giftWorker({ ...data, profile: { id: data.id } });
   return {
     id: data.id,
-    tenantId: data.tenant_id,
+    tenantId: null,
     publicName: data.worker_public_name ?? null,
-    profile: mapWorkerProfile(reviewed.profile),
+    profile: reviewed.profile?.avatar_url
+      ? { id: data.id, avatarUrl: reviewed.profile.avatar_url }
+      : null,
     bio: reviewed.bio,
     missionField: data.mission_field,
     fundingGoal: data.funding_goal,
     currentFunding: data.current_funding,
+    createdAt: data.created_at,
+    updatedAt: data.updated_at,
+    posts: [],
+  };
+}
+
+function mapGiftWorker(data: Record<string, unknown>) {
+  if (data.worker_is_publishable === true) return mapMissionary(data);
+  return {
+    id: data.id,
+    tenantId: null,
+    publicName: data.worker_public_name ?? null,
+    profile: null,
+    bio: null,
+    missionField: null,
+    fundingGoal: null,
+    currentFunding: null,
     createdAt: data.created_at,
     updatedAt: data.updated_at,
     posts: [],
@@ -1051,7 +1122,7 @@ function mapPost(data: Record<string, unknown>) {
 }
 
 const HYDRATED_PROFILE_SELECT =
-  "id, tenant_id, user_id, role, first_name, last_name, email, avatar_url, created_at, updated_at";
+  "id, user_id, first_name, last_name, email, avatar_url, created_at, updated_at";
 
 function unwrapRelation(value: unknown): Record<string, unknown> | null {
   const resolved = Array.isArray(value) ? value[0] : value;
@@ -1069,7 +1140,6 @@ async function hydrateDonationParties(
   if (rows.length === 0) return rows;
 
   const donorIds = new Set<string>();
-  const missionaryIds = new Set<string>();
 
   for (const row of rows) {
     const donor = unwrapRelation(row.donor);
@@ -1085,50 +1155,23 @@ async function hydrateDonationParties(
     ) {
       donorIds.add(donor.id);
     }
-
-    const missionary = unwrapRelation(row.missionary);
-    if (
-      missionary &&
-      !Object.hasOwn(missionary, "profile") &&
-      typeof missionary.id === "string"
-    ) {
-      missionaryIds.add(missionary.id);
-    }
   }
 
-  if (donorIds.size === 0 && missionaryIds.size === 0) {
+  if (donorIds.size === 0) {
     return rows;
   }
 
-  const [donorPartyRes, missionaryPartyRes] = await Promise.all([
-    donorIds.size > 0
-      ? supabaseAdmin
-          .from("donors")
-          .select("id, party_id")
-          .eq("tenant_id", tenantId)
-          .in("id", [...donorIds])
-      : Promise.resolve({ data: [], error: null }),
-    missionaryIds.size > 0
-      ? supabaseAdmin
-          .from("missionaries")
-          .select("id, party_id")
-          .eq("tenant_id", tenantId)
-          .in("id", [...missionaryIds])
-      : Promise.resolve({ data: [], error: null }),
-  ]);
+  const donorPartyRes = await supabaseAdmin
+    .from("donors")
+    .select("id, party_id")
+    .eq("tenant_id", tenantId)
+    .in("id", [...donorIds]);
 
   if (donorPartyRes.error) {
     throw donationsQueryFailed("Donor party hydration", donorPartyRes.error);
   }
-  if (missionaryPartyRes.error) {
-    throw donationsQueryFailed(
-      "Missionary party hydration",
-      missionaryPartyRes.error,
-    );
-  }
 
   const donorPartyById = new Map<string, string>();
-  const missionaryPartyById = new Map<string, string>();
   const partyIds = new Set<string>();
 
   for (const row of (donorPartyRes.data ?? []) as Array<{
@@ -1137,15 +1180,6 @@ async function hydrateDonationParties(
   }>) {
     if (typeof row.id === "string" && typeof row.party_id === "string") {
       donorPartyById.set(row.id, row.party_id);
-      partyIds.add(row.party_id);
-    }
-  }
-  for (const row of (missionaryPartyRes.data ?? []) as Array<{
-    id?: unknown;
-    party_id?: unknown;
-  }>) {
-    if (typeof row.id === "string" && typeof row.party_id === "string") {
-      missionaryPartyById.set(row.id, row.party_id);
       partyIds.add(row.party_id);
     }
   }
@@ -1209,7 +1243,6 @@ async function hydrateDonationParties(
 
   return rows.map((row) => {
     const donor = unwrapRelation(row.donor);
-    const missionary = unwrapRelation(row.missionary);
 
     let nextDonor = row.donor;
     if (donor && !Object.hasOwn(donor, "profile")) {
@@ -1233,29 +1266,9 @@ async function hydrateDonationParties(
       };
     }
 
-    let nextMissionary = row.missionary;
-    if (missionary && !Object.hasOwn(missionary, "profile")) {
-      const missionaryId =
-        typeof missionary.id === "string" ? missionary.id : null;
-      const partyId = missionaryId
-        ? missionaryPartyById.get(missionaryId)
-        : undefined;
-      const userId = partyId ? userIdByParty.get(partyId) : undefined;
-      const rawProfile = userId ? (profileByUserId.get(userId) ?? null) : null;
-      nextMissionary = {
-        ...missionary,
-        profile: rawProfile
-          ? { id: rawProfile.id }
-          : userId
-            ? { id: userId }
-            : null,
-      };
-    }
-
     return {
       ...row,
       donor: nextDonor,
-      missionary: nextMissionary,
     };
   });
 }
@@ -1269,15 +1282,16 @@ function donationsQueryFailed(step: string, error: unknown) {
 }
 
 /** `donor` is the donor's profile, or null for a guest donor without one. */
-function mapDonation(data: Record<string, unknown>) {
+function mapDonation(
+  data: Record<string, unknown>,
+  missionary: ReturnType<typeof mapGiftWorker> | null,
+) {
   const donor = data.donor as { profile?: Record<string, unknown> } | null;
   return {
     id: data.id,
     tenantId: data.tenant_id,
     donor: mapProfile(donor?.profile ?? null),
-    missionary: data.missionary
-      ? mapMissionary(data.missionary as Record<string, unknown>)
-      : null,
+    missionary,
     amount: data.amount,
     currency: data.currency,
     status: data.status,
@@ -1299,7 +1313,12 @@ function mapSupporterDonation(data: Record<string, unknown>) {
       restrictedParty: donor.donor_is_restricted_party,
     });
   return {
-    ...mapDonation(data),
+    ...mapDonation(
+      data,
+      data.missionary
+        ? mapMissionary(data.missionary as Record<string, unknown>)
+        : null,
+    ),
     donor: hidden ? null : mapProfile(donor.profile ?? null),
   };
 }

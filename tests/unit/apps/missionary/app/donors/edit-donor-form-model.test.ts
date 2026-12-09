@@ -13,32 +13,22 @@ describe("apps/missionary/app/donors/edit-donor-form-model", () => {
       mobile: "",
       work_phone: "",
       preferred_contact: null,
-      type: "Individual",
-      status: "Active",
-      frequency: "Monthly",
       location: "",
       website: "",
       organization: "",
-      title: "",
       spouse: "",
       birthday: "",
       anniversary: "",
-      notes: "",
-      street: "",
-      street2: "",
-      city: "",
-      state: "",
-      zip: "",
     });
   });
 
   it("hydrates defaults from the selected donor, without its e-mail (fix round F17 case 4)", () => {
-    const values = createInitialEditDonorFormValues({
+    const partnerRow = {
       name: "Alice Johnson",
       phone: "555-111-2222",
       mobile: "555-333-4444",
       work_phone: "555-888-9999",
-      preferred_contact: "text",
+      preferred_contact: "text" as const,
       type: "Organization",
       status: "At Risk",
       frequency: "Quarterly",
@@ -57,20 +47,22 @@ describe("apps/missionary/app/donors/edit-donor-form-model", () => {
         state: "CO",
         zip: "80202",
       },
-    });
+    };
+    const values = createInitialEditDonorFormValues(partnerRow);
 
     expect(values).not.toHaveProperty("email");
-    expect(values).toMatchObject({
+    expect(values).toEqual({
       name: "Alice Johnson",
+      phone: "555-111-2222",
+      mobile: "555-333-4444",
+      work_phone: "555-888-9999",
       preferred_contact: "text",
-      type: "Organization",
-      status: "At Risk",
-      frequency: "Quarterly",
-      street: "123 Main St",
-      street2: "Suite 4",
-      city: "Denver",
-      state: "CO",
-      zip: "80202",
+      location: "Denver, CO",
+      website: "https://example.com",
+      organization: "Example Org",
+      spouse: "Bob",
+      birthday: "1985-04-12",
+      anniversary: "2010-06-01",
     });
   });
 
@@ -89,7 +81,10 @@ describe("apps/missionary/app/donors/edit-donor-form-model", () => {
       preferred_contact: null,
     });
     expect(values.preferred_contact).toBeNull();
-    const parsed = editDonorSchema.safeParse({ ...values, notes: "Met" });
+    const parsed = editDonorSchema.safeParse({
+      ...values,
+      organization: "Met",
+    });
     expect(parsed.success && parsed.data.preferred_contact).toBeNull();
     expect(
       createInitialEditDonorFormValues({

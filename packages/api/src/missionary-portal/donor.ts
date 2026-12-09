@@ -21,43 +21,45 @@ const donorActivitySchema = z
   })
   .strict();
 
-const donorTagsSchema = z
-  .object({
-    tags: z.array(z.string().trim().min(1).max(80)).max(40),
-  })
-  .strict();
-
 const donorTypeSchema = z.enum(["Individual", "Organization", "Church"]);
 const donorStatusSchema = z.enum(["Active", "Lapsed", "New", "At Risk"]);
 const preferredContactSchema = z.enum(["email", "phone", "text"]);
 
-const donorUpdateSchema = z
-  .object({
-    name: z.string().trim().min(2).max(240),
-    phone: z.string().max(80),
-    mobile: z.string().max(80),
-    work_phone: z.string().max(80),
-    preferred_contact: preferredContactSchema.nullable(),
-    type: donorTypeSchema,
-    status: donorStatusSchema,
-    frequency: z.string().trim().max(120),
-    location: z.string().max(240),
-    website: z.string().max(300),
-    organization: z.string().max(240),
-    title: z.string().max(180),
-    spouse: z.string().max(180),
-    birthday: z.string().max(40),
-    anniversary: z.string().max(40),
-    notes: z.string().max(4000),
-    street: z.string().max(240),
-    street2: z.string().max(240),
-    city: z.string().max(180),
-    state: z.string().max(80),
-    zip: z.string().max(40),
-  })
-  .strict();
+const missionaryEditableFields = {
+  name: z.string().trim().min(2).max(240),
+  phone: z.string().max(80),
+  mobile: z.string().max(80),
+  work_phone: z.string().max(80),
+  preferred_contact: preferredContactSchema.nullable(),
+  location: z.string().max(240),
+  website: z.string().max(300),
+  organization: z.string().max(240),
+  spouse: z.string().max(180),
+  birthday: z.string().max(40),
+  anniversary: z.string().max(40),
+};
 
-const donorPatchSchema = z.union([donorTagsSchema, donorUpdateSchema]);
+const fieldsNotWrittenByMissionary = {
+  type: donorTypeSchema,
+  status: donorStatusSchema,
+  frequency: z.string().trim().max(120),
+  title: z.string().max(180),
+  notes: z.string().max(4000),
+  street: z.string().max(240),
+  street2: z.string().max(240),
+  city: z.string().max(180),
+  state: z.string().max(80),
+  zip: z.string().max(40),
+  tags: z.array(z.string().trim().min(1).max(80)).max(40),
+};
+
+const donorUpdateSchema = z
+  .object({ ...missionaryEditableFields, ...fieldsNotWrittenByMissionary })
+  .partial()
+  .strict()
+  .refine((patch) => Object.keys(patch).length > 0, {
+    message: "Change at least one field",
+  });
 
 type DonorActivityType = z.infer<typeof donorActivityTypeSchema>;
 type DonorUpdateInput = z.infer<typeof donorUpdateSchema>;
@@ -83,35 +85,29 @@ function optionalText(value: string): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
+const OPTIONAL_TEXT_FIELDS = [
+  "phone",
+  "mobile",
+  "work_phone",
+  "location",
+  "website",
+  "organization",
+  "spouse",
+  "birthday",
+  "anniversary",
+] as const;
+
 function toDonorUpdatePayload(input: DonorUpdateInput) {
-  return {
-    name: input.name.trim(),
-    phone: optionalText(input.phone),
-    mobile: optionalText(input.mobile),
-    work_phone: optionalText(input.work_phone),
-    ...(input.preferred_contact === null
-      ? {}
-      : { preferred_contact: input.preferred_contact }),
-    type: input.type,
-    status: input.status,
-    frequency: input.frequency.trim(),
-    location: optionalText(input.location),
-    website: optionalText(input.website),
-    organization: optionalText(input.organization),
-    title: optionalText(input.title),
-    spouse: optionalText(input.spouse),
-    birthday: optionalText(input.birthday),
-    anniversary: optionalText(input.anniversary),
-    notes: optionalText(input.notes),
-    address: {
-      street: input.street.trim(),
-      street2: input.street2.trim(),
-      city: input.city.trim(),
-      state: input.state.trim(),
-      zip: input.zip.trim(),
-      country: "USA",
-    },
-  };
+  const payload: Record<string, unknown> = {};
+  if (input.name !== undefined) payload.name = input.name.trim();
+  for (const field of OPTIONAL_TEXT_FIELDS) {
+    const value = input[field];
+    if (value !== undefined) payload[field] = optionalText(value);
+  }
+  if (input.preferred_contact != null) {
+    payload.preferred_contact = input.preferred_contact;
+  }
+  return payload;
 }
 
 function assertMutationSucceeded(
@@ -163,15 +159,6 @@ async function writeMissionaryDonor(
   assertMutationSucceeded(result, fallbackMessage);
 }
 
-export function updateMissionaryDonorTags(
-  input: WorkspaceDonorInput & { tags: string[] },
-) {
-  return writeMissionaryDonor(
-    { ...input, patch: { tags: input.tags } },
-    "Unable to update donor tags",
-  );
-}
-
 export function updateMissionaryDonor(
   input: WorkspaceDonorInput & { patch: DonorUpdateInput },
 ) {
@@ -186,7 +173,7 @@ const patchDonorHandler = withOperation<DonorParams>(
     const { donorId } = await routeContext!.params;
     const scope = missionaryScope(auth);
     requireRouteUuid(donorId);
-    const input = donorPatchSchema.parse(await ensureJsonBody(request));
+    const input = donorUpdateSchema.parse(await ensureJsonBody(request));
     const target = {
       sessionClient,
       tenantId: scope.tenantId,
@@ -194,11 +181,7 @@ const patchDonorHandler = withOperation<DonorParams>(
       donorId,
     };
 
-    if ("tags" in input) {
-      await updateMissionaryDonorTags({ ...target, tags: input.tags });
-    } else {
-      await updateMissionaryDonor({ ...target, patch: input });
-    }
+    await updateMissionaryDonor({ ...target, patch: input });
 
     return NextResponse.json({ ok: true });
   },

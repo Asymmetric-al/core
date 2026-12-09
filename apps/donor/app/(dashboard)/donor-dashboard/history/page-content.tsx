@@ -48,7 +48,10 @@ import {
   HistorySummaryFrame,
   historyLayoutClassName,
 } from "./history-skeleton";
-import { getHistoryYearOptions } from "./history-year-options";
+import {
+  getHistoryYearOptions,
+  mergeHistoryYearOptions,
+} from "./history-year-options";
 import { MonthlyGivingTable } from "./monthly-giving-table";
 import { GIFT_TYPE_LABELS, type Transaction } from "./types";
 
@@ -609,15 +612,15 @@ export default function DonorHistoryPage() {
   const complete =
     !oldestLoaded ||
     makeDisplayDate(oldestLoaded.date).getFullYear() < Number(yearFilter);
+  const statementYears = portalQuery.data?.summary?.statementYears;
   const years = useMemo(() => {
-    const options = new Set(getHistoryYearOptions());
+    const loadedYears: number[] = [];
     for (const gift of transactions) {
-      const year = makeDisplayDate(gift.date).getFullYear();
-      if (Number.isFinite(year)) options.add(String(year));
-      if (gift.statementYear != null) options.add(String(gift.statementYear));
+      loadedYears.push(makeDisplayDate(gift.date).getFullYear());
+      if (gift.statementYear != null) loadedYears.push(gift.statementYear);
     }
-    return [...options].sort((a, b) => Number(b) - Number(a));
-  }, [transactions]);
+    return mergeHistoryYearOptions({ loadedYears, statementYears });
+  }, [transactions, statementYears]);
   const exportAvailable =
     !complete ||
     transactions.some(

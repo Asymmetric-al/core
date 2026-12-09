@@ -54,6 +54,9 @@ it("parks focus on the form while saving, then returns it to Save on failure", a
   );
   vi.spyOn(console, "error").mockImplementation(() => {});
   await openDialog(donor);
+  fireEvent.change(screen.getByLabelText("Full name"), {
+    target: { value: "Avery Stone-Lee" },
+  });
   pressSave();
   await screen.findByRole("button", { name: "Saving…" });
   const form = screen.getByRole("dialog").querySelector("form");
@@ -150,4 +153,122 @@ it("saves a change of name alone for a partner with no e-mail, with no e-mail fi
   ];
   expect(value.name).toBe("Avery Stone Jr");
   expect(value).not.toHaveProperty("email");
+});
+
+it("closes without a request when Save is pressed with nothing changed (audit 3 H2: a save sends only what changed)", async () => {
+  const onOpenChange = vi.fn();
+  render(<EditDonorDialog donor={donor} open onOpenChange={onOpenChange} />);
+  pressSave();
+  await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  expect(boundary.update).not.toHaveBeenCalled();
+});
+
+it("sends only the changed field, never the address it did not touch (audit 3 H2)", async () => {
+  boundary.update.mockResolvedValueOnce({ ok: true });
+  render(
+    <EditDonorDialog
+      donor={{
+        ...donor,
+        phone: "+1-416-555-0100",
+        address: { street: "100 King St W", city: "Toronto", zip: "M5X 1A9" },
+      }}
+      open
+      onOpenChange={vi.fn()}
+    />,
+  );
+  fireEvent.change(screen.getByLabelText("Primary phone"), {
+    target: { value: "+1-416-555-0199" },
+  });
+  pressSave();
+  await waitFor(() => expect(boundary.update).toHaveBeenCalledTimes(1));
+  const [{ value }] = boundary.update.mock.calls[0] as [
+    { value: Record<string, unknown> },
+  ];
+  expect(value).toEqual({ phone: "+1-416-555-0199" });
+});
+
+it("offers inputs only for the fields the manifest lets a missionary edit: no type, status, title, notes or address parts (audit C1 F1, D-16)", async () => {
+  await openDialog(donor);
+  for (const label of [
+    "Full name",
+    "Primary phone",
+    "Mobile / Text",
+    "Work phone",
+    "Website",
+    "Display Location (e.g. Denver, CO)",
+    "Organization",
+    "Spouse",
+    "Birthday",
+    "Anniversary",
+  ]) {
+    expect(screen.getByLabelText(label), label).toBeTruthy();
+  }
+  for (const label of [
+    "Type",
+    "Status",
+    "Title / Role",
+    "Internal notes",
+    "Street address",
+    "Apt, Suite, etc.",
+    "City",
+    "State",
+    "ZIP",
+  ]) {
+    expect(screen.queryByLabelText(label), label).toBeNull();
+  }
+});
+
+function StalePartnerPage({ source }: { source: typeof donor }) {
+  const [open, setOpen] = useState(true);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Edit partner
+      </button>
+      <EditDonorDialog donor={source} open={open} onOpenChange={setOpen} />
+    </>
+  );
+}
+
+it("Audit C1 F8.1: before the refresh after a save lands, the dialog compares with the saved values, so setting a field back is sent and Cancel shows the saved value", async () => {
+  boundary.update.mockResolvedValue({ ok: true });
+  const { rerender } = render(
+    <StalePartnerPage
+      source={{ ...donor, phone: "+1-416-555-0100" } as typeof donor}
+    />,
+  );
+  const phone = () =>
+    screen.getByLabelText("Primary phone") as HTMLInputElement;
+  const reopen = async () => {
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Edit partner" }));
+    await screen.findByRole("dialog");
+  };
+
+  fireEvent.change(phone(), { target: { value: "+1-416-555-0199" } });
+  pressSave();
+  await reopen();
+  expect(phone().value).toBe("+1-416-555-0199");
+
+  fireEvent.change(phone(), { target: { value: "+1-416-555-0123" } });
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await reopen();
+  expect(phone().value).toBe("+1-416-555-0199");
+
+  fireEvent.change(phone(), { target: { value: "+1-416-555-0100" } });
+  pressSave();
+  await waitFor(() => expect(boundary.update).toHaveBeenCalledTimes(2));
+  expect(
+    boundary.update.mock.calls.map(
+      ([call]) => (call as { value: Record<string, unknown> }).value,
+    ),
+  ).toEqual([{ phone: "+1-416-555-0199" }, { phone: "+1-416-555-0100" }]);
+
+  rerender(
+    <StalePartnerPage
+      source={{ ...donor, phone: "+1-416-555-0150" } as typeof donor}
+    />,
+  );
+  await reopen();
+  expect(phone().value).toBe("+1-416-555-0150");
 });

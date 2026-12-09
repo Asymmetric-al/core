@@ -17,8 +17,13 @@ import {
   projectPortalRow,
   type PortalAssignment,
 } from "../projection/portal";
+import {
+  loadOwnLegacyAdjustments,
+  toWorkerLegacyGift,
+} from "../shared/effective-legacy-gifts";
 import { ApiHttpError, toApiHttpError } from "../shared/http-errors";
 import { loadPostedEffectiveLinesForMissionary } from "../shared/line-based-gifts";
+import { readAllPages } from "../shared/read-all-pages";
 
 import type { MissionaryScope } from "../shared/missionary-authority";
 import type { RequestSessionClient } from "../shared/request-session-client";
@@ -51,6 +56,7 @@ const MISSIONARY_SELECT = `
 `;
 
 const PLEDGE_PAGE_SIZE = 1000;
+const CLOSED_TASK_STATUSES = new Set(["completed", "deferred"]);
 
 type PledgePageRow = MissionaryPortalPledgeRow & {
   id: string;
@@ -61,6 +67,9 @@ const DONATION_SELECT = `
   id,
   donor_id,
   amount,
+  refund_amount,
+  fund_id,
+  missionary_id,
   currency,
   status,
   donation_type,
@@ -287,9 +296,16 @@ export async function getMissionaryPortalSnapshot(
       .limit(250) as unknown as Promise<
       SupabaseResult<MissionaryPortalDonorRow[]>
     >,
-    input.sessionClient
-      .rpc("missionary_own_tasks")
-      .limit(100) as unknown as Promise<SupabaseResult<OwnTaskRpcRow[]>>,
+    readAllPages<OwnTaskRpcRow>(async (from, to) => {
+      const page = (await input.sessionClient
+        .rpc("missionary_own_tasks")
+        .order("id", { ascending: true })
+        .range(from, to)) as unknown as SupabaseResult<OwnTaskRpcRow[]>;
+      return {
+        data: assertArrayResult(page, "Unable to load missionary tasks"),
+        error: null,
+      };
+    }),
     input.sessionClient
       .from("posts")
       .select(POST_SELECT)
@@ -341,10 +357,31 @@ export async function getMissionaryPortalSnapshot(
     };
   }
 
-  const legacyDonations = assertArrayResult(
+  const rawLegacyDonations = assertArrayResult(
     donationsResult,
     "Unable to load missionary gifts",
   );
+  const legacyAdjustments =
+    rawLegacyDonations.length > 0
+      ? await loadOwnLegacyAdjustments(
+          input.sessionClient,
+          rawLegacyDonations.map((donation) => donation.id),
+          (error) => {
+            throw toApiHttpError(
+              error,
+              error.message || "Unable to load gift corrections",
+            );
+          },
+        )
+      : new Map();
+  const legacyDonations = rawLegacyDonations.flatMap((donation) => {
+    const worker = toWorkerLegacyGift(
+      donation,
+      legacyAdjustments.get(donation.id) ?? [],
+      rawMissionary.id,
+    );
+    return worker ? [worker] : [];
+  });
   const postedByGift = new Map<string, MissionaryPortalDonationRow>();
   for (const line of postedLines) {
     const lineDonorId = line.is_anonymous ? null : line.donor_id || null;
@@ -369,17 +406,14 @@ export async function getMissionaryPortalSnapshot(
   const postedDonations = [...postedByGift.values()].filter(
     (gift) => gift.amount > 0,
   );
-  const mergedDonations =
-    postedDonations.length === 0
-      ? legacyDonations
-      : [...legacyDonations, ...postedDonations]
-          .sort((left, right) => {
-            const leftDate = left.gift_date || left.created_at || "";
-            const rightDate = right.gift_date || right.created_at || "";
-            const byDate = rightDate.localeCompare(leftDate);
-            return byDate !== 0 ? byDate : right.id.localeCompare(left.id);
-          })
-          .slice(0, 250);
+  const mergedDonations = [...legacyDonations, ...postedDonations]
+    .sort((left, right) => {
+      const leftDate = left.gift_date || left.created_at || "";
+      const rightDate = right.gift_date || right.created_at || "";
+      const byDate = rightDate.localeCompare(leftDate);
+      return byDate !== 0 ? byDate : right.id.localeCompare(left.id);
+    })
+    .slice(0, 250);
 
   const postedByDonor = new Map<
     string,
@@ -425,7 +459,7 @@ export async function getMissionaryPortalSnapshot(
       : donor;
 
     if (!input.assignment || !donorPolicies) {
-      return mergedDonor;
+      return { ...mergedDonor, status: null, tags: [] };
     }
 
     const anonymous = isAnonymousToRecipient({
@@ -446,7 +480,7 @@ export async function getMissionaryPortalSnapshot(
 
     return {
       id: mergedDonor.id,
-      status: mergedDonor.status,
+      status: null,
       tags: Array.isArray(projected.tags) ? (projected.tags as string[]) : [],
       giving_preferences: mergedDonor.giving_preferences,
       donor_is_restricted_party: mergedDonor.donor_is_restricted_party,
@@ -507,10 +541,11 @@ export async function getMissionaryPortalSnapshot(
     donations: mergedDonations,
     donors,
     pledges,
-    tasks: assertArrayResult(
-      tasksResult,
-      "Unable to load missionary tasks",
-    ).map((row) => toTaskRow(row, input.profileId)),
+    tasks: tasksResult
+      .map((row) => toTaskRow(row, input.profileId))
+      .filter(
+        (row) => !CLOSED_TASK_STATUSES.has(mapMissionaryTask(row).status),
+      ),
     posts: assertArrayResult(postsResult, "Unable to load ministry updates"),
   });
 }
