@@ -129,6 +129,50 @@ describe.skipIf(!ADMIN_URL)(
         );
       },
     );
+    it.each(["recovery", "invitation"])(
+      "replaces and redeems a %s only once and audits the target",
+      async (kind) => {
+        const key = kind === "invitation" ? invite : id.mDev;
+        await db.query("select set_config('request.jwt.claims',$1,true)", [
+          JSON.stringify({ sub: id.UB, role: "authenticated", aal: "aal2" }),
+        ]);
+        await db.query("set local role authenticated");
+        const mint = (selector: string) =>
+          db.query(
+            "select public.issue_operator_handoff($1,$2,$3,$4,$5,$6,sha256('digest'),'sealed',$7)",
+            [
+              id.TA,
+              key,
+              kind,
+              email,
+              id.UDEV,
+              selector,
+              kind === "invitation" ? Buffer.alloc(32) : null,
+            ],
+          );
+        await mint("a".repeat(43));
+        await mint("b".repeat(43));
+        await db.query("reset role");
+        const audit = await db.query(
+          "select details from public.audit_logs where tenant_id=$1 and user_id=$2 and action='operator_handoff_issued' and resource_id=$3",
+          [id.TA, id.UB, key],
+        );
+        expect(audit.rowCount).toBe(2);
+        for (const row of audit.rows)
+          expect(row.details).toEqual({ kind, expires_at: expect.any(String) });
+        await db.query("set local role service_role");
+        const press = async (selector: string) =>
+          (
+            await db.query(
+              "select public.press_protected_link($1,'staff',sha256('digest'),0,null,sha256('landing'),'sealed landing')->>'status' as status",
+              [selector],
+            )
+          ).rows[0].status;
+        expect(await press("a".repeat(43))).toBe("refused");
+        expect(await press("b".repeat(43))).toBe("redeemed");
+        expect(await press("b".repeat(43))).toBe("replayed");
+      },
+    );
     it("records health once for the observed attached generation", async () => {
       const row = (
         await db.query(
@@ -137,6 +181,7 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows[0];
       expect(row).toBeDefined();
+      await db.query("set local role service_role");
       const args = [
         row.generation,
         row.observed_at,
@@ -150,6 +195,7 @@ describe.skipIf(!ADMIN_URL)(
         "select public.record_website_recheck($1,$2,$3,$4,$5,$6,$7) as saved";
       expect((await db.query(save, args)).rows[0].saved).toBe(true);
       expect((await db.query(save, args)).rows[0].saved).toBe(false);
+      await db.query("reset role");
       expect(
         (
           await db.query(

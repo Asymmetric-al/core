@@ -9,7 +9,9 @@ const h = vi.hoisted(() => ({
 vi.mock(
   "../../../../packages/api/src/shared/request-session-client",
   async (original) => ({
-    ...(await original()),
+    ...(await original<
+      typeof import("../../../../packages/api/src/shared/request-session-client")
+    >()),
     createRequestSessionClient: h.session,
   }),
 );
@@ -26,7 +28,7 @@ const tenantId = crypto.randomUUID();
 const targetId = crypto.randomUUID();
 const operatorId = crypto.randomUUID();
 const email = "alex@missions.org";
-function call(kind: string, admitted = true, valid = true) {
+function call(kind: string, admitted = true, valid = true, newLogin = false) {
   vi.stubEnv("OPERATIONS_NAMES", "ops.asymmetric.al");
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
   const rpc = vi.fn(async (name: string) => {
@@ -41,7 +43,7 @@ function call(kind: string, admitted = true, valid = true) {
         data: {
           surface: "staff",
           email,
-          user_id: targetId,
+          user_id: newLogin ? null : targetId,
           invitation_selector: kind === "invitation" ? "i".repeat(32) : null,
         },
         error: null,
@@ -62,10 +64,11 @@ function call(kind: string, admitted = true, valid = true) {
   });
   h.lease.mockResolvedValue("leased");
   return POST(
-    new NextRequest("https://ops.asymmetric.al/api/operator/core-handoff", {
+    new NextRequest("https://internal-proxy.local/api/operator/core-handoff", {
       method: "POST",
       headers: {
         host: "ops.asymmetric.al",
+        origin: "https://ops.asymmetric.al",
         authorization: "Bearer fixture",
         "content-type": "application/json",
       },
@@ -100,3 +103,8 @@ it.each([
     expect(h.generate).not.toHaveBeenCalled();
   },
 );
+
+it("prepares a new first administrator's account without sending mail", async () => {
+  expect((await call("invitation", true, true, true)).status).toBe(201);
+  expect(h.generate).toHaveBeenCalledExactlyOnceWith("signup", email, null);
+});

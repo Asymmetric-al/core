@@ -100,12 +100,16 @@ it.each([
   [-1, "critical"],
 ] as const)("classifies expiry at %d days", async (days, status) => {
   const expiresAt = new Date(now + days * 86400000).toISOString();
-  const get = vi.fn(async () =>
-    Response.json({
-      objectClassName: "domain",
-      ldhName: "MISSIONS.CO.UK",
-      events: [{ eventAction: "expiration", eventDate: expiresAt }],
-    }),
+  const get = vi.fn(async (url: string) =>
+    url.includes("iana.org/rdap")
+      ? Response.json({
+          services: [[["uk"], ["https://registry.fixture/rdap/"]]],
+        })
+      : Response.json({
+          objectClassName: "domain",
+          ldhName: "MISSIONS.CO.UK",
+          events: [{ eventAction: "expiration", eventDate: expiresAt }],
+        }),
   );
   expect(await registrationExpiry("www.missions.co.uk", now, get)).toEqual({
     status,
