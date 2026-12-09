@@ -33,10 +33,9 @@ const DONOR_PORTAL_REFRESH_ERROR =
 const AVATAR_CHOICE_ERROR = "Choose a profile photo from your uploads.";
 
 function fullNameFromPatch(
-  input: { firstName?: string; lastName?: string; displayName?: string },
+  input: { firstName?: string; lastName?: string },
   current: { first_name?: string | null; last_name?: string | null },
 ) {
-  if (input.displayName?.trim()) return input.displayName.trim();
   if (input.firstName === undefined && input.lastName === undefined) {
     return undefined;
   }

@@ -439,6 +439,89 @@ describe("Audit C1 F8.2: a profile with a personal full name but no structured n
   });
 });
 
+describe("Audit C1 G3: a display label is never written to the personal full name", () => {
+  beforeEach(() => {
+    seams.ctx = {
+      userId: "user-1",
+      tenantId: TENANT,
+      profileId: "profile-1",
+      role: "donor",
+    };
+    seams.sessionRpc.mockReset();
+    seams.sessionRpc.mockResolvedValue({
+      data: { tenant_id: TENANT, donor_id: "donor-1", profile_id: "profile-1" },
+      error: null,
+    });
+    vi.mocked(getDonorPortalSnapshot).mockResolvedValue({} as never);
+  });
+
+  async function save(body: Record<string, unknown>) {
+    const res = await PATCH(
+      new NextRequest("https://app.test/api/donor/portal", {
+        method: "PATCH",
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer test-token",
+        },
+        body: JSON.stringify(body),
+      }),
+    );
+    expect(res.status).toBe(200);
+    return seams.sessionRpc.mock.calls.filter(
+      ([fn]) => fn === "update_donor_portal_profile",
+    );
+  }
+
+  it.each([
+    ["no name parts and a personal full name", null, null, "Mary Ann Lee"],
+    ["no name at all", null, null, null],
+    ["structured name parts", "Mary Ann", "Lee", "Mary Ann Lee"],
+  ])(
+    "a label-only patch for a donor with %s writes display_name and donor.name, never full_name",
+    async (_label, firstName, lastName, fullName) => {
+      const stored = { ...seams.profile };
+      Object.assign(seams.profile, {
+        first_name: firstName,
+        last_name: lastName,
+        full_name: fullName,
+      });
+      try {
+        expect(await save({ displayName: "The Lee Household" })).toEqual([
+          [
+            "update_donor_portal_profile",
+            {
+              p_tenant_id: TENANT,
+              p_profile_patch: { display_name: "The Lee Household" },
+              p_donor_patch: { name: "The Lee Household" },
+            },
+          ],
+        ]);
+      } finally {
+        Object.assign(seams.profile, stored);
+      }
+    },
+  );
+
+  it("a patch with a label and a personal name part builds full_name from the personal name only", async () => {
+    expect(
+      await save({ displayName: "The Lee Household", firstName: "Ada" }),
+    ).toEqual([
+      [
+        "update_donor_portal_profile",
+        {
+          p_tenant_id: TENANT,
+          p_profile_patch: {
+            first_name: "Ada",
+            display_name: "The Lee Household",
+            full_name: "Ada Lee",
+          },
+          p_donor_patch: { name: "The Lee Household" },
+        },
+      ],
+    ]);
+  });
+});
+
 describe("Audit 3 M10 + L3: currency minor-unit exponent, per-currency YTD totals, and accurate receiptCount", () => {
   it("converts zero-decimal JPY and two-decimal USD amounts using minorUnitExponent and groups YTD totals by currency without currency-blind scalar sums", () => {
     const snapshot = buildDonorPortalSnapshot({
