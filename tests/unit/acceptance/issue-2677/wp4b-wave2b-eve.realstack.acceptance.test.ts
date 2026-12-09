@@ -99,7 +99,7 @@ describe("AL-2677 WP4b Wave 2B: guardrails and service-role allowlist", () => {
     ).toBe(true);
   });
 
-  it("retires all packages/api/src/eve allowlist sites and leaves at most four ruled eve-runtime workers with zero key sites", () => {
+  it("retires all packages/api/src/eve allowlist sites except the 1-site server-attested launch-readiness boundary and leaves at most four ruled eve-runtime workers with zero key sites", () => {
     const allowlist = JSON.parse(
       readFileSync("docs/security/service-role-client-allowlist.json", "utf8"),
     ) as {
@@ -108,11 +108,22 @@ describe("AL-2677 WP4b Wave 2B: guardrails and service-role allowlist", () => {
     const eveApiEntries = allowlist.entries.filter((e) =>
       e.file.startsWith("packages/api/src/eve/"),
     );
-    expect(eveApiEntries).toEqual([]);
-    const eveApiCeiling = [...CEILING.keys()].filter((k) =>
+    expect(eveApiEntries.map((e) => [e.file, e.kind, e.count])).toEqual([
+      [
+        "packages/api/src/eve/launch-readiness/route.ts",
+        "operation_admin_context",
+        1,
+      ],
+    ]);
+    const eveApiCeiling = [...CEILING.entries()].filter(([k]) =>
       k.startsWith("packages/api/src/eve/"),
     );
-    expect(eveApiCeiling).toEqual([]);
+    expect(eveApiCeiling).toEqual([
+      [
+        "packages/api/src/eve/launch-readiness/route.ts operation_admin_context",
+        1,
+      ],
+    ]);
 
     const runtimeEntries = allowlist.entries.filter((e) =>
       e.file.startsWith("packages/eve-runtime/"),
@@ -1500,6 +1511,40 @@ describe.skipIf(!ADMIN_URL)(
           [A, goodPolicyId, validHash, randomUUID()],
         );
         expect(goodEval.ok, goodEval.message).toBe(true);
+        const malformedHash = "c".repeat(64);
+        const malformedDraft = await asCaller(
+          db,
+          approverA,
+          "SELECT public.create_eve_model_policy_draft_for_session($1::uuid, '{}'::jsonb, $2, $3::uuid) AS id",
+          [A, malformedHash, randomUUID()],
+        );
+        expect(malformedDraft.ok).toBe(false);
+        expect(malformedDraft.code).toBe("22023");
+        const malformedCount = Number(
+          (
+            await db.query(
+              "SELECT count(*)::int AS n FROM public.eve_model_policies WHERE policy_hash = $1",
+              [malformedHash],
+            )
+          ).rows[0]?.n,
+        );
+        expect(malformedCount).toBe(0);
+
+        const attestState = (
+          await db.query(
+            `SELECT to_regprocedure('public.attest_eve_launch_runtime_for_operator(uuid,uuid,jsonb)') IS NULL AS operator_wrapper_removed,
+                    to_regprocedure('platform.attest_eve_launch_runtime(uuid,uuid,jsonb)') IS NULL AS platform_fn_removed,
+                    NOT has_function_privilege('authenticated', 'public.attest_eve_launch_runtime(uuid,uuid,uuid,jsonb)', 'EXECUTE') AS authenticated_cannot_attest,
+                    has_function_privilege('service_role', 'public.attest_eve_launch_runtime(uuid,uuid,uuid,jsonb)', 'EXECUTE') AS service_role_can_attest`,
+          )
+        ).rows[0];
+        expect(attestState).toEqual({
+          operator_wrapper_removed: true,
+          platform_fn_removed: true,
+          authenticated_cannot_attest: true,
+          service_role_can_attest: true,
+        });
+
         const goodStored = (
           await db.query(
             "SELECT eval_status FROM public.eve_model_policies WHERE id = $1",

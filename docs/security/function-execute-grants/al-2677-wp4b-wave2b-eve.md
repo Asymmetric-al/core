@@ -50,7 +50,6 @@
 | `tenant_guard.record_eve_engineering_finding_outcome_for_worker(uuid, uuid, jsonb)`                                                               | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `platform.set_eve_kill_switch(uuid, text, boolean, bigint, uuid, text)`                                                                           | DEFINER  | `postgres` (owner), `authenticated`     |
 | `platform.read_eve_governance_view(uuid)`                                                                                                         | DEFINER  | `postgres` (owner), `authenticated`     |
-| `platform.attest_eve_launch_runtime(uuid, uuid, jsonb)`                                                                                           | DEFINER  | `postgres` (owner), `authenticated`     |
 | `platform.create_eve_model_policy_draft(uuid, jsonb, text, uuid)`                                                                                 | DEFINER  | `postgres` (owner), `authenticated`     |
 | `platform.evaluate_eve_model_policy_draft(uuid, uuid, text, text, jsonb, uuid)`                                                                   | DEFINER  | `postgres` (owner), `authenticated`     |
 | `platform.activate_eve_model_policy(uuid, uuid, uuid, uuid)`                                                                                      | DEFINER  | `postgres` (owner), `authenticated`     |
@@ -94,7 +93,6 @@
 | `public.resolve_eve_shared_context_conflict_for_session(uuid, jsonb)`                                                                             | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.set_eve_kill_switch_for_operator(uuid, text, boolean, bigint, uuid, text)`                                                                | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.read_eve_governance_view_for_operator(uuid)`                                                                                              | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.attest_eve_launch_runtime_for_operator(uuid, uuid, jsonb)`                                                                                | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.platform_create_eve_model_policy_draft(uuid, jsonb, text, uuid)`                                                                          | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.platform_evaluate_eve_model_policy_draft(uuid, uuid, text, text, jsonb, uuid)`                                                            | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.platform_activate_eve_model_policy(uuid, uuid, uuid, uuid)`                                                                               | INVOKER  | `postgres` (owner), `authenticated`     |

@@ -34,7 +34,6 @@
 --   DROP FUNCTION IF EXISTS public.resolve_eve_shared_context_conflict_for_session(uuid, jsonb);
 --   DROP FUNCTION IF EXISTS public.set_eve_kill_switch_for_operator(uuid, text, boolean, bigint, uuid, text);
 --   DROP FUNCTION IF EXISTS public.read_eve_governance_view_for_operator(uuid);
---   DROP FUNCTION IF EXISTS public.attest_eve_launch_runtime_for_operator(uuid, uuid, jsonb);
 --   DROP FUNCTION IF EXISTS public.platform_create_eve_model_policy_draft(uuid, jsonb, text, uuid);
 --   DROP FUNCTION IF EXISTS public.platform_evaluate_eve_model_policy_draft(uuid, uuid, text, text, jsonb, uuid);
 --   DROP FUNCTION IF EXISTS public.platform_activate_eve_model_policy(uuid, uuid, uuid, uuid);
@@ -63,7 +62,6 @@
 --   DROP FUNCTION IF EXISTS public.record_eve_engineering_finding_outcome_for_worker(uuid, jsonb);
 --   DROP FUNCTION IF EXISTS platform.set_eve_kill_switch(uuid, text, boolean, bigint, uuid, text);
 --   DROP FUNCTION IF EXISTS platform.read_eve_governance_view(uuid);
---   DROP FUNCTION IF EXISTS platform.attest_eve_launch_runtime(uuid, uuid, jsonb);
 --   DROP FUNCTION IF EXISTS platform.create_eve_model_policy_draft(uuid, jsonb, text, uuid);
 --   DROP FUNCTION IF EXISTS platform.evaluate_eve_model_policy_draft(uuid, uuid, text, text, jsonb, uuid);
 --   DROP FUNCTION IF EXISTS platform.activate_eve_model_policy(uuid, uuid, uuid, uuid);
@@ -1150,6 +1148,10 @@ DECLARE
   v_eval JSONB;
 BEGIN
   IF p_operation = 'draft' THEN
+    v_eval := private.eve_evaluate_model_policy_document(p_payload -> 'policy');
+    IF v_eval -> 'checks' -> 0 ->> 'id' = 'schema' THEN
+      RAISE EXCEPTION 'invalid_eve_model_policy_document' USING ERRCODE = '22023';
+    END IF;
     v_uuid := public.create_eve_model_policy_draft(
       p_payload -> 'policy',
       p_payload ->> 'policy_hash',
@@ -3244,33 +3246,6 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION platform.attest_eve_launch_runtime(
-  p_tenant_id UUID,
-  p_manifest_id UUID,
-  p_target JSONB
-)
-RETURNS UUID
-LANGUAGE plpgsql
-VOLATILE
-SECURITY DEFINER
-SET search_path = ''
-AS $$
-DECLARE
-  v_operator UUID := platform.require_operator();
-  v_profile UUID;
-  v_id UUID;
-BEGIN
-  v_profile := private.eve_launch_operator_profile(p_tenant_id, v_operator);
-  IF p_manifest_id IS NULL OR NOT private.eve_launch_value_ok('target', p_target) THEN
-    RAISE EXCEPTION 'invalid_eve_launch_runtime_attestation' USING ERRCODE = '22023';
-  END IF;
-  INSERT INTO private.eve_launch_runtime_attestations (tenant_id, manifest_id, operator_id, target)
-  VALUES (p_tenant_id, p_manifest_id, v_operator, p_target)
-  RETURNING id INTO v_id;
-  RETURN v_id;
-END;
-$$;
-
 CREATE FUNCTION platform.create_eve_model_policy_draft(
   p_tenant_id UUID,
   p_policy JSONB,
@@ -4004,7 +3979,6 @@ $$;
 
 ALTER FUNCTION platform.set_eve_kill_switch(UUID, TEXT, BOOLEAN, BIGINT, UUID, TEXT) OWNER TO postgres;
 ALTER FUNCTION platform.read_eve_governance_view(UUID) OWNER TO postgres;
-ALTER FUNCTION platform.attest_eve_launch_runtime(UUID, UUID, JSONB) OWNER TO postgres;
 ALTER FUNCTION platform.create_eve_model_policy_draft(UUID, JSONB, TEXT, UUID) OWNER TO postgres;
 ALTER FUNCTION platform.evaluate_eve_model_policy_draft(UUID, UUID, TEXT, TEXT, JSONB, UUID) OWNER TO postgres;
 ALTER FUNCTION platform.activate_eve_model_policy(UUID, UUID, UUID, UUID) OWNER TO postgres;
@@ -4026,7 +4000,6 @@ ALTER FUNCTION platform.eve_retention_expire_manifest(UUID) OWNER TO postgres;
 REVOKE ALL ON FUNCTION
   platform.set_eve_kill_switch(UUID, TEXT, BOOLEAN, BIGINT, UUID, TEXT),
   platform.read_eve_governance_view(UUID),
-  platform.attest_eve_launch_runtime(UUID, UUID, JSONB),
   platform.create_eve_model_policy_draft(UUID, JSONB, TEXT, UUID),
   platform.evaluate_eve_model_policy_draft(UUID, UUID, TEXT, TEXT, JSONB, UUID),
   platform.activate_eve_model_policy(UUID, UUID, UUID, UUID),
@@ -4049,7 +4022,6 @@ REVOKE ALL ON FUNCTION
 GRANT EXECUTE ON FUNCTION
   platform.set_eve_kill_switch(UUID, TEXT, BOOLEAN, BIGINT, UUID, TEXT),
   platform.read_eve_governance_view(UUID),
-  platform.attest_eve_launch_runtime(UUID, UUID, JSONB),
   platform.create_eve_model_policy_draft(UUID, JSONB, TEXT, UUID),
   platform.evaluate_eve_model_policy_draft(UUID, UUID, TEXT, TEXT, JSONB, UUID),
   platform.activate_eve_model_policy(UUID, UUID, UUID, UUID),
@@ -4235,12 +4207,6 @@ CREATE FUNCTION public.read_eve_governance_view_for_operator(
   p_tenant_id UUID
 ) RETURNS JSONB LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path = '' AS $$
   SELECT platform.read_eve_governance_view(p_tenant_id);
-$$;
-
-CREATE FUNCTION public.attest_eve_launch_runtime_for_operator(
-  p_tenant_id UUID, p_manifest_id UUID, p_target JSONB
-) RETURNS UUID LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path = '' AS $$
-  SELECT platform.attest_eve_launch_runtime(p_tenant_id, p_manifest_id, p_target);
 $$;
 
 CREATE FUNCTION public.platform_create_eve_model_policy_draft(
@@ -4630,7 +4596,6 @@ REVOKE ALL ON FUNCTION
   public.resolve_eve_shared_context_conflict_for_session(UUID, JSONB),
   public.set_eve_kill_switch_for_operator(UUID, TEXT, BOOLEAN, BIGINT, UUID, TEXT),
   public.read_eve_governance_view_for_operator(UUID),
-  public.attest_eve_launch_runtime_for_operator(UUID, UUID, JSONB),
   public.platform_create_eve_model_policy_draft(UUID, JSONB, TEXT, UUID),
   public.platform_evaluate_eve_model_policy_draft(UUID, UUID, TEXT, TEXT, JSONB, UUID),
   public.platform_activate_eve_model_policy(UUID, UUID, UUID, UUID),
@@ -4686,7 +4651,6 @@ GRANT EXECUTE ON FUNCTION
   public.resolve_eve_shared_context_conflict_for_session(UUID, JSONB),
   public.set_eve_kill_switch_for_operator(UUID, TEXT, BOOLEAN, BIGINT, UUID, TEXT),
   public.read_eve_governance_view_for_operator(UUID),
-  public.attest_eve_launch_runtime_for_operator(UUID, UUID, JSONB),
   public.platform_create_eve_model_policy_draft(UUID, JSONB, TEXT, UUID),
   public.platform_evaluate_eve_model_policy_draft(UUID, UUID, TEXT, TEXT, JSONB, UUID),
   public.platform_activate_eve_model_policy(UUID, UUID, UUID, UUID),

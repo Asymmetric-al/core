@@ -111,16 +111,15 @@ export async function reviewEveLaunchManifest(input: {
 }
 
 export async function activateEveLaunchManifest(input: {
+  attestationClient: AdminSupabaseClient;
   auth: AuthenticatedContext;
   expectedStateVersion: number;
   justification: string;
   manifestId: string;
   sessionClient: RequestSessionClient;
-  supabaseAdmin?: AdminSupabaseClient;
 }): Promise<{ launchId: string; stateVersion: number }> {
   const governance = await loadEveGovernanceSnapshot({
-    sessionClient: input.supabaseAdmin ? undefined : input.sessionClient,
-    supabaseAdmin: input.supabaseAdmin,
+    sessionClient: input.sessionClient,
     tenantId: input.auth.tenantId,
   });
   if (!governance || governance.stateVersion !== input.expectedStateVersion) {
@@ -130,8 +129,7 @@ export async function activateEveLaunchManifest(input: {
     );
   }
   const activeModelPolicy = await loadActiveEveModelPolicyBinding({
-    sessionClient: input.supabaseAdmin ? undefined : input.sessionClient,
-    supabaseAdmin: input.supabaseAdmin,
+    sessionClient: input.sessionClient,
     tenantId: input.auth.tenantId,
   });
   const runtimeTarget = resolveEveLaunchRuntimeTarget({
@@ -146,8 +144,7 @@ export async function activateEveLaunchManifest(input: {
   }
   const manifest = await loadEveLaunchManifest({
     manifestId: input.manifestId,
-    sessionClient: input.supabaseAdmin ? undefined : input.sessionClient,
-    supabaseAdmin: input.supabaseAdmin,
+    sessionClient: input.sessionClient,
     tenantId: input.auth.tenantId,
   });
   if (!manifest) throw new ApiHttpError(404, "Launch manifest was not found.");
@@ -165,21 +162,15 @@ export async function activateEveLaunchManifest(input: {
       "The exact deployed Eve target does not have current passing readiness.",
     );
   }
-  const attestation = input.supabaseAdmin
-    ? await input.supabaseAdmin.rpc("attest_eve_launch_runtime", {
-        p_tenant_id: input.auth.tenantId,
-        p_manifest_id: input.manifestId,
-        p_operator_id: input.auth.userId,
-        p_target: runtimeTarget,
-      })
-    : await commandClient(input.sessionClient).rpc(
-        "attest_eve_launch_runtime_for_operator",
-        {
-          p_tenant_id: input.auth.tenantId,
-          p_manifest_id: input.manifestId,
-          p_target: runtimeTarget,
-        },
-      );
+  const attestation = await input.attestationClient.rpc(
+    "attest_eve_launch_runtime",
+    {
+      p_tenant_id: input.auth.tenantId,
+      p_manifest_id: input.manifestId,
+      p_operator_id: input.auth.userId,
+      p_target: runtimeTarget,
+    },
+  );
   if (attestation.error || typeof attestation.data !== "string") {
     if (attestation.error && "code" in attestation.error) {
       launchRefusal(attestation.error);

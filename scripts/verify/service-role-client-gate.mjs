@@ -102,6 +102,7 @@ packages/api/src/email/template-store.ts admin_client 1
 packages/api/src/email/template-test-send.ts admin_client 1
 packages/api/src/email/test-send.ts admin_client 1
 packages/api/src/email/webhooks/resend.ts admin_client 1
+packages/api/src/eve/launch-readiness/route.ts operation_admin_context 1
 packages/api/src/follower-requests/index.ts admin_client 1
 packages/api/src/follower-requests/request.ts operation_admin_context 1
 packages/api/src/health/db.ts admin_client 1

@@ -1,3 +1,4 @@
+import { requestScopeOf } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -24,10 +25,16 @@ import {
 } from "./store";
 import { EVE_LAUNCH_CANARY_IDS } from "./types";
 import { readJsonBodyOrNull, toErrorResponse } from "../../shared/http-errors";
-import { withOperation } from "../../shared/with-operation";
+import {
+  createRequestSessionClient,
+  requestCarriesSupabaseSession,
+  type RequestSessionClient,
+} from "../../shared/request-session-client";
+import {
+  withOperation,
+  withPlatformOperation,
+} from "../../shared/with-operation";
 import { loadEveGovernanceSnapshot } from "../governance";
-
-import type { RequestSessionClient } from "../../shared/request-session-client";
 
 const safeReason = eveLaunchSafeTextSchema;
 const canaryResultsSchema = z
@@ -128,13 +135,30 @@ export const GET = withOperation(
   { tenantAdministrator: true },
 );
 
-export const POST = withOperation(
-  async ({ auth, request, requestId, sessionClient, isPlatformOperator }) => {
+export const POST = withPlatformOperation(
+  async ({ auth, request, requestId, supabaseAdmin, isPlatformOperator }) => {
     const parsed = mutationSchema.safeParse(await readJsonBodyOrNull(request));
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Invalid Eve launch request.", requestId },
         { status: 400 },
+      );
+    }
+    const scope = requestScopeOf(auth);
+    if (!scope) {
+      return NextResponse.json(
+        { error: "Active assignment required", requestId },
+        { status: 403 },
+      );
+    }
+    if (!requestCarriesSupabaseSession(request)) {
+      return NextResponse.json(
+        {
+          error: "A Supabase session is required.",
+          code: "SESSION_REQUIRED",
+          requestId,
+        },
+        { status: 401 },
       );
     }
     try {
@@ -150,6 +174,7 @@ export const POST = withOperation(
           { status: 403 },
         );
       }
+      const sessionClient = await createRequestSessionClient(request, scope);
       if (data.kind === "manifest") {
         await createEveLaunchManifest({
           document: data.document,
@@ -176,6 +201,7 @@ export const POST = withOperation(
         });
       } else if (data.kind === "activate") {
         await activateEveLaunchManifest({
+          attestationClient: supabaseAdmin,
           auth,
           expectedStateVersion: data.expectedStateVersion,
           justification: data.justification,
