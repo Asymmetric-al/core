@@ -13,7 +13,6 @@ import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 const MAX_MESSAGES = 25;
 const LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
 const RECOVERY_PENDING = "inbound_recovery_pending";
-const DEFERRED_RECOVERY_GRACE_MS = 5 * 60 * 1000;
 
 export async function recoverInboundReplies(
   client: AdminSupabaseClient,
@@ -69,7 +68,7 @@ export async function recoverInboundReplies(
 
 export async function resumeDeferredInboundRecovery(
   client: AdminSupabaseClient,
-  now: Date,
+  _now: Date,
   limit: number,
 ) {
   const { data, error } = await client
@@ -81,10 +80,6 @@ export async function resumeDeferredInboundRecovery(
     .eq("is_connected", true)
     .not("connection_verified_at", "is", null)
     .not("resend_api_key_encrypted", "is", null)
-    .lte(
-      "updated_at",
-      new Date(now.getTime() - DEFERRED_RECOVERY_GRACE_MS).toISOString(),
-    )
     .eq("tenants.status", "active")
     .order("updated_at", { ascending: true })
     .limit(limit);

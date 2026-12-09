@@ -1040,7 +1040,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(subjects().slice(2)).toEqual([[held, lost.id]]);
     });
 
-    it("a reconnect keeps the recovery pending while the organization is suspended, and the scan recovers the missed reply after reactivation (D-18: AL-2677 WP4b Wave 3 fix W1: a tenant administrator's own session saves the connection and the mail hub records the provider's proof, which a suspended organization's staff cannot do, so the reconnect comes before the suspension)", async () => {
+    it("a reconnect keeps the recovery pending while the organization is suspended, and the scan recovers the missed reply after reactivation (D-18: AL-2677 WP4b Wave 3 fix W1: a tenant administrator's own session saves the connection and the mail hub records the provider's proof, which a suspended organization's staff cannot do, so the reconnect comes before the suspension; since fix W7 the scan takes the row up at once, so the fixture no longer ages it past a grace period)", async () => {
       await status(held, "active");
       const who = await caller(db, held, "admin");
       const saved = await upsertTenantEmailSettings({
@@ -1072,10 +1072,6 @@ describe.skipIf(!ADMIN_URL)(
       expect(wire.list).not.toHaveBeenCalled();
 
       await status(held, "active");
-      await db.query(
-        "UPDATE public.tenant_email_settings SET updated_at = now() - interval '1 hour' WHERE tenant_id = $1",
-        [held],
-      );
       const missed = randomUUID();
       wire.list.mockResolvedValue([
         {
@@ -1103,6 +1099,63 @@ describe.skipIf(!ADMIN_URL)(
       expect(subjects()).toEqual([[held, recovered.rows[0]!.id]]);
       await scan();
       expect(wire.list).toHaveBeenCalledTimes(1);
+    });
+
+    it("W7 (AL-2677 WP4b Wave 3 fix): a connection proven a moment ago is recovered on the very next scan, with no grace period", async () => {
+      await status(active, "active");
+      const who = await caller(db, active, "admin");
+      const saved = await upsertTenantEmailSettings({
+        client: sessionClient(replay.url, await humanContext(db, who)) as never,
+        tenantId: active,
+        defaultFromEmail: "team@" + active + ".example",
+        defaultFromName: "Team",
+        encryptedApiKey: "local-fixture",
+        apiKeyHint: "fixture",
+      });
+      const proved = await recordVerifiedProviderFacts({
+        membershipId: who.assignment,
+        actorUserId: who.user,
+        connectionVerifiedAt: saved.connection_verified_at!,
+        facts: {
+          domainAuthenticated: true,
+          dkimVerified: true,
+          spfVerified: true,
+          deliverabilityScore: 100,
+          validationSnapshot: {} as never,
+          inboundDomainProven: active + ".example",
+        },
+      });
+      expect(proved?.last_error).toBe("inbound_recovery_pending");
+      const missed = randomUUID();
+      wire.list.mockResolvedValue([
+        {
+          id: missed,
+          from: "donor@example.org",
+          subject: "Reply",
+          to: ["reply@" + active + ".example"],
+          cc: [],
+          bcc: [],
+          created_at: new Date().toISOString(),
+        },
+      ]);
+      await scan();
+      expect(wire.list).toHaveBeenCalledTimes(1);
+      expect(
+        (
+          await db.query(
+            "SELECT last_error FROM public.tenant_email_settings WHERE tenant_id = $1",
+            [active],
+          )
+        ).rows,
+      ).toEqual([{ last_error: null }]);
+      expect(
+        (
+          await db.query(
+            "SELECT 1 FROM public.email_inbound_messages WHERE tenant_id = $1 AND resend_email_id = $2",
+            [active, missed],
+          )
+        ).rows,
+      ).toHaveLength(1);
     });
   },
 );
