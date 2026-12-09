@@ -200,16 +200,16 @@ describe.skipIf(!ADMIN_URL)(
           partyName: "Worker Party",
         });
         const before = await identityRows(db, fx.A.tenant);
-        await pay(
-          db,
-          await giftIntake(db, fx.A, {
-            actor: { user: login.user, email: login.email, confirmed: true },
-          }),
-        );
+        const first = await giftIntake(db, fx.A, {
+          actor: { user: login.user, email: login.email, confirmed: true },
+        });
+        await pay(db, first);
         const unlinked = await identityRows(db, fx.A.tenant);
+        const firstDonor = (await intakeRow(db, first.donationId)).donor_id;
         expect(count(unlinked.parties) - count(before.parties)).toBe(1);
-        expect(unlinked.donors.at(-1)).toMatchObject({ email: login.email });
-        expect(unlinked.donors.at(-1)?.party_id).not.toBe(login.party);
+        const unlinkedDonor = unlinked.donors.find((d) => d.id === firstDonor);
+        expect(unlinkedDonor).toMatchObject({ email: login.email });
+        expect(unlinkedDonor!.party_id).not.toBe(login.party);
         expect(unlinked.links).toEqual(before.links);
         expect(unlinked.memberships).toEqual(before.memberships);
 
@@ -217,15 +217,18 @@ describe.skipIf(!ADMIN_URL)(
           "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) VALUES ($1, $2, $3, 'invitation')",
           [fx.A.tenant, login.user, login.party],
         );
-        await pay(
-          db,
-          await giftIntake(db, fx.A, {
-            actor: { user: login.user, email: login.email, confirmed: true },
-          }),
-        );
+        const second = await giftIntake(db, fx.A, {
+          actor: { user: login.user, email: login.email, confirmed: true },
+        });
+        await pay(db, second);
         const linked = await identityRows(db, fx.A.tenant);
+        const secondDonor = (await intakeRow(db, second.donationId)).donor_id;
         expect(linked.parties).toEqual(unlinked.parties);
-        expect(linked.donors.at(-1)).toMatchObject({ party_id: login.party });
+        expect(secondDonor).not.toBe(firstDonor);
+        expect(count(linked.donors) - count(unlinked.donors)).toBe(1);
+        expect(linked.donors.find((d) => d.id === secondDonor)).toMatchObject({
+          party_id: login.party,
+        });
       }));
 
     it("a session whose email Auth has not confirmed is matched as a guest, by the typed email; the session's email matches nothing", () =>
