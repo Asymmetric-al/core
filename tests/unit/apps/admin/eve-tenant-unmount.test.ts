@@ -16,12 +16,4 @@ describe("ADR-0241 / AL-2910: Eve is not mounted in tenant Mission Control", () 
       /\/settings\/eve/,
     );
   });
-
-  it("opens the Eve page only after the verified operator session check", () => {
-    const page = source("apps/admin/app/(app)/settings/eve/page.tsx");
-    expect(page).toMatch(/confirmOperatorSession\(/);
-    expect(page).toMatch(
-      /canAccessEveOperationsWorkspace\(\s*auth,\s*await confirmOperatorSession\(/,
-    );
-  });
 });

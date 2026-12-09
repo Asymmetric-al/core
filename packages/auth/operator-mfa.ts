@@ -169,8 +169,13 @@ async function readSnapshot(client: OperatorMfaClient): Promise<Snapshot> {
   return { verified, level: level.data.currentLevel };
 }
 
+export interface OperatorSessionClient {
+  auth: Pick<OperatorMfaClient["auth"], "getUser">;
+  rpc(fn: "platform_operator_session"): PromiseLike<Answer<unknown>>;
+}
+
 export async function confirmOperatorSession(
-  client: OperatorMfaClient,
+  client: OperatorSessionClient,
 ): Promise<boolean> {
   try {
     const {

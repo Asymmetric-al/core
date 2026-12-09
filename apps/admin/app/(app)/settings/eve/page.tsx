@@ -28,9 +28,7 @@ export default async function Page() {
     !session ||
     !canAccessEveOperationsWorkspace(
       auth,
-      await confirmOperatorSession(
-        session as unknown as Parameters<typeof confirmOperatorSession>[0],
-      ),
+      await confirmOperatorSession(session),
     )
   ) {
     await redirectInTenant("/no-access");

@@ -483,6 +483,16 @@ export function scanSource(file, text) {
     ts.forEachChild(node, collect);
   };
 
+  const withoutParentheses = (expression) =>
+    ts.isParenthesizedExpression(expression)
+      ? withoutParentheses(expression.expression)
+      : expression;
+  const isDefaultExported = (identifier) => {
+    let parent = identifier.parent;
+    while (ts.isParenthesizedExpression(parent)) parent = parent.parent;
+    return ts.isExportAssignment(parent);
+  };
+
   const references = (node) => {
     if (ts.isCallExpression(node)) {
       const fn = node.expression;
@@ -507,10 +517,12 @@ export function scanSource(file, text) {
         reexportTargets.push(importedFrom.get(local));
     } else if (
       ts.isExportAssignment(node) &&
-      ts.isIdentifier(node.expression) &&
-      importedFrom.has(node.expression.text)
+      ts.isIdentifier(withoutParentheses(node.expression)) &&
+      importedFrom.has(withoutParentheses(node.expression).text)
     )
-      reexportTargets.push(importedFrom.get(node.expression.text));
+      reexportTargets.push(
+        importedFrom.get(withoutParentheses(node.expression).text),
+      );
     if (
       ts.isIdentifier(node) &&
       mediaStoreLocalBindings.has(node.text) &&
@@ -525,7 +537,7 @@ export function scanSource(file, text) {
           !p.isTypeOnly
         )
           reexports.push({ kind: "media_store", line: at(node) });
-      } else if (ts.isExportAssignment(p))
+      } else if (isDefaultExported(node))
         reexports.push({ kind: "media_store", line: at(node) });
     }
     if (
@@ -549,7 +561,7 @@ export function scanSource(file, text) {
           !p.isTypeOnly
         )
           reexports.push({ kind: module.kind, line: at(node) });
-      } else if (ts.isExportAssignment(p))
+      } else if (isDefaultExported(node))
         reexports.push({ kind: module.kind, line: at(node) });
       else if (!isName && !inTypePosition(node)) {
         if (!namespace) site(module, node);

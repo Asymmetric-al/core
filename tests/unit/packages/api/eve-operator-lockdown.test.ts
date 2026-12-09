@@ -6,6 +6,7 @@ import type { AuthContext } from "@asym/auth/context";
 const h = vi.hoisted(() => ({
   auth: null as unknown,
   operator: false,
+  operatorCheckFails: false,
   calls: [] as string[],
 }));
 
@@ -30,12 +31,17 @@ function recordingClient() {
     rpc: (name: string) => {
       if (name === "platform_operator_session")
         return Promise.resolve(
-          h.operator
-            ? { data: { operator_id: USER }, error: null }
-            : {
+          h.operatorCheckFails
+            ? {
                 data: null,
-                error: { code: "42501", message: "not an operator" },
-              },
+                error: { code: "08006", message: "connection failure" },
+              }
+            : h.operator
+              ? { data: { operator_id: USER }, error: null }
+              : {
+                  data: null,
+                  error: { code: "42501", message: "not an operator" },
+                },
         );
       h.calls.push(`rpc ${name}`);
       return chain;
@@ -149,9 +155,124 @@ async function errorOf(response: Response): Promise<unknown> {
   }
 }
 
+const ADMITTED: Record<
+  string,
+  { status: number; firstCall: string | null; error: string | null }
+> = {
+  "GET /api/admin/eve/admin-memory": {
+    status: 403,
+    firstCall: "rpc tenant_member_directory",
+    error:
+      "Private memory requires a tenant-bound profile matching the authenticated tenant.",
+  },
+  "POST /api/admin/eve/admin-memory": {
+    status: 403,
+    firstCall: "rpc tenant_member_directory",
+    error:
+      "Private memory requires a tenant-bound profile matching the authenticated tenant.",
+  },
+  "PATCH /api/admin/eve/admin-memory": {
+    status: 403,
+    firstCall: "rpc tenant_member_directory",
+    error:
+      "Private memory requires a tenant-bound profile matching the authenticated tenant.",
+  },
+  "DELETE /api/admin/eve/admin-memory": {
+    status: 403,
+    firstCall: "rpc tenant_member_directory",
+    error:
+      "Private memory requires a tenant-bound profile matching the authenticated tenant.",
+  },
+  "GET /api/admin/eve/approval-budget": {
+    status: 400,
+    firstCall: "from eve_budget_usage_windows",
+    error: "Invalid input: expected object, received array",
+  },
+  "POST /api/admin/eve/approval-budget": {
+    status: 400,
+    firstCall: null,
+    error:
+      "Invalid discriminator value. Expected 'execute' | 'request_approval' | 'decide_approval' | 'override_budget'",
+  },
+  "GET /api/admin/eve/engineering-monitors": {
+    status: 200,
+    firstCall: "from eve_engineering_monitor_configs",
+    error: null,
+  },
+  "GET /api/admin/eve/governance": {
+    status: 200,
+    firstCall: "rpc read_eve_governance_snapshot_for_session",
+    error: null,
+  },
+  "POST /api/admin/eve/governance": {
+    status: 201,
+    firstCall: "rpc read_eve_governance_snapshot_for_session",
+    error: null,
+  },
+  "PATCH /api/admin/eve/governance": {
+    status: 400,
+    firstCall: null,
+    error:
+      'Invalid option: expected one of "all_automation"|"active_runs"|"github_actions"|"production_writes"|"sandbox_networking"|"dynamic_workflows"|"model_policy_changes"|"force_approval"',
+  },
+  "GET /api/admin/eve/launch-readiness/operators": {
+    status: 200,
+    firstCall: "rpc tenant_operators",
+    error: null,
+  },
+  "GET /api/admin/eve/launch-readiness": {
+    status: 200,
+    firstCall: "rpc read_eve_governance_snapshot_for_session",
+    error: null,
+  },
+  "POST /api/admin/eve/launch-readiness": {
+    status: 400,
+    firstCall: null,
+    error: "Invalid Eve launch request.",
+  },
+  "GET /api/admin/eve/model-policy": {
+    status: 400,
+    firstCall: "rpc read_eve_model_policy_catalog",
+    error: "Invalid input: expected object, received array",
+  },
+  "POST /api/admin/eve/model-policy": {
+    status: 400,
+    firstCall: null,
+    error: "Invalid input: expected object, received undefined",
+  },
+  "PATCH /api/admin/eve/model-policy": {
+    status: 400,
+    firstCall: null,
+    error:
+      "Invalid discriminator value. Expected 'evaluate' | 'activate' | 'rollback' | 'override_budget'",
+  },
+  "GET /api/admin/eve/notifications": {
+    status: 500,
+    firstCall: "rpc read_eve_governance_snapshot_for_session",
+    error: "Internal error",
+  },
+  "PATCH /api/admin/eve/notifications": {
+    status: 400,
+    firstCall: null,
+    error: "Invalid Eve notification request.",
+  },
+  "GET /api/admin/eve/retention": {
+    status: 200,
+    firstCall: "rpc read_eve_retention_categories_for_session",
+    error: null,
+  },
+  "POST /api/admin/eve/retention": {
+    status: 400,
+    firstCall: null,
+    error:
+      "Invalid discriminator value. Expected 'store_artifact' | 'download_artifact' | 'set_hold' | 'clear_hold' | 'run_expiry'",
+  },
+};
+
 beforeEach(() => {
   h.calls.length = 0;
   h.operator = false;
+  h.operatorCheckFails = false;
 });
 
 describe("ADR-0241 / AL-2910: every /api/admin/eve route is a verified platform operator's", () => {
@@ -201,16 +322,43 @@ describe("ADR-0241 / AL-2910: every /api/admin/eve route is a verified platform 
     },
   );
 
+  it("names, for every route, an answer only its own handler gives", () => {
+    expect(Object.keys(ADMITTED)).toEqual(CASES.map(([name]) => name));
+    for (const answer of Object.values(ADMITTED)) {
+      expect(
+        answer.firstCall !== null ||
+          (answer.error !== null &&
+            answer.error !== NOT_AN_OPERATOR &&
+            answer.error !== "Internal error"),
+      ).toBe(true);
+    }
+  });
+
   it.each(CASES)(
-    "%s admits a verified AAL2 platform operator past the gate",
+    "%s admits a verified AAL2 platform operator, and the route's own handler answers (AL-2910 fix round H7.5: an answer from the gate no longer passes)",
+    async (name, path, method) => {
+      h.auth = caller(true);
+      h.operator = true;
+      const expected = ADMITTED[name]!;
+      const response = await call(path, method);
+      expect(response.status).toBe(expected.status);
+      expect(h.calls[0] ?? null).toBe(expected.firstCall);
+      if (expected.error !== null) {
+        expect(await errorOf(response)).toBe(expected.error);
+      }
+    },
+  );
+
+  it.each(CASES)(
+    "%s refuses a tenant administrator when the operator check fails, before any data access",
     async (_name, path, method) => {
       h.auth = caller(true);
       h.operator = true;
+      h.operatorCheckFails = true;
       const response = await call(path, method);
-      const error = await errorOf(response);
-      expect(error).not.toBe(NOT_AN_OPERATOR);
-      expect(String(error ?? "")).not.toMatch(/tenant administrator/i);
-      expect(response.status === 403 && h.calls.length === 0).toBe(false);
+      expect(response.status).toBe(500);
+      expect(await errorOf(response)).toBe("Internal error");
+      expect(h.calls).toEqual([]);
     },
   );
 });
