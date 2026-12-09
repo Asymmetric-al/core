@@ -28,6 +28,7 @@ const NOT_A_TENANT_READER = new Set([
   "withdraw_site_releases_for_parties true",
   "set_donor_avatar true",
   "attach_backfilled_donor_avatar true",
+  "support_member_names true",
   "donor_own_donations true",
   "update_donor_portal_profile true",
   "update_own_profile true",
@@ -432,10 +433,23 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
       expect(
         profilesTenantIdReads(String(attachBackfilledDonorAvatarSrc)),
       ).toEqual([]);
+      const supportMemberNamesSrc = await one(
+        "SELECT prosrc FROM pg_proc WHERE oid = 'public.support_member_names(uuid,uuid[])'::regprocedure",
+      );
+      expect(String(supportMemberNamesSrc)).toMatch(/\bm\.tenant_id\b/);
+      expect(profilesTenantIdReads(String(supportMemberNamesSrc))).toEqual([]);
       const mailSource = await one(
         "SELECT prosrc FROM pg_proc WHERE oid='private.require_mail_source(uuid,uuid,jsonb)'::regprocedure",
       );
       expect(profilesTenantIdReads(String(mailSource))).toEqual([]);
+      const adminDirSrc = await one(
+        "SELECT prosrc FROM pg_proc WHERE oid='public.admin_missionary_directory_rows(integer,integer)'::regprocedure",
+      );
+      expect(profilesTenantIdReads(String(adminDirSrc))).toEqual([]);
+      const careDirSrc = await one(
+        "SELECT prosrc FROM pg_proc WHERE oid='public.member_care_directory_rows(uuid,uuid,integer)'::regprocedure",
+      );
+      expect(profilesTenantIdReads(String(careDirSrc))).toEqual([]);
       const donorOwnDonationsSrc = await one(
         "SELECT prosrc FROM pg_proc WHERE oid = 'public.donor_own_donations(integer,integer)'::regprocedure",
       );

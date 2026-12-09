@@ -9,7 +9,7 @@ export const FIXTURE_ID = "round13-loaded-giving-v1";
 const GIFT_SELECT =
   "id,amount,refund_amount,currency,status,gift_date,created_at";
 const ADJUSTMENT_SELECT =
-  "id,donation_id,adjustment_type,status,effective_values,reason,actor_profile_id,source_surface,created_at";
+  "id,donation_id,status,effective_values,created_at";
 const OTHER_TENANT = "00000000-0000-0000-0000-000000000099";
 const MONTH_TOTALS = [
   125000, 142500, 137500, 168000, 155000, 181000, 174000, 192500, 210000,
@@ -242,7 +242,7 @@ function dashboardRows(request, url, tables, asOf) {
 }
 
 const POSTED_LINES_RPC_PATH =
-  "/rest/v1/rpc/posted_gift_effective_lines_for_tenant";
+  "/rest/v1/rpc/posted_gift_effective_lines_for_staff";
 
 async function readJsonBody(request) {
   const chunks = [];
@@ -263,11 +263,8 @@ function postedLinesRpcRows(url, payload, asOf) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload))
     reject(400, "RPC payload must be a JSON object.");
   const keys = Object.keys(payload);
-  if (
-    keys.some((key) => key !== "p_tenant_id" && key !== "p_date_from") ||
-    payload.p_tenant_id !== FIXTURE_TENANT_ID
-  )
-    reject(403, "An exact fixture tenant predicate is required.");
+  if (keys.length !== 1 || keys[0] !== "p_date_from")
+    reject(400, "Only p_date_from is accepted for the staff posted lines RPC.");
   const expectedDateFrom = monthStart(asOf, -12).slice(0, 10);
   if (payload.p_date_from !== expectedDateFrom)
     reject(400, "The fixture requires the declared UTC dashboard window.");
@@ -287,7 +284,7 @@ function postedLinesRpcRows(url, payload, asOf) {
       reject(400, "Unsupported or repeated dashboard query parameter.");
   }
   return {
-    table: "rpc/posted_gift_effective_lines_for_tenant",
+    table: "rpc/posted_gift_effective_lines_for_staff",
     tenantId: FIXTURE_TENANT_ID,
     total: 0,
     offset: Number(offset),

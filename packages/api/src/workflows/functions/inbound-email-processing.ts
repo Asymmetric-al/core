@@ -152,7 +152,13 @@ export const inboundEmailProcessing = inngest.createFunction(
         return { superseded: true as const };
       if (await holdInboundForInactiveTenant(client, target))
         return { held: true as const };
-      const result = await routeReadyInboundEmail(client, target);
+      const result = await routeReadyInboundEmail(
+        client,
+        target,
+        undefined,
+        undefined,
+        getWorkflowAdminClient,
+      );
       return result.status === "held" ? { held: true as const } : result;
     });
     if ("superseded" in routing || "held" in routing) return routing;

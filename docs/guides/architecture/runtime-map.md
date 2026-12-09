@@ -185,7 +185,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/eve/launch-readiness/operators`                    | Node.js (no `runtime` segment export) | Platform operators the launch-permission grant accepts                  |
 | admin      | `/api/admin/eve/model-policy`                                  | Node.js (no `runtime` segment export) | Permissioned Eve model-policy control plane                             |
 | admin      | `/api/admin/eve/notifications`                                 | Node.js (no `runtime` segment export) | Safe operator notification status and control                           |
-| admin      | `/api/admin/funds`                                             | Node.js (no `runtime` segment export) | Admin client                                                            |
+| admin      | `/api/admin/funds`                                             | Node.js (no `runtime` segment export) | Caller-token fund directory (`withOperation`)                           |
 | admin      | `/api/admin/locations`                                         | Node.js (no `runtime` segment export) | Admin client                                                            |
 | admin      | `/api/admin/member-care/activity`                              | Node.js (no `runtime` segment export) | Admin client                                                            |
 | admin      | `/api/admin/member-care/attention`                             | Node.js (no `runtime` segment export) | Admin client                                                            |
@@ -201,8 +201,8 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/members/revoke`                                    | Node.js (no `runtime` segment export) | Request-scoped membership revocation                                    |
 | admin      | `/api/admin/members/role`                                      | Node.js (no `runtime` segment export) | Request-scoped membership role change                                   |
 | admin      | `/api/admin/mission-control/automations`                       | Node.js (no `runtime` segment export) | Mission Control automations, admin client                               |
-| admin      | `/api/admin/mission-control/needs-attention`                   | Node.js (no `runtime` segment export) | Mission Control task attention dashboard                                |
-| admin      | `/api/admin/missionaries`                                      | Node.js (no `runtime` segment export) | Admin client                                                            |
+| admin      | `/api/admin/mission-control/needs-attention`                   | Node.js (no `runtime` segment export) | Caller-token Mission Control task attention dashboard (`withOperation`) |
+| admin      | `/api/admin/missionaries`                                      | Node.js (no `runtime` segment export) | Caller-token non-care missionary directory (`withOperation`)            |
 | admin      | `/api/admin/organization-funds`                                | Node.js (no `runtime` segment export) | Caller-token organization funds list and create (`withOperation`)       |
 | admin      | `/api/admin/organization-funds/[fundId]`                       | Node.js (no `runtime` segment export) | Caller-token organization fund edit (`withOperation`)                   |
 | admin      | `/api/admin/organization-funds/[fundId]/close`                 | Node.js (no `runtime` segment export) | Caller-token organization fund close (`withOperation`)                  |
@@ -212,8 +212,8 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/organization-funds/summary`                        | Node.js (no `runtime` segment export) | Caller-token organization fund figures (`withOperation`)                |
 | admin      | `/api/admin/payment-accounts`                                  | Node.js (no `runtime` segment export) | Caller-token Stripe Connect onboarding (`withOperation`)                |
 | admin      | `/api/admin/payment-accounts/tax-id`                           | Node.js (no `runtime` segment export) | Caller-token legal entity tax ID (`withOperation`)                      |
-| admin      | `/api/admin/posts`                                             | Node.js (no `runtime` segment export) | Request-scoped reads; admin client names authors                        |
-| admin      | `/api/admin/posts/[postId]`                                    | Node.js (no `runtime` segment export) | Request-scoped reads; admin client names authors                        |
+| admin      | `/api/admin/posts`                                             | Node.js (no `runtime` segment export) | Request-scoped reads; `staff_post_authors` RPC names authors            |
+| admin      | `/api/admin/posts/[postId]`                                    | Node.js (no `runtime` segment export) | Request-scoped reads; `staff_post_authors` RPC names authors            |
 | admin      | `/api/admin/posts/[postId]/review`                             | Node.js (no `runtime` segment export) | Request-scoped review command (updates.review)                          |
 | admin      | `/api/admin/profile-revisions`                                 | Node.js (no `runtime` segment export) | Request-scoped profile revision review (`updates.review`)               |
 | admin      | `/api/admin/publication-policies`                              | Node.js (no `runtime` segment export) | Request-scoped publication policy (staff)                               |
@@ -252,6 +252,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/support/macros/[id]`                               | Node.js (no `runtime` segment export) | Support hub adapter                                                     |
 | admin      | `/api/admin/support/notification-preferences`                  | Node.js (no `runtime` segment export) | Support hub adapter                                                     |
 | admin      | `/api/admin/support/reports`                                   | Node.js (no `runtime` segment export) | Support hub adapter                                                     |
+| admin      | `/api/admin/support/reports/export`                            | Node.js (no `runtime` segment export) | Governed Support Hub report export (`withOperation`, audited)           |
 | admin      | `/api/admin/support/saved-views`                               | Node.js (no `runtime` segment export) | Support hub adapter                                                     |
 | admin      | `/api/admin/support/saved-views/[id]`                          | Node.js (no `runtime` segment export) | Support hub adapter                                                     |
 | admin      | `/api/admin/support/signatures`                                | Node.js (no `runtime` segment export) | Support hub adapter                                                     |

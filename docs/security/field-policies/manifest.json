@@ -189,6 +189,68 @@
         "public": "---",
         "export": "---"
       }
+    },
+    "support_hub_report_buckets": {
+      "id": {
+        "type": "text",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "tenant_id": {
+        "type": "uuid",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "key": {
+        "type": "text",
+        "nullable": false,
+        "category": "public",
+        "mission_control": "v-x",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "label": {
+        "type": "text",
+        "nullable": false,
+        "category": "contact",
+        "mission_control": "v-x",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "value": {
+        "type": "double precision",
+        "nullable": false,
+        "category": "public",
+        "mission_control": "v-x",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "secondary": {
+        "type": "double precision",
+        "nullable": true,
+        "category": "public",
+        "mission_control": "v-x",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      }
     }
   },
   "record_types": {

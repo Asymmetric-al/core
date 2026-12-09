@@ -114,4 +114,44 @@ describe("one submission key for each CRM note the screen submits", () => {
         expect(post.body).not.toHaveProperty("idempotencyKey");
     },
   );
+
+  it("produces the same idempotency key when retrying a payload with reordered properties or undefined keys", async () => {
+    const { result } = renderHook(() => useAdminCrmNotesGrid(), {
+      wrapper: Wrapper,
+    });
+    replies.push(lost, lost, saved, saved);
+
+    await attempt(() =>
+      result.current.createNote({
+        title: "Visit",
+        body: "Family is well.",
+        visibility: undefined,
+      }),
+    );
+    await attempt(() =>
+      result.current.createNote({
+        body: "Family is well.",
+        title: "Visit",
+      }),
+    );
+    await attempt(() =>
+      result.current.createNote({
+        body: "Family is well.",
+        title: "Visit",
+      }),
+    );
+    await attempt(() =>
+      result.current.createNote({
+        title: "Visit",
+        body: "Family is well.",
+      }),
+    );
+
+    const keys = posted.map((post) => post.key);
+    expect(keys).toHaveLength(4);
+    for (const key of keys) expect(key).toMatch(UUID);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).toBe(keys[0]);
+    expect(keys[3]).not.toBe(keys[2]);
+  });
 });

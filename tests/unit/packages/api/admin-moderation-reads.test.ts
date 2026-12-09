@@ -26,6 +26,7 @@ vi.mock("@asym/auth/context", () => ({
 }));
 vi.mock("../../../../packages/api/src/shared/request-session-client", () => ({
   createRequestSessionClient: mocks.session,
+  requestCarriesSupabaseSession: () => true,
 }));
 import {
   GET as posts,
@@ -159,9 +160,10 @@ it("supports a multi-status review queue and returns its exact filtered count, r
     error: null,
     count: 7,
   });
-  mocks.session.mockResolvedValue({ from: () => q });
-  mocks.admin.mockReturnValue({
-    client: { from: () => query({ data: [], error: null }) },
+  const rpc = vi.fn().mockResolvedValue({ data: [], error: null });
+  mocks.session.mockResolvedValue({ from: () => q, rpc });
+  mocks.admin.mockImplementation(() => {
+    throw new Error("getAdminClient must not be called by admin posts");
   });
   const response = await posts(
     new Request(
@@ -185,8 +187,11 @@ it("supports a multi-status review queue and returns its exact filtered count, r
 });
 it("filters by review state and counts the updates waiting for review (AL-2680, WP7 pull request 1)", async () => {
   const q = query({ data: [], error: null, count: 3 });
-  mocks.session.mockResolvedValue({ from: () => q });
-  mocks.admin.mockReturnValue({ client: { from: () => q } });
+  const rpc = vi.fn().mockResolvedValue({ data: [], error: null });
+  mocks.session.mockResolvedValue({ from: () => q, rpc });
+  mocks.admin.mockImplementation(() => {
+    throw new Error("getAdminClient must not be called by admin posts");
+  });
   const response = await posts(
     new Request(
       "https://core.test/api/admin/posts?reviewState=submitted&status=published",
@@ -197,34 +202,53 @@ it("filters by review state and counts the updates waiting for review (AL-2680, 
   expect(q.eq).toHaveBeenCalledWith("status", "published");
   expect((await response.json()).stats.waiting).toBe(3);
 });
-it("reads updates on the reviewer's own token and names their authors through the service key by the ids it read, and only those", async () => {
+it("reads updates and author public names/photos on the reviewer's own token via staff_post_authors without calling getAdminClient, showing restricted aliases", async () => {
   const rows = query({
-    data: [{ id: "post-1", missionary_id: "profile-1" }],
+    data: [
+      { id: "post-1", missionary_id: "profile-1" },
+      { id: "post-2", missionary_id: "profile-2" },
+    ],
     error: null,
-    count: 1,
+    count: 2,
   });
-  mocks.session.mockResolvedValue({ from: () => rows });
-  const authors = query({
+  const rpc = vi.fn().mockResolvedValue({
     data: [
       {
-        id: "post-1",
-        author: { id: "profile-1", first_name: "Lee", last_name: "Park" },
+        post_id: "post-1",
+        author_public_name: "Grace Approved",
+        author_photo: "/api/media/00000000-0000-4000-8000-000000000010",
+      },
+      {
+        post_id: "post-2",
+        author_public_name: "Alias Cedar",
+        author_photo: null,
       },
     ],
     error: null,
   });
-  const adminFrom = vi.fn(() => authors);
-  mocks.admin.mockReturnValue({ client: { from: adminFrom } });
+  mocks.session.mockResolvedValue({ from: () => rows, rpc });
+  mocks.admin.mockImplementation(() => {
+    throw new Error("getAdminClient must not be called by admin posts");
+  });
   const response = await posts(
     new Request("https://core.test/api/admin/posts") as NextRequest,
   );
   expect(response.status).toBe(200);
-  expect(adminFrom).toHaveBeenCalledTimes(1);
-  expect(adminFrom).toHaveBeenCalledWith("posts");
-  expect(authors.in).toHaveBeenCalledWith("id", ["post-1"]);
-  expect((await response.json()).posts[0].author).toMatchObject({
-    first_name: "Lee",
-    last_name: "Park",
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("staff_post_authors", {
+    p_post_ids: ["post-1", "post-2"],
+  });
+  const json = await response.json();
+  expect(json.posts[0].author).toEqual({
+    full_name: "Grace Approved",
+    first_name: null,
+    last_name: null,
+    avatar_url: "/api/media/00000000-0000-4000-8000-000000000010",
+  });
+  expect(json.posts[1].author).toEqual({
+    full_name: "Alias Cedar",
+    first_name: null,
+    last_name: null,
+    avatar_url: null,
   });
 });
 it("fails the read when a count fails rather than claiming zero", async () => {
@@ -234,8 +258,11 @@ it("fails the read when a count fails rather than claiming zero", async () => {
     error: { message: "Count unavailable" },
   });
   const from = vi.fn().mockReturnValueOnce(rows).mockReturnValue(failed);
-  mocks.session.mockResolvedValue({ from });
-  mocks.admin.mockReturnValue({ client: { from: () => rows } });
+  const rpc = vi.fn().mockResolvedValue({ data: [], error: null });
+  mocks.session.mockResolvedValue({ from, rpc });
+  mocks.admin.mockImplementation(() => {
+    throw new Error("getAdminClient must not be called by admin posts");
+  });
   const response = await posts(
     new Request("https://core.test/api/admin/posts") as NextRequest,
   );
@@ -256,7 +283,7 @@ it("T5 partners.24 (AL-2680): Mission Control writes no update of its own: its P
   expect(mocks.admin).not.toHaveBeenCalled();
   expect(mocks.session).not.toHaveBeenCalled();
 });
-it("T5 races.11 (AL-2680): the single-update read takes the row on the reviewer's own token, then names its author through the service key by that one id", async () => {
+it("T5 races.11 (AL-2680): the single-update read takes the row on the reviewer's own token and names its author via staff_post_authors with zero getAdminClient calls", async () => {
   const order: string[] = [];
   const row = query({ data: null, error: null });
   Object.assign(row, {
@@ -274,16 +301,23 @@ it("T5 races.11 (AL-2680): the single-update read takes the row on the reviewer'
       };
     }),
   });
-  mocks.session.mockResolvedValue({ from: () => row });
-  const authors = query({
-    data: [{ id: "post-1", author: { id: "profile-1", first_name: "Lee" } }],
-    error: null,
+  const rpc = vi.fn(async (fn: string, args: unknown) => {
+    order.push(`session rpc ${fn} ${JSON.stringify(args)}`);
+    return {
+      data: [
+        {
+          post_id: "post-1",
+          author_public_name: "Alias Cedar",
+          author_photo: null,
+        },
+      ],
+      error: null,
+    };
   });
-  authors.in.mockImplementation((...args: unknown[]) => {
-    order.push(`service key ${JSON.stringify(args)}`);
-    return authors;
+  mocks.session.mockResolvedValue({ from: () => row, rpc });
+  mocks.admin.mockImplementation(() => {
+    throw new Error("getAdminClient must not be called by admin posts");
   });
-  mocks.admin.mockReturnValue({ client: { from: vi.fn(() => authors) } });
   const response = await onePost(
     new Request("https://core.test/api/admin/posts/post-1") as NextRequest,
     { params: Promise.resolve({ postId: "post-1" }) },
@@ -293,8 +327,17 @@ it("T5 races.11 (AL-2680): the single-update read takes the row on the reviewer'
     media: [],
     image_url: null,
     content: "News",
+    author: {
+      full_name: "Alias Cedar",
+      first_name: null,
+      last_name: null,
+      avatar_url: null,
+    },
   });
-  expect(order).toEqual(["token read", 'service key ["id",["post-1"]]']);
+  expect(order).toEqual([
+    "token read",
+    'session rpc staff_post_authors {"p_post_ids":["post-1"]}',
+  ]);
   expect(row.eq).toHaveBeenCalledWith("id", "post-1");
   expect(row.eq).toHaveBeenCalledWith("tenant_id", "tenant-a");
 });

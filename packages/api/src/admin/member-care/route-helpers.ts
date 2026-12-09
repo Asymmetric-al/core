@@ -89,6 +89,10 @@ export function toApiErrorResponse(
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
+  if (getPgErrorCode(error) === "P0002") {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+
   return NextResponse.json({ error: fallbackMessage }, { status });
 }
 

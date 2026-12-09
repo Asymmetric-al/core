@@ -357,10 +357,12 @@ describe("#2407a criterion 12 [A] admin mount, care purposes (interim r1.1)", ()
     },
   );
   it.each(STAFFISH.filter((actor) => actor !== "staff"))(
-    "rejects %s when the database refuses the selected assignment",
+    "rejects %s before calling start_care_media_upload or storage when the selected assignment lacks care.access (D-18, W4b-R16)",
     async (actor) => {
       h.auth.mockImplementation(async () => ctxFor(actor));
       await rejected("admin", request(), 403);
+      expect(h.rpc).not.toHaveBeenCalled();
+      expect(h.from).not.toHaveBeenCalled();
     },
   );
   it.each([

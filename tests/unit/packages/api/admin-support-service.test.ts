@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { memberPages, memberRow } from "../../../fixtures/fake-service-client";
-
 const { randomUUIDMock } = vi.hoisted(() => ({
   randomUUIDMock: vi.fn(),
 }));
@@ -16,7 +14,6 @@ import {
   getSupportTicket,
   listSupportTickets,
 } from "../../../../packages/api/src/admin/support/service";
-import { TENANT_MEMBER_PAGE_SIZE } from "../../../../packages/api/src/shared/tenant-members";
 
 const TENANT_A = "00000000-0000-0000-0000-0000000000aa";
 
@@ -51,8 +48,10 @@ function createQuery(result: unknown) {
 
 describe("admin support service tenant isolation", () => {
   it("rejects malformed and foreign saved contacts without inserting a ticket", async () => {
-    const query = createQuery({ data: null, error: null });
-    const from = vi.fn(() => query);
+    const rpc = vi.fn().mockResolvedValue({
+      data: null,
+      error: { code: "22023", message: "invalid_contact" },
+    });
     const input = {
       contactName: "Spoofed",
       contactEmail: "spoof@example.test",
@@ -62,22 +61,28 @@ describe("admin support service tenant isolation", () => {
       summary: "Help",
     } as const;
     await expect(
-      createSupportTicket({ from } as never, TENANT_A, "user-1", {
+      createSupportTicket({ rpc } as never, TENANT_A, "user-1", {
         ...input,
         contactId: "demo-contact",
       }),
     ).rejects.toMatchObject({ status: 422 });
+    expect(rpc).not.toHaveBeenCalled();
     await expect(
-      createSupportTicket({ from } as never, TENANT_A, "user-1", {
+      createSupportTicket({ rpc } as never, TENANT_A, "user-1", {
         ...input,
         contactId: "11111111-1111-4111-8111-111111111111",
       }),
     ).rejects.toMatchObject({ status: 422 });
-    expect(query.eq).toHaveBeenCalledWith("tenant_id", TENANT_A);
-    expect(query.insert).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledWith(
+      "support_create_ticket",
+      expect.objectContaining({
+        p_tenant_id: TENANT_A,
+        p_contact_id: "11111111-1111-4111-8111-111111111111",
+      }),
+    );
   });
   it("keeps database wording out of ticket creation errors and logs safe context only", async () => {
-    const query = createQuery({
+    const rpc = vi.fn().mockResolvedValue({
       data: null,
       error: {
         code: "23503",
@@ -87,7 +92,7 @@ describe("admin support service tenant isolation", () => {
     });
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     await expect(
-      createSupportTicket({ from: () => query } as never, TENANT_A, "user-1", {
+      createSupportTicket({ rpc } as never, TENANT_A, "user-1", {
         contactName: "Name",
         priority: "normal",
         queueId: "donor_care",
@@ -177,35 +182,24 @@ describe("admin support service tenant isolation", () => {
       },
       error: null,
     });
-    const profileQuery = createQuery({
-      data: { first_name: "Mina", last_name: "Chen" },
+    const from = vi.fn(() => ticketQuery);
+    const rpc = vi.fn().mockResolvedValue({
+      data: [
+        { profile_id: "profile-1", first_name: "Mina", last_name: "Chen" },
+      ],
       error: null,
     });
-    const from = vi.fn((table: string) =>
-      table === "profiles" ? profileQuery : ticketQuery,
-    );
-    const rpc = vi.fn(memberPages([memberRow({ profileId: "profile-1" })]));
     const ticket = await getSupportTicket(
       { from, rpc } as never,
       TENANT_A,
       "SUP-1",
     );
     expect(ticket?.assignedToName).toBe("Mina Chen");
-    expect(rpc).toHaveBeenCalledWith("tenant_member_profiles", {
+    expect(rpc).toHaveBeenCalledWith("support_member_names", {
       p_tenant_id: TENANT_A,
       p_profile_ids: ["profile-1"],
-      p_user_ids: null,
-      p_include_revoked: true,
-      p_role: null,
-      p_tenant_admin: null,
-      p_after_membership_id: null,
-      p_limit: TENANT_MEMBER_PAGE_SIZE,
     });
-    expect(profileQuery.eq).not.toHaveBeenCalledWith(
-      "tenant_id",
-      expect.anything(),
-    );
-    expect(profileQuery.eq).toHaveBeenCalledWith("id", "profile-1");
+    expect(from).not.toHaveBeenCalledWith("profiles");
 
     rpc.mockResolvedValue({ data: [], error: null });
     const outsider = await getSupportTicket(
@@ -231,7 +225,7 @@ describe("admin support service tenant isolation", () => {
   });
 
   it("creates tickets with tenant and creator fields", async () => {
-    const query = createQuery({
+    const rpc = vi.fn().mockResolvedValue({
       data: {
         id: "ticket-db-id",
         public_id: "SUP-2000",
@@ -254,20 +248,9 @@ describe("admin support service tenant isolation", () => {
       },
       error: null,
     });
-    const contactQuery = createQuery({
-      data: {
-        id: "11111111-1111-4111-8111-111111111111",
-        name: "Maria Chen",
-        email: "maria@example.org",
-      },
-      error: null,
-    });
-    const from = vi.fn((table: string) =>
-      table === "support_contacts" ? contactQuery : query,
-    );
 
     const ticket = await createSupportTicket(
-      { from } as never,
+      { rpc } as never,
       TENANT_A,
       "user-1",
       {
@@ -281,15 +264,12 @@ describe("admin support service tenant isolation", () => {
       },
     );
 
-    expect(from).toHaveBeenCalledWith("support_tickets");
-    expect(query.insert).toHaveBeenCalledWith(
+    expect(rpc).toHaveBeenCalledWith(
+      "support_create_ticket",
       expect.objectContaining({
-        contact_id: "11111111-1111-4111-8111-111111111111",
-        contact_name_snapshot: "Maria Chen",
-        contact_email_snapshot: "maria@example.org",
-        created_by: "user-1",
-        tenant_id: TENANT_A,
-        public_id: expect.stringMatching(/^SUP-/),
+        p_contact_id: "11111111-1111-4111-8111-111111111111",
+        p_tenant_id: TENANT_A,
+        p_public_id: expect.stringMatching(/^SUP-/),
       }),
     );
     expect(ticket.id).toBe("SUP-2000");
@@ -303,7 +283,7 @@ describe("admin support service tenant isolation", () => {
     randomUUIDMock
       .mockReturnValueOnce("11111111-aaaa-4aaa-8aaa-111111111111")
       .mockReturnValueOnce("22222222-bbbb-4bbb-8bbb-222222222222");
-    const query = createQuery({
+    const rpc = vi.fn().mockResolvedValue({
       data: {
         id: "ticket-db-id",
         public_id: "SUP-2000",
@@ -326,7 +306,6 @@ describe("admin support service tenant isolation", () => {
       },
       error: null,
     });
-    const from = vi.fn(() => query);
     const input = {
       contactEmail: "maria@example.org",
       contactName: "Maria Chen",
@@ -336,11 +315,11 @@ describe("admin support service tenant isolation", () => {
       summary: "Please resend the receipt.",
     };
 
-    await createSupportTicket({ from } as never, TENANT_A, "user-1", input);
-    await createSupportTicket({ from } as never, TENANT_A, "user-1", input);
+    await createSupportTicket({ rpc } as never, TENANT_A, "user-1", input);
+    await createSupportTicket({ rpc } as never, TENANT_A, "user-1", input);
 
-    const publicIds = query.insert.mock.calls.map(
-      ([row]) => (row as { public_id: string }).public_id,
+    const publicIds = rpc.mock.calls.map(
+      ([, args]) => (args as { p_public_id: string }).p_public_id,
     );
 
     expect(publicIds).toEqual([

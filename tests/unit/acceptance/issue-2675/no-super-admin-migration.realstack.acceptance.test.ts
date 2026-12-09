@@ -149,7 +149,7 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("the function is gone, no policy of any schema names the role, 73 reads stand on the helper and no write calls it (AL-2680: WP7 pull request 1 adds two, posts tenant read's staff branch and publication_policies_staff_read; pull request 2a two more, media_uses_staff_read and ministry_media_uploads_staff_read; AL-2681 WP8b PR 2a adds four more: posted gifts staff tenant select, posted gift lines staff tenant select, posted gift entries staff tenant select and gift receipt facts staff tenant select; AL-2680 WP7 pull request 3 adds three more: publication_reach_defaults_staff_read, site_releases_staff_read and site_release_heads_staff_read; AL-2678 Media Purge PR 2a adds one more: donor_avatar_uploads_staff_read)", async () => {
+    it("the function is gone, no policy of any schema names the role, 77 reads stand on the helper and no write calls it (AL-2680: WP7 pull request 1 adds two, posts tenant read's staff branch and publication_policies_staff_read; pull request 2a two more, media_uses_staff_read and ministry_media_uploads_staff_read; AL-2681 WP8b PR 2a adds four more: posted gifts staff tenant select, posted gift lines staff tenant select, posted gift entries staff tenant select and gift receipt facts staff tenant select; AL-2680 WP7 pull request 3 adds three more: publication_reach_defaults_staff_read, site_releases_staff_read and site_release_heads_staff_read; AL-2678 Media Purge PR 2a adds one more: donor_avatar_uploads_staff_read; AL-2677 WP4b PR 1 adds one more: mission control attention items staff select; AL-2677 WP4b PR 2 adds three more: email inbound messages staff select, support inbound routing reviews staff select and support bulk move operations staff select)", async () => {
       expect(
         (await rows("select to_regprocedure('authz.is_super_admin()') r"))[0]!
           .r,
@@ -164,12 +164,16 @@ describe.skipIf(!ADMIN_URL)(
         `${p.using_text} ${p.check_text}`.includes("authz.staff_read()"),
       );
       expect(onHelper.filter((p) => p.cmd !== "r")).toEqual([]);
-      expect(onHelper).toHaveLength(73);
+      expect(onHelper).toHaveLength(77);
       expect(onHelper.map((policy) => policy.key)).toEqual(
         expect.arrayContaining([
           "public.posted_gift_successors finance reads posted successors",
           "public.gift_disputes finance_reads_disputes",
           "public.donor_avatar_uploads donor_avatar_uploads_staff_read",
+          "public.mission_control_attention_items mission control attention items staff select",
+          "public.email_inbound_messages email inbound messages staff select",
+          "public.support_inbound_routing_reviews support inbound routing reviews staff select",
+          "public.support_bulk_move_operations support bulk move operations staff select",
         ]),
       );
     });

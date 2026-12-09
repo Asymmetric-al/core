@@ -441,4 +441,49 @@ describe("CRM records list owner (AL-2678 r3, plan line 997)", () => {
       args: ["last_gift_date", { ascending: false, nullsFirst: false }],
     });
   });
+
+  it("throws 500 when fetchFilteredDonorRows receives a malformed donor row (#2763)", async () => {
+    const { client } = listClient([{ id: 123, name: "Bad", created_at: null }]);
+
+    await expect(
+      listAdminCrmRecords(
+        client as never,
+        "tenant-1",
+        parseAdminCrmParams(new URLSearchParams("")),
+      ),
+    ).rejects.toMatchObject({ status: 500 });
+  });
+
+  it("throws 500 when crm_donor_posted_summaries returns a malformed summary row (#2763)", async () => {
+    const builder: Record<string, unknown> = {};
+    for (const method of ["select", "eq", "order", "in", "not", "is", "or"]) {
+      builder[method] = () => builder;
+    }
+    builder.limit = async () => ({
+      data: [{ ...donor, id: "donor-a" }],
+      error: null,
+    });
+    const client = {
+      from: () => builder,
+      rpc(method: string) {
+        if (method === "crm_donor_posted_summaries") {
+          return Promise.resolve({
+            data: [{ donor_id: null, posted_cents: 100, last_posted_at: null }],
+            error: null,
+          });
+        }
+        return builder;
+      },
+    };
+
+    await expect(
+      listAdminCrmRecords(
+        client as never,
+        "tenant-1",
+        parseAdminCrmParams(
+          new URLSearchParams({ sort: "updatedAt", dir: "desc" }),
+        ),
+      ),
+    ).rejects.toMatchObject({ status: 500 });
+  });
 });

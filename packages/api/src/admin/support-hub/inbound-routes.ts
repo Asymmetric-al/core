@@ -2,12 +2,13 @@ import { type AuthenticatedContext } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { ensureJsonBody } from "../../shared/http-errors";
-import { withPlatformOperation } from "../../shared/with-operation";
-import {
-  listInboundRoutes,
-  saveInboundRouteAndResume,
-} from "../../workflows/adapters/inbound-routing";
+import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
+import { withOperation } from "../../shared/with-operation";
+import { listInboundRoutes } from "../../workflows/adapters/inbound-routing";
+import { dispatchWorkflowEvent } from "../../workflows/dispatch";
+import { workflowDispatchEventId } from "../../workflows/ledger";
+
+import type { RequestSessionClient } from "../../shared/request-session-client";
 
 const saveRouteSchema = z
   .object({
@@ -19,15 +20,106 @@ const saveRouteSchema = z
   })
   .strict();
 
+interface DispatchRow {
+  id: string;
+  tenant_id: string;
+  workflow_name: string;
+  subject_type: string;
+  subject_id: string;
+  idempotency_key: string;
+  status: string;
+  context: Record<string, string | number | boolean | null> | null;
+}
+
+interface SaveRouteCommandPayload {
+  status: "saved" | "confirmation_required";
+  route_id: string | null;
+  primary_request: DispatchRow | null;
+  resumed_requests: DispatchRow[];
+  resumed_pending_reviews: number;
+}
+
+interface FinishDispatchPayload {
+  outcome?: string;
+  status?: string;
+  request?: { status?: string } | null;
+}
+
+type RouteDispatchOutcome =
+  "dispatched" | "already_dispatched" | "queued_for_recovery" | "dead_letter";
+
+async function sendAndFinish(
+  sessionClient: RequestSessionClient,
+  tenantId: string,
+  row: DispatchRow,
+): Promise<RouteDispatchOutcome> {
+  if (row.status === "dead_letter") return "dead_letter";
+  if (row.status === "dispatched") return "already_dispatched";
+  let dispatched = false;
+  let errorCode: string | null = null;
+  let errorMessage: string | null = null;
+  try {
+    const result = await dispatchWorkflowEvent({
+      name: row.workflow_name,
+      dedupeId: workflowDispatchEventId(row.workflow_name, row.id),
+      envelope: {
+        tenantId: row.tenant_id,
+        workflowName: row.workflow_name,
+        schemaVersion: 1,
+        subject: { type: row.subject_type, id: row.subject_id },
+        dispatchRequestId: row.id,
+        context: row.context ?? {},
+      },
+    });
+    dispatched = result.dispatched;
+    if (!dispatched) {
+      errorCode = "workflow_dispatch_failed";
+      errorMessage = "workflow dispatch failed";
+    }
+  } catch {
+    dispatched = false;
+    errorCode = "workflow_dispatch_failed";
+    errorMessage = "workflow dispatch failed";
+  }
+
+  if (dispatched) {
+    return "dispatched";
+  }
+
+  const { data, error } = await sessionClient.rpc(
+    "support_finish_inbound_dispatch",
+    {
+      p_tenant_id: tenantId,
+      p_request_id: row.id,
+      p_claim_id: null,
+      p_inbound_email_id: row.subject_id,
+      p_kind: null,
+      p_error_code: errorCode,
+      p_error_message: errorMessage,
+    },
+  );
+  if (error) {
+    console.warn("[support-hub] inbound_route_dispatch_finish_failed", {
+      code: error.code ?? "unknown",
+    });
+    return "queued_for_recovery";
+  }
+  const finished = (data ?? null) as FinishDispatchPayload | null;
+  const resultingStatus = finished?.status ?? finished?.request?.status;
+  if (resultingStatus === "dead_letter") return "dead_letter";
+  if (resultingStatus === "dispatched") return "already_dispatched";
+  return "queued_for_recovery";
+}
+
 /**
  * Tenant admins view saved inbound routes. Route data is tenant-scoped and
  * carries no provider internals.
  */
-export const GET = withPlatformOperation(
-  async ({ supabaseAdmin, auth }) => {
+export const GET = withOperation(
+  async ({ sessionClient, auth }) => {
     const ctx = auth as AuthenticatedContext;
 
-    const routes = await listInboundRoutes(supabaseAdmin, ctx.tenantId);
+    const routes = await listInboundRoutes(sessionClient, ctx.tenantId);
 
     return NextResponse.json({
       routes: routes.map((route) => ({
@@ -48,8 +140,8 @@ export const GET = withPlatformOperation(
  * toward Support Hub routing. Tenant-domain defaults require explicit
  * confirmation and the confirmation result is audit logged.
  */
-export const POST = withPlatformOperation(
-  async ({ supabaseAdmin, auth, request }) => {
+export const POST = withOperation(
+  async ({ sessionClient, auth, request }) => {
     const ctx = auth as AuthenticatedContext;
 
     const parsed = saveRouteSchema.safeParse(await ensureJsonBody(request));
@@ -60,19 +152,37 @@ export const POST = withPlatformOperation(
       );
     }
 
-    const result = await saveInboundRouteAndResume(
-      { client: supabaseAdmin },
+    const { data, error } = await sessionClient.rpc(
+      "support_save_inbound_route_and_resume",
       {
-        tenantId: ctx.tenantId,
-        inboundEmailRowId: parsed.data.inboundEmailRowId,
-        inboxId: parsed.data.inboxId,
-        scope: parsed.data.scope,
-        matchValue: parsed.data.matchValue,
-        domainDefaultConfirmed: parsed.data.domainDefaultConfirmed,
-        actorProfileId: ctx.userId,
+        p_tenant_id: ctx.tenantId,
+        p_inbound_email_id: parsed.data.inboundEmailRowId,
+        p_inbox_id: parsed.data.inboxId,
+        p_scope: parsed.data.scope,
+        p_match_value: parsed.data.matchValue,
+        p_domain_default_confirmed: parsed.data.domainDefaultConfirmed ?? false,
       },
     );
+    if (error) {
+      if (error.code === "P0002") {
+        return NextResponse.json(
+          { error: "Inbound email not found." },
+          { status: 404 },
+        );
+      }
+      if (error.code === "42501") {
+        throw new ApiHttpError(403, "Forbidden");
+      }
+      if (error.code === "22023") {
+        return NextResponse.json(
+          { error: "Invalid route request." },
+          { status: 400 },
+        );
+      }
+      throw new ApiHttpError(500, "Failed to save inbound route.");
+    }
 
+    const result = data as SaveRouteCommandPayload;
     if (result.status === "confirmation_required") {
       return NextResponse.json(
         {
@@ -84,7 +194,34 @@ export const POST = withPlatformOperation(
       );
     }
 
-    return NextResponse.json(result);
+    const dispatch = result.primary_request
+      ? await sendAndFinish(sessionClient, ctx.tenantId, result.primary_request)
+      : null;
+
+    for (const resumedRow of result.resumed_requests ?? []) {
+      await sendAndFinish(sessionClient, ctx.tenantId, resumedRow);
+    }
+
+    if (dispatch === "dead_letter") {
+      return NextResponse.json(
+        {
+          status: "saved",
+          routeId: result.route_id,
+          dispatch,
+          resumedPendingReviews: result.resumed_pending_reviews ?? 0,
+          error:
+            "Inbound route saved, but the resume dispatch reached dead-letter status and requires operator intervention.",
+        },
+        { status: 409 },
+      );
+    }
+
+    return NextResponse.json({
+      status: "saved",
+      routeId: result.route_id,
+      dispatch,
+      resumedPendingReviews: result.resumed_pending_reviews ?? 0,
+    });
   },
   { capability: "admin.dashboard.access" },
 );

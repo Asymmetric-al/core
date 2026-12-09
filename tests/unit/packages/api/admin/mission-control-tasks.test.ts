@@ -402,7 +402,7 @@ describe("mission control needs attention", () => {
     ];
 
     const result = await listContributionNeedsAttention({
-      supabaseAdmin: createStub(state),
+      sessionClient: createStub(state) as never,
       tenantId: "tenant_1",
     });
 
@@ -447,7 +447,7 @@ describe("mission control needs attention", () => {
     ];
 
     const result = await listContributionNeedsAttention({
-      supabaseAdmin: createStub(state),
+      sessionClient: createStub(state) as never,
       tenantId: "tenant_1",
     });
 
@@ -464,5 +464,19 @@ describe("mission control needs attention", () => {
         count: 1,
       }),
     ]);
+  });
+
+  it("route GET_NEEDS_ATTENTION uses withOperation without calling getAdminClient", async () => {
+    const { readFileSync } = await import("node:fs");
+    const routeSrc = readFileSync(
+      new URL(
+        "../../../../../packages/api/src/admin/mission-control-tasks/route.ts",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    expect(routeSrc).toContain("withOperation");
+    expect(routeSrc).not.toContain("withPlatformOperation");
+    expect(routeSrc).not.toContain("supabaseAdmin");
   });
 });

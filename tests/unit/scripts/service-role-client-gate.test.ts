@@ -28,7 +28,7 @@ const FACTORY = "@asym/database/supabase/admin";
 const OP = 'import { withOperation } from "../shared/with-operation";\n';
 const PLATFORM =
   'import { withPlatformOperation } from "../shared/with-operation";\n';
-const FILE = "packages/lib/monitoring/audit-scanner.ts";
+const FILE = "packages/api/src/admin/comments/comment.ts";
 const lines = (text: string, file = "packages/api/src/admin/x.ts") =>
   scanSource(file, text).sites.map((s: { kind: string; line: number }) =>
     [s.kind, s.line].join(":"),
@@ -444,6 +444,25 @@ describe("frozen ceiling", () => {
       [...CEILING.keys()].filter((key) => key.split(" ")[0] === legacy),
     ).toEqual([]);
   });
+
+  it("holds no WP4b PR 1 Mission Control read module or deleted audit-scanner in the allowlist or the ceiling", () => {
+    const retired = new Set([
+      "apps/admin/lib/admin-access.ts",
+      "packages/api/src/reads/dashboard-stats.ts",
+      "packages/api/src/admin/fund-directory.ts",
+      "packages/api/src/admin/missionary-directory.ts",
+      "packages/api/src/admin/mission-control-tasks/route.ts",
+      "packages/api/src/admin/posts/index.ts",
+      "packages/lib/monitoring/audit-scanner.ts",
+    ]);
+    const { entries } = JSON.parse(
+      readFileSync("docs/security/service-role-client-allowlist.json", "utf8"),
+    ) as { entries: { file: string }[] };
+    expect(entries.filter((entry) => retired.has(entry.file))).toEqual([]);
+    expect(
+      [...CEILING.keys()].filter((key) => retired.has(key.split(" ")[0]!)),
+    ).toEqual([]);
+  });
 });
 
 describe("scanSource binding forms beyond the acceptance fixtures", () => {
@@ -599,7 +618,7 @@ describe("evaluateServiceRoleClientGate", () => {
     );
     expect(result.failures).toEqual([
       expect.stringMatching(
-        /^REEXPORT admin_client .*audit-scanner\.ts:1: .*never allowlisted/,
+        /^REEXPORT admin_client .*comments\/comment\.ts:1: .*never allowlisted/,
       ),
     ]);
   });

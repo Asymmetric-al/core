@@ -178,6 +178,19 @@ const OVERRIDES: Record<string, Record<string, string>> = {
     status: "'open'",
   },
   support_agents: { email: "'agent@example.org'" },
+  email_inbound_messages: {
+    body_retrieval_status: "'pending'",
+    attachment_retrieval_status: "'none'",
+  },
+  support_bulk_move_operations: {
+    reason: "'Move reason'",
+    status: "'completed'",
+  },
+  support_inbound_routes: { scope: "'recipient'" },
+  support_inbound_routing_reviews: {
+    status: "'pending'",
+    reason: "'no_route'",
+  },
   support_automation_rules: {
     actions: "'[{}]'::jsonb",
     conditions: "'[]'::jsonb",
@@ -1281,11 +1294,24 @@ describe.skipIf(!ADMIN_URL)(
                 ...STAFF_ONLY.filter(
                   (t) =>
                     ![
-                      "crm_notes",
                       "account_claim_requests",
                       "crm_record_links",
                       "legacy_account_invitations",
                       "external_identifiers",
+                      "support_assignments",
+                      "support_automation_rules",
+                      "support_business_hours",
+                      "support_canned_responses",
+                      "support_conversation_labels",
+                      "support_conversations",
+                      "support_inbox_settings",
+                      "support_labels",
+                      "support_macros",
+                      "support_notification_preferences",
+                      "support_saved_views",
+                      "support_signatures",
+                      "support_sla_policies",
+                      "support_teams",
                     ].includes(t),
                 ),
                 "field_policies",
@@ -1675,16 +1701,31 @@ describe.skipIf(!ADMIN_URL)(
             `insert into public.crm_notes (tenant_id, title, body, visibility, author_profile_id) values (${q("TA")}, 't', 'b', 'standard', ${q("UFC")})`,
           );
           expect(foreign.code).toBe("42501");
-          const own = await as(
+          const ownDirect = await as(
             "authenticated",
             { sub: "UADM", headers: under("mAdm") },
             `insert into public.crm_notes (tenant_id, title, body, visibility, author_profile_id, author_name, created_at, updated_at)
              values (${q("TA")}, 't', 'b', 'standard', ${q("UADM")}, 'Someone Else', '2000-01-01', '2000-01-01')
              returning author_name, created_at = now() fresh, updated_at = now() fresh_update`,
           );
-          expect(own.code, own.message).toBeNull();
-          expect(own.rows).toEqual([
-            { author_name: "acc2675r2", fresh: true, fresh_update: true },
+          expect(ownDirect.code).toBe("42501");
+          const ownViaCmd = await as(
+            "authenticated",
+            { sub: "UADM", headers: under("mAdm") },
+            `select (r->'note'->>'author_profile_id') as author_profile_id,
+                    (r->'note'->>'author_name') as author_name,
+                    (r->'note'->>'created_at')::timestamptz = now() as fresh,
+                    (r->'note'->>'updated_at')::timestamptz = now() as fresh_update
+               from public.create_crm_note(${q("TA")}, '${randomUUID()}', 't', 'b', 'standard', null, null, null, null) as r`,
+          );
+          expect(ownViaCmd.code, ownViaCmd.message).toBeNull();
+          expect(ownViaCmd.rows).toEqual([
+            {
+              author_profile_id: id.UADM,
+              author_name: "Mission Control",
+              fresh: true,
+              fresh_update: true,
+            },
           ]);
         }));
     });

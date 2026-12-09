@@ -71,20 +71,16 @@ function table(name: string) {
   return query;
 }
 
-const getAdminClientMock = vi.hoisted(() => vi.fn());
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
-}));
-vi.mock("../../../../../../packages/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
-}));
-
 import { supabaseSupportHubAdapter } from "../../../../../../packages/api/src/admin/support-hub/adapter/supabase";
 import {
   SupportHubForbiddenError,
   createSupportOwnershipService,
 } from "../../../../../../packages/api/src/admin/support-hub/ownership";
-import { runWithSupportHubTenant } from "../../../../../../packages/api/src/admin/support-hub/request-context";
+import { runWithSupportHubRequestContext } from "../../../../../../packages/api/src/admin/support-hub/request-context";
+
+const sessionClient = { from: (name: string) => table(name) } as never;
+const runWithSupportHubTenant = <T>(tenantId: string, fn: () => Promise<T>) =>
+  runWithSupportHubRequestContext({ tenantId, sessionClient }, fn);
 
 import type { SupportHubContext } from "../../../../../../packages/api/src/admin/support-hub/route-helpers";
 
@@ -147,10 +143,6 @@ const service = createSupportOwnershipService(supabaseSupportHubAdapter);
 
 describe("saved-view ownership is enforced by the write itself", () => {
   beforeEach(() => {
-    getAdminClientMock.mockReturnValue({
-      client: { from: (name: string) => table(name) },
-      error: null,
-    });
     seed();
   });
 

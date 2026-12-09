@@ -2,14 +2,22 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { membershipsForRole } from "../../../../../../../fixtures/auth-memberships";
 
-const { getAdminClientMock, getAuthContextMock } = vi.hoisted(() => ({
-  getAdminClientMock: vi.fn(),
-  getAuthContextMock: vi.fn(),
-}));
+const { createRequestSessionClientMock, getAuthContextMock } = vi.hoisted(
+  () => ({
+    createRequestSessionClientMock: vi.fn(),
+    getAuthContextMock: vi.fn(),
+  }),
+);
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
-}));
+vi.mock(
+  "../../../../../../../../packages/api/src/shared/request-session-client",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../../../../../../../packages/api/src/shared/request-session-client")
+    >()),
+    createRequestSessionClient: createRequestSessionClientMock,
+  }),
+);
 
 vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: vi.fn(() => ({
@@ -61,12 +69,23 @@ const baseAuth = {
   role: "staff",
   profileId: "profile-1",
   isAuthenticated: true,
+  assignment: {
+    assignmentId: "00000000-0000-4000-8000-000000000001",
+    tenantId: "tenant-1",
+    userId: "user-1",
+    membershipRole: "staff" as const,
+    staffRole: "operations" as const,
+    isTenantAdmin: false,
+    revision: "1",
+  },
   // AL-2675: authority is the membership the request acts under.
   memberships: membershipsForRole("staff", "tenant-1"),
 };
 
 function request(path: string) {
-  return new NextRequest(`http://localhost${path}`);
+  return new NextRequest(`https://admin.example.test${path}`, {
+    headers: { cookie: "__Host-sb-127-auth-token=session" },
+  });
 }
 
 function queryResult(data: unknown) {
@@ -106,23 +125,20 @@ const ticketRow = {
   updated_at: "2026-05-01T00:00:00.000Z",
 };
 
-function mockAdminClient() {
+function mockSessionClient() {
   const ticketsQuery = queryResult([ticketRow]);
   const contactsQuery = queryResult([]);
-  getAdminClientMock.mockReturnValue({
-    client: {
-      from: vi.fn((table: string) =>
-        table === "support_contacts" ? contactsQuery : ticketsQuery,
-      ),
-    },
-    error: null,
+  createRequestSessionClientMock.mockResolvedValue({
+    from: vi.fn((table: string) =>
+      table === "support_contacts" ? contactsQuery : ticketsQuery,
+    ),
   });
 }
 
 describe("admin support API auth", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockAdminClient();
+    mockSessionClient();
   });
 
   it.each([

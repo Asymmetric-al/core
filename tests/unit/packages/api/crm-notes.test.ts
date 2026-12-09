@@ -16,6 +16,8 @@ const STAFF_ID = "33333333-3333-4333-8333-333333333333";
 const ADMIN_ID = "44444444-4444-4444-8444-444444444444";
 const NOTE_ID = "55555555-5555-4555-8555-555555555555";
 const SUBMISSION_KEY = "88888888-8888-4888-8888-888888888888";
+const REQUEST_ID_1 = "99999999-9999-4999-8999-999999999991";
+const REQUEST_ID_2 = "99999999-9999-4999-8999-999999999992";
 
 type NoteRow = {
   id: string;
@@ -390,30 +392,23 @@ describe("createMissionControlCrmNote", () => {
     store.refusalMessage =
       "tenant_guard: a restricted CRM note needs the tenant-administrator flag";
 
-    await expect(
-      createMissionControlCrmNote({
-        actor: staffActor({ action: "crm.note.create" }),
-        idempotencyKey: SUBMISSION_KEY,
-        input: {
-          body: "Pastoral detail",
-          title: "Restricted",
-          visibility: "restricted",
-        },
-        supabase: store,
-      }),
-    ).rejects.toEqual(
-      expect.objectContaining({
-        message: "Restricted CRM notes require the tenant-administrator flag.",
-        status: 403,
-      }),
-    );
+    const rejected = await createMissionControlCrmNote({
+      actor: staffActor({ action: "crm.note.create" }),
+      idempotencyKey: SUBMISSION_KEY,
+      input: {
+        body: "Pastoral detail",
+        title: "Restricted",
+        visibility: "restricted",
+      },
+      supabase: store,
+    }).catch((error: unknown) => error);
+
+    expect(rejected).toBeInstanceOf(ApiHttpError);
+    expect(rejected).toMatchObject({
+      message: "Restricted CRM notes require the tenant-administrator flag.",
+      status: 403,
+    });
     expect(store.notes).toHaveLength(0);
-    expect(() => {
-      throw new ApiHttpError(
-        403,
-        "Restricted CRM notes require the tenant-administrator flag.",
-      );
-    }).toThrow(ApiHttpError);
   });
 
   it("returns the existing note for a duplicate idempotent submission", async () => {
@@ -422,14 +417,14 @@ describe("createMissionControlCrmNote", () => {
       actor: staffActor({ action: "crm.note.create" }),
       idempotencyKey: SUBMISSION_KEY,
       input: { body: "Body", title: "Same" },
-      requestId: "request-1",
+      requestId: REQUEST_ID_1,
       supabase: store,
     });
     const second = await createMissionControlCrmNote({
       actor: staffActor({ action: "crm.note.create" }),
       idempotencyKey: SUBMISSION_KEY,
       input: { body: "Body", title: "Same" },
-      requestId: "request-2",
+      requestId: REQUEST_ID_2,
       supabase: store,
     });
 
@@ -454,5 +449,55 @@ describe("createMissionControlCrmNote", () => {
 
     expect(response).not.toHaveProperty("outboundJobId");
     expect(JSON.stringify(store)).not.toMatch(/twenty/i);
+  });
+
+  it("rejects create_crm_note replies when duplicate is missing or not a boolean", async () => {
+    const validNote = {
+      id: NOTE_ID,
+      tenant_id: TENANT_A,
+      title: "Valid",
+      body: "Body",
+      visibility: "standard",
+      author_name: "Mission Control",
+      created_at: "2026-08-18T12:00:00.000Z",
+      updated_at: "2026-08-18T12:00:00.000Z",
+    };
+
+    for (const badReply of [
+      { commandLogId: "log-1", note: validNote },
+      { commandLogId: "log-1", duplicate: "true", note: validNote },
+      { commandLogId: "log-1", duplicate: null, note: validNote },
+      { commandLogId: "log-1", duplicate: false, note: { id: 123 } },
+    ]) {
+      await expect(
+        createMissionControlCrmNote({
+          actor: staffActor({ action: "crm.note.create" }),
+          idempotencyKey: SUBMISSION_KEY,
+          input: { body: "Body", title: "Valid" },
+          requestId: REQUEST_ID_1,
+          supabase: {
+            rpc: async () => ({ data: badReply, error: null }),
+          },
+        }),
+      ).rejects.toMatchObject({ status: 500 });
+    }
+  });
+
+  it("rejects malformed rows returned by crm_notes_page with 500 instead of silently dropping them", async () => {
+    await expect(
+      listMissionControlCrmNotes({
+        actor: staffActor(),
+        params: defaultParams,
+        supabase: {
+          rpc: async () => ({
+            data: {
+              totalCount: 1,
+              rows: [{ id: 123, tenant_id: TENANT_A, title: "Malformed" }],
+            },
+            error: null,
+          }),
+        },
+      }),
+    ).rejects.toMatchObject({ status: 500 });
   });
 });

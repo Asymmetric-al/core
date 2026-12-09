@@ -73,6 +73,7 @@ BEGIN
       AND NOT (p.record_type='public_worker_frames' AND p.field_key IN ('name','updates'))
       AND NOT (p.record_type='public_project_frames' AND p.field_key='name')
       AND NOT (p.record_type='organization_website_hosts' AND p.field_key='host')
+      AND NOT (p.record_type='support_hub_report_buckets' AND p.field_key IN ('id','tenant_id','key','label','value','secondary'))
       AND NOT EXISTS (SELECT 1 FROM information_schema.columns c WHERE c.table_schema='public'
       AND c.table_name=p.record_type AND c.column_name=p.field_key);
   IF bad IS NOT NULL THEN RAISE EXCEPTION 'C4: baseline rows name missing columns: %',bad; END IF;

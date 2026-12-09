@@ -1,6 +1,6 @@
 import {
   getAuthContext,
-  hasContextRoleClass,
+  hasContextCapability,
   requestScopeOf,
   requireAuth,
 } from "@asym/auth/context";
@@ -34,7 +34,7 @@ export async function adminPOST(request: Request) {
         "Image purpose must be care-thread or care-note.",
       );
     }
-    if (!hasContextRoleClass(ctx, "staff") || !ctx.tenantId)
+    if (!hasContextCapability(ctx, "care.access") || !ctx.tenantId)
       throw new ApiHttpError(403, "Forbidden");
     const file = await validateImageFile(form.get("file"));
     if (!isAllowedMediaMimeType(file.type))

@@ -1,17 +1,25 @@
 import {
   getAuthContext,
   hasContextCapability,
+  requestScopeOf,
   scopeRefusedHeaders,
   isTenantAdministrator,
 } from "@asym/auth/context";
 import { markRouteRefusal } from "@asym/database/request-scope-headers";
+import { SESSION_CACHE_HEADERS } from "@asym/database/session-cookie";
 import { ZodError, type ZodType } from "zod";
 
 import { supportHubAdapter } from "./adapter";
 import { SupportCannedResponseError } from "./canned-response-error";
 import { matchSupportAgentId, SupportHubForbiddenError } from "./ownership";
-import { runWithSupportHubTenant } from "./request-context";
+import { runWithSupportHubRequestContext } from "./request-context";
 import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
+import {
+  createRequestSessionClient,
+  requestCarriesSupabaseSession,
+} from "../../shared/request-session-client";
+
+import type { RequestScope } from "@asym/database/request-scope-headers";
 
 export type SupportHubContext = {
   tenantId: string;
@@ -22,7 +30,8 @@ export type SupportHubContext = {
 };
 
 type AuthResult =
-  { ok: true; context: SupportHubContext } | { ok: false; response: Response };
+  | { ok: true; context: SupportHubContext; scope: RequestScope | null }
+  | { ok: false; response: Response };
 
 type JsonResult<T = unknown> =
   { ok: true; body: T } | { ok: false; response: Response };
@@ -63,6 +72,7 @@ export async function requireSupportHubAccess(
 
   return {
     ok: true,
+    scope: requestScopeOf(auth),
     context: {
       tenantId: auth.tenantId,
       userId: auth.userId,
@@ -82,9 +92,27 @@ export async function withSupportHubAccess(
 ): Promise<Response> {
   const auth = await requireSupportHubAccess(request);
   if (!auth.ok) return markRouteRefusal(auth.response);
+  if (!auth.scope) {
+    return markRouteRefusal(
+      Response.json(
+        { error: "Active assignment required" },
+        { status: 403, headers: SESSION_CACHE_HEADERS },
+      ),
+    );
+  }
+  if (!requestCarriesSupabaseSession(request)) {
+    return markRouteRefusal(
+      Response.json(
+        { error: "A Supabase session is required.", code: "SESSION_REQUIRED" },
+        { status: 401, headers: SESSION_CACHE_HEADERS },
+      ),
+    );
+  }
+  const sessionClient = await createRequestSessionClient(request, auth.scope);
   return markRouteRefusal(
-    await runWithSupportHubTenant(auth.context.tenantId, () =>
-      handler(auth.context),
+    await runWithSupportHubRequestContext(
+      { tenantId: auth.context.tenantId, sessionClient },
+      () => handler(auth.context),
     ),
   );
 }
@@ -168,6 +196,25 @@ export function toApiErrorResponse(
           "Support Hub is not available for this workspace in the current preview.",
       },
       { status: 403 },
+    );
+  }
+  const pgCode =
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    typeof (error as { code?: unknown }).code === "string"
+      ? (error as { code: string }).code
+      : null;
+  if (pgCode === "42501") {
+    return Response.json({ error: "Forbidden." }, { status: 403 });
+  }
+  if (pgCode === "P0002") {
+    return Response.json({ error: "Not found." }, { status: 404 });
+  }
+  if (pgCode === "22023") {
+    return Response.json(
+      { error: "Invalid request payload." },
+      { status: 422 },
     );
   }
   return Response.json({ error: fallbackMessage }, { status });

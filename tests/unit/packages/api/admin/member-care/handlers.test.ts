@@ -237,7 +237,7 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
     expect(state.adminCalls).toBe(0);
   });
 
-  it("maps P0002 to static 500, 22023 to plain 422, and 42501 to 403 without logging across all 6 write routes", async () => {
+  it("maps P0002 to identical static 404, 22023 to plain 422, and 42501 to 403 without logging across all 6 write routes (W4b-R15)", async () => {
     const [thread, notes, goals, activity, reqs, attention] = await Promise.all(
       [
         import("../../../../../../apps/admin/app/api/admin/member-care/thread/route"),
@@ -357,9 +357,9 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
 
       for (const c of cases) {
         const res = await c.call();
-        expect(res.status, `${c.name} P0002`).toBe(500);
+        expect(res.status, `${c.name} P0002`).toBe(404);
         expect(await res.json(), `${c.name} P0002 body`).toEqual({
-          error: c.expected500,
+          error: "Not found",
           requestId: expect.any(String),
         });
       }

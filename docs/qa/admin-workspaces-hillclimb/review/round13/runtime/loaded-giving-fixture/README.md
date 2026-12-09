@@ -60,14 +60,15 @@ Remove-Item Env:CORE_QA_HTTP_PROOF
 The suite starts/closes its own ephemeral listeners only. It exercises raw HTTP,
 the installed Supabase SDK, the current read, lifetime cleanup and a
 child Bun `--no-env-file` probe with a sanitized process environment. The last
-probe uses the **unmocked** `getAdminClient` factory, guards fetch to this one
-loopback origin with redirects disabled, verifies each response marker and
-prints JSON. The opt-in proof writes a fresh `logs/http-proof-<runId>.json`
-without overwriting another run. It records seven HTTP requests (proof HEAD plus
-six read requests), source hashes, fixture headers, returned stats and server
-request records. No auth endpoint is requested and no credential is logged.
-Historical proof files describe their recorded source hashes; this contract
-update does not recertify those earlier captures.
+probe constructs an explicit loopback Supabase SDK client passed directly to
+`getDashboardStats`, guards fetch to this one loopback origin with redirects
+disabled, verifies each response marker and prints JSON. The opt-in proof
+writes a fresh `logs/http-proof-<runId>.json` without overwriting another run.
+It records eight HTTP requests (proof HEAD plus seven read requests), source
+hashes, fixture headers, returned stats and server request records. No auth
+endpoint is requested and no credential is logged. Historical proof files
+describe their recorded source hashes; this contract update does not recertify
+those earlier captures.
 
 Scoped static checks:
 
@@ -127,7 +128,7 @@ application's explicit local bypass, not this fixture.
 
 The optional standalone probe command is
 `bun --no-env-file <fixtureDir>/probe.ts <baseUrl> <runId> <dataSha256>` with the
-same sanitized local process variables. Redirect its stdout to a fresh proof
+same sanitized local process variables (`sessionClient: "explicit-loopback"`). Redirect its stdout to a fresh proof
 file. Its source hashes and fixture request log must agree. This is transport
 evidence, not a rendered page check.
 

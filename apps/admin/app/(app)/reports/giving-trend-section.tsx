@@ -1,17 +1,29 @@
 import { getAuthContext } from "@asym/auth/context";
+import { getProtectedAppRedirectPath } from "@asym/auth/redirects";
+import { redirectInTenant } from "@asym/auth/tenant-server";
 
 import { RefreshableGivingTrendCard } from "./giving-trend-refresh";
-import { loadDashboardStats } from "../dashboard-stats-loader";
+import {
+  DashboardAuthorizationError,
+  loadDashboardStats,
+} from "../dashboard-stats-loader";
 
-/**
- * Streams the tenant's monthly giving trend from the cached dashboard read
- * that Home uses, so both pages show the same figures.
- */
 export async function ReportsGivingTrend() {
-  const auth = await getAuthContext();
-  const stats =
-    auth.isAuthenticated && auth.tenantId
-      ? await loadDashboardStats(auth.tenantId)
-      : null;
+  const auth = await getAuthContext(undefined, { roleClass: "staff" });
+
+  let stats: Awaited<ReturnType<typeof loadDashboardStats>>;
+  try {
+    stats = await loadDashboardStats(auth);
+  } catch (error) {
+    if (error instanceof DashboardAuthorizationError) {
+      const refused = getProtectedAppRedirectPath(
+        auth,
+        `/login?next=${encodeURIComponent("/reports")}`,
+      );
+      return redirectInTenant(refused ?? "/no-access");
+    }
+    throw error;
+  }
+
   return <RefreshableGivingTrendCard trend={stats?.givingTrend ?? null} />;
 }
