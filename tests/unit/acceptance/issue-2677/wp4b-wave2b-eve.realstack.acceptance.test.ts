@@ -1347,5 +1347,166 @@ describe.skipIf(!ADMIN_URL)(
         ).rows[0]?.tenant_id;
         expect(derived).toBe(A);
       }));
+
+    it("enforces governance FOR SHARE lock, cross-admin approval decisions, and server-derived model-policy evaluation", () =>
+      inTx(db, async () => {
+        const runtimeBudgetDef = String(
+          (
+            await db.query(
+              "SELECT pg_get_functiondef('tenant_guard.consult_eve_runtime_budget_for_session(uuid,text,text,uuid,uuid,text)'::regprocedure) AS def",
+            )
+          ).rows[0]?.def,
+        );
+        expect(runtimeBudgetDef).toContain(
+          "private.eve_lock_governance_snapshot()",
+        );
+
+        const A = await eveOrg(db, "Wave2B CodexP1 A");
+        const B = await eveOrg(db, "Wave2B CodexP1 B");
+        const requesterA = await caller(db, A, "admin");
+        const approverA = await caller(db, A, "admin");
+        const approverB = await caller(db, B, "admin");
+
+        await db.query(
+          `INSERT INTO public.eve_policy_permission_grants
+             (tenant_id, profile_id, permission, is_active, granted_by_profile_id)
+           VALUES ($1, $2, 'approval.policy.manage', true, $2),
+                  ($3, $4, 'approval.policy.manage', true, $4)`,
+          [A, approverA.user, B, approverB.user],
+        );
+
+        const reqRes = await asCaller(
+          db,
+          requesterA,
+          "SELECT public.request_eve_policy_approval_for_session($1::uuid, 'engineering.github_operation.write', 'repo:cross-admin', $2::uuid) AS id",
+          [A, randomUUID()],
+        );
+        expect(reqRes.ok, reqRes.message).toBe(true);
+        const approvalId = String(reqRes.rows[0]?.id);
+
+        const crossTenantDecide = await asCaller(
+          db,
+          approverB,
+          "SELECT public.decide_eve_policy_approval_for_session($1::uuid, $2::uuid, true, 'Wrong tenant', $3::uuid) AS ok",
+          [B, approvalId, randomUUID()],
+        );
+        expect(crossTenantDecide.ok).toBe(false);
+        expect(crossTenantDecide.code).toBe("P0002");
+
+        const crossAdminDecide = await asCaller(
+          db,
+          approverA,
+          "SELECT public.decide_eve_policy_approval_for_session($1::uuid, $2::uuid, true, 'Authorized approver', $3::uuid) AS ok",
+          [A, approvalId, randomUUID()],
+        );
+        expect(crossAdminDecide.ok, crossAdminDecide.message).toBe(true);
+
+        await db.query(
+          `UPDATE public.eve_governance_state
+              SET release_enabled = true,
+                  emergency_off = false,
+                  policy_status = 'ready',
+                  kill_switch_state = jsonb_build_object(
+                    'all_automation', false,
+                    'active_runs', false,
+                    'github_actions', false,
+                    'production_writes', false,
+                    'sandbox_networking', false,
+                    'dynamic_workflows', false,
+                    'model_policy_changes', false,
+                    'force_approval', false
+                  )
+            WHERE id = 'global'`,
+        );
+        await db.query(
+          `INSERT INTO public.eve_ai_settings_grants
+             (tenant_id, profile_id, permission, is_active, granted_by_profile_id)
+           VALUES ($1, $2, 'ai.settings.manage', true, $2)`,
+          [A, approverA.user],
+        );
+
+        const baseRole = {
+          primary: { route: "vercel_ai_gateway", modelId: "openai/gpt-5.2" },
+          fallbacks: [],
+          reasoning: "high",
+          budget: {
+            maxInputTokens: 200000,
+            maxOutputTokens: 50000,
+            maxRequestsPerMinute: 20,
+            maxUsdMicros: 5000000,
+          },
+          evalGate: { suiteId: "eve-core", minimumScoreBps: 9000 },
+        };
+        const invalidPolicy = {
+          schemaVersion: 1,
+          scope: "platform",
+          agentRole: "agent",
+          reviewRole: "review",
+          judgeRole: "agent",
+          roles: { agent: baseRole, review: baseRole, judge: baseRole },
+          subagentOverrides: {},
+        };
+        const invalidHash = "a".repeat(64);
+        const badDraft = await asCaller(
+          db,
+          approverA,
+          "SELECT public.create_eve_model_policy_draft_for_session($1::uuid, $2::jsonb, $3, $4::uuid) AS id",
+          [A, JSON.stringify(invalidPolicy), invalidHash, randomUUID()],
+        );
+        expect(badDraft.ok, badDraft.message).toBe(true);
+        const badPolicyId = String(badDraft.rows[0]?.id);
+
+        const forgedEval = await asCaller(
+          db,
+          approverA,
+          'SELECT public.evaluate_eve_model_policy_draft_for_session($1::uuid, $2::uuid, $3, \'passed\', \'{"status":"passed","checks":[]}\'::jsonb, $4::uuid) AS ok',
+          [A, badPolicyId, invalidHash, randomUUID()],
+        );
+        expect(forgedEval.ok, forgedEval.message).toBe(true);
+        const badStored = (
+          await db.query(
+            "SELECT eval_status FROM public.eve_model_policies WHERE id = $1",
+            [badPolicyId],
+          )
+        ).rows[0]?.eval_status;
+        expect(badStored).toBe("failed");
+
+        const activateBad = await asCaller(
+          db,
+          approverA,
+          "SELECT public.activate_eve_model_policy_for_session($1::uuid, $2::uuid, NULL::uuid, $3::uuid) AS ok",
+          [A, badPolicyId, randomUUID()],
+        );
+        expect(activateBad.ok).toBe(false);
+
+        const validPolicy = {
+          ...invalidPolicy,
+          judgeRole: "judge",
+        };
+        const validHash = "b".repeat(64);
+        const goodDraft = await asCaller(
+          db,
+          approverA,
+          "SELECT public.create_eve_model_policy_draft_for_session($1::uuid, $2::jsonb, $3, $4::uuid) AS id",
+          [A, JSON.stringify(validPolicy), validHash, randomUUID()],
+        );
+        expect(goodDraft.ok, goodDraft.message).toBe(true);
+        const goodPolicyId = String(goodDraft.rows[0]?.id);
+
+        const goodEval = await asCaller(
+          db,
+          approverA,
+          'SELECT public.evaluate_eve_model_policy_draft_for_session($1::uuid, $2::uuid, $3, \'failed\', \'{"status":"failed","checks":[]}\'::jsonb, $4::uuid) AS ok',
+          [A, goodPolicyId, validHash, randomUUID()],
+        );
+        expect(goodEval.ok, goodEval.message).toBe(true);
+        const goodStored = (
+          await db.query(
+            "SELECT eval_status FROM public.eve_model_policies WHERE id = $1",
+            [goodPolicyId],
+          )
+        ).rows[0]?.eval_status;
+        expect(goodStored).toBe("passed");
+      }));
   },
 );

@@ -14,6 +14,7 @@
 | `private.eve_model_policy_by_id(uuid)`                                                                                                            | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.eve_approval_policy_catalog()`                                                                                                           | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.eve_retention_categories_catalog()`                                                                                                      | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.eve_evaluate_model_policy_document(jsonb)`                                                                                               | INVOKER  | `postgres` (owner)                      |
 | `private.eve_model_policy_mutate(text, uuid, uuid, text, jsonb)`                                                                                  | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.eve_consult_approval_budget_for_guard(uuid, uuid, text, text, text, uuid, uuid, uuid)`                                                   | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.eve_session_is_owned_by_other(text, uuid)`                                                                                               | DEFINER  | `postgres` (owner), `tenant_guard`      |

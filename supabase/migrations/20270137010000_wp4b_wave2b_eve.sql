@@ -118,6 +118,7 @@
 --   DROP FUNCTION IF EXISTS private.eve_session_is_owned_by_other(text, uuid);
 --   DROP FUNCTION IF EXISTS private.eve_consult_approval_budget_for_guard(uuid, uuid, text, text, text, uuid, uuid, uuid);
 --   DROP FUNCTION IF EXISTS private.eve_model_policy_mutate(text, uuid, uuid, text, jsonb);
+--   DROP FUNCTION IF EXISTS private.eve_evaluate_model_policy_document(jsonb);
 --   DROP FUNCTION IF EXISTS private.eve_model_policy_catalog(integer);
 --   DROP FUNCTION IF EXISTS private.eve_model_policy_by_id(uuid);
 --   DROP FUNCTION IF EXISTS private.eve_approval_policy_catalog();
@@ -796,6 +797,337 @@ ALTER FUNCTION private.eve_retention_categories_catalog() OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.eve_retention_categories_catalog() FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.eve_retention_categories_catalog() TO tenant_guard;
 
+CREATE FUNCTION private.eve_evaluate_model_policy_document(p_policy JSONB)
+RETURNS JSONB
+LANGUAGE plpgsql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_now TEXT := pg_catalog.to_char(pg_catalog.now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
+  v_id_re CONSTANT TEXT := '^[a-z][a-z0-9._-]{0,99}$';
+  v_schema_ok BOOLEAN := TRUE;
+  v_roles JSONB;
+  v_subs JSONB;
+  v_role_name TEXT;
+  v_role_obj JSONB;
+  v_sub_name TEXT;
+  v_sub_obj JSONB;
+  v_fb JSONB;
+  v_budget JSONB;
+  v_gate JSONB;
+  v_primary JSONB;
+  v_key TEXT;
+  v_val JSONB;
+  v_num NUMERIC;
+  v_role_count INTEGER := 0;
+  v_named_roles BOOLEAN := FALSE;
+  v_gateway_primary BOOLEAN := TRUE;
+  v_direct_fallbacks_unique BOOLEAN := TRUE;
+  v_subagent_fallbacks_exist BOOLEAN := TRUE;
+  v_subagent_roles_exist BOOLEAN := TRUE;
+  v_subagent_eval_gates BOOLEAN := TRUE;
+  v_independent_judge BOOLEAN := FALSE;
+  v_hard_limits BOOLEAN := TRUE;
+  v_fb_total INTEGER;
+  v_fb_distinct INTEGER;
+  v_checks JSONB;
+  v_status TEXT;
+BEGIN
+  IF p_policy IS NULL
+     OR pg_catalog.jsonb_typeof(p_policy) <> 'object'
+     OR ARRAY(SELECT k FROM pg_catalog.jsonb_object_keys(p_policy) AS k ORDER BY k)
+        <> ARRAY['agentRole', 'judgeRole', 'reviewRole', 'roles', 'schemaVersion', 'scope', 'subagentOverrides']
+     OR pg_catalog.jsonb_typeof(p_policy -> 'schemaVersion') <> 'number'
+     OR (p_policy ->> 'schemaVersion')::NUMERIC <> 1
+     OR pg_catalog.jsonb_typeof(p_policy -> 'scope') <> 'string'
+     OR p_policy ->> 'scope' <> 'platform'
+     OR pg_catalog.jsonb_typeof(p_policy -> 'agentRole') <> 'string'
+     OR (p_policy ->> 'agentRole') !~ v_id_re
+     OR pg_catalog.jsonb_typeof(p_policy -> 'reviewRole') <> 'string'
+     OR (p_policy ->> 'reviewRole') !~ v_id_re
+     OR pg_catalog.jsonb_typeof(p_policy -> 'judgeRole') <> 'string'
+     OR (p_policy ->> 'judgeRole') !~ v_id_re
+     OR pg_catalog.jsonb_typeof(p_policy -> 'roles') <> 'object'
+     OR pg_catalog.jsonb_typeof(p_policy -> 'subagentOverrides') <> 'object' THEN
+    v_schema_ok := FALSE;
+  END IF;
+
+  IF v_schema_ok THEN
+    v_roles := p_policy -> 'roles';
+    v_subs := p_policy -> 'subagentOverrides';
+
+    FOR v_role_name, v_role_obj IN SELECT key, value FROM pg_catalog.jsonb_each(v_roles) LOOP
+      v_role_count := v_role_count + 1;
+      IF v_role_name !~ v_id_re
+         OR pg_catalog.jsonb_typeof(v_role_obj) <> 'object'
+         OR ARRAY(SELECT k FROM pg_catalog.jsonb_object_keys(v_role_obj) AS k ORDER BY k)
+            <> ARRAY['budget', 'evalGate', 'fallbacks', 'primary', 'reasoning']
+         OR pg_catalog.jsonb_typeof(v_role_obj -> 'reasoning') <> 'string'
+         OR (v_role_obj ->> 'reasoning') NOT IN ('low', 'medium', 'high') THEN
+        v_schema_ok := FALSE;
+        EXIT;
+      END IF;
+
+      v_primary := v_role_obj -> 'primary';
+      IF pg_catalog.jsonb_typeof(v_primary) <> 'object'
+         OR ARRAY(SELECT k FROM pg_catalog.jsonb_object_keys(v_primary) AS k ORDER BY k)
+            <> ARRAY['modelId', 'route']
+         OR pg_catalog.jsonb_typeof(v_primary -> 'route') <> 'string'
+         OR (v_primary ->> 'route') <> 'vercel_ai_gateway'
+         OR pg_catalog.jsonb_typeof(v_primary -> 'modelId') <> 'string'
+         OR pg_catalog.char_length(pg_catalog.btrim(v_primary ->> 'modelId')) NOT BETWEEN 1 AND 200 THEN
+        v_schema_ok := FALSE;
+        EXIT;
+      END IF;
+
+      v_budget := v_role_obj -> 'budget';
+      IF pg_catalog.jsonb_typeof(v_budget) <> 'object'
+         OR ARRAY(SELECT k FROM pg_catalog.jsonb_object_keys(v_budget) AS k ORDER BY k)
+            <> ARRAY['maxInputTokens', 'maxOutputTokens', 'maxRequestsPerMinute', 'maxUsdMicros'] THEN
+        v_schema_ok := FALSE;
+        EXIT;
+      END IF;
+      FOR v_key, v_val IN SELECT key, value FROM pg_catalog.jsonb_each(v_budget) LOOP
+        IF pg_catalog.jsonb_typeof(v_val) <> 'number' THEN
+          v_schema_ok := FALSE;
+          EXIT;
+        END IF;
+        v_num := (v_val::TEXT)::NUMERIC;
+        IF v_num < 0 OR pg_catalog.trunc(v_num) <> v_num THEN
+          v_schema_ok := FALSE;
+          EXIT;
+        END IF;
+      END LOOP;
+      IF NOT v_schema_ok THEN
+        EXIT;
+      END IF;
+
+      v_gate := v_role_obj -> 'evalGate';
+      IF pg_catalog.jsonb_typeof(v_gate) <> 'object'
+         OR ARRAY(SELECT k FROM pg_catalog.jsonb_object_keys(v_gate) AS k ORDER BY k)
+            <> ARRAY['minimumScoreBps', 'suiteId']
+         OR pg_catalog.jsonb_typeof(v_gate -> 'suiteId') <> 'string'
+         OR (v_gate ->> 'suiteId') !~ v_id_re
+         OR pg_catalog.jsonb_typeof(v_gate -> 'minimumScoreBps') <> 'number' THEN
+        v_schema_ok := FALSE;
+        EXIT;
+      END IF;
+      v_num := ((v_gate -> 'minimumScoreBps')::TEXT)::NUMERIC;
+      IF v_num < 0 OR v_num > 10000 OR pg_catalog.trunc(v_num) <> v_num THEN
+        v_schema_ok := FALSE;
+        EXIT;
+      END IF;
+
+      IF pg_catalog.jsonb_typeof(v_role_obj -> 'fallbacks') <> 'array'
+         OR pg_catalog.jsonb_array_length(v_role_obj -> 'fallbacks') > 10 THEN
+        v_schema_ok := FALSE;
+        EXIT;
+      END IF;
+      FOR v_fb IN SELECT value FROM pg_catalog.jsonb_array_elements(v_role_obj -> 'fallbacks') LOOP
+        IF pg_catalog.jsonb_typeof(v_fb) <> 'object'
+           OR ARRAY(SELECT k FROM pg_catalog.jsonb_object_keys(v_fb) AS k ORDER BY k)
+              <> ARRAY['enabled', 'modelId', 'providerId', 'route']
+           OR pg_catalog.jsonb_typeof(v_fb -> 'enabled') <> 'boolean'
+           OR pg_catalog.jsonb_typeof(v_fb -> 'route') <> 'string'
+           OR (v_fb ->> 'route') <> 'direct_provider'
+           OR pg_catalog.jsonb_typeof(v_fb -> 'providerId') <> 'string'
+           OR (v_fb ->> 'providerId') !~ v_id_re
+           OR pg_catalog.jsonb_typeof(v_fb -> 'modelId') <> 'string'
+           OR pg_catalog.char_length(pg_catalog.btrim(v_fb ->> 'modelId')) NOT BETWEEN 1 AND 200 THEN
+          v_schema_ok := FALSE;
+          EXIT;
+        END IF;
+      END LOOP;
+      IF NOT v_schema_ok THEN
+        EXIT;
+      END IF;
+
+      SELECT pg_catalog.count(*)::INTEGER, pg_catalog.count(DISTINCT f ->> 'providerId')::INTEGER
+        INTO v_fb_total, v_fb_distinct
+        FROM pg_catalog.jsonb_array_elements(v_role_obj -> 'fallbacks') AS f;
+      IF v_fb_total <> v_fb_distinct THEN
+        v_direct_fallbacks_unique := FALSE;
+      END IF;
+    END LOOP;
+  END IF;
+
+  IF v_schema_ok THEN
+    FOR v_sub_name, v_sub_obj IN SELECT key, value FROM pg_catalog.jsonb_each(v_subs) LOOP
+      IF v_sub_name !~ v_id_re
+         OR pg_catalog.jsonb_typeof(v_sub_obj) <> 'object'
+         OR NOT (v_sub_obj ? 'role')
+         OR pg_catalog.jsonb_typeof(v_sub_obj -> 'role') <> 'string'
+         OR (v_sub_obj ->> 'role') !~ v_id_re THEN
+        v_schema_ok := FALSE;
+        EXIT;
+      END IF;
+      FOR v_key IN SELECT k FROM pg_catalog.jsonb_object_keys(v_sub_obj) AS k LOOP
+        IF v_key NOT IN ('budget', 'evalGate', 'fallbackProviderId', 'reasoning', 'role') THEN
+          v_schema_ok := FALSE;
+          EXIT;
+        END IF;
+      END LOOP;
+      IF NOT v_schema_ok THEN
+        EXIT;
+      END IF;
+
+      IF v_sub_obj ? 'reasoning'
+         AND (pg_catalog.jsonb_typeof(v_sub_obj -> 'reasoning') <> 'string'
+              OR (v_sub_obj ->> 'reasoning') NOT IN ('low', 'medium', 'high')) THEN
+        v_schema_ok := FALSE;
+        EXIT;
+      END IF;
+      IF v_sub_obj ? 'fallbackProviderId'
+         AND (pg_catalog.jsonb_typeof(v_sub_obj -> 'fallbackProviderId') <> 'string'
+              OR (v_sub_obj ->> 'fallbackProviderId') !~ v_id_re) THEN
+        v_schema_ok := FALSE;
+        EXIT;
+      END IF;
+      IF v_sub_obj ? 'evalGate' THEN
+        v_gate := v_sub_obj -> 'evalGate';
+        IF pg_catalog.jsonb_typeof(v_gate) <> 'object'
+           OR ARRAY(SELECT k FROM pg_catalog.jsonb_object_keys(v_gate) AS k ORDER BY k)
+              <> ARRAY['minimumScoreBps', 'suiteId']
+           OR pg_catalog.jsonb_typeof(v_gate -> 'suiteId') <> 'string'
+           OR (v_gate ->> 'suiteId') !~ v_id_re
+           OR pg_catalog.jsonb_typeof(v_gate -> 'minimumScoreBps') <> 'number' THEN
+          v_schema_ok := FALSE;
+          EXIT;
+        END IF;
+        v_num := ((v_gate -> 'minimumScoreBps')::TEXT)::NUMERIC;
+        IF v_num < 0 OR v_num > 10000 OR pg_catalog.trunc(v_num) <> v_num THEN
+          v_schema_ok := FALSE;
+          EXIT;
+        END IF;
+      END IF;
+      IF v_sub_obj ? 'budget' THEN
+        v_budget := v_sub_obj -> 'budget';
+        IF pg_catalog.jsonb_typeof(v_budget) <> 'object'
+           OR NOT EXISTS (SELECT 1 FROM pg_catalog.jsonb_object_keys(v_budget)) THEN
+          v_schema_ok := FALSE;
+          EXIT;
+        END IF;
+        FOR v_key, v_val IN SELECT key, value FROM pg_catalog.jsonb_each(v_budget) LOOP
+          IF v_key NOT IN ('maxInputTokens', 'maxOutputTokens', 'maxRequestsPerMinute', 'maxUsdMicros')
+             OR pg_catalog.jsonb_typeof(v_val) <> 'number' THEN
+            v_schema_ok := FALSE;
+            EXIT;
+          END IF;
+          v_num := (v_val::TEXT)::NUMERIC;
+          IF v_num < 0 OR pg_catalog.trunc(v_num) <> v_num THEN
+            v_schema_ok := FALSE;
+            EXIT;
+          END IF;
+        END LOOP;
+        IF NOT v_schema_ok THEN
+          EXIT;
+        END IF;
+      END IF;
+
+      IF NOT (v_roles ? (v_sub_obj ->> 'role')) THEN
+        v_subagent_roles_exist := FALSE;
+      END IF;
+      IF COALESCE(
+        v_sub_obj -> 'evalGate' ->> 'suiteId',
+        v_roles -> (v_sub_obj ->> 'role') -> 'evalGate' ->> 'suiteId',
+        ''
+      ) = '' THEN
+        v_subagent_eval_gates := FALSE;
+      END IF;
+      IF v_sub_obj ? 'fallbackProviderId' THEN
+        IF NOT EXISTS (
+          SELECT 1
+            FROM pg_catalog.jsonb_array_elements(
+              COALESCE(v_roles -> (v_sub_obj ->> 'role') -> 'fallbacks', '[]'::JSONB)
+            ) AS fb
+           WHERE fb ->> 'providerId' = v_sub_obj ->> 'fallbackProviderId'
+             AND COALESCE((fb ->> 'enabled')::BOOLEAN, FALSE) IS TRUE
+        ) THEN
+          v_subagent_fallbacks_exist := FALSE;
+        END IF;
+      END IF;
+    END LOOP;
+  END IF;
+
+  IF NOT v_schema_ok THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'status', 'failed',
+      'evaluatedAt', v_now,
+      'checks', pg_catalog.jsonb_build_array(
+        pg_catalog.jsonb_build_object(
+          'id', 'schema',
+          'passed', FALSE,
+          'message', 'Policy does not satisfy the versioned model-policy schema.'
+        )
+      )
+    );
+  END IF;
+
+  v_named_roles := v_role_count >= 3
+    AND (v_roles ? (p_policy ->> 'agentRole'))
+    AND (v_roles ? (p_policy ->> 'reviewRole'))
+    AND (v_roles ? (p_policy ->> 'judgeRole'));
+  v_independent_judge := (p_policy ->> 'judgeRole') <> (p_policy ->> 'agentRole');
+
+  v_checks := pg_catalog.jsonb_build_array(
+    pg_catalog.jsonb_build_object(
+      'id', 'named_roles',
+      'passed', v_named_roles,
+      'message', 'Agent, review, and judge resolve through named policy roles.'
+    ),
+    pg_catalog.jsonb_build_object(
+      'id', 'gateway_primary',
+      'passed', v_gateway_primary,
+      'message', 'Every named role keeps Vercel AI Gateway as its primary route.'
+    ),
+    pg_catalog.jsonb_build_object(
+      'id', 'controlled_fallbacks',
+      'passed', v_direct_fallbacks_unique AND v_subagent_fallbacks_exist,
+      'message', 'Direct providers are unique, explicit, non-primary fallbacks.'
+    ),
+    pg_catalog.jsonb_build_object(
+      'id', 'subagent_roles',
+      'passed', v_subagent_roles_exist AND v_subagent_eval_gates,
+      'message', 'Every subagent override references a declared role and resolves an eval gate.'
+    ),
+    pg_catalog.jsonb_build_object(
+      'id', 'independent_judge',
+      'passed', v_independent_judge,
+      'message', 'The judge role is configured independently from the agent role.'
+    ),
+    pg_catalog.jsonb_build_object(
+      'id', 'hard_limits',
+      'passed', v_hard_limits,
+      'message', 'Every role carries explicit hard spend, token, and rate limits.'
+    )
+  );
+
+  v_status := CASE
+    WHEN v_named_roles
+     AND v_gateway_primary
+     AND v_direct_fallbacks_unique
+     AND v_subagent_fallbacks_exist
+     AND v_subagent_roles_exist
+     AND v_subagent_eval_gates
+     AND v_independent_judge
+     AND v_hard_limits
+    THEN 'passed'
+    ELSE 'failed'
+  END;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'status', v_status,
+    'evaluatedAt', v_now,
+    'checks', v_checks
+  );
+END;
+$$;
+
+ALTER FUNCTION private.eve_evaluate_model_policy_document(JSONB) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.eve_evaluate_model_policy_document(JSONB) FROM PUBLIC, anon, authenticated, service_role;
+
 CREATE FUNCTION private.eve_model_policy_mutate(
   p_operation TEXT,
   p_tenant_id UUID,
@@ -814,6 +1146,8 @@ DECLARE
   v_audit_id UUID := (p_payload ->> 'audit_id')::UUID;
   v_uuid UUID;
   v_bool BOOLEAN;
+  v_policy_doc JSONB;
+  v_eval JSONB;
 BEGIN
   IF p_operation = 'draft' THEN
     v_uuid := public.create_eve_model_policy_draft(
@@ -829,11 +1163,23 @@ BEGIN
     );
     RETURN pg_catalog.jsonb_build_object('id', v_uuid);
   ELSIF p_operation = 'evaluate' THEN
+    SELECT m.policy
+      INTO v_policy_doc
+      FROM public.eve_model_policies AS m
+     WHERE m.id = (p_payload ->> 'policy_id')::UUID;
+    IF FOUND THEN
+      v_eval := private.eve_evaluate_model_policy_document(v_policy_doc);
+    ELSE
+      v_eval := pg_catalog.jsonb_build_object(
+        'status', 'failed',
+        'checks', '[]'::JSONB
+      );
+    END IF;
     v_bool := public.evaluate_eve_model_policy_draft(
       (p_payload ->> 'policy_id')::UUID,
       p_payload ->> 'policy_hash',
-      p_payload ->> 'eval_status',
-      p_payload -> 'eval_summary',
+      v_eval ->> 'status',
+      v_eval,
       v_audit_id,
       v_actor_id,
       p_actor_profile_id,
@@ -1459,7 +1805,7 @@ BEGIN
     v_write_class := v_action ->> 'write_class';
   END IF;
 
-  v_governance := private.eve_governance_snapshot();
+  v_governance := private.eve_lock_governance_snapshot();
   IF v_decision IS NULL AND (
     v_governance IS NULL
     OR NOT COALESCE((v_governance ->> 'release_enabled')::BOOLEAN, FALSE)
@@ -1718,7 +2064,6 @@ BEGIN
     FROM public.eve_action_approvals AS a
    WHERE a.id = p_approval_id
      AND a.tenant_id = p_tenant_id
-     AND a.requested_by_profile_id = v_profile
    FOR UPDATE;
 
   IF NOT FOUND THEN
