@@ -6,14 +6,13 @@ vi.mock("next/cache", () => ({
 
 import { revalidateTag } from "next/cache";
 
+import * as cacheTags from "../../../../../packages/api/src/shared/cache-tags";
 import {
   ADMIN_CACHE_TAGS,
   CACHE_TAGS,
-  MEMBER_CARE_CACHE_TAGS,
   READ_CACHE_TAGS,
   revalidateAdminContributionsCache,
   revalidateAdminCrmCache,
-  revalidateMemberCareCache,
 } from "../../../../../packages/api/src/shared/cache-tags";
 
 const revalidateTagMock = vi.mocked(revalidateTag);
@@ -76,18 +75,9 @@ describe("shared/cache-tags constant values", () => {
     );
   });
 
-  it("locks the member-care tag strings shared by reads and mutations", () => {
-    expect(MEMBER_CARE_CACHE_TAGS.base).toBe("member-care");
-    expect(MEMBER_CARE_CACHE_TAGS.tenant("t1")).toBe("member-care:t1");
-    expect(MEMBER_CARE_CACHE_TAGS.dashboard).toBe("member-care:dashboard");
-    expect(MEMBER_CARE_CACHE_TAGS.directory).toBe("member-care:directory");
-    expect(MEMBER_CARE_CACHE_TAGS.activity).toBe("member-care:activity");
-    expect(MEMBER_CARE_CACHE_TAGS.activityForMissionary("m1")).toBe(
-      "member-care:activity:m1",
-    );
-    expect(MEMBER_CARE_CACHE_TAGS.privateNotes).toBe(
-      "member-care:private-notes",
-    );
+  it("no longer exports retired member-care cache tags or revalidator (W4b-R7)", () => {
+    expect("MEMBER_CARE_CACHE_TAGS" in cacheTags).toBe(false);
+    expect("revalidateMemberCareCache" in cacheTags).toBe(false);
   });
 
   it("locks the read-only dashboard/portal tag strings", () => {
@@ -185,25 +175,5 @@ describe("revalidateAdminContributionsCache", () => {
       'Failed to revalidate cache tag "admin:contributions"',
       expect.any(Error),
     );
-  });
-});
-
-describe("revalidateMemberCareCache", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it("revalidates the same tag set the cached member-care reads attach", () => {
-    revalidateMemberCareCache("tenant-7");
-
-    expect(revalidatedTags()).toEqual([
-      "member-care",
-      "member-care:tenant-7",
-      "member-care:dashboard",
-      "member-care:directory",
-      "member-care:activity",
-      "member-care:private-notes",
-    ]);
-    expectAllUseMaxProfile();
   });
 });

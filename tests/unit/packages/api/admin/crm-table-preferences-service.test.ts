@@ -607,6 +607,69 @@ describe("admin/crm/table-preferences/service", () => {
     });
     expect(auditEvents).toHaveLength(0);
   });
+
+  it("throws 500 when preference reads or writes receive a malformed row (#2763)", async () => {
+    const makeTableBuilder = (data: unknown) => {
+      const builder: Record<string, unknown> = {};
+      for (const m of ["select", "eq"]) {
+        builder[m] = () => builder;
+      }
+      builder.maybeSingle = async () => ({ data, error: null });
+      return builder;
+    };
+
+    await expect(
+      getCrmTablePreferences({
+        sessionClient: {
+          from: (table: string) =>
+            makeTableBuilder(
+              table === "crm_table_user_preferences"
+                ? {
+                    pinned_action_id: 123,
+                    schema_version: "bad",
+                    settings: "x",
+                  }
+                : null,
+            ),
+        } as never,
+        tenantId: "tenant-1",
+        profileId: "profile-1",
+        tableId: "crm.giftHistory",
+      }),
+    ).rejects.toMatchObject({ status: 500 });
+
+    await expect(
+      saveCrmUserTablePreference({
+        sessionClient: {
+          rpc: async () => ({
+            data: [
+              { pinned_action_id: 123, schema_version: 1, settings: null },
+            ],
+            error: null,
+          }),
+        } as never,
+        tenantId: "tenant-1",
+        tableId: "crm.giftHistory",
+        pinnedActionId: "resend_receipt",
+      }),
+    ).rejects.toMatchObject({ status: 500 });
+
+    await expect(
+      saveCrmTenantTableDefault({
+        sessionClient: {
+          rpc: async () => ({
+            data: [
+              { pinned_action_id: null, schema_version: "bad", settings: null },
+            ],
+            error: null,
+          }),
+        } as never,
+        tenantId: "tenant-1",
+        tableId: "crm.giftHistory",
+        pinnedActionId: "resend_receipt",
+      }),
+    ).rejects.toMatchObject({ status: 500 });
+  });
 });
 
 function savedSettings(

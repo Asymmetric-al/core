@@ -1,6 +1,3 @@
-import { getAdminClient } from "@asym/database/supabase/admin";
-import { cacheLife, cacheTag } from "next/cache";
-
 import {
   deriveEffectiveContribution,
   mapContributionAdjustmentRow,
@@ -10,8 +7,9 @@ import {
   deriveSharedGiftDate,
   normalizeSharedPaymentStatus,
 } from "../admin/contribution-shared/row-contract";
-import { ADMIN_CACHE_TAGS, READ_CACHE_TAGS } from "../shared/cache-tags";
-import { loadPostedEffectiveLinesForTenant } from "../shared/line-based-gifts";
+import { loadPostedEffectiveLinesForStaff } from "../shared/line-based-gifts";
+
+import type { RequestSessionClient } from "../shared/request-session-client";
 
 type QueryError = { message?: string } | null;
 
@@ -69,7 +67,7 @@ export interface DashboardStats {
   givingTrend: GivingTrend;
 }
 
-type AdminClient = NonNullable<ReturnType<typeof getAdminClient>["client"]>;
+export type DashboardStatsClient = Pick<RequestSessionClient, "from" | "rpc">;
 
 type SettledGiftRow = {
   id: string;
@@ -90,17 +88,6 @@ function utcMonthStart(now: Date, offset = 0): Date {
   return new Date(
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 1),
   );
-}
-
-function applyCacheMetadata(tags: string[]): void {
-  try {
-    cacheLife("minutes");
-    for (const tag of tags) {
-      cacheTag(tag);
-    }
-  } catch {
-    // Unit tests execute outside Next's Cache Components runtime.
-  }
 }
 
 /** Net of refunds, never negative: a refund can only cancel its own gift. */
@@ -159,7 +146,7 @@ function netGiftValues(
  * page fails the whole read, so a capped list is never reported as complete.
  */
 async function listSettledGifts(
-  client: AdminClient,
+  client: DashboardStatsClient,
   tenantId: string,
   periodStartIso: string,
 ): Promise<SettledGiftRow[]> {
@@ -186,12 +173,10 @@ async function listSettledGifts(
 }
 
 async function listPostedGiftsForTrend(
-  client: AdminClient,
-  tenantId: string,
+  client: DashboardStatsClient,
   periodStartIso: string,
 ): Promise<SettledGiftRow[]> {
-  const lines = await loadPostedEffectiveLinesForTenant(client, {
-    tenantId,
+  const lines = await loadPostedEffectiveLinesForStaff(client, {
     dateFrom: periodStartIso.slice(0, 10),
   });
   const byGift = new Map<string, SettledGiftRow>();
@@ -208,7 +193,7 @@ async function listPostedGiftsForTrend(
         currency: line.currency,
         status: "completed",
         gift_date: line.gift_date,
-        created_at: line.posted_at || `${line.gift_date}T00:00:00.000Z`,
+        created_at: `${line.gift_date}T00:00:00.000Z`,
       });
     }
   }
@@ -217,7 +202,7 @@ async function listPostedGiftsForTrend(
 
 /** An unavailable correction page must never look like no corrections. */
 async function listAppliedAdjustments(
-  client: AdminClient,
+  client: DashboardStatsClient,
   tenantId: string,
   donationIds: string[],
 ): Promise<Map<string, ContributionAdjustmentRecord[]>> {
@@ -228,9 +213,7 @@ async function listAppliedAdjustments(
     for (let from = 0; ;) {
       const { data, error } = await client
         .from("contribution_adjustments")
-        .select(
-          "id, donation_id, adjustment_type, status, effective_values, reason, actor_profile_id, source_surface, created_at",
-        )
+        .select("id, donation_id, status, effective_values, created_at")
         .eq("tenant_id", tenantId)
         .eq("status", "applied")
         .in("donation_id", ids)
@@ -338,22 +321,9 @@ function buildGivingTrend(
 }
 
 export async function getDashboardStats(
+  client: DashboardStatsClient,
   tenantId: string,
 ): Promise<DashboardStats> {
-  "use cache";
-
-  applyCacheMetadata([
-    READ_CACHE_TAGS.dashboardStats,
-    READ_CACHE_TAGS.tenant(tenantId),
-    ADMIN_CACHE_TAGS.contributions.tenant(tenantId),
-    ADMIN_CACHE_TAGS.crm.tenant(tenantId),
-  ]);
-
-  const { client, error } = getAdminClient();
-  if (!client) {
-    throw new Error(error || "Admin client unavailable.");
-  }
-
   const now = new Date();
   // One read serves the trend and "Net giving this month", so they agree.
   const trendStartIso = utcMonthStart(
@@ -383,7 +353,7 @@ export async function getDashboardStats(
       .is("system_purpose", null)
       .eq("tenant_id", tenantId)
       .eq("is_active", true),
-    listPostedGiftsForTrend(client, tenantId, trendStartIso),
+    listPostedGiftsForTrend(client, trendStartIso),
   ]);
 
   if (donorCountResult.error) {

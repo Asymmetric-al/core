@@ -34,16 +34,78 @@ const TENANT = "11111111-1111-4111-8111-111111111111";
 const USER = "22222222-2222-4222-8222-222222222222";
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
+const ASSET = "33333333-3333-4333-8333-333333333333";
+
 function ctx(role: string, isAuthenticated = true) {
+  const memberships =
+    role === "staff"
+      ? [
+          {
+            tenantId: TENANT,
+            role: "staff" as const,
+            staffRole: "member_care" as const,
+            isActive: true,
+            isTenantAdmin: false,
+          },
+        ]
+      : membershipsForRole(role, TENANT);
   return {
     userId: USER,
     tenantId: TENANT,
     profileId: USER,
     email: "u@example.test",
     role,
-    memberships: membershipsForRole(role, TENANT),
+    memberships,
     isAuthenticated,
   } as unknown as AuthModule.AuthContext;
+}
+
+function staffRoleCtx(
+  staffRole: "finance" | "development" | "hr" | "mobilizer" | "member_care",
+  options: { isTenantAdmin?: boolean; assignmentId?: string } = {},
+): AuthModule.AuthContext {
+  const assignmentId =
+    options.assignmentId ?? "55555555-5555-4555-8555-555555555555";
+  return {
+    userId: USER,
+    tenantId: TENANT,
+    profileId: USER,
+    email: "u@example.test",
+    role: options.isTenantAdmin ? "admin" : "staff",
+    memberships: [
+      {
+        tenantId: TENANT,
+        role: "staff",
+        staffRole,
+        isActive: true,
+        isTenantAdmin: options.isTenantAdmin === true,
+      },
+    ],
+    assignment: {
+      assignmentId,
+      tenantId: TENANT,
+      membershipRole: "staff",
+      staffRole,
+      isTenantAdmin: options.isTenantAdmin === true,
+    },
+    assignmentDenial: null,
+    isAuthenticated: true,
+  };
+}
+
+function ambiguousCtx(): AuthModule.AuthContext {
+  return {
+    userId: USER,
+    tenantId: null,
+    profileId: USER,
+    email: "u@example.test",
+    role: null,
+    memberships: [],
+    assignment: null,
+    assignmentDenial: "ambiguous",
+    scopeRefused: true,
+    isAuthenticated: false,
+  };
 }
 
 function req(
@@ -202,5 +264,130 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
     const res = await adminPOST(req());
     expect(res.status).toBe(502);
     expect(JSON.stringify(await res.json())).not.toContain("bucket secret");
+  });
+
+  it("refuses an anonymous request with 401 before reading the multipart body", async () => {
+    let bodyRead = false;
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          bodyRead = true;
+          controller.close();
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const request = new Request("http://localhost/api/upload/editor-image", {
+      method: "POST",
+      headers: { "content-type": "multipart/form-data; boundary=x" },
+      body: stream,
+      duplex: "half",
+    } as RequestInit);
+
+    const res = await adminPOST(request);
+
+    expect(res.status).toBe(401);
+    expect(bodyRead).toBe(false);
+    expect(request.bodyUsed).toBe(false);
+    expect(h.auth).not.toHaveBeenCalled();
+    expect(h.issue).not.toHaveBeenCalled();
+    expect(h.from).not.toHaveBeenCalled();
+  });
+
+  it("refuses an ambiguous assignment with 401 before reading the multipart body", async () => {
+    h.auth.mockResolvedValue(ambiguousCtx());
+    let bodyRead = false;
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          bodyRead = true;
+          controller.close();
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const request = new Request("http://localhost/api/upload/editor-image", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer tok",
+        "content-type": "multipart/form-data; boundary=x",
+      },
+      body: stream,
+      duplex: "half",
+    } as RequestInit);
+
+    const res = await adminPOST(request);
+
+    expect(res.status).toBe(401);
+    expect(res.headers.get("x-asym-scope-refused")).toBe("ambiguous");
+    expect(bodyRead).toBe(false);
+    expect(request.bodyUsed).toBe(false);
+    expect(h.issue).not.toHaveBeenCalled();
+    expect(h.from).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["finance", staffRoleCtx("finance")],
+    ["development", staffRoleCtx("development")],
+    ["hr", staffRoleCtx("hr")],
+    ["mobilizer", staffRoleCtx("mobilizer")],
+    [
+      "tenant admin without member_care",
+      staffRoleCtx("development", { isTenantAdmin: true }),
+    ],
+  ] as const)(
+    "refuses %s staff with 403 after reading the form and before validating the file, calling start_care_media_upload, or touching storage (W4b-R16)",
+    async (_label, nonCareCtx) => {
+      const rpc = vi.fn().mockResolvedValue({ data: ASSET, error: null });
+      h.client.mockResolvedValue({ rpc, storage: { from: h.from } });
+      h.auth.mockResolvedValue(nonCareCtx);
+
+      const res = await adminPOST(
+        req({
+          purpose: "care-note",
+          file: new File(["<svg/>"], "bad.svg", { type: "image/svg+xml" }),
+        }),
+      );
+
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: "Forbidden" });
+      expect(rpc).not.toHaveBeenCalled();
+      expect(h.issue).not.toHaveBeenCalled();
+      expect(h.from).not.toHaveBeenCalled();
+    },
+  );
+
+  it("refuses a dual-role person under their non-care assignment and admits the same person under their member_care assignment", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: ASSET, error: null });
+    h.client.mockResolvedValue({ rpc, storage: { from: h.from } });
+    h.from.mockReturnValue({ uploadToSignedUrl: h.upload });
+    h.issue.mockResolvedValue({
+      assetId: ASSET,
+      stagingPath: "private-staging",
+      token: "fixture",
+    });
+    h.finalize.mockResolvedValue({ id: ASSET, status: "ready" });
+
+    h.auth.mockResolvedValueOnce(
+      staffRoleCtx("finance", {
+        assignmentId: "66666666-6666-4666-8666-666666666661",
+      }),
+    );
+    const denied = await adminPOST(req({ purpose: "care-thread" }));
+    expect(denied.status).toBe(403);
+    expect(rpc).not.toHaveBeenCalled();
+    expect(h.issue).not.toHaveBeenCalled();
+    expect(h.from).not.toHaveBeenCalled();
+
+    h.auth.mockResolvedValueOnce(
+      staffRoleCtx("member_care", {
+        assignmentId: "66666666-6666-4666-8666-666666666662",
+      }),
+    );
+    const admitted = await adminPOST(req({ purpose: "care-thread" }));
+    expect(admitted.status).toBe(201);
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(h.issue).toHaveBeenCalledTimes(1);
+    expect(h.upload).toHaveBeenCalledTimes(1);
   });
 });

@@ -908,10 +908,10 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
               body: JSON.stringify(spec.validBody(randomUUID())),
             }),
           );
-          expect(missingRes.status, `${spec.name} missing 500`).toBe(500);
+          expect(missingRes.status, `${spec.name} missing 404`).toBe(404);
           const missingBody = await missingRes.json();
           expect(missingBody).toEqual({
-            error: spec.missingError,
+            error: "Not found",
             requestId: expect.any(String),
           });
 
@@ -923,9 +923,9 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
               body: JSON.stringify(spec.validBody(mB1)),
             }),
           );
-          expect(foreignRes.status, `${spec.name} foreign 500`).toBe(500);
+          expect(foreignRes.status, `${spec.name} foreign 404`).toBe(404);
           expect(await foreignRes.json()).toEqual({
-            error: spec.missingError,
+            error: "Not found",
             requestId: expect.any(String),
           });
         }
@@ -943,9 +943,9 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
             }),
           }),
         );
-        expect(foreignGoalRes.status).toBe(500);
+        expect(foreignGoalRes.status).toBe(404);
         expect(await foreignGoalRes.json()).toEqual({
-          error: "Failed to upsert care goal.",
+          error: "Not found",
           requestId: expect.any(String),
         });
 
@@ -962,9 +962,9 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
             }),
           }),
         );
-        expect(foreignReqRes.status).toBe(500);
+        expect(foreignReqRes.status).toBe(404);
         expect(await foreignReqRes.json()).toEqual({
-          error: "Failed to upsert care requirement.",
+          error: "Not found",
           requestId: expect.any(String),
         });
 
@@ -981,10 +981,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         audit: 0,
         crm: 0,
       });
-      expect(adminGuard.revalidateTag).toHaveBeenCalledWith(
-        `member-care:${tenantA}`,
-        "max",
-      );
+      expect(adminGuard.revalidateTag).not.toHaveBeenCalled();
       expect(adminGuard.adminClientCalls).toBe(0);
 
       const tenantBAttention = (

@@ -2,13 +2,13 @@ import { NextResponse } from "next/server";
 
 import { listContributionNeedsAttention } from "./store";
 import { toErrorResponse } from "../../shared/http-errors";
-import { withPlatformOperation } from "../../shared/with-operation";
+import { withOperation } from "../../shared/with-operation";
 
-export const GET_NEEDS_ATTENTION = withPlatformOperation(
-  async ({ auth, requestId, supabaseAdmin }) => {
+export const GET_NEEDS_ATTENTION = withOperation(
+  async ({ auth, requestId, sessionClient }) => {
     try {
       const result = await listContributionNeedsAttention({
-        supabaseAdmin,
+        sessionClient,
         tenantId: auth.tenantId,
       });
 

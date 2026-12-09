@@ -1,10 +1,12 @@
 import { applyCrmViewSettingsPatch } from "@asym/database/types";
+import { z } from "zod";
 
 import {
   CRM_ROW_ACTION_SCHEMA_VERSION,
   migrateCrmRowActionId,
   normalizeCrmPinnedActionId,
 } from "./row-action";
+import { crmViewSettingsLayerSchema } from "./settings-schema";
 import { ApiHttpError } from "../../../shared/http-errors";
 import { isRecord } from "../../../shared/json-coerce";
 
@@ -32,6 +34,29 @@ interface NamedViewRow {
   settings: CrmViewSettingsLayer | null;
 }
 
+const namedViewRowSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  is_default: z.boolean(),
+  schema_version: z.number().int().nullable(),
+  pinned_action_id: z.string().nullable(),
+  settings: crmViewSettingsLayerSchema
+    .nullable()
+    .optional()
+    .transform((value) => value ?? null),
+});
+
+const namedViewRowsSchema = z.array(namedViewRowSchema);
+
+const deleteRpcResultSchema = z.object({
+  deleted: z.boolean(),
+  reason: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((value) => value ?? null),
+});
+
 const VIEW_COLUMNS =
   "id, name, is_default, schema_version, pinned_action_id, settings";
 
@@ -39,13 +64,19 @@ function firstRpcValue(data: unknown): unknown {
   return Array.isArray(data) ? data[0] : data;
 }
 
-function readNamedViewRpcRow(data: unknown): NamedViewRow | null {
+function parseNamedViewRpcRow(
+  data: unknown,
+  message: string,
+): NamedViewRow | null {
   const row = firstRpcValue(data);
-  if (!isRecord(row) || typeof row.id !== "string") {
+  if (row === null || row === undefined) {
     return null;
   }
-
-  return row as unknown as NamedViewRow;
+  const parsed = namedViewRowSchema.safeParse(row);
+  if (!parsed.success) {
+    throw new ApiHttpError(500, message);
+  }
+  return parsed.data;
 }
 
 function isUniqueViolationError(error: unknown): boolean {
@@ -56,15 +87,11 @@ function readDeleteRpcResult(data: unknown): {
   deleted: boolean;
   reason: string | null;
 } {
-  const result = firstRpcValue(data);
-  if (!isRecord(result)) {
-    return { deleted: false, reason: null };
+  const parsed = deleteRpcResultSchema.safeParse(firstRpcValue(data));
+  if (!parsed.success) {
+    throw new ApiHttpError(500, "Invalid CRM named view delete result.");
   }
-
-  return {
-    deleted: result.deleted === true,
-    reason: typeof result.reason === "string" ? result.reason : null,
-  };
+  return parsed.data;
 }
 
 function mapViewRow(row: NamedViewRow): CrmNamedView {
@@ -111,7 +138,12 @@ export async function listCrmNamedViews(
     throw new ApiHttpError(500, error.message);
   }
 
-  return ((data ?? []) as NamedViewRow[]).map(mapViewRow);
+  const parsed = namedViewRowsSchema.safeParse(data ?? []);
+  if (!parsed.success) {
+    throw new ApiHttpError(500, "Invalid CRM named view row.");
+  }
+
+  return parsed.data.map(mapViewRow);
 }
 
 export async function createCrmNamedView(
@@ -144,17 +176,17 @@ export async function createCrmNamedView(
       p_settings: settings,
     },
   );
-  const row = readNamedViewRpcRow(data);
-
   if (isUniqueViolationError(error)) {
     throw new ApiHttpError(409, "A named view with this name already exists.");
   }
 
-  if (error || !row) {
-    throw new ApiHttpError(
-      500,
-      error?.message ?? "Failed to save the named view.",
-    );
+  if (error) {
+    throw new ApiHttpError(500, error.message);
+  }
+
+  const row = parseNamedViewRpcRow(data, "Failed to save the named view.");
+  if (!row) {
+    throw new ApiHttpError(500, "Failed to save the named view.");
   }
 
   return mapViewRow(row);
@@ -213,7 +245,7 @@ export async function updateCrmNamedView(
     throw new ApiHttpError(500, error.message);
   }
 
-  const row = readNamedViewRpcRow(data);
+  const row = parseNamedViewRpcRow(data, "Invalid CRM named view row.");
   if (!row) {
     throw new ApiHttpError(404, "Named view not found.");
   }

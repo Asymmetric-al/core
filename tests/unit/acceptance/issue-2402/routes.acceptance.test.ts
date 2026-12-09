@@ -74,6 +74,7 @@ beforeEach(() => {
   response({
     id: viewId,
     name: "View",
+    is_default: false,
     deleted: true,
     schema_version: 1,
     pinned_action_id: null,
