@@ -362,6 +362,8 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
     });
     expect(calls[3].headers.get("apikey")).toBe(PUBLIC_KEY);
 
+    await expect(forward(`${URL_BASE}/auth/v1/admin/users`)).rejects.toThrow();
+    expect(calls).toHaveLength(4);
     expect(links.visitorForwardingFetch(null)).toBeUndefined();
   });
 });

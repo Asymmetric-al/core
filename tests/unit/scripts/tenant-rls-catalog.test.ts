@@ -593,7 +593,7 @@ describe("evaluateTenantRlsCatalog: SECURITY DEFINER hygiene (AL-2674, plan 5.4)
     ]);
   });
 
-  it("requires the empty search path in tenant_guard and platform, and a path without $user elsewhere (A3)", () => {
+  it("requires an empty search path for every application definer", () => {
     const at = (fn: string, path: string, owner = "postgres") =>
       definer(fn, owner, owner === "postgres", { search_path: path });
     const result = evaluate([], listed(), [
@@ -611,6 +611,10 @@ describe("evaluateTenantRlsCatalog: SECURITY DEFINER hygiene (AL-2674, plan 5.4)
     expect(codes(result)).toEqual([
       "DEFINER_SEARCH_PATH_UNSAFE tenant_guard.b()",
       "DEFINER_SEARCH_PATH_UNSAFE platform.d()",
+      "DEFINER_SEARCH_PATH_UNSAFE public.e()",
+      "DEFINER_SEARCH_PATH_UNSAFE public.f()",
+      "DEFINER_SEARCH_PATH_UNSAFE authz.g()",
+      "DEFINER_SEARCH_PATH_UNSAFE private.h()",
       "DEFINER_SEARCH_PATH_UNSAFE public.i()",
       "DEFINER_SEARCH_PATH_UNSAFE private.j()",
     ]);

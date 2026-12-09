@@ -136,3 +136,51 @@ describe("withOperation access options (AL-2675)", () => {
     expect(ok).not.toHaveBeenCalled();
   });
 });
+
+describe("authenticated mutation admission", () => {
+  it.each(["admin", "donor", "missionary"])(
+    "verifies browser writes on %s",
+    async (surface) => {
+      h.auth.mockResolvedValue(context({}));
+      const origin = `https://${surface}.example.test`;
+      const submit = (headers: Record<string, string>, body?: string) =>
+        withOperation(ok)(
+          new NextRequest(origin + "/api/example", {
+            method: "PATCH",
+            headers: { authorization: "Bearer example", ...headers },
+            body,
+          }),
+        );
+      expect(
+        (
+          await submit(
+            {
+              origin,
+              "sec-fetch-site": "same-origin",
+              "content-type": "application/json",
+            },
+            "{}",
+          )
+        ).status,
+      ).toBe(200);
+      expect(
+        (
+          await submit(
+            {
+              origin: "https://other.example.test",
+              "content-type": "application/json",
+            },
+            "{}",
+          )
+        ).status,
+      ).toBe(403);
+      expect(
+        (await submit({ origin, "sec-fetch-site": "same-site" })).status,
+      ).toBe(403);
+      expect(
+        (await submit({ "content-type": "text/plain" }, "{}")).status,
+      ).toBe(415);
+      expect((await submit({})).status).toBe(200);
+    },
+  );
+});

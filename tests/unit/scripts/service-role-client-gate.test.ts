@@ -105,6 +105,42 @@ describe("frozen ceiling", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+  it("rejects a transitive privileged helper re-export in a caller operation", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "caller-lane-"));
+    const files = {
+      "packages/api/src/admin/member-care/mutations.ts": `import {getAdminClient} from "${FACTORY}"; export const helper = () => getAdminClient();`,
+      "packages/api/src/admin/relay/index.ts":
+        'export {helper} from "../member-care/mutations";',
+      "packages/api/src/admin/example.ts":
+        'import {withOperation as caller} from "../shared/with-operation";\nimport {helper} from "./relay"; export const GET = caller(helper);',
+      "docs/security/service-role-client-allowlist.json": JSON.stringify({
+        version: 1,
+        entries: [
+          {
+            file: "packages/api/src/admin/member-care/mutations.ts",
+            kind: "admin_client",
+            count: 1,
+            lines: [1],
+            reason: "fixture",
+            path_ref: "fixture",
+            follow_up: "fixture",
+          },
+        ],
+      }),
+    };
+    try {
+      for (const [file, content] of Object.entries(files)) {
+        mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+        writeFileSync(path.join(root, file), content);
+      }
+      spawnSync("git", ["init", "-q"], { cwd: root });
+      expect(runServiceRoleClientGate({ root }).failures).toContainEqual(
+        expect.stringMatching(/^CALLER_PRIVILEGED_IMPORT .*example.ts:2/),
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
   it("allows a withOperation file to import packages/api/src/storage/media-store (W6-R3 amended)", () => {
     const root = mkdtempSync(path.join(tmpdir(), "caller-media-ok-"));
     const files = {

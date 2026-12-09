@@ -865,6 +865,38 @@ describe("media-store custody and Sharp sanitization", () => {
     fakeState.nextUpdateError = null;
   });
 
+  it("refuses a second staff user custody of the creator's CMS upload", async () => {
+    const assetId = randomUUID();
+    fakeState.rows.set(
+      assetId,
+      makeRow({ id: assetId, tenant_id: tenantA, created_by: authA.userId }),
+    );
+    const colleague = { ...authA, userId: randomUUID() };
+    await expect(
+      issueSignedUpload(colleague, { assetId }),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      finalizeMediaUpload(colleague, { assetId, lane: "cms" }),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(fakeState.signedUploadCalls).toEqual([]);
+    expect(fakeState.downloadCalls).toEqual([]);
+  });
+
+  it("refuses a signed-in variant before storage when the session RPC denies the asset", async () => {
+    const assetId = randomUUID();
+    const sessionClient = {
+      rpc: vi.fn(async () => ({ data: false, error: null })),
+    };
+    await expect(
+      readMediaVariant(authA, { assetId, sessionClient }),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(sessionClient.rpc).toHaveBeenCalledWith(
+      "resolve_signed_in_media_access",
+      { p_asset_id: assetId },
+    );
+    expect(fakeState.downloadCalls).toEqual([]);
+  });
+
   it("binds issueSignedUpload, finalizeMediaUpload and readMediaVariant to auth.tenantId and refuses foreign tenant assets", async () => {
     const assetB = randomUUID();
     fakeState.rows.set(assetB, makeRow({ id: assetB, tenant_id: tenantB }));
