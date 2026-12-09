@@ -11,15 +11,16 @@ import {
   type DonorPortalProfileRow,
   type DonorPortalSnapshot,
 } from "./model";
+import {
+  loadPortalFieldPolicy,
+  projectPortalRow,
+  type PortalAssignment,
+} from "../projection/portal";
 import { loadDonorReceiptFiles } from "../receipt-files/donor-file-states";
-import { ApiHttpError } from "../shared/http-errors";
+import { ApiHttpError, toApiHttpError } from "../shared/http-errors";
 import { findOwnDonor, type OwnDonorLookup } from "../shared/queries";
 
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
-import type {
-  DonorPortalGiftPageArgs,
-  DonorPortalGiftPageRow,
-} from "@asym/database/types";
+import type { RequestSessionClient } from "../shared/request-session-client";
 
 type SupabaseError = {
   code?: string;
@@ -34,7 +35,6 @@ type SupabaseResult<T> = {
 const DONOR_SELECT = `
   id,
   tenant_id,
-  profile_id,
   missionary_id,
   name,
   email,
@@ -62,27 +62,6 @@ const DONOR_SELECT = `
   address
 `;
 
-const PLEDGE_SELECT = `
-  id,
-  amount,
-  currency,
-  frequency,
-  status,
-  start_date,
-  end_date,
-  next_payment_date,
-  next_charge_at,
-  stripe_subscription_id,
-  stripe_payment_method_id,
-  payment_method,
-  total_paid,
-  total_expected,
-  payments_completed,
-  payments_remaining,
-  fund:funds(id, name:donor_fund_label),
-  missionary:missionaries(id, worker_public_name:donor_worker_label, worker_public_profile)
-`;
-
 const PROFILE_SELECT =
   "id, email, first_name, last_name, full_name, display_name, phone, avatar_url";
 
@@ -96,6 +75,62 @@ const FEED_PREFERENCES_SELECT = `
   push_missionary_posts
 `;
 
+const DONOR_PROJECTED_PROFILE_FIELDS = [
+  "email",
+  "first_name",
+  "last_name",
+  "full_name",
+  "display_name",
+  "phone",
+  "avatar_url",
+] as const;
+
+const DONOR_PROJECTED_SELF_FIELDS = [
+  "name",
+  "email",
+  "phone",
+  "mobile",
+  "preferred_contact",
+  "avatar_url",
+  "location",
+  "total_given",
+  "first_gift_date",
+  "last_gift_date",
+  "last_gift_amount",
+  "gift_count",
+  "frequency",
+  "preferred_language",
+  "has_active_pledge",
+] as const;
+
+const DONOR_PROJECTED_DONATION_FIELDS = [
+  "amount",
+  "refund_amount",
+  "currency",
+  "donation_type",
+  "payment_method",
+  "is_recurring",
+  "recurring_interval",
+  "gift_date",
+  "completed_at",
+  "processed_at",
+] as const;
+
+const DONOR_PROJECTED_PLEDGE_FIELDS = [
+  "amount",
+  "currency",
+  "frequency",
+  "start_date",
+  "end_date",
+  "next_payment_date",
+  "next_charge_at",
+  "payment_method",
+  "total_paid",
+  "total_expected",
+  "payments_completed",
+  "payments_remaining",
+] as const;
+
 function assertResult<T>(
   result: SupabaseResult<T>,
   fallbackMessage: string,
@@ -105,7 +140,7 @@ function assertResult<T>(
   }
 
   if (result.error) {
-    throw new ApiHttpError(500, result.error.message || fallbackMessage);
+    throw toApiHttpError(result.error, result.error.message || fallbackMessage);
   }
 
   if (!result.data) {
@@ -113,17 +148,6 @@ function assertResult<T>(
   }
 
   return result.data;
-}
-
-function assertArrayResult<T>(
-  result: SupabaseResult<T[]>,
-  fallbackMessage: string,
-): T[] {
-  if (result.error) {
-    throw new ApiHttpError(500, result.error.message || fallbackMessage);
-  }
-
-  return result.data ?? [];
 }
 
 function normalizeJoinedOne<T>(value: T | T[] | null | undefined): T | null {
@@ -162,78 +186,84 @@ export type DonorAvatarState =
   | { state: "cleared"; url: null }
   | { state: "none"; url: null };
 
+type DonorOwnGiftPageRow = {
+  gift_key: string;
+  donation: DonorPortalDonationRow | null;
+  posted_lines: DonorPostedGiftLine[];
+  intakes_complete: boolean;
+};
+
+type PortalRpcClient = {
+  rpc(
+    fn: "donor_own_gift_page",
+    args: { p_after: string; p_limit: number },
+  ): PromiseLike<SupabaseResult<DonorOwnGiftPageRow[]>>;
+  rpc(fn: "donor_own_lifetime"): PromiseLike<SupabaseResult<unknown>>;
+  rpc(
+    fn: "donor_own_refund_entry_count",
+    args: { p_posted_gift_ids: string[] },
+  ): PromiseLike<SupabaseResult<unknown>>;
+  rpc(
+    fn: "donor_own_pledges",
+    args: { p_limit: number },
+  ): PromiseLike<SupabaseResult<DonorPortalPledgeRow[]>>;
+  rpc(
+    fn: "donor_own_avatar_state",
+  ): PromiseLike<
+    SupabaseResult<
+      | Array<{ state?: string | null; asset_id?: string | null }>
+      | { state?: string | null; asset_id?: string | null }
+    >
+  >;
+};
+
+function portalReads(
+  client: Pick<RequestSessionClient, "rpc">,
+): PortalRpcClient {
+  return client as unknown as PortalRpcClient;
+}
+
 export async function readCurrentDonorAvatarState(
-  supabaseAdmin: AdminSupabaseClient,
-  input: { tenantId: string; donorId: string; loginId: string },
+  sessionClient: Pick<RequestSessionClient, "rpc">,
+  _input?: { tenantId?: string; donorId?: string; loginId?: string },
 ): Promise<DonorAvatarState> {
-  const avatarUploadResult = (await supabaseAdmin
-    .from("donor_avatar_uploads")
-    .select("asset_id")
-    .eq("tenant_id", input.tenantId)
-    .eq("donor_id", input.donorId)
-    .eq("user_id", input.loginId)
-    .eq("is_current", true)
-    .maybeSingle()) as SupabaseResult<
-    { asset_id?: string | null } | Array<{ asset_id?: string | null }>
-  >;
-  if (
-    avatarUploadResult.error &&
-    avatarUploadResult.error.code !== "PGRST116"
-  ) {
-    throw new ApiHttpError(
-      500,
-      avatarUploadResult.error.message || "Unable to load donor avatar",
+  void _input;
+  const result = await portalReads(sessionClient).rpc("donor_own_avatar_state");
+  if (result.error) {
+    throw toApiHttpError(
+      result.error,
+      result.error.message || "Unable to load donor avatar",
     );
   }
-  const avatarRow = Array.isArray(avatarUploadResult.data)
-    ? (avatarUploadResult.data[0] ?? null)
-    : avatarUploadResult.data;
-  if (avatarRow && typeof avatarRow.asset_id === "string") {
-    return { state: "custody", url: `/api/media/${avatarRow.asset_id}` };
+  const row = Array.isArray(result.data)
+    ? (result.data[0] ?? null)
+    : result.data;
+  if (row?.state === "current" && typeof row.asset_id === "string") {
+    return { state: "custody", url: `/api/media/${row.asset_id}` };
   }
-  const clearResult = (await supabaseAdmin
-    .from("donor_avatar_clears")
-    .select("cleared_at")
-    .eq("tenant_id", input.tenantId)
-    .eq("donor_id", input.donorId)
-    .eq("user_id", input.loginId)
-    .maybeSingle()) as SupabaseResult<
-    { cleared_at?: string | null } | Array<{ cleared_at?: string | null }>
-  >;
-  if (clearResult.error && clearResult.error.code !== "PGRST116") {
-    throw new ApiHttpError(
-      500,
-      clearResult.error.message || "Unable to load donor avatar",
-    );
-  }
-  const clearRow = Array.isArray(clearResult.data)
-    ? (clearResult.data[0] ?? null)
-    : clearResult.data;
-  if (clearRow) {
+  if (row?.state === "cleared") {
     return { state: "cleared", url: null };
   }
   return { state: "none", url: null };
 }
 
 export async function readCurrentDonorAvatarUrl(
-  supabaseAdmin: AdminSupabaseClient,
-  input: { tenantId: string; donorId: string; loginId: string },
+  sessionClient: Pick<RequestSessionClient, "rpc">,
+  input?: { tenantId?: string; donorId?: string; loginId?: string },
 ): Promise<string | null> {
-  const state = await readCurrentDonorAvatarState(supabaseAdmin, input);
+  const state = await readCurrentDonorAvatarState(sessionClient, input);
   return state.url;
 }
 
 export async function resolveDonorPortalContext(
-  supabaseAdmin: AdminSupabaseClient,
+  client: Pick<RequestSessionClient, "from">,
   profileId: string,
   tenantId: string,
 ): Promise<DonorPortalContext> {
   const { user_id: loginId, ...profile } = assertResult(
-    (await supabaseAdmin
+    (await client
       .from("profiles")
       .select(`${PROFILE_SELECT}, user_id`)
-      // The person's own profile, by id. Its login's account link and Party
-      // in this tenant, below, name their donor (AL-2675, NR-68; AL-2678).
       .eq("id", profileId)
       .single()) as SupabaseResult<DonorPortalProfileRow & { user_id: string }>,
     "Donor profile not found",
@@ -242,11 +272,12 @@ export async function resolveDonorPortalContext(
   let lookup: OwnDonorLookup<DonorPortalDonorRow>;
   try {
     lookup = await findOwnDonor<DonorPortalDonorRow>(
-      supabaseAdmin,
+      client,
       { userId: loginId, tenantId },
       DONOR_SELECT,
     );
   } catch (error) {
+    if (error instanceof ApiHttpError) throw error;
     throw new ApiHttpError(
       500,
       error instanceof Error && error.message
@@ -264,52 +295,33 @@ export async function resolveDonorPortalContext(
   return { profile, donor: lookup.donor, loginId };
 }
 
-type PortalReads = {
-  rpc(
-    fn: "donor_portal_gift_page",
-    args: DonorPortalGiftPageArgs,
-  ): PromiseLike<
-    SupabaseResult<
-      DonorPortalGiftPageRow<DonorPortalDonationRow, DonorPostedGiftLine>[]
-    >
-  >;
-  rpc(
-    fn: "donor_portal_login_lifetime",
-    args: { p_tenant_id: string; p_donor_id: string; p_login_id: string },
-  ): PromiseLike<SupabaseResult<unknown>>;
-};
-
-function portalReads(supabaseAdmin: AdminSupabaseClient): PortalReads {
-  return supabaseAdmin as unknown as PortalReads;
-}
-
-async function readGiftHistory(
-  client: AdminSupabaseClient,
-  tenantId: string,
-  donorId: string,
-  loginId: string,
-) {
+async function readGiftHistory(client: RequestSessionClient) {
   const donations: DonorPortalDonationRow[] = [];
   const postedGiftLines: DonorPostedGiftLine[] = [];
   const pageSize = 100;
   let after = "";
   let donationsComplete = true;
   for (;;) {
-    const result = await portalReads(client).rpc("donor_portal_gift_page", {
-      p_tenant_id: tenantId,
-      p_donor_id: donorId,
-      p_login_id: loginId,
+    const result = await portalReads(client).rpc("donor_own_gift_page", {
       p_after: after,
       p_limit: pageSize,
     });
-    if (!result.data || result.error)
+    if (result.error) {
+      throw toApiHttpError(
+        result.error,
+        result.error.message || "Unable to load donor giving history",
+      );
+    }
+    if (!result.data) {
       throw new ApiHttpError(500, "Unable to load donor giving history");
+    }
     for (const gift of result.data) {
-      if (gift.gift_key <= after)
+      if (gift.gift_key <= after) {
         throw new ApiHttpError(500, "Invalid donor gift page order");
+      }
       after = gift.gift_key;
       if (gift.donation) donations.push(gift.donation);
-      for (const line of gift.posted_lines) postedGiftLines.push(line);
+      for (const line of gift.posted_lines ?? []) postedGiftLines.push(line);
       donationsComplete &&= gift.intakes_complete;
     }
     if (result.data.length < pageSize) break;
@@ -323,18 +335,12 @@ async function readGiftHistory(
 }
 
 async function settledLifetime(
-  supabaseAdmin: AdminSupabaseClient,
-  tenantId: string,
-  donorId: string,
-  loginId: string,
+  client: RequestSessionClient,
 ): Promise<SettledLifetime> {
-  const { data, error } = await portalReads(supabaseAdmin).rpc(
-    "donor_portal_login_lifetime",
-    { p_tenant_id: tenantId, p_donor_id: donorId, p_login_id: loginId },
-  );
+  const { data, error } = await portalReads(client).rpc("donor_own_lifetime");
   if (error) {
-    throw new ApiHttpError(
-      500,
+    throw toApiHttpError(
+      error,
       error.message || "Unable to load donor giving totals",
     );
   }
@@ -361,7 +367,6 @@ export function parseSettledLifetime(data: unknown): SettledLifetime {
   return { givenCents: row!.given_cents, giftCount: row!.gift_count };
 }
 
-/** Newest recurring gifts the snapshot carries, read the same way. */
 const RECENT_PLEDGE_LIMIT = 100;
 const GIVING_SNAPSHOT_ATTEMPTS = 4;
 const GIFT_ID_BATCH = 100;
@@ -375,43 +380,35 @@ type GivingSnapshot = {
 };
 
 async function postedRefundEntryCount(
-  supabaseAdmin: AdminSupabaseClient,
-  tenantId: string,
+  client: RequestSessionClient,
   postedGiftIds: string[],
 ): Promise<number> {
   let total = 0;
   for (let from = 0; from < postedGiftIds.length; from += GIFT_ID_BATCH) {
-    const { count, error } = await supabaseAdmin
-      .from("posted_gift_entries")
-      .select("id", { count: "exact", head: true })
-      .eq("tenant_id", tenantId)
-      .in("posted_gift_id", postedGiftIds.slice(from, from + GIFT_ID_BATCH))
-      .in("entry_kind", ["refund_reversal", "refund_reinstatement"]);
-    if (error || count == null)
+    const { data, error } = await portalReads(client).rpc(
+      "donor_own_refund_entry_count",
+      { p_posted_gift_ids: postedGiftIds.slice(from, from + GIFT_ID_BATCH) },
+    );
+    if (error) {
+      throw toApiHttpError(
+        error,
+        error.message || "Unable to verify returned gift amounts",
+      );
+    }
+    const parsed = wholeCents.safeParse(data);
+    if (!parsed.success) {
       throw new ApiHttpError(500, "Unable to verify returned gift amounts");
-    total += count;
+    }
+    total += parsed.data;
   }
   return total;
 }
 
 async function readGivingSnapshotOnce(
-  supabaseAdmin: AdminSupabaseClient,
-  tenantId: string,
-  donorId: string,
-  loginId: string,
+  client: RequestSessionClient,
 ): Promise<GivingSnapshot> {
-  const history = await readGiftHistory(
-    supabaseAdmin,
-    tenantId,
-    donorId,
-    loginId,
-  );
-  const lifetime = await settledLifetime(
-    supabaseAdmin,
-    tenantId,
-    donorId,
-    loginId,
-  );
+  const history = await readGiftHistory(client);
+  const lifetime = await settledLifetime(client);
   const refundableGiftIds = [
     ...new Set(
       history.postedGiftLines.flatMap((line) =>
@@ -420,8 +417,7 @@ async function readGivingSnapshotOnce(
     ),
   ].sort();
   const refundEntryCount = await postedRefundEntryCount(
-    supabaseAdmin,
-    tenantId,
+    client,
     refundableGiftIds,
   );
   const key = JSON.stringify([
@@ -450,24 +446,11 @@ async function readGivingSnapshotOnce(
 }
 
 async function readGivingSnapshot(
-  supabaseAdmin: AdminSupabaseClient,
-  tenantId: string,
-  donorId: string,
-  loginId: string,
+  client: RequestSessionClient,
 ): Promise<GivingSnapshot> {
-  let previous = await readGivingSnapshotOnce(
-    supabaseAdmin,
-    tenantId,
-    donorId,
-    loginId,
-  );
+  let previous = await readGivingSnapshotOnce(client);
   for (let attempt = 1; attempt < GIVING_SNAPSHOT_ATTEMPTS; attempt += 1) {
-    const next = await readGivingSnapshotOnce(
-      supabaseAdmin,
-      tenantId,
-      donorId,
-      loginId,
-    );
+    const next = await readGivingSnapshotOnce(client);
     if (next.key === previous.key) return next;
     previous = next;
   }
@@ -478,63 +461,251 @@ async function readGivingSnapshot(
 }
 
 export async function getDonorPortalSnapshot(input: {
-  supabaseAdmin: AdminSupabaseClient;
+  sessionClient: RequestSessionClient;
   profileId: string;
   tenantId: string;
+  assignment?: PortalAssignment | null;
 }): Promise<DonorPortalSnapshot> {
-  const { profile, donor, loginId } = await resolveDonorPortalContext(
-    input.supabaseAdmin,
-    input.profileId,
-    input.tenantId,
-  );
-  const [givingSnapshot, pledgesResult, preferencesResult, avatarState] =
-    await Promise.all([
-      readGivingSnapshot(
-        input.supabaseAdmin,
-        input.tenantId,
-        donor.id,
-        loginId,
-      ),
-      input.supabaseAdmin
-        .from("donor_pledges")
-        .select(PLEDGE_SELECT)
-        .eq("tenant_id", input.tenantId)
-        .eq("donor_id", donor.id)
-        .order("created_at", { ascending: false })
-        .limit(RECENT_PLEDGE_LIMIT + 1) as unknown as Promise<
-        SupabaseResult<DonorPortalPledgeRow[]>
-      >,
-      input.supabaseAdmin
-        .from("donor_feed_preferences")
-        .select(FEED_PREFERENCES_SELECT)
-        .eq("tenant_id", input.tenantId)
-        .eq("donor_id", donor.id)
-        .maybeSingle() as unknown as Promise<
-        SupabaseResult<DonorPortalFeedPreferencesRow>
-      >,
-      readCurrentDonorAvatarState(input.supabaseAdmin, {
-        tenantId: input.tenantId,
-        donorId: donor.id,
-        loginId,
-      }),
-    ]);
-  const { donations, postedGiftLines, donationsComplete, lifetime } =
-    givingSnapshot;
-  const pledgeRows = assertArrayResult(
+  const { profile: rawProfile, donor: rawDonor } =
+    await resolveDonorPortalContext(
+      input.sessionClient,
+      input.profileId,
+      input.tenantId,
+    );
+  const [
+    givingSnapshot,
     pledgesResult,
-    "Unable to load donor recurring gifts",
-  );
+    preferencesResult,
+    avatarState,
+    profilePolicies,
+    donorPolicies,
+    donationPolicies,
+    pledgePolicies,
+  ] = await Promise.all([
+    readGivingSnapshot(input.sessionClient),
+    portalReads(input.sessionClient).rpc("donor_own_pledges", {
+      p_limit: RECENT_PLEDGE_LIMIT + 1,
+    }),
+    input.sessionClient
+      .from("donor_feed_preferences")
+      .select(FEED_PREFERENCES_SELECT)
+      .eq("tenant_id", input.tenantId)
+      .eq("donor_id", rawDonor.id)
+      .maybeSingle() as unknown as Promise<
+      SupabaseResult<DonorPortalFeedPreferencesRow>
+    >,
+    readCurrentDonorAvatarState(input.sessionClient),
+    input.assignment
+      ? loadPortalFieldPolicy(input.sessionClient, "donor", "profiles")
+      : Promise.resolve(null),
+    input.assignment
+      ? loadPortalFieldPolicy(input.sessionClient, "donor", "donors")
+      : Promise.resolve(null),
+    input.assignment
+      ? loadPortalFieldPolicy(input.sessionClient, "donor", "donations")
+      : Promise.resolve(null),
+    input.assignment
+      ? loadPortalFieldPolicy(input.sessionClient, "donor", "donor_pledges")
+      : Promise.resolve(null),
+  ]);
+
+  if (pledgesResult.error) {
+    throw toApiHttpError(
+      pledgesResult.error,
+      pledgesResult.error.message || "Unable to load donor recurring gifts",
+    );
+  }
+  const pledgeRows = Array.isArray(pledgesResult.data)
+    ? pledgesResult.data
+    : [];
   const recurringGiftsComplete = pledgeRows.length <= RECENT_PLEDGE_LIMIT;
-  const pledges = pledgeRows
+  const rawPledges = pledgeRows
     .slice(0, RECENT_PLEDGE_LIMIT)
     .map(normalizeGiftTargets);
 
   if (preferencesResult.error && preferencesResult.error.code !== "PGRST116") {
-    throw new ApiHttpError(
-      500,
+    throw toApiHttpError(
+      preferencesResult.error,
       preferencesResult.error.message || "Unable to load donor preferences",
     );
   }
+
+  let profile: DonorPortalProfileRow = rawProfile;
+  if (input.assignment && profilePolicies) {
+    const projected = projectPortalRow({
+      surface: "donor",
+      recordType: "profiles",
+      purpose: "donor.portal.snapshot",
+      policies: profilePolicies,
+      assignment: input.assignment,
+      readableFields: DONOR_PROJECTED_PROFILE_FIELDS,
+      row: rawProfile as unknown as Record<string, unknown>,
+    });
+    profile = {
+      id: rawProfile.id,
+      email: (projected.email as string | null | undefined) ?? null,
+      first_name: (projected.first_name as string | null | undefined) ?? null,
+      last_name: (projected.last_name as string | null | undefined) ?? null,
+      full_name: (projected.full_name as string | null | undefined) ?? null,
+      display_name:
+        (projected.display_name as string | null | undefined) ?? null,
+      phone: (projected.phone as string | null | undefined) ?? null,
+      avatar_url: (projected.avatar_url as string | null | undefined) ?? null,
+    };
+  }
+
+  let donor: DonorPortalDonorRow = {
+    ...rawDonor,
+    stripe_customer_configured: Boolean(
+      rawDonor.stripe_customer_configured ?? rawDonor.stripe_customer_id,
+    ),
+    stripe_customer_id: null,
+  };
+  if (input.assignment && donorPolicies) {
+    const projected = projectPortalRow({
+      surface: "donor",
+      recordType: "donors",
+      purpose: "donor.portal.snapshot",
+      policies: donorPolicies,
+      assignment: input.assignment,
+      readableFields: DONOR_PROJECTED_SELF_FIELDS,
+      row: rawDonor as unknown as Record<string, unknown>,
+    });
+    donor = {
+      id: rawDonor.id,
+      tenant_id: rawDonor.tenant_id,
+      missionary_id: rawDonor.missionary_id,
+      status: rawDonor.status,
+      joined_date: rawDonor.joined_date,
+      receipt_email_frequency: rawDonor.receipt_email_frequency,
+      default_update_frequency: rawDonor.default_update_frequency,
+      do_not_contact: rawDonor.do_not_contact,
+      do_not_email: rawDonor.do_not_email,
+      giving_preferences: rawDonor.giving_preferences,
+      address: rawDonor.address,
+      stripe_customer_configured: Boolean(
+        rawDonor.stripe_customer_configured ?? rawDonor.stripe_customer_id,
+      ),
+      name: (projected.name as string | null | undefined) ?? null,
+      email: (projected.email as string | null | undefined) ?? null,
+      phone: (projected.phone as string | null | undefined) ?? null,
+      mobile: (projected.mobile as string | null | undefined) ?? null,
+      preferred_contact:
+        (projected.preferred_contact as string | null | undefined) ?? null,
+      avatar_url: (projected.avatar_url as string | null | undefined) ?? null,
+      location: (projected.location as string | null | undefined) ?? null,
+      total_given: (projected.total_given as number | null | undefined) ?? null,
+      first_gift_date:
+        (projected.first_gift_date as string | null | undefined) ?? null,
+      last_gift_date:
+        (projected.last_gift_date as string | null | undefined) ?? null,
+      last_gift_amount:
+        (projected.last_gift_amount as number | null | undefined) ?? null,
+      gift_count: (projected.gift_count as number | null | undefined) ?? null,
+      frequency: (projected.frequency as string | null | undefined) ?? null,
+      preferred_language:
+        (projected.preferred_language as string | null | undefined) ?? null,
+      has_active_pledge:
+        (projected.has_active_pledge as boolean | null | undefined) ?? null,
+    };
+  }
+
+  const {
+    donations: rawDonations,
+    postedGiftLines,
+    donationsComplete,
+    lifetime,
+  } = givingSnapshot;
+
+  const donations: DonorPortalDonationRow[] =
+    input.assignment && donationPolicies
+      ? rawDonations.map((donation) => {
+          const projected = projectPortalRow({
+            surface: "donor",
+            recordType: "donations",
+            purpose: "donor.portal.snapshot",
+            policies: donationPolicies,
+            assignment: input.assignment!,
+            readableFields: DONOR_PROJECTED_DONATION_FIELDS,
+            row: donation as unknown as Record<string, unknown>,
+          });
+          return {
+            id: donation.id,
+            status: donation.status,
+            created_at: donation.created_at,
+            intake_format: donation.intake_format,
+            staged_gift: donation.staged_gift,
+            fund: donation.fund,
+            missionary: donation.missionary,
+            lines: donation.lines,
+            amount: (projected.amount as number | undefined) ?? donation.amount,
+            refund_amount:
+              (projected.refund_amount as number | null | undefined) ?? null,
+            currency: (projected.currency as string | null | undefined) ?? null,
+            donation_type:
+              (projected.donation_type as string | null | undefined) ?? null,
+            payment_method:
+              (projected.payment_method as string | null | undefined) ?? null,
+            is_recurring:
+              (projected.is_recurring as boolean | null | undefined) ?? null,
+            recurring_interval:
+              (projected.recurring_interval as string | null | undefined) ??
+              null,
+            gift_date:
+              (projected.gift_date as string | null | undefined) ?? null,
+            completed_at:
+              (projected.completed_at as string | null | undefined) ?? null,
+            processed_at:
+              (projected.processed_at as string | null | undefined) ?? null,
+          };
+        })
+      : rawDonations;
+
+  const pledges: DonorPortalPledgeRow[] =
+    input.assignment && pledgePolicies
+      ? rawPledges.map((pledge) => {
+          const projected = projectPortalRow({
+            surface: "donor",
+            recordType: "donor_pledges",
+            purpose: "donor.portal.snapshot",
+            policies: pledgePolicies,
+            assignment: input.assignment!,
+            readableFields: DONOR_PROJECTED_PLEDGE_FIELDS,
+            row: pledge as unknown as Record<string, unknown>,
+          });
+          return {
+            id: pledge.id,
+            status: pledge.status,
+            has_stripe_subscription: pledge.has_stripe_subscription,
+            fund: pledge.fund,
+            missionary: pledge.missionary,
+            amount: (projected.amount as number | undefined) ?? pledge.amount,
+            currency: (projected.currency as string | null | undefined) ?? null,
+            frequency:
+              (projected.frequency as string | null | undefined) ?? null,
+            start_date:
+              (projected.start_date as string | null | undefined) ?? null,
+            end_date: (projected.end_date as string | null | undefined) ?? null,
+            next_payment_date:
+              (projected.next_payment_date as string | null | undefined) ??
+              null,
+            next_charge_at:
+              (projected.next_charge_at as string | null | undefined) ?? null,
+            payment_method:
+              (projected.payment_method as string | null | undefined) ?? null,
+            total_paid:
+              (projected.total_paid as number | null | undefined) ?? null,
+            total_expected:
+              (projected.total_expected as number | null | undefined) ?? null,
+            payments_completed:
+              (projected.payments_completed as number | null | undefined) ??
+              null,
+            payments_remaining:
+              (projected.payments_remaining as number | null | undefined) ??
+              null,
+          };
+        })
+      : rawPledges;
 
   const snapshotInput = {
     profile,
@@ -552,9 +723,9 @@ export async function getDonorPortalSnapshot(input: {
     buildDonorPortalSnapshot(snapshotInput).donations,
     postedGiftLines,
   );
-  const receiptFiles = await loadDonorReceiptFiles(input.supabaseAdmin, {
+  const receiptFiles = await loadDonorReceiptFiles(input.sessionClient, {
     tenantId: input.tenantId,
-    donorId: donor.id,
+    donorId: rawDonor.id,
     postedGiftIds,
   });
 

@@ -26,7 +26,7 @@ describe("AL-2681 P4b what a donor sees does not follow the donor app's configur
     const { client } = portalWithFiles(fileStateCases());
 
     const snapshot = await getDonorPortalSnapshot({
-      supabaseAdmin: client,
+      sessionClient: client,
       profileId: "p-1",
       tenantId: "t-1",
     });

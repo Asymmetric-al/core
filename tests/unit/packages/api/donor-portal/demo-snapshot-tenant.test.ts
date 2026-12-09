@@ -95,12 +95,12 @@ describe("AL-2676: the demo donor portal snapshot takes the bypass session's org
     expect(body.portal.donor).not.toHaveProperty("tenant_id");
   });
 
-  it("guard: without a service key a context that is not synthetic answers 503", async () => {
+  it("guard: without a Supabase session a context that is not synthetic answers 401 SESSION_REQUIRED", async () => {
     getAuthContextMock.mockResolvedValue(donorContext("real-donor-user"));
 
     const response = await GET(request());
 
-    expect(response.status).toBe(503);
+    expect(response.status).toBe(401);
     expect(buildSpy).not.toHaveBeenCalled();
   });
 });

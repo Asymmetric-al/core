@@ -411,8 +411,8 @@ describe.skipIf(!ADMIN_URL)(
           [id.UM, id.TA, JSON.stringify({ bio: "acc2678r3" })],
         );
         await db.query(
-          "select * from public.missionary_own_record_write($1, $2, $3, $4::jsonb)",
-          [id.UM, id.TA, id.mM, JSON.stringify({ tagline: "acc2678r3" })],
+          "update public.missionaries as ms set tagline = $3 where ms.tenant_id = $1 and ms.id = $2",
+          [id.TA, id.mA, "acc2678r3"],
         );
         await db.query(
           "update public.missionaries as ms set manual_attention = true where ms.tenant_id = $1 and ms.id = $2",

@@ -7,7 +7,7 @@ import type * as AuthContext from "@asym/auth/context";
 
 const state = vi.hoisted(() => ({
   auth: {} as Record<string, unknown>,
-  selectArgs: [] as string[],
+  rpcCalls: [] as Array<{ fn: string; args: unknown }>,
   rows: [] as Record<string, unknown>[],
 }));
 
@@ -16,24 +16,18 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   getAuthContext: async () => state.auth,
 }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    client: {
-      rpc: () => ({
-        select: (columns: string) => {
-          state.selectArgs.push(columns);
-          return {
-            range: async () => ({
-              data: state.rows,
-              error: null,
-            }),
-          };
-        },
-      }),
-    },
-    error: null,
+vi.mock(
+  "../../../../../packages/api/src/shared/request-session-client",
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
+    createRequestSessionClient: async () => ({
+      rpc: async (fn: string, args?: unknown) => {
+        state.rpcCalls.push({ fn, args });
+        return { data: state.rows, error: null };
+      },
+    }),
   }),
-}));
+);
 
 const TENANT_ID = "aaaaaaaa-0000-4000-8000-00000000000a";
 const USER_ID = "cccccccc-0000-4000-8000-00000000000c";
@@ -42,7 +36,7 @@ const ASSIGNMENT_ID = "40000000-0000-4000-8000-000000000001";
 
 describe("GET /api/missionaries care-excluding projection (W4b-R11)", () => {
   beforeEach(() => {
-    state.selectArgs = [];
+    state.rpcCalls = [];
     const memberships = membershipsForRole("missionary", TENANT_ID);
     const membership = memberships[0]!;
     state.auth = {
@@ -66,6 +60,8 @@ describe("GET /api/missionaries care-excluding projection (W4b-R11)", () => {
     state.rows = [
       {
         id: "20000000-0000-4000-8000-000000000001",
+        linked_user_id: PROFILE_ID,
+        display_name: "Peer Worker",
         tenant_id: TENANT_ID,
         profile_id: PROFILE_ID,
         bio: "Public bio",
@@ -98,15 +94,22 @@ describe("GET /api/missionaries care-excluding projection (W4b-R11)", () => {
     ];
   });
 
-  it("selects only id and profile.id and serializes exact keys with no care or extra fields", async () => {
+  it("reads missionary_tenant_directory and serializes exact keys with no care or extra fields", async () => {
     const { GET } =
       await import("../../../../../packages/api/src/missionaries/index");
     const response = await GET(
-      new NextRequest("http://localhost/api/missionaries?limit=10&offset=0"),
+      new NextRequest("http://localhost/api/missionaries?limit=10&offset=0", {
+        headers: { authorization: "Bearer test-token" },
+      }),
     );
 
     expect(response.status).toBe(200);
-    expect(state.selectArgs).toEqual(["id, profile:profiles!profile_id(id)"]);
+    expect(state.rpcCalls).toEqual([
+      {
+        fn: "missionary_tenant_directory",
+        args: { p_limit: 10, p_offset: 0 },
+      },
+    ]);
 
     const body = (await response.json()) as {
       missionaries: Record<string, unknown>[];

@@ -266,7 +266,7 @@ describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", (
     });
 
     const snapshot = await getDonorPortalSnapshot({
-      supabaseAdmin: client,
+      sessionClient: client,
       profileId: "p-1",
       tenantId: "t-1",
     });
@@ -283,9 +283,11 @@ describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", (
       (donation) => donation.id === receiptFixtureId(12),
     );
     expect(moved && "receiptFile" in moved).toBe(false);
-    for (const read of reads.filter((entry) =>
-      entry.table.startsWith("gift_receipt_"),
-    )) {
+    const receiptReads = reads.filter(
+      (entry) => entry.table === "donor_own_receipt_file_states",
+    );
+    expect(receiptReads.length).toBeGreaterThan(0);
+    for (const read of receiptReads) {
       expect(read.filters.tenant_id, read.table).toBe("t-1");
     }
   });
@@ -296,7 +298,7 @@ describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", (
     const { client } = portalWithFiles(fileStateCases());
 
     const snapshot = await getDonorPortalSnapshot({
-      supabaseAdmin: client,
+      sessionClient: client,
       profileId: "p-1",
       tenantId: "t-1",
     });
@@ -347,7 +349,7 @@ describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", (
     });
 
     const snapshot = await getDonorPortalSnapshot({
-      supabaseAdmin: client,
+      sessionClient: client,
       profileId: "p-1",
       tenantId: "t-1",
     });
@@ -357,7 +359,7 @@ describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", (
     expect(shown).not.toContain("pg-older");
     expect(shown).not.toContain("pg-nothing");
     const asked = reads
-      .filter((entry) => entry.table === "gift_receipt_facts")
+      .filter((entry) => entry.table === "donor_own_receipt_file_states")
       .flatMap((entry) => entry.lists.posted_gift_id ?? []);
     expect([...new Set(asked)].sort()).toEqual(["pg-newer", "pg-shown"]);
   });

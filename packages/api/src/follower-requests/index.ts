@@ -1,29 +1,24 @@
-import { getAuthContext, requireRoleClass } from "@asym/auth/context";
-import { getAdminClient } from "@asym/database/supabase/admin";
 import { type NextRequest, NextResponse } from "next/server";
 
-import { requesterOf } from "./requester";
-import { donorOfRequest, type FollowerRequestRow } from "./requester";
+import {
+  donorOfRequest,
+  requesterOf,
+  type FollowerRequestRow,
+} from "./requester";
 import { ANONYMOUS_DONOR_LABEL } from "../missionary-portal/redaction";
-import { toErrorResponse, toApiHttpError } from "../shared/http-errors";
-import { missionaryScope, workspaceArgs } from "../shared/missionary-authority";
+import { toApiHttpError } from "../shared/http-errors";
+import { missionaryScope } from "../shared/missionary-authority";
+import { withOperation } from "../shared/with-operation";
 
-export async function GET(request: NextRequest) {
-  try {
-    const { client: supabaseAdmin, error: adminError } = getAdminClient();
-    if (!supabaseAdmin) {
-      return NextResponse.json({ error: adminError }, { status: 503 });
-    }
-
-    const auth = await getAuthContext(request);
-    requireRoleClass(auth, ["missionary"]);
+export const GET = withOperation(
+  async ({ auth, request, sessionClient }) => {
+    missionaryScope(auth);
 
     const { searchParams } = new URL(request.url);
     const status = searchParams.get("status") || "pending";
-    const scope = missionaryScope(auth);
 
-    const { data: requests, error } = await supabaseAdmin
-      .rpc("missionary_workspace_follower_requests", workspaceArgs(scope))
+    const { data: requests, error } = await sessionClient
+      .rpc("missionary_own_follower_requests")
       .select(
         "id, donor_id, status, access_level, created_at, updated_at, donor_name, donor_avatar_url, donor_total_given, donor_giving_preferences, donor_is_restricted_party",
       )
@@ -53,12 +48,10 @@ export async function GET(request: NextRequest) {
     });
 
     return NextResponse.json({ requests: formattedRequests });
-  } catch (e) {
-    return toErrorResponse(e);
-  }
-}
+  },
+  { roleClasses: ["missionary"] },
+);
 
-/** Read-only demo: follower request creation disabled. */
 export async function POST(_request: NextRequest) {
   return NextResponse.json({ error: "Read-only demo" }, { status: 403 });
 }

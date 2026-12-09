@@ -23,7 +23,7 @@ function entryClient(answer: unknown) {
   };
   return {
     rpc: vi.fn((name: string) =>
-      name === "missionary_workspace_activity_create"
+      name === "record_missionary_partner_activity"
         ? activity
         : Promise.resolve({ data: answer, error: null }),
     ),
@@ -64,7 +64,7 @@ describe("missionary donor mutations", () => {
     const supabase = entryClient({ id: "activity-1" });
 
     await recordMissionaryDonorActivity({
-      supabaseAdmin: supabase as never,
+      sessionClient: supabase as never,
       ...TARGET,
       activityType: "call",
       note: "Left voicemail",
@@ -72,10 +72,9 @@ describe("missionary donor mutations", () => {
     });
 
     expect(supabase.rpc).toHaveBeenCalledWith(
-      "missionary_workspace_activity_create",
+      "record_missionary_partner_activity",
       {
         p_tenant_id: "tenant-1",
-        p_assignment_id: "assignment-1",
         p_donor_id: "donor-1",
         p_type: "call",
         p_title: "Phone Call",
@@ -86,24 +85,20 @@ describe("missionary donor mutations", () => {
     expect(supabase.from).not.toHaveBeenCalled();
   });
 
-  it("writes donor tags through missionary_workspace_donor_write, the organization and membership naming the worker (D-18, fix round C2: no donor read or update by the route)", async () => {
+  it("writes donor tags through update_missionary_partner, the caller session naming the worker (D-18, fix round C2: no donor read or update by the route)", async () => {
     const supabase = entryClient("donor-1");
 
     await updateMissionaryDonorTags({
-      supabaseAdmin: supabase as never,
+      sessionClient: supabase as never,
       ...TARGET,
       tags: ["monthly-partner", "newsletter"],
     });
 
-    expect(supabase.rpc).toHaveBeenCalledWith(
-      "missionary_workspace_donor_write",
-      {
-        p_tenant_id: "tenant-1",
-        p_assignment_id: "assignment-1",
-        p_donor_id: "donor-1",
-        p_patch: { tags: ["monthly-partner", "newsletter"] },
-      },
-    );
+    expect(supabase.rpc).toHaveBeenCalledWith("update_missionary_partner", {
+      p_tenant_id: "tenant-1",
+      p_donor_id: "donor-1",
+      p_patch: { tags: ["monthly-partner", "newsletter"] },
+    });
     expect(supabase.from).not.toHaveBeenCalled();
   });
 
@@ -111,7 +106,7 @@ describe("missionary donor mutations", () => {
     const supabase = entryClient("donor-1");
 
     await updateMissionaryDonor({
-      supabaseAdmin: supabase as never,
+      sessionClient: supabase as never,
       ...TARGET,
       patch: {
         name: " Ada Lovelace ",

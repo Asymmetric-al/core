@@ -44,8 +44,23 @@ const LOGINS = [
   "R",
 ] as const;
 
-const NOT_SET_UP = { code: "55000", hint: "worker_record_not_set_up" };
+const NOT_SET_UP = { code: "42501", hint: "worker_record_not_set_up" };
 const CHANGED = { code: "40001", hint: "worker_record_changed" };
+
+const MEMBER_USER: Record<string, Key> = {
+  mXA: "X",
+  mXB: "X",
+  mYA: "Y",
+  mU1: "U1",
+  mU2: "U2",
+  mU4: "U4",
+  mU5: "U5",
+  mU5b: "U5b",
+  mZ: "Z",
+  mU6: "U6",
+  mS: "S",
+  mR: "R",
+};
 
 const GRANTS = `
   grant select, insert, update, delete on public.missionary_tasks, public.donor_activities, public.follower_requests to service_role;
@@ -77,6 +92,45 @@ describe.skipIf(!ADMIN_URL)(
       try {
         await admin.query(GRANTS);
         await admin.query("set local role service_role");
+        try {
+          const result = await admin.query(sql, params);
+          await admin.query("reset role");
+          if (then) await then(admin);
+          return { rows: result.rows as T[] };
+        } catch (error) {
+          const e = error as { code?: string; hint?: string; message?: string };
+          return {
+            code: e.code ?? "?",
+            hint: e.hint ?? null,
+            message: e.message ?? String(error),
+          };
+        }
+      } finally {
+        await admin.query("rollback");
+      }
+    }
+
+    async function asCaller<T = Record<string, unknown>>(
+      tenant: Key,
+      membership: Key,
+      sql: string,
+      params: unknown[] = [],
+      then?: (client: pg.Client) => Promise<void>,
+    ): Promise<{ rows: T[] } | Failure> {
+      const userKey = MEMBER_USER[membership]!;
+      await admin.query("begin");
+      try {
+        await admin.query(
+          "select set_config('request.jwt.claims', $1, true), set_config('request.headers', $2, true)",
+          [
+            JSON.stringify({ sub: id[userKey], role: "authenticated" }),
+            JSON.stringify({
+              "x-asym-tenant": id[tenant],
+              "x-asym-assignment": id[membership],
+            }),
+          ],
+        );
+        await admin.query("set local role authenticated");
         try {
           const result = await admin.query(sql, params);
           await admin.query("reset role");
@@ -259,7 +313,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("the resolver places a caller only on all five conditions: X in A and in B, Y whose worker id is X's login, Z; never a membership asked in another organization, states 1 to 6, a staff membership or a revoked one (rulings 4; red: the resolver does not exist)", async () => {
+    it("the resolver places a caller only on all five conditions: X in A and in B, Y whose worker id is X's login, Z; never a membership asked in another organization, states 1 to 6, a staff membership or a revoked one (D-18, AL-2677: via caller-token missionary_own_workspace_record)", async () => {
       const cases: [Key, Key, string | null][] = [
         ["TA", "mXA", id.wXA],
         ["TB", "mXB", id.wXB],
@@ -276,68 +330,78 @@ describe.skipIf(!ADMIN_URL)(
         ["TA", "mS", null],
         ["TA", "mR", null],
       ];
-      const got = rowsOf(
-        await asService<{ i: number; worker: string | null }>(
-          `select c.i, authz.workspace_assignment(c.tenant, c.membership) as worker
-             from unnest($1::uuid[], $2::uuid[]) with ordinality as c(tenant, membership, i)
-            order by c.i`,
-          [cases.map((c) => id[c[0]]), cases.map((c) => id[c[1]])],
-        ),
-      );
-      expect(got.map((row) => row.worker)).toEqual(cases.map((c) => c[2]));
+      for (const [tenant, membership, expected] of cases) {
+        const outcome = await asCaller<{ id: string }>(
+          tenant,
+          membership,
+          "select id from public.missionary_own_workspace_record()",
+        );
+        if (expected === null) {
+          expect(
+            "rows" in outcome ? outcome.rows : outcome.code,
+            `${tenant}/${membership}`,
+          ).toBe("42501");
+        } else {
+          expect(
+            rowsOf(outcome).map((r) => r.id),
+            `${tenant}/${membership}`,
+          ).toEqual([expected]);
+        }
+      }
     });
 
     it.each(["mU1", "mU5b", "mU6", "mS", "mR"] as const)(
-      "every entry refuses %s, a membership the resolver cannot place, with 55000 worker_record_not_set_up, reads and writes alike, and writes nothing (ruling 3; red: the entries do not exist)",
+      "every entry refuses %s, a membership the resolver cannot place, with 42501 (and worker_record_not_set_up hint for active unplaced missionaries), reads and writes alike, and writes nothing (D-18, AL-2677)",
       async (membership) => {
         const calls: [string, unknown[]][] = [
-          ["select * from public.missionary_workspace_record($1, $2)", []],
+          ["select * from public.missionary_own_workspace_record()", []],
           [
-            "select * from public.missionary_workspace_record_write($1, $2, $3)",
-            [{ bio: "dark" }],
+            "select public.update_own_profile($1, '{}'::jsonb, $2::jsonb)",
+            [id.TA, { bio: "dark" }],
           ],
-          ["select * from public.missionary_workspace_tasks($1, $2)", []],
+          ["select * from public.missionary_own_tasks()", []],
           [
-            "select * from public.missionary_workspace_task_write($1, $2, 'create', null, $3)",
-            [{ title: "dark" }],
+            "select * from public.write_missionary_task($1, 'create', null, $2::jsonb)",
+            [id.TA, { title: "dark" }],
           ],
           [
-            "select * from public.missionary_workspace_activities($1, $2, $3)",
+            "select * from public.missionary_own_donor_activities($1)",
             [[id.dXA, id.dY]],
           ],
           [
-            "select * from public.missionary_workspace_activity_create($1, $2, $3, 'note', 'dark', 'dark', now())",
-            [id.dXA],
+            "select * from public.record_missionary_partner_activity($1, $2, 'note', 'dark', 'dark', now())",
+            [id.TA, id.dXA],
+          ],
+          ["select * from public.missionary_own_follower_requests()", []],
+          [
+            "select * from public.decide_follower_request($1, 'update', $2, 'approved', null)",
+            [id.TA, id.frXA],
           ],
           [
-            "select * from public.missionary_workspace_follower_requests($1, $2)",
-            [],
+            "select public.delete_own_ministry_update($1, $2, null, null)",
+            [id.TA, id.postXA],
           ],
           [
-            "select * from public.missionary_workspace_follower_request_write($1, $2, 'update', $3, 'approved', null)",
-            [id.frXA],
-          ],
-          [
-            "select * from public.missionary_workspace_post_delete($1, $2, $3, null, null)",
-            [id.postXA],
-          ],
-          [
-            "select * from public.missionary_workspace_donor_write($1, $2, $3, $4)",
-            [id.dXA2, { name: "dark" }],
+            "select public.update_missionary_partner($1, $2, $3::jsonb)",
+            [id.TA, id.dXA2, { name: "dark" }],
           ],
         ];
-        for (const [sql, rest] of calls) {
-          const outcome = await asService(sql, [
-            id.TA,
-            id[membership],
-            ...rest,
-          ]);
-          expect(
-            "rows" in outcome
-              ? "answered"
-              : { code: outcome.code, hint: outcome.hint },
-            sql,
-          ).toEqual(NOT_SET_UP);
+        const expectNotSetUpHint =
+          membership === "mU1" || membership === "mU5b" || membership === "mU6";
+        for (const [sql, params] of calls) {
+          const outcome = await asCaller("TA", membership, sql, params);
+          if (expectNotSetUpHint) {
+            expect(
+              "rows" in outcome
+                ? "answered"
+                : { code: outcome.code, hint: outcome.hint },
+              sql,
+            ).toEqual(NOT_SET_UP);
+          } else {
+            expect("rows" in outcome ? "answered" : outcome.code, sql).toBe(
+              "42501",
+            );
+          }
         }
         const dark = await admin.query(
           "select (select count(*) from public.missionary_tasks where title = 'dark')::int + (select count(*) from public.donor_activities where title = 'dark')::int as n",
@@ -346,11 +410,12 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
-    it("reads scope by organization and key: X sees only A's rows in A and B's in B, Y (worker id = X's login) only Y's; the row with no key is not shown; a task names its donor only when the donor carries the task's key (invariant 2, ruling 3, never-1)", async () => {
+    it("reads scope by organization and key: X sees only A's rows in A and B's in B, Y (worker id = X's login) only Y's; the row with no key is not shown; a task names its donor only when the donor carries the task's key (D-18, AL-2677)", async () => {
       const tasks = (tenant: Key, membership: Key) =>
-        asService<{ id: string; donor_id: string | null }>(
-          "select id, donor_id from public.missionary_workspace_tasks($1, $2)",
-          [id[tenant], id[membership]],
+        asCaller<{ id: string; donor_id: string | null }>(
+          tenant,
+          membership,
+          "select id, donor_id from public.missionary_own_tasks()",
         );
       expect(ids(await tasks("TA", "mXA"))).toEqual([id.tXA, id.tCross].sort());
       expect(ids(await tasks("TB", "mXB"))).toEqual([id.tXB]);
@@ -361,9 +426,10 @@ describe.skipIf(!ADMIN_URL)(
       expect(donorOf).toEqual({ [id.tXA]: id.dXA, [id.tCross]: null });
 
       const requests = (tenant: Key, membership: Key) =>
-        asService<{ id: string; donor_name: string }>(
-          "select id, donor_name from public.missionary_workspace_follower_requests($1, $2)",
-          [id[tenant], id[membership]],
+        asCaller<{ id: string; donor_name: string }>(
+          tenant,
+          membership,
+          "select id, donor_name from public.missionary_own_follower_requests()",
         );
       expect(rowsOf(await requests("TA", "mXA"))).toEqual([
         { id: id.frXA, donor_name: "Partner of X in A" },
@@ -372,18 +438,21 @@ describe.skipIf(!ADMIN_URL)(
       expect(ids(await requests("TA", "mYA"))).toEqual([id.frY]);
 
       const activities = (tenant: Key, membership: Key) =>
-        asService<{ id: string }>(
-          "select id from public.missionary_workspace_activities($1, $2, $3)",
-          [id[tenant], id[membership], [id.dXA, id.dXB, id.dY]],
+        asCaller<{ id: string }>(
+          tenant,
+          membership,
+          "select id from public.missionary_own_donor_activities($1)",
+          [[id.dXA, id.dXB, id.dY]],
         );
       expect(ids(await activities("TA", "mXA"))).toEqual([id.aXA]);
       expect(ids(await activities("TB", "mXB"))).toEqual([id.aXB]);
       expect(ids(await activities("TA", "mYA"))).toEqual([id.aY]);
 
       const record = (tenant: Key, membership: Key) =>
-        asService<{ id: string }>(
-          "select id from public.missionary_workspace_record($1, $2)",
-          [id[tenant], id[membership]],
+        asCaller<{ id: string }>(
+          tenant,
+          membership,
+          "select id from public.missionary_own_workspace_record()",
         );
       expect(ids(await record("TA", "mXA"))).toEqual([id.wXA]);
       expect(ids(await record("TB", "mXB"))).toEqual([id.wXB]);
@@ -401,17 +470,18 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual([id.tXA, id.tCross, id.tNull].sort());
     });
 
-    it("writes: a task X creates in B names X's login and carries X's key in B; Y cannot edit, delete or decide X's rows, nor log on X's partner; a key in a patch is ignored; the record write changes only the caller's worker (invariant 2, never-1)", async () => {
+    it("writes: a task X creates in B names X's login and carries X's key in B; Y cannot edit, delete or decide X's rows, nor log on X's partner; a key in a patch is ignored; the record write changes only the caller's worker (D-18, AL-2677)", async () => {
       const created = rowsOf(
-        await asService<{
+        await asCaller<{
           missionary_id: string;
           ministry_assignment_id: string;
           tenant_id: string;
         }>(
-          "select missionary_id, ministry_assignment_id, tenant_id from public.missionary_workspace_task_write($1, $2, 'create', null, $3)",
+          "TB",
+          "mXB",
+          "select missionary_id, ministry_assignment_id, tenant_id from public.write_missionary_task($1, 'create', null, $2::jsonb)",
           [
             id.TB,
-            id.mXB,
             {
               title: "Call back",
               donor_id: id.dXB,
@@ -430,47 +500,65 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(
         rowsOf(
-          await asService(
-            "select id from public.missionary_workspace_task_write($1, $2, 'create', null, $3)",
-            [id.TA, id.mYA, { title: "Theirs", donor_id: id.dXA }],
+          await asCaller(
+            "TA",
+            "mYA",
+            "select id from public.write_missionary_task($1, 'create', null, $2::jsonb)",
+            [id.TA, { title: "Theirs", donor_id: id.dXA }],
           ),
         ),
       ).toEqual([]);
 
-      for (const [sql, params] of [
+      for (const [tenant, membership, sql, params] of [
         [
-          "select id from public.missionary_workspace_task_write($1, $2, 'update', $3, $4)",
-          [id.TA, id.mYA, id.tXA, { title: "Taken" }],
+          "TA",
+          "mYA",
+          "select id from public.write_missionary_task($1, 'update', $2, $3::jsonb)",
+          [id.TA, id.tXA, { title: "Taken" }],
         ],
         [
-          "select id from public.missionary_workspace_task_write($1, $2, 'delete', $3, '{}')",
-          [id.TA, id.mYA, id.tXA],
+          "TA",
+          "mYA",
+          "select id from public.write_missionary_task($1, 'delete', $2, '{}'::jsonb)",
+          [id.TA, id.tXA],
         ],
         [
-          "select id from public.missionary_workspace_activity_create($1, $2, $3, 'note', 'Taken', 'Taken', now())",
-          [id.TA, id.mYA, id.dXA],
+          "TA",
+          "mYA",
+          "select id from public.record_missionary_partner_activity($1, $2, 'note', 'Taken', 'Taken', now())",
+          [id.TA, id.dXA],
         ],
         [
-          "select id from public.missionary_workspace_follower_request_write($1, $2, 'update', $3, 'approved', null)",
-          [id.TA, id.mYA, id.frXA],
+          "TA",
+          "mYA",
+          "select id from public.decide_follower_request($1, 'update', $2, 'approved', null)",
+          [id.TA, id.frXA],
         ],
         [
-          "select id from public.missionary_workspace_follower_request_write($1, $2, 'delete', $3, null, null)",
-          [id.TA, id.mYA, id.frXA],
+          "TA",
+          "mYA",
+          "select id from public.decide_follower_request($1, 'delete', $2, null, null)",
+          [id.TA, id.frXA],
         ],
         [
-          "select id from public.missionary_workspace_task_write($1, $2, 'update', $3, $4)",
-          [id.TA, id.mXA, id.tXB, { title: "Taken" }],
+          "TA",
+          "mXA",
+          "select id from public.write_missionary_task($1, 'update', $2, $3::jsonb)",
+          [id.TA, id.tXB, { title: "Taken" }],
         ],
-      ] as [string, unknown[]][])
-        expect(rowsOf(await asService(sql, params)), sql).toEqual([]);
+      ] as [Key, Key, string, unknown[]][])
+        expect(
+          rowsOf(await asCaller(tenant, membership, sql, params)),
+          sql,
+        ).toEqual([]);
 
       const edited = rowsOf(
-        await asService<{ title: string; ministry_assignment_id: string }>(
-          "select title, ministry_assignment_id from public.missionary_workspace_task_write($1, $2, 'update', $3, $4)",
+        await asCaller<{ title: string; ministry_assignment_id: string }>(
+          "TA",
+          "mXA",
+          "select title, ministry_assignment_id from public.write_missionary_task($1, 'update', $2, $3::jsonb)",
           [
             id.TA,
-            id.mXA,
             id.tXA,
             { title: "Edited", ministry_assignment_id: "not-a-uuid" },
           ],
@@ -481,9 +569,11 @@ describe.skipIf(!ADMIN_URL)(
       ]);
 
       const decided = rowsOf(
-        await asService<{ id: string; status: string; donor_name: string }>(
-          "select id, status, donor_name from public.missionary_workspace_follower_request_write($1, $2, 'update', $3, 'approved', 'comment')",
-          [id.TA, id.mXA, id.frXA],
+        await asCaller<{ id: string; status: string; donor_name: string }>(
+          "TA",
+          "mXA",
+          "select id, status, donor_name from public.decide_follower_request($1, 'update', $2, 'approved', 'comment')",
+          [id.TA, id.frXA],
         ),
       );
       expect(decided).toEqual([
@@ -493,24 +583,30 @@ describe.skipIf(!ADMIN_URL)(
       for (const hidden of [id.dXA, id.dXAanon, id.dXArestr])
         expect(
           rowsOf(
-            await asService(
-              "select id from public.missionary_workspace_activity_create($1, $2, $3, 'call', 'Phone Call', 'Spoke', now())",
-              [id.TA, id.mXA, hidden],
+            await asCaller(
+              "TA",
+              "mXA",
+              "select id from public.record_missionary_partner_activity($1, $2, 'call', 'Phone Call', 'Spoke', now())",
+              [id.TA, hidden],
             ),
           ),
           `D-18, fix round C2: an activity on a partner not shown (${hidden})`,
         ).toEqual([]);
       const logged = rowsOf(
-        await asService<{ donor_id: string; tenant_id: string }>(
-          "select donor_id, tenant_id from public.missionary_workspace_activity_create($1, $2, $3, 'call', 'Phone Call', 'Spoke', now())",
-          [id.TA, id.mXA, id.dXA2],
+        await asCaller<{ donor_id: string; tenant_id: string }>(
+          "TA",
+          "mXA",
+          "select donor_id, tenant_id from public.record_missionary_partner_activity($1, $2, 'call', 'Phone Call', 'Spoke', now())",
+          [id.TA, id.dXA2],
         ),
       );
       expect(logged).toEqual([{ donor_id: id.dXA2, tenant_id: id.TA }]);
 
-      const written = await asService<{ id: string }>(
-        "select id from public.missionary_workspace_record_write($1, $2, $3)",
-        [id.TA, id.mYA, { bio: "Y's bio" }],
+      const written = await asCaller<{ res: { missionary: { id: string } } }>(
+        "TA",
+        "mYA",
+        "select public.update_own_profile($1, '{}'::jsonb, $2::jsonb) as res",
+        [id.TA, { bio: "Y's bio" }],
         async (client) => {
           const bios = await client.query(
             "select id, bio from public.missionaries where id = any($1::uuid[])",
@@ -521,14 +617,16 @@ describe.skipIf(!ADMIN_URL)(
           ).toEqual({ [id.wXA]: null, [wY()]: "Y's bio" });
         },
       );
-      expect(ids(written)).toEqual([wY()]);
+      expect(rowsOf(written).map((r) => r.res.missionary.id)).toEqual([wY()]);
     });
 
-    it("the post delete entry removes only a post the caller authored under their worker's key, and writes its audit row; a predecessor's post under the key, the caller's post under another worker's key and Y's are not theirs (C2, C3; red: the entry does not exist)", async () => {
+    it("the post delete entry removes only a post the caller authored under their worker's key, and writes its audit row; a predecessor's post under the key, the caller's post under another worker's key and Y's are not theirs (D-18, AL-2677)", async () => {
       const remove = (membership: Key, post: Key) =>
-        asService<{ id: string | null }>(
-          "select public.missionary_workspace_post_delete($1, $2, $3, null, null) as id",
-          [id.TA, id[membership], id[post]],
+        asCaller<{ id: string | null }>(
+          "TA",
+          membership,
+          "select public.delete_own_ministry_update($1, $2, null, null) as id",
+          [id.TA, id[post]],
         );
       for (const [membership, post] of [
         ["mYA", "postXA"],
@@ -540,9 +638,11 @@ describe.skipIf(!ADMIN_URL)(
           rowsOf(await remove(membership, post)),
           `${membership} ${post}`,
         ).toEqual([{ id: null }]);
-      const removed = await asService<{ id: string | null }>(
-        "select public.missionary_workspace_post_delete($1, $2, $3, '203.0.113.9', 'vitest') as id",
-        [id.TA, id.mXA, id.postXA],
+      const removed = await asCaller<{ id: string | null }>(
+        "TA",
+        "mXA",
+        "select public.delete_own_ministry_update($1, $2, '203.0.113.9', 'vitest') as id",
+        [id.TA, id.postXA],
         async (client) => {
           const left = await client.query(
             "select count(*)::int as n from public.posts where id = $1",
@@ -568,11 +668,13 @@ describe.skipIf(!ADMIN_URL)(
       expect(rowsOf(removed)).toEqual([{ id: id.postXA }]);
     });
 
-    it("the partner edit entry writes only a partner of the caller's worker that is shown (explicitly not anonymous, no restricted person) in the statement that writes, and only the edit's columns (C2; red: the entry does not exist)", async () => {
+    it("the partner edit entry writes only a partner of the caller's worker that is shown (explicitly not anonymous, no restricted person) in the statement that writes, and only the edit's columns (D-18, AL-2677)", async () => {
       const write = (membership: Key, donor: Key, patch: unknown) =>
-        asService<{ id: string | null }>(
-          "select public.missionary_workspace_donor_write($1, $2, $3, $4) as id",
-          [id.TA, id[membership], id[donor], patch],
+        asCaller<{ id: string | null }>(
+          "TA",
+          membership,
+          "select public.update_missionary_partner($1, $2, $3::jsonb) as id",
+          [id.TA, id[donor], patch],
         );
       for (const [membership, donor] of [
         ["mYA", "dXA2"],
@@ -585,11 +687,12 @@ describe.skipIf(!ADMIN_URL)(
           rowsOf(await write(membership, donor, { name: "Taken" })),
           `${membership} ${donor}`,
         ).toEqual([{ id: null }]);
-      const edited = await asService<{ id: string | null }>(
-        "select public.missionary_workspace_donor_write($1, $2, $3, $4) as id",
+      const edited = await asCaller<{ id: string | null }>(
+        "TA",
+        "mXA",
+        "select public.update_missionary_partner($1, $2, $3::jsonb) as id",
         [
           id.TA,
-          id.mXA,
           id.dXA2,
           {
             name: "Edited Pat",
@@ -624,8 +727,8 @@ describe.skipIf(!ADMIN_URL)(
       expect(rowsOf(edited)).toEqual([{ id: id.dXA2 }]);
     });
 
-    it("the twelve functions are owned by postgres, run as their caller and are executable by service_role only", async () => {
-      const names = [
+    it("the twelve service_role workspace functions are retired and their caller-token replacements are executable by authenticated only (D-18, AL-2677)", async () => {
+      const retired = [
         "authz.workspace_assignment(uuid,uuid)",
         "authz.workspace_place_for_write(uuid,uuid)",
         "public.missionary_workspace_post_delete(uuid,uuid,uuid,text,text)",
@@ -639,21 +742,41 @@ describe.skipIf(!ADMIN_URL)(
         "public.missionary_workspace_follower_requests(uuid,uuid)",
         "public.missionary_workspace_follower_request_write(uuid,uuid,text,uuid,text,text)",
       ];
-      const result = await admin.query(
+      const retiredCheck = await admin.query(
+        `select n.name, pg_catalog.to_regprocedure(n.name) is null as gone
+           from unnest($1::text[]) as n(name)`,
+        [retired],
+      );
+      expect(
+        Object.fromEntries(
+          retiredCheck.rows.map((row) => [row.name, row.gone]),
+        ),
+      ).toEqual(Object.fromEntries(retired.map((name) => [name, true])));
+
+      const replacements = [
+        "public.missionary_own_workspace_record()",
+        "public.missionary_own_tasks()",
+        "public.missionary_own_donor_activities(uuid[])",
+        "public.missionary_own_follower_requests()",
+        "public.update_own_profile(uuid,jsonb,jsonb)",
+        "public.write_missionary_task(uuid,text,uuid,jsonb)",
+        "public.record_missionary_partner_activity(uuid,uuid,text,text,text,timestamptz)",
+        "public.decide_follower_request(uuid,text,uuid,text,text)",
+        "public.update_missionary_partner(uuid,uuid,jsonb)",
+        "public.delete_own_ministry_update(uuid,uuid,text,text)",
+      ];
+      const repCheck = await admin.query(
         `select n.name,
-                pg_catalog.pg_get_userbyid(p.proowner) = 'postgres'
-                and not p.prosecdef
-                and pg_catalog.has_function_privilege('service_role', p.oid, 'execute')
+                pg_catalog.has_function_privilege('authenticated', p.oid, 'execute')
                 and not pg_catalog.has_function_privilege('anon', p.oid, 'execute')
-                and not pg_catalog.has_function_privilege('authenticated', p.oid, 'execute')
                 and not pg_catalog.has_function_privilege('public', p.oid, 'execute') as ok
            from unnest($1::text[]) as n(name)
            left join pg_catalog.pg_proc as p on p.oid = pg_catalog.to_regprocedure(n.name)`,
-        [names],
+        [replacements],
       );
       expect(
-        Object.fromEntries(result.rows.map((row) => [row.name, row.ok])),
-      ).toEqual(Object.fromEntries(names.map((name) => [name, true])));
+        Object.fromEntries(repCheck.rows.map((row) => [row.name, row.ok])),
+      ).toEqual(Object.fromEntries(replacements.map((name) => [name, true])));
     });
 
     type Race = {
@@ -668,64 +791,64 @@ describe.skipIf(!ADMIN_URL)(
       "update public.missionaries set profile_id = null where id = $1";
     const RACES: Record<string, Race> = {
       "a task X creates": {
-        sql: "select id from public.missionary_workspace_task_write($1, $2, 'create', null, $3)",
-        params: () => [id.TA, id.mXA, { title: "Raced create" }],
+        sql: "select id from public.write_missionary_task($1, 'create', null, $2::jsonb)",
+        params: () => [id.TA, { title: "Raced create" }],
         seen: "select count(*)::int as n from public.missionary_tasks where title = 'Raced create'",
         seenParams: () => [],
         outcome: NOT_SET_UP,
         left: [{ n: 0 }],
       },
       "an edit X makes to a task": {
-        sql: "select id from public.missionary_workspace_task_write($1, $2, 'update', $3, $4)",
-        params: () => [id.TA, id.mXA, id.tXA, { title: "Raced edit" }],
+        sql: "select id from public.write_missionary_task($1, 'update', $2, $3::jsonb)",
+        params: () => [id.TA, id.tXA, { title: "Raced edit" }],
         seen: "select title from public.missionary_tasks where id = $1",
         seenParams: () => [id.tXA],
         outcome: NOT_SET_UP,
         left: [{ title: "X in A" }],
       },
       "X deleting a task": {
-        sql: "select id from public.missionary_workspace_task_write($1, $2, 'delete', $3, '{}')",
-        params: () => [id.TA, id.mXA, id.tXA],
+        sql: "select id from public.write_missionary_task($1, 'delete', $2, '{}'::jsonb)",
+        params: () => [id.TA, id.tXA],
         seen: "select count(*)::int as n from public.missionary_tasks where id = $1",
         seenParams: () => [id.tXA],
         outcome: NOT_SET_UP,
         left: [{ n: 1 }],
       },
       "X deciding a follower request": {
-        sql: "select id from public.missionary_workspace_follower_request_write($1, $2, 'update', $3, 'approved', null)",
-        params: () => [id.TA, id.mXA, id.frXA],
+        sql: "select id from public.decide_follower_request($1, 'update', $2, 'approved', null)",
+        params: () => [id.TA, id.frXA],
         seen: "select status from public.follower_requests where id = $1",
         seenParams: () => [id.frXA],
         outcome: NOT_SET_UP,
         left: [{ status: "pending" }],
       },
       "an activity X logs on a partner": {
-        sql: "select id from public.missionary_workspace_activity_create($1, $2, $3, 'note', 'Raced activity', 'Raced', now())",
-        params: () => [id.TA, id.mXA, id.dXA2],
+        sql: "select id from public.record_missionary_partner_activity($1, $2, 'note', 'Raced activity', 'Raced', now())",
+        params: () => [id.TA, id.dXA2],
         seen: "select count(*)::int as n from public.donor_activities where title = 'Raced activity'",
         seenParams: () => [],
         outcome: NOT_SET_UP,
         left: [{ n: 0 }],
       },
       "X deleting their update": {
-        sql: "select public.missionary_workspace_post_delete($1, $2, $3, null, null) as id",
-        params: () => [id.TA, id.mXA, id.postXA],
+        sql: "select public.delete_own_ministry_update($1, $2, null, null) as id",
+        params: () => [id.TA, id.postXA],
         seen: "select count(*)::int as n from public.posts where id = $1",
         seenParams: () => [id.postXA],
         outcome: NOT_SET_UP,
         left: [{ n: 1 }],
       },
       "X editing a partner": {
-        sql: "select public.missionary_workspace_donor_write($1, $2, $3, $4) as id",
-        params: () => [id.TA, id.mXA, id.dXA2, { name: "Raced partner" }],
+        sql: "select public.update_missionary_partner($1, $2, $3::jsonb) as id",
+        params: () => [id.TA, id.dXA2, { name: "Raced partner" }],
         seen: "select name from public.donors where id = $1",
         seenParams: () => [id.dXA2],
         outcome: NOT_SET_UP,
         left: [{ name: "Shown partner of X" }],
       },
       "X writing their record (it holds the worker row, as the re-link does)": {
-        sql: "select id from public.missionary_workspace_record_write($1, $2, $3)",
-        params: () => [id.TA, id.mXA, { bio: "Raced bio" }],
+        sql: "select public.update_own_profile($1, '{}'::jsonb, $2::jsonb) as res",
+        params: () => [id.TA, { bio: "Raced bio" }],
         seen: "select bio from public.missionaries where id = $1",
         seenParams: () => [id.wXA],
         outcome: CHANGED,
@@ -734,7 +857,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     it.each(Object.keys(RACES))(
-      "two sessions: %s while staff unlink X's worker in A and commit is refused, and nothing is written (never-3; C6: the writers take the login's key lock before they place, so the unplaced answer is 55000; the record write, which holds the worker row, 40001; red: answered with nothing, or the entry does not exist)",
+      "two sessions: %s while staff unlink X's worker in A and commit is refused, and nothing is written (D-18, AL-2677: caller-token commands lock the login key or worker row and raise 42501 / 40001)",
       async (label) => {
         const race = RACES[label]!;
         const pid1 = await backendPid(s1);
@@ -742,8 +865,17 @@ describe.skipIf(!ADMIN_URL)(
         let outcome: Promise<{ code: string; hint: string | null }> | null =
           null;
         await s1.query("begin");
-        await s1.query(GRANTS);
-        await s1.query("set local role service_role");
+        await s1.query(
+          "select set_config('request.jwt.claims', $1, true), set_config('request.headers', $2, true)",
+          [
+            JSON.stringify({ sub: id.X, role: "authenticated" }),
+            JSON.stringify({
+              "x-asym-tenant": id.TA,
+              "x-asym-assignment": id.mXA,
+            }),
+          ],
+        );
+        await s1.query("set local role authenticated");
         await s1.query("savepoint raced");
         await s2.query("begin");
         try {

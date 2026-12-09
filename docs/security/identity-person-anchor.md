@@ -195,6 +195,13 @@ below record the set as #2256 froze it, not current authorization:
     on it; both take authority from `p_tenant_id` / `authz.request_assignment()`
     / `account_links` and never read `profiles.tenant_id` (proven by
     `profilesTenantIdReads(...)` in `issue-2256`).
+  - `donor_own_donations`, `update_donor_portal_profile`, and
+    `update_own_profile` (AL-2677 WP4b Wave 2A, `20270136010000`): caller-token
+    `SECURITY DEFINER` portal reader/commands that look up or update the
+    caller's own `public.profiles` row solely by `user_id`/`id`, taking tenant
+    and assignment authority from `authz.request_assignment()` / `p_tenant_id` /
+    `authz.memberships` / `account_links` and never reading `profiles.tenant_id`
+    (proven by `profilesTenantIdReads(...)` in `issue-2256`).
   - `atomic_update_user_role_with_audit`: dropped by WP2c (AL-2675) with
     GraphQL `updateUserRole`. The role-change and revoke commands that
     replace it (`tenant_guard.change_membership_role`,

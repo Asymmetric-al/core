@@ -121,6 +121,25 @@ const handlers: Array<[string, Call]> = [
   [
     "feed preferences",
     async (headers) => {
+      h.auth.mockResolvedValueOnce({
+        ...RESOLVED,
+        role: "donor",
+        memberships: [
+          {
+            tenantId: TENANT,
+            role: "donor",
+            staffRole: null,
+            isActive: true,
+            isTenantAdmin: false,
+          },
+        ],
+        assignment: {
+          ...RESOLVED.assignment!,
+          membershipRole: "donor",
+          staffRole: null,
+          isTenantAdmin: false,
+        },
+      });
       const { GET } =
         await import("../../../../packages/api/src/feed-preferences/index");
       return GET(

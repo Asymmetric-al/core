@@ -88,12 +88,11 @@ function fakeAdmin() {
       });
       return q;
     },
-    // D-18: the profile fixture now models the selected-assignment RPCs instead of a table update.
-    // The same URL and write assertions run, and the fixture additionally checks assignment, profile and tenant.
-    rpc(name: string, args: Row) {
-      if (name === "donor_portal_gift_page")
+    rpc(name: string, args: Row = {}) {
+      if (name === "donor_own_gift_page" || name === "donor_portal_gift_page")
         return Promise.resolve({ data: [], error: null });
       if (
+        name === "donor_own_lifetime" ||
         name === "donor_portal_lifetime" ||
         name === "donor_portal_login_lifetime"
       )
@@ -101,36 +100,102 @@ function fakeAdmin() {
           data: [{ given_cents: 0, gift_count: 0 }],
           error: null,
         });
+      if (name === "donor_own_refund_entry_count")
+        return Promise.resolve({ data: 0, error: null });
+      if (name === "donor_own_pledges")
+        return Promise.resolve({ data: [], error: null });
+      if (name === "donor_own_receipt_file_states")
+        return Promise.resolve({ data: [], error: null });
+      if (name === "donor_own_avatar_state")
+        return Promise.resolve({
+          data: [{ state: "none", asset_id: null }],
+          error: null,
+        });
+      if (
+        name === "admit_donor_avatar_finalize" ||
+        name === "resolve_signed_in_media_access" ||
+        name === "set_donor_avatar"
+      )
+        return m.sessionRpc(name, args);
+      if (name === "update_donor_portal_profile") {
+        const pPatch = (args.p_profile_patch ?? {}) as Row;
+        const dPatch = (args.p_donor_patch ?? {}) as Row;
+        const profileRow = m.tables.profiles!.find(
+          (r) => r.id === m.auth.profileId,
+        );
+        const donorRow = m.tables.donors!.find(
+          (r) => r.profile_id === m.auth.profileId,
+        );
+        if (Object.keys(pPatch).length > 0 && profileRow) {
+          m.writes.push({ table: "profiles", op: "update", values: pPatch });
+          Object.assign(profileRow, pPatch);
+        }
+        if (Object.keys(dPatch).length > 0 && donorRow) {
+          m.writes.push({ table: "donors", op: "update", values: dPatch });
+          Object.assign(donorRow, dPatch);
+        }
+        return Promise.resolve({
+          data: {
+            tenant_id: args.p_tenant_id,
+            donor_id: donorRow?.id ?? null,
+            profile_id: profileRow?.id ?? null,
+          },
+          error: null,
+        });
+      }
+      if (name === "update_own_profile") {
+        const pPatch = (args.p_profile_patch ?? {}) as Row;
+        const mPatch = (args.p_missionary_patch ?? {}) as Row;
+        const profileRow = m.tables.profiles!.find(
+          (r) => r.id === m.auth.profileId,
+        );
+        const missionaryRow = m.tables.missionaries!.find(
+          (r) =>
+            r.profile_id === m.auth.profileId &&
+            r.tenant_id === args.p_tenant_id,
+        );
+        if (Object.keys(mPatch).length > 0 && missionaryRow) {
+          m.writes.push({
+            table: "missionaries",
+            op: "update",
+            values: mPatch,
+          });
+          Object.assign(missionaryRow, mPatch);
+        }
+        if (Object.keys(pPatch).length > 0 && profileRow) {
+          m.writes.push({ table: "profiles", op: "update", values: pPatch });
+          Object.assign(profileRow, pPatch);
+        }
+        return Promise.resolve({
+          data: {
+            profile: profileRow ? { ...profileRow } : null,
+            missionary: missionaryRow ? { ...missionaryRow } : null,
+          },
+          error: null,
+        });
+      }
+      if (name === "missionary_own_workspace_record") {
+        const assignment = m.auth.assignment as
+          { assignmentId?: string } | undefined;
+        return {
+          select: () => ({
+            maybeSingle: async () => {
+              const record = m.tables.missionaries!.find(
+                (candidate) =>
+                  assignment?.assignmentId === A.M.assignmentId &&
+                  candidate.profile_id === PROFILE.M &&
+                  candidate.tenant_id === m.auth.tenantId,
+              );
+              return { data: record ? { ...record } : null, error: null };
+            },
+          }),
+        };
+      }
       if (name === "posted_gift_effective_lines_for_tenant")
         return {
           range: () => Promise.resolve({ data: [], error: null }),
         };
-      if (
-        name !== "missionary_workspace_record" &&
-        name !== "missionary_workspace_record_write"
-      )
-        throw new Error("Unexpected profile RPC: " + name);
-      return {
-        select: () => ({
-          maybeSingle: async () => {
-            const record = m.tables.missionaries!.find(
-              (candidate) =>
-                args.p_assignment_id === A.M.assignmentId &&
-                candidate.profile_id === PROFILE.M &&
-                candidate.tenant_id === args.p_tenant_id,
-            );
-            if (record && name === "missionary_workspace_record_write") {
-              m.writes.push({
-                table: "missionaries",
-                op: "update",
-                values: args.p_patch,
-              });
-              Object.assign(record, args.p_patch);
-            }
-            return { data: record ? { ...record } : null, error: null };
-          },
-        }),
-      };
+      throw new Error("Unexpected profile RPC: " + name);
     },
   };
 }
@@ -139,7 +204,7 @@ vi.mock(
   "../../../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({
     ...(await importOriginal<Record<string, unknown>>()),
-    createRequestSessionClient: async () => ({ rpc: m.sessionRpc }),
+    createRequestSessionClient: async () => fakeAdmin(),
   }),
 );
 vi.mock("@asym/database/supabase/admin", () => ({
@@ -301,7 +366,10 @@ async function send(route: "profile" | "donor", actor: Actor, body: Row) {
     new NextRequest(`https://app.example.test${path}`, {
       method: "PATCH",
       body: JSON.stringify(body),
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer acc2406-session",
+      },
     }),
   );
   return { status: res.status, body: (await res.json()) as Row };

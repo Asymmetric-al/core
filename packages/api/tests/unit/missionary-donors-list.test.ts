@@ -617,12 +617,8 @@ function createFakeSupabaseAdmin(results: Record<string, FakeQueryResult>) {
       return activityPage;
     },
     client: {
-      rpc(name: string, args: Record<string, unknown>) {
-        if (name === "missionary_workspace_record") {
-          expect(args).toEqual({
-            p_tenant_id: "tenant-1",
-            p_assignment_id: "assignment-1",
-          });
+      rpc(name: string, args?: Record<string, unknown>) {
+        if (name === "missionary_own_workspace_record") {
           return {
             select: () => ({
               maybeSingle: async () => ({
@@ -632,7 +628,10 @@ function createFakeSupabaseAdmin(results: Record<string, FakeQueryResult>) {
             }),
           };
         }
-        if (name === "posted_gift_effective_lines_for_tenant") {
+        if (name === "missionary_own_partners") {
+          return this.from("donors");
+        }
+        if (name === "missionary_posted_effective_lines") {
           return {
             range: async () => ({
               data: [],
@@ -640,12 +639,10 @@ function createFakeSupabaseAdmin(results: Record<string, FakeQueryResult>) {
             }),
           };
         }
-        expect(name).toBe("missionary_workspace_activities");
-        activityPage = args.p_donor_ids;
+        expect(name).toBe("missionary_own_donor_activities");
+        activityPage = args?.p_donor_ids;
         expect(args).toEqual({
           p_donor_ids: expect.any(Array),
-          p_tenant_id: "tenant-1",
-          p_assignment_id: "assignment-1",
         });
         return this.from("donor_activities");
       },
@@ -711,7 +708,7 @@ describe("getMissionaryDonorRows", () => {
     });
 
     const page = await getMissionaryDonorRows({
-      supabaseAdmin: fake.client as never,
+      sessionClient: fake.client as never,
       assignmentId: "assignment-1",
       profileId: missionaryProfileId,
       tenantId: "tenant-1",
@@ -744,12 +741,12 @@ describe("getMissionaryDonorRows", () => {
 
     expect(fake.queries.donors!.operations).toEqual(
       expect.arrayContaining([
-        { method: "eq", column: "tenant_id", value: "tenant-1" },
         {
-          method: "eq",
-          column: "ministry_assignment_id",
-          value: missionaryProfileId,
+          method: "order",
+          column: "created_at",
+          value: { ascending: false, nullsFirst: false },
         },
+        { method: "order", column: "id", value: { ascending: true } },
       ]),
     );
     expectNoOperation(fake.queries.donor_activities!, {
@@ -784,7 +781,7 @@ describe("getMissionaryDonorRows", () => {
     });
 
     await getMissionaryDonorRows({
-      supabaseAdmin: fake.client as never,
+      sessionClient: fake.client as never,
       assignmentId: "assignment-1",
       profileId: missionaryProfileId,
       tenantId: "tenant-1",
@@ -824,7 +821,7 @@ describe("getMissionaryDonorRows", () => {
 
     await expect(
       getMissionaryDonorRows({
-        supabaseAdmin: fake.client as never,
+        sessionClient: fake.client as never,
         assignmentId: "assignment-1",
         profileId: missionaryProfileId,
         tenantId: "tenant-1",

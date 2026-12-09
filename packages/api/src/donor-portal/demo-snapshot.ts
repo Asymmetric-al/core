@@ -25,7 +25,6 @@ const profile: DonorPortalProfileRow = {
 
 const donor: Omit<DonorPortalDonorRow, "tenant_id"> = {
   id: DEMO_DONOR_ID,
-  profile_id: DEMO_PROFILE_ID,
   missionary_id: "20000000-0000-0000-0000-000000000001",
   name: "Jordan Hale",
   email: "demo-owner@givehope.test",

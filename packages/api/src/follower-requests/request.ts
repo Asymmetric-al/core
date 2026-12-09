@@ -1,17 +1,20 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
-import { requesterOf } from "./requester";
-import { donorOfRequest, type FollowerRequestRow } from "./requester";
+import {
+  donorOfRequest,
+  requesterOf,
+  type FollowerRequestRow,
+} from "./requester";
 import { ANONYMOUS_DONOR_LABEL } from "../missionary-portal/redaction";
-import { runMissionaryPortalOperation } from "../missionary-portal/route-helpers";
 import {
   ApiHttpError,
   ensureJsonBody,
   toApiHttpError,
 } from "../shared/http-errors";
-import { missionaryScope, workspaceArgs } from "../shared/missionary-authority";
+import { missionaryScope } from "../shared/missionary-authority";
 import { requireRouteUuid } from "../shared/route-uuid";
+import { withOperation } from "../shared/with-operation";
 
 type RequestParams = { params: Promise<{ requestId: string }> };
 const decision = z.object({
@@ -19,27 +22,22 @@ const decision = z.object({
   access_level: z.unknown().optional(),
 });
 
-function decide(
-  request: NextRequest,
-  params: RequestParams,
-  operation: "update" | "delete",
-) {
-  return runMissionaryPortalOperation(
-    request,
-    async ({ auth, supabaseAdmin }) => {
+function createDecisionHandler(operation: "update" | "delete") {
+  return withOperation<RequestParams>(
+    async ({ auth, request, sessionClient }, routeContext) => {
       const scope = missionaryScope(auth);
-      const { requestId } = await params.params;
+      const { requestId } = await routeContext!.params;
       const input =
         operation === "update"
           ? decision.parse(await ensureJsonBody(request))
           : null;
       const level = input?.access_level;
       const requestUuid = requireRouteUuid(requestId);
-      const { data, error } = await supabaseAdmin
-        .rpc("missionary_workspace_follower_request_write", {
-          ...workspaceArgs(scope),
+      const { data, error } = await sessionClient
+        .rpc("decide_follower_request", {
+          p_tenant_id: scope.tenantId,
           p_operation: operation,
-          p_id: requestUuid,
+          p_request_id: requestUuid,
           p_status: input?.status ?? null,
           p_access_level:
             level === "comment" || level === "view" ? level : null,
@@ -90,12 +88,17 @@ function decide(
         },
       });
     },
+    { roleClasses: ["missionary"] },
   );
 }
 
+const patchHandler = createDecisionHandler("update");
+const deleteHandler = createDecisionHandler("delete");
+
 export function PATCH(request: NextRequest, params: RequestParams) {
-  return decide(request, params, "update");
+  return patchHandler(request, params);
 }
+
 export function DELETE(request: NextRequest, params: RequestParams) {
-  return decide(request, params, "delete");
+  return deleteHandler(request, params);
 }

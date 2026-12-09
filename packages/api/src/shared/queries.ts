@@ -1,6 +1,6 @@
-import { workspaceArgs, type MissionaryScope } from "./missionary-authority";
 import { isTenantMemberProfile } from "./tenant-members";
 
+import type { RequestSessionClient } from "./request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const NOT_A_MEMBER = {
@@ -38,11 +38,10 @@ export async function findProfileById(
 }
 
 export function findWorkspaceRecord(
-  supabase: AdminSupabaseClient,
-  scope: Pick<MissionaryScope, "tenantId" | "assignmentId">,
+  sessionClient: Pick<RequestSessionClient, "rpc">,
 ) {
-  return supabase
-    .rpc("missionary_workspace_record", workspaceArgs(scope))
+  return sessionClient
+    .rpc("missionary_own_workspace_record")
     .select("id, bio, tagline, location, phone, cover_url, social_links")
     .maybeSingle();
 }

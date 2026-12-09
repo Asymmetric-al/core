@@ -146,7 +146,8 @@ type PostedLinesRpcClient = {
   rpc(
     fn:
       | "posted_gift_effective_lines_for_tenant"
-      | "posted_gift_effective_lines_for_staff",
+      | "posted_gift_effective_lines_for_staff"
+      | "missionary_posted_effective_lines",
     args: Record<string, unknown>,
   ): PostedLinesQuery;
 };
@@ -201,6 +202,40 @@ export async function loadPostedEffectiveLinesForStaff(
     const page = (Array.isArray(data) ? data : []) as Record<string, unknown>[];
     for (const row of page) {
       rows.push(mapStaffPostedLine(row));
+    }
+    if (page.length < POSTED_LINES_PAGE) return rows;
+    from += page.length;
+  }
+}
+
+export async function loadPostedEffectiveLinesForMissionary(
+  client: unknown,
+  input: { dateFrom?: string | null } = {},
+): Promise<PostedEffectiveLineForTenant[]> {
+  const rows: PostedEffectiveLineForTenant[] = [];
+  const args: Record<string, unknown> = input.dateFrom
+    ? { p_date_from: input.dateFrom }
+    : {};
+  for (let from = 0; ;) {
+    const { data, error } = await (client as PostedLinesRpcClient)
+      .rpc("missionary_posted_effective_lines", args)
+      .range(from, from + POSTED_LINES_PAGE - 1);
+    if (error) {
+      throw new Error(
+        error.message || "Unable to load posted gift effective lines",
+      );
+    }
+    const page = (Array.isArray(data) ? data : []) as Record<string, unknown>[];
+    for (const row of page) {
+      rows.push({
+        ...mapStaffPostedLine(row),
+        donor_id: typeof row.donor_id === "string" ? row.donor_id : "",
+        donation_id:
+          typeof row.donation_id === "string" ? row.donation_id : null,
+        is_anonymous: row.is_anonymous !== false,
+        fee_cover_amount_cents: Number(row.fee_cover_amount_cents ?? 0),
+        posted_at: typeof row.posted_at === "string" ? row.posted_at : "",
+      });
     }
     if (page.length < POSTED_LINES_PAGE) return rows;
     from += page.length;

@@ -17,11 +17,30 @@ function fakeAdmin(
   const client = {
     rpc: (fn: string, args: Row) => {
       rpcs.push({ fn, args });
-      if (fn === "donor_portal_gift_page")
+      if (fn === "donor_own_gift_page" || fn === "donor_portal_gift_page")
         return Promise.resolve({
           data: fixtureGiftPage(donations, postedLines, args),
           error: null,
         });
+      if (fn === "donor_own_refund_entry_count") {
+        return Promise.resolve({ data: 0, error: null });
+      }
+      if (fn === "donor_own_pledges") {
+        const lim = typeof args.p_limit === "number" ? args.p_limit : null;
+        return Promise.resolve({
+          data: lim === null ? pledges : pledges.slice(0, lim),
+          error: null,
+        });
+      }
+      if (fn === "donor_own_avatar_state") {
+        return Promise.resolve({
+          data: [{ state: "none", asset_id: null }],
+          error: null,
+        });
+      }
+      if (fn === "donor_own_receipt_file_states") {
+        return Promise.resolve({ data: [], error: null });
+      }
       if (fn === "posted_gift_effective_lines_for_tenant") {
         return {
           range: (from: number, to: number) =>
@@ -33,7 +52,9 @@ function fakeAdmin(
       }
       return Promise.resolve({
         data:
-          fn === "donor_portal_lifetime" || fn === "donor_portal_login_lifetime"
+          fn === "donor_own_lifetime" ||
+          fn === "donor_portal_lifetime" ||
+          fn === "donor_portal_login_lifetime"
             ? [{ given_cents: 0, gift_count: 0 }]
             : [],
         error: null,
@@ -120,7 +141,7 @@ describe("donor portal snapshot gift list (D-18, AL-2678 WP5 rest: the fake answ
     const { client } = fakeAdmin(gifts(300));
 
     const snapshot = await getDonorPortalSnapshot({
-      supabaseAdmin: client,
+      sessionClient: client,
       profileId: "p-1",
       tenantId: "t-1",
     });
@@ -133,7 +154,7 @@ describe("donor portal snapshot gift list (D-18, AL-2678 WP5 rest: the fake answ
     const { client } = fakeAdmin(gifts(250));
 
     const snapshot = await getDonorPortalSnapshot({
-      supabaseAdmin: client,
+      sessionClient: client,
       profileId: "p-1",
       tenantId: "t-1",
     });
@@ -156,7 +177,7 @@ describe("donor portal snapshot recurring gifts (D-18, AL-2681: the fake answers
     const { client } = fakeAdmin([], pledges);
 
     const snapshot = await getDonorPortalSnapshot({
-      supabaseAdmin: client,
+      sessionClient: client,
       profileId: "p-1",
       tenantId: "t-1",
     });
@@ -168,7 +189,7 @@ describe("donor portal snapshot recurring gifts (D-18, AL-2681: the fake answers
   it("says the recurring gifts are complete when they all fit", async () => {
     const { client } = fakeAdmin([], []);
     const snapshot = await getDonorPortalSnapshot({
-      supabaseAdmin: client,
+      sessionClient: client,
       profileId: "p-1",
       tenantId: "t-1",
     });
@@ -182,7 +203,7 @@ describe("donor portal snapshot refunds (D-18, AL-2681: the fake answers .or, th
       { ...gifts(1)[0], id: "g-r", amount: 10000, refund_amount: 4000 },
     ]);
     const snapshot = await getDonorPortalSnapshot({
-      supabaseAdmin: client,
+      sessionClient: client,
       profileId: "p-1",
       tenantId: "t-1",
     });
@@ -195,17 +216,17 @@ describe("donor portal snapshot refunds (D-18, AL-2681: the fake answers .or, th
 });
 
 describe("AL-2681 PR 2b, issue 2857 item 36: the lifetime figures are read by login, with no capped list", () => {
-  it("the snapshot reads donor_portal_login_lifetime with the tenant, the donor and the login, and passes no gift list", async () => {
+  it("the snapshot reads donor_own_lifetime from the caller session, and passes no gift list", async () => {
     const { client, rpcs } = fakeAdmin(gifts(3));
     await getDonorPortalSnapshot({
-      supabaseAdmin: client,
+      sessionClient: client,
       profileId: "p-1",
       tenantId: "t-1",
     });
     const lifetime = rpcs.filter((r) => /lifetime/.test(r.fn));
     const read = {
-      fn: "donor_portal_login_lifetime",
-      args: { p_tenant_id: "t-1", p_donor_id: "d-1", p_login_id: "u-1" },
+      fn: "donor_own_lifetime",
+      args: undefined,
     };
     expect(lifetime).toEqual([read, read]);
   });
@@ -223,12 +244,10 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A4: gift held for attribution review is 
       donorId: string;
     }) => {
       const client = {
-        rpc: (fn: string, args: Row) => {
-          if (fn === "donor_portal_gift_page") {
+        rpc: (fn: string, args: Row = {}) => {
+          if (fn === "donor_own_gift_page" || fn === "donor_portal_gift_page") {
             const visible =
-              args.p_login_id === caller.userId &&
-              args.p_donor_id === giftDonorId &&
-              holdResolvedAt !== null;
+              caller.donorId === giftDonorId && holdResolvedAt !== null;
             const donations = visible
               ? [
                   {
@@ -247,8 +266,24 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A4: gift held for attribution review is 
               error: null,
             });
           }
+          if (fn === "donor_own_refund_entry_count") {
+            return Promise.resolve({ data: 0, error: null });
+          }
+          if (fn === "donor_own_pledges") {
+            return Promise.resolve({ data: [], error: null });
+          }
+          if (fn === "donor_own_avatar_state") {
+            return Promise.resolve({
+              data: [{ state: "none", asset_id: null }],
+              error: null,
+            });
+          }
+          if (fn === "donor_own_receipt_file_states") {
+            return Promise.resolve({ data: [], error: null });
+          }
           return Promise.resolve({
             data:
+              fn === "donor_own_lifetime" ||
               fn === "donor_portal_login_lifetime"
                 ? [{ given_cents: 0, gift_count: 0 }]
                 : [],
@@ -313,12 +348,12 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A4: gift held for attribution review is 
     };
 
     const holderBefore = await getDonorPortalSnapshot({
-      supabaseAdmin: makeClient(holder),
+      sessionClient: makeClient(holder),
       profileId: holder.profileId,
       tenantId: "t-1",
     });
     const guestBefore = await getDonorPortalSnapshot({
-      supabaseAdmin: makeClient(guest),
+      sessionClient: makeClient(guest),
       profileId: guest.profileId,
       tenantId: "t-1",
     });
@@ -329,12 +364,12 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A4: gift held for attribution review is 
     holdResolvedAt = "2026-12-01T01:00:00.000Z";
 
     const holderAfter = await getDonorPortalSnapshot({
-      supabaseAdmin: makeClient(holder),
+      sessionClient: makeClient(holder),
       profileId: holder.profileId,
       tenantId: "t-1",
     });
     const guestAfter = await getDonorPortalSnapshot({
-      supabaseAdmin: makeClient(guest),
+      sessionClient: makeClient(guest),
       profileId: guest.profileId,
       tenantId: "t-1",
     });
@@ -375,7 +410,7 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A8(a): capped history never appends olde
     const { client } = fakeAdmin(legacy251, [], olderPosted2025);
 
     const snapshot = await getDonorPortalSnapshot({
-      supabaseAdmin: client,
+      sessionClient: client,
       profileId: "p-1",
       tenantId: "t-1",
     });
@@ -412,7 +447,7 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A8(a): capped history never appends olde
     const { client } = fakeAdmin(legacy5, [], olderPosted2025);
 
     const snapshot = await getDonorPortalSnapshot({
-      supabaseAdmin: client,
+      sessionClient: client,
       profileId: "p-1",
       tenantId: "t-1",
     });
@@ -453,11 +488,10 @@ describe("the donor gift detail snapshot", () => {
     const db = client as { rpc: (name: string, args: Row) => unknown };
     const original = db.rpc;
     db.rpc = (name, args) => {
-      if (name === "donor_portal_gift_page") {
+      if (name === "donor_own_gift_page" || name === "donor_portal_gift_page") {
         expect(args).toMatchObject({
-          p_tenant_id: "t-1",
-          p_login_id: "u-1",
-          p_donor_id: "d-1",
+          p_after: "",
+          p_limit: 100,
         });
         return Promise.resolve({ data: page, error: null });
       }
@@ -470,7 +504,7 @@ describe("the donor gift detail snapshot", () => {
       }
       return original(name, args);
     };
-    return getDonorPortalSnapshot({ ...caller, supabaseAdmin: client });
+    return getDonorPortalSnapshot({ ...caller, sessionClient: client });
   }
   it("uses one financial version for a linked gift across a refund", async () => {
     const snapshot = await changingRead(
@@ -527,7 +561,7 @@ it("keeps both allocations and the gift-wide reversal together across a page bou
           }),
       };
     }
-    if (name === "donor_portal_gift_page") {
+    if (name === "donor_own_gift_page" || name === "donor_portal_gift_page") {
       pages.push(String(args.p_after));
       const data =
         args.p_after === ""
@@ -550,7 +584,7 @@ it("keeps both allocations and the gift-wide reversal together across a page bou
     return original(name, args);
   };
   const snapshot = await getDonorPortalSnapshot({
-    supabaseAdmin: client,
+    sessionClient: client,
     profileId: "p-1",
     tenantId: "t-1",
   });

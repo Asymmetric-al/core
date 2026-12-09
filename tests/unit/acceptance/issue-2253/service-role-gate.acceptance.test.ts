@@ -133,8 +133,8 @@ const CLEAN: Record<string, string> = {
   "packages/api/src/identity/guard.ts": `${call(1)}process.env.${K};`,
   "packages/api/src/workflows/admin-client.ts": `${call(1)}export function requireWorkflowAdminClient() {}`,
   "packages/api/src/shared/with-operation.ts": `${call(1)}export function withPlatformOperation(h) { return h; }`,
-  "packages/api/src/posts/index.ts": call(1),
-  "packages/api/src/profile/index.ts": call(2),
+  "packages/api/src/health/db.ts": call(1),
+  "packages/lib/monitoring/audit-scanner.ts": call(2),
   "scripts/verify-money-units.ts": `process.env.${K};`,
   "packages/api/src/workflows/functions/inbound-email-processing.ts":
     'import { requireWorkflowAdminClient } from "../admin-client";\nrequireWorkflowAdminClient("x");',
@@ -167,8 +167,8 @@ const e = (
 const CLEAN_LIST: Entry[] = [
   e("packages/api/src/workflows/admin-client.ts", "admin_client", 1),
   e("packages/api/src/shared/with-operation.ts", "admin_client", 1),
-  e("packages/api/src/posts/index.ts", "admin_client", 1),
-  e("packages/api/src/profile/index.ts", "admin_client", 2),
+  e("packages/api/src/health/db.ts", "admin_client", 1),
+  e("packages/lib/monitoring/audit-scanner.ts", "admin_client", 2),
   e("scripts/verify-money-units.ts", "service_role_key", 1),
   e(
     "packages/api/src/workflows/functions/inbound-email-processing.ts",
@@ -181,7 +181,7 @@ const CLEAN_LIST: Entry[] = [
     1,
   ),
 ];
-const POSTS = "packages/api/src/posts/index.ts";
+const POSTS = "packages/api/src/health/db.ts";
 const posts = (calls: number, entries: Entry[]) =>
   gate({ ...CLEAN, [POSTS]: calls ? call(calls) : "export {};" }, [
     ...CLEAN_LIST.filter((x) => x.file !== POSTS),

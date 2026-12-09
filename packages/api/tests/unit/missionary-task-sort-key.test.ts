@@ -10,15 +10,13 @@ const auth = {
 const taskId = "00000000-0000-4000-8000-000000000004";
 
 vi.mock("../../src/shared/with-operation", () => ({
-  withPlatformOperation:
-    (handler: (ctx: unknown) => Promise<Response>) => (request: NextRequest) =>
-      handler({ supabaseAdmin: { rpc: fake.rpc }, auth, request }),
-}));
-vi.mock("../../src/missionary-portal/route-helpers", () => ({
-  runMissionaryPortalOperation: (
-    _request: NextRequest,
-    handler: (ctx: unknown) => Promise<Response>,
-  ) => handler({ supabaseAdmin: { rpc: fake.rpc }, auth }),
+  withOperation:
+    (handler: (ctx: unknown, routeContext?: unknown) => Promise<Response>) =>
+    (request: NextRequest, routeContext?: unknown) =>
+      handler(
+        { sessionClient: { rpc: fake.rpc }, auth, request },
+        routeContext,
+      ),
 }));
 
 import { PATCH } from "../../src/missionary-portal/task";
@@ -58,7 +56,7 @@ describe("missionary task sort keys (AL-2678, record line 594)", () => {
     const response = await call();
     expect(response.status).toBeLessThan(300);
     expect(fake.rpc).toHaveBeenCalledWith(
-      "missionary_workspace_task_write",
+      "write_missionary_task",
       expect.objectContaining({
         p_patch: expect.objectContaining({ sort_key: 15.5 }),
       }),

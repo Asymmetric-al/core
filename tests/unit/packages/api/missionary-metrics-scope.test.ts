@@ -33,6 +33,12 @@ vi.mock("@asym/env", () => ({
     NEXT_PUBLIC_SUPABASE_ANON_KEY: "test-anon-key",
   },
 }));
+vi.mock("@asym/database/supabase/config", () => ({
+  getSupabasePublicConfig: () => ({
+    url: "http://127.0.0.1:54321",
+    key: "test-anon-key",
+  }),
+}));
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -46,7 +52,7 @@ vi.mock("@supabase/ssr", () => ({
       limit: async () => ({ data: [], error: null }),
       maybeSingle: async () => ({ data: null, error: null }),
     };
-    return { from: () => chain };
+    return { from: () => chain, rpc: () => chain };
   },
 }));
 
@@ -88,6 +94,7 @@ describe("the missionary metrics route without a service-key client", () => {
     const response = await GET(
       new NextRequest("http://localhost/api/missionaries/m-1/metrics", {
         headers: {
+          authorization: "Bearer caller-token",
           // A forged pair: the route must send the resolved row instead.
           "x-asym-tenant": "00000000-0000-4000-8000-0000000000ff",
           "x-asym-assignment": "00000000-0000-4000-8000-00000000ffff",

@@ -1,107 +1,167 @@
-import {
-  getAuthContext,
-  requireRoleClass,
-  type AuthenticatedContext,
-} from "@asym/auth/context";
-import { getAdminClient } from "@asym/database/supabase/admin";
-import { type NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 
-import { DONATION_WITH_PARTIES_SELECT, giftWorker } from "./select";
-import { toErrorResponse } from "../shared/http-errors";
-import { loadOpenAttributionHeldDonationIds } from "../shared/line-based-gifts";
-import { findOwnDonor, type OwnDonorLookup } from "../shared/queries";
+import { giftWorker } from "./select";
+import { loadPortalFieldPolicy, projectPortalRow } from "../projection/portal";
+import { withOperation } from "../shared/with-operation";
 
-function getSupabaseAdmin() {
-  const { client, error } = getAdminClient();
-  if (!client) return { supabaseAdmin: null, error };
-  return { supabaseAdmin: client, error: null };
+const DONOR_DONATION_FIELDS = [
+  "amount",
+  "refund_amount",
+  "currency",
+  "donation_type",
+  "payment_method",
+  "is_recurring",
+  "recurring_interval",
+  "gift_date",
+  "processed_at",
+  "completed_at",
+  "failed_at",
+  "refunded_at",
+  "is_anonymous",
+] as const;
+
+const DONOR_MISSIONARY_FIELDS = [
+  "mission_field",
+  "funding_goal",
+  "current_funding",
+] as const;
+
+type DonationRpcRow = Record<string, unknown> & {
+  id: string;
+  tenant_id: string;
+  donor_id?: string | null;
+  missionary_id?: string | null;
+  fund_id?: string | null;
+  status?: string | null;
+  intake_format?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  donor?: unknown;
+  missionary?: Record<string, unknown> | null;
+};
+
+type DonorDonationsClient = {
+  rpc(
+    fn: "donor_own_donations",
+    args: { p_limit: number; p_offset: number },
+  ): PromiseLike<{
+    data: unknown;
+    error: { code?: string; message?: string } | null;
+  }>;
+};
+
+function parsePositiveInt(value: string | null, fallback: number): number {
+  const parsed = Number.parseInt(value ?? "", 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
 }
 
-export async function GET(request: NextRequest) {
-  try {
-    const { supabaseAdmin, error } = getSupabaseAdmin();
-    if (!supabaseAdmin) {
-      return NextResponse.json(
-        { error: error ?? "Admin client unavailable" },
-        { status: 503 },
-      );
-    }
-
-    const auth = await getAuthContext(request);
-    requireRoleClass(auth, ["donor"]);
-    const ctx = auth as AuthenticatedContext;
-
+export const GET = withOperation(
+  async ({ sessionClient, auth, request }) => {
     const { searchParams } = new URL(request.url);
-    const limit = parseInt(searchParams.get("limit") || "20");
-    const offset = parseInt(searchParams.get("offset") || "0");
+    const limit = parsePositiveInt(searchParams.get("limit"), 20);
+    const offset = parsePositiveInt(searchParams.get("offset"), 0);
 
-    let lookup: OwnDonorLookup<{ id: string }>;
-    try {
-      lookup = await findOwnDonor(supabaseAdmin, {
-        userId: ctx.userId,
-        tenantId: ctx.tenantId,
-      });
-    } catch (donorError) {
-      console.error("[donations] Donor lookup failed", donorError);
+    const rpcClient = sessionClient as unknown as DonorDonationsClient;
+    const [donationsRes, donationPolicies, missionaryPolicies] =
+      await Promise.all([
+        rpcClient.rpc("donor_own_donations", {
+          p_limit: limit,
+          p_offset: offset,
+        }),
+        auth.assignment
+          ? loadPortalFieldPolicy(sessionClient, "donor", "donations")
+          : Promise.resolve(null),
+        auth.assignment
+          ? loadPortalFieldPolicy(sessionClient, "donor", "missionaries")
+          : Promise.resolve(null),
+      ]);
+
+    if (donationsRes.error) {
+      if (donationsRes.error.code === "21000") {
+        return NextResponse.json(
+          { error: "Multiple donor records for this account" },
+          { status: 409 },
+        );
+      }
+      if (donationsRes.error.code === "42501") {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+      console.error("[donations] Donations query failed", donationsRes.error);
       return NextResponse.json(
         { error: "Failed to load donations" },
         { status: 500 },
       );
     }
-    if (lookup.status === "multiple") {
-      return NextResponse.json(
-        { error: "Multiple donor records for this account" },
-        { status: 409 },
-      );
-    }
-    if (lookup.status === "none") {
-      return NextResponse.json({ donations: [] });
-    }
-    const donor = lookup.donor;
 
-    const { data, error: queryError } = await supabaseAdmin
-      .from("donations")
-      .select(DONATION_WITH_PARTIES_SELECT)
-      .eq("donor_id", donor.id)
-      .eq("tenant_id", ctx.tenantId)
-      .order("created_at", { ascending: false })
-      .range(offset, offset + limit - 1);
+    const rawRows = Array.isArray(donationsRes.data)
+      ? (donationsRes.data as DonationRpcRow[])
+      : [];
 
-    if (queryError) {
-      console.error("[donations] Donations query failed", queryError);
-      return NextResponse.json(
-        { error: "Failed to load donations" },
-        { status: 500 },
-      );
-    }
-    const rawRows = data ?? [];
-    const lineBasedIds = rawRows
-      .filter(
-        (donation) =>
-          (donation as { intake_format?: string | null }).intake_format ===
-          "line_based",
-      )
-      .map((donation) => donation.id);
-    const heldIds = await loadOpenAttributionHeldDonationIds(
-      supabaseAdmin,
-      ctx.tenantId,
-      lineBasedIds,
-    );
-    const donations = rawRows
-      .filter((donation) => !heldIds.has(donation.id))
-      .map((donation) => ({
-        ...donation,
-        missionary: donation.missionary
-          ? giftWorker(
-              donation.missionary as unknown as Record<string, unknown>,
-            )
-          : null,
-      }));
+    const donations = rawRows.map((donation) => {
+      let projectedDonation: Record<string, unknown> = donation;
+      if (auth.assignment && donationPolicies) {
+        const allowed = projectPortalRow({
+          surface: "donor",
+          recordType: "donations",
+          purpose: "donor.donations.list",
+          policies: donationPolicies,
+          assignment: auth.assignment,
+          readableFields: DONOR_DONATION_FIELDS,
+          row: donation,
+        });
+        projectedDonation = {
+          id: donation.id,
+          tenant_id: donation.tenant_id,
+          donor_id: donation.donor_id ?? null,
+          missionary_id: donation.missionary_id ?? null,
+          fund_id: donation.fund_id ?? null,
+          status: donation.status ?? null,
+          intake_format: donation.intake_format ?? null,
+          created_at: donation.created_at ?? null,
+          updated_at: donation.updated_at ?? null,
+          donor: donation.donor ?? null,
+          ...allowed,
+        };
+      }
+
+      let missionary: Record<string, unknown> | null = null;
+      if (donation.missionary) {
+        const rawWorker = donation.missionary;
+        if (auth.assignment && missionaryPolicies) {
+          const allowedWorker = projectPortalRow({
+            surface: "donor",
+            recordType: "missionaries",
+            purpose: "donor.donations.list",
+            policies: missionaryPolicies,
+            assignment: auth.assignment,
+            readableFields: DONOR_MISSIONARY_FIELDS,
+            row: rawWorker,
+          });
+          missionary = giftWorker({
+            id: rawWorker.id,
+            tenant_id: rawWorker.tenant_id,
+            worker_public_profile: rawWorker.worker_public_profile ?? null,
+            worker_public_name: rawWorker.worker_public_name ?? null,
+            created_at: rawWorker.created_at ?? null,
+            updated_at: rawWorker.updated_at ?? null,
+            profile: rawWorker.profile ?? null,
+            ...allowedWorker,
+          });
+        } else {
+          missionary = giftWorker(rawWorker);
+        }
+      }
+
+      return {
+        ...projectedDonation,
+        missionary,
+      };
+    });
+
     return NextResponse.json(
       { donations },
       { headers: { "Cache-Control": "private, no-store" } },
     );
-  } catch (e) {
-    return toErrorResponse(e);
-  }
-}
+  },
+  { roleClasses: ["donor"] },
+);

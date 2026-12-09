@@ -44,11 +44,14 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
       "public.missionary_task_write",
       "public.missionary_follower_requests",
       "public.missionary_follower_request_write",
-      "public.missionary_own_record",
-      "public.missionary_own_record_write",
-      "public.missionary_directory",
       "public.missionary_activities",
       "public.missionary_activity_create",
+    ];
+    const retired = [
+      "crm_donor_activities",
+      "missionary_own_record",
+      "missionary_own_record_write",
+      "missionary_directory",
     ];
     const result = await db.query(
       `select name, not proc.prosecdef and
@@ -64,7 +67,8 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
         await db.query(
           `select proc.oid from pg_catalog.pg_proc as proc
            join pg_catalog.pg_namespace as ns on ns.oid = proc.pronamespace
-           where ns.nspname = 'public' and proc.proname = 'crm_donor_activities'`,
+           where ns.nspname = 'public' and proc.proname = any($1::text[])`,
+          [retired],
         )
       ).rows,
     ).toHaveLength(0);
@@ -286,7 +290,6 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
       const reads = async (scope: typeof first) => [
         await call("missionary_owned_tasks", scope),
         await call("missionary_follower_requests", scope),
-        await call("missionary_own_record", scope),
       ];
       const activity = (scope: typeof first, donor: string) =>
         call(
@@ -360,25 +363,6 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
       expect(
         await call("missionary_activities", second, [first.donor]),
       ).toEqual([]);
-      for (const [person, assignment] of [
-        [randomUUID(), first.assignment],
-        [profile, null],
-      ]) {
-        expect(
-          (
-            await db.query(
-              "select id from public.missionary_directory($1,$2,$3)",
-              [person, first.tenant, assignment],
-            )
-          ).rows,
-        ).toEqual([]);
-      }
-      expect(await call("missionary_directory", first)).toEqual([
-        first.missionary,
-      ]);
-      expect(await call("missionary_directory", second)).toEqual([
-        second.missionary,
-      ]);
       const task = (
         scope: typeof first,
         op: string,
@@ -399,15 +383,9 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
           status,
           "comment",
         );
-      const edit = (scope: typeof first) =>
-        call("missionary_own_record_write", scope, { bio: "edited" });
 
       for (const row of [first, second])
-        expect(await reads(row)).toEqual([
-          [row.task],
-          [row.request],
-          [row.missionary],
-        ]);
+        expect(await reads(row)).toEqual([[row.task], [row.request]]);
       for (const id of [orphan, second.task]) {
         expect(await task(first, "update", id, { title: "wrong" })).toEqual([]);
         expect(await task(first, "delete", id)).toEqual([]);
@@ -445,7 +423,6 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
       expect(await follow(first, "update", first.request)).toEqual([
         first.request,
       ]);
-      expect(await edit(first)).toEqual([first.missionary]);
       const followerRow = async () =>
         (
           await db.query("select * from public.follower_requests where id=$1", [
@@ -456,12 +433,10 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
       expect(originalFollower).toHaveLength(1);
       const originalActivities = await activityIds();
       const wrongHat = { ...first, assignment: donorHat };
-      expect(await reads(wrongHat)).toEqual([[], [], []]);
+      expect(await reads(wrongHat)).toEqual([[], []]);
       expect(await task(wrongHat, "delete", first.task)).toEqual([]);
       expect(await follow(wrongHat, "delete", first.request)).toEqual([]);
-      expect(await edit(wrongHat)).toEqual([]);
       expect(await activity(wrongHat, first.donor)).toEqual([]);
-      expect(await call("missionary_directory", wrongHat)).toEqual([]);
       await db.query("reset role");
       await db.query(
         "update authz.memberships set is_active=false,revoked_at=now() where id=$1",
@@ -473,12 +448,11 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
         { ...first, assignment: donorHat },
         { ...first, assignment: second.assignment },
       ]) {
-        expect(await reads(scope)).toEqual([[], [], []]);
+        expect(await reads(scope)).toEqual([[], []]);
         expect(await activity(scope, first.donor)).toEqual([]);
         expect(
           await call("missionary_activities", scope, [first.donor]),
         ).toEqual([]);
-        expect(await call("missionary_directory", scope)).toEqual([]);
         expect(
           await task(scope, "create", null, {
             title: "denied",
@@ -493,13 +467,8 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
             [],
           );
         }
-        expect(await edit(scope)).toEqual([]);
       }
-      expect(await reads(second)).toEqual([
-        [second.task],
-        [second.request],
-        [second.missionary],
-      ]);
+      expect(await reads(second)).toEqual([[second.task], [second.request]]);
       expect(await activityIds()).toEqual(originalActivities);
       expect(await followerRow()).toEqual(originalFollower);
       expect(await follow(second, "delete", second.request)).toEqual([

@@ -51,15 +51,6 @@ const MODULES = [
     file: "packages/api/src/shared/with-operation",
     names: ["withPlatformOperation"],
   },
-  ...["donor", "missionary"].map((portal) => ({
-    kind: "operation_admin_context",
-    file: `packages/api/src/${portal}-portal/route-helpers`,
-    names: [
-      portal === "donor"
-        ? "runDonorPortalOperation"
-        : "runMissionaryPortalOperation",
-    ],
-  })),
 ];
 const SCAN_ROOTS = ["apps", "packages", "scripts", "tooling"];
 const SOURCE_RE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
@@ -107,10 +98,6 @@ packages/api/src/auth/auth-links.ts service_role_key 1 ruling:D-266-Q2
 packages/api/src/auth/cleanup-demo-users.ts admin_client 1
 packages/api/src/cms/publish/fulfil.ts admin_client 1 ruling:W7-R1
 packages/api/src/donate/guest/intake-route.ts admin_client 1 ruling:W8-R17
-packages/api/src/donations/index.ts admin_client 1
-packages/api/src/donor-portal/index.ts admin_client 1
-packages/api/src/donor-portal/index.ts operation_admin_context 1
-packages/api/src/donor-portal/route-helpers.ts admin_client 1
 packages/api/src/email/assets.ts admin_client 1
 packages/api/src/email/settings-store.ts admin_client 1
 packages/api/src/email/template-store.ts admin_client 1
@@ -128,22 +115,8 @@ packages/api/src/eve/retention/route.ts operation_admin_context 2
 packages/api/src/eve/sandbox/control.ts admin_client 3
 packages/api/src/eve/sandbox/guardrails.ts service_role_key 1
 packages/api/src/eve/session-ownership/route-auth.ts admin_client 2
-packages/api/src/follower-requests/index.ts admin_client 1
-packages/api/src/follower-requests/request.ts operation_admin_context 1
 packages/api/src/health/db.ts admin_client 1
-packages/api/src/missionaries/index.ts admin_client 1
-packages/api/src/missionaries/metrics.ts admin_client 1
-packages/api/src/missionary-portal/donor.ts operation_admin_context 2
-packages/api/src/missionary-portal/donors.ts operation_admin_context 1
-packages/api/src/missionary-portal/index.ts operation_admin_context 1
-packages/api/src/missionary-portal/route-helpers.ts admin_client 1
-packages/api/src/missionary-portal/task.ts operation_admin_context 2
-packages/api/src/missionary-portal/tasks.ts operation_admin_context 2
 packages/api/src/pdf-templates/store.ts admin_client 1
-packages/api/src/posts/index.ts admin_client 1
-packages/api/src/posts/post.ts admin_client 1
-packages/api/src/posts/reaction-route-handlers.ts admin_client 1
-packages/api/src/profile/index.ts admin_client 2
 packages/api/src/reads/dashboard-stats.ts admin_client 1
 packages/api/src/receipt-files/donor-route.ts admin_client 1 ruling:W8-R45
 packages/api/src/receipt-files/staff-route.ts operation_admin_context 2 ruling:W8-R44

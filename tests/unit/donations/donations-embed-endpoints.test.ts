@@ -16,10 +16,16 @@ import {
   SUPPORTER_DONATION_SELECT,
 } from "../../../packages/api/src/donations/select";
 import { createGraphQLHandler } from "../../../packages/graphql/handler";
+import {
+  expectedFieldPolicyRows,
+  loadManifest,
+} from "../../../scripts/verify/field-policy-census.mjs";
 
 import type * as AuthModule from "../../../packages/auth/context";
 import type { AuthContext } from "../../../packages/auth/context";
 import { membershipsForRole } from "../../fixtures/auth-memberships";
+
+const POLICY_ROWS = expectedFieldPolicyRows(loadManifest());
 
 type Row = Record<string, unknown>;
 const s = vi.hoisted(() => ({
@@ -60,7 +66,24 @@ vi.mock("@asym/database/supabase/admin", () => {
         { status: 500 },
       );
     }
-    const rows = s.tables.get(url.pathname.split("/").pop()!) ?? [];
+    const table = url.pathname.split("/").pop()!;
+    if (url.pathname.endsWith("/rpc/donor_own_donations")) {
+      const hasDonor = (s.tables.get("donors") ?? []).length > 0;
+      return Response.json(hasDonor ? (s.tables.get("donations") ?? []) : []);
+    }
+    if (table === "field_policies") {
+      const recordType = url.searchParams
+        .get("record_type")
+        ?.replace(/^eq\./, "");
+      const surface = url.searchParams.get("surface")?.replace(/^eq\./, "");
+      const matched = POLICY_ROWS.filter(
+        (r: Record<string, unknown>) =>
+          (!recordType || r.record_type === recordType) &&
+          (!surface || r.surface === surface),
+      );
+      return Response.json(matched);
+    }
+    const rows = s.tables.get(table) ?? [];
     const accept = new Headers(init?.headers).get("accept") ?? "";
     const one = accept.includes("vnd.pgrst.object");
     if (one && rows.length !== 1) {
@@ -77,6 +100,17 @@ vi.mock("@asym/database/supabase/admin", () => {
   });
   return { getAdminClient: () => ({ client, error: null }) };
 });
+vi.mock(
+  "../../../packages/api/src/shared/request-session-client",
+  async (orig) => {
+    const actual = await orig<Record<string, unknown>>();
+    const { getAdminClient } = await import("@asym/database/supabase/admin");
+    return {
+      ...actual,
+      createRequestSessionClient: async () => getAdminClient().client,
+    };
+  },
+);
 vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
 
 const T = "tenant-a";
@@ -115,16 +149,28 @@ const donation = (id: string, donor: Row) => ({
 const profiled = { id: "donor-1", profile: profile("profile-d", "donor") };
 const guest = { id: "donor-2", profile: null };
 
-const as = (profileId: string, role: string): AuthContext => ({
-  userId: profileId,
-  email: null,
-  tenantId: T,
-  role: role as AuthContext["role"],
-  // AL-2675: the role is read from the membership the request acts under.
-  memberships: membershipsForRole(role, T),
-  profileId,
-  isAuthenticated: true,
-});
+const as = (profileId: string, role: string): AuthContext => {
+  const memberships = membershipsForRole(role, T);
+  const first = memberships[0]!;
+  return {
+    userId: profileId,
+    email: null,
+    tenantId: T,
+    role: role as AuthContext["role"],
+    memberships,
+    assignment: {
+      assignmentId: `assignment-${profileId}`,
+      userId: profileId,
+      tenantId: T,
+      membershipRole: first.role,
+      staffRole: first.staffRole,
+      isTenantAdmin: first.isTenantAdmin,
+      revision: "rev-1",
+    },
+    profileId,
+    isAuthenticated: true,
+  };
+};
 type Gql = {
   data?: Record<string, unknown> | null;
   errors?: Array<{ message: string; extensions?: Row }>;
@@ -140,7 +186,10 @@ async function gql(query: string): Promise<Gql> {
   return (await res.json()) as Gql;
 }
 const rest = (method: "GET") =>
-  new NextRequest("http://localhost/api/donations", { method });
+  new NextRequest("http://localhost/api/donations", {
+    method,
+    headers: { authorization: "Bearer test-token" },
+  });
 /** The donations request: its select must be the shared constant, tenant-scoped. */
 function donationsRequest(expected = DONATION_WITH_PARTIES_SELECT) {
   const req = s.requests.find((u) => u.pathname.endsWith("/donations"));
@@ -332,7 +381,7 @@ describe("#2269 GraphQL donations reads (U)", () => {
 });
 
 describe("#2269 REST /api/donations (U)", () => {
-  it("GET returns the nested donor shape for the donor's donations (C7; D-18, AL-2678 WP5 rest: the donor is found through the caller's account link and its Party)", async () => {
+  it("GET returns the nested donor shape for the donor's donations via caller-token donor_own_donations (C7; D-18, AL-2677 WP4b Wave 2A)", async () => {
     s.auth = as("profile-d", "donor");
     s.tables.set("account_links", [{ party_id: "party-d" }]);
     s.tables.set("donors", [{ id: profiled.id }]);
@@ -341,17 +390,27 @@ describe("#2269 REST /api/donations (U)", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       donations: [
-        {
-          ...donation("g1", profiled),
-          missionary: {
-            ...missionary,
+        expect.objectContaining({
+          id: "g1",
+          tenant_id: T,
+          donor_id: profiled.id,
+          missionary_id: missionary.id,
+          amount: 2500,
+          currency: "usd",
+          status: "completed",
+          donor: profiled,
+          missionary: expect.objectContaining({
+            id: missionary.id,
+            tenant_id: T,
             bio: null,
             profile: { id: missionary.profile.id, avatar_url: null },
-          },
-        },
+          }),
+        }),
       ],
     });
-    expect(donationsRequest().searchParams.get("tenant_id")).toBe(`eq.${T}`);
+    expect(
+      s.requests.some((u) => u.pathname.endsWith("/rpc/donor_own_donations")),
+    ).toBe(true);
   });
 
   it("GET returns { donations: [] } when the profile has no donor row", async () => {

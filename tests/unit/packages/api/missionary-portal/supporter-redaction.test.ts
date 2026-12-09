@@ -33,23 +33,24 @@ function chain(result: () => { data: unknown; error: null }) {
   return query;
 }
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    client: {
+vi.mock(
+  "../../../../../packages/api/src/shared/request-session-client",
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
+    createRequestSessionClient: async () => ({
       rpc: (name: string) =>
         chain(() => ({
           data:
-            name === "missionary_workspace_record"
+            name === "missionary_own_workspace_record"
               ? { id: caller }
-              : name === "missionary_workspace_follower_request_write"
+              : name === "decide_follower_request"
                 ? fake.row
                 : fake.rows,
           error: null,
         })),
-    },
-    error: null,
+    }),
   }),
-}));
+);
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
   getAuthContext: async () => ({
@@ -493,13 +494,18 @@ function joinedDonor(embed: Record<string, unknown>, _wrap: boolean) {
 }
 const get = () =>
   followers.GET(
-    new NextRequest("https://app.test/api/follower-requests?status=pending"),
+    new NextRequest("https://app.test/api/follower-requests?status=pending", {
+      headers: { authorization: "Bearer test-token" },
+    }),
   );
 const approve = () =>
   follower.PATCH(
     new NextRequest("https://app.test/api/follower-requests/" + requestId, {
       method: "PATCH",
-      headers: { "content-type": "application/json" },
+      headers: {
+        authorization: "Bearer test-token",
+        "content-type": "application/json",
+      },
       body: JSON.stringify({ status: "approved", access_level: "view" }),
     }),
     { params: Promise.resolve({ requestId }) },

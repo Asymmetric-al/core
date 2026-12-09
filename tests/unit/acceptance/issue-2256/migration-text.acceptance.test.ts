@@ -320,35 +320,21 @@ describe("#2256 seams, readers and writers", () => {
       "bio cover_url location mission_field phone social_links tagline",
     );
     expect(profile).toMatch(
-      /\.rpc\("missionary_workspace_record_write",\s*\{\s*\.\.\.workspaceArgs\(scope\),\s*p_patch: missionaryUpdate,?\s*\}\)/,
+      /\.rpc\("update_own_profile",\s*\{\s*p_tenant_id:\s*ctx\.tenantId,\s*p_profile_patch:\s*profileUpdate,\s*p_missionary_patch:\s*missionaryUpdate,?\s*\}\)/,
     );
-    // AL-2675 moves the profile write into SQL. Pin its target columns as well as the route payload.
-    const authorityFiles = readdirSync(DIR).filter((name) =>
-      name.endsWith("_missionary_handler_authority.sql"),
+    const wave2aFiles = readdirSync(DIR).filter((name) =>
+      name.endsWith("_wp4b_wave2a_portals.sql"),
     );
-    expect(authorityFiles).toHaveLength(1);
-    const authority = readFileSync(path.join(DIR, authorityFiles[0]!), "utf8");
-    const writer =
-      /CREATE FUNCTION public\.missionary_own_record_write\([\s\S]*?AS \$\$([\s\S]*?)\$\$;/i.exec(
-        authority,
+    expect(wave2aFiles).toHaveLength(1);
+    const wave2a = readFileSync(path.join(DIR, wave2aFiles[0]!), "utf8");
+    const ownProfileWriter =
+      /CREATE OR REPLACE FUNCTION public\.update_own_profile\([\s\S]*?AS \$\$([\s\S]*?)\$\$;/i.exec(
+        wave2a,
       )?.[1];
-    expect(writer).toMatch(
-      /UPDATE public\.missionaries AS missionary\s+SET \(phone, bio, tagline, mission_field, location, cover_url, social_links\) =/i,
+    expect(ownProfileWriter).toMatch(
+      /UPDATE public\.missionaries AS missionary\s+SET phone =/i,
     );
-    expect(writer).not.toMatch(/\bperson_id\b/i);
-    const workspaceFiles = readdirSync(DIR).filter((name) =>
-      name.endsWith("_wp5_rest2c_workspace.sql"),
-    );
-    expect(workspaceFiles).toHaveLength(1);
-    const workspace = readFileSync(path.join(DIR, workspaceFiles[0]!), "utf8");
-    const workspaceWriter =
-      /CREATE FUNCTION public\.missionary_workspace_record_write\([\s\S]*?AS \$\$([\s\S]*?)\$\$;/i.exec(
-        workspace,
-      )?.[1];
-    expect(workspaceWriter).toMatch(
-      /UPDATE public\.missionaries AS missionary\s+SET \(phone, bio, tagline, mission_field, location, cover_url, social_links\) =/i,
-    );
-    expect(workspaceWriter).not.toMatch(/\bperson_id\b/i);
+    expect(ownProfileWriter).not.toMatch(/\bperson_id\b/i);
     const careCommandFiles = readdirSync(DIR).filter((name) =>
       name.endsWith("_member_care_commands.sql"),
     );

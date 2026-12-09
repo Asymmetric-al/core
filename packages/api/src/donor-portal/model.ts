@@ -28,7 +28,6 @@ export type DonorPortalProfileRow = {
 export type DonorPortalDonorRow = {
   id: string;
   tenant_id: string;
-  profile_id: string | null;
   missionary_id: string | null;
   name: string | null;
   email: string | null;
@@ -52,7 +51,8 @@ export type DonorPortalDonorRow = {
   do_not_contact: boolean | null;
   do_not_email: boolean | null;
   has_active_pledge: boolean | null;
-  stripe_customer_id: string | null;
+  stripe_customer_id?: string | null;
+  stripe_customer_configured?: boolean;
   address?: unknown;
 };
 
@@ -71,8 +71,8 @@ export type DonorPortalDonationRow = {
   created_at: string | null;
   completed_at: string | null;
   processed_at: string | null;
-  stripe_payment_intent_id: string | null;
-  stripe_charge_id: string | null;
+  stripe_payment_intent_id?: string | null;
+  stripe_charge_id?: string | null;
   fund: { id: string; name: string | null } | null;
   missionary: DonorPortalWorkerRow | null;
   intake_format?: string | null;
@@ -96,8 +96,9 @@ export type DonorPortalPledgeRow = {
   end_date: string | null;
   next_payment_date: string | null;
   next_charge_at: string | null;
-  stripe_subscription_id: string | null;
-  stripe_payment_method_id: string | null;
+  stripe_subscription_id?: string | null;
+  stripe_payment_method_id?: string | null;
+  has_stripe_subscription?: boolean;
   payment_method: string | null;
   total_paid: number | null;
   total_expected: number | null;
@@ -730,7 +731,7 @@ export function buildDonorPortalSnapshot(input: {
       startedAt: pledge.start_date,
       endsAt: pledge.end_date,
       nextChargeAt: pledge.next_charge_at || pledge.next_payment_date,
-      stripeSubscriptionId: pledge.stripe_subscription_id,
+      stripeSubscriptionId: pledge.stripe_subscription_id ?? null,
       paymentMethodLabel: paymentLabel(pledge.payment_method),
       totalPaidCents: pledge.total_paid ?? 0,
       totalExpectedCents: pledge.total_expected ?? 0,
@@ -860,7 +861,10 @@ export function buildDonorPortalSnapshot(input: {
       doNotContact: Boolean(input.donor.do_not_contact),
       doNotEmail: Boolean(input.donor.do_not_email),
       givingPreferences: input.donor.giving_preferences ?? {},
-      stripeCustomerConfigured: Boolean(input.donor.stripe_customer_id),
+      stripeCustomerConfigured: Boolean(
+        input.donor.stripe_customer_configured ??
+        input.donor.stripe_customer_id,
+      ),
       address: donorAddressFromRow(input.donor.address),
     },
     summary: {

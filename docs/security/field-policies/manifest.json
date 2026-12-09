@@ -2671,10 +2671,11 @@
       "social_links": {
         "type": "jsonb",
         "nullable": true,
-        "category": "security",
+        "category": "contact",
+        "semantic_category": "security",
         "mission_control": "ve-",
         "donor": "---",
-        "missionary": "---",
+        "missionary": "ve-",
         "public": "---",
         "export": "---"
       },

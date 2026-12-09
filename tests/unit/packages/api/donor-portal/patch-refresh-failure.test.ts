@@ -9,25 +9,38 @@ const m = vi.hoisted(() => ({
   refresh: vi.fn(),
 }));
 
-function fakeAdmin() {
+function fakeSession() {
   return {
-    from(table: string) {
-      const q: Row = {
-        eq: () => q,
-        update: (values: Row) => (m.writes.push({ table, values }), q),
-        then: (ok: (v: unknown) => unknown) =>
-          Promise.resolve({ data: null, error: m.updateError }).then(ok),
-      };
-      return q;
+    rpc: async (fn: string, args: Row) => {
+      if (fn !== "update_donor_portal_profile") {
+        throw new Error(`Unexpected rpc ${fn}`);
+      }
+      const pPatch = (args.p_profile_patch ?? {}) as Row;
+      const dPatch = (args.p_donor_patch ?? {}) as Row;
+      if (Object.keys(pPatch).length > 0) {
+        m.writes.push({ table: "profiles", values: pPatch });
+      }
+      if (Object.keys(dPatch).length > 0) {
+        m.writes.push({ table: "donors", values: dPatch });
+      }
+      return { data: null, error: m.updateError };
     },
   };
 }
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: fakeAdmin(), error: null }),
-}));
+vi.mock(
+  "../../../../../packages/api/src/shared/request-session-client",
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
+    createRequestSessionClient: async () => fakeSession(),
+  }),
+);
 vi.mock("@asym/auth/context", () => ({
   getAuthContext: async () => m.ctx,
+  requestScopeOf: (ctx: Row) => ({
+    tenantId: ctx.tenantId,
+    assignmentId: "assignment-1",
+  }),
   requireAuth: () => undefined,
   requireRole: () => undefined,
   requireCapability: () => undefined,
@@ -59,7 +72,10 @@ async function patch(body: Row) {
   const res = await PATCH(
     new NextRequest("https://app.test/api/donor/portal", {
       method: "PATCH",
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer test-token",
+      },
       body: JSON.stringify(body),
     }),
   );

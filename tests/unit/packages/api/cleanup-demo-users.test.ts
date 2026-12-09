@@ -81,6 +81,7 @@ describe("the demo clean-up and a demo login with an account link (AL-2678 WP5 r
 
     expect(h.deleteUser.mock.calls).toEqual([[LINKED], [UNLINKED]]);
     expect(h.rpc.mock.calls).toEqual([
+      ["user_membership_tenants", { p_user_id: LINKED }],
       [
         "actor_gifts_without_donor",
         {
@@ -88,6 +89,7 @@ describe("the demo clean-up and a demo login with an account link (AL-2678 WP5 r
           p_user_id: LINKED,
         },
       ],
+      ["user_membership_tenants", { p_user_id: UNLINKED }],
     ]);
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({

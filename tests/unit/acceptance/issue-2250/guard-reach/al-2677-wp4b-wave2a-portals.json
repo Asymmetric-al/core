@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-2677 WP4b Wave 2A: tenant_guard missionary workspace partner, activity, and follower-request commands check donor restricted-party status through private.donor_is_restricted_by_id without widening tenant_guard column grants on public.donors."
+  ],
+  "entries": ["private.donor_is_restricted_by_id(uuid,uuid) EXECUTE"]
+}

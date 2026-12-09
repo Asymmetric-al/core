@@ -950,6 +950,85 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
     };
     mocks.adminFrom.mockImplementation(makeTableFake());
 
+    const profilePolicyRows = [
+      {
+        record_type: "profiles",
+        field_key: "email",
+        surface: "donor",
+        tenant_id: null,
+        visible: true,
+        editable: false,
+        exportable: false,
+        sensitivity_category: "contact",
+      },
+      {
+        record_type: "profiles",
+        field_key: "first_name",
+        surface: "donor",
+        tenant_id: null,
+        visible: true,
+        editable: true,
+        exportable: false,
+        sensitivity_category: "public",
+      },
+      {
+        record_type: "profiles",
+        field_key: "last_name",
+        surface: "donor",
+        tenant_id: null,
+        visible: true,
+        editable: true,
+        exportable: false,
+        sensitivity_category: "public",
+      },
+      {
+        record_type: "profiles",
+        field_key: "avatar_url",
+        surface: "donor",
+        tenant_id: null,
+        visible: true,
+        editable: true,
+        exportable: false,
+        sensitivity_category: "public",
+      },
+    ];
+    const makeSessionClientForTenant = (tenantId: string) => {
+      const tableFake = makeTableFake();
+      return {
+        auth: { getUser: mocks.sessionGetUser },
+        storage: { from: mocks.storageFrom },
+        rpc: async (fn: string) => {
+          if (fn === "donor_own_avatar_state") {
+            return {
+              data: [
+                {
+                  state: clearedTenants.has(tenantId) ? "cleared" : "none",
+                  asset_id: null,
+                },
+              ],
+              error: null,
+            };
+          }
+          return { data: null, error: null };
+        },
+        from: (table: string) => {
+          if (table === "field_policies") {
+            const chain: Record<string, unknown> = {
+              select: () => chain,
+              eq: () => chain,
+              is: async () => ({ data: profilePolicyRows, error: null }),
+            };
+            return chain;
+          }
+          return tableFake(table);
+        },
+      };
+    };
+    mocks.createRequestSessionClient.mockImplementation(
+      async (_req: Request, scope: { tenantId?: string } | null) =>
+        makeSessionClientForTenant(scope?.tenantId ?? TENANT_A),
+    );
+
     const { readCurrentDonorAvatarState } =
       await import("../../../../../packages/api/src/donor-portal/service");
     const serviceMod =
@@ -959,11 +1038,11 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       >;
     expect(typeof serviceMod.readCurrentDonorAvatarState).toBe("function");
     const stateA = await readCurrentDonorAvatarState(
-      { from: mocks.adminFrom } as never,
+      makeSessionClientForTenant(TENANT_A) as never,
       { tenantId: TENANT_A, donorId: DONOR_A, loginId: USER_DONOR_A },
     );
     const stateB = await readCurrentDonorAvatarState(
-      { from: mocks.adminFrom } as never,
+      makeSessionClientForTenant(TENANT_B) as never,
       { tenantId: TENANT_B, donorId: DONOR_A, loginId: USER_DONOR_A },
     );
     expect(stateA).toEqual({ state: "cleared", url: null });
@@ -975,7 +1054,11 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       makeDonorAuth(USER_DONOR_A, TENANT_A),
     );
     const profA = (await (
-      await getProfile(new NextRequest("http://localhost/api/profile"))
+      await getProfile(
+        new NextRequest("http://localhost/api/profile", {
+          headers: { cookie: COOKIE },
+        }),
+      )
     ).json()) as { profile: { avatar_url: string | null } };
     expect(profA.profile.avatar_url).toBeNull();
 
@@ -983,7 +1066,11 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       makeDonorAuth(USER_DONOR_A, TENANT_B),
     );
     const profB = (await (
-      await getProfile(new NextRequest("http://localhost/api/profile"))
+      await getProfile(
+        new NextRequest("http://localhost/api/profile", {
+          headers: { cookie: COOKIE },
+        }),
+      )
     ).json()) as { profile: { avatar_url: string | null } };
     expect(profB.profile.avatar_url).toBe(legacyUrl);
 
