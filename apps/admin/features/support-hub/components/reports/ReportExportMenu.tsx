@@ -27,9 +27,19 @@ interface ReportExportMenuProps {
   disabledReason?: string;
 }
 
+function resolveViewerTimeZone(): string | null {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return tz || null;
+  } catch {
+    return null;
+  }
+}
+
 export function buildSupportReportExportUrl(
   series: SupportReportSeries,
   format: "csv" | "json",
+  timeZone?: string | null,
 ): string {
   const params = new URLSearchParams({
     slice: series.slice,
@@ -46,6 +56,11 @@ export function buildSupportReportExportUrl(
     if (series.request.businessHoursOnly) {
       params.set("businessHoursOnly", "true");
     }
+  }
+  const resolvedTimeZone =
+    timeZone === undefined ? resolveViewerTimeZone() : timeZone;
+  if (resolvedTimeZone) {
+    params.set("tz", resolvedTimeZone);
   }
   return `/api/admin/support/reports/export?${params.toString()}`;
 }

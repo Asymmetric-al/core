@@ -553,15 +553,23 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
               "re_live_secret_key https://signed.example/doc SECRET_BODY_PAYLOAD",
             data: null,
           }),
-        fetchAttachments: vi.fn().mockResolvedValueOnce({
-          success: true,
-          data: [
-            {
-              download_url: "https://signed.example/att",
-              content: "SECRET_ATTACHMENT_BYTES",
-            },
-          ],
-        }),
+        fetchAttachments: vi
+          .fn()
+          .mockResolvedValueOnce({
+            success: true,
+            data: [
+              {
+                download_url: "https://signed.example/att",
+                content: "SECRET_ATTACHMENT_BYTES",
+              },
+            ],
+          })
+          .mockResolvedValueOnce({
+            success: false,
+            error:
+              "re_live_secret_key https://signed.example/att SECRET_ATTACHMENT_BYTES",
+            data: null,
+          }),
       };
 
       await retrieveInboundBody(workerClient as never, provider, {
@@ -572,12 +580,28 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
         tenantId: TENANT_A,
         inboundEmailRowId: ROW_ID,
       });
-      await expect(
-        retrieveInboundBody(workerClient as never, provider, {
+      let bodyFailureError: unknown;
+      try {
+        await retrieveInboundBody(workerClient as never, provider, {
           tenantId: TENANT_A,
           inboundEmailRowId: ROW_ID,
-        }),
-      ).rejects.toThrow();
+        });
+      } catch (err) {
+        bodyFailureError = err;
+      }
+      expect(bodyFailureError).toBeInstanceOf(Error);
+      expect((bodyFailureError as Error).message).toBe(
+        "inbound_body_retrieval_failed: inbound_body_provider_error",
+      );
+      const attachmentFailure = await listInboundAttachments(
+        workerClient as never,
+        provider,
+        {
+          tenantId: TENANT_A,
+          inboundEmailRowId: ROW_ID,
+        },
+      );
+      expect(attachmentFailure.status).toBe("failed");
       await recordInboundProcessingFailure(
         workerClient as never,
         { tenantId: TENANT_A, inboundEmailRowId: ROW_ID },
@@ -597,6 +621,8 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
         expect.objectContaining({
           p_expected_tenant_id: TENANT_A,
           p_inbound_email_id: ROW_ID,
+          p_status: "attempt_failed",
+          p_error: "inbound_body_provider_error",
         }),
       );
       expect(workerClient.rpc).toHaveBeenCalledWith(
@@ -604,6 +630,8 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
         expect.objectContaining({
           p_expected_tenant_id: TENANT_A,
           p_inbound_email_id: ROW_ID,
+          p_status: "failed",
+          p_error: "inbound_attachments_provider_error",
         }),
       );
     } finally {
@@ -626,5 +654,149 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
     );
     expect(adapterSource).not.toMatch(/getAdminClient/);
     expect(adapterSource).not.toMatch(/SYSTEM_PARTICIPANT/);
+  });
+
+  it("uses shared workflowName:requestId dedupeId, preserves accepted sends without marking dispatched on human lane, and handles dead_letter and P0002 honestly", async () => {
+    const reqId = "77777777-7777-4777-8777-777777777777";
+    const claimId = "88888888-8888-4888-8888-888888888888";
+    const dispatchRow = {
+      id: reqId,
+      tenant_id: TENANT_A,
+      workflow_name: "email/inbound-email.process.requested",
+      subject_type: "email_inbound_message",
+      subject_id: ROW_ID,
+      idempotency_key: `inbound-email-retry/${ROW_ID}/body/attempt-1`,
+      status: "pending",
+      context: { retryKind: "body", requestedBy: USER_A },
+    };
+
+    sessionRpcMock.mockImplementation((fn: string) => {
+      if (fn === "support_request_inbound_retry") {
+        return Promise.resolve({
+          data: {
+            status: "retry_dispatched",
+            claim_id: claimId,
+            request: dispatchRow,
+            reused: false,
+          },
+          error: null,
+        });
+      }
+      if (fn === "support_finish_inbound_dispatch") {
+        return Promise.resolve({
+          data: null,
+          error: { code: "50000", message: "transient claim release error" },
+        });
+      }
+      return Promise.resolve({ data: null, error: null });
+    });
+
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const okRes = await retryInbound(
+        new NextRequest("http://localhost/api/admin/support/inbound/retry", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ inboundEmailRowId: ROW_ID, kind: "body" }),
+        }),
+      );
+      expect(okRes.status).toBe(200);
+      await expect(okRes.json()).resolves.toEqual({
+        status: "retry_dispatched",
+        dispatch: "dispatched",
+      });
+      expect(dispatchWorkflowEventMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          dedupeId: `email/inbound-email.process.requested:${reqId}`,
+        }),
+      );
+      expect(sessionRpcMock).toHaveBeenCalledWith(
+        "support_finish_inbound_dispatch",
+        {
+          p_tenant_id: TENANT_A,
+          p_request_id: null,
+          p_claim_id: claimId,
+          p_inbound_email_id: ROW_ID,
+          p_kind: "body",
+          p_error_code: null,
+          p_error_message: null,
+        },
+      );
+      expect(warnSpy).toHaveBeenCalledWith(
+        "[support-hub] inbound_dispatch_finish_failed",
+        { code: "50000" },
+      );
+
+      sessionRpcMock.mockResolvedValueOnce({
+        data: {
+          status: "dead_letter",
+          claim_id: null,
+          request: { ...dispatchRow, status: "dead_letter" },
+          reused: true,
+        },
+        error: null,
+      });
+      const dlRetry = await retryInbound(
+        new NextRequest("http://localhost/api/admin/support/inbound/retry", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ inboundEmailRowId: ROW_ID, kind: "body" }),
+        }),
+      );
+      expect(dlRetry.status).toBe(409);
+      await expect(dlRetry.json()).resolves.toMatchObject({
+        status: "dead_letter",
+        dispatch: "dead_letter",
+      });
+
+      sessionRpcMock.mockResolvedValueOnce({
+        data: null,
+        error: { code: "P0002", message: "Inbound email not found." },
+      });
+      const missingRouteEmail = await saveInboundRoute(
+        new NextRequest("http://localhost/api/admin/support/inbound/routes", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            inboundEmailRowId: ROW_ID,
+            inboxId: "inbox-1",
+            scope: "recipient",
+            matchValue: "help@example.org",
+          }),
+        }),
+      );
+      expect(missingRouteEmail.status).toBe(404);
+
+      sessionRpcMock.mockResolvedValueOnce({
+        data: {
+          status: "saved",
+          route_id: ROUTE_ID,
+          primary_request: { ...dispatchRow, status: "dead_letter" },
+          resumed_requests: [],
+          resumed_pending_reviews: 0,
+        },
+        error: null,
+      });
+      const dlRoute = await saveInboundRoute(
+        new NextRequest("http://localhost/api/admin/support/inbound/routes", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            inboundEmailRowId: ROW_ID,
+            inboxId: "inbox-1",
+            scope: "recipient",
+            matchValue: "help@example.org",
+          }),
+        }),
+      );
+      expect(dlRoute.status).toBe(409);
+      await expect(dlRoute.json()).resolves.toMatchObject({
+        status: "saved",
+        routeId: ROUTE_ID,
+        dispatch: "dead_letter",
+      });
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 });

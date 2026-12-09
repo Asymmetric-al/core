@@ -260,6 +260,44 @@ describe.skipIf(!ADMIN_URL)(
           [allIds.TA],
         );
         expect(msgCount.rows[0].n).toBe(0);
+
+        for (const [sub, tenantKey, assignment] of [
+          ["UMISS", "TA", "mMiss"],
+          ["UDON", "TA", "mDonA"],
+          ["UB", "TB", "mB"],
+        ] as const) {
+          const inboxWrite = await as(
+            "authenticated",
+            { sub, headers: scope(tenantKey, assignment) },
+            `insert into public.support_inboxes (tenant_id, id, name, inbound_address, from_address, from_name, is_default) values ('${allIds.TA}'::uuid, 'inbox-forged', 'Forged', 'forged@example.org', 'forged@example.org', 'Forged', false)`,
+          );
+          expect(inboxWrite.code, `${sub} support_inboxes`).toBe("42501");
+
+          const assignmentWrite = await as(
+            "authenticated",
+            { sub, headers: scope(tenantKey, assignment) },
+            `insert into public.support_assignments (tenant_id, conversation_id, assignee_agent_id, team_id, reason) values ('${allIds.TA}'::uuid, '${CONV_A1}', '${AGENT_DEV}', null, 'manual')`,
+          );
+          expect(assignmentWrite.code, `${sub} support_assignments`).toBe(
+            "42501",
+          );
+
+          const savedViewWrite = await as(
+            "authenticated",
+            { sub, headers: scope(tenantKey, assignment) },
+            `insert into public.support_saved_views (tenant_id, id, owner_agent_id, name, slug, scope, filter) values ('${allIds.TA}'::uuid, 'view-forged', '${AGENT_DEV}', 'Forged', 'forged', 'personal', '{}'::jsonb)`,
+          );
+          expect(savedViewWrite.code, `${sub} support_saved_views`).toBe(
+            "42501",
+          );
+        }
+
+        const forgedAssigner = await as(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `insert into public.support_assignments (tenant_id, conversation_id, assignee_agent_id, team_id, reason, assigned_by_profile_id) values ('${allIds.TA}'::uuid, '${CONV_A1}', '${AGENT_DEV}', null, 'manual', '${randomUUID()}'::uuid)`,
+        );
+        expect(forgedAssigner.code).toBe("42501");
       },
     );
 
@@ -440,11 +478,12 @@ describe.skipIf(!ADMIN_URL)(
           const inbound = await as(
             "authenticated",
             { sub, headers: scope("TA", assignment) },
-            `select id, attachment_retrieval_status, conversation_id from public.email_inbound_messages where tenant_id = '${allIds.TA}'::uuid order by id`,
+            `select id, attachment_retrieval_status, conversation_id from public.email_inbound_messages order by id`,
           );
           expect(inbound.code, `${sub}/${assignment} inbound`).toBeNull();
-          expect(inbound.rows.map((r) => r.id)).toContain(allIds.inboundA1);
-          expect(inbound.rows.map((r) => r.id)).not.toContain(allIds.inboundB1);
+          expect(inbound.rows.map((r) => r.id)).toEqual(
+            [allIds.inboundA1, allIds.inboundA2].sort(),
+          );
         }
       },
     );
@@ -519,14 +558,59 @@ describe.skipIf(!ADMIN_URL)(
     );
 
     inTx(
-      "worker commands write only in anchor tenant, refuse mismatched anchors, and reject authenticated/anon",
+      "worker commands write only in anchor tenant, refuse mismatched anchors, reject authenticated/anon, and deduplicate routing under row lock",
       async () => {
-        const bodyOk = await as(
+        const bodyOk = await asKeep(
           "service_role",
           { sub: null },
           `select public.inbound_email_record_body('${allIds.TA}'::uuid, '${allIds.inboundA1}'::uuid, 'available', 3, 'Recovered body', '<p>Recovered body</p>', '<m-1@example.org>', null, array[]::text[], null) as res`,
         );
         expect(bodyOk.code, bodyOk.message).toBeNull();
+        const persisted = await db.query(
+          `select parsed_text, parsed_html, body_retrieval_status, body_retrieval_attempts, body_retrieval_error
+             from public.email_inbound_messages where tenant_id = $1 and id = $2`,
+          [allIds.TA, allIds.inboundA1],
+        );
+        expect(persisted.rows[0]).toEqual({
+          parsed_text: "Recovered body",
+          parsed_html: "<p>Recovered body</p>",
+          body_retrieval_status: "available",
+          body_retrieval_attempts: 3,
+          body_retrieval_error: null,
+        });
+
+        const firstRoute = await asKeep(
+          "service_role",
+          { sub: null },
+          `select public.inbound_email_route_to_support_hub('${allIds.TA}'::uuid, '${allIds.inboundA2}'::uuid, '${INBOX_A1}', 'donor-a2@example.org', 'Donor A2', array['unknown-a@example.org']::text[], array[]::text[], array[]::text[], 'Dedupe subject', '<dedupe-1@example.org>', null, array[]::text[], 'Hello dedupe', '<p>Hello dedupe</p>', now()) as res`,
+        );
+        expect(firstRoute.code, firstRoute.message).toBeNull();
+        const firstPayload = firstRoute.rows[0]?.res as {
+          outcome: string;
+          conversation_id: string;
+          message_id: string;
+          created: boolean;
+        };
+        expect(firstPayload.outcome).toBe("routed");
+        expect(firstPayload.created).toBe(true);
+
+        const secondRoute = await asKeep(
+          "service_role",
+          { sub: null },
+          `select public.inbound_email_route_to_support_hub('${allIds.TA}'::uuid, '${allIds.inboundA2}'::uuid, '${INBOX_A1}', 'donor-a2@example.org', 'Donor A2', array['unknown-a@example.org']::text[], array[]::text[], array[]::text[], 'Dedupe subject', '<dedupe-1@example.org>', null, array[]::text[], 'Hello dedupe', '<p>Hello dedupe</p>', now()) as res`,
+        );
+        expect(secondRoute.code, secondRoute.message).toBeNull();
+        expect(secondRoute.rows[0]?.res).toEqual({
+          outcome: "routed",
+          conversation_id: firstPayload.conversation_id,
+          message_id: firstPayload.message_id,
+          created: false,
+        });
+        const routedCount = await db.query(
+          `select count(*)::int as n from public.support_messages where tenant_id = $1 and inbound_email_id = $2`,
+          [allIds.TA, allIds.inboundA2],
+        );
+        expect(routedCount.rows[0].n).toBe(1);
 
         const mismatched = await as(
           "service_role",
@@ -561,6 +645,284 @@ describe.skipIf(!ADMIN_URL)(
           );
           expect(direct.code).toBe("42501");
         }
+      },
+    );
+
+    inTx(
+      "enforces dispatch custody, dead-letter honesty, bulk-move bounds, route guards, macro snooze reset, and atomic support_audit_log entries",
+      async () => {
+        const replyOk = await asKeep(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_send_reply('${allIds.TA}'::uuid, '${CONV_A1}', 'send', null, '<p>Audited</p>', 'Audited', '[]'::jsonb) as res`,
+        );
+        expect(replyOk.code, replyOk.message).toBeNull();
+
+        const noteOk = await asKeep(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_add_private_note('${allIds.TA}'::uuid, '${CONV_A1}', 'Audited note', null) as res`,
+        );
+        expect(noteOk.code, noteOk.message).toBeNull();
+
+        const ticketOk = await asKeep(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_create_ticket('${allIds.TA}'::uuid, 'SUP-AUD-1', null, 'Donor', 'donor@example.org', 'normal', 'donor_care', 'Audit check', 'Summary') as res`,
+        );
+        expect(ticketOk.code, ticketOk.message).toBeNull();
+
+        await db.query(
+          `update public.support_conversations
+              set status = 'snoozed', snoozed_until = now() + interval '2 hours'
+            where tenant_id = $1 and id = $2`,
+          [allIds.TA, CONV_A1],
+        );
+        await db.query(
+          `insert into public.support_macros (tenant_id, id, owner_agent_id, name, actions)
+           values ($1, 'macro-snooze-status', null, 'Set snoozed status', '[{"kind":"set_status","status":"snoozed"}]'::jsonb)`,
+          [allIds.TA],
+        );
+        const macroSnooze = await asKeep(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_run_macro('${allIds.TA}'::uuid, '${CONV_A1}', 'macro-snooze-status') as res`,
+        );
+        expect(macroSnooze.code, macroSnooze.message).toBeNull();
+        const snoozeCheck = await db.query(
+          `select status, snoozed_until from public.support_conversations where tenant_id = $1 and id = $2`,
+          [allIds.TA, CONV_A1],
+        );
+        expect(snoozeCheck.rows[0]).toEqual({
+          status: "snoozed",
+          snoozed_until: null,
+        });
+
+        const retryOk = await asKeep(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_request_inbound_retry('${allIds.TA}'::uuid, '${allIds.inboundA1}'::uuid, 'body') as res`,
+        );
+        expect(retryOk.code, retryOk.message).toBeNull();
+        const retryPayload = retryOk.rows[0]?.res as {
+          status: string;
+          claim_id: string;
+          request: { id: string; status: string };
+        };
+        expect(retryPayload.status).toBe("retry_dispatched");
+        expect(retryPayload.request.status).toBe("pending");
+
+        const wrongUserRelease = await asKeep(
+          "authenticated",
+          { sub: "UADM", headers: scope("TA", "mAdm") },
+          `select public.support_finish_inbound_dispatch('${allIds.TA}'::uuid, null, '${retryPayload.claim_id}'::uuid, '${allIds.inboundA1}'::uuid, 'body', null, null) as res`,
+        );
+        expect(wrongUserRelease.code, wrongUserRelease.message).toBeNull();
+        expect(wrongUserRelease.rows[0]?.res).toEqual({
+          outcome: "released_only",
+          claim_released: false,
+        });
+
+        const wrongKindRelease = await asKeep(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_finish_inbound_dispatch('${allIds.TA}'::uuid, null, '${retryPayload.claim_id}'::uuid, '${allIds.inboundA1}'::uuid, 'attachments', null, null) as res`,
+        );
+        expect(wrongKindRelease.code, wrongKindRelease.message).toBeNull();
+        expect(wrongKindRelease.rows[0]?.res).toEqual({
+          outcome: "released_only",
+          claim_released: false,
+        });
+
+        const ownRelease = await asKeep(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_finish_inbound_dispatch('${allIds.TA}'::uuid, null, '${retryPayload.claim_id}'::uuid, '${allIds.inboundA1}'::uuid, 'body', null, null) as res`,
+        );
+        expect(ownRelease.code, ownRelease.message).toBeNull();
+        expect(ownRelease.rows[0]?.res).toEqual({
+          outcome: "released_only",
+          claim_released: true,
+        });
+        const pendingAfterRelease = await db.query(
+          `select status from public.workflow_dispatch_requests where id = $1`,
+          [retryPayload.request.id],
+        );
+        expect(pendingAfterRelease.rows[0].status).toBe("pending");
+
+        const recordFailure = await asKeep(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_finish_inbound_dispatch('${allIds.TA}'::uuid, '${retryPayload.request.id}'::uuid, null, '${allIds.inboundA1}'::uuid, 'body', 'workflow_dispatch_failed', 'network down') as res`,
+        );
+        expect(recordFailure.code, recordFailure.message).toBeNull();
+        expect(
+          (recordFailure.rows[0]?.res as { outcome: string; status: string })
+            .status,
+        ).toBe("failed");
+
+        await db.query(
+          `update public.workflow_dispatch_requests
+              set status = 'dead_letter', dead_letter_at = now()
+            where id = $1`,
+          [retryPayload.request.id],
+        );
+        await db.query(
+          `update public.email_inbound_messages
+              set body_retrieval_status = 'failed'
+            where tenant_id = $1 and id = $2`,
+          [allIds.TA, allIds.inboundA1],
+        );
+
+        const finishDeadLetter = await asKeep(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_finish_inbound_dispatch('${allIds.TA}'::uuid, '${retryPayload.request.id}'::uuid, null, '${allIds.inboundA1}'::uuid, 'body', 'workflow_dispatch_failed', 'should not alter') as res`,
+        );
+        expect(finishDeadLetter.code, finishDeadLetter.message).toBeNull();
+        expect(finishDeadLetter.rows[0]?.res).toMatchObject({
+          outcome: "unchanged",
+          status: "dead_letter",
+        });
+
+        const retryDeadLetter = await asKeep(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_request_inbound_retry('${allIds.TA}'::uuid, '${allIds.inboundA1}'::uuid, 'body') as res`,
+        );
+        expect(retryDeadLetter.code, retryDeadLetter.message).toBeNull();
+        expect(retryDeadLetter.rows[0]?.res).toMatchObject({
+          status: "dead_letter",
+          claim_id: null,
+          reused: true,
+        });
+        const stillFailedBody = await db.query(
+          `select body_retrieval_status from public.email_inbound_messages where id = $1`,
+          [allIds.inboundA1],
+        );
+        expect(stillFailedBody.rows[0].body_retrieval_status).toBe("failed");
+
+        const auditVerbs = await db.query(
+          `select verb from public.support_audit_log where tenant_id = $1 order by created_at asc`,
+          [allIds.TA],
+        );
+        const verbs = auditVerbs.rows.map((r) => r.verb);
+        expect(verbs).toEqual(
+          expect.arrayContaining([
+            "reply_recorded",
+            "private_note_added",
+            "ticket_created",
+            "macro_executed",
+            "inbound_retry_requested",
+            "inbound_retry_dead_letter",
+          ]),
+        );
+
+        const emptyBulk = await as(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_bulk_move_conversations('${allIds.TA}'::uuid, array[]::text[], '${INBOX_A2}', 'Valid reason here', false)`,
+        );
+        expect(emptyBulk.code).toBe("22023");
+
+        const over100 = Array.from({ length: 101 }, (_, i) => `'c-${i}'`).join(
+          ",",
+        );
+        const oversizedBulk = await as(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_bulk_move_conversations('${allIds.TA}'::uuid, array[${over100}]::text[], '${INBOX_A2}', 'Valid reason here', false)`,
+        );
+        expect(oversizedBulk.code).toBe("22023");
+
+        const tabReasonMove = await as(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_move_conversation('${allIds.TA}'::uuid, '${CONV_A1}', '${INBOX_A2}', E'\\t\\nabc\\n\\t', false) as res`,
+        );
+        expect(tabReasonMove.code).toBeNull();
+        expect(tabReasonMove.rows[0]?.res).toMatchObject({
+          status: "failed",
+          code: "reason_invalid",
+        });
+
+        const missingInboxBulk = await asKeep(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_bulk_move_conversations('${allIds.TA}'::uuid, array['${CONV_A1}']::text[], 'inbox-does-not-exist', 'Valid move reason', false) as res`,
+        );
+        expect(missingInboxBulk.code, missingInboxBulk.message).toBeNull();
+        expect(missingInboxBulk.rows[0]?.res).toMatchObject({
+          batchOperationId: null,
+          status: "partial",
+          moved: 0,
+          failed: 1,
+        });
+
+        for (const [sub, assignment] of [
+          ["UINACT", "mInact"],
+          ["UNOAG", "mNoAg"],
+        ] as const) {
+          const deniedRoute = await as(
+            "authenticated",
+            { sub, headers: scope("TA", assignment) },
+            `select public.support_save_inbound_route_and_resume('${allIds.TA}'::uuid, '${allIds.inboundA2}'::uuid, '${INBOX_A1}', 'recipient', 'unknown-a@example.org', false)`,
+          );
+          expect(deniedRoute.code).toBe("42501");
+        }
+
+        const missingInboundRoute = await as(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_save_inbound_route_and_resume('${allIds.TA}'::uuid, '${randomUUID()}'::uuid, '${INBOX_A1}', 'recipient', 'missing-email@example.org', false)`,
+        );
+        expect(missingInboundRoute.code).toBe("P0002");
+
+        for (let idx = 0; idx < 52; idx += 1) {
+          const fillerInbound = randomUUID();
+          await db.query(
+            `insert into public.email_inbound_messages (id, tenant_id, resend_email_id, event_type, from_email, subject, to_recipients, payload, body_retrieval_status)
+             values ($1, $2, $3, 'email.received', 'sender@example.org', 'Filler', array['"Fake <target-route@example.org>" <other-' || $4 || '@example.org>']::text[], '{}'::jsonb, 'available')`,
+            [
+              fillerInbound,
+              allIds.TA,
+              `re_filler_${fillerInbound}`,
+              String(idx),
+            ],
+          );
+          await db.query(
+            `insert into public.support_inbound_routing_reviews (tenant_id, inbound_email_id, status, reason, candidate_inbox_ids, created_at)
+             values ($1, $2, 'pending', 'no_route', '{}'::text[], now() - interval '2 hours' + ($3 || ' seconds')::interval)`,
+            [allIds.TA, fillerInbound, String(idx)],
+          );
+        }
+        const matchingInbound = randomUUID();
+        await db.query(
+          `insert into public.email_inbound_messages (id, tenant_id, resend_email_id, event_type, from_email, subject, to_recipients, payload, body_retrieval_status)
+           values ($1, $2, $3, 'email.received', 'sender@example.org', 'Match', array['"Display <ignore@evil.example>" <target-route@example.org>']::text[], '{}'::jsonb, 'available')`,
+          [matchingInbound, allIds.TA, `re_match_${matchingInbound}`],
+        );
+        await db.query(
+          `insert into public.support_inbound_routing_reviews (tenant_id, inbound_email_id, status, reason, candidate_inbox_ids, created_at)
+           values ($1, $2, 'pending', 'no_route', '{}'::text[], now())`,
+          [allIds.TA, matchingInbound],
+        );
+
+        const routeResume = await asKeep(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_save_inbound_route_and_resume('${allIds.TA}'::uuid, '${allIds.inboundA2}'::uuid, '${INBOX_A1}', 'recipient', 'target-route@example.org', false) as res`,
+        );
+        expect(routeResume.code, routeResume.message).toBeNull();
+        expect(routeResume.rows[0]?.res).toMatchObject({
+          status: "saved",
+          resumed_pending_reviews: 1,
+        });
+        const matchReviewStatus = await db.query(
+          `select status from public.support_inbound_routing_reviews where tenant_id = $1 and inbound_email_id = $2`,
+          [allIds.TA, matchingInbound],
+        );
+        expect(matchReviewStatus.rows[0].status).toBe("resolved");
       },
     );
 
@@ -716,6 +1078,22 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       it("refuses reply and export policy read after session 1 revokes staff and commits", async () => {
+        const beforePolicies = await runAsUser(
+          s2,
+          uDev,
+          mDev,
+          `select field_key from public.field_policies where record_type = 'support_hub_report_buckets' and surface = 'mission_control' order by field_key`,
+        );
+        expect(beforePolicies.code).toBeNull();
+        expect(beforePolicies.rows.map((r) => r.field_key)).toEqual([
+          "id",
+          "key",
+          "label",
+          "secondary",
+          "tenant_id",
+          "value",
+        ]);
+
         await s1.query(
           `update authz.memberships set is_active = false, revoked_at = now() where id = $1`,
           [mDev],
@@ -734,6 +1112,7 @@ describe.skipIf(!ADMIN_URL)(
           mDev,
           `select field_key from public.field_policies where record_type = 'support_hub_report_buckets' and surface = 'mission_control'`,
         );
+        expect(policies.code).toBeNull();
         expect(policies.rows).toEqual([]);
 
         await s1.query(

@@ -5,6 +5,7 @@ import { z } from "zod";
 import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 import { dispatchWorkflowEvent } from "../../workflows/dispatch";
+import { workflowDispatchEventId } from "../../workflows/ledger";
 
 import type { RequestSessionClient } from "../../shared/request-session-client";
 
@@ -31,10 +32,60 @@ interface RetryCommandPayload {
     | "retry_dispatched"
     | "active_retry_in_progress"
     | "not_needed"
-    | "not_found";
+    | "not_found"
+    | "dead_letter";
   claim_id?: string | null;
   request?: DispatchRow | null;
   reused?: boolean;
+}
+
+interface FinishDispatchPayload {
+  outcome?: string;
+  status?: string;
+  claim_released?: boolean;
+  request?: { status?: string } | null;
+}
+
+type InboundDispatchOutcome =
+  "dispatched" | "already_dispatched" | "queued_for_recovery" | "dead_letter";
+
+const DEAD_LETTER_MESSAGE =
+  "This inbound retry reached dead-letter status and requires operator intervention.";
+
+async function finishInboundDispatch(
+  sessionClient: RequestSessionClient,
+  params: {
+    tenantId: string;
+    requestId: string | null;
+    claimId: string | null;
+    inboundEmailId: string;
+    kind: "body" | "attachments";
+    errorCode: string | null;
+    errorMessage: string | null;
+  },
+): Promise<{ payload: FinishDispatchPayload | null; failed: boolean }> {
+  const { data, error } = await sessionClient.rpc(
+    "support_finish_inbound_dispatch",
+    {
+      p_tenant_id: params.tenantId,
+      p_request_id: params.requestId,
+      p_claim_id: params.claimId,
+      p_inbound_email_id: params.inboundEmailId,
+      p_kind: params.kind,
+      p_error_code: params.errorCode,
+      p_error_message: params.errorMessage,
+    },
+  );
+  if (error) {
+    console.warn("[support-hub] inbound_dispatch_finish_failed", {
+      code: error.code ?? "unknown",
+    });
+    return { payload: null, failed: true };
+  }
+  return {
+    payload: (data ?? null) as FinishDispatchPayload | null,
+    failed: false,
+  };
 }
 
 async function deliverInboundDispatch(
@@ -42,30 +93,45 @@ async function deliverInboundDispatch(
   tenantId: string,
   row: DispatchRow,
   claimId: string | null,
-): Promise<"dispatched" | "already_dispatched" | "queued_for_recovery"> {
+  kind: "body" | "attachments",
+): Promise<InboundDispatchOutcome> {
+  if (row.status === "dead_letter") {
+    if (claimId) {
+      await finishInboundDispatch(sessionClient, {
+        tenantId,
+        requestId: null,
+        claimId,
+        inboundEmailId: row.subject_id,
+        kind,
+        errorCode: null,
+        errorMessage: null,
+      });
+    }
+    return "dead_letter";
+  }
+
   if (row.status === "dispatched") {
     if (claimId) {
-      await sessionClient.rpc("support_finish_inbound_dispatch", {
-        p_tenant_id: tenantId,
-        p_request_id: null,
-        p_claim_id: claimId,
-        p_dispatched: true,
-        p_event_ids: [],
-        p_error_code: null,
-        p_error_message: null,
+      await finishInboundDispatch(sessionClient, {
+        tenantId,
+        requestId: null,
+        claimId,
+        inboundEmailId: row.subject_id,
+        kind,
+        errorCode: null,
+        errorMessage: null,
       });
     }
     return "already_dispatched";
   }
 
   let dispatched = false;
-  let eventIds: string[] = [];
   let errorCode: string | null = null;
   let errorMessage: string | null = null;
   try {
     const result = await dispatchWorkflowEvent({
       name: row.workflow_name,
-      dedupeId: `${row.tenant_id}:${row.idempotency_key}`,
+      dedupeId: workflowDispatchEventId(row.workflow_name, row.id),
       envelope: {
         tenantId: row.tenant_id,
         workflowName: row.workflow_name,
@@ -76,7 +142,6 @@ async function deliverInboundDispatch(
       },
     });
     dispatched = result.dispatched;
-    eventIds = result.eventIds;
     if (!dispatched) {
       errorCode = "workflow_dispatch_failed";
       errorMessage = "workflow dispatch failed";
@@ -85,19 +150,41 @@ async function deliverInboundDispatch(
     dispatched = false;
     errorCode = "workflow_dispatch_failed";
     errorMessage = "workflow dispatch failed";
-  } finally {
-    await sessionClient.rpc("support_finish_inbound_dispatch", {
-      p_tenant_id: tenantId,
-      p_request_id: row.id,
-      p_claim_id: claimId,
-      p_dispatched: dispatched,
-      p_event_ids: eventIds,
-      p_error_code: errorCode,
-      p_error_message: errorMessage,
-    });
   }
 
-  return dispatched ? "dispatched" : "queued_for_recovery";
+  if (dispatched) {
+    if (claimId) {
+      await finishInboundDispatch(sessionClient, {
+        tenantId,
+        requestId: null,
+        claimId,
+        inboundEmailId: row.subject_id,
+        kind,
+        errorCode: null,
+        errorMessage: null,
+      });
+    }
+    return "dispatched";
+  }
+
+  const finished = await finishInboundDispatch(sessionClient, {
+    tenantId,
+    requestId: row.id,
+    claimId,
+    inboundEmailId: row.subject_id,
+    kind,
+    errorCode,
+    errorMessage,
+  });
+  const resultingStatus =
+    finished.payload?.status ?? finished.payload?.request?.status;
+  if (resultingStatus === "dead_letter") {
+    return "dead_letter";
+  }
+  if (resultingStatus === "dispatched") {
+    return "already_dispatched";
+  }
+  return "queued_for_recovery";
 }
 
 /**
@@ -149,6 +236,16 @@ export const POST = withOperation(
         { status: 404 },
       );
     }
+    if (payload.status === "dead_letter") {
+      return NextResponse.json(
+        {
+          status: "dead_letter",
+          dispatch: "dead_letter",
+          error: DEAD_LETTER_MESSAGE,
+        },
+        { status: 409 },
+      );
+    }
     if (payload.status !== "retry_dispatched" || !payload.request) {
       return NextResponse.json({
         status: payload.status,
@@ -161,7 +258,19 @@ export const POST = withOperation(
       ctx.tenantId,
       payload.request,
       payload.claim_id ?? null,
+      parsed.data.kind,
     );
+
+    if (outcome === "dead_letter") {
+      return NextResponse.json(
+        {
+          status: "dead_letter",
+          dispatch: "dead_letter",
+          error: DEAD_LETTER_MESSAGE,
+        },
+        { status: 409 },
+      );
+    }
 
     return NextResponse.json({
       status: "retry_dispatched",

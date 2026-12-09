@@ -214,7 +214,7 @@
       "key": {
         "type": "text",
         "nullable": false,
-        "category": "internal",
+        "category": "public",
         "mission_control": "v-x",
         "donor": "---",
         "missionary": "---",
@@ -234,7 +234,7 @@
       "value": {
         "type": "double precision",
         "nullable": false,
-        "category": "internal",
+        "category": "public",
         "mission_control": "v-x",
         "donor": "---",
         "missionary": "---",
@@ -244,7 +244,7 @@
       "secondary": {
         "type": "double precision",
         "nullable": true,
-        "category": "internal",
+        "category": "public",
         "mission_control": "v-x",
         "donor": "---",
         "missionary": "---",

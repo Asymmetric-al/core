@@ -120,7 +120,7 @@ describe("serializeSupportReportExport", () => {
 });
 
 describe("buildSupportReportExportUrl", () => {
-  it("targets the governed server export endpoint with query parameters", () => {
+  it("targets the governed server export endpoint with query parameters including viewer timezone", () => {
     const url = buildSupportReportExportUrl(
       {
         slice: "volume",
@@ -130,9 +130,10 @@ describe("buildSupportReportExportUrl", () => {
         buckets: [],
       },
       "csv",
+      "America/New_York",
     );
     expect(url).toBe(
-      "/api/admin/support/reports/export?slice=volume&format=csv",
+      "/api/admin/support/reports/export?slice=volume&format=csv&tz=America%2FNew_York",
     );
   });
 });

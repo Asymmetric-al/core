@@ -34,8 +34,14 @@ it("offers CSV and JSON for each visible series", async () => {
     await screen.findByRole("menuitem", { name: "Sent (JSON)" }),
   ).toBeTruthy();
   fireEvent.click(screen.getByRole("menuitem", { name: "Received (CSV)" }));
+  const expectedTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const expectedParams = new URLSearchParams({
+    slice: "volume",
+    format: "csv",
+    ...(expectedTz ? { tz: expectedTz } : {}),
+  });
   expect(downloadMock).toHaveBeenCalledWith(
-    "/api/admin/support/reports/export?slice=volume&format=csv",
+    `/api/admin/support/reports/export?${expectedParams.toString()}`,
     { fileName: "support-volume-2026-11-11.csv" },
   );
 });

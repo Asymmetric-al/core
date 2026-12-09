@@ -6,6 +6,7 @@ import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 import { listInboundRoutes } from "../../workflows/adapters/inbound-routing";
 import { dispatchWorkflowEvent } from "../../workflows/dispatch";
+import { workflowDispatchEventId } from "../../workflows/ledger";
 
 import type { RequestSessionClient } from "../../shared/request-session-client";
 
@@ -38,20 +39,29 @@ interface SaveRouteCommandPayload {
   resumed_pending_reviews: number;
 }
 
+interface FinishDispatchPayload {
+  outcome?: string;
+  status?: string;
+  request?: { status?: string } | null;
+}
+
+type RouteDispatchOutcome =
+  "dispatched" | "already_dispatched" | "queued_for_recovery" | "dead_letter";
+
 async function sendAndFinish(
   sessionClient: RequestSessionClient,
   tenantId: string,
   row: DispatchRow,
-): Promise<"dispatched" | "already_dispatched" | "queued_for_recovery"> {
+): Promise<RouteDispatchOutcome> {
+  if (row.status === "dead_letter") return "dead_letter";
   if (row.status === "dispatched") return "already_dispatched";
   let dispatched = false;
-  let eventIds: string[] = [];
   let errorCode: string | null = null;
   let errorMessage: string | null = null;
   try {
     const result = await dispatchWorkflowEvent({
       name: row.workflow_name,
-      dedupeId: `${row.tenant_id}:${row.idempotency_key}`,
+      dedupeId: workflowDispatchEventId(row.workflow_name, row.id),
       envelope: {
         tenantId: row.tenant_id,
         workflowName: row.workflow_name,
@@ -62,7 +72,6 @@ async function sendAndFinish(
       },
     });
     dispatched = result.dispatched;
-    eventIds = result.eventIds;
     if (!dispatched) {
       errorCode = "workflow_dispatch_failed";
       errorMessage = "workflow dispatch failed";
@@ -71,18 +80,35 @@ async function sendAndFinish(
     dispatched = false;
     errorCode = "workflow_dispatch_failed";
     errorMessage = "workflow dispatch failed";
-  } finally {
-    await sessionClient.rpc("support_finish_inbound_dispatch", {
+  }
+
+  if (dispatched) {
+    return "dispatched";
+  }
+
+  const { data, error } = await sessionClient.rpc(
+    "support_finish_inbound_dispatch",
+    {
       p_tenant_id: tenantId,
       p_request_id: row.id,
       p_claim_id: null,
-      p_dispatched: dispatched,
-      p_event_ids: eventIds,
+      p_inbound_email_id: row.subject_id,
+      p_kind: null,
       p_error_code: errorCode,
       p_error_message: errorMessage,
+    },
+  );
+  if (error) {
+    console.warn("[support-hub] inbound_route_dispatch_finish_failed", {
+      code: error.code ?? "unknown",
     });
+    return "queued_for_recovery";
   }
-  return dispatched ? "dispatched" : "queued_for_recovery";
+  const finished = (data ?? null) as FinishDispatchPayload | null;
+  const resultingStatus = finished?.status ?? finished?.request?.status;
+  if (resultingStatus === "dead_letter") return "dead_letter";
+  if (resultingStatus === "dispatched") return "already_dispatched";
+  return "queued_for_recovery";
 }
 
 /**
@@ -93,10 +119,7 @@ export const GET = withOperation(
   async ({ sessionClient, auth }) => {
     const ctx = auth as AuthenticatedContext;
 
-    const routes = await listInboundRoutes(
-      sessionClient as never,
-      ctx.tenantId,
-    );
+    const routes = await listInboundRoutes(sessionClient, ctx.tenantId);
 
     return NextResponse.json({
       routes: routes.map((route) => ({
@@ -141,6 +164,12 @@ export const POST = withOperation(
       },
     );
     if (error) {
+      if (error.code === "P0002") {
+        return NextResponse.json(
+          { error: "Inbound email not found." },
+          { status: 404 },
+        );
+      }
       if (error.code === "42501") {
         throw new ApiHttpError(403, "Forbidden");
       }
@@ -171,6 +200,20 @@ export const POST = withOperation(
 
     for (const resumedRow of result.resumed_requests ?? []) {
       await sendAndFinish(sessionClient, ctx.tenantId, resumedRow);
+    }
+
+    if (dispatch === "dead_letter") {
+      return NextResponse.json(
+        {
+          status: "saved",
+          routeId: result.route_id,
+          dispatch,
+          resumedPendingReviews: result.resumed_pending_reviews ?? 0,
+          error:
+            "Inbound route saved, but the resume dispatch reached dead-letter status and requires operator intervention.",
+        },
+        { status: 409 },
+      );
     }
 
     return NextResponse.json({

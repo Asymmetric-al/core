@@ -198,9 +198,11 @@ below record the set as #2256 froze it, not current authorization:
   - `support_member_names` (AL-2677 WP4b PR 2, `20270135010000`): caller-token
     `STABLE SECURITY DEFINER` reader of `profiles` names (`first_name`,
     `last_name`) for Support ticket assignees (including revoked members,
-    NR-68); scopes membership strictly through `authz.memberships.tenant_id`
-    and never reads `profiles.tenant_id` (proven by `profilesTenantIdReads(...)`
-    in `issue-2256`).
+    NR-68); selects only `p.id`, `p.first_name`, and `p.last_name` and scopes
+    membership strictly through `authz.memberships.tenant_id`, never reading
+    `profiles.tenant_id` (checked lexically for qualified `profiles.tenant_id`
+    references by `profilesTenantIdReads(...)` in `issue-2256`, which is not an
+    exhaustive proof against unqualified references).
   - `atomic_update_user_role_with_audit`: dropped by WP2c (AL-2675) with
     GraphQL `updateUserRole`. The role-change and revoke commands that
     replace it (`tenant_guard.change_membership_role`,

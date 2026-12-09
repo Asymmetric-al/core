@@ -49,5 +49,8 @@ describe("AL-2677 WP4b PR 2: honest reply composer", () => {
     );
     expect(screen.getByText(/not sent/i)).toBeTruthy();
     expect(screen.getByText(/stored/i)).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Record reply", exact: true }),
+    ).toBeTruthy();
   });
 });

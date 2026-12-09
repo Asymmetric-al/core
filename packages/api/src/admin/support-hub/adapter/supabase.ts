@@ -1,10 +1,12 @@
 import { EMPTY_SUPPORT_CONTACT_REF } from "@asym/database/collections/support-hub.schema";
+import { z } from "zod";
 
 import { SupportCannedResponseError } from "../canned-response-error";
 import {
   getSupportHubRequestSessionClient,
   getSupportHubRequestTenantId,
 } from "../request-context";
+import { macroActionSchema } from "../schemas";
 
 import type {
   AddPrivateNoteInput,
@@ -26,7 +28,6 @@ import type {
   SnoozeConversationInput,
   SupportConversationFilter,
   SupportHubAdapter,
-  SupportMacroRunResult,
   ToggleAutomationRuleInput,
   ToggleConversationLabelInput,
   UnsnoozeConversationInput,
@@ -56,6 +57,20 @@ import type {
 type JsonRecord = Record<string, unknown>;
 type SupabaseRow = JsonRecord;
 type SessionSupabaseClient = RequestSessionClient;
+
+const supportMacroRunResultSchema = z.object({
+  macroId: z.string(),
+  conversationId: z.string(),
+  outcomes: z.array(
+    z.object({
+      index: z.number().int().nonnegative(),
+      action: macroActionSchema,
+      status: z.enum(["ok", "skipped", "failed"]),
+      message: z.string(),
+    }),
+  ),
+  ok: z.boolean(),
+});
 
 interface TenantSnapshot {
   labels: Map<string, SupportLabel>;
@@ -881,7 +896,11 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
         p_macro_id: input.macroId,
       });
       assertDb(error, "support_run_macro");
-      return data as SupportMacroRunResult;
+      const parsed = supportMacroRunResultSchema.safeParse(data);
+      if (!parsed.success) {
+        throw new Error("support_run_macro returned an unexpected payload.");
+      }
+      return parsed.data;
     },
   },
   cannedResponses: {

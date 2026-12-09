@@ -462,7 +462,9 @@ describe("inbound email workflow adapter (#294)", () => {
     tenantKey.mockRejectedValueOnce(new Error("connection unavailable"));
     await expect(
       retrieveInboundBody(mock.client, provider, target),
-    ).rejects.toThrow("connection unavailable");
+    ).rejects.toThrow(
+      "inbound_body_retrieval_failed: inbound_email_connection_unavailable",
+    );
     expect(fetchReceivedEmail).toHaveBeenCalledTimes(1);
   });
 
@@ -541,7 +543,7 @@ describe("inbound email workflow adapter (#294)", () => {
 
     expect(mock.updates[0]?.values).toMatchObject({
       body_retrieval_attempts: 1,
-      body_retrieval_error: "rate limited",
+      body_retrieval_error: "inbound_body_provider_error",
     });
   });
 
@@ -608,6 +610,7 @@ describe("inbound email workflow adapter (#294)", () => {
     expect(mock.updates[0]?.values).toMatchObject({
       attachment_retrieval_status: "failed",
       attachment_retrieval_attempts: 1,
+      attachment_retrieval_error: "inbound_attachments_provider_error",
     });
   });
 

@@ -9,9 +9,13 @@ import {
 } from "../ledger";
 
 import type { InboundEmailRow } from "./inbound-email";
+import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { getAdminClient } from "@asym/database/supabase/admin";
 
 type RoutingClient = NonNullable<ReturnType<typeof getAdminClient>["client"]>;
+
+export type InboundRouteReadClient =
+  Pick<RoutingClient, "from"> | Pick<RequestSessionClient, "from">;
 
 export type InboundRouteScope = "recipient" | "alias" | "domain_default";
 
@@ -494,7 +498,7 @@ export interface ManageInboundRouteInput {
 }
 
 export async function listInboundRoutes(
-  client: RoutingClient,
+  client: InboundRouteReadClient,
   tenantId: string,
 ): Promise<SupportInboundRoute[]> {
   const { data, error } = await client

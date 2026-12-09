@@ -77,8 +77,8 @@
 -- DROP FUNCTION IF EXISTS tenant_guard.support_update_inbound_route(uuid, uuid, text, boolean);
 -- DROP FUNCTION IF EXISTS public.support_save_inbound_route_and_resume(uuid, uuid, text, text, text, boolean);
 -- DROP FUNCTION IF EXISTS tenant_guard.support_save_inbound_route_and_resume(uuid, uuid, text, text, text, boolean);
--- DROP FUNCTION IF EXISTS public.support_finish_inbound_dispatch(uuid, uuid, uuid, boolean, text[], text, text);
--- DROP FUNCTION IF EXISTS tenant_guard.support_finish_inbound_dispatch(uuid, uuid, uuid, boolean, text[], text, text);
+-- DROP FUNCTION IF EXISTS public.support_finish_inbound_dispatch(uuid, uuid, uuid, uuid, text, text, text);
+-- DROP FUNCTION IF EXISTS tenant_guard.support_finish_inbound_dispatch(uuid, uuid, uuid, uuid, text, text, text);
 -- DROP FUNCTION IF EXISTS public.support_request_inbound_retry(uuid, uuid, text);
 -- DROP FUNCTION IF EXISTS tenant_guard.support_request_inbound_retry(uuid, uuid, text);
 -- DROP FUNCTION IF EXISTS public.support_retry_bulk_move(uuid, uuid, boolean);
@@ -187,7 +187,7 @@
 --
 -- REVOKE UPDATE ON TABLE public.support_conversations FROM authenticated;
 -- REVOKE INSERT, DELETE ON TABLE public.support_conversation_labels FROM authenticated;
--- REVOKE INSERT ON TABLE public.support_assignments FROM authenticated;
+-- REVOKE INSERT (tenant_id, conversation_id, assignee_agent_id, team_id, reason) ON TABLE public.support_assignments FROM authenticated;
 -- REVOKE INSERT, UPDATE, DELETE ON TABLE
 --   public.support_labels,
 --   public.support_saved_views,
@@ -303,7 +303,7 @@ GRANT INSERT, UPDATE, DELETE ON TABLE
   public.support_inbox_settings
   TO authenticated;
 
-GRANT INSERT ON TABLE public.support_assignments TO authenticated;
+GRANT INSERT (tenant_id, conversation_id, assignee_agent_id, team_id, reason) ON TABLE public.support_assignments TO authenticated;
 GRANT INSERT, DELETE ON TABLE public.support_conversation_labels TO authenticated;
 GRANT UPDATE (
   assignee_agent_id,
@@ -552,6 +552,60 @@ CREATE POLICY "support conversations staff update" ON public.support_conversatio
   USING (tenant_id = (SELECT authz.current_tenant_id()) AND (SELECT authz.assignment_is('staff'::authz.membership_role)))
   WITH CHECK (tenant_id = (SELECT authz.current_tenant_id()) AND (SELECT authz.assignment_is('staff'::authz.membership_role)));
 
+-- Backfill legacy email-only support_agents.user_id rows where a unique
+-- verified auth.users account with an active staff membership in the same
+-- tenant matches by normalized email and is not already linked to another
+-- support_agents row in that tenant. Idempotent and preserved on Down.
+WITH matched AS (
+  SELECT sa.tenant_id,
+         sa.id AS agent_id,
+         (pg_catalog.array_agg(DISTINCT u.id))[1] AS matched_user_id,
+         pg_catalog.count(DISTINCT u.id) AS user_match_count
+    FROM public.support_agents AS sa
+    JOIN auth.users AS u
+      ON u.email_confirmed_at IS NOT NULL
+     AND u.email IS NOT NULL
+     AND pg_catalog.lower(pg_catalog.btrim(u.email)) = pg_catalog.lower(pg_catalog.btrim(sa.email))
+   WHERE sa.user_id IS NULL
+     AND EXISTS (
+       SELECT 1
+         FROM authz.memberships AS m
+        WHERE m.tenant_id = sa.tenant_id
+          AND m.user_id = u.id
+          AND m.role = 'staff'::authz.membership_role
+          AND m.is_active IS TRUE
+          AND m.revoked_at IS NULL
+     )
+     AND NOT EXISTS (
+       SELECT 1
+         FROM public.support_agents AS existing
+        WHERE existing.tenant_id = sa.tenant_id
+          AND existing.user_id = u.id
+     )
+   GROUP BY sa.tenant_id, sa.id
+),
+unique_per_user AS (
+  SELECT m.tenant_id,
+         m.agent_id,
+         m.matched_user_id
+    FROM matched AS m
+   WHERE m.user_match_count = 1
+     AND NOT EXISTS (
+       SELECT 1
+         FROM matched AS other
+        WHERE other.tenant_id = m.tenant_id
+          AND other.matched_user_id = m.matched_user_id
+          AND other.agent_id <> m.agent_id
+     )
+)
+UPDATE public.support_agents AS sa
+   SET user_id = u.matched_user_id,
+       updated_at = pg_catalog.now()
+  FROM unique_per_user AS u
+ WHERE sa.tenant_id = u.tenant_id
+   AND sa.id = u.agent_id
+   AND sa.user_id IS NULL;
+
 -- ============================================================================
 -- 3. Caller-token member names reader (includeRevoked: true, NR-68)
 -- ============================================================================
@@ -609,10 +663,10 @@ SELECT 'support_hub_report_buckets', field_key, surface, NULL,
   FROM (VALUES
     ('id', 'internal', false),
     ('tenant_id', 'internal', false),
-    ('key', 'internal', true),
+    ('key', 'public', true),
     ('label', 'contact', true),
-    ('value', 'internal', true),
-    ('secondary', 'internal', true)
+    ('value', 'public', true),
+    ('secondary', 'public', true)
   ) AS fields(field_key, category, admitted)
  CROSS JOIN (VALUES ('mission_control'), ('donor'), ('missionary'), ('public'), ('export')) AS surfaces(surface);
 
@@ -781,6 +835,7 @@ DECLARE
   v_att_id TEXT;
   v_att_row public.support_message_attachments%ROWTYPE;
   v_attachments JSONB;
+  v_actor_profile UUID;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'admin.dashboard.access');
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'admin.dashboard.access');
@@ -890,6 +945,25 @@ BEGIN
        AND c.id = v_conv.id;
   END IF;
 
+  v_actor_profile := private.caller_profile_id();
+  INSERT INTO public.support_audit_log (
+    tenant_id, conversation_id, actor_profile_id, actor_agent_id, verb, body, metadata
+  )
+  VALUES (
+    v_ctx.tenant_id,
+    v_conv.id,
+    v_actor_profile,
+    v_agent.id,
+    CASE WHEN v_is_draft THEN 'reply_draft_saved' ELSE 'reply_recorded' END,
+    CASE WHEN v_is_draft THEN 'Saved reply draft.' ELSE 'Recorded reply in Support Hub.' END,
+    pg_catalog.jsonb_build_object(
+      'messageId', v_msg.id,
+      'mode', p_mode,
+      'deliveryState', v_msg.delivery_state,
+      'attachmentCount', pg_catalog.jsonb_array_length(v_attachments)
+    )
+  );
+
   RETURN pg_catalog.jsonb_build_object(
     'message', pg_catalog.to_jsonb(v_msg),
     'attachments', v_attachments
@@ -942,6 +1016,7 @@ DECLARE
   v_msg public.support_messages%ROWTYPE;
   v_now TIMESTAMPTZ;
   v_author JSONB;
+  v_actor_profile UUID;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'admin.dashboard.access');
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'admin.dashboard.access');
@@ -1012,6 +1087,20 @@ BEGIN
          updated_at = v_now
    WHERE c.tenant_id = v_ctx.tenant_id
      AND c.id = v_conv.id;
+
+  v_actor_profile := private.caller_profile_id();
+  INSERT INTO public.support_audit_log (
+    tenant_id, conversation_id, actor_profile_id, actor_agent_id, verb, body, metadata
+  )
+  VALUES (
+    v_ctx.tenant_id,
+    v_conv.id,
+    v_actor_profile,
+    v_agent.id,
+    'private_note_added',
+    'Added internal note.',
+    pg_catalog.jsonb_build_object('messageId', v_msg.id)
+  );
 
   RETURN pg_catalog.jsonb_build_object(
     'message', pg_catalog.to_jsonb(v_msg),
@@ -1129,7 +1218,7 @@ BEGIN
       IF v_kind = 'set_status' THEN
         UPDATE public.support_conversations AS c
            SET status = v_elem.action->>'status',
-               snoozed_until = CASE WHEN (v_elem.action->>'status') = 'snoozed' THEN c.snoozed_until ELSE NULL END,
+               snoozed_until = NULL,
                resolved_at = CASE WHEN (v_elem.action->>'status') = 'resolved' THEN pg_catalog.now() ELSE NULL END,
                updated_at = pg_catalog.now()
          WHERE c.tenant_id = v_ctx.tenant_id
@@ -1260,6 +1349,23 @@ BEGIN
     );
   END LOOP;
 
+  INSERT INTO public.support_audit_log (
+    tenant_id, conversation_id, actor_profile_id, actor_agent_id, verb, body, metadata
+  )
+  VALUES (
+    v_ctx.tenant_id,
+    v_conv.id,
+    v_actor_profile,
+    v_agent.id,
+    'macro_executed',
+    'Ran macro ' || v_macro.name || '.',
+    pg_catalog.jsonb_build_object(
+      'macroId', v_macro.id,
+      'ok', v_ok,
+      'actionCount', pg_catalog.jsonb_array_length(v_outcomes)
+    )
+  );
+
   RETURN pg_catalog.jsonb_build_object(
     'macroId', v_macro.id,
     'conversationId', v_conv.id,
@@ -1310,7 +1416,7 @@ BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'admin.dashboard.access');
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'admin.dashboard.access');
 
-  v_reason := pg_catalog.btrim(COALESCE(p_reason, ''));
+  v_reason := pg_catalog.regexp_replace(COALESCE(p_reason, ''), '^\s+|\s+$', '', 'g');
   IF pg_catalog.char_length(v_reason) < 5 OR pg_catalog.char_length(v_reason) > 500 THEN
     RETURN pg_catalog.jsonb_build_object(
       'status', 'failed',
@@ -1478,14 +1584,21 @@ BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'admin.dashboard.access');
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'admin.dashboard.access');
 
+  IF p_conversation_ids IS NULL
+     OR pg_catalog.cardinality(p_conversation_ids) < 1
+     OR pg_catalog.cardinality(p_conversation_ids) > 100 THEN
+    RAISE EXCEPTION 'Bulk move requires between 1 and 100 conversation IDs.'
+      USING ERRCODE = '22023';
+  END IF;
+
   v_batch_id := pg_catalog.gen_random_uuid();
   v_items := '[]'::jsonb;
   v_moved := 0;
   v_failed := 0;
-  v_reason := pg_catalog.btrim(COALESCE(p_reason, ''));
+  v_reason := pg_catalog.regexp_replace(COALESCE(p_reason, ''), '^\s+|\s+$', '', 'g');
 
   IF pg_catalog.char_length(v_reason) < 5 OR pg_catalog.char_length(v_reason) > 500 THEN
-    FOREACH v_conv_id IN ARRAY COALESCE(p_conversation_ids, '{}'::TEXT[]) LOOP
+    FOREACH v_conv_id IN ARRAY p_conversation_ids LOOP
       v_failed := v_failed + 1;
       v_items := v_items || pg_catalog.jsonb_build_array(
         pg_catalog.jsonb_build_object(
@@ -1497,7 +1610,7 @@ BEGIN
       );
     END LOOP;
     RETURN pg_catalog.jsonb_build_object(
-      'batchOperationId', v_batch_id,
+      'batchOperationId', NULL,
       'status', 'partial',
       'moved', 0,
       'failed', v_failed,
@@ -1513,7 +1626,7 @@ BEGIN
   ) INTO v_dest_exists;
 
   IF NOT v_dest_exists THEN
-    FOREACH v_conv_id IN ARRAY COALESCE(p_conversation_ids, '{}'::TEXT[]) LOOP
+    FOREACH v_conv_id IN ARRAY p_conversation_ids LOOP
       v_failed := v_failed + 1;
       v_items := v_items || pg_catalog.jsonb_build_array(
         pg_catalog.jsonb_build_object(
@@ -1524,8 +1637,23 @@ BEGIN
         )
       );
     END LOOP;
-  ELSE
-    FOREACH v_conv_id IN ARRAY COALESCE(p_conversation_ids, '{}'::TEXT[]) LOOP
+    RETURN pg_catalog.jsonb_build_object(
+      'batchOperationId', NULL,
+      'status', 'partial',
+      'moved', 0,
+      'failed', v_failed,
+      'items', v_items
+    );
+  END IF;
+
+  PERFORM c.id
+    FROM public.support_conversations AS c
+   WHERE c.tenant_id = v_ctx.tenant_id
+     AND c.id = ANY (p_conversation_ids)
+   ORDER BY c.id ASC
+   FOR UPDATE;
+
+  FOREACH v_conv_id IN ARRAY p_conversation_ids LOOP
       SELECT EXISTS(
         SELECT 1 FROM public.workflow_work_claims AS w
          WHERE w.tenant_id = v_ctx.tenant_id
@@ -1638,18 +1766,15 @@ BEGIN
       v_items := v_items || pg_catalog.jsonb_build_array(
         pg_catalog.jsonb_build_object('conversationId', v_conv.id, 'status', 'moved')
       );
-    END LOOP;
-  END IF;
+  END LOOP;
 
   v_status := CASE WHEN v_failed = 0 THEN 'completed' ELSE 'partial' END;
-  IF v_dest_exists THEN
-    INSERT INTO public.support_bulk_move_operations (
-      id, tenant_id, destination_inbox_id, reason, created_by_profile_id, items, status, retry_of
-    )
-    VALUES (
-      v_batch_id, v_ctx.tenant_id, p_destination_inbox_id, v_reason, v_actor_profile, v_items, v_status, NULL
-    );
-  END IF;
+  INSERT INTO public.support_bulk_move_operations (
+    id, tenant_id, destination_inbox_id, reason, created_by_profile_id, items, status, retry_of
+  )
+  VALUES (
+    v_batch_id, v_ctx.tenant_id, p_destination_inbox_id, v_reason, v_actor_profile, v_items, v_status, NULL
+  );
 
   RETURN pg_catalog.jsonb_build_object(
     'batchOperationId', v_batch_id,
@@ -1748,6 +1873,18 @@ BEGIN
   v_merged := '[]'::jsonb;
   v_moved := 0;
   v_failed := 0;
+
+  PERFORM c.id
+    FROM public.support_conversations AS c
+   WHERE c.tenant_id = v_ctx.tenant_id
+     AND c.id IN (
+       SELECT elem->>'conversationId'
+         FROM pg_catalog.jsonb_array_elements(COALESCE(v_batch.items, '[]'::jsonb)) AS elem
+        WHERE COALESCE(elem->>'status', '') <> 'moved'
+          AND elem->>'conversationId' IS NOT NULL
+     )
+   ORDER BY c.id ASC
+   FOR UPDATE;
 
   FOR v_item IN SELECT value FROM pg_catalog.jsonb_array_elements(COALESCE(v_batch.items, '[]'::jsonb)) LOOP
     IF COALESCE(v_item->>'status', '') = 'moved' THEN
@@ -1901,6 +2038,9 @@ DECLARE
   v_req public.workflow_dispatch_requests%ROWTYPE;
   v_reused BOOLEAN;
   v_now TIMESTAMPTZ;
+  v_actor_profile UUID;
+  v_actor_agent_id TEXT;
+  v_audit_conv_id TEXT;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'admin.dashboard.access');
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'admin.dashboard.access');
@@ -1975,8 +2115,63 @@ BEGIN
       INTO v_req
       FROM public.workflow_dispatch_requests AS r
      WHERE r.tenant_id = v_ctx.tenant_id
-       AND r.idempotency_key = v_key;
+       AND r.idempotency_key = v_key
+       FOR UPDATE;
   END;
+
+  v_actor_profile := private.caller_profile_id();
+  SELECT a.id
+    INTO v_actor_agent_id
+    FROM public.support_agents AS a
+   WHERE a.tenant_id = v_ctx.tenant_id
+     AND a.user_id = v_ctx.actor_id
+     AND a.is_active IS TRUE
+   ORDER BY a.id ASC
+   LIMIT 1;
+  v_audit_conv_id := NULL;
+  IF v_row.conversation_id IS NOT NULL THEN
+    SELECT c.id
+      INTO v_audit_conv_id
+      FROM public.support_conversations AS c
+     WHERE c.tenant_id = v_ctx.tenant_id
+       AND c.id = v_row.conversation_id;
+  END IF;
+
+  IF v_req.status = 'dead_letter' THEN
+    UPDATE public.workflow_work_claims AS w
+       SET status = 'released',
+           released_at = v_now,
+           updated_at = v_now
+     WHERE w.tenant_id = v_ctx.tenant_id
+       AND w.id = v_claim_id
+       AND w.status = 'active';
+
+    INSERT INTO public.support_audit_log (
+      tenant_id, conversation_id, actor_profile_id, actor_agent_id, verb, body, metadata
+    )
+    VALUES (
+      v_ctx.tenant_id,
+      v_audit_conv_id,
+      v_actor_profile,
+      v_actor_agent_id,
+      'inbound_retry_dead_letter',
+      'Inbound ' || p_kind || ' retry blocked by dead-letter dispatch.',
+      pg_catalog.jsonb_build_object(
+        'inboundEmailId', v_row.id,
+        'kind', p_kind,
+        'dispatchRequestId', v_req.id,
+        'dispatchStatus', v_req.status,
+        'reused', TRUE
+      )
+    );
+
+    RETURN pg_catalog.jsonb_build_object(
+      'status', 'dead_letter',
+      'claim_id', NULL,
+      'request', pg_catalog.to_jsonb(v_req),
+      'reused', TRUE
+    );
+  END IF;
 
   IF p_kind = 'body' THEN
     UPDATE public.email_inbound_messages AS m
@@ -1991,6 +2186,25 @@ BEGIN
      WHERE m.tenant_id = v_ctx.tenant_id
        AND m.id = v_row.id;
   END IF;
+
+  INSERT INTO public.support_audit_log (
+    tenant_id, conversation_id, actor_profile_id, actor_agent_id, verb, body, metadata
+  )
+  VALUES (
+    v_ctx.tenant_id,
+    v_audit_conv_id,
+    v_actor_profile,
+    v_actor_agent_id,
+    'inbound_retry_requested',
+    'Requested inbound ' || p_kind || ' retry.',
+    pg_catalog.jsonb_build_object(
+      'inboundEmailId', v_row.id,
+      'kind', p_kind,
+      'dispatchRequestId', v_req.id,
+      'dispatchStatus', v_req.status,
+      'reused', v_reused
+    )
+  );
 
   RETURN pg_catalog.jsonb_build_object(
     'status', 'retry_dispatched',
@@ -2019,8 +2233,8 @@ CREATE FUNCTION tenant_guard.support_finish_inbound_dispatch(
   p_tenant_id UUID,
   p_request_id UUID,
   p_claim_id UUID,
-  p_dispatched BOOLEAN,
-  p_event_ids TEXT[],
+  p_inbound_email_id UUID,
+  p_kind TEXT,
   p_error_code TEXT,
   p_error_message TEXT
 )
@@ -2035,24 +2249,38 @@ DECLARE
   v_req public.workflow_dispatch_requests%ROWTYPE;
   v_now TIMESTAMPTZ;
   v_attempts INTEGER;
+  v_released_rows INTEGER;
+  v_claim_released BOOLEAN;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'admin.dashboard.access');
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'admin.dashboard.access');
 
   v_now := pg_catalog.now();
+  v_claim_released := FALSE;
 
   IF p_claim_id IS NOT NULL THEN
+    IF p_inbound_email_id IS NULL OR p_kind IS NULL OR p_kind NOT IN ('body', 'attachments') THEN
+      RAISE EXCEPTION 'Invalid inbound retry claim parameters.' USING ERRCODE = '22023';
+    END IF;
     UPDATE public.workflow_work_claims AS w
        SET status = 'released',
            released_at = v_now,
            updated_at = v_now
      WHERE w.tenant_id = v_ctx.tenant_id
        AND w.id = p_claim_id
-       AND w.status = 'active';
+       AND w.status = 'active'
+       AND w.subject_type = 'inbound_email_' || p_kind || '_retry'
+       AND w.subject_id = p_inbound_email_id::TEXT
+       AND w.claimed_by = 'staff-retry:' || v_ctx.actor_id::TEXT;
+    GET DIAGNOSTICS v_released_rows = ROW_COUNT;
+    v_claim_released := v_released_rows > 0;
   END IF;
 
   IF p_request_id IS NULL THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'released_only');
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'released_only',
+      'claim_released', v_claim_released
+    );
   END IF;
 
   SELECT r.*
@@ -2062,46 +2290,46 @@ BEGIN
      AND r.id = p_request_id
      AND r.product_area = 'email'
      AND r.workflow_name = 'email/inbound-email.process.requested'
+     AND r.subject_type = 'email_inbound_message'
+     AND (
+       r.idempotency_key LIKE ('inbound-email-retry/' || r.subject_id || '/%')
+       OR r.idempotency_key LIKE ('inbound-email-route-resume/' || r.subject_id || '/%')
+     )
+     AND (p_inbound_email_id IS NULL OR r.subject_id = p_inbound_email_id::TEXT)
+     AND (p_kind IS NULL OR r.context->>'retryKind' = p_kind)
      FOR UPDATE;
   IF NOT FOUND THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'unknown_request');
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'unknown_request',
+      'claim_released', v_claim_released
+    );
   END IF;
 
   IF v_req.status NOT IN ('pending', 'failed') THEN
     RETURN pg_catalog.jsonb_build_object(
       'outcome', 'unchanged',
+      'status', v_req.status,
+      'claim_released', v_claim_released,
       'request', pg_catalog.to_jsonb(v_req)
     );
   END IF;
 
   v_attempts := v_req.dispatch_attempts + 1;
-  IF p_dispatched IS TRUE THEN
-    UPDATE public.workflow_dispatch_requests AS r
-       SET status = 'dispatched',
-           dispatch_attempts = v_attempts,
-           event_ids = COALESCE(p_event_ids, '{}'::TEXT[]),
-           dispatched_at = v_now,
-           last_error_code = NULL,
-           last_error_message = NULL,
-           updated_at = v_now
-     WHERE r.tenant_id = v_ctx.tenant_id
-       AND r.id = v_req.id
-     RETURNING * INTO v_req;
-  ELSE
-    UPDATE public.workflow_dispatch_requests AS r
-       SET status = 'failed',
-           dispatch_attempts = v_attempts,
-           last_error_code = COALESCE(NULLIF(pg_catalog.btrim(p_error_code), ''), 'workflow_dispatch_failed'),
-           last_error_message = pg_catalog.left(COALESCE(p_error_message, 'workflow dispatch failed'), 240),
-           next_attempt_at = v_now + pg_catalog.make_interval(secs => (60 * v_attempts)::DOUBLE PRECISION),
-           updated_at = v_now
-     WHERE r.tenant_id = v_ctx.tenant_id
-       AND r.id = v_req.id
-     RETURNING * INTO v_req;
-  END IF;
+  UPDATE public.workflow_dispatch_requests AS r
+     SET status = 'failed',
+         dispatch_attempts = v_attempts,
+         last_error_code = COALESCE(NULLIF(pg_catalog.btrim(p_error_code), ''), 'workflow_dispatch_failed'),
+         last_error_message = pg_catalog.left(COALESCE(p_error_message, 'workflow dispatch failed'), 240),
+         next_attempt_at = v_now + pg_catalog.make_interval(secs => (60 * v_attempts)::DOUBLE PRECISION),
+         updated_at = v_now
+   WHERE r.tenant_id = v_ctx.tenant_id
+     AND r.id = v_req.id
+   RETURNING * INTO v_req;
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'recorded',
+    'status', v_req.status,
+    'claim_released', v_claim_released,
     'request', pg_catalog.to_jsonb(v_req)
   );
 END;
@@ -2111,8 +2339,8 @@ CREATE FUNCTION public.support_finish_inbound_dispatch(
   p_tenant_id UUID,
   p_request_id UUID,
   p_claim_id UUID,
-  p_dispatched BOOLEAN,
-  p_event_ids TEXT[],
+  p_inbound_email_id UUID,
+  p_kind TEXT,
   p_error_code TEXT,
   p_error_message TEXT
 )
@@ -2126,8 +2354,8 @@ AS $$
     p_tenant_id,
     p_request_id,
     p_claim_id,
-    p_dispatched,
-    p_event_ids,
+    p_inbound_email_id,
+    p_kind,
     p_error_code,
     p_error_message
   );
@@ -2149,6 +2377,7 @@ SET search_path = ''
 AS $$
 DECLARE
   v_ctx tenant_guard.command_context;
+  v_agent public.support_agents%ROWTYPE;
   v_actor_profile UUID;
   v_match_value TEXT;
   v_route_id UUID;
@@ -2161,34 +2390,54 @@ DECLARE
   v_review_req public.workflow_dispatch_requests%ROWTYPE;
   v_resumed_requests JSONB;
   v_resumed_count INTEGER;
-  v_matched BOOLEAN;
-  v_raw_addr TEXT;
-  v_clean_addr TEXT;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'admin.dashboard.access');
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'admin.dashboard.access');
+
+  SELECT a.*
+    INTO v_agent
+    FROM public.support_agents AS a
+   WHERE a.tenant_id = v_ctx.tenant_id
+     AND a.user_id = v_ctx.actor_id
+     AND a.is_active IS TRUE
+   ORDER BY a.id ASC
+   LIMIT 1;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'support_active_agent_required' USING ERRCODE = '42501';
+  END IF;
 
   IF p_scope IS NULL OR p_scope NOT IN ('recipient', 'alias', 'domain_default') THEN
     RAISE EXCEPTION 'Invalid inbound route scope.' USING ERRCODE = '22023';
   END IF;
 
-  v_match_value := pg_catalog.lower(pg_catalog.btrim(COALESCE(p_match_value, '')));
+  v_match_value := pg_catalog.lower(
+    pg_catalog.regexp_replace(COALESCE(p_match_value, ''), '^\s+|\s+$', '', 'g')
+  );
   IF pg_catalog.char_length(v_match_value) < 3 OR pg_catalog.char_length(v_match_value) > 320 THEN
     RAISE EXCEPTION 'Invalid inbound route match value.' USING ERRCODE = '22023';
+  END IF;
+
+  PERFORM 1
+    FROM public.email_inbound_messages AS m
+   WHERE m.tenant_id = v_ctx.tenant_id
+     AND m.id = p_inbound_email_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Inbound email not found.' USING ERRCODE = 'P0002';
   END IF;
 
   v_actor_profile := private.caller_profile_id();
 
   IF p_scope = 'domain_default' AND COALESCE(p_domain_default_confirmed, FALSE) IS NOT TRUE THEN
-    INSERT INTO public.support_audit_log (tenant_id, actor_profile_id, verb, body, metadata)
+    INSERT INTO public.support_audit_log (tenant_id, actor_profile_id, actor_agent_id, verb, body, metadata)
     VALUES (
       v_ctx.tenant_id,
       v_actor_profile,
+      v_agent.id,
       'inbound_route_confirmation_required',
-      'Tenant-domain default route for ' || p_match_value || ' requires explicit confirmation.',
+      'Tenant-domain default route for ' || v_match_value || ' requires explicit confirmation.',
       pg_catalog.jsonb_build_object(
         'savedScope', p_scope,
-        'savedValue', p_match_value,
+        'savedValue', v_match_value,
         'domainDefaultConfirmationAccepted', FALSE,
         'inboundEmailId', p_inbound_email_id
       )
@@ -2233,10 +2482,11 @@ BEGIN
 
   v_now := pg_catalog.now();
 
-  INSERT INTO public.support_audit_log (tenant_id, actor_profile_id, verb, body, metadata)
+  INSERT INTO public.support_audit_log (tenant_id, actor_profile_id, actor_agent_id, verb, body, metadata)
   VALUES (
     v_ctx.tenant_id,
     v_actor_profile,
+    v_agent.id,
     'inbound_route_saved',
     'Saved ' || p_scope || ' inbound route ' || v_match_value || '.',
     pg_catalog.jsonb_build_object(
@@ -2287,42 +2537,32 @@ BEGIN
 
   FOR v_review IN
     SELECT rev.id AS review_id,
-           rev.inbound_email_id,
-           m.to_recipients || m.cc_recipients || m.bcc_recipients AS all_recipients
+           rev.inbound_email_id
       FROM public.support_inbound_routing_reviews AS rev
       JOIN public.email_inbound_messages AS m
         ON m.tenant_id = rev.tenant_id AND m.id = rev.inbound_email_id
      WHERE rev.tenant_id = v_ctx.tenant_id
        AND rev.status = 'pending'
        AND rev.inbound_email_id <> p_inbound_email_id
+       AND EXISTS (
+         SELECT 1
+           FROM pg_catalog.unnest(
+                  COALESCE(m.to_recipients, '{}'::TEXT[])
+                  || COALESCE(m.cc_recipients, '{}'::TEXT[])
+                  || COALESCE(m.bcc_recipients, '{}'::TEXT[])
+                ) AS r(raw_addr)
+          CROSS JOIN LATERAL (
+            SELECT pg_catalog.lower(private.mail_bare_address(r.raw_addr)) AS clean_addr
+          ) AS norm
+          WHERE norm.clean_addr IS NOT NULL
+            AND (
+              (p_scope = 'domain_default' AND pg_catalog.split_part(norm.clean_addr, '@', 2) = v_match_value)
+              OR (p_scope <> 'domain_default' AND norm.clean_addr = v_match_value)
+            )
+       )
      ORDER BY rev.created_at ASC
      LIMIT 50
   LOOP
-    v_matched := FALSE;
-    FOREACH v_raw_addr IN ARRAY COALESCE(v_review.all_recipients, '{}'::TEXT[]) LOOP
-      v_clean_addr := pg_catalog.lower(
-        pg_catalog.btrim(
-          COALESCE(
-            (pg_catalog.regexp_match(v_raw_addr, '<([^>]+)>'))[1],
-            v_raw_addr
-          )
-        )
-      );
-      IF p_scope = 'domain_default' THEN
-        IF pg_catalog.split_part(v_clean_addr, '@', 2) = v_match_value THEN
-          v_matched := TRUE;
-          EXIT;
-        END IF;
-      ELSIF v_clean_addr = v_match_value THEN
-        v_matched := TRUE;
-        EXIT;
-      END IF;
-    END LOOP;
-
-    IF NOT v_matched THEN
-      CONTINUE;
-    END IF;
-
     UPDATE public.support_inbound_routing_reviews AS rev
        SET status = 'resolved',
            resolved_by_profile_id = v_actor_profile,
@@ -2330,7 +2570,12 @@ BEGIN
            resolved_at = v_now,
            updated_at = v_now
      WHERE rev.tenant_id = v_ctx.tenant_id
-       AND rev.id = v_review.review_id;
+       AND rev.id = v_review.review_id
+       AND rev.status = 'pending';
+
+    IF NOT FOUND THEN
+      CONTINUE;
+    END IF;
 
     v_review_key := 'inbound-email-route-resume/' || v_review.inbound_email_id::TEXT || '/route-' || v_route_id::TEXT;
     BEGIN
@@ -2563,6 +2808,8 @@ DECLARE
   v_contact_email TEXT;
   v_contact public.support_contacts%ROWTYPE;
   v_ticket public.support_tickets%ROWTYPE;
+  v_actor_profile UUID;
+  v_actor_agent_id TEXT;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'admin.dashboard.access');
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'admin.dashboard.access');
@@ -2604,6 +2851,34 @@ BEGIN
     NULL
   )
   RETURNING * INTO v_ticket;
+
+  v_actor_profile := private.caller_profile_id();
+  SELECT a.id
+    INTO v_actor_agent_id
+    FROM public.support_agents AS a
+   WHERE a.tenant_id = v_ctx.tenant_id
+     AND a.user_id = v_ctx.actor_id
+     AND a.is_active IS TRUE
+   ORDER BY a.id ASC
+   LIMIT 1;
+
+  INSERT INTO public.support_audit_log (
+    tenant_id, conversation_id, actor_profile_id, actor_agent_id, verb, body, metadata
+  )
+  VALUES (
+    v_ctx.tenant_id,
+    NULL,
+    v_actor_profile,
+    v_actor_agent_id,
+    'ticket_created',
+    'Created support ticket ' || v_ticket.public_id || '.',
+    pg_catalog.jsonb_build_object(
+      'ticketId', v_ticket.id,
+      'publicId', v_ticket.public_id,
+      'queueId', v_ticket.queue_id,
+      'priority', v_ticket.priority
+    )
+  );
 
   RETURN pg_catalog.to_jsonb(v_ticket);
 END;
@@ -3043,6 +3318,8 @@ AS $$
 DECLARE
   v_tenant_status TEXT;
   v_inbox_exists BOOLEAN;
+  v_existing_conv_id TEXT;
+  v_existing_msg_id TEXT;
   v_header_candidates TEXT[];
   v_conv public.support_conversations%ROWTYPE;
   v_found BOOLEAN;
@@ -3062,6 +3339,41 @@ BEGIN
   ) INTO v_inbox_exists;
   IF NOT v_inbox_exists THEN
     RAISE EXCEPTION 'Unknown support inbox: %', p_inbox_id USING ERRCODE = 'P0002';
+  END IF;
+
+  v_tenant_status := private.share_lock_tenant(p_tenant_id);
+  IF v_tenant_status IS DISTINCT FROM 'active' THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'tenant_inactive',
+      'conversation_id', NULL,
+      'message_id', NULL,
+      'created', FALSE
+    );
+  END IF;
+
+  PERFORM 1
+    FROM public.email_inbound_messages AS m
+   WHERE m.tenant_id = p_tenant_id
+     AND m.id = p_inbound_email_id
+     FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'inbound_email_anchor_not_found' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT m.conversation_id, m.id
+    INTO v_existing_conv_id, v_existing_msg_id
+    FROM public.support_messages AS m
+   WHERE m.tenant_id = p_tenant_id
+     AND m.inbound_email_id = p_inbound_email_id
+   ORDER BY m.created_at ASC, m.id ASC
+   LIMIT 1;
+  IF FOUND THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'routed',
+      'conversation_id', v_existing_conv_id,
+      'message_id', v_existing_msg_id,
+      'created', FALSE
+    );
   END IF;
 
   v_found := FALSE;
@@ -3287,8 +3599,8 @@ REVOKE ALL ON FUNCTION
   public.support_retry_bulk_move(UUID, UUID, BOOLEAN),
   tenant_guard.support_request_inbound_retry(UUID, UUID, TEXT),
   public.support_request_inbound_retry(UUID, UUID, TEXT),
-  tenant_guard.support_finish_inbound_dispatch(UUID, UUID, UUID, BOOLEAN, TEXT[], TEXT, TEXT),
-  public.support_finish_inbound_dispatch(UUID, UUID, UUID, BOOLEAN, TEXT[], TEXT, TEXT),
+  tenant_guard.support_finish_inbound_dispatch(UUID, UUID, UUID, UUID, TEXT, TEXT, TEXT),
+  public.support_finish_inbound_dispatch(UUID, UUID, UUID, UUID, TEXT, TEXT, TEXT),
   tenant_guard.support_save_inbound_route_and_resume(UUID, UUID, TEXT, TEXT, TEXT, BOOLEAN),
   public.support_save_inbound_route_and_resume(UUID, UUID, TEXT, TEXT, TEXT, BOOLEAN),
   tenant_guard.support_update_inbound_route(UUID, UUID, TEXT, BOOLEAN),
@@ -3314,8 +3626,8 @@ GRANT EXECUTE ON FUNCTION
   public.support_retry_bulk_move(UUID, UUID, BOOLEAN),
   tenant_guard.support_request_inbound_retry(UUID, UUID, TEXT),
   public.support_request_inbound_retry(UUID, UUID, TEXT),
-  tenant_guard.support_finish_inbound_dispatch(UUID, UUID, UUID, BOOLEAN, TEXT[], TEXT, TEXT),
-  public.support_finish_inbound_dispatch(UUID, UUID, UUID, BOOLEAN, TEXT[], TEXT, TEXT),
+  tenant_guard.support_finish_inbound_dispatch(UUID, UUID, UUID, UUID, TEXT, TEXT, TEXT),
+  public.support_finish_inbound_dispatch(UUID, UUID, UUID, UUID, TEXT, TEXT, TEXT),
   tenant_guard.support_save_inbound_route_and_resume(UUID, UUID, TEXT, TEXT, TEXT, BOOLEAN),
   public.support_save_inbound_route_and_resume(UUID, UUID, TEXT, TEXT, TEXT, BOOLEAN),
   tenant_guard.support_update_inbound_route(UUID, UUID, TEXT, BOOLEAN),
@@ -3363,7 +3675,7 @@ ALTER FUNCTION tenant_guard.support_move_conversation(UUID, TEXT, TEXT, TEXT, BO
 ALTER FUNCTION tenant_guard.support_bulk_move_conversations(UUID, TEXT[], TEXT, TEXT, BOOLEAN) OWNER TO tenant_guard;
 ALTER FUNCTION tenant_guard.support_retry_bulk_move(UUID, UUID, BOOLEAN) OWNER TO tenant_guard;
 ALTER FUNCTION tenant_guard.support_request_inbound_retry(UUID, UUID, TEXT) OWNER TO tenant_guard;
-ALTER FUNCTION tenant_guard.support_finish_inbound_dispatch(UUID, UUID, UUID, BOOLEAN, TEXT[], TEXT, TEXT) OWNER TO tenant_guard;
+ALTER FUNCTION tenant_guard.support_finish_inbound_dispatch(UUID, UUID, UUID, UUID, TEXT, TEXT, TEXT) OWNER TO tenant_guard;
 ALTER FUNCTION tenant_guard.support_save_inbound_route_and_resume(UUID, UUID, TEXT, TEXT, TEXT, BOOLEAN) OWNER TO tenant_guard;
 ALTER FUNCTION tenant_guard.support_update_inbound_route(UUID, UUID, TEXT, BOOLEAN) OWNER TO tenant_guard;
 ALTER FUNCTION tenant_guard.support_delete_inbound_route(UUID, UUID) OWNER TO tenant_guard;

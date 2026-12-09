@@ -16,7 +16,7 @@ import {
   type SupportReportSlice,
 } from "./report-series";
 import { loadFieldPolicies } from "../../field-policies/reader";
-import { reportOperationFailure } from "../../shared/http-errors";
+import { ApiHttpError, reportOperationFailure } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 
 const VALID_SLICES = new Set<string>(SUPPORT_REPORT_SLICES);
@@ -29,14 +29,32 @@ const VALID_SCOPE_KINDS = new Set<string>([
   "label",
 ]);
 
+function isValidTimeZone(timeZone: string): boolean {
+  if (!timeZone || timeZone.length > 100) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+type ParseExportParamsResult =
+  | { ok: true; params: SupportReportExportParams }
+  | { ok: false; status: 400 | 422; error: string };
+
 function parseExportParams(
   searchParams: URLSearchParams,
-): SupportReportExportParams | null {
+): ParseExportParamsResult {
   const sliceRaw = searchParams.get("slice") ?? "volume";
-  if (!VALID_SLICES.has(sliceRaw)) return null;
+  if (!VALID_SLICES.has(sliceRaw)) {
+    return { ok: false, status: 422, error: "Invalid export parameters." };
+  }
 
   const formatRaw = searchParams.get("format") ?? "csv";
-  if (formatRaw !== "csv" && formatRaw !== "json") return null;
+  if (formatRaw !== "csv" && formatRaw !== "json") {
+    return { ok: false, status: 422, error: "Invalid export parameters." };
+  }
 
   const now = new Date();
   const defaultFrom = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
@@ -46,14 +64,24 @@ function parseExportParams(
     Number.isNaN(new Date(fromRaw).getTime()) ||
     Number.isNaN(new Date(toRaw).getTime())
   ) {
-    return null;
+    return { ok: false, status: 422, error: "Invalid export parameters." };
   }
 
   const groupByRaw = searchParams.get("groupBy") ?? "day";
-  if (!VALID_GROUP_BY.has(groupByRaw)) return null;
+  if (!VALID_GROUP_BY.has(groupByRaw)) {
+    return { ok: false, status: 422, error: "Invalid export parameters." };
+  }
 
   const scopeKindRaw = searchParams.get("scopeKind") ?? "all";
-  if (!VALID_SCOPE_KINDS.has(scopeKindRaw)) return null;
+  if (!VALID_SCOPE_KINDS.has(scopeKindRaw)) {
+    return { ok: false, status: 422, error: "Invalid export parameters." };
+  }
+
+  const tzParam = searchParams.get("tz");
+  const tz = tzParam === null ? "UTC" : tzParam.trim();
+  if (!isValidTimeZone(tz)) {
+    return { ok: false, status: 400, error: "Invalid timezone." };
+  }
 
   const columnsRaw = searchParams.get("columns");
   const columns = columnsRaw
@@ -64,15 +92,19 @@ function parseExportParams(
     : null;
 
   return {
-    slice: sliceRaw as SupportReportSlice,
-    format: formatRaw,
-    from: fromRaw,
-    to: toRaw,
-    groupBy: groupByRaw as SupportReportGroupBy,
-    scopeKind: scopeKindRaw as SupportReportScopeKind,
-    scopeId: searchParams.get("scopeId") || null,
-    businessHoursOnly: searchParams.get("businessHoursOnly") === "true",
-    columns,
+    ok: true,
+    params: {
+      slice: sliceRaw as SupportReportSlice,
+      format: formatRaw,
+      from: fromRaw,
+      to: toRaw,
+      groupBy: groupByRaw as SupportReportGroupBy,
+      scopeKind: scopeKindRaw as SupportReportScopeKind,
+      scopeId: searchParams.get("scopeId") || null,
+      businessHoursOnly: searchParams.get("businessHoursOnly") === "true",
+      tz,
+      columns,
+    },
   };
 }
 
@@ -100,13 +132,14 @@ export const GET = withOperation(
       );
     }
 
-    const params = parseExportParams(new URL(request.url).searchParams);
-    if (!params) {
+    const parsed = parseExportParams(new URL(request.url).searchParams);
+    if (!parsed.ok) {
       return NextResponse.json(
-        { error: "Invalid export parameters." },
-        { status: 422 },
+        { error: parsed.error },
+        { status: parsed.status },
       );
     }
+    const { params } = parsed;
 
     try {
       const policies = await loadFieldPolicies({
@@ -151,6 +184,12 @@ export const GET = withOperation(
         },
       });
     } catch (error) {
+      if (error instanceof ApiHttpError) {
+        return NextResponse.json(
+          { error: error.message, requestId },
+          { status: error.status },
+        );
+      }
       await reportOperationFailure(
         "support.report.export",
         error,

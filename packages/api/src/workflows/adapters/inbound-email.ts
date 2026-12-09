@@ -218,7 +218,13 @@ async function callProviderWhileActive<T>(
   try {
     key = await inboundKey(provider, row);
   } catch (error) {
-    return providerFailure(error);
+    const code =
+      error instanceof Error && ALLOWED_PROVIDER_ERROR_CODES.has(error.message)
+        ? error.message
+        : row.received_via_connection
+          ? "inbound_email_connection_unavailable"
+          : "inbound_email_provider_unconfigured";
+    return { success: false, error: code, data: null };
   }
   if (await holdInboundForInactiveTenant(client, input)) return "held";
   try {
@@ -228,15 +234,20 @@ async function callProviderWhileActive<T>(
   }
 }
 
-function safeProviderError(
+const ALLOWED_PROVIDER_ERROR_CODES = new Set([
+  "inbound_email_connection_unavailable",
+  "inbound_email_provider_unconfigured",
+  "inbound_body_provider_error",
+  "inbound_attachments_provider_error",
+]);
+
+function classifyProviderErrorCode(
   raw: string | null | undefined,
-  fallback: string,
+  fallback:
+    "inbound_body_provider_error" | "inbound_attachments_provider_error",
 ): string {
-  const cleaned = (raw ?? "")
-    .replace(/https?:\/\/\S+/gi, "[redacted-url]")
-    .replace(/\bre_[A-Za-z0-9_-]+\b/g, "[redacted-key]")
-    .trim();
-  return cleaned ? cleaned.slice(0, 200) : fallback;
+  const trimmed = (raw ?? "").trim();
+  return ALLOWED_PROVIDER_ERROR_CODES.has(trimmed) ? trimmed : fallback;
 }
 
 /**
@@ -273,9 +284,9 @@ export async function retrieveInboundBody(
     return { status: "held", attempts: row.body_retrieval_attempts };
 
   if (!received.success || !received.data) {
-    const safeError = safeProviderError(
+    const errorCode = classifyProviderErrorCode(
       received.error,
-      "body retrieval failed",
+      "inbound_body_provider_error",
     );
     await client.rpc("inbound_email_record_body", {
       p_expected_tenant_id: row.tenant_id,
@@ -287,12 +298,10 @@ export async function retrieveInboundBody(
       p_message_id_header: null,
       p_in_reply_to_header: null,
       p_references_headers: null,
-      p_error: safeError,
+      p_error: errorCode,
     });
 
-    throw new Error(
-      `inbound_body_retrieval_failed: ${received.error ?? "provider error"}`,
-    );
+    throw new Error(`inbound_body_retrieval_failed: ${errorCode}`);
   }
 
   const parsedText = received.data.text?.trim() ?? "";
@@ -386,9 +395,9 @@ export async function listInboundAttachments(
     return { status: "held", count: row.attachment_count ?? 0 };
 
   if (!listed.success || !listed.data) {
-    const safeError = safeProviderError(
+    const errorCode = classifyProviderErrorCode(
       listed.error,
-      "attachment listing failed",
+      "inbound_attachments_provider_error",
     );
     await client.rpc("inbound_email_record_attachments", {
       p_expected_tenant_id: row.tenant_id,
@@ -396,7 +405,7 @@ export async function listInboundAttachments(
       p_status: "failed",
       p_attempts: attempts,
       p_count: null,
-      p_error: safeError,
+      p_error: errorCode,
     });
 
     return { status: "failed", count: row.attachment_count ?? 0 };

@@ -234,7 +234,7 @@ function composerOf(page: Page) {
     note: composer.getByRole("textbox", { name: "Internal note" }),
     // Named for the send, and for the send under way while it is pending.
     sendReply: composer.getByRole("button", {
-      name: /^(Send|Sending) reply to donor$/,
+      name: /^(Record|Recording) reply$/,
     }),
     addNote: composer.getByRole("button", {
       name: /^(Add|Saving) internal note$/,
@@ -350,7 +350,7 @@ for (const viewport of VIEWPORTS) {
         attachments: [],
       },
     });
-    await expect(page.getByText("Reply queued.")).toBeVisible();
+    await expect(page.getByText("Reply recorded in Support Hub")).toBeVisible();
     expect(api.sends("notes")).toEqual([]);
 
     // Internal note: the same key adds the note once, with no line break.
@@ -457,7 +457,7 @@ for (const viewport of VIEWPORTS) {
       editor: reply,
       start: () => sendReply.click(),
       whilePending: async () => {
-        await expect(sendReply).toHaveAccessibleName("Sending reply to donor");
+        await expect(sendReply).toHaveAccessibleName("Recording reply");
         await expect(sendReply).toHaveAttribute("aria-busy", "true");
         await expect(sendReply).toBeFocused();
       },
@@ -471,8 +471,8 @@ for (const viewport of VIEWPORTS) {
         attachments: [],
       },
     });
-    await expect(page.getByText("Reply queued.")).toBeVisible();
-    await expect(sendReply).toHaveAccessibleName("Send reply to donor");
+    await expect(page.getByText("Reply recorded in Support Hub")).toBeVisible();
+    await expect(sendReply).toHaveAccessibleName("Record reply");
     // Nothing to send in the cleared editor.
     await expect(sendReply).toBeDisabled();
 

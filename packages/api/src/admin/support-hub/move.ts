@@ -41,8 +41,15 @@ function assertMoveCommand(error: { code?: string; message?: string } | null) {
   if (error.code === "42501") {
     throw new ApiHttpError(403, "Forbidden");
   }
+  if (error.code === "22023") {
+    throw new ApiHttpError(400, "Invalid move request.");
+  }
   throw new ApiHttpError(500, "Support move command failed.");
 }
+
+type BulkMoveCommandResult = Omit<BulkMoveResult, "batchOperationId"> & {
+  batchOperationId: string | null;
+};
 
 /**
  * Explicit audited Support Hub conversation move. Tenant scoping, reason
@@ -110,7 +117,7 @@ export const bulkMovePOST = withOperation(
       },
     );
     assertMoveCommand(error);
-    return NextResponse.json(data as BulkMoveResult);
+    return NextResponse.json(data as BulkMoveCommandResult);
   },
   { capability: "admin.dashboard.access" },
 );

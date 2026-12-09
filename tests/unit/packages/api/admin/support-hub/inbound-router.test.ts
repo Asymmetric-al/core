@@ -59,10 +59,10 @@ describe("routeInboundToSupportHub", () => {
     });
     rpcMock.mockResolvedValue({
       data: {
-        status: "routed",
+        outcome: "routed",
         conversation_id: "conv-inbound-1",
         message_id: "msg-inbound-1",
-        reason: "created a new Support Hub conversation.",
+        created: true,
       },
       error: null,
     });
@@ -76,6 +76,7 @@ describe("routeInboundToSupportHub", () => {
     expect(result.status).toBe("routed");
     expect(result.conversationId).toBe("conv-inbound-1");
     expect(result.messageId).toBe("msg-inbound-1");
+    expect(result.reason).toBe("created a new Support Hub conversation.");
     expect(rpcMock).toHaveBeenCalledWith(
       "inbound_email_route_to_support_hub",
       expect.objectContaining({

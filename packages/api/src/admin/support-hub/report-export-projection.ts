@@ -140,19 +140,16 @@ export function serializeSupportReportExport(
   }
 
   if (format === "json") {
+    const envelope: Record<string, unknown> = {
+      slice: report.slice,
+      generatedAt: report.generatedAt,
+      unit: report.unit,
+      ...(admittedSet.has("value") ? { total: report.total } : {}),
+      columns,
+      buckets: records,
+    };
     return {
-      body: JSON.stringify(
-        {
-          slice: report.slice,
-          generatedAt: report.generatedAt,
-          unit: report.unit,
-          total: report.total,
-          columns,
-          buckets: records,
-        },
-        null,
-        2,
-      ),
+      body: JSON.stringify(envelope, null, 2),
       columns,
       rowCount: records.length,
     };

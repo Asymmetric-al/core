@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { createAuditLogger } from "@asym/lib/audit/logger";
@@ -35,23 +35,65 @@ vi.mock("../../../../packages/api/src/field-policies/reader", () => ({
 
 function makeSessionClient() {
   const query = (rows: Record<string, unknown>[]) => {
-    const filters: Array<[string, unknown]> = [];
+    const predicates: Array<(row: Record<string, unknown>) => boolean> = [];
+    const orders: Array<[string, boolean]> = [];
+    let rangeSlice: [number, number] | null = null;
     const chain: Record<string, unknown> = {
       select: () => chain,
       eq: (col: string, val: unknown) => {
-        filters.push([col, val]);
+        predicates.push((row) => (col in row ? row[col] === val : true));
         return chain;
       },
-      order: () => chain,
+      neq: (col: string, val: unknown) => {
+        predicates.push((row) => (col in row ? row[col] !== val : true));
+        return chain;
+      },
+      in: (col: string, vals: unknown[]) => {
+        predicates.push((row) => (col in row ? vals.includes(row[col]) : true));
+        return chain;
+      },
+      gte: (col: string, val: unknown) => {
+        predicates.push((row) =>
+          col in row && row[col] != null
+            ? String(row[col]) >= String(val)
+            : false,
+        );
+        return chain;
+      },
+      lt: (col: string, val: unknown) => {
+        predicates.push((row) =>
+          col in row && row[col] != null
+            ? String(row[col]) < String(val)
+            : false,
+        );
+        return chain;
+      },
+      order: (col: string, opts?: { ascending?: boolean }) => {
+        orders.push([col, opts?.ascending ?? true]);
+        return chain;
+      },
       limit: () => chain,
-      in: () => chain,
-      range: () => chain,
+      range: (from: number, to: number) => {
+        rangeSlice = [from, to];
+        return chain;
+      },
       then(
         resolve: (v: { data: Record<string, unknown>[]; error: null }) => void,
       ) {
-        const filtered = rows.filter((row) =>
-          filters.every(([col, val]) => (col in row ? row[col] === val : true)),
-        );
+        let filtered = rows.filter((row) => predicates.every((fn) => fn(row)));
+        if (orders.length > 0) {
+          filtered = [...filtered].sort((a, b) => {
+            for (const [col, asc] of orders) {
+              const av = String(a[col] ?? "");
+              const bv = String(b[col] ?? "");
+              if (av !== bv) return asc ? (av < bv ? -1 : 1) : av > bv ? -1 : 1;
+            }
+            return 0;
+          });
+        }
+        if (rangeSlice) {
+          filtered = filtered.slice(rangeSlice[0], rangeSlice[1] + 1);
+        }
         resolve({ data: filtered, error: null });
       },
     };
@@ -66,6 +108,43 @@ function makeSessionClient() {
       return query([]);
     }),
   };
+}
+
+function loadManifestSupportReportPolicies() {
+  const manifest = JSON.parse(
+    readFileSync(
+      path.resolve("docs/security/field-policies/manifest.json"),
+      "utf8",
+    ),
+  ) as {
+    derived_record_types: {
+      support_hub_report_buckets: Record<
+        string,
+        {
+          category:
+            | "public"
+            | "contact"
+            | "internal"
+            | "financial"
+            | "care"
+            | "security";
+          mission_control: string;
+        }
+      >;
+    };
+  };
+  const entries = manifest.derived_record_types.support_hub_report_buckets;
+  return policies(
+    "mission_control",
+    "support_hub_report_buckets",
+    Object.entries(entries).map(([fieldKey, spec]) => ({
+      fieldKey,
+      visible: spec.mission_control[0] === "v",
+      editable: spec.mission_control[1] === "e",
+      exportable: spec.mission_control[2] === "x",
+      sensitivityCategory: spec.category,
+    })),
+  );
 }
 
 function run(
@@ -235,13 +314,17 @@ describe("AL-2677 WP4b PR 2: governed Support Hub report export", () => {
     );
 
     const csv = await response.text();
-    const headerLine = csv.replace(/^\uFEFF/, "").split("\r\n")[0] ?? "";
+    const csvLines = csv.replace(/^\uFEFF/, "").split("\r\n");
+    const headerLine = csvLines[0] ?? "";
+    const firstRow = csvLines[1] ?? "";
     expect(headerLine).toContain("key");
     expect(headerLine).toContain("label");
     expect(headerLine).toContain("value");
     expect(headerLine).not.toMatch(/\bid\b/);
     expect(headerLine).not.toContain("tenant_id");
     expect(headerLine).not.toContain("unclassified_secret");
+    expect(csvLines).toHaveLength(2);
+    expect(firstRow).toBe('"2026-06-01","2026-06-01","1"');
     expect(csv).not.toContain("CONFIDENTIAL_PRIVATE_NOTE");
     expect(csv).not.toContain("11111111-1111-4111-8111-111111111111");
 
@@ -288,5 +371,57 @@ describe("AL-2677 WP4b PR 2: governed Support Hub report export", () => {
     expect(auditFail.headers.get("content-disposition")).toBeNull();
     expect(await auditFail.text()).not.toContain("audit table unavailable");
     expect(captureError).toHaveBeenCalled();
+  });
+
+  it("exports key, label, value, and secondary under the actual manifest.json categories for both CSV and JSON", async () => {
+    vi.clearAllMocks();
+    data.conversations = [
+      {
+        id: "conv-manifest-1",
+        tenant_id: "11111111-1111-4111-8111-111111111111",
+        inbox_id: "inbox-1",
+        status: "open",
+        assignee_agent_id: null,
+        team_id: null,
+        first_message_at: "2026-06-01T10:00:00.000Z",
+        first_responded_at: "2026-06-01T10:15:00.000Z",
+        last_customer_message_at: "2026-06-01T10:00:00.000Z",
+        last_message_direction: "outbound",
+        snoozed_until: null,
+        resolved_at: null,
+        created_at: "2026-06-01T10:00:00.000Z",
+      },
+    ];
+    data.messages = [];
+    policy.mockImplementation(async () => loadManifestSupportReportPolicies());
+    insert.mockResolvedValue({ error: null });
+
+    const csvRes = await run(
+      "slice=first-response&format=csv&from=2026-06-01T00:00:00.000Z&to=2026-06-02T00:00:00.000Z",
+    );
+    expect(csvRes.status).toBe(200);
+    const csvLines = (await csvRes.text()).replace(/^\uFEFF/, "").split("\r\n");
+    expect(csvLines[0]).toBe('"key","label","value","secondary"');
+    expect(csvLines[1]).toBe('"2026-06-01","2026-06-01","15","1"');
+
+    const jsonRes = await run(
+      "slice=first-response&format=json&from=2026-06-01T00:00:00.000Z&to=2026-06-02T00:00:00.000Z",
+    );
+    expect(jsonRes.status).toBe(200);
+    const parsed = (await jsonRes.json()) as {
+      total?: number;
+      columns: string[];
+      buckets: Array<Record<string, unknown>>;
+    };
+    expect(parsed.columns).toEqual(["key", "label", "value", "secondary"]);
+    expect(parsed.total).toBe(15);
+    expect(parsed.buckets).toEqual([
+      {
+        key: "2026-06-01",
+        label: "2026-06-01",
+        value: 15,
+        secondary: 1,
+      },
+    ]);
   });
 });
