@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { createStripeClient } from "../../src/stripe/client";
 import {
@@ -11,10 +11,12 @@ import {
   verifyConnectedAccountForIntent,
   type StripeConnectClient,
 } from "../../src/stripe/connect";
+import { closeStripeTestAccount } from "../fixtures/stripe-test-account-close";
 
 const secret = process.env.STRIPE_SECRET_KEY ?? "";
+const optedIn = process.env.STRIPE_LIVE_TESTS === "1";
 
-describe.skipIf(!secret)(
+describe.skipIf(!secret || !optedIn)(
   "[stripe-integration] Stripe Connect onboarding on Accounts v2 — real Stripe TEST",
   () => {
     afterEach(() => {
@@ -35,35 +37,34 @@ describe.skipIf(!secret)(
         legalName: "GiveHope Test Entity",
       };
       const first = await ensureConnectedAccountForIntent(connect, intent);
-      try {
-        expect(first.livemode).toBe(false);
-        const replay = await ensureConnectedAccountForIntent(connect, intent);
-        expect(replay.id).toBe(first.id);
-        const verified = await verifyConnectedAccountForIntent(
-          connect,
-          first.id,
-          { intentId, livemode: false },
-        );
-        expect(verified.dashboard).toBe(
-          STRIPE_CONNECT_ACCOUNT_CONFIGURATION.dashboard,
-        );
-        const raw = await stripe.v2.core.accounts.retrieve(first.id, {
-          include: ["defaults"],
-        });
-        expect(raw.defaults?.responsibilities).toEqual(
-          STRIPE_CONNECT_ACCOUNT_CONFIGURATION.defaults.responsibilities,
-        );
-        const link = await issueConnectedAccountLink(connect, {
-          accountId: first.id,
-          origin,
-          useCase: "account_onboarding",
-        });
-        expect(link.url).toMatch(/^https:\/\//);
-      } finally {
-        await stripe.v2.core.accounts
-          .close(first.id, {})
-          .catch(() => undefined);
-      }
+      onTestFinished(() =>
+        closeStripeTestAccount(stripe, first.id, (line) => {
+          console.warn(line);
+        }),
+      );
+      expect(first.livemode).toBe(false);
+      const replay = await ensureConnectedAccountForIntent(connect, intent);
+      expect(replay.id).toBe(first.id);
+      const verified = await verifyConnectedAccountForIntent(
+        connect,
+        first.id,
+        { intentId, livemode: false },
+      );
+      expect(verified.dashboard).toBe(
+        STRIPE_CONNECT_ACCOUNT_CONFIGURATION.dashboard,
+      );
+      const raw = await stripe.v2.core.accounts.retrieve(first.id, {
+        include: ["defaults"],
+      });
+      expect(raw.defaults?.responsibilities).toEqual(
+        STRIPE_CONNECT_ACCOUNT_CONFIGURATION.defaults.responsibilities,
+      );
+      const link = await issueConnectedAccountLink(connect, {
+        accountId: first.id,
+        origin,
+        useCase: "account_onboarding",
+      });
+      expect(link.url).toMatch(/^https:\/\//);
     });
   },
 );
