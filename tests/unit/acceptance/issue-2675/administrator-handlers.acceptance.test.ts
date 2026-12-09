@@ -62,7 +62,10 @@ function recordingClient(label: string) {
       return Promise.resolve(
         h.operator
           ? { data: { operator_id: h.operator }, error: null }
-          : { data: null, error: { code: "42501", message: "not an operator" } },
+          : {
+              data: null,
+              error: { code: "42501", message: "not an operator" },
+            },
       );
     const rows = Promise.resolve({ data: [], error: null, count: 0 });
     const emptyRow = () => Promise.resolve({ data: null, error: null });
@@ -515,9 +518,7 @@ describe("ADR-0241: the assistant (Eve) governance read is a verified platform o
     h.operator = auth.userId;
     const response = await eveGovernanceGET(url("/api/admin/eve/governance"));
     expect(h.touched.slice(0, 2)).toEqual(OPERATOR_CHECK_ONLY);
-    expect(h.touched.slice(2)).toContainEqual(
-      expect.stringMatching(/^query /),
-    );
+    expect(h.touched.slice(2)).toContainEqual(expect.stringMatching(/^query /));
     expect(response.status).toBe(200);
   });
 });

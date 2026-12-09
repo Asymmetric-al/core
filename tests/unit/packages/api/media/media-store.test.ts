@@ -51,7 +51,9 @@ describe("@asym/api/storage/media-store package surface", () => {
     await expect(
       finalizeMediaUpload(unauth, { assetId }),
     ).rejects.toMatchObject({ status: 401 });
-    await expect(readMediaVariant(unauth, { assetId,sessionClient:{rpc:vi.fn()} })).rejects.toMatchObject({
+    await expect(
+      readMediaVariant(unauth, { assetId, sessionClient: { rpc: vi.fn() } }),
+    ).rejects.toMatchObject({
       status: 401,
     });
   });

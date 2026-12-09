@@ -644,12 +644,12 @@ vi.mock("@asym/database/supabase/admin", () => ({
   })),
 }));
 
-const creatorIds = new Map<string,string>();
-const readableSession = {rpc:async()=>({data:true,error:null})};
+const creatorIds = new Map<string, string>();
+const readableSession = { rpc: async () => ({ data: true, error: null }) };
 
 function makeAuth(tenantId: string): AuthenticatedContext {
-  const userId=randomUUID();
-  creatorIds.set(tenantId,userId);
+  const userId = randomUUID();
+  creatorIds.set(tenantId, userId);
   return {
     userId,
     email: "staff@example.test",
@@ -1002,7 +1002,10 @@ describe("media-store custody and Sharp sanitization", () => {
     expect(readyB.status).toBe("ready");
 
     await expect(
-      readMediaVariant(authA, { sessionClient:readableSession, assetId: assetB }),
+      readMediaVariant(authA, {
+        sessionClient: readableSession,
+        assetId: assetB,
+      }),
     ).rejects.toMatchObject({ status: 404 });
   });
 
@@ -1542,7 +1545,10 @@ describe("media-store custody and Sharp sanitization", () => {
     const ready = await finalizeMediaUpload(authA, { assetId });
 
     const blobDownloadsBeforeRead = fakeState.downloadCalls.length;
-    const defaultRead = await readMediaVariant(authA, { sessionClient:readableSession, assetId });
+    const defaultRead = await readMediaVariant(authA, {
+      sessionClient: readableSession,
+      assetId,
+    });
     expect(defaultRead.notModified).toBe(false);
     expect(defaultRead.variant).toBe("w960");
     if (!defaultRead.notModified) {
@@ -1565,7 +1571,8 @@ describe("media-store custody and Sharp sanitization", () => {
       contentType: "image/webp",
       version: 2,
     });
-    const oversizedRead = await readMediaVariant(authA, { sessionClient:readableSession,
+    const oversizedRead = await readMediaVariant(authA, {
+      sessionClient: readableSession,
       assetId,
       variant: "w320",
     });
@@ -1578,7 +1585,8 @@ describe("media-store custody and Sharp sanitization", () => {
 
     const downloadsBefore304 =
       fakeState.downloadCalls.length + fakeState.streamDownloadCalls.length;
-    const cached = await readMediaVariant(authA, { sessionClient:readableSession,
+    const cached = await readMediaVariant(authA, {
+      sessionClient: readableSession,
       assetId,
       ifNoneMatch: defaultRead.etag,
     });
@@ -1587,7 +1595,8 @@ describe("media-store custody and Sharp sanitization", () => {
       fakeState.downloadCalls.length + fakeState.streamDownloadCalls.length,
     ).toBe(downloadsBefore304);
 
-    const smallRead = await readMediaVariant(authA, { sessionClient:readableSession,
+    const smallRead = await readMediaVariant(authA, {
+      sessionClient: readableSession,
       assetId,
       variant: "w320",
     });
@@ -1595,7 +1604,11 @@ describe("media-store custody and Sharp sanitization", () => {
 
     for (const invalidVariant of ["original", "master", "w1600", "w9999"]) {
       await expect(
-        readMediaVariant(authA, { sessionClient:readableSession, assetId, variant: invalidVariant }),
+        readMediaVariant(authA, {
+          sessionClient: readableSession,
+          assetId,
+          variant: invalidVariant,
+        }),
       ).rejects.toMatchObject({ status: 404 });
     }
   });
@@ -1838,10 +1851,13 @@ describe("media-store custody and Sharp sanitization", () => {
     expect(fakeState.objects.has(r1.masterKey!)).toBe(true);
     expect(fakeState.objects.has(r1.variants.w320!.key)).toBe(true);
     await expect(
-      readMediaVariant(authA, { sessionClient:readableSession, assetId: a1 }),
+      readMediaVariant(authA, { sessionClient: readableSession, assetId: a1 }),
     ).rejects.toMatchObject({ status: 404 });
 
-    const surviving = await readMediaVariant(authA, { sessionClient:readableSession, assetId: a2 });
+    const surviving = await readMediaVariant(authA, {
+      sessionClient: readableSession,
+      assetId: a2,
+    });
     expect(surviving.notModified).toBe(false);
     if (!surviving.notModified) {
       const streamed = Buffer.from(
@@ -1993,7 +2009,10 @@ describe("media-store custody and Sharp sanitization", () => {
       statusCode: "503",
     };
     await expect(
-      readMediaVariant(authA, { sessionClient:readableSession, assetId: transientDlId }),
+      readMediaVariant(authA, {
+        sessionClient: readableSession,
+        assetId: transientDlId,
+      }),
     ).rejects.toMatchObject({ status: 502 });
   });
 });
@@ -2040,7 +2059,8 @@ describe("#2773 (WP6 rest, pull request 2): media-store before any screen calls 
     expect(fakeState.downloadCalls).toContain(
       buildMediaStagingKey(tenantA, assetId),
     );
-    const read = await readMediaVariant(authA, { sessionClient:readableSession,
+    const read = await readMediaVariant(authA, {
+      sessionClient: readableSession,
       assetId: assetId.toUpperCase(),
     });
     expect(read.notModified).toBe(false);
@@ -2050,10 +2070,14 @@ describe("#2773 (WP6 rest, pull request 2): media-store before any screen calls 
     const assetId = randomUUID();
     await stagedJpeg(assetId);
     await finalizeMediaUpload(authA, { assetId });
-    const first = await readMediaVariant(authA, { sessionClient:readableSession, assetId });
+    const first = await readMediaVariant(authA, {
+      sessionClient: readableSession,
+      assetId,
+    });
     if (!first.notModified) await first.stream.cancel();
     for (const header of ['"x,*,y"', '"abc", *', '*, W/"other"']) {
-      const read = await readMediaVariant(authA, { sessionClient:readableSession,
+      const read = await readMediaVariant(authA, {
+        sessionClient: readableSession,
         assetId,
         ifNoneMatch: header,
       });
@@ -2067,7 +2091,8 @@ describe("#2773 (WP6 rest, pull request 2): media-store before any screen calls 
       `W/${first.etag}`,
       `"x", ${first.etag}`,
     ]) {
-      const read = await readMediaVariant(authA, { sessionClient:readableSession,
+      const read = await readMediaVariant(authA, {
+        sessionClient: readableSession,
         assetId,
         ifNoneMatch: header,
       });
@@ -2087,7 +2112,9 @@ describe("#2773 (WP6 rest, pull request 2): media-store before any screen calls 
         declared_byte_size: "lots" as unknown as number,
       }),
     );
-    await expect(readMediaVariant(authA, { sessionClient:readableSession, assetId })).rejects.toMatchObject({
+    await expect(
+      readMediaVariant(authA, { sessionClient: readableSession, assetId }),
+    ).rejects.toMatchObject({
       status: 500,
     });
     const uploading = randomUUID();
@@ -2120,7 +2147,10 @@ describe("#2773 (WP6 rest, pull request 2): media-store before any screen calls 
       pull: () => new Promise<void>(() => undefined),
       cancel: () => new Promise<void>((resolve) => setTimeout(resolve, 20)),
     });
-    const read = await readMediaVariant(authA, { sessionClient:readableSession, assetId });
+    const read = await readMediaVariant(authA, {
+      sessionClient: readableSession,
+      assetId,
+    });
     if (read.notModified) throw new Error("expected a body");
     const reader = read.stream.getReader();
     const pending = reader.read();
@@ -2323,7 +2353,11 @@ describe("AL-2680 WP7 PR 3 R6: contained media asset custody state", () => {
 
     for (const variant of [undefined, null, ...MEDIA_VARIANT_NAMES] as const) {
       await expect(
-        readMediaVariant(authA, { sessionClient:readableSession, assetId, variant }),
+        readMediaVariant(authA, {
+          sessionClient: readableSession,
+          assetId,
+          variant,
+        }),
       ).rejects.toMatchObject({ status: 404 });
     }
     expect(fakeState.downloadCalls).toEqual([]);
