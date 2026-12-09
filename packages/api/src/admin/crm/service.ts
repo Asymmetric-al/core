@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { expandStoredValueSpellings } from "./filter-variants";
 import { loadCrmMissionaryLabels } from "./member-labels";
 import { buildCrmGridRow } from "./model";
@@ -145,11 +147,53 @@ function newerIsoTimestamp(
   return secondMs > firstMs ? second : first;
 }
 
-type DonorPostedSummaryRow = {
-  donor_id: string;
-  posted_cents: number | string | null;
-  last_posted_at: string | null;
-};
+const nullableString = z
+  .string()
+  .nullable()
+  .optional()
+  .transform((value) => value ?? null);
+
+const nullableAmount = z
+  .union([z.number(), z.string()])
+  .nullable()
+  .optional()
+  .transform((value) => value ?? null);
+
+const donorPostedSummaryRowSchema = z.object({
+  donor_id: z.string().min(1),
+  posted_cents: nullableAmount,
+  last_posted_at: nullableString,
+});
+
+const donorPostedSummaryRowsSchema = z.array(donorPostedSummaryRowSchema);
+
+const donorRowSchema = z.object({
+  id: z.string().min(1),
+  profile_id: nullableString,
+  missionary_id: nullableString,
+  ministry_assignment_id: nullableString,
+  name: nullableString,
+  email: nullableString,
+  phone: nullableString,
+  avatar_url: nullableString,
+  location: nullableString,
+  type: nullableString,
+  status: nullableString,
+  total_given: nullableAmount,
+  last_gift_date: nullableString,
+  tags: z
+    .array(z.string())
+    .nullable()
+    .optional()
+    .transform((value) => value ?? null),
+  organization: nullableString,
+  title: nullableString,
+  notes: nullableString,
+  created_at: z.string().min(1),
+  updated_at: z.string().min(1),
+});
+
+const donorRowsSchema = z.array(donorRowSchema);
 
 async function loadDonorPostedSummaries(
   sessionClient: RequestSessionClient,
@@ -161,25 +205,21 @@ async function loadDonorPostedSummaries(
     { postedCents: number; lastPostedAt: string | null }
   >();
   if (donorIds.length === 0) return summaries;
-  const { data, error } = await (
-    sessionClient as unknown as {
-      rpc: (
-        fn: "crm_donor_posted_summaries",
-        args: { p_tenant_id: string; p_donor_ids: string[] },
-      ) => PromiseLike<{
-        data: DonorPostedSummaryRow[] | null;
-        error: { message: string } | null;
-      }>;
-    }
-  ).rpc("crm_donor_posted_summaries", {
-    p_tenant_id: tenantId,
-    p_donor_ids: donorIds,
-  });
+  const { data, error } = await sessionClient.rpc(
+    "crm_donor_posted_summaries",
+    {
+      p_tenant_id: tenantId,
+      p_donor_ids: donorIds,
+    },
+  );
   if (error) {
     throw new ApiHttpError(500, error.message);
   }
-  for (const row of data ?? []) {
-    if (!row?.donor_id) continue;
+  const parsed = donorPostedSummaryRowsSchema.safeParse(data ?? []);
+  if (!parsed.success) {
+    throw new ApiHttpError(500, "Invalid donor posted summary row.");
+  }
+  for (const row of parsed.data) {
     summaries.set(row.donor_id, {
       postedCents: toWholeCents(row.posted_cents),
       lastPostedAt: row.last_posted_at ?? null,
@@ -255,8 +295,13 @@ async function fetchFilteredDonorRows(
     throw new ApiHttpError(500, error.message);
   }
 
+  const parsed = donorRowsSchema.safeParse(data ?? []);
+  if (!parsed.success) {
+    throw new ApiHttpError(500, "Invalid CRM donor row.");
+  }
+
   return {
-    rows: (data ?? []) as DonorRow[],
+    rows: parsed.data,
     needsPostedEnrichment,
   };
 }

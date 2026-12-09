@@ -1,7 +1,22 @@
 import { describe, expect, it, vi } from "vitest";
 
+const { getAdminClientMock } = vi.hoisted(() => ({
+  getAdminClientMock: vi.fn(() => {
+    throw new Error("getAdminClient must not be called");
+  }),
+}));
+
+vi.mock("@asym/database/supabase/admin", () => ({
+  getAdminClient: getAdminClientMock,
+}));
+
 vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
-  withPlatformOperation: (handler: unknown) => handler,
+  withOperation: (handler: unknown) => handler,
+  withPlatformOperation: () => {
+    throw new Error(
+      "fund-directory must use withOperation, not withPlatformOperation",
+    );
+  },
 }));
 
 import { GET } from "../../../../../packages/api/src/admin/fund-directory";
@@ -38,10 +53,11 @@ async function callDirectory(
 ) {
   const { calls, client } = recordingClient([{ id: "fund-1" }]);
   const response = await handler({
-    supabaseAdmin: client,
+    sessionClient: client,
     auth,
     request: new Request(url),
   });
+  expect(getAdminClientMock).not.toHaveBeenCalled();
   return { calls, response };
 }
 

@@ -828,12 +828,24 @@ describe.skipIf(!ADMIN_URL)(
       ["revocation", "rolls back"],
       ["revocation", "commits"],
     ] as const)(
-      "lets no %s take the assignment while a retry waits on the first submission; when that %s, the retry acts on the authority it holds",
+      "lets no %s take the assignment while a retry waits on the first submission's unique key; when that %s, the retry acts on the authority it holds",
       async (change, outcome) => {
         const person = await administrator();
         const key = randomUUID();
-        await begin(one, person);
-        expect((await create(one, key)).code).toBeNull();
+        await one.query("begin");
+        const insertedNote = (
+          await one.query(
+            `insert into public.crm_notes (tenant_id, title, body, visibility, author_profile_id, idempotency_key)
+             values ($1, 'Pastoral', 'Sensitive detail', 'restricted', $2, $3)
+             returning id`,
+            [tenant, person.user, key],
+          )
+        ).rows[0].id as string;
+        await one.query(
+          `insert into public.crm_command_logs (tenant_id, actor_user_id, actor_profile_id, request_id, action, resource_type, resource_id, idempotency_key, status)
+           values ($1, $2, $2, null, 'crm.note.create', 'note', $3, $4, 'succeeded')`,
+          [tenant, person.user, insertedNote, key],
+        );
         await begin(two, person);
         const pending = create(two, key);
         expect(await waitsOnLock()).toBe(true);

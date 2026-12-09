@@ -5,8 +5,6 @@ import { parseAdminCrmNotesParams } from "./query";
 import {
   createMissionControlCrmNote,
   listMissionControlCrmNotes,
-  type NoteCommandClient,
-  type NotesClient,
 } from "./service";
 import { requireCrmAccess } from "../../../crm/auth/access";
 import { ApiHttpError } from "../../../shared/api-http-error";
@@ -19,10 +17,11 @@ const SUBMISSION_KEY =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function readSubmissionKey(request: Request): string {
-  const sent = request.headers.get(SUBMISSION_KEY_HEADER)?.trim();
-  if (!sent) {
+  const raw = request.headers.get(SUBMISSION_KEY_HEADER);
+  if (raw === null) {
     return crypto.randomUUID();
   }
+  const sent = raw.trim();
   if (!SUBMISSION_KEY.test(sent)) {
     throw new ApiHttpError(400, "Idempotency-Key must be a UUID.");
   }
@@ -53,7 +52,7 @@ export const GET = withOperation(
       const response = await listMissionControlCrmNotes({
         actor,
         params,
-        supabase: sessionClient as unknown as NotesClient,
+        supabase: sessionClient,
       });
 
       return NextResponse.json({ ...response, requestId });
@@ -80,7 +79,7 @@ export const POST = withOperation(
         idempotencyKey: readSubmissionKey(request),
         input,
         requestId,
-        supabase: sessionClient as unknown as NoteCommandClient,
+        supabase: sessionClient,
       });
 
       revalidateAdminCrmCache(actor.tenantId);

@@ -1,10 +1,23 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 
 import { toErrorResponse } from "../shared/http-errors";
-import { withPlatformOperation } from "../shared/with-operation";
+import { withOperation } from "../shared/with-operation";
 
-export const GET = withPlatformOperation(
-  async ({ supabaseAdmin, auth: ctx, request }) => {
+const directoryRowSchema = z.object({
+  id: z.string(),
+  tenant_id: z.string(),
+  location: z.string().nullable(),
+  mission_field: z.string().nullable(),
+  full_name: z.string().nullable(),
+  display_name: z.string().nullable(),
+  has_profile: z.boolean(),
+});
+
+const directoryRowsSchema = z.array(directoryRowSchema);
+
+export const GET = withOperation(
+  async ({ sessionClient, request }) => {
     const { searchParams } = new URL(request.url);
     const limitParam = Number.parseInt(searchParams.get("limit") || "50", 10);
     const offsetParam = Number.parseInt(searchParams.get("offset") || "0", 10);
@@ -13,66 +26,32 @@ export const GET = withPlatformOperation(
       : Math.min(Math.max(limitParam, 1), 200);
     const offset = Number.isNaN(offsetParam) ? 0 : Math.max(offsetParam, 0);
 
-    const query = supabaseAdmin
-      .from("missionaries")
-      .select("id, tenant_id, profile_id, location, mission_field")
-      .eq("tenant_id", ctx.tenantId)
-      .order("created_at", { ascending: false })
-      .range(offset, offset + limit - 1);
-
-    const { data: rows, error } = await query;
+    const { data, error } = await sessionClient.rpc(
+      "admin_missionary_directory_rows",
+      { p_limit: limit, p_offset: offset },
+    );
 
     if (error) {
       return toErrorResponse(error, error.message);
     }
 
-    const profileIds = Array.from(
-      new Set(
-        (rows ?? [])
-          .map((r) => r.profile_id as string | null | undefined)
-          .filter((id): id is string => Boolean(id)),
-      ),
-    );
-
-    let profilesById: Record<
-      string,
-      { full_name: string | null; display_name: string | null }
-    > = {};
-
-    if (profileIds.length > 0) {
-      const { data: profiles, error: profileError } = await supabaseAdmin
-        .from("profiles")
-        .select("id, full_name, display_name")
-        .in("id", profileIds);
-
-      if (profileError) {
-        return toErrorResponse(profileError, profileError.message);
-      }
-
-      profilesById = Object.fromEntries(
-        (profiles ?? []).map((p) => [
-          p.id as string,
-          {
-            full_name: (p.full_name as string | null) ?? null,
-            display_name: (p.display_name as string | null) ?? null,
-          },
-        ]),
+    const parsed = directoryRowsSchema.safeParse(data ?? []);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Invalid missionary directory response." },
+        { status: 500 },
       );
     }
 
-    const missionaries = (rows ?? []).map((row) => {
-      const pid = row.profile_id as string | null | undefined;
-      const profile = pid ? profilesById[pid] : undefined;
-      return {
-        id: row.id as string,
-        location: row.location ?? null,
-        missionField: row.mission_field ?? null,
-        tenant_id: row.tenant_id as string | null,
-        profile: profile
-          ? { full_name: profile.full_name, display_name: profile.display_name }
-          : null,
-      };
-    });
+    const missionaries = parsed.data.map((row) => ({
+      id: row.id,
+      location: row.location,
+      missionField: row.mission_field,
+      tenant_id: row.tenant_id,
+      profile: row.has_profile
+        ? { full_name: row.full_name, display_name: row.display_name }
+        : null,
+    }));
 
     return NextResponse.json({ missionaries });
   },

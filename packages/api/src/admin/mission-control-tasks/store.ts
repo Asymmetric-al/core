@@ -13,6 +13,7 @@ import type {
   MissionControlLinkedRecord,
   MissionControlTaskAssignmentMode,
 } from "./types";
+import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 type SupabaseAdmin = AdminSupabaseClient;
@@ -130,10 +131,10 @@ export async function createMissionControlTaskInSupabase(input: {
 }
 
 export async function listContributionNeedsAttention(input: {
-  supabaseAdmin: SupabaseAdmin;
+  sessionClient: Pick<RequestSessionClient, "from">;
   tenantId: string;
 }) {
-  const { data, error } = await input.supabaseAdmin
+  const { data, error } = await input.sessionClient
     .from("mission_control_attention_items")
     .select(
       "id, task_id, issue_type, urgency, status, summary, dedupe_key, first_seen_at, last_seen_at, details",

@@ -1130,7 +1130,10 @@ describe.skipIf(!ready)(
     });
 
     it("2. Mission Control dashboard stats and trend count legacy plus posted designated lines once (17500 / 3), exclude in-review gift, and isolate Org B", async () => {
-      const statsA = await getDashboardStats(fx.A.tenant);
+      const statsA = await getDashboardStats(
+        asScopedSession("financeA"),
+        fx.A.tenant,
+      );
       expect(statsA.revenueThisMonthCents).toBe(17500);
       expect(statsA.totalDonationsThisMonth).toBe(3);
       const currentMonth = statsA.givingTrend.months.find((m) => m.soFar);
@@ -1139,7 +1142,10 @@ describe.skipIf(!ready)(
         netCents: 17500,
       });
 
-      const statsB = await getDashboardStats(fx.B.tenant);
+      const statsB = await getDashboardStats(
+        asScopedSession("financeB"),
+        fx.B.tenant,
+      );
       expect(statsB.revenueThisMonthCents).toBe(0);
       expect(statsB.totalDonationsThisMonth).toBe(0);
     });

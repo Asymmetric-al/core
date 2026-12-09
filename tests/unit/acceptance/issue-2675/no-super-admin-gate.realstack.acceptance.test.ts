@@ -92,7 +92,8 @@ describe.skipIf(!ADMIN_URL)(
       expect(
         named(
           gate(
-            `create policy acc2675b on public.crm_notes for insert to authenticated with check (${TENANT} and (select authz.staff_read()));`,
+            `grant insert on public.crm_notes to authenticated;
+            create policy acc2675b on public.crm_notes for insert to authenticated with check (${TENANT} and (select authz.staff_read()));`,
           ),
         ),
       ).toEqual(["STAFF_READ_HELPER_IN_WRITE crm_notes"]);
@@ -105,7 +106,8 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual(["STAFF_READ_ON_BARE_STAFF_CHECK funds"]);
       expect(
         named(
-          gate(`create function public.acc2675b_can_write() returns boolean language sql stable set search_path = '' as $f$ select authz.staff_read() $f$;
+          gate(`grant insert on public.crm_notes to authenticated;
+            create function public.acc2675b_can_write() returns boolean language sql stable set search_path = '' as $f$ select authz.staff_read() $f$;
             create policy acc2675b on public.crm_notes for insert to authenticated with check (${TENANT} and (select public.acc2675b_can_write()));`),
         ),
       ).toEqual(["STAFF_READ_HELPER_IN_WRITE crm_notes"]);

@@ -109,33 +109,35 @@ describe("api/admin/member-care/mutations", () => {
     });
   });
 
-  it("revalidates all member-care cache tags including dashboard after writes", async () => {
+  it("does not call revalidateTag after any member-care mutation once member-care cache tags are retired (W4b-R7)", async () => {
+    await createCareThreadPost(sessionClient, TENANT_ID, {
+      personnelId: MISSIONARY_ID,
+      content: "Thread note",
+    });
+    await createCarePrivateNote(sessionClient, TENANT_ID, {
+      personnelId: MISSIONARY_ID,
+      content: "Private note",
+    });
+    await upsertCareGoal(sessionClient, TENANT_ID, {
+      personnelId: MISSIONARY_ID,
+      title: "Goal title",
+      status: "active",
+    });
     await logCareActivity(sessionClient, TENANT_ID, {
       personnelId: MISSIONARY_ID,
       type: "Check-in",
       content: "Quick check-in",
     });
+    await upsertCareRequirement(sessionClient, TENANT_ID, {
+      personnelId: MISSIONARY_ID,
+      activityType: "Check-in",
+      intervalDays: 30,
+    });
+    await setManualAttentionFlag(sessionClient, TENANT_ID, {
+      personnelId: MISSIONARY_ID,
+      manualAttention: true,
+    });
 
-    expect(revalidateTagMock).toHaveBeenCalledWith("member-care", "max");
-    expect(revalidateTagMock).toHaveBeenCalledWith(
-      `member-care:${TENANT_ID}`,
-      "max",
-    );
-    expect(revalidateTagMock).toHaveBeenCalledWith(
-      "member-care:directory",
-      "max",
-    );
-    expect(revalidateTagMock).toHaveBeenCalledWith(
-      "member-care:dashboard",
-      "max",
-    );
-    expect(revalidateTagMock).toHaveBeenCalledWith(
-      "member-care:activity",
-      "max",
-    );
-    expect(revalidateTagMock).toHaveBeenCalledWith(
-      "member-care:private-notes",
-      "max",
-    );
+    expect(revalidateTagMock).not.toHaveBeenCalled();
   });
 });

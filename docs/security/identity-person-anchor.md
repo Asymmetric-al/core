@@ -221,11 +221,22 @@ below record the set as #2256 froze it, not current authorization:
     restricted or high-risk Party in any organization, or a worker with no
     sole row in the post's organization, has no photo and is named only by an
     alias or not at all.
-  - `member_care_directory_rows` (AL-2677, WP4b part 1; W4b-R4): the Member
-    Care directory and detail reader, gated on active tenant scope and
-    `care.access`. It `LEFT JOIN`s `public.missionaries` to `public.profiles`
-    on `profile_id` and filters only `missionaries.tenant_id`, never
-    `profiles.tenant_id`; the lexical scan keeps it.
+  - `member_care_directory_rows` (AL-2677, WP4b part 1; W4b-R4; updated by WP4b
+    PR 1, `20270134010000`): the Member Care directory and detail reader, gated
+    on active tenant scope and `care.access`. It resolves linked logins through
+    `public.account_links` joined to `public.profiles` on `user_id` (no longer
+    joining `missionaries.profile_id`) and filters only `missionaries.tenant_id`
+    and `account_links.tenant_id`, never `profiles.tenant_id`; the lexical scan
+    keeps it.
+  - `admin_missionary_directory_rows` (AL-2677, WP4b PR 1, `20270134010000`;
+    W4b-R22, W4b-R23): the 7-column non-care staff directory reader, gated on
+    `authz.current_tenant_id()` and `authz.staff_read()`. It resolves linked
+    logins through `public.account_links` joined to `public.profiles` on
+    `user_id` (masking restricted and high-risk workers through
+    `private.worker_public_name_for`) and never reads `profiles.tenant_id`; the
+    lexical scan matches `profiles` beside `missionaries.tenant_id` and
+    `account_links.tenant_id`, proven by `profilesTenantIdReads(...)` in
+    `issue-2256`.
 - App code that uses `profile.tenant_id` to pick or check the tenant: none.
   AL-2675 moved `packages/auth/context.ts`, `packages/auth/resolve-user-role.ts`
   and `apps/admin/src/cms/auth/supabase-strategy.ts` to the caller's

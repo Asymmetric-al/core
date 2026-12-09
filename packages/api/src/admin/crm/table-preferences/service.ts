@@ -1,7 +1,10 @@
+import { z } from "zod";
+
 import {
   CRM_ROW_ACTION_SCHEMA_VERSION,
   normalizeCrmPinnedActionId,
 } from "./row-action";
+import { crmViewSettingsLayerSchema } from "./settings-schema";
 import { ApiHttpError } from "../../../shared/http-errors";
 import { isRecord } from "../../../shared/json-coerce";
 
@@ -23,19 +26,41 @@ interface PreferenceRow {
   settings: CrmViewSettingsLayer | null;
 }
 
+const preferenceRowSchema = z.object({
+  pinned_action_id: z.string().nullable(),
+  schema_version: z.number().int().nullable(),
+  settings: crmViewSettingsLayerSchema
+    .nullable()
+    .optional()
+    .transform((value) => value ?? null),
+});
+
 const PREFERENCE_COLUMNS = "pinned_action_id, schema_version, settings";
 
 function firstRpcValue(data: unknown): unknown {
   return Array.isArray(data) ? data[0] : data;
 }
 
-function readPreferenceRpcRow(data: unknown): PreferenceRow | null {
-  const row = firstRpcValue(data);
-  if (!isRecord(row)) {
+function parseOptionalPreferenceRow(
+  data: unknown,
+  message: string,
+): PreferenceRow | null {
+  if (data === null || data === undefined) {
     return null;
   }
+  const parsed = preferenceRowSchema.safeParse(data);
+  if (!parsed.success) {
+    throw new ApiHttpError(500, message);
+  }
+  return parsed.data;
+}
 
-  return row as unknown as PreferenceRow;
+function parsePreferenceRpcRow(data: unknown, message: string): PreferenceRow {
+  const parsed = preferenceRowSchema.safeParse(firstRpcValue(data));
+  if (!parsed.success) {
+    throw new ApiHttpError(500, message);
+  }
+  return parsed.data;
 }
 
 function isInsufficientPrivilegeError(error: unknown): boolean {
@@ -96,8 +121,18 @@ export async function getCrmTablePreferences(input: {
   return {
     tableId: input.tableId,
     schemaVersion: CRM_ROW_ACTION_SCHEMA_VERSION,
-    user: mapPreferenceRow(userResult.data as PreferenceRow | null),
-    tenantDefault: mapPreferenceRow(tenantResult.data as PreferenceRow | null),
+    user: mapPreferenceRow(
+      parseOptionalPreferenceRow(
+        userResult.data,
+        "Invalid CRM table preference row.",
+      ),
+    ),
+    tenantDefault: mapPreferenceRow(
+      parseOptionalPreferenceRow(
+        tenantResult.data,
+        "Invalid CRM table preference row.",
+      ),
+    ),
   };
 }
 
@@ -132,8 +167,6 @@ export async function saveCrmUserTablePreference(
       p_settings_patch: input.settingsPatch ?? {},
     },
   );
-  const row = readPreferenceRpcRow(data);
-
   if (isNoDataFoundError(error)) {
     throw new ApiHttpError(
       404,
@@ -148,12 +181,11 @@ export async function saveCrmUserTablePreference(
     );
   }
 
-  if (error || !row) {
-    throw new ApiHttpError(
-      500,
-      error?.message ?? "Failed to save table preferences.",
-    );
+  if (error) {
+    throw new ApiHttpError(500, error.message);
   }
+
+  const row = parsePreferenceRpcRow(data, "Failed to save table preferences.");
 
   return mapPreferenceRow(row)!;
 }
@@ -185,8 +217,6 @@ export async function saveCrmTenantTableDefault(
       p_settings_patch: input.settingsPatch ?? {},
     },
   );
-  const row = readPreferenceRpcRow(data);
-
   if (isInsufficientPrivilegeError(error)) {
     throw new ApiHttpError(
       403,
@@ -195,12 +225,14 @@ export async function saveCrmTenantTableDefault(
     );
   }
 
-  if (error || !row) {
-    throw new ApiHttpError(
-      500,
-      error?.message ?? "Failed to save the organization default.",
-    );
+  if (error) {
+    throw new ApiHttpError(500, error.message);
   }
+
+  const row = parsePreferenceRpcRow(
+    data,
+    "Failed to save the organization default.",
+  );
 
   return mapPreferenceRow(row)!;
 }
