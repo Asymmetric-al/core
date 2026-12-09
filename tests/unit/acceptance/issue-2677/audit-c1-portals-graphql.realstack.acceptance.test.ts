@@ -943,7 +943,8 @@ describe.skipIf(!ADMIN_URL)(
 
       const denied = await asCaller<Record<string, unknown>>(
         missACtx,
-        `SELECT name, phone, notes, tags, address, title, type, status, score, joined_date
+        `SELECT name, phone, notes, tags, address, title, type, status, score, joined_date,
+                created_at, updated_at
            FROM public.missionary_own_partners($1::uuid[], NULL, NULL)`,
         [[ids.donorA]],
       );
@@ -962,9 +963,58 @@ describe.skipIf(!ADMIN_URL)(
           "status",
           "score",
           "joined_date",
+          "created_at",
+          "updated_at",
         ]) {
           expect(row[column], column).toBeNull();
         }
+      }
+
+      await db.query("SAVEPOINT sp_audit_c1_f3_order");
+      try {
+        await db.query(
+          `UPDATE public.donors AS d
+              SET created_at = v.created_at
+             FROM (VALUES ($1::uuid, '2025-01-01T00:00:00Z'::timestamptz),
+                          ($2::uuid, '2025-03-01T00:00:00Z'::timestamptz),
+                          ($3::uuid, '2025-02-01T00:00:00Z'::timestamptz)) AS v(id, created_at)
+            WHERE d.id = v.id`,
+          [ids.donorA, ids.donorA2, ids.donorNoProfile],
+        );
+        const listed = await asCaller<{
+          id: string;
+          created_at: string | null;
+          updated_at: string | null;
+        }>(
+          missACtx,
+          "SELECT id, created_at, updated_at FROM public.missionary_own_partners(NULL, NULL, 0)",
+        );
+        expect(listed.ok, !listed.ok ? listed.message : "").toBe(true);
+        if (listed.ok) {
+          const stored = await db.query<{ id: string }>(
+            `SELECT d.id
+               FROM public.donors AS d
+              WHERE d.tenant_id = $1
+                AND d.ministry_assignment_id = $2
+              ORDER BY d.created_at DESC NULLS LAST, d.id ASC`,
+            [ids.tenantA, ids.workerA],
+          );
+          const listedIds = listed.rows.map((r) => r.id);
+          expect(listedIds).toEqual(stored.rows.map((r) => r.id));
+          expect(listedIds.indexOf(ids.donorA2)).toBeLessThan(
+            listedIds.indexOf(ids.donorNoProfile),
+          );
+          expect(listedIds.indexOf(ids.donorNoProfile)).toBeLessThan(
+            listedIds.indexOf(ids.donorA),
+          );
+          for (const row of listed.rows) {
+            expect(row.created_at, row.id).toBeNull();
+            expect(row.updated_at, row.id).toBeNull();
+          }
+        }
+      } finally {
+        await db.query("ROLLBACK TO SAVEPOINT sp_audit_c1_f3_order");
+        await db.query("RELEASE SAVEPOINT sp_audit_c1_f3_order");
       }
 
       const byIds = await asCaller<{

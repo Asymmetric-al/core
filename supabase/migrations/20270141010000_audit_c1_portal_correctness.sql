@@ -559,7 +559,8 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 -- 3. Missionary partner reader: manifest projection and live pledges
 --    (audit 2 H-2, audit 3 M6). Columns the field-policy manifest denies on
 --    the missionary surface (type, status, joined_date, tags, score, address,
---    title, notes) are always NULL; has_active_pledge is the live fact of an
+--    title, notes, created_at, updated_at) are always NULL; rows still come in
+--    the stored created_at order. has_active_pledge is the live fact of an
 --    active pledge to this worker, not the stored donors flag, and stays NULL
 --    on another worker's partner, as the aggregates do.
 -- =============================================================================
@@ -660,8 +661,8 @@ BEGIN
                 AND pl.donor_id = d.id
                 AND pg_catalog.lower(pl.status) = 'active'
            ),
-           d.created_at,
-           d.updated_at,
+           NULL::TIMESTAMPTZ,
+           NULL::TIMESTAMPTZ,
            flags.is_restricted
       FROM public.donors AS d
       CROSS JOIN LATERAL (
@@ -728,8 +729,8 @@ BEGIN
               AND pl.donor_id = d.id
               AND pg_catalog.lower(pl.status) = 'active'
          ) ELSE NULL END,
-         CASE WHEN flags.own_ministry THEN d.created_at ELSE NULL END,
-         CASE WHEN flags.own_ministry THEN d.updated_at ELSE NULL END,
+         NULL::TIMESTAMPTZ,
+         NULL::TIMESTAMPTZ,
          flags.is_restricted
     FROM public.donors AS d
     CROSS JOIN LATERAL (
