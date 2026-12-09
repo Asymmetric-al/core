@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -11,7 +11,7 @@ const CONTRACT_ANNOTATION_RE = /^--\s*CONTRACT-MIGRATION:\s*(.+)$/;
 const EXPAND_EXCEPTION_RE = /^--\s*EXPAND-EXCEPTION:\s*(.+)$/;
 const PROTECTED_ROLES = new Set(["authenticated", "service_role"]);
 
-function stripSqlCommentsAndLiterals(sql) {
+function stripCommentsAndLiteralsFromSql(sql) {
   let out = "";
   let i = 0;
   const n = sql.length;
@@ -204,8 +204,24 @@ export function hasExpandOnlyAnnotation(sql) {
   return false;
 }
 
-export function findDestructiveStatements(sql) {
-  const cleaned = stripSqlCommentsAndLiterals(sql);
+export function extractDefinedFunctionNames(sql) {
+  const cleaned = stripCommentsAndLiteralsFromSql(sql);
+  const statements = splitStatementsWithLines(cleaned);
+  const defined = new Set();
+  for (const { text } of statements) {
+    const match =
+      /^CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+((?:"?[A-Za-z_][A-Za-z0-9_]*"?\s*\.\s*)?"?[A-Za-z_][A-Za-z0-9_]*"?)/i.exec(
+        text.trim(),
+      );
+    if (match) {
+      defined.add(normalizeFnName(match[1]));
+    }
+  }
+  return defined;
+}
+
+export function findDestructiveStatements(sql, { existingFunctions } = {}) {
+  const cleaned = stripCommentsAndLiteralsFromSql(sql);
   const statements = splitStatementsWithLines(cleaned);
   const findings = [];
   const freshlyCreatedFunctions = new Set();
@@ -220,6 +236,18 @@ export function findDestructiveStatements(sql) {
       );
     if (createFreshMatch) {
       freshlyCreatedFunctions.add(normalizeFnName(createFreshMatch[1]));
+      continue;
+    }
+
+    const createOrReplaceMatch =
+      /^CREATE\s+OR\s+REPLACE\s+FUNCTION\s+((?:"?[A-Za-z_][A-Za-z0-9_]*"?\s*\.\s*)?"?[A-Za-z_][A-Za-z0-9_]*"?)/i.exec(
+        trimmed,
+      );
+    if (createOrReplaceMatch) {
+      const fnName = normalizeFnName(createOrReplaceMatch[1]);
+      if (existingFunctions && !existingFunctions.has(fnName)) {
+        freshlyCreatedFunctions.add(fnName);
+      }
       continue;
     }
 
@@ -442,21 +470,43 @@ export function verifyMigrationExpandOnly({
     targetFiles = collectAddedMigrationFiles(repoRoot, resolved.ref);
   }
 
+  const migrationsDir = path.join(repoRoot, "supabase", "migrations");
+  const priorFunctions = new Set();
+  const targetBasenames = new Set(
+    targetFiles.map((file) => path.basename(file)),
+  );
+  if (existsSync(migrationsDir)) {
+    const allMigrations = readdirSync(migrationsDir)
+      .filter((name) => /^\d{14}_.+\.sql$/.test(name))
+      .sort();
+    for (const name of allMigrations) {
+      if (targetBasenames.has(name)) continue;
+      const priorSql = readFileSync(path.join(migrationsDir, name), "utf8");
+      for (const fnName of extractDefinedFunctionNames(priorSql)) {
+        priorFunctions.add(fnName);
+      }
+    }
+  }
+
   const violations = [];
   for (const file of targetFiles) {
     const fullPath = path.isAbsolute(file) ? file : path.join(repoRoot, file);
     const sql = readFileSync(fullPath, "utf8");
-    if (hasExpandOnlyAnnotation(sql)) {
-      continue;
-    }
-    const findings = findDestructiveStatements(sql);
-    for (const finding of findings) {
-      violations.push({
-        file,
-        line: finding.line,
-        kind: finding.kind,
-        detail: finding.detail,
+    if (!hasExpandOnlyAnnotation(sql)) {
+      const findings = findDestructiveStatements(sql, {
+        existingFunctions: priorFunctions,
       });
+      for (const finding of findings) {
+        violations.push({
+          file,
+          line: finding.line,
+          kind: finding.kind,
+          detail: finding.detail,
+        });
+      }
+    }
+    for (const fnName of extractDefinedFunctionNames(sql)) {
+      priorFunctions.add(fnName);
     }
   }
 

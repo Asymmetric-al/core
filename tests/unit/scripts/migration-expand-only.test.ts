@@ -169,4 +169,24 @@ describe("migration-expand-only guard", () => {
     expect(result.skippedBase).toBe(true);
     expect(logs.join("\n")).toContain("definitely-does-not-exist-b1-guard");
   });
+
+  it("allows CREATE OR REPLACE FUNCTION + REVOKE/GRANT for brand-new functions while still flagging revokes on pre-existing functions", () => {
+    const sql = `
+      CREATE OR REPLACE FUNCTION public.brand_new_helper() RETURNS void LANGUAGE sql AS $$ SELECT NULL; $$;
+      REVOKE ALL ON FUNCTION public.brand_new_helper() FROM PUBLIC, anon, authenticated, service_role;
+      GRANT EXECUTE ON FUNCTION public.brand_new_helper() TO authenticated;
+    `;
+    expect(
+      findDestructiveStatements(sql, { existingFunctions: new Set() }),
+    ).toEqual([]);
+    expect(
+      findDestructiveStatements(sql, {
+        existingFunctions: new Set(["public.brand_new_helper"]),
+      }),
+    ).toEqual([
+      expect.objectContaining({
+        kind: "REVOKE_FUNCTION_EXECUTE",
+      }),
+    ]);
+  });
 });

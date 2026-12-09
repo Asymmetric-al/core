@@ -23,7 +23,7 @@ function normalizeIdent(raw) {
   return raw.replace(/"/g, "").replace(/\s+/g, "").toLowerCase();
 }
 
-function stripSqlNonCode(
+function stripNonCodeFromSql(
   sql,
   { stripLineComments = true, allowMultilineQuotes = true } = {},
 ) {
@@ -252,7 +252,7 @@ export function collectPostgresOwnedTenantGuardFunctions(
 
   for (const file of files) {
     const raw = readFileSync(path.join(migrationsDir, file), "utf8");
-    const stripped = stripSqlNonCode(raw, { stripLineComments: true });
+    const stripped = stripNonCodeFromSql(raw, { stripLineComments: true });
     let inTenantGuardRole = false;
 
     for (const { text } of splitStatementsWithLines(stripped, 1)) {
@@ -315,7 +315,7 @@ export function findDownOwnershipViolations(
   const violations = [];
 
   for (const segment of segments) {
-    const cleaned = stripSqlNonCode(segment.text, {
+    const cleaned = stripNonCodeFromSql(segment.text, {
       stripLineComments: isRollbackFile,
       allowMultilineQuotes: isRollbackFile,
     });
