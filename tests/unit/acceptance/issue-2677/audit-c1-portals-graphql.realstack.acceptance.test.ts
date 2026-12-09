@@ -1502,6 +1502,78 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("G5: missionary_own_legacy_adjustments omits a designationLines value that is not an array and keeps a redacted missionaryId as null", async () => {
+      const gift = randomUUID();
+      const objectAdj = randomUUID();
+      const stringAdj = randomUUID();
+      const nullAdj = randomUUID();
+      await db.query("SAVEPOINT sp_audit_c1_g5");
+      try {
+        await db.query(
+          `INSERT INTO public.donations (id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, intake_format, gift_date, is_anonymous)
+           VALUES ($1, $2, $3, $4, $5, 9000, 'usd', 'completed', 'legacy_header', '2025-07-01T12:00:00Z', NULL)`,
+          [gift, ids.tenantA, ids.donorA, ids.workerA, ids.fundA],
+        );
+        await db.query(
+          `INSERT INTO public.contribution_adjustments (
+             id, tenant_id, donation_id, adjustment_type, status, effective_values, reason, source_surface, created_at
+           )
+           VALUES
+             ($1, $4, $5, 'correction', 'applied',
+              jsonb_build_object(
+                'designationLines', jsonb_build_object('id', 'line-object', 'amountCents', 9000, 'fundId', $7::text, 'missionaryId', $6::text, 'memo', 'STAFF ONLY G5 MEMO'),
+                'missionaryId', $6::text,
+                'amountCents', 9000),
+              'Object lines', 'contribution_hub', '2025-08-01T00:00:00Z'),
+             ($2, $4, $5, 'correction', 'applied',
+              jsonb_build_object('designationLines', $6::text, 'amountCents', 8000),
+              'String lines', 'contribution_hub', '2025-08-02T00:00:00Z'),
+             ($3, $4, $5, 'correction', 'applied',
+              jsonb_build_object('designationLines', NULL::jsonb, 'currency', 'usd'),
+              'Null lines', 'contribution_hub', '2025-08-03T00:00:00Z')`,
+          [
+            objectAdj,
+            stringAdj,
+            nullAdj,
+            ids.tenantA,
+            gift,
+            ids.workerOtherA,
+            ids.fundOtherA,
+          ],
+        );
+
+        const own = await asCaller<{
+          id: string;
+          effective_values: Record<string, unknown>;
+        }>(
+          missACtx,
+          "SELECT id, effective_values FROM public.missionary_own_legacy_adjustments($1::uuid[])",
+          [[gift]],
+        );
+        expect(own.ok, !own.ok ? own.message : "").toBe(true);
+        if (!own.ok) return;
+        expect(own.rows.map((row) => [row.id, row.effective_values])).toEqual([
+          [objectAdj, { missionaryId: null, amountCents: 9000 }],
+          [stringAdj, { amountCents: 8000 }],
+          [nullAdj, { currency: "usd" }],
+        ]);
+        for (const row of own.rows) {
+          expect(Object.keys(row.effective_values), row.id).not.toContain(
+            "designationLines",
+          );
+        }
+        expect(own.rows[0]!.effective_values).toHaveProperty(
+          "missionaryId",
+          null,
+        );
+        expect(JSON.stringify(own.rows)).not.toContain(ids.workerOtherA);
+        expect(JSON.stringify(own.rows)).not.toContain("STAFF ONLY G5 MEMO");
+      } finally {
+        await db.query("ROLLBACK TO SAVEPOINT sp_audit_c1_g5");
+        await db.query("RELEASE SAVEPOINT sp_audit_c1_g5");
+      }
+    });
+
     it("M7: donor_own_giving_years returns all settled legacy + non-voided posted giving years for the caller in the active tenant only", async () => {
       const years = await asCaller<{ giving_year: number }>(
         donorACtx,

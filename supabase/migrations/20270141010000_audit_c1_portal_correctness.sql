@@ -1052,8 +1052,9 @@ GRANT EXECUTE ON FUNCTION public.update_donor_portal_profile(UUID, JSONB, JSONB)
 --    Home and Analytics count the same effective money as staff Reports.
 --    Only the effective money facts leave: amount, currency, fund, worker,
 --    payment status and designation lines without their staff memo. A worker
---    id that is not the caller's own leaves as null, its amount kept. Reason,
---    actor and source surface never do.
+--    id that is not the caller's own leaves as null, its amount kept. A
+--    designationLines value that is not an array does not leave at all
+--    (audit C1 G5). Reason, actor and source surface never do.
 -- =============================================================================
 
 CREATE OR REPLACE FUNCTION public.missionary_own_legacy_adjustments(
@@ -1141,6 +1142,7 @@ BEGIN
                     END
                   ) AS kv
             WHERE kv.key IN ('amountCents', 'currency', 'fundId', 'missionaryId', 'paymentStatus', 'designationLines')
+              AND (kv.key <> 'designationLines' OR pg_catalog.jsonb_typeof(kv.value) = 'array')
          ),
          adj.created_at
     FROM public.contribution_adjustments AS adj
