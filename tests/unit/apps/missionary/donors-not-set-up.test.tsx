@@ -169,17 +169,6 @@ describe("a write on Partners that meets the not-set-up answer (WP7 1d, issue 28
     expect(seen.current!.noteComposer.noteInput).toBe("Called to thank");
   });
 
-  it("a tag change's save turns the page to the notice with no toast, and keeps the chosen tags (red: 'Failed to update tags' and the page stays)", async () => {
-    render(page(null));
-    act(() => seen.current!.donors.selectById("unset-a"));
-    act(() => seen.current!.tagEditor.open());
-    act(() => seen.current!.tagEditor.toggleTag("prayer"));
-    await act(() => seen.current!.tagEditor.save());
-    expect(seen.current!.status.notSetUp).toBe(true);
-    expect(fixture.toast.error).not.toHaveBeenCalled();
-    expect(seen.current!.tagEditor.selectedTags).toEqual(["monthly", "prayer"]);
-  });
-
   it("Add partner's refusal shows the notice in place of the page, with focus, and keeps the page and its typed partner mounted under it (red: a toast saying the form was already used)", async () => {
     const logged = vi.spyOn(console, "error");
     render(page(<DonorsPageContent />));
@@ -257,17 +246,6 @@ describe("the fix round of pull request 2884 on Partners (F5, F6)", () => {
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe(
       "Typed while loading",
     );
-  });
-
-  it("F5: the tag editor opened again after the notice shows the tags that were chosen (red: opening it reset them)", async () => {
-    render(page(null));
-    act(() => seen.current!.donors.selectById("unset-a"));
-    act(() => seen.current!.tagEditor.open());
-    act(() => seen.current!.tagEditor.toggleTag("prayer"));
-    await act(() => seen.current!.tagEditor.save());
-    expect(seen.current!.status.notSetUp).toBe(true);
-    act(() => seen.current!.tagEditor.open());
-    expect(seen.current!.tagEditor.selectedTags).toEqual(["monthly", "prayer"]);
   });
 
   it("F6: after a refusal the page asks the server again by itself and the notice offers nothing (fix round C5; the not-set-up journey); an answer older than the refusal leaves the notice, a newer one brings the page back (red: the notice stayed for the page's lifetime)", async () => {

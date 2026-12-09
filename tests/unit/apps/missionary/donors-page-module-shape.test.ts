@@ -151,9 +151,10 @@ describe("missionary Partners page module shape", () => {
     expect(roster).toContain("Needs Attention");
     expect(stats).toContain("needsAttention");
     expect(stats).toContain("aria-pressed");
-    expect(dialogs).toContain("<FieldSet");
-    expect(dialogs).toContain("<FieldLegend>Partner tags</FieldLegend>");
-    expect(dialogs).toContain("<Checkbox");
+    expect(dialogs).toContain(
+      '<FieldLabel htmlFor="activity-note">Activity note</FieldLabel>',
+    );
+    expect(dialogs).not.toContain("Partner tags");
   });
 
   it("splits detail tabs so the shell stays under the 1k-line bar", () => {

@@ -191,7 +191,7 @@ it.each([1440, 390])(
     expect(
       await screen.findByRole("menuitem", { name: "Edit partner" }),
     ).toBeTruthy();
-    expect(screen.getByRole("menuitem", { name: "Manage tags" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Manage tags" })).toBeNull();
   },
 );
 

@@ -61,16 +61,6 @@ export function insertDonorActivity(options: {
   });
 }
 
-export function updateDonorTags(options: {
-  donorId: string;
-  tags: string[];
-}): Promise<DonorMutationResult> {
-  return requestDonorMutation(options.donorId, "", {
-    method: "PATCH",
-    body: JSON.stringify({ tags: options.tags }),
-  });
-}
-
 export function updateDonorDetails(options: {
   donorId: string;
   value: EditDonorPatch;
