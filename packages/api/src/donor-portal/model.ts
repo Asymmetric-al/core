@@ -1,5 +1,7 @@
 import { custodyImagePath } from "@asym/database/media-address";
 
+import { isSupportedCurrency, minorUnitExponent } from "../money";
+
 import type {
   LineBasedGiftLine,
   PostedEffectiveLineForTenant,
@@ -122,12 +124,15 @@ export type DonorPortalSnapshot = {
   profile: {
     id: string;
     displayName: string;
+    firstName: string | null;
+    lastName: string | null;
     email: string | null;
     phone: string | null;
     avatarUrl: string | null;
   };
   donor: {
     id: string;
+    name: string | null;
     status: string;
     joinedDate: string | null;
     preferredContact: string;
@@ -141,7 +146,8 @@ export type DonorPortalSnapshot = {
     address: DonorPortalAddress | null;
   };
   summary: {
-    yearToDateCents: number;
+    yearToDateCents: number | null;
+    yearToDateByCurrency: DonorPortalCurrencyTotal[];
     lifetimeGivenCents: number;
     giftCount: number;
     activeRecurringGiftCount: number;
@@ -172,6 +178,12 @@ export type DonorPortalSnapshot = {
     pushOrgPosts: boolean;
     pushMissionaryPosts: boolean;
   };
+};
+
+export type DonorPortalCurrencyTotal = {
+  currency: string;
+  amountCents: number;
+  amount: number;
 };
 
 export type DonorPostedGiftLine = PostedEffectiveLineForTenant & {
@@ -260,8 +272,11 @@ export type DonorPortalPaymentMethod = {
   recurringGiftIds: string[];
 };
 
-function centsToDollars(cents: number): number {
-  return Math.round(cents) / 100;
+function minorToMajor(amountMinor: number, currency: string): number {
+  const exponent = isSupportedCurrency(currency)
+    ? minorUnitExponent(currency)
+    : 2;
+  return Math.round(amountMinor) / 10 ** exponent;
 }
 
 function normalizeCurrency(currency: string | null | undefined): string {
@@ -520,6 +535,7 @@ export function buildDonorPortalSnapshot(input: {
   receiptFiles?: ReadonlyMap<string, DonorPortalReceiptFile>;
   currentAvatarUrl?: string | null;
   currentAvatarCleared?: boolean;
+  availableStatementYears?: readonly number[];
 }): DonorPortalSnapshot {
   const now = input.now ?? new Date();
   const currentYear = now.getUTCFullYear();
@@ -620,10 +636,16 @@ export function buildDonorPortalSnapshot(input: {
       id: postedGiftId,
       date,
       amountCents: effectiveCents + refundedCents + reversedCents,
-      amount: centsToDollars(effectiveCents + refundedCents + reversedCents),
+      amount: minorToMajor(
+        effectiveCents + refundedCents + reversedCents,
+        normalizeCurrency(first.currency),
+      ),
       ...(reversedCents > 0 ? { reversedAmountCents: reversedCents } : {}),
       refundedAmountCents: refundedCents,
-      refundedAmount: centsToDollars(refundedCents),
+      refundedAmount: minorToMajor(
+        refundedCents,
+        normalizeCurrency(first.currency),
+      ),
       currency: normalizeCurrency(first.currency),
       status:
         effectiveCents > 0
@@ -674,10 +696,13 @@ export function buildDonorPortalSnapshot(input: {
       id: donation.id,
       date,
       amountCents,
-      amount: centsToDollars(amountCents),
+      amount: minorToMajor(amountCents, normalizeCurrency(donation.currency)),
       ...(reversedCents > 0 ? { reversedAmountCents: reversedCents } : {}),
       refundedAmountCents: refundCents,
-      refundedAmount: centsToDollars(refundCents),
+      refundedAmount: minorToMajor(
+        refundCents,
+        normalizeCurrency(donation.currency),
+      ),
       currency: normalizeCurrency(donation.currency),
       status,
       type: donationType(donation),
@@ -724,7 +749,7 @@ export function buildDonorPortalSnapshot(input: {
     return {
       id: pledge.id,
       amountCents,
-      amount: centsToDollars(amountCents),
+      amount: minorToMajor(amountCents, normalizeCurrency(pledge.currency)),
       currency: normalizeCurrency(pledge.currency),
       frequency: pledge.frequency || "monthly",
       status: pledge.status || "active",
@@ -768,9 +793,30 @@ export function buildDonorPortalSnapshot(input: {
     );
   const yearOf = (donation: DonorPortalDonation) =>
     new Date(donation.date).getUTCFullYear();
-  const yearToDateCents = centsOf(
-    settledDonations.filter((donation) => yearOf(donation) === currentYear),
-  );
+  const yearToDateTotals = new Map<string, number>();
+  for (const donation of settledDonations) {
+    if (yearOf(donation) !== currentYear) continue;
+    yearToDateTotals.set(
+      donation.currency,
+      (yearToDateTotals.get(donation.currency) ?? 0) + centsOf([donation]),
+    );
+  }
+  const yearToDateByCurrency = [...yearToDateTotals.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([currency, amountCents]) => ({
+      currency,
+      amountCents,
+      amount: minorToMajor(amountCents, currency),
+    }));
+  const yearToDateCents =
+    yearToDateByCurrency.length > 1
+      ? null
+      : (yearToDateByCurrency[0]?.amountCents ?? 0);
+  const readyPostedReceiptCount = donationModels.filter(
+    (donation) =>
+      (lineBased.has(donation.id) || importedPostedIds.has(donation.id)) &&
+      donation.receiptFile?.state === "ready",
+  ).length;
   const activeRecurringGiftCount = recurringGifts.filter((gift) =>
     ["active", "processing", "trialing"].includes(gift.status.toLowerCase()),
   ).length;
@@ -778,6 +824,7 @@ export function buildDonorPortalSnapshot(input: {
     ...new Set([
       ...donationModels.flatMap((gift) => gift.statementYear ?? []),
       ...refundedNonDonationYears,
+      ...(input.availableStatementYears ?? []),
     ]),
   ].sort((a, b) => b - a);
   const supportedDesignations = new Set<string>();
@@ -850,12 +897,15 @@ export function buildDonorPortalSnapshot(input: {
     profile: {
       id: input.profile.id,
       displayName,
+      firstName: trimmedText(input.profile.first_name),
+      lastName: trimmedText(input.profile.last_name),
       email: trimmedText(input.profile.email) ?? trimmedText(input.donor.email),
       phone: input.profile.phone || input.donor.phone || input.donor.mobile,
       avatarUrl,
     },
     donor: {
       id: input.donor.id,
+      name: trimmedText(input.donor.name),
       status: input.donor.status || "active",
       joinedDate: input.donor.joined_date,
       preferredContact: input.donor.preferred_contact || "email",
@@ -873,6 +923,7 @@ export function buildDonorPortalSnapshot(input: {
     },
     summary: {
       yearToDateCents,
+      yearToDateByCurrency,
       lifetimeGivenCents:
         input.lifetime?.givenCents ??
         (input.donor.total_given ?? centsOf(settledLegacy)) +
@@ -883,7 +934,7 @@ export function buildDonorPortalSnapshot(input: {
           settledLineBased.length,
       activeRecurringGiftCount,
       supportedDesignationCount: supportedDesignations.size,
-      receiptCount: settledLegacy.length,
+      receiptCount: settledLegacy.length + readyPostedReceiptCount,
       statementYears,
       latestImpactLabel:
         settledDonations[0]?.designation.name ??

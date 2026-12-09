@@ -79,12 +79,15 @@ export type DonorPortalSnapshot = {
   profile: {
     id: string;
     displayName: string;
+    firstName: string | null;
+    lastName: string | null;
     email: string | null;
     phone: string | null;
     avatarUrl: string | null;
   };
   donor: {
     id: string;
+    name: string | null;
     status: string;
     joinedDate: string | null;
     preferredContact: string;
@@ -98,7 +101,12 @@ export type DonorPortalSnapshot = {
     stripeCustomerConfigured: boolean;
   };
   summary: {
-    yearToDateCents: number;
+    yearToDateCents: number | null;
+    yearToDateByCurrency: Array<{
+      currency: string;
+      amountCents: number;
+      amount: number;
+    }>;
     lifetimeGivenCents: number;
     giftCount: number;
     activeRecurringGiftCount: number;
@@ -178,17 +186,28 @@ export function applyCommittedDonorPortalPatch(
   snapshot: DonorPortalSnapshot,
   patch: DonorPortalPatch,
 ): DonorPortalSnapshot {
+  const firstName =
+    patch.firstName !== undefined
+      ? patch.firstName.trim() || null
+      : (snapshot.profile?.firstName ?? null);
+  const lastName =
+    patch.lastName !== undefined
+      ? patch.lastName.trim() || null
+      : (snapshot.profile?.lastName ?? null);
+  const personalNameChanged =
+    patch.firstName !== undefined || patch.lastName !== undefined;
   const nextProfile = snapshot.profile
     ? {
         ...snapshot.profile,
         displayName:
           patch.displayName !== undefined
             ? patch.displayName
-            : patch.firstName !== undefined || patch.lastName !== undefined
-              ? [patch.firstName?.trim(), patch.lastName?.trim()]
-                  .filter(Boolean)
-                  .join(" ") || snapshot.profile.displayName
+            : personalNameChanged && !snapshot.donor?.name
+              ? [firstName, lastName].filter(Boolean).join(" ") ||
+                snapshot.profile.displayName
               : snapshot.profile.displayName,
+        firstName,
+        lastName,
         phone: patch.phone !== undefined ? patch.phone : snapshot.profile.phone,
         avatarUrl:
           patch.avatarUrl !== undefined
