@@ -418,11 +418,5 @@ export async function GET(
     return emptyResponse(404);
   }
 
-  return serveVariant(
-    request,
-    authContext,
-    await createRequestSessionClient(request, requestScopeOf(authContext)),
-    assetId,
-    rawVariant,
-  );
+  return serveVariant(request, authContext, sessionClient, assetId, rawVariant);
 }

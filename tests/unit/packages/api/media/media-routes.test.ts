@@ -183,7 +183,7 @@ describe("signed-in media GET route (/api/media/[assetId])", () => {
     expect(mocks.readMediaVariant).not.toHaveBeenCalled();
   });
 
-  it("admits with no scope headers and no Web Studio cookie, passing resolved tenant and assignment to getAuthContext and streaming bounded variant headers", async () => {
+  it("admits with no scope headers and no Web Studio cookie, passing resolved tenant and assignment to getAuthContext and streaming bounded variant headers, and hands readMediaVariant the route's own session client rather than building another (AL-2910 fix round H4)", async () => {
     const authA = makeStaffAuth(tenantA, assignmentA);
     mocks.sessionGetUser.mockResolvedValue({
       data: { user: { id: authA.userId } },
@@ -229,11 +229,15 @@ describe("signed-in media GET route (/api/media/[assetId])", () => {
       expectedTenantId: tenantA,
       proposedAssignmentId: assignmentA,
     });
+    expect(mocks.createRequestSessionClient).toHaveBeenCalledTimes(1);
+    expect(mocks.createRequestSessionClient).toHaveBeenCalledWith(req, null);
+    const routeClient =
+      await mocks.createRequestSessionClient.mock.results[0]!.value;
     expect(mocks.readMediaVariant).toHaveBeenCalledWith(authA, {
       assetId,
       variant: "w960",
       ifNoneMatch: null,
-      sessionClient: expect.anything(),
+      sessionClient: routeClient,
     });
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("image/webp");
