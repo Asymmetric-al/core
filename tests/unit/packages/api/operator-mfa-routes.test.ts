@@ -183,6 +183,26 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
     });
   });
 
+  it("answers a failure, never the area or a refusal, when the operator session check cannot answer at aal2", async () => {
+    h.level = "aal2";
+    const base = h.rpc.getMockImplementation()!;
+    h.rpc.mockImplementation(async (fn: string) =>
+      fn === "platform_operator_session"
+        ? {
+            data: null,
+            error: { code: "08006", message: "connection failure" },
+          }
+        : base(fn),
+    );
+    const response = await readState(get("/api/operator/mfa"));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(await response.json()).toEqual({
+      kind: "failed",
+      message: "Something went wrong. Try again.",
+    });
+  });
+
   it("answers a signed-out request 401 and a person who is not an operator 404, reading no factor", async () => {
     h.user = null;
     expect((await readState(get("/api/operator/mfa"))).status).toBe(401);

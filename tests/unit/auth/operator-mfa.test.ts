@@ -49,6 +49,7 @@ function fakeClient(
     verify?: { code?: string; status?: number } | null;
     unenroll?: { code?: string; status?: number } | null;
     listError?: { code?: string; status?: number } | null;
+    user?: { id: string } | null;
   } = {},
 ) {
   const calls: string[] = [];
@@ -59,7 +60,8 @@ function fakeClient(
     auth: {
       getUser: vi.fn(async () => {
         calls.push("getUser");
-        return { data: { user: { id: USER } }, error: null };
+        const user = options.user === undefined ? { id: USER } : options.user;
+        return { data: { user }, error: null };
       }),
       refreshSession: vi.fn(async () => {
         calls.push("refreshSession");
@@ -215,6 +217,42 @@ describe("AL-2675 WP2c part 2a, T4: the factor state, in strict order", () => {
       expect(await readFactorState(client)).toEqual({ kind: "refused" });
     },
   );
+
+  it.each([
+    [
+      "answers a connection failure",
+      { data: null, error: { code: "08006", message: "connection failure" } },
+    ],
+    [
+      "answers an error with no code",
+      { data: null, error: { message: "upstream unavailable" } },
+    ],
+  ])(
+    "reports a failure, never the refusal, when the operator check %s",
+    async (_label, rpc) => {
+      const { client } = fakeClient({
+        factors: [[factor("v1")]],
+        levels: ["aal2"],
+        rpc,
+      });
+      expect(await readFactorState(client)).toEqual({
+        kind: "failed",
+        message: OPERATOR_MFA_MESSAGES.generic,
+      });
+    },
+  );
+
+  it("reports a failure, never the refusal, when the operator check throws", async () => {
+    const { client, raw } = fakeClient({
+      factors: [[factor("v1")]],
+      levels: ["aal2"],
+    });
+    raw.rpc.mockRejectedValueOnce(new Error("fetch failed"));
+    expect(await readFactorState(client)).toEqual({
+      kind: "failed",
+      message: OPERATOR_MFA_MESSAGES.generic,
+    });
+  });
 
   it("reports a fixed message when the factor list cannot be read", async () => {
     const { client } = fakeClient({
@@ -468,6 +506,47 @@ describe("AL-2675 WP2c part 2a, T4: verification, removal and the database's con
         false,
       );
     }
+  });
+
+  it("refuses a caller with no signed-in user without asking the database", async () => {
+    const { client, calls } = fakeClient({ user: null });
+    expect(await confirmOperatorSession(client)).toBe(false);
+    expect(calls).not.toContain("rpc:platform_operator_session");
+  });
+
+  it.each([
+    ["a connection failure", { code: "08006", message: "connection failure" }],
+    [
+      "a statement timeout",
+      {
+        code: "57014",
+        message: "canceling statement due to statement timeout",
+      },
+    ],
+    ["an error with no code", { message: "upstream unavailable" }],
+  ])(
+    "fails, never refuses, when the database answers %s",
+    async (_label, error) => {
+      const { client } = fakeClient({ rpc: { data: null, error } });
+      await expect(confirmOperatorSession(client)).rejects.toThrow(
+        error.message,
+      );
+    },
+  );
+
+  it("lets a thrown database call fail the check", async () => {
+    const { client, raw } = fakeClient();
+    const outage = new Error("fetch failed");
+    raw.rpc.mockRejectedValueOnce(outage);
+    await expect(confirmOperatorSession(client)).rejects.toBe(outage);
+  });
+
+  it("lets a thrown user read fail the check without asking the database", async () => {
+    const { client, raw, calls } = fakeClient();
+    const outage = new Error("fetch failed");
+    raw.auth.getUser.mockRejectedValueOnce(outage);
+    await expect(confirmOperatorSession(client)).rejects.toBe(outage);
+    expect(calls).not.toContain("rpc:platform_operator_session");
   });
 
   it("never writes to the console", async () => {

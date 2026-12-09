@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as AuthContextModule from "@asym/auth/context";
+import type * as OperatorMfaModule from "@asym/auth/operator-mfa";
 
 class RedirectSignal extends Error {
   constructor(readonly target: string) {
@@ -132,5 +133,68 @@ describe("Eve operations page gate", () => {
 
     await expect(EvePage()).resolves.toBeTruthy();
     expect(mocks.redirectInTenant).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "answers a connection failure",
+      () =>
+        Promise.resolve({
+          data: null,
+          error: { code: "08006", message: "connection failure" },
+        }),
+    ],
+    ["throws", () => Promise.reject(new Error("fetch failed"))],
+  ])(
+    "neither opens Eve nor sends an operator to /no-access when the operator check %s",
+    async (_label, answer) => {
+      const actual = await vi.importActual<typeof OperatorMfaModule>(
+        "@asym/auth/operator-mfa",
+      );
+      mocks.confirmOperatorSession.mockImplementation(
+        actual.confirmOperatorSession,
+      );
+      mocks.getAuthContext.mockResolvedValue(tenantAdministrator);
+      mocks.createClient.mockResolvedValue({
+        auth: {
+          getUser: async () => ({
+            data: { user: { id: tenantAdministrator.userId } },
+            error: null,
+          }),
+        },
+        rpc: vi.fn(answer),
+      });
+
+      const outcome = await EvePage().catch((error: unknown) => error);
+
+      expect(outcome).toBeInstanceOf(Error);
+      expect(outcome).not.toBeInstanceOf(RedirectSignal);
+      expect(mocks.redirectInTenant).not.toHaveBeenCalled();
+    },
+  );
+
+  it("still sends a tenant administrator the database refuses (42501) to /no-access", async () => {
+    const actual = await vi.importActual<typeof OperatorMfaModule>(
+      "@asym/auth/operator-mfa",
+    );
+    mocks.confirmOperatorSession.mockImplementation(
+      actual.confirmOperatorSession,
+    );
+    mocks.getAuthContext.mockResolvedValue(tenantAdministrator);
+    mocks.createClient.mockResolvedValue({
+      auth: {
+        getUser: async () => ({
+          data: { user: { id: tenantAdministrator.userId } },
+          error: null,
+        }),
+      },
+      rpc: vi.fn(async () => ({
+        data: null,
+        error: { code: "42501", message: "permission denied" },
+      })),
+    });
+
+    await expect(EvePage()).rejects.toThrow(RedirectSignal);
+    expect(mocks.redirectInTenant).toHaveBeenCalledWith("/no-access");
   });
 });

@@ -177,17 +177,19 @@ export interface OperatorSessionClient {
 export async function confirmOperatorSession(
   client: OperatorSessionClient,
 ): Promise<boolean> {
-  try {
-    const {
-      data: { user },
-    } = await client.auth.getUser();
-    if (!user) return false;
-    const { data, error } = await client.rpc("platform_operator_session");
-    if (error || data === null || typeof data !== "object") return false;
-    return (data as { operator_id?: unknown }).operator_id === user.id;
-  } catch {
-    return false;
+  const {
+    data: { user },
+  } = await client.auth.getUser();
+  if (!user) return false;
+  const { data, error } = await client.rpc("platform_operator_session");
+  if (error) {
+    if (error.code === "42501") return false;
+    throw new Error(
+      `The platform operator check failed: ${error.message ?? error.code ?? "no detail"}`,
+    );
   }
+  if (data === null || typeof data !== "object") return false;
+  return (data as { operator_id?: unknown }).operator_id === user.id;
 }
 
 export interface PlatformHistoryRow {
