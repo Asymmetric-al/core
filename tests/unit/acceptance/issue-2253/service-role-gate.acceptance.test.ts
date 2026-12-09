@@ -134,7 +134,7 @@ const CLEAN: Record<string, string> = {
   "packages/api/src/workflows/admin-client.ts": `${call(1)}export function requireWorkflowAdminClient() {}`,
   "packages/api/src/shared/with-operation.ts": `${call(1)}export function withPlatformOperation(h) { return h; }`,
   "packages/api/src/health/db.ts": call(1),
-  "packages/lib/monitoring/audit-scanner.ts": call(2),
+  "packages/graphql/handler.ts": call(2),
   "scripts/verify-money-units.ts": `process.env.${K};`,
   "packages/api/src/workflows/functions/inbound-email-processing.ts":
     'import { requireWorkflowAdminClient } from "../admin-client";\nrequireWorkflowAdminClient("x");',
@@ -168,7 +168,7 @@ const CLEAN_LIST: Entry[] = [
   e("packages/api/src/workflows/admin-client.ts", "admin_client", 1),
   e("packages/api/src/shared/with-operation.ts", "admin_client", 1),
   e("packages/api/src/health/db.ts", "admin_client", 1),
-  e("packages/lib/monitoring/audit-scanner.ts", "admin_client", 2),
+  e("packages/graphql/handler.ts", "admin_client", 2),
   e("scripts/verify-money-units.ts", "service_role_key", 1),
   e(
     "packages/api/src/workflows/functions/inbound-email-processing.ts",

@@ -3,6 +3,7 @@
 | Function                                                                                                  | Security | EXECUTE grantees (exact)                |
 | --------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
 | `private.donor_is_restricted_by_id(uuid, uuid)`                                                           | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.donor_is_anonymous_to_recipient_by_id(uuid, uuid)`                                               | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.require_caller_missionary_worker()`                                                              | INVOKER  | `postgres` (owner)                      |
 | `private.require_caller_donor_scope()`                                                                    | INVOKER  | `postgres` (owner)                      |
 | `private.caller_can_read_post(uuid, uuid, authz.membership_role, uuid, public.posts)`                     | INVOKER  | `postgres` (owner)                      |

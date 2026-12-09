@@ -15,11 +15,15 @@ import * as directory from "../../../../packages/api/src/missionaries";
 import * as profile from "../../../../packages/api/src/profile";
 import { POST_ACTIVITY } from "../../../../packages/api/src/missionary-portal/donor";
 
+import type * as EnvModule from "../../../../packages/env";
+
 const url = process.env.MISSIONARY_IT_SUPABASE_URL;
+const anon = process.env.MISSIONARY_IT_ANON_KEY;
 const key = process.env.MISSIONARY_IT_SERVICE_ROLE_KEY;
 const database = process.env.MISSIONARY_IT_ADMIN_DATABASE_URL;
-const configured = Boolean(url || key || database);
-const person = randomUUID();
+const configured = Boolean(url || anon || key || database);
+let person = "";
+const tokens = new Map<string, string>();
 const orgs = Array.from({ length: 2 }, () => ({
   tenant: randomUUID(),
   assignment: randomUUID(),
@@ -30,11 +34,30 @@ const orgs = Array.from({ length: 2 }, () => ({
   follower: randomUUID(),
 }));
 let selected = orgs[0]!;
-let caller = person;
+let caller = "";
 let role: "donor" | "missionary" = "missionary";
 let client: ReturnType<typeof createClient>;
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client, error: null }),
+}));
+vi.mock("@asym/env", async (orig) => {
+  const real = await orig<typeof EnvModule>();
+  return {
+    ...real,
+    serverEnv: new Proxy(real.serverEnv, {
+      get: (target, prop) =>
+        prop === "NEXT_PUBLIC_SUPABASE_URL"
+          ? (process.env.MISSIONARY_IT_SUPABASE_URL ?? "http://127.0.0.1:1")
+          : prop === "NEXT_PUBLIC_SUPABASE_ANON_KEY"
+            ? (process.env.MISSIONARY_IT_ANON_KEY ?? "no-key")
+            : Reflect.get(target, prop),
+    }),
+  };
+});
+vi.mock("next/cache", () => ({
+  revalidateTag: vi.fn(),
+  cacheLife: vi.fn(),
+  cacheTag: vi.fn(),
 }));
 vi.mock("../../../../packages/api/src/profile/revisions", () => ({
   readOwnProfileRevision: async () => null,
@@ -44,6 +67,7 @@ vi.mock("@asym/auth/context", async (original) => ({
   ...(await original<typeof import("@asym/auth/context")>()),
   getAuthContext: async () => ({
     userId: caller,
+    email: null,
     profileId: caller,
     tenantId: selected.tenant,
     isAuthenticated: true,
@@ -55,23 +79,25 @@ vi.mock("@asym/auth/context", async (original) => ({
       membershipRole: role,
       assignmentId:
         role === "missionary" ? selected.assignment : selected.wrong,
+      revision: "1",
+      staffRole: null,
+      isTenantAdmin: false,
     },
+    assignmentDenial: null,
   }),
 }));
 function request(method: string, path: string, body?: unknown) {
-  // Changed by AL-2677 (fix check G1): a string body with no type goes out as
-  // text/plain, which the proxy and the shared JSON reader refuse with 415.
-  // Typed as the missionary app's callers send it (`use-tasks`, `task-api`,
-  // the profile, follower and donor-activity clients); the assertions are
-  // unchanged.
+  // Changed by AL-2677 (G1 + Wave 2A): typed JSON body (415 otherwise) and the
+  // caller's Supabase bearer session for Wave 2A handlers; assertions unchanged.
+  const token = tokens.get(caller);
   return new NextRequest("http://localhost" + path, {
     method,
-    ...(body
-      ? {
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(body),
-        }
-      : {}),
+    headers: {
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      "sec-fetch-site": "same-origin",
+      ...(body ? { "content-type": "application/json" } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
   });
 }
 async function json(response: Response, status: number) {
@@ -84,16 +110,56 @@ describe.skipIf(!configured)(
   () => {
     let db: pg.Client;
     let installed = false;
+    const publicEnv = {
+      url: process.env.NEXT_PUBLIC_SUPABASE_URL,
+      key: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    };
+    async function createAuthUser(): Promise<{ id: string; token: string }> {
+      const credentials = {
+        email: `mha-${randomUUID()}@example.test`,
+        password: randomUUID(),
+      };
+      const created = await fetch(`${url}/auth/v1/admin/users`, {
+        method: "POST",
+        headers: {
+          apikey: key!,
+          Authorization: `Bearer ${key}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ ...credentials, email_confirm: true }),
+      });
+      expect(created.ok, `Auth user create: ${created.status}`).toBe(true);
+      const { id } = (await created.json()) as { id: string };
+      const signedIn = await fetch(`${url}/auth/v1/token?grant_type=password`, {
+        method: "POST",
+        headers: {
+          apikey: anon!,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(credentials),
+      });
+      expect(signedIn.ok, `Auth sign-in: ${signedIn.status}`).toBe(true);
+      const { access_token: token } = (await signedIn.json()) as {
+        access_token: string;
+      };
+      tokens.set(id, token);
+      return { id, token };
+    }
     beforeAll(async () => {
-      if (!url || !key || !database)
+      if (!url || !anon || !key || !database)
         throw Error(
-          "Set all three MISSIONARY_IT settings for the disposable local stack",
+          "Set all four MISSIONARY_IT settings for the disposable local stack",
         );
       for (const addr of [url, database])
         if (
           !["localhost", "127.0.0.1", "[::1]"].includes(new URL(addr).hostname)
         )
           throw Error("Only a local disposable stack is supported");
+      process.env.NEXT_PUBLIC_SUPABASE_URL = url;
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = anon;
+      const primary = await createAuthUser();
+      person = primary.id;
+      caller = person;
       db = new pg.Client({ connectionString: database });
       await db.connect();
       client = createClient(url, key, {
@@ -106,7 +172,6 @@ describe.skipIf(!configured)(
             "insert into public.tenants(id,name,slug) values ($1::uuid,'WP2H',$1::uuid::text)",
             [org.tenant],
           );
-        await db.query("insert into auth.users(id) values($1)", [person]);
         for (const org of orgs) {
           await db.query(
             "insert into authz.memberships(id,tenant_id,user_id,role) values ($1,$2,$3,'missionary'),($4,$2,$3,'donor')",
@@ -180,6 +245,12 @@ describe.skipIf(!configured)(
           await db.query("commit");
         }
       } finally {
+        if (publicEnv.url === undefined)
+          delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+        else process.env.NEXT_PUBLIC_SUPABASE_URL = publicEnv.url;
+        if (publicEnv.key === undefined)
+          delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+        else process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = publicEnv.key;
         await db.end();
       }
     });
@@ -187,7 +258,9 @@ describe.skipIf(!configured)(
       "PATCH preserves the masked donor link (other tenant: %s)",
       async (elsewhere) => {
         const previous = selected;
+        const movedUser = await createAuthUser();
         try {
+          role = "missionary";
           await exerciseMovedDonorPatch(
             db,
             elsewhere,
@@ -209,10 +282,15 @@ describe.skipIf(!configured)(
               expect(body.task.donor?.id ?? null).toBe(body.task.donor_id);
               return body.task;
             },
+            movedUser.id,
           );
         } finally {
           selected = previous;
           caller = person;
+          tokens.delete(movedUser.id);
+          await db.query("delete from auth.users where id = $1", [
+            movedUser.id,
+          ]);
         }
       },
     );

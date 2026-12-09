@@ -51,6 +51,15 @@ const MODULES = [
     file: "packages/api/src/shared/with-operation",
     names: ["withPlatformOperation"],
   },
+  ...["donor", "missionary"].map((portal) => ({
+    kind: "operation_admin_context",
+    file: `packages/api/src/${portal}-portal/route-helpers`,
+    names: [
+      portal === "donor"
+        ? "runDonorPortalOperation"
+        : "runMissionaryPortalOperation",
+    ],
+  })),
 ];
 const SCAN_ROOTS = ["apps", "packages", "scripts", "tooling"];
 const SOURCE_RE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;

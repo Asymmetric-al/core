@@ -77,14 +77,17 @@
 -- DROP FUNCTION IF EXISTS public.record_missionary_partner_activity(uuid, uuid, text, text, text, timestamptz);
 -- DROP FUNCTION IF EXISTS public.update_missionary_partner(uuid, uuid, jsonb);
 -- DROP FUNCTION IF EXISTS public.decide_follower_request(uuid, text, uuid, text, text);
+-- SET LOCAL ROLE tenant_guard;
 -- DROP FUNCTION IF EXISTS tenant_guard.delete_own_ministry_update(uuid, uuid, text, text);
 -- DROP FUNCTION IF EXISTS tenant_guard.write_missionary_task(uuid, text, uuid, jsonb);
 -- DROP FUNCTION IF EXISTS tenant_guard.record_missionary_partner_activity(uuid, uuid, text, text, text, timestamptz);
 -- DROP FUNCTION IF EXISTS tenant_guard.update_missionary_partner(uuid, uuid, jsonb);
 -- DROP FUNCTION IF EXISTS tenant_guard.decide_follower_request(uuid, text, uuid, text, text);
+-- RESET ROLE;
 -- DROP FUNCTION IF EXISTS private.caller_can_read_post(uuid, uuid, authz.membership_role, uuid, public.posts);
 -- DROP FUNCTION IF EXISTS private.require_caller_donor_scope();
 -- DROP FUNCTION IF EXISTS private.require_caller_missionary_worker();
+-- DROP FUNCTION IF EXISTS private.donor_is_anonymous_to_recipient_by_id(uuid, uuid);
 -- DROP FUNCTION IF EXISTS private.donor_is_restricted_by_id(uuid, uuid);
 --
 -- REVOKE DELETE ON public.posts FROM tenant_guard;
@@ -92,7 +95,7 @@
 -- REVOKE SELECT, INSERT, UPDATE, DELETE ON public.missionary_tasks FROM tenant_guard;
 -- REVOKE SELECT, UPDATE, DELETE ON public.follower_requests FROM tenant_guard;
 -- REVOKE UPDATE (name, phone, mobile, work_phone, preferred_contact, type, status, frequency, location, website, organization, title, spouse, birthday, anniversary, notes, address, tags, updated_at) ON public.donors FROM tenant_guard;
--- REVOKE SELECT (ministry_assignment_id, giving_preferences, phone, mobile, work_phone, preferred_contact, type, status, frequency, location, website, organization, title, spouse, birthday, anniversary, notes, tags, avatar_url) ON public.donors FROM tenant_guard;
+-- REVOKE SELECT (ministry_assignment_id, phone, mobile, work_phone, preferred_contact, type, status, frequency, location, website, organization, title, spouse, birthday, anniversary, notes, tags, avatar_url) ON public.donors FROM tenant_guard;
 --
 -- DROP POLICY IF EXISTS tenant_guard_isolation ON public.donor_activities;
 -- DROP POLICY IF EXISTS tenant_guard_isolation ON public.missionary_tasks;
@@ -162,7 +165,6 @@ GRANT DELETE ON public.posts TO tenant_guard;
 
 GRANT SELECT (
   ministry_assignment_id,
-  giving_preferences,
   name,
   phone,
   mobile,
@@ -238,6 +240,34 @@ $$;
 REVOKE ALL ON FUNCTION private.donor_is_restricted_by_id(UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.donor_is_restricted_by_id(UUID, UUID)
+  TO tenant_guard;
+
+CREATE OR REPLACE FUNCTION private.donor_is_anonymous_to_recipient_by_id(
+  p_tenant_id UUID,
+  p_donor_id UUID
+)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT NOT COALESCE(
+    (
+      SELECT pg_catalog.jsonb_typeof(d.giving_preferences) = 'object'
+         AND pg_catalog.jsonb_typeof(d.giving_preferences -> 'defaultAnonymousToRecipient') = 'boolean'
+         AND (d.giving_preferences ->> 'defaultAnonymousToRecipient') = 'false'
+        FROM public.donors AS d
+       WHERE d.tenant_id = p_tenant_id
+         AND d.id = p_donor_id
+    ),
+    FALSE
+  );
+$$;
+
+REVOKE ALL ON FUNCTION private.donor_is_anonymous_to_recipient_by_id(UUID, UUID)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.donor_is_anonymous_to_recipient_by_id(UUID, UUID)
   TO tenant_guard;
 
 CREATE OR REPLACE FUNCTION private.require_caller_missionary_worker(
@@ -457,7 +487,6 @@ DECLARE
   v_request public.follower_requests;
   v_donor_name TEXT;
   v_donor_avatar_url TEXT;
-  v_donor_giving_preferences JSONB;
   v_is_restricted BOOLEAN;
   v_anon_pref BOOLEAN;
   v_visible BOOLEAN;
@@ -507,11 +536,11 @@ BEGIN
 
   SELECT donor.name,
          donor.avatar_url,
-         donor.giving_preferences,
+         private.donor_is_anonymous_to_recipient_by_id(p_tenant_id, donor.id),
          private.donor_is_restricted_by_id(p_tenant_id, donor.id)
     INTO v_donor_name,
          v_donor_avatar_url,
-         v_donor_giving_preferences,
+         v_anon_pref,
          v_is_restricted
     FROM public.donors AS donor
    WHERE donor.id = v_request.donor_id
@@ -521,12 +550,6 @@ BEGIN
     RETURN;
   END IF;
 
-  v_anon_pref := NOT COALESCE(
-    pg_catalog.jsonb_typeof(v_donor_giving_preferences) = 'object'
-    AND pg_catalog.jsonb_typeof(v_donor_giving_preferences -> 'defaultAnonymousToRecipient') = 'boolean'
-    AND (v_donor_giving_preferences ->> 'defaultAnonymousToRecipient') = 'false',
-    FALSE
-  );
   v_visible := (v_is_restricted IS FALSE AND NOT v_anon_pref);
 
   RETURN QUERY
@@ -604,7 +627,7 @@ BEGIN
    WHERE donor.id = p_donor_id
      AND donor.tenant_id = p_tenant_id
      AND donor.ministry_assignment_id = v_worker
-     AND donor.giving_preferences @> '{"defaultAnonymousToRecipient": false}'::JSONB
+     AND private.donor_is_anonymous_to_recipient_by_id(p_tenant_id, donor.id) IS FALSE
      AND private.donor_is_restricted_by_id(p_tenant_id, donor.id) IS FALSE
   RETURNING donor.id INTO v_donor;
 
@@ -642,7 +665,7 @@ BEGIN
    WHERE donor.id = p_donor_id
      AND donor.tenant_id = p_tenant_id
      AND donor.ministry_assignment_id = v_worker
-     AND donor.giving_preferences @> '{"defaultAnonymousToRecipient": false}'::JSONB
+     AND private.donor_is_anonymous_to_recipient_by_id(p_tenant_id, donor.id) IS FALSE
      AND private.donor_is_restricted_by_id(p_tenant_id, donor.id) IS FALSE
   RETURNING activity.*;
 END;
