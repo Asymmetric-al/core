@@ -2469,8 +2469,9 @@ DECLARE
   v_tenant_id UUID;
 BEGIN
   v_tenant_id := authz.current_tenant_id();
-  IF v_tenant_id IS NULL OR (authz.staff_read()) IS NOT TRUE THEN
-    RAISE EXCEPTION 'Workflow summaries require an active staff assignment in the selected tenant.'
+  IF v_tenant_id IS NULL
+     OR (authz.assignment_holds('admin.dashboard.access')) IS NOT TRUE THEN
+    RAISE EXCEPTION 'Workflow summaries require Mission Control dashboard access in the selected tenant.'
       USING ERRCODE = '42501';
   END IF;
 
