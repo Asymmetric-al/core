@@ -109,6 +109,7 @@
     "verify:down-sql-ownership": "node scripts/verify/down-sql-ownership.mjs",
     "verify:migration-expand-only": "node scripts/verify/migration-expand-only.mjs",
     "verify:service-role-clients": "node scripts/verify/service-role-client-gate.mjs",
+    "verify:wp5-column-references": "node scripts/verify/wp5-column-references.mjs",
     "verify:email-studio-legacy": "node scripts/verify/email-studio-legacy-allowlist.mjs",
     "supabase": "node scripts/supabase-cli.mjs",
     "sync:vercel-production-env": "node scripts/sync-vercel-production-env.mjs",

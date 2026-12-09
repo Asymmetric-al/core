@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
@@ -429,6 +429,7 @@ const evaluate = (
     ownMinistry?: unknown;
     anchorFunctions?: object[];
     authenticatedDefiners?: string[];
+    appliedThrough?: string;
   } = {},
 ) =>
   evaluateTenantRlsCatalog(
@@ -454,6 +455,7 @@ const evaluate = (
     more.ownMinistry ?? { entries: [], reviewed: {} },
     undefined,
     more.authenticatedDefiners,
+    more.appliedThrough,
   );
 const codes = (result: ReturnType<typeof evaluate>) =>
   result.failures.map(
@@ -593,7 +595,7 @@ describe("evaluateTenantRlsCatalog: SECURITY DEFINER hygiene (AL-2674, plan 5.4)
     ]);
   });
 
-  it("requires the empty search path in tenant_guard and platform, and a path without $user elsewhere (A3)", () => {
+  it("requires an empty search path for every application definer", () => {
     const at = (fn: string, path: string, owner = "postgres") =>
       definer(fn, owner, owner === "postgres", { search_path: path });
     const result = evaluate([], listed(), [
@@ -611,9 +613,90 @@ describe("evaluateTenantRlsCatalog: SECURITY DEFINER hygiene (AL-2674, plan 5.4)
     expect(codes(result)).toEqual([
       "DEFINER_SEARCH_PATH_UNSAFE tenant_guard.b()",
       "DEFINER_SEARCH_PATH_UNSAFE platform.d()",
+      "DEFINER_SEARCH_PATH_UNSAFE public.e()",
+      "DEFINER_SEARCH_PATH_UNSAFE public.f()",
+      "DEFINER_SEARCH_PATH_UNSAFE authz.g()",
+      "DEFINER_SEARCH_PATH_UNSAFE private.h()",
       "DEFINER_SEARCH_PATH_UNSAFE public.i()",
       "DEFINER_SEARCH_PATH_UNSAFE private.j()",
     ]);
+  });
+
+  it("holds the empty-path rule from the migration that establishes it: a catalog applied through an earlier migration keeps the rule it had then, and a version that is malformed or names no migration is refused (AL-2910 fix round H2)", () => {
+    const since =
+      tenantRlsCatalog.CATALOG_RULES_SINCE.DEFINER_SEARCH_PATH_EMPTY;
+    expect(
+      readdirSync("supabase/migrations").filter((f) =>
+        f.startsWith(`${since}_`),
+      ),
+    ).toEqual(["20270142010000_audit_c2_eve_lockdown_and_definer_hygiene.sql"]);
+    const at = (fn: string, path: string, owner = "postgres") =>
+      definer(fn, owner, owner === "postgres", { search_path: path });
+    const fns = [
+      at("tenant_guard.a()", '""', "tenant_guard"),
+      at("tenant_guard.b()", "public", "tenant_guard"),
+      at("platform.c()", '""'),
+      at("platform.d()", "public, pg_temp"),
+      at("public.e()", "public, pg_temp"),
+      at("public.f()", "public"),
+      at("authz.g()", "authz"),
+      at("private.h()", "public, private"),
+      at("public.i()", '"$user", public'),
+      at("private.j()", 'public, "$user"'),
+    ];
+    const through = (appliedThrough?: string) =>
+      evaluate([], listed(), fns, [], allow(), { appliedThrough });
+    const earlier = through("20270141010000");
+    expect(codes(earlier)).toEqual([
+      "DEFINER_SEARCH_PATH_UNSAFE tenant_guard.b()",
+      "DEFINER_SEARCH_PATH_UNSAFE platform.d()",
+      "DEFINER_SEARCH_PATH_UNSAFE public.i()",
+      "DEFINER_SEARCH_PATH_UNSAFE private.j()",
+    ]);
+    expect(
+      earlier.failures.find(
+        (f: { function?: string }) => f.function === "tenant_guard.b()",
+      )?.detail,
+    ).toBe(
+      "search_path public, not empty: use SET search_path = '' (required in tenant_guard and platform)",
+    );
+    for (const appliedThrough of [since, "20270199000000", undefined])
+      expect(codes(through(appliedThrough)), String(appliedThrough)).toEqual([
+        "DEFINER_SEARCH_PATH_UNSAFE tenant_guard.b()",
+        "DEFINER_SEARCH_PATH_UNSAFE platform.d()",
+        "DEFINER_SEARCH_PATH_UNSAFE public.e()",
+        "DEFINER_SEARCH_PATH_UNSAFE public.f()",
+        "DEFINER_SEARCH_PATH_UNSAFE authz.g()",
+        "DEFINER_SEARCH_PATH_UNSAFE private.h()",
+        "DEFINER_SEARCH_PATH_UNSAFE public.i()",
+        "DEFINER_SEARCH_PATH_UNSAFE private.j()",
+      ]);
+    for (const bad of ["2027014201", "latest", "", 20270142010000])
+      expect(() => through(bad as string), String(bad)).toThrow(
+        /14-digit migration version/,
+      );
+    expect(() =>
+      tenantRlsCatalog.catalogRuleHolds("NO_SUCH_RULE", undefined),
+    ).toThrow(/unknown catalog rule/);
+    const gateError = (appliedThrough: string) => {
+      try {
+        tenantRlsCatalog.runTenantRlsCatalogGate({
+          databaseUrl: "postgresql://127.0.0.1:1/acc_none",
+          psqlBin: "acc-no-such-psql",
+          appliedThrough,
+        });
+        return "";
+      } catch (error) {
+        return (error as Error).message;
+      }
+    };
+    expect(gateError("20990101000000")).toBe(
+      "appliedThrough 20990101000000 names no migration in supabase/migrations",
+    );
+    expect(gateError("2099")).toMatch(/14-digit migration version/);
+    expect(gateError("20261126190000")).not.toMatch(
+      /names no migration|14-digit migration version/,
+    );
   });
 
   it("fails a definer that PUBLIC may execute, and anon with it", () => {
@@ -664,6 +747,7 @@ describe("evaluateTenantRlsCatalog: SECURITY DEFINER hygiene (AL-2674, plan 5.4)
       allow("public.writes()", "public.loose()"),
     );
     expect(codes(result)).toEqual([
+      "DEFINER_SEARCH_PATH_UNSAFE public.loose()",
       "ANON_ALLOWLISTED_UNSAFE public.writes()",
       "ANON_ALLOWLISTED_UNSAFE public.loose()",
     ]);

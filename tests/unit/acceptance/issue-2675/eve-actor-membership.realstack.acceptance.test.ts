@@ -771,4 +771,113 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
         expect(await firstName("revoked")).not.toBe("Edited");
       }));
   });
+
+  describe("AL-2910: inside a signed-in request the super_admin actor role is the operator's own second-factor session", () => {
+    async function within<T>(
+      person: Person | null,
+      aal: string,
+      run: () => Promise<T>,
+    ) {
+      await db.query("savepoint signed_in");
+      try {
+        if (person)
+          await db.query("select set_config('request.jwt.claims', $1, true)", [
+            JSON.stringify({ role: "authenticated", sub: people[person], aal }),
+          ]);
+        return await run();
+      } finally {
+        await db.query("rollback to savepoint signed_in");
+        await db.query("release savepoint signed_in");
+      }
+    }
+    const permitted = async (profile: Person, role: string) =>
+      (
+        await db.query(
+          "select public.has_eve_policy_permission($1, $2, $3, 'budget.emergency_override') as allowed",
+          [TA, people[profile], role],
+        )
+      ).rows[0].allowed as boolean;
+    async function launchProfile(profile: Person) {
+      await db.query("savepoint launch_profile");
+      try {
+        await db.query(
+          "select public.assert_eve_launch_profile($1, $2, 'super_admin')",
+          [TA, people[profile]],
+        );
+        await db.query("release savepoint launch_profile");
+        return null;
+      } catch (error) {
+        await db.query("rollback to savepoint launch_profile");
+        return (error as { message?: string }).message ?? String(error);
+      }
+    }
+
+    it("grants platform budget authority to a listed operator only on that operator's own aal2 session, and keeps the service key's call", () =>
+      tx(async () => {
+        await onList("platformOwner");
+        const ask = (who: Person | null, aal: string, role: string) =>
+          within(who, aal, () => permitted("platformOwner", role));
+        expect(await ask(null, "", "super_admin")).toBe(true);
+        expect(await ask("staffProfileFlagged", "aal2", "super_admin")).toBe(
+          false,
+        );
+        expect(await ask("platformOwner", "aal1", "super_admin")).toBe(false);
+        expect(await ask("platformOwner", "aal2", "admin")).toBe(false);
+        expect(await ask("platformOwner", "aal2", "super_admin")).toBe(true);
+        expect(
+          await within("superAdminFlagged", "aal2", () =>
+            permitted("superAdminFlagged", "super_admin"),
+          ),
+        ).toBe(false);
+      }));
+
+    it("accepts a listed operator with a live row as the super_admin launch profile only on that operator's own aal2 session, and keeps the service key's call", () =>
+      tx(async () => {
+        await onList("staffProfileFlagged");
+        const ask = (who: Person | null, aal: string) =>
+          within(who, aal, () => launchProfile("staffProfileFlagged"));
+        const refused = /eve_launch_profile_tenant_mismatch/;
+        expect(await ask(null, "")).toBeNull();
+        expect(await ask("superAdminFlagged", "aal2")).toMatch(refused);
+        expect(await ask("staffProfileFlagged", "aal1")).toMatch(refused);
+        expect(await ask("staffProfileFlagged", "aal2")).toBeNull();
+        expect(
+          await within("superAdminFlagged", "aal2", () =>
+            launchProfile("superAdminFlagged"),
+          ),
+        ).toMatch(refused);
+      }));
+
+    it("runs every definer of the application schemas on an empty search path, and leaves no CREATE on schema public to PUBLIC, anon or authenticated", async () => {
+      const definers = await db.query(
+        `select p.oid::regprocedure::text as fn
+           from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+          where p.prosecdef
+            and n.nspname = any ($1)
+            and not coalesce('search_path=""' = any (p.proconfig), false)
+          order by 1`,
+        [
+          [
+            "public",
+            "authz",
+            "document_cutover",
+            "private",
+            "tenant_guard",
+            "platform",
+          ],
+        ],
+      );
+      expect(definers.rows.map((r) => r.fn)).toEqual([]);
+      const creators = await db.query(
+        `select r.grantee
+           from (values ('anon'), ('authenticated')) as r (grantee)
+          where has_schema_privilege(r.grantee, 'public', 'CREATE')
+         union all
+         select 'PUBLIC'
+           from pg_namespace n, aclexplode(n.nspacl) a
+          where n.nspname = 'public' and a.grantee = 0 and a.privilege_type = 'CREATE'`,
+      );
+      expect(creators.rows).toEqual([]);
+    });
+  });
 });

@@ -28,6 +28,7 @@ import {
 } from "../receipt-files/mail-attachment";
 import { ApiHttpError } from "../shared/http-errors";
 import { asString, isRecord } from "../shared/json-coerce";
+import { linkedLoginsByParty } from "../shared/queries";
 
 import type { EmailConsentBlockReason } from "../email/consent";
 import type { getAdminClient } from "@asym/database/supabase/admin";
@@ -84,7 +85,7 @@ async function loadDonorReceiptIdentity(input: {
 
   const donorResult = await input.supabaseAdmin
     .from("donors")
-    .select("id, profile_id, name, email")
+    .select("id, party_id, name, email")
     .eq("tenant_id", input.tenantId)
     .eq("id", input.donorId)
     .single();
@@ -97,7 +98,14 @@ async function loadDonorReceiptIdentity(input: {
   let email = asString(donor.email);
   let name = asString(donor.name);
 
-  const profileId = asString(donor.profile_id);
+  const partyId = asString(donor.party_id);
+  const profileId = partyId
+    ? ((
+        await linkedLoginsByParty(input.supabaseAdmin, input.tenantId, [
+          partyId,
+        ])
+      ).get(partyId) ?? null)
+    : null;
   if (profileId && (!email || !name)) {
     const profileResult = await input.supabaseAdmin
       .from("profiles")

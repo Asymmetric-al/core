@@ -9,7 +9,7 @@ export function createEveNotificationChannelDefaults(input: {
   policyVersion: number;
   tenantId: string;
 }): EveNotificationChannelConfig[] {
-  const tenantId = z.string().uuid().parse(input.tenantId);
+  const tenantId = z.guid().parse(input.tenantId);
   const policyVersion = z.number().int().positive().parse(input.policyVersion);
 
   return EVE_NOTIFICATION_CHANNELS.map((channel) => ({

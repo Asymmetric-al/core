@@ -1,12 +1,17 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   findWorkspaceRecord,
   findOwnDonor,
   findProfileById,
   findProfileByUserId,
+  linkedLoginsByParty,
 } from "../../../../../packages/api/src/shared/queries";
 import { TENANT_MEMBER_PAGE_SIZE } from "../../../../../packages/api/src/shared/tenant-members";
+import {
+  StrictTableQuery,
+  strictTableClient,
+} from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import {
   memberPages,
   memberRow,
@@ -189,5 +194,72 @@ describe("api/shared/queries", () => {
     expect(mock.select).toHaveBeenCalledWith(
       "id, bio, tagline, location, phone, cover_url, social_links",
     );
+  });
+});
+
+describe("api/shared/queries linkedLoginsByParty (AL-2678 WP5-Expand)", () => {
+  const link = (tenant_id: string, party_id: string, user_id: string) => ({
+    tenant_id,
+    party_id,
+    user_id,
+  });
+
+  function linksClient(rows: ReturnType<typeof link>[]) {
+    const chunks = vi.spyOn(StrictTableQuery.prototype, "in");
+    return {
+      client: strictTableClient({ account_links: rows }),
+      chunks: () => chunks.mock.calls.map(([, ids]) => [...ids]),
+    };
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("names a Party's login only while it is the Party's sole account link in the organization, as the SQL readers do; another organization's link never names a login nor hides one", async () => {
+    const mock = linksClient([
+      link("tenant-1", "party-sole", "user-sole"),
+      link("tenant-1", "party-shared", "user-a"),
+      link("tenant-1", "party-shared", "user-b"),
+      link("tenant-2", "party-sole", "user-elsewhere"),
+      link("tenant-2", "party-foreign", "user-foreign"),
+      link("tenant-2", "party-none", "user-foreign"),
+    ]);
+
+    const logins = await linkedLoginsByParty(mock.client as never, "tenant-1", [
+      "party-sole",
+      "party-shared",
+      "party-none",
+      "party-foreign",
+      "party-sole",
+    ]);
+
+    expect([...logins]).toEqual([["party-sole", "user-sole"]]);
+    expect(mock.client.calls).toEqual(["from:account_links"]);
+    expect(mock.chunks()).toEqual([
+      ["party-sole", "party-shared", "party-none", "party-foreign"],
+    ]);
+  });
+
+  it("reads the links in chunks of 150 Parties", async () => {
+    const parties = Array.from({ length: 151 }, (_, i) => `party-${i}`);
+    const mock = linksClient([
+      ...parties.map((party) => link("tenant-1", party, `user-${party}`)),
+      link("tenant-2", "party-150", "user-elsewhere"),
+    ]);
+
+    const logins = await linkedLoginsByParty(
+      mock.client as never,
+      "tenant-1",
+      parties,
+    );
+
+    expect(mock.chunks().map((ids) => ids.length)).toEqual([150, 1]);
+    expect(mock.client.calls).toEqual([
+      "from:account_links",
+      "from:account_links",
+    ]);
+    expect(logins.size).toBe(151);
+    expect(logins.get("party-150")).toBe("user-party-150");
   });
 });

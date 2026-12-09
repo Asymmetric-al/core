@@ -998,7 +998,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
   });
 
   describe("sign-up creates only the login and profile", () => {
-    it("keeps the profile tenant with and without tenant metadata and grants no membership", () =>
+    it("keeps the profile tenant with and without tenant metadata and grants no membership (D-18, AL-2678 WP5-Expand: sign-up writes identity only, so with and without tenant metadata the profile tenant is left unset and role keeps its column default; Release 12 drops both columns)", () =>
       tx(async () => {
         const plain = crypto.randomUUID();
         const invited = crypto.randomUUID();
@@ -1017,8 +1017,8 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
             [[plain, invited], plain],
           ),
         ).toEqual([
-          { user_id: plain, tenant_id: DEMO_TENANT, role: "donor" },
-          { user_id: invited, tenant_id: id.TB, role: "donor" },
+          { user_id: plain, tenant_id: null, role: "donor" },
+          { user_id: invited, tenant_id: null, role: "donor" },
         ]);
         expect(
           await rows(

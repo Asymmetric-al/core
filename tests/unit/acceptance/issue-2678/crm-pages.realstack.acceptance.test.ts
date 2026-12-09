@@ -225,7 +225,7 @@ describe.skipIf(!ADMIN_URL)(
       ]);
     });
 
-    it("lists the tenant's people, households, churches, organizations, workers and pledges in the service's row shape, and never another tenant's (red: 42883)", () =>
+    it("lists the tenant's people, households, churches, organizations, workers and pledges in the service's row shape, and never another tenant's (D-18, AL-2678 WP5-Expand: the worker's name comes from its Party's account-linked login; red: 42883)", () =>
       tx(async () => {
         const jordan = await donor("Jordan Lee");
         const pat = await donor("Pat Rivera", {
@@ -253,8 +253,12 @@ describe.skipIf(!ADMIN_URL)(
           [id.staff],
         );
         await db.query(
-          "insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id, location, created_at, updated_at) values ($1, $2, $3, $4, $2, ' Kampala ', '2026-08-18T08:00:00Z', '2026-08-18T08:00:00Z')",
-          [key("worker"), id.T, party, id.staff],
+          "insert into public.missionaries (id, tenant_id, party_id, legal_entity_id, location, created_at, updated_at) values ($1, $2, $3, $2, ' Kampala ', '2026-08-18T08:00:00Z', '2026-08-18T08:00:00Z')",
+          [key("worker"), id.T, party],
+        );
+        await db.query(
+          "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation')",
+          [id.T, id.staff, party],
         );
         await pledge({ id: key("pledge"), donor: jordan, amount: 25000 });
 
@@ -358,7 +362,7 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it("names a worker with no profile 'Missionary' and one whose profile is no member 'Former member'; links a pledge only to a donor of this tenant; leaks no finance identifier", () =>
+    it("names a worker with no profile 'Missionary' and one whose profile is no member 'Former member'; links a pledge only to a donor of this tenant; leaks no finance identifier (D-18, AL-2678 WP5-Expand: a worker's profile is its Party's account-linked login)", () =>
       tx(async () => {
         const jordan = await donor("Jordan Lee", { spouse: "Pat Lee" });
         const elsewhere = await donor("Elsewhere", {}, id.U);
@@ -372,9 +376,14 @@ describe.skipIf(!ADMIN_URL)(
             [party, id.T],
           );
           await db.query(
-            "insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id) values ($1, $2, $3, $4, $2)",
-            [key(worker), id.T, party, profile],
+            "insert into public.missionaries (id, tenant_id, party_id, legal_entity_id) values ($1, $2, $3, $2)",
+            [key(worker), id.T, party],
           );
+          if (profile)
+            await db.query(
+              "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation')",
+              [id.T, profile, party],
+            );
         }
         await pledge({ id: key("known"), donor: jordan, amount: 1000 });
         await pledge({ id: key("orphan"), donor: elsewhere, amount: 1000 });

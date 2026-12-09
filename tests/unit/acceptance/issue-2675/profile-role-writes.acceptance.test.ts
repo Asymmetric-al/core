@@ -129,17 +129,12 @@ function endOfString(source: string, start: number): number {
 }
 
 /** Writes that stay, with the reason. */
-const ALLOWED: Record<string, [number, string]> = {
-  "packages/database/scripts/seed-demo-users.ts": [
-    1,
-    "local demo personas only (it refuses any project not on this machine); the role is display data and grants nothing, since only a membership does",
-  ],
-};
+const ALLOWED: Record<string, [number, string]> = {};
 
 describe("AL-2675 WP2c: no code path writes profiles.role to grant access", () => {
   const files = ls(["apps", "packages", "scripts"]);
 
-  it("finds a profile-role write only where the allowlist says why", () => {
+  it("finds a profile-role write only where the allowlist says why (D-18, AL-2678 WP5-Expand: the demo seed no longer writes the role, so the allowlist is empty)", () => {
     expect(files.length).toBeGreaterThan(500);
     const found: Record<string, number> = {};
     for (const f of files) {

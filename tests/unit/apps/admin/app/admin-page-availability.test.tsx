@@ -59,7 +59,7 @@ function routeExists(href: string) {
 it("links only to administration pages that exist", () => {
   render(<AdminPage />);
   const links = screen.getAllByRole("link");
-  expect(links.length).toBeGreaterThanOrEqual(4);
+  expect(links.length).toBeGreaterThanOrEqual(3);
   for (const link of links) {
     const href = link.getAttribute("href") ?? "";
     expect(href.startsWith("/mc/"), href).toBe(false);
@@ -69,9 +69,10 @@ it("links only to administration pages that exist", () => {
   expect(
     screen.getByRole("link", { name: /^members/i }).getAttribute("href"),
   ).toBe("/settings/teams");
-  expect(screen.getByRole("link", { name: /^eve/i }).getAttribute("href")).toBe(
-    "/settings/eve",
-  );
+  expect(screen.queryByRole("link", { name: /^eve/i })).toBeNull();
+  for (const link of links) {
+    expect(link.getAttribute("href"), "ADR-0241").not.toBe("/settings/eve");
+  }
   expect(
     screen.getByRole("link", { name: /email delivery/i }).getAttribute("href"),
   ).toBe("/settings/integrations/resend");

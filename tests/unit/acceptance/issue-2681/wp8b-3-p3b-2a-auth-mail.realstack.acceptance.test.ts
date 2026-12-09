@@ -1134,7 +1134,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("a sign-in address changed at the identity provider: the new address finds the login and its donor's refusal, and the old address no longer finds that login, while the profile still holds the old one", async () => {
+    it("a sign-in address changed at the identity provider: the new address finds the login and its donor's refusal, and the old address no longer finds that login, while the profile still holds the old one (D-18, AL-2678 WP5-Expand: the login holds the donor through the account link WP8b's catch-up gave it, never donors.profile_id alone)", async () => {
       const s = await side("Moved");
       const tag = randomUUID().slice(0, 8);
       const before = `p3b2a-before-${tag}@example.test`;
@@ -1142,6 +1142,11 @@ describe.skipIf(!ADMIN_URL)(
       const user = await login(before);
       await db.query(
         "UPDATE public.donors SET profile_id = $2, do_not_contact = true WHERE id = $1",
+        [s.donor, user],
+      );
+      await db.query(
+        `INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via)
+         SELECT d.tenant_id, $2, d.party_id, 'profile_backfill' FROM public.donors d WHERE d.id = $1`,
         [s.donor, user],
       );
       await db.query("UPDATE auth.users SET email = $2 WHERE id = $1", [

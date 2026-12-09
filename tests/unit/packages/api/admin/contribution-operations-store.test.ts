@@ -194,17 +194,39 @@ describe("contribution operations store", () => {
           data: [
             {
               id: missionaryId,
-              profile: {
-                display_name: "",
-                full_name: "",
-                first_name: "",
-                last_name: "",
-                email: "worker@example.com",
-              },
+              party_id: `${missionaryId}-party`,
             },
           ],
           error: null,
         };
+      },
+      account_links: (query) => {
+        expectTenantScoped(query, tenantId);
+        expect(query.inFilters.get("party_id")).toEqual([
+          `${missionaryId}-party`,
+        ]);
+        return {
+          data: [
+            {
+              party_id: `${missionaryId}-party`,
+              user_id: `${missionaryId}-login`,
+            },
+          ],
+          error: null,
+        };
+      },
+      profiles: {
+        data: [
+          {
+            id: `${missionaryId}-login`,
+            display_name: "",
+            full_name: "",
+            first_name: "",
+            last_name: "",
+            email: "worker@example.com",
+          },
+        ],
+        error: null,
       },
       ...baseContributionTables(),
     });
@@ -535,17 +557,39 @@ describe("contribution operations store", () => {
           data: [
             {
               id: pledgeMissionaryId,
-              profile: {
-                display_name: "Pledge Worker",
-                full_name: null,
-                first_name: null,
-                last_name: null,
-                email: "pledge.worker@example.com",
-              },
+              party_id: `${pledgeMissionaryId}-party`,
             },
           ],
           error: null,
         };
+      },
+      account_links: (query) => {
+        expectTenantScoped(query, tenantId);
+        expect(query.inFilters.get("party_id")).toEqual([
+          `${pledgeMissionaryId}-party`,
+        ]);
+        return {
+          data: [
+            {
+              party_id: `${pledgeMissionaryId}-party`,
+              user_id: `${pledgeMissionaryId}-login`,
+            },
+          ],
+          error: null,
+        };
+      },
+      profiles: {
+        data: [
+          {
+            id: `${pledgeMissionaryId}-login`,
+            display_name: "Pledge Worker",
+            full_name: null,
+            first_name: null,
+            last_name: null,
+            email: "pledge.worker@example.com",
+          },
+        ],
+        error: null,
       },
       funds: (query) => {
         expectTenantScoped(query, tenantId);
@@ -698,17 +742,39 @@ describe("contribution operations store", () => {
           data: [
             {
               id: effectiveMissionaryId,
-              profile: {
-                display_name: "Correct Worker",
-                full_name: null,
-                first_name: null,
-                last_name: null,
-                email: "correct@example.com",
-              },
+              party_id: `${effectiveMissionaryId}-party`,
             },
           ],
           error: null,
         };
+      },
+      account_links: (query) => {
+        expectTenantScoped(query, tenantId);
+        expect(query.inFilters.get("party_id")).toEqual([
+          `${effectiveMissionaryId}-party`,
+        ]);
+        return {
+          data: [
+            {
+              party_id: `${effectiveMissionaryId}-party`,
+              user_id: `${effectiveMissionaryId}-login`,
+            },
+          ],
+          error: null,
+        };
+      },
+      profiles: {
+        data: [
+          {
+            id: `${effectiveMissionaryId}-login`,
+            display_name: "Correct Worker",
+            full_name: null,
+            first_name: null,
+            last_name: null,
+            email: "correct@example.com",
+          },
+        ],
+        error: null,
       },
       ...baseContributionTables(),
     });

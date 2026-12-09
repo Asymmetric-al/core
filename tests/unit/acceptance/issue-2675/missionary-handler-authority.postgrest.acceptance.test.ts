@@ -294,16 +294,21 @@ describe.skipIf(!configured)(
         }
       },
     );
-    it("keeps the task but not its former donor after reassignment within the tenant", async () => {
+    it("keeps the task but not its former donor after reassignment within the tenant (D-18, AL-2678 WP5-Expand: the new owner reaches its worker through its account link, not missionaries.profile_id)", async () => {
       const org = orgs[0]!;
       selected = org;
       role = "missionary";
       const newOwner = randomUUID();
+      const newParty = randomUUID();
       await db.query("insert into auth.users(id) values ($1)", [newOwner]);
       try {
         await db.query(
-          "with party as (insert into public.parties(tenant_id,display_name) values ($1,'Fixture') returning id) insert into public.missionaries(tenant_id,profile_id,legal_entity_id,party_id) select $1,$2,$1,id from party",
-          [org.tenant, newOwner],
+          "with party as (insert into public.parties(id,tenant_id,display_name) values ($2,$1,'Fixture') returning id) insert into public.missionaries(tenant_id,legal_entity_id,party_id) select $1,$1,id from party",
+          [org.tenant, newParty],
+        );
+        await db.query(
+          "insert into public.account_links(tenant_id,user_id,party_id,linked_via) values ($1,$2,$3,'invitation')",
+          [org.tenant, newOwner, newParty],
         );
         await db.query(
           "update public.donors set missionary_id=$2 where id=$1",
@@ -337,9 +342,15 @@ describe.skipIf(!configured)(
           "update public.donors set missionary_id=$2 where id=$1",
           [org.donor, person],
         );
-        await db.query("delete from public.missionaries where profile_id=$1", [
-          newOwner,
-        ]);
+        await db.query(
+          "delete from public.account_links where tenant_id=$1 and user_id=$2",
+          [org.tenant, newOwner],
+        );
+        await db.query(
+          "delete from public.missionaries where tenant_id=$1 and party_id=$2",
+          [org.tenant, newParty],
+        );
+        await db.query("delete from public.parties where id=$1", [newParty]);
         await db.query("delete from auth.users where id=$1", [newOwner]);
       }
     });

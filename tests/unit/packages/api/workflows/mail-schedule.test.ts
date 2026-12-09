@@ -94,6 +94,7 @@ function deps(): MailDependencies & { sendEmail: ReturnType<typeof vi.fn> } {
 const FUND = "720b11ba-4287-cd78-10b8-4470f0de5ef4";
 const WORKER = "21000000-0000-0000-0000-000000000001";
 const PARTY = "21000000-0000-0000-0000-000000000002";
+const DONOR_PARTY = "21000000-0000-0000-0000-000000000003";
 const FILE_ID = "81000000-0000-0000-0000-000000000001";
 const FILE_KEY = TENANT + "/" + FILE_ID + ".pdf";
 const PDF = new TextEncoder().encode("%PDF-1.7 stored schedule fixture");
@@ -141,12 +142,13 @@ function recordingClient(
     },
     donors: {
       id: DONOR,
-      profile_id: PROFILE,
+      party_id: DONOR_PARTY,
       name: null,
       email: "giver@example.test",
       do_not_email: false,
       do_not_contact: false,
     },
+    account_links: [{ party_id: DONOR_PARTY, user_id: PROFILE }],
     profiles: { email: "giver@example.test", display_name: "Giver" },
     email_suppressions: [],
     contribution_adjustments: [],
@@ -289,6 +291,7 @@ function recordingClient(
 const unique = (values: unknown[]) => [...new Set(values)].sort();
 
 const READ_TABLES = [
+  "account_links",
   "contribution_adjustments",
   "donors",
   "email_send_logs",
@@ -355,7 +358,7 @@ async function refusedRun() {
     tables: {
       donors: {
         id: DONOR,
-        profile_id: PROFILE,
+        party_id: DONOR_PARTY,
         name: null,
         email: "giver@example.test",
         do_not_email: false,
@@ -425,7 +428,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     expect(result).toMatchObject({ expired: 0, listed: 0, failures: 0 });
   });
 
-  it("W8-R42a pin: with its default dependencies the run calls only the mail_delivery functions sweep, open, claim and settle, the sender reader public.mail_read_tenant_sender and the address key public.mail_suppression_key, writes nothing, and rebuilds an older attachment-free delivery under the swept record's organization; a notice, an updated receipt, a wrong purpose and a wrong source kind each reach nothing (D-18: AL-2677 WP4b Wave 3: the sender is read through the mail hub's service_role reader, not a tenant_email_settings select)", async () => {
+  it("W8-R42a pin: with its default dependencies the run calls only the mail_delivery functions sweep, open, claim and settle, the sender reader public.mail_read_tenant_sender and the address key public.mail_suppression_key, writes nothing, and rebuilds an older attachment-free delivery under the swept record's organization; a notice, an updated receipt, a wrong purpose and a wrong source kind each reach nothing (D-18: AL-2677 WP4b Wave 3: the sender is read through the mail hub's service_role reader, not a tenant_email_settings select; D-18, AL-2678 WP5-Expand: the rebuild finds the donor's login through the account link on the donor's Party, never donors.profile_id, so it also reads account_links)", async () => {
     const { client, result } = await allowedRun();
 
     expect(client.objectReads).toEqual([]);
@@ -474,6 +477,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     expect(unique(client.reads.map((read) => read.table))).toEqual(READ_TABLES);
     expect(unique(methodsOf(client))).toEqual([
       "eq",
+      "in",
       "limit",
       "maybeSingle",
       "order",
@@ -621,7 +625,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
 
-  it("W8-R42a: PDF recovery follows the stored gift, file and publication references inside the swept organization", async () => {
+  it("W8-R42a: PDF recovery follows the stored gift, file and publication references inside the swept organization (D-18, AL-2678 WP5-Expand: and the account link on the donor's Party)", async () => {
     const { client, result } = await allowedRun("ready");
     expect(result).toMatchObject({ sent: 1, failures: 0 });
     expect(sendEmailMock.mock.calls[0]![1]).toMatchObject({

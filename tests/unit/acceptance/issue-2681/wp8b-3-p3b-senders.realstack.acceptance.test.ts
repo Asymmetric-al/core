@@ -239,7 +239,7 @@ describe.skipIf(!ADMIN_URL)(
       ]);
     });
 
-    it("a test send to an address held only on the linked profile of a donor who asked for no contact makes no call", async () => {
+    it("a test send to an address held only on the linked profile of a donor who asked for no contact makes no call (D-18, AL-2678 WP5-Expand: the profile is linked to the donor through the account link WP8b's catch-up gave it, never donors.profile_id alone)", async () => {
       const s = await side("TestSendProfile");
       const user = randomUUID();
       users.push(user);
@@ -253,6 +253,11 @@ describe.skipIf(!ADMIN_URL)(
       );
       await db.query(
         "UPDATE public.donors SET email = NULL, profile_id = $2, do_not_contact = true WHERE id = $1",
+        [s.donor, user],
+      );
+      await db.query(
+        `INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via)
+         SELECT d.tenant_id, $2, d.party_id, 'profile_backfill' FROM public.donors d WHERE d.id = $1`,
         [s.donor, user],
       );
       const p = provider();
@@ -269,7 +274,7 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("a test send to an address two donors share, the one who asked for no contact holding it on a linked profile, makes no call", async () => {
+    it("a test send to an address two donors share, the one who asked for no contact holding it on a linked profile, makes no call (D-18, AL-2678 WP5-Expand: the profile is linked to that donor through the account link WP8b's catch-up gave it, never donors.profile_id alone)", async () => {
       const s = await side("TestSendShared");
       const user = randomUUID();
       users.push(user);
@@ -290,6 +295,11 @@ describe.skipIf(!ADMIN_URL)(
         `INSERT INTO public.donors (tenant_id, party_id, name, profile_id, do_not_contact)
          VALUES ($1, $2, 'Giver Shared Two', $3, true)`,
         [s.tenant, party, user],
+      );
+      await db.query(
+        `INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via)
+         VALUES ($1, $2, $3, 'profile_backfill')`,
+        [s.tenant, user, party],
       );
       const p = provider();
       const outcome = await deliverMail(

@@ -43,7 +43,7 @@ async function blockedOrSettled(
 }
 
 describe.skipIf(!ADMIN_URL)(
-  "AL-2678 WP5 part 2-r3, the ruler's interleaving on two connections, closed at the source (issue 2834 items 1, 3 and 6)",
+  "AL-2678 WP5 part 2-r3, the ruler's interleaving on two connections, closed at the source (issue 2834 items 1, 3 and 6; D-18, AL-2678 WP5-Expand: a worker's login is its account link to the worker's Party, so each link and re-link is an account link write)",
   () => {
     const T = randomUUID();
     const logins: string[] = [];
@@ -73,9 +73,14 @@ describe.skipIf(!ADMIN_URL)(
         [id, T],
       );
       await admin.query(
-        "insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id) values ($1, $2, $1, $3, $2)",
-        [id, T, profile],
+        "insert into public.missionaries (id, tenant_id, party_id, legal_entity_id) values ($1, $2, $1, $2)",
+        [id, T],
       );
+      if (profile)
+        await admin.query(
+          "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation')",
+          [T, profile, id],
+        );
       return id;
     }
 
@@ -125,18 +130,14 @@ describe.skipIf(!ADMIN_URL)(
 
     async function linking(kind: "second" | "first", profile: string) {
       if (kind === "second") {
-        await worker(profile);
-        const added = randomUUID();
-        await admin.query(
-          "insert into public.parties (id, tenant_id, display_name) values ($1, $2, 'Worker C two')",
-          [added, T],
-        );
+        const shared = await worker(profile);
+        const added = await login();
         return {
           expected: null,
           link: (c: pg.Client) =>
             c.query(
-              "insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id) values ($1, $2, $1, $3, $2)",
-              [added, T, profile],
+              "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation')",
+              [T, added, shared],
             ),
         };
       }
@@ -145,8 +146,8 @@ describe.skipIf(!ADMIN_URL)(
         expected: unlinked,
         link: (c: pg.Client) =>
           c.query(
-            "update public.missionaries set profile_id = $2 where id = $1",
-            [unlinked, profile],
+            "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation')",
+            [T, profile, unlinked],
           ),
       };
     }
@@ -188,6 +189,7 @@ describe.skipIf(!ADMIN_URL)(
         ["delete from public.posts where tenant_id = $1", [T]],
         ["delete from public.missionary_tasks where tenant_id = $1", [T]],
         ["delete from public.donors where tenant_id = $1", [T]],
+        ["delete from public.account_links where tenant_id = $1", [T]],
         ["delete from public.missionaries where tenant_id = $1", [T]],
         ["delete from public.parties where tenant_id = $1", [T]],
         ["delete from public.legal_entities where tenant_id = $1", [T]],
@@ -247,8 +249,8 @@ describe.skipIf(!ADMIN_URL)(
       await c2.query("begin");
       await c2.query("set local lock_timeout = '20s'");
       const moving = c2.query(
-        "update public.missionaries set profile_id = $2 where id = $1",
-        [M, R],
+        "update public.account_links set user_id = $3 where tenant_id = $1 and user_id = $2",
+        [T, P, R],
       );
       const waited = await blockedOrSettled(admin, moving, c2pid, c1pid);
       await c1.query("commit");
@@ -284,8 +286,8 @@ describe.skipIf(!ADMIN_URL)(
       const M = await worker(P);
       await c2.query("begin");
       await c2.query(
-        "update public.missionaries set profile_id = $2 where id = $1",
-        [M, R],
+        "update public.account_links set user_id = $3 where tenant_id = $1 and user_id = $2",
+        [T, P, R],
       );
       await c1.query("begin");
       await c1.query("set local lock_timeout = '20s'");
@@ -298,14 +300,22 @@ describe.skipIf(!ADMIN_URL)(
       const post = (await writing).rows[0].r.post_id as string;
       await c1.query("commit");
       expect(await keysOf({ posts: post })).toEqual({ posts: null });
+      expect(
+        (
+          await admin.query(
+            "select private.assignment_for_profile($1, $2) as a",
+            [T, R],
+          )
+        ).rows[0].a,
+      ).toBe(M);
       expect(waited).toBe(true);
     });
 
     for (const [kind, race, owner] of [
       [
         "second",
-        "one to two: S2 links a second worker to the login",
-        "no key, since the login then has two workers",
+        "one to two: S2 links a second login to the login's worker's Party",
+        "no key, since the worker's Party then has two logins",
       ],
       [
         "first",
@@ -444,10 +454,10 @@ describe.skipIf(!ADMIN_URL)(
       const profileOf = async () =>
         (
           await admin.query(
-            "select profile_id from public.missionaries where id = $1",
-            [W],
+            "select user_id from public.account_links where tenant_id = $1 and party_id = $2",
+            [T, W],
           )
-        ).rows[0].profile_id as string;
+        ).rows[0].user_id as string;
       return { A, L, W, task, ascending, child, profileOf };
     }
 
@@ -469,8 +479,8 @@ describe.skipIf(!ADMIN_URL)(
       await c2.query("set local lock_timeout = '20s'");
       const relink = codeOf(
         c2.query(
-          "update public.missionaries set profile_id = $2 where id = $1",
-          [m.W, m.L],
+          "update public.account_links set user_id = $3 where tenant_id = $1 and user_id = $2",
+          [T, m.A, m.L],
         ),
       );
       expect(await blockedOrSettled(admin, relink, c2pid, c1pid)).toBe(true);
@@ -513,8 +523,8 @@ describe.skipIf(!ADMIN_URL)(
       await c2.query("set local lock_timeout = '20s'");
       const relink = codeOf(
         c2.query(
-          "update public.missionaries set profile_id = $2 where id = $1",
-          [m.W, m.L],
+          "update public.account_links set user_id = $3 where tenant_id = $1 and user_id = $2",
+          [T, m.A, m.L],
         ),
       );
       expect(await blockedOrSettled(admin, relink, c2pid, c1pid)).toBe(true);
@@ -551,8 +561,8 @@ describe.skipIf(!ADMIN_URL)(
       await c2.query("begin");
       await c2.query("set local lock_timeout = '20s'");
       await c2.query(
-        "update public.missionaries set profile_id = $2 where id = $1",
-        [m.W, m.L],
+        "update public.account_links set user_id = $3 where tenant_id = $1 and user_id = $2",
+        [T, m.A, m.L],
       );
       await c1.query("begin");
       await c1.query("set local lock_timeout = '20s'");

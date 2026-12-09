@@ -27,8 +27,11 @@ describe.skipIf(!ADMIN_URL)(
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
     const x = Object.fromEntries(
-      ["UQ", "UR", "pQ1", "pQ2", "mQ1", "mQ2"].map((k) => [k, randomUUID()]),
-    ) as Record<"UQ" | "UR" | "pQ1" | "pQ2" | "mQ1" | "mQ2", string>;
+      ["UQ", "UQ2", "UR", "pQ1", "pQ2", "mQ1", "mQ2"].map((k) => [
+        k,
+        randomUUID(),
+      ]),
+    ) as Record<"UQ" | "UQ2" | "UR" | "pQ1" | "pQ2" | "mQ1" | "mQ2", string>;
 
     beforeAll(async () => {
       await db.connect();
@@ -36,19 +39,23 @@ describe.skipIf(!ADMIN_URL)(
       await db.query(fixtureSql(id));
       await db.query(
         `insert into auth.users (id, email, email_confirmed_at) select u, 'acc2678r3-' || u || '@example.test', now() from unnest($1::uuid[]) u`,
-        [[x.UQ, x.UR]],
+        [[x.UQ, x.UQ2, x.UR]],
       );
       await db.query(
         "delete from authz.memberships where user_id = any($1::uuid[])",
-        [[x.UQ, x.UR]],
+        [[x.UQ, x.UQ2, x.UR]],
       );
       await db.query(
         "insert into public.parties (id, tenant_id, display_name) values ($1, $3, 'Q one'), ($2, $3, 'Q two')",
         [x.pQ1, x.pQ2, id.TA],
       );
       await db.query(
-        "insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id) values ($1, $3, $4, $6, $3), ($2, $3, $5, $6, $3)",
-        [x.mQ1, x.mQ2, id.TA, x.pQ1, x.pQ2, x.UQ],
+        "insert into public.missionaries (id, tenant_id, party_id, legal_entity_id) values ($1, $3, $4, $3), ($2, $3, $5, $3)",
+        [x.mQ1, x.mQ2, id.TA, x.pQ1, x.pQ2],
+      );
+      await db.query(
+        "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $4, 'invitation'), ($1, $3, $4, 'invitation')",
+        [id.TA, x.UQ, x.UQ2, x.pQ1],
       );
     });
     afterAll(async () => {
@@ -261,7 +268,7 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("3. absent, ambiguous and null-tenant rows get NULL, and the report's seven columns partition each table's total exactly; the missionaries row counts the worker rows that share a tenant and profile (D-18, AL-2678 r5b: donors.party_id NOT NULL with donors_party_requires_tenant closes null-tenant donors, leaving posts and follows)", async () => {
+    it("3. absent, ambiguous and null-tenant rows get NULL, and the report's seven columns partition each table's total exactly; the missionaries row counts the worker rows that share a tenant and profile (D-18, AL-2678 r5b: donors.party_id NOT NULL with donors_party_requires_tenant closes null-tenant donors, leaving posts and follows; D-18, AL-2678 WP5-Expand: a login reaches its worker through its account link, so the ambiguous login is one whose worker's Party another login also links, and the shared worker rows are those whose Party two logins link)", async () => {
       await within(async () => {
         const before = await readReport(db);
         const rows: Record<string, string> = {};
@@ -285,8 +292,12 @@ describe.skipIf(!ADMIN_URL)(
           [...parties, id.TB],
         );
         await db.query(
-          "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id) values ($1, $2, $4, $1), ($1, $3, $4, $1)",
-          [id.TB, ...parties, x.UR],
+          "insert into public.missionaries (tenant_id, party_id, legal_entity_id) values ($1, $2, $1), ($1, $3, $1)",
+          [id.TB, ...parties],
+        );
+        await db.query(
+          "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $4, 'invitation'), ($1, $3, $4, 'invitation')",
+          [id.TB, x.UR, x.UQ, parties[0]],
         );
         const after = await readReport(db);
         expect(Object.keys(after).sort()).toEqual(
@@ -314,10 +325,24 @@ describe.skipIf(!ADMIN_URL)(
         }
         expect(delta(after, before, "missionaries")).toMatchObject({
           total: 2,
-          ambiguous: 2,
+          ambiguous: 1,
         });
       });
     });
+
+    async function raisedBy(cause: string, fresh: string) {
+      await db.query("savepoint cause");
+      try {
+        const parts = cause.replaceAll("{fresh}", fresh).split("; ");
+        for (const part of parts.slice(0, -1)) await db.query(part);
+        await db.query(parts.at(-1)!, [id.TA, id.UM]);
+        return null;
+      } catch (e) {
+        return (e as { code?: string }).code;
+      } finally {
+        await db.query("rollback to savepoint cause");
+      }
+    }
 
     it.each([
       [
@@ -327,9 +352,49 @@ describe.skipIf(!ADMIN_URL)(
       ],
       [
         "42703",
-        "alter table public.missionaries rename column profile_id to x",
+        "alter table public.account_links rename column party_id to x",
         "select private.assignment_for_profile($1, $2)",
       ],
+    ])(
+      "4. schema drift is not caught: when the lookup raises %s (%s), the post writer and the task writer are refused with it and write nothing (D-18, AL-2678 WP5-Expand, audit 2 H-4: derive_ministry_assignment_id swallows only 42501 and 42704, so drift no longer leaves A NULL and the worker_withheld check unasked; red: both write with A NULL)",
+      async (code, setup, cause) => {
+        await within(async () => {
+          await db.query(setup);
+          expect(
+            await raisedBy(cause, ""),
+            "the cause raises the code on its own",
+          ).toBe(code);
+          const before = (
+            await db.query(
+              "select (select count(*) from public.posts where tenant_id = $1 and content = 'acc2678r3')::int posts, (select count(*) from public.missionary_tasks where tenant_id = $1 and title = 'acc2678r3')::int tasks",
+              [id.TA],
+            )
+          ).rows[0];
+          const post = await failure(
+            "select public.atomic_create_post_with_audit(p_tenant_id => $1, p_missionary_id => $2, p_content => 'acc2678r3')",
+            [id.TA, id.UM],
+          );
+          const task = await failure(
+            "select id from public.missionary_task_write($1, $2, $3, 'create', null, $4::jsonb)",
+            [id.UM, id.TA, id.mM, JSON.stringify({ title: "acc2678r3" })],
+          );
+          expect({ post: post?.code, task: task?.code }).toEqual({
+            post: code,
+            task: code,
+          });
+          expect(
+            (
+              await db.query(
+                "select (select count(*) from public.posts where tenant_id = $1 and content = 'acc2678r3')::int posts, (select count(*) from public.missionary_tasks where tenant_id = $1 and title = 'acc2678r3')::int tasks",
+                [id.TA],
+              )
+            ).rows[0],
+          ).toEqual(before);
+        });
+      },
+    );
+
+    it.each([
       [
         "42501",
         "create role {fresh} nologin; alter function private.derive_ministry_assignment_id() owner to {fresh}",
@@ -341,20 +406,10 @@ describe.skipIf(!ADMIN_URL)(
         const fresh = `acc2678r3_${randomUUID().replaceAll("-", "")}`;
         await within(async () => {
           await db.query(setup.replaceAll("{fresh}", fresh));
-          const raised = await (async () => {
-            await db.query("savepoint cause");
-            try {
-              const parts = cause.replaceAll("{fresh}", fresh).split("; ");
-              for (const part of parts.slice(0, -1)) await db.query(part);
-              await db.query(parts.at(-1)!, [id.TA, id.UM]);
-              return null;
-            } catch (e) {
-              return (e as { code?: string }).code;
-            } finally {
-              await db.query("rollback to savepoint cause");
-            }
-          })();
-          expect(raised, "the cause raises the code on its own").toBe(code);
+          expect(
+            await raisedBy(cause, fresh),
+            "the cause raises the code on its own",
+          ).toBe(code);
           expect(await liveWrites()).toEqual({ post: null, task: null });
         });
       },
@@ -375,7 +430,7 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("5. a change of a worker row re-derives its children: a second row for (TA, P) clears MA's children and deleting it restores them; re-linking MA to R moves the key from P's children to R's; deleting MA leaves no child on it; and the live writes of a worker row change no child (red: 42703)", async () => {
+    it("5. a change of a worker row re-derives its children: a second row for (TA, P) clears MA's children and deleting it restores them; re-linking MA to R moves the key from P's children to R's; deleting MA leaves no child on it; and the live writes of a worker row change no child (D-18, AL-2678 WP5-Expand: the second row for (TA, P) is a second login linked to MA's Party, and the re-link moves MA's account link from P to R; red: 42703)", async () => {
       await within(async () => {
         const ofP = {} as Record<Table, string>;
         const ofR = {} as Record<Table, string>;
@@ -425,22 +480,27 @@ describe.skipIf(!ADMIN_URL)(
 
         const second = randomUUID();
         await db.query(
-          "insert into public.parties (id, tenant_id, display_name) values ($1, $2, 'Second row of P')",
-          [second, id.TA],
+          "insert into auth.users (id, email) values ($1::uuid, 'acc2678r3-second-' || $1::text || '@example.test')",
+          [second],
         );
         await db.query(
-          "insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id) values ($1, $2, $1, $3, $2)",
-          [second, id.TA, id.UM],
+          "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation')",
+          [id.TA, second, id.pMA],
         );
-        expect(await keys(ofP), "a second row for (TA, P)").toEqual(all(null));
-        await db.query("delete from public.missionaries where id = $1", [
-          second,
-        ]);
-        expect(await keys(ofP), "the second row deleted").toEqual(all(id.mA));
+        expect(await keys(ofP), "a second login on MA's Party").toEqual(
+          all(null),
+        );
+        await db.query(
+          "delete from public.account_links where tenant_id = $1 and user_id = $2",
+          [id.TA, second],
+        );
+        expect(await keys(ofP), "the second login unlinked").toEqual(
+          all(id.mA),
+        );
 
         await db.query(
-          "update public.missionaries set profile_id = $2 where id = $1",
-          [id.mA, x.UR],
+          "update public.account_links set user_id = $3 where tenant_id = $1 and user_id = $2",
+          [id.TA, id.UM, x.UR],
         );
         expect(await keys(ofP), "MA re-linked: P's children").toEqual(
           all(null),

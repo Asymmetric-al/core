@@ -11,6 +11,7 @@ import {
 import { resolveContributionProfileLabel } from "./profile-label";
 import { SHARED_FEE_COVER_FUND_NAME } from "./row-contract";
 import { ApiHttpError } from "../../shared/api-http-error";
+import { missionariesWithLoginProfiles } from "../../shared/queries";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import type { ContributionDesignationSet } from "@asym/database/types";
@@ -321,13 +322,11 @@ async function loadContributionMissionaryLabels(
 ) {
   const missionariesResult =
     missionaryLookupIds.length > 0
-      ? await client
-          .from("missionaries")
-          .select(
-            "id, profile:profiles!missionaries_profile_id_fkey(display_name, full_name, first_name, last_name, email)",
-          )
-          .eq("tenant_id", tenantId)
-          .in("id", missionaryLookupIds)
+      ? await missionariesWithLoginProfiles(
+          client,
+          tenantId,
+          missionaryLookupIds,
+        )
       : { data: [], error: null };
   assertNoRowInputError(
     missionariesResult.error,

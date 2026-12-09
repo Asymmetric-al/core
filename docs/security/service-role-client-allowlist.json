@@ -95,6 +95,41 @@
       "follow_up": "#2265"
     },
     {
+      "file": "packages/api/src/auth/doorway-password.ts",
+      "kind": "visitor_forwarding_fetch",
+      "count": 2,
+      "lines": [
+        397,
+        491
+      ],
+      "path_ref": "Auth doorway (AL-2671)",
+      "reason": "A caller of the Auth module's visitorForwardingFetch, which attaches the provider's secret key to the visitor's own GoTrue calls; counted as a visitor_forwarding_fetch site, its own kind so that service_role_key keeps meaning a file that names the secret key, under coordinator rulings D-2910 and D-16 (AL-2910, audit 2 finding M-2, 9 December 2026). The fetch forwards the key only to the GoTrue paths on its allowlist (token, user, otp, verify, recover, factors), throws for /auth/v1/admin/* and refuses redirects; the doorway password flow uses it for the signing-key watch and for its sign-in client. Pinned by tests/unit/auth/auth-links.test.ts and tests/unit/scripts/service-role-client-gate.test.ts.",
+      "follow_up": "none: a new site needs a ruling"
+    },
+    {
+      "file": "packages/api/src/auth/password.ts",
+      "kind": "visitor_forwarding_fetch",
+      "count": 2,
+      "lines": [
+        208,
+        279
+      ],
+      "path_ref": "Auth password (AL-2671)",
+      "reason": "A caller of the Auth module's visitorForwardingFetch, which attaches the provider's secret key to the visitor's own GoTrue calls; counted as a visitor_forwarding_fetch site, its own kind so that service_role_key keeps meaning a file that names the secret key, under coordinator rulings D-2910 and D-16 (AL-2910, audit 2 finding M-2, 9 December 2026). The fetch forwards the key only to the GoTrue paths on its allowlist (token, user, otp, verify, recover, factors), throws for /auth/v1/admin/* and refuses redirects; the password reset and change flows use it for their per-request Auth clients. Pinned by tests/unit/auth/auth-links.test.ts and tests/unit/scripts/service-role-client-gate.test.ts.",
+      "follow_up": "none: a new site needs a ruling"
+    },
+    {
+      "file": "packages/api/src/auth/sign-in.ts",
+      "kind": "visitor_forwarding_fetch",
+      "count": 1,
+      "lines": [
+        102
+      ],
+      "path_ref": "Auth sign-in (AL-2671)",
+      "reason": "A caller of the Auth module's visitorForwardingFetch, which attaches the provider's secret key to the visitor's own GoTrue calls; counted as a visitor_forwarding_fetch site, its own kind so that service_role_key keeps meaning a file that names the secret key, under coordinator rulings D-2910 and D-16 (AL-2910, audit 2 finding M-2, 9 December 2026). The fetch forwards the key only to the GoTrue paths on its allowlist (token, user, otp, verify, recover, factors), throws for /auth/v1/admin/* and refuses redirects; the password sign-in uses it for its per-request Auth client. Pinned by tests/unit/auth/auth-links.test.ts and tests/unit/scripts/service-role-client-gate.test.ts.",
+      "follow_up": "none: a new site needs a ruling"
+    },
+    {
       "file": "packages/api/src/cms/publish/fulfil.ts",
       "kind": "admin_client",
       "count": 1,
@@ -159,6 +194,94 @@
       "path_ref": "X (excluded: health)",
       "reason": "Database health probe and the migration-head check: this one site serves /api/health/db and each app's /api/health/migrations, which reads public.platform_health() for the release job (plan 7.4, WP1, AL-2674). Neither reads tenant data; excluded from the guard by #2250 (cross-tenant by design). Frozen by Q4; follow-up #2265.",
       "follow_up": "#2265"
+    },
+    {
+      "file": "packages/api/src/identity/auth-mail-store.ts",
+      "kind": "admin_client",
+      "count": 1,
+      "lines": [
+        57
+      ],
+      "path_ref": "identity module",
+      "reason": "An identity-module file, counted file by file under coordinator ruling D-2910 (AL-2910, audit 2 finding M-2, 9 December 2026) instead of the directory exemption the gate gave packages/api/src/identity before: the auth mail store writes the e-mail send log and the dispatch request and mints member invitations through mint_member_invitation. A second site here, or a new file in the module that reaches the service-role client, fails the gate like any other file.",
+      "follow_up": "none: a new site needs a ruling"
+    },
+    {
+      "file": "packages/api/src/identity/domains.ts",
+      "kind": "admin_client",
+      "count": 1,
+      "lines": [
+        55
+      ],
+      "path_ref": "identity module",
+      "reason": "An identity-module file, counted file by file under coordinator ruling D-2910 (AL-2910, audit 2 finding M-2, 9 December 2026) instead of the directory exemption the gate gave packages/api/src/identity before: the domain worker calls issue_domain_check_start, record_domain_check and claim_verified_domain. A second site here, or a new file in the module that reaches the service-role client, fails the gate like any other file.",
+      "follow_up": "none: a new site needs a ruling"
+    },
+    {
+      "file": "packages/api/src/identity/operator-code-ledger.ts",
+      "kind": "admin_client",
+      "count": 1,
+      "lines": [
+        18
+      ],
+      "path_ref": "identity module",
+      "reason": "An identity-module file, counted file by file under coordinator ruling D-2910 (AL-2910, audit 2 finding M-2, 9 December 2026) instead of the directory exemption the gate gave packages/api/src/identity before: the operator one-time-code ledger reads and writes its rows in audit_logs. A second site here, or a new file in the module that reaches the service-role client, fails the gate like any other file.",
+      "follow_up": "none: a new site needs a ruling"
+    },
+    {
+      "file": "packages/api/src/identity/protected-links.ts",
+      "kind": "admin_client",
+      "count": 1,
+      "lines": [
+        40
+      ],
+      "path_ref": "identity module",
+      "reason": "An identity-module file, counted file by file under coordinator ruling D-2910 (AL-2910, audit 2 finding M-2, 9 December 2026) instead of the directory exemption the gate gave packages/api/src/identity before: the protected-link store calls its named service-role functions. A second site here, or a new file in the module that reaches the service-role client, fails the gate like any other file.",
+      "follow_up": "none: a new site needs a ruling"
+    },
+    {
+      "file": "packages/api/src/identity/record-staff-proof.ts",
+      "kind": "admin_client",
+      "count": 1,
+      "lines": [
+        8
+      ],
+      "path_ref": "identity module",
+      "reason": "An identity-module file, counted file by file under coordinator ruling D-2910 (AL-2910, audit 2 finding M-2, 9 December 2026) instead of the directory exemption the gate gave packages/api/src/identity before: the staff proof calls record_staff_proof. A second site here, or a new file in the module that reaches the service-role client, fails the gate like any other file.",
+      "follow_up": "none: a new site needs a ruling"
+    },
+    {
+      "file": "packages/api/src/identity/sign-in-limits.ts",
+      "kind": "admin_client",
+      "count": 1,
+      "lines": [
+        23
+      ],
+      "path_ref": "identity module",
+      "reason": "An identity-module file, counted file by file under coordinator ruling D-2910 (AL-2910, audit 2 finding M-2, 9 December 2026) instead of the directory exemption the gate gave packages/api/src/identity before: the sign-in limit ledger calls its named service-role functions. A second site here, or a new file in the module that reaches the service-role client, fails the gate like any other file.",
+      "follow_up": "none: a new site needs a ruling"
+    },
+    {
+      "file": "packages/api/src/identity/tenant-guard.ts",
+      "kind": "admin_client",
+      "count": 1,
+      "lines": [
+        67
+      ],
+      "path_ref": "identity module",
+      "reason": "An identity-module file, counted file by file under coordinator ruling D-2910 (AL-2910, audit 2 finding M-2, 9 December 2026) instead of the directory exemption the gate gave packages/api/src/identity before: withTenant resolves its service-role client here when the caller passes none. A second site here, or a new file in the module that reaches the service-role client, fails the gate like any other file.",
+      "follow_up": "none: a new site needs a ruling"
+    },
+    {
+      "file": "packages/api/src/operator/mfa.ts",
+      "kind": "visitor_forwarding_fetch",
+      "count": 1,
+      "lines": [
+        85
+      ],
+      "path_ref": "Operator MFA (ADR-0241)",
+      "reason": "A caller of the Auth module's visitorForwardingFetch, which attaches the provider's secret key to the visitor's own GoTrue calls; counted as a visitor_forwarding_fetch site, its own kind so that service_role_key keeps meaning a file that names the secret key, under coordinator rulings D-2910 and D-16 (AL-2910, audit 2 finding M-2, 9 December 2026). The fetch forwards the key only to the GoTrue paths on its allowlist (token, user, otp, verify, recover, factors), throws for /auth/v1/admin/* and refuses redirects; the operator second-factor challenge and verification use it for their per-request Auth client. Pinned by tests/unit/auth/auth-links.test.ts and tests/unit/scripts/service-role-client-gate.test.ts.",
+      "follow_up": "none: a new site needs a ruling"
     },
     {
       "file": "packages/api/src/receipt-files/donor-route.ts",
@@ -268,7 +391,7 @@
         7
       ],
       "path_ref": "P3-mail-schedule",
-      "reason": "The mail schedule admitted under coordinator ruling W8-R42 (4 December 2026) as amended by W8-R42a the same day: one step-free */30 function, with no retries and one run at a time, that takes up delivery records of purpose receipt and source kind staged_gift only. It writes only through public.mail_delivery_sweep, public.mail_delivery_open_anchored, public.mail_delivery_claim_anchored and public.mail_delivery_settle_anchored, and one audit_logs row per refusal through public.record_mail_suppression_audit, which takes the record's organization from the suppressed send. The claim reads, under the record's organization, email_send_logs, staged_gifts, contribution_receipt_snapshots and contribution_adjustments; it is also the way a record whose recipient changed is abandoned, and the way a first receipt is withheld when its gift was refunded after the rebuild's check or when an applied correction of the gift has a corrected receipt. The settle ends a record failed or unknown only for the claim that made the call; a success, including a late one, marks a submitting or unknown record sent. Only the gift's current receipt attempt may update its receipt pointer. The receipt rebuild reads staged_gifts, contribution_adjustments and donors in the swept organization, and profiles by the donor row's profile_id. Consent reads donors and email_suppressions using public.mail_suppression_key. Sender settings come from tenant_email_settings through public.mail_read_tenant_sender, read by the mail hub (ruling W4b-R26). For ordinary receipt recovery, the same site may read email_send_logs by the swept tenant, gift, source, purpose and key. Only an active PDF attempt reads posted_gifts by that tenant, donation and staged gift, the current gift_receipt_facts and gift_receipt_files by their parents, and publication evidence from funds, missionaries and parties in that tenant by the frozen references. It may read metadata and bytes only for the gift-files object whose key is the swept tenant ID and stored file ID. A missing delivery, file or publication proof prevents the provider call. Older attachment-free attempts require no storage access. Pinned by tests/unit/packages/api/workflows/mail-schedule.test.ts. P6 consumes bounded reissue intents supplied by mail_delivery_sweep. Each ready file is matched to its tenant, donor and current facts before opening its version key; existing claim and settle commands own all writes. When live names differ, the same tenant and checked storage key may read receipt_file_frozen_projection on that ready file to compare its permitted frozen labels with the printed digest.",
+      "reason": "The mail schedule admitted under coordinator ruling W8-R42 (4 December 2026) as amended by W8-R42a the same day: one step-free */30 function, with no retries and one run at a time, that takes up delivery records of purpose receipt and source kind staged_gift only. It writes only through public.mail_delivery_sweep, public.mail_delivery_open_anchored, public.mail_delivery_claim_anchored and public.mail_delivery_settle_anchored, and one audit_logs row per refusal through public.record_mail_suppression_audit, which takes the record's organization from the suppressed send. The claim reads, under the record's organization, email_send_logs, staged_gifts, contribution_receipt_snapshots and contribution_adjustments; it is also the way a record whose recipient changed is abandoned, and the way a first receipt is withheld when its gift was refunded after the rebuild's check or when an applied correction of the gift has a corrected receipt. The settle ends a record failed or unknown only for the claim that made the call; a success, including a late one, marks a submitting or unknown record sent. Only the gift's current receipt attempt may update its receipt pointer. The receipt rebuild reads staged_gifts, contribution_adjustments and donors in the swept organization, account_links by the donor row's party_id in that organization, and profiles by the Party's sole linked login. Consent reads donors and email_suppressions using public.mail_suppression_key. Sender settings come from tenant_email_settings through public.mail_read_tenant_sender, read by the mail hub (ruling W4b-R26). For ordinary receipt recovery, the same site may read email_send_logs by the swept tenant, gift, source, purpose and key. Only an active PDF attempt reads posted_gifts by that tenant, donation and staged gift, the current gift_receipt_facts and gift_receipt_files by their parents, and publication evidence from funds, missionaries and parties in that tenant by the frozen references. It may read metadata and bytes only for the gift-files object whose key is the swept tenant ID and stored file ID. A missing delivery, file or publication proof prevents the provider call. Older attachment-free attempts require no storage access. Pinned by tests/unit/packages/api/workflows/mail-schedule.test.ts. P6 consumes bounded reissue intents supplied by mail_delivery_sweep. Each ready file is matched to its tenant, donor and current facts before opening its version key; existing claim and settle commands own all writes. When live names differ, the same tenant and checked storage key may read receipt_file_frozen_projection on that ready file to compare its permitted frozen labels with the printed digest.",
       "follow_up": "#2261"
     },
     {

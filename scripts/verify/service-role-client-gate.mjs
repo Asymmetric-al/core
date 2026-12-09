@@ -24,6 +24,7 @@ export const KINDS = [
   "service_role_key",
   "workflow_admin_wrapper",
   "operation_admin_context",
+  "visitor_forwarding_fetch",
 ];
 // The key name is assembled here so this file holds no site of its own and is
 // scanned like any other file, with no self-exemption.
@@ -60,6 +61,11 @@ const MODULES = [
         : "runMissionaryPortalOperation",
     ],
   })),
+  {
+    kind: "visitor_forwarding_fetch",
+    file: "packages/api/src/auth/auth-links",
+    names: ["visitorForwardingFetch"],
+  },
 ];
 const SCAN_ROOTS = ["apps", "packages", "scripts", "tooling"];
 const SOURCE_RE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
@@ -72,8 +78,7 @@ export const isExcluded = (file) =>
   EXCLUDED_NAME_RE.test(path.posix.basename(file)) ||
   EXCLUDED_DIR_RE.test(file);
 export const isExempt = (file) =>
-  file === "packages/database/supabase/admin.ts" ||
-  file.startsWith("packages/api/src/identity/");
+  file === "packages/database/supabase/admin.ts";
 
 export const CEILING_ROWS = `
 packages/api/src/admin/contribution-batches/route.ts operation_admin_context 2
@@ -84,12 +89,23 @@ packages/api/src/admin/contributions/replay.ts operation_admin_context 1
 packages/api/src/admin/contributions/summary.ts admin_client 1
 packages/api/src/auth/auth-links.ts service_role_key 1 ruling:D-266-Q2
 packages/api/src/auth/cleanup-demo-users.ts admin_client 1
+packages/api/src/auth/doorway-password.ts visitor_forwarding_fetch 2 ruling:D-2910
+packages/api/src/auth/password.ts visitor_forwarding_fetch 2 ruling:D-2910
+packages/api/src/auth/sign-in.ts visitor_forwarding_fetch 1 ruling:D-2910
 packages/api/src/cms/publish/fulfil.ts admin_client 1 ruling:W7-R1
 packages/api/src/donate/guest/intake-route.ts admin_client 1 ruling:W8-R17
 packages/api/src/email/sender-secrets.ts admin_client 1 ruling:W4b-R26
 packages/api/src/email/webhooks/resend.ts admin_client 1
 packages/api/src/eve/launch-readiness/route.ts operation_admin_context 1
 packages/api/src/health/db.ts admin_client 1
+packages/api/src/identity/auth-mail-store.ts admin_client 1 ruling:D-2910
+packages/api/src/identity/domains.ts admin_client 1 ruling:D-2910
+packages/api/src/identity/operator-code-ledger.ts admin_client 1 ruling:D-2910
+packages/api/src/identity/protected-links.ts admin_client 1 ruling:D-2910
+packages/api/src/identity/record-staff-proof.ts admin_client 1 ruling:D-2910
+packages/api/src/identity/sign-in-limits.ts admin_client 1 ruling:D-2910
+packages/api/src/identity/tenant-guard.ts admin_client 1 ruling:D-2910
+packages/api/src/operator/mfa.ts visitor_forwarding_fetch 1 ruling:D-2910
 packages/api/src/receipt-files/donor-route.ts admin_client 1 ruling:W8-R45
 packages/api/src/receipt-files/staff-route.ts operation_admin_context 2 ruling:W8-R44
 packages/api/src/shared/with-operation.ts admin_client 1
@@ -252,6 +268,8 @@ export function scanSource(file, text) {
   const mediaStoreLocalBindings = new Set();
   let callsCaller = false;
   const reexports = [];
+  const reexportTargets = [];
+  const importedFrom = new Map();
   const lineAt = (offset) => text.slice(0, offset).split("\n").length;
   for (const match of text.matchAll(KEY_RE))
     sites.push({ kind: "service_role_key", line: lineAt(match.index) });
@@ -287,6 +305,12 @@ export function scanSource(file, text) {
                 .filter((s) => !s.isTypeOnly)
                 .map((s) => (s.propertyName ?? s.name).text);
         fileImports.push({ target, line: at(node), names });
+        if (clause?.name) importedFrom.set(clause.name.text, target);
+        if (named && ts.isNamespaceImport(named))
+          importedFrom.set(named.name.text, target);
+        else
+          for (const s of named?.elements ?? [])
+            if (!s.isTypeOnly) importedFrom.set(s.name.text, target);
         if (target !== "packages/api/src/shared/with-operation")
           imports.push({ target, line: at(node), names });
         else if (named && ts.isNamespaceImport(named))
@@ -335,6 +359,7 @@ export function scanSource(file, text) {
         clause.elements.some((s) => !s.isTypeOnly);
       if (hasValueExport) {
         fileImports.push({ target, line: at(node), names: null });
+        reexportTargets.push(target);
         if (target === "packages/api/src/storage/media-store")
           reexports.push({ kind: "media_store", line: at(node) });
       }
@@ -447,6 +472,16 @@ export function scanSource(file, text) {
     ts.forEachChild(node, collect);
   };
 
+  const withoutParentheses = (expression) =>
+    ts.isParenthesizedExpression(expression)
+      ? withoutParentheses(expression.expression)
+      : expression;
+  const isDefaultExported = (identifier) => {
+    let parent = identifier.parent;
+    while (ts.isParenthesizedExpression(parent)) parent = parent.parent;
+    return ts.isExportAssignment(parent);
+  };
+
   const references = (node) => {
     if (ts.isCallExpression(node)) {
       const fn = node.expression;
@@ -461,6 +496,23 @@ export function scanSource(file, text) {
         callsCaller = true;
     }
     if (
+      ts.isExportSpecifier(node) &&
+      !node.isTypeOnly &&
+      !node.parent.parent.moduleSpecifier &&
+      !node.parent.parent.isTypeOnly
+    ) {
+      const local = (node.propertyName ?? node.name).text;
+      if (importedFrom.has(local))
+        reexportTargets.push(importedFrom.get(local));
+    } else if (
+      ts.isExportAssignment(node) &&
+      ts.isIdentifier(withoutParentheses(node.expression)) &&
+      importedFrom.has(withoutParentheses(node.expression).text)
+    )
+      reexportTargets.push(
+        importedFrom.get(withoutParentheses(node.expression).text),
+      );
+    if (
       ts.isIdentifier(node) &&
       mediaStoreLocalBindings.has(node.text) &&
       !declarations.has(node)
@@ -474,7 +526,7 @@ export function scanSource(file, text) {
           !p.isTypeOnly
         )
           reexports.push({ kind: "media_store", line: at(node) });
-      } else if (ts.isExportAssignment(p))
+      } else if (isDefaultExported(node))
         reexports.push({ kind: "media_store", line: at(node) });
     }
     if (
@@ -498,7 +550,7 @@ export function scanSource(file, text) {
           !p.isTypeOnly
         )
           reexports.push({ kind: module.kind, line: at(node) });
-      } else if (ts.isExportAssignment(p))
+      } else if (isDefaultExported(node))
         reexports.push({ kind: module.kind, line: at(node) });
       else if (!isName && !inTypePosition(node)) {
         if (!namespace) site(module, node);
@@ -522,6 +574,7 @@ export function scanSource(file, text) {
     reexports,
     callerImports: callsCaller ? imports : [],
     fileImports,
+    reexportTargets,
   };
 }
 
@@ -702,6 +755,18 @@ export const CALLER_PRIVILEGED_IMPORT_EXCEPTIONS = Object.freeze([
   MAIL_HUB,
 ]);
 
+export const CALLER_GUARD_MODULES = Object.freeze(
+  [
+    "auth-mail-store",
+    "domains",
+    "operator-code-ledger",
+    "protected-links",
+    "record-staff-proof",
+    "sign-in-limits",
+    "tenant-guard",
+  ].map((name) => `packages/api/src/identity/${name}`),
+);
+
 export const CALLER_MEDIA_STORE_ALLOWED_EXPORTS = Object.freeze([
   "issueSignedUpload",
   "finalizeMediaUpload",
@@ -728,11 +793,10 @@ export function runServiceRoleClientGate({ root = repoRoot } = {}) {
   const found = { sites: [], reexports: [] };
   const imports = [];
   const moduleEdges = new Map();
+  const reexportEdges = new Map();
   for (const file of listScannedFiles(root)) {
-    const { sites, reexports, callerImports, fileImports } = scanSource(
-      file,
-      readFileSync(path.join(root, file), "utf8"),
-    );
+    const { sites, reexports, callerImports, fileImports, reexportTargets } =
+      scanSource(file, readFileSync(path.join(root, file), "utf8"));
     for (const s of sites) found.sites.push({ file, ...s });
     for (const r of reexports) found.reexports.push({ file, ...r });
     for (const entry of callerImports) imports.push({ file, ...entry });
@@ -740,6 +804,7 @@ export function runServiceRoleClientGate({ root = repoRoot } = {}) {
       file.replace(SOURCE_RE, ""),
       fileImports.map((entry) => entry.target),
     );
+    reexportEdges.set(file.replace(SOURCE_RE, ""), reexportTargets);
   }
   let allowlist;
   try {
@@ -751,12 +816,31 @@ export function runServiceRoleClientGate({ root = repoRoot } = {}) {
   }
   const result = evaluateServiceRoleClientGate(found, allowlist);
   result.failures.push(...parseCeilingRows(CEILING_ROWS).problems);
+  const guards = new Set(CALLER_GUARD_MODULES);
   const privileged = new Set(
     found.sites
       .filter((site) => site.kind === "admin_client")
-      .map((site) => site.file.replace(SOURCE_RE, "")),
+      .map((site) => site.file.replace(SOURCE_RE, ""))
+      .filter((mod) => !guards.has(mod)),
   );
   privileged.add("packages/database/supabase/admin");
+  const forwardsPrivileged = new Set();
+  const handsOnPrivileged = (target) =>
+    [target, `${target}/index`].some(
+      (mod) => privileged.has(mod) || forwardsPrivileged.has(mod),
+    );
+  let forwarded = true;
+  while (forwarded) {
+    forwarded = false;
+    for (const [mod, targets] of reexportEdges) {
+      if (!mod.startsWith("packages/api/src/") || forwardsPrivileged.has(mod))
+        continue;
+      if (targets.some(handsOnPrivileged)) {
+        forwardsPrivileged.add(mod);
+        forwarded = true;
+      }
+    }
+  }
   const callerImportExceptions = new Set(CALLER_PRIVILEGED_IMPORT_EXCEPTIONS);
   const reachesMediaStore = new Set([MEDIA_STORE]);
   let grew = true;
@@ -803,7 +887,9 @@ export function runServiceRoleClientGate({ root = repoRoot } = {}) {
       privileged.has(target) ||
       privileged.has(`${target}/index`) ||
       mediaStoreForwarders.has(target) ||
-      mediaStoreForwarders.has(`${target}/index`)
+      mediaStoreForwarders.has(`${target}/index`) ||
+      forwardsPrivileged.has(target) ||
+      forwardsPrivileged.has(`${target}/index`)
     ) {
       result.failures.push(
         `CALLER_PRIVILEGED_IMPORT ${file}:${line}: caller operation imports ${target}, which supplies or forwards a privileged client`,

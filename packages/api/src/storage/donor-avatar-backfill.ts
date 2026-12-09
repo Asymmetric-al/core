@@ -538,7 +538,7 @@ export async function runLegacyDonorAvatarBackfill(
 
   let donorQuery = admin
     .from("donors")
-    .select("id, tenant_id, party_id, profile_id, avatar_url")
+    .select("id, tenant_id, party_id, avatar_url")
     .not("party_id", "is", null)
     .order("id", { ascending: true })
     .limit(limit);
@@ -557,7 +557,6 @@ export async function runLegacyDonorAvatarBackfill(
     id: string;
     tenant_id: string;
     party_id: string | null;
-    profile_id: string | null;
     avatar_url: string | null;
   }>;
   if (donorRows.length === limit) {

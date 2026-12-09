@@ -244,11 +244,14 @@ const CASES: [string, string, string[], unknown?][] = [
     ],
   ],
   [
-    "a definer in public with SET search_path = tenant_guard that calls the worker unqualified",
+    "a definer in public with SET search_path = tenant_guard that calls the worker unqualified (D-18, AL-2910 fix round H2: every application definer needs search_path '' since 20270142010000, so the path is also unsafe)",
     `create function public.acc2674_path(p_tenant_id uuid) returns jsonb language plpgsql security definer set search_path = tenant_guard
        as $$ begin return acquire_workflow_work_claim(p_tenant_id, 'x', 'y', 'z', 60); end $$;
      ${REVOKE("public.acc2674_path(uuid)")} grant execute on function public.acc2674_path(uuid) to authenticated;`,
-    ["COMMAND_SCHEMA_ON_SEARCH_PATH public.acc2674_path(p_tenant_id uuid)"],
+    [
+      "COMMAND_SCHEMA_ON_SEARCH_PATH public.acc2674_path(p_tenant_id uuid)",
+      "DEFINER_SEARCH_PATH_UNSAFE public.acc2674_path(p_tenant_id uuid)",
+    ],
   ],
   [
     "a human entry point whose preamble is PERFORM ... WHERE false",

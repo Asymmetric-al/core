@@ -52,7 +52,7 @@ const submitMinistryUpdate =
 const withdrawOwnMinistryUpdate =
   "tenant_guard.withdraw_own_ministry_update(p_tenant_id uuid, p_post_id uuid)";
 const submitMinistryUpdateReason =
-  "AL-2680 WP7 PR 1 invariant 1 (Q2): a missionary writes their own update. It opens with begin_human_command(<tenant>, NULL); tenant_guard.lock_live_assignment then refuses (42501) unless the selected assignment is the caller's live missionary row in an active tenant, and tenant_guard.own_ministry names the caller's own worker row through account_links and its Party; it locks that Party FOR SHARE and refuses (42501) unless the worker row is the one its profile maps to; it writes only a post of that ministry that the caller authored, an edit only while the post still has the updated_at (and, for an autosave, the draft state) it was loaded with (40001 otherwise), takes no owner, assignment, Party or profile argument, and the posts trigger sets the review state; since AL-2680 WP7 PR 2a it refuses (22023) an update naming an image that is not a ready upload the caller started for their own ministry, and under the automatic policy writes the media uses of the update it approved";
+  "AL-2680 WP7 PR 1 invariant 1 (Q2): a missionary writes their own update. It opens with begin_human_command(<tenant>, NULL); tenant_guard.lock_live_assignment then refuses (42501) unless the selected assignment is the caller's live missionary row in an active tenant, and tenant_guard.own_ministry names the caller's own worker row through account_links and its Party; it locks that Party FOR SHARE and refuses (42501) unless the worker row is the one its profile maps to; it writes only a post of that ministry that the caller authored, an edit only while the post still has the updated_at (and, for an autosave, the draft state) it was loaded with (40001 otherwise), takes no owner, assignment, Party or profile argument, and the posts trigger sets the review state; since AL-2680 WP7 PR 2a it refuses (22023) an update naming an image that is not a ready upload the caller started for their own ministry, and under the automatic policy writes the media uses of the update it approved. AL-2678 WP5-Expand (D-18, 20270143010000): the worker row's login is the sole account link to its Party, never missionaries.profile_id, and unless that link is the caller's it refuses (42501, HINT worker_not_linked)";
 const withdrawOwnMinistryUpdateReason =
   "AL-2680 WP7 PR 1 invariant 1 (Q2): a missionary withdraws their own update with no reason. Same opening and checks as submit_ministry_update; it locks and changes only a submitted or approved post of the caller's own ministry that the caller authored (22023 for any other state) and writes one audit row";
 const startOwnMediaUpload =
@@ -66,7 +66,7 @@ const admitOwnMediaFinalizeReason =
 const saveMinistryUpdate =
   "tenant_guard.save_ministry_update(p_tenant_id uuid, p_post_id uuid, p_title text, p_content text, p_media jsonb, p_visibility text, p_post_type text, p_publish boolean, p_expected_updated_at timestamp with time zone, p_expected_draft boolean)";
 const saveMinistryUpdateReason =
-  "AL-2680 WP7 PR 1e (issue 2850 items 27 and 28): submit_ministry_update's save, with the same opening, checks, preconditions (40001 when the stored updated_at or the draft state moved) and audit row, answering the update's id with the updated_at its own write stored, so the next save's expectation comes from that write. WP7 2a applies the same own-image requirement and automatic approval media uses as submit; it takes no owner, assignment, Party or profile argument";
+  "AL-2680 WP7 PR 1e (issue 2850 items 27 and 28): submit_ministry_update's save, with the same opening, checks, preconditions (40001 when the stored updated_at or the draft state moved) and audit row, answering the update's id with the updated_at its own write stored, so the next save's expectation comes from that write. WP7 2a applies the same own-image requirement and automatic approval media uses as submit; it takes no owner, assignment, Party or profile argument. AL-2678 WP5-Expand (D-18, 20270143010000): as submit, the worker row's login is the sole account link to its Party and must be the caller's, never missionaries.profile_id";
 const submitProfileRevision =
   "tenant_guard.submit_profile_revision(p_tenant_id uuid, p_story text, p_tagline text, p_display_name text, p_photo_asset_id uuid)";
 const submitProfileRevisionReason =
@@ -86,11 +86,11 @@ export const reviewedOwnMinistry = Object.freeze({
   }),
   [submitMinistryUpdate]: Object.freeze({
     reason: submitMinistryUpdateReason,
-    digest: "588e2384e5460c008f250a6be37fde3c1e0a8f51441d8597cef8917514260d7f",
+    digest: "265cfca51508d6cb62d0de4759e20a401f1b652cd5d25e5483ba31923dc58135",
   }),
   [saveMinistryUpdate]: Object.freeze({
     reason: saveMinistryUpdateReason,
-    digest: "9805bf160ff8372547647a3459e06a3069f891924013cfbe5c7ac80404db715f",
+    digest: "b7be7fb1d9af702dc57f43fe767d29c6ad776b596a74c23fb42db56470f608b9",
   }),
   [withdrawOwnMinistryUpdate]: Object.freeze({
     reason: withdrawOwnMinistryUpdateReason,
@@ -148,8 +148,8 @@ export const reviewedOwnMinistryHelpers = Object.freeze({
   }),
   [ownMinistryHelper]: Object.freeze({
     reason:
-      "AL-2680 WP7 PR 1, fix round C3: the lane's ministry. It names the caller's own worker row through account_links and its Party and refuses (42501) when there is none. AL-2678 WP5 rest part C (D-18, 20261127120100): only when that row's login is the caller's and the login holds no other worker row in the organization, the workspace's placement; the refusal carries HINT worker_record_not_set_up. Fix round C1: VOLATILE, it first takes the key lock (ministry_assignment_key, organization:caller) that every write of a worker row of that login takes, so the placement it reads holds to commit",
-    digest: "b007d1dbd182f488d1d2dd35109844d18565c7083411226aac64bb8af2f9b730",
+      "AL-2680 WP7 PR 1, fix round C3: the lane's ministry. It names the caller's own worker row through account_links and its Party and refuses (42501) when there is none. AL-2678 WP5 rest part C (D-18, 20261127120100): only when that row's login is the caller's and the login holds no other worker row in the organization, the workspace's placement; the refusal carries HINT worker_record_not_set_up. Fix round C1: VOLATILE, it first takes the key lock (ministry_assignment_key, organization:caller) that every write of a worker row of that login takes, so the placement it reads holds to commit. AL-2678 WP5-Expand (D-18, 20270143010000): the caller's account link to the row's Party is the placement, never missionaries.profile_id, and only while no other login links to that Party; a login links to one Party per organization and a Party has one worker row there, so the row is the caller's alone",
+    digest: "914ceaccc5d92b53647d620bb6ccce9f30ef6451c9719a3aca336bc42bcc48e1",
   }),
 });
 

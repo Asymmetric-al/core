@@ -36,42 +36,55 @@ const baseAuth = {
 afterEach(cleanup);
 
 describe("Eve operations workspace", () => {
-  it("allows only verified admin roles into the workspace", () => {
-    expect(canAccessEveOperationsWorkspace(baseAuth)).toBe(true);
+  it("admits only a tenant administrator with a verified platform operator session (ADR-0241)", () => {
+    expect(canAccessEveOperationsWorkspace(baseAuth, true)).toBe(true);
+    expect(canAccessEveOperationsWorkspace(baseAuth, false)).toBe(false);
     // A profile role no longer admits anyone (AL-2675): only the flag does.
     expect(
-      canAccessEveOperationsWorkspace({
-        ...baseAuth,
-        memberships: [],
-        role: "super_admin",
-      }),
+      canAccessEveOperationsWorkspace(
+        {
+          ...baseAuth,
+          memberships: [],
+          role: "super_admin",
+        },
+        true,
+      ),
     ).toBe(false);
     expect(
-      canAccessEveOperationsWorkspace({
-        ...baseAuth,
-        memberships: [{ ...baseAuth.memberships[0]!, isTenantAdmin: false }],
-        role: "staff",
-      }),
+      canAccessEveOperationsWorkspace(
+        {
+          ...baseAuth,
+          memberships: [{ ...baseAuth.memberships[0]!, isTenantAdmin: false }],
+          role: "staff",
+        },
+        true,
+      ),
     ).toBe(false);
     expect(
-      canAccessEveOperationsWorkspace({
-        ...baseAuth,
-        memberships: [
-          {
-            tenantId: baseAuth.tenantId,
-            role: "donor",
-            staffRole: null,
-            isActive: true,
-          },
-        ],
-        role: "donor",
-      }),
+      canAccessEveOperationsWorkspace(
+        {
+          ...baseAuth,
+          memberships: [
+            {
+              tenantId: baseAuth.tenantId,
+              role: "donor",
+              staffRole: null,
+              isActive: true,
+            },
+          ],
+          role: "donor",
+        },
+        true,
+      ),
     ).toBe(false);
     expect(
-      canAccessEveOperationsWorkspace({
-        ...baseAuth,
-        isAuthenticated: false,
-      }),
+      canAccessEveOperationsWorkspace(
+        {
+          ...baseAuth,
+          isAuthenticated: false,
+        },
+        true,
+      ),
     ).toBe(false);
   });
 

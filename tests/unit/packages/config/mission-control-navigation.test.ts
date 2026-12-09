@@ -125,10 +125,7 @@ describe("Mission Control navigation", () => {
       item: { id: "admin" },
       sub: { id: "admin-teams" },
     });
-    expect(findNavDestination("/settings/eve")).toMatchObject({
-      item: { id: "admin" },
-      sub: { id: "admin-eve" },
-    });
+    expect(findNavDestination("/settings/eve")?.sub?.id).not.toBe("admin-eve");
     expect(findNavDestination("/settings/payments")).toMatchObject({
       item: { id: "admin" },
       sub: { id: "admin-payments" },
@@ -222,16 +219,16 @@ describe("Mission Control search aliases", () => {
 });
 
 describe("Mission Control destinations by role", () => {
-  // The Eve page admits admins only (workspace-access: admin or super
-  // admin); finance staff see Administration but must not be offered Eve.
+  // ADR-0241: Eve is an internal platform-operator tool, never a tenant
+  // Mission Control destination, for any role.
   const hrefs = (role: Parameters<typeof getNavItemsByRole>[0]) =>
     getNavItemsByRole(role).flatMap((item) => [
       item.href,
       ...(item.items ?? []).map((sub) => sub.href),
     ]);
 
-  it("offers Eve in navigation and search only to admins", () => {
-    expect(hrefs("admin")).toContain("/settings/eve");
+  it("offers Eve in navigation and search to no tenant role (ADR-0241)", () => {
+    expect(hrefs("admin")).not.toContain("/settings/eve");
     expect(hrefs("admin")).not.toContain("/admin/eve");
     expect(hrefs("finance")).toContain("/settings");
     expect(hrefs("finance")).not.toContain("/admin");
@@ -239,11 +236,11 @@ describe("Mission Control destinations by role", () => {
     expect(hrefs("finance")).not.toContain("/admin/eve");
   });
 
-  it("offers Home's Eve shortcut only to admins", () => {
+  it("offers Home's Eve shortcut to no tenant role (ADR-0241)", () => {
     const admin = tiles.find((tile) => tile.id === "admin")!;
     const labels = (role: Parameters<typeof quickActionsForRole>[1]) =>
       quickActionsForRole(admin, role).map((action) => action.href);
-    expect(labels("admin")).toContain("/settings/eve");
+    expect(labels("admin")).not.toContain("/settings/eve");
     expect(labels("admin")).not.toContain("/admin/eve");
     expect(labels("finance")).not.toContain("/settings/eve");
     expect(labels("finance")).not.toContain("/admin/eve");

@@ -1,3 +1,5 @@
+import { providerDidNotAnswer } from "./provider-answer";
+
 export interface OperatorMfaError {
   code?: string;
   status?: number;
@@ -169,20 +171,34 @@ async function readSnapshot(client: OperatorMfaClient): Promise<Snapshot> {
   return { verified, level: level.data.currentLevel };
 }
 
+export interface OperatorSessionClient {
+  auth: Pick<OperatorMfaClient["auth"], "getUser">;
+  rpc(fn: "platform_operator_session"): PromiseLike<Answer<unknown>>;
+}
+
 export async function confirmOperatorSession(
-  client: OperatorMfaClient,
+  client: OperatorSessionClient,
 ): Promise<boolean> {
-  try {
-    const {
-      data: { user },
-    } = await client.auth.getUser();
-    if (!user) return false;
-    const { data, error } = await client.rpc("platform_operator_session");
-    if (error || data === null || typeof data !== "object") return false;
-    return (data as { operator_id?: unknown }).operator_id === user.id;
-  } catch {
-    return false;
+  const {
+    data: { user },
+    error: userError,
+  } = await client.auth.getUser();
+  if (userError) {
+    if (!providerDidNotAnswer(userError)) return false;
+    throw new Error(
+      `The signed-in user could not be read (status ${userError.status ?? "none"}, code ${userError.code ?? "none"}).`,
+    );
   }
+  if (!user) return false;
+  const { data, error } = await client.rpc("platform_operator_session");
+  if (error) {
+    if (error.code === "42501") return false;
+    throw new Error(
+      `The platform operator check failed: ${error.message ?? error.code ?? "no detail"}`,
+    );
+  }
+  if (data === null || typeof data !== "object") return false;
+  return (data as { operator_id?: unknown }).operator_id === user.id;
 }
 
 export interface PlatformHistoryRow {

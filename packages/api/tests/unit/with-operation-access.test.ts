@@ -136,3 +136,59 @@ describe("withOperation access options (AL-2675)", () => {
     expect(ok).not.toHaveBeenCalled();
   });
 });
+
+describe("authenticated mutation admission", () => {
+  it.each(["admin", "donor", "missionary"])(
+    "verifies browser writes on %s",
+    async (surface) => {
+      h.auth.mockResolvedValue(context({}));
+      const origin = `https://${surface}.example.test`;
+      const submit = (headers: Record<string, string>, body?: string) =>
+        withOperation(ok)(
+          new NextRequest(origin + "/api/example", {
+            method: "PATCH",
+            headers: { authorization: "Bearer example", ...headers },
+            body,
+          }),
+        );
+      expect(
+        (
+          await submit(
+            {
+              origin,
+              "sec-fetch-site": "same-origin",
+              "content-type": "application/json",
+            },
+            "{}",
+          )
+        ).status,
+      ).toBe(200);
+      expect(
+        (
+          await submit(
+            {
+              origin: "https://other.example.test",
+              "content-type": "application/json",
+            },
+            "{}",
+          )
+        ).status,
+      ).toBe(403);
+      expect(
+        (await submit({ origin, "sec-fetch-site": "same-site" })).status,
+      ).toBe(403);
+      const wrongType = await submit({ "content-type": "text/plain" }, "{}");
+      expect(wrongType.status).toBe(415);
+      expect(wrongType.headers.get("cache-control")).toBe("no-store");
+      expect(await wrongType.json()).toEqual({
+        error: "Check the form and try again.",
+        code: "INVALID_INPUT",
+        requestId: expect.any(String),
+      });
+      const untyped = await submit({}, "{}");
+      expect(untyped.status).toBe(415);
+      expect(await untyped.json()).toMatchObject({ code: "INVALID_INPUT" });
+      expect((await submit({})).status).toBe(200);
+    },
+  );
+});

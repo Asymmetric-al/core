@@ -23,6 +23,9 @@ function fresh(): Ids {
 const q = (value: string) => `'${value}'`;
 const party = (v: Ids, key: string, tenant: string, level: string) =>
   `insert into public.parties (id, tenant_id, display_name, security_level, security_level_source, public_alias) values (${q(v[key]!)}, ${q(v[tenant]!)}, 'r2s ${key}', '${level}', 'manual', ${["standard", "sensitive"].includes(level) ? "null" : `'Alias ${key}'`});`;
+const link = (v: Ids, tenant: string, login: string, partyKey: string) =>
+  `insert into public.account_links (tenant_id, user_id, party_id, linked_via) values (${q(v[tenant]!)}, ${q(v[login]!)}, ${q(v[partyKey]!)}, 'account_claim') on conflict (tenant_id, user_id) do nothing;
+   do $$ begin if exists (select 1 from public.account_links where tenant_id = ${q(v[tenant]!)} and user_id = ${q(v[login]!)} and party_id <> ${q(v[partyKey]!)}) then raise exception 'fixture login ${login} already holds a link to another Party in ${tenant}, so it cannot link ${partyKey}'; end if; end $$;`;
 const donor = (
   v: Ids,
   key: string,
@@ -30,7 +33,8 @@ const donor = (
   partyKey: string,
   login: string | null,
 ) =>
-  `insert into public.donors (id, tenant_id, party_id, profile_id, name, email) values (${q(v[key]!)}, ${q(v[tenant]!)}, ${q(v[partyKey]!)}, ${login ? q(v[login]!) : "null"}, 'r2s ${key}', 'r2s-' || ${q(v[key]!)} || '@example.test');`;
+  `insert into public.donors (id, tenant_id, party_id, name, email) values (${q(v[key]!)}, ${q(v[tenant]!)}, ${q(v[partyKey]!)}, 'r2s ${key}', 'r2s-' || ${q(v[key]!)} || '@example.test');` +
+  (login ? link(v, tenant, login, partyKey) : "");
 const worker = (
   v: Ids,
   key: string,
@@ -38,9 +42,8 @@ const worker = (
   partyKey: string,
   login: string,
 ) =>
-  `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id) values (${q(v[key]!)}, ${q(v[tenant]!)}, ${q(v[partyKey]!)}, ${q(v[login]!)}, ${q(v[tenant]!)});`;
-const link = (v: Ids, tenant: string, login: string, partyKey: string) =>
-  `insert into public.account_links (tenant_id, user_id, party_id, linked_via) values (${q(v[tenant]!)}, ${q(v[login]!)}, ${q(v[partyKey]!)}, 'account_claim');`;
+  `insert into public.missionaries (id, tenant_id, party_id, legal_entity_id) values (${q(v[key]!)}, ${q(v[tenant]!)}, ${q(v[partyKey]!)}, ${q(v[tenant]!)});` +
+  link(v, tenant, login, partyKey);
 
 type Step = { sql: string; expected: boolean };
 type Case = [string, (v: Ids) => Step[]];
@@ -108,7 +111,7 @@ const TRUTH: Case[] = [
     ],
   ],
   [
-    "T7 the donor's login is a restricted worker in another organization, with no link",
+    "T7 the donor's login is a restricted worker in another organization (D-18, AL-2678 WP5-Expand: a worker's login is its account link, so the base's 'with no link' state no longer exists)",
     (v) => [
       {
         sql:
@@ -163,16 +166,18 @@ const TRUTH: Case[] = [
   ],
 
   [
-    "T14 every linked Party standard or sensitive, in both organizations",
+    "T14 every linked Party standard or sensitive, in three organizations (D-18, AL-2678 WP5-Expand: a login holds one link per organization, so the sensitive worker Party sits in a third organization, as L already holds P in TA and PB in TB)",
     (v) => [
       {
         sql:
+          `insert into public.tenants (id, name, slug) values (${q(v.TC!)}, 'r2s C', 'r2s-c-' || ${q(v.TC!)});
+           insert into public.legal_entities (id, tenant_id, name, country_code, currency, legal_name) values (${q(v.TC!)}, ${q(v.TC!)}, 'C', 'US', 'usd', 'C');` +
           party(v, "P", "TA", "standard") +
           party(v, "PB", "TB", "standard") +
-          party(v, "PS", "TA", "sensitive") +
+          party(v, "PS", "TC", "sensitive") +
           donor(v, "D", "TA", "P", "L") +
           link(v, "TB", "L", "PB") +
-          worker(v, "MS", "TA", "PS", "L"),
+          worker(v, "MS", "TC", "PS", "L"),
         expected: false,
       },
     ],
@@ -252,7 +257,7 @@ const BASE = (v: Ids) => {
 };
 
 describe.skipIf(!ADMIN_URL)(
-  "AL-2678 WP5 part 2-r2s: public.donor_is_restricted_party, the one fact a colleague's reader asks (ruling point 2; Q4)",
+  "AL-2678 WP5 part 2-r2s: public.donor_is_restricted_party, the one fact a colleague's reader asks (ruling point 2; Q4; D-18, AL-2678 WP5-Expand: a donor's or worker's login is the account link the fixture writes to its row's Party, and the fixture refuses a second Party for a login that already holds a link in that organization)",
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(async () => {
@@ -282,6 +287,25 @@ describe.skipIf(!ADMIN_URL)(
           expect(got.known).toBe(true);
           expect(got.v).toBe(step.expected);
         }
+      } finally {
+        await db.query("rollback");
+      }
+    });
+
+    it("the fixture's link accepts the same Party again and refuses, loudly, a second Party for one login in one organization (AL-2678 WP5-Expand)", async () => {
+      const v = fresh();
+      await db.query("begin");
+      try {
+        await db.query(BASE(v));
+        await db.query(
+          party(v, "P", "TA", "standard") +
+            party(v, "P2", "TA", "standard") +
+            link(v, "TA", "L", "P") +
+            link(v, "TA", "L", "P"),
+        );
+        await expect(db.query(link(v, "TA", "L", "P2"))).rejects.toThrow(
+          "fixture login L already holds a link to another Party in TA, so it cannot link P2",
+        );
       } finally {
         await db.query("rollback");
       }

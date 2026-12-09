@@ -5,7 +5,7 @@ for (const width of [390, 768, 1280]) {
     page,
   }) => {
     await page.setViewportSize({ width, height: 844 });
-    await page.goto("/admin-shell.html");
+    await page.goto("/admin-shell.html?surface=eve");
     const trigger = page.getByRole("button", { name: "Open Eve assistant" });
     const bounds = (await trigger.boundingBox())!;
     expect(bounds.width).toBe(44);
@@ -20,6 +20,19 @@ for (const width of [390, 768, 1280]) {
     await expect(trigger).toBeFocused();
   });
 }
+
+test("the shell mounts the Shift+? help and no Eve assistant (D-18, AL-2910 fix round H5: Eve is for platform operators only, so Mission Control's shell no longer mounts its panel; the panel's own cases load the eve surface)", async ({
+  page,
+}) => {
+  await page.goto("/admin-shell.html");
+  await expect(
+    page.getByRole("button", { name: "Open Eve assistant" }),
+  ).toHaveCount(0);
+  await page.keyboard.press("Shift+?");
+  await expect(
+    page.getByRole("dialog", { name: "Keyboard shortcuts" }),
+  ).toBeVisible();
+});
 
 test("long audit targets stay inside the card on a narrow viewport", async ({
   page,
@@ -47,7 +60,7 @@ for (const busy of [false, true]) {
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 240 });
-    await page.goto(`/admin-shell.html${busy ? "?busy=1" : ""}`);
+    await page.goto(`/admin-shell.html?surface=eve${busy ? "&busy=1" : ""}`);
     await page.getByRole("button", { name: "Open Eve assistant" }).click();
     const composer = page.getByRole("textbox", { name: "Message Eve" });
     const control = page.getByRole("button", {
@@ -95,7 +108,7 @@ for (const sendWith of ["ControlOrMeta+Enter", "the Send button"] as const) {
   test(`Eve composer keeps focus while a reply streams and after it, sent with ${sendWith}`, async ({
     page,
   }) => {
-    await page.goto("/admin-shell.html");
+    await page.goto("/admin-shell.html?surface=eve");
     await page.getByRole("button", { name: "Open Eve assistant" }).click();
     const composer = page.getByRole("textbox", { name: "Message Eve" });
     const conversation = page
@@ -155,7 +168,7 @@ for (const sendWith of ["ControlOrMeta+Enter", "the Send button"] as const) {
 test("Shift+? over the Eve sheet lists its send key and closes back into the sheet", async ({
   page,
 }) => {
-  await page.goto("/admin-shell.html");
+  await page.goto("/admin-shell.html?surface=eve");
   await page.getByRole("button", { name: "Open Eve assistant" }).click();
   const composer = page.getByRole("textbox", { name: "Message Eve" });
   const send = page.getByRole("button", { name: "Send", exact: true });
@@ -193,7 +206,7 @@ test("Shift+? over the Eve sheet lists its send key and closes back into the she
 test("Eve hands focus from Detach to the composer when the reply finishes", async ({
   page,
 }) => {
-  await page.goto("/admin-shell.html");
+  await page.goto("/admin-shell.html?surface=eve");
   await page.getByRole("button", { name: "Open Eve assistant" }).click();
   const composer = page.getByRole("textbox", { name: "Message Eve" });
   const send = page.getByRole("button", { name: "Send", exact: true });
@@ -226,7 +239,9 @@ for (const width of [390, 844]) {
       page,
     }) => {
       await page.setViewportSize({ width, height: 200 });
-      await page.goto(`/admin-shell.html?messages=1${busy ? "&busy=1" : ""}`);
+      await page.goto(
+        `/admin-shell.html?surface=eve&messages=1${busy ? "&busy=1" : ""}`,
+      );
       await page.getByRole("button", { name: "Open Eve assistant" }).click();
       const transcript = page.locator('[data-slot="scroll-area-viewport"]');
       await expect

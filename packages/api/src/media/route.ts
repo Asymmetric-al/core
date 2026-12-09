@@ -29,6 +29,7 @@ import { createServerClient, parseCookieHeader } from "@supabase/ssr";
 import { unstable_rethrow } from "next/navigation";
 import { NextResponse, type NextRequest } from "next/server";
 
+import { commandClient } from "../posts/command-client";
 import { ApiHttpError } from "../shared/api-http-error";
 import {
   createRequestSessionClient,
@@ -153,11 +154,13 @@ function parseTenantRow(data: unknown): string | null {
 async function serveVariant(
   request: NextRequest,
   auth: AuthenticatedContext,
+  sessionClient: RequestSessionClient,
   assetId: string,
   variant: string | null,
 ): Promise<NextResponse> {
   try {
     const result = await readMediaVariant(auth, {
+      sessionClient: commandClient(sessionClient),
       assetId,
       variant,
       ifNoneMatch: request.headers.get("if-none-match"),
@@ -181,6 +184,10 @@ async function serveVariant(
     unstable_rethrow(error);
     if (error instanceof ApiHttpError && error.status === 404) {
       return emptyResponse(404);
+    }
+    if (error instanceof ApiHttpError && error.status === 503) {
+      reportMediaFailure(error, "access");
+      return emptyResponse(503);
     }
     if (error instanceof ApiHttpError && error.status === 401) {
       return emptyResponse(401);
@@ -243,6 +250,7 @@ async function serveSignedIn(
   return serveVariant(
     request,
     authContext as AuthenticatedContext,
+    scopedClient,
     assetId,
     variant,
   );
@@ -410,5 +418,5 @@ export async function GET(
     return emptyResponse(404);
   }
 
-  return serveVariant(request, authContext, assetId, rawVariant);
+  return serveVariant(request, authContext, sessionClient, assetId, rawVariant);
 }

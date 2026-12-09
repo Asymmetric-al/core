@@ -1,3 +1,4 @@
+import { AuthRetryableFetchError } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
@@ -26,6 +27,7 @@ const h = vi.hoisted(() => ({
   enroll: vi.fn(),
   unenroll: vi.fn(),
   refreshSession: vi.fn(),
+  getUser: vi.fn(),
   rpc: vi.fn(),
   take: vi.fn(),
   settle: vi.fn(),
@@ -38,7 +40,7 @@ vi.mock("@asym/database/supabase/server", () => ({
     h.transport(transport);
     return {
       auth: {
-        getUser: async () => ({ data: { user: h.user }, error: null }),
+        getUser: h.getUser,
         refreshSession: h.refreshSession,
         mfa: {
           listFactors: async () => ({
@@ -126,6 +128,9 @@ beforeEach(() => {
   });
   h.unenroll.mockReset().mockResolvedValue({ error: null });
   h.refreshSession.mockReset().mockResolvedValue({ error: null });
+  h.getUser
+    .mockReset()
+    .mockImplementation(async () => ({ data: { user: h.user }, error: null }));
   h.rpc.mockReset().mockImplementation(async (fn: string) => {
     if (fn === "caller_is_platform_operator")
       return { data: h.operator, error: null };
@@ -181,6 +186,43 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
         },
       ],
     });
+  });
+
+  it("answers a failure, never the area or a refusal, when the operator session check cannot answer at aal2", async () => {
+    h.level = "aal2";
+    const base = h.rpc.getMockImplementation()!;
+    h.rpc.mockImplementation(async (fn: string) =>
+      fn === "platform_operator_session"
+        ? {
+            data: null,
+            error: { code: "08006", message: "connection failure" },
+          }
+        : base(fn),
+    );
+    const response = await readState(get("/api/operator/mfa"));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(await response.json()).toEqual({
+      kind: "failed",
+      message: "Something went wrong. Try again.",
+    });
+  });
+
+  it("answers a failure, never the area or a refusal, when the operator session's user lookup cannot answer at aal2", async () => {
+    h.level = "aal2";
+    const answer = h.getUser.getMockImplementation()!;
+    h.getUser.mockImplementationOnce(answer).mockResolvedValueOnce({
+      data: { user: null },
+      error: new AuthRetryableFetchError("Service Unavailable", 503),
+    });
+    const response = await readState(get("/api/operator/mfa"));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(await response.json()).toEqual({
+      kind: "failed",
+      message: "Something went wrong. Try again.",
+    });
+    expect(h.rpc).not.toHaveBeenCalledWith("platform_operator_session");
   });
 
   it("answers a signed-out request 401 and a person who is not an operator 404, reading no factor", async () => {

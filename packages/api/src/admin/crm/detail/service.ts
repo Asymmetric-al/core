@@ -7,6 +7,7 @@ import {
   loadPostedEffectiveLinesForStaff,
   type PostedEffectiveLineForStaff,
 } from "../../../shared/line-based-gifts";
+import { linkedLoginsByParty } from "../../../shared/queries";
 import { loadCorrectionApprovalPolicy } from "../../contribution-operations/correction-requests";
 import { loadSharedContributionRowInputs } from "../../contribution-shared/row-inputs";
 import { loadCrmMissionaryLabels } from "../member-labels";
@@ -22,6 +23,7 @@ const GIFT_HISTORY_LIMIT = 100;
 
 interface DonorRow {
   id: string;
+  party_id: string | null;
   profile_id: string | null;
   missionary_id: string | null;
   ministry_assignment_id: string | null;
@@ -332,7 +334,7 @@ export async function getAdminCrmDonorDetail(input: {
   const donorResult = await input.sessionClient
     .from("donors")
     .select(
-      "id, profile_id, missionary_id, ministry_assignment_id, name, email, phone, avatar_url, location, organization, title, type, status, total_given, last_gift_date, tags, notes, created_at, updated_at",
+      "id, party_id, missionary_id, ministry_assignment_id, name, email, phone, avatar_url, location, organization, title, type, status, total_given, last_gift_date, tags, notes, created_at, updated_at",
     )
     .eq("tenant_id", input.tenantId)
     .eq("id", input.donorId)
@@ -348,6 +350,13 @@ export async function getAdminCrmDonorDetail(input: {
   }
 
   const donor = donorResult.data as DonorRow;
+  donor.profile_id = donor.party_id
+    ? ((
+        await linkedLoginsByParty(input.sessionClient, input.tenantId, [
+          donor.party_id,
+        ])
+      ).get(donor.party_id) ?? null)
+    : null;
   const donationsResult = await input.sessionClient
     .from("donations")
     .select(

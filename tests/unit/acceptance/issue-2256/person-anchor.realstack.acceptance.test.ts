@@ -420,6 +420,14 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
         "SELECT prosrc FROM pg_proc WHERE oid = 'private.withheld_folded_names_for_parties(uuid,uuid[])'::regprocedure",
       );
       expect(profilesTenantIdReads(String(withheldNamesSrc))).toEqual([]);
+      const newUserSrc = String(
+        await one(
+          "SELECT prosrc FROM pg_proc WHERE oid = 'public.handle_new_user()'::regprocedure",
+        ),
+      );
+      expect(newUserSrc).toMatch(/\bINSERT INTO public\.profiles\b/);
+      expect(newUserSrc).not.toMatch(/\b(tenant_id|role)\b/);
+      expect(profilesTenantIdReads(newUserSrc)).toEqual([]);
       const withdrawReleasesSrc = await one(
         "SELECT prosrc FROM pg_proc WHERE oid = 'private.withdraw_site_releases_for_parties(uuid,uuid[],boolean)'::regprocedure",
       );

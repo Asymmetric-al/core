@@ -1,3 +1,4 @@
+import { donorIdsLinkedToMatchingLogins } from "./linked-login-search";
 import { buildContributionGridRow } from "./model";
 import {
   encodeContributionCursor,
@@ -7,6 +8,7 @@ import {
 import { SETTLED_DONATION_STATUSES } from "../../reads/settled-donation-statuses";
 import { ApiHttpError } from "../../shared/http-errors";
 import { COUNTED_INTAKE_FILTER } from "../../shared/line-based-gifts";
+import { linkedLoginsByParty } from "../../shared/queries";
 import {
   applyEffectiveContributionToDonation,
   loadSharedContributionRowInputs,
@@ -59,7 +61,8 @@ type DonationRow = {
 
 type DonorRow = {
   id: string;
-  profile_id: string | null;
+  party_id: string | null;
+  login_id?: string | null;
   name: string | null;
   email: string | null;
   phone: string | null;
@@ -147,38 +150,27 @@ async function resolveMatchingDonorIds(
   // on their linked profile's names. The profile is reached through the
   // tenant's donor row, never through a filter on the profile's tenant column, which
   // would miss a person whose profile names another organization.
-  const [donorsResult, profileMatchResult] = await Promise.all([
+  const [donorsResult, linkedDonorIds] = await Promise.all([
     supabaseAdmin
       .from("donors")
-      .select("id, profile_id")
+      .select("id")
       .eq("tenant_id", tenantId)
       .or(
         `name.ilike.%${term}%,email.ilike.%${term}%,organization.ilike.%${term}%`,
       )
       .limit(200),
-    supabaseAdmin
-      .from("donors")
-      .select("id, profiles!donors_profile_id_fkey!inner(id)")
-      .eq("tenant_id", tenantId)
-      .or(
-        `display_name.ilike.%${term}%,first_name.ilike.%${term}%,last_name.ilike.%${term}%,full_name.ilike.%${term}%,email.ilike.%${term}%`,
-        { referencedTable: "profiles" },
-      )
-      .limit(200),
+    donorIdsLinkedToMatchingLogins(supabaseAdmin, tenantId, term),
   ]);
 
   if (donorsResult.error) {
     throw new ApiHttpError(500, donorsResult.error.message);
   }
-  if (profileMatchResult.error) {
-    throw new ApiHttpError(500, profileMatchResult.error.message);
-  }
 
   const donorIds = new Set<string>(
     ((donorsResult.data ?? []) as { id: string }[]).map((row) => row.id),
   );
-  for (const donor of (profileMatchResult.data ?? []) as { id: string }[]) {
-    donorIds.add(donor.id);
+  for (const id of linkedDonorIds) {
+    donorIds.add(id);
   }
 
   return Array.from(donorIds);
@@ -340,7 +332,7 @@ async function fetchContributionRelations(
       ? supabaseAdmin
           .from("donors")
           .select(
-            "id, profile_id, name, email, phone, type, location, organization, notes",
+            "id, party_id, name, email, phone, type, location, organization, notes",
           )
           .eq("tenant_id", tenantId)
           .in("id", donorIds)
@@ -364,8 +356,18 @@ async function fetchContributionRelations(
   }
 
   const donorRows = (donorsResult.data ?? []) as DonorRow[];
+  const loginByParty = await linkedLoginsByParty(
+    supabaseAdmin,
+    tenantId,
+    donorRows.map((donor) => donor.party_id ?? ""),
+  );
+  for (const donor of donorRows) {
+    donor.login_id = donor.party_id
+      ? (loginByParty.get(donor.party_id) ?? null)
+      : null;
+  }
   const profileIds = normalizeSearchIds(
-    donorRows.map((donor) => donor.profile_id || ""),
+    donorRows.map((donor) => donor.login_id || ""),
   );
 
   const profilesResult =
@@ -485,8 +487,8 @@ export async function listAdminContributions(
       ? (relationData.donorsById.get(donation.donor_id) ?? null)
       : null;
     const donorProfile =
-      donor?.profile_id != null
-        ? (relationData.profilesById.get(donor.profile_id) ?? null)
+      donor?.login_id != null
+        ? (relationData.profilesById.get(donor.login_id) ?? null)
         : null;
     const fund =
       donation.fund_id != null
