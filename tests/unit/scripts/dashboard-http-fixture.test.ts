@@ -15,7 +15,9 @@ import {
 import { getDashboardStats } from "../../../packages/api/src/reads/dashboard-stats";
 
 const { getAdminClientMock } = vi.hoisted(() => ({
-  getAdminClientMock: vi.fn(),
+  getAdminClientMock: vi.fn(() => {
+    throw new Error("getAdminClient must not be called");
+  }),
 }));
 
 vi.mock("@asym/database/supabase/admin", () => ({
@@ -28,7 +30,7 @@ const AS_OF = "2026-11-12T12:00:00.000Z";
 const GIFT_SELECT =
   "id,amount,refund_amount,currency,status,gift_date,created_at";
 const CORRECTION_SELECT =
-  "id,donation_id,adjustment_type,status,effective_values,reason,actor_profile_id,source_surface,created_at";
+  "id,donation_id,status,effective_values,created_at";
 const CORRECTED_GIFT_ID = "10000000-0000-4000-8000-000000000037";
 const running: Array<Awaited<ReturnType<typeof startDashboardHttpFixture>>> =
   [];
@@ -143,7 +145,7 @@ describe("round13 local dashboard HTTP fixture", () => {
     await fixture.close();
   });
 
-  it("loads through the unmocked admin client factory in an env-isolated Bun process", async () => {
+  it("loads through an explicit loopback SDK client in an env-isolated Bun process", async () => {
     const fixture = await startDashboardHttpFixture({
       asOf: new Date().toISOString().slice(0, 7) + "-01T00:00:00.000Z",
     });
@@ -179,7 +181,7 @@ describe("round13 local dashboard HTTP fixture", () => {
       baseUrl: fixture.baseUrl,
       runId: fixture.proof.runId,
       dataSha256: fixture.proof.dataSha256,
-      adminFactory: "unmocked",
+      sessionClient: "explicit-loopback",
       stats: { crmRecordCount: 48, revenueThisMonthCents: 25000 },
     });
     expect(probe.stats.givingTrend.months).toHaveLength(13);
@@ -467,15 +469,15 @@ describe("round13 local dashboard HTTP fixture", () => {
       asOf: "2027-01-01T00:00:00.000Z",
     });
     running.push(january);
-    getAdminClientMock.mockReturnValue({
-      client: createClient(january.baseUrl, FIXTURE_SERVICE_KEY, {
-        auth: { autoRefreshToken: false, persistSession: false },
-      }),
-      error: null,
+    const januaryClient = createClient(january.baseUrl, FIXTURE_SERVICE_KEY, {
+      auth: { autoRefreshToken: false, persistSession: false },
     });
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2027-01-01T00:00:00.000Z"));
-    const stats = await getDashboardStats(FIXTURE_TENANT_ID);
+    const stats = await getDashboardStats(
+      januaryClient as never,
+      FIXTURE_TENANT_ID,
+    );
     expect(stats.givingTrend.months[0]?.month).toBe("2026-01");
     expect(stats.givingTrend.months.at(-1)).toEqual({
       month: "2027-01",
@@ -507,13 +509,12 @@ describe("round13 local dashboard HTTP fixture", () => {
       db: { retry: false, timeout: 3000 },
       auth: { autoRefreshToken: false, persistSession: false },
     });
-    getAdminClientMock.mockReturnValue({ client, error: null });
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(AS_OF));
 
-    await expect(getDashboardStats(FIXTURE_TENANT_ID)).rejects.toThrow(
-      "Synthetic dashboard corrections unavailable.",
-    );
+    await expect(
+      getDashboardStats(client as never, FIXTURE_TENANT_ID),
+    ).rejects.toThrow("Synthetic dashboard corrections unavailable.");
     expect(
       fixture.requests.some(
         (request) =>
@@ -530,11 +531,55 @@ describe("round13 local dashboard HTTP fixture", () => {
     const client = createClient(fixture.baseUrl, FIXTURE_SERVICE_KEY, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
-    getAdminClientMock.mockReturnValue({ client, error: null });
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(AS_OF));
 
-    const stats = await getDashboardStats(FIXTURE_TENANT_ID);
+    const stats = await getDashboardStats(client as never, FIXTURE_TENANT_ID);
+    expect(getAdminClientMock).not.toHaveBeenCalled();
+
+    const rejectedExtra = await fixtureRequest(
+      fixture,
+      "/rest/v1/contribution_adjustments?" +
+        new URLSearchParams({
+          select: `${CORRECTION_SELECT},reason`,
+          tenant_id: `eq.${FIXTURE_TENANT_ID}`,
+          status: "eq.applied",
+          donation_id: `in.(${CORRECTED_GIFT_ID})`,
+          order: "created_at.asc,id.asc",
+          offset: "0",
+          limit: "1000",
+        }),
+    );
+    expect(rejectedExtra.status).toBe(400);
+
+    const rejectedWildcard = await fixtureRequest(
+      fixture,
+      "/rest/v1/contribution_adjustments?" +
+        new URLSearchParams({
+          select: "*",
+          tenant_id: `eq.${FIXTURE_TENANT_ID}`,
+          status: "eq.applied",
+          donation_id: `in.(${CORRECTED_GIFT_ID})`,
+          order: "created_at.asc,id.asc",
+          offset: "0",
+          limit: "1000",
+        }),
+    );
+    expect(rejectedWildcard.status).toBe(400);
+
+    const rejectedTenantArg = await fixtureRequest(
+      fixture,
+      "/rest/v1/rpc/posted_gift_effective_lines_for_staff?offset=0&limit=1000",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          p_tenant_id: FIXTURE_TENANT_ID,
+          p_date_from: "2025-11-01",
+        }),
+      },
+    );
+    expect(rejectedTenantArg.status).toBe(400);
 
     expect(stats).toMatchObject({
       crmRecordCount: 48,
