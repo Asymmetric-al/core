@@ -38,42 +38,45 @@ const donor = (overrides: Partial<Donor>): Donor =>
   }) as Donor;
 
 describe("partnersToCsv", () => {
-  it("exports unqualified scalar amounts as unavailable, never as USD", () => {
-    const csv = partnersToCsv([donor({})]);
+  it("exports only the columns the field-policy manifest marks exportable", () => {
+    const csv = partnersToCsv([
+      donor({ avatar_url: "https://cdn.example.test/grace.png" }),
+    ]);
     const [header, row] = csv.trim().split("\r\n");
-    expect(header).toBe(
-      '"Name","Status","Email","Phone","Lifetime giving (currency unknown)","Last gift (currency unknown)","Last gift date","Giving frequency","Recurring gift","Street","City","State","ZIP","Tags"',
-    );
-    expect(row).toBe(
-      '"Grace Community Church","Active","office@grace.example","\'+1 555 0100","Unavailable","Unavailable","2026-01-30","Monthly","Yes","1 Main St","Portland","OR","97201","monthly-partner"',
-    );
+    expect(header).toBe('"Avatar URL"');
+    expect(row).toBe('"https://cdn.example.test/grace.png"');
+    for (const withheld of [
+      "Grace Community Church",
+      "office@grace.example",
+      "555 0100",
+      "1 Main St",
+      "monthly-partner",
+      "Monthly",
+    ]) {
+      expect(csv).not.toContain(withheld);
+    }
   });
 
   it("quotes commas, quotes and line breaks", () => {
     const csv = partnersToCsv([
-      donor({ name: 'Ada "Annie" Lovelace, PhD', tags: ["a", "b"] }),
+      donor({ avatar_url: 'https://cdn.example.test/a,"b"\nc.png' }),
     ]);
-    expect(csv).toContain('"Ada ""Annie"" Lovelace, PhD"');
-    expect(csv.trim().endsWith(',"a; b"')).toBe(true);
+    expect(csv).toContain('"https://cdn.example.test/a,""b""\nc.png"');
   });
 
-  it("neutralises values a spreadsheet would run as formulas", () => {
-    const csv = partnersToCsv([
-      donor({ name: '=HYPERLINK("http://x")', phone: "+1 555", email: "@me" }),
-    ]);
-    const row = csv.trim().split("\r\n")[1]!;
-    expect(row.startsWith("\"'=HYPERLINK")).toBe(true);
-    expect(row).toContain(',"\'@me",');
-    expect(row).toContain(',"\'+1 555",');
+  it.each([
+    '=HYPERLINK("http://x")',
+    " =1+1",
+    "\u00a0=1+1",
+    "+1+1",
+    "-1+1",
+    "+(1+1)",
+    "\n=1+1",
+    "@me",
+  ])("neutralises formula-shaped partner data %j", (avatarUrl) => {
+    const csv = partnersToCsv([donor({ avatar_url: avatarUrl })]);
+    expect(csv).toContain(`"'${avatarUrl.replaceAll('"', '""')}"`);
   });
-
-  it.each([" =1+1", "\u00a0=1+1", "+1+1", "-1+1", "+(1+1)", "\n=1+1"])(
-    "neutralises formula-shaped partner data %j",
-    (name) => {
-      const csv = partnersToCsv([donor({ name })]);
-      expect(csv).toContain(`"'${name}"`);
-    },
-  );
 
   it("keeps anonymous partners anonymous", () => {
     const csv = partnersToCsv([
@@ -81,10 +84,11 @@ describe("partnersToCsv", () => {
         name: "Anonymous partner",
         email: "",
         phone: "",
+        avatar_url: undefined,
         is_anonymous: true,
       }),
     ]);
-    expect(csv).toContain('"Anonymous partner","Active","","","Unavailable",');
+    expect(csv.trim().split("\r\n")).toEqual(['"Avatar URL"', '""']);
   });
 
   it("names the file by date", () => {

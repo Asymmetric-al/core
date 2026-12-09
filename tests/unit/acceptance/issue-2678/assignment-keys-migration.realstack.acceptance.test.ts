@@ -29,6 +29,7 @@ describe.skipIf(!ADMIN_URL)(
     let url = "";
     let created = false;
     let file = "";
+    let through = "";
     const psql = (target: string) => {
       const { connection, env } = psqlConnection(url);
       return spawnSync(
@@ -79,12 +80,13 @@ describe.skipIf(!ADMIN_URL)(
       await admin.connect();
       await admin.query(`create database ${name} template template0`);
       created = true;
+      const replayed = readdirSync(MIG)
+        .filter((f) => /^\d{14}_.+\.sql$/.test(f) && f.slice(0, 14) < version)
+        .sort();
+      through = replayed.at(-1)!.slice(0, 14);
       for (const step of [
         "scripts/sql/supabase-compat-bootstrap.sql",
-        ...readdirSync(MIG)
-          .filter((f) => /^\d{14}_.+\.sql$/.test(f) && f.slice(0, 14) < version)
-          .sort()
-          .map((f) => `${MIG}/${f}`),
+        ...replayed.map((f) => `${MIG}/${f}`),
       ]) {
         const run = psql(step);
         expect(run.status, `replay stopped at ${step}: ${run.stderr}`).toBe(0);
@@ -105,7 +107,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("10. the committed check is false before the file and true after; a second run stops at its first ADD COLUMN (42701) and changes nothing; the Down, in the header's order, restores the task functions and search_crm_donors byte for byte, removes the key's five field-policy rows (which the schema fingerprint does not see) so the table's contents are the base's again, and the catalog gate passes but for service_role's table privileges and CREATE on authz, which 20261126190000, later in the chain than this scratch database, closes (D-18, issue 2841: the gate holds service_role since then; D-18, AL-2675: and the super-admin branches, bare staff reads and field_policies_read pin, which 20261127040000, later in the chain, closes; D-18, AL-2681 PR 2a: and the anonymous checkout config read, which 20261127050200 creates later still, the allowlist naming it; D-18, AL-2681 PR 2b: in its four-argument form, which 20261128080100 creates), and for the claim redemption's review, which 20261127060000 moves (D-18, AL-2678 WP5 rest 2 item zero (b)), and the invitation acceptance's review, which 20261127090300 moves (D-18, AL-2678 WP5 rest 2b, invariant 11), and for the review's gate data, which 20261127070000 and 20261127070100 satisfy (AL-2680), and for the staff session leaf, which 20261205010000 creates (AL-2671); D-18, AL-2678 WP5 claim A: and on the claim start's review, which 20261226010000, later in the chain, moves; the media purge claims and storage generations tables arrive with 20270113010000; AL-2681 Eve human commands C: and for the four Eve launch tables the exception list no longer names, which 20270122010000 gives a policy", async () => {
+    it("10. the committed check is false before the file and true after; a second run stops at its first ADD COLUMN (42701) and changes nothing; the Down, in the header's order, restores the task functions and search_crm_donors byte for byte, removes the key's five field-policy rows (which the schema fingerprint does not see) so the table's contents are the base's again, and the catalog gate passes but for service_role's table privileges and CREATE on authz, which 20261126190000, later in the chain than this scratch database, closes (D-18, issue 2841: the gate holds service_role since then; D-18, AL-2675: and the super-admin branches, bare staff reads and field_policies_read pin, which 20261127040000, later in the chain, closes; D-18, AL-2681 PR 2a: and the anonymous checkout config read, which 20261127050200 creates later still, the allowlist naming it; D-18, AL-2681 PR 2b: in its four-argument form, which 20261128080100 creates), and for the claim redemption's review, which 20261127060000 moves (D-18, AL-2678 WP5 rest 2 item zero (b)), and the invitation acceptance's review, which 20261127090300 moves (D-18, AL-2678 WP5 rest 2b, invariant 11), and for the review's gate data, which 20261127070000 and 20261127070100 satisfy (AL-2680), and for the staff session leaf, which 20261205010000 creates (AL-2671); D-18, AL-2678 WP5 claim A: and on the claim start's review, which 20261226010000, later in the chain, moves; the media purge claims and storage generations tables arrive with 20270113010000; AL-2681 Eve human commands C: and for the four Eve launch tables the exception list no longer names, which 20270122010000 gives a policy; D-18, AL-2910 fix round H2: the gate is told the last file this database holds, so the empty definer search path that 20270142010000 establishes is not yet required of it, while the rule the gate held before it still is", async () => {
       const sources = await definitions();
       const base = captureFingerprint({ databaseUrl: url });
       const basePolicies = await policies();
@@ -155,11 +157,11 @@ describe.skipIf(!ADMIN_URL)(
           "--input-type=module",
           "-e",
           `const m = await import(${JSON.stringify(pathToFileURL(path.resolve("scripts/verify/tenant-rls-catalog.mjs")).href)});
-console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: process.env.ACC_URL, psqlBin: process.env.PSQL_BIN?.trim() || "psql" })));`,
+console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: process.env.ACC_URL, psqlBin: process.env.PSQL_BIN?.trim() || "psql", appliedThrough: process.env.ACC_THROUGH })));`,
         ],
         {
           encoding: "utf8",
-          env: { ...process.env, ACC_URL: url },
+          env: { ...process.env, ACC_URL: url, ACC_THROUGH: through },
           timeout: 120_000,
         },
       );

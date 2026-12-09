@@ -82,54 +82,56 @@ describe("buildDonorSettingsPatch", () => {
 });
 
 describe("buildDonorProfileSettingsPatch", () => {
-  it("rejects blank required name fields before building a PATCH", () => {
-    expect(
-      buildDonorProfileSettingsPatch({
-        firstName: " ",
-        lastName: "Lovelace",
-        phone: "",
-        avatarUrl: "",
-      }),
-    ).toEqual({ ok: false, errorMessage: "First name is required." });
+  const saved = {
+    firstName: "Ada",
+    lastName: "Byron",
+    phone: "+1-555-0100",
+    avatarUrl: "https://cdn.example.test/ada.png",
+  };
 
+  it("rejects a blank first name when the name changes", () => {
     expect(
-      buildDonorProfileSettingsPatch({
-        firstName: "Ada",
-        lastName: " ",
-        phone: "",
-        avatarUrl: "",
-      }),
-    ).toEqual({ ok: false, errorMessage: "Last name is required." });
+      buildDonorProfileSettingsPatch({ ...saved, firstName: " " }, saved),
+    ).toEqual({ ok: false, errorMessage: "First name is required." });
   });
 
-  it("trims names, derives displayName, and preserves explicit null clears", () => {
+  it("lets a mononym clear the last name", () => {
     expect(
-      buildDonorProfileSettingsPatch({
-        firstName: " Ada ",
-        lastName: " Lovelace ",
-        phone: " ",
-        avatarUrl: "",
-      }),
+      buildDonorProfileSettingsPatch({ ...saved, lastName: " " }, saved),
+    ).toEqual({ ok: true, patch: { lastName: "" } });
+  });
+
+  it("trims, sends only changed fields, never derives displayName, and preserves explicit null clears", () => {
+    expect(
+      buildDonorProfileSettingsPatch(
+        {
+          firstName: " Ada ",
+          lastName: " Lovelace ",
+          phone: " ",
+          avatarUrl: "",
+        },
+        saved,
+      ),
     ).toEqual({
       ok: true,
       patch: {
-        firstName: "Ada",
         lastName: "Lovelace",
-        displayName: "Ada Lovelace",
         phone: null,
         avatarUrl: null,
       },
+    });
+    expect(buildDonorProfileSettingsPatch(saved, saved)).toEqual({
+      ok: true,
+      patch: {},
     });
   });
 
   it("returns a form error instead of throwing for invalid optional values", () => {
     expect(
-      buildDonorProfileSettingsPatch({
-        firstName: "Ada",
-        lastName: "Lovelace",
-        phone: "",
-        avatarUrl: "not-a-url",
-      }),
+      buildDonorProfileSettingsPatch(
+        { ...saved, avatarUrl: "not-a-url" },
+        saved,
+      ),
     ).toEqual({
       ok: false,
       errorMessage: "Please check your profile details.",

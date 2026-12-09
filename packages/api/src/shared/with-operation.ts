@@ -1,3 +1,4 @@
+import { getBearerToken } from "@asym/auth/bearer";
 import {
   getAuthContext,
   requestScopeOf,
@@ -9,6 +10,7 @@ import {
   type Capability,
   type RoleClass,
 } from "@asym/auth/context";
+import { mutationMediaType, requestOrigin } from "@asym/auth/request-headers";
 import { markRouteRefusal } from "@asym/database/request-scope-headers";
 import { SESSION_CACHE_HEADERS } from "@asym/database/session-cookie";
 import { getAdminClient } from "@asym/database/supabase/admin";
@@ -16,6 +18,7 @@ import { createAuditLogger } from "@asym/lib/audit/logger";
 import { NextResponse } from "next/server";
 
 import {
+  ApiHttpError,
   errorResponseHeaders,
   reportOperationFailure,
   toApiHttpError,
@@ -158,6 +161,50 @@ async function normalizeHandlerErrorResponse(
   }
 }
 
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+const MUTATION_MEDIA_TYPES = new Set([
+  "application/json",
+  "multipart/form-data",
+]);
+const MUTATION_TYPE_REFUSAL = "Check the form and try again.";
+const MUTATION_TYPE_REFUSAL_CODE = "INVALID_INPUT";
+const MUTATION_TYPE_REFUSAL_HEADERS = { "Cache-Control": "no-store" };
+
+function carriesBody(request: NextRequest): boolean {
+  if (request.headers.has("transfer-encoding")) return true;
+  const length = request.headers.get("content-length");
+  return length !== null && length !== "0";
+}
+
+function requireMutationAdmission(request: NextRequest): void {
+  if (SAFE_METHODS.has(request.method)) return;
+  const origin = request.headers.get("origin");
+  const site = request.headers.get("sec-fetch-site");
+  const nonBrowser =
+    origin === null &&
+    !request.headers.has("cookie") &&
+    getBearerToken(request) !== null;
+  if (
+    (site !== null &&
+      site !== "same-origin" &&
+      !(site === "none" && nonBrowser)) ||
+    (origin !== null && origin !== requestOrigin(request))
+  ) {
+    throw new ApiHttpError(403, "Mutation origin not accepted.");
+  }
+  const type = mutationMediaType(request);
+  if (
+    type === undefined ? carriesBody(request) : !MUTATION_MEDIA_TYPES.has(type)
+  ) {
+    throw new ApiHttpError(
+      415,
+      MUTATION_TYPE_REFUSAL,
+      MUTATION_TYPE_REFUSAL_HEADERS,
+      MUTATION_TYPE_REFUSAL_CODE,
+    );
+  }
+}
+
 function authenticatedOperation<
   RouteContext extends OperationRouteContext = OperationRouteContext,
 >(
@@ -185,6 +232,7 @@ function authenticatedOperation<
 
       const authContext = await getAuthContext(request);
       requireAuth(authContext);
+      requireMutationAdmission(request);
       if (options?.roleClasses) {
         requireRoleClass(authContext, options.roleClasses);
       }

@@ -440,7 +440,6 @@ function DetailsCard({
                 ref={lastNameRef}
                 id="settings-last-name"
                 autoComplete="family-name"
-                required
                 maxLength={120}
                 readOnly={!canWrite}
                 aria-invalid={lastNameError ? true : undefined}
@@ -528,17 +527,11 @@ function ProfileTab() {
   const handleSave = async () => {
     if (!retained.canWrite || retained.isSaving || update.isPending) return;
     setErrorMessage(null);
-    const savePatch = buildDonorProfileSettingsPatch(form);
+    const savePatch = buildDonorProfileSettingsPatch(form, baseline);
     if (!savePatch.ok) {
-      // The patch checks the names first, in this order; anything else it
-      // rejects stays a form-level message.
-      const field = !form.firstName.trim()
-        ? "firstName"
-        : !form.lastName.trim()
-          ? "lastName"
-          : null;
-      if (field) setNameError({ field, message: savePatch.errorMessage });
-      else setErrorMessage(savePatch.errorMessage);
+      if (!form.firstName.trim()) {
+        setNameError({ field: "firstName", message: savePatch.errorMessage });
+      } else setErrorMessage(savePatch.errorMessage);
       return;
     }
     setNameError(null);

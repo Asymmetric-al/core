@@ -174,7 +174,20 @@ export function visitorForwardingFetch(
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = input instanceof Request ? input : null;
     const url = request ? request.url : String(input);
-    if (!url.startsWith(`${base}/`)) return fetch(input, init);
+    const target = new URL(url);
+    const authUrl = new URL(base);
+    const prefix = authUrl.pathname + "/";
+    if (target.origin !== authUrl.origin || !target.pathname.startsWith(prefix))
+      return fetch(input, init);
+    const endpoint = target.pathname.slice(prefix.length);
+    if (/^admin(?:\/|$)/i.test(endpoint))
+      throw new Error("Visitor forwarding refuses provider administration.");
+    if (
+      !/^(?:token|user|otp|verify|recover|factors(?:\/[a-z0-9-]+)*)$/i.test(
+        endpoint,
+      )
+    )
+      return fetch(input, init);
     const headers = new Headers(init?.headers ?? request?.headers);
     const authorization = headers.get("authorization");
     if (!authorization || authorization === `Bearer ${publicKey}`)
@@ -183,6 +196,7 @@ export function visitorForwardingFetch(
     headers.set("sb-forwarded-for", visitor);
     return fetch(request ? new Request(request, { headers }) : input, {
       ...init,
+      redirect: "error",
       headers,
     });
   }) as typeof fetch;

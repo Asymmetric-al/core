@@ -42,6 +42,21 @@ export function splitDisplayName(displayName: string | null | undefined): {
   return { firstName, lastName: rest.join(" ") };
 }
 
+function personalNameParts(input: {
+  firstName?: string | null;
+  lastName?: string | null;
+  fullName?: string | null;
+}): { firstName: string; lastName: string } {
+  const partsMissing = !input.firstName?.trim() && !input.lastName?.trim();
+  if (partsMissing && input.fullName?.trim()) {
+    return splitDisplayName(input.fullName);
+  }
+  return {
+    firstName: input.firstName ?? "",
+    lastName: input.lastName ?? "",
+  };
+}
+
 export interface DonorProfileFormState {
   firstName: string;
   lastName: string;
@@ -50,14 +65,20 @@ export interface DonorProfileFormState {
   avatarUrl: string;
 }
 
-/** Prefill the settings profile form from the live snapshot (splits displayName). */
 export function buildProfileFormState(input: {
+  firstName?: string | null;
+  lastName?: string | null;
+  fullName?: string | null;
   displayName?: string | null;
   email?: string | null;
   phone?: string | null;
   avatarUrl?: string | null;
 }): DonorProfileFormState {
-  const { firstName, lastName } = splitDisplayName(input.displayName);
+  const structured =
+    input.firstName !== undefined || input.lastName !== undefined;
+  const { firstName, lastName } = structured
+    ? personalNameParts(input)
+    : splitDisplayName(input.displayName);
   return {
     firstName,
     lastName,
@@ -104,29 +125,36 @@ export function buildDonorSettingsPatch(
 export type DonorProfileSettingsPatchResult =
   { ok: true; patch: DonorSettingsPatch } | { ok: false; errorMessage: string };
 
-export function buildDonorProfileSettingsPatch(input: {
-  firstName: string;
-  lastName: string;
-  phone: string;
-  avatarUrl: string;
-}): DonorProfileSettingsPatchResult {
-  const firstName = input.firstName.trim();
-  const lastName = input.lastName.trim();
+export type DonorProfileFormValues = Omit<DonorProfileFormState, "email">;
 
-  if (!firstName) {
-    return { ok: false, errorMessage: "First name is required." };
-  }
-  if (!lastName) {
-    return { ok: false, errorMessage: "Last name is required." };
-  }
-
-  const patch = {
-    firstName,
-    lastName,
-    displayName: `${firstName} ${lastName}`,
-    phone: input.phone.trim() || null,
-    avatarUrl: input.avatarUrl.trim() || null,
+function trimmedFormValues(values: DonorProfileFormValues) {
+  return {
+    firstName: values.firstName.trim(),
+    lastName: values.lastName.trim(),
+    phone: values.phone.trim(),
+    avatarUrl: values.avatarUrl.trim(),
   };
+}
+
+export function buildDonorProfileSettingsPatch(
+  values: DonorProfileFormValues,
+  baseline: DonorProfileFormValues,
+): DonorProfileSettingsPatchResult {
+  const next = trimmedFormValues(values);
+  const before = trimmedFormValues(baseline);
+  const patch: DonorSettingsPatch = {};
+
+  if (next.firstName !== before.firstName) {
+    if (!next.firstName) {
+      return { ok: false, errorMessage: "First name is required." };
+    }
+    patch.firstName = next.firstName;
+  }
+  if (next.lastName !== before.lastName) patch.lastName = next.lastName;
+  if (next.phone !== before.phone) patch.phone = next.phone || null;
+  if (next.avatarUrl !== before.avatarUrl) {
+    patch.avatarUrl = next.avatarUrl || null;
+  }
 
   const parsedPatch = donorPortalPatchSchema.safeParse(patch);
   if (!parsedPatch.success) {

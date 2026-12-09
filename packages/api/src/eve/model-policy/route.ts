@@ -56,7 +56,7 @@ export const GET = withOperation(
       );
     }
   },
-  { tenantAdministrator: true },
+  { tenantAdministrator: true, platformOperator: true },
 );
 
 export const POST = withOperation(
@@ -90,7 +90,7 @@ export const POST = withOperation(
       );
     }
   },
-  { tenantAdministrator: true },
+  { tenantAdministrator: true, platformOperator: true },
 );
 
 export const PATCH = withOperation(
@@ -144,5 +144,5 @@ export const PATCH = withOperation(
       );
     }
   },
-  { tenantAdministrator: true },
+  { tenantAdministrator: true, platformOperator: true },
 );

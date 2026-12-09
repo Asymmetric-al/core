@@ -101,7 +101,7 @@ import {
   PATCH,
 } from "../../../../packages/api/src/eve/notifications/route";
 
-const TENANT = "11111111-1111-4111-8111-111111111111";
+const TENANT = "00000000-0000-0000-0000-000000000001";
 const ASSIGNMENT = "33333333-3333-4333-8333-333333333333";
 const USER = "44444444-4444-4444-8444-444444444444";
 const PROFILE = "55555555-5555-4555-8555-555555555555";
@@ -527,3 +527,34 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
     expect(body.recipients[1_049]?.email).toBe("admin-1050@example.test");
   });
 });
+
+it.each([true, false])(
+  "refuses Eve reads and updates when tenant administrator=%s lacks an operator session",
+  async (isTenantAdmin) => {
+    state.auth = {
+      ...scopedOperator,
+      assignment: { ...scopedOperator.assignment, isTenantAdmin },
+      memberships: scopedOperator.memberships.map((row) => ({
+        ...row,
+        isTenantAdmin,
+      })),
+    };
+    state.replies.platform_operator_session = {
+      data: null,
+      error: { code: "42501", message: "operator required" },
+    };
+    expect((await GET(request("GET"))).status).toBe(403);
+    expect(
+      (
+        await PATCH(
+          request("PATCH", {
+            kind: "channel",
+            channel: "email",
+            enabled: true,
+          }),
+        )
+      ).status,
+    ).toBe(403);
+    expect(commandCalls()).toEqual([]);
+  },
+);

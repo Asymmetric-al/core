@@ -1,3 +1,9 @@
+import {
+  AuthApiError,
+  AuthRetryableFetchError,
+  AuthSessionMissingError,
+  AuthUnknownError,
+} from "@supabase/supabase-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -49,6 +55,8 @@ function fakeClient(
     verify?: { code?: string; status?: number } | null;
     unenroll?: { code?: string; status?: number } | null;
     listError?: { code?: string; status?: number } | null;
+    user?: { id: string } | null;
+    userError?: unknown;
   } = {},
 ) {
   const calls: string[] = [];
@@ -59,7 +67,11 @@ function fakeClient(
     auth: {
       getUser: vi.fn(async () => {
         calls.push("getUser");
-        return { data: { user: { id: USER } }, error: null };
+        if (options.userError) {
+          return { data: { user: null }, error: options.userError };
+        }
+        const user = options.user === undefined ? { id: USER } : options.user;
+        return { data: { user }, error: null };
       }),
       refreshSession: vi.fn(async () => {
         calls.push("refreshSession");
@@ -215,6 +227,64 @@ describe("AL-2675 WP2c part 2a, T4: the factor state, in strict order", () => {
       expect(await readFactorState(client)).toEqual({ kind: "refused" });
     },
   );
+
+  it.each([
+    [
+      "answers a connection failure",
+      { data: null, error: { code: "08006", message: "connection failure" } },
+    ],
+    [
+      "answers an error with no code",
+      { data: null, error: { message: "upstream unavailable" } },
+    ],
+  ])(
+    "reports a failure, never the refusal, when the operator check %s",
+    async (_label, rpc) => {
+      const { client } = fakeClient({
+        factors: [[factor("v1")]],
+        levels: ["aal2"],
+        rpc,
+      });
+      expect(await readFactorState(client)).toEqual({
+        kind: "failed",
+        message: OPERATOR_MFA_MESSAGES.generic,
+      });
+    },
+  );
+
+  it("reports a failure, never the refusal, when the operator check throws", async () => {
+    const { client, raw } = fakeClient({
+      factors: [[factor("v1")]],
+      levels: ["aal2"],
+    });
+    raw.rpc.mockRejectedValueOnce(new Error("fetch failed"));
+    expect(await readFactorState(client)).toEqual({
+      kind: "failed",
+      message: OPERATOR_MFA_MESSAGES.generic,
+    });
+  });
+
+  it("reports a failure, never the refusal, when the user lookup cannot answer", async () => {
+    const { client, calls } = fakeClient({
+      factors: [[factor("v1")]],
+      levels: ["aal2"],
+      userError: new AuthRetryableFetchError("fetch failed", 0),
+    });
+    expect(await readFactorState(client)).toEqual({
+      kind: "failed",
+      message: OPERATOR_MFA_MESSAGES.generic,
+    });
+    expect(calls).not.toContain("rpc:platform_operator_session");
+  });
+
+  it("still reports the refusal when the user lookup finds no session", async () => {
+    const { client } = fakeClient({
+      factors: [[factor("v1")]],
+      levels: ["aal2"],
+      userError: new AuthSessionMissingError(),
+    });
+    expect(await readFactorState(client)).toEqual({ kind: "refused" });
+  });
 
   it("reports a fixed message when the factor list cannot be read", async () => {
     const { client } = fakeClient({
@@ -468,6 +538,117 @@ describe("AL-2675 WP2c part 2a, T4: verification, removal and the database's con
         false,
       );
     }
+  });
+
+  it("refuses a caller with no signed-in user without asking the database", async () => {
+    const { client, calls } = fakeClient({ user: null });
+    expect(await confirmOperatorSession(client)).toBe(false);
+    expect(calls).not.toContain("rpc:platform_operator_session");
+  });
+
+  it.each([
+    ["no session", new AuthSessionMissingError()],
+    [
+      "a token the auth server refuses (401)",
+      new AuthApiError("invalid JWT", 401, "bad_jwt"),
+    ],
+    [
+      "a user the auth server does not know (403)",
+      new AuthApiError("user not found", 403, "user_not_found"),
+    ],
+    [
+      "a refresh token the auth server no longer has",
+      new AuthApiError("not found", 400, "refresh_token_not_found"),
+    ],
+  ])(
+    "refuses, without asking the database, when the user lookup answers %s",
+    async (_label, userError) => {
+      const { client, calls } = fakeClient({ userError });
+      expect(await confirmOperatorSession(client)).toBe(false);
+      expect(calls).not.toContain("rpc:platform_operator_session");
+    },
+  );
+
+  it.each([
+    ["a fetch failure", new AuthRetryableFetchError("fetch failed", 0)],
+    [
+      "a 503 from the auth server",
+      new AuthRetryableFetchError("Service Unavailable", 503),
+    ],
+    [
+      "a 500 API answer",
+      new AuthApiError("unexpected failure", 500, "unexpected_failure"),
+    ],
+    [
+      "a timeout (408), which judges no token",
+      new AuthApiError("timed out", 408, "request_timeout"),
+    ],
+    [
+      "a rate limit (429), which judges no token",
+      new AuthApiError("rate limited", 429, "over_request_rate_limit"),
+    ],
+    [
+      "an unreadable answer",
+      new AuthUnknownError("unreadable", new SyntaxError("bad body")),
+    ],
+    ["an error that is not an Auth error", { status: 401, message: "x" }],
+  ])(
+    "fails, never refuses, when the user lookup answers %s",
+    async (_label, userError) => {
+      const { client, calls } = fakeClient({ userError });
+      await expect(confirmOperatorSession(client)).rejects.toThrow(
+        "The signed-in user could not be read",
+      );
+      expect(calls).not.toContain("rpc:platform_operator_session");
+    },
+  );
+
+  it("keeps the auth server's own words out of a failed user lookup", async () => {
+    const echoed = "owner@example.test sent Bearer not-a-real-token";
+    const { client } = fakeClient({
+      userError: new AuthRetryableFetchError(echoed, 502),
+    });
+    const failure = await confirmOperatorSession(client).catch(
+      (error: unknown) => error,
+    );
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).not.toContain("owner@example.test");
+    expect((failure as Error).message).not.toContain("not-a-real-token");
+  });
+
+  it.each([
+    ["a connection failure", { code: "08006", message: "connection failure" }],
+    [
+      "a statement timeout",
+      {
+        code: "57014",
+        message: "canceling statement due to statement timeout",
+      },
+    ],
+    ["an error with no code", { message: "upstream unavailable" }],
+  ])(
+    "fails, never refuses, when the database answers %s",
+    async (_label, error) => {
+      const { client } = fakeClient({ rpc: { data: null, error } });
+      await expect(confirmOperatorSession(client)).rejects.toThrow(
+        error.message,
+      );
+    },
+  );
+
+  it("lets a thrown database call fail the check", async () => {
+    const { client, raw } = fakeClient();
+    const outage = new Error("fetch failed");
+    raw.rpc.mockRejectedValueOnce(outage);
+    await expect(confirmOperatorSession(client)).rejects.toBe(outage);
+  });
+
+  it("lets a thrown user read fail the check without asking the database", async () => {
+    const { client, raw, calls } = fakeClient();
+    const outage = new Error("fetch failed");
+    raw.auth.getUser.mockRejectedValueOnce(outage);
+    await expect(confirmOperatorSession(client)).rejects.toBe(outage);
+    expect(calls).not.toContain("rpc:platform_operator_session");
   });
 
   it("never writes to the console", async () => {

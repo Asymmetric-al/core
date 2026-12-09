@@ -48,6 +48,7 @@ const profile = {
 const missionary = {
   id: "missionary-a",
   tenant_id: "tenant-a",
+  worker_is_publishable: true,
   profile,
   funding_goal: 100_500,
   current_funding: 12_345,

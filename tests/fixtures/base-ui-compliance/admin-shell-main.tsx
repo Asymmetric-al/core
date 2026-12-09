@@ -78,11 +78,12 @@ createRoot(document.getElementById("root")!).render(
         }}
       />
     </main>
-  ) : (
-    // Mission Control's shell mounts the Shift+? help beside the Eve panel.
+  ) : surface === "eve" ? (
     <>
       <EveGlobalPanel />
       <ShortcutHelp />
     </>
+  ) : (
+    <ShortcutHelp />
   ),
 );

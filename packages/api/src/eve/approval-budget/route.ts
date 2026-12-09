@@ -30,7 +30,7 @@ export const GET = withOperation(
       );
     }
   },
-  { tenantAdministrator: true },
+  { tenantAdministrator: true, platformOperator: true },
 );
 export const POST = withOperation(
   async ({ auth, request, requestId, sessionClient }) => {
@@ -80,5 +80,5 @@ export const POST = withOperation(
       );
     }
   },
-  { tenantAdministrator: true },
+  { tenantAdministrator: true, platformOperator: true },
 );

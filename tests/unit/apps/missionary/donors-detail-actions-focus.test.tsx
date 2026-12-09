@@ -17,7 +17,6 @@ import {
   QueryClientProvider,
 } from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
 
-import { DonorsPageDetail } from "../../../../apps/missionary/app/donors/donors-page-detail";
 import { DonorsPageDetailContact } from "../../../../apps/missionary/app/donors/donors-page-detail-contact";
 import { DonorsPageActivityDialogs } from "../../../../apps/missionary/app/donors/donors-page-dialogs";
 import { DonorsPageDetailOverview } from "../../../../apps/missionary/app/donors/donors-page-detail-overview";
@@ -32,7 +31,6 @@ import type { DonorMutationResult } from "../../../../apps/missionary/app/donors
 const mocks = vi.hoisted(() => ({
   rows: [] as Donor[],
   insertActivity: vi.fn(),
-  updateTags: vi.fn(),
 }));
 
 vi.mock("@asym/database/hooks", () => ({
@@ -54,7 +52,6 @@ vi.mock("@asym/database/query-keys", () => ({
 }));
 vi.mock("../../../../apps/missionary/app/donors/donor-mutation-client", () => ({
   insertDonorActivity: mocks.insertActivity,
-  updateDonorTags: mocks.updateTags,
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
@@ -103,9 +100,6 @@ function Probe() {
       <button type="button" onClick={() => view.noteComposer.open("call")}>
         Open call log
       </button>
-      <button type="button" onClick={view.tagEditor.open}>
-        Open tags
-      </button>
     </>
   );
 }
@@ -125,7 +119,6 @@ function renderPage(children: React.ReactNode) {
 beforeEach(() => {
   mocks.rows = [donor()];
   mocks.insertActivity.mockReset();
-  mocks.updateTags.mockReset();
   vi.stubGlobal(
     "matchMedia",
     vi.fn((query: string) => ({
@@ -242,48 +235,6 @@ describe("Log call dialog", () => {
   });
 });
 
-describe("Manage tags dialog", () => {
-  async function openDialog() {
-    renderPage(<DonorsPageActivityDialogs />);
-    fireEvent.click(screen.getByRole("button", { name: "Open tags" }));
-    return screen.findByRole("dialog", { name: "Manage tags" });
-  }
-
-  it("is a form that saves on submit", async () => {
-    mocks.updateTags.mockResolvedValueOnce({ ok: true });
-    const dialog = await openDialog();
-    const form = dialog.querySelector("form");
-    expect(form).not.toBeNull();
-    expect(
-      within(dialog)
-        .getByRole("button", { name: "Save Tags" })
-        .getAttribute("type"),
-    ).toBe("submit");
-    await act(async () => {
-      fireEvent.submit(form!);
-    });
-    expect(mocks.updateTags).toHaveBeenCalledOnce();
-  });
-
-  it("parks focus on the form while saving, then returns it to Save Tags on failure", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    const save = deferred();
-    mocks.updateTags.mockReturnValueOnce(save.promise);
-    const dialog = await openDialog();
-    const saveButton = within(dialog).getByRole("button", {
-      name: "Save Tags",
-    });
-    saveButton.focus();
-    fireEvent.click(saveButton);
-    const form = dialog.querySelector("form");
-    await waitFor(() => expect(document.activeElement).toBe(form));
-    await act(async () => save.answer({ ok: false, error: "Fixture" }));
-    expect(document.activeElement).toBe(
-      within(dialog).getByRole("button", { name: "Save Tags" }),
-    );
-  });
-});
-
 describe("anonymous partner actions", () => {
   function expectFocusableWithReason(button: HTMLElement, reason: RegExp) {
     expect(button.hasAttribute("disabled")).toBe(false);
@@ -297,15 +248,6 @@ describe("anonymous partner actions", () => {
       .join(" ");
     expect(description).toMatch(reason);
   }
-
-  it("keeps Add tag reachable and says why it is unavailable", () => {
-    mocks.rows = [donor(true)];
-    renderPage(<DonorsPageDetail />);
-    expectFocusableWithReason(
-      screen.getByRole("button", { name: /Add tag/ }),
-      /Anonymous partners can’t be tagged/,
-    );
-  });
 
   it("keeps contact Edit reachable and says why it is unavailable", () => {
     mocks.rows = [donor(true)];

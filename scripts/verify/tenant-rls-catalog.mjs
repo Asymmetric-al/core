@@ -150,6 +150,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.donor_own_donations(p_limit integer, p_offset integer)",
   "public.donor_own_feed_context()",
   "public.donor_own_gift_page(p_after text, p_limit integer)",
+  "public.donor_own_giving_years()",
   "public.donor_own_lifetime()",
   "public.donor_own_pledges(p_limit integer)",
   "public.donor_own_receipt_file_states(p_posted_gift_ids uuid[])",
@@ -158,6 +159,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.member_care_directory_rows(p_tenant_id uuid, p_personnel_id uuid, p_limit integer)",
   "public.missionary_own_donor_activities(p_donor_ids uuid[])",
   "public.missionary_own_follower_requests()",
+  "public.missionary_own_legacy_adjustments(p_donation_ids uuid[])",
   "public.missionary_own_partners(p_donor_ids uuid[], p_limit integer, p_offset integer)",
   "public.missionary_own_tasks()",
   "public.missionary_own_workspace_record()",
@@ -1209,6 +1211,31 @@ function searchPathProblem(schema, searchPath) {
   return searchPath.includes("$user") ? `${searchPath} names "$user"` : null;
 }
 
+function definerSearchPathProblem(searchPath) {
+  if (typeof searchPath !== "string") return "unset";
+  return searchPath === '""' ? null : searchPath;
+}
+
+export const CATALOG_RULES_SINCE = Object.freeze({
+  DEFINER_SEARCH_PATH_EMPTY: "20270142010000",
+});
+
+const MIGRATION_VERSION_RE = /^\d{14}$/;
+
+export function catalogRuleHolds(rule, appliedThrough) {
+  const since = CATALOG_RULES_SINCE[rule];
+  if (since === undefined) throw new Error(`unknown catalog rule ${rule}`);
+  if (appliedThrough === undefined) return true;
+  if (
+    typeof appliedThrough !== "string" ||
+    !MIGRATION_VERSION_RE.test(appliedThrough)
+  )
+    throw new Error(
+      `appliedThrough must be a 14-digit migration version, not ${JSON.stringify(appliedThrough)}`,
+    );
+  return appliedThrough >= since;
+}
+
 /** Parses the exception list: { listed: Set<table>, failures }. */
 /**
  * Walks deparsed policy text and calls `visit(index, depth)` for every
@@ -1676,7 +1703,12 @@ export function evaluateTenantRlsCatalog(
   ownMinistryList = undefined,
   sessionClaimReview = undefined,
   authenticatedDefiners = undefined,
+  appliedThrough = undefined,
 ) {
+  const emptyDefinerPath = catalogRuleHolds(
+    "DEFINER_SEARCH_PATH_EMPTY",
+    appliedThrough,
+  );
   const { listed, failures, usable } = readExceptions(exceptions);
   const fail = (code, table, detail) => failures.push({ code, table, detail });
   const failFn = (code, fn, detail) =>
@@ -1783,7 +1815,9 @@ export function evaluateTenantRlsCatalog(
         d.function,
         `a SECURITY DEFINER function in platform is owned by ${PLATFORM_OWNER}, not ${d.owner} (plan 7.2)`,
       );
-    const pathProblem = searchPathProblem(d.schema, d.search_path);
+    const pathProblem = emptyDefinerPath
+      ? definerSearchPathProblem(d.search_path)
+      : searchPathProblem(d.schema, d.search_path);
     if (pathProblem === "unset")
       failFn(
         "DEFINER_SEARCH_PATH_UNSET",
@@ -1794,7 +1828,7 @@ export function evaluateTenantRlsCatalog(
       failFn(
         "DEFINER_SEARCH_PATH_UNSAFE",
         d.function,
-        `search_path ${pathProblem}: use SET search_path = '' (required in tenant_guard and platform)`,
+        `search_path ${pathProblem}: use SET search_path = ''${emptyDefinerPath ? "" : " (required in tenant_guard and platform)"}`,
       );
     if (d.public_execute)
       failFn(
@@ -3507,7 +3541,22 @@ export function runTenantRlsCatalogGate({
   psqlBin = "psql",
   root = repoRoot,
   authenticatedDefiners = undefined,
+  appliedThrough = undefined,
 }) {
+  catalogRuleHolds("DEFINER_SEARCH_PATH_EMPTY", appliedThrough);
+  const migrationsDir = path.join(root, "supabase", "migrations");
+  const migrationNames = existsSync(migrationsDir)
+    ? readdirSync(migrationsDir)
+        .filter((fileName) => /^\d{14}_.+\.sql$/.test(fileName))
+        .sort()
+    : [];
+  if (
+    appliedThrough !== undefined &&
+    !migrationNames.some((file) => file.startsWith(`${appliedThrough}_`))
+  )
+    throw new Error(
+      `appliedThrough ${appliedThrough} names no migration in supabase/migrations`,
+    );
   const exceptions = readJson(root, TENANT_RLS_EXCEPTIONS_PATH);
   const anonAllowlist = readJson(root, ANON_DEFINER_ALLOWLIST_PATH);
   const policyExceptions = readJson(root, TENANT_POLICY_EXCEPTIONS_PATH);
@@ -3538,16 +3587,13 @@ export function runTenantRlsCatalogGate({
     undefined,
     readJson(root, SESSION_CLAIM_REVIEW_PATH),
     authenticatedDefiners,
+    appliedThrough,
   );
-  const migrationsDir = path.join(root, "supabase", "migrations");
   if (existsSync(migrationsDir)) {
-    const migrationFiles = readdirSync(migrationsDir)
-      .filter((fileName) => /^\d{14}_.+\.sql$/.test(fileName))
-      .sort()
-      .map((file) => ({
-        file,
-        sql: readFileSync(path.join(migrationsDir, file), "utf8"),
-      }));
+    const migrationFiles = migrationNames.map((file) => ({
+      file,
+      sql: readFileSync(path.join(migrationsDir, file), "utf8"),
+    }));
     const migrationFailures = evaluatePostedMigrationSources(migrationFiles);
     if (migrationFailures.length > 0) {
       result.failures.push(...migrationFailures);

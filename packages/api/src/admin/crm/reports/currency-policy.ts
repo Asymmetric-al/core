@@ -1,29 +1,7 @@
 import { isSupportedCurrency } from "../../../money";
 
 import type { AdminCrmReportParams } from "./query";
-import type { ContributionAdjustmentRecord } from "../../contribution-shared/effective-values";
 import type { CrmReportRow } from "@asym/database/types";
-
-export function lineCurrency(value: string | null | undefined): string | null {
-  const trimmed = value?.trim();
-  if (!trimmed || !isSupportedCurrency(trimmed)) {
-    return null;
-  }
-  return trimmed.toLowerCase();
-}
-
-export function effectiveGiftCurrency(
-  originalCurrency: string | null | undefined,
-  adjustments: ContributionAdjustmentRecord[],
-): string | null {
-  let currency = originalCurrency;
-  for (const adjustment of adjustments) {
-    const values = adjustment.effectiveValues;
-    if (!("currency" in values) || values.currency === undefined) continue;
-    currency = typeof values.currency === "string" ? values.currency : null;
-  }
-  return lineCurrency(currency);
-}
 
 export function summarizeRowCurrencies(
   currencies: Iterable<string>,

@@ -40,7 +40,7 @@ export const GET = withOperation(
       return toErrorResponse(error, "Failed to load Eve retention.", requestId);
     }
   },
-  { tenantAdministrator: true },
+  { tenantAdministrator: true, platformOperator: true },
 );
 
 export const POST = withOperation(
@@ -135,5 +135,5 @@ export const POST = withOperation(
       );
     }
   },
-  { tenantAdministrator: true },
+  { tenantAdministrator: true, platformOperator: true },
 );

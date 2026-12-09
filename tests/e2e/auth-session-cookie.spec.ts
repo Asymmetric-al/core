@@ -345,7 +345,7 @@ test("a thirteen-hour session ends for staff and remains usable for a donor-only
   }
 });
 
-test("an Eve poll expires an unattended staff session", async ({
+test("an unattended staff session expires on the next read of a page a tenant administrator keeps open (D-18, AL-2910 fix round H5: Eve is for platform operators only, so the Members page's own read of /api/admin/users carries the case the Eve polls carried; no admin page a non-operator reaches polls on an interval, so the page's read is sent again with its own scope headers and the browser's cookies)", async ({
   page,
   baseURL,
 }, testInfo) => {
@@ -373,37 +373,35 @@ test("an Eve poll expires an unattended staff session", async ({
     );
     await signIn(page, email);
     await expect(page).toHaveURL(new URL(TENANT_HOME, baseURL).href);
-    const pollPaths = [
-      "/api/admin/eve/governance",
-      "/api/admin/eve/launch-readiness",
-    ];
-    const isPoll = (request: Request, path: string) =>
+    const isRead = (request: Request) =>
       request.method() === "GET" &&
-      new URL(request.url()).pathname.endsWith(path);
+      new URL(request.url()).pathname.endsWith("/api/admin/users");
     const [initial] = await Promise.all([
-      Promise.all(
-        pollPaths.map((path) =>
-          page.waitForResponse((response) => isPoll(response.request(), path)),
-        ),
-      ),
-      page.goto(TENANT_HOME + "/settings/eve"),
+      page.waitForResponse((response) => isRead(response.request())),
+      page.goto(TENANT_HOME + "/settings/teams"),
     ]);
-    for (const response of initial) {
-      expect(response.status(), response.url()).toBe(200);
-      expect(await response.finished()).toBeNull();
-    }
-    const [expired] = await Promise.all([
-      page.waitForResponse((response) =>
-        pollPaths.some((path) => isPoll(response.request(), path)),
+    expect(initial.status(), initial.url()).toBe(200);
+    expect(await initial.finished()).toBeNull();
+    await page.waitForLoadState("networkidle");
+    const scopeHeaders = Object.fromEntries(
+      Object.entries(await initial.request().allHeaders()).filter(
+        ([name]) => name === "accept" || name.startsWith("x-asym-"),
       ),
-      withOwner(env, async (db) => {
-        const aged = await db.query(
-          "update private.staff_sessions set last_seen_at=clock_timestamp()-interval '61 minutes' where session_id in (select id from auth.sessions where user_id=$1)",
-          [user],
-        );
-        expect(aged.rowCount).toBe(1);
-      }),
-    ]);
+    );
+    const readAgain = () =>
+      page.request.get(initial.url(), {
+        headers: scopeHeaders,
+        maxRedirects: 0,
+      });
+    expect((await readAgain()).status()).toBe(200);
+    await withOwner(env, async (db) => {
+      const aged = await db.query(
+        "update private.staff_sessions set last_seen_at=clock_timestamp()-interval '61 minutes' where session_id in (select id from auth.sessions where user_id=$1)",
+        [user],
+      );
+      expect(aged.rowCount).toBe(1);
+    });
+    const expired = await readAgain();
     expect(expired.status()).toBe(401);
     expect(expired.headers()["cache-control"]).toContain("no-store");
   } finally {

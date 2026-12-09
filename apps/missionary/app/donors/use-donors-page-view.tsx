@@ -12,14 +12,12 @@ import { toast } from "sonner";
 import {
   insertDonorActivity,
   type DonorActivityType,
-  updateDonorTags,
 } from "./donor-mutation-client";
 import { filterAndSortDonors, type SortOption } from "./donors-list-model";
 import {
   applyDonorsStatFilter,
   createDefaultDonorsFilters,
   createDonorsPageSummary,
-  createTagEditorDraft,
   formatDonorAddress,
   hasDonorsActiveFilters,
   removeTagSelection,
@@ -28,11 +26,6 @@ import {
   type DonorsPageSummary,
   type DonorsStatFilterType,
 } from "./donors-page-model";
-import {
-  EMPTY_TAG_DRAFT,
-  nextTagDraftOnDonorSelect,
-  type DonorTagDraft,
-} from "./tag-draft";
 
 import type { Address, Donor } from "./donor-types";
 import type { SessionProfile } from "@asym/auth/session-profile";
@@ -90,15 +83,6 @@ type DonorsPageViewModel = {
     close: () => void;
     save: () => Promise<void>;
   };
-  tagEditor: {
-    isOpen: boolean;
-    isSaving: boolean;
-    selectedTags: string[];
-    open: () => void;
-    close: () => void;
-    toggleTag: (tagId: string) => void;
-    save: () => Promise<void>;
-  };
   editDialog: {
     isOpen: boolean;
     open: () => void;
@@ -148,11 +132,7 @@ function useDonorsPageView(): DonorsPageViewModel {
   const [noteSession, setNoteSession] = React.useState<NoteSession | null>(
     null,
   );
-  const [tagDialogFor, setTagDialogFor] = React.useState<string | null>(null);
   const [editDialogFor, setEditDialogFor] = React.useState<string | null>(null);
-  const [tagDraft, setTagDraft] =
-    React.useState<DonorTagDraft>(EMPTY_TAG_DRAFT);
-  const [isSavingTags, setIsSavingTags] = React.useState(false);
   const [isSavingNote, setIsSavingNote] = React.useState(false);
   const [refusedAt, setRefusedAt] = React.useState<number | null>(null);
   const { refetch: refetchDonors } = donorsQuery;
@@ -233,17 +213,10 @@ function useDonorsPageView(): DonorsPageViewModel {
   if (sessionsCheckedFor !== sessionDonorId) {
     setSessionsCheckedFor(sessionDonorId);
     if (noteSession && !isOpenFor(noteSession.donorId)) setNoteSession(null);
-    if (tagDialogFor && !isOpenFor(tagDialogFor)) setTagDialogFor(null);
     if (editDialogFor && !isOpenFor(editDialogFor)) setEditDialogFor(null);
   }
   const activeNote =
     noteSession && isOpenFor(noteSession.donorId) ? noteSession : null;
-
-  // Derive the new partner draft before rendering; preserve same-partner edits on refresh.
-  const selectedTags =
-    selectedDonor && tagDraft.donorId === selectedDonor.id
-      ? tagDraft.tags
-      : createTagEditorDraft(selectedDonor?.tags);
 
   const copyToClipboard = React.useCallback((text: string, label: string) => {
     navigator.clipboard.writeText(text);
@@ -252,12 +225,10 @@ function useDonorsPageView(): DonorsPageViewModel {
 
   const selectDonorById = React.useCallback((id: string) => {
     setSelectedDonorId(id);
-    setTagDraft((previous) => nextTagDraftOnDonorSelect(previous, id));
   }, []);
 
   const clearSelectedDonor = React.useCallback(() => {
     setSelectedDonorId(null);
-    setTagDraft(EMPTY_TAG_DRAFT);
   }, []);
 
   const toggleFilterTag = React.useCallback((tagId: string) => {
@@ -316,22 +287,6 @@ function useDonorsPageView(): DonorsPageViewModel {
     [selectedDonor],
   );
 
-  const openTagEditor = React.useCallback(() => {
-    if (!selectedDonor || selectedDonor.is_anonymous) return;
-    const donorId = selectedDonor.id;
-    setTagDraft((previous) =>
-      previous.donorId === donorId
-        ? previous
-        : { donorId, tags: createTagEditorDraft(selectedDonor.tags) },
-    );
-    setTagDialogFor(donorId);
-  }, [selectedDonor]);
-
-  const closeTagEditor = React.useCallback(() => {
-    setTagDraft(EMPTY_TAG_DRAFT);
-    setTagDialogFor(null);
-  }, []);
-
   const handleAddNote = React.useCallback(async () => {
     if (!activeNote || !activeNote.text.trim()) return;
     const { donorId, activityType, text } = activeNote;
@@ -362,50 +317,6 @@ function useDonorsPageView(): DonorsPageViewModel {
     }
   }, [activeNote, handleRefreshDonors, refusedNotSetUp]);
 
-  const handleSaveTags = React.useCallback(async () => {
-    if (!selectedDonor || selectedDonor.is_anonymous) return;
-
-    const donorId = selectedDonor.id;
-    setIsSavingTags(true);
-    try {
-      const outcome = await updateDonorTags({
-        donorId,
-        tags: selectedTags,
-      });
-      if (outcome.ok) {
-        toast.success("Tags updated successfully");
-        setTagDialogFor((previous) => (previous === donorId ? null : previous));
-        setTagDraft((previous) =>
-          previous.donorId === donorId ? EMPTY_TAG_DRAFT : previous,
-        );
-        void handleRefreshDonors();
-      } else if (isWorkerRecordNotSetUpError(outcome)) {
-        refusedNotSetUp();
-      } else {
-        toast.error("Failed to update tags");
-        console.error(outcome.error);
-      }
-    } finally {
-      setIsSavingTags(false);
-    }
-  }, [selectedDonor, selectedTags, handleRefreshDonors, refusedNotSetUp]);
-
-  const toggleTag = React.useCallback(
-    (tagId: string) => {
-      if (!selectedDonor) return;
-      setTagDraft((previous) => ({
-        donorId: selectedDonor.id,
-        tags: toggleTagSelection(
-          previous.donorId === selectedDonor.id
-            ? previous.tags
-            : selectedDonor.tags,
-          tagId,
-        ),
-      }));
-    },
-    [selectedDonor],
-  );
-
   const openEditDialog = React.useCallback(() => {
     if (!selectedDonor || selectedDonor.is_anonymous) return;
     setEditDialogFor(selectedDonor.id);
@@ -424,7 +335,6 @@ function useDonorsPageView(): DonorsPageViewModel {
       setTagFilter(nextFilterState.tagFilter);
       setPledgeFilter(nextFilterState.pledgeFilter);
       setSelectedDonorId(nextFilterState.selectedDonorId);
-      setTagDraft(EMPTY_TAG_DRAFT);
     },
     [],
   );
@@ -504,15 +414,6 @@ function useDonorsPageView(): DonorsPageViewModel {
       open: openNoteComposer,
       close: closeNoteComposer,
       save: handleAddNote,
-    },
-    tagEditor: {
-      isOpen: isOpenFor(tagDialogFor) && !notSetUp,
-      isSaving: isSavingTags,
-      selectedTags,
-      open: openTagEditor,
-      close: closeTagEditor,
-      toggleTag,
-      save: handleSaveTags,
     },
     editDialog: {
       isOpen: isOpenFor(editDialogFor) && !notSetUp,

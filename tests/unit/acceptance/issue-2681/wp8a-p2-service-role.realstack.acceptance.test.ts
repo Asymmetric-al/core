@@ -699,8 +699,14 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("the catalog gate passes it: the gate reads no default privileges, the relations of public only, and CREATE on the schemas the release fingerprint covers, failing only on the super-admin branches, bare staff reads and field_policies_read pin that 20261127040000, later in the chain than this replay, closes (D-18, AL-2675: the gate holds WP2c rest B's rules since then), and on the allowlisted checkout config read, which a later file creates (D-18, AL-2681 PR 2a: 20261127050200 is after this replay's last file; D-18, AL-2681 PR 2b: named in its four-argument form, which 20261128080100 creates), and on the claim redemption's review, which 20261127060000, later in the chain than this replay, moves (D-18, AL-2678 WP5 rest 2 item zero (b)), and on the invitation acceptance's review, which 20261127090300 moves (D-18, AL-2678 WP5 rest 2b, invariant 11), and on the review's gate data, which 20261127070000 and 20261127070100, later in the chain, satisfy (AL-2680), and on the staff session leaf, which 20261205010000 creates (AL-2671); D-18, AL-2678 WP5 claim A: and on the claim start's review, which 20261226010000, later in the chain, moves; the media purge claims and storage generations tables arrive with 20270113010000", () => {
-      const gate = runTenantRlsCatalogGate({ databaseUrl: replay.url });
+    it("the catalog gate passes it: the gate reads no default privileges, the relations of public only, and CREATE on the schemas the release fingerprint covers, failing only on the super-admin branches, bare staff reads and field_policies_read pin that 20261127040000, later in the chain than this replay, closes (D-18, AL-2675: the gate holds WP2c rest B's rules since then), and on the allowlisted checkout config read, which a later file creates (D-18, AL-2681 PR 2a: 20261127050200 is after this replay's last file; D-18, AL-2681 PR 2b: named in its four-argument form, which 20261128080100 creates), and on the claim redemption's review, which 20261127060000, later in the chain than this replay, moves (D-18, AL-2678 WP5 rest 2 item zero (b)), and on the invitation acceptance's review, which 20261127090300 moves (D-18, AL-2678 WP5 rest 2b, invariant 11), and on the review's gate data, which 20261127070000 and 20261127070100, later in the chain, satisfy (AL-2680), and on the staff session leaf, which 20261205010000 creates (AL-2671); D-18, AL-2678 WP5 claim A: and on the claim start's review, which 20261226010000, later in the chain, moves; the media purge claims and storage generations tables arrive with 20270113010000; D-18, AL-2910 fix round H2: the gate is told this replay ends at this migration, so the empty definer search path that 20270142010000 establishes is not yet required of it, while the rule the gate held before it still is", () => {
+      const gate = runTenantRlsCatalogGate({
+        databaseUrl: replay.url,
+        appliedThrough: MIGRATION.slice(MIGRATION.lastIndexOf("/") + 1).slice(
+          0,
+          14,
+        ),
+      });
       const wp2cFile = readdirSync("supabase/migrations").find((f) =>
         /^\d{14}_wp2c_rest_no_super_admin\.sql$/.test(f),
       );

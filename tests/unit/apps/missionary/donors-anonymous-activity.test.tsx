@@ -29,7 +29,6 @@ import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 const mocks = vi.hoisted(() => ({
   rows: [] as Donor[],
   insertActivity: vi.fn(),
-  updateTags: vi.fn(),
 }));
 
 vi.mock("@asym/database/hooks", () => ({
@@ -51,7 +50,6 @@ vi.mock("@asym/database/query-keys", () => ({
 }));
 vi.mock("../../../../apps/missionary/app/donors/donor-mutation-client", () => ({
   insertDonorActivity: mocks.insertActivity,
-  updateDonorTags: mocks.updateTags,
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
@@ -101,9 +99,6 @@ function Probe() {
       <button type="button" onClick={() => view.noteComposer.open("call")}>
         Open call log
       </button>
-      <button type="button" onClick={view.tagEditor.open}>
-        Open tags
-      </button>
       <button type="button" onClick={view.editDialog.open}>
         Open edit
       </button>
@@ -123,7 +118,6 @@ function Probe() {
         {view.noteComposer.activityType}
       </output>
       <output aria-label="Composer draft">{view.noteComposer.noteInput}</output>
-      <output aria-label="Tags open">{String(view.tagEditor.isOpen)}</output>
       <output aria-label="Edit open">{String(view.editDialog.isOpen)}</output>
     </>
   );
@@ -205,7 +199,6 @@ function composer() {
 beforeEach(() => {
   mocks.rows = [donor("named", false), donor("anon", true)];
   mocks.insertActivity.mockReset();
-  mocks.updateTags.mockReset();
   vi.stubGlobal(
     "matchMedia",
     vi.fn((query: string) => ({
@@ -459,10 +452,7 @@ describe("AL-2678 WP5 part 2-r2s: a note, the tag dialog and the edit dialog bel
     ).toBe("Spoke with the first partner");
   });
 
-  it.each([
-    ["Open tags", "Tags open", "Manage tags"],
-    ["Open edit", "Edit open", "Edit partner"],
-  ])(
+  it.each([["Open edit", "Edit open", "Edit partner"]])(
     "the dialog opened by %s on a partner who then turns anonymous does not reopen on the next named partner",
     async (open, flag, title) => {
       mocks.rows = two();
