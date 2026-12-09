@@ -155,3 +155,39 @@ it("keeps focus on Retry when the retry fails", async () => {
   ).toBe(retry);
   expect(document.activeElement).toBe(retry);
 });
+it("labels stored-only queued replies honestly instead of Queued", () => {
+  render(
+    <EmailMessage
+      message={message({
+        direction: "outbound",
+        deliveryState: "queued",
+      })}
+    />,
+  );
+  const badge = screen.getByText("Stored only");
+  expect(badge).toBeTruthy();
+  expect(screen.queryByText("Queued")).toBeNull();
+  expect(badge.getAttribute("title")).toBe(
+    "Stored in Support Hub only (not sent by email).",
+  );
+  expect(badge.getAttribute("aria-label")).toContain(
+    "Stored in Support Hub only (not sent by email).",
+  );
+  expect(
+    screen.getByRole("article", { name: "Stored reply (not sent by email)" }),
+  ).toBeTruthy();
+});
+it("preserves sent, delivered, and failed delivery badges", () => {
+  const { rerender } = render(
+    <EmailMessage
+      message={message({ direction: "outbound", deliveryState: "delivered" })}
+    />,
+  );
+  expect(screen.getByText("Delivered")).toBeTruthy();
+  rerender(
+    <EmailMessage
+      message={message({ direction: "outbound", deliveryState: "failed" })}
+    />,
+  );
+  expect(screen.getByText("Failed")).toBeTruthy();
+});

@@ -61,9 +61,11 @@
 --   $$;
 --   DROP FUNCTION public.record_provider_operation_result(uuid, integer, jsonb),
 --     public.claim_provider_operation(uuid, integer),
---     tenant_guard.record_provider_operation_result(uuid, uuid, integer, jsonb),
---     tenant_guard.claim_provider_operation(uuid, uuid, integer),
 --     tenant_guard.money_park_operation(uuid, text, text);
+--   SET LOCAL ROLE tenant_guard;
+--   DROP FUNCTION tenant_guard.record_provider_operation_result(uuid, uuid, integer, jsonb),
+--     tenant_guard.claim_provider_operation(uuid, uuid, integer);
+--   RESET ROLE;
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

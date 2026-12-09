@@ -20,9 +20,9 @@
 --   DROP FUNCTION public.revoke_membership_invitation(UUID, UUID, TEXT);
 --   DROP FUNCTION public.accept_membership_invitation(TEXT, TEXT);
 --   DROP FUNCTION public.issue_admin_invitation(UUID, TEXT, TEXT, TEXT);
---   DROP FUNCTION tenant_guard.invite_member(UUID, TEXT, TEXT, TEXT, BOOLEAN, TEXT);
+--   SET LOCAL ROLE tenant_guard; DROP FUNCTION tenant_guard.invite_member(UUID, TEXT, TEXT, TEXT, BOOLEAN, TEXT);
 --   DROP FUNCTION tenant_guard.revoke_membership_invitation(UUID, UUID, TEXT);
---   DROP FUNCTION tenant_guard.accept_membership_invitation(TEXT, TEXT);
+--   DROP FUNCTION tenant_guard.accept_membership_invitation(TEXT, TEXT); RESET ROLE;
 --   DROP FUNCTION platform.issue_admin_invitation(UUID, TEXT, TEXT, TEXT);
 --   DROP FUNCTION private.resolve_invitation_for_caller(TEXT, TEXT, UUID);
 --   DROP FUNCTION private.lock_tenant(UUID);

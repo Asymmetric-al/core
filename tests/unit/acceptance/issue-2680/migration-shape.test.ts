@@ -32,6 +32,261 @@ function grantsAfterHandOver(text: string) {
   return findings;
 }
 
+function stripSqlForBracketCheck(sql: string) {
+  let out = "";
+  let i = 0;
+  const n = sql.length;
+
+  while (i < n) {
+    const ch = sql[i];
+    const next = sql[i + 1];
+
+    if (ch === "-" && next === "-") {
+      while (i < n && sql[i] !== "\n") {
+        i += 1;
+      }
+      continue;
+    }
+
+    if (ch === "/" && next === "*") {
+      let depth = 1;
+      i += 2;
+      while (i < n && depth > 0) {
+        if (sql[i] === "/" && sql[i + 1] === "*") {
+          depth += 1;
+          i += 2;
+        } else if (sql[i] === "*" && sql[i + 1] === "/") {
+          depth -= 1;
+          i += 2;
+        } else {
+          if (sql[i] === "\n") out += "\n";
+          i += 1;
+        }
+      }
+      out += " ";
+      continue;
+    }
+
+    if (ch === "'") {
+      const escapes =
+        /[eE]/.test(sql[i - 1] ?? "") &&
+        !/[A-Za-z0-9_$]/.test(sql[i - 2] ?? "");
+      i += 1;
+      while (i < n) {
+        if (escapes && sql[i] === "\\") {
+          if (sql[i + 1] === "\n") out += "\n";
+          i += 2;
+        } else if (sql[i] === "'" && sql[i + 1] === "'") {
+          i += 2;
+        } else if (sql[i] === "'") {
+          i += 1;
+          break;
+        } else {
+          if (sql[i] === "\n") out += "\n";
+          i += 1;
+        }
+      }
+      out += "''";
+      continue;
+    }
+
+    if (ch === "$") {
+      const rest = sql.slice(i);
+      const tagMatch = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/.exec(rest);
+      if (tagMatch) {
+        const tag = tagMatch[0];
+        const end = sql.indexOf(tag, i + tag.length);
+        if (end !== -1) {
+          const body = sql.slice(i, end + tag.length);
+          for (let k = 0; k < body.length; k += 1) {
+            if (body[k] === "\n") out += "\n";
+          }
+          out += " ";
+          i = end + tag.length;
+          continue;
+        }
+      }
+    }
+
+    out += ch;
+    i += 1;
+  }
+
+  return out;
+}
+
+function missingTenantGuardCreateBrackets(text: string): string[] {
+  const cleaned = stripSqlForBracketCheck(text);
+  const findings: string[] = [];
+  let hasCreate = false;
+  let inTenantGuardRole = false;
+  let grantLine = 1;
+  const savepoints: Array<{
+    name: string;
+    hasCreate: boolean;
+    inTenantGuardRole: boolean;
+    grantLine: number;
+  }> = [];
+
+  const normalizeSavepointName = (raw: string) =>
+    raw.replace(/"/g, "").trim().toLowerCase();
+
+  let start = 0;
+  let line = 1;
+  let stmtLine = 1;
+  const statements: Array<{ text: string; line: number }> = [];
+
+  for (let i = 0; i < cleaned.length; i += 1) {
+    const ch = cleaned[i];
+    if (ch === ";") {
+      const raw = cleaned.slice(start, i);
+      if (raw.trim() !== "") {
+        statements.push({ text: raw.trim(), line: stmtLine });
+      }
+      start = i + 1;
+      stmtLine = line;
+    } else if (ch === "\n") {
+      line += 1;
+      if (cleaned.slice(start, i + 1).trim() === "") {
+        stmtLine = line;
+      }
+    }
+  }
+  const tail = cleaned.slice(start).trim();
+  if (tail !== "") {
+    statements.push({ text: tail, line: stmtLine });
+  }
+
+  for (const stmt of statements) {
+    if (
+      /^GRANT\s+CREATE\s+ON\s+SCHEMA\s+"?tenant_guard"?\s+TO\s+"?tenant_guard"?$/i.test(
+        stmt.text,
+      )
+    ) {
+      hasCreate = true;
+      grantLine = stmt.line;
+      continue;
+    }
+    if (
+      /^REVOKE\s+CREATE\s+ON\s+SCHEMA\s+"?tenant_guard"?\s+FROM\s+"?tenant_guard"?$/i.test(
+        stmt.text,
+      )
+    ) {
+      hasCreate = false;
+      continue;
+    }
+    if (/^SET\s+(?:LOCAL\s+)?ROLE\s+"?tenant_guard"?$/i.test(stmt.text)) {
+      inTenantGuardRole = true;
+      continue;
+    }
+    if (
+      /^RESET\s+ROLE$/i.test(stmt.text) ||
+      /^SET\s+(?:LOCAL\s+)?ROLE\s+/i.test(stmt.text)
+    ) {
+      inTenantGuardRole = false;
+      continue;
+    }
+    const savepointMatch = /^SAVEPOINT\s+("?[A-Za-z_][A-Za-z0-9_]*"?)$/i.exec(
+      stmt.text,
+    );
+    if (savepointMatch) {
+      savepoints.push({
+        name: normalizeSavepointName(savepointMatch[1]!),
+        hasCreate,
+        inTenantGuardRole,
+        grantLine,
+      });
+      continue;
+    }
+    const releaseMatch =
+      /^RELEASE(?:\s+SAVEPOINT)?\s+("?[A-Za-z_][A-Za-z0-9_]*"?)$/i.exec(
+        stmt.text,
+      );
+    if (releaseMatch) {
+      const target = normalizeSavepointName(releaseMatch[1]!);
+      for (let idx = savepoints.length - 1; idx >= 0; idx -= 1) {
+        if (savepoints[idx]!.name === target) {
+          savepoints.length = idx;
+          break;
+        }
+      }
+      continue;
+    }
+    const rollbackToMatch =
+      /^ROLLBACK(?:\s+(?:WORK|TRANSACTION))?\s+TO(?:\s+SAVEPOINT)?\s+("?[A-Za-z_][A-Za-z0-9_]*"?)$/i.exec(
+        stmt.text,
+      );
+    if (rollbackToMatch) {
+      const target = normalizeSavepointName(rollbackToMatch[1]!);
+      for (let idx = savepoints.length - 1; idx >= 0; idx -= 1) {
+        const snapshot = savepoints[idx]!;
+        if (snapshot.name === target) {
+          hasCreate = snapshot.hasCreate;
+          inTenantGuardRole = snapshot.inTenantGuardRole;
+          grantLine = snapshot.grantLine;
+          savepoints.length = idx + 1;
+          break;
+        }
+      }
+      continue;
+    }
+    if (/^(?:ROLLBACK|ABORT)(?:\s+(?:WORK|TRANSACTION))?$/i.test(stmt.text)) {
+      hasCreate = false;
+      inTenantGuardRole = false;
+      savepoints.length = 0;
+      continue;
+    }
+    if (/^(?:BEGIN|START\s+TRANSACTION)\b/i.test(stmt.text)) {
+      savepoints.length = 0;
+      continue;
+    }
+    if (
+      /^(?:COMMIT|END)(?:\s+(?:WORK|TRANSACTION))?(?:\s+AND\s+(?:NO\s+)?CHAIN)?$/i.test(
+        stmt.text,
+      )
+    ) {
+      if (hasCreate) {
+        findings.push(
+          `line ${grantLine}: dangling CREATE privilege on schema tenant_guard at COMMIT`,
+        );
+        hasCreate = false;
+      }
+      inTenantGuardRole = false;
+      savepoints.length = 0;
+      continue;
+    }
+
+    const alterOwner =
+      /^ALTER\s+FUNCTION\s+((?:"?[A-Za-z_][A-Za-z0-9_]*"?\s*\.\s*)?"?[A-Za-z_][A-Za-z0-9_]*"?\s*\([^)]*\))\s+OWNER\s+TO\s+"?tenant_guard"?$/i.exec(
+        stmt.text,
+      );
+    if (alterOwner && !hasCreate) {
+      findings.push(
+        `line ${stmt.line}: unbracketed ALTER FUNCTION ${alterOwner[1]} OWNER TO tenant_guard`,
+      );
+      continue;
+    }
+
+    const roleCreate =
+      /^CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+("?tenant_guard"?\s*\.\s*"?[A-Za-z_][A-Za-z0-9_]*"?)/i.exec(
+        stmt.text,
+      );
+    if (roleCreate && inTenantGuardRole && !hasCreate) {
+      findings.push(
+        `line ${stmt.line}: unbracketed role-owned CREATE FUNCTION ${roleCreate[1]}`,
+      );
+    }
+  }
+
+  if (hasCreate) {
+    findings.push(
+      `line ${grantLine}: dangling CREATE privilege on schema tenant_guard at EOF`,
+    );
+  }
+
+  return findings;
+}
+
 function unbracketedTenantGuardHandOvers(text: string) {
   const body = statements(text);
   const events: Array<
@@ -182,5 +437,111 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;`),
     expect(body.indexOf("LOCK TABLE public.posts")).toBeLessThan(
       body.indexOf("DO $$"),
     );
+  });
+
+  it("hosted tenant_guard CREATE bracket: every forward migration brackets ALTER FUNCTION ... OWNER TO tenant_guard and role-owned tenant_guard function creation with GRANT/REVOKE CREATE ON SCHEMA tenant_guard", () => {
+    const files = readdirSync(MIG).filter((f) => /^\d{14}_.+\.sql$/.test(f));
+    const findings = files.flatMap((file) =>
+      missingTenantGuardCreateBrackets(
+        readFileSync(`${MIG}/${file}`, "utf8"),
+      ).map((finding) => `${file}: ${finding}`),
+    );
+    expect(findings).toEqual([]);
+  });
+
+  it("hosted tenant_guard CREATE bracket: catches unbracketed OWNER TO tenant_guard, unbracketed role-owned CREATE, and dangling CREATE privileges", () => {
+    expect(
+      missingTenantGuardCreateBrackets(
+        "BEGIN;\nALTER FUNCTION tenant_guard.foo() OWNER TO tenant_guard;\nCOMMIT;",
+      ),
+    ).toEqual([expect.stringContaining("ALTER FUNCTION tenant_guard.foo()")]);
+
+    expect(
+      missingTenantGuardCreateBrackets(
+        [
+          "BEGIN;",
+          "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "ALTER FUNCTION tenant_guard.foo() OWNER TO tenant_guard;",
+          "COMMIT;",
+        ].join("\n"),
+      ),
+    ).toEqual([expect.stringContaining("dangling CREATE")]);
+
+    expect(
+      missingTenantGuardCreateBrackets(
+        [
+          "BEGIN;",
+          "SET LOCAL ROLE tenant_guard;",
+          "CREATE OR REPLACE FUNCTION tenant_guard.foo() RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;",
+          "RESET ROLE;",
+          "COMMIT;",
+        ].join("\n"),
+      ),
+    ).toEqual([expect.stringContaining("tenant_guard.foo")]);
+
+    expect(
+      missingTenantGuardCreateBrackets(
+        [
+          "BEGIN;",
+          "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "ALTER FUNCTION tenant_guard.foo() OWNER TO tenant_guard;",
+          "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+          "COMMIT;",
+        ].join("\n"),
+      ),
+    ).toEqual([]);
+
+    expect(
+      missingTenantGuardCreateBrackets(
+        [
+          "BEGIN;",
+          "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "SET LOCAL ROLE tenant_guard;",
+          "CREATE OR REPLACE FUNCTION tenant_guard.foo() RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;",
+          "RESET ROLE;",
+          "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+          "COMMIT;",
+        ].join("\n"),
+      ),
+    ).toEqual([]);
+
+    expect(
+      missingTenantGuardCreateBrackets(
+        [
+          "BEGIN;",
+          "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "SAVEPOINT sp_after_grant;",
+          "ALTER FUNCTION tenant_guard.foo() OWNER TO tenant_guard;",
+          "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+          "ROLLBACK TO SAVEPOINT sp_after_grant;",
+          "COMMIT;",
+        ].join("\n"),
+      ),
+    ).toEqual([expect.stringContaining("dangling CREATE")]);
+
+    expect(
+      missingTenantGuardCreateBrackets(
+        [
+          "BEGIN;",
+          "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "SAVEPOINT sp_short;",
+          "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+          "ROLLBACK TO sp_short;",
+          "COMMIT;",
+        ].join("\n"),
+      ),
+    ).toEqual([expect.stringContaining("dangling CREATE")]);
+
+    expect(
+      missingTenantGuardCreateBrackets(
+        [
+          "BEGIN;",
+          "SAVEPOINT sp_before_grant;",
+          "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "ROLLBACK TO SAVEPOINT sp_before_grant;",
+          "COMMIT;",
+        ].join("\n"),
+      ),
+    ).toEqual([]);
   });
 });

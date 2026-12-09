@@ -47,6 +47,7 @@ import { FundsGrid } from "./funds-grid";
 import { GivingSummaryDialog } from "./giving-summary-dialog";
 import {
   buildGivingSummaryText,
+  reportCurrency,
   reportCurrencyNotice,
   deriveReportKpis,
   deriveGivingByFund,
@@ -338,6 +339,7 @@ export function ReportsPageView({
             isIncomplete={
               completeness === "capped" || completeness === "unknown"
             }
+            currency={reportCurrency(report)}
             currencyNotice={reportCurrencyNotice(report)}
             onRetry={onRetry}
             isEmpty={!isLoading && !hasGiving}

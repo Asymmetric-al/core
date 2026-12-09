@@ -53,7 +53,9 @@
 --   re-run, verbatim, the CREATE OR REPLACE FUNCTION public.money_due_work(integer)
 --     from 20261128080000, with its REVOKE and GRANT;
 --   DROP FUNCTION public.auto_post_staged_gift(uuid);
+--   SET LOCAL ROLE tenant_guard;
 --   DROP FUNCTION tenant_guard.auto_post_staged_gift(uuid, uuid);
+--   RESET ROLE;
 --   COMMIT;
 --   SELECT pg_notify('pgrst', 'reload schema');
 

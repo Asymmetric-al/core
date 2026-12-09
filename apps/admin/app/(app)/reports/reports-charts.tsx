@@ -1,5 +1,6 @@
 "use client";
 
+import { isSupportedCurrency, minorUnitExponent } from "@asym/api/money";
 import { useIsMobile, useIsTablet } from "@asym/lib/hooks/use-mobile";
 import { ChartCard } from "@asym/ui/components/primitives/chart-wrappers";
 import {
@@ -35,21 +36,30 @@ interface ReportsChartsProps {
   isLoading?: boolean;
   isError?: boolean;
   isIncomplete?: boolean;
+  currency?: string | null;
   currencyNotice?: string | null;
   onRetry?: () => void;
 }
 
-const EXACT_CURRENCY = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-});
-
-const COMPACT_CURRENCY = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  notation: "compact",
-  maximumFractionDigits: 1,
-});
+function currencyFormatters(currency: string | null | undefined) {
+  const code =
+    currency && isSupportedCurrency(currency) ? currency.toUpperCase() : "USD";
+  const exponent = minorUnitExponent(code);
+  return {
+    exact: new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: code,
+      minimumFractionDigits: exponent,
+      maximumFractionDigits: exponent,
+    }),
+    compact: new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: code,
+      notation: "compact",
+      maximumFractionDigits: exponent === 0 ? 0 : 1,
+    }),
+  };
+}
 
 const givingConfig = {
   amount: { label: "Giving", color: "var(--chart-1)" },
@@ -70,12 +80,22 @@ function ChartSkeleton({ height }: { height: number }) {
   );
 }
 
-const GivingChart = dynamic<{ data: GivingByFundPoint[] }>(
+const GivingChart = dynamic<{
+  data: GivingByFundPoint[];
+  currency: string | null | undefined;
+}>(
   async () => {
     const { Bar, BarChart, CartesianGrid, XAxis, YAxis } =
       await import("recharts");
 
-    function GivingChartInner({ data }: { data: GivingByFundPoint[] }) {
+    function GivingChartInner({
+      data,
+      currency,
+    }: {
+      data: GivingByFundPoint[];
+      currency: string | null | undefined;
+    }) {
+      const { exact, compact } = currencyFormatters(currency);
       return (
         <div className="h-72 w-full">
           <ChartContainer config={givingConfig} layout="fill">
@@ -91,9 +111,7 @@ const GivingChart = dynamic<{ data: GivingByFundPoint[] }>(
                 dataKey="amount"
                 tickLine={false}
                 axisLine={false}
-                tickFormatter={(value: number) =>
-                  COMPACT_CURRENCY.format(value)
-                }
+                tickFormatter={(value: number) => compact.format(value)}
               />
               <YAxis
                 type="category"
@@ -108,7 +126,7 @@ const GivingChart = dynamic<{ data: GivingByFundPoint[] }>(
                   <ChartTooltipContent
                     formatter={(value) =>
                       typeof value === "number"
-                        ? EXACT_CURRENCY.format(value)
+                        ? exact.format(value)
                         : String(value)
                     }
                   />
@@ -180,6 +198,7 @@ export function ReportsCharts({
   isLoading = false,
   isError = false,
   isIncomplete = false,
+  currency = null,
   currencyNotice = null,
   onRetry,
   group = { singular: "fund", plural: "funds", title: "Funds" },
@@ -188,6 +207,7 @@ export function ReportsCharts({
   const isTablet = useIsTablet();
   const [shown, setShown] = useState<ChartKind>("giving");
   const compareDonors = group.singular !== "donor";
+  const { exact } = currencyFormatters(currency);
   const state = {
     isEmpty,
     isLoading,
@@ -208,10 +228,10 @@ export function ReportsCharts({
       description: `Net giving, largest first. Period: ${period}.`,
       summary:
         currencyNotice ??
-        `Net giving after refunds and corrections. Period: ${period}. ${giving.map((point) => `${point.label}: ${EXACT_CURRENCY.format(point.amount)}`).join("; ")}.`,
+        `Net giving after refunds and corrections. Period: ${period}. ${giving.map((point) => `${point.label}: ${exact.format(point.amount)}`).join("; ")}.`,
       isEmpty: isEmpty || currencyNotice !== null,
       emptyMessage: currencyNotice ?? "No settled giving yet.",
-      body: <GivingChart data={giving} />,
+      body: <GivingChart data={giving} currency={currency} />,
     },
     donors: {
       title: `Donors by ${group.singular}`,

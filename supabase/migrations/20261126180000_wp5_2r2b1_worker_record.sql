@@ -120,10 +120,10 @@
 --   BEGIN;
 --   SET LOCAL lock_timeout = '5s';
 --   DROP FUNCTION public.reveal_worker_identity(uuid, uuid, text);
---   DROP FUNCTION tenant_guard.reveal_worker_identity(uuid, uuid, text);
 --   DROP FUNCTION public.worker_records(uuid);
 --   GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 --   SET LOCAL ROLE tenant_guard;
+--   DROP FUNCTION tenant_guard.reveal_worker_identity(uuid, uuid, text);
 --   CREATE OR REPLACE FUNCTION tenant_guard.restrict_worker_publication(
 --     p_tenant_id UUID,
 --     p_party_id UUID,

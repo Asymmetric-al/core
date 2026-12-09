@@ -56,9 +56,11 @@
 -- Down, in one transaction, for a database with no deferred event:
 --   SET LOCAL lock_timeout = '5s';
 --   DROP FUNCTION public.reconcile_payment_account(uuid, jsonb);
---   DROP FUNCTION tenant_guard.reconcile_payment_account(uuid, uuid, jsonb);
 --   DROP FUNCTION public.defer_payment_event(uuid, integer);
+--   SET LOCAL ROLE tenant_guard;
+--   DROP FUNCTION tenant_guard.reconcile_payment_account(uuid, uuid, jsonb);
 --   DROP FUNCTION tenant_guard.defer_payment_event(uuid, uuid, integer);
+--   RESET ROLE;
 --   REVOKE UPDATE (reconciled_at) ON TABLE public.payment_provider_accounts FROM tenant_guard;
 --   re-run, as tenant_guard, the CREATE OR REPLACE of tenant_guard.claim_provider_event this file replaced;
 --   ALTER TABLE public.stripe_connect_events DROP CONSTRAINT stripe_connect_events_processing_status_check,

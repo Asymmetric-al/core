@@ -25,6 +25,8 @@
 --   --    `CREATE OR REPLACE FUNCTION` from
 --   --    `supabase/migrations/20261120130001_tenant_status_membership.sql:173-259`.
 --   -- 2. Restore `tenant_guard.set_account_brand(uuid, text)`:
+--   --    GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+--   --    SET LOCAL ROLE tenant_guard;
 --   --    DROP FUNCTION tenant_guard.set_account_brand(uuid, text);
 --   --    Recreate it verbatim from
 --   --    `supabase/migrations/20261125010100_wp3a1b_site_commands.sql:226-304`;
@@ -32,9 +34,7 @@
 --   --      FROM PUBLIC, anon, authenticated, service_role;
 --   --    GRANT EXECUTE ON FUNCTION tenant_guard.set_account_brand(uuid, text)
 --   --      TO authenticated;
---   --    GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
---   --    ALTER FUNCTION tenant_guard.set_account_brand(uuid, text)
---   --      OWNER TO tenant_guard;
+--   --    RESET ROLE;
 --   --    REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 --   NOTIFY pgrst, 'reload schema';
 --   COMMIT;

@@ -278,10 +278,10 @@ BEGIN
   RETURN to_jsonb(v_home);
 END;
 $restore_designate_home$;
-RESET ROLE;
-REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 REVOKE ALL ON FUNCTION tenant_guard.designate_home(uuid, text) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.designate_home(uuid, text) TO authenticated;
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 DROP FUNCTION IF EXISTS
   public.start_domain_verification(uuid, text, uuid, text[], text),
@@ -296,13 +296,6 @@ DROP FUNCTION IF EXISTS
   public.read_operator_domain_onboarding(uuid),
   public.claim_verified_domain(uuid, timestamptz, jsonb),
   public.record_domain_check(bigint, timestamptz, text, uuid, uuid, jsonb),
-  tenant_guard.start_domain_verification(uuid, text, uuid, text[], text),
-  tenant_guard.cancel_domain_verification(uuid, uuid),
-  tenant_guard.touch_domain_verification_check(uuid, uuid),
-  tenant_guard.read_tenant_domain_onboarding(uuid),
-  tenant_guard.activate_domain(uuid, text),
-  tenant_guard.claim_verified_domain(uuid, uuid, timestamptz, jsonb),
-  tenant_guard.record_domain_check(uuid, bigint, timestamptz, text, uuid, uuid, jsonb),
   platform.start_first_domain_verification(uuid, text, uuid, text[], text, text),
   platform.touch_operator_domain_verification_check(uuid, uuid),
   platform.record_domain_attachment(uuid, text, text),
@@ -314,6 +307,17 @@ DROP FUNCTION IF EXISTS
   private.is_domain_onboarding_enabled(uuid),
   private.is_reserved_domain_host(text),
   private.validate_domain_host(text);
+
+SET LOCAL ROLE tenant_guard;
+DROP FUNCTION IF EXISTS
+  tenant_guard.start_domain_verification(uuid, text, uuid, text[], text),
+  tenant_guard.cancel_domain_verification(uuid, uuid),
+  tenant_guard.touch_domain_verification_check(uuid, uuid),
+  tenant_guard.read_tenant_domain_onboarding(uuid),
+  tenant_guard.activate_domain(uuid, text),
+  tenant_guard.claim_verified_domain(uuid, uuid, timestamptz, jsonb),
+  tenant_guard.record_domain_check(uuid, bigint, timestamptz, text, uuid, uuid, jsonb);
+RESET ROLE;
 
 DROP TABLE IF EXISTS public.site_domain_proof_evidence;
 ALTER TABLE public.site_domains DROP CONSTRAINT IF EXISTS site_domains_claim_attempt_fk;

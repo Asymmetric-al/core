@@ -118,6 +118,10 @@ const resendEncryptionKeyPreviousSchema = z
     "RESEND_ENCRYPTION_KEY_PREVIOUS must be at least 32 characters",
   );
 
+const skipValidation =
+  process.env.SKIP_ENV_VALIDATION === "1" ||
+  process.env.SKIP_ENV_VALIDATION === "true";
+
 export const env = createEnv({
   server: {
     NODE_ENV: nodeEnvSchema,
@@ -478,14 +482,12 @@ export const env = createEnv({
       process.env.NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED,
     NEXT_PUBLIC_DONOR_URL: process.env.NEXT_PUBLIC_DONOR_URL,
   },
-  skipValidation:
-    process.env.SKIP_ENV_VALIDATION === "1" ||
-    process.env.SKIP_ENV_VALIDATION === "true",
+  skipValidation,
   emptyStringAsUndefined: true,
 });
 
 if (
-  !process.env.SKIP_ENV_VALIDATION &&
+  !skipValidation &&
   !env.NEXT_PUBLIC_SUPABASE_ANON_KEY &&
   !env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
 ) {
@@ -500,7 +502,6 @@ if (
 // targets report NODE_ENV !== "production", so gate on deployment identity here too.
 const e2eAuthBypassRaw = process.env.E2E_AUTH_BYPASS?.trim().toLowerCase();
 if (
-  !process.env.SKIP_ENV_VALIDATION &&
   isProtectedRuntimeDeployment &&
   (e2eAuthBypassRaw === "true" || e2eAuthBypassRaw === "1")
 ) {
@@ -515,7 +516,7 @@ const turnstileKeyProblem = turnstileTestingKeyProblem({
   TURNSTILE_SECRET_KEY: process.env.TURNSTILE_SECRET_KEY,
   NEXT_PUBLIC_TURNSTILE_SITE_KEY: process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY,
 });
-if (!process.env.SKIP_ENV_VALIDATION && turnstileKeyProblem) {
+if (!skipValidation && turnstileKeyProblem) {
   throw new Error(turnstileKeyProblem);
 }
 
