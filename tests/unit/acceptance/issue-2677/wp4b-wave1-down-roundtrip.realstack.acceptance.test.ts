@@ -9,6 +9,17 @@ const PR1_MIGRATION =
   "supabase/migrations/20270134010000_wp4b_pr1_mc_reads.sql";
 const PR2_MIGRATION =
   "supabase/migrations/20270135010000_wp4b_pr2_support_hub.sql";
+const WAVE3_MIGRATION =
+  "supabase/migrations/20270140010000_wp4b_wave3_settings_ops.sql";
+
+async function wave3PolicyName(db: pg.Client) {
+  const result = await db.query<{ polname: string }>(
+    `SELECT polname FROM pg_policy
+      WHERE polrelid = 'public.workflow_dispatch_requests'::regclass
+        AND polname IN ('member_invitation_dispatch_insert', 'tenant_guard_dispatch_insert_allowlist')`,
+  );
+  return result.rows.map((row) => row.polname);
+}
 
 function extractDownSql(filePath: string) {
   const raw = readFileSync(filePath, "utf8");
@@ -110,6 +121,10 @@ describe.skipIf(!ADMIN_URL)(
       const downSql = extractDownSql(PR2_MIGRATION);
       const upSql = extractUpBodySql(PR2_MIGRATION);
 
+      await db.query(extractDownSql(WAVE3_MIGRATION));
+      expect(await wave3PolicyName(db)).toEqual([
+        "member_invitation_dispatch_insert",
+      ]);
       await db.query(downSql);
 
       const afterDown = await db.query(
@@ -148,6 +163,11 @@ describe.skipIf(!ADMIN_URL)(
         fp_rows: 30,
         reader_restored: true,
       });
+
+      await db.query(extractUpBodySql(WAVE3_MIGRATION));
+      expect(await wave3PolicyName(db)).toEqual([
+        "tenant_guard_dispatch_insert_allowlist",
+      ]);
     });
 
     it("executes 20270134010000 (#3128) Down cleanly under SET LOCAL ROLE tenant_guard and re-applies cleanly", async () => {
@@ -203,11 +223,16 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("executes stacked #3129 Down -> #3128 Down -> #3128 Up -> #3129 Up round-trip cleanly inside one rolled-back transaction", async () => {
+    it("executes stacked Wave 3 Down -> #3129 Down -> #3128 Down -> #3128 Up -> #3129 Up -> Wave 3 Up round-trip cleanly inside one rolled-back transaction", async () => {
+      await db.query(extractDownSql(WAVE3_MIGRATION));
       await db.query(extractDownSql(PR2_MIGRATION));
       await db.query(extractDownSql(PR1_MIGRATION));
       await db.query(extractUpBodySql(PR1_MIGRATION));
       await db.query(extractUpBodySql(PR2_MIGRATION));
+      await db.query(extractUpBodySql(WAVE3_MIGRATION));
+      expect(await wave3PolicyName(db)).toEqual([
+        "tenant_guard_dispatch_insert_allowlist",
+      ]);
 
       const check = await db.query(
         `SELECT
