@@ -85,6 +85,11 @@ export const NEW_ROWS = SEAMS.flatMap(([record_type]) =>
  * test of `validate_eve_notification_recipient`'s condition, names profiles
  * beside `authz.memberships.tenant_id` and reads no profile's tenant; the
  * lexical scan matches it.
+ *
+ * Amended by AL-2677 (WP4b Wave 2B; D-18): `private.derive_eve_run_summary_tenant`
+ * joins `public.profiles` by id to active `authz.memberships` rows (`m.tenant_id`)
+ * and no longer reads `profiles.tenant_id`, so it leaves `READER_FUNCTIONS` and
+ * is verified via `profilesTenantIdReads(...)` in `person-anchor.realstack.acceptance.test.ts`.
  */
 export const READER_FUNCTIONS: Record<string, boolean> = {
   tenant_member_directory: true,
@@ -103,7 +108,6 @@ export const READER_FUNCTIONS: Record<string, boolean> = {
   // `atomic_update_user_role_with_audit` left the set with AL-2675 (WP2c, part
   // 1; record D-18): WP2c drops it with GraphQL `updateUserRole`, and the
   // role-change and revoke commands that replace it read no profile.
-  derive_eve_run_summary_tenant: true,
   handle_new_user: true,
   post_comment_author_names: true,
   // Added by the handler-authority package of WP2 (AL-2675; D-18):

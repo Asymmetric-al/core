@@ -290,6 +290,137 @@ const OVERRIDES: Record<string, Record<string, string>> = {
     withdrawal_cause: "'manual'",
     head_revision: "1",
   },
+  eve_action_approvals: {
+    trust_zone: "'engineering'",
+    approval_level: "'zone'",
+  },
+  eve_admin_memory_entries: {
+    scope_type: "'tenant_operational'",
+    category: "'preference'",
+  },
+  eve_admin_memory_history: {
+    action: "'created'",
+    category: "'preference'",
+    source: "'manual'",
+  },
+  eve_admin_memory_settings: {
+    category: "'preference'",
+  },
+  eve_audit_events: {
+    identity_mode: "'admin'",
+    result: "'succeeded'",
+  },
+  eve_budget_emergency_overrides: {
+    additional_requests: "1",
+    expires_at: "now() + interval '1 hour'",
+  },
+  eve_engineering_findings: {
+    signal_type: "'ci_failure'",
+    severity: "'low'",
+    status: "'open'",
+    dedupe_key: "repeat('a', 64)",
+    safe_evidence: `'{"repository":"Asymmetric-al/core"}'::jsonb`,
+  },
+  eve_engineering_monitor_configs: {
+    monitor_type: "'ci_failure'",
+    source_type: "'event'",
+    schedule: "'*/5 * * * *'",
+    repo_owner: "'Asymmetric-al'",
+    repo_name: "'core'",
+    dedupe_window_seconds: "60",
+    freshness_window_seconds: "60",
+  },
+  eve_engineering_monitor_runs: {
+    status: "'succeeded'",
+  },
+  eve_launch_manifests: {
+    status: "'ready'",
+    content_hash: "repeat('a', 64)",
+    environment: "'staging'",
+    revision: "repeat('b', 40)",
+    migration_version: "'20270137010000_acc'",
+    model_policy_revision: "repeat('c', 64)",
+    eval_config_revision: "repeat('d', 64)",
+    expires_at: "now() + interval '1 hour'",
+    document: `'{"schemaVersion":"eve-launch-manifest-v1"}'::jsonb`,
+    evaluation: `'{"ready":false,"blockers":[]}'::jsonb`,
+    retention_expires_at: "now() + interval '1 day'",
+  },
+  eve_launch_permission_grants: {
+    permission: "'release.review'",
+  },
+  eve_launch_records: {
+    status: "'active'",
+    canary_deadline: "now() + interval '15 minutes'",
+  },
+  eve_launch_reviews: {
+    reviewer_role: "'release'",
+    decision: "'approved'",
+  },
+  eve_model_policies: {
+    scope_type: "'tenant'",
+    policy_hash: "repeat('a', 64)",
+  },
+  eve_notification_attempts: {
+    status: "'delivered'",
+  },
+  eve_notification_channel_configs: {
+    channel: "'email'",
+    minimum_severity: "'high'",
+    destination_key: "'platform-owners'",
+    dedupe_window_seconds: "60",
+    max_attempts: "3",
+    retry_base_seconds: "60",
+  },
+  eve_notification_records: {
+    channel: "'discord'",
+    safe_envelope: `'{"version":"eve-notification-v1","sourceKind":"engineering_monitor","redactionVersion":"eve-notification-redaction-v1"}'::jsonb`,
+    dedupe_key: "repeat('a', 64)",
+    status: "'pending'",
+    delivery_expires_at: "now() + interval '1 hour'",
+    retention_expires_at: "now() + interval '1 day'",
+  },
+  eve_policy_decisions: {
+    actor_profile_id: "gen_random_uuid()",
+    trust_zone: "'engineering'",
+    write_class: "'operational'",
+    decision: "'allow'",
+  },
+  eve_replay_artifacts: {
+    artifact_kind: "'replay'",
+    storage_path:
+      "'00000000-0000-0000-0000-000000000001/00000000-0000-0000-0000-000000000002/00000000-0000-0000-0000-000000000003.json'",
+  },
+  eve_retention_holds: {
+    hold_type: "'incident'",
+    scope_type: "'artifact'",
+    target_id: "'acc2675'",
+  },
+  eve_retention_lifecycle_events: {
+    action: "'artifact.registered'",
+  },
+  eve_run_summaries: {
+    governance_decision: "'allowed'",
+    status: "'completed'",
+  },
+  eve_session_ownership: {
+    identity_mode: "'service'",
+    initiator_type: "'system'",
+  },
+  eve_shared_context_claims: {
+    category: "'finding'",
+    risk: "'low'",
+    evidence: `'[{"kind":"test"}]'::jsonb`,
+    relationship: "'independent'",
+  },
+  eve_shared_context_conflicts: {
+    claim_ids: "array[gen_random_uuid(), gen_random_uuid()]",
+    risk: "'low'",
+  },
+  eve_shared_context_resolutions: {
+    selected_claim_ids: "array[gen_random_uuid()]",
+    evidence: `'[{"kind":"test"}]'::jsonb`,
+  },
 };
 
 /**

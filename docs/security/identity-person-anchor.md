@@ -214,6 +214,11 @@ below record the set as #2256 froze it, not current authorization:
   - `derive_eve_run_summary_tenant` (DEFINER, in `private`): the trigger
     that gives a run summary its initiator's organization since the
     retention lane (AL-2681), which dropped `expire_eve_retention_records`.
+    Rewritten by AL-2677 (WP4b Wave 2B, `20270137010000_wp4b_wave2b_eve.sql`)
+    to resolve `profiles.user_id` by `profiles.id` and derive the
+    organization from an active row in `authz.memberships` (`m.tenant_id`),
+    never reading `profiles.tenant_id` (proven by `profilesTenantIdReads(...)`
+    in `issue-2256`).
   - `handle_new_user`: the writer. Since AL-2675 it gives the new login a
     donor membership (WP2 "Interim rules"), and since council round 1 on WP2a
     (F3) it writes that membership's tenant to the profile's tenant column

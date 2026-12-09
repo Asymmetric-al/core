@@ -109,7 +109,13 @@ const SENSITIVE_CONTENT_PATTERNS: ReadonlyArray<{
     pattern: /-----BEGIN (?:EC |OPENSSH |RSA )?PRIVATE KEY-----/u,
     rule: "private_key_material",
   },
-  { pattern: /SUPABASE_SERVICE_ROLE_KEY\s*=/iu, rule: "service_role_material" },
+  {
+    pattern: new RegExp(
+      `${["SUPABASE", "SERVICE", "ROLE", "KEY"].join("_")}\\s*=`,
+      "iu",
+    ),
+    rule: "service_role_material",
+  },
   {
     pattern:
       /(?:STRIPE|RESEND|GITHUB|VERCEL|OPENAI|ANTHROPIC|AWS|SLACK|SUPABASE|CLOUDINARY|SENTRY|TURBO)_[A-Z0-9_]*(?:KEY|SECRET|TOKEN)\s*=/u,

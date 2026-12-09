@@ -5,7 +5,7 @@ import {
   createEveAuditStore,
   createGithubBotEveAuditIdentity,
 } from "@asym/api/eve/audit";
-import { createEveGovernanceStore } from "@asym/api/eve/governance";
+import { createWorkerEveGovernanceStore } from "@asym/api/eve/governance";
 import { executeEveStrictAutoMerge } from "@asym/api/eve/strict-auto-merge";
 
 import {
@@ -13,6 +13,10 @@ import {
   inspectEveStrictAutoMerge,
   mergeEveStrictAutoMerge,
 } from "./strict-auto-merge";
+import { resolveGithubWorkerAdminClient } from "../session-client-registry";
+
+import type { EveSessionAuthSnapshot } from "@asym/api/eve/session-ownership";
+import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
@@ -36,9 +40,11 @@ export function eveStrictAutoMergeRunId(
 export async function runEveStrictAutoMergeTool(input: {
   accountablePrincipalId: string;
   accountableTrigger: string;
+  auth?: EveSessionAuthSnapshot | null;
   installationId: number;
   request: EveStrictAutoMergeToolRequest;
   runId: string;
+  supabaseAdmin?: AdminSupabaseClient;
 }) {
   const actorProfileId = process.env.EVE_GITHUB_ACTOR_PROFILE_ID?.trim();
   const tenantId = process.env.EVE_GITHUB_TENANT_ID?.trim();
@@ -52,9 +58,10 @@ export async function runEveStrictAutoMergeTool(input: {
       "Eve's tenant-linked GitHub service principal is unavailable.",
     );
   }
-  const { getAdminClient } = await import("@asym/database/supabase/admin");
-  const admin = getAdminClient();
-  if (!admin.client) throw new Error("Eve's governance store is unavailable.");
+  const workerClient =
+    input.supabaseAdmin ??
+    (await resolveGithubWorkerAdminClient(input.auth ?? null));
+  if (!workerClient) throw new Error("Eve's governance store is unavailable.");
 
   const identity = createGithubBotEveAuditIdentity({
     actorProfileId,
@@ -80,12 +87,12 @@ export async function runEveStrictAutoMergeTool(input: {
     runId: input.runId,
   } as const;
   return executeEveStrictAutoMerge(mergeInput, {
-    auditStore: createEveAuditStore(admin.client),
+    auditStore: createEveAuditStore(workerClient),
     consultPolicy: ({ identity: verifiedIdentity, targetKey }) =>
       executeEvePolicyTracerAsIdentity({
         actionId: "engineering.github_merge.execute",
         identity: verifiedIdentity,
-        supabaseAdmin: admin.client!,
+        supabaseAdmin: workerClient,
         targetKey,
       }),
     escalate: ({ evidence, reasons }) =>
@@ -97,7 +104,7 @@ export async function runEveStrictAutoMergeTool(input: {
         reasons,
         repo: mergeInput.repo,
       }),
-    governanceStore: createEveGovernanceStore(admin.client),
+    governanceStore: createWorkerEveGovernanceStore(workerClient),
     inspect: inspectEveStrictAutoMerge,
     merge: mergeEveStrictAutoMerge,
   });

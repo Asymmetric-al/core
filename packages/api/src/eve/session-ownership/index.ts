@@ -6,6 +6,7 @@ export {
 } from "./identity";
 export {
   authorizeEveAdminRouteRequest,
+  authorizeEveAdminRouteRequestWithSession,
   claimEveSessionFromAuthSnapshot,
   EveRouteAuthError,
   getEveSessionIdFromRoute,

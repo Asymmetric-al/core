@@ -1,11 +1,13 @@
 import { z } from "zod";
 
+import { commandClient } from "../../posts/command-client";
 import {
   expireEveNotificationRecords,
   refusesEveRun,
   type EveNotificationExpiryRun,
 } from "../notifications/store";
 
+import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 export const EVE_RETENTION_STEP_BUDGET_MS = 20_000;
@@ -227,13 +229,34 @@ function withinBudget(startedAt: number) {
   return () => performance.now() - startedAt < EVE_RETENTION_STEP_BUDGET_MS;
 }
 
+export type EveRetentionRemoveStorageObject = (
+  bucket: string,
+  path: string,
+) => Promise<{ error: { message: string; status?: number } | null }>;
+
+interface RetentionClientInput {
+  supabaseAdmin?: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
+  removeStorageObject?: EveRetentionRemoveStorageObject;
+}
+
 function call(
-  supabaseAdmin: AdminSupabaseClient,
-  name: string,
+  input: RetentionClientInput,
+  serviceName: string,
+  operatorName: string,
   args: Record<string, unknown>,
 ) {
-  return supabaseAdmin.rpc(
-    name as never,
+  if (input.sessionClient) {
+    return commandClient(input.sessionClient).rpc(
+      operatorName,
+      args,
+    ) as unknown as PromiseLike<RpcAnswer>;
+  }
+  if (!input.supabaseAdmin) {
+    throw new Error("Eve retention expiry client is unavailable.");
+  }
+  return input.supabaseAdmin.rpc(
+    serviceName as never,
     args as never,
   ) as unknown as PromiseLike<RpcAnswer>;
 }
@@ -243,12 +266,17 @@ const DEFINITE_STORAGE_REFUSALS = new Set([401, 403]);
 type Removal = "removed" | "refused" | "uncertain";
 
 async function removeObject(
-  supabaseAdmin: AdminSupabaseClient,
+  input: RetentionClientInput,
   bucket: string,
   path: string,
 ): Promise<Removal> {
   try {
-    const { error } = await supabaseAdmin.storage.from(bucket).remove([path]);
+    const result = input.removeStorageObject
+      ? await input.removeStorageObject(bucket, path)
+      : input.supabaseAdmin
+        ? await input.supabaseAdmin.storage.from(bucket).remove([path])
+        : { error: { message: "Storage remover unavailable" } };
+    const { error } = result;
     if (!error) return "removed";
     const status = (error as { status?: unknown }).status;
     return typeof status === "number" && DEFINITE_STORAGE_REFUSALS.has(status)
@@ -263,14 +291,16 @@ function withRefusal<T extends object>(step: T, refusal: string | undefined) {
   return refusal === undefined ? step : { ...step, refusal };
 }
 
-export async function expireEveReplayArtifacts(input: {
-  limit: number;
-  supabaseAdmin: AdminSupabaseClient;
-}): Promise<EveRetentionArtifactStep> {
+export async function expireEveReplayArtifacts(
+  input: RetentionClientInput & {
+    limit: number;
+  },
+): Promise<EveRetentionArtifactStep> {
   const page = pageOf(input.limit, ARTIFACT_PAGE_MAX);
   const { data, error } = await call(
-    input.supabaseAdmin,
+    input,
     "expired_eve_replay_artifacts",
+    "platform_eve_retention_list_expired_artifacts",
     { p_limit: page + 1 },
   );
   if (error) throw new Error(error.message);
@@ -294,9 +324,14 @@ export async function expireEveReplayArtifacts(input: {
     attempted += 1;
     const claim = await askOnceMore(
       () =>
-        call(input.supabaseAdmin, "claim_eve_replay_artifact_expiry", {
-          p_artifact_id: anchor.id,
-        }),
+        call(
+          input,
+          "claim_eve_replay_artifact_expiry",
+          "platform_eve_retention_claim_artifact",
+          {
+            p_artifact_id: anchor.id,
+          },
+        ),
       withinBudget(startedAt),
     );
     refusal = runRefusal(claim);
@@ -335,7 +370,7 @@ export async function expireEveReplayArtifacts(input: {
     step.claimed += 1;
     const start = claimed.data.deletion_started_at;
     const removal = await removeObject(
-      input.supabaseAdmin,
+      input,
       claimed.data.storage_bucket,
       claimed.data.storage_path,
     );
@@ -351,17 +386,27 @@ export async function expireEveReplayArtifacts(input: {
     const report = removed
       ? await askOnceMore(
           () =>
-            call(input.supabaseAdmin, "finalize_eve_replay_artifact_expiry", {
-              p_artifact_id: anchor.id,
-            }),
+            call(
+              input,
+              "finalize_eve_replay_artifact_expiry",
+              "platform_eve_retention_finalize_artifact",
+              {
+                p_artifact_id: anchor.id,
+              },
+            ),
           withinBudget(startedAt),
         )
       : await releaseWithinBudget(
           () =>
-            call(input.supabaseAdmin, "release_eve_replay_artifact_deletion", {
-              p_artifact_id: anchor.id,
-              p_deletion_started_at: start,
-            }),
+            call(
+              input,
+              "release_eve_replay_artifact_deletion",
+              "platform_eve_retention_release_artifact",
+              {
+                p_artifact_id: anchor.id,
+                p_deletion_started_at: start,
+              },
+            ),
           anchor,
           startedAt,
         );
@@ -420,14 +465,16 @@ export async function expireEveReplayArtifacts(input: {
   );
 }
 
-export async function expireEveRetentionRecords(input: {
-  limit: number;
-  supabaseAdmin: AdminSupabaseClient;
-}): Promise<EveRetentionRecordStep> {
+export async function expireEveRetentionRecords(
+  input: RetentionClientInput & {
+    limit: number;
+  },
+): Promise<EveRetentionRecordStep> {
   const page = pageOf(input.limit, RECORD_PAGE_MAX);
   const { data, error } = await call(
-    input.supabaseAdmin,
+    input,
     "expired_eve_retention_records",
+    "platform_eve_retention_list_expired_records",
     { p_limit: page + 1 },
   );
   if (error) throw new Error(error.message);
@@ -451,8 +498,11 @@ export async function expireEveRetentionRecords(input: {
     const answer = await askOnceMore(
       () =>
         call(
-          input.supabaseAdmin,
+          input,
           auditEvent ? "expire_eve_audit_event" : "expire_eve_run_summary",
+          auditEvent
+            ? "platform_eve_retention_expire_audit_event"
+            : "platform_eve_retention_expire_run_summary",
           auditEvent
             ? { p_audit_event_id: anchor.id }
             : { p_run_summary_id: anchor.id },
@@ -515,13 +565,15 @@ export async function expireEveRetentionRecords(input: {
   );
 }
 
-export async function expireEveUnownedRetentionRecords(input: {
-  limit: number;
-  supabaseAdmin: AdminSupabaseClient;
-}): Promise<EveRetentionUnownedStep> {
+export async function expireEveUnownedRetentionRecords(
+  input: RetentionClientInput & {
+    limit: number;
+  },
+): Promise<EveRetentionUnownedStep> {
   const { data, error } = await call(
-    input.supabaseAdmin,
+    input,
     "expire_eve_unowned_retention_records",
+    "platform_eve_retention_expire_unowned",
     { p_limit: pageOf(input.limit, RECORD_PAGE_MAX) },
   );
   if (error) throw new Error(error.message);
@@ -542,21 +594,24 @@ const manifestAnswerSchema = z.union([
   }),
 ]);
 
-async function launchManifests(input: {
-  limit: number;
-  supabaseAdmin: AdminSupabaseClient;
-}) {
+async function launchManifests(
+  input: RetentionClientInput & {
+    limit: number;
+  },
+) {
   const listed = await call(
-    input.supabaseAdmin,
+    input,
     "expired_eve_launch_manifests",
+    "platform_eve_retention_list_expired_manifests",
     { p_limit: input.limit },
   );
   if (listed.error) throw new Error(listed.error.message);
   let removed = 0;
   for (const manifest of listedManifestsSchema.parse(listed.data ?? [])) {
     const { data, error } = await call(
-      input.supabaseAdmin,
+      input,
       "expire_eve_launch_manifest",
+      "platform_eve_retention_expire_manifest",
       { p_manifest_id: manifest.id },
     );
     if (error) throw new Error(error.message);
@@ -574,10 +629,11 @@ async function launchManifests(input: {
   return removed;
 }
 
-export async function runEveRetentionSteps(input: {
-  limit: number;
-  supabaseAdmin: AdminSupabaseClient;
-}): Promise<EveRetentionRun> {
+export async function runEveRetentionSteps(
+  input: RetentionClientInput & {
+    limit: number;
+  },
+): Promise<EveRetentionRun> {
   const failedSteps: EveRetentionRunStep[] = [];
   const stepErrors: Partial<Record<EveRetentionRunStep, string>> = {};
   const attempt = async <T>(

@@ -7,6 +7,8 @@ import {
 import { defineTool } from "eve/tools";
 import { writeFile } from "eve/tools/defaults";
 
+import { resolveSandboxClientContext } from "../../src/session-client-registry";
+
 interface WriteFileInput {
   content: string;
   filePath: string;
@@ -66,9 +68,14 @@ export function createEveWriteFileTool(
         );
       }
 
+      const clientCtx = await resolveSandboxClientContext({
+        auth: ctx.session.auth?.current,
+        rootSessionId: ctx.session.parent?.rootSessionId,
+        sessionId: ctx.session.id,
+      });
       // Writes are authorized by the write decision, not the egress decision: a
       // file write touches only /workspace and cannot exfiltrate on its own.
-      const decision = await resolveEveSandboxWriteDecision();
+      const decision = await resolveEveSandboxWriteDecision(clientCtx);
       if (!decision.allowed) {
         throw new Error(`Sandbox paused: ${decision.reason}.`);
       }
@@ -78,6 +85,7 @@ export function createEveWriteFileTool(
         (finding) => `${finding.kind}:${finding.rule}`,
       );
       const auditStarted = await recordEveSandboxAction({
+        ...clientCtx,
         action: "write_file",
         decision,
         findings,
@@ -93,6 +101,7 @@ export function createEveWriteFileTool(
       try {
         const output = await executeWriteFile(input, ctx);
         await recordEveSandboxAction({
+          ...clientCtx,
           action: "write_file",
           decision,
           findings,
@@ -104,6 +113,7 @@ export function createEveWriteFileTool(
         return output;
       } catch (error) {
         await recordEveSandboxAction({
+          ...clientCtx,
           action: "write_file",
           decision,
           findings,

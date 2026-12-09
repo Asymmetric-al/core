@@ -47,6 +47,10 @@ vi.mock("../../../../packages/api/src/eve/model-policy/permissions", () => ({
 vi.mock("../../../../packages/api/src/eve/model-policy/store", () => ({
   loadEveModelPolicies: loadPoliciesMock,
   loadActiveEveModelBudgetOverrides: loadOverridesMock,
+  loadEveModelPolicyCatalog: async () => ({
+    policies: await loadPoliciesMock(),
+    budgetOverrides: await loadOverridesMock(),
+  }),
 }));
 
 vi.mock("../../../../packages/api/src/eve/model-policy/control", () => ({
@@ -82,6 +86,15 @@ describe("Eve model-policy admin route", () => {
       tenantId: "tenant_1",
       role: "admin",
       memberships: [],
+      assignment: {
+        assignmentId: "assignment_1",
+        tenantId: "tenant_1",
+        userId: "user_1",
+        membershipRole: "staff",
+        staffRole: "development",
+        isTenantAdmin: true,
+        revision: "1",
+      },
       profileId: "profile_1",
       isAuthenticated: true,
     });

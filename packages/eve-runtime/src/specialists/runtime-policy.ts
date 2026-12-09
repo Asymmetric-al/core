@@ -3,15 +3,14 @@ import { loadEveGovernanceSnapshot } from "@asym/api/eve/governance";
 import {
   loadActiveEveModelBudgetOverrides,
   loadEveModelPolicies,
+  loadEveModelPolicyCatalog,
   resolveEveModelRole,
 } from "@asym/api/eve/model-policy";
 import { EVE_SPECIALIST_CATALOG } from "@asym/api/eve/subagent-catalog";
 
 import { prepareEveRuntimeActivation } from "../governance-boundary";
-import {
-  claimEveSpecialistSession,
-  resolveEveSpecialistIdentity,
-} from "./identity";
+import { resolveEveRuntimeDbAccess } from "../session-client-registry";
+import { claimEveSpecialistSession } from "./identity";
 
 import type { EveRuntimeActivationPlan } from "../governance-boundary";
 import type { EveModelUsageSnapshot } from "@asym/api/eve/model-policy/types";
@@ -26,28 +25,60 @@ export async function resolveEveSpecialistActivation(input: {
   specialistId: EveSpecialistId;
   usage: EveModelUsageSnapshot;
 }): Promise<Extract<EveRuntimeActivationPlan, { enabled: true }> | null> {
-  if (
-    !process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() ||
-    !process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()
-  ) {
-    return null;
-  }
-  const { getAdminClient } = await import("@asym/database/supabase/admin");
-  const admin = getAdminClient();
-  if (!admin.client) return null;
-
-  const identity = resolveEveSpecialistIdentity(input.auth);
-  await claimEveSpecialistSession({
-    identity,
+  const access = await resolveEveRuntimeDbAccess({
+    auth: input.auth,
     sessionId: input.sessionId,
-    supabaseAdmin: admin.client,
   });
-  const [governance, policies, overrides] = await Promise.all([
-    loadEveGovernanceSnapshot({ supabaseAdmin: admin.client }),
-    loadEveModelPolicies({ supabaseAdmin: admin.client, limit: 30 }),
-    loadActiveEveModelBudgetOverrides({ supabaseAdmin: admin.client }),
-  ]);
-  const activePolicy = policies.find((policy) => policy.status === "active");
+  if (!access) return null;
+
+  const clientArgs =
+    access.kind === "session"
+      ? { sessionClient: access.sessionClient }
+      : { supabaseAdmin: access.supabaseAdmin };
+
+  await claimEveSpecialistSession({
+    identity: access.identity,
+    sessionId: input.sessionId,
+    ...clientArgs,
+  });
+
+  const [governance, activePolicy, overrides] =
+    access.kind === "session"
+      ? await Promise.all([
+          loadEveGovernanceSnapshot({
+            sessionClient: access.sessionClient,
+            tenantId: access.tenantId,
+          }),
+          loadEveModelPolicyCatalog({
+            sessionClient: access.sessionClient,
+            tenantId: access.tenantId,
+            limit: 1,
+          }),
+        ]).then(
+          ([gov, catalog]) =>
+            [gov, catalog.activePolicy, catalog.budgetOverrides] as const,
+        )
+      : await Promise.all([
+          loadEveGovernanceSnapshot({
+            supabaseAdmin: access.supabaseAdmin,
+            workerMode: true,
+          }),
+          loadEveModelPolicies({
+            supabaseAdmin: access.supabaseAdmin,
+            limit: 30,
+          }),
+          loadActiveEveModelBudgetOverrides({
+            supabaseAdmin: access.supabaseAdmin,
+          }),
+        ]).then(
+          ([gov, policies, budgetOverrides]) =>
+            [
+              gov,
+              policies.find((policy) => policy.status === "active") ?? null,
+              budgetOverrides,
+            ] as const,
+        );
+
   if (!governance || !activePolicy) return null;
   if (
     governance.source !== "persisted" ||
@@ -80,9 +111,9 @@ export async function resolveEveSpecialistActivation(input: {
   }
   const approvalBudget = await executeEveRuntimePolicyConsult({
     actionId: input.actionId ?? "engineering.subagent.delegate",
-    identity,
+    identity: access.identity,
     sessionId: input.sessionId,
-    supabaseAdmin: admin.client,
+    ...clientArgs,
     targetKey: `subagent:${input.specialistId}:session:${input.sessionId}`,
   });
   const activation = prepareEveRuntimeActivation({

@@ -1,0 +1,20 @@
+{
+  "reasons": [
+    "AL-2677 WP4b Wave 2B (Eve assistant routes and runtime): tenant_guard commands read caller profile IDs, verify tenant admin authority under lock, read global governance/policy/model-policy catalogs, check cross-tenant session ownership, and run policy/model-policy mutations through these postgres-owned definers without direct table grants on global tables, profiles, or memberships."
+  ],
+  "entries": [
+    "private.eve_action_policy_entry(text) EXECUTE",
+    "private.eve_actor_profile_id(uuid) EXECUTE",
+    "private.eve_admin_memory_has_exclusion(text) EXECUTE",
+    "private.eve_approval_policy_catalog() EXECUTE",
+    "private.eve_assert_tenant_admin_under_lock(uuid,uuid,uuid) EXECUTE",
+    "private.eve_consult_approval_budget_for_guard(uuid,uuid,text,text,text,uuid,uuid,uuid) EXECUTE",
+    "private.eve_governance_snapshot() EXECUTE",
+    "private.eve_lock_governance_snapshot() EXECUTE",
+    "private.eve_model_policy_by_id(uuid) EXECUTE",
+    "private.eve_model_policy_catalog(integer) EXECUTE",
+    "private.eve_model_policy_mutate(text,uuid,uuid,text,jsonb) EXECUTE",
+    "private.eve_retention_categories_catalog() EXECUTE",
+    "private.eve_session_is_owned_by_other(text,uuid) EXECUTE"
+  ]
+}

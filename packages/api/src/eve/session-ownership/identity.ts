@@ -9,6 +9,11 @@ import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { createServerClient } from "@supabase/ssr";
 import { z } from "zod";
 
+import {
+  createBearerSessionClient,
+  type RequestSessionClient,
+} from "../../shared/request-session-client";
+
 import type {
   EveAdminIdentityResolution,
   EveAdminSessionIdentity,
@@ -74,15 +79,19 @@ function parseCookieHeader(cookieHeader: string) {
     });
 }
 
-async function resolveRequestAuthContext(request: Request) {
+async function resolveRequestAuthContextWithToken(request: Request): Promise<{
+  auth: AuthContext;
+  bearerRequest?: Request;
+}> {
   const { getAuthContext } = await import("@asym/auth/context");
   async function verifySession(candidate: Request, token: string) {
     const auth = await getAuthContext(candidate, EVE_ADMIN_AUTH_OPTIONS);
-    if (!auth.isAuthenticated || !auth.userId || !auth.tenantId) return auth;
+    if (!auth.isAuthenticated || !auth.userId || !auth.tenantId)
+      return { auth };
     const state = await readBearerStaffSession(token, null, false);
     if (state.state !== "active" || state.userId !== auth.userId)
-      return createUnauthenticatedContext();
-    return auth;
+      return { auth: createUnauthenticatedContext() };
+    return { auth, bearerRequest: candidate };
   }
   const bearer = getBearerToken(request);
   if (bearer) return verifySession(request, bearer);
@@ -90,12 +99,12 @@ async function resolveRequestAuthContext(request: Request) {
   const cookieHeader = request.headers.get("cookie");
   const { url, key } = getSupabasePublicConfig();
   if (!cookieHeader || !url || !key) {
-    return createUnauthenticatedContext();
+    return { auth: createUnauthenticatedContext() };
   }
 
   const policy = sessionCookiePolicyForRequest(request);
   if (!policy) {
-    return createUnauthenticatedContext();
+    return { auth: createUnauthenticatedContext() };
   }
   const requestCookies = parseCookieHeader(cookieHeader);
   const supabase = createServerClient(
@@ -109,11 +118,11 @@ async function resolveRequestAuthContext(request: Request) {
     const { data, error } = await supabase.auth.getSession();
     accessToken = error ? undefined : data.session?.access_token;
   } catch {
-    return createUnauthenticatedContext();
+    return { auth: createUnauthenticatedContext() };
   }
 
   if (!accessToken) {
-    return createUnauthenticatedContext();
+    return { auth: createUnauthenticatedContext() };
   }
 
   // The cookie session only supplies a candidate token. getAuthContext calls
@@ -138,6 +147,21 @@ function isCompleteAuthContext(
   );
 }
 
+function extractRequestScope(context: AuthContext) {
+  const { assignment } = context;
+  if (
+    !context.isAuthenticated ||
+    !assignment ||
+    assignment.tenantId !== context.tenantId
+  ) {
+    return null;
+  }
+  return {
+    tenantId: assignment.tenantId,
+    assignmentId: assignment.assignmentId,
+  };
+}
+
 export function createAdminEveSessionIdentity(
   auth: AuthContext,
 ): EveAdminIdentityResolution {
@@ -150,9 +174,14 @@ export function createAdminEveSessionIdentity(
     return { ok: false, reason: "forbidden" };
   }
 
+  const scope = extractRequestScope(auth);
+
   return {
     ok: true,
     identity: {
+      ...(scope?.assignmentId
+        ? { activeAssignmentId: scope.assignmentId }
+        : {}),
       actorId: auth.userId,
       actorIsTenantAdmin: true,
       actorMembershipRoles: auth.memberships
@@ -168,17 +197,50 @@ export function createAdminEveSessionIdentity(
   };
 }
 
+export async function resolveAdminEveSessionIdentityWithClient(
+  request: Request,
+  dependencies: {
+    getVerifiedAuthContext?: (request: Request) => Promise<AuthContext>;
+  } = {},
+): Promise<EveAdminIdentityResolution> {
+  if (dependencies.getVerifiedAuthContext) {
+    const auth = await dependencies.getVerifiedAuthContext(request);
+    return createAdminEveSessionIdentity(auth);
+  }
+  const { auth, bearerRequest } =
+    await resolveRequestAuthContextWithToken(request);
+  const resolved = createAdminEveSessionIdentity(auth);
+  if (!resolved.ok) return resolved;
+  let sessionClient: RequestSessionClient | undefined;
+  if (bearerRequest) {
+    try {
+      const scope = isCompleteAuthContext(auth)
+        ? extractRequestScope(auth)
+        : null;
+      sessionClient =
+        createBearerSessionClient(bearerRequest, scope) ?? undefined;
+    } catch {
+      sessionClient = undefined;
+    }
+  }
+  return {
+    ...resolved,
+    ...(sessionClient ? { sessionClient } : {}),
+  };
+}
+
 export async function resolveAdminEveSessionIdentity(
   request: Request,
   dependencies: {
     getVerifiedAuthContext?: (request: Request) => Promise<AuthContext>;
   } = {},
 ): Promise<EveAdminIdentityResolution> {
-  const resolveAuth =
-    dependencies.getVerifiedAuthContext ??
-    ((candidate: Request) => resolveRequestAuthContext(candidate));
-  const auth = await resolveAuth(request);
-  return createAdminEveSessionIdentity(auth);
+  const resolved = await resolveAdminEveSessionIdentityWithClient(
+    request,
+    dependencies,
+  );
+  if (!resolved.ok) return resolved;
+  return { ok: true, identity: resolved.identity };
 }
 
 export function createServiceEveSessionIdentity(input: {

@@ -13,6 +13,7 @@ export {
   loadActiveEveModelBudgetOverrides,
   loadEveModelPolicies,
   loadEveModelPolicyById,
+  loadEveModelPolicyCatalog,
 } from "./store";
 export {
   createDefaultEveModelPolicy,

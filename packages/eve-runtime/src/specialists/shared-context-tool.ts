@@ -1,7 +1,11 @@
 import { executeEveRuntimePolicyConsult } from "@asym/api/eve/approval-budget";
-import { createEveAuditStore } from "@asym/api/eve/audit";
+import {
+  createEveAuditStore,
+  createSessionEveAuditStore,
+} from "@asym/api/eve/audit";
 import {
   createEveSharedContextStore,
+  createSessionEveSharedContextStore,
   eveSharedContextResolutionSchema,
   eveSharedContextWriteSchema,
   readEveSharedContext,
@@ -11,6 +15,7 @@ import {
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 
+import { resolveEveRuntimeDbAccess } from "../session-client-registry";
 import {
   claimEveSpecialistSession,
   resolveEveSpecialistIdentity,
@@ -45,40 +50,61 @@ export function createEveSharedContextTool(specialistId: EveSpecialistId) {
       "Read, append safe attributed claims, or resolve a recorded disagreement in the current governed run context. Never include secrets, credentials, PII, payment data, raw production records, or unredacted logs.",
     inputSchema: sharedContextInput,
     async execute(request, context) {
-      const rootSessionId =
-        context.session.parent?.rootSessionId ?? context.session.id;
-      const { getAdminClient } = await import("@asym/database/supabase/admin");
-      const admin = getAdminClient();
-      if (!admin.client) {
-        throw new Error("Eve's shared-context store is unavailable.");
-      }
       const identity = resolveEveSpecialistIdentity(
         context.session.auth.current,
       );
+      const rootSessionId =
+        context.session.parent?.rootSessionId ?? context.session.id;
+      const access = await resolveEveRuntimeDbAccess({
+        auth: context.session.auth.current,
+        rootSessionId,
+        sessionId: context.session.id,
+      });
+      if (!access) {
+        throw new Error("Eve's shared-context store is unavailable.");
+      }
+      const clientArgs =
+        access.kind === "session"
+          ? { sessionClient: access.sessionClient }
+          : { supabaseAdmin: access.supabaseAdmin };
       await claimEveSpecialistSession({
         identity,
         sessionId: rootSessionId,
-        supabaseAdmin: admin.client,
+        ...clientArgs,
       });
       await claimEveSpecialistSession({
         identity,
         sessionId: context.session.id,
-        supabaseAdmin: admin.client,
+        ...clientArgs,
       });
-      const store = createEveSharedContextStore(admin.client);
+      const store =
+        access.kind === "session"
+          ? createSessionEveSharedContextStore(
+              access.sessionClient,
+              identity.tenantId,
+            )
+          : createEveSharedContextStore(access.supabaseAdmin);
+      const auditStore =
+        access.kind === "session"
+          ? createSessionEveAuditStore(access.sessionClient, identity.tenantId)
+          : createEveAuditStore(access.supabaseAdmin);
       if (request.operation === "read") {
-        return readEveSharedContext({ identity, rootSessionId, store });
+        return readEveSharedContext({
+          identity,
+          rootSessionId,
+          store,
+        });
       }
       if (request.operation === "resolve") {
         return resolveEveSharedContextConflict({
           accountableRunId: rootSessionId,
-          auditStore: createEveAuditStore(admin.client),
+          auditStore,
           authorize: ({ targetKey }) =>
             executeEveRuntimePolicyConsult({
               actionId: "engineering.shared_context.resolve",
               identity,
               sessionId: context.session.id,
-              supabaseAdmin: admin.client!,
+              ...clientArgs,
               targetKey,
             }),
           identity,
@@ -88,13 +114,13 @@ export function createEveSharedContextTool(specialistId: EveSpecialistId) {
       }
       return writeEveSharedContext({
         accountableRunId: rootSessionId,
-        auditStore: createEveAuditStore(admin.client),
+        auditStore,
         authorize: ({ targetKey }) =>
           executeEveRuntimePolicyConsult({
             actionId: "engineering.shared_context.write",
             identity,
             sessionId: context.session.id,
-            supabaseAdmin: admin.client!,
+            ...clientArgs,
             targetKey,
           }),
         identity,

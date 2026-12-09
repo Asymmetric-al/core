@@ -3,6 +3,7 @@ import { ApiHttpError } from "../../shared/api-http-error";
 import { traceBlockedEveControlDecision } from "../audit/control-decision";
 import { createAdminEveAuditIdentity } from "../audit/identity";
 
+import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AuthenticatedContext } from "@asym/auth/context";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
@@ -10,7 +11,8 @@ export async function canManageEveModelPolicy(input: {
   auth: AuthenticatedContext;
   /** The shared operator check's result (`withOperation`'s `isPlatformOperator()`). */
   platformOperator?: boolean;
-  supabaseAdmin: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
+  supabaseAdmin?: AdminSupabaseClient;
 }): Promise<boolean> {
   // A platform gate (AL-2675 WP2c): the shared operator check, not a role name.
   if (input.platformOperator === true) {
@@ -18,6 +20,7 @@ export async function canManageEveModelPolicy(input: {
   }
 
   return hasEveAiSettingsGrant({
+    sessionClient: input.sessionClient,
     supabaseAdmin: input.supabaseAdmin,
     profileId: input.auth.profileId,
     tenantId: input.auth.tenantId,
@@ -28,12 +31,14 @@ export async function assertEveModelPolicyPermission(input: {
   action: string;
   auth: AuthenticatedContext;
   platformOperator?: boolean;
-  supabaseAdmin: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
+  supabaseAdmin?: AdminSupabaseClient;
   target?: string;
 }): Promise<void> {
   if (await canManageEveModelPolicy(input)) return;
 
   await traceBlockedEveControlDecision({
+    sessionClient: input.sessionClient,
     supabaseAdmin: input.supabaseAdmin,
     identity: createAdminEveAuditIdentity(input.auth),
     policy: { id: "eve-model-policy", status: "permission_denied" },

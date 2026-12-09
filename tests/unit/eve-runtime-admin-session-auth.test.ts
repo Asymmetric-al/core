@@ -30,10 +30,18 @@ const sessionOwnership = vi.hoisted(() => {
     }
   }
 
+  const authorizeEveAdminRouteRequest = vi.fn();
+
   return {
-    authorizeEveAdminRouteRequest: vi.fn(),
+    authorizeEveAdminRouteRequest,
+    authorizeEveAdminRouteRequestWithSession: async (request: Request) => ({
+      identity: await authorizeEveAdminRouteRequest(request),
+      sessionClient: undefined,
+    }),
     claimEveSessionFromAuthSnapshot: vi.fn(),
     EveRouteAuthError,
+    getEveSessionIdFromRoute: vi.fn(() => null),
+    identityFromEveSessionAuthSnapshot: vi.fn(() => null),
     toEveSessionAuthSnapshot: vi.fn(),
   };
 });

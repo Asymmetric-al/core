@@ -1981,7 +1981,7 @@
   "tests/unit/packages/api/eve-governance-global-mutation-auth-contract.test.ts": 14,
   "tests/unit/packages/api/eve-governance-route.test.ts": 14,
   "tests/unit/packages/api/eve-launch-operator-gate.test.ts": 1,
-  "tests/unit/packages/api/eve-launch-safety-route.test.ts": 6,
+  "tests/unit/packages/api/eve-launch-safety-route.test.ts": 4,
   "tests/unit/packages/api/eve-model-policy-permissions.test.ts": 2,
   "tests/unit/packages/api/eve-model-policy-route.test.ts": 5,
   "tests/unit/packages/api/eve-notification-recipient-preferences.test.ts": 4,

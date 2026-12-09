@@ -19,6 +19,7 @@ export {
 export {
   appendEveAuditEvent,
   createEveAuditStore,
+  createSessionEveAuditStore,
   loadRecentEveAuditEvents,
 } from "./store";
 export type {

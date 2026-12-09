@@ -30,15 +30,58 @@ vi.mock("@asym/database/supabase/admin", () => ({
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async (scope: unknown) => {
     state.scopes.push(scope);
+    const serviceClient = state.service as ReturnType<typeof serviceKey> | null;
     return {
-      rpc: async (name: string, args: Record<string, unknown> = {}) => {
+      from: (table: string) => {
+        if (!serviceClient) {
+          throw new Error(`unexpected from(${table})`);
+        }
+        return serviceClient.from(table);
+      },
+      rpc: (name: string, args: Record<string, unknown> = {}) => {
         state.sessionCalls.push({ name, args });
-        return (
-          state.replies[name] ?? {
-            data: null,
-            error: { message: `unexpected ${name}` },
+        const reply =
+          name in state.replies
+            ? state.replies[name]!
+            : {
+                data: null,
+                error: { message: `unexpected ${name}` },
+              };
+        if (name !== "tenant_member_directory") {
+          return Promise.resolve(reply);
+        }
+        const filters: Array<[string, unknown]> = [];
+        let pageFrom: number | null = null;
+        let pageTo: number | null = null;
+        const execute = async () => {
+          if (reply.error || !Array.isArray(reply.data)) {
+            return reply;
           }
-        );
+          let rows = (reply.data as Array<Record<string, unknown>>).filter(
+            (row) => filters.every(([col, val]) => row[col] === val),
+          );
+          if (pageFrom !== null && pageTo !== null) {
+            rows = rows.slice(pageFrom, pageTo + 1);
+          }
+          return { data: rows, error: null };
+        };
+        const builder = {
+          eq: (column: string, value: unknown) => {
+            filters.push([column, value]);
+            return builder;
+          },
+          order: () => builder,
+          range: (from: number, to: number) => {
+            pageFrom = from;
+            pageTo = to;
+            return builder;
+          },
+          then: (
+            onFulfilled?: (value: unknown) => unknown,
+            onRejected?: (reason: unknown) => unknown,
+          ) => execute().then(onFulfilled, onRejected),
+        };
+        return builder;
       },
     };
   },
@@ -188,7 +231,10 @@ function request(method: "GET" | "PATCH", body?: unknown, cookie = true) {
 
 const commandCalls = () =>
   state.sessionCalls.filter(
-    (call) => call.name !== "platform_operator_session",
+    (call) =>
+      call.name !== "platform_operator_session" &&
+      call.name !== "read_eve_governance_snapshot_for_session" &&
+      call.name !== "tenant_member_directory",
   );
 
 let service: ReturnType<typeof serviceKey>;
@@ -201,6 +247,34 @@ beforeEach(() => {
   state.sessionCalls.length = 0;
   state.replies = {
     platform_operator_session: { data: { operator_id: USER }, error: null },
+    read_eve_governance_snapshot_for_session: {
+      data: {
+        release_enabled: true,
+        emergency_off: false,
+        kill_switch_state: createEngagedEveKillSwitchState(),
+        policy_status: "ready",
+        policy_summary: null,
+        state_version: 9,
+        updated_at: "2026-12-01T00:00:00.000Z",
+      },
+      error: null,
+    },
+    tenant_member_directory: {
+      data: [
+        {
+          profile_id: PROFILE,
+          user_id: USER,
+          email: "operator@example.test",
+          display_name: "Operator",
+          full_name: null,
+          role: "staff",
+          staff_role: "finance",
+          is_tenant_admin: true,
+          is_active: true,
+        },
+      ],
+      error: null,
+    },
     set_eve_notification_channel: {
       data: { channel: "email", updated: true },
       error: null,
@@ -425,5 +499,31 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
     );
     expect([401, 403]).toContain(signedOut.status);
     expect(commandCalls()).toEqual([]);
+  });
+
+  it("pages tenant_member_directory past 1,000 rows so no eligible admin recipient is dropped", async () => {
+    const manyAdmins = Array.from({ length: 1_050 }, (_, index) => {
+      const hex = (index + 1).toString(16).padStart(12, "0");
+      return {
+        membership_id: `00000000-0000-4000-8000-${hex}`,
+        profile_id: `10000000-0000-4000-8000-${hex}`,
+        user_id: `20000000-0000-4000-8000-${hex}`,
+        email: `admin-${index + 1}@example.test`,
+        display_name: `Admin ${index + 1}`,
+        role: "staff",
+        staff_role: "finance",
+        is_tenant_admin: true,
+        is_active: true,
+      };
+    });
+    state.replies.tenant_member_directory = { data: manyAdmins, error: null };
+
+    const response = await GET(request("GET"));
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      recipients: Array<{ profileId: string; email: string }>;
+    };
+    expect(body.recipients).toHaveLength(1_050);
+    expect(body.recipients[1_049]?.email).toBe("admin-1050@example.test");
   });
 });

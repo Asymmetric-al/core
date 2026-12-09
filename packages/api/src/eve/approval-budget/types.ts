@@ -137,6 +137,6 @@ export interface EvePolicyConsultResult {
   decision: Exclude<EvePolicyDecision, "override">;
   reason: EvePolicyDecisionReason;
   retryAfterSeconds?: number;
-  trustZone: EveTrustZone;
-  writeClass: EveWriteClass;
+  trustZone: EveRecordedTrustZone;
+  writeClass: EveRecordedWriteClass;
 }

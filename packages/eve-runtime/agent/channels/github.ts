@@ -9,7 +9,7 @@ import {
   publishEveGithubReview,
   type EveGithubPreparedReview,
 } from "@asym/api/eve/github-review";
-import { createEveGovernanceStore } from "@asym/api/eve/governance";
+import { createWorkerEveGovernanceStore } from "@asym/api/eve/governance";
 import { authorizeEveStrictAutoMergeTrigger } from "@asym/api/eve/strict-auto-merge";
 import {
   defaultGitHubAuth,
@@ -31,6 +31,17 @@ import {
   eveStrictAutoMergeRunId,
   runEveStrictAutoMergeTool,
 } from "../../src/github/strict-auto-merge-tool-runtime";
+import { registerGithubWorkerAdminClientProvider } from "../../src/session-client-registry";
+
+import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+
+async function getGithubWorkerAdminClient(): Promise<AdminSupabaseClient | null> {
+  const { getAdminClient } = await import("@asym/database/supabase/admin");
+  const admin = getAdminClient();
+  return admin.client ?? null;
+}
+
+registerGithubWorkerAdminClientProvider(getGithubWorkerAdminClient);
 
 const REVIEW_TRIGGER_ACTIONS = new Set([
   "opened",
@@ -162,12 +173,16 @@ async function evaluateCompletedCheckSuite(
     expectedHeadSha,
     pullRequestNumber,
   };
+  const workerClient = await getGithubWorkerAdminClient();
+  if (!workerClient) return;
   await runEveStrictAutoMergeTool({
     accountablePrincipalId: auth.principalId,
     accountableTrigger: accountableTrigger(ctx),
+    auth,
     installationId,
     request,
     runId: eveStrictAutoMergeRunId(ctx.delivery.id, request),
+    supabaseAdmin: workerClient,
   });
 }
 
@@ -177,14 +192,13 @@ async function authorizeTrigger(
 ): Promise<boolean> {
   const principal = githubServicePrincipal();
   if (!principal) return false;
-  const { getAdminClient } = await import("@asym/database/supabase/admin");
-  const admin = getAdminClient();
-  if (!admin.client) return false;
+  const workerClient = await getGithubWorkerAdminClient();
+  if (!workerClient) return false;
 
   return authorizeEveGithubReviewTrigger({
     accountableTrigger: accountableTrigger(ctx),
     actorProfileId: principal.actorProfileId,
-    governanceStore: createEveGovernanceStore(admin.client),
+    governanceStore: createWorkerEveGovernanceStore(workerClient),
     runId: crypto.randomUUID(),
     target,
   });
@@ -196,14 +210,13 @@ async function authorizeAutoMergeTrigger(
 ): Promise<boolean> {
   const principal = githubServicePrincipal();
   if (!principal) return false;
-  const { getAdminClient } = await import("@asym/database/supabase/admin");
-  const admin = getAdminClient();
-  if (!admin.client) return false;
+  const workerClient = await getGithubWorkerAdminClient();
+  if (!workerClient) return false;
 
   return authorizeEveStrictAutoMergeTrigger({
     accountableTrigger: accountableTrigger(ctx),
     actorProfileId: principal.actorProfileId,
-    governanceStore: createEveGovernanceStore(admin.client),
+    governanceStore: createWorkerEveGovernanceStore(workerClient),
     runId: crypto.randomUUID(),
     target,
   });
@@ -299,9 +312,8 @@ async function publishCompletedReview(
   const headSha = channel.state.headSha;
   if (!principal || !pullRequestNumber || !headSha || !auth) return;
 
-  const { getAdminClient } = await import("@asym/database/supabase/admin");
-  const admin = getAdminClient();
-  if (!admin.client) return;
+  const workerClient = await getGithubWorkerAdminClient();
+  if (!workerClient) return;
   const loginAttribute = auth.attributes.user_login;
   const accountableLogin =
     typeof loginAttribute === "string"
@@ -335,15 +347,15 @@ async function publishCompletedReview(
       runId: sessionId,
     },
     {
-      auditStore: createEveAuditStore(admin.client),
+      auditStore: createEveAuditStore(workerClient),
       consultPolicy: ({ identity: verifiedIdentity, targetKey }) =>
         executeEvePolicyTracerAsIdentity({
           actionId: "engineering.review_artifact.write",
           identity: verifiedIdentity,
-          supabaseAdmin: admin.client!,
+          supabaseAdmin: workerClient,
           targetKey,
         }),
-      governanceStore: createEveGovernanceStore(admin.client),
+      governanceStore: createWorkerEveGovernanceStore(workerClient),
       postReview: (review) => postReview(channel, review, sessionId),
     },
   );

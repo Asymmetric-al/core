@@ -1849,3 +1849,67 @@ export async function backfillLegacyDonorAvatars(options?: {
     await import("./donor-avatar-backfill");
   return runLegacyDonorAvatarBackfill(requireMediaAdminClient(), options);
 }
+
+export async function uploadEveReplayArtifactObject(
+  auth: AuthenticatedContext,
+  input: {
+    storagePath: string;
+    content: string;
+    contentType: string;
+  },
+): Promise<{ error: { message: string } | null }> {
+  const tenantId = requireAdmittedTenantId(auth);
+  const { runUploadEveReplayArtifactObject } =
+    await import("./eve-replay-artifact-store");
+  return runUploadEveReplayArtifactObject(
+    requireMediaAdminClient(),
+    tenantId,
+    input,
+  );
+}
+
+export async function removeEveReplayArtifactObject(
+  auth: AuthenticatedContext,
+  input: {
+    storagePath: string;
+  },
+): Promise<{ error: { message: string; status?: number } | null }> {
+  const tenantId = requireAdmittedTenantId(auth);
+  const { runRemoveEveReplayArtifactObject } =
+    await import("./eve-replay-artifact-store");
+  return runRemoveEveReplayArtifactObject(
+    requireMediaAdminClient(),
+    tenantId,
+    input,
+  );
+}
+
+export async function createEveReplayArtifactSignedUrl(
+  auth: AuthenticatedContext,
+  input: {
+    storageBucket: string;
+    storagePath: string;
+    expiresInSeconds: number;
+  },
+): Promise<{ signedUrl: string | null; error: { message: string } | null }> {
+  const tenantId = requireAdmittedTenantId(auth);
+  const { runCreateEveReplayArtifactSignedUrl } =
+    await import("./eve-replay-artifact-store");
+  return runCreateEveReplayArtifactSignedUrl(
+    requireMediaAdminClient(),
+    tenantId,
+    input,
+  );
+}
+
+export async function removeExpiredEveReplayArtifactObject(input: {
+  storageBucket: string;
+  storagePath: string;
+}): Promise<{ error: { message: string; status?: number } | null }> {
+  const { runRemoveExpiredEveReplayArtifactObject } =
+    await import("./eve-replay-artifact-store");
+  return runRemoveExpiredEveReplayArtifactObject(
+    requireMediaAdminClient(),
+    input,
+  );
+}

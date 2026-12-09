@@ -232,6 +232,30 @@ export const RETIRED_RLS_EXCEPTIONS = Object.freeze([
           "to_regprocedure('tenant_guard.enqueue_eve_notification_record(uuid,uuid,text,text,uuid,jsonb,text,text,integer)') is not null",
       }),
   ),
+  ...[
+    "eve_action_approvals",
+    "eve_admin_memory_entries",
+    "eve_admin_memory_history",
+    "eve_admin_memory_settings",
+    "eve_ai_settings_grants",
+    "eve_budget_usage_windows",
+    "eve_engineering_monitor_configs",
+    "eve_engineering_monitor_runs",
+    "eve_launch_permission_grants",
+    "eve_launch_reviews",
+    "eve_model_policies",
+    "eve_session_ownership",
+    "eve_shared_context_claims",
+    "eve_shared_context_conflicts",
+    "eve_shared_context_resolutions",
+  ].map((table) =>
+    Object.freeze({
+      table,
+      closedByMigration: "20270137010000_wp4b_wave2b_eve.sql",
+      closedMarkerSql:
+        "to_regprocedure('tenant_guard.create_eve_admin_memory_entry(uuid,text,text,text,text,text,uuid)') is not null",
+    }),
+  ),
 ]);
 export const POSTED_IMMUTABILITY_FUNCTION =
   "private.refuse_posted_fact_mutation()";

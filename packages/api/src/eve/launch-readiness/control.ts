@@ -111,15 +111,16 @@ export async function reviewEveLaunchManifest(input: {
 }
 
 export async function activateEveLaunchManifest(input: {
+  attestationClient: AdminSupabaseClient;
   auth: AuthenticatedContext;
   expectedStateVersion: number;
   justification: string;
   manifestId: string;
   sessionClient: RequestSessionClient;
-  supabaseAdmin: AdminSupabaseClient;
 }): Promise<{ launchId: string; stateVersion: number }> {
   const governance = await loadEveGovernanceSnapshot({
-    supabaseAdmin: input.supabaseAdmin,
+    sessionClient: input.sessionClient,
+    tenantId: input.auth.tenantId,
   });
   if (!governance || governance.stateVersion !== input.expectedStateVersion) {
     throw new ApiHttpError(
@@ -128,7 +129,8 @@ export async function activateEveLaunchManifest(input: {
     );
   }
   const activeModelPolicy = await loadActiveEveModelPolicyBinding({
-    supabaseAdmin: input.supabaseAdmin,
+    sessionClient: input.sessionClient,
+    tenantId: input.auth.tenantId,
   });
   const runtimeTarget = resolveEveLaunchRuntimeTarget({
     activeModelPolicy,
@@ -142,7 +144,7 @@ export async function activateEveLaunchManifest(input: {
   }
   const manifest = await loadEveLaunchManifest({
     manifestId: input.manifestId,
-    supabaseAdmin: input.supabaseAdmin,
+    sessionClient: input.sessionClient,
     tenantId: input.auth.tenantId,
   });
   if (!manifest) throw new ApiHttpError(404, "Launch manifest was not found.");
@@ -160,7 +162,7 @@ export async function activateEveLaunchManifest(input: {
       "The exact deployed Eve target does not have current passing readiness.",
     );
   }
-  const attestation = await input.supabaseAdmin.rpc(
+  const attestation = await input.attestationClient.rpc(
     "attest_eve_launch_runtime",
     {
       p_tenant_id: input.auth.tenantId,
@@ -169,8 +171,12 @@ export async function activateEveLaunchManifest(input: {
       p_target: runtimeTarget,
     },
   );
-  if (attestation.error || typeof attestation.data !== "string")
+  if (attestation.error || typeof attestation.data !== "string") {
+    if (attestation.error && "code" in attestation.error) {
+      launchRefusal(attestation.error);
+    }
     throw new Error("eve_launch_runtime_attestation_failed");
+  }
   const data = await command(
     input.sessionClient,
     "activate_eve_launch_manifest",

@@ -3,7 +3,10 @@ export { eveKillSwitchMutationSchema, setEveKillSwitch } from "./control";
 export { createClearedEveKillSwitchState } from "./types";
 export {
   createEveGovernanceStore,
+  createSessionEveGovernanceStore,
+  createWorkerEveGovernanceStore,
   loadEveGovernanceAdminView,
+  loadEveGovernanceOperatorView,
   loadEveGovernanceSnapshot,
   recordEveGovernanceDecision,
 } from "./store";
