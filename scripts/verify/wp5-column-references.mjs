@@ -58,12 +58,21 @@ export const RELEASE_12_RETIREMENT_LIST = Object.freeze([
     path: "packages/graphql/handler.ts",
     kinds: ["chain", "fk-hint"],
     reason:
-      "Lane C1 retires the GraphQL handler, the last caller of the retired workspace writers.",
+      "The GraphQL handler still finds the worker by missionaries.profile_id in mySupporters and updateMissionary, which no application calls; the contract release removes or repoints both operations, and until then they answer empty or not found for a worker invited after WP5-Expand.",
   },
 ]);
 
 const FK_HINT =
   /\b(donors_profile_id_fkey|missionaries_profile_id_fkey|profiles_tenant_id_fkey)\b/g;
+const FK_COLUMN_HINT =
+  /\b(profiles|donors|missionaries)!(profile_id|tenant_id)\b/g;
+const ANY_FROM = /\.from\(\s*["'`]([A-Za-z_]\w*)["'`]\s*\)/g;
+const ROW_COLUMN = /\b(new|old)\.(profile_id|role|tenant_id)\b/gi;
+const NAMED_TABLE =
+  /\b(?:from|join|update|into)\s+(?:only\s+)?(?:[a-z_][a-z0-9_]*\.)?([a-z_][a-z0-9_]*)\b(?:\s+(?:as\s+)?[a-z_][a-z0-9_]*)?((?:\s*,\s*(?:[a-z_][a-z0-9_]*\.)?[a-z_][a-z0-9_]*(?:\s+(?:as\s+)?[a-z_][a-z0-9_]*)?)*)/gi;
+const LIVE_ON_LEGACY_TABLE = Object.freeze({
+  tenant_id: ["donors", "missionaries"],
+});
 const FROM_TABLE = new RegExp(
   `\\.from\\(\\s*["'\`](${TABLES})["'\`]\\s*\\)`,
   "g",
@@ -208,6 +217,7 @@ function sqlStatements(text) {
 function sqlFindings(text) {
   const findings = [];
   for (const { offset, body } of sqlStatements(text)) {
+    const written = new Set();
     for (const match of body.matchAll(SQL_WRITE)) {
       const table = match[2].toLowerCase();
       const rest = body.slice(match.index + match[0].length);
@@ -215,6 +225,7 @@ function sqlFindings(text) {
         ? rest.split(/\b(where|from|returning)\b/i)[0]
         : rest.split(/\b(select|values|on\s+conflict)\b/i)[0];
       if (columnPattern(table).test(scope)) {
+        written.add(table);
         findings.push({
           index: offset + match.index,
           kind: "sql-write",
@@ -222,6 +233,7 @@ function sqlFindings(text) {
         });
       }
     }
+    findings.push(...unqualifiedFindings(offset, body, written));
     const aliases = new Map();
     for (const match of body.matchAll(SQL_ALIAS)) {
       const table = match[1].toLowerCase();
@@ -245,6 +257,110 @@ function sqlFindings(text) {
   return findings;
 }
 
+function embedParent(text, index) {
+  let depth = 0;
+  for (let i = index - 1; i >= 0; i -= 1) {
+    const char = text[i];
+    if (char === ")") depth += 1;
+    if (char === "(") {
+      if (depth === 0) {
+        return (
+          /\b([A-Za-z_]\w*)(?:![A-Za-z_]\w*)*\s*$/.exec(
+            text.slice(0, i),
+          )?.[1] ?? null
+        );
+      }
+      depth -= 1;
+    }
+    if (`"'\``.includes(char)) return null;
+  }
+  return null;
+}
+
+function chainTable(text, index) {
+  for (const match of text.matchAll(ANY_FROM)) {
+    const start = match.index + match[0].length;
+    if (index >= start && index < start + chainFrom(text, start).length) {
+      return match[1];
+    }
+  }
+  return null;
+}
+
+function columnHintFindings(text) {
+  const findings = [];
+  for (const match of text.matchAll(FK_COLUMN_HINT)) {
+    const [hint, target, column] = match;
+    if (target === "profiles" && column === "profile_id") {
+      const parent =
+        embedParent(text, match.index) ?? chainTable(text, match.index);
+      if (parent === "donors" || parent === "missionaries") {
+        findings.push({ index: match.index, kind: "fk-hint", table: parent });
+      }
+    } else if (LEGACY_COLUMNS[target].includes(column)) {
+      findings.push({ index: match.index, kind: "fk-hint", table: hint });
+    }
+  }
+  return findings;
+}
+
+export function triggerRowFindings(text, table) {
+  const columns = LEGACY_COLUMNS[table] ?? [];
+  return [...blankComments(text, true).matchAll(ROW_COLUMN)]
+    .filter((match) => columns.includes(match[2].toLowerCase()))
+    .map((match) => ({
+      kind: "trigger-row",
+      line: lineOf(text, match.index),
+      table,
+    }));
+}
+
+function blankStrings(statement) {
+  return statement.replace(/'(?:[^']|'')*'/g, blank);
+}
+
+function namedTables(statement) {
+  const tables = new Set();
+  for (const match of statement.matchAll(NAMED_TABLE)) {
+    tables.add(match[1].toLowerCase());
+    for (const listed of match[2].matchAll(
+      /,\s*(?:[a-z_][a-z0-9_]*\.)?([a-z_][a-z0-9_]*)/gi,
+    )) {
+      tables.add(listed[1].toLowerCase());
+    }
+  }
+  return tables;
+}
+
+function unqualifiedFindings(offset, body, written) {
+  const statement = blankStrings(body);
+  const tables = namedTables(statement);
+  const legacy = [...tables].filter((table) => table in LEGACY_COLUMNS);
+  if (legacy.length === 0 || legacy.length !== tables.size) return [];
+  const findings = [];
+  for (const table of legacy) {
+    for (const column of LEGACY_COLUMNS[table]) {
+      if (written.has(table)) continue;
+      const shared = (LIVE_ON_LEGACY_TABLE[column] ?? []).some((other) =>
+        tables.has(other),
+      );
+      if (shared) continue;
+      const bare = new RegExp(
+        `(?<![\\w.$"])(?<!\\bas\\s+)${column}(?![\\w$"])`,
+        "gi",
+      );
+      for (const match of statement.matchAll(bare)) {
+        findings.push({
+          index: offset + match.index,
+          kind: "sql-column",
+          table,
+        });
+      }
+    }
+  }
+  return findings;
+}
+
 export function scanText(relativePath, text) {
   const sql = relativePath.endsWith(".sql");
   const code = blankComments(text, sql);
@@ -252,6 +368,7 @@ export function scanText(relativePath, text) {
   for (const match of code.matchAll(FK_HINT)) {
     findings.push({ index: match.index, kind: "fk-hint", table: match[1] });
   }
+  if (!sql) findings.push(...columnHintFindings(code));
   if (!sql) findings.push(...chainFindings(code));
   findings.push(...sqlFindings(code));
   const seen = new Set();
