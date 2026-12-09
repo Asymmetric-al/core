@@ -423,8 +423,142 @@ export function preflight({
     );
   }
   checkSitePresentations({ databaseUrl: settings.databaseUrl, query, log });
+  checkCoreSurfaceHosts({
+    databaseUrl: settings.databaseUrl,
+    marker: health.environment,
+    query,
+    log,
+  });
   log(`Target ${settings.projectRef} is marked ${health.environment}.`);
   return { marker: health.environment, checks };
+}
+
+export const REQUIRED_CORE_SURFACES = Object.freeze([
+  "donor_account",
+  "missionary",
+  "staff",
+]);
+
+const CORE_SURFACE_HOSTS_EXISTS_SQL = `SELECT json_build_object(
+  'exists', to_regclass('private.core_surface_hosts') IS NOT NULL
+)::text;`;
+
+const CORE_SURFACE_HOSTS_ROWS_SQL = `SELECT json_build_object(
+  'rows', coalesce(
+    json_agg(json_build_object('surface', surface, 'host', host) ORDER BY surface),
+    '[]'::json
+  )
+)::text FROM private.core_surface_hosts;`;
+
+export function coreSurfaceHostProblem(host, marker) {
+  if (typeof host !== "string" || host.trim() === "") {
+    return "host is empty";
+  }
+  const trimmed = host.trim();
+  const hosted = marker === "shared" || marker === "production";
+  if (!hosted) {
+    return null;
+  }
+  if (/^http:\/\//i.test(trimmed)) {
+    return `host "${trimmed}" uses non-HTTPS http:// on ${marker}`;
+  }
+  if (
+    /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) &&
+    !/^https:\/\//i.test(trimmed)
+  ) {
+    return `host "${trimmed}" uses an unsupported scheme on ${marker}`;
+  }
+  let parsed;
+  try {
+    parsed = new URL(trimmed.includes("://") ? trimmed : `https://${trimmed}`);
+  } catch {
+    return `host "${trimmed}" is not a valid HTTPS host on ${marker}`;
+  }
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    parsed.pathname !== "/" ||
+    parsed.search !== "" ||
+    parsed.hash !== ""
+  ) {
+    return `host "${trimmed}" must be a bare HTTPS hostname on ${marker}`;
+  }
+  const bareHost = parsed.hostname.toLowerCase().replace(/^\[(.*)\]$/, "$1");
+  if (
+    bareHost === "localhost" ||
+    bareHost.endsWith(".localhost") ||
+    bareHost === "::1" ||
+    bareHost === "0.0.0.0" ||
+    bareHost.startsWith("127.")
+  ) {
+    return `host "${trimmed}" is a loopback address, which is forbidden on ${marker}`;
+  }
+  if (parsed.port !== "") {
+    return `host "${trimmed}" must not include a port on ${marker}`;
+  }
+  if (!bareHost.includes(".")) {
+    return `host "${trimmed}" must be a fully-qualified domain name on ${marker}`;
+  }
+  return null;
+}
+
+export function checkCoreSurfaceHosts({
+  databaseUrl,
+  marker,
+  query = queryJson,
+  log = console.log,
+}) {
+  const tableState = query({
+    databaseUrl,
+    sql: CORE_SURFACE_HOSTS_EXISTS_SQL,
+    label: "check whether private.core_surface_hosts exists",
+  });
+  if (!tableState?.exists) {
+    log(
+      "private.core_surface_hosts does not exist yet; no surface host to check.",
+    );
+    return { exists: false, rows: [] };
+  }
+  const state = query({
+    databaseUrl,
+    sql: CORE_SURFACE_HOSTS_ROWS_SQL,
+    label: "read private.core_surface_hosts",
+  });
+  const rows = Array.isArray(state?.rows) ? state.rows : [];
+  const bySurface = new Map();
+  const problems = [];
+  for (const row of rows) {
+    const surface = typeof row?.surface === "string" ? row.surface.trim() : "";
+    if (!REQUIRED_CORE_SURFACES.includes(surface)) {
+      problems.push(`unexpected surface "${surface || "(empty)"}"`);
+      continue;
+    }
+    if (bySurface.has(surface)) {
+      problems.push(`duplicate row for surface ${surface}`);
+      continue;
+    }
+    bySurface.set(surface, row?.host ?? "");
+  }
+  for (const surface of REQUIRED_CORE_SURFACES) {
+    if (!bySurface.has(surface)) {
+      problems.push(`missing required row for surface ${surface}`);
+      continue;
+    }
+    const problem = coreSurfaceHostProblem(bySurface.get(surface), marker);
+    if (problem !== null) {
+      problems.push(`surface ${surface}: ${problem}`);
+    }
+  }
+  if (problems.length > 0) {
+    stop(
+      `private.core_surface_hosts failed release preflight (${problems.join("; ")}). Provision all 3 surfaces (${REQUIRED_CORE_SURFACES.join(", ")}) before releasing (see docs/ops/release-job.md).`,
+    );
+  }
+  log(
+    `Core surface hosts: verified ${REQUIRED_CORE_SURFACES.length} mapping(s) (${REQUIRED_CORE_SURFACES.join(", ")}) for ${marker}.`,
+  );
+  return state;
 }
 
 export const SITE_PRESENTATION_REPAIR =

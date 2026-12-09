@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -25,15 +26,28 @@ const foundationMigration = "20260214090000_foundation_1_schema.sql";
 // fingerprint gate compares a hosted database with this replay (WP1.6). Any
 // other argument is refused, so a misspelt flag never replays without them.
 const HOSTED_DEFAULTS = "scripts/sql/hosted-default-privileges.sql";
+const HOSTED_ROLE = "supabase_hosted_postgres";
+const NOSUPERUSER_CUTOVER_MIGRATION = "20261117084109_cms_database_roles.sql";
+const HOSTED_CURRENT_USER_POSTGRES_EXCEPTIONS = new Set([
+  "20261216010200_n5_2_one_clock.sql",
+  "20261216010300_n5_2_resume_website_only.sql",
+]);
+const HOSTED_REASSIGN_BEFORE = new Set([
+  "20261216010200_n5_2_one_clock.sql",
+  "20261216010300_n5_2_resume_website_only.sql",
+  "20270104010000_n5_2_pr3_held_payment.sql",
+]);
+const ALLOWED_ARGS = new Set(["--hosted-defaults", "--nosuperuser"]);
 const cliArgs = process.argv.slice(2);
-const unknownArgs = cliArgs.filter((arg) => arg !== "--hosted-defaults");
+const unknownArgs = cliArgs.filter((arg) => !ALLOWED_ARGS.has(arg));
 if (unknownArgs.length > 0) {
   console.error(
-    `error: Unknown argument ${unknownArgs.join(" ")}. The only argument is --hosted-defaults.`,
+    `error: Unknown argument ${unknownArgs.join(" ")}. Supported arguments are --hosted-defaults and --nosuperuser.`,
   );
   process.exit(1);
 }
 const hostedDefaults = cliArgs.includes("--hosted-defaults");
+const nosuperuser = cliArgs.includes("--nosuperuser");
 
 if (!databaseUrl) {
   console.error(
@@ -57,13 +71,58 @@ if (!isLoopbackDatabaseUrl(parsedDatabaseUrl.href)) {
   process.exit(1);
 }
 
+function buildHostedRoleUrl(baseUrl, role, password) {
+  const url = new URL(baseUrl.href);
+  url.username = role;
+  url.password = password;
+  return url.href;
+}
+
+function hostedRoleSetupSql(role, password) {
+  const escaped = password.replace(/'/g, "''");
+  return [
+    "DO $$",
+    "BEGIN",
+    `  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${role}') THEN`,
+    `    CREATE ROLE ${role} LOGIN NOSUPERUSER CREATEROLE CREATEDB BYPASSRLS INHERIT PASSWORD '${escaped}';`,
+    "  ELSE",
+    `    ALTER ROLE ${role} LOGIN NOSUPERUSER CREATEROLE CREATEDB BYPASSRLS INHERIT PASSWORD '${escaped}';`,
+    "  END IF;",
+    "END",
+    "$$;",
+    `GRANT pg_read_all_data, pg_write_all_data, pg_signal_backend TO ${role};`,
+    `GRANT postgres TO ${role} WITH INHERIT TRUE, SET TRUE;`,
+    `GRANT tenant_guard TO ${role} WITH INHERIT FALSE, SET TRUE;`,
+    `ALTER SCHEMA public OWNER TO ${role};`,
+  ].join("\n");
+}
+
+function hostedRoleCleanupSql(role) {
+  return [
+    "DO $$",
+    "BEGIN",
+    `  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${role}') THEN`,
+    `    REASSIGN OWNED BY ${role} TO postgres;`,
+    `    DROP OWNED BY ${role};`,
+    `    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tenant_guard') THEN`,
+    `      REVOKE tenant_guard FROM ${role};`,
+    "    END IF;",
+    `    REVOKE postgres FROM ${role};`,
+    `    REVOKE pg_read_all_data, pg_write_all_data, pg_signal_backend FROM ${role};`,
+    `    DROP ROLE ${role};`,
+    "  END IF;",
+    "END",
+    "$$;",
+  ].join("\n");
+}
+
 // Every psql below runs through psqlConnection: the URL is the whole target,
 // so an ambient PGHOSTADDR, PGHOST, PGSERVICE or PGOPTIONS cannot redirect
 // it, and the password travels in PGPASSWORD, not in the arguments.
-function runPsql(label, args, input) {
+function runPsql(label, args, input, targetUrl = databaseUrl) {
   console.log(`==> ${label}`);
   const result = spawnPsql({
-    databaseUrl,
+    databaseUrl: targetUrl,
     args,
     input,
     psqlBin,
@@ -107,15 +166,101 @@ if (hostedDefaults) {
   ]);
 }
 
-for (const fileName of migrationFiles) {
-  const migrationPath = path.join(migrationsRoot, fileName);
-  const args = ["-v", "ON_ERROR_STOP=1", "-f", migrationPath];
+if (nosuperuser) {
+  const preCutover = migrationFiles.filter(
+    (fileName) => fileName <= NOSUPERUSER_CUTOVER_MIGRATION,
+  );
+  const postCutover = migrationFiles.filter(
+    (fileName) => fileName > NOSUPERUSER_CUTOVER_MIGRATION,
+  );
 
-  if (fileName === foundationMigration) {
-    args.unshift("--single-transaction");
+  for (const fileName of preCutover) {
+    const migrationPath = path.join(migrationsRoot, fileName);
+    const args = ["-v", "ON_ERROR_STOP=1", "-f", migrationPath];
+    if (fileName === foundationMigration) {
+      args.unshift("--single-transaction");
+    }
+    runPsql(`apply ${fileName}`, args);
   }
 
-  runPsql(`apply ${fileName}`, args);
+  const hostedPassword = randomBytes(24).toString("hex");
+  const hostedDatabaseUrl = buildHostedRoleUrl(
+    parsedDatabaseUrl,
+    HOSTED_ROLE,
+    hostedPassword,
+  );
+  const cleanup = () => {
+    spawnPsql({
+      databaseUrl,
+      args: ["-v", "ON_ERROR_STOP=1"],
+      input: hostedRoleCleanupSql(HOSTED_ROLE),
+      psqlBin,
+      cwd: repoRoot,
+    });
+  };
+
+  runPsql(
+    `provision ${HOSTED_ROLE} (NOSUPERUSER) for post-WP1 migration replay`,
+    ["-v", "ON_ERROR_STOP=1"],
+    hostedRoleSetupSql(HOSTED_ROLE, hostedPassword),
+  );
+
+  let replayStatus = 0;
+  try {
+    for (const fileName of postCutover) {
+      const migrationPath = path.join(migrationsRoot, fileName);
+      if (HOSTED_REASSIGN_BEFORE.has(fileName)) {
+        const reassign = spawnPsql({
+          databaseUrl,
+          args: ["-v", "ON_ERROR_STOP=1"],
+          input: `REASSIGN OWNED BY ${HOSTED_ROLE} TO postgres;\nALTER SCHEMA public OWNER TO ${HOSTED_ROLE};\n`,
+          psqlBin,
+          cwd: repoRoot,
+        });
+        if (reassign.error || reassign.status !== 0) {
+          replayStatus = reassign.status ?? 1;
+          break;
+        }
+      }
+      const runAsPostgres =
+        HOSTED_CURRENT_USER_POSTGRES_EXCEPTIONS.has(fileName);
+      console.log(
+        `==> apply ${fileName} (as ${runAsPostgres ? "postgres [current_user=postgres exception]" : HOSTED_ROLE})`,
+      );
+      const result = spawnPsql({
+        databaseUrl: runAsPostgres ? databaseUrl : hostedDatabaseUrl,
+        args: ["-v", "ON_ERROR_STOP=1", "-f", migrationPath],
+        psqlBin,
+        cwd: repoRoot,
+      });
+      if (result.error) {
+        console.error(`error: Failed to run psql: ${result.error.message}`);
+        replayStatus = 1;
+        break;
+      }
+      if (result.status !== 0) {
+        replayStatus = result.status ?? 1;
+        break;
+      }
+    }
+  } finally {
+    cleanup();
+  }
+
+  if (replayStatus !== 0) {
+    process.exit(replayStatus);
+  }
+} else {
+  for (const fileName of migrationFiles) {
+    const migrationPath = path.join(migrationsRoot, fileName);
+    const args = ["-v", "ON_ERROR_STOP=1", "-f", migrationPath];
+
+    if (fileName === foundationMigration) {
+      args.unshift("--single-transaction");
+    }
+
+    runPsql(`apply ${fileName}`, args);
+  }
 }
 
 runPsql(

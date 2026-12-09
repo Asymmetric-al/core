@@ -19,11 +19,13 @@
 -- DROP FUNCTION public.mail_delivery_claim_anchored(uuid,uuid,uuid,text,jsonb,text,text,boolean);
 -- DROP FUNCTION public.mail_delivery_settle_anchored(uuid,uuid,uuid,text,text,text,text,timestamptz);
 -- DROP FUNCTION public.mail_delivery_repair_anchored(uuid,uuid,text,uuid);
+-- SET LOCAL ROLE tenant_guard;
 -- DROP FUNCTION tenant_guard.mail_prepare_test_request(uuid,uuid,uuid,uuid);
 -- DROP FUNCTION tenant_guard.mail_delivery_open_anchored(uuid,uuid,jsonb);
 -- DROP FUNCTION tenant_guard.mail_delivery_claim_anchored(uuid,uuid,uuid,text,jsonb,text,text,boolean);
 -- DROP FUNCTION tenant_guard.mail_delivery_settle_anchored(uuid,uuid,uuid,text,text,text,text,timestamptz);
 -- DROP FUNCTION tenant_guard.mail_delivery_repair_anchored(uuid,uuid,text,uuid);
+-- RESET ROLE;
 -- DROP TRIGGER mail_receipt_fields ON public.staged_gifts;
 -- DROP FUNCTION private.only_legacy_mail_receipt_fields();
 -- DROP FUNCTION private.require_mail_source(uuid,uuid,jsonb);

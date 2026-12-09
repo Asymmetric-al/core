@@ -2810,7 +2810,11 @@ describe("private.core_surface_hosts preflight", () => {
       ],
     });
     expect(() =>
-      preflight({ settings: settings("production"), query: fake.query, log: silent }),
+      preflight({
+        settings: settings("production"),
+        query: fake.query,
+        log: silent,
+      }),
     ).toThrow(/core_surface_hosts.*missionary/i);
 
     const empty = fakeDatabase({
@@ -2818,7 +2822,11 @@ describe("private.core_surface_hosts preflight", () => {
       coreSurfaceHosts: [],
     });
     expect(() =>
-      preflight({ settings: settings("preview"), query: empty.query, log: silent }),
+      preflight({
+        settings: settings("preview"),
+        query: empty.query,
+        log: silent,
+      }),
     ).toThrow(/core_surface_hosts.*donor_account/i);
   });
 
@@ -2832,7 +2840,11 @@ describe("private.core_surface_hosts preflight", () => {
       ],
     });
     expect(() =>
-      preflight({ settings: settings("preview"), query: fake.query, log: silent }),
+      preflight({
+        settings: settings("preview"),
+        query: fake.query,
+        log: silent,
+      }),
     ).toThrow(/core_surface_hosts.*missionary.*empty/i);
   });
 

@@ -42,9 +42,10 @@
 -- file's version, 20261129060000.
 --
 -- Down, only after the build that calls save_ministry_update is rolled
--- back, in one transaction: DROP FUNCTION public.save_ministry_update and
--- tenant_guard.save_ministry_update (both with the ten argument types
--- above); ALTER TABLE public.posts ALTER COLUMN updated_at DROP NOT NULL;
+-- back, in one transaction: DROP FUNCTION public.save_ministry_update;
+-- SET LOCAL ROLE tenant_guard; DROP FUNCTION tenant_guard.save_ministry_update
+-- (both with the ten argument types above); RESET ROLE;
+-- ALTER TABLE public.posts ALTER COLUMN updated_at DROP NOT NULL;
 -- then NOTIFY pgrst, 'reload schema'. The backfilled revisions stay.
 
 BEGIN;

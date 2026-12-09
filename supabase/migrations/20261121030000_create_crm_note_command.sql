@@ -76,9 +76,11 @@
 --    `tenant_guard` alone.
 --
 -- Down (run by hand, in one transaction): DROP FUNCTION
--- public.create_crm_note(UUID, UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, UUID),
--- tenant_guard.create_crm_note(UUID, UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT,
--- UUID); DROP POLICY tenant_guard_isolation ON public.crm_notes; DROP POLICY
+-- public.create_crm_note(UUID, UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, UUID);
+-- SET LOCAL ROLE tenant_guard;
+-- DROP FUNCTION tenant_guard.create_crm_note(UUID, UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, UUID);
+-- RESET ROLE;
+-- DROP POLICY tenant_guard_isolation ON public.crm_notes; DROP POLICY
 -- tenant_guard_isolation ON public.crm_command_logs; DROP FUNCTION
 -- private.caller_profile_id(); REVOKE ALL ON public.crm_notes,
 -- public.crm_command_logs FROM tenant_guard. The notes and log rows stay.

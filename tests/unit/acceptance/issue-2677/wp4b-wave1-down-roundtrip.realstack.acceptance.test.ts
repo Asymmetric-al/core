@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
 
-const PR1_MIGRATION = "supabase/migrations/20270134010000_wp4b_pr1_mc_reads.sql";
+const PR1_MIGRATION =
+  "supabase/migrations/20270134010000_wp4b_pr1_mc_reads.sql";
 const PR2_MIGRATION =
   "supabase/migrations/20270135010000_wp4b_pr2_support_hub.sql";
 
@@ -36,9 +37,7 @@ function extractDownSql(filePath: string) {
 function extractUpBodySql(filePath: string) {
   const raw = readFileSync(filePath, "utf8");
   const lines = raw.split(/\r?\n/);
-  const beginIndex = lines.findIndex((line) =>
-    /^\s*BEGIN\s*;\s*$/i.test(line),
-  );
+  const beginIndex = lines.findIndex((line) => /^\s*BEGIN\s*;\s*$/i.test(line));
   let commitIndex = -1;
   for (let i = lines.length - 1; i > beginIndex; i -= 1) {
     if (/^\s*COMMIT\s*;\s*$/i.test(lines[i]!)) {
@@ -77,7 +76,9 @@ describe("WP4b Wave 1 (#3128 and #3129) Down ownership brackets", () => {
 
   it("20270134010000 (#3128) Down replaces tenant_guard.create_crm_note inside SET LOCAL ROLE tenant_guard ... RESET ROLE", () => {
     const downSql = extractDownSql(PR1_MIGRATION);
-    expect(downSql).toContain("GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;");
+    expect(downSql).toContain(
+      "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+    );
     expect(downSql).toContain("SET LOCAL ROLE tenant_guard;");
     expect(downSql).toContain("RESET ROLE;");
     expect(downSql).toContain(
