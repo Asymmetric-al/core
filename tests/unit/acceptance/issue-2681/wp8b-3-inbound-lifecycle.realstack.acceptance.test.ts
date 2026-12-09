@@ -66,12 +66,12 @@ vi.mock("@asym/env", async (original) => {
   };
 });
 vi.mock(
-  "../../../../packages/api/src/email/settings-store",
+  "../../../../packages/api/src/email/sender-secrets",
   async (original) => ({
     ...(await original<
-      typeof import("../../../../packages/api/src/email/settings-store")
+      typeof import("../../../../packages/api/src/email/sender-secrets")
     >()),
-    readTenantEmailSettings: wire.settings,
+    readSystemTenantSender: wire.settings,
   }),
 );
 vi.mock("../../../../packages/api/src/email/crypto", async (original) => ({
@@ -453,7 +453,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     for (const step of ["body", "attachments"] as const) {
-      it(`a suspension during the connection key lookup for the ${step} makes no provider call`, async () => {
+      it(`a suspension during the connection key lookup for the ${step} makes no provider call (D-18: AL-2677 WP4b Wave 3: the inbound worker reads the organization's key through the mail hub, so the lookup stub moves from the settings store to the hub)`, async () => {
         const mail = await store(held);
         await db.query(
           "UPDATE public.email_inbound_messages SET received_via_connection = true WHERE id = $1",
