@@ -59,40 +59,58 @@ async function linksOfMatchingLogins(
   return matched.flat();
 }
 
+async function donorIdsOnParties(
+  supabaseAdmin: Reader,
+  tenantId: string,
+  partyIds: readonly string[],
+  room: number,
+): Promise<string[]> {
+  const donorIds: string[] = [];
+  for (const chunk of chunked(partyIds, ACCOUNT_LINK_CHUNK)) {
+    if (donorIds.length >= room) break;
+    const { data, error } = await supabaseAdmin
+      .from("donors")
+      .select("id")
+      .eq("tenant_id", tenantId)
+      .in("party_id", chunk)
+      .limit(room - donorIds.length);
+    if (error) throw new ApiHttpError(500, error.message);
+    donorIds.push(...((data ?? []) as { id: string }[]).map((row) => row.id));
+  }
+  return donorIds;
+}
+
 export async function donorIdsLinkedToMatchingLogins(
   supabaseAdmin: Reader,
   tenantId: string,
   term: string,
 ): Promise<string[]> {
   const filter = `display_name.ilike.%${term}%,first_name.ilike.%${term}%,last_name.ilike.%${term}%,full_name.ilike.%${term}%,email.ilike.%${term}%`;
-  const partyIds = new Set<string>();
+  const seenPartyIds = new Set<string>();
+  const donorIds: string[] = [];
   let after: string | null = null;
-  while (partyIds.size < LINKED_LOGIN_MATCH_CAP) {
+  while (donorIds.length < LINKED_LOGIN_MATCH_CAP) {
     const links = await organizationLinksAfter(supabaseAdmin, tenantId, after);
     if (links.length === 0) break;
+    const newPartyIds: string[] = [];
     for (const link of await linksOfMatchingLogins(
       supabaseAdmin,
       links,
       filter,
     )) {
-      partyIds.add(link.party_id);
+      if (seenPartyIds.has(link.party_id)) continue;
+      seenPartyIds.add(link.party_id);
+      newPartyIds.push(link.party_id);
     }
+    donorIds.push(
+      ...(await donorIdsOnParties(
+        supabaseAdmin,
+        tenantId,
+        newPartyIds,
+        LINKED_LOGIN_MATCH_CAP - donorIds.length,
+      )),
+    );
     after = links[links.length - 1]!.user_id;
-  }
-  const donorIds: string[] = [];
-  for (const chunk of chunked(
-    [...partyIds].slice(0, LINKED_LOGIN_MATCH_CAP),
-    ACCOUNT_LINK_CHUNK,
-  )) {
-    if (donorIds.length >= LINKED_LOGIN_MATCH_CAP) break;
-    const { data, error } = await supabaseAdmin
-      .from("donors")
-      .select("id")
-      .eq("tenant_id", tenantId)
-      .in("party_id", chunk)
-      .limit(LINKED_LOGIN_MATCH_CAP - donorIds.length);
-    if (error) throw new ApiHttpError(500, error.message);
-    donorIds.push(...((data ?? []) as { id: string }[]).map((row) => row.id));
   }
   return donorIds;
 }

@@ -153,6 +153,35 @@ describe("admin contributions search: donors linked to a matching login (AL-2678
     expect(found.every((id) => id.startsWith("donor-p-"))).toBe(true);
   });
 
+  it("counts donors, not Parties: 200 matching logins whose Parties hold no donor do not hide a later matching donor", async () => {
+    const mock = client([
+      ...Array.from({ length: 200 }, (_, i) =>
+        login("tenant-1", `w-${pad(i)}`, `Pat Worker ${i}`, false),
+      ),
+      login("tenant-1", "z-donor", "Pat Donor"),
+    ]);
+
+    await expect(
+      donorIdsLinkedToMatchingLogins(mock as never, "tenant-1", "pat"),
+    ).resolves.toEqual(["donor-z-donor"]);
+  });
+
+  it("returns a donor once when two matching logins on different pages link its Party", async () => {
+    const shared = login("tenant-1", "a-shared", "Pat Shared");
+    const second = login("tenant-1", "z-shared", "Pat Shared Too", false);
+    const mock = client([
+      shared,
+      ...Array.from({ length: 1000 }, (_, i) =>
+        login("tenant-1", `t-${pad(i)}`, `Sam ${i}`),
+      ),
+      { ...second, link: { ...second.link, party_id: shared.link.party_id } },
+    ]);
+
+    await expect(
+      donorIdsLinkedToMatchingLogins(mock as never, "tenant-1", "pat"),
+    ).resolves.toEqual(["donor-a-shared"]);
+  });
+
   it("returns nothing when no login of the organization matches", async () => {
     const mock = client([
       login("tenant-1", "m-other", "Sam Other"),
