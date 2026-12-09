@@ -6,7 +6,6 @@ import { describe, expect, it, vi } from "vitest";
 import {
   recordMissionaryDonorActivity,
   updateMissionaryDonor,
-  updateMissionaryDonorTags,
 } from "../../../../../packages/api/src/missionary-portal/donor";
 import { toApiHttpError } from "../../../../../packages/api/src/shared/http-errors";
 
@@ -85,19 +84,19 @@ describe("missionary donor mutations", () => {
     expect(supabase.from).not.toHaveBeenCalled();
   });
 
-  it("writes donor tags through update_missionary_partner, the caller session naming the worker (D-18, fix round C2: no donor read or update by the route)", async () => {
+  it("sends a tags body through update_missionary_partner with no tags in its patch, the caller session naming the worker (D-18, fix round C2: no donor read or update by the route; audit C1 F1: tags are not a missionary's to write)", async () => {
     const supabase = entryClient("donor-1");
 
-    await updateMissionaryDonorTags({
+    await updateMissionaryDonor({
       sessionClient: supabase as never,
       ...TARGET,
-      tags: ["monthly-partner", "newsletter"],
+      patch: { tags: ["monthly-partner", "newsletter"] },
     });
 
     expect(supabase.rpc).toHaveBeenCalledWith("update_missionary_partner", {
       p_tenant_id: "tenant-1",
       p_donor_id: "donor-1",
-      p_patch: { tags: ["monthly-partner", "newsletter"] },
+      p_patch: {},
     });
     expect(supabase.from).not.toHaveBeenCalled();
   });

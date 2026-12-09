@@ -544,7 +544,7 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     zip: "",
   };
   it.each([
-    ["tags", { tags: ["a"] }, { tags: ["a"] }],
+    ["tags", { tags: ["a"] }, {}],
     [
       "fields",
       PARTNER_FIELDS,

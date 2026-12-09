@@ -21,12 +21,6 @@ const donorActivitySchema = z
   })
   .strict();
 
-const donorTagsSchema = z
-  .object({
-    tags: z.array(z.string().trim().min(1).max(80)).max(40),
-  })
-  .strict();
-
 const donorTypeSchema = z.enum(["Individual", "Organization", "Church"]);
 const donorStatusSchema = z.enum(["Active", "Lapsed", "New", "At Risk"]);
 const preferredContactSchema = z.enum(["email", "phone", "text"]);
@@ -56,6 +50,7 @@ const fieldsNotWrittenByMissionary = {
   city: z.string().max(180),
   state: z.string().max(80),
   zip: z.string().max(40),
+  tags: z.array(z.string().trim().min(1).max(80)).max(40),
 };
 
 const donorUpdateSchema = z
@@ -65,8 +60,6 @@ const donorUpdateSchema = z
   .refine((patch) => Object.keys(patch).length > 0, {
     message: "Change at least one field",
   });
-
-const donorPatchSchema = z.union([donorTagsSchema, donorUpdateSchema]);
 
 type DonorActivityType = z.infer<typeof donorActivityTypeSchema>;
 type DonorUpdateInput = z.infer<typeof donorUpdateSchema>;
@@ -166,15 +159,6 @@ async function writeMissionaryDonor(
   assertMutationSucceeded(result, fallbackMessage);
 }
 
-export function updateMissionaryDonorTags(
-  input: WorkspaceDonorInput & { tags: string[] },
-) {
-  return writeMissionaryDonor(
-    { ...input, patch: { tags: input.tags } },
-    "Unable to update donor tags",
-  );
-}
-
 export function updateMissionaryDonor(
   input: WorkspaceDonorInput & { patch: DonorUpdateInput },
 ) {
@@ -189,7 +173,7 @@ const patchDonorHandler = withOperation<DonorParams>(
     const { donorId } = await routeContext!.params;
     const scope = missionaryScope(auth);
     requireRouteUuid(donorId);
-    const input = donorPatchSchema.parse(await ensureJsonBody(request));
+    const input = donorUpdateSchema.parse(await ensureJsonBody(request));
     const target = {
       sessionClient,
       tenantId: scope.tenantId,
@@ -197,11 +181,7 @@ const patchDonorHandler = withOperation<DonorParams>(
       donorId,
     };
 
-    if ("tags" in input) {
-      await updateMissionaryDonorTags({ ...target, tags: input.tags });
-    } else {
-      await updateMissionaryDonor({ ...target, patch: input });
-    }
+    await updateMissionaryDonor({ ...target, patch: input });
 
     return NextResponse.json({ ok: true });
   },
