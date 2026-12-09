@@ -11,25 +11,10 @@ import {
   verifyConnectedAccountForIntent,
   type StripeConnectClient,
 } from "../../src/stripe/connect";
+import { closeStripeTestAccount } from "../fixtures/stripe-test-account-close";
 
 const secret = process.env.STRIPE_SECRET_KEY ?? "";
 const optedIn = process.env.STRIPE_LIVE_TESTS === "1";
-
-type StripeClient = ReturnType<typeof createStripeClient>;
-
-async function closeTestAccount(stripe: StripeClient, accountId: string) {
-  try {
-    const account = await stripe.v2.core.accounts.retrieve(accountId);
-    await stripe.v2.core.accounts.close(accountId, {
-      applied_configurations: account.applied_configurations,
-    });
-  } catch (error) {
-    const { type, code } = (error ?? {}) as { type?: unknown; code?: unknown };
-    throw new Error(
-      `Closing test-mode account ${accountId} failed: type=${String(type)} code=${String(code)}`,
-    );
-  }
-}
 
 describe.skipIf(!secret || !optedIn)(
   "[stripe-integration] Stripe Connect onboarding on Accounts v2 — real Stripe TEST",
@@ -52,7 +37,7 @@ describe.skipIf(!secret || !optedIn)(
         legalName: "GiveHope Test Entity",
       };
       const first = await ensureConnectedAccountForIntent(connect, intent);
-      onTestFinished(() => closeTestAccount(stripe, first.id));
+      onTestFinished(() => closeStripeTestAccount(stripe, first.id));
       expect(first.livemode).toBe(false);
       const replay = await ensureConnectedAccountForIntent(connect, intent);
       expect(replay.id).toBe(first.id);
