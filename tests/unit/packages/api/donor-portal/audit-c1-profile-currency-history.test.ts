@@ -134,7 +134,11 @@ describe("Audit 3 H3 + M5: donor structured name separation and atomic settings 
         return { data: true, error: null };
       if (fn === "update_donor_portal_profile")
         return {
-          data: { tenant_id: TENANT, donor_id: "donor-1", profile_id: "profile-1" },
+          data: {
+            tenant_id: TENANT,
+            donor_id: "donor-1",
+            profile_id: "profile-1",
+          },
           error: null,
         };
       return { data: null, error: null };

@@ -266,9 +266,7 @@ describe("Audit 3 H5: Missionary Home, Analytics, and Staff Reports agree on cor
     const analyticsSettled = analytics.donations.filter(
       (g) => g.status === "completed",
     );
-    expect(
-      analyticsSettled.map((g) => [g.id, g.amount]),
-    ).toEqual([
+    expect(analyticsSettled.map((g) => [g.id, g.amount])).toEqual([
       ["gift-corrected", 15_075],
       ["gift-partial-refund", 6_750],
     ]);

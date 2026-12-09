@@ -23,7 +23,9 @@ describe("Audit 3 M4: TaskDialog omits unpersisted reminder date and internal no
 
     expect(screen.queryByRole("button", { name: /Reminder date/ })).toBeNull();
     expect(screen.queryByText(/Reminder date/i)).toBeNull();
-    expect(screen.queryByRole("textbox", { name: /Internal notes/i })).toBeNull();
+    expect(
+      screen.queryByRole("textbox", { name: /Internal notes/i }),
+    ).toBeNull();
     expect(screen.queryByText(/Internal notes/i)).toBeNull();
   });
 

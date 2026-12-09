@@ -66,7 +66,8 @@ export function effectiveLegacyGift(
 
   const netAmountCents = Math.max(
     0,
-    effective.amountCents - Math.max(0, toContributionCents(gift.refund_amount)),
+    effective.amountCents -
+      Math.max(0, toContributionCents(gift.refund_amount)),
   );
   const designations =
     effectiveDesignationLines && effectiveDesignationLines.length > 0
@@ -132,7 +133,8 @@ export function toWorkerLegacyGift<T extends LegacyGiftMoney>(
 }
 
 const ADJUSTMENT_CHUNK_SIZE = 500;
-const ADJUSTMENT_COLUMNS = "id, donation_id, status, effective_values, created_at";
+const ADJUSTMENT_COLUMNS =
+  "id, donation_id, status, effective_values, created_at";
 
 type AdjustmentRow = Record<string, unknown>;
 

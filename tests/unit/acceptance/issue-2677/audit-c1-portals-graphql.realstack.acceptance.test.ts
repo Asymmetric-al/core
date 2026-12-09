@@ -75,7 +75,9 @@ describe("AL-2677 Audit C1 static migration & grant ledger contract", () => {
 
     expect(existsSync(path.join(ROOT, GRANT_DOC_PATH))).toBe(true);
     const grantDoc = readRepoFile(GRANT_DOC_PATH);
-    expect(grantDoc).toContain("20270141010000_audit_c1_portal_correctness.sql");
+    expect(grantDoc).toContain(
+      "20270141010000_audit_c1_portal_correctness.sql",
+    );
     expect(grantDoc).toContain("tenant_guard.update_missionary_partner");
     expect(grantDoc).toContain("public.update_donor_portal_profile");
     expect(grantDoc).toContain("public.missionary_own_partners");
@@ -759,9 +761,10 @@ describe.skipIf(!ADMIN_URL)(
       const profileAfterFail = await db.query<{
         first_name: string;
         full_name: string;
-      }>("SELECT first_name, full_name FROM public.profiles WHERE user_id = $1", [
-        ids.userDonorA,
-      ]);
+      }>(
+        "SELECT first_name, full_name FROM public.profiles WHERE user_id = $1",
+        [ids.userDonorA],
+      );
       const donorAfterFail = await db.query<{
         phone: string;
         avatar_url: string | null;
@@ -810,7 +813,9 @@ describe.skipIf(!ADMIN_URL)(
       ]);
       expect(profileAfterCommit.rows[0]?.first_name).toBe("Atom");
       expect(donorAfterCommit.rows[0]?.phone).toBe("555-0142");
-      expect(donorAfterCommit.rows[0]?.avatar_url).toBe(`/api/media/${assetId}`);
+      expect(donorAfterCommit.rows[0]?.avatar_url).toBe(
+        `/api/media/${assetId}`,
+      );
 
       const cleared = await asCaller(
         donorACtx,
@@ -926,13 +931,7 @@ describe.skipIf(!ADMIN_URL)(
       }>(
         missACtx,
         "SELECT * FROM public.missionary_own_legacy_adjustments($1::uuid[])",
-        [
-          [
-            ids.donLegacyA,
-            ids.donOtherWorkerA,
-            ids.donTenantB,
-          ],
-        ],
+        [[ids.donLegacyA, ids.donOtherWorkerA, ids.donTenantB]],
       );
       expect(own.ok, !own.ok ? own.message : "").toBe(true);
       if (own.ok) {
