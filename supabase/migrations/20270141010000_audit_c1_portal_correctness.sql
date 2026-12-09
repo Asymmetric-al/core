@@ -843,7 +843,7 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION public.missionary_own_partners(UUID[], INTEGER, INTEGER)
-  FROM PUBLIC, anon, authenticated, service_role;
+  FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.missionary_own_partners(UUID[], INTEGER, INTEGER)
   TO authenticated;
 
@@ -1063,7 +1063,7 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION public.update_donor_portal_profile(UUID, JSONB, JSONB)
-  FROM PUBLIC, anon, authenticated, service_role;
+  FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.update_donor_portal_profile(UUID, JSONB, JSONB)
   TO authenticated;
 
