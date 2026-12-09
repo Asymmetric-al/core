@@ -49,6 +49,54 @@ describe.skipIf(!ADMIN_URL)(
     };
     const allIds: Record<string, string> = { ...id, ...extra };
     const as = asRole(db, allIds);
+    const asKeep = async (
+      role: string,
+      caller: { sub?: string | null; headers?: Record<string, string> },
+      sql: string,
+    ) => {
+      await db.query("savepoint keep_cmd");
+      try {
+        const sessionId = await fixtureSessionId(
+          db,
+          role,
+          caller.sub ? allIds[caller.sub] : null,
+          caller.headers?.["x-asym-tenant"],
+        );
+        await db.query(`set local role ${role}`);
+        const sub = caller.sub ? allIds[caller.sub]! : "";
+        const claims = caller.sub
+          ? JSON.stringify({ session_id: sessionId, sub, role })
+          : "";
+        await db.query(
+          `select set_config('request.jwt.claims', $1, true),
+                  set_config('request.jwt.claim.sub', $2, true),
+                  set_config('request.headers', $3, true)`,
+          [claims, sub, JSON.stringify(caller.headers ?? {})],
+        );
+        const res = await db.query(sql);
+        await db.query("reset role");
+        await db.query(
+          `select set_config('request.jwt.claims', '', true),
+                  set_config('request.jwt.claim.sub', '', true),
+                  set_config('request.headers', '{}', true)`,
+        );
+        await db.query("release savepoint keep_cmd");
+        return {
+          rows: res.rows as Record<string, unknown>[],
+          code: null as string | null,
+          message: "",
+        };
+      } catch (error) {
+        await db.query("rollback to savepoint keep_cmd");
+        await db.query("release savepoint keep_cmd");
+        const err = error as { code?: string; message?: string };
+        return {
+          rows: [] as Record<string, unknown>[],
+          code: err.code ?? "ERROR",
+          message: err.message ?? "",
+        };
+      }
+    };
     const scope = (tenantKey: "TA" | "TB", assignmentKey: string) => ({
       "x-asym-tenant": allIds[tenantKey]!,
       "x-asym-assignment": allIds[assignmentKey]!,
@@ -285,7 +333,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(mDenied.code).toBe("42501");
         }
 
-        const macroOk = await as(
+        const macroOk = await asKeep(
           "authenticated",
           { sub: "UDEV", headers: scope("TA", "mDev") },
           `select public.support_run_macro('${allIds.TA}'::uuid, '${CONV_A1}', '${MACRO_A1}') as res`,

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const queryRows = vi.hoisted((): Record<string, unknown>[] => []);
-const { getAdminClientMock, fromMock, eqMock, upsertMock } = vi.hoisted(() => {
+const { fromMock, eqMock, upsertMock } = vi.hoisted(() => {
   const eq = vi.fn();
   const order = vi.fn();
   const selectAfterUpsert = vi.fn();
@@ -34,31 +34,23 @@ const { getAdminClientMock, fromMock, eqMock, upsertMock } = vi.hoisted(() => {
   }));
 
   return {
-    getAdminClientMock: vi.fn(),
     fromMock: from,
     eqMock: eq,
     upsertMock: upsert,
   };
 });
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
-}));
-vi.mock("../../../../../../packages/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
-}));
-
 import { supabaseSupportHubAdapter } from "../../../../../../packages/api/src/admin/support-hub/adapter/supabase";
-import { runWithSupportHubTenant } from "../../../../../../packages/api/src/admin/support-hub/request-context";
+import { runWithSupportHubRequestContext } from "../../../../../../packages/api/src/admin/support-hub/request-context";
+
+const sessionClient = { from: fromMock } as never;
+const runWithSupportHubTenant = <T>(tenantId: string, fn: () => Promise<T>) =>
+  runWithSupportHubRequestContext({ tenantId, sessionClient }, fn);
 
 describe("supabaseSupportHubAdapter tenant isolation", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     queryRows.length = 0;
-    getAdminClientMock.mockReturnValue({
-      client: { from: fromMock },
-      error: null,
-    });
   });
 
   it("requires a server-bound tenant scope", async () => {

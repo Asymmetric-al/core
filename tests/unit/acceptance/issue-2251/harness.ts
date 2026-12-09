@@ -110,8 +110,6 @@ const S_PATHS: Record<string, string> = {
     "admin/contribution-batches/process-batch.ts admin/contribution-batches/route.ts",
   contribution_receipt_delivery_policies:
     "admin/contribution-operations/operations.ts",
-  email_inbound_messages:
-    "workflows/adapters/inbound-routing.ts workflows/summaries.ts",
   email_suppressions: "email/consent.ts",
   email_template_system_bindings:
     "admin/contribution-operations/notifications/store.ts",
@@ -142,10 +140,6 @@ const S_PATHS: Record<string, string> = {
     "admin/mission-control-automations/store.ts",
   mission_control_queues: "admin/mission-control-tasks/store.ts",
   mission_control_task_events: "admin/mission-control-tasks/store.ts",
-  support_bulk_move_operations: "admin/support-hub/move-service.ts",
-  support_inbound_routes: "workflows/adapters/inbound-routing.ts",
-  support_inbound_routing_reviews:
-    "workflows/adapters/inbound-routing.ts workflows/summaries.ts",
   workflow_notification_policies:
     "admin/workflows/notification-policy.ts admin/workflows/summaries.ts",
 };
@@ -168,7 +162,7 @@ export const F = words(`
   crm_table_named_views crm_table_tenant_defaults crm_table_user_preferences donor_merge_candidates
   assets audit_logs campaigns crm_command_logs crm_notes donation_saga_outbox
   crm_record_links donation_crm_links donations donor_feed_preferences
-  donor_pledges donors email_send_logs
+  donor_pledges donors email_inbound_messages email_send_logs
   eve_audit_events eve_budget_emergency_overrides eve_engineering_findings
   eve_launch_manifests eve_launch_records
   eve_notification_attempts eve_notification_channel_configs
@@ -184,8 +178,8 @@ export const F = words(`
   pdf_templates posts profiles staged_gift_allocations
   staged_gift_audit_events staged_gifts stripe_raw_events support_agents
   support_assignments support_audit_log support_automation_rules
-  support_business_hours support_canned_responses support_contacts
-  support_conversation_labels support_conversations support_inbox_settings
+  support_business_hours support_bulk_move_operations support_canned_responses support_contacts
+  support_conversation_labels support_conversations support_inbound_routes support_inbound_routing_reviews support_inbox_settings
   support_inboxes support_labels support_macros support_message_attachments
   support_messages support_notification_preferences support_saved_views
   support_signatures support_sla_policies support_teams support_tickets

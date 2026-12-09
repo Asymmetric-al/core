@@ -215,17 +215,13 @@ export async function ensureRoutingReview(
   row: InboundEmailRow,
   decision: Extract<InboundRouteDecision, { kind: "review" }>,
 ): Promise<void> {
-  const { error } = await client
-    .from("support_inbound_routing_reviews")
-    .insert({
-      tenant_id: row.tenant_id,
-      inbound_email_id: row.id,
-      status: "pending",
-      reason: decision.reason,
-      candidate_inbox_ids: decision.candidateInboxIds,
-    });
+  const { error } = await client.rpc("inbound_email_ensure_routing_review", {
+    p_expected_tenant_id: row.tenant_id,
+    p_inbound_email_id: row.id,
+    p_reason: decision.reason,
+    p_candidate_inbox_ids: decision.candidateInboxIds,
+  });
 
-  // 23505: an open pending review already exists — an idempotent replay.
   if (error && error.code !== "23505") {
     throw new Error(`inbound_routing_review_failed: ${error.message}`);
   }

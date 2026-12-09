@@ -1,30 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const routeInboundEmailToSupabaseSupportHubMock = vi.hoisted(() => vi.fn());
-
-vi.mock(
-  "../../../../../../packages/api/src/admin/support-hub/adapter/supabase",
-  async (importOriginal) => {
-    const actual =
-      await importOriginal<
-        typeof import("../../../../../../packages/api/src/admin/support-hub/adapter/supabase")
-      >();
-    return {
-      ...actual,
-      routeInboundEmailToSupabaseSupportHub:
-        routeInboundEmailToSupabaseSupportHubMock,
-    };
-  },
-);
-
 import {
   inboundEmailEnvelopeSchema,
   routeInboundToSupportHub,
+  runWithInboundWorkerClient,
 } from "../../../../../../packages/api/src/admin/support-hub/inbound-router";
 
 const VALID_ENVELOPE = {
   tenantId: "tenant-give-hope",
   resendEmailId: "rsd_123",
+  inboundEmailRowId: "inbound-row-1",
   inboxId: "inbox-1",
   fromAddress: "donor@example.com",
   toAddresses: ["support@givehope.org"],
@@ -52,24 +37,51 @@ describe("inboundEmailEnvelopeSchema", () => {
 });
 
 describe("routeInboundToSupportHub", () => {
+  const rpcMock = vi.fn();
+  const maybeSingleMock = vi.fn();
+  const workerClient = {
+    from: vi.fn(() => ({
+      select: vi.fn(() => ({
+        eq: vi.fn(() => ({
+          maybeSingle: maybeSingleMock,
+        })),
+      })),
+    })),
+    rpc: rpcMock,
+  };
+
   beforeEach(() => {
-    routeInboundEmailToSupabaseSupportHubMock.mockReset();
-    routeInboundEmailToSupabaseSupportHubMock.mockResolvedValue({
-      conversationId: "conv-inbound-1",
-      messageId: "msg-inbound-1",
+    rpcMock.mockReset();
+    maybeSingleMock.mockReset();
+    maybeSingleMock.mockResolvedValue({
+      data: { status: "active" },
+      error: null,
+    });
+    rpcMock.mockResolvedValue({
+      data: {
+        status: "routed",
+        conversation_id: "conv-inbound-1",
+        message_id: "msg-inbound-1",
+        reason: "created a new Support Hub conversation.",
+      },
+      error: null,
     });
   });
 
   it("routes a valid envelope into Support Hub persistence", async () => {
-    const result = await routeInboundToSupportHub(VALID_ENVELOPE);
+    const result = await runWithInboundWorkerClient(
+      () => workerClient as never,
+      () => routeInboundToSupportHub(VALID_ENVELOPE),
+    );
     expect(result.status).toBe("routed");
     expect(result.conversationId).toBe("conv-inbound-1");
     expect(result.messageId).toBe("msg-inbound-1");
-    expect(routeInboundEmailToSupabaseSupportHubMock).toHaveBeenCalledWith(
+    expect(rpcMock).toHaveBeenCalledWith(
+      "inbound_email_route_to_support_hub",
       expect.objectContaining({
-        tenantId: VALID_ENVELOPE.tenantId,
-        resendEmailId: VALID_ENVELOPE.resendEmailId,
-        inboxId: VALID_ENVELOPE.inboxId,
+        p_expected_tenant_id: VALID_ENVELOPE.tenantId,
+        p_inbound_email_id: VALID_ENVELOPE.inboundEmailRowId,
+        p_inbox_id: VALID_ENVELOPE.inboxId,
       }),
     );
   });

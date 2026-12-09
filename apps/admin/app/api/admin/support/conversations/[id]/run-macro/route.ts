@@ -1,6 +1,7 @@
 import {
   readJsonBody,
   resolveCurrentSupportAgentId,
+  supportHubAdapter,
   withSupportHubAccess,
   runSupportMacroOnServer,
   toApiErrorResponse,
@@ -15,7 +16,7 @@ const runMacroSchema = z.object({
 type RouteContext = { params: Promise<{ id: string }> };
 
 export async function POST(request: Request, context: RouteContext) {
-  return withSupportHubAccess(request, async (supportContext) => {
+  return withSupportHubAccess(request, async (ctx) => {
     const body = await readJsonBody(request, runMacroSchema);
     if (!body.ok) return body.response;
     try {
@@ -26,13 +27,9 @@ export async function POST(request: Request, context: RouteContext) {
           { status: 422 },
         );
       }
-      const authorAgentId = await resolveCurrentSupportAgentId(supportContext);
-      if (!authorAgentId) {
-        return Response.json(
-          { error: "Current user is not a Support Hub agent." },
-          { status: 403 },
-        );
-      }
+      const authorAgentId = supportHubAdapter.macros.run
+        ? undefined
+        : ((await resolveCurrentSupportAgentId(ctx)) ?? undefined);
       const result = await runSupportMacroOnServer({
         ...body.body,
         authorAgentId,

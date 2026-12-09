@@ -87,14 +87,14 @@ export interface SetConversationPriorityInput {
 
 export interface AddPrivateNoteInput {
   conversationId: string;
-  authorAgentId: string;
+  authorAgentId?: string;
   bodyText: string;
   bodyHtml?: string;
 }
 
 export interface SendReplyInput {
   conversationId: string;
-  authorAgentId: string;
+  authorAgentId?: string;
   /** Mode controls whether the message is queued for delivery or saved as a draft. */
   mode: "send" | "draft";
   payload: {
@@ -107,6 +107,20 @@ export interface SendReplyInput {
       sizeBytes: number;
     }>;
   };
+}
+
+export interface SupportMacroRunOutcome {
+  index: number;
+  action: SupportMacroAction;
+  status: "ok" | "skipped" | "failed";
+  message: string;
+}
+
+export interface SupportMacroRunResult {
+  macroId: string;
+  conversationId: string;
+  outcomes: SupportMacroRunOutcome[];
+  ok: boolean;
 }
 
 export interface SaveLabelInput {
@@ -245,6 +259,10 @@ export interface SupportHubAdapter {
     list(): Promise<SupportMacro[]>;
     save(input: SaveMacroInput): Promise<SupportMacro>;
     delete(id: string): Promise<void>;
+    run?(input: {
+      conversationId: string;
+      macroId: string;
+    }): Promise<SupportMacroRunResult>;
   };
   cannedResponses: {
     list(): Promise<SupportCannedResponse[]>;

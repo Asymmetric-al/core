@@ -9,6 +9,16 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
 }));
 
 vi.mock(
+  "../../../../../../packages/api/src/shared/request-session-client",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../../../../../packages/api/src/shared/request-session-client")
+    >()),
+    createRequestSessionClient: vi.fn(async () => ({})),
+  }),
+);
+
+vi.mock(
   "../../../../../../packages/api/src/admin/support-hub/adapter",
   async () => {
     const actual = await vi.importActual<
@@ -35,6 +45,15 @@ beforeEach(() => {
     email: "admin@givehope.org",
     tenantId: SUPPORT_HUB_DEMO_TENANT_ID,
     role: "admin",
+    assignment: {
+      assignmentId: "00000000-0000-4000-8000-000000000001",
+      tenantId: SUPPORT_HUB_DEMO_TENANT_ID,
+      userId: "auth-user-admin",
+      membershipRole: "staff",
+      staffRole: "operations",
+      isTenantAdmin: true,
+      revision: "1",
+    },
     // AL-2675: the tenant administrator is the flagged staff row.
     memberships: membershipsForRole("admin", SUPPORT_HUB_DEMO_TENANT_ID),
     profileId: "profile-admin",
@@ -67,10 +86,13 @@ describe("POST /api/admin/support/conversations/[id]/run-macro", () => {
 
     const response = await POST(
       new Request(
-        `http://localhost/api/admin/support/conversations/${conversation.id}/run-macro`,
+        `https://admin.example.test/api/admin/support/conversations/${conversation.id}/run-macro`,
         {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: {
+            "content-type": "application/json",
+            cookie: "__Host-sb-127-auth-token=session",
+          },
           body: JSON.stringify({
             conversationId: conversation.id,
             macroId: macro.id,

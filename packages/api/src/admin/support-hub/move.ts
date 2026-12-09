@@ -2,13 +2,14 @@ import { type AuthenticatedContext } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import {
-  bulkMoveSupportConversations,
-  moveSupportConversation,
-  retryFailedBulkMove,
+import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
+import { withOperation } from "../../shared/with-operation";
+
+import type {
+  BulkMoveResult,
+  MoveConversationResult,
+  RetryFailedBulkMoveResult,
 } from "./move-service";
-import { ensureJsonBody } from "../../shared/http-errors";
-import { withPlatformOperation } from "../../shared/with-operation";
 
 const moveSchema = z
   .object({
@@ -35,12 +36,20 @@ const retrySchema = z
   })
   .strict();
 
+function assertMoveCommand(error: { code?: string; message?: string } | null) {
+  if (!error) return;
+  if (error.code === "42501") {
+    throw new ApiHttpError(403, "Forbidden");
+  }
+  throw new ApiHttpError(500, "Support move command failed.");
+}
+
 /**
  * Explicit audited Support Hub conversation move. Tenant scoping, reason
  * validation, retention rules, markers, and audit live in the move service.
  */
-export const POST = withPlatformOperation(
-  async ({ supabaseAdmin, auth, request }) => {
+export const POST = withOperation(
+  async ({ sessionClient, auth, request }) => {
     const ctx = auth as AuthenticatedContext;
 
     const parsed = moveSchema.safeParse(await ensureJsonBody(request));
@@ -51,14 +60,18 @@ export const POST = withPlatformOperation(
       );
     }
 
-    const result = await moveSupportConversation(supabaseAdmin, {
-      tenantId: ctx.tenantId,
-      conversationId: parsed.data.conversationId,
-      destinationInboxId: parsed.data.destinationInboxId,
-      reason: parsed.data.reason,
-      actorProfileId: ctx.userId,
-      confirmResolved: parsed.data.confirmResolved,
-    });
+    const { data, error } = await sessionClient.rpc(
+      "support_move_conversation",
+      {
+        p_tenant_id: ctx.tenantId,
+        p_conversation_id: parsed.data.conversationId,
+        p_destination_inbox_id: parsed.data.destinationInboxId,
+        p_reason: parsed.data.reason,
+        p_confirm_resolved: parsed.data.confirmResolved ?? false,
+      },
+    );
+    assertMoveCommand(error);
+    const result = data as MoveConversationResult;
 
     if (result.status === "failed") {
       const statusCode =
@@ -74,8 +87,8 @@ export const POST = withPlatformOperation(
   { capability: "admin.dashboard.access" },
 );
 
-export const bulkMovePOST = withPlatformOperation(
-  async ({ supabaseAdmin, auth, request }) => {
+export const bulkMovePOST = withOperation(
+  async ({ sessionClient, auth, request }) => {
     const ctx = auth as AuthenticatedContext;
 
     const parsed = bulkMoveSchema.safeParse(await ensureJsonBody(request));
@@ -86,22 +99,24 @@ export const bulkMovePOST = withPlatformOperation(
       );
     }
 
-    const result = await bulkMoveSupportConversations(supabaseAdmin, {
-      tenantId: ctx.tenantId,
-      conversationIds: parsed.data.conversationIds,
-      destinationInboxId: parsed.data.destinationInboxId,
-      reason: parsed.data.reason,
-      actorProfileId: ctx.userId,
-      confirmResolved: parsed.data.confirmResolved,
-    });
-
-    return NextResponse.json(result);
+    const { data, error } = await sessionClient.rpc(
+      "support_bulk_move_conversations",
+      {
+        p_tenant_id: ctx.tenantId,
+        p_conversation_ids: parsed.data.conversationIds,
+        p_destination_inbox_id: parsed.data.destinationInboxId,
+        p_reason: parsed.data.reason,
+        p_confirm_resolved: parsed.data.confirmResolved ?? false,
+      },
+    );
+    assertMoveCommand(error);
+    return NextResponse.json(data as BulkMoveResult);
   },
   { capability: "admin.dashboard.access" },
 );
 
-export const retryPOST = withPlatformOperation(
-  async ({ supabaseAdmin, auth, request }) => {
+export const retryPOST = withOperation(
+  async ({ sessionClient, auth, request }) => {
     const ctx = auth as AuthenticatedContext;
 
     const parsed = retrySchema.safeParse(await ensureJsonBody(request));
@@ -112,14 +127,13 @@ export const retryPOST = withPlatformOperation(
       );
     }
 
-    const result = await retryFailedBulkMove(supabaseAdmin, {
-      tenantId: ctx.tenantId,
-      batchOperationId: parsed.data.batchOperationId,
-      actorProfileId: ctx.userId,
-      confirmResolved: parsed.data.confirmResolved,
+    const { data, error } = await sessionClient.rpc("support_retry_bulk_move", {
+      p_tenant_id: ctx.tenantId,
+      p_batch_operation_id: parsed.data.batchOperationId,
+      p_confirm_resolved: parsed.data.confirmResolved ?? false,
     });
-
-    return NextResponse.json(result);
+    assertMoveCommand(error);
+    return NextResponse.json(data as RetryFailedBulkMoveResult);
   },
   { capability: "admin.dashboard.access" },
 );

@@ -6,7 +6,7 @@ import { captureError } from "@asym/lib/monitoring/sentry";
 import { describe, expect, it, vi } from "vitest";
 
 import { GET } from "../../../../packages/api/src/admin/support-hub/report-export";
-import { policies } from "../../../../packages/api/tests/unit/projection/fixtures";
+import { policies } from "../../packages/api/projection/fixtures";
 
 const { insert, policy, data } = vi.hoisted(() => ({
   insert: vi.fn(),

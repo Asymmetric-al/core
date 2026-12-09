@@ -16,6 +16,7 @@ export type AuditAction =
   | "donation_refunded"
   | "donation_initiated"
   | "crm_export_created"
+  | "support_report_exported"
   | "post_created"
   | "post_updated"
   | "post_deleted"

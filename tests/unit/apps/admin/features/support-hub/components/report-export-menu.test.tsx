@@ -3,15 +3,16 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ReportExportMenu } from "../../../../../../../apps/admin/features/support-hub/components/reports/ReportExportMenu";
 import type { SupportReportSeries } from "../../../../../../../apps/admin/features/support-hub/types";
-const download = vi.hoisted(() => vi.fn(() => true));
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/lib/report-export",
-  async (importOriginal) => ({
-    ...(await importOriginal<object>()),
-    downloadReportBlob: download,
-  }),
-);
-afterEach(cleanup);
+
+const downloadMock = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("@asym/database/own-api", () => ({
+  ownApiDownload: downloadMock,
+}));
+
+afterEach(() => {
+  downloadMock.mockClear();
+  cleanup();
+});
 const series: SupportReportSeries = {
   slice: "volume",
   generatedAt: "2026-11-11T00:00:00Z",
@@ -33,7 +34,10 @@ it("offers CSV and JSON for each visible series", async () => {
     await screen.findByRole("menuitem", { name: "Sent (JSON)" }),
   ).toBeTruthy();
   fireEvent.click(screen.getByRole("menuitem", { name: "Received (CSV)" }));
-  expect(download).toHaveBeenCalled();
+  expect(downloadMock).toHaveBeenCalledWith(
+    "/api/admin/support/reports/export?slice=volume&format=csv",
+    { fileName: "support-volume-2026-11-11.csv" },
+  );
 });
 it.each(["The report is still loading.", "The report couldn’t load."])(
   "keeps blocked export focusable with a reason: %s",

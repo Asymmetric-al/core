@@ -1,4 +1,5 @@
 "use client";
+import { ownApiDownload } from "@asym/database/own-api";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
   DropdownMenu,
@@ -15,12 +16,6 @@ import { Download } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 
-import {
-  buildCsvExport,
-  buildJsonExport,
-  downloadReportBlob,
-} from "../../lib/report-export";
-
 import type { SupportReportSeries } from "../../types";
 interface ReportExportItem {
   label: string;
@@ -31,6 +26,30 @@ interface ReportExportMenuProps {
   disabled?: boolean;
   disabledReason?: string;
 }
+
+export function buildSupportReportExportUrl(
+  series: SupportReportSeries,
+  format: "csv" | "json",
+): string {
+  const params = new URLSearchParams({
+    slice: series.slice,
+    format,
+  });
+  if (series.request) {
+    params.set("from", series.request.range.from);
+    params.set("to", series.request.range.to);
+    params.set("groupBy", series.request.groupBy);
+    params.set("scopeKind", series.request.scope.kind);
+    if (series.request.scope.id) {
+      params.set("scopeId", series.request.scope.id);
+    }
+    if (series.request.businessHoursOnly) {
+      params.set("businessHoursOnly", "true");
+    }
+  }
+  return `/api/admin/support/reports/export?${params.toString()}`;
+}
+
 export function ReportExportMenu({
   items,
   disabled = false,
@@ -45,10 +64,19 @@ export function ReportExportMenu({
       : null;
   const handle = (series: SupportReportSeries, format: "csv" | "json") => {
     if (reason) return;
-    const file =
-      format === "csv" ? buildCsvExport(series) : buildJsonExport(series);
-    if (downloadReportBlob(file)) toast.success(`Downloaded ${file.filename}.`);
-    else toast.error("Unable to trigger download here.");
+    if (typeof window === "undefined" || typeof document === "undefined") {
+      toast.error("Unable to trigger download here.");
+      return;
+    }
+    const url = buildSupportReportExportUrl(series, format);
+    const filename = `support-${series.slice}-${series.generatedAt.slice(0, 10)}.${format}`;
+    void ownApiDownload(url, { fileName: filename })
+      .then(() => {
+        toast.success(`Export downloaded (${format.toUpperCase()}).`);
+      })
+      .catch(() => {
+        toast.error("Couldn't export this report. Try again.");
+      });
   };
   if (reason)
     return (

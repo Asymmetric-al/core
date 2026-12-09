@@ -2,12 +2,12 @@ import { type AuthenticatedContext } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { ensureJsonBody } from "../../shared/http-errors";
-import { withPlatformOperation } from "../../shared/with-operation";
-import {
-  listInboundRoutes,
-  saveInboundRouteAndResume,
-} from "../../workflows/adapters/inbound-routing";
+import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
+import { withOperation } from "../../shared/with-operation";
+import { listInboundRoutes } from "../../workflows/adapters/inbound-routing";
+import { dispatchWorkflowEvent } from "../../workflows/dispatch";
+
+import type { RequestSessionClient } from "../../shared/request-session-client";
 
 const saveRouteSchema = z
   .object({
@@ -19,15 +19,84 @@ const saveRouteSchema = z
   })
   .strict();
 
+interface DispatchRow {
+  id: string;
+  tenant_id: string;
+  workflow_name: string;
+  subject_type: string;
+  subject_id: string;
+  idempotency_key: string;
+  status: string;
+  context: Record<string, string | number | boolean | null> | null;
+}
+
+interface SaveRouteCommandPayload {
+  status: "saved" | "confirmation_required";
+  route_id: string | null;
+  primary_request: DispatchRow | null;
+  resumed_requests: DispatchRow[];
+  resumed_pending_reviews: number;
+}
+
+async function sendAndFinish(
+  sessionClient: RequestSessionClient,
+  tenantId: string,
+  row: DispatchRow,
+): Promise<"dispatched" | "already_dispatched" | "queued_for_recovery"> {
+  if (row.status === "dispatched") return "already_dispatched";
+  let dispatched = false;
+  let eventIds: string[] = [];
+  let errorCode: string | null = null;
+  let errorMessage: string | null = null;
+  try {
+    const result = await dispatchWorkflowEvent({
+      name: row.workflow_name,
+      dedupeId: `${row.tenant_id}:${row.idempotency_key}`,
+      envelope: {
+        tenantId: row.tenant_id,
+        workflowName: row.workflow_name,
+        schemaVersion: 1,
+        subject: { type: row.subject_type, id: row.subject_id },
+        dispatchRequestId: row.id,
+        context: row.context ?? {},
+      },
+    });
+    dispatched = result.dispatched;
+    eventIds = result.eventIds;
+    if (!dispatched) {
+      errorCode = "workflow_dispatch_failed";
+      errorMessage = "workflow dispatch failed";
+    }
+  } catch {
+    dispatched = false;
+    errorCode = "workflow_dispatch_failed";
+    errorMessage = "workflow dispatch failed";
+  } finally {
+    await sessionClient.rpc("support_finish_inbound_dispatch", {
+      p_tenant_id: tenantId,
+      p_request_id: row.id,
+      p_claim_id: null,
+      p_dispatched: dispatched,
+      p_event_ids: eventIds,
+      p_error_code: errorCode,
+      p_error_message: errorMessage,
+    });
+  }
+  return dispatched ? "dispatched" : "queued_for_recovery";
+}
+
 /**
  * Tenant admins view saved inbound routes. Route data is tenant-scoped and
  * carries no provider internals.
  */
-export const GET = withPlatformOperation(
-  async ({ supabaseAdmin, auth }) => {
+export const GET = withOperation(
+  async ({ sessionClient, auth }) => {
     const ctx = auth as AuthenticatedContext;
 
-    const routes = await listInboundRoutes(supabaseAdmin, ctx.tenantId);
+    const routes = await listInboundRoutes(
+      sessionClient as never,
+      ctx.tenantId,
+    );
 
     return NextResponse.json({
       routes: routes.map((route) => ({
@@ -48,8 +117,8 @@ export const GET = withPlatformOperation(
  * toward Support Hub routing. Tenant-domain defaults require explicit
  * confirmation and the confirmation result is audit logged.
  */
-export const POST = withPlatformOperation(
-  async ({ supabaseAdmin, auth, request }) => {
+export const POST = withOperation(
+  async ({ sessionClient, auth, request }) => {
     const ctx = auth as AuthenticatedContext;
 
     const parsed = saveRouteSchema.safeParse(await ensureJsonBody(request));
@@ -60,19 +129,31 @@ export const POST = withPlatformOperation(
       );
     }
 
-    const result = await saveInboundRouteAndResume(
-      { client: supabaseAdmin },
+    const { data, error } = await sessionClient.rpc(
+      "support_save_inbound_route_and_resume",
       {
-        tenantId: ctx.tenantId,
-        inboundEmailRowId: parsed.data.inboundEmailRowId,
-        inboxId: parsed.data.inboxId,
-        scope: parsed.data.scope,
-        matchValue: parsed.data.matchValue,
-        domainDefaultConfirmed: parsed.data.domainDefaultConfirmed,
-        actorProfileId: ctx.userId,
+        p_tenant_id: ctx.tenantId,
+        p_inbound_email_id: parsed.data.inboundEmailRowId,
+        p_inbox_id: parsed.data.inboxId,
+        p_scope: parsed.data.scope,
+        p_match_value: parsed.data.matchValue,
+        p_domain_default_confirmed: parsed.data.domainDefaultConfirmed ?? false,
       },
     );
+    if (error) {
+      if (error.code === "42501") {
+        throw new ApiHttpError(403, "Forbidden");
+      }
+      if (error.code === "22023") {
+        return NextResponse.json(
+          { error: "Invalid route request." },
+          { status: 400 },
+        );
+      }
+      throw new ApiHttpError(500, "Failed to save inbound route.");
+    }
 
+    const result = data as SaveRouteCommandPayload;
     if (result.status === "confirmation_required") {
       return NextResponse.json(
         {
@@ -84,7 +165,20 @@ export const POST = withPlatformOperation(
       );
     }
 
-    return NextResponse.json(result);
+    const dispatch = result.primary_request
+      ? await sendAndFinish(sessionClient, ctx.tenantId, result.primary_request)
+      : null;
+
+    for (const resumedRow of result.resumed_requests ?? []) {
+      await sendAndFinish(sessionClient, ctx.tenantId, resumedRow);
+    }
+
+    return NextResponse.json({
+      status: "saved",
+      routeId: result.route_id,
+      dispatch,
+      resumedPendingReviews: result.resumed_pending_reviews ?? 0,
+    });
   },
   { capability: "admin.dashboard.access" },
 );

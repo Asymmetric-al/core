@@ -154,6 +154,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.save_crm_user_table_preference(p_tenant_id uuid, p_table_id text, p_pinned_action_id text, p_pinned_action_id_is_set boolean, p_schema_version integer, p_settings_patch jsonb)",
   "public.set_donor_avatar(p_tenant_id uuid, p_asset_id uuid)",
   "public.start_donor_avatar_upload(p_tenant_id uuid, p_byte_size bigint, p_mime_type text)",
+  "public.support_member_names(p_tenant_id uuid, p_profile_ids uuid[])",
   "public.tenant_member_directory(p_tenant_id uuid)",
   "public.tenant_member_directory(p_tenant_id uuid, p_profile_ids uuid[])",
   "public.tenant_membership_invitations(p_tenant_id uuid)",

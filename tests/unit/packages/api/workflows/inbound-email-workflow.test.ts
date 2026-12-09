@@ -20,6 +20,7 @@ import {
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
 vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
+  withOperation: (handler: unknown) => handler,
   withPlatformOperation: (handler: unknown) => handler,
 }));
 
@@ -187,7 +188,98 @@ function createInboundClientMock(
     return { select: query.select.bind(query), update };
   });
 
-  const rpc = vi.fn();
+  const rpc = vi.fn((fn: string, args: Record<string, unknown> = {}) => {
+    const targetTenant =
+      (args.p_expected_tenant_id as string | undefined) ??
+      (args.p_tenant_id as string | undefined);
+    const targetRow = args.p_inbound_email_id as string | undefined;
+    const matches = Boolean(
+      row && targetTenant === TENANT_ID && targetRow === row.id,
+    );
+    if (fn === "support_request_inbound_retry") {
+      if (!matches) {
+        return Promise.resolve({
+          data: { status: "not_found" },
+          error: null,
+        });
+      }
+      return Promise.resolve({
+        data: { status: "retry_dispatched" },
+        error: null,
+      });
+    }
+    if (fn === "inbound_email_record_body") {
+      if (matches) {
+        if (args.p_status === "available") {
+          updates.push({
+            values: {
+              parsed_text: args.p_parsed_text,
+              parsed_html: args.p_parsed_html,
+              body_retrieval_status: "available",
+              body_retrieval_attempts: args.p_attempts,
+              message_id_header: args.p_message_id_header,
+              in_reply_to_header: args.p_in_reply_to_header,
+              references_headers: args.p_references_headers,
+            },
+          });
+        } else if (args.p_status === "attempt_failed") {
+          updates.push({
+            values: {
+              body_retrieval_attempts: args.p_attempts,
+              body_retrieval_error: args.p_error,
+            },
+          });
+        } else if (args.p_status === "failed") {
+          updates.push({ values: { body_retrieval_status: "failed" } });
+        }
+      }
+      return Promise.resolve({
+        data: null,
+        error: options.updateError ?? null,
+      });
+    }
+    if (fn === "inbound_email_record_attachments") {
+      if (matches) {
+        updates.push({
+          values: {
+            attachment_retrieval_status: args.p_status,
+            attachment_retrieval_attempts: args.p_attempts,
+            ...(args.p_count !== null
+              ? { attachment_count: args.p_count }
+              : {}),
+            ...(args.p_error !== null
+              ? { attachment_retrieval_error: args.p_error }
+              : {}),
+          },
+        });
+      }
+      return Promise.resolve({
+        data: null,
+        error: options.updateError ?? null,
+      });
+    }
+    if (fn === "inbound_email_link_support_message") {
+      if (matches) {
+        updates.push({
+          values: {
+            conversation_id: args.p_conversation_id,
+            support_message_id: args.p_support_message_id,
+          },
+        });
+      }
+      return Promise.resolve({
+        data: null,
+        error: options.updateError ?? null,
+      });
+    }
+    if (fn === "inbound_email_release_dispatch") {
+      return Promise.resolve({
+        data: null,
+        error: options.updateError ?? null,
+      });
+    }
+    return Promise.resolve({ data: null, error: null });
+  });
 
   return { client: { from, rpc } as never, updates, rpc, from };
 }
@@ -311,7 +403,7 @@ describe("inbound email workflow adapter (#294)", () => {
       const mock = createInboundClientMock(inboundRow());
       const response = await retryInbound(
         {
-          supabaseAdmin: mock.client,
+          sessionClient: mock.client,
           auth: { tenantId: TENANT_ID, userId: "staff" },
           request: new Request(
             "http://localhost/api/admin/support-hub/inbound/retry",
@@ -328,7 +420,11 @@ describe("inbound email workflow adapter (#294)", () => {
       expect(await response.json()).toEqual({
         error: "Inbound email not found.",
       });
-      expect(mock.rpc).not.toHaveBeenCalled();
+      expect(mock.rpc).toHaveBeenCalledWith("support_request_inbound_retry", {
+        p_tenant_id: TENANT_ID,
+        p_inbound_email_id: id,
+        p_kind: "body",
+      });
       expect(mock.updates).toEqual([]);
     },
   );

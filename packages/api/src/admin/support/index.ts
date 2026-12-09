@@ -1,34 +1,13 @@
-import {
-  getAuthContext,
-  requireCapability,
-  type AuthenticatedContext,
-} from "@asym/auth/context";
-import { getAdminClient } from "@asym/database/supabase/admin";
-import { type NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 
 import { getSupportSummary } from "./service";
-import { toErrorResponse } from "../../shared/http-errors";
+import { withOperation } from "../../shared/with-operation";
 
-function requireAdminSupabase() {
-  const { client, error } = getAdminClient();
-  if (!client) {
-    throw new Error(error || "Admin client unavailable");
-  }
-
-  return client;
-}
-
-export async function GET(request: NextRequest) {
-  try {
-    const supabaseAdmin = requireAdminSupabase();
-    const auth = await getAuthContext(request);
-    requireCapability(auth, "admin.dashboard.access");
-    const ctx = auth as AuthenticatedContext;
-
+export const GET = withOperation(
+  async ({ auth, sessionClient }) => {
     return NextResponse.json(
-      await getSupportSummary(supabaseAdmin, ctx.tenantId),
+      await getSupportSummary(sessionClient, auth.tenantId),
     );
-  } catch (error) {
-    return toErrorResponse(error, "Failed to load support summary.");
-  }
-}
+  },
+  { capability: "admin.dashboard.access" },
+);

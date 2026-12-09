@@ -39,6 +39,16 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   getAuthContext: getAuthContextMock,
 }));
 
+vi.mock(
+  "../../../../../../packages/api/src/shared/request-session-client",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../../../../../packages/api/src/shared/request-session-client")
+    >()),
+    createRequestSessionClient: vi.fn(async () => ({})),
+  }),
+);
+
 afterEach(() => {
   vi.unstubAllGlobals();
   getAuthContextMock.mockReset();
@@ -427,12 +437,24 @@ describe("Support Hub writes", () => {
     email: "user-1@example.com",
     tenantId: "tenant-1",
     role: "staff",
+    assignment: {
+      assignmentId: "00000000-0000-4000-8000-000000000001",
+      tenantId: "tenant-1",
+      userId: "user-1",
+      membershipRole: "staff" as const,
+      staffRole: "operations" as const,
+      isTenantAdmin: false,
+      revision: "1",
+    },
     memberships: membershipsForRole("staff", "tenant-1"),
   };
   const routeRequest = () =>
     new Request(
       "https://admin.example.test/api/admin/support/conversations/conversation-1/assign",
-      { method: "PATCH" },
+      {
+        method: "PATCH",
+        headers: { cookie: "__Host-sb-127-auth-token=session" },
+      },
     );
 
   it("marks every refusal the Support Hub's access wrapper answers, its own and its route's, and never a success (red: no mark)", async () => {
