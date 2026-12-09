@@ -993,11 +993,15 @@ describe.skipIf(!ADMIN_URL)(
           "status",
           "score",
           "joined_date",
-          "created_at",
           "updated_at",
         ]) {
           expect(row[column], column).toBeNull();
         }
+        const storedA = await db.query<{ created_at: Date }>(
+          "SELECT created_at FROM public.donors WHERE id = $1",
+          [ids.donorA],
+        );
+        expect(row.created_at).toEqual(storedA.rows[0]!.created_at);
       }
 
       await db.query("SAVEPOINT sp_audit_c1_f3_order");
@@ -1013,16 +1017,16 @@ describe.skipIf(!ADMIN_URL)(
         );
         const listed = await asCaller<{
           id: string;
-          created_at: string | null;
-          updated_at: string | null;
+          created_at: Date | null;
+          updated_at: Date | null;
         }>(
           missACtx,
           "SELECT id, created_at, updated_at FROM public.missionary_own_partners(NULL, NULL, 0)",
         );
         expect(listed.ok, !listed.ok ? listed.message : "").toBe(true);
         if (listed.ok) {
-          const stored = await db.query<{ id: string }>(
-            `SELECT d.id
+          const stored = await db.query<{ id: string; created_at: Date }>(
+            `SELECT d.id, d.created_at
                FROM public.donors AS d
               WHERE d.tenant_id = $1
                 AND d.ministry_assignment_id = $2
@@ -1037,8 +1041,11 @@ describe.skipIf(!ADMIN_URL)(
           expect(listedIds.indexOf(ids.donorNoProfile)).toBeLessThan(
             listedIds.indexOf(ids.donorA),
           );
+          const storedCreatedAt = new Map(
+            stored.rows.map((r) => [r.id, r.created_at]),
+          );
           for (const row of listed.rows) {
-            expect(row.created_at, row.id).toBeNull();
+            expect(row.created_at, row.id).toEqual(storedCreatedAt.get(row.id));
             expect(row.updated_at, row.id).toBeNull();
           }
         }
