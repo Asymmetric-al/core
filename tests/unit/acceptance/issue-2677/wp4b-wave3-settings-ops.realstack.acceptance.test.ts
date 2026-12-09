@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
+import { custodyImagePath } from "@asym/database/media-address";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -1225,6 +1226,48 @@ describe.skipIf(!ADMIN_URL)(
           ),
           "42501",
         );
+      }));
+
+    it("W3 (review N3): the comment author reader strips custody media paths from avatars, as the route does", () =>
+      inTx(db, async () => {
+        const A = await eveOrg(db, "Wave3 avatars");
+        const reader = await caller(db, A, "staff");
+        const media = randomUUID();
+        const avatars = [
+          `/api/media/${media}`,
+          `/admin/api/media/${media}?variant=w320`,
+          `/missionary/api/media/${media.toUpperCase()}?variant=`,
+          `/ADMIN/API/MEDIA/${media}?VARIANT=W1600`,
+          `/api/media/${media}?variant=w2000`,
+          `/donor/api/media/${media}`,
+          "https://cdn.example.test/avatar.png",
+        ];
+        const authors = [];
+        for (const avatar of avatars) {
+          const who = await caller(db, A, "staff");
+          await db.query(
+            "UPDATE public.profiles SET avatar_url = $2 WHERE user_id = $1",
+            [who.user, avatar],
+          );
+          authors.push({ user: who.user, avatar });
+        }
+        const answer = await asCaller(
+          db,
+          reader,
+          "SELECT user_id, avatar_url FROM public.admin_comment_authors($1::uuid[])",
+          [authors.map((a) => a.user)],
+        );
+        expect(answer.ok, answer.message ?? "").toBe(true);
+        const byUser = new Map(
+          answer.rows.map((row) => [row.user_id, row.avatar_url]),
+        );
+        for (const { user, avatar } of authors)
+          expect(byUser.get(user), avatar).toBe(
+            custodyImagePath(avatar) ? null : avatar,
+          );
+        expect(
+          avatars.filter((avatar) => custodyImagePath(avatar)),
+        ).toHaveLength(4);
       }));
 
     it("keeps the dispatch insert allowlist restrictive and admits the inbound retry and resume shapes (L2)", async () => {

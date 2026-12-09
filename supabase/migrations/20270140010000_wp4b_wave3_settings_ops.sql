@@ -2434,7 +2434,11 @@ BEGIN
            p.first_name,
            p.last_name,
            p.full_name,
-           p.avatar_url
+           CASE
+             WHEN p.avatar_url ~* '^(/(admin|missionary))?/api/media/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\?variant=(w320|w960|w1600)?)?$'
+               THEN NULL
+             ELSE p.avatar_url
+           END
       FROM authz.memberships AS m
       JOIN public.profiles AS p ON p.user_id = m.user_id
      WHERE m.tenant_id = v_tenant_id
