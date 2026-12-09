@@ -423,7 +423,9 @@ describe.skipIf(!ADMIN_URL)(
         "utf8",
       );
       expect(handler).toContain("admin_missionary_directory_rows");
-      expect(handler).not.toMatch(/profile_id|profiles!|\.from\("missionaries"\)/);
+      expect(handler).not.toMatch(
+        /profile_id|profiles!|\.from\("missionaries"\)/,
+      );
 
       await inTx(db, async () => {
         const A = await eveOrg(db, "Wave3 picker A");
@@ -465,7 +467,8 @@ describe.skipIf(!ADMIN_URL)(
         const linked = await worker("Party Linked Wave3", login);
         const unlinked = await worker("Party Unlinked Wave3", null);
 
-        const read = "SELECT id, full_name FROM public.admin_missionary_directory_rows(200, 0)";
+        const read =
+          "SELECT id, full_name FROM public.admin_missionary_directory_rows(200, 0)";
         const rows = (await asCaller(db, staffA, read)).rows as Array<{
           id: string;
           full_name: string | null;

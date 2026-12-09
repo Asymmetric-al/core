@@ -1276,16 +1276,12 @@ describe.skipIf(!ADMIN_URL)(
         ([name]) => name === "mail_read_tenant_sender",
       );
       expect(senderReads.length).toBeGreaterThan(0);
-      expect(new Set(senderReads.map(([, args]) => JSON.stringify(args)))).toEqual(
-        new Set([JSON.stringify({ p_tenant_id: s.tenant })]),
-      );
+      expect(
+        new Set(senderReads.map(([, args]) => JSON.stringify(args))),
+      ).toEqual(new Set([JSON.stringify({ p_tenant_id: s.tenant })]));
       const tables = new Set(log.reads.map((read) => read.table));
       expect(tables).toEqual(
-        new Set([
-          "email_suppressions",
-          "donors",
-          "account_links",
-        ]),
+        new Set(["email_suppressions", "donors", "account_links"]),
       );
       for (const read of log.reads) {
         expect(read.filters, read.table).toContainEqual([
