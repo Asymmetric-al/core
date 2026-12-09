@@ -11,9 +11,9 @@ import {
 export async function ReportsGivingTrend() {
   const auth = await getAuthContext(undefined, { roleClass: "staff" });
 
+  let stats: Awaited<ReturnType<typeof loadDashboardStats>>;
   try {
-    const stats = await loadDashboardStats(auth);
-    return <RefreshableGivingTrendCard trend={stats?.givingTrend ?? null} />;
+    stats = await loadDashboardStats(auth);
   } catch (error) {
     if (error instanceof DashboardAuthorizationError) {
       const refused = getProtectedAppRedirectPath(
@@ -24,4 +24,6 @@ export async function ReportsGivingTrend() {
     }
     throw error;
   }
+
+  return <RefreshableGivingTrendCard trend={stats?.givingTrend ?? null} />;
 }

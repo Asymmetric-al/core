@@ -16,9 +16,9 @@ export const metadata: Metadata = { title: "Home" };
 export default async function MissionControlDashboard() {
   const auth = await getAuthContext(undefined, { roleClass: "staff" });
 
+  let stats: Awaited<ReturnType<typeof loadDashboardStats>>;
   try {
-    const stats = await loadDashboardStats(auth);
-    return <MissionControlHome stats={stats} />;
+    stats = await loadDashboardStats(auth);
   } catch (error) {
     if (error instanceof DashboardAuthorizationError) {
       const refused = getProtectedAppRedirectPath(
@@ -29,4 +29,6 @@ export default async function MissionControlDashboard() {
     }
     throw error;
   }
+
+  return <MissionControlHome stats={stats} />;
 }
