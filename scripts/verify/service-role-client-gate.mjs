@@ -24,6 +24,7 @@ export const KINDS = [
   "service_role_key",
   "workflow_admin_wrapper",
   "operation_admin_context",
+  "visitor_forwarding_fetch",
 ];
 // The key name is assembled here so this file holds no site of its own and is
 // scanned like any other file, with no self-exemption.
@@ -61,7 +62,7 @@ const MODULES = [
     ],
   })),
   {
-    kind: "service_role_key",
+    kind: "visitor_forwarding_fetch",
     file: "packages/api/src/auth/auth-links",
     names: ["visitorForwardingFetch"],
   },
@@ -94,9 +95,9 @@ packages/api/src/admin/workflows/notification-policy.ts operation_admin_context 
 packages/api/src/admin/workflows/summaries.ts operation_admin_context 1
 packages/api/src/auth/auth-links.ts service_role_key 1 ruling:D-266-Q2
 packages/api/src/auth/cleanup-demo-users.ts admin_client 1
-packages/api/src/auth/doorway-password.ts service_role_key 2 ruling:D-2910
-packages/api/src/auth/password.ts service_role_key 2 ruling:D-2910
-packages/api/src/auth/sign-in.ts service_role_key 1 ruling:D-2910
+packages/api/src/auth/doorway-password.ts visitor_forwarding_fetch 2 ruling:D-2910
+packages/api/src/auth/password.ts visitor_forwarding_fetch 2 ruling:D-2910
+packages/api/src/auth/sign-in.ts visitor_forwarding_fetch 1 ruling:D-2910
 packages/api/src/cms/publish/fulfil.ts admin_client 1 ruling:W7-R1
 packages/api/src/donate/guest/intake-route.ts admin_client 1 ruling:W8-R17
 packages/api/src/email/assets.ts admin_client 1
@@ -114,7 +115,7 @@ packages/api/src/identity/protected-links.ts admin_client 1 ruling:D-2910
 packages/api/src/identity/record-staff-proof.ts admin_client 1 ruling:D-2910
 packages/api/src/identity/sign-in-limits.ts admin_client 1 ruling:D-2910
 packages/api/src/identity/tenant-guard.ts admin_client 1 ruling:D-2910
-packages/api/src/operator/mfa.ts service_role_key 1 ruling:D-2910
+packages/api/src/operator/mfa.ts visitor_forwarding_fetch 1 ruling:D-2910
 packages/api/src/pdf-templates/store.ts admin_client 1
 packages/api/src/receipt-files/donor-route.ts admin_client 1 ruling:W8-R45
 packages/api/src/receipt-files/staff-route.ts operation_admin_context 2 ruling:W8-R44

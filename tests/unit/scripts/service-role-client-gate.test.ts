@@ -74,19 +74,19 @@ describe("AL-2910 (audit M-2, ruling D-2910): the visitor forwarding fetch and t
     "tenant-guard",
   ].map((name) => `packages/api/src/identity/${name}.ts`);
 
-  it("counts each use of visitorForwardingFetch as a service_role_key site, by relative path", () => {
+  it("counts each use of visitorForwardingFetch as a visitor_forwarding_fetch site, its own kind (D-16), by relative path", () => {
     expect(
       lines(
         'import { visitorForwardingFetch } from "./auth-links";\nconst f = visitorForwardingFetch(a);\nconst g = { fetch: visitorForwardingFetch(b) };',
         "packages/api/src/auth/sign-in.ts",
       ),
-    ).toEqual(["service_role_key:2", "service_role_key:3"]);
+    ).toEqual(["visitor_forwarding_fetch:2", "visitor_forwarding_fetch:3"]);
     expect(
       lines(
         'import { visitorForwardingFetch as forward } from "../auth/auth-links";\nexport const f = (v: string) => forward(v);',
         "packages/api/src/operator/mfa.ts",
       ),
-    ).toEqual(["service_role_key:2"]);
+    ).toEqual(["visitor_forwarding_fetch:2"]);
     expect(
       lines(
         'import { generateProviderToken } from "./auth-links";\nexport const t = generateProviderToken;',
@@ -126,7 +126,7 @@ describe("AL-2910 (audit M-2, ruling D-2910): the visitor forwarding fetch and t
     ])
       expect(
         rows.find(
-          (row) => row.file === file && row.kind === "service_role_key",
+          (row) => row.file === file && row.kind === "visitor_forwarding_fetch",
         ),
         file,
       ).toMatchObject({ ruling: "D-2910" });
