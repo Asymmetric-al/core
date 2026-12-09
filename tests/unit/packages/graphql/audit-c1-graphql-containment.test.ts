@@ -94,6 +94,15 @@ function buildQuery(table: string) {
       data: matching().slice(start, end + 1),
       error: null,
     })),
+    limit: vi.fn(async (count: number) => ({
+      data: matching().slice(0, count),
+      error: null,
+    })),
+    then: (
+      resolve: (value: { data: Row[]; error: null }) => unknown,
+      reject: (reason: unknown) => unknown,
+    ) =>
+      Promise.resolve({ data: matching(), error: null }).then(resolve, reject),
   };
 
   return builder;
@@ -279,6 +288,114 @@ describe("Audit 2 H-1 & L-4: GraphQL worker publication containment and profile 
       expect(trace.eqFilters).toContainEqual(["worker_is_publishable", true]);
       expect(trace.eqFilters).toContainEqual(["tenant_id", TENANT]);
     }
+  });
+
+  it("Audit C1 F5: myDonations keeps each gift but returns missionary null for a do-not-publish, restricted or high-risk worker, by worker_is_publishable", async () => {
+    tables.set("account_links", [
+      {
+        tenant_id: TENANT,
+        user_id: "user-donor-1",
+        party_id: "party-donor-1",
+      },
+    ]);
+    tables.set("donors", [
+      { id: "donor-1", tenant_id: TENANT, party_id: "party-donor-1" },
+    ]);
+    const workers = tables.get("missionaries") ?? [];
+    const embeddedWorker = (id: string) => {
+      const worker = workers.find((row) => row.id === id)!;
+      return {
+        id: worker.id,
+        tenant_id: worker.tenant_id,
+        worker_public_profile: worker.worker_public_profile,
+        mission_field: worker.mission_field,
+        funding_goal: worker.funding_goal,
+        current_funding: worker.current_funding,
+        created_at: worker.created_at,
+        updated_at: worker.updated_at,
+        worker_public_name: worker.worker_public_name,
+      };
+    };
+    const giftWorkers = ["m-standard", "m-dnp", "m-restricted", "m-high-risk"];
+    tables.set(
+      "donations",
+      giftWorkers.map((workerId, index) => ({
+        id: `gift-${workerId}`,
+        tenant_id: TENANT,
+        donor_id: "donor-1",
+        missionary_id: workerId,
+        amount: 1000 + index,
+        currency: "usd",
+        status: "completed",
+        created_at: TIMESTAMP,
+        donor: { id: "donor-1" },
+        missionary: embeddedWorker(workerId),
+      })),
+    );
+
+    const body = await runGraphQL(`{
+      myDonations(limit: 10) {
+        id
+        amount
+        createdAt
+        missionary { id publicName bio missionField fundingGoal currentFunding }
+      }
+    }`);
+
+    expect(body.errors, JSON.stringify(body.errors)).toBeUndefined();
+    expect(body.data).toEqual({
+      myDonations: [
+        {
+          id: "gift-m-standard",
+          amount: 1000,
+          createdAt: TIMESTAMP,
+          missionary: {
+            id: "m-standard",
+            publicName: "Standard Worker",
+            bio: "Serving in Japan",
+            missionField: "Tokyo",
+            fundingGoal: 500_000,
+            currentFunding: 250_000,
+          },
+        },
+        {
+          id: "gift-m-dnp",
+          amount: 1001,
+          createdAt: TIMESTAMP,
+          missionary: null,
+        },
+        {
+          id: "gift-m-restricted",
+          amount: 1002,
+          createdAt: TIMESTAMP,
+          missionary: null,
+        },
+        {
+          id: "gift-m-high-risk",
+          amount: 1003,
+          createdAt: TIMESTAMP,
+          missionary: null,
+        },
+      ],
+    });
+    expect(JSON.stringify(body)).not.toMatch(
+      /Undisclosed Field A|Restricted Field B|High Risk Field C|Cedar|Pine/,
+    );
+
+    const publicationLookups = traces.filter(
+      (trace) =>
+        trace.table === "missionaries" &&
+        trace.eqFilters.some(
+          ([column, value]) =>
+            column === "worker_is_publishable" && value === true,
+        ),
+    );
+    expect(publicationLookups).toHaveLength(1);
+    expect(publicationLookups[0]!.eqFilters).toContainEqual([
+      "tenant_id",
+      TENANT,
+    ]);
+    expect(publicationLookups[0]!.inFilters).toEqual([["id", giftWorkers]]);
   });
 
   it("omits role and tenantId from mapProfile when no request scope is supplied and never leaks raw profiles.role or profiles.tenant_id via mySupporters", async () => {

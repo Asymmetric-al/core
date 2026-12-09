@@ -118,6 +118,30 @@ function publishableWorkers(
     .eq("worker_is_publishable", true);
 }
 
+async function publishableGiftWorkerIds(
+  supabaseAdmin: SupabaseClient,
+  auth: AuthenticatedContext,
+  gifts: Record<string, unknown>[],
+): Promise<Set<string>> {
+  const workerIds = [
+    ...new Set(
+      gifts.flatMap((gift) => {
+        const workerId = unwrapRelation(gift.missionary)?.id;
+        return typeof workerId === "string" ? [workerId] : [];
+      }),
+    ),
+  ];
+  if (workerIds.length === 0) return new Set();
+  const { data, error } = await publishableWorkers(supabaseAdmin, auth).in(
+    "id",
+    workerIds,
+  );
+  if (error) throw donationsQueryFailed("Worker publication lookup", error);
+  return new Set(
+    ((data ?? []) as Array<{ id: string }>).map((worker) => worker.id),
+  );
+}
+
 function yogaRpc(supabaseAdmin: SupabaseClient) {
   // Generated Supabase RPC overloads are not assignable to the structural
   // command client; narrow the wrap here instead of leaking `any` into adapters.
@@ -199,7 +223,7 @@ const typeDefs = /* GraphQL */ `
     id: ID!
     tenantId: ID!
     donor: Profile
-    missionary: Missionary!
+    missionary: Missionary
     amount: Int!
     currency: String!
     status: DonationStatus!
@@ -559,8 +583,20 @@ const resolvers = {
         visibleRows,
         "donor",
       );
+      const shownWorkerIds = await publishableGiftWorkerIds(
+        ctx.supabaseAdmin,
+        auth,
+        hydrated,
+      );
 
-      return hydrated.map(mapDonation);
+      return hydrated.map((gift) => {
+        const workerId = unwrapRelation(gift.missionary)?.id;
+        return mapDonation(
+          typeof workerId === "string" && shownWorkerIds.has(workerId)
+            ? gift
+            : { ...gift, missionary: null },
+        );
+      });
     },
 
     mySupporters: async (
@@ -1079,7 +1115,6 @@ async function hydrateDonationParties(
   if (rows.length === 0) return rows;
 
   const donorIds = new Set<string>();
-  const missionaryIds = new Set<string>();
 
   for (const row of rows) {
     const donor = unwrapRelation(row.donor);
@@ -1095,50 +1130,23 @@ async function hydrateDonationParties(
     ) {
       donorIds.add(donor.id);
     }
-
-    const missionary = unwrapRelation(row.missionary);
-    if (
-      missionary &&
-      !Object.hasOwn(missionary, "profile") &&
-      typeof missionary.id === "string"
-    ) {
-      missionaryIds.add(missionary.id);
-    }
   }
 
-  if (donorIds.size === 0 && missionaryIds.size === 0) {
+  if (donorIds.size === 0) {
     return rows;
   }
 
-  const [donorPartyRes, missionaryPartyRes] = await Promise.all([
-    donorIds.size > 0
-      ? supabaseAdmin
-          .from("donors")
-          .select("id, party_id")
-          .eq("tenant_id", tenantId)
-          .in("id", [...donorIds])
-      : Promise.resolve({ data: [], error: null }),
-    missionaryIds.size > 0
-      ? supabaseAdmin
-          .from("missionaries")
-          .select("id, party_id")
-          .eq("tenant_id", tenantId)
-          .in("id", [...missionaryIds])
-      : Promise.resolve({ data: [], error: null }),
-  ]);
+  const donorPartyRes = await supabaseAdmin
+    .from("donors")
+    .select("id, party_id")
+    .eq("tenant_id", tenantId)
+    .in("id", [...donorIds]);
 
   if (donorPartyRes.error) {
     throw donationsQueryFailed("Donor party hydration", donorPartyRes.error);
   }
-  if (missionaryPartyRes.error) {
-    throw donationsQueryFailed(
-      "Missionary party hydration",
-      missionaryPartyRes.error,
-    );
-  }
 
   const donorPartyById = new Map<string, string>();
-  const missionaryPartyById = new Map<string, string>();
   const partyIds = new Set<string>();
 
   for (const row of (donorPartyRes.data ?? []) as Array<{
@@ -1147,15 +1155,6 @@ async function hydrateDonationParties(
   }>) {
     if (typeof row.id === "string" && typeof row.party_id === "string") {
       donorPartyById.set(row.id, row.party_id);
-      partyIds.add(row.party_id);
-    }
-  }
-  for (const row of (missionaryPartyRes.data ?? []) as Array<{
-    id?: unknown;
-    party_id?: unknown;
-  }>) {
-    if (typeof row.id === "string" && typeof row.party_id === "string") {
-      missionaryPartyById.set(row.id, row.party_id);
       partyIds.add(row.party_id);
     }
   }
@@ -1219,7 +1218,6 @@ async function hydrateDonationParties(
 
   return rows.map((row) => {
     const donor = unwrapRelation(row.donor);
-    const missionary = unwrapRelation(row.missionary);
 
     let nextDonor = row.donor;
     if (donor && !Object.hasOwn(donor, "profile")) {
@@ -1243,29 +1241,9 @@ async function hydrateDonationParties(
       };
     }
 
-    let nextMissionary = row.missionary;
-    if (missionary && !Object.hasOwn(missionary, "profile")) {
-      const missionaryId =
-        typeof missionary.id === "string" ? missionary.id : null;
-      const partyId = missionaryId
-        ? missionaryPartyById.get(missionaryId)
-        : undefined;
-      const userId = partyId ? userIdByParty.get(partyId) : undefined;
-      const rawProfile = userId ? (profileByUserId.get(userId) ?? null) : null;
-      nextMissionary = {
-        ...missionary,
-        profile: rawProfile
-          ? { id: rawProfile.id }
-          : userId
-            ? { id: userId }
-            : null,
-      };
-    }
-
     return {
       ...row,
       donor: nextDonor,
-      missionary: nextMissionary,
     };
   });
 }

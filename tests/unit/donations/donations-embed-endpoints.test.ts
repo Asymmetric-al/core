@@ -236,6 +236,7 @@ describe("#2269 GraphQL donations reads (U)", () => {
     s.auth = as("profile-d", "donor");
     s.tables.set("account_links", [{ party_id: "party-d" }]);
     s.tables.set("donors", [{ id: profiled.id }]);
+    s.tables.set("missionaries", [{ id: missionary.id }]);
     s.tables.set("donations", [
       donation("g1", profiled),
       donation("g2", guest),
