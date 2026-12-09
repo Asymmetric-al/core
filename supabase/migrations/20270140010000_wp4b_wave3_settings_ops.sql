@@ -25,6 +25,7 @@
 --       'restore_email_template_version',
 --       'upsert_tenant_email_settings', 'disconnect_tenant_email_settings',
 --       'mark_tenant_email_settings_inbound_proven', 'mail_read_test_sender',
+--       'record_tenant_email_provider_facts',
 --       'record_export_audit', 'record_mail_suppression_audit'
 --     )) AS tenant_guard_count,
 --   (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -59,6 +60,7 @@
 -- DROP FUNCTION IF EXISTS public.disconnect_tenant_email_settings(uuid);
 -- DROP FUNCTION IF EXISTS public.mark_tenant_email_settings_inbound_proven(uuid, timestamptz, text);
 -- DROP FUNCTION IF EXISTS public.mail_read_test_sender(uuid, uuid);
+-- DROP FUNCTION IF EXISTS public.record_tenant_email_provider_facts(uuid, uuid, timestamptz, jsonb);
 -- DROP FUNCTION IF EXISTS public.mail_read_tenant_sender(uuid);
 -- DROP FUNCTION IF EXISTS public.record_export_audit(uuid, uuid, text, text, text, jsonb, text, text);
 -- DROP FUNCTION IF EXISTS public.record_mail_suppression_audit(uuid, jsonb);
@@ -85,6 +87,7 @@
 -- DROP FUNCTION IF EXISTS tenant_guard.disconnect_tenant_email_settings(uuid);
 -- DROP FUNCTION IF EXISTS tenant_guard.mark_tenant_email_settings_inbound_proven(uuid, uuid, timestamptz, text);
 -- DROP FUNCTION IF EXISTS tenant_guard.mail_read_test_sender(uuid, uuid, uuid);
+-- DROP FUNCTION IF EXISTS tenant_guard.record_tenant_email_provider_facts(uuid, uuid, uuid, timestamptz, jsonb);
 -- DROP FUNCTION IF EXISTS tenant_guard.record_export_audit(uuid, uuid, uuid, text, text, text, jsonb, text, text);
 -- DROP FUNCTION IF EXISTS tenant_guard.record_mail_suppression_audit(uuid, uuid, jsonb);
 -- RESET ROLE;
@@ -1799,7 +1802,6 @@ DECLARE
   v_ctx tenant_guard.command_context;
   v_is_tenant_admin BOOLEAN;
   v_now TIMESTAMPTZ;
-  v_inbound TEXT;
   v_result JSONB;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'admin.dashboard.access');
@@ -1823,26 +1825,17 @@ BEGIN
          FROM pg_catalog.jsonb_object_keys(p_settings) AS k(key)
         WHERE k.key NOT IN (
           'default_from_email', 'default_from_name', 'reply_to_email',
-          'resend_api_key_encrypted', 'resend_api_key_hint',
-          'domain_authenticated', 'dkim_verified', 'spf_verified',
-          'deliverability_score', 'validation_snapshot',
-          'inbound_domain_proven', 'webhook_url'
+          'resend_api_key_encrypted', 'resend_api_key_hint', 'webhook_url'
         )
      )
      OR pg_catalog.btrim(COALESCE(p_settings ->> 'default_from_email', '')) = ''
      OR pg_catalog.btrim(COALESCE(p_settings ->> 'default_from_name', '')) = ''
      OR pg_catalog.btrim(COALESCE(p_settings ->> 'resend_api_key_encrypted', '')) = ''
-     OR pg_catalog.btrim(COALESCE(p_settings ->> 'resend_api_key_hint', '')) = ''
-     OR pg_catalog.jsonb_typeof(p_settings -> 'domain_authenticated') IS DISTINCT FROM 'boolean'
-     OR pg_catalog.jsonb_typeof(p_settings -> 'dkim_verified') IS DISTINCT FROM 'boolean'
-     OR pg_catalog.jsonb_typeof(p_settings -> 'spf_verified') IS DISTINCT FROM 'boolean'
-     OR pg_catalog.jsonb_typeof(p_settings -> 'deliverability_score') IS DISTINCT FROM 'number'
-     OR pg_catalog.jsonb_typeof(p_settings -> 'validation_snapshot') IS DISTINCT FROM 'object' THEN
+     OR pg_catalog.btrim(COALESCE(p_settings ->> 'resend_api_key_hint', '')) = '' THEN
     RAISE EXCEPTION 'The Resend connection settings are not valid.' USING ERRCODE = '22023';
   END IF;
 
   v_now := pg_catalog.now();
-  v_inbound := NULLIF(p_settings ->> 'inbound_domain_proven', '');
 
   INSERT INTO public.tenant_email_settings AS s (
     tenant_id, is_connected, connection_verified_at, last_error,
@@ -1856,20 +1849,20 @@ BEGIN
     v_ctx.tenant_id,
     true,
     v_now,
-    CASE WHEN v_inbound IS NOT NULL THEN 'inbound_recovery_pending' END,
+    NULL,
     p_settings ->> 'default_from_email',
     p_settings ->> 'default_from_name',
     NULLIF(p_settings ->> 'reply_to_email', ''),
     p_settings ->> 'resend_api_key_encrypted',
     p_settings ->> 'resend_api_key_hint',
-    (p_settings ->> 'domain_authenticated')::BOOLEAN,
-    (p_settings ->> 'dkim_verified')::BOOLEAN,
-    (p_settings ->> 'spf_verified')::BOOLEAN,
-    (p_settings ->> 'deliverability_score')::INTEGER,
+    false,
+    false,
+    false,
+    NULL,
     NULLIF(p_settings ->> 'webhook_url', ''),
-    p_settings -> 'validation_snapshot',
-    v_inbound,
-    CASE WHEN v_inbound IS NOT NULL THEN v_now END,
+    NULL,
+    NULL,
+    NULL,
     private.caller_profile_id(),
     v_now
   )
@@ -2073,6 +2066,135 @@ BEGIN
     INTO v_result
     FROM public.tenant_email_settings AS s
    WHERE s.tenant_id = p_tenant_id;
+
+  RETURN v_result;
+END;
+$$;
+
+CREATE FUNCTION tenant_guard.record_tenant_email_provider_facts(
+  p_tenant_id UUID,
+  p_membership_id UUID,
+  p_actor_user_id UUID,
+  p_connection_verified_at TIMESTAMPTZ,
+  p_facts JSONB
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_tenant_status TEXT;
+  v_member RECORD;
+  v_member_found BOOLEAN;
+  v_sender TEXT;
+  v_proof TEXT;
+  v_now TIMESTAMPTZ;
+  v_result JSONB;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+
+  v_tenant_status := private.share_lock_tenant(p_tenant_id);
+  SELECT m.user_id, m.role::TEXT AS role, m.is_active, m.revoked_at, m.is_tenant_admin
+    INTO v_member
+    FROM authz.memberships AS m
+   WHERE m.tenant_id = p_tenant_id
+     AND m.id = p_membership_id
+     FOR SHARE;
+  v_member_found := FOUND;
+
+  IF (v_tenant_status = 'active') IS NOT TRUE
+     OR (
+       v_member_found
+       AND p_actor_user_id IS NOT NULL
+       AND v_member.user_id = p_actor_user_id
+       AND v_member.is_active
+       AND v_member.revoked_at IS NULL
+       AND v_member.role = 'staff'
+       AND v_member.is_tenant_admin
+     ) IS NOT TRUE THEN
+    RAISE EXCEPTION 'Tenant administrator access is required to manage the Resend connection.'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF p_connection_verified_at IS NULL
+     OR p_facts IS NULL
+     OR pg_catalog.jsonb_typeof(p_facts) <> 'object'
+     OR EXISTS (
+       SELECT 1
+         FROM pg_catalog.jsonb_object_keys(p_facts) AS k(key)
+        WHERE k.key NOT IN (
+          'domain_authenticated', 'dkim_verified', 'spf_verified',
+          'deliverability_score', 'validation_snapshot', 'inbound_domain_proven'
+        )
+     )
+     OR pg_catalog.jsonb_typeof(p_facts -> 'domain_authenticated') IS DISTINCT FROM 'boolean'
+     OR pg_catalog.jsonb_typeof(p_facts -> 'dkim_verified') IS DISTINCT FROM 'boolean'
+     OR pg_catalog.jsonb_typeof(p_facts -> 'spf_verified') IS DISTINCT FROM 'boolean'
+     OR pg_catalog.jsonb_typeof(p_facts -> 'deliverability_score') IS DISTINCT FROM 'number'
+     OR pg_catalog.jsonb_typeof(p_facts -> 'validation_snapshot') IS DISTINCT FROM 'object'
+     OR COALESCE(pg_catalog.jsonb_typeof(p_facts -> 'inbound_domain_proven'), 'absent')
+        NOT IN ('string', 'null') THEN
+    RAISE EXCEPTION 'The provider facts are not valid.' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT s.default_from_email
+    INTO v_sender
+    FROM public.tenant_email_settings AS s
+   WHERE s.tenant_id = p_tenant_id
+     AND s.is_connected
+     AND s.connection_verified_at = p_connection_verified_at
+     FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN NULL;
+  END IF;
+
+  v_proof := NULLIF(p_facts ->> 'inbound_domain_proven', '');
+  IF v_proof IS NOT NULL
+     AND pg_catalog.lower(v_proof)
+         IS DISTINCT FROM pg_catalog.lower(pg_catalog.split_part(v_sender, '@', 2)) THEN
+    RAISE EXCEPTION 'The proven inbound domain is not the sender''s domain.'
+      USING ERRCODE = '22023';
+  END IF;
+
+  v_now := pg_catalog.now();
+  UPDATE public.tenant_email_settings AS s
+     SET domain_authenticated = (p_facts ->> 'domain_authenticated')::BOOLEAN,
+         dkim_verified = (p_facts ->> 'dkim_verified')::BOOLEAN,
+         spf_verified = (p_facts ->> 'spf_verified')::BOOLEAN,
+         deliverability_score = (p_facts ->> 'deliverability_score')::INTEGER,
+         validation_snapshot = p_facts -> 'validation_snapshot',
+         inbound_domain_proven = v_proof,
+         inbound_domain_proven_at = CASE WHEN v_proof IS NOT NULL THEN v_now END,
+         last_error = CASE
+           WHEN v_proof IS NOT NULL THEN 'inbound_recovery_pending'
+           ELSE s.last_error
+         END,
+         updated_at = v_now
+   WHERE s.tenant_id = p_tenant_id
+     AND s.is_connected
+     AND s.connection_verified_at = p_connection_verified_at
+  RETURNING pg_catalog.jsonb_build_object(
+    'id', s.id,
+    'tenant_id', s.tenant_id,
+    'is_connected', s.is_connected,
+    'connection_verified_at', s.connection_verified_at,
+    'last_error', s.last_error,
+    'inbound_domain_proven', s.inbound_domain_proven,
+    'inbound_domain_proven_at', s.inbound_domain_proven_at,
+    'default_from_email', s.default_from_email,
+    'default_from_name', s.default_from_name,
+    'reply_to_email', s.reply_to_email,
+    'resend_api_key_hint', s.resend_api_key_hint,
+    'domain_authenticated', s.domain_authenticated,
+    'dkim_verified', s.dkim_verified,
+    'spf_verified', s.spf_verified,
+    'deliverability_score', s.deliverability_score,
+    'webhook_url', s.webhook_url,
+    'validation_snapshot', s.validation_snapshot,
+    'updated_at', s.updated_at
+  ) INTO v_result;
 
   RETURN v_result;
 END;
@@ -2410,6 +2532,7 @@ REVOKE ALL ON FUNCTION
   tenant_guard.disconnect_tenant_email_settings(UUID),
   tenant_guard.mark_tenant_email_settings_inbound_proven(UUID, UUID, TIMESTAMPTZ, TEXT),
   tenant_guard.mail_read_test_sender(UUID, UUID, UUID),
+  tenant_guard.record_tenant_email_provider_facts(UUID, UUID, UUID, TIMESTAMPTZ, JSONB),
   tenant_guard.record_export_audit(UUID, UUID, UUID, TEXT, TEXT, TEXT, JSONB, TEXT, TEXT),
   tenant_guard.record_mail_suppression_audit(UUID, UUID, JSONB)
   FROM PUBLIC, anon, authenticated, service_role;
@@ -2436,6 +2559,7 @@ GRANT EXECUTE ON FUNCTION
 GRANT EXECUTE ON FUNCTION
   tenant_guard.mark_tenant_email_settings_inbound_proven(UUID, UUID, TIMESTAMPTZ, TEXT),
   tenant_guard.mail_read_test_sender(UUID, UUID, UUID),
+  tenant_guard.record_tenant_email_provider_facts(UUID, UUID, UUID, TIMESTAMPTZ, JSONB),
   tenant_guard.record_export_audit(UUID, UUID, UUID, TEXT, TEXT, TEXT, JSONB, TEXT, TEXT),
   tenant_guard.record_mail_suppression_audit(UUID, UUID, JSONB)
   TO service_role;
@@ -2476,6 +2600,8 @@ ALTER FUNCTION tenant_guard.disconnect_tenant_email_settings(UUID)
 ALTER FUNCTION tenant_guard.mark_tenant_email_settings_inbound_proven(UUID, UUID, TIMESTAMPTZ, TEXT)
   OWNER TO tenant_guard;
 ALTER FUNCTION tenant_guard.mail_read_test_sender(UUID, UUID, UUID)
+  OWNER TO tenant_guard;
+ALTER FUNCTION tenant_guard.record_tenant_email_provider_facts(UUID, UUID, UUID, TIMESTAMPTZ, JSONB)
   OWNER TO tenant_guard;
 ALTER FUNCTION tenant_guard.record_export_audit(UUID, UUID, UUID, TEXT, TEXT, TEXT, JSONB, TEXT, TEXT)
   OWNER TO tenant_guard;
@@ -3182,6 +3308,41 @@ BEGIN
 END;
 $$;
 
+CREATE FUNCTION public.record_tenant_email_provider_facts(
+  p_membership_id UUID,
+  p_actor_user_id UUID,
+  p_connection_verified_at TIMESTAMPTZ,
+  p_facts JSONB
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+PARALLEL UNSAFE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_tenant_id UUID;
+BEGIN
+  SELECT m.tenant_id
+    INTO v_tenant_id
+    FROM authz.memberships AS m
+   WHERE m.id = p_membership_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Tenant administrator access is required to manage the Resend connection.'
+      USING ERRCODE = '42501';
+  END IF;
+
+  RETURN tenant_guard.record_tenant_email_provider_facts(
+    v_tenant_id,
+    p_membership_id,
+    p_actor_user_id,
+    p_connection_verified_at,
+    p_facts
+  );
+END;
+$$;
+
 CREATE FUNCTION public.record_export_audit(
   p_membership_id UUID,
   p_actor_user_id UUID,
@@ -3258,6 +3419,7 @@ $$;
 REVOKE ALL ON FUNCTION
   public.mark_tenant_email_settings_inbound_proven(UUID, TIMESTAMPTZ, TEXT),
   public.mail_read_test_sender(UUID, UUID),
+  public.record_tenant_email_provider_facts(UUID, UUID, TIMESTAMPTZ, JSONB),
   public.mail_read_tenant_sender(UUID),
   public.record_export_audit(UUID, UUID, TEXT, TEXT, TEXT, JSONB, TEXT, TEXT),
   public.record_mail_suppression_audit(UUID, JSONB),
@@ -3268,6 +3430,7 @@ REVOKE ALL ON FUNCTION
 GRANT EXECUTE ON FUNCTION
   public.mark_tenant_email_settings_inbound_proven(UUID, TIMESTAMPTZ, TEXT),
   public.mail_read_test_sender(UUID, UUID),
+  public.record_tenant_email_provider_facts(UUID, UUID, TIMESTAMPTZ, JSONB),
   public.mail_read_tenant_sender(UUID),
   public.record_export_audit(UUID, UUID, TEXT, TEXT, TEXT, JSONB, TEXT, TEXT),
   public.record_mail_suppression_audit(UUID, JSONB)

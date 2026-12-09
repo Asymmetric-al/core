@@ -9,11 +9,13 @@ import { z } from "zod";
 
 import { decryptResendApiKey } from "./crypto";
 import { type ResendTestSendAnswer } from "./resend-answers";
+import { type TenantEmailSettingsRow } from "./settings-store";
 import { deliverTestSend, statusFromErrorCode } from "./test-send-mail";
 import { ApiHttpError } from "../shared/http-errors";
 
 import type { MailContent, MailSender, MailSubmission } from "./gateway";
 import type { StoredTenantEmailKeys } from "./key-rotation";
+import type { ResendValidationSnapshot } from "@asym/email/types";
 
 type HubClient = NonNullable<ReturnType<typeof getAdminClient>["client"]>;
 
@@ -222,4 +224,63 @@ export async function deliverAuthorizedTestSend(
     content: composed.content,
     warnings: input.includeWarnings ? validation.warnings : undefined,
   });
+}
+
+export interface VerifiedProviderFactsInput {
+  membershipId: string | null | undefined;
+  actorUserId: string;
+  connectionVerifiedAt: string;
+  facts: {
+    domainAuthenticated: boolean;
+    dkimVerified: boolean;
+    spfVerified: boolean;
+    deliverabilityScore: number;
+    validationSnapshot: ResendValidationSnapshot;
+    inboundDomainProven: string | null;
+  };
+}
+
+const NOT_CONNECTION_ADMINISTRATOR =
+  "Tenant administrator access is required to manage the Resend connection.";
+
+export async function recordVerifiedProviderFacts(
+  input: VerifiedProviderFactsInput,
+): Promise<TenantEmailSettingsRow | null> {
+  if (!input.membershipId)
+    throw new ApiHttpError(
+      403,
+      NOT_CONNECTION_ADMINISTRATOR,
+      undefined,
+      "42501",
+    );
+  const { data, error } = await hubClient().rpc(
+    "record_tenant_email_provider_facts",
+    {
+      p_membership_id: input.membershipId,
+      p_actor_user_id: input.actorUserId,
+      p_connection_verified_at: input.connectionVerifiedAt,
+      p_facts: {
+        domain_authenticated: input.facts.domainAuthenticated,
+        dkim_verified: input.facts.dkimVerified,
+        spf_verified: input.facts.spfVerified,
+        deliverability_score: input.facts.deliverabilityScore,
+        validation_snapshot: input.facts.validationSnapshot,
+        inbound_domain_proven: input.facts.inboundDomainProven,
+      },
+    },
+  );
+  if (error) {
+    if (error.code === "42501")
+      throw new ApiHttpError(
+        403,
+        NOT_CONNECTION_ADMINISTRATOR,
+        undefined,
+        error.code,
+      );
+    throw new ApiHttpError(500, error.message, undefined, error.code);
+  }
+  if (data === null) return null;
+  if (typeof data !== "object")
+    throw new ApiHttpError(500, "The provider facts could not be recorded.");
+  return data as TenantEmailSettingsRow;
 }

@@ -715,6 +715,7 @@ export const CALLER_MEDIA_STORE_ALLOWED_EXPORTS = Object.freeze([
 
 export const CALLER_MAIL_HUB_ALLOWED_EXPORTS = Object.freeze([
   "deliverAuthorizedTestSend",
+  "recordVerifiedProviderFacts",
 ]);
 
 export const CALLER_PRIVILEGED_ALLOWED_EXPORTS = Object.freeze({

@@ -124,7 +124,7 @@
         21
       ],
       "path_ref": "P-email-sender-secrets",
-      "reason": "The mail-secret hub admitted under coordinator ruling W4b-R26 (AL-2677 WP4b Wave 3): the only module that reads a tenant's encrypted Resend key. It calls the service-role readers public.mail_read_tenant_sender and public.mail_read_test_sender (the latter re-checks the caller's live tenant-administrator membership), and the stored-key rotation store; caller operations may import only deliverAuthorizedTestSend.",
+      "reason": "The mail-secret hub admitted under coordinator ruling W4b-R26 (AL-2677 WP4b Wave 3): the only module that reads a tenant's encrypted Resend key. It calls the service-role readers public.mail_read_tenant_sender and public.mail_read_test_sender (the latter re-checks the caller's live tenant-administrator membership), the service-role writer public.record_tenant_email_provider_facts (anchored on the caller's membership, which it re-checks under a lock, and on the connection's connection_verified_at; the only writer of the provider's domain facts and the inbound proof, review B1), and the stored-key rotation store; caller operations may import only deliverAuthorizedTestSend and recordVerifiedProviderFacts.",
       "follow_up": "#2677"
     },
     {

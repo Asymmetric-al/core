@@ -170,13 +170,14 @@ describe("frozen ceiling", () => {
     }
   });
 
-  it("pins CALLER_PRIVILEGED_IMPORT_EXCEPTIONS and CALLER_MEDIA_STORE_ALLOWED_EXPORTS (D-18: AL-2677 WP4b Wave 3: the mail hub and uploadEmailAsset join, ruling W4b-R26)", () => {
+  it("pins CALLER_PRIVILEGED_IMPORT_EXCEPTIONS and CALLER_MEDIA_STORE_ALLOWED_EXPORTS (D-18: AL-2677 WP4b Wave 3: the mail hub and uploadEmailAsset join, ruling W4b-R26; the connect route records the provider's facts through recordVerifiedProviderFacts, review B1)", () => {
     expect(CALLER_PRIVILEGED_IMPORT_EXCEPTIONS).toEqual([
       "packages/api/src/storage/media-store",
       "packages/api/src/email/sender-secrets",
     ]);
     expect(CALLER_MAIL_HUB_ALLOWED_EXPORTS).toEqual([
       "deliverAuthorizedTestSend",
+      "recordVerifiedProviderFacts",
     ]);
     expect(Object.isFrozen(CALLER_MAIL_HUB_ALLOWED_EXPORTS)).toBe(true);
     expect(Object.isFrozen(CALLER_PRIVILEGED_IMPORT_EXCEPTIONS)).toBe(true);

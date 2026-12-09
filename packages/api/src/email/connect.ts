@@ -21,6 +21,7 @@ import {
   type ResendConnectAnswer,
   type ResendConnectionStateAnswer,
 } from "./resend-answers";
+import { recordVerifiedProviderFacts } from "./sender-secrets";
 import {
   disconnectTenantEmailSettings,
   isTenantEmailSettingsStorageUnavailable,
@@ -28,7 +29,7 @@ import {
   type TenantEmailSettingsRow,
   upsertTenantEmailSettings,
 } from "./settings-store";
-import { ensureJsonBody } from "../shared/http-errors";
+import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
 
 function provenInboundDomain(
@@ -276,7 +277,7 @@ export const POST = withOperation(async ({ auth, request, sessionClient }) => {
   let warnings = validationSnapshot.warnings;
 
   try {
-    const settings = await upsertTenantEmailSettings({
+    const saved = await upsertTenantEmailSettings({
       client: sessionClient,
       tenantId: auth.tenantId,
       defaultFromEmail: body.defaultFromEmail,
@@ -284,16 +285,26 @@ export const POST = withOperation(async ({ auth, request, sessionClient }) => {
       replyToEmail: body.replyToEmail,
       encryptedApiKey: encryptResendApiKey(body.apiKey),
       apiKeyHint: getApiKeyHint(body.apiKey),
-      domainAuthenticated: validationSnapshot.domainAuthenticated,
-      dkimVerified: validationSnapshot.dkimVerified,
-      spfVerified: validationSnapshot.spfVerified,
-      deliverabilityScore: validationSnapshot.deliverabilityScore,
-      validationSnapshot,
-      inboundDomainProven: provenInboundDomain(
-        body.defaultFromEmail,
-        validation.domainAuthentication,
-      ),
     });
+    if (!saved.connection_verified_at)
+      throw new ApiHttpError(500, "The Resend connection could not be saved.");
+    const settings =
+      (await recordVerifiedProviderFacts({
+        membershipId: auth.assignment?.assignmentId,
+        actorUserId: auth.userId,
+        connectionVerifiedAt: saved.connection_verified_at,
+        facts: {
+          domainAuthenticated: validationSnapshot.domainAuthenticated,
+          dkimVerified: validationSnapshot.dkimVerified,
+          spfVerified: validationSnapshot.spfVerified,
+          deliverabilityScore: validationSnapshot.deliverabilityScore,
+          validationSnapshot,
+          inboundDomainProven: provenInboundDomain(
+            body.defaultFromEmail,
+            validation.domainAuthentication,
+          ),
+        },
+      })) ?? saved;
     proof = inboundProof(settings);
     warnings = [
       ...warnings,

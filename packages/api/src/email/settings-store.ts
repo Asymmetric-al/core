@@ -128,22 +128,9 @@ interface UpsertTenantEmailSettingsInput {
   replyToEmail?: string;
   encryptedApiKey: string;
   apiKeyHint: string;
-  domainAuthenticated: boolean;
-  dkimVerified: boolean;
-  spfVerified: boolean;
-  deliverabilityScore: number;
-  validationSnapshot: ResendValidationSnapshot;
-  inboundDomainProven: string | null;
   webhookUrl?: string | null;
 }
 
-/**
- * Canonical write path for tenant Resend settings.
- *
- * Callers should persist both the snapshot and the synchronized scalar
- * deliverability columns through this function so the connection UI, reporting,
- * and legacy consumers all read consistent state.
- */
 export async function upsertTenantEmailSettings(
   input: UpsertTenantEmailSettingsInput,
 ): Promise<TenantEmailSettingsRow> {
@@ -157,12 +144,6 @@ export async function upsertTenantEmailSettings(
         reply_to_email: input.replyToEmail ?? null,
         resend_api_key_encrypted: input.encryptedApiKey,
         resend_api_key_hint: input.apiKeyHint,
-        domain_authenticated: input.domainAuthenticated,
-        dkim_verified: input.dkimVerified,
-        spf_verified: input.spfVerified,
-        deliverability_score: input.deliverabilityScore,
-        validation_snapshot: input.validationSnapshot,
-        inbound_domain_proven: input.inboundDomainProven,
         webhook_url: input.webhookUrl ?? null,
       },
     },

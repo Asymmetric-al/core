@@ -71,6 +71,29 @@ const ISOLATED_TABLES = [
   "post_comments",
 ] as const;
 
+const SESSION_SETTINGS = {
+  default_from_email: "team@example.test",
+  default_from_name: "Team",
+  resend_api_key_encrypted: "enc:v1:fixture",
+  resend_api_key_hint: "re_...1234",
+} as const;
+
+const PROVIDER_FACTS = {
+  domain_authenticated: true,
+  dkim_verified: true,
+  spf_verified: true,
+  deliverability_score: 90,
+  validation_snapshot: {},
+  inbound_domain_proven: "example.test",
+} as const;
+
+const SETTINGS_ROW = `SELECT is_connected, connection_verified_at::text AS connection_verified_at,
+         last_error, default_from_email, inbound_domain_proven,
+         inbound_domain_proven_at::text AS inbound_domain_proven_at,
+         domain_authenticated, dkim_verified, spf_verified,
+         deliverability_score, validation_snapshot
+    FROM public.tenant_email_settings WHERE tenant_id = $1`;
+
 type AllowlistEntry = {
   file: string;
   kind: string;
@@ -136,6 +159,7 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
     expect(exported).toEqual([
       "deliverAuthorizedTestSend",
       "readSystemTenantSender",
+      "recordVerifiedProviderFacts",
       "storedTenantEmailKeys",
     ]);
     expect(source.match(/\bgetAdminClient\(/g)).toHaveLength(1);
@@ -145,6 +169,7 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
     ]);
     expect([...CALLER_MAIL_HUB_ALLOWED_EXPORTS]).toEqual([
       "deliverAuthorizedTestSend",
+      "recordVerifiedProviderFacts",
     ]);
     expect(CALLER_MEDIA_STORE_ALLOWED_EXPORTS).toContain("uploadEmailAsset");
   });
@@ -216,6 +241,7 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(() => db.end());
 
     async function asService(sql: string, params: unknown[] = []) {
+      await db.query("SELECT set_config('app.current_tenant_id', '', true)");
       return asRoleInTx(db, "service_role", sql, params);
     }
 
@@ -301,20 +327,7 @@ describe.skipIf(!ADMIN_URL)(
           db,
           admin,
           "SELECT public.upsert_tenant_email_settings($1::uuid, $2::jsonb) AS r",
-          [
-            T,
-            JSON.stringify({
-              default_from_email: "team@example.test",
-              default_from_name: "Team",
-              resend_api_key_encrypted: "enc:v1:fixture",
-              resend_api_key_hint: "re_...1234",
-              domain_authenticated: true,
-              dkim_verified: true,
-              spf_verified: true,
-              deliverability_score: 90,
-              validation_snapshot: {},
-            }),
-          ],
+          [T, JSON.stringify(SESSION_SETTINGS)],
         );
         expect(saved.ok, saved.message ?? "").toBe(true);
         expect(JSON.stringify(saved.rows[0]?.r)).not.toContain("enc:v1");
@@ -365,6 +378,230 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([{ is_connected: false }]);
+      });
+    });
+
+    it("W1 (review B1, N1): an administrator's session that sends any provider fact is refused and changes nothing, so another organization's inbound domain stays unowned", () =>
+      inTx(db, async () => {
+        const A = await eveOrg(db, "Wave3 inbound claimant");
+        const B = await eveOrg(db, "Wave3 inbound owner");
+        const adminA = await caller(db, A, "admin");
+        const victim = `${randomUUID()}.example.test`;
+        await db.query(
+          `INSERT INTO public.tenant_email_settings (tenant_id, is_connected, default_from_email)
+           VALUES ($1, true, $2)`,
+          [B, `help@${victim}`],
+        );
+        const upsert =
+          "SELECT public.upsert_tenant_email_settings($1::uuid, $2::jsonb) AS r";
+        const claim = {
+          ...SESSION_SETTINGS,
+          default_from_email: `x@${victim}`,
+        };
+        const saved = await asCaller(db, adminA, upsert, [
+          A,
+          JSON.stringify(claim),
+        ]);
+        expect(saved.ok, saved.message ?? "").toBe(true);
+        const before = (await db.query(SETTINGS_ROW, [A])).rows;
+        expect(before).toEqual([
+          expect.objectContaining({
+            is_connected: true,
+            last_error: null,
+            inbound_domain_proven: null,
+            inbound_domain_proven_at: null,
+            domain_authenticated: false,
+            dkim_verified: false,
+            spf_verified: false,
+            deliverability_score: null,
+            validation_snapshot: null,
+          }),
+        ]);
+
+        const asserted = {
+          ...PROVIDER_FACTS,
+          inbound_domain_proven: victim,
+        } as Record<string, unknown>;
+        for (const key of Object.keys(asserted)) {
+          expectRefused(
+            await asCaller(db, adminA, upsert, [
+              A,
+              JSON.stringify({ ...claim, [key]: asserted[key] }),
+            ]),
+            "22023",
+          );
+          expect((await db.query(SETTINGS_ROW, [A])).rows, key).toEqual(before);
+        }
+        expectRefused(
+          await asCaller(db, adminA, upsert, [
+            A,
+            JSON.stringify({ ...claim, ...asserted }),
+          ]),
+          "22023",
+        );
+        expect((await db.query(SETTINGS_ROW, [A])).rows).toEqual(before);
+
+        const routed = await db.query(
+          "SELECT public.mail_inbound_store($1::jsonb) AS result",
+          [
+            {
+              resend_email_id: randomUUID(),
+              event_id: randomUUID(),
+              to_recipients: [`help@${victim}`],
+            },
+          ],
+        );
+        expect(routed.rows[0].result).toMatchObject({
+          stored: false,
+          held: true,
+          cause: "inbound_domain_unproved",
+        });
+      }));
+
+    it("W1 (review B1): only the service command records provider facts, for a live administrator's own organization and the connection it was asked about", async () => {
+      const record =
+        "SELECT public.record_tenant_email_provider_facts($1::uuid, $2::uuid, $3::timestamptz, $4::jsonb) AS r";
+      const facts = JSON.stringify(PROVIDER_FACTS);
+      await inTx(db, async () => {
+        const T = await eveOrg(db, "Wave3 provider facts");
+        const U = await eveOrg(db, "Wave3 provider facts other");
+        const admin = await caller(db, T, "admin");
+        const adminU = await caller(db, U, "admin");
+        const saved = await asCaller(
+          db,
+          admin,
+          "SELECT public.upsert_tenant_email_settings($1::uuid, $2::jsonb) AS r",
+          [T, JSON.stringify(SESSION_SETTINGS)],
+        );
+        expect(saved.ok, saved.message ?? "").toBe(true);
+        const before = (await db.query(SETTINGS_ROW, [T])).rows[0] as {
+          connection_verified_at: string;
+        };
+        const elsewhere = await asService(record, [
+          adminU.assignment,
+          adminU.user,
+          before.connection_verified_at,
+          facts,
+        ]);
+        expect(elsewhere.ok, elsewhere.message ?? "").toBe(true);
+        expect(elsewhere.rows[0]?.r).toBeNull();
+        expect((await db.query(SETTINGS_ROW, [T])).rows).toEqual([before]);
+      });
+      await inTx(db, async () => {
+        const T = await eveOrg(db, "Wave3 provider facts");
+        const U = await eveOrg(db, "Wave3 provider facts other");
+        const admin = await caller(db, T, "admin");
+        const staff = await caller(db, T, "staff");
+        const adminU = await caller(db, U, "admin");
+        const saved = await asCaller(
+          db,
+          admin,
+          "SELECT public.upsert_tenant_email_settings($1::uuid, $2::jsonb) AS r",
+          [T, JSON.stringify(SESSION_SETTINGS)],
+        );
+        expect(saved.ok, saved.message ?? "").toBe(true);
+        const before = (await db.query(SETTINGS_ROW, [T])).rows[0] as {
+          connection_verified_at: string;
+        };
+        const unchanged = async () =>
+          expect((await db.query(SETTINGS_ROW, [T])).rows).toEqual([before]);
+
+        expectRefused(
+          await asCaller(db, admin, record, [
+            admin.assignment,
+            admin.user,
+            before.connection_verified_at,
+            facts,
+          ]),
+          "42501",
+        );
+        expectRefused(
+          await asService(record, [
+            staff.assignment,
+            staff.user,
+            before.connection_verified_at,
+            facts,
+          ]),
+          "42501",
+        );
+        expectRefused(
+          await asService(record, [
+            admin.assignment,
+            adminU.user,
+            before.connection_verified_at,
+            facts,
+          ]),
+          "42501",
+        );
+        expectRefused(
+          await asService(record, [
+            randomUUID(),
+            admin.user,
+            before.connection_verified_at,
+            facts,
+          ]),
+          "42501",
+        );
+        await unchanged();
+
+        const stale = await asService(record, [
+          admin.assignment,
+          admin.user,
+          "2001-01-01T00:00:00Z",
+          facts,
+        ]);
+        expect(stale.ok, stale.message ?? "").toBe(true);
+        expect(stale.rows[0]?.r).toBeNull();
+        await unchanged();
+
+        for (const wrong of [
+          { ...PROVIDER_FACTS, inbound_domain_proven: "other.example.test" },
+          { ...PROVIDER_FACTS, default_from_email: "x@example.test" },
+          { ...PROVIDER_FACTS, deliverability_score: "90" },
+          Object.fromEntries(
+            Object.entries(PROVIDER_FACTS).filter(
+              ([key]) => key !== "inbound_domain_proven",
+            ),
+          ),
+        ]) {
+          expectRefused(
+            await asService(record, [
+              admin.assignment,
+              admin.user,
+              before.connection_verified_at,
+              JSON.stringify(wrong),
+            ]),
+            "22023",
+          );
+          await unchanged();
+        }
+
+        const recorded = await asService(record, [
+          admin.assignment,
+          admin.user,
+          before.connection_verified_at,
+          facts,
+        ]);
+        expect(recorded.ok, recorded.message ?? "").toBe(true);
+        expect(recorded.rows[0]?.r).toMatchObject({
+          tenant_id: T,
+          inbound_domain_proven: "example.test",
+          last_error: "inbound_recovery_pending",
+          domain_authenticated: true,
+        });
+        expect((await db.query(SETTINGS_ROW, [T])).rows).toEqual([
+          expect.objectContaining({
+            connection_verified_at: before.connection_verified_at,
+            last_error: "inbound_recovery_pending",
+            inbound_domain_proven: "example.test",
+            inbound_domain_proven_at: expect.any(String),
+            domain_authenticated: true,
+            dkim_verified: true,
+            spf_verified: true,
+            deliverability_score: 90,
+            validation_snapshot: {},
+          }),
+        ]);
       });
     });
 
@@ -690,23 +927,30 @@ describe.skipIf(!ADMIN_URL)(
           db,
           admin,
           "SELECT public.upsert_tenant_email_settings($1::uuid, $2::jsonb) AS r",
-          [
-            T,
-            JSON.stringify({
-              default_from_email: "team@example.test",
-              default_from_name: "Team",
-              resend_api_key_encrypted: "enc:v1:fixture",
-              resend_api_key_hint: "re_...1234",
-              domain_authenticated: true,
-              dkim_verified: true,
-              spf_verified: true,
-              deliverability_score: 90,
-              validation_snapshot: {},
-              inbound_domain_proven: "inbound.example.test",
-            }),
-          ],
+          [T, JSON.stringify(SESSION_SETTINGS)],
         );
         expect(settings.ok, settings.message ?? "").toBe(true);
+        const saved = (
+          await db.query(
+            "SELECT id, connection_verified_at::text AS connection_verified_at, last_error FROM public.tenant_email_settings WHERE tenant_id = $1",
+            [T],
+          )
+        ).rows[0] as {
+          id: string;
+          connection_verified_at: string;
+          last_error: string | null;
+        };
+        expect(saved.last_error).toBeNull();
+        const facts = await asService(
+          "SELECT public.record_tenant_email_provider_facts($1::uuid, $2::uuid, $3::timestamptz, $4::jsonb) AS r",
+          [
+            admin.assignment,
+            admin.user,
+            saved.connection_verified_at,
+            JSON.stringify(PROVIDER_FACTS),
+          ],
+        );
+        expect(facts.ok, facts.message ?? "").toBe(true);
         const row = (
           await db.query(
             "SELECT id, connection_verified_at::text AS connection_verified_at, last_error FROM public.tenant_email_settings WHERE tenant_id = $1",
@@ -729,6 +973,15 @@ describe.skipIf(!ADMIN_URL)(
             [admin.assignment, admin.user],
           ],
           ["SELECT public.mail_read_tenant_sender($1::uuid)", [T]],
+          [
+            "SELECT public.record_tenant_email_provider_facts($1::uuid, $2::uuid, $3::timestamptz, $4::jsonb)",
+            [
+              admin.assignment,
+              admin.user,
+              row.connection_verified_at,
+              JSON.stringify(PROVIDER_FACTS),
+            ],
+          ],
         ] as Array<[string, unknown[]]>) {
           expectRefused(await asCaller(db, admin, sql, params), "42501");
         }
