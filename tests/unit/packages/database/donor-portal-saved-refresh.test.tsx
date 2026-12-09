@@ -392,7 +392,13 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
       getQueryClient().getQueryData<DonorPortalSnapshot>(DONOR_PORTAL_QUERY_KEY)
         ?.donor.doNotEmail,
     ).toBe(false);
-    expect(result.current.snapshot.data?.donor.doNotEmail).toBe(false);
+    await waitFor(() =>
+      expect(result.current.snapshot.data?.donor.doNotEmail).toBe(false),
+    );
+    expect(
+      getQueryClient().getQueryData<DonorPortalSnapshot>(DONOR_PORTAL_QUERY_KEY)
+        ?.donor.doNotEmail,
+    ).toBe(false);
     expect(save1Signal?.aborted).toBe(true);
   });
 
