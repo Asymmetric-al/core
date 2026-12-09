@@ -4,7 +4,6 @@ import { isWorkerRecordNotSetUpError } from "../../../../../../packages/database
 import {
   insertDonorActivity,
   updateDonorDetails,
-  updateDonorTags,
 } from "../../../../../../apps/missionary/app/donors/donor-mutation-client";
 
 import type { EditDonorFormValues } from "../../../../../../apps/missionary/app/donors/edit-donor-form-model";
@@ -76,28 +75,6 @@ describe("donor mutation client", () => {
     );
   });
 
-  it("patches donor tags through the missionary API boundary", async () => {
-    const fetchMock = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(
-        new Response(JSON.stringify({ ok: true }), { status: 200 }),
-      );
-
-    const result = await updateDonorTags({
-      donorId: "donor-1",
-      tags: ["monthly-partner"],
-    });
-
-    expect(result).toEqual({ ok: true });
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/missionary/donors/donor-1",
-      expect.objectContaining({
-        method: "PATCH",
-        body: JSON.stringify({ tags: ["monthly-partner"] }),
-      }),
-    );
-  });
-
   it("returns API error messages for donor detail updates (the form sends no e-mail: fix round F17)", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(JSON.stringify({ error: "Donor relationship not found" }), {
@@ -134,7 +111,6 @@ describe("donor mutation client", () => {
         activityType: "note",
         note: "Called",
       }),
-      await updateDonorTags({ donorId: "donor-1", tags: ["monthly"] }),
       await updateDonorDetails({ donorId: "donor-1", value: donorFormValues }),
     ]) {
       expect(result).toMatchObject({

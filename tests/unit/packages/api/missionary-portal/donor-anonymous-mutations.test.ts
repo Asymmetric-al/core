@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 import {
   recordMissionaryDonorActivity,
   updateMissionaryDonor,
-  updateMissionaryDonorTags,
 } from "../../../../../packages/api/src/missionary-portal/donor";
 
 const profilePatch = {
@@ -67,7 +66,7 @@ function save(kind: "tags" | "profile" | "activity", answer: unknown) {
       note: "A note",
     });
   return kind === "tags"
-    ? updateMissionaryDonorTags({ ...input, tags: [] })
+    ? updateMissionaryDonor({ ...input, patch: { tags: [] } })
     : updateMissionaryDonor({ ...input, patch: profilePatch });
 }
 

@@ -119,10 +119,6 @@ export function removeTagSelection(tags: string[], tagId: string): string[] {
   return tags.filter((tag) => tag !== tagId);
 }
 
-export function createTagEditorDraft(committedTags?: string[]): string[] {
-  return [...(committedTags ?? [])];
-}
-
 export const ANONYMOUS_DONOR_LABEL = "Anonymous partner";
 
 function anonymousDonorInitials(label: string) {

@@ -214,6 +214,58 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
     expect(updated?.donor.address).toBeNull();
   });
 
+  it("Audit C1 F8.3: keeps an explicit display name the server keeps, and builds the shown name from a full-name-only profile as the server does", async () => {
+    const withNames = (profile: Partial<DonorPortalSnapshot["profile"]>) => {
+      const snapshot = makeSnapshot();
+      snapshot.profile = { ...snapshot.profile, ...profile };
+      return snapshot;
+    };
+    answers.body = { portal: null, saved: true, refreshError: "Try again." };
+    const { result } = renderHook(() => useUpdateDonorPortal(), {
+      wrapper: Wrapper,
+    });
+    const cachedProfile = () =>
+      getQueryClient().getQueryData<DonorPortalSnapshot>(DONOR_PORTAL_QUERY_KEY)
+        ?.profile;
+
+    getQueryClient().setQueryData(
+      DONOR_PORTAL_QUERY_KEY,
+      withNames({
+        displayName: "Mimi",
+        firstName: "Jane",
+        lastName: "Doe",
+        fullName: "Jane Doe",
+      }),
+    );
+    await act(async () => {
+      await result.current.mutateAsync({ firstName: "Janet" });
+    });
+    expect(cachedProfile()).toMatchObject({
+      displayName: "Mimi",
+      firstName: "Janet",
+      lastName: "Doe",
+    });
+
+    getQueryClient().setQueryData(
+      DONOR_PORTAL_QUERY_KEY,
+      withNames({
+        displayName: "Mary Ann Lee",
+        firstName: null,
+        lastName: null,
+        fullName: "Mary Ann Lee",
+      }),
+    );
+    await act(async () => {
+      await result.current.mutateAsync({ lastName: "Smith" });
+    });
+    expect(cachedProfile()).toMatchObject({
+      displayName: "Mary Smith",
+      firstName: "Mary",
+      lastName: "Smith",
+      fullName: "Mary Smith",
+    });
+  });
+
   it("retains committed fields in cache even when the invalidated background refetch fails", async () => {
     const initial = makeSnapshot();
     answers.getStatus = 200;

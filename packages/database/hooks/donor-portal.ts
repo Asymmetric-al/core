@@ -79,12 +79,16 @@ export type DonorPortalSnapshot = {
   profile: {
     id: string;
     displayName: string;
+    firstName: string | null;
+    lastName: string | null;
+    fullName?: string | null;
     email: string | null;
     phone: string | null;
     avatarUrl: string | null;
   };
   donor: {
     id: string;
+    name: string | null;
     status: string;
     joinedDate: string | null;
     preferredContact: string;
@@ -98,7 +102,12 @@ export type DonorPortalSnapshot = {
     stripeCustomerConfigured: boolean;
   };
   summary: {
-    yearToDateCents: number;
+    yearToDateCents: number | null;
+    yearToDateByCurrency: Array<{
+      currency: string;
+      amountCents: number;
+      amount: number;
+    }>;
     lifetimeGivenCents: number;
     giftCount: number;
     activeRecurringGiftCount: number;
@@ -174,21 +183,71 @@ const EMPTY_DONOR_PORTAL_ADDRESS: DonorPortalAddress = {
   country: "",
 };
 
+function storedNameParts(profile: DonorPortalSnapshot["profile"] | null) {
+  const firstName = profile?.firstName?.trim() || null;
+  const lastName = profile?.lastName?.trim() || null;
+  const fullName = profile?.fullName?.trim() || null;
+  if (firstName || lastName || !fullName) {
+    return { firstName, lastName, fullName, fromFullName: false };
+  }
+  const [head = "", ...rest] = fullName.split(/\s+/);
+  return {
+    firstName: head || null,
+    lastName: rest.join(" ") || null,
+    fullName,
+    fromFullName: true,
+  };
+}
+
 export function applyCommittedDonorPortalPatch(
   snapshot: DonorPortalSnapshot,
   patch: DonorPortalPatch,
 ): DonorPortalSnapshot {
+  const personalNameChanged =
+    patch.firstName !== undefined || patch.lastName !== undefined;
+  const stored = storedNameParts(snapshot.profile);
+  const keptFirstName =
+    personalNameChanged && stored.fromFullName
+      ? stored.firstName
+      : (snapshot.profile?.firstName ?? null);
+  const keptLastName =
+    personalNameChanged && stored.fromFullName
+      ? stored.lastName
+      : (snapshot.profile?.lastName ?? null);
+  const firstName =
+    patch.firstName !== undefined
+      ? patch.firstName.trim() || null
+      : keptFirstName;
+  const lastName =
+    patch.lastName !== undefined ? patch.lastName.trim() || null : keptLastName;
+  const nameShownBefore =
+    stored.fullName ??
+    ([stored.firstName, stored.lastName].filter(Boolean).join(" ") || null);
+  const explicitDisplayName =
+    nameShownBefore !== null &&
+    snapshot.profile?.displayName !== nameShownBefore;
+  const nextFullName =
+    patch.displayName?.trim() ||
+    (personalNameChanged
+      ? [firstName, lastName].filter(Boolean).join(" ") || null
+      : (snapshot.profile?.fullName ?? null));
   const nextProfile = snapshot.profile
     ? {
         ...snapshot.profile,
         displayName:
           patch.displayName !== undefined
             ? patch.displayName
-            : patch.firstName !== undefined || patch.lastName !== undefined
-              ? [patch.firstName?.trim(), patch.lastName?.trim()]
-                  .filter(Boolean)
-                  .join(" ") || snapshot.profile.displayName
+            : personalNameChanged &&
+                !snapshot.donor?.name &&
+                !explicitDisplayName
+              ? [firstName, lastName].filter(Boolean).join(" ") ||
+                snapshot.profile.displayName
               : snapshot.profile.displayName,
+        firstName,
+        lastName,
+        ...(nextFullName !== (snapshot.profile.fullName ?? null)
+          ? { fullName: nextFullName }
+          : {}),
         phone: patch.phone !== undefined ? patch.phone : snapshot.profile.phone,
         avatarUrl:
           patch.avatarUrl !== undefined

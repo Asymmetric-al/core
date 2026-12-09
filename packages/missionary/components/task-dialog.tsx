@@ -35,7 +35,6 @@ import {
 import { cn } from "@asym/ui/lib/utils";
 import { format } from "date-fns";
 import {
-  Bell,
   CalendarIcon,
   CheckSquare,
   Flag,
@@ -354,7 +353,7 @@ function DatePickerField({
   form: MissionaryTaskFormApi;
   icon: React.ElementType;
   label: string;
-  name: "due_date" | "reminder_date";
+  name: "due_date";
   placeholder: string;
 }) {
   const fieldId = React.useId();
@@ -502,20 +501,6 @@ function TaskDescriptionField({ form }: { form: MissionaryTaskFormApi }) {
   );
 }
 
-function TaskNotesField({ form }: { form: MissionaryTaskFormApi }) {
-  return (
-    <form.AppField name="notes">
-      {(field) => (
-        <field.TextareaField
-          description="These notes are only visible to you"
-          label="Internal notes"
-          placeholder="Private notes (not visible to partner)..."
-        />
-      )}
-    </form.AppField>
-  );
-}
-
 export function TaskDialog({
   task,
   defaultDonorId,
@@ -657,16 +642,8 @@ export function TaskDialog({
                 name="due_date"
                 placeholder="Select date"
               />
-              <DatePickerField
-                form={form}
-                icon={Bell}
-                label="Reminder date"
-                name="reminder_date"
-                placeholder="Set reminder"
-              />
+              <StatusSelectField form={form} />
             </div>
-
-            <StatusSelectField form={form} />
 
             <DonorSelectorField
               donorSearchOpen={donorSearchOpen}
@@ -693,7 +670,6 @@ export function TaskDialog({
             ) : null}
 
             <TaskDescriptionField form={form} />
-            <TaskNotesField form={form} />
 
             <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
               <Button onClick={handleClose} type="button" variant="outline">

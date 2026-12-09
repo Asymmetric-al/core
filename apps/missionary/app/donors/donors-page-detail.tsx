@@ -56,7 +56,6 @@ import {
   MapPin,
   Church,
   Building2,
-  Tag,
 } from "lucide-react";
 import * as React from "react";
 
@@ -155,7 +154,7 @@ export function DonorsPageDetail() {
   const { profile } = view;
   const { selected: selectedDonor, clearSelection } = view.donors;
   const { activeTab, setActiveTab } = view.tabs;
-  const { noteComposer, tagEditor, editDialog } = view;
+  const { noteComposer, editDialog } = view;
   const { refreshDonors } = view.actions;
   const givingHistoryColumns = React.useMemo(
     () => createGivingHistoryColumns(),
@@ -231,16 +230,12 @@ export function DonorsPageDetail() {
                     noteComposer={noteComposer}
                     editDialog={editDialog}
                     selectedDonor={selectedDonor}
-                    tagEditor={tagEditor}
                   />
                 </div>
 
                 <DonorDetailStats selectedDonor={selectedDonor} />
 
-                <DonorDetailTags
-                  selectedDonor={selectedDonor}
-                  tagEditor={tagEditor}
-                />
+                <DonorDetailTags selectedDonor={selectedDonor} />
               </div>
 
               <Tabs
@@ -488,7 +483,6 @@ function DonorDetailActions({
   noteComposer,
   editDialog,
   selectedDonor,
-  tagEditor,
 }: {
   callHref: string | null;
   emailHref: string | null;
@@ -497,10 +491,8 @@ function DonorDetailActions({
   selectedDonor: NonNullable<
     ReturnType<typeof useDonorsPageViewFields>["donors"]["selected"]
   >;
-  tagEditor: ReturnType<typeof useDonorsPageViewFields>["tagEditor"];
 }) {
   const handleEditDialogOpen = editDialog.open;
-  const handleTagEditorOpen = tagEditor.open;
   const noteReasonId = React.useId();
   const callReasonId = React.useId();
   const emailReasonId = React.useId();
@@ -617,12 +609,6 @@ function DonorDetailActions({
             >
               <Pencil data-icon="inline-start" /> Edit partner
             </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={handleTagEditorOpen}
-              disabled={selectedDonor.is_anonymous}
-            >
-              <Tag data-icon="inline-start" /> Manage tags
-            </DropdownMenuItem>
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
@@ -721,15 +707,12 @@ function DonorDetailStats({
 
 function DonorDetailTags({
   selectedDonor,
-  tagEditor,
 }: {
   selectedDonor: NonNullable<
     ReturnType<typeof useDonorsPageViewFields>["donors"]["selected"]
   >;
-  tagEditor: ReturnType<typeof useDonorsPageViewFields>["tagEditor"];
 }) {
-  const handleTagEditorOpen = tagEditor.open;
-  const tagReasonId = React.useId();
+  if (!selectedDonor.tags?.length) return null;
   return (
     <motion.div
       initial={{ opacity: 0 }}
@@ -754,25 +737,6 @@ function DonorDetailTags({
           </motion.div>
         ))}
       </AnimatePresence>
-      <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={handleTagEditorOpen}
-          disabled={selectedDonor.is_anonymous}
-          focusableWhenDisabled
-          aria-describedby={
-            selectedDonor.is_anonymous ? tagReasonId : undefined
-          }
-        >
-          <Plus data-icon="inline-start" /> Add tag
-        </Button>
-        {selectedDonor.is_anonymous ? (
-          <span id={tagReasonId} className="sr-only">
-            Anonymous partners can’t be tagged
-          </span>
-        ) : null}
-      </motion.div>
     </motion.div>
   );
 }

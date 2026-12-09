@@ -482,6 +482,27 @@ async function readGivingSnapshot(
   );
 }
 
+const givingYearRowsSchema = z.array(
+  z.object({ giving_year: z.number().int() }),
+);
+
+async function loadOwnGivingYears(
+  sessionClient: RequestSessionClient,
+): Promise<number[]> {
+  const { data, error } = await sessionClient.rpc("donor_own_giving_years");
+  if (error) {
+    throw toApiHttpError(
+      error,
+      error.message || "Unable to load donor giving years",
+    );
+  }
+  const parsed = givingYearRowsSchema.safeParse(data ?? []);
+  if (!parsed.success) {
+    throw new ApiHttpError(500, "Invalid donor giving year row");
+  }
+  return parsed.data.map((row) => row.giving_year);
+}
+
 export async function getDonorPortalSnapshot(input: {
   sessionClient: RequestSessionClient;
   profileId: string;
@@ -732,6 +753,11 @@ export async function getDonorPortalSnapshot(input: {
         })
       : rawPledges;
 
+  const availableStatementYears =
+    donationsComplete === false
+      ? await loadOwnGivingYears(input.sessionClient)
+      : [];
+
   const snapshotInput = {
     profile,
     donor,
@@ -743,6 +769,7 @@ export async function getDonorPortalSnapshot(input: {
     postedGiftLines,
     currentAvatarUrl: avatarState.url,
     currentAvatarCleared: avatarState.state === "cleared",
+    availableStatementYears,
   };
   const postedGiftIds = postedGiftIdsShown(
     buildDonorPortalSnapshot(snapshotInput).donations,

@@ -3,24 +3,24 @@ import {
   loadCrmMissionaryLabels,
 } from "../member-labels";
 import {
-  effectiveGiftCurrency,
-  lineCurrency,
   summarizeReportCurrencies,
   summarizeRowCurrencies,
 } from "./currency-policy";
 import { reportGroupRevision } from "./report-revision";
+import { effectiveLegacyGift } from "../../../shared/effective-legacy-gifts";
+import {
+  effectiveGiftCurrency,
+  lineCurrency,
+} from "../../../shared/gift-currency";
 import { ApiHttpError } from "../../../shared/http-errors";
 import {
   loadPostedEffectiveLinesForStaff,
   loadPostedGiftAnonymityForStaff,
 } from "../../../shared/line-based-gifts";
 import {
-  deriveEffectiveContribution,
   mapContributionAdjustmentRow,
   type ContributionAdjustmentRecord,
 } from "../../contribution-shared/effective-values";
-import { normalizeSharedPaymentStatus } from "../../contribution-shared/row-contract";
-import { toContributionCents } from "../../contribution-shared/row-inputs";
 
 import type { CrmReportAudience } from "./export-projection";
 import type { AdminCrmReportParams } from "./query";
@@ -315,30 +315,6 @@ async function fetchDonors(
 }
 
 /**
- * Splits `total` across `weights` in proportion, in whole cents, handing the
- * rounding remainder to the largest weights so the parts add up exactly.
- */
-function splitCents(total: number, weights: number[]): number[] {
-  const weightSum = weights.reduce((sum, weight) => sum + weight, 0);
-  if (weightSum <= 0) {
-    return weights.map((_, index) => (index === 0 ? total : 0));
-  }
-
-  const parts = weights.map((weight) =>
-    Math.floor((total * weight) / weightSum),
-  );
-  let remainder = total - parts.reduce((sum, part) => sum + part, 0);
-  const byWeight = weights
-    .map((weight, index) => ({ index, weight }))
-    .sort((left, right) => right.weight - left.weight);
-  for (let cursor = 0; remainder > 0; cursor = (cursor + 1) % parts.length) {
-    parts[byWeight[cursor]!.index]! += 1;
-    remainder -= 1;
-  }
-  return parts;
-}
-
-/**
  * Turns raw donations into the gifts the report counts: approved corrections
  * applied to the amount, status and designation (ADR-CD-004), refunds
  * subtracted, and anything not settled or with no money kept left out.
@@ -351,42 +327,10 @@ function toReportGifts(
 
   for (const donation of donations) {
     const donationAdjustments = adjustmentsByDonationId.get(donation.id) ?? [];
-    const { effective, effectiveDesignationLines } =
-      deriveEffectiveContribution({
-        adjustments: donationAdjustments,
-        original: {
-          amountCents: toContributionCents(donation.amount),
-          fundId: donation.fund_id,
-          missionaryId: donation.missionary_id,
-          paymentStatus: donation.status ?? "pending",
-        },
-      });
-
-    if (normalizeSharedPaymentStatus(effective.paymentStatus) !== "completed") {
+    const gift = effectiveLegacyGift(donation, donationAdjustments);
+    if (!gift.settled || gift.netAmountCents <= 0) {
       continue;
     }
-
-    const netAmountCents =
-      effective.amountCents -
-      Math.max(0, toContributionCents(donation.refund_amount));
-    if (netAmountCents <= 0) {
-      continue;
-    }
-
-    const designations =
-      effectiveDesignationLines && effectiveDesignationLines.length > 0
-        ? effectiveDesignationLines
-        : [
-            {
-              amountCents: effective.amountCents,
-              fundId: effective.fundId,
-              missionaryId: effective.missionaryId,
-            },
-          ];
-    const shares = splitCents(
-      netAmountCents,
-      designations.map((line) => Math.max(0, line.amountCents)),
-    );
 
     const currency = effectiveGiftCurrency(
       donation.currency,
@@ -398,13 +342,13 @@ function toReportGifts(
       donorId: donation.donor_id,
       id: donation.id,
       isAnonymous: donation.is_anonymous === true,
-      lines: designations.map((line, index) => ({
-        amountCents: shares[index] ?? 0,
+      lines: gift.lines.map((line) => ({
+        amountCents: line.amountCents,
         currency,
         fundId: line.fundId,
         missionaryId: line.missionaryId,
       })),
-      netAmountCents,
+      netAmountCents: gift.netAmountCents,
     });
   }
 
