@@ -126,6 +126,7 @@ export type DonorPortalSnapshot = {
     displayName: string;
     firstName: string | null;
     lastName: string | null;
+    fullName: string | null;
     email: string | null;
     phone: string | null;
     avatarUrl: string | null;
@@ -899,6 +900,7 @@ export function buildDonorPortalSnapshot(input: {
       displayName,
       firstName: trimmedText(input.profile.first_name),
       lastName: trimmedText(input.profile.last_name),
+      fullName: trimmedText(input.profile.full_name),
       email: trimmedText(input.profile.email) ?? trimmedText(input.donor.email),
       phone: input.profile.phone || input.donor.phone || input.donor.mobile,
       avatarUrl,

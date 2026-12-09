@@ -334,6 +334,111 @@ describe("Audit 3 H3 + M5: donor structured name separation and atomic settings 
   });
 });
 
+describe("Audit C1 F8.2: a profile with a personal full name but no structured name parts", () => {
+  const fullNameOnly = {
+    ...baseProfile,
+    first_name: null,
+    last_name: null,
+    full_name: "Mary Ann Lee",
+  };
+
+  beforeEach(() => {
+    seams.ctx = {
+      userId: "user-1",
+      tenantId: TENANT,
+      profileId: "profile-1",
+      role: "donor",
+    };
+    seams.sessionRpc.mockReset();
+    seams.sessionRpc.mockResolvedValue({
+      data: { tenant_id: TENANT, donor_id: "donor-1", profile_id: "profile-1" },
+      error: null,
+    });
+    vi.mocked(getDonorPortalSnapshot).mockResolvedValue({} as never);
+  });
+
+  it("prefills the settings form from the personal full name, never from the donor label, and builds no patch until a field changes", () => {
+    const snapshot = buildDonorPortalSnapshot({
+      profile: fullNameOnly,
+      donor: baseDonor,
+      donations: [],
+      pledges: [],
+      feedPreferences: null,
+    });
+    expect(snapshot.profile.firstName).toBeNull();
+    expect(snapshot.profile.lastName).toBeNull();
+    expect(snapshot.profile.fullName).toBe("Mary Ann Lee");
+
+    const prefill = buildProfileFormState(snapshot.profile);
+    expect(prefill).toEqual({
+      firstName: "Mary",
+      lastName: "Ann Lee",
+      email: "maryann@example.test",
+      phone: "+1-555-0100",
+      avatarUrl: "",
+    });
+    expect(buildDonorProfileSettingsPatch(prefill, prefill)).toEqual({
+      ok: true,
+      patch: {},
+    });
+    expect(
+      buildDonorProfileSettingsPatch(
+        { ...prefill, phone: "+1-555-0199" },
+        prefill,
+      ),
+    ).toEqual({ ok: true, patch: { phone: "+1-555-0199" } });
+
+    const labelOnly = buildDonorPortalSnapshot({
+      profile: { ...fullNameOnly, full_name: null },
+      donor: baseDonor,
+      donations: [],
+      pledges: [],
+      feedPreferences: null,
+    });
+    expect(labelOnly.profile.displayName).toBe("The Lee Household");
+    expect(buildProfileFormState(labelOnly.profile)).toMatchObject({
+      firstName: "",
+      lastName: "",
+    });
+  });
+
+  it("keeps the first name when the donor changes only the last name of a prefilled full name", async () => {
+    const stored = { ...seams.profile };
+    Object.assign(seams.profile, {
+      first_name: null,
+      last_name: null,
+      full_name: "Mary Ann Lee",
+    });
+    try {
+      const res = await PATCH(
+        new NextRequest("https://app.test/api/donor/portal", {
+          method: "PATCH",
+          headers: {
+            "content-type": "application/json",
+            authorization: "Bearer test-token",
+          },
+          body: JSON.stringify({ lastName: "Smith" }),
+        }),
+      );
+      expect(res.status).toBe(200);
+      expect(seams.sessionRpc).toHaveBeenCalledWith(
+        "update_donor_portal_profile",
+        {
+          p_tenant_id: TENANT,
+          p_profile_patch: {
+            first_name: "Mary",
+            last_name: "Smith",
+            full_name: "Mary Smith",
+          },
+          p_donor_patch: {},
+        },
+      );
+    } finally {
+      Object.assign(seams.profile, stored);
+    }
+  });
+});
+
 describe("Audit 3 M10 + L3: currency minor-unit exponent, per-currency YTD totals, and accurate receiptCount", () => {
   it("converts zero-decimal JPY and two-decimal USD amounts using minorUnitExponent and groups YTD totals by currency without currency-blind scalar sums", () => {
     const snapshot = buildDonorPortalSnapshot({

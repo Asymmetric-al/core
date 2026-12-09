@@ -14,7 +14,7 @@ import {
   readCurrentDonorAvatarUrl,
   resolveDonorPortalContext,
 } from "./service";
-import { donorPortalPatchSchema } from "./settings-patch";
+import { donorPortalPatchSchema, personalNameParts } from "./settings-patch";
 import { readOrganizationGivingHost } from "../cms/public/site";
 import { commandClient } from "../posts/command-client";
 import {
@@ -184,11 +184,20 @@ export const PATCH = withOperation(
     const profileUpdate: Record<string, unknown> = {};
     const donorUpdate: Record<string, unknown> = {};
 
+    const storedName = personalNameParts({
+      firstName: profile.first_name,
+      lastName: profile.last_name,
+      fullName: profile.full_name,
+    });
     if (patch.firstName !== undefined) {
       profileUpdate.first_name = patch.firstName || null;
+    } else if (storedName.fromFullName && patch.lastName !== undefined) {
+      profileUpdate.first_name = storedName.firstName || null;
     }
     if (patch.lastName !== undefined) {
       profileUpdate.last_name = patch.lastName || null;
+    } else if (storedName.fromFullName && patch.firstName !== undefined) {
+      profileUpdate.last_name = storedName.lastName || null;
     }
     if (patch.displayName !== undefined) {
       profileUpdate.display_name = patch.displayName || null;
@@ -224,7 +233,10 @@ export const PATCH = withOperation(
       donorUpdate.avatar_asset_id = avatarAssetToSet;
     }
 
-    const fullName = fullNameFromPatch(patch, profile);
+    const fullName = fullNameFromPatch(patch, {
+      first_name: storedName.firstName,
+      last_name: storedName.lastName,
+    });
     if (fullName !== undefined) {
       profileUpdate.full_name = fullName;
     }

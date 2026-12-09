@@ -42,6 +42,22 @@ export function splitDisplayName(displayName: string | null | undefined): {
   return { firstName, lastName: rest.join(" ") };
 }
 
+export function personalNameParts(input: {
+  firstName?: string | null;
+  lastName?: string | null;
+  fullName?: string | null;
+}): { firstName: string; lastName: string; fromFullName: boolean } {
+  const partsMissing = !input.firstName?.trim() && !input.lastName?.trim();
+  if (partsMissing && input.fullName?.trim()) {
+    return { ...splitDisplayName(input.fullName), fromFullName: true };
+  }
+  return {
+    firstName: input.firstName ?? "",
+    lastName: input.lastName ?? "",
+    fromFullName: false,
+  };
+}
+
 export interface DonorProfileFormState {
   firstName: string;
   lastName: string;
@@ -53,6 +69,7 @@ export interface DonorProfileFormState {
 export function buildProfileFormState(input: {
   firstName?: string | null;
   lastName?: string | null;
+  fullName?: string | null;
   displayName?: string | null;
   email?: string | null;
   phone?: string | null;
@@ -61,7 +78,7 @@ export function buildProfileFormState(input: {
   const structured =
     input.firstName !== undefined || input.lastName !== undefined;
   const { firstName, lastName } = structured
-    ? { firstName: input.firstName ?? "", lastName: input.lastName ?? "" }
+    ? personalNameParts(input)
     : splitDisplayName(input.displayName);
   return {
     firstName,
