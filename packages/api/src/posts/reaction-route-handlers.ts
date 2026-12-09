@@ -1,34 +1,18 @@
-import { getAuthContext, requestScopeOf } from "@asym/auth/context";
-import {
-  getAdminClient,
-  publicAdminClientFailure,
-} from "@asym/database/supabase/admin";
 import { NextResponse } from "next/server";
 
-import {
-  applyMinistryUpdateReaction,
-  type MinistryUpdateReactionKind,
-} from "./ministry-update-reaction";
-import { resolveReactionRouteContext } from "./reaction-route-utils";
-import {
-  ApiHttpError,
-  ApiResponseContractError,
-  toErrorResponse,
-} from "../shared/http-errors";
-import { createRequestSessionClient } from "../shared/request-session-client";
+import { commandClient } from "./command-client";
+import { type MinistryUpdateReactionKind } from "./ministry-update-reaction";
+import { postIdParamSchema } from "../schemas/posts";
+import { CACHE_TAGS, revalidateTags } from "../shared/cache-tags";
+import { ApiHttpError, ApiResponseContractError } from "../shared/http-errors";
+import { parseRpcObject } from "../shared/parse-rpc-object";
+import { withOperation } from "../shared/with-operation";
 
 import type { NextRequest } from "next/server";
 
-/**
- * HTTP adapters name the Ministry Update Reaction Command kind and own
- * surface copy. The command owns RPC names and cache revalidation.
- */
 interface ReactionMutationConfig {
   kind: MinistryUpdateReactionKind;
-  /** 500 body when the command reports a non-not-found failure. */
   failureMessage: string;
-  /** Fallback message for unexpected errors anywhere in the handler. */
-  fallbackMessage: string;
 }
 
 export interface ReactionRouteConfig {
@@ -36,70 +20,60 @@ export interface ReactionRouteConfig {
   remove: ReactionMutationConfig;
 }
 
+type ReactionParams = { params: Promise<{ postId: string }> };
+
 type ReactionRouteHandler = (
   request: NextRequest,
-  context: { params: Promise<{ postId: string }> },
+  context: ReactionParams,
 ) => Promise<Response>;
+
+type ReactionRpcPayload = {
+  applied?: unknown;
+};
 
 function createReactionMutationHandler(
   config: ReactionMutationConfig,
 ): ReactionRouteHandler {
-  return async (request, { params }) => {
-    try {
-      const auth = await getAuthContext(request);
-      // The caller's token, sending the resolved tenant and assignment
-      // (plan 5.4; WP2b, AL-2675): the bearer token first, as
-      // `getAuthContext` authenticated it, otherwise the cookies (JB13).
-      const supabase = await createRequestSessionClient(
-        request,
-        requestScopeOf(auth),
-      );
-      const { postId, userId, tenantId } = await resolveReactionRouteContext(
-        auth,
-        supabase,
-        params,
+  const handler = withOperation<ReactionParams>(
+    async ({ sessionClient, auth }, routeContext) => {
+      const { postId } = postIdParamSchema.parse(await routeContext!.params);
+
+      const { data, error } = await commandClient(sessionClient).rpc(
+        "react_to_ministry_update",
+        {
+          p_tenant_id: auth.tenantId,
+          p_post_id: postId,
+          p_kind: config.kind,
+        },
       );
 
-      const { client: supabaseAdmin, error: adminError } = getAdminClient();
-      if (!supabaseAdmin) {
-        throw new ApiResponseContractError(
-          503,
-          publicAdminClientFailure(adminError),
-        );
+      if (error) {
+        if (error.code === "P0002") {
+          throw new ApiHttpError(404, "Post not found");
+        }
+        if (error.code === "42501") {
+          throw new ApiHttpError(403, "Forbidden");
+        }
+        if (error.code === "22023") {
+          throw new ApiHttpError(400, error.message || "Invalid reaction");
+        }
+        throw new ApiResponseContractError(500, config.failureMessage);
       }
 
-      const result = await applyMinistryUpdateReaction({
-        rpc: async (name, rpcArgs) => {
-          const response = await supabaseAdmin.rpc(name, rpcArgs as never);
-          return { data: response.data, error: response.error };
-        },
-        kind: config.kind,
-        postId,
-        userId,
-        tenantId,
-      });
-
-      if (!result.ok) {
-        switch (result.code) {
-          case "not_found":
-            throw new ApiHttpError(404, "Post not found");
-          case "failed":
-            throw new ApiResponseContractError(500, config.failureMessage);
-          default: {
-            const _exhaustive: never = result;
-            throw new ApiHttpError(500, String(_exhaustive));
-          }
-        }
+      const parsed = parseRpcObject<ReactionRpcPayload>(data);
+      const applied = parsed?.applied === true;
+      if (applied) {
+        revalidateTags([CACHE_TAGS.post(postId)]);
       }
 
       return NextResponse.json({
         success: true,
-        applied: result.applied,
+        applied,
       });
-    } catch (error) {
-      return toErrorResponse(error, config.fallbackMessage);
-    }
-  };
+    },
+  );
+
+  return (request, context) => handler(request, context);
 }
 
 export function createReactionRouteHandlers(config: ReactionRouteConfig): {

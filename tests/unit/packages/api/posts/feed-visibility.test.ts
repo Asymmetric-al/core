@@ -31,6 +31,12 @@ function recorder(
   return {
     rpc: (fn: string, args: unknown) => {
       calls.push(["rpc", fn, args]);
+      if (fn === "feed_post_authors") {
+        const result = s.authorError
+          ? { data: null, error: s.authorError }
+          : { data: s.authorRows, error: null };
+        return Promise.resolve(result);
+      }
       const answer = { data: "post-new", error: null };
       return {
         select: () => ({
@@ -82,10 +88,7 @@ vi.mock("@asym/database/supabase/post-interactions", () => ({
 }));
 
 import { GET, POST } from "../../../../../packages/api/src/posts/index";
-import {
-  FEED_POST_AUTHOR_SELECT,
-  FEED_POST_SELECT,
-} from "../../../../../packages/api/src/posts/select";
+import { FEED_POST_SELECT } from "../../../../../packages/api/src/posts/select";
 
 function request(search: string) {
   return new NextRequest(`https://donor.example.test/api/posts${search}`);
@@ -130,22 +133,23 @@ describe("GET /api/posts reads on the caller's own token (AL-2680, WP7 pull requ
     expect(s.adminCalls).toEqual([]);
   });
 
-  it("names the authors of the rows the caller read, and only those, through the service key's projection; a withheld worker's update carries no name or photo", async () => {
+  it("names the authors of the rows the caller read, and only those, through caller-token feed_post_authors with zero admin calls; a withheld worker's update carries no name or photo", async () => {
     s.sessionRows = [
       { id: "post-1", worker_withheld: false },
       { id: "post-2", worker_withheld: true },
     ];
     s.authorRows = [
       {
-        id: "post-1",
+        post_id: "post-1",
+        author_id: "profile-9",
         post_author_public_name: "Cedar",
         post_author_photo: "/api/media/608d64c0-6203-4d4f-8e51-3e26c6410603",
-        author: { id: "profile-9", avatar_url: "https://img.test/a.png" },
       },
       {
-        id: "post-2",
+        post_id: "post-2",
+        author_id: "profile-8",
         post_author_public_name: "Hidden Name",
-        author: { id: "profile-8", avatar_url: "https://img.test/b.png" },
+        post_author_photo: "https://img.test/b.png",
       },
     ];
     const response = await GET(request("?status=published"));
@@ -153,10 +157,11 @@ describe("GET /api/posts reads on the caller's own token (AL-2680, WP7 pull requ
       posts: Record<string, unknown>[];
     };
 
-    expect(s.adminCalls).toEqual([
-      ["from", "posts"],
-      ["select", FEED_POST_AUTHOR_SELECT],
-      ["in", "id", ["post-1", "post-2"]],
+    expect(s.adminCalls).toEqual([]);
+    expect(s.sessionCalls).toContainEqual([
+      "rpc",
+      "feed_post_authors",
+      { p_post_ids: ["post-1", "post-2"] },
     ]);
     expect(posts).toEqual([
       expect.objectContaining({
@@ -290,7 +295,14 @@ describe("AL-2678 r2a (F5): no proxy or browser keeps the feed, so a restriction
     expect(empty.headers.get("cache-control")).toBe("private, no-store");
 
     s.sessionRows = [{ id: "post-1", worker_withheld: false }];
-    s.authorRows = [{ id: "post-1", post_author_public_name: "Cedar" }];
+    s.authorRows = [
+      {
+        post_id: "post-1",
+        author_id: null,
+        post_author_public_name: "Cedar",
+        post_author_photo: null,
+      },
+    ];
     const full = await GET(request("?status=published"));
     expect(full.status).toBe(200);
     expect(((await full.json()) as { posts: unknown[] }).posts).toHaveLength(1);

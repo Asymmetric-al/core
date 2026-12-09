@@ -1,5 +1,6 @@
 import {
   getAuthContext,
+  hasContextRoleClass,
   requestScopeOf,
   scopeRefusedHeaders,
   type AuthContext,
@@ -8,7 +9,6 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { ApiHttpError, readJsonBodyOrNull } from "../shared/http-errors";
-import { findOwnDonor } from "../shared/queries";
 import {
   createRequestSessionClient,
   type RequestSessionClient,
@@ -49,24 +49,23 @@ interface DonorIdentity {
   id: string;
 }
 
+type FeedContextRpcClient = {
+  rpc(fn: "donor_own_feed_context"): PromiseLike<{
+    data: Array<{ donor_id?: string | null }> | null;
+    error: { code?: string; message?: string } | null;
+  }>;
+};
+
 type AuthenticatedDonorLookup =
   | { status: "unauthenticated" }
+  | { status: "forbidden" }
   | { status: "missing-tenant" }
   | { status: "missing-donor" }
   | { status: "multiple-donors" }
   | { status: "found"; donor: DonorIdentity; tenantId: string };
 
-/**
- * The resolved request and a user-JWT client that sends its tenant and
- * assignment (plan 5.4; WP2b, AL-2675). The route is on the resolver: its
- * tenant is the resolved donor assignment's, never the token's claim.
- */
 async function openDonorSession(request: Request) {
   const auth = await getAuthContext(request);
-  // No resolved donor assignment: refused before any session is opened,
-  // with the scope-refused mark when the resolver refused the scope the page
-  // proposed, so the page retires its document (JB1; check of the fix
-  // lists, JR8), not as a 403 "Tenant context required".
   if (!auth.isAuthenticated) {
     return {
       refusal: NextResponse.json(
@@ -75,8 +74,11 @@ async function openDonorSession(request: Request) {
       ),
     } as const;
   }
-  // The credential the request was authenticated with: its bearer token
-  // first, otherwise its cookies (council on the joined release, JB13).
+  if (!hasContextRoleClass(auth, "donor")) {
+    return {
+      refusal: NextResponse.json({ error: "Forbidden" }, { status: 403 }),
+    } as const;
+  }
   const supabase = await createRequestSessionClient(
     request,
     requestScopeOf(auth),
@@ -84,14 +86,6 @@ async function openDonorSession(request: Request) {
   return { auth, supabase } as const;
 }
 
-/**
- * Resolves the caller's donor in the tenant of the request's resolved donor
- * assignment through the caller's account link and its Party, with the
- * user-JWT client, mirroring the donor_feed_preferences own-row policies
- * (docs/security/donor-feed-preferences-rls.md); never by donors.profile_id
- * (AL-2678, WP5 rest, ruling Q1 (b)). The token's tenant claim is not read
- * (AL-2675; plan 5.4 NX-03). Lookup errors throw.
- */
 async function findDonorByAuthenticatedUser(
   supabase: SupabaseServerClient,
   auth: AuthContext,
@@ -106,27 +100,37 @@ async function findDonorByAuthenticatedUser(
     return { status: "missing-tenant" };
   }
 
-  const lookup = await findOwnDonor<DonorIdentity>(supabase, {
-    userId: auth.userId,
-    tenantId,
-  });
-
-  if (lookup.status === "none") {
-    return { status: "missing-donor" };
+  const rpcClient = supabase as unknown as FeedContextRpcClient;
+  const { data, error } = await rpcClient.rpc("donor_own_feed_context");
+  if (error) {
+    if (error.code === "42501") {
+      return { status: "forbidden" };
+    }
+    if (error.code === "21000") {
+      return { status: "multiple-donors" };
+    }
+    throw new Error(error.message || "Failed to resolve donor context");
   }
 
-  if (lookup.status === "multiple") {
+  const rows = (data ?? []).filter(
+    (row): row is { donor_id: string } => typeof row.donor_id === "string",
+  );
+  if (rows.length === 0) {
+    return { status: "missing-donor" };
+  }
+  if (rows.length > 1) {
     return { status: "multiple-donors" };
   }
 
-  return { status: "found", donor: lookup.donor, tenantId };
+  return { status: "found", donor: { id: rows[0]!.donor_id }, tenantId };
 }
 
-/** The response for every lookup outcome both handlers treat the same way. */
 function donorLookupFailure(lookup: AuthenticatedDonorLookup) {
   switch (lookup.status) {
     case "unauthenticated":
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    case "forbidden":
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     case "missing-tenant":
       return NextResponse.json(
         { error: "Tenant context required" },
@@ -142,7 +146,6 @@ function donorLookupFailure(lookup: AuthenticatedDonorLookup) {
   }
 }
 
-/** An empty or malformed body reads as null; one that is not JSON is refused (fix check G1). */
 async function readRequestBody(request: Request) {
   return readJsonBodyOrNull(request);
 }
@@ -230,6 +233,9 @@ export async function GET(request: Request) {
       .maybeSingle();
 
     if (error) {
+      if (error.code === "42501") {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
       console.error("Error fetching feed preferences:", error);
       return NextResponse.json(
         { error: "Failed to fetch preferences" },
@@ -286,6 +292,9 @@ export async function POST(request: Request) {
       .single();
 
     if (error) {
+      if (error.code === "42501") {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
       console.error("Error updating feed preferences:", error);
       return NextResponse.json(
         { error: "Failed to update preferences" },
@@ -295,8 +304,9 @@ export async function POST(request: Request) {
 
     return NextResponse.json(toFeedPreferencesResponse(updated));
   } catch (error) {
-    if (error instanceof ApiHttpError && error.status === 415)
+    if (error instanceof ApiHttpError && error.status === 415) {
       return NextResponse.json({ error: error.message }, { status: 415 });
+    }
     console.error("Error updating feed preferences:", error);
     return NextResponse.json(
       { error: "Failed to update preferences" },

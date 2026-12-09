@@ -4,10 +4,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GET } from "../../../packages/api/src/donations";
 import { DONATION_WITH_PARTIES_SELECT } from "../../../packages/api/src/donations/select";
+import {
+  expectedFieldPolicyRows,
+  loadManifest,
+} from "../../../scripts/verify/field-policy-census.mjs";
 
 import type * as AuthModule from "../../../packages/auth/context";
 import type { AuthContext } from "../../../packages/auth/context";
 import { membershipsForRole } from "../../fixtures/auth-memberships";
+
+const POLICY_ROWS = expectedFieldPolicyRows(loadManifest());
 
 type Row = Record<string, unknown>;
 
@@ -128,37 +134,53 @@ vi.mock("@asym/auth/context", async (orig) => ({
   ...(await orig<typeof AuthModule>()),
   getAuthContext: async () => s.auth,
 }));
-vi.mock("@asym/database/supabase/admin", () => {
-  const fetchStub = async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = new URL(String(input));
-    const table = url.pathname.split("/").pop();
-    const one = (new Headers(init?.headers).get("accept") ?? "").includes(
-      "vnd.pgrst.object",
-    );
-    if (table === "account_links") {
-      const rows = [{ party_id: "party-1" }];
-      return Response.json(one ? rows[0] : rows);
-    }
-    if (table === "donors") {
-      const rows = [{ id: "donor-1" }];
-      return Response.json(one ? rows[0] : rows);
-    }
-    if (table === "donations" && s.donation) {
-      const select = url.searchParams.get("select") ?? "*";
-      const row = {
-        ...s.donation,
-        missionary: project(s.donation.missionary as Row, workerSelect(select)),
-      };
-      return Response.json(one ? row : [row]);
-    }
-    return Response.json(one ? null : []);
-  };
-  const client = createClient("http://postgrest.test", "service-key", {
-    auth: { persistSession: false, autoRefreshToken: false },
-    global: { fetch: fetchStub },
-  });
-  return { getAdminClient: () => ({ client, error: null }) };
-});
+vi.mock(
+  "../../../packages/api/src/shared/request-session-client",
+  async (orig) => {
+    const actual = await orig<Record<string, unknown>>();
+    const fetchStub = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      const table = url.pathname.split("/").pop();
+      const one = (new Headers(init?.headers).get("accept") ?? "").includes(
+        "vnd.pgrst.object",
+      );
+      if (url.pathname.endsWith("/rpc/donor_own_donations") && s.donation) {
+        const row = {
+          ...s.donation,
+          missionary: {
+            ...project(
+              s.donation.missionary as Row,
+              workerSelect(DONATION_WITH_PARTIES_SELECT),
+            ),
+            profile: { id: "profile-m" },
+          },
+        };
+        return Response.json([row]);
+      }
+      if (table === "field_policies") {
+        const recordType = url.searchParams
+          .get("record_type")
+          ?.replace(/^eq\./, "");
+        const surface = url.searchParams.get("surface")?.replace(/^eq\./, "");
+        const matched = POLICY_ROWS.filter(
+          (r: Record<string, unknown>) =>
+            (!recordType || r.record_type === recordType) &&
+            (!surface || r.surface === surface),
+        );
+        return Response.json(matched);
+      }
+      return Response.json(one ? null : []);
+    };
+    const client = createClient("http://postgrest.test", "anon-key", {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { fetch: fetchStub },
+    });
+    return {
+      ...actual,
+      createRequestSessionClient: async () => client,
+    };
+  },
+);
 vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
 
 const donor: AuthContext = {
@@ -167,12 +189,24 @@ const donor: AuthContext = {
   tenantId: "tenant-a",
   role: "donor",
   memberships: membershipsForRole("donor", "tenant-a"),
+  assignment: {
+    assignmentId: "assignment-donor",
+    userId: "profile-d",
+    tenantId: "tenant-a",
+    membershipRole: "donor",
+    staffRole: null,
+    isTenantAdmin: false,
+    revision: "rev-1",
+  },
   profileId: "profile-d",
   isAuthenticated: true,
 };
 
 const request = (method: "GET") =>
-  new NextRequest("http://localhost/api/donations", { method });
+  new NextRequest("http://localhost/api/donations", {
+    method,
+    headers: { authorization: "Bearer test-token" },
+  });
 
 beforeEach(() => {
   s.auth = donor;
@@ -233,7 +267,7 @@ describe("AL-2678 r2a (gate g): the projecting stub refuses a select part it can
     ).toThrow();
   });
 
-  it("reads the approved profile and the login id for gift history", () => {
+  it("reads the approved profile without profiles!profile_id for gift history", () => {
     expect(
       project(WORKER_ROW, workerSelect(DONATION_WITH_PARTIES_SELECT)),
     ).toEqual({
@@ -250,7 +284,6 @@ describe("AL-2678 r2a (gate g): the projecting stub refuses a select part it can
       created_at: "2026-10-24T00:00:00.000Z",
       updated_at: "2026-10-24T00:00:00.000Z",
       worker_public_name: "Cedar",
-      profile: { id: "profile-m" },
     });
   });
 });

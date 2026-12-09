@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as AuthModule from "../../../../packages/auth/context";
 import type { AuthContext } from "../../../../packages/auth/context";
+import type * as SupabaseSsr from "@supabase/ssr";
 
 /**
  * Council on the joined release, JB13: `getAuthContext` authenticates a
@@ -54,7 +55,7 @@ vi.mock("next/headers", () => ({
 }));
 vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
 vi.mock("@supabase/ssr", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@supabase/ssr")>()),
+  ...(await importOriginal<typeof SupabaseSsr>()),
   createServerClient: (
     _url: string,
     _key: string,
@@ -121,6 +122,25 @@ const handlers: Array<[string, Call]> = [
   [
     "feed preferences",
     async (headers) => {
+      h.auth.mockResolvedValueOnce({
+        ...RESOLVED,
+        role: "donor",
+        memberships: [
+          {
+            tenantId: TENANT,
+            role: "donor",
+            staffRole: null,
+            isActive: true,
+            isTenantAdmin: false,
+          },
+        ],
+        assignment: {
+          ...RESOLVED.assignment!,
+          membershipRole: "donor",
+          staffRole: null,
+          isTenantAdmin: false,
+        },
+      });
       const { GET } =
         await import("../../../../packages/api/src/feed-preferences/index");
       return GET(
@@ -149,7 +169,6 @@ const handlers: Array<[string, Call]> = [
       const config = {
         kind: "like",
         failureMessage: "failed",
-        fallbackMessage: "failed",
       } as unknown as Parameters<
         typeof createReactionRouteHandlers
       >[0]["apply"];

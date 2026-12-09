@@ -14,12 +14,23 @@ function fakeDatabase(
   afterRead?: (table: string, rows: Row[]) => void,
 ) {
   return {
-    rpc(name: string, args: { p_tenant_id: string; p_assignment_id: string }) {
-      if (name === "missionary_workspace_record")
-        return this.from("missionaries").eq("tenant_id", args.p_tenant_id);
-      if (name === "missionary_workspace_tasks")
-        return this.from("missionary_tasks").eq("tenant_id", args.p_tenant_id);
-      if (name === "posted_gift_effective_lines_for_tenant")
+    rpc(name: string) {
+      if (
+        name === "missionary_own_workspace_record" ||
+        name === "missionary_workspace_record"
+      )
+        return this.from("missionaries").eq("tenant_id", TENANT);
+      if (name === "missionary_own_partners")
+        return this.from("donors").eq("tenant_id", TENANT);
+      if (
+        name === "missionary_own_tasks" ||
+        name === "missionary_workspace_tasks"
+      )
+        return this.from("missionary_tasks").eq("tenant_id", TENANT);
+      if (
+        name === "missionary_posted_effective_lines" ||
+        name === "posted_gift_effective_lines_for_tenant"
+      )
         return this.from("posted_gift_effective_lines");
       throw Error(`Unexpected RPC ${name}`);
     },
@@ -157,7 +168,7 @@ describe("missionary portal committed support", () => {
     });
 
     const snapshot = await getMissionaryPortalSnapshot({
-      supabaseAdmin: supabase as never,
+      sessionClient: supabase as never,
       assignmentId: "assignment-1",
       profileId: PROFILE,
       tenantId: TENANT,
@@ -189,7 +200,7 @@ describe("missionary portal committed support", () => {
     });
 
     const snapshot = await getMissionaryPortalSnapshot({
-      supabaseAdmin: supabase as never,
+      sessionClient: supabase as never,
       assignmentId: "assignment-1",
       profileId: PROFILE,
       tenantId: TENANT,
@@ -218,7 +229,7 @@ describe("missionary portal committed support", () => {
       ],
     });
     const snapshot = await getMissionaryPortalSnapshot({
-      supabaseAdmin: supabase as never,
+      sessionClient: supabase as never,
       assignmentId: "assignment-1",
       profileId: PROFILE,
       tenantId: TENANT,
@@ -248,7 +259,7 @@ describe("missionary portal committed support", () => {
     );
 
     const snapshot = await getMissionaryPortalSnapshot({
-      supabaseAdmin: supabase as never,
+      sessionClient: supabase as never,
       assignmentId: "assignment-1",
       profileId: PROFILE,
       tenantId: TENANT,

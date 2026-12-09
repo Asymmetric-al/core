@@ -1,18 +1,11 @@
-import {
-  getAuthContext,
-  requestScopeOf,
-  requireRoleClass,
-  type AuthenticatedContext,
-} from "@asym/auth/context";
+import { type AuthenticatedContext } from "@asym/auth/context";
 import { visitorAddress } from "@asym/auth/visitor-address";
-import { getAdminClient } from "@asym/database/supabase/admin";
 import {
   WORKER_RECORD_NOT_SET_UP,
   WORKER_RECORD_NOT_SET_UP_MESSAGE,
 } from "@asym/database/worker-record-state";
 import { revalidateTag } from "next/cache";
 import { type NextRequest, NextResponse } from "next/server";
-import { ZodError } from "zod";
 
 import {
   commandClient,
@@ -24,51 +17,19 @@ import { normalizeStoredPostContent } from "./content";
 import { FEED_POST_SELECT, forReader, type FeedPostRow } from "./select";
 import { postIdParamSchema, postUpdateSchema } from "../schemas/posts";
 import { CACHE_TAGS } from "../shared/cache-tags";
-import {
-  ApiHttpError,
-  ensureJsonBody,
-  toApiHttpError,
-  toErrorResponse,
-} from "../shared/http-errors";
-import { missionaryScope, workspaceArgs } from "../shared/missionary-authority";
-import { createRequestSessionClient } from "../shared/request-session-client";
+import { ensureJsonBody, toApiHttpError } from "../shared/http-errors";
+import { withOperation } from "../shared/with-operation";
+
+type PostRouteContext = { params: Promise<{ postId: string }> };
 
 function revalidatePostTags(postId: string) {
   revalidateTag(CACHE_TAGS.post(postId), "max");
 }
 
-function toAuthAwareErrorResponse(error: unknown) {
-  // The shared reader's refusals (400, 415) keep their status (fix check G1).
-  if (error instanceof ApiHttpError) return toErrorResponse(error);
-  if (error instanceof ZodError) {
-    const firstIssue = error.issues[0];
-    return NextResponse.json(
-      { error: firstIssue?.message ?? "Invalid request" },
-      { status: 400 },
-    );
-  }
-
-  const message = error instanceof Error ? error.message : "Internal error";
-  if (message === "Unauthorized") {
-    // The shared answer: the same 401, marked when the resolver refused the
-    // page's tenant or assignment (AL-2675, JB1).
-    return toErrorResponse(error);
-  }
-  if (message.startsWith("Forbidden")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
-  return NextResponse.json({ error: message }, { status: 500 });
-}
-
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: Promise<{ postId: string }> },
-) {
-  try {
-    const auth = await getAuthContext(request);
-    requireRoleClass(auth, ["missionary"]);
+const patchPost = withOperation<PostRouteContext>(
+  async ({ sessionClient, auth, request }, routeContext) => {
     const ctx = auth as AuthenticatedContext;
-    const { postId } = postIdParamSchema.parse(await params);
+    const { postId } = postIdParamSchema.parse(await routeContext!.params);
 
     const {
       title,
@@ -92,12 +53,8 @@ export async function PATCH(
       );
     }
 
-    const supabase = await createRequestSessionClient(
-      request,
-      requestScopeOf(ctx),
-    );
     const { data: answer, error: commandError } = await commandClient(
-      supabase,
+      sessionClient,
     ).rpc("save_ministry_update", {
       p_tenant_id: ctx.tenantId,
       p_post_id: postId,
@@ -151,7 +108,7 @@ export async function PATCH(
       console.error("[posts] save_ministry_update named no revision", answer);
       return NextResponse.json({ post: { id: postId } });
     }
-    const { data: post, error } = await supabase
+    const { data: post, error } = await sessionClient
       .from("posts")
       .select(FEED_POST_SELECT)
       .eq("id", postId)
@@ -164,43 +121,50 @@ export async function PATCH(
       post: forReader(post as unknown as FeedPostRow, ctx.userId),
       revision,
     });
-  } catch (e) {
-    return toAuthAwareErrorResponse(e);
-  }
-}
+  },
+  { roleClasses: ["missionary"] },
+);
 
-export async function DELETE(
-  request: NextRequest,
-  { params }: { params: Promise<{ postId: string }> },
-) {
-  try {
-    const { client: supabaseAdmin, error: adminError } = getAdminClient();
-    if (!supabaseAdmin) {
-      return NextResponse.json({ error: adminError }, { status: 503 });
-    }
-
-    const auth = await getAuthContext(request);
-    requireRoleClass(auth, ["missionary"]);
+const deletePost = withOperation<PostRouteContext>(
+  async ({ sessionClient, auth, request }, routeContext) => {
     const ctx = auth as AuthenticatedContext;
-    const { postId } = postIdParamSchema.parse(await params);
+    const { postId } = postIdParamSchema.parse(await routeContext!.params);
 
-    const { data: deleted, error } = await supabaseAdmin.rpc(
-      "missionary_workspace_post_delete",
+    const { data: deleted, error } = await commandClient(sessionClient).rpc(
+      "delete_own_ministry_update",
       {
-        ...workspaceArgs(missionaryScope(ctx)),
+        p_tenant_id: ctx.tenantId,
         p_post_id: postId,
         p_ip_address: visitorAddress(request),
         p_user_agent: request.headers.get("user-agent"),
       },
     );
-    if (error) throw toApiHttpError(error, error.message);
+    if (error) {
+      if (isWorkerRecordNotSetUp(error)) {
+        return NextResponse.json(
+          {
+            error: WORKER_RECORD_NOT_SET_UP_MESSAGE,
+            code: WORKER_RECORD_NOT_SET_UP,
+          },
+          { status: 409 },
+        );
+      }
+      throw toApiHttpError(error, error.message);
+    }
     if (!deleted) {
       return NextResponse.json({ error: "Post not found" }, { status: 404 });
     }
 
     revalidatePostTags(postId);
     return NextResponse.json({ success: true });
-  } catch (e) {
-    return toAuthAwareErrorResponse(e);
-  }
+  },
+  { roleClasses: ["missionary"] },
+);
+
+export function PATCH(request: NextRequest, context: PostRouteContext) {
+  return patchPost(request, context);
+}
+
+export function DELETE(request: NextRequest, context: PostRouteContext) {
+  return deletePost(request, context);
 }

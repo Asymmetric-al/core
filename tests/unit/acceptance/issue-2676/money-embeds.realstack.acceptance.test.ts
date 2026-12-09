@@ -77,21 +77,7 @@ const INVENTORY: InventorySite[] = [
     root: "donations",
     direction: "money->target",
     embed: "missionary:missionaries(",
-    note: "DONATION_WITH_PARTIES_SELECT (REST and GraphQL donation reads)",
-  },
-  {
-    file: "packages/api/src/donor-portal/service.ts",
-    root: "donor_pledges",
-    direction: "money->target",
-    embed: "fund:funds(",
-    note: "PLEDGE_SELECT",
-  },
-  {
-    file: "packages/api/src/donor-portal/service.ts",
-    root: "donor_pledges",
-    direction: "money->target",
-    embed: "missionary:missionaries(",
-    note: "PLEDGE_SELECT",
+    note: "DONATION_WITH_PARTIES_SELECT (GraphQL donation reads)",
   },
 ];
 

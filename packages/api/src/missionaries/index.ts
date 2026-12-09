@@ -1,57 +1,42 @@
-import { getAuthContext, requireRoleClass } from "@asym/auth/context";
-import { getAdminClient } from "@asym/database/supabase/admin";
-import { type NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 
-import { toErrorResponse, toApiHttpError } from "../shared/http-errors";
-import {
-  missionaryArgs,
-  missionaryScope,
-} from "../shared/missionary-authority";
+import { toApiHttpError } from "../shared/http-errors";
+import { missionaryScope } from "../shared/missionary-authority";
+import { withOperation } from "../shared/with-operation";
 
-export async function GET(request: NextRequest) {
-  try {
-    const { client: supabaseAdmin, error: adminError } = getAdminClient();
-    if (!supabaseAdmin) {
-      return NextResponse.json(
-        { error: adminError ?? "Admin client unavailable" },
-        { status: 503 },
-      );
-    }
+interface DirectoryRow {
+  id: string;
+  linked_user_id: string | null;
+  display_name: string | null;
+}
 
-    const auth = await getAuthContext(request);
-    requireRoleClass(auth, ["missionary"]);
+export const GET = withOperation(
+  async ({ auth, request, sessionClient }) => {
+    missionaryScope(auth);
 
     const { searchParams } = new URL(request.url);
-    const limit = parseInt(searchParams.get("limit") || "20");
-    const offset = parseInt(searchParams.get("offset") || "0");
+    const parsedLimit = Number.parseInt(searchParams.get("limit") || "20", 10);
+    const parsedOffset = Number.parseInt(searchParams.get("offset") || "0", 10);
+    const limit = Number.isFinite(parsedLimit) ? parsedLimit : 20;
+    const offset = Number.isFinite(parsedOffset) ? parsedOffset : 0;
 
-    const { data, error } = await supabaseAdmin
-      .rpc("missionary_directory", missionaryArgs(missionaryScope(auth)))
-      .select("id, profile:profiles!profile_id(id)")
-      .range(offset, offset + limit - 1);
+    const { data, error } = await sessionClient.rpc(
+      "missionary_tenant_directory",
+      {
+        p_limit: limit,
+        p_offset: offset,
+      },
+    );
 
     if (error) throw toApiHttpError(error, error.message);
 
-    const rows: unknown[] = Array.isArray(data) ? data : [];
-    const missionaries = rows.map((row) => {
-      const record = row as {
-        id: string;
-        profile?: { id: string } | Array<{ id: string }> | null;
-      };
-      const rawProfile = Array.isArray(record.profile)
-        ? record.profile[0]
-        : record.profile;
-      return {
-        id: record.id,
-        profile:
-          rawProfile && typeof rawProfile === "object" && "id" in rawProfile
-            ? { id: rawProfile.id }
-            : null,
-      };
-    });
+    const rows = (Array.isArray(data) ? data : []) as unknown as DirectoryRow[];
+    const missionaries = rows.map((row) => ({
+      id: row.id,
+      profile: row.linked_user_id ? { id: row.linked_user_id } : null,
+    }));
 
     return NextResponse.json({ missionaries });
-  } catch (e) {
-    return toErrorResponse(e);
-  }
-}
+  },
+  { roleClasses: ["missionary"] },
+);

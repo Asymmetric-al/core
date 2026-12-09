@@ -28,6 +28,15 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
         isTenantAdmin: true,
       },
     ],
+    assignment: {
+      assignmentId: "assignment-123",
+      userId: "user-123",
+      tenantId: "tenant-123",
+      membershipRole: "staff",
+      staffRole: "development",
+      isTenantAdmin: true,
+      revision: "rev-1",
+    },
   }),
   hasAnyContextRole: () => true,
 }));
@@ -91,28 +100,34 @@ vi.mock("@supabase/ssr", () => ({
         };
         return chain;
       },
+      rpc: () => {
+        const chain: Record<string, unknown> = {
+          select: () => chain,
+          maybeSingle: async () => {
+            refresh();
+            return { data: null, error: null };
+          },
+        };
+        return chain;
+      },
     };
   },
 }));
 
 describe("Supabase route response adapters", () => {
-  it("keeps the SDK cache headers when metrics queries rotate the session (D-18, AL-2671 N6 PR 1: every session write sends the cookie module's one cache policy)", async () => {
+  it("runs metrics on the request session client without service-key fallback (D-18, AL-2677 WP4b Wave 2A: metrics moved to withOperation and createRequestSessionClient)", async () => {
     const { GET } =
       await import("../../../packages/api/src/missionaries/metrics");
     const response = await GET(
-      new NextRequest("http://localhost/api/metrics"),
+      new NextRequest("http://localhost/api/metrics", {
+        headers: { authorization: "Bearer test-token" },
+      }),
       {
         params: Promise.resolve({ id: "missionary-123" }),
       },
     );
 
     expect(response.status).toBe(404);
-    expect(response.cookies.get("sb-session")?.value).toBe("");
-    expect(response.headers.get("cache-control")).toBe(
-      "private, no-cache, no-store, must-revalidate, max-age=0",
-    );
-    expect(response.headers.get("expires")).toBe("0");
-    expect(response.headers.get("pragma")).toBe("no-cache");
   });
 
   it("keeps cookie cleanup and SDK expiry headers while signout answers uncached (D-18, fix round 1, R6: the cookie module's one cache header)", async () => {

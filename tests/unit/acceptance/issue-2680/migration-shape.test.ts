@@ -287,6 +287,47 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
   return findings;
 }
 
+function unbracketedTenantGuardHandOvers(text: string) {
+  const body = statements(text);
+  const events: Array<
+    | { pos: number; kind: "grant" | "revoke" }
+    | { pos: number; kind: "owner"; sig: string }
+  > = [];
+  for (const m of body.matchAll(
+    /GRANT\s+CREATE\s+ON\s+SCHEMA\s+"?tenant_guard"?\s+TO\s+"?tenant_guard"?\s*;/gi,
+  )) {
+    events.push({ pos: m.index!, kind: "grant" });
+  }
+  for (const m of body.matchAll(
+    /REVOKE\s+CREATE\s+ON\s+SCHEMA\s+"?tenant_guard"?\s+FROM\s+"?tenant_guard"?\s*;/gi,
+  )) {
+    events.push({ pos: m.index!, kind: "revoke" });
+  }
+  for (const m of body.matchAll(
+    /ALTER\s+FUNCTION\s+([\w."]+\s*\([^)]*\))\s+OWNER\s+TO\s+"?tenant_guard"?\s*;/gi,
+  )) {
+    events.push({ pos: m.index!, kind: "owner", sig: normalized(m[1]!) });
+  }
+  events.sort((a, b) => a.pos - b.pos);
+  const findings: string[] = [];
+  let createGranted = false;
+  for (const event of events) {
+    if (event.kind === "grant") {
+      createGranted = true;
+    } else if (event.kind === "revoke") {
+      createGranted = false;
+    } else if (!createGranted) {
+      findings.push(`unbracketed OWNER TO tenant_guard on ${event.sig}`);
+    }
+  }
+  if (createGranted) {
+    findings.push(
+      "missing REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard",
+    );
+  }
+  return findings;
+}
+
 describe("AL-2680 WP7 pull request 1, fix round: the review migration's shape", () => {
   it("S9: no migration grants or revokes a function after handing it to tenant_guard, or hands one over at run time, since on the hosted database postgres is not a superuser and those statements do nothing", () => {
     const files = readdirSync(MIG).filter((f) => /^\d{14}_.+\.sql$/.test(f));
@@ -312,6 +353,40 @@ ALTER FUNCTION tenant_guard.f(UUID) OWNER TO tenant_guard;`),
         "DO $$ BEGIN EXECUTE format('ALTER FUNCTION %s OWNER TO tenant_guard', 'x'); END $$;",
       ),
     ).toEqual(["a hand-over built at run time"]);
+  });
+
+  it("B1 (AL-2677): every forward migration bracketing ALTER FUNCTION ... OWNER TO tenant_guard grants CREATE ON SCHEMA tenant_guard TO tenant_guard before and revokes it immediately after", () => {
+    const files = readdirSync(MIG).filter((f) => /^\d{14}_.+\.sql$/.test(f));
+    const findings = files.flatMap((file) =>
+      unbracketedTenantGuardHandOvers(
+        readFileSync(`${MIG}/${file}`, "utf8"),
+      ).map((finding) => `${file}: ${finding}`),
+    );
+    expect(findings).toEqual([]);
+  });
+
+  it("B1 (AL-2677): the tenant_guard CREATE bracket check rejects missing GRANT, missing REVOKE, and out-of-order brackets", () => {
+    expect(
+      unbracketedTenantGuardHandOvers(
+        "ALTER FUNCTION tenant_guard.cmd(UUID) OWNER TO tenant_guard;",
+      ),
+    ).toEqual(["unbracketed OWNER TO tenant_guard on tenant_guard.cmd(uuid)"]);
+    expect(
+      unbracketedTenantGuardHandOvers(`GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+ALTER FUNCTION tenant_guard.cmd(UUID) OWNER TO tenant_guard;`),
+    ).toEqual([
+      "missing REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard",
+    ]);
+    expect(
+      unbracketedTenantGuardHandOvers(`GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+ALTER FUNCTION tenant_guard.cmd(UUID) OWNER TO tenant_guard;`),
+    ).toEqual(["unbracketed OWNER TO tenant_guard on tenant_guard.cmd(uuid)"]);
+    expect(
+      unbracketedTenantGuardHandOvers(`GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+ALTER FUNCTION tenant_guard.cmd(UUID) OWNER TO tenant_guard;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;`),
+    ).toEqual([]);
   });
 
   it("S3: the review migration's Down names every function it creates, and its first statements lock the tables in the live order before it alters posts", () => {

@@ -53,11 +53,18 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     const { TA, TB, ids, user, token, api, as, body } = fx;
 
     it("the running build's task statements work on the new keys: the donor embed resolves through missionary_tasks_donor_id_fkey, and integer and fractional sort keys come back as JSON numbers", async () => {
-      const client = createClient(url!, service!, {
+      const client = createClient(url!, anon!, {
         auth: { persistSession: false, autoRefreshToken: false },
+        global: {
+          headers: {
+            Authorization: `Bearer ${token.missionary}`,
+            "x-asym-tenant": TA,
+            "x-asym-assignment": ids.mMissionary!,
+          },
+        },
       });
       const scope = {
-        supabaseAdmin: client as never,
+        sessionClient: client as never,
         profileId: user.missionary,
         tenantId: TA,
         assignmentId: ids.mMissionary!,
