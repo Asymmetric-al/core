@@ -204,6 +204,35 @@ export function spawnPsql({
   });
 }
 
+export const WIN32_PSQL_ARG_THRESHOLD = 16_384;
+
+export function buildPsqlQueryInvocation({
+  connection,
+  sql,
+  platform = process.platform,
+}) {
+  if (platform === "win32" && sql.length > WIN32_PSQL_ARG_THRESHOLD) {
+    return {
+      args: [
+        connection,
+        "-X",
+        "-q",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-1",
+        "-At",
+        "-f",
+        "-",
+      ],
+      input: sql,
+    };
+  }
+  return {
+    args: [connection, "-X", "-q", "-v", "ON_ERROR_STOP=1", "-At", "-c", sql],
+    input: undefined,
+  };
+}
+
 /**
  * Runs one SQL command with psql in unaligned, tuples-only mode and returns
  * its standard output. Throws with psql's error output when it fails.
@@ -216,23 +245,15 @@ export function runPsqlQuery({ databaseUrl, sql, psqlBin = "psql", cwd }) {
       cwd,
       env: keptAmbientLibpqEnv(env, []),
     });
-  const useStdin = process.platform === "win32" && sql.length > 16384;
-  const result = spawnSync(
-    psqlBin,
-    useStdin
-      ? [connection, "-X", "-q", "-v", "ON_ERROR_STOP=1", "-At", "-f", "-"]
-      : [connection, "-X", "-q", "-v", "ON_ERROR_STOP=1", "-At", "-c", sql],
-    {
-      cwd,
-      env,
-      encoding: "utf8",
-      shell: false,
-      maxBuffer: 256 * 1024 * 1024,
-      ...(useStdin
-        ? { input: sql.trimEnd().endsWith(";") ? sql : `${sql};\n` }
-        : {}),
-    },
-  );
+  const invocation = buildPsqlQueryInvocation({ connection, sql });
+  const result = spawnSync(psqlBin, invocation.args, {
+    cwd,
+    env,
+    encoding: "utf8",
+    shell: false,
+    maxBuffer: 256 * 1024 * 1024,
+    ...(invocation.input === undefined ? {} : { input: invocation.input }),
+  });
   if (result.error)
     throw new Error(`could not run psql: ${result.error.message}`);
   if (result.status !== 0)

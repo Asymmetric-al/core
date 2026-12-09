@@ -1,3 +1,5 @@
+import { isProtectedDeployment } from "@asym/env/target-env";
+
 import { STAFF_SUBROLES } from "./staff-subroles";
 
 import type {
@@ -176,7 +178,13 @@ interface SignedE2EAuthPayload extends E2EAuthSession {
 }
 
 export function isE2EAuthBypassEnabled() {
-  if (process.env.NODE_ENV === "production") {
+  if (
+    process.env.NODE_ENV === "production" ||
+    isProtectedDeployment({
+      VERCEL_ENV: process.env.VERCEL_ENV,
+      VERCEL_TARGET_ENV: process.env.VERCEL_TARGET_ENV,
+    })
+  ) {
     return false;
   }
 

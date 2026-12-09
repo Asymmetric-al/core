@@ -384,20 +384,80 @@ describe("Supabase datasource binding for E2E bypass", () => {
 describe("isE2EAuthBypassEnabled", () => {
   const originalBypass = process.env.E2E_AUTH_BYPASS;
   const originalNodeEnv = process.env.NODE_ENV;
+  const originalVercelEnv = process.env.VERCEL_ENV;
+  const originalVercelTargetEnv = process.env.VERCEL_TARGET_ENV;
 
   afterEach(() => {
     process.env.E2E_AUTH_BYPASS = originalBypass;
     process.env.NODE_ENV = originalNodeEnv;
+    if (originalVercelEnv === undefined) {
+      delete process.env.VERCEL_ENV;
+    } else {
+      process.env.VERCEL_ENV = originalVercelEnv;
+    }
+    if (originalVercelTargetEnv === undefined) {
+      delete process.env.VERCEL_TARGET_ENV;
+    } else {
+      process.env.VERCEL_TARGET_ENV = originalVercelTargetEnv;
+    }
   });
 
   beforeEach(() => {
     process.env.NODE_ENV = "development";
+    delete process.env.VERCEL_ENV;
+    delete process.env.VERCEL_TARGET_ENV;
   });
 
   it("is false in production regardless of env flag", () => {
     process.env.NODE_ENV = "production";
     process.env.E2E_AUTH_BYPASS = "true";
     expect(isE2EAuthBypassEnabled()).toBe(false);
+  });
+
+  it.each([
+    {
+      label: "core-development hosted preview target",
+      vercelEnv: "preview",
+      vercelTargetEnv: "core-development",
+    },
+    {
+      label: "staging target",
+      vercelEnv: "preview",
+      vercelTargetEnv: "staging",
+    },
+    {
+      label: "production hosting target in non-production NODE_ENV",
+      vercelEnv: "preview",
+      vercelTargetEnv: "production",
+    },
+    {
+      label: "VERCEL_ENV=production in non-production NODE_ENV",
+      vercelEnv: "production",
+      vercelTargetEnv: "preview",
+    },
+  ])(
+    "unconditionally denies bypass in protected deployment ($label) even when NODE_ENV=development",
+    ({ vercelEnv, vercelTargetEnv }) => {
+      process.env.NODE_ENV = "development";
+      process.env.E2E_AUTH_BYPASS = "true";
+      process.env.VERCEL_ENV = vercelEnv;
+      process.env.VERCEL_TARGET_ENV = vercelTargetEnv;
+      expect(isE2EAuthBypassEnabled()).toBe(false);
+    },
+  );
+
+  it("preserves local and non-protected preview placeholder sessions", () => {
+    process.env.NODE_ENV = "development";
+    process.env.E2E_AUTH_BYPASS = "true";
+    expect(isE2EAuthBypassEnabled()).toBe(true);
+
+    process.env.VERCEL_ENV = "preview";
+    process.env.VERCEL_TARGET_ENV = "preview";
+    expect(isE2EAuthBypassEnabled()).toBe(true);
+
+    process.env.VERCEL_ENV = "development";
+    process.env.VERCEL_TARGET_ENV = "development";
+    expect(isE2EAuthBypassEnabled()).toBe(true);
   });
 
   it("accepts only 1 and true (case-insensitive trim)", () => {

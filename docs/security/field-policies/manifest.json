@@ -4262,6 +4262,16 @@
       }
     },
     "site_domains": {
+      "website_recheck": {
+        "type": "jsonb",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
       "host": {
         "type": "text",
         "nullable": false,

@@ -82,9 +82,13 @@
 --
 -- Down (run by hand, in one transaction): DROP FUNCTION
 -- public.change_membership_role(UUID, UUID, TEXT, TEXT, BOOLEAN, TEXT),
--- public.revoke_membership(UUID, UUID, TEXT),
+-- public.revoke_membership(UUID, UUID, TEXT);
+-- SET LOCAL ROLE tenant_guard;
+-- DROP FUNCTION
 -- tenant_guard.change_membership_role(UUID, UUID, TEXT, TEXT, BOOLEAN, TEXT),
--- tenant_guard.revoke_membership(UUID, UUID, TEXT); REVOKE EXECUTE ON FUNCTION
+-- tenant_guard.revoke_membership(UUID, UUID, TEXT);
+-- RESET ROLE;
+-- REVOKE EXECUTE ON FUNCTION
 -- private.is_platform_operator(UUID) FROM tenant_guard; REVOKE USAGE ON
 -- SCHEMA private FROM tenant_guard; DROP POLICY
 -- tenant_guard_isolation ON authz.memberships; DROP POLICY

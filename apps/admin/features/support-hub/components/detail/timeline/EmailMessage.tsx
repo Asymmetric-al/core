@@ -29,10 +29,17 @@ interface EmailMessageProps {
 }
 
 const DELIVERY_TONES: Partial<
-  Record<SupportMessageDeliveryState, { variant: BadgeVariant; label: string }>
+  Record<
+    SupportMessageDeliveryState,
+    { variant: BadgeVariant; label: string; title?: string }
+  >
 > = {
   draft: { variant: "warning", label: "Draft" },
-  queued: { variant: "secondary", label: "Queued" },
+  queued: {
+    variant: "secondary",
+    label: "Stored only",
+    title: "Stored in Support Hub only (not sent by email).",
+  },
   sending: { variant: "secondary", label: "Sending" },
   sent: { variant: "secondary", label: "Sent" },
   delivered: { variant: "success", label: "Delivered" },
@@ -43,15 +50,18 @@ const DELIVERY_TONES: Partial<
 function emailMessageChrome(message: SupportMessage) {
   const isOutbound = message.direction === "outbound";
   const isDraft = message.deliveryState === "draft";
+  const isStoredOnly = isOutbound && message.deliveryState === "queued";
 
   return {
     isDraft,
     isOutbound,
     ariaLabel: isDraft
       ? "Draft reply"
-      : isOutbound
-        ? "Outbound email"
-        : "Inbound email",
+      : isStoredOnly
+        ? "Stored reply (not sent by email)"
+        : isOutbound
+          ? "Outbound email"
+          : "Inbound email",
     className: isDraft
       ? "border-warning/30 bg-warning/5"
       : isOutbound
@@ -93,7 +103,15 @@ function EmailMessageHeader({
             </Badge>
           ) : null}
           {!isDraft && DELIVERY_TONES[message.deliveryState] ? (
-            <Badge variant={DELIVERY_TONES[message.deliveryState]?.variant}>
+            <Badge
+              variant={DELIVERY_TONES[message.deliveryState]?.variant}
+              title={DELIVERY_TONES[message.deliveryState]?.title}
+              aria-label={
+                DELIVERY_TONES[message.deliveryState]?.title
+                  ? `${DELIVERY_TONES[message.deliveryState]?.label}: ${DELIVERY_TONES[message.deliveryState]?.title}`
+                  : undefined
+              }
+            >
               {DELIVERY_TONES[message.deliveryState]?.label}
             </Badge>
           ) : null}

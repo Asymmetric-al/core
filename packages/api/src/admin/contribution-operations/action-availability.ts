@@ -70,9 +70,9 @@ const NO_STAGED_GIFT_NEXT_STEP =
   "The donation is valid and shown read-only. Import or create a staged gift to run finance workflow actions for it.";
 
 export const POSTED_GIFT_MUTATION_UNAVAILABLE_REASON =
-  "Refunds and corrections for posted gifts are not available yet. They arrive with the posted-gift corrections release.";
+  "Direct legacy refunds and corrections are disabled for posted gifts. Use the Posted gift requests panel on the contribution detail screen.";
 export const POSTED_GIFT_MUTATION_UNAVAILABLE_NEXT_STEP =
-  "Wait for posted-gift corrections before refunding or correcting a posted gift.";
+  "Open the Posted gift requests panel on the contribution detail screen to request posted-gift corrections or refunds.";
 export const UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_REASON =
   "Corrections are not available for a line-based gift before it is posted. Use allocation review to change this gift's lines before approving and posting.";
 export const UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_NEXT_STEP =
@@ -82,7 +82,7 @@ export const LINE_BASED_REFUND_APPROVAL_BLOCKED_RESERVED_REASON =
 export const LINE_BASED_REFUND_APPROVAL_BLOCKED_DONE_REASON =
   "This gift has already been refunded, voided, or closed, so it cannot be approved or posted. It remains received and not counted.";
 export const LINE_BASED_REFUND_APPROVAL_BLOCKED_NEXT_STEP =
-  "Reconcile the refund attempt or wait for posted-gift refund handling; the gift remains received and not counted.";
+  "Reconcile the refund attempt before posting; the gift remains received and not counted.";
 
 function entry(
   actionType: ContributionActionType,
@@ -241,15 +241,7 @@ function refundAvailability(
   refund: NonNullable<BuildContributionActionAvailabilityInput["refund"]>,
   isPostedLineBasedGift: boolean,
 ): ContributionActionAvailability {
-  if (isPostedLineBasedGift) {
-    return entry("refund", {
-      available: false,
-      blockedReason: POSTED_GIFT_MUTATION_UNAVAILABLE_REASON,
-      nextStep: POSTED_GIFT_MUTATION_UNAVAILABLE_NEXT_STEP,
-    });
-  }
-
-  if (!isContributionRouteActionSupported("refund")) {
+  if (!isPostedLineBasedGift && !isContributionRouteActionSupported("refund")) {
     return entry("refund", {
       available: false,
       blockedReason: "Refund processing is not available yet.",
@@ -274,8 +266,9 @@ function refundAvailability(
       available: false,
       blockedReason:
         "This gift has no payment provider charge to refund against.",
-      nextStep:
-        "Offline gifts are corrected through adjustments rather than provider refunds.",
+      nextStep: isPostedLineBasedGift
+        ? "Offline posted gifts cannot be refunded through a payment provider. Use the Posted gift requests panel on the contribution detail screen for posted-gift corrections."
+        : "Offline gifts are corrected through adjustments rather than provider refunds.",
     });
   }
 
@@ -285,6 +278,14 @@ function refundAvailability(
       available: false,
       blockedReason: "This gift is already fully refunded.",
       nextStep: "No refundable amount remains on this gift.",
+    });
+  }
+
+  if (isPostedLineBasedGift) {
+    return entry("refund", {
+      available: false,
+      blockedReason: POSTED_GIFT_MUTATION_UNAVAILABLE_REASON,
+      nextStep: POSTED_GIFT_MUTATION_UNAVAILABLE_NEXT_STEP,
     });
   }
 

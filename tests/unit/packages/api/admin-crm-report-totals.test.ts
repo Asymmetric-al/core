@@ -589,4 +589,207 @@ describe("CRM report period", () => {
     expect(result.totals.amountCents).toBe(1000 + 4000 + 8000);
     expect(result.totals.giftCount).toBe(3);
   });
+
+  it("carries canonical gift_date into lastGiftAt and falls back to created_at only when gift_date is absent", async () => {
+    const backdatedFundA = donation({
+      amount: 10000,
+      fund_id: "fund-1",
+      gift_date: "2026-01-15",
+      created_at: "2026-03-20T12:00:00.000Z",
+    });
+    const newerGiftOlderEntryFundB = donation({
+      amount: 5000,
+      fund_id: "fund-2",
+      gift_date: "2026-02-10",
+      created_at: "2026-02-11T08:00:00.000Z",
+    });
+    const undatedFallback = donation({
+      amount: 2500,
+      fund_id: "fund-3",
+      gift_date: null,
+      created_at: "2026-01-25T15:30:00.000Z",
+    });
+
+    const result = await report("funds", {
+      funds: [
+        ...funds,
+        { id: "fund-3", name: "Undated Fund", tenant_id: "tenant-1" },
+      ],
+      donations: [backdatedFundA, newerGiftOlderEntryFundB, undatedFallback],
+    });
+
+    const byId = new Map(result.rows.map((row) => [row.id, row]));
+    expect(byId.get("fund-1")?.lastGiftAt).toBe("2026-01-15T00:00:00.000Z");
+    expect(byId.get("fund-2")?.lastGiftAt).toBe("2026-02-10T00:00:00.000Z");
+    expect(byId.get("fund-3")?.lastGiftAt).toBe("2026-01-25T15:30:00.000Z");
+    expect(new Date(byId.get("fund-2")!.lastGiftAt!).getTime()).toBeGreaterThan(
+      new Date(byId.get("fund-1")!.lastGiftAt!).getTime(),
+    );
+  });
+});
+
+describe("CRM giving report currency qualification across all groupings", () => {
+  const donors = [
+    {
+      id: "donor-1",
+      name: "Elena Rossi",
+      organization: null,
+      status: "active",
+      tenant_id: "tenant-1",
+    },
+    {
+      id: "donor-2",
+      name: "Kenji Sato",
+      organization: null,
+      status: "active",
+      tenant_id: "tenant-1",
+    },
+  ];
+
+  it.each(["funds", "missionaries", "donors"] as const)(
+    "qualifies EUR-only giving on %s rows and top-level totals",
+    async (slice) => {
+      const result = await report(slice, {
+        donors,
+        donations: [
+          donation({
+            amount: 10000,
+            currency: "eur",
+            donor_id: "donor-1",
+            fund_id: "fund-1",
+            missionary_id: "missionary-1",
+          }),
+          donation({
+            amount: 5000,
+            currency: "EUR",
+            donor_id: "donor-2",
+            fund_id: "fund-2",
+            missionary_id: "missionary-2",
+          }),
+        ],
+      });
+
+      expect(result.totals).toMatchObject({
+        amountCents: 15000,
+        giftCount: 2,
+        donorCount: 2,
+        currency: "EUR",
+        currencies: ["EUR"],
+        hasMixedCurrencies: false,
+        hasUnknownCurrency: false,
+      });
+      for (const row of result.rows) {
+        expect(row.metadata).toMatchObject({
+          currencies: ["eur"],
+          currency: "EUR",
+          hasMixedCurrencies: false,
+          hasUnknownCurrency: false,
+        });
+      }
+    },
+  );
+
+  it.each(["funds", "missionaries", "donors"] as const)(
+    "qualifies mixed USD and EUR giving on %s rows and top-level totals while preserving counts",
+    async (slice) => {
+      const result = await report(slice, {
+        donors,
+        donations: [
+          donation({
+            amount: 10000,
+            currency: "usd",
+            donor_id: "donor-1",
+            fund_id: "fund-1",
+            missionary_id: "missionary-1",
+          }),
+          donation({
+            amount: 10000,
+            currency: "eur",
+            donor_id: "donor-1",
+            fund_id: "fund-1",
+            missionary_id: "missionary-1",
+          }),
+        ],
+      });
+
+      expect(result.totals).toMatchObject({
+        giftCount: 2,
+        donorCount: 1,
+        currency: null,
+        currencies: ["EUR", "USD"],
+        hasMixedCurrencies: true,
+        hasUnknownCurrency: false,
+      });
+      expect(result.rows[0]?.metadata).toMatchObject({
+        currencies: ["eur", "usd"],
+        currency: null,
+        hasMixedCurrencies: true,
+        hasUnknownCurrency: false,
+      });
+    },
+  );
+
+  it.each(["funds", "missionaries", "donors"] as const)(
+    "flags unknown currency on %s rows and top-level totals instead of assuming USD",
+    async (slice) => {
+      const result = await report(slice, {
+        donors,
+        donations: [
+          donation({
+            amount: 10000,
+            currency: null,
+            donor_id: "donor-1",
+            fund_id: "fund-1",
+            missionary_id: "missionary-1",
+          }),
+        ],
+      });
+
+      expect(result.totals).toMatchObject({
+        giftCount: 1,
+        donorCount: 1,
+        currency: null,
+        currencies: ["unknown"],
+        hasUnknownCurrency: true,
+      });
+      expect(result.rows[0]?.metadata).toMatchObject({
+        currencies: ["unknown"],
+        currency: null,
+        hasUnknownCurrency: true,
+      });
+    },
+  );
+
+  it.each(["funds", "missionaries", "donors"] as const)(
+    "carries zero-decimal JPY currency metadata on %s rows and top-level totals",
+    async (slice) => {
+      const result = await report(slice, {
+        donors,
+        donations: [
+          donation({
+            amount: 5000,
+            currency: "jpy",
+            donor_id: "donor-2",
+            fund_id: "fund-1",
+            missionary_id: "missionary-1",
+          }),
+        ],
+      });
+
+      expect(result.totals).toMatchObject({
+        amountCents: 5000,
+        giftCount: 1,
+        currency: "JPY",
+        currencies: ["JPY"],
+        hasMixedCurrencies: false,
+        hasUnknownCurrency: false,
+      });
+      expect(result.rows[0]?.metadata).toMatchObject({
+        currencies: ["jpy"],
+        currency: "JPY",
+        hasMixedCurrencies: false,
+        hasUnknownCurrency: false,
+      });
+    },
+  );
 });

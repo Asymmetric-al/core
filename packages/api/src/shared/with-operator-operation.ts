@@ -15,11 +15,16 @@ import type { NextRequest } from "next/server";
 
 const AREA_CACHE_CONTROL = "private, no-store, no-transform, max-age=0";
 
+export interface OperatorRouteContext {
+  params?: Promise<Record<string, string | string[] | undefined>>;
+}
+
 export interface OperatorOperationContext {
   operatorId: string;
   sessionClient: RequestSessionClient;
   request: NextRequest;
   requestId: string;
+  routeContext?: OperatorRouteContext;
 }
 
 function isNextPrerenderControlFlowError(error: unknown): boolean {
@@ -56,11 +61,22 @@ function operatorJsonError(
   );
 }
 
-export function withOperatorOperation(
-  handler: (ctx: OperatorOperationContext) => Promise<NextResponse>,
+export function withOperatorOperation<
+  RouteContext extends OperatorRouteContext = OperatorRouteContext,
+>(
+  handler: (
+    ctx: OperatorOperationContext,
+    routeContext?: RouteContext,
+  ) => Promise<NextResponse>,
   options?: { getEnv?: () => Record<string, string | undefined> },
-): (request: NextRequest) => Promise<NextResponse> {
-  return async function operatorRouteHandler(request: NextRequest) {
+): (
+  request: NextRequest,
+  routeContext?: RouteContext,
+) => Promise<NextResponse> {
+  return async function operatorRouteHandler(
+    request: NextRequest,
+    routeContext?: RouteContext,
+  ) {
     const requestId = crypto.randomUUID();
     try {
       void request.headers.get("cookie");
@@ -130,12 +146,16 @@ export function withOperatorOperation(
         );
       }
 
-      const response = await handler({
-        operatorId,
-        sessionClient,
-        request,
-        requestId,
-      });
+      const response = await handler(
+        {
+          operatorId,
+          sessionClient,
+          request,
+          requestId,
+          routeContext,
+        },
+        routeContext,
+      );
       return applyOperatorHeaders(response);
     } catch (error) {
       if (isNextPrerenderControlFlowError(error)) {

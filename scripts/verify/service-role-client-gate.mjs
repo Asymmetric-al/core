@@ -113,6 +113,7 @@ packages/api/src/workflows/functions/inbound-email-processing.ts workflow_admin_
 packages/api/src/workflows/functions/mail-schedule.ts workflow_admin_wrapper 1 ruling:W8-R42
 packages/api/src/workflows/functions/money-schedule.ts workflow_admin_wrapper 1 ruling:W8-R40
 packages/api/src/workflows/functions/receipt-file-schedule.ts workflow_admin_wrapper 1 ruling:W8-R43
+packages/api/src/workflows/functions/website-recheck.ts workflow_admin_wrapper 1 ruling:D-2671-Q3
 packages/database/scripts/seed-demo-users.ts service_role_key 2
 packages/env/src/schema.ts service_role_key 4
 packages/eve-runtime/agent/channels/github.ts admin_client 1

@@ -66,9 +66,6 @@
 --     public.submit_profile_revision(UUID, TEXT, TEXT, TEXT, UUID),
 --     public.withdraw_own_profile_revision(UUID, UUID),
 --     public.review_profile_revision(UUID, UUID, TEXT, TEXT),
---     tenant_guard.submit_profile_revision(UUID, TEXT, TEXT, TEXT, UUID),
---     tenant_guard.withdraw_own_profile_revision(UUID, UUID),
---     tenant_guard.review_profile_revision(UUID, UUID, TEXT, TEXT),
 --     public.worker_public_profile(public.missionaries),
 --     public.post_author_photo(public.posts),
 --     authz.approved_profile_photo_uses(UUID),
@@ -76,6 +73,12 @@
 --     private.approve_profile_revision(UUID, UUID, UUID, UUID),
 --     private.lock_profile_party(UUID, UUID),
 --     private.withdraw_restricted_profile_revisions();
+--   SET LOCAL ROLE tenant_guard;
+--   DROP FUNCTION
+--     tenant_guard.submit_profile_revision(UUID, TEXT, TEXT, TEXT, UUID),
+--     tenant_guard.withdraw_own_profile_revision(UUID, UUID),
+--     tenant_guard.review_profile_revision(UUID, UUID, TEXT, TEXT);
+--   RESET ROLE;
 --   DELETE FROM public.media_uses WHERE profile_revision_id IS NOT NULL;
 --   ALTER TABLE public.media_uses
 --     DROP CONSTRAINT media_use_subject,

@@ -73,3 +73,7 @@ Every newly introduced preview documentation link was reconciled to an existing 
 ## Core correction 2026-11-17
 
 Upstream at the reviewed pin still prints `unstable_prefetch()` and `unstable_navigation()`. Next.js 16.4.0 replaced them with `prefetch()` and `navigation()` from `next/cache`, and the installed `next@16.4.5` exports only the new names. Core's copy uses the installed names in `SKILL.md`, `references/instant-navigation.md` and `references/testing.md`. Core's copy also states what those installed documents say about scope: the gates act during runtime rendering, a static prerender still includes the gated content, and neither function affects an initial load. These are Core adaptations to keep on the next refresh unless upstream has made the same changes.
+
+## Core correction 2026-12-09
+
+WP4b PR 1 (`#3128`, `AL-2677`) moved `getDashboardStats` in `@asym/api/reads/dashboard-stats` off the service key and `"use cache"` onto the caller's scoped session client (`getDashboardStats(client, tenantId)`). Core's examples in `references/components.md` and `references/queries-actions.md` reflect the two-argument caller-session signature using `requestScopeOf(auth)` from `@asym/auth/context` and `createClient(scope)` from `@asym/database/supabase/server`. Keep this Core adaptation on future refreshes.

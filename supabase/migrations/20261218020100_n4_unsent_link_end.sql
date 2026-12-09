@@ -48,8 +48,10 @@
 -- 20261218020100.
 --
 -- Down (only after the build that calls them is rolled back; in one
--- transaction): DROP FUNCTION public.end_unsent_protected_link(text, bytea),
--- tenant_guard.end_unsent_protected_link(uuid, text, bytea); then NOTIFY
+-- transaction): DROP FUNCTION public.end_unsent_protected_link(text, bytea);
+-- SET LOCAL ROLE tenant_guard;
+-- DROP FUNCTION tenant_guard.end_unsent_protected_link(uuid, text, bytea);
+-- RESET ROLE; then NOTIFY
 -- pgrst, 'reload schema'. Records already ended stay ended.
 
 BEGIN;

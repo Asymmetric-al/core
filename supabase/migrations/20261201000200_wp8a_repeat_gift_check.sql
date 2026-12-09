@@ -80,10 +80,10 @@
 --   END $$;
 --   DROP FUNCTION public.begin_checked_line_gift(text, text, text, jsonb, bigint, text,
 --     boolean, text, jsonb, jsonb, uuid, text);
---   DROP FUNCTION tenant_guard.begin_checked_line_gift(uuid, text, text, text, jsonb, bigint,
---     text, boolean, text, jsonb, jsonb, uuid, text);
 --   DROP FUNCTION public.check_signed_in_repeat_gift(text, text, text, jsonb, bigint, uuid, jsonb);
---   DROP FUNCTION tenant_guard.check_signed_in_repeat_gift(uuid, text, text, jsonb, bigint, uuid, jsonb);
+--   SET LOCAL ROLE tenant_guard; DROP FUNCTION tenant_guard.begin_checked_line_gift(uuid, text, text, text, jsonb, bigint,
+--     text, boolean, text, jsonb, jsonb, uuid, text);
+--   DROP FUNCTION tenant_guard.check_signed_in_repeat_gift(uuid, text, text, jsonb, bigint, uuid, jsonb); RESET ROLE;
 --   DROP FUNCTION private.is_own_line_gift(uuid, uuid, uuid, uuid);
 --   re-run, verbatim, 20261129040000's CREATE OR REPLACE of public.purge_intake_attempts;
 --   DROP TABLE public.signed_in_repeat_checks;

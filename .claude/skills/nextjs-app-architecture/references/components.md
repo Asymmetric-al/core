@@ -12,21 +12,36 @@ Prefer minimal, stable props: IDs, slugs, handles, parsed filters, or records th
 
 ```tsx
 // features/dashboard/components/dashboard-stats-badge.tsx
-import { getAuthContext, hasAnyContextRole } from "@asym/auth/context";
-import { getDashboardStats } from "@asym/api/reads/dashboard-stats";
+import {
+  getAuthContext,
+  hasAnyContextRole,
+  requestScopeOf,
+} from "@asym/auth/context";
+import {
+  getDashboardStats,
+  type DashboardStatsClient,
+} from "@asym/api/reads/dashboard-stats";
+import { createClient } from "@asym/database/supabase/server";
 
 const ADMIN_ALLOWED_ROLES = ["staff", "admin", "super_admin"] as const;
 
 export async function DashboardStatsBadge() {
   const auth = await getAuthContext();
+  const scope = requestScopeOf(auth);
   if (
     !auth.isAuthenticated ||
     !auth.tenantId ||
+    !scope ||
+    scope.tenantId !== auth.tenantId ||
     !hasAnyContextRole(auth, [...ADMIN_ALLOWED_ROLES])
   ) {
     return null;
   }
-  const stats = await getDashboardStats(auth.tenantId);
+  const sessionClient = await createClient(scope);
+  const stats = await getDashboardStats(
+    sessionClient as unknown as DashboardStatsClient,
+    auth.tenantId,
+  );
   if (stats.totalDonors === 0) return null;
   return (
     <span aria-label={`${stats.totalDonors} donors`}>{stats.totalDonors}</span>
@@ -41,7 +56,11 @@ export async function WrongDashboardStatsBadge({
 }: {
   tenantId: string;
 }) {
-  const stats = await getDashboardStats(tenantId);
+  const sessionClient = await createClient({ tenantId });
+  const stats = await getDashboardStats(
+    sessionClient as unknown as DashboardStatsClient,
+    tenantId,
+  );
   return <span>{stats.totalDonors}</span>;
 }
 ```

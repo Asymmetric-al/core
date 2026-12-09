@@ -4,6 +4,7 @@ import { StaffIdleLimitFromRequest } from "@asym/ui/components/staff-idle-limit-
 import { headers } from "next/headers";
 import { Suspense } from "react";
 
+import { AdminShellUnavailable } from "./admin-shell-unavailable";
 import { MCShell } from "../mc-shell";
 import { StaffProofPrompt } from "../staff-proof-prompt";
 
@@ -37,7 +38,16 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 async function ProtectedShell({ children }: { children: React.ReactNode }) {
   const incoming = await headers();
   const pathname = incoming.get("x-asym-pathname") ?? "/";
-  const { scope, shellState } = await getTenantShell(pathname);
+  let resolved: Awaited<ReturnType<typeof getTenantShell>>;
+  try {
+    resolved = await getTenantShell(pathname);
+  } catch (error) {
+    if (error instanceof Error && error.name === "AdminShellUnavailableError") {
+      return <AdminShellUnavailable message={error.message} />;
+    }
+    throw error;
+  }
+  const { scope, shellState } = resolved;
 
   return (
     <TenantDocument scope={scope}>

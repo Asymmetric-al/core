@@ -57,43 +57,46 @@
 -- SET LOCAL lock_timeout = '5s';
 --
 -- DROP FUNCTION IF EXISTS public.inbound_email_route_to_support_hub(uuid, uuid, text, text, text, text[], text[], text[], text, text, text, text[], text, text, timestamp with time zone);
--- DROP FUNCTION IF EXISTS tenant_guard.inbound_email_route_to_support_hub(uuid, uuid, text, text, text, text[], text[], text[], text, text, text, text[], text, text, timestamp with time zone);
 -- DROP FUNCTION IF EXISTS public.inbound_email_link_support_message(uuid, uuid, text, text);
--- DROP FUNCTION IF EXISTS tenant_guard.inbound_email_link_support_message(uuid, uuid, text, text);
 -- DROP FUNCTION IF EXISTS public.inbound_email_ensure_routing_review(uuid, uuid, text, text[]);
--- DROP FUNCTION IF EXISTS tenant_guard.inbound_email_ensure_routing_review(uuid, uuid, text, text[]);
 -- DROP FUNCTION IF EXISTS public.inbound_email_record_attachments(uuid, uuid, text, integer, integer, text);
--- DROP FUNCTION IF EXISTS tenant_guard.inbound_email_record_attachments(uuid, uuid, text, integer, integer, text);
 -- DROP FUNCTION IF EXISTS public.inbound_email_record_body(uuid, uuid, text, integer, text, text, text, text, text[], text);
--- DROP FUNCTION IF EXISTS tenant_guard.inbound_email_record_body(uuid, uuid, text, integer, text, text, text, text, text[], text);
 -- DROP FUNCTION IF EXISTS public.inbound_email_release_dispatch(uuid, uuid, uuid);
--- DROP FUNCTION IF EXISTS tenant_guard.inbound_email_release_dispatch(uuid, uuid, uuid);
 --
 -- DROP FUNCTION IF EXISTS public.support_create_ticket(uuid, text, uuid, text, text, text, text, text, text);
--- DROP FUNCTION IF EXISTS tenant_guard.support_create_ticket(uuid, text, uuid, text, text, text, text, text, text);
 -- DROP FUNCTION IF EXISTS public.support_delete_inbound_route(uuid, uuid);
--- DROP FUNCTION IF EXISTS tenant_guard.support_delete_inbound_route(uuid, uuid);
 -- DROP FUNCTION IF EXISTS public.support_update_inbound_route(uuid, uuid, text, boolean);
--- DROP FUNCTION IF EXISTS tenant_guard.support_update_inbound_route(uuid, uuid, text, boolean);
 -- DROP FUNCTION IF EXISTS public.support_save_inbound_route_and_resume(uuid, uuid, text, text, text, boolean);
--- DROP FUNCTION IF EXISTS tenant_guard.support_save_inbound_route_and_resume(uuid, uuid, text, text, text, boolean);
 -- DROP FUNCTION IF EXISTS public.support_finish_inbound_dispatch(uuid, uuid, uuid, uuid, text, text, text);
--- DROP FUNCTION IF EXISTS tenant_guard.support_finish_inbound_dispatch(uuid, uuid, uuid, uuid, text, text, text);
 -- DROP FUNCTION IF EXISTS public.support_request_inbound_retry(uuid, uuid, text);
--- DROP FUNCTION IF EXISTS tenant_guard.support_request_inbound_retry(uuid, uuid, text);
 -- DROP FUNCTION IF EXISTS public.support_retry_bulk_move(uuid, uuid, boolean);
--- DROP FUNCTION IF EXISTS tenant_guard.support_retry_bulk_move(uuid, uuid, boolean);
 -- DROP FUNCTION IF EXISTS public.support_bulk_move_conversations(uuid, text[], text, text, boolean);
--- DROP FUNCTION IF EXISTS tenant_guard.support_bulk_move_conversations(uuid, text[], text, text, boolean);
 -- DROP FUNCTION IF EXISTS public.support_move_conversation(uuid, text, text, text, boolean);
--- DROP FUNCTION IF EXISTS tenant_guard.support_move_conversation(uuid, text, text, text, boolean);
 -- DROP FUNCTION IF EXISTS public.support_run_macro(uuid, text, text);
--- DROP FUNCTION IF EXISTS tenant_guard.support_run_macro(uuid, text, text);
 -- DROP FUNCTION IF EXISTS public.support_add_private_note(uuid, text, text, text);
--- DROP FUNCTION IF EXISTS tenant_guard.support_add_private_note(uuid, text, text, text);
 -- DROP FUNCTION IF EXISTS public.support_send_reply(uuid, text, text, jsonb, text, text, jsonb);
--- DROP FUNCTION IF EXISTS tenant_guard.support_send_reply(uuid, text, text, jsonb, text, text, jsonb);
 -- DROP FUNCTION IF EXISTS public.support_member_names(uuid, uuid[]);
+--
+-- SET LOCAL ROLE tenant_guard;
+-- DROP FUNCTION IF EXISTS tenant_guard.inbound_email_route_to_support_hub(uuid, uuid, text, text, text, text[], text[], text[], text, text, text, text[], text, text, timestamp with time zone);
+-- DROP FUNCTION IF EXISTS tenant_guard.inbound_email_link_support_message(uuid, uuid, text, text);
+-- DROP FUNCTION IF EXISTS tenant_guard.inbound_email_ensure_routing_review(uuid, uuid, text, text[]);
+-- DROP FUNCTION IF EXISTS tenant_guard.inbound_email_record_attachments(uuid, uuid, text, integer, integer, text);
+-- DROP FUNCTION IF EXISTS tenant_guard.inbound_email_record_body(uuid, uuid, text, integer, text, text, text, text, text[], text);
+-- DROP FUNCTION IF EXISTS tenant_guard.inbound_email_release_dispatch(uuid, uuid, uuid);
+-- DROP FUNCTION IF EXISTS tenant_guard.support_create_ticket(uuid, text, uuid, text, text, text, text, text, text);
+-- DROP FUNCTION IF EXISTS tenant_guard.support_delete_inbound_route(uuid, uuid);
+-- DROP FUNCTION IF EXISTS tenant_guard.support_update_inbound_route(uuid, uuid, text, boolean);
+-- DROP FUNCTION IF EXISTS tenant_guard.support_save_inbound_route_and_resume(uuid, uuid, text, text, text, boolean);
+-- DROP FUNCTION IF EXISTS tenant_guard.support_finish_inbound_dispatch(uuid, uuid, uuid, uuid, text, text, text);
+-- DROP FUNCTION IF EXISTS tenant_guard.support_request_inbound_retry(uuid, uuid, text);
+-- DROP FUNCTION IF EXISTS tenant_guard.support_retry_bulk_move(uuid, uuid, boolean);
+-- DROP FUNCTION IF EXISTS tenant_guard.support_bulk_move_conversations(uuid, text[], text, text, boolean);
+-- DROP FUNCTION IF EXISTS tenant_guard.support_move_conversation(uuid, text, text, text, boolean);
+-- DROP FUNCTION IF EXISTS tenant_guard.support_run_macro(uuid, text, text);
+-- DROP FUNCTION IF EXISTS tenant_guard.support_add_private_note(uuid, text, text, text);
+-- DROP FUNCTION IF EXISTS tenant_guard.support_send_reply(uuid, text, text, jsonb, text, text, jsonb);
+-- RESET ROLE;
 --
 -- ALTER POLICY member_invitation_dispatch_insert ON public.workflow_dispatch_requests
 --   WITH CHECK (
