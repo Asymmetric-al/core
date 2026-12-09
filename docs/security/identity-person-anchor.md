@@ -207,7 +207,7 @@ below record the set as #2256 froze it, not current authorization:
     references by `profilesTenantIdReads(...)` in `issue-2256`, which is not an
     exhaustive proof against unqualified references).
   - `donor_own_donations`, `update_donor_portal_profile`, and
-    `update_own_profile` (AL-2677 WP4b Wave 2A, `20270136010000`): caller-token
+    `update_own_profile` (AL-2677 WP4b Wave 2A, `20270138010000`): caller-token
     `SECURITY DEFINER` portal reader/commands that look up or update the
     caller's own `public.profiles` row solely by `user_id`/`id`, taking tenant
     and assignment authority from `authz.request_assignment()` / `p_tenant_id` /

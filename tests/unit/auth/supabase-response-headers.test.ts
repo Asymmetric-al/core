@@ -100,6 +100,16 @@ vi.mock("@supabase/ssr", () => ({
         };
         return chain;
       },
+      rpc: () => {
+        const chain: Record<string, unknown> = {
+          select: () => chain,
+          maybeSingle: async () => {
+            refresh();
+            return { data: null, error: null };
+          },
+        };
+        return chain;
+      },
     };
   },
 }));
