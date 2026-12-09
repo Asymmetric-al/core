@@ -313,8 +313,15 @@ describe("nextjs-app-architecture skill", () => {
     expect(components).toContain("DashboardStatsBadgeSkeleton");
     expect(components).toContain("getAuthContext");
     expect(components).toContain("hasAnyContextRole");
+    expect(components).toContain("requestScopeOf");
     expect(components).toContain("ADMIN_ALLOWED_ROLES");
-    expect(components).toContain("getDashboardStats(auth.tenantId)");
+    expect(components).toContain("createClient(scope)");
+    expect(components).toContain("getDashboardStats(");
+    expect(components).toContain("sessionClient");
+    expect(components).not.toContain("getDashboardStats(auth.tenantId)");
+    expect(components).not.toContain("getDashboardStats(tenantId)");
+    expect(queriesActions).toContain("getDashboardStats(client, tenantId)");
+    expect(queriesActions).not.toContain("getDashboardStats(tenantId)");
     expect(components).toContain("WrongDashboardStatsBadge");
     expect(components).not.toMatch(
       /export async function DashboardStatsBadge\(\{\s*tenantId/,

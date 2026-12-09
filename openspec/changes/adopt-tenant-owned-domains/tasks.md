@@ -14,64 +14,64 @@ package and returns to the owner.
 
 ## 1. N0: record the decision (this change)
 
-- [ ] 1.1 Proposal, design and spec deltas of this change; the new contract
+- [x] 1.1 Proposal, design and spec deltas of this change; the new contract
       sections, with the bound active changes re-pointed.
-- [ ] 1.2 The plan, the implementation record, the decision records, the
+- [x] 1.2 The plan, the implementation record, the decision records, the
       requirement documents and the guides edited at the clause.
-- [ ] 1.3 `bun run openspec:validate`, `bun run verify:openspec-deltas`,
+- [x] 1.3 `bun run openspec:validate`, `bun run verify:openspec-deltas`,
       `bunx vitest run tests/unit/docs` and `bun run format:check` pass.
 
 ## 2. Amendments to packages in flight
 
-- [ ] 2.1 WP3a part 1, before it merges: the claimed-name record for verified
+- [x] 2.1 WP3a part 1, before it merges: the claimed-name record for verified
       public website names (generation, expected hosting project, active state);
       a Site without a domain; rows written only when a challenge passes; the
       donor-portal record keeps its ID for gift intake. ~~Signed-in `surfaces`,
       `ready` via sign-in proof, `donor_portal_hosts` meaning a tenant-owned
       signed-in home, and no platform-host branch.~~ (Struck 2 December 2026,
       item 61: sign-in and signed-in surfaces stay on Core's own names.)
-- [ ] 2.2 ~~WP3b, re-scoped: the redirect to home with listed query values only;
+- [x] 2.2 ~~WP3b, re-scoped: the redirect to home with listed query values only;
       sign-in paths refused on Sites that are not home; the home lookup; no
       recorded allowlist entries.~~ (Struck 2 December 2026, item 61: no
       organization-owned name serves sign-in or accounts; sign-in hands off to
       Core's own name and all organization-owned names refuse sign-in and
       session routes — see task 7.3.)
-- [ ] 2.3 WP2c part 2: the operator area only on an Asym operations address,
+- [x] 2.3 WP2c part 2: the operator area only on an Asym operations address,
       refused on every tenant domain (ruling 4).
 
 ## 3. N1: first proofs on tenant names
 
-- [ ] 3.1 ~~The routing proof under A: the front, the stamp and its key, base
+- [x] 3.1 ~~The routing proof under A: the front, the stamp and its key, base
       paths, form actions, Web Studio and the assistant, prefetch, `~<sub-role>`
       under a base path, one app rolled back alone. On failure, ruling 2's steps;
       no spend.~~ (Struck 2 December 2026, item 61: dashboards stay on Core's
       own names rather than under paths on an organization-owned domain.)
-- [ ] 3.2 Public-website media, upload and cache proofs on tenant names.
+- [x] 3.2 Public-website media, upload and cache proofs on tenant names.
       ~~Sign-in and signed-in data reads/writes on tenant names; a home with no
       website at `/`.~~ (Struck 2 December 2026, item 61: no sign-in or
       dashboard-only home runs on an organization-owned name.)
-- [ ] 3.3 The added function calls and outbound data measured and reported
+- [x] 3.3 The added function calls and outbound data measured and reported
       before N6 is built (ruling 7).
 
 ## 4. N2: the organization from the domain
 
-- [ ] 4.1 Verified-name host resolution for organization-owned public websites.
+- [x] 4.1 Verified-name host resolution for organization-owned public websites.
       ~~The signed-in organization from the verified name; the organization ID
       and the chooser leave the address; `~<sub-role>` stays; the isolation
       check rebuilt and proved with two tabs under two roles on a tenant name.~~
       (Struck 2 December 2026, item 61: signed-in work stays on Core's own names
       rather than deriving signed-in scope from an organization-owned domain.)
-- [ ] 4.2 Page identity from the organization's record (name, base address,
+- [x] 4.2 Page identity from the organization's record (name, base address,
       titles, social cards, install name); the footer credit off by default
       (ruling 3).
-- [ ] 4.3 Web Studio's cookie carries the chosen membership on Core's own name.
+- [x] 4.3 Web Studio's cookie carries the chosen membership on Core's own name.
       ~~Refused when its organization differs from the tenant domain's.~~
       (Struck 2 December 2026, item 61: Web Studio runs only on Core's own
       names, never on an organization-owned domain.)
 
 ## 5. N3: serving under paths
 
-- [ ] 5.1 Reserved paths matched before CMS pages on public websites. ~~Base
+- [x] 5.1 Reserved paths matched before CMS pages on public websites. ~~Base
       paths for the staff and missionary apps, the front's rewrites, the signed
       stamp, the renames to `/admin` and `/missionary`. Starts only after N1's
       routing proof passes.~~ (Struck 2 December 2026, item 61: no signed-in
@@ -79,12 +79,12 @@ package and returns to the owner.
 
 ## 6. N4: first-party sign-in and protected mail links
 
-- [ ] 6.1 Sign-in screens call Core's routes only on Core's own names.
+- [x] 6.1 Sign-in screens call Core's routes only on Core's own names.
       ~~Registration, recovery, invitation and change of email through
       protected-action links on the organization-owned surface's verified
       name.~~ (Struck 2 December 2026, item 61: no sign-in, callback, session
       cookie or auth link landing runs on an organization-owned name.)
-- [ ] 6.2 Core's current-password check on every surface; rate limits per
+- [x] 6.2 Core's current-password check on every surface; rate limits per
       account and per address.
 
 ## 7. N5: onboarding and activation
@@ -96,7 +96,7 @@ package and returns to the owner.
       administrator's operator-issued link on Core's own name.
 - [ ] 7.2 The no-holding-page move proved before any live website is onboarded
       (ruling 12).
-- [ ] 7.3 Sign-in hand-off, signed-in checkout binding, host refusals and
+- [x] 7.3 Sign-in hand-off, signed-in checkout binding, host refusals and
       Core-hosted mailed links (N5 part 2, item 61 / Gate 17; required **before
       any organization-owned name is activated**): (a) a sign-in link on an
       organization-owned public website hands off to Core's own name, with
@@ -136,7 +136,7 @@ package and returns to the owner.
       organization-owned name, tested with an organization whose home name is
       its own (no outstanding link has to be moved because no organization-owned
       name has been active).
-- [ ] 7.4 Website activation readiness proof changed atomically (N5 part 2, item
+- [x] 7.4 Website activation readiness proof changed atomically (N5 part 2, item
       61): define what proves an organization-owned public website ready once it
       carries no sign-in (DNS control, provider attachment, routing, HTTPS via
       the front probe, and tested refusal of sign-in/session routes rather than
@@ -151,7 +151,7 @@ package and returns to the owner.
 
 ## 8. N6: hardening
 
-- [ ] 8.1 Controls 1 to 7, applied by origin (item 61). **Core's own names only
+- [x] 8.1 Controls 1 to 7, applied by origin (item 61). **Core's own names only
       (session controls):** (1) the host-only `HttpOnly` `Secure` session
       cookie; (5) exact-address write checks by a signed-in person; (6)
       dashboard anti-framing and keeping nothing sensitive in browser storage;
@@ -165,7 +165,7 @@ package and returns to the owner.
       refused); (6) framing protections where they apply to public pages.
       (Testing that a public page on an organization-owned host never sets or
       refreshes a session cookie belongs to N5 part 2 task 7.3, not N6.)
-- [ ] 8.2 The staff session gate on Core's own names (no staff session on an
+- [x] 8.2 The staff session gate on Core's own names (no staff session on an
       organization-owned name): 12 hours, 60 minutes idle, fresh proof for 10
       minutes (ruling 9). Live before WP11.
 
