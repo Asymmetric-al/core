@@ -58,6 +58,7 @@ describe.skipIf(!ADMIN_URL)(
     let staffB = { userId: "", assignmentId: "" };
 
     let labeledWorkerA = "";
+    let linkOnlyWorkerA = "";
     let nullLabelWorkerA = "";
     let unlinkedWorkerA = "";
     let restrictedWorkerA = "";
@@ -360,8 +361,31 @@ describe.skipIf(!ADMIN_URL)(
       );
       labeledWorkerA = (
         await admin.query(
-          "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id, location, mission_field, created_at) values ($1, $2, null, $1, 'Nairobi', 'East Africa', '2026-01-04T00:00:00Z') returning id",
-          [tenantA, labeledParty],
+          "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id, location, mission_field, created_at) values ($1, $2, $3, $1, 'Nairobi', 'East Africa', '2026-01-05T00:00:00Z') returning id",
+          [tenantA, labeledParty, labeledUid],
+        )
+      ).rows[0].id as string;
+
+      const linkOnlyUid = await createUser("w-link-only", {
+        full_name: "Link Only Full",
+        display_name: "Link Only",
+        first_name: "Link",
+        last_name: "Only",
+      });
+      const linkOnlyParty = (
+        await admin.query(
+          "insert into public.parties (tenant_id, display_name) values ($1, 'Party Link Only') returning id",
+          [tenantA],
+        )
+      ).rows[0].id as string;
+      await admin.query(
+        "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
+        [tenantA, linkOnlyUid, linkOnlyParty],
+      );
+      linkOnlyWorkerA = (
+        await admin.query(
+          "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id, location, mission_field, created_at) values ($1, $2, null, $1, 'Accra', 'West Africa', '2026-01-04T00:00:00Z') returning id",
+          [tenantA, linkOnlyParty],
         )
       ).rows[0].id as string;
 
@@ -419,8 +443,8 @@ describe.skipIf(!ADMIN_URL)(
       );
       restrictedWorkerA = (
         await admin.query(
-          "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id, location, mission_field, created_at) values ($1, $2, null, $1, 'Undisclosed', 'Central Asia', '2026-01-01T00:00:00Z') returning id",
-          [tenantA, restrictedParty],
+          "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id, location, mission_field, created_at) values ($1, $2, $3, $1, 'Undisclosed', 'Central Asia', '2026-01-01T00:00:00Z') returning id",
+          [tenantA, restrictedParty, restrictedUid],
         )
       ).rows[0].id as string;
 
@@ -730,6 +754,15 @@ describe.skipIf(!ADMIN_URL)(
             has_profile: true,
           },
           {
+            id: linkOnlyWorkerA,
+            tenant_id: tenantA,
+            location: "Accra",
+            mission_field: "West Africa",
+            full_name: "Link Only Full",
+            display_name: "Link Only",
+            has_profile: true,
+          },
+          {
             id: nullLabelWorkerA,
             tenant_id: tenantA,
             location: "Lima",
@@ -773,8 +806,8 @@ describe.skipIf(!ADMIN_URL)(
       expect(paged.ok).toBe(true);
       if (paged.ok) {
         expect(paged.value.rows.map((r) => r.id)).toEqual([
+          linkOnlyWorkerA,
           nullLabelWorkerA,
-          unlinkedWorkerA,
         ]);
       }
 
@@ -999,12 +1032,12 @@ describe.skipIf(!ADMIN_URL)(
       expect(res.ok).toBe(true);
       if (!res.ok) return;
       const byId = new Map(res.value.rows.map((r) => [r.id, r]));
-      expect(byId.get(labeledWorkerA)).toEqual({
-        id: labeledWorkerA,
-        full_name: "Grace Labeled Full",
-        display_name: "Grace Labeled",
-        first_name: "Grace",
-        last_name: "Labeled",
+      expect(byId.get(linkOnlyWorkerA)).toEqual({
+        id: linkOnlyWorkerA,
+        full_name: "Link Only Full",
+        display_name: "Link Only",
+        first_name: "Link",
+        last_name: "Only",
       });
       expect(byId.get(unlinkedWorkerA)).toEqual({
         id: unlinkedWorkerA,
@@ -1334,6 +1367,9 @@ describe.skipIf(!ADMIN_URL)(
       ).toContain("POLICY_FUNCTION_UNRESOLVED_CALL donors");
 
       const dollarUserSp = await runCatalogWithPlanted(`
+        create function public.acc2677_unknown_helper() returns boolean language sql stable set search_path = '' as $f$
+          select true
+        $f$;
         create function public.acc2677_user_sp() returns boolean language sql stable set search_path = "$user", public as $f$
           select acc2677_unknown_helper()
         $f$;

@@ -37,8 +37,8 @@ it.skipIf(!ADMIN_URL)(
       expect(
         policies.rows.find(
           (row) => row.policyname === "crm_notes_tenant_insert",
-        )?.with_check,
-      ).toMatch(restricted);
+        ),
+      ).toBeUndefined();
     } finally {
       await db.end();
     }
@@ -119,6 +119,20 @@ it.skipIf(!ADMIN_URL)(
           )
         ).code;
 
+      const writeViaCommand = async (
+        row: string,
+        tenant: string,
+        noteTenant: string,
+        visibility: "restricted" | "standard",
+      ) =>
+        (
+          await as(
+            "authenticated",
+            under(row, tenant),
+            `select public.create_crm_note(${q(noteTenant)}, '${randomUUID()}', 'new', 'b', '${visibility}', null, null, null, null)`,
+          )
+        ).code;
+
       expect(await read("aFin", "TA")).toEqual(["A standard"]);
       expect(await read("aAdm", "TA")).toEqual(["A restricted", "A standard"]);
       expect(await read("bAdm", "TB")).toEqual(["B restricted", "B standard"]);
@@ -126,9 +140,24 @@ it.skipIf(!ADMIN_URL)(
       expect(await write("aAdm", "TA", "TB", "standard")).toBe("42501");
       expect(await write("aAdm", "TA", "TB", "restricted")).toBe("42501");
       expect(await write("aFin", "TA", "TB", "standard")).toBe("42501");
-      expect(await write("aAdm", "TA", "TA", "restricted")).toBeNull();
+      expect(await write("aAdm", "TA", "TA", "restricted")).toBe("42501");
       expect(await write("aFin", "TA", "TA", "restricted")).toBe("42501");
-      expect(await write("aFin", "TA", "TA", "standard")).toBeNull();
+      expect(await write("aFin", "TA", "TA", "standard")).toBe("42501");
+
+      expect(await writeViaCommand("aAdm", "TA", "TB", "standard")).toBe(
+        "42501",
+      );
+      expect(await writeViaCommand("aAdm", "TA", "TB", "restricted")).toBe(
+        "42501",
+      );
+      expect(await writeViaCommand("aFin", "TA", "TB", "standard")).toBe(
+        "42501",
+      );
+      expect(await writeViaCommand("aAdm", "TA", "TA", "restricted")).toBeNull();
+      expect(await writeViaCommand("aFin", "TA", "TA", "restricted")).toBe(
+        "42501",
+      );
+      expect(await writeViaCommand("aFin", "TA", "TA", "standard")).toBeNull();
     } finally {
       await db.query("rollback");
       await db.end();

@@ -133,6 +133,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "authz.post_comment_author_names(p_post_id uuid)",
   "authz.request_assignment(OUT membership_id uuid, OUT tenant_id uuid, OUT role authz.membership_role, OUT staff_role authz.staff_role, OUT is_tenant_admin boolean)",
   "public.account_claim_status(p_tenant_id uuid)",
+  "public.admin_missionary_directory_rows(p_limit integer, p_offset integer)",
   "public.admit_care_media_finalize(p_asset_id uuid)",
   "public.admit_donor_avatar_finalize(p_tenant_id uuid, p_asset_id uuid)",
   "public.caller_has_donor_history()",
@@ -140,6 +141,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.check_staff_session(p_tenant_id uuid, p_touch boolean)",
   "public.create_crm_table_named_view(p_tenant_id uuid, p_table_id text, p_name text, p_is_default boolean, p_schema_version integer, p_pinned_action_id text, p_settings jsonb)",
   "public.crm_donor_posted_summaries(p_tenant_id uuid, p_donor_ids uuid[])",
+  "public.current_tenant_shell()",
   "public.current_user_memberships(target_tenant uuid)",
   "public.current_user_organizations()",
   "public.delete_crm_table_named_view(p_tenant_id uuid, p_table_id text, p_view_id text, p_next_default_view_id text)",
@@ -153,6 +155,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.save_crm_tenant_table_default(p_tenant_id uuid, p_table_id text, p_pinned_action_id text, p_pinned_action_id_is_set boolean, p_schema_version integer, p_settings_patch jsonb)",
   "public.save_crm_user_table_preference(p_tenant_id uuid, p_table_id text, p_pinned_action_id text, p_pinned_action_id_is_set boolean, p_schema_version integer, p_settings_patch jsonb)",
   "public.set_donor_avatar(p_tenant_id uuid, p_asset_id uuid)",
+  "public.staff_post_authors(p_post_ids uuid[])",
   "public.start_donor_avatar_upload(p_tenant_id uuid, p_byte_size bigint, p_mime_type text)",
   "public.tenant_member_directory(p_tenant_id uuid)",
   "public.tenant_member_directory(p_tenant_id uuid, p_profile_ids uuid[])",
@@ -266,6 +269,22 @@ const CALL_MATCH = `qn.nspname not in ('pg_catalog', 'information_schema')
                            then false
                            else ${CALL_PATTERN} end
                  else ${CALL_PATTERN} end`;
+const UNQUALIFIED_CALL_PATTERN = `${CALL_BODY}
+                      ~* ('(^|[^a-z0-9_$."])"?' || ${NAME_AS_WRITTEN("q.proname")} || '"?${CALL_GAP}\\(')`;
+const ON_RP_SEARCH_PATH = `exists (
+        select 1
+          from unnest(coalesce(rp.proconfig, array[]::text[])) cfg
+          cross join lateral unnest(string_to_array(substr(cfg, 13), ',')) sp
+         where cfg like 'search_path=%'
+           and trim(both '"' from btrim(sp)) = qn.nspname)`;
+const UNQUALIFIED_CALL_MATCH = `qn.nspname not in ('pg_catalog', 'information_schema')
+        and qn.nspname not like 'pg\\_%'
+        and ${ON_RP_SEARCH_PATH}
+        and case when q.proname ~ ${PLAIN_NAME}
+                 then case when ${CALL_BODY} !~* q.proname
+                           then false
+                           else ${UNQUALIFIED_CALL_PATTERN} end
+                 else ${UNQUALIFIED_CALL_PATTERN} end`;
 const PARENT_SCOPED_SQL = `with recursive scoped(oid) as (
       select fk.conrelid
         from pg_constraint fk
@@ -456,7 +475,7 @@ with recursive policy_fn_reach(root_oid, oid) as (
   join pg_proc rp on rp.oid = r.oid
   join pg_proc q on q.oid <> rp.oid
   join pg_namespace qn on qn.oid = q.pronamespace
-  where ${CALL_MATCH}
+  where (${CALL_MATCH}) or (${UNQUALIFIED_CALL_MATCH})
 ),
 posted_identities as (
   select c.oid,
@@ -774,6 +793,7 @@ select jsonb_build_object(
   'policy_functions', coalesce((
     select jsonb_agg(jsonb_build_object(
       'function', f.oid::regprocedure::text,
+      'search_path', (select substr(c, 13) from unnest(f.proconfig) c where c like 'search_path=%' limit 1),
       'body', (f.prosrc || coalesce(E'\\n' || pg_get_function_sqlbody(f.oid), '')))
       order by f.oid::regprocedure::text)
     from pg_proc f
@@ -2045,7 +2065,33 @@ export function evaluateTenantRlsCatalog(
       stripComments(String(f.body ?? "")),
     ]),
   );
+  const policyFnSearchPaths = new Map(
+    (snapshot.policy_functions ?? []).map((f) => [
+      f.function,
+      "search_path" in f ? f.search_path : undefined,
+    ]),
+  );
   const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const parsePolicyFnRef = (fn) => {
+    const paren = fn.indexOf("(");
+    const head = paren >= 0 ? fn.slice(0, paren) : fn;
+    const dot = head.indexOf(".");
+    if (dot < 0) return null;
+    return {
+      fn,
+      schema: head.slice(0, dot).replace(/^"|"$/g, "").toLowerCase(),
+      name: head.slice(dot + 1).replace(/^"|"$/g, "").toLowerCase(),
+    };
+  };
+  const policyFnsBySchemaAndName = new Map();
+  for (const fn of cleanBodies.keys()) {
+    const parsed = parsePolicyFnRef(fn);
+    if (!parsed) continue;
+    const key = `${parsed.schema}.${parsed.name}`;
+    const bucket = policyFnsBySchemaAndName.get(key) ?? [];
+    bucket.push(fn);
+    policyFnsBySchemaAndName.set(key, bucket);
+  }
   const calleeMatchers = [...cleanBodies.keys()]
     .map((fn) => {
       const paren = fn.indexOf("(");
@@ -2063,8 +2109,183 @@ export function evaluateTenantRlsCatalog(
       };
     })
     .filter(Boolean);
-  const reachedFrom = (direct) => {
+  const POLICY_SQL_BUILTINS = new Set([
+    "all",
+    "and",
+    "any",
+    "array",
+    "array_agg",
+    "array_length",
+    "as",
+    "avg",
+    "between",
+    "bigint",
+    "bit",
+    "bool",
+    "bool_and",
+    "bool_or",
+    "boolean",
+    "btrim",
+    "bytea",
+    "cardinality",
+    "case",
+    "cast",
+    "char",
+    "char_length",
+    "character",
+    "check",
+    "clock_timestamp",
+    "coalesce",
+    "concat",
+    "concat_ws",
+    "count",
+    "current_schema",
+    "current_schemas",
+    "current_setting",
+    "current_user",
+    "date",
+    "decimal",
+    "distinct",
+    "else",
+    "elsif",
+    "exists",
+    "extract",
+    "filter",
+    "format",
+    "from",
+    "gen_random_uuid",
+    "greatest",
+    "group",
+    "hashtext",
+    "hashtextextended",
+    "having",
+    "if",
+    "ilike",
+    "in",
+    "int",
+    "int2",
+    "int4",
+    "int8",
+    "integer",
+    "interval",
+    "into",
+    "is",
+    "json",
+    "jsonb",
+    "jsonb_build_object",
+    "jsonb_extract_path",
+    "jsonb_extract_path_text",
+    "lateral",
+    "least",
+    "left",
+    "length",
+    "like",
+    "lower",
+    "ltrim",
+    "max",
+    "md5",
+    "min",
+    "not",
+    "now",
+    "nullif",
+    "numeric",
+    "octet_length",
+    "on",
+    "or",
+    "order",
+    "over",
+    "overlay",
+    "partition",
+    "perform",
+    "pg_has_role",
+    "pg_input_is_valid",
+    "pg_typeof",
+    "position",
+    "raise",
+    "regexp_match",
+    "regexp_matches",
+    "regexp_replace",
+    "replace",
+    "return",
+    "returning",
+    "right",
+    "row",
+    "rtrim",
+    "select",
+    "session_user",
+    "set",
+    "similar",
+    "smallint",
+    "some",
+    "split_part",
+    "statement_timestamp",
+    "string_to_array",
+    "substr",
+    "substring",
+    "sum",
+    "table",
+    "text",
+    "then",
+    "time",
+    "timestamp",
+    "timestamptz",
+    "to_jsonb",
+    "transaction_timestamp",
+    "treat",
+    "trim",
+    "unnest",
+    "upper",
+    "using",
+    "uuid",
+    "values",
+    "varchar",
+    "varying",
+    "when",
+    "where",
+    "while",
+    "with",
+    "within",
+    "zone",
+  ]);
+  const blankStrings = (sql) => sql.replace(/'(?:''|[^'])*'/g, "''");
+  const parseSearchPathSchemas = (sp) => {
+    if (sp === null || sp === undefined) return { schemas: null, dynamic: true };
+    const parts = String(sp)
+      .split(",")
+      .map((item) => item.trim().replace(/^"|"$/g, "").trim())
+      .filter(Boolean);
+    const dynamic = parts.some((p) => {
+      const low = p.toLowerCase();
+      return low === "$user" || low === "pg_temp";
+    });
+    return { schemas: parts.map((p) => p.toLowerCase()), dynamic };
+  };
+  const extractUnqualifiedCalls = (body) => {
+    const clean = blankStrings(body);
+    const calls = new Set();
+    const re = /(?:"([^"]+)"|([a-z_][a-z0-9_$]*))\s*\(/gi;
+    let m;
+    while ((m = re.exec(clean)) !== null) {
+      const name = (m[1] ?? m[2] ?? "").toLowerCase();
+      if (!name || POLICY_SQL_BUILTINS.has(name)) continue;
+      const before = clean.slice(0, m.index).trimEnd();
+      if (before.endsWith(".") || before.endsWith("::")) continue;
+      const afterParenStart = m.index + m[0].length;
+      const rest = clean.slice(afterParenStart);
+      let depth = 1;
+      let i = 0;
+      for (; i < rest.length && depth > 0; i++) {
+        if (rest[i] === "(") depth++;
+        else if (rest[i] === ")") depth--;
+      }
+      if (depth === 0 && /^\s+as\s*\(/i.test(rest.slice(i))) continue;
+      calls.add(name);
+    }
+    return [...calls];
+  };
+  const reachDetailsFrom = (direct) => {
     const visited = new Set();
+    const unresolved = [];
     const queue = [...(direct ?? [])];
     while (queue.length) {
       const fn = queue.shift();
@@ -2074,9 +2295,32 @@ export function evaluateTenantRlsCatalog(
       if (!body) continue;
       for (const { fn: callee, re } of calleeMatchers)
         if (!visited.has(callee) && re.test(body)) queue.push(callee);
+      const sp = policyFnSearchPaths.get(fn);
+      const parsedSp = parseSearchPathSchemas(sp);
+      if (parsedSp.schemas !== null && parsedSp.schemas.length === 0) continue;
+      const unqual = extractUnqualifiedCalls(body);
+      for (const call of unqual) {
+        if (parsedSp.schemas === null || parsedSp.dynamic) {
+          unresolved.push({ fn, call });
+          continue;
+        }
+        let matched = false;
+        for (const schema of parsedSp.schemas) {
+          if (schema === "pg_catalog") continue;
+          const targets = policyFnsBySchemaAndName.get(`${schema}.${call}`);
+          if (targets?.length) {
+            matched = true;
+            for (const target of targets) {
+              if (!visited.has(target)) queue.push(target);
+            }
+          }
+        }
+        if (!matched) unresolved.push({ fn, call });
+      }
     }
-    return [...visited];
+    return { reached: [...visited], unresolved };
   };
+  const reachedFrom = (direct) => reachDetailsFrom(direct).reached;
   const everyList =
     snapshot.every_policy ??
     (snapshot.policies ?? []).map((p) => ({ ...p, schema: "public" }));
@@ -2218,7 +2462,18 @@ export function evaluateTenantRlsCatalog(
   for (const e of everyList) {
     const where = e.schema === "public" ? e.table : `${e.schema}.${e.table}`;
     const text = [e.using, e.check].filter((x) => x != null).join("\n");
-    const reached = reachedFrom(e.functions);
+    const { reached, unresolved } = reachDetailsFrom(e.functions);
+    const seenUnresolved = new Set();
+    for (const u of unresolved) {
+      const uKey = `${u.fn}|${u.call}`;
+      if (seenUnresolved.has(uKey)) continue;
+      seenUnresolved.add(uKey);
+      fail(
+        "POLICY_FUNCTION_UNRESOLVED_CALL",
+        where,
+        `policy "${e.policy}" (${e.cmd}) reaches ${u.fn} which makes an unresolved unqualified call ${u.call}(): schema-qualify the call or fix search_path so the gate can follow it`,
+      );
+    }
     const through = reached.filter((fn) =>
       namesSuperAdmin(cleanBodies.get(fn) ?? ""),
     );
