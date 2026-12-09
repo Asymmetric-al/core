@@ -122,7 +122,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist", () => {
-  it("retires the twelve settings and ops caller entries and leaves 41 entries with 59 sites", () => {
+  it("retires the twelve settings and ops caller entries and leaves 52 entries with 72 sites (D-18, develop merge at 8b030ddd5: AL-2910's audit 2 finding M-2, ruling D-2910, counts the seven identity-module files one by one and the four visitor_forwarding_fetch callers as their own kind, 11 entries with 13 sites, so Wave 3's 41 and 59 became 52 and 72)", () => {
     const entries = readAllowlist().entries;
     const files = new Set(entries.map((entry) => entry.file));
     for (const file of RETIRED_CALLERS) {
@@ -132,8 +132,8 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
         /\b(?:getAdminClient|createAdminClient)\b/,
       );
     }
-    expect(entries).toHaveLength(41);
-    expect(entries.reduce((sum, entry) => sum + entry.count, 0)).toBe(59);
+    expect(entries).toHaveLength(52);
+    expect(entries.reduce((sum, entry) => sum + entry.count, 0)).toBe(72);
   });
 
   it("admits the mail hub as one ruled admin_client site", () => {
