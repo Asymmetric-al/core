@@ -8,20 +8,26 @@ export const CRM_LOOKUP_CHUNK_SIZE = 150;
 
 type DirectoryClient = Pick<RequestSessionClient, "rpc">;
 
+const nullableString = z
+  .string()
+  .nullable()
+  .optional()
+  .transform((value) => value ?? null);
+
 const directoryRowSchema = z.object({
   profile_id: z.string().min(1),
-  display_name: z.string().nullable(),
-  email: z.string().nullable(),
+  display_name: nullableString,
+  email: nullableString,
 });
 
 const directoryRowsSchema = z.array(directoryRowSchema);
 
 const missionaryLabelRowSchema = z.object({
   id: z.string().min(1),
-  profile_id: z.string().nullable(),
-  member_profile_id: z.string().nullable(),
-  display_name: z.string().nullable(),
-  email: z.string().nullable(),
+  profile_id: nullableString,
+  member_profile_id: nullableString,
+  display_name: nullableString,
+  email: nullableString,
 });
 
 const missionaryLabelRowsSchema = z.array(missionaryLabelRowSchema);

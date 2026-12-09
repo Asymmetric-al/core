@@ -147,32 +147,48 @@ function newerIsoTimestamp(
   return secondMs > firstMs ? second : first;
 }
 
+const nullableString = z
+  .string()
+  .nullable()
+  .optional()
+  .transform((value) => value ?? null);
+
+const nullableAmount = z
+  .union([z.number(), z.string()])
+  .nullable()
+  .optional()
+  .transform((value) => value ?? null);
+
 const donorPostedSummaryRowSchema = z.object({
   donor_id: z.string().min(1),
-  posted_cents: z.union([z.number(), z.string()]).nullable(),
-  last_posted_at: z.string().nullable(),
+  posted_cents: nullableAmount,
+  last_posted_at: nullableString,
 });
 
 const donorPostedSummaryRowsSchema = z.array(donorPostedSummaryRowSchema);
 
 const donorRowSchema = z.object({
   id: z.string().min(1),
-  profile_id: z.string().nullable(),
-  missionary_id: z.string().nullable(),
-  ministry_assignment_id: z.string().nullable(),
-  name: z.string().nullable(),
-  email: z.string().nullable(),
-  phone: z.string().nullable(),
-  avatar_url: z.string().nullable(),
-  location: z.string().nullable(),
-  type: z.string().nullable(),
-  status: z.string().nullable(),
-  total_given: z.union([z.number(), z.string()]).nullable(),
-  last_gift_date: z.string().nullable(),
-  tags: z.array(z.string()).nullable(),
-  organization: z.string().nullable(),
-  title: z.string().nullable(),
-  notes: z.string().nullable(),
+  profile_id: nullableString,
+  missionary_id: nullableString,
+  ministry_assignment_id: nullableString,
+  name: nullableString,
+  email: nullableString,
+  phone: nullableString,
+  avatar_url: nullableString,
+  location: nullableString,
+  type: nullableString,
+  status: nullableString,
+  total_given: nullableAmount,
+  last_gift_date: nullableString,
+  tags: z
+    .array(z.string())
+    .nullable()
+    .optional()
+    .transform((value) => value ?? null),
+  organization: nullableString,
+  title: nullableString,
+  notes: nullableString,
   created_at: z.string().min(1),
   updated_at: z.string().min(1),
 });
