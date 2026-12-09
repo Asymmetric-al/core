@@ -624,7 +624,8 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 --    (audit 2 H-2, audit 3 M6). Columns the field-policy manifest denies on
 --    the missionary surface (type, status, joined_date, tags, score, address,
 --    title, notes) are always NULL; has_active_pledge is the live fact of an
---    active pledge to this worker, not the stored donors flag.
+--    active pledge to this worker, not the stored donors flag, and stays NULL
+--    on another worker's partner, as the aggregates do.
 -- =============================================================================
 
 CREATE OR REPLACE FUNCTION public.missionary_own_partners(
@@ -783,14 +784,14 @@ BEGIN
          CASE WHEN flags.visible THEN d.anniversary ELSE NULL END,
          CASE WHEN flags.visible THEN d.spouse ELSE NULL END,
          NULL::TEXT,
-         EXISTS (
+         CASE WHEN flags.own_ministry THEN EXISTS (
            SELECT 1
              FROM public.donor_pledges AS pl
             WHERE pl.tenant_id = v_scope.tenant_id
               AND pl.missionary_id = v_scope.worker_id
               AND pl.donor_id = d.id
               AND pg_catalog.lower(pl.status) = 'active'
-         ),
+         ) ELSE NULL END,
          CASE WHEN flags.own_ministry THEN d.created_at ELSE NULL END,
          CASE WHEN flags.own_ministry THEN d.updated_at ELSE NULL END,
          flags.is_restricted
@@ -972,15 +973,10 @@ BEGIN
       v_avatar_asset_id := (v_donor_patch ->> 'avatar_asset_id')::UUID;
       PERFORM 1
          FROM public.donor_avatar_uploads AS da
-         JOIN public.media_assets AS a
-           ON a.tenant_id = da.tenant_id
-          AND a.id = da.asset_id
         WHERE da.tenant_id = p_tenant_id
           AND da.asset_id = v_avatar_asset_id
           AND da.donor_id = v_donor_id
-          AND da.user_id = v_user_id
-          AND a.status IN ('ready')
-          AND a.purged_at IS NULL;
+          AND da.user_id = v_user_id;
       IF NOT FOUND THEN
         RAISE EXCEPTION 'update_donor_portal_profile: the photo is not a finished upload of yours'
           USING ERRCODE = '22023', HINT = 'invalid_avatar_asset';
@@ -1045,7 +1041,12 @@ BEGIN
   END IF;
 
   IF v_avatar_requested THEN
-    v_avatar_result := public.set_donor_avatar(p_tenant_id, v_avatar_asset_id);
+    BEGIN
+      v_avatar_result := public.set_donor_avatar(p_tenant_id, v_avatar_asset_id);
+    EXCEPTION WHEN insufficient_privilege THEN
+      RAISE EXCEPTION 'update_donor_portal_profile: the photo is not a finished upload of yours'
+        USING ERRCODE = '22023', HINT = 'invalid_avatar_asset';
+    END;
   END IF;
 
   RETURN pg_catalog.jsonb_build_object(
