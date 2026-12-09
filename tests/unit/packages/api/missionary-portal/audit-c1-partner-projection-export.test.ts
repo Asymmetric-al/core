@@ -176,7 +176,7 @@ describe("Audit 2 H-2: missionary partner projection and CSV export respect mani
       id: "donor-named-1",
       tenant_id: TENANT,
       ministry_assignment_id: WORKER,
-      name: "Grace Church",
+      name: "Grace Community",
       email: "office@grace.example",
       phone: "+1-555-0100",
       mobile: "+1-555-0101",
@@ -256,7 +256,7 @@ describe("Audit 2 H-2: missionary partner projection and CSV export respect mani
 
     expect(page.donors).toHaveLength(1);
     const partner = page.donors[0]!;
-    expect(partner.name).toBe("Grace Church");
+    expect(partner.name).toBe("Grace Community");
     expect(partner.email).toBe("office@grace.example");
     expect(partner.notes).toBeUndefined();
     expect(partner.tags).toEqual([]);

@@ -33,6 +33,9 @@ function createFakeClient(tables: Record<string, Row[]>) {
       if (name === "posted_gift_effective_lines_for_staff") {
         return this.fromData("posted_lines", []);
       }
+      if (name === "crm_missionary_labels") {
+        return this.fromData("missionary_labels", []);
+      }
       if (name === "missionary_own_tasks") {
         return this.fromData("missionary_tasks", tables.missionary_tasks ?? []);
       }
@@ -276,14 +279,10 @@ describe("Audit 3 H5: Missionary Home, Analytics, and Staff Reports agree on cor
     const report = await buildAdminCrmReport({
       sessionClient: client as never,
       tenantId: TENANT,
-      filters: {
+      params: {
         slice: "missionaries",
-        period: "all",
-        search: null,
-        dateFrom: null,
-        dateTo: null,
+        filters: { search: null, dateFrom: null, dateTo: null },
       },
-      includePosted: false,
     });
     const workerRow = report.rows.find((row) => row.id === WORKER);
     expect(workerRow?.amountCents).toBe(15_075 + 6_750);
