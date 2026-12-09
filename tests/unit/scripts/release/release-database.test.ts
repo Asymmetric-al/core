@@ -141,6 +141,8 @@ function fakeDatabase(state: {
   presentationsTable?: boolean;
   presentations?: Array<{ id: string; tenant: string }>;
   sites?: Array<{ id: string; tenantId: string }>;
+  coreSurfaceHostsTable?: boolean;
+  coreSurfaceHosts?: Array<{ surface: string; host: string }>;
   rescreenWithdrawn?: unknown;
   rescreenFails?: string;
 }) {
@@ -150,6 +152,12 @@ function fakeDatabase(state: {
     presentationsTable: true,
     presentations: [] as Array<{ id: string; tenant: string }>,
     sites: [] as Array<{ id: string; tenantId: string }>,
+    coreSurfaceHostsTable: true,
+    coreSurfaceHosts: [
+      { surface: "donor_account", host: "give.asymmetric.al" },
+      { surface: "missionary", host: "missionary.asymmetric.al" },
+      { surface: "staff", host: "admin.asymmetric.al" },
+    ],
     healthFunction: true,
     environment: "disposable" as string | null,
     supabase: [...source.supabase],
@@ -230,6 +238,14 @@ function fakeDatabase(state: {
         return db.presentations.map((row) => ({ ...row }));
       if (sql.includes("FROM public.sites"))
         return db.sites.map((row) => ({ ...row }));
+      if (sql.includes("private.core_surface_hosts")) {
+        return {
+          exists: db.coreSurfaceHostsTable,
+          rows: db.coreSurfaceHostsTable
+            ? db.coreSurfaceHosts.map((row) => ({ ...row }))
+            : [],
+        };
+      }
       if (sql.includes("'site_release.withdrawn_on_rescreen'")) {
         events.push("re-screen tally");
         if (db.rescreenFails) throw new Error(db.rescreenFails);
@@ -2782,4 +2798,108 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
       expect(children).toEqual([]);
     },
   );
+});
+
+describe("private.core_surface_hosts preflight", () => {
+  it("fails preflight when fewer than all 3 required surface rows exist", () => {
+    const fake = fakeDatabase({
+      environment: "production",
+      coreSurfaceHosts: [
+        { surface: "donor_account", host: "give.asymmetric.al" },
+        { surface: "staff", host: "admin.asymmetric.al" },
+      ],
+    });
+    expect(() =>
+      preflight({ settings: settings("production"), query: fake.query, log: silent }),
+    ).toThrow(/core_surface_hosts.*missionary/i);
+
+    const empty = fakeDatabase({
+      environment: "disposable",
+      coreSurfaceHosts: [],
+    });
+    expect(() =>
+      preflight({ settings: settings("preview"), query: empty.query, log: silent }),
+    ).toThrow(/core_surface_hosts.*donor_account/i);
+  });
+
+  it("fails preflight when any core_surface_hosts row has an empty host", () => {
+    const fake = fakeDatabase({
+      environment: "disposable",
+      coreSurfaceHosts: [
+        { surface: "donor_account", host: "localhost:3105" },
+        { surface: "missionary", host: "   " },
+        { surface: "staff", host: "localhost:3130" },
+      ],
+    });
+    expect(() =>
+      preflight({ settings: settings("preview"), query: fake.query, log: silent }),
+    ).toThrow(/core_surface_hosts.*missionary.*empty/i);
+  });
+
+  it.each(["shared", "production"] as const)(
+    "fails preflight on %s when any host is loopback or non-HTTPS",
+    (marker) => {
+      for (const badHost of [
+        "localhost:3130",
+        "localhost",
+        "127.0.0.1:3005",
+        "[::1]:3005",
+        "http://admin.asymmetric.al",
+      ]) {
+        const fake = fakeDatabase({
+          environment: marker,
+          coreSurfaceHosts: [
+            { surface: "donor_account", host: "give.asymmetric.al" },
+            { surface: "missionary", host: "missionary.asymmetric.al" },
+            { surface: "staff", host: badHost },
+          ],
+        });
+        expect(
+          () =>
+            preflight({
+              settings: settings("production"),
+              query: fake.query,
+              log: silent,
+            }),
+          `${marker} ${badHost}`,
+        ).toThrow(/core_surface_hosts.*staff/i);
+      }
+    },
+  );
+
+  it("allows loopback hosts on disposable and valid 3-row non-loopback hosts on shared and production", () => {
+    const disposable = fakeDatabase({
+      environment: "disposable",
+      coreSurfaceHosts: [
+        { surface: "donor_account", host: "localhost:3105" },
+        { surface: "missionary", host: "localhost:4100" },
+        { surface: "staff", host: "localhost:3130" },
+      ],
+    });
+    expect(() =>
+      preflight({
+        settings: settings("preview"),
+        query: disposable.query,
+        log: silent,
+      }),
+    ).not.toThrow();
+
+    for (const marker of ["shared", "production"] as const) {
+      const hosted = fakeDatabase({
+        environment: marker,
+        coreSurfaceHosts: [
+          { surface: "donor_account", host: "give.asymmetric.al" },
+          { surface: "missionary", host: "missionary.asymmetric.al" },
+          { surface: "staff", host: "admin.asymmetric.al" },
+        ],
+      });
+      expect(() =>
+        preflight({
+          settings: settings("production"),
+          query: hosted.query,
+          log: silent,
+        }),
+      ).not.toThrow();
+    }
+  });
 });

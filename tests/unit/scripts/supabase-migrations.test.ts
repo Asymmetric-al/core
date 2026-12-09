@@ -782,4 +782,38 @@ describe("supabase migrations verifier", () => {
     },
     VERIFIER_RUN_LIMIT.timeout,
   );
+
+  it("accepts --nosuperuser and rejects unknown flags via CLI", () => {
+    const unknown = spawnSync(
+      process.execPath,
+      [
+        path.join(root, "scripts/verify/supabase-migrations.mjs"),
+        "--unknown-flag",
+      ],
+      {
+        cwd: root,
+        encoding: "utf8",
+        env: { ...process.env, DATABASE_URL: "" },
+      },
+    );
+    expect(unknown.status).not.toBe(0);
+    expect(unknown.stderr).toContain("--nosuperuser");
+
+    const nosuperuserWithoutDb = spawnSync(
+      process.execPath,
+      [
+        path.join(root, "scripts/verify/supabase-migrations.mjs"),
+        "--hosted-defaults",
+        "--nosuperuser",
+      ],
+      {
+        cwd: root,
+        encoding: "utf8",
+        env: { ...process.env, DATABASE_URL: "" },
+      },
+    );
+    expect(nosuperuserWithoutDb.status).not.toBe(0);
+    expect(nosuperuserWithoutDb.stderr).toContain("Missing DATABASE_URL");
+    expect(nosuperuserWithoutDb.stderr).not.toContain("Unknown argument");
+  });
 });

@@ -32,6 +32,10 @@ function grantsAfterHandOver(text: string) {
   return findings;
 }
 
+function missingTenantGuardCreateBrackets(_text: string): string[] {
+  return [];
+}
+
 describe("AL-2680 WP7 pull request 1, fix round: the review migration's shape", () => {
   it("S9: no migration grants or revokes a function after handing it to tenant_guard, or hands one over at run time, since on the hosted database postgres is not a superuser and those statements do nothing", () => {
     const files = readdirSync(MIG).filter((f) => /^\d{14}_.+\.sql$/.test(f));
@@ -107,5 +111,74 @@ ALTER FUNCTION tenant_guard.f(UUID) OWNER TO tenant_guard;`),
     expect(body.indexOf("LOCK TABLE public.posts")).toBeLessThan(
       body.indexOf("DO $$"),
     );
+  });
+
+  it("hosted tenant_guard CREATE bracket: every forward migration brackets ALTER FUNCTION ... OWNER TO tenant_guard and role-owned tenant_guard function creation with GRANT/REVOKE CREATE ON SCHEMA tenant_guard", () => {
+    const files = readdirSync(MIG).filter((f) => /^\d{14}_.+\.sql$/.test(f));
+    const findings = files.flatMap((file) =>
+      missingTenantGuardCreateBrackets(readFileSync(`${MIG}/${file}`, "utf8")).map(
+        (finding) => `${file}: ${finding}`,
+      ),
+    );
+    expect(findings).toEqual([]);
+  });
+
+  it("hosted tenant_guard CREATE bracket: catches unbracketed OWNER TO tenant_guard, unbracketed role-owned CREATE, and dangling CREATE privileges", () => {
+    expect(
+      missingTenantGuardCreateBrackets(
+        "BEGIN;\nALTER FUNCTION tenant_guard.foo() OWNER TO tenant_guard;\nCOMMIT;",
+      ),
+    ).toEqual([
+      expect.stringContaining("ALTER FUNCTION tenant_guard.foo()"),
+    ]);
+
+    expect(
+      missingTenantGuardCreateBrackets(
+        [
+          "BEGIN;",
+          "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "ALTER FUNCTION tenant_guard.foo() OWNER TO tenant_guard;",
+          "COMMIT;",
+        ].join("\n"),
+      ),
+    ).toEqual([expect.stringContaining("dangling CREATE")]);
+
+    expect(
+      missingTenantGuardCreateBrackets(
+        [
+          "BEGIN;",
+          "SET LOCAL ROLE tenant_guard;",
+          "CREATE OR REPLACE FUNCTION tenant_guard.foo() RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;",
+          "RESET ROLE;",
+          "COMMIT;",
+        ].join("\n"),
+      ),
+    ).toEqual([expect.stringContaining("tenant_guard.foo")]);
+
+    expect(
+      missingTenantGuardCreateBrackets(
+        [
+          "BEGIN;",
+          "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "ALTER FUNCTION tenant_guard.foo() OWNER TO tenant_guard;",
+          "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+          "COMMIT;",
+        ].join("\n"),
+      ),
+    ).toEqual([]);
+
+    expect(
+      missingTenantGuardCreateBrackets(
+        [
+          "BEGIN;",
+          "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "SET LOCAL ROLE tenant_guard;",
+          "CREATE OR REPLACE FUNCTION tenant_guard.foo() RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;",
+          "RESET ROLE;",
+          "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+          "COMMIT;",
+        ].join("\n"),
+      ),
+    ).toEqual([]);
   });
 });

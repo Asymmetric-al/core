@@ -1,0 +1,196 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+import { afterEach, describe, expect, it } from "vitest";
+
+import {
+  findDownOwnershipViolations,
+  verifyDownSqlOwnership,
+} from "../../../scripts/verify/down-sql-ownership.mjs";
+
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function makeMigrationsDir(files: Record<string, string>) {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "down-sql-ownership-"));
+  tempDirs.push(dir);
+  for (const [name, content] of Object.entries(files)) {
+    writeFileSync(path.join(dir, name), content, "utf8");
+  }
+  return dir;
+}
+
+describe("down-sql-ownership static gate", () => {
+  it("flags an unbracketed DROP FUNCTION tenant_guard.foo() inside an inline -- Down block", () => {
+    const sql = [
+      "-- Down (run by hand, in one transaction):",
+      "--   BEGIN;",
+      "--   DROP FUNCTION public.foo(uuid);",
+      "--   DROP FUNCTION tenant_guard.foo(uuid);",
+      "--   COMMIT;",
+      "BEGIN;",
+      "SELECT 1;",
+      "COMMIT;",
+    ].join("\n");
+
+    const violations = findDownOwnershipViolations(sql, {
+      file: "20270199010000_bad_down.sql",
+      isRollbackFile: false,
+    });
+
+    expect(violations).toEqual([
+      expect.objectContaining({
+        file: "20270199010000_bad_down.sql",
+        fn: "tenant_guard.foo",
+        kind: "DROP FUNCTION",
+      }),
+    ]);
+  });
+
+  it("flags an unbracketed DROP FUNCTION tenant_guard.foo() inside a rollback_*.sql file", () => {
+    const sql = [
+      "BEGIN;",
+      "DROP FUNCTION IF EXISTS public.foo(uuid);",
+      "DROP FUNCTION IF EXISTS tenant_guard.foo(uuid);",
+      "COMMIT;",
+    ].join("\n");
+
+    const violations = findDownOwnershipViolations(sql, {
+      file: "rollback_20270199010000_bad.sql",
+      isRollbackFile: true,
+    });
+
+    expect(violations).toEqual([
+      expect.objectContaining({
+        file: "rollback_20270199010000_bad.sql",
+        fn: "tenant_guard.foo",
+        kind: "DROP FUNCTION",
+      }),
+    ]);
+  });
+
+  it("flags unbracketed REVOKE, GRANT, ALTER FUNCTION and comma-separated drops targeting tenant_guard.*", () => {
+    const sql = [
+      "BEGIN;",
+      "REVOKE ALL ON FUNCTION tenant_guard.alpha(uuid) FROM PUBLIC;",
+      "GRANT EXECUTE ON FUNCTION tenant_guard.beta(uuid) TO authenticated;",
+      "ALTER FUNCTION tenant_guard.gamma(uuid) SET search_path = '';",
+      "DROP FUNCTION IF EXISTS public.delta(uuid), tenant_guard.delta(uuid);",
+      "COMMIT;",
+    ].join("\n");
+
+    const violations = findDownOwnershipViolations(sql, {
+      file: "rollback_20270199020000_mixed.sql",
+      isRollbackFile: true,
+    });
+
+    expect(violations.map((v) => `${v.kind}:${v.fn}`)).toEqual([
+      "REVOKE ON FUNCTION:tenant_guard.alpha",
+      "GRANT ON FUNCTION:tenant_guard.beta",
+      "ALTER FUNCTION:tenant_guard.gamma",
+      "DROP FUNCTION:tenant_guard.delta",
+    ]);
+  });
+
+  it("flags a dangling SET LOCAL ROLE tenant_guard without RESET ROLE", () => {
+    const sql = [
+      "BEGIN;",
+      "SET LOCAL ROLE tenant_guard;",
+      "DROP FUNCTION tenant_guard.foo(uuid);",
+      "COMMIT;",
+    ].join("\n");
+
+    const violations = findDownOwnershipViolations(sql, {
+      file: "rollback_20270199030000_dangling.sql",
+      isRollbackFile: true,
+    });
+
+    expect(violations).toEqual([
+      expect.objectContaining({
+        file: "rollback_20270199030000_dangling.sql",
+        kind: "UNBALANCED_ROLE",
+      }),
+    ]);
+  });
+
+  it("passes properly bracketed SET LOCAL ROLE tenant_guard ... RESET ROLE in inline -- Down and rollback_*.sql", () => {
+    const inlineDown = [
+      "-- Down begins",
+      "-- BEGIN;",
+      "-- DROP FUNCTION public.foo(uuid);",
+      "-- SET LOCAL ROLE tenant_guard;",
+      "-- DROP FUNCTION IF EXISTS tenant_guard.foo(uuid);",
+      "-- REVOKE ALL ON FUNCTION tenant_guard.bar(uuid) FROM PUBLIC;",
+      "-- GRANT EXECUTE ON FUNCTION tenant_guard.bar(uuid) TO authenticated;",
+      "-- RESET ROLE;",
+      "-- REVOKE EXECUTE ON FUNCTION public.helper(uuid) FROM tenant_guard;",
+      "-- COMMIT;",
+      "-- Down ends",
+      "BEGIN;",
+      "SELECT 1;",
+      "COMMIT;",
+    ].join("\n");
+
+    const rollbackFile = [
+      "BEGIN;",
+      "SET LOCAL ROLE tenant_guard;",
+      "DROP FUNCTION IF EXISTS tenant_guard.foo(uuid);",
+      "RESET ROLE;",
+      "DROP FUNCTION IF EXISTS public.foo(uuid);",
+      "COMMIT;",
+    ].join("\n");
+
+    expect(
+      findDownOwnershipViolations(inlineDown, {
+        file: "20270199040000_good.sql",
+        isRollbackFile: false,
+      }),
+    ).toEqual([]);
+
+    expect(
+      findDownOwnershipViolations(rollbackFile, {
+        file: "rollback_20270199040000_good.sql",
+        isRollbackFile: true,
+      }),
+    ).toEqual([]);
+  });
+
+  it("allows dropping postgres-owned helpers in tenant_guard schema outside SET ROLE tenant_guard", () => {
+    const dir = makeMigrationsDir({
+      "20261024150000_helper.sql": [
+        "-- Down:",
+        "--   BEGIN;",
+        "--   DROP FUNCTION tenant_guard.helper();",
+        "--   SET LOCAL ROLE tenant_guard;",
+        "--   DROP FUNCTION tenant_guard.cmd();",
+        "--   RESET ROLE;",
+        "--   COMMIT;",
+        "BEGIN;",
+        "CREATE FUNCTION tenant_guard.helper() RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;",
+        "ALTER FUNCTION tenant_guard.helper() OWNER TO postgres;",
+        "CREATE FUNCTION tenant_guard.cmd() RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;",
+        "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+        "ALTER FUNCTION tenant_guard.cmd() OWNER TO tenant_guard;",
+        "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+        "COMMIT;",
+      ].join("\n"),
+    });
+
+    const result = verifyDownSqlOwnership({ migrationsDir: dir });
+    expect(result.ok).toBe(true);
+    expect(result.violations).toEqual([]);
+  });
+
+  it("passes across all migrations and rollback files in supabase/migrations", () => {
+    const result = verifyDownSqlOwnership();
+    expect(result.violations).toEqual([]);
+    expect(result.ok).toBe(true);
+    expect(result.checkedFiles).toBeGreaterThan(300);
+  });
+});
