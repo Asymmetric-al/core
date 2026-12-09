@@ -1,11 +1,13 @@
 import {
   identityFromEveSessionAuthSnapshot,
-  resolveAdminEveSessionIdentity,
+  resolveAdminEveSessionIdentityWithClient,
 } from "./identity";
 import { assertEveSessionOwnership, claimEveSessionOwnership } from "./store";
 import { ApiHttpError } from "../../shared/api-http-error";
 
 import type { EveAdminSessionIdentity, EveSessionAuthSnapshot } from "./types";
+import type { RequestSessionClient } from "../../shared/request-session-client";
+import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 export type EveRouteAuthFailure =
   "forbidden" | "ownership_denied" | "service_unavailable" | "unauthenticated";
@@ -30,10 +32,17 @@ export function getEveSessionIdFromRoute(request: Request): string | null {
   return candidate ? decodeURIComponent(candidate) : null;
 }
 
-export async function authorizeEveAdminRouteRequest(
+export async function authorizeEveAdminRouteRequestWithSession(
   request: Request,
-): Promise<EveAdminSessionIdentity> {
-  const resolution = await resolveAdminEveSessionIdentity(request);
+  options?: {
+    sessionClient?: RequestSessionClient;
+    supabaseAdmin?: AdminSupabaseClient;
+  },
+): Promise<{
+  identity: EveAdminSessionIdentity;
+  sessionClient?: RequestSessionClient;
+}> {
+  const resolution = await resolveAdminEveSessionIdentityWithClient(request);
   if (!resolution.ok) {
     throw new EveRouteAuthError(
       resolution.reason,
@@ -41,14 +50,13 @@ export async function authorizeEveAdminRouteRequest(
     );
   }
 
+  const sessionClient = options?.sessionClient ?? resolution.sessionClient;
   const sessionId = getEveSessionIdFromRoute(request);
   if (!sessionId) {
-    return resolution.identity;
+    return { identity: resolution.identity, sessionClient };
   }
 
-  const { getAdminClient } = await import("@asym/database/supabase/admin");
-  const { client: supabaseAdmin } = getAdminClient();
-  if (!supabaseAdmin) {
+  if (!sessionClient && !options?.supabaseAdmin) {
     throw new EveRouteAuthError("service_unavailable", 503);
   }
 
@@ -56,7 +64,8 @@ export async function authorizeEveAdminRouteRequest(
     await assertEveSessionOwnership({
       identity: resolution.identity,
       sessionId,
-      supabaseAdmin,
+      sessionClient,
+      supabaseAdmin: options?.supabaseAdmin,
     });
   } catch (error) {
     if (error instanceof ApiHttpError && error.status === 403) {
@@ -65,27 +74,42 @@ export async function authorizeEveAdminRouteRequest(
     throw error;
   }
 
-  return resolution.identity;
+  return { identity: resolution.identity, sessionClient };
+}
+
+export async function authorizeEveAdminRouteRequest(
+  request: Request,
+  options?: {
+    sessionClient?: RequestSessionClient;
+    supabaseAdmin?: AdminSupabaseClient;
+  },
+): Promise<EveAdminSessionIdentity> {
+  const resolved = await authorizeEveAdminRouteRequestWithSession(
+    request,
+    options,
+  );
+  return resolved.identity;
 }
 
 export async function claimEveSessionFromAuthSnapshot(input: {
   auth: EveSessionAuthSnapshot | null;
   sessionId: string;
+  sessionClient?: RequestSessionClient;
+  supabaseAdmin?: AdminSupabaseClient;
 }): Promise<void> {
   const identity = identityFromEveSessionAuthSnapshot(input.auth);
   if (!identity) {
     return;
   }
 
-  const { getAdminClient } = await import("@asym/database/supabase/admin");
-  const { client: supabaseAdmin } = getAdminClient();
-  if (!supabaseAdmin) {
+  if (!input.sessionClient && !input.supabaseAdmin) {
     throw new EveRouteAuthError("service_unavailable", 503);
   }
 
   await claimEveSessionOwnership({
     identity,
     sessionId: input.sessionId,
-    supabaseAdmin,
+    sessionClient: input.sessionClient,
+    supabaseAdmin: input.supabaseAdmin,
   });
 }

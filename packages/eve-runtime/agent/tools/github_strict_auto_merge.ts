@@ -49,6 +49,7 @@ export default defineDynamic({
           return runEveStrictAutoMergeTool({
             accountablePrincipalId: auth.principalId,
             accountableTrigger: `${auth.principalId}:delivery:${deliveryId}`,
+            auth,
             installationId,
             request: verifiedRequest,
             runId: eveStrictAutoMergeRunId(

@@ -1,10 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { memberPages, memberRow } from "../../../fixtures/fake-service-client";
-
 import type { AuthenticatedContext } from "@asym/auth/context";
 import type { NextRequest } from "next/server";
-import { TENANT_MEMBER_PAGE_SIZE } from "../../../../packages/api/src/shared/tenant-members";
 
 const getAdminClientMock = vi.fn();
 const getAuthContextMock = vi.fn();
@@ -16,12 +13,19 @@ const updateMemoryMock = vi.fn();
 const setAutoSaveMock = vi.fn();
 const deleteMemoryMock = vi.fn();
 const profileSingleMock = vi.fn();
+const directoryEqMock = vi.fn();
+const directoryLimitMock = vi.fn();
 
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: getAdminClientMock,
 }));
 
-vi.mock("@asym/auth/context", () => ({
+vi.mock("@asym/database/supabase/server", () => ({
+  createClient: async () => createSupabaseAdmin(),
+}));
+
+vi.mock("@asym/auth/context", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@asym/auth/context")>()),
   getAuthContext: getAuthContextMock,
   requireAuth: vi.fn(),
   requireRole: requireRoleMock,
@@ -57,8 +61,17 @@ const superAdminAuth = {
   profileId,
   role: "super_admin",
   memberships: [],
+  assignment: {
+    assignmentId: "00000000-0000-4000-8000-000000000009",
+    tenantId,
+    userId: "user_1",
+    membershipRole: "staff",
+    staffRole: "development",
+    isTenantAdmin: true,
+    revision: "1",
+  },
   isAuthenticated: true,
-} as AuthenticatedContext;
+} as unknown as AuthenticatedContext;
 
 type RouteModule =
   typeof import("../../../../packages/api/src/eve/admin-memory/route");
@@ -73,8 +86,10 @@ function request(method: string, body?: unknown): NextRequest {
   return new Request("https://admin.example.test/api/admin/eve/memory", {
     method,
     body: body === undefined ? undefined : JSON.stringify(body),
-    headers:
-      body === undefined ? undefined : { "content-type": "application/json" },
+    headers: {
+      cookie: "__Host-sb-127-auth-token=session",
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+    },
   }) as NextRequest;
 }
 
@@ -146,7 +161,21 @@ const routeCases: RouteCase[] = [
  */
 function createSupabaseAdmin() {
   return {
-    rpc: profileSingleMock,
+    rpc: (...args: unknown[]) => {
+      const resultPromise = Promise.resolve(profileSingleMock(...args));
+      const query = {
+        eq: (column: string, value: string) => {
+          directoryEqMock(column, value);
+          return query;
+        },
+        limit: (count: number) => {
+          directoryLimitMock(count);
+          return query;
+        },
+        then: resultPromise.then.bind(resultPromise),
+      };
+      return query;
+    },
     from: vi.fn((table: string) => {
       throw new Error(`Unexpected table: ${table}`);
     }),
@@ -170,11 +199,10 @@ describe("Eve admin-memory route tenant binding", () => {
     });
     getAuthContextMock.mockResolvedValue(superAdminAuth);
     createAuditLoggerMock.mockReturnValue({});
-    profileSingleMock.mockImplementation(
-      memberPages([
-        memberRow({ profileId, userId: "user_1", isTenantAdmin: true }),
-      ]),
-    );
+    profileSingleMock.mockResolvedValue({
+      data: [{ profile_id: profileId, user_id: "user_1" }],
+      error: null,
+    });
     loadViewMock.mockResolvedValue({ entries: [], history: [], settings: [] });
     createMemoryMock.mockResolvedValue({
       stored: true,
@@ -196,16 +224,16 @@ describe("Eve admin-memory route tenant binding", () => {
       const response = await invoke(route);
 
       expect(response.status).toBeLessThan(400);
-      expect(profileSingleMock).toHaveBeenCalledWith("tenant_member_profiles", {
-        p_tenant_id: tenantId,
-        p_profile_ids: [profileId],
-        p_user_ids: ["user_1"],
-        p_include_revoked: false,
-        p_role: null,
-        p_tenant_admin: null,
-        p_after_membership_id: null,
-        p_limit: TENANT_MEMBER_PAGE_SIZE,
-      });
+      expect(profileSingleMock).toHaveBeenCalledWith(
+        "tenant_member_directory",
+        {
+          p_tenant_id: tenantId,
+        },
+      );
+      expect(directoryEqMock).toHaveBeenCalledWith("profile_id", profileId);
+      expect(directoryEqMock).toHaveBeenCalledWith("user_id", "user_1");
+      expect(directoryLimitMock).toHaveBeenCalledWith(1);
+      expect(getAdminClientMock).not.toHaveBeenCalled();
       expect(loadViewMock).toHaveBeenCalledWith(
         expect.objectContaining({
           ownerProfileId: profileId,

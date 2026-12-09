@@ -8,6 +8,8 @@ import {
 import { defineTool } from "eve/tools";
 import { bash } from "eve/tools/defaults";
 
+import { resolveSandboxClientContext } from "../../src/session-client-registry";
+
 interface BashInput {
   command: string;
 }
@@ -79,7 +81,12 @@ export function createEveBashTool(
       }
 
       const sandbox = await ctx.getSandbox();
-      const decision = await resolveEveSandboxNetworkDecision();
+      const clientCtx = await resolveSandboxClientContext({
+        auth: ctx.session.auth?.current,
+        rootSessionId: ctx.session.parent?.rootSessionId,
+        sessionId: ctx.session.id,
+      });
+      const decision = await resolveEveSandboxNetworkDecision(clientCtx);
       if (!decision.allowed) {
         return blockedOutput(`Sandbox paused: ${decision.reason}.`);
       }
@@ -96,6 +103,7 @@ export function createEveBashTool(
         (finding) => `${finding.kind}:${finding.rule}`,
       );
       const auditStarted = await recordEveSandboxAction({
+        ...clientCtx,
         action: "command",
         decision,
         command: input.command,
@@ -126,6 +134,7 @@ export function createEveBashTool(
         const exitCode =
           typeof output?.exitCode === "number" ? output.exitCode : undefined;
         await recordEveSandboxAction({
+          ...clientCtx,
           action: "command",
           decision,
           command: input.command,
@@ -141,6 +150,7 @@ export function createEveBashTool(
         return output;
       } catch (error) {
         await recordEveSandboxAction({
+          ...clientCtx,
           action: "command",
           decision,
           command: input.command,

@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => ({
   deliverRecord: vi.fn(),
   executePolicyConsult: vi.fn(),
   getAdminClient: vi.fn(),
-  loadChannels: vi.fn(),
+  loadWorkerContext: vi.fn(),
   loadGovernance: vi.fn(),
   resolveAttemptState: vi.fn(),
 }));
@@ -42,7 +42,7 @@ vi.mock("@asym/api/eve/notifications", () => ({
   claimDueEveNotificationRecords: mocks.claimDueRecords,
   completeEveNotificationAttempt: mocks.completeAttempt,
   deliverEveNotificationRecord: mocks.deliverRecord,
-  loadEveNotificationChannels: mocks.loadChannels,
+  loadEveNotificationWorkerContext: mocks.loadWorkerContext,
   resolveEveNotificationAttemptState: mocks.resolveAttemptState,
 }));
 
@@ -140,7 +140,9 @@ describe("Eve notification runtime sweep", () => {
     mocks.completeAttempt.mockResolvedValue(undefined);
     mocks.deliverRecord.mockResolvedValue(undefined);
     mocks.loadGovernance.mockResolvedValue(governance);
-    mocks.loadChannels.mockResolvedValue([notificationConfig()]);
+    mocks.loadWorkerContext.mockResolvedValue({
+      channelConfig: notificationConfig(),
+    });
   });
 
   afterAll(() => {
@@ -162,9 +164,9 @@ describe("Eve notification runtime sweep", () => {
     mocks.loadGovernance
       .mockResolvedValueOnce(governance)
       .mockResolvedValueOnce(emergencyGovernance);
-    mocks.loadChannels
-      .mockResolvedValueOnce([notificationConfig()])
-      .mockResolvedValueOnce([pausedConfig]);
+    mocks.loadWorkerContext
+      .mockResolvedValueOnce({ channelConfig: notificationConfig() })
+      .mockResolvedValueOnce({ channelConfig: pausedConfig });
 
     await runEveNotificationSweep();
 
@@ -173,7 +175,7 @@ describe("Eve notification runtime sweep", () => {
       supabaseAdmin: adminClient,
     });
     expect(mocks.loadGovernance).toHaveBeenCalledTimes(2);
-    expect(mocks.loadChannels).toHaveBeenCalledTimes(2);
+    expect(mocks.loadWorkerContext).toHaveBeenCalledTimes(2);
     expect(mocks.deliverRecord).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({
@@ -195,16 +197,16 @@ describe("Eve notification runtime sweep", () => {
       failed: [],
       skipped: 0,
     });
-    mocks.loadChannels.mockResolvedValue([otherConfig]);
+    mocks.loadWorkerContext.mockResolvedValue({ channelConfig: otherConfig });
     mocks.claimSessionOwnership.mockClear();
-    mocks.loadChannels.mockClear();
+    mocks.loadWorkerContext.mockClear();
     mocks.deliverRecord.mockClear();
 
     await runEveNotificationSweep();
 
-    expect(mocks.loadChannels).toHaveBeenCalledWith({
+    expect(mocks.loadWorkerContext).toHaveBeenCalledWith({
       supabaseAdmin: adminClient,
-      tenantId: other,
+      notificationId: record.id,
     });
     expect(mocks.claimSessionOwnership).toHaveBeenCalledWith(
       expect.objectContaining({

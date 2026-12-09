@@ -1,7 +1,9 @@
 import {
-  authorizeEveAdminRouteRequest,
+  authorizeEveAdminRouteRequestWithSession,
   claimEveSessionFromAuthSnapshot,
   EveRouteAuthError,
+  getEveSessionIdFromRoute,
+  identityFromEveSessionAuthSnapshot,
   toEveSessionAuthSnapshot,
 } from "@asym/api/eve/session-ownership";
 import { isCoreName } from "@asym/auth/core-names";
@@ -17,6 +19,13 @@ import {
   UnauthenticatedError,
   type AuthFn,
 } from "eve/channels/auth";
+
+import {
+  bindAdminSessionClient,
+  bindAdminSnapshotClient,
+  getAdminSessionClient,
+  getAdminSnapshotClient,
+} from "./session-client-registry";
 
 import type {
   HttpRouteDefinition,
@@ -116,10 +125,27 @@ export const adminEveRouteAuth: AuthFn<Request> = async (request) => {
   }
 
   try {
-    const identity = await authorizeEveAdminRouteRequest(
-      sanitizeEveAuthRequest(request),
-    );
-    return toEveSessionAuthSnapshot(identity);
+    const sanitized = sanitizeEveAuthRequest(request);
+    const { identity, sessionClient } =
+      await authorizeEveAdminRouteRequestWithSession(sanitized);
+    const snapshot = toEveSessionAuthSnapshot(identity);
+    if (sessionClient) {
+      bindAdminSnapshotClient(snapshot, {
+        client: sessionClient,
+        tenantId: identity.tenantId,
+        userId: identity.actorId,
+      });
+      const routeSessionId = getEveSessionIdFromRoute(sanitized);
+      if (routeSessionId) {
+        bindAdminSessionClient({
+          client: sessionClient,
+          sessionId: routeSessionId,
+          tenantId: identity.tenantId,
+          userId: identity.actorId,
+        });
+      }
+    }
+    return snapshot;
   } catch (error) {
     if (!(error instanceof EveRouteAuthError)) {
       throw error;
@@ -143,8 +169,23 @@ export const adminEveRouteAuth: AuthFn<Request> = async (request) => {
 
 export const adminEveSessionEvents: EveChannelEvents = {
   async "turn.started"(_data, _channel, context) {
+    const identity = identityFromEveSessionAuthSnapshot(
+      context.session.auth.current,
+    );
+    const sessionClient = identity
+      ? (getAdminSnapshotClient(context.session.auth.current, {
+          tenantId: identity.tenantId,
+          userId: identity.actorId,
+        }) ??
+        getAdminSessionClient({
+          sessionId: context.session.id,
+          tenantId: identity.tenantId,
+          userId: identity.actorId,
+        }))
+      : undefined;
     await claimEveSessionFromAuthSnapshot({
       auth: context.session.auth.current,
+      sessionClient,
       sessionId: context.session.id,
     });
   },
@@ -164,9 +205,30 @@ function wrapRouteForSessionClaim(
       const originalSend = args.send;
       const send: SendFn = async (input, options) => {
         const session = await originalSend(input, options);
+        const identity = identityFromEveSessionAuthSnapshot(options.auth);
+        const boundClient = identity
+          ? (getAdminSnapshotClient(options.auth, {
+              tenantId: identity.tenantId,
+              userId: identity.actorId,
+            }) ??
+            getAdminSessionClient({
+              sessionId: session.id,
+              tenantId: identity.tenantId,
+              userId: identity.actorId,
+            }))
+          : undefined;
+        if (boundClient && identity) {
+          bindAdminSessionClient({
+            client: boundClient,
+            sessionId: session.id,
+            tenantId: identity.tenantId,
+            userId: identity.actorId,
+          });
+        }
         if (claimAlways || session.id !== args.params.sessionId) {
           await claimEveSessionFromAuthSnapshot({
             auth: options.auth,
+            sessionClient: boundClient,
             sessionId: session.id,
           });
         }

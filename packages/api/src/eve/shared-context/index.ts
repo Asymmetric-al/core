@@ -8,7 +8,10 @@ export {
   eveSharedContextResolutionSchema,
   eveSharedContextWriteSchema,
 } from "./schema";
-export { createEveSharedContextStore } from "./store";
+export {
+  createEveSharedContextStore,
+  createSessionEveSharedContextStore,
+} from "./store";
 export {
   EveSharedContextValidationError,
   hasBlockingEveSharedContextConflict,

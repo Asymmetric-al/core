@@ -1,3 +1,4 @@
+import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { MembershipRole, UserRole } from "@asym/database/types";
 
 declare const verifiedEveSessionIdentity: unique symbol;
@@ -13,6 +14,7 @@ interface EveSessionIdentityBase {
 
 export interface EveAdminSessionIdentity extends EveSessionIdentityBase {
   /** The staff row the session acts under carries the tenant-administrator flag (AL-2675). */
+  activeAssignmentId?: string;
   actorIsTenantAdmin: boolean;
   actorMembershipRoles: MembershipRole[];
   actorProfileId: string;
@@ -33,7 +35,11 @@ export type EveSessionIdentity =
 
 export type EveAdminIdentityResolution =
   | { ok: false; reason: "forbidden" | "unauthenticated" }
-  | { ok: true; identity: EveAdminSessionIdentity };
+  | {
+      ok: true;
+      identity: EveAdminSessionIdentity;
+      sessionClient?: RequestSessionClient;
+    };
 
 export interface EveSessionAuthSnapshot {
   attributes: Readonly<Record<string, string | readonly string[]>>;

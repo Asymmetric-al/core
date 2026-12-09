@@ -1,4 +1,7 @@
-import { runEveRetentionSteps } from "./expiry";
+import {
+  runEveRetentionSteps,
+  type EveRetentionRemoveStorageObject,
+} from "./expiry";
 import { staffRefusalError } from "../../identity/staff-refusal";
 import { commandClient, type CommandRefusal } from "../../posts/command-client";
 import { ApiHttpError } from "../../shared/api-http-error";
@@ -80,13 +83,25 @@ function redactArtifactContent(kind: EveArtifactKind, content: string): string {
   }
 }
 
+export interface EveReplayArtifactStorageAdapter {
+  upload: (input: {
+    storagePath: string;
+    content: string;
+    contentType: string;
+  }) => Promise<{ error: { message: string } | null }>;
+  remove: (input: {
+    storagePath: string;
+  }) => Promise<{ error: { message: string; status?: number } | null }>;
+}
+
 export async function storeEveReplayArtifact(input: {
   artifactKind: EveArtifactKind;
   content: string;
   redactedSummary: string;
   runId?: string;
   sessionClient: RequestSessionClient;
-  supabaseAdmin: AdminSupabaseClient;
+  supabaseAdmin?: AdminSupabaseClient;
+  storage?: EveReplayArtifactStorageAdapter;
 }) {
   if (input.artifactKind === "gateway_telemetry") {
     throw new ApiHttpError(
@@ -126,15 +141,31 @@ export async function storeEveReplayArtifact(input: {
   const contentType =
     input.artifactKind === "debug" ? "text/plain" : "application/json";
   const sha256 = toHex(await crypto.subtle.digest("SHA-256", encoded));
-  const { error: uploadError } = await input.supabaseAdmin.storage
-    .from(BUCKET)
-    .upload(pending.storagePath, redactedContent, {
-      contentType,
-      upsert: false,
-    });
-  if (uploadError) {
+  let uploadResult: { error: { message: string } | null };
+  try {
+    uploadResult = input.storage
+      ? await input.storage.upload({
+          storagePath: pending.storagePath,
+          content: redactedContent,
+          contentType,
+        })
+      : input.supabaseAdmin
+        ? await input.supabaseAdmin.storage
+            .from(BUCKET)
+            .upload(pending.storagePath, redactedContent, {
+              contentType,
+              upsert: false,
+            })
+        : { error: { message: "Replay artifact storage unavailable." } };
+  } catch (error) {
+    if (error instanceof ApiHttpError) {
+      await abandon();
+    }
+    throw error;
+  }
+  if (uploadResult.error) {
     await abandon();
-    throw new Error(uploadError.message);
+    throw new Error(uploadResult.error.message);
   }
   const { error: completeError } = await caller.rpc(
     "complete_eve_replay_artifact",
@@ -146,12 +177,16 @@ export async function storeEveReplayArtifact(input: {
     },
   );
   if (completeError) {
-    const { error: cleanupError } = await input.supabaseAdmin.storage
-      .from(BUCKET)
-      .remove([pending.storagePath]);
-    if (cleanupError) {
+    const cleanupResult = input.storage
+      ? await input.storage.remove({ storagePath: pending.storagePath })
+      : input.supabaseAdmin
+        ? await input.supabaseAdmin.storage
+            .from(BUCKET)
+            .remove([pending.storagePath])
+        : { error: { message: "Replay artifact storage unavailable." } };
+    if (cleanupResult.error) {
       throw new Error("eve_replay_artifact_storage_cleanup_failed", {
-        cause: cleanupError,
+        cause: cleanupResult.error,
       });
     }
 
@@ -169,9 +204,20 @@ export async function storeEveReplayArtifact(input: {
 export async function createEveReplayDownload(input: {
   artifactId: string;
   auth: AuthenticatedContext;
-  supabaseAdmin: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
+  supabaseAdmin?: AdminSupabaseClient;
+  createSignedUrl?: (input: {
+    storageBucket: string;
+    storagePath: string;
+    expiresInSeconds: number;
+  }) => Promise<{
+    signedUrl: string | null;
+    error: { message: string } | null;
+  }>;
 }) {
-  const { data: artifact, error } = await input.supabaseAdmin
+  const client = input.sessionClient ?? input.supabaseAdmin;
+  if (!client) throw new Error("Eve retention store client is unavailable.");
+  const { data: artifact, error } = await client
     .from("eve_replay_artifacts")
     .select("storage_bucket, storage_path")
     .eq("id", input.artifactId)
@@ -182,6 +228,22 @@ export async function createEveReplayDownload(input: {
     .maybeSingle();
   if (error) throw new Error(error.message);
   if (!artifact) throw new ApiHttpError(404, "Replay artifact was not found.");
+  if (input.createSignedUrl) {
+    const signed = await input.createSignedUrl({
+      storageBucket: artifact.storage_bucket,
+      storagePath: artifact.storage_path,
+      expiresInSeconds: 60,
+    });
+    if (signed.error || !signed.signedUrl) {
+      throw new Error(
+        signed.error?.message ?? "signed_download_creation_failed",
+      );
+    }
+    return { downloadUrl: signed.signedUrl, expiresInSeconds: 60 };
+  }
+  if (!input.supabaseAdmin) {
+    throw new Error("signed_download_creation_failed");
+  }
   const { data, error: signedError } = await input.supabaseAdmin.storage
     .from(artifact.storage_bucket)
     .createSignedUrl(artifact.storage_path, 60);
@@ -231,7 +293,9 @@ export async function runEveRetentionExpiry(input: {
   limit: number;
   /** The shared operator check's result (`withOperation`'s `isPlatformOperator()`). */
   platformOperator?: boolean;
-  supabaseAdmin: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
+  supabaseAdmin?: AdminSupabaseClient;
+  removeStorageObject?: EveRetentionRemoveStorageObject;
 }) {
   // A platform gate (AL-2675 WP2c): the shared operator check, not a role name.
   if (input.platformOperator !== true) {
@@ -243,7 +307,9 @@ export async function runEveRetentionExpiry(input: {
 
   return runEveRetentionSteps({
     limit: input.limit,
+    sessionClient: input.sessionClient,
     supabaseAdmin: input.supabaseAdmin,
+    removeStorageObject: input.removeStorageObject,
   });
 }
 

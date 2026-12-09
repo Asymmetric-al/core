@@ -98,17 +98,7 @@ packages/api/src/email/template-store.ts admin_client 1
 packages/api/src/email/template-test-send.ts admin_client 1
 packages/api/src/email/test-send.ts admin_client 1
 packages/api/src/email/webhooks/resend.ts admin_client 1
-packages/api/src/eve/admin-memory/route.ts operation_admin_context 4
-packages/api/src/eve/approval-budget/route.ts operation_admin_context 2
-packages/api/src/eve/engineering-monitors/route.ts operation_admin_context 1
-packages/api/src/eve/governance/route.ts operation_admin_context 3
-packages/api/src/eve/launch-readiness/route.ts operation_admin_context 2
-packages/api/src/eve/model-policy/route.ts operation_admin_context 3
-packages/api/src/eve/notifications/route.ts operation_admin_context 2
-packages/api/src/eve/retention/route.ts operation_admin_context 2
-packages/api/src/eve/sandbox/control.ts admin_client 3
-packages/api/src/eve/sandbox/guardrails.ts service_role_key 1
-packages/api/src/eve/session-ownership/route-auth.ts admin_client 2
+packages/api/src/eve/launch-readiness/route.ts operation_admin_context 1
 packages/api/src/health/db.ts admin_client 1
 packages/api/src/pdf-templates/store.ts admin_client 1
 packages/api/src/receipt-files/donor-route.ts admin_client 1 ruling:W8-R45
@@ -125,19 +115,10 @@ packages/api/src/workflows/functions/money-schedule.ts workflow_admin_wrapper 1 
 packages/api/src/workflows/functions/receipt-file-schedule.ts workflow_admin_wrapper 1 ruling:W8-R43
 packages/database/scripts/seed-demo-users.ts service_role_key 2
 packages/env/src/schema.ts service_role_key 4
-packages/eve-runtime/agent/channels/github.ts admin_client 3
-packages/eve-runtime/agent/hooks/subagent-audit.ts admin_client 3
-packages/eve-runtime/agent/hooks/subagent-audit.ts service_role_key 3
-packages/eve-runtime/agent/tools/workflow_guard.ts admin_client 2
-packages/eve-runtime/agent/tools/workflow_guard.ts service_role_key 1
-packages/eve-runtime/src/github/strict-auto-merge-tool-runtime.ts admin_client 1
-packages/eve-runtime/src/github/tool-runtime.ts admin_client 1
+packages/eve-runtime/agent/channels/github.ts admin_client 1
 packages/eve-runtime/src/launch/watchdog.ts admin_client 1
 packages/eve-runtime/src/monitors/sweep.ts admin_client 1
 packages/eve-runtime/src/notifications/sweep.ts admin_client 1
-packages/eve-runtime/src/specialists/runtime-policy.ts admin_client 1
-packages/eve-runtime/src/specialists/runtime-policy.ts service_role_key 1
-packages/eve-runtime/src/specialists/shared-context-tool.ts admin_client 1
 packages/graphql/handler.ts admin_client 2
 packages/lib/audit/logger.ts admin_client 1
 scripts/cms/lib/env.mjs service_role_key 7
@@ -731,6 +712,10 @@ export const CALLER_MEDIA_STORE_ALLOWED_EXPORTS = Object.freeze([
   "issueSignedUpload",
   "finalizeMediaUpload",
   "readMediaVariant",
+  "uploadEveReplayArtifactObject",
+  "removeEveReplayArtifactObject",
+  "createEveReplayArtifactSignedUrl",
+  "removeExpiredEveReplayArtifactObject",
 ]);
 
 /** Scans `root` and evaluates it against its allowlist. */

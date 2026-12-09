@@ -5,6 +5,7 @@ import {
   createEngagedEveKillSwitchState,
   eveKillSwitchStateSchema,
 } from "./types";
+import { commandClient } from "../../posts/command-client";
 
 import type {
   EveGovernanceAdminView,
@@ -13,6 +14,8 @@ import type {
   EveGovernanceStore,
   EveRunSummary,
 } from "./types";
+import type { RequestSessionClient } from "../../shared/request-session-client";
+import type { EveAuditEventRecord } from "../audit/types";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const governanceStateRowSchema = z.object({
@@ -63,8 +66,46 @@ function toRunSummary(row: unknown): EveRunSummary {
 }
 
 export async function loadEveGovernanceSnapshot(input: {
-  supabaseAdmin: AdminSupabaseClient;
+  supabaseAdmin?: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
+  tenantId?: string;
+  workerMode?: boolean;
 }): Promise<EveGovernanceSnapshot | null> {
+  if (input.sessionClient) {
+    if (!input.tenantId) {
+      throw new Error("Tenant scope is required to read Eve governance state.");
+    }
+    const { data, error } = await commandClient(input.sessionClient).rpc(
+      "read_eve_governance_snapshot_for_session",
+      { p_tenant_id: input.tenantId },
+    );
+    if (error) {
+      throw new Error(error.message);
+    }
+    if (!data || (Array.isArray(data) && data.length === 0)) {
+      return null;
+    }
+    return toGovernanceSnapshot(data);
+  }
+
+  if (!input.supabaseAdmin) {
+    throw new Error("Eve governance store client is unavailable.");
+  }
+
+  if (input.workerMode) {
+    const { data, error } = await commandClient(input.supabaseAdmin).rpc(
+      "read_eve_governance_for_worker",
+      {},
+    );
+    if (error) {
+      throw new Error(error.message);
+    }
+    if (!data || (Array.isArray(data) && data.length === 0)) {
+      return null;
+    }
+    return toGovernanceSnapshot(data);
+  }
+
   const { data, error } = await input.supabaseAdmin
     .from("eve_governance_state")
     .select(
@@ -81,9 +122,69 @@ export async function loadEveGovernanceSnapshot(input: {
 }
 
 export async function recordEveGovernanceDecision(input: {
-  supabaseAdmin: AdminSupabaseClient;
+  supabaseAdmin?: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
+  tenantId?: string;
+  workerMode?: boolean;
   record: EveGovernanceDecisionRecord;
 }): Promise<void> {
+  if (input.sessionClient) {
+    if (!input.tenantId) {
+      throw new Error(
+        "Tenant scope is required to record Eve governance decisions.",
+      );
+    }
+    const { error } = await commandClient(input.sessionClient).rpc(
+      "record_eve_governance_decision_for_session",
+      {
+        p_tenant_id: input.tenantId,
+        p_record: {
+          id: input.record.id,
+          action: input.record.action,
+          target: input.record.target ?? null,
+          decision: input.record.decision,
+          reason: input.record.reason,
+          status: input.record.status,
+          stateVersion: input.record.stateVersion ?? null,
+          accountableTrigger: input.record.accountableTrigger ?? null,
+          summary: input.record.summary ?? {},
+        },
+      },
+    );
+    if (error) {
+      throw new Error(error.message);
+    }
+    return;
+  }
+
+  if (!input.supabaseAdmin) {
+    throw new Error("Eve governance store client is unavailable.");
+  }
+
+  if (input.workerMode) {
+    const { error } = await commandClient(input.supabaseAdmin).rpc(
+      "record_eve_governance_decision_for_worker",
+      {
+        p_record: {
+          id: input.record.id,
+          action: input.record.action,
+          target: input.record.target ?? null,
+          decision: input.record.decision,
+          reason: input.record.reason,
+          status: input.record.status,
+          stateVersion: input.record.stateVersion ?? null,
+          initiatedByProfileId: input.record.initiatedByProfileId ?? null,
+          accountableTrigger: input.record.accountableTrigger ?? null,
+          summary: input.record.summary ?? {},
+        },
+      },
+    );
+    if (error) {
+      throw new Error(error.message);
+    }
+    return;
+  }
+
   const now = new Date().toISOString();
   const { error } = await input.supabaseAdmin.from("eve_run_summaries").upsert(
     {
@@ -117,13 +218,136 @@ export function createEveGovernanceStore(
   };
 }
 
+export function createWorkerEveGovernanceStore(
+  supabaseAdmin: AdminSupabaseClient,
+): EveGovernanceStore {
+  return {
+    loadSnapshot: () =>
+      loadEveGovernanceSnapshot({ supabaseAdmin, workerMode: true }),
+    recordDecision: (record) =>
+      recordEveGovernanceDecision({ supabaseAdmin, workerMode: true, record }),
+  };
+}
+
+export function createSessionEveGovernanceStore(
+  sessionClient: RequestSessionClient,
+  tenantId: string,
+): EveGovernanceStore {
+  return {
+    loadSnapshot: () => loadEveGovernanceSnapshot({ sessionClient, tenantId }),
+    recordDecision: (record) =>
+      recordEveGovernanceDecision({ sessionClient, tenantId, record }),
+  };
+}
+
+function defaultMissingGovernanceSnapshot(): EveGovernanceSnapshot {
+  return {
+    source: "missing",
+    releaseEnabled: false,
+    emergencyOff: false,
+    killSwitchState: createEngagedEveKillSwitchState(),
+    policyStatus: "not_configured",
+    stateVersion: 1,
+    updatedAt: new Date(0).toISOString(),
+  };
+}
+
+const operatorViewAuditRowSchema = z.object({
+  id: z.string().uuid(),
+  run_id: z.string().uuid().nullable(),
+  tenant_id: z.string().uuid().nullable(),
+  actor_id: z.string(),
+  actor_profile_id: z.string().uuid().nullable(),
+  actor_role: z.string().nullable(),
+  identity_mode: z.enum(["admin", "service", "github_bot"]),
+  initiator_type: z.string(),
+  initiator_id: z.string(),
+  policy_id: z.string(),
+  policy_status: z.string(),
+  governance_state_version: z.number().int().positive().nullable(),
+  action: z.string(),
+  target: z.string().nullable(),
+  result: z.enum(["started", "succeeded", "blocked", "failed", "skipped"]),
+  tool_name: z.string().nullable(),
+  subagent_name: z.string().nullable(),
+  model_role: z.string(),
+  evidence_summary: z.string(),
+  change_summary: z.string(),
+  decision_summary: z.string(),
+  debug_metadata: z.record(z.string(), z.unknown()),
+  redaction_version: z.literal("eve-audit-v1"),
+  created_at: z.string(),
+});
+
+const operatorViewSchema = z.object({
+  governance: governanceStateRowSchema.nullable(),
+  recentRuns: z.array(runSummaryRowSchema),
+  auditHistory: z.array(operatorViewAuditRowSchema),
+});
+
+export async function loadEveGovernanceOperatorView(input: {
+  sessionClient: RequestSessionClient;
+  tenantId: string;
+}): Promise<EveGovernanceAdminView & { auditHistory: EveAuditEventRecord[] }> {
+  const { data, error } = await commandClient(input.sessionClient).rpc(
+    "read_eve_governance_view_for_operator",
+    { p_tenant_id: input.tenantId },
+  );
+  if (error) {
+    throw new Error(error.message);
+  }
+  const parsed = operatorViewSchema.parse(data);
+  return {
+    system: parsed.governance
+      ? toGovernanceSnapshot(parsed.governance)
+      : defaultMissingGovernanceSnapshot(),
+    recentRuns: parsed.recentRuns.map(toRunSummary),
+    auditHistory: parsed.auditHistory.map((row) => ({
+      id: row.id,
+      runId: row.run_id ?? undefined,
+      tenantId: row.tenant_id ?? undefined,
+      actorId: row.actor_id,
+      actorProfileId: row.actor_profile_id ?? undefined,
+      actorRole: row.actor_role ?? undefined,
+      identityMode: row.identity_mode,
+      initiatorType: row.initiator_type,
+      initiatorId: row.initiator_id,
+      policyId: row.policy_id,
+      policyStatus: row.policy_status,
+      governanceStateVersion: row.governance_state_version ?? undefined,
+      action: row.action,
+      target: row.target ?? undefined,
+      result: row.result,
+      toolName: row.tool_name ?? undefined,
+      subagentName: row.subagent_name ?? undefined,
+      modelRole: row.model_role,
+      evidenceSummary: row.evidence_summary,
+      changeSummary: row.change_summary,
+      decisionSummary: row.decision_summary,
+      debugMetadata: row.debug_metadata,
+      redactionVersion: row.redaction_version,
+      createdAt: row.created_at,
+    })),
+  };
+}
+
 export async function loadEveGovernanceAdminView(input: {
-  supabaseAdmin: AdminSupabaseClient;
+  supabaseAdmin?: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
   tenantId: string;
 }): Promise<EveGovernanceAdminView> {
+  const client = input.sessionClient ?? input.supabaseAdmin;
+  if (!client) {
+    throw new Error("Eve governance store client is unavailable.");
+  }
+
   const [snapshot, recentRunsResult] = await Promise.all([
-    loadEveGovernanceSnapshot(input),
-    input.supabaseAdmin
+    loadEveGovernanceSnapshot({
+      sessionClient: input.sessionClient,
+      supabaseAdmin: input.supabaseAdmin,
+      tenantId: input.tenantId,
+    }),
+    client
       .from("eve_run_summaries")
       .select(
         "id, action, target, governance_decision, decision_reason, status, updated_at",
@@ -137,17 +361,7 @@ export async function loadEveGovernanceAdminView(input: {
     throw new Error(recentRunsResult.error.message);
   }
 
-  const system =
-    snapshot ??
-    ({
-      source: "missing",
-      releaseEnabled: false,
-      emergencyOff: false,
-      killSwitchState: createEngagedEveKillSwitchState(),
-      policyStatus: "not_configured",
-      stateVersion: 1,
-      updatedAt: new Date(0).toISOString(),
-    } satisfies EveGovernanceSnapshot);
+  const system = snapshot ?? defaultMissingGovernanceSnapshot();
 
   return {
     system,

@@ -1,6 +1,8 @@
+import { commandClient } from "../../posts/command-client";
 import { ApiHttpError } from "../../shared/api-http-error";
 
 import type { EveSessionIdentity, EveSessionOwnershipRecord } from "./types";
+import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const OWNERSHIP_DENIED_MESSAGE = "Eve session ownership could not be verified.";
@@ -59,9 +61,14 @@ function toRecord(row: {
 
 export async function loadEveSessionOwnership(input: {
   sessionId: string;
-  supabaseAdmin: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
+  supabaseAdmin?: AdminSupabaseClient;
 }): Promise<EveSessionOwnershipRecord | null> {
-  const { data, error } = await input.supabaseAdmin
+  const client = input.sessionClient ?? input.supabaseAdmin;
+  if (!client) {
+    throw new Error("Eve session ownership store client is unavailable.");
+  }
+  const { data, error } = await client
     .from("eve_session_ownership")
     .select(
       "session_id, tenant_id, owner_actor_id, owner_profile_id, identity_mode, actor_role, initiator_type, initiator_id",
@@ -79,11 +86,35 @@ export async function loadEveSessionOwnership(input: {
 export async function claimEveSessionOwnership(input: {
   identity: EveSessionIdentity;
   sessionId: string;
-  supabaseAdmin: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
+  supabaseAdmin?: AdminSupabaseClient;
 }): Promise<void> {
   const sessionId = input.sessionId.trim();
   if (!sessionId || sessionId.length > 200) {
     throw new ApiHttpError(400, "Invalid Eve session identifier.");
+  }
+
+  if (input.sessionClient) {
+    const { error } = await commandClient(input.sessionClient).rpc(
+      "claim_eve_session_ownership_for_session",
+      {
+        p_tenant_id: input.identity.tenantId,
+        p_session_id: sessionId,
+        p_initiator_type: input.identity.initiatorType,
+      },
+    );
+    if (!error) return;
+    if (error.code === "42501") {
+      throw new ApiHttpError(403, OWNERSHIP_DENIED_MESSAGE);
+    }
+    if (error.code === "22023") {
+      throw new ApiHttpError(400, "Invalid Eve session identifier.");
+    }
+    throw new Error(error.message);
+  }
+
+  if (!input.supabaseAdmin) {
+    throw new Error("Eve session ownership store client is unavailable.");
   }
 
   const { error } = await input.supabaseAdmin
@@ -113,8 +144,23 @@ export async function claimEveSessionOwnership(input: {
 export async function assertEveSessionOwnership(input: {
   identity: EveSessionIdentity;
   sessionId: string;
-  supabaseAdmin: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
+  supabaseAdmin?: AdminSupabaseClient;
 }): Promise<void> {
+  if (input.sessionClient) {
+    const { error } = await commandClient(input.sessionClient).rpc(
+      "assert_eve_session_ownership_for_session",
+      {
+        p_tenant_id: input.identity.tenantId,
+        p_session_id: input.sessionId,
+      },
+    );
+    if (!error) return;
+    if (error.code === "42501") {
+      throw new ApiHttpError(403, OWNERSHIP_DENIED_MESSAGE);
+    }
+    throw new Error(error.message);
+  }
   const existing = await loadEveSessionOwnership({
     sessionId: input.sessionId,
     supabaseAdmin: input.supabaseAdmin,

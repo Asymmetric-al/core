@@ -8,7 +8,9 @@ import {
   type EveEngineeringMonitorAdminView,
   type EveEngineeringMonitorConfig,
 } from "./types";
+import { commandClient } from "../../posts/command-client";
 
+import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const configRowSchema = z.object({
@@ -296,23 +298,149 @@ export async function recordEveEngineeringFindingDownstreamOutcome(input: {
   if (error) throw new Error(error.message);
 }
 
-export async function loadEveEngineeringMonitorAdminView(input: {
+export async function listDueEveEngineeringMonitorsForWorker(input: {
+  limit: number;
+  now: string;
   supabaseAdmin: AdminSupabaseClient;
+}): Promise<Array<{ id: string; tenantId: string }>> {
+  const { data, error } = await commandClient(input.supabaseAdmin).rpc(
+    "list_due_eve_engineering_monitors",
+    {
+      p_now: input.now,
+      p_limit: input.limit,
+    },
+  );
+  if (error) throw new Error(error.message);
+  return z
+    .array(z.object({ id: z.string(), tenant_id: z.string().uuid() }))
+    .parse(data ?? [])
+    .map((row) => ({ id: row.id, tenantId: row.tenant_id }));
+}
+
+export async function claimEveEngineeringMonitorForWorker(input: {
+  expectedTenantId: string;
+  leaseSeconds: number;
+  monitorId: string;
+  now: string;
+  supabaseAdmin: AdminSupabaseClient;
+}): Promise<EveEngineeringMonitorConfig | null> {
+  const { data, error } = await commandClient(input.supabaseAdmin).rpc(
+    "claim_eve_engineering_monitor_for_worker",
+    {
+      p_expected_tenant_id: input.expectedTenantId,
+      p_monitor_id: input.monitorId,
+      p_now: input.now,
+      p_lease_seconds: input.leaseSeconds,
+    },
+  );
+  if (error) throw new Error(error.message);
+  if (!data) return null;
+  return toConfig(data);
+}
+
+export async function releaseEveEngineeringMonitorLeaseForWorker(input: {
+  checkpoint?: string;
+  config: EveEngineeringMonitorConfig;
+  errorSummary?: string;
+  nextRunAt: string;
+  supabaseAdmin: AdminSupabaseClient;
+}): Promise<void> {
+  if (!input.config.leaseToken) {
+    throw new Error("Engineering monitor lease token is missing.");
+  }
+  const { error } = await commandClient(input.supabaseAdmin).rpc(
+    "release_eve_engineering_monitor_lease_for_worker",
+    {
+      p_expected_tenant_id: input.config.tenantId,
+      p_monitor_id: input.config.id,
+      p_lease_token: input.config.leaseToken,
+      p_next_run_at: input.nextRunAt,
+      p_checkpoint: input.checkpoint ?? null,
+      p_error_summary: input.errorSummary ?? null,
+    },
+  );
+  if (error) throw new Error(error.message);
+}
+
+export async function startEveEngineeringMonitorRunForWorker(input: {
+  config: EveEngineeringMonitorConfig;
+  runId: string;
+  sessionId: string;
+  startedAt: string;
+  supabaseAdmin: AdminSupabaseClient;
+}): Promise<void> {
+  const { error } = await commandClient(input.supabaseAdmin).rpc(
+    "start_eve_engineering_monitor_run_for_worker",
+    {
+      p_expected_tenant_id: input.config.tenantId,
+      p_monitor_id: input.config.id,
+      p_run_id: input.runId,
+      p_session_id: input.sessionId,
+      p_policy_version: input.config.policyVersion,
+      p_started_at: input.startedAt,
+    },
+  );
+  if (error) throw new Error(error.message);
+}
+
+export async function finishEveEngineeringMonitorRunForWorker(input: {
+  completedAt: string;
+  findingCount: number;
+  reason?: string;
+  runId: string;
+  status: "blocked" | "failed" | "succeeded" | "suppressed";
+  supabaseAdmin: AdminSupabaseClient;
+}): Promise<void> {
+  const { error } = await commandClient(input.supabaseAdmin).rpc(
+    "finish_eve_engineering_monitor_run_for_worker",
+    {
+      p_run_id: input.runId,
+      p_status: input.status,
+      p_finding_count: input.findingCount,
+      p_completed_at: input.completedAt,
+      p_reason: input.reason ?? null,
+    },
+  );
+  if (error) throw new Error(error.message);
+}
+
+export async function recordEveEngineeringFindingDownstreamOutcomeForWorker(input: {
+  findingId: string;
+  outcome: Record<string, unknown>;
+  supabaseAdmin: AdminSupabaseClient;
+}): Promise<void> {
+  const { error } = await commandClient(input.supabaseAdmin).rpc(
+    "record_eve_engineering_finding_outcome_for_worker",
+    {
+      p_finding_id: input.findingId,
+      p_outcome: input.outcome,
+    },
+  );
+  if (error) throw new Error(error.message);
+}
+
+export async function loadEveEngineeringMonitorAdminView(input: {
+  supabaseAdmin?: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
   tenantId: string;
 }): Promise<EveEngineeringMonitorAdminView> {
+  const client = input.sessionClient ?? input.supabaseAdmin;
+  if (!client) {
+    throw new Error("Eve engineering monitor store client is unavailable.");
+  }
   const [configs, findings, runs] = await Promise.all([
-    input.supabaseAdmin
+    client
       .from("eve_engineering_monitor_configs")
       .select("*")
       .eq("tenant_id", input.tenantId)
       .order("monitor_type"),
-    input.supabaseAdmin
+    client
       .from("eve_engineering_findings")
       .select("*")
       .eq("tenant_id", input.tenantId)
       .order("last_observed_at", { ascending: false })
       .limit(50),
-    input.supabaseAdmin
+    client
       .from("eve_engineering_monitor_runs")
       .select(
         "id, monitor_id, status, reason, finding_count, started_at, completed_at",

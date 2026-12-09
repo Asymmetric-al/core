@@ -2,6 +2,7 @@ import { executeEveRuntimePolicyConsult } from "@asym/api/eve/approval-budget";
 import {
   createEveAuditStore,
   createSessionEveAuditIdentity,
+  createSessionEveAuditStore,
   traceEveAuditEvent,
 } from "@asym/api/eve/audit";
 import {
@@ -19,12 +20,14 @@ import {
 } from "@asym/api/eve/sandbox";
 import {
   createEveSharedContextStore,
+  createSessionEveSharedContextStore,
   hasBlockingEveSharedContextConflict,
   readEveSharedContext,
 } from "@asym/api/eve/shared-context";
 import { defineDynamic, defineTool } from "eve/tools";
 import { z } from "zod";
 
+import { resolveEveRuntimeDbAccess } from "../../src/session-client-registry";
 import {
   claimEveSpecialistSession,
   resolveEveSpecialistIdentity,
@@ -56,19 +59,26 @@ async function auditGuardEvent(input: {
   rootSessionId: string;
   target: string;
 }) {
-  const { getAdminClient } = await import("@asym/database/supabase/admin");
-  const admin = getAdminClient();
-  if (!admin.client) throw new Error("Dynamic workflow audit is unavailable.");
-  const identity = resolveEveSpecialistIdentity(input.auth);
-  await claimEveSpecialistSession({
-    identity,
+  const access = await resolveEveRuntimeDbAccess({
+    auth: input.auth,
+    rootSessionId: input.rootSessionId,
     sessionId: input.rootSessionId,
-    supabaseAdmin: admin.client,
+  });
+  if (!access) throw new Error("Dynamic workflow audit is unavailable.");
+  await claimEveSpecialistSession({
+    identity: access.identity,
+    sessionId: input.rootSessionId,
+    ...(access.kind === "session"
+      ? { sessionClient: access.sessionClient }
+      : { supabaseAdmin: access.supabaseAdmin }),
   });
   await traceEveAuditEvent({
-    store: createEveAuditStore(admin.client),
+    store:
+      access.kind === "session"
+        ? createSessionEveAuditStore(access.sessionClient, access.tenantId)
+        : createEveAuditStore(access.supabaseAdmin),
     event: {
-      identity: createSessionEveAuditIdentity(identity),
+      identity: createSessionEveAuditIdentity(access.identity),
       policy: { id: "eve-dynamic-workflow-v1", status: input.result },
       action: input.action,
       target: input.target,
@@ -131,34 +141,45 @@ async function loadBoundary(input: {
   rootSessionId: string;
   targetKey: string;
 }) {
-  if (
-    !process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() ||
-    !process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()
-  ) {
+  const access = await resolveEveRuntimeDbAccess({
+    auth: input.auth,
+    rootSessionId: input.rootSessionId,
+    sessionId: input.rootSessionId,
+  });
+  if (!access) {
     throw new Error("Dynamic workflow governance is unavailable.");
   }
-  const { getAdminClient } = await import("@asym/database/supabase/admin");
-  const admin = getAdminClient();
-  if (!admin.client)
-    throw new Error("Dynamic workflow governance is unavailable.");
-  const identity = resolveEveSpecialistIdentity(input.auth);
+  const clientArgs =
+    access.kind === "session"
+      ? { sessionClient: access.sessionClient }
+      : { supabaseAdmin: access.supabaseAdmin };
   await claimEveSpecialistSession({
-    identity,
+    identity: access.identity,
     sessionId: input.rootSessionId,
-    supabaseAdmin: admin.client,
+    ...clientArgs,
   });
   const [governance, context, policy] = await Promise.all([
-    loadEveGovernanceSnapshot({ supabaseAdmin: admin.client }),
+    loadEveGovernanceSnapshot(
+      access.kind === "session"
+        ? { sessionClient: access.sessionClient, tenantId: access.tenantId }
+        : { supabaseAdmin: access.supabaseAdmin, workerMode: true },
+    ),
     readEveSharedContext({
-      identity,
+      identity: access.identity,
       rootSessionId: input.rootSessionId,
-      store: createEveSharedContextStore(admin.client),
+      store:
+        access.kind === "session"
+          ? createSessionEveSharedContextStore(
+              access.sessionClient,
+              access.tenantId,
+            )
+          : createEveSharedContextStore(access.supabaseAdmin),
     }),
     executeEveRuntimePolicyConsult({
       actionId: "engineering.dynamic_workflow.execute",
-      identity,
+      identity: access.identity,
       sessionId: input.rootSessionId,
-      supabaseAdmin: admin.client,
+      ...clientArgs,
       targetKey: input.targetKey,
     }),
   ]);

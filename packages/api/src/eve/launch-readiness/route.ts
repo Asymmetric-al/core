@@ -28,8 +28,12 @@ import { readJsonBodyOrNull, toErrorResponse } from "../../shared/http-errors";
 import {
   createRequestSessionClient,
   requestCarriesSupabaseSession,
+  type RequestSessionClient,
 } from "../../shared/request-session-client";
-import { withPlatformOperation } from "../../shared/with-operation";
+import {
+  withOperation,
+  withPlatformOperation,
+} from "../../shared/with-operation";
 import { loadEveGovernanceSnapshot } from "../governance";
 
 const safeReason = eveLaunchSafeTextSchema;
@@ -81,16 +85,16 @@ const mutationSchema = z.discriminatedUnion("kind", [
 
 async function adminView(input: {
   profileId: string;
-  supabaseAdmin: Parameters<
-    typeof loadEveGovernanceSnapshot
-  >[0]["supabaseAdmin"];
+  sessionClient: RequestSessionClient;
   tenantId: string;
 }) {
   const governance = await loadEveGovernanceSnapshot({
-    supabaseAdmin: input.supabaseAdmin,
+    sessionClient: input.sessionClient,
+    tenantId: input.tenantId,
   });
   const activeModelPolicy = await loadActiveEveModelPolicyBinding({
-    supabaseAdmin: input.supabaseAdmin,
+    sessionClient: input.sessionClient,
+    tenantId: input.tenantId,
   });
   const runtimeTarget = governance
     ? resolveEveLaunchRuntimeTarget({
@@ -103,19 +107,19 @@ async function adminView(input: {
     ...(await loadEveLaunchAdminView({
       profileId: input.profileId,
       runtimeTarget,
-      supabaseAdmin: input.supabaseAdmin,
+      sessionClient: input.sessionClient,
       tenantId: input.tenantId,
     })),
   };
 }
 
-export const GET = withPlatformOperation(
-  async ({ auth, requestId, supabaseAdmin }) => {
+export const GET = withOperation(
+  async ({ auth, requestId, sessionClient }) => {
     try {
       return NextResponse.json({
         ...(await adminView({
           profileId: auth.profileId,
-          supabaseAdmin,
+          sessionClient,
           tenantId: auth.tenantId,
         })),
         requestId,
@@ -141,12 +145,13 @@ export const POST = withPlatformOperation(
       );
     }
     const scope = requestScopeOf(auth);
-    if (!scope)
+    if (!scope) {
       return NextResponse.json(
         { error: "Active assignment required", requestId },
         { status: 403 },
       );
-    if (!requestCarriesSupabaseSession(request))
+    }
+    if (!requestCarriesSupabaseSession(request)) {
       return NextResponse.json(
         {
           error: "A Supabase session is required.",
@@ -155,6 +160,7 @@ export const POST = withPlatformOperation(
         },
         { status: 401 },
       );
+    }
     try {
       const data = parsed.data;
       const tenantAdministratorStep =
@@ -195,12 +201,12 @@ export const POST = withPlatformOperation(
         });
       } else if (data.kind === "activate") {
         await activateEveLaunchManifest({
+          attestationClient: supabaseAdmin,
           auth,
           expectedStateVersion: data.expectedStateVersion,
           justification: data.justification,
           manifestId: data.manifestId,
           sessionClient,
-          supabaseAdmin,
         });
       } else if (data.kind === "safety_control") {
         if (data.mode === "emergency_off") {
@@ -230,7 +236,7 @@ export const POST = withPlatformOperation(
       return NextResponse.json({
         ...(await adminView({
           profileId: auth.profileId,
-          supabaseAdmin,
+          sessionClient,
           tenantId: auth.tenantId,
         })),
         requestId,

@@ -3,14 +3,14 @@ import { NextResponse } from "next/server";
 import { type EveEngineeringMonitorsAnswer } from "./answer";
 import { loadEveEngineeringMonitorAdminView } from "./store";
 import { toErrorResponse } from "../../shared/http-errors";
-import { withPlatformOperation } from "../../shared/with-operation";
+import { withOperation } from "../../shared/with-operation";
 
-export const GET = withPlatformOperation(
-  async ({ auth, requestId, supabaseAdmin }) => {
+export const GET = withOperation(
+  async ({ auth, requestId, sessionClient }) => {
     try {
       return NextResponse.json({
         ...(await loadEveEngineeringMonitorAdminView({
-          supabaseAdmin,
+          sessionClient,
           tenantId: auth.tenantId,
         })),
         requestId,

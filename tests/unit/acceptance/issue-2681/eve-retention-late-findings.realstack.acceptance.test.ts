@@ -122,6 +122,9 @@ describe.skipIf(!ADMIN_URL)(
         "UPDATE public.profiles SET tenant_id = NULL WHERE id = $1",
         [none.profile],
       );
+      await db.query("DELETE FROM authz.memberships WHERE user_id = $1", [
+        none.profile,
+      ]);
     });
 
     afterAll(async () => {

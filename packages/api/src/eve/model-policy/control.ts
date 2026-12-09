@@ -1,6 +1,7 @@
 import { evaluateEveModelPolicy, hashEveModelPolicy } from "./evaluator";
 import { assertEveModelPolicyPermission } from "./permissions";
 import { loadEveModelPolicyById } from "./store";
+import { commandClient } from "../../posts/command-client";
 import { ApiHttpError } from "../../shared/api-http-error";
 import {
   createAdminEveAuditIdentity,
@@ -9,6 +10,7 @@ import {
 import { summarizeEveAuditValue } from "../audit/redaction";
 
 import type { EveModelPolicyDocument } from "./types";
+import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AuthenticatedContext } from "@asym/auth/context";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
@@ -23,8 +25,13 @@ function identityParams(input: {
   );
 }
 
-function mapMutationError(error: { message: string } | null): never {
+function mapMutationError(
+  error: { message?: string; code?: string } | null,
+): never {
   const message = error?.message ?? "eve_model_policy_mutation_failed";
+  if (error?.code === "42501") {
+    throw new ApiHttpError(403, "Forbidden: requires ai.settings.manage");
+  }
   if (message.includes("eve_model_policy_eval_required")) {
     throw new ApiHttpError(
       409,
@@ -79,7 +86,7 @@ function throwGovernanceBlocked(): never {
 
 function readUuidMutationResult(
   data: unknown,
-  error: { message: string } | null,
+  error: { message?: string; code?: string } | null,
 ): string {
   if (error) mapMutationError(error);
   if (data === null) throwGovernanceBlocked();
@@ -89,7 +96,7 @@ function readUuidMutationResult(
 
 function assertBooleanMutationResult(
   data: unknown,
-  error: { message: string } | null,
+  error: { message?: string; code?: string } | null,
 ): void {
   if (error) mapMutationError(error);
   if (data === false) throwGovernanceBlocked();
@@ -101,17 +108,37 @@ export async function createEveModelPolicyDraft(input: {
   /** The shared operator check's result (`withOperation`'s `isPlatformOperator()`). */
   platformOperator?: boolean;
   policy: EveModelPolicyDocument;
-  supabaseAdmin: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
+  supabaseAdmin?: AdminSupabaseClient;
 }): Promise<string> {
   await assertEveModelPolicyPermission({
     action: "draft",
     auth: input.auth,
     platformOperator: input.platformOperator,
+    sessionClient: input.sessionClient,
     supabaseAdmin: input.supabaseAdmin,
     target: "model_policy:platform",
   });
   const policyHash = await hashEveModelPolicy(input.policy);
   const auditId = crypto.randomUUID();
+  if (input.sessionClient) {
+    const rpcName = input.platformOperator
+      ? "platform_create_eve_model_policy_draft"
+      : "create_eve_model_policy_draft_for_session";
+    const { data, error } = await commandClient(input.sessionClient).rpc(
+      rpcName,
+      {
+        p_tenant_id: input.auth.tenantId,
+        p_policy: input.policy,
+        p_policy_hash: policyHash,
+        p_audit_id: auditId,
+      },
+    );
+    return readUuidMutationResult(data, error);
+  }
+  if (!input.supabaseAdmin) {
+    throw new Error("Eve model policy store client is unavailable.");
+  }
   const { data, error } = await input.supabaseAdmin.rpc(
     "create_eve_model_policy_draft",
     {
@@ -129,16 +156,23 @@ export async function evaluateEveModelPolicyDraft(input: {
   /** The shared operator check's result (`withOperation`'s `isPlatformOperator()`). */
   platformOperator?: boolean;
   policyId: string;
-  supabaseAdmin: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
+  supabaseAdmin?: AdminSupabaseClient;
 }): Promise<void> {
   await assertEveModelPolicyPermission({
     action: "evaluate",
     auth: input.auth,
     platformOperator: input.platformOperator,
+    sessionClient: input.sessionClient,
     supabaseAdmin: input.supabaseAdmin,
     target: `model_policy:${input.policyId}`,
   });
-  const policy = await loadEveModelPolicyById(input);
+  const policy = await loadEveModelPolicyById({
+    policyId: input.policyId,
+    sessionClient: input.sessionClient,
+    supabaseAdmin: input.supabaseAdmin,
+    tenantId: input.auth.tenantId,
+  });
   if (!policy) throw new ApiHttpError(404, "Eve model policy was not found.");
 
   const currentHash = await hashEveModelPolicy(policy.policy);
@@ -149,6 +183,27 @@ export async function evaluateEveModelPolicyDraft(input: {
     );
   }
   const evaluation = evaluateEveModelPolicy(policy.policy);
+  if (input.sessionClient) {
+    const rpcName = input.platformOperator
+      ? "platform_evaluate_eve_model_policy_draft"
+      : "evaluate_eve_model_policy_draft_for_session";
+    const { data, error } = await commandClient(input.sessionClient).rpc(
+      rpcName,
+      {
+        p_tenant_id: input.auth.tenantId,
+        p_policy_id: input.policyId,
+        p_policy_hash: currentHash,
+        p_eval_status: evaluation.status,
+        p_eval_summary: evaluation,
+        p_audit_id: crypto.randomUUID(),
+      },
+    );
+    assertBooleanMutationResult(data, error);
+    return;
+  }
+  if (!input.supabaseAdmin) {
+    throw new Error("Eve model policy store client is unavailable.");
+  }
   const { data, error } = await input.supabaseAdmin.rpc(
     "evaluate_eve_model_policy_draft",
     {
@@ -169,15 +224,36 @@ export async function activateEveModelPolicy(input: {
   platformOperator?: boolean;
   expectedActivePolicyId: string | null;
   policyId: string;
-  supabaseAdmin: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
+  supabaseAdmin?: AdminSupabaseClient;
 }): Promise<void> {
   await assertEveModelPolicyPermission({
     action: "activate",
     auth: input.auth,
     platformOperator: input.platformOperator,
+    sessionClient: input.sessionClient,
     supabaseAdmin: input.supabaseAdmin,
     target: `model_policy:${input.policyId}`,
   });
+  if (input.sessionClient) {
+    const rpcName = input.platformOperator
+      ? "platform_activate_eve_model_policy"
+      : "activate_eve_model_policy_for_session";
+    const { data, error } = await commandClient(input.sessionClient).rpc(
+      rpcName,
+      {
+        p_tenant_id: input.auth.tenantId,
+        p_policy_id: input.policyId,
+        p_expected_active_policy_id: input.expectedActivePolicyId,
+        p_audit_id: crypto.randomUUID(),
+      },
+    );
+    assertBooleanMutationResult(data, error);
+    return;
+  }
+  if (!input.supabaseAdmin) {
+    throw new Error("Eve model policy store client is unavailable.");
+  }
   const { data, error } = await input.supabaseAdmin.rpc(
     "activate_eve_model_policy",
     {
@@ -195,15 +271,35 @@ export async function rollbackEveModelPolicy(input: {
   /** The shared operator check's result (`withOperation`'s `isPlatformOperator()`). */
   platformOperator?: boolean;
   expectedActivePolicyId: string;
-  supabaseAdmin: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
+  supabaseAdmin?: AdminSupabaseClient;
 }): Promise<void> {
   await assertEveModelPolicyPermission({
     action: "rollback",
     auth: input.auth,
     platformOperator: input.platformOperator,
+    sessionClient: input.sessionClient,
     supabaseAdmin: input.supabaseAdmin,
     target: `model_policy:${input.expectedActivePolicyId}`,
   });
+  if (input.sessionClient) {
+    const rpcName = input.platformOperator
+      ? "platform_rollback_eve_model_policy"
+      : "rollback_eve_model_policy_for_session";
+    const { data, error } = await commandClient(input.sessionClient).rpc(
+      rpcName,
+      {
+        p_tenant_id: input.auth.tenantId,
+        p_expected_active_policy_id: input.expectedActivePolicyId,
+        p_audit_id: crypto.randomUUID(),
+      },
+    );
+    assertBooleanMutationResult(data, error);
+    return;
+  }
+  if (!input.supabaseAdmin) {
+    throw new Error("Eve model policy store client is unavailable.");
+  }
   const { data, error } = await input.supabaseAdmin.rpc(
     "rollback_eve_model_policy",
     {
@@ -229,15 +325,43 @@ export async function createEveModelBudgetOverride(input: {
   reason: string;
   scopeId: string;
   scopeType: "role" | "subagent";
-  supabaseAdmin: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
+  supabaseAdmin?: AdminSupabaseClient;
 }): Promise<string> {
   await assertEveModelPolicyPermission({
     action: "override_budget",
     auth: input.auth,
     platformOperator: input.platformOperator,
+    sessionClient: input.sessionClient,
     supabaseAdmin: input.supabaseAdmin,
     target: `${input.scopeType}:${input.scopeId}`,
   });
+  if (input.sessionClient) {
+    const rpcName = input.platformOperator
+      ? "platform_apply_eve_model_budget_override"
+      : "apply_eve_model_budget_override_for_session";
+    const { data, error } = await commandClient(input.sessionClient).rpc(
+      rpcName,
+      {
+        p_tenant_id: input.auth.tenantId,
+        p_override_id: input.overrideId,
+        p_policy_id: input.policyId,
+        p_scope_type: input.scopeType,
+        p_scope_id: input.scopeId,
+        p_additional_usd_micros: input.additionalUsdMicros,
+        p_additional_input_tokens: input.additionalInputTokens,
+        p_additional_output_tokens: input.additionalOutputTokens,
+        p_additional_requests: input.additionalRequests,
+        p_expires_at: input.expiresAt,
+        p_reason: summarizeEveAuditValue(input.reason),
+        p_audit_id: crypto.randomUUID(),
+      },
+    );
+    return readUuidMutationResult(data, error);
+  }
+  if (!input.supabaseAdmin) {
+    throw new Error("Eve model policy store client is unavailable.");
+  }
   const { data, error } = await input.supabaseAdmin.rpc(
     "apply_eve_model_budget_override",
     {

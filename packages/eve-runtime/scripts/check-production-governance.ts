@@ -1,8 +1,8 @@
-import { resolveEveSandboxNetworkDecision } from "@asym/api/eve/sandbox";
+import { resolveEveProductionGovernanceForBuild } from "../src/launch/watchdog";
 
 async function main(): Promise<void> {
   try {
-    const decision = await resolveEveSandboxNetworkDecision();
+    const decision = await resolveEveProductionGovernanceForBuild();
     process.stdout.write(
       `${JSON.stringify({
         allowed: decision.allowed,

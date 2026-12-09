@@ -1,12 +1,31 @@
 import { expireEveLaunchCanaries } from "@asym/api/eve/launch-readiness";
+import { resolveEveSandboxNetworkDecision } from "@asym/api/eve/sandbox";
+
+async function resolveWatchdogAdminClient() {
+  const { getAdminClient } = await import("@asym/database/supabase/admin");
+  return getAdminClient().client;
+}
 
 export async function runEveLaunchCanaryWatchdog() {
-  const { getAdminClient } = await import("@asym/database/supabase/admin");
-  const admin = getAdminClient();
-  if (!admin.client) throw new Error("Eve launch watchdog is unavailable.");
+  const client = await resolveWatchdogAdminClient();
+  if (!client) throw new Error("Eve launch watchdog is unavailable.");
   return {
     expired: await expireEveLaunchCanaries({
-      supabaseAdmin: admin.client,
+      supabaseAdmin: client,
     }),
   };
+}
+
+export async function resolveEveProductionGovernanceForBuild() {
+  const client = await resolveWatchdogAdminClient();
+  if (!client) {
+    return {
+      allowed: false as const,
+      reason: "governance_unavailable" as const,
+    };
+  }
+  return resolveEveSandboxNetworkDecision({
+    supabaseAdmin: client,
+    workerMode: false,
+  });
 }

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 
 import { type EveAdminMemoryAnswer } from "./answer";
 import {
@@ -16,27 +17,55 @@ import {
 import { loadEveAdminMemoryAdminView } from "./store";
 import { ApiHttpError } from "../../shared/api-http-error";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
-import { listTenantMembers } from "../../shared/tenant-members";
-import { withPlatformOperation } from "../../shared/with-operation";
+import { withOperation } from "../../shared/with-operation";
 
+import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AuthenticatedContext } from "@asym/auth/context";
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+
+const memberRowSchema = z.object({
+  profile_id: z.string().min(1),
+  user_id: z.string().min(1),
+});
+
+interface DirectoryLookupQuery extends PromiseLike<{
+  data: unknown;
+  error: { message?: string } | null;
+}> {
+  eq(column: string, value: string): DirectoryLookupQuery;
+  limit(count: number): DirectoryLookupQuery;
+}
+
+interface DirectoryLookupClient {
+  rpc(
+    fn: "tenant_member_directory",
+    args: { p_tenant_id: string },
+  ): DirectoryLookupQuery;
+}
 
 async function requireVerifiedMemoryTenant(input: {
   auth: AuthenticatedContext;
-  supabaseAdmin: AdminSupabaseClient;
+  sessionClient: RequestSessionClient;
 }): Promise<void> {
   // AL-2675 (NR-68): the profile must be the caller's own and their login a
   // live member of the request's tenant; the profile's tenant column is no authority.
   let bound = false;
   try {
-    bound =
-      (
-        await listTenantMembers(input.supabaseAdmin, input.auth.tenantId, {
-          profileIds: [input.auth.profileId],
-          userIds: [input.auth.userId],
-        })
-      ).length > 0;
+    const directory = input.sessionClient as unknown as DirectoryLookupClient;
+    const { data, error } = await directory
+      .rpc("tenant_member_directory", { p_tenant_id: input.auth.tenantId })
+      .eq("profile_id", input.auth.profileId)
+      .eq("user_id", input.auth.userId)
+      .limit(1);
+    if (!error && Array.isArray(data)) {
+      bound = z
+        .array(memberRowSchema)
+        .parse(data)
+        .some(
+          (row) =>
+            row.profile_id === input.auth.profileId &&
+            row.user_id === input.auth.userId,
+        );
+    }
   } catch {
     bound = false;
   }
@@ -53,30 +82,28 @@ function view(input: {
   auth: { profileId: string; tenantId: string };
   includeDeleted?: boolean;
   query?: string;
-  supabaseAdmin: Parameters<
-    typeof loadEveAdminMemoryAdminView
-  >[0]["supabaseAdmin"];
+  sessionClient: RequestSessionClient;
 }) {
   return loadEveAdminMemoryAdminView({
     ownerProfileId: input.auth.profileId,
     tenantId: input.auth.tenantId,
     includeDeleted: input.includeDeleted,
     query: input.query,
-    supabaseAdmin: input.supabaseAdmin,
+    sessionClient: input.sessionClient,
   });
 }
 
-export const GET = withPlatformOperation(
-  async ({ auth, request, requestId, supabaseAdmin }) => {
+export const GET = withOperation(
+  async ({ auth, request, requestId, sessionClient }) => {
     try {
-      await requireVerifiedMemoryTenant({ auth, supabaseAdmin });
+      await requireVerifiedMemoryTenant({ auth, sessionClient });
       const url = new URL(request.url);
       const search = searchEveAdminMemorySchema.parse({
         includeDeleted: url.searchParams.get("includeDeleted") ?? undefined,
         query: url.searchParams.get("query") ?? undefined,
       });
       return NextResponse.json({
-        ...(await view({ auth, supabaseAdmin, ...search })),
+        ...(await view({ auth, sessionClient, ...search })),
         requestId,
       } satisfies EveAdminMemoryAnswer);
     } catch (error) {
@@ -90,21 +117,21 @@ export const GET = withPlatformOperation(
   { tenantAdministrator: true },
 );
 
-export const POST = withPlatformOperation(
-  async ({ auth, request, requestId, supabaseAdmin }) => {
+export const POST = withOperation(
+  async ({ auth, request, requestId, sessionClient }) => {
     try {
-      await requireVerifiedMemoryTenant({ auth, supabaseAdmin });
+      await requireVerifiedMemoryTenant({ auth, sessionClient });
       const parsed = createEveAdminMemorySchema.parse(
         await ensureJsonBody(request),
       );
       const mutation = await createEveAdminMemory({
         auth,
-        supabaseAdmin,
+        sessionClient,
         ...parsed,
       });
       return NextResponse.json(
         {
-          ...(await view({ auth, supabaseAdmin })),
+          ...(await view({ auth, sessionClient })),
           mutation,
           requestId,
         } satisfies EveAdminMemoryAnswer,
@@ -121,25 +148,25 @@ export const POST = withPlatformOperation(
   { tenantAdministrator: true },
 );
 
-export const PATCH = withPlatformOperation(
-  async ({ auth, request, requestId, supabaseAdmin }) => {
+export const PATCH = withOperation(
+  async ({ auth, request, requestId, sessionClient }) => {
     try {
-      await requireVerifiedMemoryTenant({ auth, supabaseAdmin });
+      await requireVerifiedMemoryTenant({ auth, sessionClient });
       const parsed = updateEveAdminMemorySchema.parse(
         await ensureJsonBody(request),
       );
       const mutation =
         parsed.action === "edit"
-          ? await updateEveAdminMemory({ auth, supabaseAdmin, ...parsed })
+          ? await updateEveAdminMemory({ auth, sessionClient, ...parsed })
           : (await setEveAdminMemoryAutoSave({
               auth,
-              supabaseAdmin,
+              sessionClient,
               ...parsed,
             }),
             { stored: true as const });
       return NextResponse.json(
         {
-          ...(await view({ auth, supabaseAdmin })),
+          ...(await view({ auth, sessionClient })),
           mutation,
           requestId,
         } satisfies EveAdminMemoryAnswer,
@@ -156,16 +183,16 @@ export const PATCH = withPlatformOperation(
   { tenantAdministrator: true },
 );
 
-export const DELETE = withPlatformOperation(
-  async ({ auth, request, requestId, supabaseAdmin }) => {
+export const DELETE = withOperation(
+  async ({ auth, request, requestId, sessionClient }) => {
     try {
-      await requireVerifiedMemoryTenant({ auth, supabaseAdmin });
+      await requireVerifiedMemoryTenant({ auth, sessionClient });
       const parsed = deleteEveAdminMemorySchema.parse(
         await ensureJsonBody(request),
       );
-      await deleteEveAdminMemory({ auth, supabaseAdmin, ...parsed });
+      await deleteEveAdminMemory({ auth, sessionClient, ...parsed });
       return NextResponse.json({
-        ...(await view({ auth, supabaseAdmin })),
+        ...(await view({ auth, sessionClient })),
         mutation: { deleted: true },
         requestId,
       } satisfies EveAdminMemoryAnswer);

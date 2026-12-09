@@ -9,9 +9,11 @@ const createAuditLoggerMock = vi.fn();
 const loadEveGovernanceAdminViewMock = vi.fn();
 const createAdminEveAuditIdentityMock = vi.fn();
 const createEveAuditStoreMock = vi.fn();
+const createSessionEveAuditStoreMock = vi.fn();
 const loadRecentEveAuditEventsMock = vi.fn();
 const traceEveAuditEventMock = vi.fn();
 const setEveKillSwitchMock = vi.fn();
+const sessionFromMock = vi.fn();
 /** AL-2675 (WP2c): the shared operator check, on the caller's own session client. */
 const operatorRpcMock = vi.fn();
 const NOT_AN_OPERATOR = {
@@ -24,7 +26,7 @@ const NOT_AN_OPERATOR = {
 const AN_OPERATOR = { data: { operator_id: "user_1" }, error: null };
 
 vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({ rpc: operatorRpcMock }),
+  createClient: async () => ({ rpc: operatorRpcMock, from: sessionFromMock }),
 }));
 
 vi.mock("@asym/database/supabase/admin", () => ({
@@ -46,9 +48,15 @@ vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: createAuditLoggerMock,
 }));
 
-vi.mock("../../../../packages/api/src/eve/governance/store", () => ({
-  loadEveGovernanceAdminView: loadEveGovernanceAdminViewMock,
-}));
+vi.mock("../../../../packages/api/src/eve/governance/store", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../../packages/api/src/eve/governance/store")
+  >("../../../../packages/api/src/eve/governance/store");
+  return {
+    ...actual,
+    loadEveGovernanceAdminView: loadEveGovernanceAdminViewMock,
+  };
+});
 
 vi.mock("../../../../packages/api/src/eve/audit/identity", () => ({
   createAdminEveAuditIdentity: createAdminEveAuditIdentityMock,
@@ -60,6 +68,7 @@ vi.mock("../../../../packages/api/src/eve/audit/record", () => ({
 
 vi.mock("../../../../packages/api/src/eve/audit/store", () => ({
   createEveAuditStore: createEveAuditStoreMock,
+  createSessionEveAuditStore: createSessionEveAuditStoreMock,
   loadRecentEveAuditEvents: loadRecentEveAuditEventsMock,
 }));
 
@@ -99,13 +108,57 @@ describe("Eve governance admin route", () => {
       tenantId: "tenant_1",
       role: "admin",
       memberships: [],
+      assignment: {
+        assignmentId: "assignment_1",
+        tenantId: "tenant_1",
+        userId: "user_1",
+        membershipRole: "staff",
+        staffRole: "development",
+        isTenantAdmin: true,
+        revision: "1",
+      },
       profileId: "profile_1",
       isAuthenticated: true,
     });
     createAuditLoggerMock.mockReturnValue({});
-    operatorRpcMock.mockResolvedValue(NOT_AN_OPERATOR);
-    createAdminEveAuditIdentityMock.mockReturnValue({ verified: true });
+    operatorRpcMock.mockImplementation(
+      async (fn: string, args?: { p_tenant_id?: string }) => {
+        if (fn === "read_eve_governance_view_for_operator") {
+          return {
+            data: {
+              governance: {
+                release_enabled: false,
+                emergency_off: false,
+                kill_switch_state: {
+                  all_automation: false,
+                  active_runs: false,
+                  github_actions: false,
+                  production_writes: false,
+                  sandbox_networking: false,
+                  dynamic_workflows: false,
+                  model_policy_changes: false,
+                  force_approval: false,
+                },
+                policy_status: "not_configured",
+                policy_summary: null,
+                state_version: 1,
+                updated_at: "2026-07-17T00:00:00.000Z",
+              },
+              recentRuns: [],
+              auditHistory: [],
+            },
+            error: null,
+          };
+        }
+        return NOT_AN_OPERATOR;
+      },
+    );
+    createAdminEveAuditIdentityMock.mockReturnValue({
+      verified: true,
+      tenantId: "tenant_1",
+    });
     createEveAuditStoreMock.mockReturnValue({ append: vi.fn() });
+    createSessionEveAuditStoreMock.mockReturnValue({ append: vi.fn() });
     traceEveAuditEventMock.mockResolvedValue({});
     setEveKillSwitchMock.mockResolvedValue({
       auditId: "00000000-0000-4000-8000-000000000004",
@@ -160,7 +213,7 @@ describe("Eve governance admin route", () => {
     expect(requireRoleMock).toHaveBeenCalledWith(expect.anything());
     expect(requireRoleMock.mock.calls[0]).toHaveLength(1);
     expect(loadEveGovernanceAdminViewMock).toHaveBeenCalledWith({
-      supabaseAdmin: { from: expect.any(Function) },
+      sessionClient: expect.objectContaining({ from: expect.any(Function) }),
       tenantId: "tenant_1",
     });
     expect(loadRecentEveAuditEventsMock).toHaveBeenCalledWith({
@@ -169,9 +222,10 @@ describe("Eve governance admin route", () => {
         tenantId: "tenant_1",
         profileId: "profile_1",
       }),
-      supabaseAdmin: { from: expect.any(Function) },
+      sessionClient: expect.objectContaining({ from: expect.any(Function) }),
       tenantId: "tenant_1",
     });
+    expect(getAdminClientMock).not.toHaveBeenCalled();
     expect(traceEveAuditEventMock).not.toHaveBeenCalled();
     expect(await response.json()).toEqual(
       expect.objectContaining({
@@ -270,17 +324,60 @@ describe("Eve governance admin route", () => {
       loadRecentEveAuditEventsMock.mockImplementation(
         actual.loadRecentEveAuditEvents,
       );
-      getAdminClientMock.mockReturnValue({ client: auditTable(), error: null });
+      const table = auditTable();
+      sessionFromMock.mockImplementation(table.from);
       getAuthContextMock.mockResolvedValue({
         userId: "user_1",
         email: "operator@example.com",
         tenantId: TENANT_A,
         role: "admin",
         memberships: [],
+        assignment: {
+          assignmentId: "assignment_a",
+          tenantId: TENANT_A,
+          userId: "user_1",
+          membershipRole: "staff",
+          staffRole: "development",
+          isTenantAdmin: true,
+          revision: "1",
+        },
         profileId: OPERATOR_PROFILE,
         isAuthenticated: true,
       });
-      operatorRpcMock.mockResolvedValue(AN_OPERATOR);
+      operatorRpcMock.mockImplementation(
+        async (fn: string, args?: { p_tenant_id?: string }) => {
+          if (fn === "read_eve_governance_view_for_operator") {
+            return {
+              data: {
+                governance: {
+                  release_enabled: false,
+                  emergency_off: false,
+                  kill_switch_state: {
+                    all_automation: false,
+                    active_runs: false,
+                    github_actions: true,
+                    production_writes: false,
+                    sandbox_networking: false,
+                    dynamic_workflows: false,
+                    model_policy_changes: false,
+                    force_approval: false,
+                  },
+                  policy_status: "not_configured",
+                  policy_summary: null,
+                  state_version: 2,
+                  updated_at: "2026-07-17T00:01:00.000Z",
+                },
+                recentRuns: [],
+                auditHistory: ROWS.filter(
+                  (row) => row.tenant_id === args?.p_tenant_id,
+                ),
+              },
+              error: null,
+            };
+          }
+          return AN_OPERATOR;
+        },
+      );
     });
 
     it("GET returns tenant A's history and no event of tenant B, without asking the operator check", async () => {
@@ -316,6 +413,10 @@ describe("Eve governance admin route", () => {
 
       expect(response.status).toBe(200);
       expect(operatorRpcMock).toHaveBeenCalledWith("platform_operator_session");
+      expect(operatorRpcMock).toHaveBeenCalledWith(
+        "read_eve_governance_view_for_operator",
+        { p_tenant_id: TENANT_A },
+      );
       expect(setEveKillSwitchMock).toHaveBeenCalledTimes(1);
       const body = (await response.json()) as {
         auditHistory: Array<{ id: string; tenantId?: string }>;
@@ -334,6 +435,15 @@ describe("Eve governance admin route", () => {
       tenantId: "tenant_1",
       role: "super_admin",
       memberships: [],
+      assignment: {
+        assignmentId: "assignment_1",
+        tenantId: "tenant_1",
+        userId: "user_1",
+        membershipRole: "staff",
+        staffRole: "development",
+        isTenantAdmin: true,
+        revision: "1",
+      },
       profileId: "profile_1",
       isAuthenticated: true,
     });
@@ -356,7 +466,7 @@ describe("Eve governance admin route", () => {
 
     expect(response.status).toBe(201);
     expect(loadEveGovernanceAdminViewMock).toHaveBeenCalledWith({
-      supabaseAdmin: { from: expect.any(Function) },
+      sessionClient: expect.objectContaining({ from: expect.any(Function) }),
       tenantId: "tenant_1",
     });
     expect(createAdminEveAuditIdentityMock).toHaveBeenCalledWith(
@@ -366,7 +476,7 @@ describe("Eve governance admin route", () => {
       expect.objectContaining({
         event: expect.objectContaining({
           action: "audit.tracer.verify",
-          identity: { verified: true },
+          identity: { verified: true, tenantId: "tenant_1" },
           result: "succeeded",
         }),
       }),
@@ -378,7 +488,36 @@ describe("Eve governance admin route", () => {
   });
 
   it("deliberately changes a kill switch under verified admin identity", async () => {
-    operatorRpcMock.mockResolvedValue(AN_OPERATOR);
+    operatorRpcMock.mockImplementation(async (fn: string) => {
+      if (fn === "read_eve_governance_view_for_operator") {
+        return {
+          data: {
+            governance: {
+              release_enabled: false,
+              emergency_off: false,
+              kill_switch_state: {
+                all_automation: false,
+                active_runs: false,
+                github_actions: true,
+                production_writes: false,
+                sandbox_networking: false,
+                dynamic_workflows: false,
+                model_policy_changes: false,
+                force_approval: false,
+              },
+              policy_status: "not_configured",
+              policy_summary: null,
+              state_version: 2,
+              updated_at: "2026-07-17T00:01:00.000Z",
+            },
+            recentRuns: [],
+            auditHistory: [],
+          },
+          error: null,
+        };
+      }
+      return AN_OPERATOR;
+    });
     const { PATCH } =
       await import("../../../../packages/api/src/eve/governance/route");
 
@@ -392,20 +531,20 @@ describe("Eve governance admin route", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(loadEveGovernanceAdminViewMock).toHaveBeenCalledWith({
-      supabaseAdmin: { from: expect.any(Function) },
-      tenantId: "tenant_1",
-    });
+    expect(operatorRpcMock).toHaveBeenCalledWith(
+      "read_eve_governance_view_for_operator",
+      { p_tenant_id: "tenant_1" },
+    );
     expect(createAdminEveAuditIdentityMock).toHaveBeenCalledWith(
       expect.objectContaining({ profileId: "profile_1" }),
-      { platformOperator: true },
+      { platformOperator: true, tenantId: "tenant_1" },
     );
     expect(setEveKillSwitchMock).toHaveBeenCalledWith(
       expect.objectContaining({
         switchKey: "github_actions",
         enabled: true,
         expectedStateVersion: 1,
-        identity: { verified: true },
+        identity: { verified: true, tenantId: "tenant_1" },
       }),
     );
     expect(await response.json()).toEqual(

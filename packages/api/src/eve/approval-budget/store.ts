@@ -9,6 +9,7 @@ import {
   EVE_TRUST_ZONES,
   EVE_WRITE_CLASSES,
 } from "./types";
+import { commandClient } from "../../posts/command-client";
 
 import type {
   EveActionApprovalRecord,
@@ -18,6 +19,7 @@ import type {
   EveBudgetRecord,
   EvePolicyDecisionRecord,
 } from "./types";
+import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const catalogSchema = z.object({
@@ -138,77 +140,108 @@ function mapDecision(value: unknown): EvePolicyDecisionRecord {
   };
 }
 
+const sessionApprovalPolicyCatalogSchema = z.object({
+  action_catalog: z.array(z.unknown()),
+  approval_policies: z.array(z.unknown()),
+  operational_budgets: z.array(z.unknown()),
+});
+
 export async function loadEveApprovalBudgetAdminView(input: {
-  supabaseAdmin: AdminSupabaseClient;
+  supabaseAdmin?: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
   tenantId: string;
 }): Promise<EveApprovalBudgetAdminView> {
-  const [
-    catalogResult,
-    policyResult,
-    budgetResult,
-    usageResult,
-    overrideResult,
-    approvalResult,
-    decisionResult,
-  ] = await Promise.all([
-    input.supabaseAdmin
-      .from("eve_action_policy_catalog")
-      .select(
-        "action_id, trust_zone, write_class, governance_domain, budget_scope_type, budget_scope_id, request_cost, usd_micros_cost, input_token_cost, output_token_cost",
-      )
-      .eq("is_active", true)
-      .order("action_id"),
-    input.supabaseAdmin
-      .from("eve_approval_policies")
-      .select("trust_zone, operational_mode, updated_at")
-      .order("trust_zone"),
-    input.supabaseAdmin
-      .from("eve_operational_budgets")
-      .select(
-        "id, scope_type, scope_id, max_requests, max_usd_micros, max_input_tokens, max_output_tokens, window_seconds",
-      )
-      .order("scope_type"),
-    input.supabaseAdmin
-      .from("eve_budget_usage_windows")
-      .select(
-        "budget_id, window_started_at, used_requests, used_usd_micros, used_input_tokens, used_output_tokens",
-      )
-      .eq("tenant_id", input.tenantId)
-      .order("window_started_at", { ascending: false }),
-    input.supabaseAdmin
-      .from("eve_budget_emergency_overrides")
-      .select(
-        "id, budget_id, additional_requests, additional_usd_micros, additional_input_tokens, additional_output_tokens",
-      )
-      .eq("tenant_id", input.tenantId)
-      .gt("expires_at", new Date().toISOString()),
-    input.supabaseAdmin
-      .from("eve_action_approvals")
-      .select(
-        "id, action_id, target_key, trust_zone, approval_level, status, expires_at, created_at",
-      )
-      .eq("tenant_id", input.tenantId)
-      .order("created_at", { ascending: false })
-      .limit(50),
-    input.supabaseAdmin
-      .from("eve_policy_decisions")
-      .select(
-        "id, action_id, target_key, trust_zone, write_class, decision, reason, created_at",
-      )
-      .eq("tenant_id", input.tenantId)
-      .order("created_at", { ascending: false })
-      .limit(50),
-  ]);
+  const client = input.sessionClient ?? input.supabaseAdmin;
+  if (!client)
+    throw new Error("Eve approval budget store client is unavailable.");
+
+  let catalogData: unknown[];
+  let policyData: unknown[];
+  let budgetData: unknown[];
+
+  const [usageResult, overrideResult, approvalResult, decisionResult] =
+    await Promise.all([
+      client
+        .from("eve_budget_usage_windows")
+        .select(
+          "budget_id, window_started_at, used_requests, used_usd_micros, used_input_tokens, used_output_tokens",
+        )
+        .eq("tenant_id", input.tenantId)
+        .order("window_started_at", { ascending: false }),
+      client
+        .from("eve_budget_emergency_overrides")
+        .select(
+          "id, budget_id, additional_requests, additional_usd_micros, additional_input_tokens, additional_output_tokens",
+        )
+        .eq("tenant_id", input.tenantId)
+        .gt("expires_at", new Date().toISOString()),
+      client
+        .from("eve_action_approvals")
+        .select(
+          "id, action_id, target_key, trust_zone, approval_level, status, expires_at, created_at",
+        )
+        .eq("tenant_id", input.tenantId)
+        .order("created_at", { ascending: false })
+        .limit(50),
+      client
+        .from("eve_policy_decisions")
+        .select(
+          "id, action_id, target_key, trust_zone, write_class, decision, reason, created_at",
+        )
+        .eq("tenant_id", input.tenantId)
+        .order("created_at", { ascending: false })
+        .limit(50),
+    ]);
+
+  if (input.sessionClient) {
+    const { data, error } = await commandClient(input.sessionClient).rpc(
+      "read_eve_approval_policy_catalog_for_session",
+      { p_tenant_id: input.tenantId },
+    );
+    if (error) throw new Error(error.message);
+    const parsedCatalog = sessionApprovalPolicyCatalogSchema.parse(data);
+    catalogData = parsedCatalog.action_catalog;
+    policyData = parsedCatalog.approval_policies;
+    budgetData = parsedCatalog.operational_budgets;
+  } else {
+    const [catalogResult, policyResult, budgetResult] = await Promise.all([
+      input
+        .supabaseAdmin!.from("eve_action_policy_catalog")
+        .select(
+          "action_id, trust_zone, write_class, governance_domain, budget_scope_type, budget_scope_id, request_cost, usd_micros_cost, input_token_cost, output_token_cost",
+        )
+        .eq("is_active", true)
+        .order("action_id"),
+      input
+        .supabaseAdmin!.from("eve_approval_policies")
+        .select("trust_zone, operational_mode, updated_at")
+        .order("trust_zone"),
+      input
+        .supabaseAdmin!.from("eve_operational_budgets")
+        .select(
+          "id, scope_type, scope_id, max_requests, max_usd_micros, max_input_tokens, max_output_tokens, window_seconds",
+        )
+        .order("scope_type"),
+    ]);
+    for (const result of [catalogResult, policyResult, budgetResult]) {
+      if (result.error) throw new Error(result.error.message);
+    }
+    catalogData = catalogResult.data ?? [];
+    policyData = policyResult.data ?? [];
+    budgetData = budgetResult.data ?? [];
+  }
+
   for (const result of [
-    catalogResult,
-    policyResult,
-    budgetResult,
     usageResult,
     overrideResult,
     approvalResult,
     decisionResult,
-  ])
+  ]) {
     if (result.error) throw new Error(result.error.message);
+  }
+  const catalogResult = { data: catalogData };
+  const policyResult = { data: policyData };
+  const budgetResult = { data: budgetData };
   const latestUsage = new Map<string, z.infer<typeof usageSchema>>();
   for (const value of usageResult.data ?? []) {
     const row = usageSchema.parse(value);

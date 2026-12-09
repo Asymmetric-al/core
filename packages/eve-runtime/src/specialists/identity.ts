@@ -7,6 +7,7 @@ import {
   type EveSessionIdentity,
 } from "@asym/api/eve/session-ownership";
 
+import type { RequestSessionClient } from "@asym/api/shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const UUID_PATTERN =
@@ -41,11 +42,13 @@ export function resolveEveSpecialistIdentity(
 export async function assertEveSpecialistRunOwnership(input: {
   identity: EveSessionIdentity;
   rootSessionId: string;
-  supabaseAdmin: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
+  supabaseAdmin?: AdminSupabaseClient;
 }): Promise<void> {
   await assertEveSessionOwnership({
     identity: input.identity,
     sessionId: input.rootSessionId,
+    sessionClient: input.sessionClient,
     supabaseAdmin: input.supabaseAdmin,
   });
 }
@@ -53,11 +56,13 @@ export async function assertEveSpecialistRunOwnership(input: {
 export async function claimEveSpecialistSession(input: {
   identity: EveSessionIdentity;
   sessionId: string;
-  supabaseAdmin: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
+  supabaseAdmin?: AdminSupabaseClient;
 }): Promise<void> {
   await claimEveSessionOwnership({
     identity: input.identity,
     sessionId: input.sessionId,
+    sessionClient: input.sessionClient,
     supabaseAdmin: input.supabaseAdmin,
   });
 }

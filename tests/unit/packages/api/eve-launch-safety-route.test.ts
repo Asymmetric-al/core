@@ -53,26 +53,28 @@ const READY = {
   ready: true,
 };
 
-// The route runs on the platform wrapper since AL-2677 split the lanes; the
-// stub hands it the same context under either name.
 vi.mock("../../../../packages/api/src/shared/with-operation", () => {
-  const wrap =
-    (handle: (context: unknown) => Promise<Response>) => (request: Request) =>
-      handle({
-        auth: {
-          role: "admin",
-          userId: "login",
-          profileId: "profile",
-          tenantId: "tenant",
-          isAuthenticated: true,
-          assignment: { tenantId: "tenant", assignmentId: "row" },
-        },
-        request,
-        requestId: "request",
-        isPlatformOperator: confirmed,
-        supabaseAdmin: { rpc },
-      });
-  return { withOperation: wrap, withPlatformOperation: wrap };
+  const base = (request: Request) => ({
+    auth: {
+      role: "admin",
+      userId: "login",
+      profileId: "profile",
+      tenantId: "tenant",
+      isAuthenticated: true,
+      assignment: { tenantId: "tenant", assignmentId: "row" },
+    },
+    request,
+    requestId: "request",
+    isPlatformOperator: confirmed,
+  });
+  return {
+    withOperation:
+      (handle: (context: unknown) => Promise<Response>) => (request: Request) =>
+        handle({ ...base(request), sessionClient: { rpc: sessionRpc } }),
+    withPlatformOperation:
+      (handle: (context: unknown) => Promise<Response>) => (request: Request) =>
+        handle({ ...base(request), supabaseAdmin: { rpc } }),
+  };
 });
 vi.mock("../../../../packages/api/src/shared/request-session-client", () => ({
   createRequestSessionClient: async () => ({ rpc: sessionRpc }),
@@ -383,26 +385,39 @@ describe("the launch steps of the platform need the shared operator check", () =
           p_operator_id: "login",
           p_target: TARGET,
         });
+        expect(sessionRpc).toHaveBeenCalledTimes(1);
+        expect(sessionRpc.mock.calls[0]![0]).toBe(fn);
         expect(sessionRpc.mock.calls[0]![1]).toMatchObject({
           p_attestation_id: ATTESTATION,
         });
         expect(sessionRpc.mock.calls[0]![1]).not.toHaveProperty(
           "p_deployment_id",
         );
-      } else expect(rpc).not.toHaveBeenCalled();
-      expect(sessionRpc).toHaveBeenCalledTimes(1);
-      expect(sessionRpc.mock.calls[0]![0]).toBe(fn);
-      for (const key of NO_ORGANIZATION_OR_ACTOR)
-        expect(sessionRpc.mock.calls[0]![1]).not.toHaveProperty(key);
+        for (const key of NO_ORGANIZATION_OR_ACTOR)
+          expect(sessionRpc.mock.calls[0]![1]).not.toHaveProperty(key);
+      } else {
+        expect(rpc).not.toHaveBeenCalled();
+        expect(sessionRpc).toHaveBeenCalledTimes(1);
+        expect(sessionRpc.mock.calls[0]![0]).toBe(fn);
+        for (const key of NO_ORGANIZATION_OR_ACTOR)
+          expect(sessionRpc.mock.calls[0]![1]).not.toHaveProperty(key);
+      }
     },
   );
 
   it("does not activate when the server cannot attest its deployment", async () => {
     confirmed.mockResolvedValue(true);
-    rpc.mockResolvedValue({ data: null, error: { message: "refused" } });
+    rpc.mockResolvedValueOnce({
+      data: null,
+      error: { message: "refused" },
+    });
     const response = await post(steps[2]![1]);
     expect(response.status).toBe(500);
     expect(rpc).toHaveBeenCalledOnce();
+    expect(rpc).toHaveBeenCalledWith(
+      "attest_eve_launch_runtime",
+      expect.anything(),
+    );
     expect(sessionRpc).not.toHaveBeenCalled();
   });
 
