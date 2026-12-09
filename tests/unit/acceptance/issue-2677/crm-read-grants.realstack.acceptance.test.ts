@@ -14,7 +14,8 @@ const readColumns = {
     "amount created_at fund_id id memo missionary_id staged_gift_id tenant_id",
   donation_crm_links:
     "donation_id id link_status scope staged_gift_id tenant_id twenty_record_id updated_at",
-  missionaries: "created_at id location profile_id tenant_id updated_at",
+  missionaries:
+    "created_at id location party_id profile_id tenant_id updated_at",
   contribution_approval_policies:
     "ownership_mode stronger_approval_categories suppressed_gates tenant_id",
   contribution_corrections: "donation_id status tenant_id",
@@ -32,7 +33,7 @@ const readColumns = {
 };
 
 it.skipIf(!ADMIN_URL)(
-  "grants exactly the columns the CRM queries, without direct writes or anonymous access",
+  "grants exactly the columns the CRM queries, without direct writes or anonymous access (D-18, AL-2678 WP5-Expand: the CRM's worker labels reach a worker's login through missionaries.party_id and its account link)",
   async () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     await db.connect();

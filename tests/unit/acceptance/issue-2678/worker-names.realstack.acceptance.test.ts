@@ -91,10 +91,8 @@ describe.skipIf(!ADMIN_URL)(
       UR: randomUUID(),
       pX: randomUUID(),
       pR: randomUUID(),
-      pDup: randomUUID(),
       mX: randomUUID(),
       mR: randomUUID(),
-      mDup: randomUUID(),
       postW: randomUUID(),
       postX: randomUUID(),
       postOrg: randomUUID(),
@@ -197,6 +195,10 @@ describe.skipIf(!ADMIN_URL)(
       await db.query(
         "insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id) values ($1, $3, $4, $5, $3), ($2, $3, $6, $7, $3)",
         [id.mX, id.mR, id.TA, id.pX, id.UX, id.pR, id.UR],
+      );
+      await db.query(
+        "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation'), ($1, $4, $5, 'invitation')",
+        [id.TA, id.UX, id.pX, id.UR, id.pR],
       );
       await db.query(
         "insert into public.posts (id, tenant_id, missionary_id, content, visibility, status) values ($1, $4, $5, 'From W', 'public', 'published'), ($2, $4, $6, 'From X', 'public', 'published'), ($3, $4, null, 'From the organization', 'public', 'published')",
@@ -355,7 +357,7 @@ describe.skipIf(!ADMIN_URL)(
       );
     });
 
-    it("assignment_for_profile is the sole worker row of the tenant and profile: NULL for two rows, for none and for a NULL argument", async () => {
+    it("assignment_for_profile is the sole worker row of the tenant and profile: NULL for two rows, for none and for a NULL argument (D-18, AL-2678 WP5-Expand: the login reaches its worker through its account link, so two rows is a second login on the worker's Party)", async () => {
       const one = await db.query(
         "select private.assignment_for_profile($1, $2) as a",
         [id.TA, id.UM],
@@ -363,13 +365,11 @@ describe.skipIf(!ADMIN_URL)(
       expect(one.rows).toEqual([{ a: id.mA }]);
       await db.query("savepoint s");
       try {
+        const second = randomUUID();
+        await db.query("insert into auth.users (id) values ($1)", [second]);
         await db.query(
-          "insert into public.parties (id, tenant_id, display_name) values ($1, $2, 'Second row')",
-          [id.pDup, id.TA],
-        );
-        await db.query(
-          "insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id) values ($1, $2, $3, $4, $2)",
-          [id.mDup, id.TA, id.pDup, id.UM],
+          "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation')",
+          [id.TA, second, id.pMA],
         );
         const r = await db.query(
           `select private.assignment_for_profile($1, $2) as two,
@@ -386,7 +386,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("every branch of the projection: high_risk with and without an alias, sensitive without one, standard with one, and a worker with no profile; a post's author resolves only a sole worker row in the post's own organization (F5)", async () => {
+    it("every branch of the projection: high_risk with and without an alias, sensitive without one, standard with one, and a worker with no profile; a post's author resolves only a sole worker row in the post's own organization (F5; D-18, AL-2678 WP5-Expand: a worker's login is its account link, so the author with two rows here is one whose worker's Party a second login links)", async () => {
       await db.query("savepoint s");
       try {
         const k = Object.fromEntries(
@@ -403,6 +403,7 @@ describe.skipIf(!ADMIN_URL)(
             "pNP",
             "pBW",
             "pDup2",
+            "UDup2",
             "mHA",
             "mHN",
             "mSN",
@@ -417,8 +418,8 @@ describe.skipIf(!ADMIN_URL)(
           ].map((n) => [n, randomUUID()]),
         ) as Record<string, string>;
         await db.query(
-          "insert into auth.users (id) values ($1), ($2), ($3), ($4), ($5)",
-          [k.UHA, k.UHN, k.USN, k.USA, k.UBW],
+          "insert into auth.users (id) values ($1), ($2), ($3), ($4), ($5), ($6)",
+          [k.UHA, k.UHN, k.USN, k.USA, k.UBW, k.UDup2],
         );
         await db.query(
           `insert into public.parties (id, tenant_id, display_name) values
@@ -462,7 +463,28 @@ describe.skipIf(!ADMIN_URL)(
             k.pBW,
             k.UBW,
             k.pDup2,
-            id.UM2,
+            null,
+          ],
+        );
+        await db.query(
+          `insert into public.account_links (tenant_id, user_id, party_id, linked_via) values
+             ($1, $3, $4, 'invitation'), ($1, $5, $6, 'invitation'), ($1, $7, $8, 'invitation'),
+             ($1, $9, $10, 'invitation'), ($2, $11, $12, 'invitation'), ($1, $13, $14, 'invitation')`,
+          [
+            id.TA,
+            id.TB,
+            k.UHA,
+            k.pHA,
+            k.UHN,
+            k.pHN,
+            k.USN,
+            k.pSN,
+            k.USA,
+            k.pSA,
+            k.UBW,
+            k.pBW,
+            k.UDup2,
+            id.pM2,
           ],
         );
         await db.query(
@@ -685,11 +707,12 @@ describe.skipIf(!ADMIN_URL)(
         }
     });
 
-    it("r2a test 1: a member of the post's organization reads W by the alias with no photo, V by the Party name with the photo, X, Y (two worker rows here) and Z (a restricted worker of another organization only) as NULL with no photo, D by the display name with the photo, and N, whose profile is gone, as one row of NULLs; no row holds a forbidden name (gate a)", async () => {
+    it("r2a test 1: a member of the post's organization reads W by the alias with no photo, V by the Party name with the photo, X, Y (two worker rows here) and Z (a restricted worker of another organization only) as NULL with no photo, D by the display name with the photo, and N, whose profile is gone, as one row of NULLs; no row holds a forbidden name (gate a; D-18, AL-2678 WP5-Expand: each worker's login is its account link, so Y's two worker rows here become a second login on Y's worker's Party)", async () => {
       await db.query("savepoint s");
       try {
         const k = keys([
           "UY",
+          "UY2",
           "UZ",
           "UN",
           "pY1",
@@ -713,8 +736,13 @@ describe.skipIf(!ADMIN_URL)(
           `update public.parties set security_level = 'restricted', security_level_source = 'manual', public_alias = 'Ash' where id = '${k.pZ}'`,
         );
         await db.query(
-          "insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id) values ($1, $4, $5, $7, $4), ($2, $4, $6, $7, $4), ($3, $8, $9, $10, $8)",
-          [k.mY1, k.mY2, k.mZ, id.TA, k.pY1, k.pY2, k.UY, id.TB, k.pZ, k.UZ],
+          "insert into public.missionaries (id, tenant_id, party_id, legal_entity_id) values ($1, $4, $5, $4), ($2, $4, $6, $4), ($3, $7, $8, $7)",
+          [k.mY1, k.mY2, k.mZ, id.TA, k.pY1, k.pY2, id.TB, k.pZ],
+        );
+        await db.query("insert into auth.users (id) values ($1)", [k.UY2]);
+        await db.query(
+          "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $3, $4, 'invitation'), ($1, $5, $4, 'invitation'), ($2, $6, $7, 'invitation')",
+          [id.TA, id.TB, k.UY, k.pY1, k.UY2, k.UZ, k.pZ],
         );
         await db.query(
           "insert into authz.memberships (id, user_id, tenant_id, role) values ($1, $2, $3, 'donor')",
@@ -786,7 +814,7 @@ describe.skipIf(!ADMIN_URL)(
       ]);
     });
 
-    it("r2a test 1 (N3, with the fix rounds' F1 and C1; C1 holds ta_restricted's allowlist for high-risk: a worker with a second, high-risk Party here gets no name, a high-risk non-worker its alias): a commenter's Parties count in every organization, at every level:R1, A and a high-risk worker by their alias here, L by the alias of a worker row it is linked to, a sensitive worker by its Party name and a sensitive or whitespace-aliased person by the display name, both with the photo; R2 (by link or by donor row), R3, R3b, R3c, R4, R5, a high-risk person without an alias, a person whose alias is only invisible characters, a standard worker of another organization only and a linked person whose profile is gone by no name and no photo; no row holds a forbidden name", async () => {
+    it("r2a test 1 (N3, with the fix rounds' F1 and C1; C1 holds ta_restricted's allowlist for high-risk: a worker with a second, high-risk Party here gets no name, a high-risk non-worker its alias; D-18, AL-2678 WP5-Expand: a login holds one account link per organization, so each second Party here moves to the other organization and R5's and the high-risk worker's rows are shared with a second login): a commenter's Parties count in every organization, at every level:R1, A and a high-risk worker by their alias here, L by the alias of a worker row it is linked to, a sensitive worker by its Party name and a sensitive or whitespace-aliased person by the display name, both with the photo; R2 (by link or by donor row), R3, R3b, R3c, R4, R5, a high-risk person without an alias, a person whose alias is only invisible characters, a standard worker of another organization only and a linked person whose profile is gone by no name and no photo; no row holds a forbidden name", async () => {
       await db.query("savepoint s");
       try {
         const people = [
@@ -814,6 +842,8 @@ describe.skipIf(!ADMIN_URL)(
         ];
         const k = keys([
           ...people,
+          "UR5x",
+          "UHR5x",
           "pR1",
           "pR2",
           "pR2d",
@@ -877,10 +907,10 @@ describe.skipIf(!ADMIN_URL)(
           ["pR2d", "TA", "Party Reed D"],
           ["pR3", "TB", "Party Fen"],
           ["pR4s", "TA", "Party Briar S"],
-          ["pR4r", "TA", "Party Briar R"],
+          ["pR4r", "TB", "Party Briar R"],
           ["pL", "TA", "Party Moss"],
           ["pR5", "TA", "Party Hazel"],
-          ["pR5r", "TA", "Party Hazel R"],
+          ["pR5r", "TB", "Party Hazel R"],
           ["pR3bB", "TB", "Party Fenn B"],
           ["pR3bA", "TA", "Party Fenn A"],
           ["pA", "TA", "Party Linden"],
@@ -897,7 +927,7 @@ describe.skipIf(!ADMIN_URL)(
           ["pA2A", "TA", "Party Avens A"],
           ["pA2B", "TB", "Party Avens B"],
           ["pHR5", "TA", "Party Alder"],
-          ["pHR5h", "TA", "Party Alder H"],
+          ["pHR5h", "TB", "Party Alder H"],
           ["pHRA", "TA", "Party Bramble"],
         ];
         for (const [party, tenant, name] of parties)
@@ -943,12 +973,23 @@ describe.skipIf(!ADMIN_URL)(
           ["mTS", "TB", "pTS", "UTS"],
           ["mHR5", "TA", "pHR5", "UHR5"],
         ];
-        for (const [row, tenant, party, user] of workers)
+        for (const [row, tenant, party] of workers)
           await db.query(
-            "insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id) values ($1, $2, $3, $4, $2)",
-            [k[row], id[tenant], k[party], user === null ? null : k[user]],
+            "insert into public.missionaries (id, tenant_id, party_id, legal_entity_id) values ($1, $2, $3, $2)",
+            [k[row], id[tenant], k[party]],
           );
+        await db.query("insert into auth.users (id) values ($1), ($2)", [
+          k.UR5x,
+          k.UHR5x,
+        ]);
         const links: ["TA" | "TB", string, string][] = [
+          ...workers.flatMap(([, tenant, party, user]) =>
+            user === null
+              ? []
+              : [[tenant, user, party] as ["TA" | "TB", string, string]],
+          ),
+          ["TA", "UR5x", "pR5"],
+          ["TA", "UHR5x", "pHR5"],
           ["TA", "UR1", "pR1"],
           ["TA", "UR2", "pR2"],
           ["TB", "UR3", "pR3"],
@@ -971,19 +1012,24 @@ describe.skipIf(!ADMIN_URL)(
             "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
             [id[tenant], k[user], k[party]],
           );
-        const donorRows: [string, string][] = [
-          ["UR2d", "pR2d"],
-          ["UR4", "pR4r"],
-          ["UR5", "pR5r"],
-          ["UR3b", "pR3bA"],
-          ["UR3c", "pR3cA"],
-          ["UHR5", "pHR5h"],
+        const donorRows: ["TA" | "TB", string, string][] = [
+          ["TA", "UR2d", "pR2d"],
+          ["TB", "UR4", "pR4r"],
+          ["TB", "UR5", "pR5r"],
+          ["TA", "UR3b", "pR3bA"],
+          ["TA", "UR3c", "pR3cA"],
+          ["TB", "UHR5", "pHR5h"],
         ];
-        for (const [user, party] of donorRows)
+        for (const [tenant, user, party] of donorRows) {
           await db.query(
-            "insert into public.donors (tenant_id, party_id, profile_id, name, email) values ($1, $2, $3::uuid, 'Donor row', 'acc2678-n3-' || $3::text || '@example.test')",
-            [id.TA, k[party], k[user]],
+            "insert into public.donors (tenant_id, party_id, name, email) values ($1, $2, 'Donor row', 'acc2678-n3-' || $3::text || '@example.test')",
+            [id[tenant], k[party], k[user]],
           );
+          await db.query(
+            "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'account_claim')",
+            [id[tenant], k[user], k[party]],
+          );
+        }
         await db.query("delete from public.profiles where id = $1", [k.UN2]);
         await comment(
           id.postOrg,

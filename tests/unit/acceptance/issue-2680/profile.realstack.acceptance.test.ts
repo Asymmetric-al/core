@@ -617,7 +617,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
     }
   });
 
-  it("R7: profile commands match workspace placement and one login never withdraws another login's waiting revision", async () => {
+  it("R7: profile commands match workspace placement and one login never withdraws another login's waiting revision (D-18, AL-2678 WP5-Expand: a worker answers for a login through its account link only while that login is its Party's sole link, so the login with no worker is linked to a Party with no worker row, the ambiguous login is the author once a second login shares its Party, and the new login replaces the old by the old login's link leaving)", async () => {
     const waiting = await submit("First login waiting");
     const secondLogin = who(id, "UML", "mML", "TA");
     const noProfileLogin = who(id, "UMN", "mMN", "TA");
@@ -641,6 +641,14 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
     expect(secondWithdraw.code).toBe("42501");
     expect(secondWithdraw.message).toContain("no ministry");
 
+    await db.query(
+      "delete from public.account_links where tenant_id = $1 and user_id = $2",
+      [id.TA, id.UMN],
+    );
+    await db.query(
+      "with p as (insert into public.parties (tenant_id, display_name) values ($1, 'Login with no worker') returning id) insert into public.account_links(tenant_id, user_id, party_id, linked_via) select $1, $2, p.id, 'account_claim' from p",
+      [id.TA, id.UMN],
+    );
     const nullProfileSubmit = await write(
       "authenticated",
       noProfileLogin,
@@ -649,10 +657,6 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
     expect(nullProfileSubmit.code).toBe("42501");
     expect(nullProfileSubmit.message).toContain("no ministry");
 
-    await db.query(
-      "update public.missionaries set profile_id = $1 where id = $2",
-      [id.UM, id.mN],
-    );
     const twoWorkersSubmit = await write(
       "authenticated",
       author,
@@ -660,14 +664,10 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
     );
     expect(twoWorkersSubmit.code).toBe("42501");
     expect(twoWorkersSubmit.message).toContain("no ministry");
-    await db.query(
-      "update public.missionaries set profile_id = null where id = $1",
-      [id.mN],
-    );
 
     await db.query(
-      "update public.missionaries set profile_id = $1 where id = $2",
-      [id.UML, id.mA],
+      "delete from public.account_links where tenant_id = $1 and user_id = $2",
+      [id.TA, id.UM],
     );
     const relinkedSubmit = await write(
       "authenticated",

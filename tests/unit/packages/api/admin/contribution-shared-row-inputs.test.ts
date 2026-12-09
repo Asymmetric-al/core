@@ -321,13 +321,24 @@ describe("admin/contribution-shared/row-inputs", () => {
     expect(set?.reconcilesToGiftAmount).toBe(true);
   });
 
-  it("keeps the Contributions Hub service-client queries and embedded worker names tenant-scoped", async () => {
+  it("keeps the Contributions Hub service-client queries and worker names, read through the worker's account link (AL-2678 WP5), tenant-scoped", async () => {
     type ChainCall = [method: string, args: unknown[]];
     const chainsByTable = new Map<string, ChainCall[][]>();
     const resultsByTable = new Map<string, unknown[]>([
+      ["missionaries", [{ id: "missionary-9", party_id: "party-9" }]],
+      ["account_links", [{ party_id: "party-9", user_id: "login-9" }]],
       [
-        "missionaries",
-        [{ id: "missionary-9", profile: { display_name: "Hub worker" } }],
+        "profiles",
+        [
+          {
+            id: "login-9",
+            display_name: "Hub worker",
+            full_name: null,
+            first_name: null,
+            last_name: null,
+            email: null,
+          },
+        ],
       ],
       [
         "funds",
@@ -423,6 +434,14 @@ describe("admin/contribution-shared/row-inputs", () => {
     expectTenantScoped("staged_gift_allocations");
     expectTenantScoped("funds");
     expectTenantScoped("missionaries");
+    expectTenantScoped("account_links");
+    expect(
+      (chainsByTable.get("missionaries") ?? []).flatMap((calls) =>
+        calls
+          .filter(([method]) => method === "select")
+          .map(([, args]) => args[0]),
+      ),
+    ).toEqual(["id, party_id"]);
 
     // Missionaries owned by looked-up funds are labeled too: designation
     // lines fall back to fund.missionary_id, so the missionary query must

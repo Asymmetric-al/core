@@ -326,9 +326,15 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await db.query(
-          `insert into public.missionaries (id, tenant_id, profile_id, legal_entity_id, party_id)
-           values ($1, $2, $3, $4, $5)`,
-          [f.missionaryB, f.tenantB, f.uMemberB, f.entityB, f.partyB],
+          `insert into public.missionaries (id, tenant_id, legal_entity_id, party_id)
+           values ($1, $2, $3, $4)`,
+          [f.missionaryB, f.tenantB, f.entityB, f.partyB],
+        );
+
+        await db.query(
+          `insert into public.account_links (tenant_id, user_id, party_id, linked_via)
+           values ($1, $2, $3, 'invitation')`,
+          [f.tenantB, f.uMemberB, f.partyB],
         );
 
         const issued = await db.query<{ invitation_id: string }>(

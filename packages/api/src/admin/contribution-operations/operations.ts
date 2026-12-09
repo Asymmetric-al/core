@@ -30,6 +30,7 @@ import {
   loadGiftHolds,
   loadLineBasedGiftLines,
 } from "../../shared/line-based-gifts";
+import { missionariesWithLoginProfiles } from "../../shared/queries";
 import { tenantMemberProfileIds } from "../../shared/tenant-members";
 import {
   deriveEffectiveContribution,
@@ -318,13 +319,11 @@ export async function loadDesignationSetData(input: {
           .in("id", queryableFundIds)
       : Promise.resolve({ data: [], error: null }),
     queryableMissionaryIds.length > 0
-      ? input.supabaseAdmin
-          .from("missionaries")
-          .select(
-            "id, profile:profiles!missionaries_profile_id_fkey(display_name, full_name, first_name, last_name, email)",
-          )
-          .eq("tenant_id", input.tenantId)
-          .in("id", queryableMissionaryIds)
+      ? missionariesWithLoginProfiles(
+          input.supabaseAdmin,
+          input.tenantId,
+          queryableMissionaryIds,
+        )
       : Promise.resolve({ data: [], error: null }),
   ]);
 

@@ -39,7 +39,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
   }),
 }));
 
-const PEOPLE = ["P", "Q", "R", "staffA", "staffB"] as const;
+const PEOPLE = ["P", "Q", "Q2", "R", "staffA", "staffB"] as const;
 type Person = (typeof PEOPLE)[number];
 
 type GridRow = {
@@ -182,12 +182,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
         await db.query(
           `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id) values
-             ($1, $5, $1, $7, $5), ($2, $6, $2, $7, $6), ($3, $5, $3, $8, $5), ($4, $5, $4, $8, $5)`,
-          [ids.MA, ids.MB, ids.MQ1, ids.MQ2, TA, TB, user.P, user.Q],
+             ($1, $5, $1, $7, $5), ($2, $6, $2, $7, $6), ($3, $5, $3, null, $5), ($4, $5, $4, null, $5)`,
+          [ids.MA, ids.MB, ids.MQ1, ids.MQ2, TA, TB, user.P],
         );
         await db.query(
-          "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $3, $4, 'invitation'), ($2, $3, $5, 'invitation')",
-          [TA, TB, user.P, ids.MA, ids.MB],
+          "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $3, $4, 'invitation'), ($2, $3, $5, 'invitation'), ($1, $6, $7, 'invitation'), ($1, $8, $7, 'invitation')",
+          [TA, TB, user.P, ids.MA, ids.MB, user.Q, ids.MQ1, user.Q2],
         );
         await db.query(
           `insert into public.donors (id, tenant_id, party_id, missionary_id, name) values
@@ -313,7 +313,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       "sort=updatedAt&dir=desc",
     ];
 
-    it("9. under organization A, the owner with a sole worker row there is named, and the key is that row's (MA, not the profile id); an owner with two rows there (Q) or none (R) is not named and carries no key, in the detail and in the list through the search, the first text page and the table (red: no key on the base, and Q named by profile)", async () => {
+    it("9. under organization A, the owner with a sole worker row there is named, and the key is that row's (MA, not the profile id); an owner with two rows there (Q) or none (R) is not named and carries no key, in the detail and in the list through the search, the first text page and the table (red: no key on the base, and Q named by profile) (D-18, AL-2678 WP5-Expand: a login reaches a worker only through its account link and holds one per organization, so Q's two rows are now Q's worker Party that a second login (Q2) also links, which answers for neither)", async () => {
       const a = await owner("staffA", ids.DA!);
       expect([a.missionaryId, a.missionaryName, a.ownerAssignmentId]).toEqual([
         user.P,

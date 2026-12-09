@@ -17,7 +17,8 @@ const FILE = "supabase/migrations/20261127090500_wp7_1b_post_key_lock.sql";
 const REVIEW = "supabase/migrations/20261127070000_wp7_1_review.sql";
 const RESTRICT =
   "select public.restrict_worker_publication($1, $2, 'restricted', 'Cedar', null, 'Threat reported')";
-const MOVE = "update public.missionaries set profile_id = $1 where id = $2";
+const MOVE =
+  "insert into public.account_links (tenant_id, user_id, party_id, linked_via) select m.tenant_id, $1, m.party_id, 'account_claim' from public.missionaries m where m.id = $2";
 const REACTIONS = [
   "atomic_like_post",
   "atomic_pray_for_post",
@@ -170,9 +171,14 @@ describe.skipIf(!ADMIN_URL)(
           [f.party, f.tenant],
         );
         await admin.query(
-          "insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id) values ($1, $2, $3, $4, $2)",
-          [f.ministry, f.tenant, f.party, linked ? f.author : null],
+          "insert into public.missionaries (id, tenant_id, party_id, legal_entity_id) values ($1, $2, $3, $2)",
+          [f.ministry, f.tenant, f.party],
         );
+        if (linked)
+          await admin.query(
+            "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'account_claim')",
+            [f.tenant, f.author, f.party],
+          );
         const inserted = await admin.query(
           "insert into public.posts (tenant_id, missionary_id, title, content, status, visibility) values ($1, $2, 'Moving', 'Body', 'published', 'public') returning id, ministry_assignment_id",
           [f.tenant, f.author],
@@ -217,7 +223,7 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows[0];
 
-    it("a restriction waiting on a move of a post's key to its worker runs after it, and the moved post ends withheld", () =>
+    it("a restriction waiting on a move of a post's key to its worker runs after it, and the moved post ends withheld (D-18, AL-2678 WP5-Expand: the move is the author's account link to the worker's Party, never missionaries.profile_id)", () =>
       withFixture(false, async (f, post, [mover, restrictor, observer]) => {
         const moverPid = await backendPid(mover);
         const restrictorPid = await backendPid(restrictor);
@@ -247,7 +253,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(waited).toBe(true);
       }));
 
-    it("a move of a post's key waiting on a restriction of the worker it moves to runs after it, and the moved post ends withheld", () =>
+    it("a move of a post's key waiting on a restriction of the worker it moves to runs after it, and the moved post ends withheld (D-18, AL-2678 WP5-Expand: the move is the author's account link to the worker's Party, never missionaries.profile_id)", () =>
       withFixture(false, async (f, post, [restrictor, mover, observer]) => {
         const restrictorPid = await backendPid(restrictor);
         const moverPid = await backendPid(mover);
@@ -354,7 +360,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(waited).toBe(true);
       }));
 
-    it("a reaction on a post whose key does not change takes no lock on its worker's Party: each of the six settles while another session holds the Party", () =>
+    it("a reaction on a post whose key does not change takes no lock on its worker's Party: each of the six settles while another session holds the Party (D-18, AL-2678 WP5-Expand: the author is the worker's login through its account link)", () =>
       withFixture(true, async (f, post, [holder, reactor, observer]) => {
         const holderPid = await backendPid(holder);
         const reactorPid = await backendPid(reactor);

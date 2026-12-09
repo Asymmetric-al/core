@@ -9,6 +9,7 @@ import {
   type CrmSortField,
 } from "./query";
 import { ApiHttpError } from "../../shared/http-errors";
+import { linkedLoginsByParty } from "../../shared/queries";
 
 import type { AdminCrmListResponse } from "./types";
 import type { RequestSessionClient } from "../../shared/request-session-client";
@@ -169,6 +170,7 @@ const donorPostedSummaryRowsSchema = z.array(donorPostedSummaryRowSchema);
 
 const donorRowSchema = z.object({
   id: z.string().min(1),
+  party_id: nullableString,
   profile_id: nullableString,
   missionary_id: nullableString,
   ministry_assignment_id: nullableString,
@@ -248,29 +250,32 @@ async function fetchFilteredDonorRows(
     params.sort.field === "lastGiftAt";
   let donors;
   let needsPostedEnrichment = false;
+  let donorsFromTable = false;
   if (params.search) {
     donors = sessionClient.rpc("search_crm_donors", {
       p_tenant_id: tenantId,
       p_term: escapeSearchValue(params.search),
     });
   } else if (firstUnfilteredTextPage) {
+    donorsFromTable = true;
     donors = sessionClient.rpc("crm_donor_text_page", {
       p_column: sortColumn,
       p_descending: params.sort.direction === "desc",
       p_limit: limit,
       p_tenant_id: tenantId,
     });
-  } else if (sortNeedsFullPostedProjection) {
+  } else if (sortNeedsFullPostedProjection || filters.hasPortal !== null) {
     donors = sessionClient.rpc("crm_donors_list", {
       p_tenant_id: tenantId,
     });
   } else {
     donors = sessionClient.from("donors");
+    donorsFromTable = true;
     needsPostedEnrichment = true;
   }
   let query = donors
     .select(
-      "id, profile_id, missionary_id, ministry_assignment_id, name, email, phone, avatar_url, location, type, status, total_given, last_gift_date, tags, organization, title, notes, created_at, updated_at",
+      `id, ${donorsFromTable ? "party_id" : "profile_id"}, missionary_id, ministry_assignment_id, name, email, phone, avatar_url, location, type, status, total_given, last_gift_date, tags, organization, title, notes, created_at, updated_at`,
     )
     .eq("tenant_id", tenantId);
 
@@ -298,6 +303,17 @@ async function fetchFilteredDonorRows(
   const parsed = donorRowsSchema.safeParse(data ?? []);
   if (!parsed.success) {
     throw new ApiHttpError(500, "Invalid CRM donor row.");
+  }
+
+  if (donorsFromTable) {
+    const logins = await linkedLoginsByParty(
+      sessionClient,
+      tenantId,
+      parsed.data.map((row) => row.party_id ?? ""),
+    );
+    for (const row of parsed.data) {
+      row.profile_id = row.party_id ? (logins.get(row.party_id) ?? null) : null;
+    }
   }
 
   return {

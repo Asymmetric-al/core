@@ -3938,6 +3938,10 @@ describe.skipIf(!ADMIN_URL)(
       "supabase/migrations/20270120010000_wp8c2_staff_actions.sql";
     const LATER_APPROVE_D18 =
       "D-18, AL-2681: verify the live refund and staff-action readers before restoring their historical bodies. Up restores the original approval, correction receipt claim and adjustment bodies, and the correction claim checker grants from before the mail worker existed.";
+    const WP5_EXPAND_FILE =
+      "supabase/migrations/20270143010000_wp5_expand_repoint_legacy_columns.sql";
+    const WP5_EXPAND_READERS_D18 =
+      "D-18, AL-2678 WP5-Expand: verify the live donor list and search readers, which read the donor's login through account_links, before restoring their WP8b-2b bodies.";
     const approveBody = (file: string) => {
       const s = readFileSync(resolve(process.cwd(), file), "utf8");
       const open =
@@ -4069,7 +4073,7 @@ describe.skipIf(!ADMIN_URL)(
       180_000,
     );
 
-    it(`K6/A9: rollback refuses when a later version is recorded, removes schema and ledger entry, restores all seven functions with exact owners and ACL sets, and Up restores the original approval, receipt snapshot claim and adjustment bodies (${LATER_APPROVE_D18})`, () =>
+    it(`K6/A9: rollback refuses when a later version is recorded, removes schema and ledger entry, restores all seven functions with exact owners and ACL sets, and Up restores the original approval, receipt snapshot claim and adjustment bodies (${LATER_APPROVE_D18} ${WP5_EXPAND_READERS_D18})`, () =>
       inTx(db, async () => {
         await role(db, null);
 
@@ -4301,6 +4305,37 @@ describe.skipIf(!ADMIN_URL)(
               /^CREATE FUNCTION /,
               "CREATE OR REPLACE FUNCTION ",
             ) + "\n$fn$;",
+          );
+        }
+        for (const qualifiedName of [
+          "public.crm_donors_list",
+          "public.search_crm_donors",
+        ]) {
+          const signature = signatures.find((sig) =>
+            sig.startsWith(`${qualifiedName}(`),
+          );
+          expect(signature).toBeDefined();
+          const catalog = await db.query(
+            "SELECT prosrc FROM pg_proc WHERE oid=$1::regprocedure",
+            [signature],
+          );
+          expect(catalog.rows[0]?.prosrc, qualifiedName).toBe(
+            laterBody(WP5_EXPAND_FILE, qualifiedName),
+          );
+          const lines = upBody().split("\n");
+          const original = lines.findIndex(
+            (line) =>
+              line.startsWith(`CREATE FUNCTION ${qualifiedName}(`) ||
+              line.startsWith(`CREATE OR REPLACE FUNCTION ${qualifiedName}(`),
+          );
+          expect(original).toBeGreaterThanOrEqual(0);
+          await db.query(
+            lines
+              .slice(original)
+              .join("\n")
+              .split("\n$fn$;")[0]!
+              .replace(/^CREATE FUNCTION /, "CREATE OR REPLACE FUNCTION ") +
+              "\n$fn$;",
           );
         }
         const before = await snapshot();

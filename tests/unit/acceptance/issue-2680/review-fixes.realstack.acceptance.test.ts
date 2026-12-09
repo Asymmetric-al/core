@@ -180,21 +180,29 @@ describe.skipIf(!ADMIN_URL)(
       }
     };
 
-    it("S1: a missionary whose worker row has no profile, or shares its profile with another worker row, cannot submit (42501, in words their page can show) and nothing is written (D-18, AL-2678 WP5 rest part C: own_ministry now refuses both first, with the hint the routes answer as the workspace's 409)", () =>
+    it("S1: a missionary whose worker row has no profile, or shares its profile with another worker row, cannot submit (42501, in words their page can show) and nothing is written (D-18, AL-2678 WP5 rest part C: own_ministry now refuses both first, with the hint the routes answer as the workspace's 409) (D-18, AL-2678 WP5-Expand: a worker answers for a login through its account link only while that login is its Party's sole link, so the login with no profile is linked to a Party with no worker row and the shared profile is a second login linked to the missionary's Party)", () =>
       inSavepoint(async () => {
         const before = await counts(db, id.TA);
+        const noWorkerParty = randomUUID();
+        await db.query(
+          "insert into public.parties (id, tenant_id, display_name) values ($1, $2, 'Login with no worker')",
+          [noWorkerParty, id.TA],
+        );
+        await db.query(
+          "delete from public.account_links where tenant_id = $1 and user_id = $2",
+          [id.TA, id.UMN],
+        );
+        await db.query(
+          "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'account_claim')",
+          [id.TA, id.UMN, noWorkerParty],
+        );
         const none = await act(unlinked, submitSql(id.TA, null, "No profile"));
         expect(none.code).toBe("42501");
         expect(none.message).toBe(NO_MINISTRY);
 
-        const party = randomUUID();
         await db.query(
-          "insert into public.parties (id, tenant_id, display_name) values ($1, $2, 'Shares a profile')",
-          [party, id.TA],
-        );
-        await db.query(
-          "insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id) values ($1, $2, $3, $4, $2)",
-          [randomUUID(), id.TA, party, id.UM2],
+          "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation')",
+          [id.TA, id.UML, id.pM2],
         );
         const shared = await act(
           secondMissionary,

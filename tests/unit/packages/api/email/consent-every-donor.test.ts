@@ -34,7 +34,6 @@ function donor(fields: Row): Row {
     tenant_id: "tenant-1",
     email: null,
     email_normalized: null,
-    profile_id: null,
     party_id: null,
     do_not_email: false,
     do_not_contact: false,
@@ -48,7 +47,6 @@ const ELSEWHERE = {
       tenant_id: "tenant-2",
       email: KEY,
       email_normalized: KEY,
-      profile_id: "login-1",
       party_id: "party-2",
       do_not_email: true,
       do_not_contact: true,
@@ -72,6 +70,27 @@ function afterEachRead(query: StrictTableQuery, after: () => void) {
   return query;
 }
 
+const RETIRED_DONOR_COLUMNS = new Set(["profile_id"]);
+
+function withoutRetiredColumns(query: StrictTableQuery, filtered: string[]) {
+  const target = query as unknown as Record<
+    string,
+    (column: string, ...rest: unknown[]) => unknown
+  >;
+  for (const method of ["eq", "in", "is", "neq", "not", "or"]) {
+    const original = target[method];
+    if (typeof original !== "function") continue;
+    target[method] = (column: string, ...rest: unknown[]) => {
+      filtered.push(column);
+      if (RETIRED_DONOR_COLUMNS.has(column)) {
+        throw new Error(`column donors.${column} does not exist (42703)`);
+      }
+      return original.call(query, column, ...rest);
+    };
+  }
+  return query;
+}
+
 function suppressionRead(failing: boolean) {
   const result = failing
     ? { data: null, error: UNAVAILABLE }
@@ -84,6 +103,8 @@ function suppressionRead(failing: boolean) {
   };
   return chain;
 }
+
+const donorFilters: string[] = [];
 
 function database(world: World, hooks: Hooks) {
   const tables = strictTableClient(
@@ -113,7 +134,12 @@ function database(world: World, hooks: Hooks) {
     from(table: string) {
       if (table === "email_suppressions")
         return suppressionRead(hooks.failing === table);
-      return afterEachRead(tables.from(table), () => hooks.afterRead?.(table));
+      const query = afterEachRead(tables.from(table), () =>
+        hooks.afterRead?.(table),
+      );
+      return table === "donors"
+        ? withoutRetiredColumns(query, donorFilters)
+        : query;
     },
   };
 }
@@ -169,13 +195,16 @@ describe("evaluateEmailConsent for a typed address: every donor of the organizat
     ).toEqual({ allowed: false, reason: "do_not_contact" });
   });
 
-  it("refuses when the address's login is the linked profile of a donor who asked for no contact", async () => {
+  it("reaches every donor of the login's linked party by the party, never by the retired donors.profile_id", async () => {
+    donorFilters.length = 0;
     expect(
       await typedSend({
-        logins: [{ id: "login-1", email: KEY }],
-        donors: [donor({ profile_id: "login-1", do_not_contact: true })],
+        ...LINKED_LOGIN,
+        donors: [donor({ party_id: "party-1", do_not_contact: true })],
       }),
     ).toEqual({ allowed: false, reason: "do_not_contact" });
+    expect(donorFilters).toContain("party_id");
+    expect(donorFilters).not.toContain("profile_id");
   });
 
   it("takes the address's logins from the identity provider's current record: a login whose record now holds another address reaches none of its donors", async () => {
@@ -183,10 +212,7 @@ describe("evaluateEmailConsent for a typed address: every donor of the organizat
       await typedSend({
         logins: [{ id: "login-1", email: "moved@example.org" }],
         account_links: LINKED_LOGIN.account_links,
-        donors: [
-          donor({ profile_id: "login-1", do_not_contact: true }),
-          donor({ party_id: "party-1", do_not_contact: true }),
-        ],
+        donors: [donor({ party_id: "party-1", do_not_contact: true })],
       }),
     ).toEqual({ allowed: true });
   });

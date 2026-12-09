@@ -99,10 +99,15 @@ describe.skipIf(!ADMIN_URL)(
       const p = await party();
       const id = (
         await admin.query(
-          "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id) values ($1, $2, $3, $1) returning id",
-          [tenant, p, profile],
+          "insert into public.missionaries (tenant_id, party_id, legal_entity_id) values ($1, $2, $1) returning id",
+          [tenant, p],
         )
       ).rows[0].id as string;
+      if (profile)
+        await admin.query(
+          "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
+          [tenant, profile, p],
+        );
       return { party: p, worker: id };
     }
 
@@ -218,7 +223,7 @@ describe.skipIf(!ADMIN_URL)(
           [tenant, user],
         ),
         workers: await q(
-          "select id, party_id from public.missionaries where tenant_id = $1 and profile_id = $2",
+          "select m.id, m.party_id from public.missionaries m join public.account_links al on al.tenant_id = m.tenant_id and al.party_id = m.party_id where m.tenant_id = $1 and al.user_id = $2",
           [tenant, user],
         ),
       };
@@ -359,7 +364,7 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("refused, writing nothing: a staff member without the tenant-administrator flag (who holds neither capability) 42501; a blank display name, legal name or reason 22023; an existing worker named with a legal name 22023; a worker that already has a login 55006, or another login linked to its Party 55006; a Party with no worker row P0002 (red: 42883)", async () => {
+    it("refused, writing nothing: a staff member without the tenant-administrator flag (who holds neither capability) 42501; a blank display name, legal name or reason 22023; an existing worker named with a legal name 22023; a worker that already has a login 55006, or another login linked to its Party 55006; a Party with no worker row P0002 (red: 42883) (D-18, AL-2678 WP5-Expand: a worker's login is its account link to the worker's Party, here the backfill's, never missionaries.profile_id)", async () => {
       const by = await staff();
       const plain = await staff(false);
       const { mail } = await login();
@@ -401,7 +406,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(await counts()).toEqual(before);
     });
 
-    it("the invited person accepts: a missionary membership, an account link ('invitation') to the worker's Party and the worker's login, one transaction; the invitation is accepted, the answer names the Party and the worker, and the login's sole assignment is that worker, so their workspace opens with no claim step (red: no link and no login)", async () => {
+    it("the invited person accepts: a missionary membership, an account link ('invitation') to the worker's Party and the worker's login, one transaction; the invitation is accepted, the answer names the Party and the worker, and the login's sole assignment is that worker, so their workspace opens with no claim step (red: no link and no login) (D-18, AL-2678 WP5-Expand: the worker's login is that account link; missionaries.profile_id is no longer written)", async () => {
       const { user, mail } = await login();
       const w = await worker();
       const link = await issued(mail, w.party);
@@ -438,7 +443,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("refused, writing nothing (no membership, link or login, the invitation still issued): another verified address 42501; a worker given a login after the invitation 55006; a worker another login was linked to after it 55006; a person who holds another worker row there 21000, or a link to another Party there 21000, or a donor on another Party there 21000 (red: the person is let in and tied to two Parties)", async () => {
+    it("refused, writing nothing (no membership, link or login, the invitation still issued): another verified address 42501; a worker given a login after the invitation 55006; a worker another login was linked to after it 55006; a person who holds another worker row there 21000, or a link to another Party there 21000, or a donor on another Party there 21000 (red: the person is let in and tied to two Parties) (D-18, AL-2678 WP5-Expand: a login given to a worker, and a person's own worker row or donor, are account links to that row's Party, never the rows' profile_id)", async () => {
       const cases: [
         string,
         string,
@@ -451,8 +456,8 @@ describe.skipIf(!ADMIN_URL)(
           "55006",
           async (w) => {
             await admin.query(
-              "update public.missionaries set profile_id = $2 where id = $1",
-              [w.worker, (await login()).user],
+              "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
+              [tenant, (await login()).user, w.party],
             );
           },
         ],
@@ -487,9 +492,14 @@ describe.skipIf(!ADMIN_URL)(
           "own donor on another Party",
           "21000",
           async (_w, user) => {
+            const giver = await party("Giver");
             await admin.query(
-              "insert into public.donors (tenant_id, party_id, profile_id, name) values ($1, $2, $3, 'Donor')",
-              [tenant, await party("Giver"), user],
+              "insert into public.donors (tenant_id, party_id, name) values ($1, $2, 'Donor')",
+              [tenant, giver],
+            );
+            await admin.query(
+              "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'account_claim')",
+              [tenant, user, giver],
             );
           },
         ],
@@ -511,7 +521,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("two people invited to one worker accept at once: the second waits for the first, then is refused 55006 and writes nothing; the first holds the one membership, link and login (red: both are let in)", async () => {
+    it("two people invited to one worker accept at once: the second waits for the first, then is refused 55006 and writes nothing; the first holds the one membership, link and login (red: both are let in) (D-18, AL-2678 WP5-Expand: the login is that account link)", async () => {
       const w = await worker();
       const [one, two] = [await login(), await login()];
       const [linkOne, linkTwo] = [
@@ -744,7 +754,7 @@ describe.skipIf(!ADMIN_URL)(
       ).toBe(true);
       expect(await counts()).toEqual(before);
     });
-    it("after the merge of #2863: a login that already has a post accepts an invitation to a restricted worker; the acceptance commits, the post takes the worker's key and leaves the feed (worker_withheld), and its approved review and content are kept, the review trigger firing inside the acceptance's lock on the Party (guard)", async () => {
+    it("after the merge of #2863: a login that already has a post accepts an invitation to a restricted worker; the acceptance commits, the post takes the worker's key and leaves the feed (worker_withheld), and its approved review and content are kept, the review trigger firing inside the acceptance's lock on the Party (guard) (D-18, AL-2678 WP5-Expand: the worker's login is the account link the acceptance writes, and the account-link trigger re-keys the post)", async () => {
       const { user, mail } = await login();
       const w = await worker();
       await admin.query(

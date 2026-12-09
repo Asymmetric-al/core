@@ -236,15 +236,20 @@ below record the set as #2256 froze it, not current authorization:
     (F3) it writes that membership's tenant to the profile's tenant column
     too, because the release already running reads it there (plan 7.4). The
     column grants nothing under WP2a; the migration that drops it (WP5) ends
-    the write.
+    the write. AL-2678 WP5-Expand (`20270143010000`) ended it first: the
+    function writes the new login's identity and display columns only, names
+    neither `tenant_id` nor `role`, and has left the reader set; criterion
+    6 of `issue-2256` proves both by name.
   - `authz.post_comment_author_names` (called by `public.post_comment_authors`, WP7 2a): the commenters' display names and
     avatars of a published, approved update. The helper checks the caller’s request tenant and the update’s audience before returning any identity. It names profiles beside `posts.tenant_id` and
     `authz.memberships.tenant_id`, so the lexical scan keeps it, and reads no
     profile's tenant. Since AL-2678 (WP5 part 2-r2a) it also reads the
-    commenter's Parties by `account_links`, `missionaries.profile_id` and
-    `donors.profile_id` in every organization: a commenter linked to a
+    commenter's Parties in every organization, and since WP5-Expand
+    (`20270143010000`) by `account_links` alone, never
+    `missionaries.profile_id` or `donors.profile_id`: a commenter linked to a
     restricted or high-risk Party in any organization, or a worker with no
-    sole row in the post's organization, has no photo and is named only by an
+    sole row in the post's organization, or one whose worker Party another
+    login also links, has no photo and is named only by an
     alias or not at all.
   - `member_care_directory_rows` (AL-2677, WP4b part 1; W4b-R4; updated by WP4b
     PR 1, `20270134010000`): the Member Care directory and detail reader, gated
@@ -343,3 +348,114 @@ their ten field-policy rows, after a preflight that refuses, with counts only,
 when any of them holds a value. `public.parties`, `donors.party_id` and
 `missionaries.party_id` take their place (plan section 12, WP5). The suites of
 issue 2256 prove the absence and the replacement.
+
+### Repointed by WP5-Expand for the Release 12 drop
+
+`20270143010000_wp5_expand_repoint_legacy_columns.sql` moves every live
+function and trigger off `profiles.role`, `profiles.tenant_id`,
+`donors.profile_id` and `missionaries.profile_id`: a login's worker or donor
+is the Party its account link names, never a copy on the row, and a worker
+row answers for a login only while that login is its Party's sole account link
+(`account_links` allows several logins per Party). The assignment resolver, the
+own-ministry and Add Partner commands, the ministry-update commands, the worker
+names in CRM and contribution readers and `linkedLoginsByParty` in
+`packages/api` all apply that rule. `authenticated` gains a column grant on
+`missionaries.party_id`, the key the invoker readers
+`crm_missionary_labels` and `crm_relationships_page` follow to the account
+link; row security still decides which rows a caller sees. No trigger column
+list names `missionaries.profile_id`, so Release 12 drops the four columns
+without CASCADE. `wp5-expand-drop-readiness` in `issue-2678` drops them in a
+rolled-back transaction and runs a new login, a restricted worker's post,
+`donor_is_restricted_party`, a signed-in gift and a worker invitation on the
+result; `bun run verify:wp5-column-references` keeps application code, scripts
+and the seed off them outside its Release 12 retirement list. Wave 2A's 15
+retired service_role-only functions and the GraphQL-only
+`atomic_update_missionary_with_audit` still name the columns and are dropped
+with them.
+
+### WP5-Expand legacy login census
+
+WP8b's catch-up (`20261201030000_wp8b_contract.sql`) gave most legacy logins
+their account link, but it skipped these rows: a login that was deleted or
+whose email was unconfirmed, a login that names two Parties in one
+organization, a login or a Party that already had a link, and a Party that two
+logins name. After
+WP5-Expand a donor or worker row that still names a login in `profile_id`, with
+no account link from that login to the row's Party, has lost that login: every
+reader and every refusal that used the legacy owner as a second key (the
+claim's "another login owns this donor", the signed-in gift's owner check,
+`invite_worker`'s "already has a login", withheld names, comment redaction,
+`donor_is_restricted_party`, the consent opt-out found through the login) now
+ignores it. A confirmed login with that donor's address could then claim the
+donor.
+
+The migration therefore opens with a preflight. Inside its one transaction and
+before the first function is replaced it counts, with counts only:
+
+```sql
+-- Donor and worker rows whose legacy login has no account link to their Party.
+SELECT 'donors' AS rows, count(*)
+  FROM public.donors AS d
+ WHERE d.profile_id IS NOT NULL
+   AND NOT EXISTS (
+     SELECT 1 FROM public.account_links AS al
+      WHERE al.tenant_id = d.tenant_id
+        AND al.user_id = d.profile_id
+        AND al.party_id = d.party_id)
+UNION ALL
+SELECT 'missionaries', count(*)
+  FROM public.missionaries AS m
+ WHERE m.profile_id IS NOT NULL
+   AND NOT EXISTS (
+     SELECT 1 FROM public.account_links AS al
+      WHERE al.tenant_id = m.tenant_id
+        AND al.user_id = m.profile_id
+        AND al.party_id = m.party_id)
+UNION ALL
+-- Worker rows whose Party more than one login links.
+SELECT 'shared worker Parties', count(*)
+  FROM public.missionaries AS m
+ WHERE (SELECT count(*) FROM public.account_links AS al
+         WHERE al.tenant_id = m.tenant_id
+           AND al.party_id = m.party_id) > 1;
+```
+
+If any count is above zero it raises SQLSTATE `55000` with the three counts,
+and nothing is applied: the release stops whole, not half way. Run the same
+query read-only on the target database before the release; proceed at zero.
+To list the rows instead of counting them, select `tenant_id`, `id`,
+`party_id` and `profile_id` with the same conditions.
+
+What each leftover row means, and the two honest ways out:
+
+- **A donor row whose `profile_id` login has no link to its Party.** The login
+  either belongs to that donor and was never linked (an unconfirmed email at
+  the catch-up, or a login that also named another Party), or the column is
+  stale (the person later claimed or was linked to another Party). A staff
+  decision links the login to the donor's Party
+  (`linked_via = 'profile_backfill'`), which is possible only when the login
+  holds no other link in that organization and no other login links that
+  Party; otherwise, or when the login must not reach the record, the legacy
+  column is cleared on purpose.
+- **A worker row whose `profile_id` login has no link to its Party.** The same
+  two choices: link the login to the worker's Party, or clear the column.
+  Clearing removes only the legacy association: an account link the worker's
+  Party already has stays, and the worker has no login unless its Party has
+  exactly one account link. A Party with no link gains one when a worker
+  invitation to it is accepted, or when a donor on the same Party completes an
+  account claim.
+- **A worker row whose Party more than one login links.** This state cannot be
+  made through the product: neither link writer adds a second login to a Party
+  that already has one (the claim refuses a Party with any link; the invitation
+  acceptance refuses a Party linked to another login, and a link to the same
+  login stays as it is); only direct SQL makes it. Before this migration the
+  worker answered for the one login its `profile_id` named; after it the worker
+  answers for neither login, and the children keyed earlier (donors, posts,
+  follows, follower requests and tasks) keep their stored key until a later
+  write re-keys them. `private.ministry_assignment_key_report()` (run as a role
+  with BYPASSRLS) counts these Parties in its `missionaries` row and their
+  children as `invalid`. The way out is a staff decision on which login keeps
+  the link; the other link is removed before the release.
+
+There is no automatic linking: the catch-up skipped these rows because the
+answer is not safe to guess.
