@@ -32,6 +32,7 @@ const {
     assignment: {
       assignmentId: "assignment-1",
       tenantId: "00000000-0000-4000-8000-000000000001",
+      revision: "1",
     },
   },
 }));
@@ -82,6 +83,7 @@ describe("admin shell identity", () => {
     auth.assignment = {
       assignmentId: "assignment-1",
       tenantId: "00000000-0000-4000-8000-000000000001",
+      revision: "1",
     };
   });
   it("reads on a session client that sends the resolved tenant and assignment without calling getAdminClient", async () => {
@@ -223,6 +225,7 @@ describe("admin shell identity", () => {
     auth.assignment = {
       assignmentId: "assignment-1",
       tenantId: seededTenantId,
+      revision: "1",
     };
     profileQuery.mockResolvedValue({
       data: { email: "seeded-staff@example.org" },
@@ -267,6 +270,7 @@ describe("admin shell identity", () => {
     auth.assignment = {
       assignmentId: "assignment-1",
       tenantId: "not-a-uuid",
+      revision: "1",
     };
     rpcMock.mockResolvedValue({
       data: [
@@ -282,5 +286,74 @@ describe("admin shell identity", () => {
       "NEXT_REDIRECT:/no-access",
     );
     expect(getAdminClientMock).not.toHaveBeenCalled();
+  });
+
+  it("returns hermetic shell state only for an e2e-bypass assignment against the example.supabase.co placeholder, and fails closed otherwise", async () => {
+    const prevBypass = process.env.E2E_AUTH_BYPASS;
+    const prevUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const seededTenantId = "00000000-0000-0000-0000-000000000001";
+    try {
+      process.env.E2E_AUTH_BYPASS = "true";
+      process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
+      auth.tenantId = seededTenantId;
+      auth.assignment = {
+        assignmentId: "00000000-0000-4000-8000-0000000e2e00",
+        tenantId: seededTenantId,
+        revision: "e2e-bypass",
+      };
+      rpcMock.mockResolvedValue({
+        data: null,
+        error: { message: "placeholder unreachable" },
+      });
+
+      const { shellState } = await getTenantShell("/support");
+      expect(shellState).toMatchObject({
+        tenantId: seededTenantId,
+        tenant: { id: seededTenantId, name: "", slug: "" },
+      });
+      expect(rpcMock).not.toHaveBeenCalled();
+      expect(getAdminClientMock).not.toHaveBeenCalled();
+
+      process.env.NEXT_PUBLIC_SUPABASE_URL = "http://127.0.0.1:54321";
+      await expect(getTenantShell("/support")).rejects.toThrow(
+        "NEXT_REDIRECT:/no-access",
+      );
+      expect(rpcMock).toHaveBeenCalledWith("current_tenant_shell");
+
+      rpcMock.mockClear();
+      process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
+      auth.assignment = {
+        assignmentId: "assignment-1",
+        tenantId: seededTenantId,
+        revision: "1",
+      };
+      await expect(getTenantShell("/support")).rejects.toThrow(
+        "NEXT_REDIRECT:/no-access",
+      );
+      expect(rpcMock).toHaveBeenCalledWith("current_tenant_shell");
+
+      rpcMock.mockClear();
+      process.env.E2E_AUTH_BYPASS = "false";
+      auth.assignment = {
+        assignmentId: "00000000-0000-4000-8000-0000000e2e00",
+        tenantId: seededTenantId,
+        revision: "e2e-bypass",
+      };
+      await expect(getTenantShell("/support")).rejects.toThrow(
+        "NEXT_REDIRECT:/no-access",
+      );
+      expect(rpcMock).toHaveBeenCalledWith("current_tenant_shell");
+    } finally {
+      if (prevBypass === undefined) {
+        delete process.env.E2E_AUTH_BYPASS;
+      } else {
+        process.env.E2E_AUTH_BYPASS = prevBypass;
+      }
+      if (prevUrl === undefined) {
+        delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+      } else {
+        process.env.NEXT_PUBLIC_SUPABASE_URL = prevUrl;
+      }
+    }
   });
 });

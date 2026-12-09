@@ -1359,6 +1359,34 @@ describe.skipIf(!ADMIN_URL)(
         viaSearchPath.failures.map((f) => `${f.code} ${f.table ?? f.function}`),
       ).toContain("POLICY_SUPER_ADMIN_BRANCH donors");
 
+      const viaPublicSearchPath = await runCatalogWithPlanted(`
+        create function public.acc2677_public_safe_helper() returns boolean language sql stable set search_path = '' as $f$
+          select true
+        $f$;
+        create function public.acc2677_via_public_safe_sp() returns boolean language sql stable set search_path = public as $f$
+          select acc2677_public_safe_helper()
+        $f$;
+        create policy acc2677_public_safe_sp on public.donors for select to authenticated
+          using (tenant_id = (select authz.current_tenant_id()) and (select public.acc2677_via_public_safe_sp()));
+      `);
+      expect(viaPublicSearchPath.failures).toEqual([]);
+
+      const viaPublicSuperSearchPath = await runCatalogWithPlanted(`
+        create function public.acc2677_public_super_test() returns boolean language sql stable set search_path = '' as $f$
+          select exists (select 1 from public.profiles p where p.user_id = auth.uid() and p.role = 'super_admin')
+        $f$;
+        create function public.acc2677_via_public_super_sp() returns boolean language sql stable set search_path = public as $f$
+          select acc2677_public_super_test()
+        $f$;
+        create policy acc2677_public_super_sp on public.donors for select to authenticated
+          using (tenant_id = (select authz.current_tenant_id()) and (select public.acc2677_via_public_super_sp()));
+      `);
+      expect(
+        viaPublicSuperSearchPath.failures.map(
+          (f) => `${f.code} ${f.table ?? f.function}`,
+        ),
+      ).toContain("POLICY_SUPER_ADMIN_BRANCH donors");
+
       const unsetSearchPath = await runCatalogWithPlanted(`
         create function public.acc2677_hidden_fn() returns boolean language sql stable set search_path = '' as $f$
           select true
