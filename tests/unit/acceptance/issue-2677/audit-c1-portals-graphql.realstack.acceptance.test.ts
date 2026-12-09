@@ -1,0 +1,962 @@
+import { randomUUID } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
+import { fixtureSessionId } from "../shared/provider-session";
+
+const ROOT = path.resolve(import.meta.dirname, "../../../..");
+const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
+const MIGRATION_PATH =
+  "supabase/migrations/20270141010000_audit_c1_portal_correctness.sql";
+const GRANT_DOC_PATH =
+  "docs/security/function-execute-grants/al-2677-audit-c1-portals.md";
+
+const readRepoFile = (rel: string) =>
+  readFileSync(path.join(ROOT, rel), "utf8");
+
+function stripSqlComments(sql: string): string {
+  return sql
+    .split(/\r?\n/)
+    .filter((line) => !line.trimStart().startsWith("--"))
+    .join("\n");
+}
+
+describe("AL-2677 Audit C1 static migration & grant ledger contract", () => {
+  it("ships strictly expand-only migration 20270141010000 with Check/Down blocks, bracketed tenant_guard ownership, and zero retired identity reads", () => {
+    expect(existsSync(path.join(ROOT, MIGRATION_PATH))).toBe(true);
+    const raw = readRepoFile(MIGRATION_PATH);
+    expect(raw).toContain("-- Check begins");
+    expect(raw).toContain("-- Check ends");
+    expect(raw).toContain("-- Down begins");
+    expect(raw).toContain("-- Down ends");
+
+    const body = stripSqlComments(raw);
+    expect(body).not.toMatch(
+      /\bDROP\s+(?:FUNCTION|TABLE|COLUMN|POLICY|TRIGGER|INDEX|VIEW)\b/i,
+    );
+    expect(body).not.toMatch(/\bprofiles\.(?:tenant_id|role)\b/i);
+    expect(body).not.toMatch(/\b[a-z_]+\.profile_id\b/i);
+    expect(body).toMatch(
+      /GRANT\s+CREATE\s+ON\s+SCHEMA\s+tenant_guard\s+TO\s+tenant_guard\s*;/i,
+    );
+    expect(body).toMatch(
+      /REVOKE\s+CREATE\s+ON\s+SCHEMA\s+tenant_guard\s+FROM\s+tenant_guard\s*;/i,
+    );
+    expect(body).toMatch(
+      /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+tenant_guard\.update_missionary_partner\s*\(/i,
+    );
+    expect(body).toMatch(
+      /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.update_donor_portal_profile\s*\(/i,
+    );
+    expect(body).toMatch(
+      /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.missionary_own_partners\s*\(/i,
+    );
+    expect(body).toMatch(
+      /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.missionary_own_legacy_adjustments\s*\(/i,
+    );
+    expect(body).toMatch(
+      /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.donor_own_giving_years\s*\(/i,
+    );
+  });
+
+  it("registers the two new authenticated SECURITY DEFINER readers in tenant-rls-catalog and documents all 5 functions in the grant fragment", () => {
+    const catalog = readRepoFile("scripts/verify/tenant-rls-catalog.mjs");
+    expect(catalog).toContain('"public.donor_own_giving_years()"');
+    expect(catalog).toContain(
+      '"public.missionary_own_legacy_adjustments(p_donation_ids uuid[])"',
+    );
+
+    expect(existsSync(path.join(ROOT, GRANT_DOC_PATH))).toBe(true);
+    const grantDoc = readRepoFile(GRANT_DOC_PATH);
+    expect(grantDoc).toContain("20270141010000_audit_c1_portal_correctness.sql");
+    expect(grantDoc).toContain("tenant_guard.update_missionary_partner");
+    expect(grantDoc).toContain("public.update_donor_portal_profile");
+    expect(grantDoc).toContain("public.missionary_own_partners");
+    expect(grantDoc).toContain("public.missionary_own_legacy_adjustments");
+    expect(grantDoc).toContain("public.donor_own_giving_years");
+  });
+});
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "migrate job requires TENANT_GUARD_IT_ADMIN_DATABASE_URL",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2677 Audit C1 real-stack PG17 proofs (H2, M5, M6, H5, M7)",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    let savepointSeq = 0;
+
+    const ids = {
+      tenantA: randomUUID(),
+      tenantB: randomUUID(),
+      entityA: randomUUID(),
+      entityB: randomUUID(),
+      userMissA: randomUUID(),
+      userMissOtherA: randomUUID(),
+      userMissB: randomUUID(),
+      userDonorA: randomUUID(),
+      userDonorA2: randomUUID(),
+      userDonorNoProfile: randomUUID(),
+      userDonorB: randomUUID(),
+      memMissA: randomUUID(),
+      memMissOtherA: randomUUID(),
+      memMissB: randomUUID(),
+      memDonorA: randomUUID(),
+      memDonorNoProfile: randomUUID(),
+      memDonorB: randomUUID(),
+      partyMissA: randomUUID(),
+      partyMissOtherA: randomUUID(),
+      partyMissB: randomUUID(),
+      partyDonorA: randomUUID(),
+      partyDonorA2: randomUUID(),
+      partyDonorNoProfile: randomUUID(),
+      partyDonorB: randomUUID(),
+      workerA: randomUUID(),
+      workerOtherA: randomUUID(),
+      workerB: randomUUID(),
+      donorA: randomUUID(),
+      donorA2: randomUUID(),
+      donorNoProfile: randomUUID(),
+      donorB: randomUUID(),
+      fundA: randomUUID(),
+      fundOtherA: randomUUID(),
+      fundB: randomUUID(),
+      pledgeActiveA: randomUUID(),
+      pledgeCancelledA2: randomUUID(),
+      pledgeOtherWorkerA2: randomUUID(),
+      donLegacyA: randomUUID(),
+      donOtherWorkerA: randomUUID(),
+      donTenantB: randomUUID(),
+      donLegacy2021: randomUUID(),
+      donLegacy2022Refunded: randomUUID(),
+      donLegacy2020Failed: randomUUID(),
+      posted2023: randomUUID(),
+      posted2019Voided: randomUUID(),
+      postedTenantB2018: randomUUID(),
+      adjAppliedA: randomUUID(),
+      adjReversedA: randomUUID(),
+      adjOtherWorkerA: randomUUID(),
+      adjTenantB: randomUUID(),
+    };
+
+    const allUsers = [
+      ids.userMissA,
+      ids.userMissOtherA,
+      ids.userMissB,
+      ids.userDonorA,
+      ids.userDonorA2,
+      ids.userDonorNoProfile,
+      ids.userDonorB,
+    ];
+    const profiledUsers = allUsers.filter((u) => u !== ids.userDonorNoProfile);
+
+    async function asCaller<T extends pg.QueryResultRow = pg.QueryResultRow>(
+      ctx: { userId: string; tenantId: string; assignmentId: string },
+      sql: string,
+      params: unknown[] = [],
+    ): Promise<
+      | { ok: true; rows: T[] }
+      | { ok: false; code?: string; hint?: string; message: string }
+    > {
+      const sp = `sp_audit_c1_${++savepointSeq}`;
+      await db.query(`SAVEPOINT ${sp}`);
+      try {
+        const sessionId = await fixtureSessionId(
+          db,
+          "authenticated",
+          ctx.userId,
+        );
+        await db.query("SET LOCAL ROLE authenticated");
+        await db.query(
+          "SELECT set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true), set_config('request.headers', $3, true)",
+          [
+            ctx.userId,
+            JSON.stringify({
+              sub: ctx.userId,
+              role: "authenticated",
+              session_id: sessionId,
+            }),
+            JSON.stringify({
+              "x-asym-tenant": ctx.tenantId,
+              "x-asym-assignment": ctx.assignmentId,
+            }),
+          ],
+        );
+        const res = await db.query<T>(sql, params);
+        await db.query("RESET ROLE");
+        await db.query(
+          "SELECT set_config('request.jwt.claim.sub', '', true), set_config('request.jwt.claims', '', true), set_config('request.headers', '', true)",
+        );
+        await db.query(`RELEASE SAVEPOINT ${sp}`);
+        return { ok: true, rows: res.rows };
+      } catch (err) {
+        await db.query(`ROLLBACK TO SAVEPOINT ${sp}`);
+        await db.query(`RELEASE SAVEPOINT ${sp}`);
+        const e = err as { code?: string; hint?: string; message?: string };
+        return {
+          ok: false,
+          code: e.code,
+          hint: e.hint,
+          message: e.message ?? String(err),
+        };
+      }
+    }
+
+    async function markAssetReady(
+      tenantId: string,
+      assetId: string,
+      hashHex: string,
+    ) {
+      const gen = randomUUID();
+      const masterKey = `${tenantId}/${hashHex}/${gen}`;
+      const variants = {
+        w320: {
+          key: `${masterKey}-w320`,
+          width: 320,
+          height: 320,
+          byte_size: 4096,
+          mime_type: "image/webp",
+        },
+      };
+      await db.query("SET LOCAL ROLE service_role");
+      await db.query(
+        "SELECT public.declare_media_finalize($1::uuid, $2::uuid, $3::text, $4::text, $5::jsonb, 'image/webp', 8192, 512, 512, now())",
+        [tenantId, assetId, hashHex, masterKey, JSON.stringify(variants)],
+      );
+      await db.query(
+        "SELECT public.publish_media_finalize($1::uuid, $2::uuid, $3::text, now(), $4::text)",
+        [tenantId, assetId, hashHex, masterKey],
+      );
+      await db.query("RESET ROLE");
+    }
+
+    beforeAll(async () => {
+      await db.connect();
+      await db.query("BEGIN");
+
+      await db.query(
+        `INSERT INTO public.tenants (id, name, slug, status)
+         VALUES ($1::uuid, 'AuditC1 A', 'ac1-a-' || $1::text, 'active'),
+                ($2::uuid, 'AuditC1 B', 'ac1-b-' || $2::text, 'active')`,
+        [ids.tenantA, ids.tenantB],
+      );
+      await db.query(
+        `INSERT INTO public.legal_entities (id, tenant_id, name, country_code, currency, legal_name)
+         VALUES ($1, $3, 'LE A', 'US', 'usd', 'LE A'),
+                ($2, $4, 'LE B', 'US', 'usd', 'LE B')`,
+        [ids.entityA, ids.entityB, ids.tenantA, ids.tenantB],
+      );
+      await db.query(
+        "INSERT INTO auth.users (id, email) SELECT u, u::text || '@ac1.test' FROM unnest($1::uuid[]) AS u",
+        [allUsers],
+      );
+      await db.query(
+        "DELETE FROM public.profiles WHERE user_id = $1 OR id = $1",
+        [ids.userDonorNoProfile],
+      );
+      await db.query(
+        `INSERT INTO public.profiles (id, user_id, email, first_name, last_name, full_name, display_name)
+         SELECT u, u, u::text || '@ac1.test', 'Initial', 'Person', 'Initial Person', 'Initial Person'
+           FROM unnest($1::uuid[]) AS u
+         ON CONFLICT (id) DO UPDATE
+           SET user_id = EXCLUDED.user_id,
+               first_name = EXCLUDED.first_name,
+               last_name = EXCLUDED.last_name,
+               full_name = EXCLUDED.full_name,
+               display_name = EXCLUDED.display_name`,
+        [profiledUsers],
+      );
+      await db.query(
+        `INSERT INTO authz.memberships (id, user_id, tenant_id, role, is_active)
+         VALUES ($1, $7, $13, 'missionary', true),
+                ($2, $8, $13, 'missionary', true),
+                ($3, $9, $14, 'missionary', true),
+                ($4, $10, $13, 'donor', true),
+                ($5, $11, $13, 'donor', true),
+                ($6, $12, $14, 'donor', true)`,
+        [
+          ids.memMissA,
+          ids.memMissOtherA,
+          ids.memMissB,
+          ids.memDonorA,
+          ids.memDonorNoProfile,
+          ids.memDonorB,
+          ids.userMissA,
+          ids.userMissOtherA,
+          ids.userMissB,
+          ids.userDonorA,
+          ids.userDonorNoProfile,
+          ids.userDonorB,
+          ids.tenantA,
+          ids.tenantB,
+        ],
+      );
+      await db.query(
+        `INSERT INTO public.parties (id, tenant_id, display_name)
+         VALUES ($1, $8, 'Worker A'),
+                ($2, $8, 'Worker Other A'),
+                ($3, $9, 'Worker B'),
+                ($4, $8, 'Donor A'),
+                ($5, $8, 'Donor A2'),
+                ($6, $8, 'Donor NoProfile'),
+                ($7, $9, 'Donor B')`,
+        [
+          ids.partyMissA,
+          ids.partyMissOtherA,
+          ids.partyMissB,
+          ids.partyDonorA,
+          ids.partyDonorA2,
+          ids.partyDonorNoProfile,
+          ids.partyDonorB,
+          ids.tenantA,
+          ids.tenantB,
+        ],
+      );
+      await db.query(
+        `INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via)
+         VALUES ($1, $3, $10, 'profile_backfill'),
+                ($1, $4, $11, 'profile_backfill'),
+                ($2, $5, $12, 'profile_backfill'),
+                ($1, $6, $13, 'profile_backfill'),
+                ($1, $7, $14, 'profile_backfill'),
+                ($1, $8, $15, 'profile_backfill'),
+                ($2, $9, $16, 'profile_backfill')`,
+        [
+          ids.tenantA,
+          ids.tenantB,
+          ids.userMissA,
+          ids.userMissOtherA,
+          ids.userMissB,
+          ids.userDonorA,
+          ids.userDonorA2,
+          ids.userDonorNoProfile,
+          ids.userDonorB,
+          ids.partyMissA,
+          ids.partyMissOtherA,
+          ids.partyMissB,
+          ids.partyDonorA,
+          ids.partyDonorA2,
+          ids.partyDonorNoProfile,
+          ids.partyDonorB,
+        ],
+      );
+      await db.query(
+        `INSERT INTO public.missionaries (id, tenant_id, profile_id, party_id, legal_entity_id, bio, location, health_status)
+         VALUES ($1, $4, $6, $9, $12, 'Bio A', 'London', 'healthy'),
+                ($2, $4, $7, $10, $12, 'Bio Other', 'Paris', 'healthy'),
+                ($3, $5, $8, $11, $13, 'Bio B', 'Berlin', 'healthy')`,
+        [
+          ids.workerA,
+          ids.workerOtherA,
+          ids.workerB,
+          ids.tenantA,
+          ids.tenantB,
+          ids.userMissA,
+          ids.userMissOtherA,
+          ids.userMissB,
+          ids.partyMissA,
+          ids.partyMissOtherA,
+          ids.partyMissB,
+          ids.entityA,
+          ids.entityB,
+        ],
+      );
+      await db.query(
+        `INSERT INTO public.donors (
+           id, tenant_id, profile_id, party_id, missionary_id, ministry_assignment_id,
+           name, email, phone, address, has_active_pledge, giving_preferences
+         )
+         VALUES
+           ($1, $5, $7, $10, $14, $16, 'UK Partner A', 'uka@ac1.test', '555-0100',
+            '{"street":"10 Downing St","city":"London","state":"Greater London","zip":"SW1A 2AA","country":"United Kingdom","custom_zone":"W1"}'::jsonb,
+            false, '{"defaultAnonymousToRecipient": false}'::jsonb),
+           ($2, $5, $8, $11, $14, $16, 'Inactive Pledge Partner A2', 'a2@ac1.test', '555-0200',
+            '{}'::jsonb,
+            true, '{"defaultAnonymousToRecipient": false}'::jsonb),
+           ($3, $5, NULL, $12, $14, $16, 'No Profile Donor', 'noprof@ac1.test', '555-0300',
+            '{}'::jsonb,
+            false, '{"defaultAnonymousToRecipient": false}'::jsonb),
+           ($4, $6, $9, $13, $15, $17, 'Tenant B Donor', 'b@ac1.test', '555-0400',
+            '{}'::jsonb,
+            false, '{"defaultAnonymousToRecipient": false}'::jsonb)`,
+        [
+          ids.donorA,
+          ids.donorA2,
+          ids.donorNoProfile,
+          ids.donorB,
+          ids.tenantA,
+          ids.tenantB,
+          ids.userDonorA,
+          ids.userDonorA2,
+          ids.userDonorB,
+          ids.partyDonorA,
+          ids.partyDonorA2,
+          ids.partyDonorNoProfile,
+          ids.partyDonorB,
+          ids.userMissA,
+          ids.userMissB,
+          ids.workerA,
+          ids.workerB,
+        ],
+      );
+      await db.query(
+        `INSERT INTO public.funds (id, tenant_id, name, missionary_id, legal_entity_id)
+         VALUES ($1, $4, 'Fund A', $6, $9),
+                ($2, $4, 'Fund Other A', $7, $9),
+                ($3, $5, 'Fund B', $8, $10)`,
+        [
+          ids.fundA,
+          ids.fundOtherA,
+          ids.fundB,
+          ids.tenantA,
+          ids.tenantB,
+          ids.workerA,
+          ids.workerOtherA,
+          ids.workerB,
+          ids.entityA,
+          ids.entityB,
+        ],
+      );
+      await db.query(
+        `INSERT INTO public.donor_pledges (id, tenant_id, donor_id, missionary_id, fund_id, amount, frequency, status, currency)
+         VALUES ($1, $4, $5, $7, $9, 5000, 'monthly', 'active', 'usd'),
+                ($2, $4, $6, $7, $9, 3000, 'monthly', 'cancelled', 'usd'),
+                ($3, $4, $6, $8, $10, 4000, 'monthly', 'active', 'usd')`,
+        [
+          ids.pledgeActiveA,
+          ids.pledgeCancelledA2,
+          ids.pledgeOtherWorkerA2,
+          ids.tenantA,
+          ids.donorA,
+          ids.donorA2,
+          ids.workerA,
+          ids.workerOtherA,
+          ids.fundA,
+          ids.fundOtherA,
+        ],
+      );
+
+      await db.query(
+        `INSERT INTO public.donations (id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, intake_format, gift_date, is_anonymous)
+         VALUES
+           ($1, $7, $9, $11, $14, 10000, 'usd', 'completed', 'legacy_header', '2025-03-10T12:00:00Z', NULL),
+           ($2, $7, $9, $12, $15, 7000, 'usd', 'completed', 'legacy_header', '2025-03-12T12:00:00Z', NULL),
+           ($3, $8, $10, $13, $16, 9000, 'usd', 'completed', 'legacy_header', '2025-03-13T12:00:00Z', NULL),
+           ($4, $7, $9, $11, $14, 4500, 'usd', 'completed', 'legacy_header', '2021-05-10T12:00:00Z', NULL),
+           ($5, $7, $9, $11, $14, 3500, 'usd', 'refunded', 'legacy_header', '2022-07-01T12:00:00Z', NULL),
+           ($6, $7, $9, $11, $14, 2500, 'usd', 'failed', 'legacy_header', '2020-03-01T12:00:00Z', NULL)`,
+        [
+          ids.donLegacyA,
+          ids.donOtherWorkerA,
+          ids.donTenantB,
+          ids.donLegacy2021,
+          ids.donLegacy2022Refunded,
+          ids.donLegacy2020Failed,
+          ids.tenantA,
+          ids.tenantB,
+          ids.donorA,
+          ids.donorB,
+          ids.workerA,
+          ids.workerOtherA,
+          ids.workerB,
+          ids.fundA,
+          ids.fundOtherA,
+          ids.fundB,
+        ],
+      );
+      await db.query(
+        `INSERT INTO public.contribution_adjustments (
+           id, tenant_id, donation_id, adjustment_type, status, effective_values, reason, source_surface
+         )
+         VALUES
+           ($1, $5, $7, 'correction', 'applied',
+            jsonb_build_object(
+              'amountCents', 6000,
+              'paymentStatus', 'completed',
+              'designationLines', jsonb_build_array(
+                jsonb_build_object(
+                  'id', 'line-1',
+                  'amountCents', 6000,
+                  'fundId', $10::text,
+                  'missionaryId', $11::text,
+                  'memo', 'STAFF ONLY SECRET MEMO'
+                )
+              )
+            ),
+            'Internal staff correction reason', 'contribution_hub'),
+           ($2, $5, $7, 'correction', 'reversed',
+            '{"amountCents": 9999}'::jsonb,
+            'Reversed staff adjustment', 'contribution_hub'),
+           ($3, $5, $8, 'correction', 'applied',
+            '{"amountCents": 3000}'::jsonb,
+            'Other worker adjustment', 'contribution_hub'),
+           ($4, $6, $9, 'correction', 'applied',
+            '{"amountCents": 2000}'::jsonb,
+            'Tenant B adjustment', 'contribution_hub')`,
+        [
+          ids.adjAppliedA,
+          ids.adjReversedA,
+          ids.adjOtherWorkerA,
+          ids.adjTenantB,
+          ids.tenantA,
+          ids.tenantB,
+          ids.donLegacyA,
+          ids.donOtherWorkerA,
+          ids.donTenantB,
+          ids.fundA,
+          ids.workerA,
+        ],
+      );
+
+      await db.query("SET CONSTRAINTS ALL DEFERRED");
+      await db.query(
+        `INSERT INTO public.posted_gifts (
+           id, tenant_id, source_occurrence_key, posting_kind, donor_id, legal_entity_id,
+           amount, fee_cover_amount_cents, currency, gift_date, receipt_eligibility, posted_by_mode
+         )
+         VALUES
+           ($1::uuid, $4, $1::uuid::text, 'manual', $6, $8, 5000, 0, 'usd', '2023-11-15', 'eligible', 'human'),
+           ($2::uuid, $4, $2::uuid::text, 'manual', $6, $8, 4000, 0, 'usd', '2019-08-20', 'eligible', 'human'),
+           ($3::uuid, $5, $3::uuid::text, 'manual', $7, $9, 6000, 0, 'usd', '2018-01-05', 'eligible', 'human')`,
+        [
+          ids.posted2023,
+          ids.posted2019Voided,
+          ids.postedTenantB2018,
+          ids.tenantA,
+          ids.tenantB,
+          ids.donorA,
+          ids.donorB,
+          ids.entityA,
+          ids.entityB,
+        ],
+      );
+      await db.query(
+        `INSERT INTO public.posted_gift_lines (
+           tenant_id, posted_gift_id, legal_entity_id, currency, line_number, fund_id, amount
+         )
+         VALUES
+           ($1, $3, $6, 'usd', 1, $8, 5000),
+           ($1, $4, $6, 'usd', 1, $8, 4000),
+           ($2, $5, $7, 'usd', 1, $9, 6000)`,
+        [
+          ids.tenantA,
+          ids.tenantB,
+          ids.posted2023,
+          ids.posted2019Voided,
+          ids.postedTenantB2018,
+          ids.entityA,
+          ids.entityB,
+          ids.fundA,
+          ids.fundB,
+        ],
+      );
+      await db.query(
+        `INSERT INTO public.posted_gift_successors (
+           tenant_id, posted_gift_id, revision, command_id, command_digest, action, reason, actor_user_id, actor_assignment_id
+         )
+         VALUES ($1, $2, 1, $3, decode(repeat('ab', 32), 'hex'), 'imported_void', 'Voided imported gift fixture', $4, $5)`,
+        [
+          ids.tenantA,
+          ids.posted2019Voided,
+          randomUUID(),
+          ids.userMissA,
+          ids.memMissA,
+        ],
+      );
+      await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+    });
+
+    afterAll(async () => {
+      try {
+        await db.query("ROLLBACK");
+      } finally {
+        await db.end();
+      }
+    });
+
+    const missACtx = {
+      userId: ids.userMissA,
+      tenantId: ids.tenantA,
+      assignmentId: ids.memMissA,
+    };
+    const missBCtx = {
+      userId: ids.userMissB,
+      tenantId: ids.tenantB,
+      assignmentId: ids.memMissB,
+    };
+    const donorACtx = {
+      userId: ids.userDonorA,
+      tenantId: ids.tenantA,
+      assignmentId: ids.memDonorA,
+    };
+    const donorNoProfileCtx = {
+      userId: ids.userDonorNoProfile,
+      tenantId: ids.tenantA,
+      assignmentId: ids.memDonorNoProfile,
+    };
+
+    it("H2: update_missionary_partner preserves international address on partial edits, merges supplied keys, removes null/blank keys, rejects non-object address, and clears on null", async () => {
+      const phoneOnly = await asCaller(
+        missACtx,
+        "SELECT public.update_missionary_partner($1::uuid, $2::uuid, $3::jsonb) AS id",
+        [ids.tenantA, ids.donorA, JSON.stringify({ phone: "555-0199" })],
+      );
+      expect(phoneOnly.ok, !phoneOnly.ok ? phoneOnly.message : "").toBe(true);
+
+      const afterPhone = await db.query<{
+        phone: string;
+        address: Record<string, string>;
+      }>("SELECT phone, address FROM public.donors WHERE id = $1", [
+        ids.donorA,
+      ]);
+      expect(afterPhone.rows[0]?.phone).toBe("555-0199");
+      expect(afterPhone.rows[0]?.address).toEqual({
+        street: "10 Downing St",
+        city: "London",
+        state: "Greater London",
+        zip: "SW1A 2AA",
+        country: "United Kingdom",
+        custom_zone: "W1",
+      });
+
+      const mergeCity = await asCaller(
+        missACtx,
+        "SELECT public.update_missionary_partner($1::uuid, $2::uuid, $3::jsonb) AS id",
+        [
+          ids.tenantA,
+          ids.donorA,
+          JSON.stringify({ address: { city: "Manchester", street2: "" } }),
+        ],
+      );
+      expect(mergeCity.ok, !mergeCity.ok ? mergeCity.message : "").toBe(true);
+      const afterMerge = await db.query<{ address: Record<string, string> }>(
+        "SELECT address FROM public.donors WHERE id = $1",
+        [ids.donorA],
+      );
+      expect(afterMerge.rows[0]?.address).toEqual({
+        street: "10 Downing St",
+        city: "Manchester",
+        state: "Greater London",
+        zip: "SW1A 2AA",
+        country: "United Kingdom",
+        custom_zone: "W1",
+      });
+
+      const removeZip = await asCaller(
+        missACtx,
+        "SELECT public.update_missionary_partner($1::uuid, $2::uuid, $3::jsonb) AS id",
+        [ids.tenantA, ids.donorA, JSON.stringify({ address: { zip: null } })],
+      );
+      expect(removeZip.ok, !removeZip.ok ? removeZip.message : "").toBe(true);
+      const afterRemove = await db.query<{ address: Record<string, string> }>(
+        "SELECT address FROM public.donors WHERE id = $1",
+        [ids.donorA],
+      );
+      expect(afterRemove.rows[0]?.address).toEqual({
+        street: "10 Downing St",
+        city: "Manchester",
+        state: "Greater London",
+        country: "United Kingdom",
+        custom_zone: "W1",
+      });
+
+      const invalidType = await asCaller(
+        missACtx,
+        "SELECT public.update_missionary_partner($1::uuid, $2::uuid, $3::jsonb) AS id",
+        [ids.tenantA, ids.donorA, JSON.stringify({ address: "not-an-object" })],
+      );
+      expect(invalidType.ok).toBe(false);
+      if (!invalidType.ok) {
+        expect(invalidType.code).toBe("22023");
+      }
+
+      const clearAll = await asCaller(
+        missACtx,
+        "SELECT public.update_missionary_partner($1::uuid, $2::uuid, $3::jsonb) AS id",
+        [ids.tenantA, ids.donorA, JSON.stringify({ address: null })],
+      );
+      expect(clearAll.ok, !clearAll.ok ? clearAll.message : "").toBe(true);
+      const afterClear = await db.query<{ address: unknown }>(
+        "SELECT address FROM public.donors WHERE id = $1",
+        [ids.donorA],
+      );
+      expect(afterClear.rows[0]?.address).toBeNull();
+    });
+
+    it("M5: update_donor_portal_profile commits profile + donor + avatar atomically, rolls back everything on invalid avatar, and fails with P0002 when profile row is missing", async () => {
+      const badAvatarId = randomUUID();
+      const failedAtomic = await asCaller(
+        donorACtx,
+        "SELECT public.update_donor_portal_profile($1::uuid, $2::jsonb, $3::jsonb) AS res",
+        [
+          ids.tenantA,
+          JSON.stringify({
+            first_name: "RolledBack",
+            full_name: "RolledBack Person",
+          }),
+          JSON.stringify({
+            phone: "555-9999",
+            avatar_asset_id: badAvatarId,
+          }),
+        ],
+      );
+      expect(failedAtomic.ok).toBe(false);
+      if (!failedAtomic.ok) {
+        expect(failedAtomic.code).toBe("22023");
+        expect(failedAtomic.hint).toBe("invalid_avatar_asset");
+      }
+
+      const profileAfterFail = await db.query<{
+        first_name: string;
+        full_name: string;
+      }>("SELECT first_name, full_name FROM public.profiles WHERE user_id = $1", [
+        ids.userDonorA,
+      ]);
+      const donorAfterFail = await db.query<{
+        phone: string;
+        avatar_url: string | null;
+      }>("SELECT phone, avatar_url FROM public.donors WHERE id = $1", [
+        ids.donorA,
+      ]);
+      expect(profileAfterFail.rows[0]?.first_name).toBe("Initial");
+      expect(donorAfterFail.rows[0]?.phone).not.toBe("555-9999");
+      expect(donorAfterFail.rows[0]?.avatar_url).toBeNull();
+
+      const started = await asCaller<{ r: { asset_id: string } }>(
+        donorACtx,
+        "SELECT public.start_donor_avatar_upload($1::uuid, 4096, 'image/webp') AS r",
+        [ids.tenantA],
+      );
+      expect(started.ok, !started.ok ? started.message : "").toBe(true);
+      const assetId = started.ok ? started.rows[0]!.r.asset_id : "";
+      await markAssetReady(ids.tenantA, assetId, "c".repeat(64));
+
+      const committed = await asCaller(
+        donorACtx,
+        "SELECT public.update_donor_portal_profile($1::uuid, $2::jsonb, $3::jsonb) AS res",
+        [
+          ids.tenantA,
+          JSON.stringify({
+            first_name: "Atom",
+            full_name: "Atom Person",
+          }),
+          JSON.stringify({
+            phone: "555-0142",
+            avatar_asset_id: assetId,
+          }),
+        ],
+      );
+      expect(committed.ok, !committed.ok ? committed.message : "").toBe(true);
+
+      const profileAfterCommit = await db.query<{ first_name: string }>(
+        "SELECT first_name FROM public.profiles WHERE user_id = $1",
+        [ids.userDonorA],
+      );
+      const donorAfterCommit = await db.query<{
+        phone: string;
+        avatar_url: string | null;
+      }>("SELECT phone, avatar_url FROM public.donors WHERE id = $1", [
+        ids.donorA,
+      ]);
+      expect(profileAfterCommit.rows[0]?.first_name).toBe("Atom");
+      expect(donorAfterCommit.rows[0]?.phone).toBe("555-0142");
+      expect(donorAfterCommit.rows[0]?.avatar_url).toBe(`/api/media/${assetId}`);
+
+      const cleared = await asCaller(
+        donorACtx,
+        "SELECT public.update_donor_portal_profile($1::uuid, $2::jsonb, $3::jsonb) AS res",
+        [
+          ids.tenantA,
+          JSON.stringify({ first_name: "Cleared" }),
+          JSON.stringify({ avatar_asset_id: null }),
+        ],
+      );
+      expect(cleared.ok, !cleared.ok ? cleared.message : "").toBe(true);
+      const donorAfterClear = await db.query<{ avatar_url: string | null }>(
+        "SELECT avatar_url FROM public.donors WHERE id = $1",
+        [ids.donorA],
+      );
+      expect(donorAfterClear.rows[0]?.avatar_url).toBeNull();
+
+      const missingProfile = await asCaller(
+        donorNoProfileCtx,
+        "SELECT public.update_donor_portal_profile($1::uuid, $2::jsonb, $3::jsonb) AS res",
+        [
+          ids.tenantA,
+          JSON.stringify({ first_name: "Ghost" }),
+          JSON.stringify({ phone: "555-7777" }),
+        ],
+      );
+      expect(missingProfile.ok).toBe(false);
+      if (!missingProfile.ok) {
+        expect(missingProfile.code).toBe("P0002");
+      }
+      const noProfileDonor = await db.query<{ phone: string }>(
+        "SELECT phone FROM public.donors WHERE id = $1",
+        [ids.donorNoProfile],
+      );
+      expect(noProfileDonor.rows[0]?.phone).toBe("555-0300");
+    });
+
+    it("M6: missionary_own_partners derives has_active_pledge from live worker-scoped donor_pledges instead of stale donors.has_active_pledge", async () => {
+      const allPartners = await asCaller<{
+        id: string;
+        has_active_pledge: boolean;
+      }>(
+        missACtx,
+        "SELECT id, has_active_pledge FROM public.missionary_own_partners(NULL, 50, 0)",
+      );
+      expect(allPartners.ok, !allPartners.ok ? allPartners.message : "").toBe(
+        true,
+      );
+      if (allPartners.ok) {
+        const byId = new Map(allPartners.rows.map((r) => [r.id, r]));
+        expect(byId.get(ids.donorA)?.has_active_pledge).toBe(true);
+        expect(byId.get(ids.donorA2)?.has_active_pledge).toBe(false);
+      }
+
+      // Audit 2 H-2: manifest-denied donor columns never leave the reader,
+      // whether the page or the browser calls it.
+      const denied = await asCaller<Record<string, unknown>>(
+        missACtx,
+        `SELECT name, phone, notes, tags, address, title, type, status, score, joined_date
+           FROM public.missionary_own_partners($1::uuid[], NULL, NULL)`,
+        [[ids.donorA]],
+      );
+      expect(denied.ok, !denied.ok ? denied.message : "").toBe(true);
+      if (denied.ok) {
+        expect(denied.rows).toHaveLength(1);
+        const row = denied.rows[0]!;
+        expect(row.name).toBe("UK Partner A");
+        expect(row.phone).not.toBeNull();
+        for (const column of [
+          "notes",
+          "tags",
+          "address",
+          "title",
+          "type",
+          "status",
+          "score",
+          "joined_date",
+        ]) {
+          expect(row[column], column).toBeNull();
+        }
+      }
+
+      const byIds = await asCaller<{
+        id: string;
+        has_active_pledge: boolean;
+      }>(
+        missACtx,
+        "SELECT id, has_active_pledge FROM public.missionary_own_partners($1::uuid[], NULL, NULL)",
+        [[ids.donorA, ids.donorA2]],
+      );
+      expect(byIds.ok, !byIds.ok ? byIds.message : "").toBe(true);
+      if (byIds.ok) {
+        const map = new Map(byIds.rows.map((r) => [r.id, r]));
+        expect(map.get(ids.donorA)?.has_active_pledge).toBe(true);
+        expect(map.get(ids.donorA2)?.has_active_pledge).toBe(false);
+      }
+    });
+
+    it("H5: missionary_own_legacy_adjustments returns only own applied legacy adjustments with staff memo and metadata stripped, enforcing tenant and role isolation", async () => {
+      const own = await asCaller<{
+        id: string;
+        donation_id: string;
+        status: string;
+        effective_values: {
+          amountCents?: number;
+          paymentStatus?: string;
+          designationLines?: Array<{
+            id?: string;
+            fundId?: string;
+            missionaryId?: string;
+            amountCents?: number;
+            memo?: string;
+          }>;
+        };
+      }>(
+        missACtx,
+        "SELECT * FROM public.missionary_own_legacy_adjustments($1::uuid[])",
+        [
+          [
+            ids.donLegacyA,
+            ids.donOtherWorkerA,
+            ids.donTenantB,
+          ],
+        ],
+      );
+      expect(own.ok, !own.ok ? own.message : "").toBe(true);
+      if (own.ok) {
+        expect(own.rows).toHaveLength(1);
+        const row = own.rows[0]!;
+        expect(row.id).toBe(ids.adjAppliedA);
+        expect(row.donation_id).toBe(ids.donLegacyA);
+        expect(row.status).toBe("applied");
+        expect(row.effective_values.amountCents).toBe(6000);
+        expect(row.effective_values.paymentStatus).toBe("completed");
+        expect(row.effective_values.designationLines).toEqual([
+          {
+            id: "line-1",
+            amountCents: 6000,
+            fundId: ids.fundA,
+            missionaryId: ids.workerA,
+          },
+        ]);
+        expect("reason" in row).toBe(false);
+        expect("actor_profile_id" in row).toBe(false);
+        expect("source_surface" in row).toBe(false);
+        expect(JSON.stringify(row)).not.toContain("STAFF ONLY SECRET MEMO");
+        expect(JSON.stringify(row)).not.toContain("Internal staff correction");
+      }
+
+      const crossTenant = await asCaller(
+        missBCtx,
+        "SELECT * FROM public.missionary_own_legacy_adjustments($1::uuid[])",
+        [[ids.donLegacyA]],
+      );
+      expect(crossTenant.ok).toBe(true);
+      if (crossTenant.ok) {
+        expect(crossTenant.rows).toEqual([]);
+      }
+
+      const donorAttempt = await asCaller(
+        donorACtx,
+        "SELECT * FROM public.missionary_own_legacy_adjustments($1::uuid[])",
+        [[ids.donLegacyA]],
+      );
+      expect(donorAttempt.ok).toBe(false);
+      if (!donorAttempt.ok) {
+        expect(donorAttempt.code).toBe("42501");
+      }
+    });
+
+    it("M7: donor_own_giving_years returns all settled legacy + non-voided posted giving years for the caller in the active tenant only", async () => {
+      const years = await asCaller<{ giving_year: number }>(
+        donorACtx,
+        "SELECT giving_year FROM public.donor_own_giving_years()",
+      );
+      expect(years.ok, !years.ok ? years.message : "").toBe(true);
+      if (years.ok) {
+        expect(years.rows.map((r) => r.giving_year)).toEqual([
+          2025, 2023, 2022, 2021,
+        ]);
+      }
+
+      const missionaryAttempt = await asCaller(
+        missACtx,
+        "SELECT giving_year FROM public.donor_own_giving_years()",
+      );
+      expect(missionaryAttempt.ok).toBe(false);
+      if (!missionaryAttempt.ok) {
+        expect(missionaryAttempt.code).toBe("42501");
+      }
+    });
+  },
+);

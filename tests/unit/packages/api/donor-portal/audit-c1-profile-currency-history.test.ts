@@ -1,0 +1,510 @@
+import { NextRequest } from "next/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { mergeHistoryYearOptions } from "../../../../../apps/donor/app/(dashboard)/donor-dashboard/history/history-year-options";
+import { buildDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/model";
+import { getDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/service";
+import {
+  buildDonorProfileSettingsPatch,
+  buildProfileFormState,
+} from "../../../../../packages/api/src/donor-portal/settings-patch";
+
+import type * as ServiceModule from "../../../../../packages/api/src/donor-portal/service";
+
+const seams = vi.hoisted(() => ({
+  ctx: {} as Record<string, unknown>,
+  sessionRpc: vi.fn(),
+  profile: {
+    id: "profile-1",
+    first_name: "Mary Ann",
+    last_name: "Lee",
+    full_name: "Mary Ann Lee",
+    display_name: null as string | null,
+    email: "maryann@example.test",
+    phone: "+1-555-0100",
+    avatar_url: null as string | null,
+  },
+  donor: {
+    id: "donor-1",
+    tenant_id: "11111111-1111-4111-8111-111111111111",
+    name: "The Lee Household",
+    avatar_url: null as string | null,
+  },
+}));
+
+vi.mock("@asym/auth/context", () => ({
+  getAuthContext: async () => seams.ctx,
+  requestScopeOf: (ctx: Record<string, unknown>) => ({
+    tenantId: ctx.tenantId,
+    userId: ctx.userId,
+  }),
+  requireAuth: () => undefined,
+  requireCapability: () => undefined,
+  requireTenantAdministrator: () => undefined,
+  requireRoleClass: () => undefined,
+  hasContextRoleClass: () => true,
+}));
+vi.mock(
+  "../../../../../packages/api/src/shared/request-session-client",
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
+    createRequestSessionClient: async () => ({ rpc: seams.sessionRpc }),
+  }),
+);
+vi.mock(
+  "../../../../../packages/api/src/donor-portal/service",
+  async (importOriginal) => {
+    const actual = await importOriginal<typeof ServiceModule>();
+    return {
+      ...actual,
+      resolveDonorPortalContext: async () => ({
+        profile: seams.profile,
+        donor: seams.donor,
+        loginId: "user-1",
+      }),
+      readCurrentDonorAvatarState: async () => ({
+        state: "none" as const,
+        url: null,
+      }),
+      getDonorPortalSnapshot: vi.fn(actual.getDonorPortalSnapshot),
+    };
+  },
+);
+vi.mock("../../../../../packages/api/src/cms/public/site", () => ({
+  readOrganizationGivingHost: async () => null,
+}));
+
+import { PATCH } from "../../../../../packages/api/src/donor-portal";
+
+const TENANT = "11111111-1111-4111-8111-111111111111";
+const ASSET = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+
+const baseProfile = {
+  id: "profile-1",
+  email: "maryann@example.test",
+  first_name: "Mary Ann",
+  last_name: "Lee",
+  full_name: "Mary Ann Lee",
+  display_name: null,
+  phone: "+1-555-0100",
+  avatar_url: null,
+};
+
+const baseDonor = {
+  id: "donor-1",
+  tenant_id: TENANT,
+  missionary_id: null,
+  name: "The Lee Household",
+  email: "maryann@example.test",
+  phone: "+1-555-0100",
+  mobile: null,
+  preferred_contact: "email",
+  avatar_url: null,
+  location: null,
+  status: "active",
+  giving_preferences: {},
+  total_given: null,
+  first_gift_date: null,
+  last_gift_date: null,
+  last_gift_amount: null,
+  gift_count: null,
+  frequency: null,
+  joined_date: null,
+  receipt_email_frequency: "per_gift",
+  default_update_frequency: null,
+  preferred_language: "en",
+  do_not_contact: false,
+  do_not_email: false,
+  has_active_pledge: false,
+};
+
+describe("Audit 3 H3 + M5: donor structured name separation and atomic settings save", () => {
+  beforeEach(() => {
+    seams.ctx = {
+      userId: "user-1",
+      tenantId: TENANT,
+      profileId: "profile-1",
+      role: "donor",
+    };
+    seams.sessionRpc.mockReset();
+    seams.sessionRpc.mockImplementation(async (fn: string) => {
+      if (fn === "admit_donor_avatar_finalize")
+        return { data: null, error: null };
+      if (fn === "resolve_signed_in_media_access")
+        return { data: true, error: null };
+      if (fn === "update_donor_portal_profile")
+        return {
+          data: { tenant_id: TENANT, donor_id: "donor-1", profile_id: "profile-1" },
+          error: null,
+        };
+      return { data: null, error: null };
+    });
+    vi.mocked(getDonorPortalSnapshot).mockResolvedValue({} as never);
+  });
+
+  it("exposes structured personal firstName/lastName separately from tenant donor.name and prefills settings without splitting donor label", () => {
+    const snapshot = buildDonorPortalSnapshot({
+      profile: baseProfile,
+      donor: baseDonor,
+      donations: [],
+      pledges: [],
+      feedPreferences: null,
+    });
+
+    expect(snapshot.profile.firstName).toBe("Mary Ann");
+    expect(snapshot.profile.lastName).toBe("Lee");
+    expect(snapshot.donor.name).toBe("The Lee Household");
+
+    const prefill = buildProfileFormState(snapshot.profile);
+    expect(prefill).toEqual({
+      firstName: "Mary Ann",
+      lastName: "Lee",
+      email: "maryann@example.test",
+      phone: "+1-555-0100",
+      avatarUrl: "",
+    });
+  });
+
+  it("sends only dirty fields on phone-only edits for multi-word given names, mononyms, and distinct donor labels", () => {
+    const multiWordBaseline = buildProfileFormState({
+      firstName: "Mary Ann",
+      lastName: "Lee",
+      displayName: "The Lee Household",
+      email: "maryann@example.test",
+      phone: "+1-555-0100",
+      avatarUrl: null,
+    });
+    const multiWordResult = buildDonorProfileSettingsPatch(
+      { ...multiWordBaseline, phone: "+1-555-0199" },
+      multiWordBaseline,
+    );
+    expect(multiWordResult).toEqual({
+      ok: true,
+      patch: { phone: "+1-555-0199" },
+    });
+
+    const mononymBaseline = buildProfileFormState({
+      firstName: "Cher",
+      lastName: null,
+      displayName: "Cher",
+      email: "cher@example.test",
+      phone: "",
+      avatarUrl: null,
+    });
+    expect(mononymBaseline.firstName).toBe("Cher");
+    expect(mononymBaseline.lastName).toBe("");
+    const mononymResult = buildDonorProfileSettingsPatch(
+      { ...mononymBaseline, phone: "+1-555-0222" },
+      mononymBaseline,
+    );
+    expect(mononymResult).toEqual({
+      ok: true,
+      patch: { phone: "+1-555-0222" },
+    });
+  });
+
+  it("commits combined profile, donor, and avatar changes in one atomic update_donor_portal_profile RPC and surfaces rollback errors cleanly", async () => {
+    const res = await PATCH(
+      new NextRequest("https://app.test/api/donor/portal", {
+        method: "PATCH",
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer test-token",
+        },
+        body: JSON.stringify({
+          phone: "+1-555-0999",
+          avatarUrl: `/api/media/${ASSET}`,
+        }),
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(seams.sessionRpc).toHaveBeenCalledWith(
+      "update_donor_portal_profile",
+      {
+        p_tenant_id: TENANT,
+        p_profile_patch: { phone: "+1-555-0999" },
+        p_donor_patch: {
+          phone: "+1-555-0999",
+          avatar_asset_id: ASSET,
+        },
+      },
+    );
+    expect(seams.sessionRpc).not.toHaveBeenCalledWith(
+      "set_donor_avatar",
+      expect.anything(),
+    );
+
+    seams.sessionRpc.mockReset();
+    seams.sessionRpc.mockImplementation(async (fn: string) => {
+      if (fn === "admit_donor_avatar_finalize")
+        return { data: null, error: null };
+      if (fn === "resolve_signed_in_media_access")
+        return { data: true, error: null };
+      if (fn === "update_donor_portal_profile")
+        return {
+          data: null,
+          error: {
+            code: "22023",
+            hint: "invalid_avatar_asset",
+            message: "avatar asset is not a ready upload",
+          },
+        };
+      return { data: null, error: null };
+    });
+
+    const rolledBack = await PATCH(
+      new NextRequest("https://app.test/api/donor/portal", {
+        method: "PATCH",
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer test-token",
+        },
+        body: JSON.stringify({
+          phone: "+1-555-0888",
+          avatarUrl: `/api/media/${ASSET}`,
+        }),
+      }),
+    );
+    expect(rolledBack.status).toBe(400);
+  });
+});
+
+describe("Audit 3 M10 + L3: currency minor-unit exponent, per-currency YTD totals, and accurate receiptCount", () => {
+  it("converts zero-decimal JPY and two-decimal USD amounts using minorUnitExponent and groups YTD totals by currency without currency-blind scalar sums", () => {
+    const snapshot = buildDonorPortalSnapshot({
+      profile: baseProfile,
+      donor: baseDonor,
+      now: new Date("2026-11-15T00:00:00.000Z"),
+      donations: [
+        {
+          id: "gift-jpy",
+          amount: 1000,
+          refund_amount: 0,
+          currency: "jpy",
+          status: "completed",
+          donation_type: "one_time",
+          payment_method: "card",
+          is_recurring: false,
+          recurring_interval: null,
+          gift_date: "2026-06-10T00:00:00.000Z",
+          created_at: "2026-06-10T00:00:00.000Z",
+          completed_at: "2026-06-10T00:00:00.000Z",
+          processed_at: null,
+          fund: null,
+          missionary: null,
+          intake_format: "legacy_header",
+        },
+        {
+          id: "gift-usd",
+          amount: 1050,
+          refund_amount: 0,
+          currency: "usd",
+          status: "completed",
+          donation_type: "one_time",
+          payment_method: "card",
+          is_recurring: false,
+          recurring_interval: null,
+          gift_date: "2026-07-10T00:00:00.000Z",
+          created_at: "2026-07-10T00:00:00.000Z",
+          completed_at: "2026-07-10T00:00:00.000Z",
+          processed_at: null,
+          fund: null,
+          missionary: null,
+          intake_format: "legacy_header",
+        },
+      ],
+      pledges: [
+        {
+          id: "pledge-jpy",
+          amount: 5000,
+          currency: "JPY",
+          frequency: "monthly",
+          status: "active",
+          start_date: "2026-01-01",
+          end_date: null,
+          next_payment_date: "2026-12-01",
+          next_charge_at: null,
+          payment_method: "card",
+          total_paid: 5000,
+          total_expected: 60_000,
+          payments_completed: 1,
+          payments_remaining: 11,
+          fund: null,
+          missionary: null,
+        },
+      ],
+      feedPreferences: null,
+    });
+
+    const jpyGift = snapshot.donations.find((d) => d.id === "gift-jpy")!;
+    const usdGift = snapshot.donations.find((d) => d.id === "gift-usd")!;
+    expect(jpyGift.amountCents).toBe(1000);
+    expect(jpyGift.amount).toBe(1000);
+    expect(usdGift.amountCents).toBe(1050);
+    expect(usdGift.amount).toBe(10.5);
+    expect(snapshot.recurringGifts[0]!.amountCents).toBe(5000);
+    expect(snapshot.recurringGifts[0]!.amount).toBe(5000);
+
+    expect(snapshot.summary.yearToDateCents).toBeNull();
+    expect(snapshot.summary.yearToDateByCurrency).toEqual([
+      { currency: "JPY", amountCents: 1000, amount: 1000 },
+      { currency: "USD", amountCents: 1050, amount: 10.5 },
+    ]);
+  });
+
+  it("counts ready posted-gift receipt files alongside settled legacy gifts while excluding pending and reissuing files", () => {
+    const snapshot = buildDonorPortalSnapshot({
+      profile: baseProfile,
+      donor: baseDonor,
+      now: new Date("2026-11-15T00:00:00.000Z"),
+      donations: [
+        {
+          id: "don-ready",
+          amount: 5000,
+          refund_amount: 0,
+          currency: "USD",
+          status: "completed",
+          donation_type: "one_time",
+          payment_method: "card",
+          is_recurring: false,
+          recurring_interval: null,
+          gift_date: "2026-08-01T00:00:00.000Z",
+          created_at: "2026-08-01T00:00:00.000Z",
+          completed_at: "2026-08-01T00:00:00.000Z",
+          processed_at: null,
+          fund: null,
+          missionary: null,
+          intake_format: "line_based",
+          staged_gift: { status: "posted" },
+        },
+        {
+          id: "don-pending",
+          amount: 4000,
+          refund_amount: 0,
+          currency: "USD",
+          status: "completed",
+          donation_type: "one_time",
+          payment_method: "card",
+          is_recurring: false,
+          recurring_interval: null,
+          gift_date: "2026-08-02T00:00:00.000Z",
+          created_at: "2026-08-02T00:00:00.000Z",
+          completed_at: "2026-08-02T00:00:00.000Z",
+          processed_at: null,
+          fund: null,
+          missionary: null,
+          intake_format: "line_based",
+          staged_gift: { status: "posted" },
+        },
+        {
+          id: "don-reissuing",
+          amount: 3000,
+          refund_amount: 0,
+          currency: "USD",
+          status: "completed",
+          donation_type: "one_time",
+          payment_method: "card",
+          is_recurring: false,
+          recurring_interval: null,
+          gift_date: "2026-08-03T00:00:00.000Z",
+          created_at: "2026-08-03T00:00:00.000Z",
+          completed_at: "2026-08-03T00:00:00.000Z",
+          processed_at: null,
+          fund: null,
+          missionary: null,
+          intake_format: "line_based",
+          staged_gift: { status: "posted" },
+        },
+      ],
+      postedGiftLines: [
+        {
+          tenant_id: TENANT,
+          posted_gift_id: "pg-ready",
+          donation_id: "don-ready",
+          donor_id: "donor-1",
+          legal_entity_id: "le-1",
+          fund_id: "f-1",
+          missionary_id: null,
+          gift_date: "2026-08-01",
+          currency: "USD",
+          effective_amount_cents: 5000,
+          fee_cover_amount_cents: 0,
+          recorded_outside_asym: false,
+          is_anonymous: false,
+        },
+        {
+          tenant_id: TENANT,
+          posted_gift_id: "pg-pending",
+          donation_id: "don-pending",
+          donor_id: "donor-1",
+          legal_entity_id: "le-1",
+          fund_id: "f-1",
+          missionary_id: null,
+          gift_date: "2026-08-02",
+          currency: "USD",
+          effective_amount_cents: 4000,
+          fee_cover_amount_cents: 0,
+          recorded_outside_asym: false,
+          is_anonymous: false,
+        },
+        {
+          tenant_id: TENANT,
+          posted_gift_id: "pg-reissuing",
+          donation_id: "don-reissuing",
+          donor_id: "donor-1",
+          legal_entity_id: "le-1",
+          fund_id: "f-1",
+          missionary_id: null,
+          gift_date: "2026-08-03",
+          currency: "USD",
+          effective_amount_cents: 3000,
+          fee_cover_amount_cents: 0,
+          recorded_outside_asym: false,
+          is_anonymous: false,
+        },
+      ],
+      receiptFiles: new Map([
+        ["pg-ready", { state: "ready", url: "/api/donor/receipts/pg-ready" }],
+        ["pg-pending", { state: "pending" }],
+        ["pg-reissuing", { state: "reissuing" }],
+      ]),
+      pledges: [],
+      feedPreferences: null,
+    });
+
+    expect(snapshot.summary.receiptCount).toBe(1);
+  });
+});
+
+describe("Audit 3 M7: authorized available giving years outside 250-row recent window", () => {
+  it("merges authorized statementYears older than 5 years into history year options", () => {
+    const merged = mergeHistoryYearOptions({
+      now: new Date(2026, 5, 1),
+      loadedYears: [2026],
+      statementYears: [2026, 2018, 2015],
+    });
+    expect(merged).toEqual([
+      "2026",
+      "2025",
+      "2024",
+      "2023",
+      "2022",
+      "2018",
+      "2015",
+    ]);
+  });
+
+  it("includes availableStatementYears passed to buildDonorPortalSnapshot in summary.statementYears", () => {
+    const snapshot = buildDonorPortalSnapshot({
+      profile: baseProfile,
+      donor: baseDonor,
+      donations: [],
+      pledges: [],
+      feedPreferences: null,
+      donationsComplete: false,
+      availableStatementYears: [2026, 2018],
+    });
+    expect(snapshot.summary.statementYears).toEqual([2026, 2018]);
+  });
+});
