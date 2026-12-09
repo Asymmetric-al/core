@@ -4,6 +4,11 @@ import {
 } from "@asym/api/eve/sandbox";
 import { defaultBackend, defineSandbox } from "eve/sandbox";
 
+import {
+  resolveSandboxBootstrapWorkerClient,
+  resolveSandboxClientContext,
+} from "../src/session-client-registry";
+
 const denyAllNetwork = "deny-all" as const;
 
 export default defineSandbox({
@@ -30,7 +35,12 @@ export default defineSandbox({
     // clone below reaches the public internet, so refuse to open the network
     // at all when governance denies it; otherwise a kill switch would still
     // leave provisioning able to egress.
-    const decision = await resolveEveSandboxNetworkDecision();
+    const bootstrapWorker = await resolveSandboxBootstrapWorkerClient();
+    const decision = await resolveEveSandboxNetworkDecision(
+      bootstrapWorker
+        ? { supabaseAdmin: bootstrapWorker, workerMode: true }
+        : undefined,
+    );
     if (!decision.allowed) {
       throw new Error(
         `Sandbox bootstrap is not authorized: ${decision.reason}.`,
@@ -61,9 +71,14 @@ export default defineSandbox({
   },
   async onSession({ ctx, use: acquireSandbox }) {
     const sandbox = await acquireSandbox();
-    const decision = await resolveEveSandboxNetworkDecision();
+    const clientCtx = await resolveSandboxClientContext({
+      auth: ctx.session.auth?.current,
+      sessionId: ctx.session.id,
+    });
+    const decision = await resolveEveSandboxNetworkDecision(clientCtx);
     const runId = crypto.randomUUID();
     const auditRecorded = await recordEveSandboxAction({
+      ...clientCtx,
       action: "network_policy",
       decision,
       result: decision.allowed ? "started" : "blocked",
@@ -85,6 +100,7 @@ export default defineSandbox({
       await sandbox.setNetworkPolicy(decision.networkPolicy);
     } catch {
       await recordEveSandboxAction({
+        ...clientCtx,
         action: "network_policy",
         decision,
         result: "failed",
@@ -96,6 +112,7 @@ export default defineSandbox({
     }
 
     const completionRecorded = await recordEveSandboxAction({
+      ...clientCtx,
       action: "network_policy",
       decision,
       result: "succeeded",

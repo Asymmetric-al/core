@@ -42,7 +42,7 @@ function verifiedIdentityParams(identity: EveVerifiedAuditIdentity) {
 const ALLOWANCE_IDENTITY_REUSED =
   "This allowance was already asked for with other contents. Nothing new was applied: start a new allowance instead.";
 
-function mapError(error: { message: string } | null): never {
+function mapError(error: { message?: string } | null): never {
   const message = error?.message ?? "eve_approval_budget_mutation_failed";
   if (message.includes("permission_required"))
     throw new ApiHttpError(
@@ -71,9 +71,28 @@ export async function executeEveRuntimePolicyConsult(input: {
   actionId: EvePolicyActionId;
   identity: EveSessionIdentity;
   sessionId: string;
-  supabaseAdmin: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
+  supabaseAdmin?: AdminSupabaseClient;
   targetKey: string;
 }): Promise<EvePolicyConsultResult> {
+  if (input.sessionClient) {
+    const { data, error } = await commandClient(input.sessionClient).rpc(
+      "consult_eve_runtime_budget_for_session",
+      {
+        p_tenant_id: input.identity.tenantId,
+        p_action_id: input.actionId,
+        p_target_key: input.targetKey,
+        p_decision_id: crypto.randomUUID(),
+        p_audit_id: crypto.randomUUID(),
+        p_session_id: input.sessionId,
+      },
+    );
+    if (error || !data) return mapError(error);
+    return data as unknown as EvePolicyConsultResult;
+  }
+  if (!input.supabaseAdmin) {
+    throw new Error("Eve approval budget store client is unavailable.");
+  }
   const { data, error } = await input.supabaseAdmin.rpc(
     "consult_eve_runtime_budget_policy",
     {
@@ -94,9 +113,28 @@ export async function executeEvePolicyTracer(input: {
   actionId: EvePolicyActionId;
   approvalId?: string;
   auth: AuthenticatedContext;
-  supabaseAdmin: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
+  supabaseAdmin?: AdminSupabaseClient;
   targetKey: string;
 }): Promise<EvePolicyConsultResult> {
+  if (input.sessionClient) {
+    const { data, error } = await commandClient(input.sessionClient).rpc(
+      "consult_eve_policy_for_session",
+      {
+        p_tenant_id: input.auth.tenantId,
+        p_action_id: input.actionId,
+        p_target_key: input.targetKey,
+        p_approval_id: input.approvalId ?? null,
+        p_decision_id: crypto.randomUUID(),
+        p_audit_id: crypto.randomUUID(),
+      },
+    );
+    if (error || !data) return mapError(error);
+    return data as unknown as EvePolicyConsultResult;
+  }
+  if (!input.supabaseAdmin) {
+    throw new Error("Eve approval budget store client is unavailable.");
+  }
   return executeEvePolicyTracerAsIdentity({
     actionId: input.actionId,
     approvalId: input.approvalId,
@@ -132,9 +170,26 @@ export async function executeEvePolicyTracerAsIdentity(input: {
 export async function requestEvePolicyApproval(input: {
   actionId: EvePolicyActionId;
   auth: AuthenticatedContext;
-  supabaseAdmin: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
+  supabaseAdmin?: AdminSupabaseClient;
   targetKey: string;
 }): Promise<string> {
+  if (input.sessionClient) {
+    const { data, error } = await commandClient(input.sessionClient).rpc(
+      "request_eve_policy_approval_for_session",
+      {
+        p_tenant_id: input.auth.tenantId,
+        p_action_id: input.actionId,
+        p_target_key: input.targetKey,
+        p_audit_id: crypto.randomUUID(),
+      },
+    );
+    if (error || typeof data !== "string") return mapError(error);
+    return data;
+  }
+  if (!input.supabaseAdmin) {
+    throw new Error("Eve approval budget store client is unavailable.");
+  }
   const { data, error } = await input.supabaseAdmin.rpc(
     "request_eve_policy_approval",
     {
@@ -152,9 +207,14 @@ export async function decideEvePolicyApproval(input: {
   approved: boolean;
   auth: AuthenticatedContext;
   reason: string;
-  supabaseAdmin: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
+  supabaseAdmin?: AdminSupabaseClient;
 }): Promise<void> {
-  const { data: approval, error: ownershipError } = await input.supabaseAdmin
+  const client = input.sessionClient ?? input.supabaseAdmin;
+  if (!client) {
+    throw new Error("Eve approval budget store client is unavailable.");
+  }
+  const { data: approval, error: ownershipError } = await client
     .from("eve_action_approvals")
     .select("id")
     .eq("id", input.approvalId)
@@ -169,7 +229,22 @@ export async function decideEvePolicyApproval(input: {
     );
   }
 
-  const { error } = await input.supabaseAdmin.rpc(
+  if (input.sessionClient) {
+    const { error } = await commandClient(input.sessionClient).rpc(
+      "decide_eve_policy_approval_for_session",
+      {
+        p_tenant_id: input.auth.tenantId,
+        p_approval_id: input.approvalId,
+        p_approved: input.approved,
+        p_reason: input.reason,
+        p_audit_id: crypto.randomUUID(),
+      },
+    );
+    if (error) mapError(error);
+    return;
+  }
+
+  const { error } = await input.supabaseAdmin!.rpc(
     "decide_eve_policy_approval",
     {
       p_approval_id: input.approvalId,

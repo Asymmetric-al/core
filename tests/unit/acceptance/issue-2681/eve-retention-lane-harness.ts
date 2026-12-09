@@ -26,6 +26,12 @@ export async function retentionOrg(
     org.profile,
     org.tenant,
   ]);
+  await db.query(
+    `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
+     VALUES ($1, $2, 'donor', true)
+     ON CONFLICT DO NOTHING`,
+    [org.profile, org.tenant],
+  );
   return org;
 }
 

@@ -185,11 +185,6 @@ describe("Eve engineering monitor collectors", () => {
     const writes: string[] = [];
     let runSummary: Record<string, unknown> | undefined;
     let auditEvent: Record<string, unknown> | undefined;
-    const upsert = async (value: Record<string, unknown>) => {
-      writes.push("run_summary");
-      runSummary = value;
-      return { error: null };
-    };
     const insert = async (value: Record<string, unknown>) => {
       writes.push("audit_event");
       auditEvent = value;
@@ -197,9 +192,16 @@ describe("Eve engineering monitor collectors", () => {
     };
     const client = {
       from: (table: string) => {
-        if (table === "eve_run_summaries") return { upsert };
         if (table === "eve_audit_events") return { insert };
         throw new Error(`Unexpected table: ${table}`);
+      },
+      rpc: async (name: string, args: Record<string, unknown>) => {
+        if (name === "record_eve_governance_decision_for_worker") {
+          writes.push("run_summary");
+          runSummary = args.p_record as Record<string, unknown>;
+          return { data: null, error: null };
+        }
+        throw new Error(`Unexpected rpc: ${name}`);
       },
     } as unknown as AdminSupabaseClient;
     const runId = "22222222-2222-4222-8222-222222222222";

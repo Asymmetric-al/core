@@ -1,12 +1,14 @@
 import { z } from "zod";
 
 import { EVE_KILL_SWITCH_KEYS, eveKillSwitchStateSchema } from "./types";
+import { commandClient } from "../../posts/command-client";
 import { ApiHttpError } from "../../shared/api-http-error";
 import { traceBlockedEveControlDecision } from "../audit/control-decision";
 import { toEveAuditIdentityRpcParams } from "../audit/identity";
 import { summarizeEveAuditValue } from "../audit/redaction";
 
 import type { EveKillSwitchKey, EveKillSwitchMutationResult } from "./types";
+import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { EveVerifiedAuditIdentity } from "../audit/types";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
@@ -30,7 +32,8 @@ const mutationResultSchema = z.object({
 });
 
 export async function setEveKillSwitch(input: {
-  supabaseAdmin: AdminSupabaseClient;
+  supabaseAdmin?: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
   identity: EveVerifiedAuditIdentity;
   switchKey: EveKillSwitchKey;
   enabled: boolean;
@@ -40,6 +43,7 @@ export async function setEveKillSwitch(input: {
 }): Promise<EveKillSwitchMutationResult> {
   if (input.identity.identityMode !== "admin") {
     await traceBlockedEveControlDecision({
+      sessionClient: input.sessionClient,
       supabaseAdmin: input.supabaseAdmin,
       identity: input.identity,
       policy: {
@@ -72,31 +76,55 @@ export async function setEveKillSwitch(input: {
     : "No reason provided.";
   const auditId = input.auditId ?? crypto.randomUUID();
 
-  const { data, error } = await input.supabaseAdmin.rpc("set_eve_kill_switch", {
-    p_switch_key: input.switchKey,
-    p_enabled: input.enabled,
-    p_expected_state_version: input.expectedStateVersion,
-    p_audit_id: auditId,
-    ...toEveAuditIdentityRpcParams(input.identity),
-    p_reason: reason,
-  });
+  const { data, error } = input.sessionClient
+    ? await commandClient(input.sessionClient).rpc(
+        "set_eve_kill_switch_for_operator",
+        {
+          p_tenant_id: input.identity.tenantId,
+          p_switch_key: input.switchKey,
+          p_enabled: input.enabled,
+          p_expected_state_version: input.expectedStateVersion,
+          p_audit_id: auditId,
+          p_reason: reason,
+        },
+      )
+    : input.supabaseAdmin
+      ? await input.supabaseAdmin.rpc("set_eve_kill_switch", {
+          p_switch_key: input.switchKey,
+          p_enabled: input.enabled,
+          p_expected_state_version: input.expectedStateVersion,
+          p_audit_id: auditId,
+          ...toEveAuditIdentityRpcParams(input.identity),
+          p_reason: reason,
+        })
+      : {
+          data: null,
+          error: { message: "Eve governance store client is unavailable." },
+        };
 
   if (error) {
-    if (error.message.includes("stale_eve_governance_state")) {
+    const message = error.message ?? "eve_governance_mutation_failed";
+    if ("code" in error && error.code === "42501") {
+      throw new ApiHttpError(
+        403,
+        "Forbidden: requires a platform operator whose session passed a second factor.",
+      );
+    }
+    if (message.includes("stale_eve_governance_state")) {
       throw new ApiHttpError(
         409,
         "Eve governance state changed. Refresh and retry deliberately.",
       );
     }
 
-    if (error.message.includes("missing_eve_governance_state")) {
+    if (message.includes("missing_eve_governance_state")) {
       throw new ApiHttpError(
         503,
         "Eve governance state is unavailable. Eve remains fail-closed.",
       );
     }
 
-    throw new Error(error.message);
+    throw new Error(message);
   }
 
   return mutationResultSchema.parse(data);

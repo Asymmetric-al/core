@@ -73,9 +73,51 @@ const activeModelPolicyBindingRowSchema = z.object({
 const manifestSelect =
   "id, tenant_id, status, content_hash, document, evaluation, audit_id, created_by_profile_id, created_at";
 
+const platformCatalogPoliciesSchema = z.object({
+  policies: z.array(
+    z
+      .object({
+        scope_type: z.string().optional(),
+        status: z.string(),
+        version: z.number().int().positive(),
+        policy_hash: z.string(),
+        eval_status: z.string(),
+      })
+      .passthrough(),
+  ),
+});
+
 export async function loadActiveEveModelPolicyBinding(input: {
-  supabaseAdmin: AdminSupabaseClient;
+  supabaseAdmin?: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
+  tenantId?: string;
 }): Promise<EveActiveModelPolicyBinding | null> {
+  if (input.sessionClient) {
+    if (!input.tenantId) {
+      throw new Error(
+        "Tenant scope is required to read active Eve model policy.",
+      );
+    }
+    const { data, error } = await commandClient(input.sessionClient).rpc(
+      "read_eve_model_policy_catalog",
+      { p_tenant_id: input.tenantId, p_limit: 30 },
+    );
+    if (error) throw new Error(error.message);
+    const catalog = platformCatalogPoliciesSchema.safeParse(data);
+    if (!catalog.success) return null;
+    const active = catalog.data.policies.find(
+      (row) => row.status === "active" && row.eval_status === "passed",
+    );
+    const parsed = activeModelPolicyBindingRowSchema.safeParse(active);
+    if (!parsed.success) return null;
+    return {
+      revision: parsed.data.policy_hash,
+      version: parsed.data.version,
+    };
+  }
+  if (!input.supabaseAdmin) {
+    throw new Error("Eve launch store client is unavailable.");
+  }
   const { data, error } = await input.supabaseAdmin
     .from("eve_model_policies")
     .select("version, policy_hash, eval_status")
@@ -167,10 +209,13 @@ function toLaunch(row: unknown): EveLaunchRecord {
 export async function hasEveLaunchPermission(input: {
   permission: EveLaunchPermission;
   profileId: string;
-  supabaseAdmin: AdminSupabaseClient;
+  supabaseAdmin?: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
   tenantId: string;
 }): Promise<boolean> {
-  const { data, error } = await input.supabaseAdmin
+  const client = input.sessionClient ?? input.supabaseAdmin;
+  if (!client) throw new Error("Eve launch store client is unavailable.");
+  const { data, error } = await client
     .from("eve_launch_permission_grants")
     .select("id")
     .eq("tenant_id", input.tenantId)
@@ -201,17 +246,20 @@ export async function createEveLaunchManifestRecord(input: {
 
 export async function loadEveLaunchManifest(input: {
   manifestId: string;
-  supabaseAdmin: AdminSupabaseClient;
+  supabaseAdmin?: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
   tenantId: string;
 }): Promise<EveLaunchManifestRecord | null> {
+  const client = input.sessionClient ?? input.supabaseAdmin;
+  if (!client) throw new Error("Eve launch store client is unavailable.");
   const [{ data, error }, reviewResult] = await Promise.all([
-    input.supabaseAdmin
+    client
       .from("eve_launch_manifests")
       .select(manifestSelect)
       .eq("id", input.manifestId)
       .eq("tenant_id", input.tenantId)
       .maybeSingle(),
-    input.supabaseAdmin
+    client
       .from("eve_launch_reviews")
       .select(
         "manifest_id, reviewer_profile_id, reviewer_role, decision, summary, created_at",
@@ -233,18 +281,21 @@ export async function loadEveLaunchManifest(input: {
 export async function loadEveLaunchAdminView(input: {
   profileId: string;
   runtimeTarget?: EveLaunchTarget;
-  supabaseAdmin: AdminSupabaseClient;
+  supabaseAdmin?: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
   tenantId: string;
 }): Promise<EveLaunchAdminView> {
+  const client = input.sessionClient ?? input.supabaseAdmin;
+  if (!client) throw new Error("Eve launch store client is unavailable.");
   const [manifestResult, reviewResult, launchResult, canReview, canActivate] =
     await Promise.all([
-      input.supabaseAdmin
+      client
         .from("eve_launch_manifests")
         .select(manifestSelect)
         .eq("tenant_id", input.tenantId)
         .order("created_at", { ascending: false })
         .limit(20),
-      input.supabaseAdmin
+      client
         .from("eve_launch_reviews")
         .select(
           "manifest_id, reviewer_profile_id, reviewer_role, decision, summary, created_at",
@@ -252,7 +303,7 @@ export async function loadEveLaunchAdminView(input: {
         .eq("tenant_id", input.tenantId)
         .order("created_at", { ascending: false })
         .limit(100),
-      input.supabaseAdmin
+      client
         .from("eve_launch_records")
         .select(
           "id, manifest_id, status, activated_by_profile_id, activated_at, canary_deadline, canary_results, closed_at",
@@ -264,12 +315,14 @@ export async function loadEveLaunchAdminView(input: {
       hasEveLaunchPermission({
         permission: "release.review",
         profileId: input.profileId,
+        sessionClient: input.sessionClient,
         supabaseAdmin: input.supabaseAdmin,
         tenantId: input.tenantId,
       }),
       hasEveLaunchPermission({
         permission: "release.activate",
         profileId: input.profileId,
+        sessionClient: input.sessionClient,
         supabaseAdmin: input.supabaseAdmin,
         tenantId: input.tenantId,
       }),

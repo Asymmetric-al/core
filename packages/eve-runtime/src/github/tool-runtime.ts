@@ -10,12 +10,15 @@ import {
   type EveGithubChangedFile,
   type EveGithubOperatorRequest,
 } from "@asym/api/eve/github-operator";
-import { createEveGovernanceStore } from "@asym/api/eve/governance";
+import { createWorkerEveGovernanceStore } from "@asym/api/eve/governance";
 
 import { performEveGithubOperation } from "./operator";
 import { isEveGithubProductDirectionPurpose } from "./session-purpose";
+import { resolveGithubWorkerAdminClient } from "../session-client-registry";
 
 import type { EveGithubOperatorSessionPurpose } from "./session-purpose";
+import type { EveSessionAuthSnapshot } from "@asym/api/eve/session-ownership";
+import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import type { SandboxSession } from "eve/sandbox";
 
 const UUID_PATTERN =
@@ -205,11 +208,13 @@ export function eveGithubOperationRunId(
 export async function runEveGithubOperatorTool(input: {
   accountablePrincipalId: string;
   accountableTrigger: string;
+  auth?: EveSessionAuthSnapshot | null;
   installationId: number;
   request: EveGithubToolRequest;
   runId: string;
   sandbox: SandboxSession;
   sessionPurpose: EveGithubOperatorSessionPurpose;
+  supabaseAdmin?: AdminSupabaseClient;
 }) {
   const actorProfileId = process.env.EVE_GITHUB_ACTOR_PROFILE_ID?.trim();
   const tenantId = process.env.EVE_GITHUB_TENANT_ID?.trim();
@@ -223,9 +228,10 @@ export async function runEveGithubOperatorTool(input: {
       "Eve's tenant-linked GitHub service principal is unavailable.",
     );
   }
-  const { getAdminClient } = await import("@asym/database/supabase/admin");
-  const admin = getAdminClient();
-  if (!admin.client) throw new Error("Eve's governance store is unavailable.");
+  const workerClient =
+    input.supabaseAdmin ??
+    (await resolveGithubWorkerAdminClient(input.auth ?? null));
+  if (!workerClient) throw new Error("Eve's governance store is unavailable.");
 
   const changedFiles =
     input.request.operation === "push_safe_fix"
@@ -261,16 +267,16 @@ export async function runEveGithubOperatorTool(input: {
       runId: input.runId,
     },
     {
-      auditStore: createEveAuditStore(admin.client),
+      auditStore: createEveAuditStore(workerClient),
       consultPolicy: ({ approvalId, identity: verifiedIdentity, targetKey }) =>
         executeEvePolicyTracerAsIdentity({
           actionId: "engineering.github_operation.write",
           approvalId,
           identity: verifiedIdentity,
-          supabaseAdmin: admin.client!,
+          supabaseAdmin: workerClient,
           targetKey,
         }),
-      governanceStore: createEveGovernanceStore(admin.client),
+      governanceStore: createWorkerEveGovernanceStore(workerClient),
       performOperation: performEveGithubOperation,
     },
   );

@@ -13,7 +13,9 @@ import {
   type EveSharedContextStore,
 } from "./types";
 import { EVE_SPECIALIST_IDS } from "../subagent-catalog/types";
+import { commandClient } from "../../posts/command-client";
 
+import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const claimRowSchema = z
@@ -152,11 +154,11 @@ function conflictRpcPayload(conflict: EveSharedContextConflict | undefined) {
 
 async function loadResolutions(input: {
   conflictIds: string[];
-  supabaseAdmin: AdminSupabaseClient;
+  client: AdminSupabaseClient | RequestSessionClient;
   tenantId: string;
 }): Promise<Map<string, EveSharedContextResolution>> {
   if (input.conflictIds.length === 0) return new Map();
-  const { data, error } = await input.supabaseAdmin
+  const { data, error } = await input.client
     .from("eve_shared_context_resolutions")
     .select(
       "id, tenant_id, conflict_id, resolver_actor_id, policy_id, selected_claim_ids, evidence, outcome, created_at",
@@ -172,10 +174,73 @@ async function loadResolutions(input: {
   );
 }
 
+function createSharedContextReader(
+  client: AdminSupabaseClient | RequestSessionClient,
+): Pick<EveSharedContextStore, "loadConflict" | "loadSnapshot"> {
+  return {
+    async loadConflict({ conflictId, tenantId }) {
+      const { data, error } = await client
+        .from("eve_shared_context_conflicts")
+        .select(
+          "id, tenant_id, root_session_id, field_path, claim_ids, risk, created_at",
+        )
+        .eq("tenant_id", tenantId)
+        .eq("id", conflictId)
+        .maybeSingle();
+      if (error) throw new Error(error.message);
+      if (!data) return null;
+      const conflict = toConflict(data);
+      const resolutions = await loadResolutions({
+        conflictIds: [conflict.id],
+        client,
+        tenantId,
+      });
+      return { ...conflict, resolution: resolutions.get(conflict.id) };
+    },
+    async loadSnapshot({ rootSessionId, tenantId }) {
+      const [claimsResult, conflictsResult] = await Promise.all([
+        client
+          .from("eve_shared_context_claims")
+          .select(
+            "id, tenant_id, root_session_id, session_id, accountable_run_id, writer_subagent_id, schema_version, category, field_path, value, provenance, confidence_bps, risk, evidence, relationship, related_claim_ids, created_at",
+          )
+          .eq("tenant_id", tenantId)
+          .eq("root_session_id", rootSessionId)
+          .order("created_at", { ascending: true }),
+        client
+          .from("eve_shared_context_conflicts")
+          .select(
+            "id, tenant_id, root_session_id, field_path, claim_ids, risk, created_at",
+          )
+          .eq("tenant_id", tenantId)
+          .eq("root_session_id", rootSessionId)
+          .order("created_at", { ascending: true }),
+      ]);
+      if (claimsResult.error) throw new Error(claimsResult.error.message);
+      if (conflictsResult.error) throw new Error(conflictsResult.error.message);
+      const conflicts = (conflictsResult.data ?? []).map(toConflict);
+      const resolutions = await loadResolutions({
+        conflictIds: conflicts.map((conflict) => conflict.id),
+        client,
+        tenantId,
+      });
+      return {
+        rootSessionId,
+        claims: (claimsResult.data ?? []).map(toClaim),
+        conflicts: conflicts.map((conflict) => ({
+          ...conflict,
+          resolution: resolutions.get(conflict.id),
+        })),
+      } satisfies EveSharedContextSnapshot;
+    },
+  };
+}
+
 export function createEveSharedContextStore(
   supabaseAdmin: AdminSupabaseClient,
 ): EveSharedContextStore {
   return {
+    ...createSharedContextReader(supabaseAdmin),
     async appendClaim({ claim, conflict }) {
       const { error } = await supabaseAdmin.rpc(
         "append_eve_shared_context_claim",
@@ -205,60 +270,45 @@ export function createEveSharedContextStore(
       );
       if (error) throw new Error(error.message);
     },
-    async loadConflict({ conflictId, tenantId }) {
-      const { data, error } = await supabaseAdmin
-        .from("eve_shared_context_conflicts")
-        .select(
-          "id, tenant_id, root_session_id, field_path, claim_ids, risk, created_at",
-        )
-        .eq("tenant_id", tenantId)
-        .eq("id", conflictId)
-        .maybeSingle();
+  };
+}
+
+export function createSessionEveSharedContextStore(
+  sessionClient: RequestSessionClient,
+  tenantId: string,
+): EveSharedContextStore {
+  return {
+    ...createSharedContextReader(sessionClient),
+    async appendClaim({ claim, conflict }) {
+      const { error } = await commandClient(sessionClient).rpc(
+        "append_eve_shared_context_claim_for_session",
+        {
+          p_tenant_id: tenantId,
+          p_claim: claimRpcPayload(claim),
+          p_conflict: conflictRpcPayload(conflict),
+        },
+      );
       if (error) throw new Error(error.message);
-      if (!data) return null;
-      const conflict = toConflict(data);
-      const resolutions = await loadResolutions({
-        conflictIds: [conflict.id],
-        supabaseAdmin,
-        tenantId,
-      });
-      return { ...conflict, resolution: resolutions.get(conflict.id) };
     },
-    async loadSnapshot({ rootSessionId, tenantId }) {
-      const [claimsResult, conflictsResult] = await Promise.all([
-        supabaseAdmin
-          .from("eve_shared_context_claims")
-          .select(
-            "id, tenant_id, root_session_id, session_id, accountable_run_id, writer_subagent_id, schema_version, category, field_path, value, provenance, confidence_bps, risk, evidence, relationship, related_claim_ids, created_at",
-          )
-          .eq("tenant_id", tenantId)
-          .eq("root_session_id", rootSessionId)
-          .order("created_at", { ascending: true }),
-        supabaseAdmin
-          .from("eve_shared_context_conflicts")
-          .select(
-            "id, tenant_id, root_session_id, field_path, claim_ids, risk, created_at",
-          )
-          .eq("tenant_id", tenantId)
-          .eq("root_session_id", rootSessionId)
-          .order("created_at", { ascending: true }),
-      ]);
-      if (claimsResult.error) throw new Error(claimsResult.error.message);
-      if (conflictsResult.error) throw new Error(conflictsResult.error.message);
-      const conflicts = (conflictsResult.data ?? []).map(toConflict);
-      const resolutions = await loadResolutions({
-        conflictIds: conflicts.map((conflict) => conflict.id),
-        supabaseAdmin,
-        tenantId,
-      });
-      return {
-        rootSessionId,
-        claims: (claimsResult.data ?? []).map(toClaim),
-        conflicts: conflicts.map((conflict) => ({
-          ...conflict,
-          resolution: resolutions.get(conflict.id),
-        })),
-      } satisfies EveSharedContextSnapshot;
+    async appendResolution(resolution) {
+      const { error } = await commandClient(sessionClient).rpc(
+        "resolve_eve_shared_context_conflict_for_session",
+        {
+          p_tenant_id: tenantId,
+          p_resolution: {
+            id: resolution.id,
+            tenant_id: resolution.tenantId,
+            conflict_id: resolution.conflictId,
+            resolver_actor_id: resolution.resolverActorId,
+            policy_id: resolution.policyId,
+            selected_claim_ids: resolution.selectedClaimIds,
+            evidence: resolution.evidence,
+            outcome: resolution.outcome,
+            created_at: resolution.createdAt,
+          },
+        },
+      );
+      if (error) throw new Error(error.message);
     },
   };
 }

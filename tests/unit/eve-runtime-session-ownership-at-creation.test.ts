@@ -176,6 +176,12 @@ function createFakeSupabaseClient(
     global?: { headers?: Record<string, string> };
   },
 ) {
+  if (
+    !storeState.adminClientAvailable &&
+    options?.global?.headers?.["x-asym-tenant"]
+  ) {
+    throw new Error("session client unavailable");
+  }
   const authHeader = options?.global?.headers?.Authorization ?? "";
   const clientToken = authHeader.startsWith("Bearer ")
     ? authHeader.slice("Bearer ".length)
@@ -219,10 +225,77 @@ function createFakeSupabaseClient(
         }),
       };
     },
-    async rpc() {
+    async rpc(fn?: string, args?: Record<string, unknown>) {
       const entry = resolvedUserId
         ? USERS_BY_ID.get(resolvedUserId)
         : undefined;
+      if (fn === "claim_eve_session_ownership_for_session") {
+        storeState.insertCalls += 1;
+        if (storeState.insertError) {
+          return { data: null, error: storeState.insertError };
+        }
+        const sessionId = String(args?.p_session_id ?? "");
+        const tenantId = String(args?.p_tenant_id ?? "");
+        const existing = storeState.rows.get(sessionId);
+        if (existing) {
+          if (
+            !entry ||
+            existing.tenant_id !== tenantId ||
+            existing.owner_actor_id !== entry.userId
+          ) {
+            return {
+              data: null,
+              error: {
+                code: "42501",
+                message: "eve_session_ownership_mismatch",
+              },
+            };
+          }
+          return { data: { ...existing }, error: null };
+        }
+        if (!entry) {
+          return {
+            data: null,
+            error: {
+              code: "42501",
+              message: "eve_session_ownership_mismatch",
+            },
+          };
+        }
+        const row: OwnershipRow = {
+          session_id: sessionId,
+          tenant_id: tenantId,
+          owner_actor_id: entry.userId,
+          owner_profile_id: entry.profileId,
+          identity_mode: "admin",
+          actor_role: "admin",
+          initiator_type: "authenticated_admin",
+          initiator_id: entry.userId,
+        };
+        storeState.rows.set(sessionId, row);
+        return { data: { ...row }, error: null };
+      }
+      if (fn === "assert_eve_session_ownership_for_session") {
+        storeState.selectCalls += 1;
+        const sessionId = String(args?.p_session_id ?? "");
+        const tenantId = String(args?.p_tenant_id ?? "");
+        const found = storeState.rows.get(sessionId);
+        if (
+          !found ||
+          !entry ||
+          found.tenant_id !== tenantId ||
+          found.owner_actor_id !== entry.userId
+        ) {
+          return {
+            data: null,
+            error: {
+              code: "42501",
+              message: "eve_session_ownership_mismatch",
+            },
+          };
+        }
+        return { data: { ...found }, error: null };
+      }
       return { data: entry ? entry.rows : [], error: null };
     },
     schema() {
@@ -278,6 +351,20 @@ import {
   adminEveSessionEvents,
   withAdminSessionCreationClaim,
 } from "../../packages/eve-runtime/src/admin-session-auth";
+import {
+  bindAdminSnapshotClient,
+  clearAdminSnapshotClientForTest,
+  clearBoundAdminSessionClientsForTest,
+} from "../../packages/eve-runtime/src/session-client-registry";
+
+import type { RequestSessionClient } from "../../packages/api/src/shared/request-session-client";
+
+function sessionClientFor(user: "P" | "Q" | "R"): RequestSessionClient {
+  const token = user === "P" ? TOKEN_P : user === "Q" ? TOKEN_Q : TOKEN_R;
+  return createFakeSupabaseClient("https://example.supabase.co", "key", {
+    global: { headers: { Authorization: `Bearer ${token}` } },
+  }) as unknown as RequestSessionClient;
+}
 
 type ChannelRoute = (typeof eveChannelDefault.routes)[number];
 type HttpRoute = Exclude<ChannelRoute, { transport: "websocket" }>;
@@ -504,6 +591,7 @@ async function invokeTurnStarted(
 const originalArgv = process.argv;
 
 beforeEach(() => {
+  clearBoundAdminSessionClientsForTest();
   storeState.rows.clear();
   storeState.adminClientAvailable = true;
   storeState.insertError = null;
@@ -800,9 +888,18 @@ describe("Eve session ownership at creation (AL-2796)", () => {
 
     const rowBefore = { ...storeState.rows.get("session-1") };
 
+    const qSnapshot = snapshotFor("Q");
+    const qClient = sessionClientFor("Q");
+    bindAdminSnapshotClient(qSnapshot, {
+      client: qClient,
+      tenantId: TENANT_A,
+      userId: USER_Q,
+    });
+
     await expect(
       claimEveSessionFromAuthSnapshot({
-        auth: snapshotFor("Q"),
+        auth: qSnapshot,
+        sessionClient: qClient,
         sessionId: "session-1",
       }),
     ).rejects.toSatisfy(
@@ -812,9 +909,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
         error.message === "Eve session ownership could not be verified.",
     );
 
-    await expect(
-      invokeTurnStarted("session-1", snapshotFor("Q")),
-    ).rejects.toSatisfy(
+    await expect(invokeTurnStarted("session-1", qSnapshot)).rejects.toSatisfy(
       (error: unknown) =>
         error instanceof ApiHttpError &&
         error.status === 403 &&
@@ -927,6 +1022,13 @@ describe("Eve session ownership at creation (AL-2796)", () => {
       storeState.adminClientAvailable = true;
       const sentAuth = createFake.sendCalls[0]!.options
         .auth as EveSessionAuthSnapshot | null;
+      if (sentAuth) {
+        bindAdminSnapshotClient(sentAuth, {
+          client: sessionClientFor("P"),
+          tenantId: TENANT_A,
+          userId: USER_P,
+        });
+      }
       await expect(
         invokeTurnStarted("session-1", sentAuth),
       ).resolves.toBeUndefined();
@@ -941,6 +1043,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
     it("(c) rejects with status 403 when session-1 is already owned by Q and leaves Q's row unchanged", async () => {
       await claimEveSessionFromAuthSnapshot({
         auth: snapshotFor("Q"),
+        sessionClient: sessionClientFor("Q"),
         sessionId: "session-1",
       });
       const qRowBefore = { ...storeState.rows.get("session-1") };
@@ -1143,6 +1246,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
     beforeEach(async () => {
       await claimEveSessionFromAuthSnapshot({
         auth: snapshotFor("P"),
+        sessionClient: sessionClientFor("P"),
         sessionId: "session-1",
       });
     });
@@ -1212,6 +1316,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
     it("rejects when send returns session-3 owned by R and leaves R's row unchanged", async () => {
       await claimEveSessionFromAuthSnapshot({
         auth: snapshotFor("R"),
+        sessionClient: sessionClientFor("R"),
         sessionId: "session-3",
       });
       const rRowBefore = { ...storeState.rows.get("session-3") };
@@ -1275,6 +1380,12 @@ describe("Eve session ownership at creation (AL-2796)", () => {
         params: { sessionId: "session-1" },
         async onSend(_input, sendOptions) {
           storeState.adminClientAvailable = false;
+          clearBoundAdminSessionClientsForTest();
+          if (sendOptions.auth) {
+            clearAdminSnapshotClientForTest(
+              sendOptions.auth as EveSessionAuthSnapshot,
+            );
+          }
           return followUpFake.makeSession(
             "session-2",
             sendOptions.continuationToken,

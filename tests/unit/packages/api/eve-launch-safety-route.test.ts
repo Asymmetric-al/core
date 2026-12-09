@@ -70,6 +70,7 @@ vi.mock("../../../../packages/api/src/shared/with-operation", () => {
         request,
         requestId: "request",
         isPlatformOperator: confirmed,
+        sessionClient: { rpc: sessionRpc },
         supabaseAdmin: { rpc },
       });
   return { withOperation: wrap, withPlatformOperation: wrap };
@@ -184,6 +185,8 @@ function rpcResult(fn: string, params: Record<string, unknown>) {
         reviewerRole: "release",
         summary: "Release review passed.",
       };
+    case "attest_eve_launch_runtime_for_operator":
+      return ATTESTATION;
     case "activate_eve_launch_manifest":
       return { launchId: LAUNCH_ID, stateVersion: 8 };
     case "engage_eve_emergency_off":
@@ -376,34 +379,50 @@ describe("the launch steps of the platform need the shared operator check", () =
       expect(response.status).toBe(200);
       expect(confirmed).toHaveBeenCalledTimes(1);
       if (fn === "activate_eve_launch_manifest") {
-        expect(rpc).toHaveBeenCalledOnce();
-        expect(rpc).toHaveBeenCalledWith("attest_eve_launch_runtime", {
-          p_tenant_id: "tenant",
-          p_manifest_id: MANIFEST_ID,
-          p_operator_id: "login",
-          p_target: TARGET,
-        });
-        expect(sessionRpc.mock.calls[0]![1]).toMatchObject({
+        expect(rpc).not.toHaveBeenCalled();
+        expect(sessionRpc).toHaveBeenCalledTimes(2);
+        expect(sessionRpc).toHaveBeenNthCalledWith(
+          1,
+          "attest_eve_launch_runtime_for_operator",
+          {
+            p_tenant_id: "tenant",
+            p_manifest_id: MANIFEST_ID,
+            p_target: TARGET,
+          },
+        );
+        expect(sessionRpc.mock.calls[1]![0]).toBe(fn);
+        expect(sessionRpc.mock.calls[1]![1]).toMatchObject({
           p_attestation_id: ATTESTATION,
         });
-        expect(sessionRpc.mock.calls[0]![1]).not.toHaveProperty(
+        expect(sessionRpc.mock.calls[1]![1]).not.toHaveProperty(
           "p_deployment_id",
         );
-      } else expect(rpc).not.toHaveBeenCalled();
-      expect(sessionRpc).toHaveBeenCalledTimes(1);
-      expect(sessionRpc.mock.calls[0]![0]).toBe(fn);
-      for (const key of NO_ORGANIZATION_OR_ACTOR)
-        expect(sessionRpc.mock.calls[0]![1]).not.toHaveProperty(key);
+        for (const key of NO_ORGANIZATION_OR_ACTOR)
+          expect(sessionRpc.mock.calls[1]![1]).not.toHaveProperty(key);
+      } else {
+        expect(rpc).not.toHaveBeenCalled();
+        expect(sessionRpc).toHaveBeenCalledTimes(1);
+        expect(sessionRpc.mock.calls[0]![0]).toBe(fn);
+        for (const key of NO_ORGANIZATION_OR_ACTOR)
+          expect(sessionRpc.mock.calls[0]![1]).not.toHaveProperty(key);
+      }
     },
   );
 
   it("does not activate when the server cannot attest its deployment", async () => {
     confirmed.mockResolvedValue(true);
-    rpc.mockResolvedValue({ data: null, error: { message: "refused" } });
+    sessionRpc.mockImplementationOnce(async () => ({
+      data: null,
+      error: { message: "refused" },
+    }));
     const response = await post(steps[2]![1]);
     expect(response.status).toBe(500);
-    expect(rpc).toHaveBeenCalledOnce();
-    expect(sessionRpc).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+    expect(sessionRpc).toHaveBeenCalledOnce();
+    expect(sessionRpc).toHaveBeenCalledWith(
+      "attest_eve_launch_runtime_for_operator",
+      expect.anything(),
+    );
   });
 
   it("answers a launch record that already exists (23505) with 409", async () => {

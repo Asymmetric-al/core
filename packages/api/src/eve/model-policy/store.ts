@@ -5,12 +5,14 @@ import {
   EVE_MODEL_POLICY_EVAL_STATUSES,
   EVE_MODEL_POLICY_STATUSES,
 } from "./types";
+import { commandClient } from "../../posts/command-client";
 
 import type {
   EveModelBudgetOverride,
   EveModelPolicyEvaluation,
   EveModelPolicyRecord,
 } from "./types";
+import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const evaluationSchema = z.object({
@@ -93,10 +95,51 @@ function toBudgetOverride(row: unknown): EveModelBudgetOverride {
 const policySelect =
   "id, version, status, previous_policy_id, policy, policy_hash, eval_status, eval_summary, evaluated_at, activated_at, created_by_profile_id, created_at";
 
+const modelPolicyCatalogSchema = z.object({
+  policies: z.array(z.unknown()),
+  budget_overrides: z.array(z.unknown()),
+});
+
+export async function loadEveModelPolicyCatalog(input: {
+  sessionClient: RequestSessionClient;
+  tenantId: string;
+  limit?: number;
+}): Promise<{
+  policies: EveModelPolicyRecord[];
+  budgetOverrides: EveModelBudgetOverride[];
+}> {
+  const { data, error } = await commandClient(input.sessionClient).rpc(
+    "read_eve_model_policy_catalog",
+    { p_tenant_id: input.tenantId, p_limit: input.limit ?? 30 },
+  );
+  if (error) throw new Error(error.message);
+  const parsed = modelPolicyCatalogSchema.parse(data);
+  return {
+    policies: parsed.policies.map(toPolicyRecord),
+    budgetOverrides: parsed.budget_overrides.map(toBudgetOverride),
+  };
+}
+
 export async function loadEveModelPolicies(input: {
-  supabaseAdmin: AdminSupabaseClient;
+  supabaseAdmin?: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
+  tenantId?: string;
   limit?: number;
 }): Promise<EveModelPolicyRecord[]> {
+  if (input.sessionClient) {
+    if (!input.tenantId) {
+      throw new Error("Tenant scope is required to read Eve model policies.");
+    }
+    const catalog = await loadEveModelPolicyCatalog({
+      sessionClient: input.sessionClient,
+      tenantId: input.tenantId,
+      limit: input.limit,
+    });
+    return catalog.policies;
+  }
+  if (!input.supabaseAdmin) {
+    throw new Error("Eve model policy store client is unavailable.");
+  }
   const { data, error } = await input.supabaseAdmin
     .from("eve_model_policies")
     .select(policySelect)
@@ -108,9 +151,25 @@ export async function loadEveModelPolicies(input: {
 }
 
 export async function loadEveModelPolicyById(input: {
-  supabaseAdmin: AdminSupabaseClient;
+  supabaseAdmin?: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
+  tenantId?: string;
   policyId: string;
 }): Promise<EveModelPolicyRecord | null> {
+  if (input.sessionClient) {
+    if (!input.tenantId) {
+      throw new Error("Tenant scope is required to read Eve model policy.");
+    }
+    const catalog = await loadEveModelPolicyCatalog({
+      sessionClient: input.sessionClient,
+      tenantId: input.tenantId,
+      limit: 100,
+    });
+    return catalog.policies.find((p) => p.id === input.policyId) ?? null;
+  }
+  if (!input.supabaseAdmin) {
+    throw new Error("Eve model policy store client is unavailable.");
+  }
   const { data, error } = await input.supabaseAdmin
     .from("eve_model_policies")
     .select(policySelect)
@@ -122,8 +181,24 @@ export async function loadEveModelPolicyById(input: {
 }
 
 export async function loadActiveEveModelBudgetOverrides(input: {
-  supabaseAdmin: AdminSupabaseClient;
+  supabaseAdmin?: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
+  tenantId?: string;
 }): Promise<EveModelBudgetOverride[]> {
+  if (input.sessionClient) {
+    if (!input.tenantId) {
+      throw new Error("Tenant scope is required to read budget overrides.");
+    }
+    const catalog = await loadEveModelPolicyCatalog({
+      sessionClient: input.sessionClient,
+      tenantId: input.tenantId,
+      limit: 30,
+    });
+    return catalog.budgetOverrides;
+  }
+  if (!input.supabaseAdmin) {
+    throw new Error("Eve model policy store client is unavailable.");
+  }
   const { data, error } = await input.supabaseAdmin
     .from("eve_model_budget_overrides")
     .select(
@@ -137,11 +212,14 @@ export async function loadActiveEveModelBudgetOverrides(input: {
 }
 
 export async function hasEveAiSettingsGrant(input: {
-  supabaseAdmin: AdminSupabaseClient;
+  supabaseAdmin?: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
   profileId: string;
   tenantId: string;
 }): Promise<boolean> {
-  const { data, error } = await input.supabaseAdmin
+  const client = input.sessionClient ?? input.supabaseAdmin;
+  if (!client) throw new Error("Eve model policy store client is unavailable.");
+  const { data, error } = await client
     .from("eve_ai_settings_grants")
     .select("id")
     .eq("tenant_id", input.tenantId)

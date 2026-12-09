@@ -8,6 +8,7 @@ import type {
   EveAdminMemoryHistoryRecord,
   EveAdminMemorySetting,
 } from "./types";
+import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const entryRowSchema = z.object({
@@ -81,10 +82,13 @@ function toHistory(value: unknown): EveAdminMemoryHistoryRecord {
 export async function loadEveAdminMemoryEntryById(input: {
   entryId: string;
   ownerProfileId: string;
-  supabaseAdmin: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
+  supabaseAdmin?: AdminSupabaseClient;
   tenantId: string;
 }): Promise<EveAdminMemoryEntry | null> {
-  const { data, error } = await input.supabaseAdmin
+  const client = input.sessionClient ?? input.supabaseAdmin;
+  if (!client) throw new Error("Eve admin memory store client is unavailable.");
+  const { data, error } = await client
     .from("eve_admin_memory_entries")
     .select(
       "id, tenant_id, owner_profile_id, scope_type, category, title, content, source, version, is_deleted, deleted_at, created_at, updated_at",
@@ -102,10 +106,13 @@ export async function loadEveAdminMemoryAdminView(input: {
   includeDeleted?: boolean;
   ownerProfileId: string;
   query?: string;
-  supabaseAdmin: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
+  supabaseAdmin?: AdminSupabaseClient;
   tenantId: string;
 }): Promise<EveAdminMemoryAdminView> {
-  let entriesQuery = input.supabaseAdmin
+  const client = input.sessionClient ?? input.supabaseAdmin;
+  if (!client) throw new Error("Eve admin memory store client is unavailable.");
+  let entriesQuery = client
     .from("eve_admin_memory_entries")
     .select(
       "id, tenant_id, owner_profile_id, scope_type, category, title, content, source, version, is_deleted, deleted_at, created_at, updated_at",
@@ -125,7 +132,7 @@ export async function loadEveAdminMemoryAdminView(input: {
 
   const [entriesResult, historyResult, settingsResult] = await Promise.all([
     entriesQuery,
-    input.supabaseAdmin
+    client
       .from("eve_admin_memory_history")
       .select(
         "id, entry_id, version, action, category, title, content, source, changed_by_profile_id, changed_at",
@@ -134,7 +141,7 @@ export async function loadEveAdminMemoryAdminView(input: {
       .eq("owner_profile_id", input.ownerProfileId)
       .order("changed_at", { ascending: false })
       .limit(100),
-    input.supabaseAdmin
+    client
       .from("eve_admin_memory_settings")
       .select("category, auto_save_enabled, updated_at")
       .eq("tenant_id", input.tenantId)

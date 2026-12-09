@@ -129,6 +129,7 @@ export default defineDynamic({
           return runEveGithubOperatorTool({
             accountablePrincipalId: auth.principalId,
             accountableTrigger: `${auth.principalId}:delivery:${deliveryId}`,
+            auth,
             installationId,
             request,
             runId: eveGithubOperationRunId(deliveryId, sessionPurpose, request),

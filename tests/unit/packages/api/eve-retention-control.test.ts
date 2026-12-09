@@ -1691,23 +1691,59 @@ describe("Eve retention controls", () => {
       role: "super_admin",
     } as unknown as AuthenticatedContext;
     const sessionClient = {
-      rpc: vi.fn(async (name: string) =>
-        name === "platform_operator_session"
-          ? { data: { operator_id: operator.userId }, error: null }
-          : { data: null, error: { message: `unexpected ${name}` } },
-      ),
+      rpc: vi.fn(async (name: string, args: Record<string, unknown> = {}) => {
+        switch (name) {
+          case "platform_operator_session":
+            return { data: { operator_id: operator.userId }, error: null };
+          case "platform_eve_retention_list_expired_artifacts":
+          case "platform_eve_retention_list_expired_records":
+            return { data: [], error: null };
+          case "platform_eve_retention_expire_unowned":
+            return {
+              data: {
+                auditEvents: 0,
+                runSummaries: 0,
+                referenced: 0,
+              },
+              error: null,
+            };
+          case "platform_eve_retention_list_expired_notifications":
+            return { data: [{ id: "n1", tenant_id: T }], error: null };
+          case "platform_eve_retention_expire_notification":
+            return {
+              data: null,
+              error: Object.assign(
+                new Error(
+                  "permission denied for function expire_eve_notification_record",
+                ),
+                { code: "42501" },
+              ),
+            };
+          case "platform_eve_retention_list_expired_manifests":
+            return {
+              data: [
+                { id: "m1", tenant_id: T },
+                { id: "m2", tenant_id: T },
+                { id: "m3", tenant_id: T },
+                { id: "m4", tenant_id: T },
+              ],
+              error: null,
+            };
+          case "platform_eve_retention_expire_manifest":
+            return {
+              data: {
+                tenant_id: T,
+                manifest_id: args.p_manifest_id,
+                removed: true,
+              },
+              error: null,
+            };
+          default:
+            return { data: null, error: { message: `unexpected ${name}` } };
+        }
+      }),
     };
-    const rpc = runRpc({
-      ...quiet,
-      expired_eve_notification_records: () => [{ id: "n1", tenant_id: T }],
-      expire_eve_notification_record: () =>
-        Object.assign(
-          new Error(
-            "permission denied for function expire_eve_notification_record",
-          ),
-          { code: "42501" },
-        ),
-    });
+    const rpc = vi.fn();
     try {
       const { POST } = await retentionRoute({
         auth: () => operator,
@@ -1724,7 +1760,8 @@ describe("Eve retention controls", () => {
         retentionRequest({ action: "run_expiry", limit: 100 }, true),
       );
 
-      expect(sessionClient.rpc).toHaveBeenCalledExactlyOnceWith(
+      expect(rpc).not.toHaveBeenCalled();
+      expect(sessionClient.rpc).toHaveBeenCalledWith(
         "platform_operator_session",
       );
       expect(response.status).toBe(500);

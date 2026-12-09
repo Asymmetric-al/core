@@ -13,35 +13,39 @@ import {
   createEveModelPolicyDraftSchema,
   mutateEveModelPolicySchema,
 } from "./schema";
-import {
-  loadActiveEveModelBudgetOverrides,
-  loadEveModelPolicies,
-} from "./store";
+import { loadEveModelPolicyCatalog } from "./store";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
-import { withPlatformOperation } from "../../shared/with-operation";
+import { withOperation } from "../../shared/with-operation";
 
-async function loadAdminView(
-  input: Parameters<typeof canManageEveModelPolicy>[0],
-) {
-  const [canManage, policies, budgetOverrides] = await Promise.all([
+import type { RequestSessionClient } from "../../shared/request-session-client";
+import type { AuthenticatedContext } from "@asym/auth/context";
+
+async function loadAdminView(input: {
+  auth: AuthenticatedContext;
+  platformOperator: boolean;
+  sessionClient: RequestSessionClient;
+}) {
+  const [canManage, catalog] = await Promise.all([
     canManageEveModelPolicy(input),
-    loadEveModelPolicies(input),
-    loadActiveEveModelBudgetOverrides(input),
+    loadEveModelPolicyCatalog({
+      sessionClient: input.sessionClient,
+      tenantId: input.auth.tenantId,
+    }),
   ]);
   return {
     canManage,
-    policies,
-    budgetOverrides,
-    activePolicy: policies.find((policy) => policy.status === "active"),
+    policies: catalog.policies,
+    budgetOverrides: catalog.budgetOverrides,
+    activePolicy: catalog.policies.find((policy) => policy.status === "active"),
   };
 }
 
-export const GET = withPlatformOperation(
-  async ({ auth, supabaseAdmin, requestId, isPlatformOperator }) => {
+export const GET = withOperation(
+  async ({ auth, sessionClient, requestId, isPlatformOperator }) => {
     try {
       const platformOperator = await isPlatformOperator();
       return NextResponse.json({
-        ...(await loadAdminView({ auth, supabaseAdmin, platformOperator })),
+        ...(await loadAdminView({ auth, sessionClient, platformOperator })),
         requestId,
       } satisfies EveModelPolicyAnswer);
     } catch (error) {
@@ -55,8 +59,8 @@ export const GET = withPlatformOperation(
   { tenantAdministrator: true },
 );
 
-export const POST = withPlatformOperation(
-  async ({ auth, request, supabaseAdmin, requestId, isPlatformOperator }) => {
+export const POST = withOperation(
+  async ({ auth, request, sessionClient, requestId, isPlatformOperator }) => {
     try {
       const parsed = createEveModelPolicyDraftSchema.parse(
         await ensureJsonBody(request),
@@ -67,12 +71,12 @@ export const POST = withPlatformOperation(
       const policyId = await createEveModelPolicyDraft({
         auth,
         platformOperator,
-        supabaseAdmin,
+        sessionClient,
         policy: parsed.policy,
       });
       return NextResponse.json(
         {
-          ...(await loadAdminView({ auth, supabaseAdmin, platformOperator })),
+          ...(await loadAdminView({ auth, sessionClient, platformOperator })),
           mutation: { action: "draft", policyId },
           requestId,
         } satisfies EveModelPolicyAnswer,
@@ -89,8 +93,8 @@ export const POST = withPlatformOperation(
   { tenantAdministrator: true },
 );
 
-export const PATCH = withPlatformOperation(
-  async ({ auth, request, supabaseAdmin, requestId, isPlatformOperator }) => {
+export const PATCH = withOperation(
+  async ({ auth, request, sessionClient, requestId, isPlatformOperator }) => {
     try {
       const mutation = mutateEveModelPolicySchema.parse(
         await ensureJsonBody(request),
@@ -101,34 +105,34 @@ export const PATCH = withPlatformOperation(
         await evaluateEveModelPolicyDraft({
           auth,
           platformOperator,
-          supabaseAdmin,
+          sessionClient,
           policyId: mutation.policyId,
         });
       } else if (mutation.action === "activate") {
         await activateEveModelPolicy({
           auth,
           platformOperator,
-          supabaseAdmin,
+          sessionClient,
           ...mutation,
         });
       } else if (mutation.action === "rollback") {
         await rollbackEveModelPolicy({
           auth,
           platformOperator,
-          supabaseAdmin,
+          sessionClient,
           ...mutation,
         });
       } else {
         overrideId = await createEveModelBudgetOverride({
           auth,
           platformOperator,
-          supabaseAdmin,
+          sessionClient,
           ...mutation,
         });
       }
 
       return NextResponse.json({
-        ...(await loadAdminView({ auth, supabaseAdmin, platformOperator })),
+        ...(await loadAdminView({ auth, sessionClient, platformOperator })),
         mutation: { action: mutation.action, overrideId },
         requestId,
       } satisfies EveModelPolicyAnswer);

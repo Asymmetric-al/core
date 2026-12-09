@@ -5,6 +5,7 @@ import {
   EVE_RETENTION_HOLD_TYPES,
   EVE_RETENTION_SCOPE_TYPES,
 } from "./types";
+import { commandClient } from "../../posts/command-client";
 
 import type {
   EveReplayArtifact,
@@ -13,6 +14,7 @@ import type {
   EveRetentionHold,
   EveRetentionLifecycleEvent,
 } from "./types";
+import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const categorySchema = z.object({
@@ -109,16 +111,24 @@ function mapLifecycle(value: unknown): EveRetentionLifecycleEvent {
 }
 
 export async function loadEveRetentionAdminView(input: {
-  supabaseAdmin: AdminSupabaseClient;
+  supabaseAdmin?: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
   tenantId: string;
   ownerProfileId: string;
 }): Promise<EveRetentionAdminView> {
+  const client = input.sessionClient ?? input.supabaseAdmin;
+  if (!client) throw new Error("Eve retention store client is unavailable.");
   const [categories, artifacts, holds, lifecycle, expired] = await Promise.all([
-    input.supabaseAdmin
-      .from("eve_retention_categories")
-      .select("category, retention_days, metadata_only, description")
-      .order("category"),
-    input.supabaseAdmin
+    input.sessionClient
+      ? commandClient(input.sessionClient).rpc(
+          "read_eve_retention_categories_for_session",
+          { p_tenant_id: input.tenantId },
+        )
+      : input
+          .supabaseAdmin!.from("eve_retention_categories")
+          .select("category, retention_days, metadata_only, description")
+          .order("category"),
+    client
       .from("eve_replay_artifacts")
       .select(
         "id, run_id, category, artifact_kind, redacted_summary, content_type, byte_size, sha256, status, expires_at, created_at",
@@ -127,7 +137,7 @@ export async function loadEveRetentionAdminView(input: {
       .eq("owner_profile_id", input.ownerProfileId)
       .order("created_at", { ascending: false })
       .limit(50),
-    input.supabaseAdmin
+    client
       .from("eve_retention_holds")
       .select(
         "id, hold_type, scope_type, target_id, reason, status, created_at, cleared_at",
@@ -135,14 +145,14 @@ export async function loadEveRetentionAdminView(input: {
       .eq("tenant_id", input.tenantId)
       .order("created_at", { ascending: false })
       .limit(50),
-    input.supabaseAdmin
+    client
       .from("eve_retention_lifecycle_events")
       .select("id, action, target_type, target_id, detail, created_at")
       .eq("tenant_id", input.tenantId)
       .neq("action", "records.expired")
       .order("created_at", { ascending: false })
       .limit(100),
-    input.supabaseAdmin
+    client
       .from("eve_retention_lifecycle_events")
       .select("created_at", { count: "exact" })
       .eq("tenant_id", input.tenantId)
@@ -153,10 +163,11 @@ export async function loadEveRetentionAdminView(input: {
   for (const result of [categories, artifacts, holds, lifecycle, expired]) {
     if (result.error) throw new Error(result.error.message);
   }
+  const categoryRows = Array.isArray(categories.data) ? categories.data : [];
   const newest = expired.data?.[0];
   const nowMs = Date.now();
   return {
-    categories: (categories.data ?? []).map(mapCategory),
+    categories: categoryRows.map(mapCategory),
     artifacts: (artifacts.data ?? []).map((row) => mapArtifact(row, nowMs)),
     holds: (holds.data ?? []).map(mapHold),
     lifecycle: (lifecycle.data ?? []).map(mapLifecycle),

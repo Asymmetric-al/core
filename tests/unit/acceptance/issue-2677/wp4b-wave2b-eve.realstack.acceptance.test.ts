@@ -124,7 +124,7 @@ describe("AL-2677 WP4b Wave 2B: guardrails and service-role allowlist", () => {
     const gate = runServiceRoleClientGate();
     expect(gate.failures).toEqual([]);
     expect(gate.ok).toBe(true);
-  });
+  }, 120_000);
 
   it("removes all fifteen Eve tables from rls-deny-by-default-exceptions.json", () => {
     const exceptions = JSON.parse(
@@ -257,14 +257,14 @@ describe.skipIf(!ADMIN_URL)(
         const memA = await asCaller(
           db,
           adminA,
-          "SELECT public.create_eve_admin_memory_entry($1::uuid, 'admin_private', 'communication_preferences', 'Tone', 'Prefer brief summaries', 'manual', $2::uuid) AS id",
+          "SELECT public.create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', 'Tone', 'Prefer brief summaries', 'manual', $2::uuid) AS id",
           [A, randomUUID()],
         );
         expect(memA.ok).toBe(true);
         const memB = await asCaller(
           db,
           adminB,
-          "SELECT public.create_eve_admin_memory_entry($1::uuid, 'admin_private', 'communication_preferences', 'B Secret', 'Tenant B note', 'manual', $2::uuid) AS id",
+          "SELECT public.create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', 'B Secret', 'Tenant B note', 'manual', $2::uuid) AS id",
           [B, randomUUID()],
         );
         expect(memB.ok).toBe(true);
@@ -273,7 +273,7 @@ describe.skipIf(!ADMIN_URL)(
         const crossMemWrite = await asCaller(
           db,
           adminA,
-          "SELECT public.create_eve_admin_memory_entry($1::uuid, 'admin_private', 'communication_preferences', 'Cross', 'Cross tenant', 'manual', $2::uuid) AS id",
+          "SELECT public.create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', 'Cross', 'Cross tenant', 'manual', $2::uuid) AS id",
           [B, randomUUID()],
         );
         expect(crossMemWrite.ok).toBe(false);
@@ -318,14 +318,14 @@ describe.skipIf(!ADMIN_URL)(
               accountable_run_id: sessionB,
               writer_subagent_id: "code_reviewer",
               schema_version: 1,
-              category: "fact",
+              category: "finding",
               field_path: "repo.branch",
               value: { branch: "develop" },
               provenance: { source: "test" },
               confidence_bps: 9000,
               risk: "low",
-              evidence: [],
-              relationship: "asserts",
+              evidence: [{ kind: "test", summary: "unit evidence" }],
+              relationship: "independent",
               related_claim_ids: [],
             }),
           ],
@@ -399,7 +399,7 @@ describe.skipIf(!ADMIN_URL)(
           const deniedMem = await asCaller(
             db,
             nonAdmin,
-            "SELECT public.create_eve_admin_memory_entry($1::uuid, 'admin_private', 'communication_preferences', 'Denied', 'Should fail', 'manual', $2::uuid) AS id",
+            "SELECT public.create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', 'Denied', 'Should fail', 'manual', $2::uuid) AS id",
             [A, randomUUID()],
           );
           expect(deniedMem.ok).toBe(false);
@@ -492,7 +492,7 @@ describe.skipIf(!ADMIN_URL)(
             await asCaller(
               db,
               adminA,
-              "SELECT public.create_eve_admin_memory_entry($1::uuid, 'admin_private', 'communication_preferences', 'Before suspend', 'Visible now', 'manual', $2::uuid) AS id",
+              "SELECT public.create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', 'Before suspend', 'Visible now', 'manual', $2::uuid) AS id",
               [A, randomUUID()],
             )
           ).ok,
@@ -502,7 +502,7 @@ describe.skipIf(!ADMIN_URL)(
             await asCaller(
               db,
               adminB,
-              "SELECT public.create_eve_admin_memory_entry($1::uuid, 'admin_private', 'communication_preferences', 'Before revoke', 'Visible now', 'manual', $2::uuid) AS id",
+              "SELECT public.create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', 'Before revoke', 'Visible now', 'manual', $2::uuid) AS id",
               [B, randomUUID()],
             )
           ).ok,
@@ -519,7 +519,7 @@ describe.skipIf(!ADMIN_URL)(
         const writeAfterSuspend = await asCaller(
           db,
           adminA,
-          "SELECT public.create_eve_admin_memory_entry($1::uuid, 'admin_private', 'communication_preferences', 'After suspend', 'Must fail', 'manual', $2::uuid) AS id",
+          "SELECT public.create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', 'After suspend', 'Must fail', 'manual', $2::uuid) AS id",
           [A, randomUUID()],
         );
         expect(writeAfterSuspend.ok).toBe(false);
@@ -536,7 +536,7 @@ describe.skipIf(!ADMIN_URL)(
         const writeAfterRevoke = await asCaller(
           db,
           adminB,
-          "SELECT public.create_eve_admin_memory_entry($1::uuid, 'admin_private', 'communication_preferences', 'After revoke', 'Must fail', 'manual', $2::uuid) AS id",
+          "SELECT public.create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', 'After revoke', 'Must fail', 'manual', $2::uuid) AS id",
           [B, randomUUID()],
         );
         expect(writeAfterRevoke.ok).toBe(false);

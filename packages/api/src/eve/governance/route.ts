@@ -2,25 +2,28 @@ import { NextResponse } from "next/server";
 
 import { type EveGovernanceAnswer, type EveKillSwitchAnswer } from "./answer";
 import { eveKillSwitchMutationSchema, setEveKillSwitch } from "./control";
-import { loadEveGovernanceAdminView } from "./store";
+import {
+  loadEveGovernanceAdminView,
+  loadEveGovernanceOperatorView,
+} from "./store";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
-import { withPlatformOperation } from "../../shared/with-operation";
+import { withOperation } from "../../shared/with-operation";
 import { traceEveControlDecision } from "../audit/control-decision";
 import { createAdminEveAuditIdentity } from "../audit/identity";
 import { loadRecentEveAuditEvents } from "../audit/store";
 
-export const GET = withPlatformOperation(
-  async ({ auth, supabaseAdmin, requestId }) => {
+export const GET = withOperation(
+  async ({ auth, sessionClient, requestId }) => {
     try {
       // The caller's own tenant's history, for a platform operator too: an
       // operator sees a tenant's data only through an ordinary membership
       // (AL-2675 WP2c, review WC1). A read across tenants belongs to the
       // operator area or to support access, not to this route.
       const [governance, auditHistory] = await Promise.all([
-        loadEveGovernanceAdminView({ supabaseAdmin, tenantId: auth.tenantId }),
+        loadEveGovernanceAdminView({ sessionClient, tenantId: auth.tenantId }),
         loadRecentEveAuditEvents({
           auth,
-          supabaseAdmin,
+          sessionClient,
           tenantId: auth.tenantId,
         }),
       ]);
@@ -40,15 +43,15 @@ export const GET = withPlatformOperation(
   { tenantAdministrator: true },
 );
 
-export const POST = withPlatformOperation(
-  async ({ auth, supabaseAdmin, requestId }) => {
+export const POST = withOperation(
+  async ({ auth, sessionClient, requestId }) => {
     try {
       const governance = await loadEveGovernanceAdminView({
-        supabaseAdmin,
+        sessionClient,
         tenantId: auth.tenantId,
       });
       const auditEvent = await traceEveControlDecision({
-        supabaseAdmin,
+        sessionClient,
         identity: createAdminEveAuditIdentity(auth),
         policy: {
           id: "eve-governance-kernel",
@@ -87,30 +90,27 @@ export const POST = withPlatformOperation(
   { tenantAdministrator: true },
 );
 
-export const PATCH = withPlatformOperation(
-  async ({ auth, request, supabaseAdmin, requestId }) => {
+export const PATCH = withOperation(
+  async ({ auth, request, sessionClient, requestId }) => {
     try {
       // Only a confirmed platform operator reaches this handler (the gate
       // below), and the kill switch is global.
       const mutation = await setEveKillSwitch({
-        supabaseAdmin,
+        sessionClient,
         identity: createAdminEveAuditIdentity(auth, { platformOperator: true }),
         ...eveKillSwitchMutationSchema.parse(await ensureJsonBody(request)),
       });
       // The switch is global; the history returned is the caller's own
       // tenant's, as on GET (review WC1).
-      const [governance, auditHistory] = await Promise.all([
-        loadEveGovernanceAdminView({ supabaseAdmin, tenantId: auth.tenantId }),
-        loadRecentEveAuditEvents({
-          auth,
-          supabaseAdmin,
-          tenantId: auth.tenantId,
-        }),
-      ]);
+      const operatorView = await loadEveGovernanceOperatorView({
+        sessionClient,
+        tenantId: auth.tenantId,
+      });
 
       return NextResponse.json({
-        ...governance,
-        auditHistory,
+        system: operatorView.system,
+        recentRuns: operatorView.recentRuns,
+        auditHistory: operatorView.auditHistory,
         mutation,
         requestId,
       } satisfies EveKillSwitchAnswer);

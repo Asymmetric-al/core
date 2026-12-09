@@ -2,6 +2,7 @@ import { executeEveRuntimePolicyConsult } from "@asym/api/eve/approval-budget";
 import {
   createEveAuditStore,
   createSessionEveAuditIdentity,
+  createSessionEveAuditStore,
   traceEveAuditEvent,
 } from "@asym/api/eve/audit";
 import {
@@ -16,12 +17,14 @@ import {
 import { loadEveGovernanceSnapshot } from "@asym/api/eve/governance";
 import {
   createEveSharedContextStore,
+  createSessionEveSharedContextStore,
   hasBlockingEveSharedContextConflict,
   readEveSharedContext,
 } from "@asym/api/eve/shared-context";
 import { EVE_SPECIALIST_CATALOG } from "@asym/api/eve/subagent-catalog";
 import { defineHook } from "eve/hooks";
 
+import { resolveEveRuntimeDbAccess } from "../../src/session-client-registry";
 import {
   claimEveSpecialistSession,
   resolveEveSpecialistIdentity,
@@ -29,45 +32,55 @@ import {
 import { eveDynamicWorkflowState } from "../lib/workflow-state";
 
 import type { EveDynamicWorkflowFailureSignal } from "@asym/api/eve/dynamic-workflow";
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 async function runtimeBoundary(input: {
   rootSessionId: string;
   sessionAuth: Parameters<typeof resolveEveSpecialistIdentity>[0];
   specialistId: string;
 }): Promise<{
-  admin: AdminSupabaseClient;
   identity: ReturnType<typeof resolveEveSpecialistIdentity>;
 }> {
-  if (
-    !process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() ||
-    !process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()
-  ) {
+  const access = await resolveEveRuntimeDbAccess({
+    auth: input.sessionAuth,
+    rootSessionId: input.rootSessionId,
+    sessionId: input.rootSessionId,
+  });
+  if (!access) {
     throw new Error("Dynamic workflow governance is unavailable.");
   }
-  const identity = resolveEveSpecialistIdentity(input.sessionAuth);
-  const { getAdminClient } = await import("@asym/database/supabase/admin");
-  const admin = getAdminClient();
-  if (!admin.client)
-    throw new Error("Dynamic workflow governance is unavailable.");
+  const clientArgs =
+    access.kind === "session"
+      ? { sessionClient: access.sessionClient }
+      : { supabaseAdmin: access.supabaseAdmin };
   await claimEveSpecialistSession({
-    identity,
+    identity: access.identity,
     sessionId: input.rootSessionId,
-    supabaseAdmin: admin.client,
+    ...clientArgs,
   });
+  const sharedContextStore =
+    access.kind === "session"
+      ? createSessionEveSharedContextStore(
+          access.sessionClient,
+          access.tenantId,
+        )
+      : createEveSharedContextStore(access.supabaseAdmin);
   const [governance, policy, sharedContext] = await Promise.all([
-    loadEveGovernanceSnapshot({ supabaseAdmin: admin.client }),
+    loadEveGovernanceSnapshot(
+      access.kind === "session"
+        ? { sessionClient: access.sessionClient, tenantId: access.tenantId }
+        : { supabaseAdmin: access.supabaseAdmin, workerMode: true },
+    ),
     executeEveRuntimePolicyConsult({
       actionId: "engineering.subagent.delegate",
-      identity,
+      identity: access.identity,
       sessionId: input.rootSessionId,
-      supabaseAdmin: admin.client,
+      ...clientArgs,
       targetKey: `subagent:${input.specialistId}`,
     }),
     readEveSharedContext({
-      identity,
+      identity: access.identity,
       rootSessionId: input.rootSessionId,
-      store: createEveSharedContextStore(admin.client),
+      store: sharedContextStore,
     }),
   ]);
   const fieldPaths = sharedContext.conflicts.map(
@@ -88,7 +101,7 @@ async function runtimeBoundary(input: {
   if (!decision.allowed) {
     throw new Error(`Dynamic workflow dispatch paused: ${decision.reason}.`);
   }
-  return { admin: admin.client, identity };
+  return { identity: access.identity };
 }
 
 async function auditSubagentEvent(input: {
@@ -104,25 +117,30 @@ async function auditSubagentEvent(input: {
     !Object.prototype.hasOwnProperty.call(
       EVE_SPECIALIST_CATALOG,
       input.specialistId,
-    ) ||
-    !process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() ||
-    !process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()
+    )
   ) {
     return;
   }
-  const identity = resolveEveSpecialistIdentity(input.sessionAuth);
-  const { getAdminClient } = await import("@asym/database/supabase/admin");
-  const admin = getAdminClient();
-  if (!admin.client) return;
-  await claimEveSpecialistSession({
-    identity,
+  const access = await resolveEveRuntimeDbAccess({
+    auth: input.sessionAuth,
+    rootSessionId: input.rootSessionId,
     sessionId: input.rootSessionId,
-    supabaseAdmin: admin.client,
+  });
+  if (!access) return;
+  await claimEveSpecialistSession({
+    identity: access.identity,
+    sessionId: input.rootSessionId,
+    ...(access.kind === "session"
+      ? { sessionClient: access.sessionClient }
+      : { supabaseAdmin: access.supabaseAdmin }),
   });
   await traceEveAuditEvent({
-    store: createEveAuditStore(admin.client),
+    store:
+      access.kind === "session"
+        ? createSessionEveAuditStore(access.sessionClient, access.tenantId)
+        : createEveAuditStore(access.supabaseAdmin),
     event: {
-      identity: createSessionEveAuditIdentity(identity),
+      identity: createSessionEveAuditIdentity(access.identity),
       policy: { id: "engineering.subagent.delegate", status: "consulted" },
       action: "subagent.delegate",
       target: `subagent:${input.specialistId}`,
@@ -276,42 +294,44 @@ export default defineHook({
       const current = eveDynamicWorkflowState.get();
       if (["prepared", "running", "paused"].includes(current.status)) {
         eveDynamicWorkflowState.update(cancelEveDynamicWorkflow);
-        if (
-          process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() &&
-          process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()
-        ) {
-          const identity = resolveEveSpecialistIdentity(
-            context.session.auth.current,
-          );
-          const { getAdminClient } =
-            await import("@asym/database/supabase/admin");
-          const admin = getAdminClient();
-          if (admin.client) {
-            await claimEveSpecialistSession({
-              identity,
-              sessionId: context.session.id,
-              supabaseAdmin: admin.client,
-            });
-            await traceEveAuditEvent({
-              store: createEveAuditStore(admin.client),
-              event: {
-                identity: createSessionEveAuditIdentity(identity),
-                policy: {
-                  id: "eve-dynamic-workflow-v1",
-                  status: "cancelled",
-                },
-                action: "dynamic_workflow.turn_cancelled",
-                target: `session:${context.session.id}`,
-                result: "succeeded",
-                evidence: { priorStatus: current.status },
-                change: "The active workflow state was cancelled.",
-                decision: {
-                  rationale:
-                    "A durable Eve turn cancellation stopped further workflow dispatch.",
-                },
+        const access = await resolveEveRuntimeDbAccess({
+          auth: context.session.auth.current,
+          rootSessionId: context.session.id,
+          sessionId: context.session.id,
+        });
+        if (access) {
+          await claimEveSpecialistSession({
+            identity: access.identity,
+            sessionId: context.session.id,
+            ...(access.kind === "session"
+              ? { sessionClient: access.sessionClient }
+              : { supabaseAdmin: access.supabaseAdmin }),
+          });
+          await traceEveAuditEvent({
+            store:
+              access.kind === "session"
+                ? createSessionEveAuditStore(
+                    access.sessionClient,
+                    access.tenantId,
+                  )
+                : createEveAuditStore(access.supabaseAdmin),
+            event: {
+              identity: createSessionEveAuditIdentity(access.identity),
+              policy: {
+                id: "eve-dynamic-workflow-v1",
+                status: "cancelled",
               },
-            });
-          }
+              action: "dynamic_workflow.turn_cancelled",
+              target: `session:${context.session.id}`,
+              result: "succeeded",
+              evidence: { priorStatus: current.status },
+              change: "The active workflow state was cancelled.",
+              decision: {
+                rationale:
+                  "A durable Eve turn cancellation stopped further workflow dispatch.",
+              },
+            },
+          });
         }
       }
     },

@@ -699,7 +699,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("the catalog gate passes it: the gate reads no default privileges, the relations of public only, and CREATE on the schemas the release fingerprint covers, failing only on the super-admin branches, bare staff reads and field_policies_read pin that 20261127040000, later in the chain than this replay, closes (D-18, AL-2675: the gate holds WP2c rest B's rules since then), and on the allowlisted checkout config read, which a later file creates (D-18, AL-2681 PR 2a: 20261127050200 is after this replay's last file; D-18, AL-2681 PR 2b: named in its four-argument form, which 20261128080100 creates), and on the claim redemption's review, which 20261127060000, later in the chain than this replay, moves (D-18, AL-2678 WP5 rest 2 item zero (b)), and on the invitation acceptance's review, which 20261127090300 moves (D-18, AL-2678 WP5 rest 2b, invariant 11), and on the review's gate data, which 20261127070000 and 20261127070100, later in the chain, satisfy (AL-2680), and on the staff session leaf, which 20261205010000 creates (AL-2671); D-18, AL-2678 WP5 claim A: and on the claim start's review, which 20261226010000, later in the chain, moves; the media purge claims and storage generations tables arrive with 20270113010000", () => {
+    it("the catalog gate passes it: the gate reads no default privileges, the relations of public only, and CREATE on the schemas the release fingerprint covers, failing only on the super-admin branches, bare staff reads and field_policies_read pin that 20261127040000, later in the chain than this replay, closes (D-18, AL-2675: the gate holds WP2c rest B's rules since then), and on the allowlisted checkout config read, which a later file creates (D-18, AL-2681 PR 2a: 20261127050200 is after this replay's last file; D-18, AL-2681 PR 2b: named in its four-argument form, which 20261128080100 creates), and on the claim redemption's review, which 20261127060000, later in the chain than this replay, moves (D-18, AL-2678 WP5 rest 2 item zero (b)), and on the invitation acceptance's review, which 20261127090300 moves (D-18, AL-2678 WP5 rest 2b, invariant 11), and on the review's gate data, which 20261127070000 and 20261127070100, later in the chain, satisfy (AL-2680), and on the staff session leaf, which 20261205010000 creates (AL-2671); D-18, AL-2678 WP5 claim A: and on the claim start's review, which 20261226010000, later in the chain, moves; the media purge claims and storage generations tables arrive with 20270113010000; D-18, AL-2677 WP4b Wave 2B: and for the fifteen Eve tables the exception list no longer names, which 20270137010000 gives a policy", () => {
       const gate = runTenantRlsCatalogGate({ databaseUrl: replay.url });
       const wp2cFile = readdirSync("supabase/migrations").find((f) =>
         /^\d{14}_wp2c_rest_no_super_admin\.sql$/.test(f),
@@ -767,6 +767,26 @@ describe.skipIf(!ADMIN_URL)(
           "eve_policy_decisions",
         ].includes(f.table ?? "");
       expect(gate.failures.filter(launchPolicyAddedLater)).toHaveLength(4);
+      const wave2bEvePolicyAddedLater = (f: { code: string; table?: string }) =>
+        f.code === "NO_POLICY_UNLISTED" &&
+        [
+          "eve_action_approvals",
+          "eve_admin_memory_entries",
+          "eve_admin_memory_history",
+          "eve_admin_memory_settings",
+          "eve_ai_settings_grants",
+          "eve_budget_usage_windows",
+          "eve_engineering_monitor_configs",
+          "eve_engineering_monitor_runs",
+          "eve_launch_permission_grants",
+          "eve_launch_reviews",
+          "eve_model_policies",
+          "eve_session_ownership",
+          "eve_shared_context_claims",
+          "eve_shared_context_conflicts",
+          "eve_shared_context_resolutions",
+        ].includes(f.table ?? "");
+      expect(gate.failures.filter(wave2bEvePolicyAddedLater)).toHaveLength(15);
       const later = (f: {
         code: string;
         table?: string;
@@ -776,6 +796,7 @@ describe.skipIf(!ADMIN_URL)(
         sessionReaderAddedLater(f) ||
         staffSessionLeafAddedLater(f) ||
         launchPolicyAddedLater(f) ||
+        wave2bEvePolicyAddedLater(f) ||
         redeemReviewedLater(f) ||
         startReviewedLater(f) ||
         acceptReviewedLater(f) ||
@@ -816,10 +837,25 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual([
         "contribution_receipt_snapshots",
         "email_send_logs",
+        "eve_action_approvals",
+        "eve_admin_memory_entries",
+        "eve_admin_memory_history",
+        "eve_admin_memory_settings",
+        "eve_ai_settings_grants",
         "eve_budget_emergency_overrides",
+        "eve_budget_usage_windows",
+        "eve_engineering_monitor_configs",
+        "eve_engineering_monitor_runs",
         "eve_launch_manifests",
+        "eve_launch_permission_grants",
         "eve_launch_records",
+        "eve_launch_reviews",
+        "eve_model_policies",
         "eve_policy_decisions",
+        "eve_session_ownership",
+        "eve_shared_context_claims",
+        "eve_shared_context_conflicts",
+        "eve_shared_context_resolutions",
         "tenant_email_settings",
       ]);
       expect(later({ code: "NO_POLICY_UNLISTED", table: "donations" })).toBe(

@@ -30,15 +30,23 @@ vi.mock("@asym/database/supabase/admin", () => ({
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async (scope: unknown) => {
     state.scopes.push(scope);
+    const serviceClient = state.service as ReturnType<typeof serviceKey> | null;
     return {
+      from: (table: string) => {
+        if (!serviceClient) {
+          throw new Error(`unexpected from(${table})`);
+        }
+        return serviceClient.from(table);
+      },
       rpc: async (name: string, args: Record<string, unknown> = {}) => {
         state.sessionCalls.push({ name, args });
-        return (
-          state.replies[name] ?? {
-            data: null,
-            error: { message: `unexpected ${name}` },
-          }
-        );
+        if (name in state.replies) {
+          return state.replies[name];
+        }
+        return {
+          data: null,
+          error: { message: `unexpected ${name}` },
+        };
       },
     };
   },
@@ -188,7 +196,10 @@ function request(method: "GET" | "PATCH", body?: unknown, cookie = true) {
 
 const commandCalls = () =>
   state.sessionCalls.filter(
-    (call) => call.name !== "platform_operator_session",
+    (call) =>
+      call.name !== "platform_operator_session" &&
+      call.name !== "read_eve_governance_snapshot_for_session" &&
+      call.name !== "tenant_member_directory",
   );
 
 let service: ReturnType<typeof serviceKey>;
@@ -201,6 +212,34 @@ beforeEach(() => {
   state.sessionCalls.length = 0;
   state.replies = {
     platform_operator_session: { data: { operator_id: USER }, error: null },
+    read_eve_governance_snapshot_for_session: {
+      data: {
+        release_enabled: true,
+        emergency_off: false,
+        kill_switch_state: createEngagedEveKillSwitchState(),
+        policy_status: "ready",
+        policy_summary: null,
+        state_version: 9,
+        updated_at: "2026-12-01T00:00:00.000Z",
+      },
+      error: null,
+    },
+    tenant_member_directory: {
+      data: [
+        {
+          profile_id: PROFILE,
+          user_id: USER,
+          email: "operator@example.test",
+          display_name: "Operator",
+          full_name: null,
+          role: "staff",
+          staff_role: "finance",
+          is_tenant_admin: true,
+          is_active: true,
+        },
+      ],
+      error: null,
+    },
     set_eve_notification_channel: {
       data: { channel: "email", updated: true },
       error: null,

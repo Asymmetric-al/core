@@ -1,14 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  adminClient: { from: vi.fn() },
+  sessionClient: { from: vi.fn(), rpc: vi.fn() },
   claimSession: vi.fn(async () => undefined),
   consultPolicy: vi.fn(async () => ({ decision: "allow" })),
   resolveConflict: vi.fn(),
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: mocks.adminClient }),
 }));
 
 vi.mock("@asym/api/eve/approval-budget", () => ({
@@ -17,12 +13,30 @@ vi.mock("@asym/api/eve/approval-budget", () => ({
 
 vi.mock("@asym/api/eve/audit", () => ({
   createEveAuditStore: () => ({ kind: "audit-store" }),
+  createSessionEveAuditStore: () => ({ kind: "audit-store" }),
 }));
 
 vi.mock("@asym/api/eve/shared-context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/api/eve/shared-context")>()),
   createEveSharedContextStore: () => ({ kind: "context-store" }),
+  createSessionEveSharedContextStore: () => ({ kind: "context-store" }),
   resolveEveSharedContextConflict: mocks.resolveConflict,
+}));
+
+vi.mock("../../packages/eve-runtime/src/session-client-registry", () => ({
+  resolveEveRuntimeDbAccess: async () => ({
+    kind: "session",
+    identity: {
+      actorId: "eve-specialist:code-review",
+      actorRole: "specialist",
+      identityMode: "service",
+      initiatorId: "profile-1",
+      initiatorType: "profile",
+      tenantId: "tenant-1",
+    },
+    sessionClient: mocks.sessionClient,
+    tenantId: "tenant-1",
+  }),
 }));
 
 vi.mock("../../packages/eve-runtime/src/specialists/identity", () => ({

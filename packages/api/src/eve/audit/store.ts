@@ -1,8 +1,10 @@
 import { z } from "zod";
 
 import { EVE_AUDIT_IDENTITY_MODES, EVE_AUDIT_RESULTS } from "./types";
+import { commandClient } from "../../posts/command-client";
 
 import type { EveAuditEventRecord, EveAuditStore } from "./types";
+import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AuthenticatedContext } from "@asym/auth/context";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
@@ -64,9 +66,50 @@ function toAuditEventRecord(row: unknown): EveAuditEventRecord {
 }
 
 export async function appendEveAuditEvent(input: {
-  supabaseAdmin: AdminSupabaseClient;
+  supabaseAdmin?: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
+  tenantId?: string;
   record: EveAuditEventRecord;
 }): Promise<void> {
+  if (input.sessionClient) {
+    const tenantId = input.tenantId ?? input.record.tenantId;
+    if (!tenantId) {
+      throw new Error("Audit tenant scope is required for session writes.");
+    }
+    const { error } = await commandClient(input.sessionClient).rpc(
+      "append_eve_audit_event_for_session",
+      {
+        p_tenant_id: tenantId,
+        p_event: {
+          id: input.record.id,
+          runId: input.record.runId ?? null,
+          policyId: input.record.policyId,
+          policyStatus: input.record.policyStatus,
+          governanceStateVersion: input.record.governanceStateVersion ?? null,
+          action: input.record.action,
+          target: input.record.target ?? null,
+          result: input.record.result,
+          toolName: input.record.toolName ?? null,
+          subagentName: input.record.subagentName ?? null,
+          modelRole: input.record.modelRole,
+          evidenceSummary: input.record.evidenceSummary,
+          changeSummary: input.record.changeSummary,
+          decisionSummary: input.record.decisionSummary,
+          debugMetadata: input.record.debugMetadata,
+          redactionVersion: input.record.redactionVersion,
+        },
+      },
+    );
+    if (error) {
+      throw new Error(error.message);
+    }
+    return;
+  }
+
+  if (!input.supabaseAdmin) {
+    throw new Error("Eve audit store client is unavailable.");
+  }
+
   const { error } = await input.supabaseAdmin.from("eve_audit_events").insert({
     id: input.record.id,
     run_id: input.record.runId ?? null,
@@ -107,8 +150,19 @@ export function createEveAuditStore(
   };
 }
 
+export function createSessionEveAuditStore(
+  sessionClient: RequestSessionClient,
+  tenantId: string,
+): EveAuditStore {
+  return {
+    append: (record) =>
+      appendEveAuditEvent({ sessionClient, tenantId, record }),
+  };
+}
+
 export async function loadRecentEveAuditEvents(input: {
-  supabaseAdmin: AdminSupabaseClient;
+  supabaseAdmin?: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
   tenantId: string;
   limit?: number;
   auth: AuthenticatedContext;
@@ -119,7 +173,12 @@ export async function loadRecentEveAuditEvents(input: {
     );
   }
 
-  const query = input.supabaseAdmin
+  const client = input.sessionClient ?? input.supabaseAdmin;
+  if (!client) {
+    throw new Error("Eve audit store client is unavailable.");
+  }
+
+  const query = client
     .from("eve_audit_events")
     .select(
       "id, run_id, tenant_id, actor_id, actor_profile_id, actor_role, identity_mode, initiator_type, initiator_id, policy_id, policy_status, governance_state_version, action, target, result, tool_name, subagent_name, model_role, evidence_summary, change_summary, decision_summary, debug_metadata, redaction_version, created_at",

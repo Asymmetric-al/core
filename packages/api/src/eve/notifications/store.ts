@@ -116,10 +116,13 @@ function toRecord(row: unknown): EveNotificationRecord {
 }
 
 export async function loadEveNotificationChannels(input: {
-  supabaseAdmin: AdminSupabaseClient;
+  supabaseAdmin?: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
   tenantId: string;
 }): Promise<EveNotificationChannelConfig[]> {
-  const { data, error } = await input.supabaseAdmin
+  const client = input.sessionClient ?? input.supabaseAdmin;
+  if (!client) throw new Error("Eve notification store client is unavailable.");
+  const { data, error } = await client
     .from("eve_notification_channel_configs")
     .select("*")
     .eq("tenant_id", input.tenantId)
@@ -128,10 +131,118 @@ export async function loadEveNotificationChannels(input: {
   return (data ?? []).map(toChannel);
 }
 
-export async function listEveNotificationRecipients(input: {
+const workerNotificationContextSchema = z.union([
+  z.object({
+    outcome: z.literal("unknown_anchor"),
+    notification_id: z.string().uuid(),
+  }),
+  z.object({
+    tenant_id: z.string().uuid(),
+    notification_id: z.string().uuid(),
+    channel: z.enum(EVE_NOTIFICATION_CHANNELS),
+    channel_config: channelRowSchema.nullable(),
+  }),
+]);
+
+export async function loadEveNotificationWorkerContext(input: {
   supabaseAdmin: AdminSupabaseClient;
+  notificationId: string;
+}): Promise<{
+  tenantId: string;
+  channel: EveNotificationChannelConfig["channel"];
+  channelConfig: EveNotificationChannelConfig | null;
+} | null> {
+  const { data, error } = await commandClient(input.supabaseAdmin).rpc(
+    "read_eve_notification_worker_context",
+    { p_notification_id: input.notificationId },
+  );
+  if (error) throw new Error(error.message);
+  const parsed = workerNotificationContextSchema.parse(data);
+  if ("outcome" in parsed) return null;
+  return {
+    tenantId: parsed.tenant_id,
+    channel: parsed.channel,
+    channelConfig: parsed.channel_config
+      ? toChannel(parsed.channel_config)
+      : null,
+  };
+}
+
+const directoryMemberSchema = z.object({
+  profile_id: z.string().uuid(),
+  email: z.string().nullable(),
+  display_name: z.string().nullable(),
+  role: z.string(),
+  is_tenant_admin: z.boolean(),
+});
+
+export async function listEveNotificationRecipients(input: {
+  supabaseAdmin?: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
   tenantId: string;
 }): Promise<EveNotificationRecipient[]> {
+  if (input.sessionClient) {
+    const [directoryResult, preferences] = await Promise.all([
+      commandClient(input.sessionClient).rpc("tenant_member_directory", {
+        p_tenant_id: input.tenantId,
+      }),
+      readAllPages((from, to) =>
+        input
+          .sessionClient!.from("eve_notification_recipient_configs")
+          .select("profile_id, enabled, opted_out")
+          .eq("tenant_id", input.tenantId)
+          .order("profile_id")
+          .range(from, to),
+      ),
+    ]);
+    if (directoryResult.error) throw new Error(directoryResult.error.message);
+    const preferenceMap = new Map(
+      z
+        .array(
+          z.object({
+            profile_id: z.string().uuid(),
+            enabled: z.boolean(),
+            opted_out: z.boolean(),
+          }),
+        )
+        .parse(preferences)
+        .map((value) => [value.profile_id, value]),
+    );
+    const emailValidator = z.string().email();
+    const seen = new Set<string>();
+    const results: EveNotificationRecipient[] = [];
+    for (const member of z
+      .array(directoryMemberSchema)
+      .parse(directoryResult.data ?? [])) {
+      if (
+        member.role !== "staff" ||
+        !member.is_tenant_admin ||
+        !member.email ||
+        seen.has(member.profile_id)
+      ) {
+        continue;
+      }
+      const parsedEmail = emailValidator.safeParse(member.email);
+      if (!parsedEmail.success) continue;
+      seen.add(member.profile_id);
+      const preference = preferenceMap.get(member.profile_id);
+      results.push({
+        tenantId: input.tenantId,
+        profileId: member.profile_id,
+        email: parsedEmail.data,
+        displayName: member.display_name ?? undefined,
+        role: "tenant_admin" as const,
+        enabled: preference?.enabled ?? false,
+        optedOut: preference?.opted_out ?? true,
+      });
+    }
+    return results;
+  }
+
+  if (!input.supabaseAdmin) {
+    throw new Error("Eve notification store client is unavailable.");
+  }
+
   // AL-2675 (NR-68): the eligible recipients are the tenant's live
   // administrators, by membership; the AL-2675 backfill made each
   // super_admin profile one in its own tenant, so configured recipients keep
@@ -159,8 +270,8 @@ export async function listEveNotificationRecipients(input: {
     // R2, asked for this when WP2c opened them). After 10,000 non-empty pages
     // the shared reader fails rather than returning a partial recipient list.
     readAllPages((from, to) =>
-      input.supabaseAdmin
-        .from("eve_notification_recipient_configs")
+      input
+        .supabaseAdmin!.from("eve_notification_recipient_configs")
         .select("profile_id, enabled, opted_out")
         .eq("tenant_id", input.tenantId)
         .order("profile_id")
@@ -575,8 +686,23 @@ export async function expireEveNotificationRecords(input: {
   budgetMs?: number;
   limit: number;
   now?: () => number;
-  supabaseAdmin: AdminSupabaseClient;
+  supabaseAdmin?: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
 }): Promise<EveNotificationExpiryRun> {
+  const useSession = Boolean(input.sessionClient);
+  const rpcClient = input.sessionClient
+    ? commandClient(input.sessionClient)
+    : input.supabaseAdmin
+      ? commandClient(input.supabaseAdmin)
+      : null;
+  if (!rpcClient)
+    throw new Error("Eve notification store client is unavailable.");
+  const listFn = useSession
+    ? "platform_eve_retention_list_expired_notifications"
+    : "expired_eve_notification_records";
+  const expireFn = useSession
+    ? "platform_eve_retention_expire_notification"
+    : "expire_eve_notification_record";
   const now = input.now ?? Date.now;
   const budgetMs = input.budgetMs ?? EVE_NOTIFICATION_EXPIRY_BUDGET_MS;
   const startedAt = now();
@@ -584,10 +710,7 @@ export async function expireEveNotificationRecords(input: {
     Math.max(Math.trunc(input.limit), 1),
     EVE_NOTIFICATION_EXPIRY_PAGE_MAX,
   );
-  const { data, error } = await input.supabaseAdmin.rpc(
-    "expired_eve_notification_records",
-    { p_limit: page + 1 },
-  );
+  const { data, error } = await rpcClient.rpc(listFn, { p_limit: page + 1 });
   if (error) throw new Error(error.message);
   const listed = anchorListSchema.parse(data ?? []);
   const anchors = listed.slice(0, page);
@@ -605,7 +728,7 @@ export async function expireEveNotificationRecords(input: {
     if (now() - startedAt >= budgetMs) break;
     const answer = await askOnceMore(
       () =>
-        input.supabaseAdmin.rpc("expire_eve_notification_record", {
+        rpcClient.rpc(expireFn, {
           p_notification_id: anchor.id,
         }) as PromiseLike<RpcAnswer>,
       () => now() - startedAt < budgetMs,
@@ -729,13 +852,16 @@ export async function deferEveNotificationAttempt(input: {
 
 export async function loadEveNotificationAdminView(input: {
   policyVersion: number;
-  supabaseAdmin: AdminSupabaseClient;
+  supabaseAdmin?: AdminSupabaseClient;
+  sessionClient?: RequestSessionClient;
   tenantId: string;
 }): Promise<EveNotificationAdminView> {
+  const client = input.sessionClient ?? input.supabaseAdmin;
+  if (!client) throw new Error("Eve notification store client is unavailable.");
   const [stored, recipients, records] = await Promise.all([
     loadEveNotificationChannels(input),
     listEveNotificationRecipients(input),
-    input.supabaseAdmin
+    client
       .from("eve_notification_records")
       .select("*")
       .eq("tenant_id", input.tenantId)

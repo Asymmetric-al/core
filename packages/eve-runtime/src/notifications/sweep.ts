@@ -8,7 +8,7 @@ import {
   claimDueEveNotificationRecords,
   completeEveNotificationAttempt,
   deliverEveNotificationRecord,
-  loadEveNotificationChannels,
+  loadEveNotificationWorkerContext,
   resolveEveNotificationAttemptState,
 } from "@asym/api/eve/notifications";
 import {
@@ -66,11 +66,17 @@ export async function runEveNotificationSweep() {
         sessionId,
         supabaseAdmin: admin.client,
       });
-      const [governance, channels] = await Promise.all([
-        loadEveGovernanceSnapshot({ supabaseAdmin: admin.client }),
-        loadEveNotificationChannels({ supabaseAdmin: admin.client, tenantId }),
+      const [governance, workerCtx] = await Promise.all([
+        loadEveGovernanceSnapshot({
+          supabaseAdmin: admin.client,
+          workerMode: true,
+        }),
+        loadEveNotificationWorkerContext({
+          supabaseAdmin: admin.client,
+          notificationId: record.id,
+        }),
       ]);
-      config = channels.find((value) => value.channel === record.channel);
+      config = workerCtx?.channelConfig ?? undefined;
       if (!governance) throw new Error("Eve governance state is unavailable.");
       if (!config) throw new Error("Eve notification channel is unavailable.");
       await deliverEveNotificationRecord({
@@ -103,11 +109,11 @@ export async function runEveNotificationSweep() {
       )
         continue;
       if (!config) {
-        const channels = await loadEveNotificationChannels({
+        const workerCtx = await loadEveNotificationWorkerContext({
           supabaseAdmin: admin.client,
-          tenantId,
-        }).catch(() => []);
-        config = channels.find((value) => value.channel === record.channel);
+          notificationId: record.id,
+        }).catch(() => null);
+        config = workerCtx?.channelConfig ?? undefined;
       }
       const attempt = config
         ? resolveEveNotificationAttemptState({

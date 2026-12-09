@@ -1,4 +1,3 @@
-import { requestScopeOf } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 
 import { type EveApprovalBudgetAnswer } from "./answer";
@@ -10,21 +9,16 @@ import {
 } from "./control";
 import { mutateEveApprovalBudgetSchema } from "./schema";
 import { loadEveApprovalBudgetAdminView } from "./store";
-import { ApiHttpError } from "../../shared/api-http-error";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
-import {
-  createRequestSessionClient,
-  requestCarriesSupabaseSession,
-} from "../../shared/request-session-client";
-import { withPlatformOperation } from "../../shared/with-operation";
+import { withOperation } from "../../shared/with-operation";
 
-export const GET = withPlatformOperation(
-  async ({ auth, requestId, supabaseAdmin }) => {
+export const GET = withOperation(
+  async ({ auth, requestId, sessionClient }) => {
     try {
       return NextResponse.json({
         ...(await loadEveApprovalBudgetAdminView({
           tenantId: auth.tenantId,
-          supabaseAdmin,
+          sessionClient,
         })),
         requestId,
       } satisfies EveApprovalBudgetAnswer);
@@ -38,8 +32,8 @@ export const GET = withPlatformOperation(
   },
   { tenantAdministrator: true },
 );
-export const POST = withPlatformOperation(
-  async ({ auth, request, requestId, supabaseAdmin }) => {
+export const POST = withOperation(
+  async ({ auth, request, requestId, sessionClient }) => {
     try {
       const mutation = mutateEveApprovalBudgetSchema.parse(
         await ensureJsonBody(request),
@@ -48,41 +42,32 @@ export const POST = withPlatformOperation(
       if (mutation.action === "execute")
         result = await executeEvePolicyTracer({
           auth,
-          supabaseAdmin,
+          sessionClient,
           ...mutation,
         });
       else if (mutation.action === "request_approval")
         result = {
           approvalId: await requestEvePolicyApproval({
             auth,
-            supabaseAdmin,
+            sessionClient,
             ...mutation,
           }),
         };
       else if (mutation.action === "decide_approval") {
-        await decideEvePolicyApproval({ auth, supabaseAdmin, ...mutation });
+        await decideEvePolicyApproval({ auth, sessionClient, ...mutation });
         result = { decided: true };
       } else {
-        const scope = requestScopeOf(auth);
-        if (!scope) throw new ApiHttpError(403, "Active assignment required");
-        if (!requestCarriesSupabaseSession(request))
-          throw new ApiHttpError(
-            401,
-            "A Supabase session is required.",
-            undefined,
-            "SESSION_REQUIRED",
-          );
         result = {
           overrideId: await createEveBudgetEmergencyOverride({
             ...mutation,
-            sessionClient: await createRequestSessionClient(request, scope),
+            sessionClient,
           }),
         };
       }
       return NextResponse.json({
         ...(await loadEveApprovalBudgetAdminView({
           tenantId: auth.tenantId,
-          supabaseAdmin,
+          sessionClient,
         })),
         mutation: { action: mutation.action, result },
         requestId,

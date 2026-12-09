@@ -526,6 +526,11 @@ describe.skipIf(!ADMIN_URL)(
         "UPDATE public.profiles SET tenant_id = $2 WHERE id = $1",
         [leaver, a.tenant],
       );
+      await db.query(
+        `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
+         VALUES ($1, $2, 'donor', true)`,
+        [leaver, a.tenant],
+      );
       const held = await runSummary(db, leaver);
       straySummaries.push(held);
       await hold(db, a, "run_summary", held);
@@ -557,6 +562,11 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("INSERT INTO auth.users (id) VALUES ($1)", [leaver]);
       await db.query(
         "UPDATE public.profiles SET tenant_id = $2 WHERE id = $1",
+        [leaver, a.tenant],
+      );
+      await db.query(
+        `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
+         VALUES ($1, $2, 'donor', true)`,
         [leaver, a.tenant],
       );
       const orphaned = await runSummary(db, leaver);

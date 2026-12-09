@@ -1,4 +1,3 @@
-import { requestScopeOf } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -9,15 +8,12 @@ import {
 } from "./store";
 import { EVE_NOTIFICATION_CHANNELS } from "./types";
 import { readJsonBodyOrNull, toErrorResponse } from "../../shared/http-errors";
-import {
-  createRequestSessionClient,
-  requestCarriesSupabaseSession,
-} from "../../shared/request-session-client";
-import { withPlatformOperation } from "../../shared/with-operation";
+import { withOperation } from "../../shared/with-operation";
 import { EVE_ENGINEERING_FINDING_SEVERITIES } from "../engineering-monitors/types";
 import { loadEveGovernanceSnapshot } from "../governance";
 
 import type { EveNotificationsAnswer } from "./answer";
+import type { RequestSessionClient } from "../../shared/request-session-client";
 
 const mutationSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -37,27 +33,26 @@ const mutationSchema = z.discriminatedUnion("kind", [
 ]);
 
 async function adminView(input: {
-  supabaseAdmin: Parameters<
-    typeof loadEveGovernanceSnapshot
-  >[0]["supabaseAdmin"];
+  sessionClient: RequestSessionClient;
   tenantId: string;
 }) {
   const governance = await loadEveGovernanceSnapshot({
-    supabaseAdmin: input.supabaseAdmin,
+    sessionClient: input.sessionClient,
+    tenantId: input.tenantId,
   });
   if (!governance) throw new Error("Eve governance state is unavailable.");
   return loadEveNotificationAdminView({
     policyVersion: governance.stateVersion,
-    supabaseAdmin: input.supabaseAdmin,
+    sessionClient: input.sessionClient,
     tenantId: input.tenantId,
   });
 }
 
-export const GET = withPlatformOperation(
-  async ({ auth, requestId, supabaseAdmin }) => {
+export const GET = withOperation(
+  async ({ auth, requestId, sessionClient }) => {
     try {
       return NextResponse.json({
-        ...(await adminView({ supabaseAdmin, tenantId: auth.tenantId })),
+        ...(await adminView({ sessionClient, tenantId: auth.tenantId })),
         requestId,
       } satisfies EveNotificationsAnswer);
     } catch (error) {
@@ -71,8 +66,8 @@ export const GET = withPlatformOperation(
   { tenantAdministrator: true },
 );
 
-export const PATCH = withPlatformOperation(
-  async ({ auth, request, requestId, supabaseAdmin }) => {
+export const PATCH = withOperation(
+  async ({ auth, request, requestId, sessionClient }) => {
     const parsed = mutationSchema.safeParse(await readJsonBodyOrNull(request));
     if (!parsed.success) {
       return NextResponse.json(
@@ -80,23 +75,7 @@ export const PATCH = withPlatformOperation(
         { status: 400 },
       );
     }
-    const scope = requestScopeOf(auth);
-    if (!scope)
-      return NextResponse.json(
-        { error: "Active assignment required", requestId },
-        { status: 403 },
-      );
-    if (!requestCarriesSupabaseSession(request))
-      return NextResponse.json(
-        {
-          error: "A Supabase session is required.",
-          code: "SESSION_REQUIRED",
-          requestId,
-        },
-        { status: 401 },
-      );
     try {
-      const sessionClient = await createRequestSessionClient(request, scope);
       if (parsed.data.kind === "channel") {
         await updateEveNotificationChannel({
           ...parsed.data,
@@ -111,7 +90,7 @@ export const PATCH = withPlatformOperation(
         });
       }
       return NextResponse.json({
-        ...(await adminView({ supabaseAdmin, tenantId: auth.tenantId })),
+        ...(await adminView({ sessionClient, tenantId: auth.tenantId })),
         requestId,
       } satisfies EveNotificationsAnswer);
     } catch (error) {

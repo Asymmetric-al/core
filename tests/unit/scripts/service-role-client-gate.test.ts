@@ -185,6 +185,10 @@ describe("frozen ceiling", () => {
       "issueSignedUpload",
       "finalizeMediaUpload",
       "readMediaVariant",
+      "uploadEveReplayArtifactObject",
+      "removeEveReplayArtifactObject",
+      "createEveReplayArtifactSignedUrl",
+      "removeExpiredEveReplayArtifactObject",
     ]);
     expect(Object.isFrozen(CALLER_MEDIA_STORE_ALLOWED_EXPORTS)).toBe(true);
   });
