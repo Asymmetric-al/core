@@ -12,8 +12,8 @@ import {
 import { commandHttpError } from "../shared/command-rpc";
 import { ApiHttpError } from "../shared/http-errors";
 
-import type { EmailBuilderKind } from "@asym/email/email-builder-types";
 import type { RequestSessionClient } from "../shared/request-session-client";
+import type { EmailBuilderKind } from "@asym/email/email-builder-types";
 import type { EmailTemplateCategory } from "@asym/email/types";
 
 const EMAIL_TEMPLATES_TABLE = "email_templates";

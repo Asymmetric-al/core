@@ -1,15 +1,15 @@
 import {
+  ensureRoutingReview,
+  resolveInboundRouteDecision,
+  type InboundRouteDecision,
+} from "./inbound-routing";
+import {
   routeInboundToSupportHub,
   runWithInboundWorkerClient,
   type InboundRouterResult,
 } from "../../admin/support-hub/inbound-router";
 import { isInboundTenantActive } from "../../email/inbound-tenant";
 import { getHeaderValue } from "../../email/webhooks/resend";
-import {
-  ensureRoutingReview,
-  resolveInboundRouteDecision,
-  type InboundRouteDecision,
-} from "./inbound-routing";
 import { isInboundResumeKey, isInitialInboundKey } from "../ledger";
 
 import type { getAdminClient } from "@asym/database/supabase/admin";
