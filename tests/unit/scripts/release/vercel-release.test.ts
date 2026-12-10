@@ -15,6 +15,7 @@ import {
   stageDeployment,
 } from "../../../../scripts/release/vercel-release.mjs";
 import {
+  PROBE_FIXTURE_PATH,
   PROJECT_REF as ref,
   RELEASE_SHA as sha,
   fakeHealth,
@@ -22,6 +23,7 @@ import {
   forbidNetwork,
   healthy,
   noSleep,
+  oneRoute,
   silent,
 } from "./support/vercel-release-fixtures";
 
@@ -73,9 +75,9 @@ describe("release job: Vercel steps", () => {
     expect(calls.some((c) => c.path.includes("/promote/"))).toBe(false);
   });
 
-  it("does not promote any app when one staged deployment's database is behind its build", async () => {
+  it("does not promote any app when one staged deployment's database is behind its build, though every route probe passes (836 a, B4-P1-3d)", async () => {
     const { call, calls } = fakeVercel();
-    const request = fakeHealth({
+    const health = fakeHealth({
       "admin-1.vercel.app": healthy({
         release: { commit: sha, deploymentId: "dpl_1" },
       }),
@@ -90,19 +92,31 @@ describe("release job: Vercel steps", () => {
         },
       },
     });
-    await expect(
-      deployRelease({
-        apps: ["admin", "donor", "missionary"],
-        sha,
-        projectRef: ref,
-        env: {},
-        call,
-        request,
-        sleep: noSleep,
-        log: silent,
-      }),
-    ).rejects.toThrow(/behind this build/);
+    const request = vi.fn(async (input: URL | string) =>
+      new URL(String(input)).pathname === PROBE_FIXTURE_PATH
+        ? new Response(null, { status: 401 })
+        : health(input),
+    );
+    const outcome = await deployRelease({
+      apps: ["admin", "donor", "missionary"],
+      sha,
+      projectRef: ref,
+      env: {},
+      call,
+      request: request as unknown as typeof fetch,
+      routes: oneRoute,
+      sleep: noSleep,
+      log: silent,
+    }).then(
+      () => null,
+      (error: unknown) => error,
+    );
     expect(calls.filter((c) => c.path.includes("/promote/"))).toHaveLength(0);
+    expect(request.mock.calls.map(([input]) => String(input))).toContainEqual(
+      `https://admin-1.vercel.app${PROBE_FIXTURE_PATH}`,
+    );
+    expect(outcome).toBeInstanceOf(Error);
+    expect((outcome as Error).message).toMatch(/behind this build/);
   });
 
   it("promotes every staged deployment only after all pass, then confirms each production domain", async () => {
