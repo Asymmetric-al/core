@@ -277,6 +277,14 @@ describe("the operator second-factor routes' session gate", () => {
     vi.stubEnv("OPERATIONS_NAMES", "ops.example.test");
   });
 
+  it("answers 401 instead of 503 when the provider throws a bad_jwt refusal", async () => {
+    h.read.mockRejectedValue(new AuthApiError("bad jwt", 403, "bad_jwt"));
+    const answer = await ask();
+    expect(answer).toBeInstanceOf(Response);
+    expect((answer as Response).status).toBe(401);
+    expect(h.rpc).not.toHaveBeenCalled();
+  });
+
   it.each(silences)(
     "answers 503 and reads no operator list when the provider is down: %s",
     async (_silence, read) => {
