@@ -1,12 +1,66 @@
 import { spawnSync } from "node:child_process";
 
 import { expect, test } from "@playwright/test";
+import pg from "pg";
 
-test("the warm directory meets its budgets and only A7b exceeds the refused-page read budget after withdrawal", () => {
-  const run = spawnSync("bun", ["tests/perf/local-proof.ts"], {
-    encoding: "utf8",
-    timeout: 170_000,
+import { observeDirectoryPrefetch } from "./browser-prefetch.mjs";
+import { directoryPath } from "./directory";
+import { seedDirectory } from "./seed-directory";
+import { isLoopbackDatabaseUrl } from "../../packages/env/src/database-url.mjs";
+import { releaseOrigin } from "../e2e/helpers/public-release";
+
+import type { runLoad } from "./load";
+
+test("the warm directory meets its budgets and only A7b exceeds the refused-page read budget after withdrawal", async ({
+  page,
+}) => {
+  expect(isLoopbackDatabaseUrl(process.env.PUBLIC_RELEASE_E2E_DB_URL)).toBe(
+    true,
+  );
+  const db = new pg.Client({
+    connectionString: process.env.PUBLIC_RELEASE_E2E_DB_URL,
   });
-  process.stdout.write(run.stdout ?? "");
-  expect(run.status, run.stderr || run.error?.message).toBe(0);
+  await db.connect();
+  try {
+    const world = await seedDirectory(db);
+    const origin = releaseOrigin(world.host);
+    const live = spawnSync(
+      "bun",
+      [
+        "tests/perf/public-release-load.ts",
+        "--origin",
+        origin,
+        "--visitors",
+        "10",
+        "--duration-seconds",
+        "20",
+      ],
+      { encoding: "utf8", timeout: 90000 },
+    );
+    process.stdout.write(live.stdout ?? "");
+    expect(live.status, live.stderr || live.error?.message).toBe(0);
+    const report: Awaited<ReturnType<typeof runLoad>> = JSON.parse(live.stdout);
+    expect(report.passed).toBe(true);
+    expect(report.thumbnails).toBe(24);
+    expect(report.page.admitted.readsPerRequest).toBe(1);
+    expect(report.image.readsPerRequest).toBe(1);
+    expect(report.prefetch.readsPerRequest).toBe(1);
+    const observation = await observeDirectoryPrefetch(
+      page,
+      origin,
+      directoryPath,
+      report.prefetch.readsPerRequest,
+    );
+    console.log(JSON.stringify(observation));
+    await page.close();
+    const result = spawnSync("bun", ["tests/perf/local-proof.ts"], {
+      input: JSON.stringify(world),
+      encoding: "utf8",
+      timeout: 90000,
+    });
+    process.stdout.write(result.stdout ?? "");
+    expect(result.status, result.stderr || result.error?.message).toBe(0);
+  } finally {
+    await db.end();
+  }
 });
