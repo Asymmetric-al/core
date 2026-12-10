@@ -177,22 +177,8 @@ function createScanClientMock(options: ScanClientOptions) {
     });
   });
 
-  const batchIn = vi.fn();
-  batchIn.mockImplementation(() => ({
-    in: batchIn,
-    then: (
-      onFulfilled?: (value: { data: null; error: null }) => unknown,
-      onRejected?: (reason: unknown) => unknown,
-    ) =>
-      Promise.resolve({ data: null, error: null }).then(
-        onFulfilled,
-        onRejected,
-      ),
-  }));
-  const update = vi.fn().mockReturnValue({ in: batchIn });
-
   const from = vi.fn((table: string) => {
-    if (table === "workflow_dispatch_requests") return { select, update };
+    if (table === "workflow_dispatch_requests") return { select };
     if (table === "tenants" && options.tenantStatusFails)
       return {
         select: () => ({
@@ -227,7 +213,7 @@ function createScanClientMock(options: ScanClientOptions) {
             id: CLAIM_ID,
             tenant_id: TENANT_A,
             connection_verified_at: "2026-06-11T00:00:00Z",
-            resend_api_key_encrypted: null,
+            resend_api_key_encrypted: "malformed-envelope",
           },
         ];
       if (seen[0]?.[1] !== "initial_dispatch_request_id") return [];
@@ -310,7 +296,6 @@ function createScanClientMock(options: ScanClientOptions) {
   return {
     client: { from, rpc } as never,
     from,
-    update,
     rpc,
     ledgerReads,
     otherReads,
