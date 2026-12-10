@@ -3102,6 +3102,50 @@
       "class": "outside-limits",
       "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:value-undefined:await resumeDeferredInboundRecovery ( deps . client , now , limit ) . catch ( ( ) => { unanswered ++ ; console . error ( \"[workflows] inbound_recovery_resume_failed\" ) ; } ) ;",
+      "operator": "value-undefined",
+      "original": "resumeDeferredInboundRecovery(deps.client, now, limit).catch(() => {\n    unanswered++;\n    console.error(\"[workflows] inbound_recovery_resume_failed\");\n  })",
+      "replacement": "undefined",
+      "outcome": "not-distinguished",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "outside-limits",
+      "reason": "runDispatchRecoveryScan counts a failed deferred inbound resume as unanswered, so the run ends as failed; run completion sits above the due-selection law and outside the dispatch-ledger oracle histories. work-claims-recovery.test.ts pins the failed run.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:delete-call:console . error ( \"[workflows] inbound_message_dispatch_failed\" , { messageId : row . id , } ) ;",
+      "operator": "delete-call",
+      "original": "console.error(\"[workflows] inbound_message_dispatch_failed\", {\n        messageId: row.id,\n      });",
+      "replacement": ";",
+      "outcome": "unreached",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "outside-limits",
+      "reason": "runDispatchRecoveryScan's log line for a failed inbound message dispatch is an operator diagnostic, not a ledger observation; it is outside the dispatch-ledger oracle histories.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:field-drop:console . error ( \"[workflows] inbound_message_dispatch_failed\" , { messageId : row . id , } ) ;",
+      "operator": "field-drop",
+      "original": "messageId: row.id",
+      "replacement": "",
+      "outcome": "unreached",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "outside-limits",
+      "reason": "runDispatchRecoveryScan's log line for a failed inbound message dispatch is an operator diagnostic, not a ledger observation; it is outside the dispatch-ledger oracle histories.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:if-false:if ( unanswered > 0 ) throw new DispatchRecoveryRunError ( summary , unanswered ) ;",
+      "operator": "if-false",
+      "original": "unanswered > 0",
+      "replacement": "false",
+      "outcome": "not-judged",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "outside-limits",
+      "reason": "runDispatchRecoveryScan ends a run as failed when a step outside a row fails; run completion sits above the due-selection law and outside the dispatch-ledger oracle histories. work-claims-recovery.test.ts pins it: a claim, inbox, tenant or settings failure each rejects the run.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     }
   ]
 }
