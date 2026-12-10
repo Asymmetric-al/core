@@ -9,10 +9,7 @@ import {
   makeReport,
   type Samples,
 } from "./report";
-import {
-  publicReadCounts,
-  SEED_WORKER_PAGES,
-} from "../e2e/helpers/public-release";
+import { publicReadCounts } from "../e2e/helpers/public-release";
 
 import type pg from "pg";
 
@@ -103,18 +100,26 @@ export async function runLoad(
       "warm page: no admission read observed",
     ]);
   const links = directoryLinks(warm.body);
-  const urls = links.images.map((src) => new URL(src, page));
-  const media = urls.filter((url) => url.pathname.startsWith("/api/media/"));
+  const media = links.images
+    .map(({ src, lazy }) => ({ url: new URL(src, page), lazy }))
+    .filter(({ url }) => url.pathname.startsWith("/api/media/"));
   samples.thumbnails = media.length;
   if (
-    media.length !== SEED_WORKER_PAGES ||
-    media.some((url) => url.origin !== page.origin) ||
-    new Set(media.map((url) => url.href)).size !== media.length ||
+    !media.length ||
+    media.some(({ url }) => url.origin !== page.origin) ||
+    new Set(media.map(({ url }) => url.href)).size !== media.length ||
     !links.hasPrivacyLink
   )
     return makeReport(samples, budgets);
+  const invalidThumbnails = media.some(({ lazy }) => !lazy);
+  if (invalidThumbnails || media.length > budgets.thumbnails)
+    return makeReport(
+      samples,
+      budgets,
+      invalidThumbnails ? ["thumbnail is not lazy"] : [],
+    );
   const images: { url: URL; headers: { "if-none-match": string } }[] = [];
-  for (const url of media) {
+  for (const { url } of media) {
     const response = await request(url, 200);
     if (response.status !== 200 || !response.etag)
       return makeReport(samples, budgets);
