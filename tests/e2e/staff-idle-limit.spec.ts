@@ -102,22 +102,45 @@ async function workForTenMoreMinutes(page: Page, minute: number) {
     level: 1,
     name: "Mission Control",
   });
-  const signal = page.waitForResponse((response) =>
-    isActivitySignal(response.request()),
-  );
-  await heading.click();
-  expect((await signal).status(), `the signal at minute ${minute}`).toBe(200);
+  const [signal] = await Promise.all([
+    page.waitForResponse((response) => isActivitySignal(response.request())),
+    heading.click(),
+  ]);
+  expect(signal.status(), `the signal at minute ${minute}`).toBe(200);
+  const deadlines = await signal.json();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const sent = localStorage.getItem("asym-staff-activity-sent");
+        return sent ? JSON.parse(sent).deadlines : null;
+      }),
+    )
+    .toEqual(deadlines);
   await expect(warning(page)).toHaveCount(0);
 }
 
-test("a person who keeps working is not signed out", async ({ page }) => {
+test("a person who keeps working is not signed out", async ({
+  page,
+  browser,
+}) => {
   await openHome(page);
   for (let minute = 10; minute <= 90; minute += 10)
     await workForTenMoreMinutes(page, minute);
-  await page.reload();
-  await expect(page).not.toHaveURL(/\/login(?:\?|$)/);
-  await untilTheShellHasHydrated(page);
-  await workForTenMoreMinutes(page, 100);
+  const continued = await browser.newPage({
+    storageState: await page.context().storageState(),
+  });
+  try {
+    await continued.clock.install({
+      time: await page.evaluate(() => Date.now()),
+    });
+    await continued.goto(page.url());
+    await continued.reload();
+    await expect(continued).toHaveURL(page.url());
+    await untilTheShellHasHydrated(continued);
+    await workForTenMoreMinutes(continued, 100);
+  } finally {
+    await continued.close();
+  }
 });
 
 test("the warning names Mission Control, counts down without announcing each minute, and has no accessibility violations", async ({
