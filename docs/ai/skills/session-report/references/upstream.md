@@ -45,15 +45,21 @@ executable.
 
 ## Core adaptations
 
-Apache-2.0 section 4(b) requires modified files to say so. Only `SKILL.md` is
-modified, and its overlay says so.
+Apache-2.0 section 4(b) requires modified files to say so. `SKILL.md` and
+`analyze-sessions.mjs` are modified, and each says so.
 
 - `SKILL.md`: the frontmatter adds `disable-model-invocation: true`. The marked
   Core overlay points the analyzer at the active profile's transcripts through
   `CLAUDE_CONFIG_DIR`, moves its output from `/tmp` and the working tree to the
-  scratch directory, forbids committing or sharing the report, and states that
-  Codex and Cursor usage is not counted. The body is otherwise upstream text
+  scratch directory, escapes `<` as `\u003c` before the JSON goes inside the
+  template's `<script>` element, forbids committing or sharing the report, and
+  states that Codex and Cursor usage is not counted. The body is otherwise upstream text
   with Prettier formatting.
+- `analyze-sessions.mjs`: line 2, upstream's blanket `/* eslint-disable */`, is
+  removed because `bun run verify:eslint` rejects a disable comment without named
+  rules and a ticket. No workspace lints this file, so the comment had no effect.
+  An appended comment records the change. The manifest keeps the upstream hash,
+  and the test restores the line before comparing it.
 - `agents/openai.yaml`: Codex explicit-only discovery
   (`allow_implicit_invocation: false`).
 
@@ -67,9 +73,9 @@ This skill is **not** updated by `bun run skills:refresh-upstream`.
    `git log -- plugins/session-report` since the reviewed commit, and read the
    analyzer for new imports, network use, or writes before it is copied.
    Imported scripts never run as part of a refresh.
-2. Copy `analyze-sessions.mjs` and `template.html` byte for byte, put the
-   upstream `SKILL.md` body above the Core overlay, and re-copy `LICENSE` if it
-   changed.
+2. Copy `analyze-sessions.mjs` and `template.html` byte for byte, then reapply
+   the `analyze-sessions.mjs` change described above. Put the upstream
+   `SKILL.md` body above the Core overlay, and re-copy `LICENSE` if it changed.
 3. Regenerate `references/upstream-manifest.json`, update the commit, dates,
    and hashes above, and run `bunx prettier --write
 docs/ai/skills/session-report/SKILL.md`.

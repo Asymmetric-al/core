@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-/* eslint-disable */
 /**
  * analyze-sessions.js
  *
@@ -873,3 +872,4 @@ main().catch(e => {
   console.error(e)
   process.exit(1)
 })
+// Modified by Asymmetric-al/core: removed upstream's blanket eslint-disable comment (line 2), which bun run verify:eslint rejects. Otherwise identical to anthropics/claude-plugins-official@4e594c2 (Apache-2.0); see references/upstream.md.

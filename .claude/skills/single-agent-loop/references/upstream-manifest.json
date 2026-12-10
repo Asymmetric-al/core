@@ -5,8 +5,6 @@
   "sourcePath": "skill/",
   "hashAlgorithm": "SHA-256 of the upstream file bytes (LF)",
   "files": {
-    "scripts/chain_coverage.py": "64cae7904cc8a2088e06afeb512544d52ac288f06a3c7f8d6e6abdbb58dc2826",
-    "scripts/compare.py": "05019a71002db4791c7448a5627d4f8cf05b22fbdd626ad56c115e3df4137af7",
     "scripts/coupling_map.py": "bf5c9af20ef3f3d12f547e0005987d60eb7308600ba68ad68539af28a08526bb",
     "scripts/estimate.py": "843152549906f72c386742197aa0a0c59f76a30e2d907213f5f5bee01a815dde",
     "steps/00-audit.md": "51c462eed5b135fb3323c37e661c6aeeb5777374217cff24ec4937e898cce275",
@@ -26,5 +24,9 @@
   },
   "modifiedFiles": {
     "SKILL.md": "51626cf4f3b6b1890581634792ad5ada4315dc70fe9d5746314a0ccf3ff4f038"
+  },
+  "patchedFiles": {
+    "scripts/compare.py": "05019a71002db4791c7448a5627d4f8cf05b22fbdd626ad56c115e3df4137af7",
+    "scripts/chain_coverage.py": "64cae7904cc8a2088e06afeb512544d52ac288f06a3c7f8d6e6abdbb58dc2826"
   }
 }

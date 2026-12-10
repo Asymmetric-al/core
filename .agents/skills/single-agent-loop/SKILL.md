@@ -244,7 +244,7 @@ step file.
 
 ## This repository (Asymmetric-al/core)
 
-Adapted from the `skill/` folder of Anthropic's [single-agent-loop-kit](https://github.com/anthropics/single-agent-loop-kit/tree/c43796287b83bec847db923f07131d1cc8de750d/skill) (Apache-2.0). Modified by Asymmetric-al/core: the frontmatter adds `disable-model-invocation: true` and this overlay was added. Every other file is upstream, byte for byte. Provenance is in `references/upstream.md`, and `LICENSE` is the upstream Apache-2.0 text.
+Adapted from the `skill/` folder of Anthropic's [single-agent-loop-kit](https://github.com/anthropics/single-agent-loop-kit/tree/c43796287b83bec847db923f07131d1cc8de750d/skill) (Apache-2.0). Modified by Asymmetric-al/core: the frontmatter adds `disable-model-invocation: true`, this overlay was added, and `scripts/compare.py` and `scripts/chain_coverage.py` carry fixes so a run with an unfinished repetition gets no verdict and a chain counts as covered only when one repetition runs all of it. Every other file is upstream, byte for byte. Provenance is in `references/upstream.md`, and `LICENSE` is the upstream Apache-2.0 text.
 
 On conflict, the current user request, root `AGENTS.md`, the nearest nested `AGENTS.md`, and the matching `docs/ai/rules/*` rulebook win over this skill.
 

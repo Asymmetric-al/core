@@ -5,11 +5,11 @@
   "sourcePath": "plugins/session-report/skills/session-report/",
   "hashAlgorithm": "SHA-256 of the upstream file bytes (LF)",
   "files": {
-    "analyze-sessions.mjs": "7e660e93b4089e9262c822f36f7233f55b77d2d6d7e19dd664596cd90c6331ea",
     "template.html": "b2981488f8e9eeadb305330e8f6ddf795b0360d756a7f1f175f8320811202fc3",
     "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
   },
   "modifiedFiles": {
-    "SKILL.md": "ef0fbc4259a41b7fd61b517fb1c9a95f02b83ea3c79ba0b3afbeee4942570397"
+    "SKILL.md": "ef0fbc4259a41b7fd61b517fb1c9a95f02b83ea3c79ba0b3afbeee4942570397",
+    "analyze-sessions.mjs": "7e660e93b4089e9262c822f36f7233f55b77d2d6d7e19dd664596cd90c6331ea"
   }
 }

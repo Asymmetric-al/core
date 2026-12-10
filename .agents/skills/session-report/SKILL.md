@@ -54,7 +54,7 @@ Produce a self-contained HTML report of Claude Code usage and save it to the cur
 
 ## This repository (Asymmetric-al/core)
 
-Adapted from the `session-report` skill in Anthropic's [claude-plugins-official](https://github.com/anthropics/claude-plugins-official/tree/4e594c24ccc40b701c7e2966896132f353cb8503/plugins/session-report) marketplace (Apache-2.0). Modified by Asymmetric-al/core: the frontmatter adds `disable-model-invocation: true` and this overlay was added. `analyze-sessions.mjs` and `template.html` are upstream, byte for byte. Provenance is in `references/upstream.md`, and `LICENSE` is the plugin's Apache-2.0 text.
+Adapted from the `session-report` skill in Anthropic's [claude-plugins-official](https://github.com/anthropics/claude-plugins-official/tree/4e594c24ccc40b701c7e2966896132f353cb8503/plugins/session-report) marketplace (Apache-2.0). Modified by Asymmetric-al/core: the frontmatter adds `disable-model-invocation: true` and this overlay was added. `template.html` is upstream, byte for byte, and `analyze-sessions.mjs` is upstream except for one removed lint comment. Provenance is in `references/upstream.md`, and `LICENSE` is the plugin's Apache-2.0 text.
 
 On conflict, the current user request, root `AGENTS.md`, the nearest nested `AGENTS.md`, and the matching `docs/ai/rules/*` rulebook win over this skill.
 
@@ -67,12 +67,19 @@ On conflict, the current user request, root `AGENTS.md`, the nearest nested `AGE
 
 1. **Transcripts.** The analyzer reads Claude Code transcripts only, including Claude sessions that T3 Code runs. Codex and Cursor sessions use other formats and are not counted, so say so in the report. A Claude Code profile with `CLAUDE_CONFIG_DIR` set keeps its transcripts under that directory, so pass `--dir "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"` instead of relying on the default `~/.claude/projects`.
 2. **Paths.** Write the JSON and the HTML report to the session's scratch directory, or a path the user names, instead of `/tmp` and the working directory. Read the JSON from where you wrote it.
-3. **Privacy.** The report quotes prompts from every project in those transcripts, including any secret someone pasted. Never commit it or copy it into the repository. Never upload or share it unless the user asks. Opening the HTML fetches Google Fonts, its only network request.
-4. **Findings.** Tie each anomaly and optimization to a row in the data. When a finding points at a Core skill, subagent or instruction file, name the file. A suggested change to it is a proposal: the user decides, and edits go to the canonical source (`docs/ai/skills/`, `.cursor/agents/`) before `bun run skills:sync`.
+3. **Embedding.** Step 4 above pastes the JSON verbatim into `<script id="report-data" type="application/json">`. A recorded prompt that contains `</script>` would end that element early: the report then fails to parse, and any markup after it runs when the page opens. Insert the JSON with every `<` written as `\u003c`, which `JSON.parse` reads back as `<`, instead of pasting it:
+
+   ```sh
+   node -e 'const fs=require("fs");const [json,html]=process.argv.slice(1);const data=fs.readFileSync(json,"utf8").trim().replace(/</g,"\\u003c");fs.writeFileSync(html,fs.readFileSync(html,"utf8").replace(/(<script id="report-data" type="application\/json">)[\s\S]*?(<\/script>)/,(m,open,close)=>open+data+close));' "$JSON" "$HTML"
+   ```
+
+4. **Privacy.** The report quotes prompts from every project in those transcripts, including any secret someone pasted. Never commit it or copy it into the repository. Never upload or share it unless the user asks. Opening the HTML fetches Google Fonts, its only network request.
+5. **Findings.** Tie each anomaly and optimization to a row in the data. When a finding points at a Core skill, subagent or instruction file, name the file. A suggested change to it is a proposal: the user decides, and edits go to the canonical source (`docs/ai/skills/`, `.cursor/agents/`) before `bun run skills:sync`.
 
 ### Checklist
 
 - [ ] `--dir` points at the active Claude Code profile's `projects` directory
+- [ ] The JSON went into the report with every `<` written as `\u003c`
 - [ ] The JSON and HTML were written outside the repository; neither was committed or shared
 - [ ] The report says that Codex and Cursor usage is not included
 

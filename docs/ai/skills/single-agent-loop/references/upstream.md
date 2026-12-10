@@ -46,14 +46,26 @@ a process. No file is executable.
 
 ## Core adaptations
 
-Apache-2.0 section 4(b) requires modified files to say so. Only `SKILL.md` is
-modified, and its overlay says so.
+Apache-2.0 section 4(b) requires modified files to say so. `SKILL.md` and two
+scripts are modified, and each says so. The manifest keeps the upstream hashes
+of the scripts under `patchedFiles`.
 
 - `SKILL.md`: the frontmatter adds `disable-model-invocation: true`. The marked
   Core overlay names Core's multi-agent systems (product Eve and the Archon
   factory) and their boundaries, keeps eval results and Python out of Core's
   packages and git, and maps the kit's companion commands to Core's launchers.
   The body is otherwise upstream text with Prettier formatting.
+- `scripts/compare.py`: `render()` gives no verdict while the changed run has a
+  harness error, an unscored row, or fewer scored repetitions of a task than the
+  earlier run. Upstream averaged only the repetitions that finished, so a
+  variant that timed out on one of two repetitions could still read as holding,
+  and `--fail-if-worse` exited 0.
+- `scripts/chain_coverage.py`: `load_tasks()` keeps each repetition's agent
+  set, and a task covers a chain only when one repetition ran every agent in
+  it. Upstream joined the agents of all repetitions, so two repetitions that
+  each ran half a chain counted as covering it.
+- Both fixes are tested in `tests/unit/docs/anthropic-agent-skills.test.ts` with
+  fixtures that reproduce the upstream behavior.
 - `agents/openai.yaml`: Codex explicit-only discovery
   (`allow_implicit_invocation: false`).
 
@@ -68,7 +80,9 @@ This skill is **not** updated by `bun run skills:refresh-upstream`.
    part of a refresh.
 2. Copy `skill/` over this folder byte for byte, keeping `agents/` and
    `references/`, and put the upstream `SKILL.md` body above the Core overlay.
-   Re-copy `LICENSE` if it changed.
+   Reapply the `compare.py` and `chain_coverage.py` fixes above unless upstream
+   now has them, in which case drop them from `patchedFiles`. Re-copy `LICENSE`
+   if it changed.
 3. Regenerate `references/upstream-manifest.json`, update the commit, dates,
    and hashes above, and run `bunx prettier --write
 docs/ai/skills/single-agent-loop/SKILL.md`.

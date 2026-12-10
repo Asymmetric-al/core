@@ -43,7 +43,7 @@ def load_tasks(flow: Path, variant: str, exclude: set[str]) -> dict[str, dict]:
     path = flow / variant / "results.jsonl"
     if not path.exists():
         sys.exit(f"No results at {path}. Run the eval for '{variant}' first.")
-    tasks: dict[str, dict] = defaultdict(lambda: {"agents": set(), "passes": 0, "reps": 0})
+    tasks: dict[str, dict] = defaultdict(lambda: {"runs": [], "passes": 0, "reps": 0})
     seen_by_agent = False
     for line in path.read_text().splitlines():
         if not line.strip():
@@ -54,7 +54,7 @@ def load_tasks(flow: Path, variant: str, exclude: set[str]) -> dict[str, dict]:
         task = tasks[next((clean(row[k]) for k in ("prompt_id", "id", "case_id") if row.get(k) is not None), None)]
         if isinstance(row.get("by_agent"), dict):
             seen_by_agent = True
-            task["agents"] |= set(row["by_agent"]) - exclude
+            task["runs"].append(set(row["by_agent"]) - exclude)
         grade = row.get("grade") or {}
         task["reps"] += 1
         task["passes"] += 1 if grade and float(next(iter(grade.values()))) >= 1 else 0
@@ -109,7 +109,7 @@ def main() -> int:
     print("| --- | ---: | ---: | ---: | --- | --- |")
     gaps, failing = [], []
     for chain, count in rows:
-        covering = sorted(t for t, info in tasks.items() if chain <= info["agents"])
+        covering = sorted(t for t, info in tasks.items() if any(chain <= run for run in info["runs"]))
         passing = [t for t in covering if tasks[t]["passes"] == tasks[t]["reps"]]
         name = clean(example[chain])
         if not covering:
@@ -139,3 +139,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+# Modified by Asymmetric-al/core: load_tasks() keeps each repetition's agent set, and a task covers a chain only when one repetition ran every agent in it. Otherwise identical to anthropics/single-agent-loop-kit@c437962 (Apache-2.0); see references/upstream.md.

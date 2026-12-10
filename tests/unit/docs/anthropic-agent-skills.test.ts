@@ -1,5 +1,14 @@
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -92,14 +101,29 @@ type Manifest = {
   reviewedCommit: string;
   files: Record<string, string>;
   modifiedFiles: Record<string, string>;
+  patchedFiles?: Record<string, string>;
 };
+
+const PATCH_NOTICE = /\n(?:<!-- |# |\/\/ )Modified by Asymmetric-al\/core: /;
 
 const SCANNER_COMMENT =
   / (?:# |\/\/ |-- )pragma: allowlist secret$| <!-- pragma: allowlist secret -->$/gm;
 const MODIFIED_NOTICE =
   /\n(?:<!-- |# )Modified by Asymmetric-al\/core: appended secret-scanner allowlist comments[^\n]*\n$/;
 
-function withoutScannerAdaptation(source: string): string {
+const LINT_NOTICE =
+  /\n\/\/ Modified by Asymmetric-al\/core: removed upstream's blanket eslint-disable comment[^\n]*\n$/;
+const ESLINT_DISABLE_START =
+  /^\s*(?:\/\/|\/\*+)\s*eslint-disable(?:-next-line|-line)?\b/;
+const ESLINT_DISABLE_FORMAT =
+  /eslint-disable(?:-next-line|-line)?\s+[^\n]+--\s*(TODO\([^)]+\)|[A-Z]+-\d+)/;
+const SCRIPT_EXTENSIONS = /\.(?:[cm]?js|jsx|[cm]?ts|tsx)$/;
+
+function withoutCoreAdaptation(source: string): string {
+  if (LINT_NOTICE.test(source)) {
+    const [shebang, ...rest] = source.replace(LINT_NOTICE, "\n").split("\n");
+    return [shebang, "/* eslint-disable */", ...rest].join("\n");
+  }
   return source.replace(MODIFIED_NOTICE, "").replace(SCANNER_COMMENT, "");
 }
 
@@ -107,6 +131,33 @@ function manifest(skill: string): Manifest {
   return JSON.parse(
     read(`${canonicalRoot}/${skill}/references/upstream-manifest.json`),
   ) as Manifest;
+}
+
+const loopScripts = path.join(
+  repoRoot,
+  canonicalRoot,
+  "single-agent-loop/scripts",
+);
+
+function python(): string {
+  for (const candidate of ["python3", "python"]) {
+    if (spawnSync(candidate, ["--version"]).status === 0) return candidate;
+  }
+  throw new Error("single-agent-loop script tests need python3 or python");
+}
+
+function writeJsonl(file: string, rows: object[]): void {
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, rows.map((row) => JSON.stringify(row)).join("\n") + "\n");
+}
+
+function runLoopScript(script: string, args: string[]) {
+  const run = spawnSync(
+    python(),
+    ["-B", path.join(loopScripts, script), ...args],
+    { encoding: "utf8", env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" } },
+  );
+  return { status: run.status, output: `${run.stdout}${run.stderr}` };
 }
 
 describe("Anthropic agent-development skills", () => {
@@ -142,11 +193,21 @@ describe("Anthropic agent-development skills", () => {
 
       for (const [file, expected] of Object.entries(record.modifiedFiles)) {
         if (file === "SKILL.md") continue;
-        const restored = withoutScannerAdaptation(
+        const restored = withoutCoreAdaptation(
           read(`${canonicalRoot}/${pkg.name}/${file}`),
         );
         expect(createHash("sha256").update(restored).digest("hex"), file).toBe(
           expected,
+        );
+      }
+
+      for (const [file, upstream] of Object.entries(
+        record.patchedFiles ?? {},
+      )) {
+        const source = read(`${canonicalRoot}/${pkg.name}/${file}`);
+        expect(source, file).toMatch(PATCH_NOTICE);
+        expect(sha256(`${canonicalRoot}/${pkg.name}/${file}`), file).not.toBe(
+          upstream,
         );
       }
 
@@ -160,18 +221,44 @@ describe("Anthropic agent-development skills", () => {
         (file) =>
           !local.has(file) &&
           !Object.hasOwn(record.files, file) &&
-          !Object.hasOwn(record.modifiedFiles, file),
+          !Object.hasOwn(record.modifiedFiles, file) &&
+          !Object.hasOwn(record.patchedFiles ?? {}, file),
       );
       expect(unaccounted).toEqual([]);
     },
   );
 
-  it("names every scanner-adapted file in its provenance", () => {
+  it.each(vendoredPackages)(
+    "keeps $name scripts within the verify:eslint disable-comment format",
+    (pkg) => {
+      const rejected = filesUnder(`${canonicalRoot}/${pkg.name}`)
+        .filter((file) => SCRIPT_EXTENSIONS.test(file))
+        .flatMap((file) =>
+          read(`${canonicalRoot}/${pkg.name}/${file}`)
+            .split("\n")
+            .map((line, index) => ({ line, at: `${file}:${index + 1}` }))
+            .filter(
+              ({ line }) =>
+                ESLINT_DISABLE_START.test(line) &&
+                !line.includes("eslint-enable") &&
+                !ESLINT_DISABLE_FORMAT.test(line),
+            )
+            .map(({ at }) => at),
+        );
+      expect(rejected).toEqual([]);
+    },
+  );
+
+  it("names every Core-modified file in its provenance", () => {
     for (const pkg of vendoredPackages) {
       const provenance = read(
         `${canonicalRoot}/${pkg.name}/references/upstream.md`,
       );
-      for (const file of Object.keys(manifest(pkg.name).modifiedFiles)) {
+      const record = manifest(pkg.name);
+      for (const file of [
+        ...Object.keys(record.modifiedFiles),
+        ...Object.keys(record.patchedFiles ?? {}),
+      ]) {
         expect(provenance, `${pkg.name}: ${file}`).toContain(`\`${file}\``);
       }
     }
@@ -233,6 +320,64 @@ describe("Anthropic agent-development skills", () => {
     expect(overlay).toContain("CLAUDE_CONFIG_DIR");
     expect(overlay).toContain("scratch");
     expect(overlay).toMatch(/never commit/i);
+  });
+
+  it("escapes the report JSON before it goes inside the template script element", () => {
+    const overlay = read(`${canonicalRoot}/session-report/SKILL.md`).split(
+      "<!-- CORE-OVERLAY-START -->",
+    )[1]!;
+    expect(overlay).toContain("</script>");
+    expect(overlay).toContain("\\u003c");
+  });
+
+  it("withholds a compare.py pass while a repetition of the changed run is unresolved", () => {
+    const flow = mkdtempSync(path.join(tmpdir(), "core-loop-compare-"));
+    const row = { id: "t1", grade: { pass: 1 }, status: "ok", model: "m" };
+    writeJsonl(path.join(flow, "baseline/results.jsonl"), [
+      { ...row, rep: 0 },
+      { ...row, rep: 1 },
+    ]);
+    writeJsonl(path.join(flow, "v1/results.jsonl"), [{ ...row, rep: 0 }]);
+    writeJsonl(path.join(flow, "v1/errors.jsonl"), [
+      { id: "t1", rep: 1, error: "timeout" },
+    ]);
+
+    const run = runLoopScript("compare.py", [
+      flow,
+      "baseline",
+      "v1",
+      "--fail-if-worse",
+    ]);
+
+    expect(run.output).not.toContain("v1 holds");
+    expect(run.output).toContain("No verdict yet");
+    expect(run.status).toBe(1);
+  });
+
+  it("counts a chain as covered only when one repetition runs every agent in it", () => {
+    const work = mkdtempSync(path.join(tmpdir(), "core-loop-coverage-"));
+    const traces = path.join(work, "traces.jsonl");
+    writeJsonl(
+      traces,
+      ["a", "b"].flatMap((trace) => [
+        { trace_id: trace, agent: "orders", ts: 1 },
+        { trace_id: trace, agent: "returns", ts: 2 },
+      ]),
+    );
+    const row = { id: "t1", grade: { pass: 1 }, status: "ok" };
+    writeJsonl(path.join(work, "flow/baseline/results.jsonl"), [
+      { ...row, rep: 0, by_agent: { orders: {} } },
+      { ...row, rep: 1, by_agent: { returns: {} } },
+    ]);
+
+    const run = runLoopScript("chain_coverage.py", [
+      traces,
+      path.join(work, "flow"),
+      "baseline",
+    ]);
+
+    expect(run.output).toContain("No task runs: orders -> returns");
+    expect(run.status).toBe(1);
   });
 
   it("publishes every skill unchanged to each client mirror", () => {

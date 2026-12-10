@@ -10415,8 +10415,8 @@
       "sourcePath": "plugins/session-report/skills/session-report/SKILL.md",
       "rawSkillHash": "ef0fbc4259a41b7fd61b517fb1c9a95f02b83ea3c79ba0b3afbeee4942570397",
       "lockHash": null,
-      "entrypointHash": "cd8f3d11f8b3e4d15f06f44cb6f9eefab2e561ea5c40750dbeb5277de9771ab6",
-      "treeHash": "a7ec1b9fa95b0741e1512bbc2b4650a5f46e677e739a6fe90388348cf93b1dfc",
+      "entrypointHash": "3b607a7e4746b15ebc01e3bbee8cc1fd25de406fffada0fe9d79b5f20687ad54",
+      "treeHash": "6078fb6e8ab74b40c7cc949b8271e8786d4c984824a10d8c7472a258ffd1286a",
       "license": {
         "identifier": "Apache-2.0",
         "status": "notice-preserved",
@@ -10736,8 +10736,8 @@
       "sourcePath": "skill/SKILL.md",
       "rawSkillHash": "51626cf4f3b6b1890581634792ad5ada4315dc70fe9d5746314a0ccf3ff4f038",
       "lockHash": null,
-      "entrypointHash": "9eceacc40a56314cd2aea29fd85e96b4e9a936939155c5a78ec756e3fcd4df57",
-      "treeHash": "38d1d1c3d653e85715f1b5448d33edf636c763ad8a889c3a9e91d5ce8c4fda03",
+      "entrypointHash": "6ff0af817c2ce4b6ae9b588f9d712e133597b8a23fbd5388369c19dc1ab19fc8",
+      "treeHash": "5a26e4ddbce32ce82dbdd7546cee56a056f907514e361821a65bba7160f926db",
       "license": {
         "identifier": "Apache-2.0",
         "status": "notice-preserved",

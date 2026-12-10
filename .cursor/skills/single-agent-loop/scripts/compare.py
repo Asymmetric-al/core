@@ -270,13 +270,20 @@ def render(a: dict, b: dict, sa: dict, sb: dict, common: list[str], only_a: list
                          f"| {ua['input_tokens']:,.0f} | {ub['input_tokens']:,.0f} |")
 
     lines += ["", "## Verdict", ""]
-    is_worse = sb["score"] < sa["score"] or bool(only_a)
+    short = [case for case in common if len(b["cases"][case]) < len(a["cases"][case])]
+    unresolved = bool(short) or bool(b["errors"]) or bool(b["skipped"])
+    is_worse = sb["score"] < sa["score"] or bool(only_a) or unresolved
     if only_a:   # a task that crashed in every rep must not drop out of the verdict
         lines.append(f"**No verdict yet.** {', '.join(only_a)} have scored rows in {a['name']} and none in "
                      f"{b['name']}. Check {b['name']}/errors.jsonl, rerun those tasks, then compare again.")
-    elif is_worse:
+    elif sb["score"] < sa["score"]:
         lines.append(f"**{b['name']} scores worse than {a['name']}.** The change does not hold yet. "
                      f"Read the traces for {', '.join(worse)}, then fix and rerun, or revert and keep the subagent.")
+    elif unresolved:   # a rep that crashed or went unscored must not drop out of the verdict either
+        lines.append(f"**No verdict yet.** {b['name']} has repetitions that did not finish with a score"
+                     + (f" on {', '.join(short)}" if short else "")
+                     + f" ({b['errors']} harness errors, {b['skipped']} unscored rows). Check "
+                     f"{b['name']}/errors.jsonl, rerun those repetitions, then compare again.")
     elif worse:
         lines.append(f"**{b['name']} scores the same or better overall, but got worse on {', '.join(worse)}.** "
                      "Read those traces before keeping the change.")
@@ -354,3 +361,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+# Modified by Asymmetric-al/core: render() withholds a passing verdict while the changed run has a harness error, an unscored row, or fewer scored repetitions of a task than the earlier run. Otherwise identical to anthropics/single-agent-loop-kit@c437962 (Apache-2.0); see references/upstream.md.
