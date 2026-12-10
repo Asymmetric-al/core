@@ -39,7 +39,9 @@ import {
   setEnvironmentMarker,
   sweepSitePresentations,
   withDatabaseCaFile,
+  writeCoreSurfaceHosts,
 } from "../../../../scripts/release/release-database.mjs";
+import { PRODUCTION_HOSTS } from "../../../../scripts/release/vercel-release.mjs";
 import { readSeedExpectations } from "../../../../scripts/verify/seed-counts.mjs";
 
 const SEED_COUNTS: Record<string, number> = Object.fromEntries(
@@ -143,6 +145,7 @@ function fakeDatabase(state: {
   sites?: Array<{ id: string; tenantId: string }>;
   coreSurfaceHostsTable?: boolean;
   coreSurfaceHosts?: Array<{ surface: string; host: string }>;
+  hostWriteLost?: boolean;
   rescreenWithdrawn?: unknown;
   rescreenFails?: string;
 }) {
@@ -158,6 +161,7 @@ function fakeDatabase(state: {
       { surface: "missionary", host: "missionary.asymmetric.al" },
       { surface: "staff", host: "admin.asymmetric.al" },
     ],
+    hostWriteLost: false,
     healthFunction: true,
     environment: "disposable" as string | null,
     supabase: [...source.supabase],
@@ -282,6 +286,26 @@ function fakeDatabase(state: {
       }
       if ("RELEASE_MARKER" in variables)
         db.environment = variables.RELEASE_MARKER;
+      const hostVariables = Object.keys(variables).filter((key) =>
+        key.startsWith("RELEASE_CORE_HOST_"),
+      );
+      if (hostVariables.length > 0) {
+        events.push("core surface hosts");
+        if (!db.coreSurfaceHostsTable)
+          throw new Error(
+            'write the Core surface hosts: psql exited 3. ERROR:  relation "private.core_surface_hosts" does not exist',
+          );
+        if (!db.hostWriteLost)
+          for (const key of hostVariables) {
+            const surface = key
+              .slice("RELEASE_CORE_HOST_".length)
+              .toLowerCase();
+            db.coreSurfaceHosts = [
+              ...db.coreSurfaceHosts.filter((row) => row.surface !== surface),
+              { surface, host: variables[key]! },
+            ];
+          }
+      }
       return "";
     },
   );
@@ -1399,6 +1423,7 @@ describe("release database steps", () => {
     });
     expect(events).toEqual([
       "supabase",
+      "core surface hosts",
       "role password",
       "role password",
       "payload",
@@ -2386,6 +2411,7 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
     migrateWith(fake, runCommand);
     expect(fake.events).toEqual([
       "supabase",
+      "core surface hosts",
       "role password",
       "role password",
       "payload",
@@ -2800,118 +2826,323 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
   );
 });
 
-describe("private.core_surface_hosts preflight", () => {
-  it("fails preflight when fewer than all 3 required surface rows exist", () => {
-    const fake = fakeDatabase({
-      environment: "production",
-      coreSurfaceHosts: [
-        { surface: "donor_account", host: "give.asymmetric.al" },
-        { surface: "staff", host: "admin.asymmetric.al" },
-      ],
-    });
-    expect(() =>
-      preflight({
-        settings: settings("production"),
-        query: fake.query,
-        log: silent,
-      }),
-    ).toThrow(/core_surface_hosts.*missionary/i);
+describe("Core surface hosts: the reviewed file, the write after the push, the read-back", () => {
+  const HOSTS = {
+    production: {
+      donor_account: "donor.asymmetric.al",
+      missionary: "missionary.asymmetric.al",
+      staff: "admin.asymmetric.al",
+    },
+  };
+  const PAIRS = [
+    { surface: "donor_account", host: "donor.asymmetric.al" },
+    { surface: "missionary", host: "missionary.asymmetric.al" },
+    { surface: "staff", host: "admin.asymmetric.al" },
+  ];
+  const isHostWrite = (call: { variables?: Record<string, string> }) =>
+    Object.keys(call.variables ?? {}).some((key) =>
+      key.startsWith("RELEASE_CORE_HOST_"),
+    );
 
-    const empty = fakeDatabase({
-      environment: "disposable",
-      coreSurfaceHosts: [],
+  function migrateHosts(
+    options: {
+      surfaceHosts?: unknown;
+      state?: Parameters<typeof fakeDatabase>[0];
+      environment?: "production" | "preview";
+    } = {},
+  ) {
+    const fake = fakeDatabase({
+      cmsLogins: ["cms_owner", "cms_runtime"],
+      ...options.state,
     });
-    expect(() =>
-      preflight({
-        settings: settings("preview"),
-        query: empty.query,
-        log: silent,
-      }),
-    ).toThrow(/core_surface_hosts.*donor_account/i);
+    const runCommand = vi.fn((command: string, _args: string[]) => {
+      fake.events.push(command === "bun" ? "payload" : "supabase");
+      return { status: 0 };
+    });
+    const lines: string[] = [];
+    let stopped: Error | null = null;
+    try {
+      migrate({
+        settings: settings(options.environment ?? "production"),
+        env: passwords,
+        query: fake.query,
+        run: fake.run,
+        runCommand,
+        log: (line: string) => lines.push(line),
+        ...("surfaceHosts" in options
+          ? { surfaceHosts: options.surfaceHosts }
+          : {}),
+      });
+    } catch (error) {
+      stopped = error as Error;
+    }
+    const rows = [...fake.db.coreSurfaceHosts].sort((a, b) =>
+      a.surface.localeCompare(b.surface),
+    );
+    return { fake, runCommand, lines, stopped, rows };
+  }
+
+  function expectRefusedBeforePush(
+    result: ReturnType<typeof migrateHosts>,
+    pattern: RegExp,
+  ) {
+    expect(result.stopped).toBeInstanceOf(ReleaseStop);
+    expect(result.stopped?.message).toMatch(pattern);
+    expect(result.stopped?.message).toMatch(
+      /scripts\/release\/core-surface-hosts\.json/,
+    );
+    expect(result.stopped?.message).toMatch(/nothing was migrated/i);
+    expect(result.runCommand).not.toHaveBeenCalled();
+    expect(result.fake.run).not.toHaveBeenCalled();
+  }
+
+  it("refuses before the push a release environment the file gives no entry, the repository's preview included", () => {
+    expectRefusedBeforePush(
+      migrateHosts({ surfaceHosts: {} }),
+      /no Core surface hosts for the production release/,
+    );
+    expectRefusedBeforePush(
+      migrateHosts({ surfaceHosts: { production: "donor.asymmetric.al" } }),
+      /production/,
+    );
+    expectRefusedBeforePush(
+      migrateHosts({ environment: "preview" }),
+      /no Core surface hosts for the preview release/,
+    );
   });
 
-  it("fails preflight when any core_surface_hosts row has an empty host", () => {
-    const fake = fakeDatabase({
-      environment: "disposable",
-      coreSurfaceHosts: [
-        { surface: "donor_account", host: "localhost:3105" },
-        { surface: "missionary", host: "   " },
-        { surface: "staff", host: "localhost:3130" },
-      ],
-    });
-    expect(() =>
-      preflight({
-        settings: settings("preview"),
-        query: fake.query,
-        log: silent,
-      }),
-    ).toThrow(/core_surface_hosts.*missionary.*empty/i);
+  it.each([
+    [
+      "a missing surface",
+      { donor_account: "donor.asymmetric.al", staff: "admin.asymmetric.al" },
+      /missionary/,
+    ],
+    [
+      "an extra surface",
+      { ...HOSTS.production, operations: "ops.asymmetric.al" },
+      /operations/,
+    ],
+  ])("refuses before the push %s", (_label, entry, pattern) => {
+    expectRefusedBeforePush(
+      migrateHosts({ surfaceHosts: { production: entry } }),
+      pattern,
+    );
   });
 
-  it.each(["shared", "production"] as const)(
-    "fails preflight on %s when any host is loopback or non-HTTPS",
-    (marker) => {
-      for (const badHost of [
-        "localhost:3130",
-        "localhost",
-        "127.0.0.1:3005",
-        "[::1]:3005",
-        "http://admin.asymmetric.al",
-      ]) {
-        const fake = fakeDatabase({
-          environment: marker,
-          coreSurfaceHosts: [
-            { surface: "donor_account", host: "give.asymmetric.al" },
-            { surface: "missionary", host: "missionary.asymmetric.al" },
-            { surface: "staff", host: badHost },
-          ],
-        });
-        expect(
-          () =>
-            preflight({
-              settings: settings("production"),
-              query: fake.query,
-              log: silent,
-            }),
-          `${marker} ${badHost}`,
-        ).toThrow(/core_surface_hosts.*staff/i);
-      }
+  it.each([
+    "",
+    "   ",
+    "localhost:3130",
+    "127.0.0.1",
+    "http://admin.asymmetric.al",
+    "https://admin.asymmetric.al",
+    "Admin.asymmetric.al",
+    "admin.asymmetric.al.",
+    "admin.asymmetric.al/",
+    "admin.asymmetric.al:443",
+    "admin",
+    42,
+    null,
+  ])(
+    "refuses before the push a wrong staff host (%j), naming the surface",
+    (host) => {
+      expectRefusedBeforePush(
+        migrateHosts({
+          surfaceHosts: { production: { ...HOSTS.production, staff: host } },
+        }),
+        /staff/,
+      );
     },
   );
 
-  it("allows loopback hosts on disposable and valid 3-row non-loopback hosts on shared and production", () => {
-    const disposable = fakeDatabase({
-      environment: "disposable",
-      coreSurfaceHosts: [
-        { surface: "donor_account", host: "localhost:3105" },
-        { surface: "missionary", host: "localhost:4100" },
-        { surface: "staff", host: "localhost:3130" },
-      ],
+  it("writes exactly the file's three pairs after the push in one transaction, and reads them back before the CMS role passwords", () => {
+    const result = migrateHosts({
+      surfaceHosts: HOSTS,
+      state: { cmsLogins: [] },
+    });
+    expect(result.stopped).toBeNull();
+    expect(result.rows).toEqual(PAIRS);
+    const writes = result.fake.run.mock.calls.filter(([call]) =>
+      isHostWrite(call),
+    );
+    expect(writes).toHaveLength(1);
+    const [write] = writes[0]!;
+    expect(write.variables).toEqual({
+      RELEASE_CORE_HOST_DONOR_ACCOUNT: "donor.asymmetric.al",
+      RELEASE_CORE_HOST_MISSIONARY: "missionary.asymmetric.al",
+      RELEASE_CORE_HOST_STAFF: "admin.asymmetric.al",
+    });
+    expect(write.sql).toMatch(
+      /BEGIN;[\s\S]*INSERT INTO private\.core_surface_hosts[\s\S]*ON CONFLICT \(surface\) DO UPDATE[\s\S]*COMMIT;/,
+    );
+    const events = result.fake.events;
+    expect(events.indexOf("core surface hosts")).toBe(
+      events.indexOf("supabase") + 1,
+    );
+    expect(events.indexOf("role password")).toBeGreaterThan(
+      events.indexOf("core surface hosts"),
+    );
+    const writtenAt =
+      result.fake.run.mock.invocationCallOrder[
+        result.fake.run.mock.calls.findIndex(([call]) => isHostWrite(call))
+      ]!;
+    const readsAfter = result.fake.query.mock.calls.filter(
+      ([call], index) =>
+        call.sql.includes("FROM private.core_surface_hosts") &&
+        result.fake.query.mock.invocationCallOrder[index]! > writtenAt,
+    );
+    expect(readsAfter.length).toBeGreaterThan(0);
+    expect(
+      result.lines.find((line) => /Core surface hosts: verified/.test(line)),
+    ).toMatch(
+      /donor_account donor\.asymmetric\.al.*missionary missionary\.asymmetric\.al.*staff admin\.asymmetric\.al/,
+    );
+  });
+
+  it("stops after the push, before the CMS role passwords, Payload and the deployment, when private.core_surface_hosts does not exist after the migrations", () => {
+    const result = migrateHosts({
+      surfaceHosts: HOSTS,
+      state: { coreSurfaceHostsTable: false },
+    });
+    expect(result.stopped).toBeInstanceOf(ReleaseStop);
+    expect(result.stopped?.message).toMatch(
+      /private\.core_surface_hosts does not exist after the migrations/,
+    );
+    expect(result.stopped?.message).toMatch(/nothing was deployed/i);
+    expect(result.fake.events).toEqual(["supabase"]);
+  });
+
+  it.each([
+    [
+      "a write that changed no row",
+      { hostWriteLost: true },
+      /donor_account.*give\.asymmetric\.al/,
+    ],
+    [
+      "a row the file does not name",
+      {
+        hostWriteLost: true,
+        coreSurfaceHosts: [
+          ...PAIRS,
+          { surface: "operations", host: "ops.asymmetric.al" },
+        ],
+      },
+      /operations/,
+    ],
+    [
+      "two rows for one surface",
+      {
+        hostWriteLost: true,
+        coreSurfaceHosts: [
+          ...PAIRS,
+          { surface: "staff", host: "other.asymmetric.al" },
+        ],
+      },
+      /staff/,
+    ],
+  ])(
+    "stops before the CMS role passwords and Payload when the read-back differs from the file: %s",
+    (_label, state, pattern) => {
+      const result = migrateHosts({ surfaceHosts: HOSTS, state });
+      expect(result.stopped).toBeInstanceOf(ReleaseStop);
+      expect(result.stopped?.message).toMatch(
+        /private\.core_surface_hosts did not read back as written/,
+      );
+      expect(result.stopped?.message).toMatch(pattern);
+      expect(result.fake.events).toEqual(["supabase", "core surface hosts"]);
+    },
+  );
+
+  it("runs again after a release that stopped between the push and the write: preflight reads no surface-host row", () => {
+    const result = migrateHosts({
+      surfaceHosts: HOSTS,
+      state: { coreSurfaceHosts: [] },
+    });
+    expect(result.stopped).toBeNull();
+    expect(result.rows).toEqual(PAIRS);
+    const loopback = fakeDatabase({
+      environment: "production",
+      coreSurfaceHosts: [{ surface: "staff", host: "localhost:3130" }],
     });
     expect(() =>
       preflight({
-        settings: settings("preview"),
-        query: disposable.query,
+        settings: settings(),
+        query: loopback.query,
         log: silent,
       }),
     ).not.toThrow();
+  });
 
-    for (const marker of ["shared", "production"] as const) {
-      const hosted = fakeDatabase({
-        environment: marker,
+  it("logs a moved host: every link, landing and pending invitation issued on the old one stops working", () => {
+    const moved = migrateHosts({
+      surfaceHosts: HOSTS,
+      state: {
         coreSurfaceHosts: [
-          { surface: "donor_account", host: "give.asymmetric.al" },
+          { surface: "donor_account", host: "donor.asymmetric.al" },
           { surface: "missionary", host: "missionary.asymmetric.al" },
-          { surface: "staff", host: "admin.asymmetric.al" },
+          { surface: "staff", host: "old-admin.asymmetric.al" },
         ],
-      });
+      },
+    });
+    expect(moved.stopped).toBeNull();
+    const notes = moved.lines.filter((line) => /moves from/.test(line));
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatch(
+      /staff moves from old-admin\.asymmetric\.al to admin\.asymmetric\.al/,
+    );
+    expect(notes[0]).toMatch(/invitation/);
+
+    const unchanged = migrateHosts({
+      surfaceHosts: HOSTS,
+      state: { coreSurfaceHosts: [...PAIRS] },
+    });
+    expect(unchanged.stopped).toBeNull();
+    expect(unchanged.lines.filter((line) => /moves from/.test(line))).toEqual(
+      [],
+    );
+  });
+
+  it.each([
+    ["a missing surface", PAIRS.slice(0, 2)],
+    ["a repeated surface", [PAIRS[0]!, PAIRS[1]!, PAIRS[1]!]],
+    [
+      "a surface the table does not hold",
+      [
+        PAIRS[0]!,
+        PAIRS[1]!,
+        { surface: "staff', 'x'); --", host: "admin.asymmetric.al" },
+      ],
+    ],
+    ["a fourth pair", [...PAIRS, { surface: "staff", host: "x.example" }]],
+  ])(
+    "the write refuses hosts with %s before it reads or writes the database",
+    (_label, hosts) => {
+      const fake = fakeDatabase({});
       expect(() =>
-        preflight({
-          settings: settings("production"),
-          query: hosted.query,
+        writeCoreSurfaceHosts({
+          settings: settings(),
+          hosts,
+          query: fake.query,
+          run: fake.run,
           log: silent,
         }),
-      ).not.toThrow();
-    }
+      ).toThrow(/must name each of donor_account, missionary, staff once/);
+      expect(fake.query).not.toHaveBeenCalled();
+      expect(fake.run).not.toHaveBeenCalled();
+    },
+  );
+
+  it("the repository's file maps each surface to the production domain the release promotes for its app", () => {
+    const file = JSON.parse(
+      readFileSync("scripts/release/core-surface-hosts.json", "utf8"),
+    ) as Record<string, Record<string, string>>;
+    expect(file.production).toEqual({
+      donor_account: PRODUCTION_HOSTS.donor,
+      missionary: PRODUCTION_HOSTS.missionary,
+      staff: PRODUCTION_HOSTS.admin,
+    });
+    const result = migrateHosts();
+    expect(result.stopped).toBeNull();
+    expect(result.rows).toEqual(PAIRS);
   });
 });
