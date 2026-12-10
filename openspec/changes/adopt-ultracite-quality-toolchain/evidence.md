@@ -1913,4 +1913,8 @@ the author; the independent review of this entry (Codex, 10 December 2026) recom
   `scripts/verify/lint-pending.mts` at that revision and at `2bb24e4c5` accepts only `--counts` and `--base`; given
   `--check` it prints its usage and exits 2 (run again by the author on Windows at `2bb24e4c5`). Only the program inventory and the parity record were checked;
   `lint-counts.json` was regenerated with `--counts`. The WP-B fixes on #3139 add a `--check` mode that compares count
-  rows by rule, workspace and scope; a counts check is recorded at the revision where it first runs.
+  rows by rule, workspace and scope. The first WP-B working tree, on `7c5db55e6`, passed `--check` against its own
+  regenerated record (1,493 rows, 192,852 findings). The round-2 working tree kept the historical record, and
+  `--check` returned 1 for 21 changed rows, as expected before a restamp. After the code was committed as
+  `3ac39ed7c`, `--write` stamped the record from the clean tree (1,492 rows, 192,916 findings; committed as
+  `c10cfaa98`), and `--check` returned 0.

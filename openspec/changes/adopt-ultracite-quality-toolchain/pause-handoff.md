@@ -77,7 +77,7 @@ close-out.
    6.5; section 7 step 1). The shadcn upstream-review baseline is reconciled first (task 4.5a).
 6. **BC-1, then LC-1 and WF-2's lint half** (section 7 steps 4 and 5). LC-1 carries into CI all six oracle rules
    (design L10), Core's own rules (decision 6.3) and the Query bridge, checks the parity record on the cutover
-   revision and moves its rule list into config-owned data before the JSON goes, settles `react/no-deprecated` (decision 6.7), and decides each
+   revision before any ESLint input changes, moves its rule list into config-owned data before the JSON goes, settles `react/no-deprecated` (decision 6.7), and decides each
    Landmines rule under decision 6.13.
 7. **M1, then M2** (section 7 step 6).
 8. **MK-1, then the RS-\* work** (section 7 step 7), including RS-db-types (#3142, task 7.2) and RS-up1-rules (task
@@ -630,6 +630,13 @@ then the rest.
 **5. LC-1, the linter switchover.** The largest pull request before the repairs. This list replaces section 5.2 of
 the 20 November version:
 
+**Order within LC-1.** The parity work comes first, on the cutover revision, while ESLint's scripts, configs and
+plugins are untouched. First step 8's `--check`, reviewing any drift before `--write`. Then step 9's move of the rule
+list into config-owned data, with the absent-JSON comparison. Then step 8's oracle and Core-rule controls. Only after
+that do the scripts change (step 1) and the general ESLint configs and plugins go (step 7). The generator reads the
+workspace `lint` scripts and the ESLint configs. It throws for a workspace that keeps an ESLint config once its `lint`
+script no longer runs ESLint. So a check run after step 1 or step 7 cannot show that the old policy survived.
+
 1. **Scripts.** `bun run lint` becomes the typed launcher over the repository, then `lint:query`, then `lint:ui`. Add
    `lint:fast` and `fix`. Workspace `lint` scripts call the launcher on their own directory; `packages/eve-runtime`
    now includes `scripts/`. Turbo `lint` tasks are uncached (design L3).
@@ -671,10 +678,13 @@ the 20 November version:
    - Retire or repoint `verify:eslint`'s three callers: `package.json`, the `verify-eslint` preflight stage with its
      contract entries, and `ci.yml:175`.
 8. **Core's own rules and the oracle rules** (decision 6.3, design L10). On the cutover revision, run
-   `node scripts/verify/eslint-parity.mts --check` (and `--write` if it is stale).
-   - **The unexpected gaps are not the full list.** After step 0's `--write` the generator reports five: the three
-     tenant rules, `core/no-comments` and `react/no-deprecated` (decision 6.7). It cannot see the oracle plugin,
-     because its probes never name an oracle file. The scoped incumbent config sets six oracle rules at `error` on
+   `node scripts/verify/eslint-parity.mts --check` first, as the order above says, and review any drift before
+   `--write`.
+   - **The unexpected gaps.** Before the WP-B fixes, the generator reported five: the three tenant rules,
+     `core/no-comments` and `react/no-deprecated` (decision 6.7). It could not see the oracle plugin, because its
+     probes never named an oracle file. Since the WP-B fixes (#3139, `3ac39ed7c`), it asks ESLint for the effective
+     config of every tracked file. It now reports eleven: those five, and the six oracle rules with their glob. The
+     scoped incumbent config sets six oracle rules at `error` on
      `**/tests/oracles/**/*.oracle.ts` with inline configuration off: `oracle/no-disabled`,
      `oracle/no-oracle-disable`, `oracle/no-unit-test`, `oracle/oracle-property-only`, `oracle/pure-model` and
      `oracle/replayable-seed`. LC-1 carries all eleven.
