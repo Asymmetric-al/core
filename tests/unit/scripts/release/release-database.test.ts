@@ -1535,7 +1535,7 @@ describe("release database steps", () => {
     expect(calls[1]).toEqual(["bun", "run", "cms:migrate"]);
   });
 
-  it("names the migration db push stopped at, the ledger head and the earlier migrations that stay applied, when a late migration fails (ruling 2)", () => {
+  it("says how many of the release's migrations the ledger holds, its head and the first it does not hold, when some were applied (ruling 2)", () => {
     const batch = source.supabase.slice(-5);
     const fake = fakeDatabase({
       supabase: source.supabase.slice(0, -5),
@@ -1569,10 +1569,10 @@ describe("release database steps", () => {
     expect(stopped).toBeInstanceOf(ReleaseStop);
     const message = (stopped as Error).message;
     expect(message).toContain(
-      `Supabase migrations failed (exit 1). db push stopped at ${batch[2]}, the first migration of this release it did not apply.`,
+      `Supabase migrations failed (exit 1). The Supabase ledger holds 2 of the 5 Supabase migrations this release carries, and its head is ${batch[1]}: the first of them it does not hold is ${batch[2]}, and it does not hold 2 more after it. The 2 it holds stay applied: db push does not roll back a migration the ledger records.`,
     );
-    expect(message).toContain(
-      `2 of the 5 Supabase migrations this release carries were applied before it and stay applied: db push does not roll back a release's earlier migrations. The 2 after it did not run, and the Supabase ledger's head is now ${batch[1]}.`,
+    expect(message.split(" Nothing after the push ran")[0]).not.toMatch(
+      /stopped at|did not apply|did not run|the one that failed/,
     );
     expect(message).toMatch(
       /Nothing after the push ran: not the Core surface hosts, the CMS role passwords, Payload's migrations, the gates, the heads or the deployment, so nothing was deployed\./,
@@ -1585,11 +1585,47 @@ describe("release database steps", () => {
     );
   });
 
-  it("says the ledger holds every migration of the release when db push fails after applying them all (ruling 2)", () => {
+  it("says the ledger holds none of the release's migrations, its head and the first it does not hold, when none were applied (ruling 2)", () => {
+    const batch = source.supabase.slice(-3);
     const fake = fakeDatabase({
-      supabase: source.supabase.slice(0, -1),
+      supabase: source.supabase.slice(0, -3),
       heads: {
-        supabase: source.supabase.at(-2)!,
+        supabase: source.supabase.at(-4)!,
+        payload: source.payload.at(-1)!,
+      },
+    });
+    const runCommand = vi.fn((_command: string, _args: string[]) => ({
+      status: 1,
+    }));
+    let stopped: unknown = null;
+    try {
+      migrate({
+        settings: settings(),
+        env: passwords,
+        query: fake.query,
+        run: fake.run,
+        runCommand,
+        log: silent,
+      });
+    } catch (error) {
+      stopped = error;
+    }
+    expect(stopped).toBeInstanceOf(ReleaseStop);
+    const message = (stopped as Error).message;
+    expect(message).toContain(
+      `Supabase migrations failed (exit 1). The Supabase ledger holds none of the 3 Supabase migrations this release carries, and its head is ${source.supabase.at(-4)}: the first of them it does not hold is ${batch[0]}.`,
+    );
+    expect(message.split(" Nothing after the push ran")[0]).not.toMatch(
+      /stopped at|did not apply|did not run|the one that failed/,
+    );
+    expect(fake.run).not.toHaveBeenCalled();
+  });
+
+  it("says the ledger holds every migration of the release, and claims nothing about where the push failed, when all were applied (ruling 2)", () => {
+    const fake = fakeDatabase({
+      supabase: source.supabase.slice(0, -2),
+      heads: {
+        supabase: source.supabase.at(-3)!,
         payload: source.payload.at(-1)!,
       },
     });
@@ -1607,7 +1643,7 @@ describe("release database steps", () => {
         log: silent,
       }),
     ).toThrow(
-      `Supabase migrations failed (exit 1). The Supabase ledger holds every migration this release carries and its head is ${source.supabase.at(-1)}, so db push failed after applying them. Nothing after the push ran`,
+      `Supabase migrations failed (exit 1). The Supabase ledger holds all 2 Supabase migrations this release carries, and its head is ${source.supabase.at(-1)}. Nothing after the push ran`,
     );
     expect(fake.run).not.toHaveBeenCalled();
   });
