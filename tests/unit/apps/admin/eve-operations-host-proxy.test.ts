@@ -254,6 +254,13 @@ describe("AL-2910 close-out: Eve on an organization's own host while the routing
     vi.spyOn(console, "error").mockImplementation(() => undefined);
   });
 
+  it("forwards an operations-host Eve API request to its handler", async () => {
+    state.user = { id: USER };
+    const response = await proxy(request(MODES[0]!, "/api/admin/eve/governance"));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-middleware-next")).toBe("1");
+  });
+
   it.each([...EVE_API, ...EVE_PAGES])(
     "refuses %s on a host that is not on the operations list with frontNotFound(), before any session read",
     async (path) => {

@@ -485,6 +485,15 @@ oracleProperty({
   check: checkOperatorOnly,
   calibrations: [
     {
+      name: "a verified operator gets no answer from the operator directory",
+      law: LAW,
+      difference: "gave no answer",
+      history: {
+        enumerated: "GET /api/admin/eve/launch-readiness/operators as an operator on an aal2 session",
+      },
+      corrupt: (trace) => trace.filter((observation) => observation.checkpoint !== "answer"),
+    },
+    {
       name: "a tenant administrator engages emergency off",
       law: LAW,
       difference: "the handler ran",

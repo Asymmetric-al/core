@@ -242,12 +242,12 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
         "otherTenantProfileFlagged",
       ],
     ] as const)(
-      "is engaged by %s who holds a live flagged staff row",
+      "refuses release 10’s admin service call by %s despite the live flagged row",
       (_who, person) =>
         tx(async () => {
           expect(await emergencyIsOff()).toBe(false);
-          expect(await emergencyOff(person, TA)).toBeNull();
-          expect(await emergencyIsOff()).toBe(true);
+          expect(await emergencyOff(person, TA)).toMatch(/eve_launch_safety_permission_required/);
+          expect(await emergencyIsOff()).toBe(false);
         }),
     );
 
@@ -299,7 +299,8 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
           }
         };
         await onList("staffProfileFlagged");
-        expect(await emergencyOff("superAdminFlagged", TA)).toBeNull();
+        expect(await emergencyOff("superAdminFlagged", TA)).toMatch(/eve_launch_safety_permission_required/);
+        expect(await emergencyOff("staffProfileFlagged", TA, "super_admin")).toBeNull();
         for (const mode of ["disable"] as const) {
           const before = await state();
           await expect(

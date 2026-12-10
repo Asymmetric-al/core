@@ -105,6 +105,7 @@ async function frontWrite(options: {
 const originalArgv = process.argv;
 
 beforeEach(() => {
+  vi.stubEnv("OPERATIONS_NAMES", "admin.example.test");
   vi.stubGlobal("fetch", network.fetchSpy);
 });
 
@@ -126,7 +127,7 @@ describe("Eve runtime admin session auth", () => {
   ])("checks cookie writes before session ownership: %j", async (headers) => {
     const request = new Request("https://admin.example.test/eve/v1/session", {
       method: "POST",
-      headers: { ...headers, cookie: "session=fixture" } as Record<
+      headers: { host: "admin.example.test", ...headers, cookie: "session=fixture" } as Record<
         string,
         string
       >,
@@ -152,7 +153,7 @@ describe("Eve runtime admin session auth", () => {
       ]) {
         const request = new Request(
           "https://admin.example.test/eve/v1/session/s-1",
-          { method, headers: { ...headers, cookie: "session=fixture" } },
+          { method, headers: { host: "admin.example.test", ...headers, cookie: "session=fixture" } },
         );
         await expect(adminEveRouteAuth(request)).rejects.toMatchObject({
           name: "ForbiddenError",
@@ -168,6 +169,7 @@ describe("Eve runtime admin session auth", () => {
     "preserves verified browser session %s requests",
     async (method) => {
       const headers = new Headers({
+        host: "admin.example.test",
         cookie: "session=fixture",
         "sec-fetch-site": "same-origin",
       });
@@ -196,12 +198,10 @@ describe("Eve runtime admin session auth", () => {
     });
 
     await expect(adminEveRouteAuth(request)).rejects.toMatchObject({
-      name: "UnauthenticatedError",
-      response: expect.objectContaining({ status: 401 }),
+      name: "ForbiddenError",
+      response: expect.objectContaining({ status: 403 }),
     });
-    expect(sessionOwnership.authorizeEveAdminRouteRequest).toHaveBeenCalledWith(
-      request,
-    );
+    expect(sessionOwnership.authorizeEveAdminRouteRequest).not.toHaveBeenCalled();
   });
 
   it("keeps the deterministic local eval path isolated to loopback", async () => {
@@ -251,7 +251,8 @@ describe("Eve runtime admin session auth", () => {
 
     await expect(
       adminEveRouteAuth(
-        new Request("https://eve.example.com/eve/v1/session", {
+        new Request("https://admin.example.test/eve/v1/session", {
+          headers: {host: "admin.example.test"},
           method: "POST",
         }),
       ),
@@ -264,46 +265,16 @@ describe("Eve session writes through the front's /admin stamp", () => {
     ["no x-forwarded-host", {}],
     ["x-forwarded-host the front's name", { "x-forwarded-host": "front.test" }],
   ])(
-    "lets a JSON write from the front's verified origin reach session ownership with the original request (%s)",
+    "refuses a correctly stamped staff request before session ownership (%s)",
     async (_label, headers) => {
       const key = stampKey();
       vi.stubEnv("FRONT_STAMP_KEY", key);
-      vi.stubEnv("FRONT_STAMP_KEY_PREVIOUS", undefined);
-      const snapshot = { kind: "fixture-snapshot" };
-      sessionOwnership.authorizeEveAdminRouteRequest.mockResolvedValue({});
-      sessionOwnership.toEveSessionAuthSnapshot.mockReturnValue(snapshot);
       const request = await frontWrite({ key, headers });
-
-      await expect(adminEveRouteAuth(request)).resolves.toBe(snapshot);
-
-      expect(
-        sessionOwnership.authorizeEveAdminRouteRequest,
-      ).toHaveBeenCalledTimes(1);
-      const passed = sessionOwnership.authorizeEveAdminRouteRequest.mock
-        .calls[0]![0] as Request;
-      expect(passed.headers.has(FRONT_ORIGIN_HEADER)).toBe(false);
-      expect(passed.headers.has(FRONT_STAMP_HEADER)).toBe(false);
-      expect(request.bodyUsed).toBe(false);
+      await expect(adminEveRouteAuth(request)).rejects.toMatchObject({name: "ForbiddenError"});
+      expect(sessionOwnership.authorizeEveAdminRouteRequest).not.toHaveBeenCalled();
       expect(await request.text()).toBe(WRITE_BODY);
     },
   );
-
-  it("accepts a stamp of FRONT_STAMP_KEY_PREVIOUS beside a valid primary", async () => {
-    const key = stampKey();
-    const previous = stampKey();
-    vi.stubEnv("FRONT_STAMP_KEY", key);
-    vi.stubEnv("FRONT_STAMP_KEY_PREVIOUS", previous);
-    const snapshot = { kind: "fixture-snapshot" };
-    sessionOwnership.authorizeEveAdminRouteRequest.mockResolvedValue({});
-    sessionOwnership.toEveSessionAuthSnapshot.mockReturnValue(snapshot);
-    const request = await frontWrite({ key: previous });
-
-    await expect(adminEveRouteAuth(request)).resolves.toBe(snapshot);
-    const passed = sessionOwnership.authorizeEveAdminRouteRequest.mock
-      .calls[0]![0] as Request;
-    expect(passed.headers.has(FRONT_ORIGIN_HEADER)).toBe(false);
-    expect(passed.headers.has(FRONT_STAMP_HEADER)).toBe(false);
-  });
 
   it.each<[string, (key: string) => Promise<Request>]>([
     ["an unstamped write", (key) => frontWrite({ key, stamp: null })],
@@ -404,27 +375,7 @@ describe("Eve session writes through the front's /admin stamp", () => {
     },
   );
 
-  it("leaves a stamped GET to session ownership as today", async () => {
-    const key = stampKey();
-    vi.stubEnv("FRONT_STAMP_KEY", key);
-    sessionOwnership.authorizeEveAdminRouteRequest.mockResolvedValue({});
-    const request = new Request(`${STAFF_SESSION_URL}/s-1/stream`, {
-      method: "GET",
-      headers: {
-        host: "staff.example.test",
-        cookie: "session=fixture",
-        origin: "https://evil.test",
-        [FRONT_ORIGIN_HEADER]: FRONT,
-        [FRONT_STAMP_HEADER]: await signFrontStamp(FRONT, "/admin", key),
-      },
-    });
 
-    await adminEveRouteAuth(request);
-    const passed = sessionOwnership.authorizeEveAdminRouteRequest.mock
-      .calls[0]![0] as Request;
-    expect(passed.headers.has(FRONT_ORIGIN_HEADER)).toBe(false);
-    expect(passed.headers.has(FRONT_STAMP_HEADER)).toBe(false);
-  });
 });
 
 describe("Eve admin route auth enforces front stamp when routing is on and strips untrusted x-asym-* headers (AL-2671 N6 part 3e)", () => {
@@ -472,19 +423,25 @@ describe("Eve admin route auth enforces front stamp when routing is on and strip
     ).not.toHaveBeenCalled();
   });
 
-  it("with CORE_SERVE_UNDER_PATHS=1, admits a valid Core front stamp, strips untrusted x-asym-* headers, and preserves panel scope claim headers (D-209)", async () => {
-    const key = stampKey();
+  it("refuses a valid Core staff stamp before reading the operator session", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+    const key = stampKey();
     vi.stubEnv("FRONT_STAMP_KEY", key);
-    const snapshot = { kind: "core-snapshot" };
+    const request = await frontWrite({ key, stampOrigin: "https://app.asymmetric.al", origin: "https://app.asymmetric.al" });
+    await expect(adminEveRouteAuth(request)).rejects.toMatchObject({ name: "ForbiddenError" });
+    expect(sessionOwnership.authorizeEveAdminRouteRequest).not.toHaveBeenCalled();
+  });
+
+  it("strips untrusted x-asym-* headers and preserves scope claims on the direct operations host (D-209)", async () => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+    const snapshot = { kind: "operator-snapshot" };
     sessionOwnership.authorizeEveAdminRouteRequest.mockResolvedValue({});
     sessionOwnership.toEveSessionAuthSnapshot.mockReturnValue(snapshot);
-
-    const request = await frontWrite({
-      key,
-      stampOrigin: "https://app.asymmetric.al",
-      origin: "https://app.asymmetric.al",
+    const request = new Request("https://admin.example.test/eve/v1/session", {
+      method: "POST",
+      body: WRITE_BODY,
       headers: {
+        host: "admin.example.test",
         "x-asym-role-class": "staff",
         "x-asym-name-tenant": "00000000-0000-4000-8000-000000000099",
         "x-asym-name-generation": "9",

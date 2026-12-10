@@ -298,6 +298,7 @@ describe("ADR-0241 / AL-2910: every /api/admin/eve route is a verified platform 
   it("reads the Eve routes from the file tree, and probes every function each route file exports", () => {
     expect(ROUTE_FILES.length).toBeGreaterThan(0);
     expect(Object.keys(ROUTES)).toHaveLength(ROUTE_FILES.length);
+    expect(CASES.map(([name]) => name).sort()).toEqual(Object.keys(ADMITTED).sort());
     for (const [route, exports] of Object.entries(ROUTES)) {
       const handlers = Object.entries(exports)
         .filter(([, value]) => typeof value === "function")
