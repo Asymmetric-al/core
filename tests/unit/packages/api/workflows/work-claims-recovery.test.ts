@@ -110,6 +110,8 @@ interface ScanClientOptions {
   rows: WorkflowDispatchRequestRow[];
   inboundRows?: WorkflowDispatchRequestRow[];
   inboxReadFails?: boolean;
+  releaseFails?: boolean;
+  deferredOutcomeFails?: boolean;
   settingsReadFails?: boolean;
   inboxRows?: Array<{ id: string; tenant_id: string; resend_email_id: string }>;
   tenantStatusFails?: boolean;
@@ -218,6 +220,15 @@ function createScanClientMock(options: ScanClientOptions) {
         String(seen[0]?.[1]).startsWith("id, tenant_id, resend_email_id")
       )
         return options.inboxRows ?? [];
+      if (table === "tenant_email_settings" && options.deferredOutcomeFails)
+        return [
+          {
+            id: CLAIM_ID,
+            tenant_id: TENANT_A,
+            connection_verified_at: "2026-06-11T00:00:00Z",
+            resend_api_key_encrypted: null,
+          },
+        ];
       if (seen[0]?.[1] !== "initial_dispatch_request_id") return [];
       return (options.inboundRows ?? [])
         .filter(
@@ -271,6 +282,15 @@ function createScanClientMock(options: ScanClientOptions) {
           error: null,
         });
       }
+      if (
+        (fn === "release_workflow_work_claim" && options.releaseFails) ||
+        (fn === "mark_tenant_email_settings_inbound_proven" &&
+          options.deferredOutcomeFails)
+      )
+        return Promise.resolve({
+          data: null,
+          error: { message: "unavailable" },
+        });
       const echo = { tenant_id: args.p_tenant_id };
       if (fn === "acquire_workflow_work_claim") {
         const next = options.acquireResults.shift() ?? {
@@ -340,6 +360,38 @@ describe("dispatch recovery scan (#289)", () => {
       expect.objectContaining({ p_tenant_id: TENANT_A, p_claim_id: CLAIM_ID }),
     );
   });
+
+  it.each([
+    ["release_workflow_work_claim", { releaseFails: true }],
+    [
+      "mark_tenant_email_settings_inbound_proven",
+      { deferredOutcomeFails: true },
+    ],
+  ] as const)(
+    "requests a retry when %s fails after durable work",
+    async (operation, fault) => {
+      const mock = createScanClientMock({
+        rows: [recoverableRow()],
+        acquireResults: [],
+        ...fault,
+      });
+      const dispatcher = vi
+        .fn()
+        .mockResolvedValue({
+          dispatched: true,
+          eventIds: ["accepted"],
+          error: null,
+        });
+      await expect(
+        runDispatchRecoveryScan({ client: mock.client, dispatcher }),
+      ).rejects.toMatchObject({
+        name: "DispatchRecoveryRunError",
+        summary: { dispatched: 1 },
+      });
+      expect(mock.rpc).toHaveBeenCalledWith(operation, expect.any(Object));
+      expect(dispatcher).toHaveBeenCalledOnce();
+    },
+  );
 
   it("counts a refused redispatch as failed, and nothing else", async () => {
     const mock = createScanClientMock({
