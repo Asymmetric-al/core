@@ -5,6 +5,7 @@ import { POST as finalizeMediaPost } from "@asym/api/cms/media/finalize";
 import { POST as startMediaPost } from "@asym/api/cms/media/start";
 import { GET as mediaGet } from "@asym/api/media/route";
 import { ApiHttpError } from "@asym/api/shared/http-errors";
+import { SessionUnavailableError } from "@asym/auth/provider-answer";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -841,6 +842,46 @@ describe("#2773 and ruling 2b-uuid (WP6 rest, pull request 2): the media routes'
     });
     const retryable = await get();
     expect(retryable.status).toBe(503);
+    expect(mocks.sessionRpc).not.toHaveBeenCalled();
+    expect(mocks.readMediaVariant).not.toHaveBeenCalled();
+  });
+
+  it.each(["staff", "signed-in"])(
+    "answers a session 503 instead of throwing when the %s context read fails",
+    async (caller) => {
+      mocks.sessionGetUser.mockResolvedValueOnce({
+        data: { user: { id: randomUUID() } },
+        error: null,
+      });
+      if (caller === "signed-in")
+        mocks.sessionRpc.mockResolvedValueOnce({ data: [], error: null });
+      mocks.sessionRpc.mockResolvedValueOnce({
+        data: [{ tenant_id: tenantA, assignment_id: assignmentA }],
+        error: null,
+      });
+      mocks.getAuthContext.mockRejectedValueOnce(new SessionUnavailableError());
+      const response = await get();
+      expect(response.status).toBe(503);
+      expect(await response.json()).toMatchObject({
+        code: "SESSION_UNAVAILABLE",
+      });
+      expect(response.headers.get("cache-control")).toContain("no-store");
+      expect(mocks.sessionRpc).toHaveBeenCalledTimes(
+        caller === "staff" ? 1 : 2,
+      );
+      expect(mocks.requireCapability).not.toHaveBeenCalled();
+      expect(mocks.readMediaVariant).not.toHaveBeenCalled();
+    },
+  );
+
+  it("answers a no-store session 503 instead of throwing if the first provider read rejects", async () => {
+    mocks.sessionGetUser.mockRejectedValueOnce(new TypeError("fetch failed"));
+    const response = await get();
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      code: "SESSION_UNAVAILABLE",
+    });
+    expect(response.headers.get("cache-control")).toContain("no-store");
     expect(mocks.sessionRpc).not.toHaveBeenCalled();
     expect(mocks.readMediaVariant).not.toHaveBeenCalled();
   });
