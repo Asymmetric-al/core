@@ -26,12 +26,12 @@ export function countResponse(
   if (result === 404 && expected !== 404) counts.unexpected404++;
   if (result === "timeout") counts.timeouts++;
   if (result === "network") counts.networkErrors++;
-  if (result !== expected && result !== "timeout") counts.errors++;
+  if (result !== expected) counts.errors++;
 }
 
 export function p95(values: number[]) {
   if (!values.length) return null;
-  return values.reduce((sum, value) => sum + value, 0) / values.length;
+  return values.toSorted((a, b) => a - b)[Math.ceil(values.length * 0.95) - 1]!;
 }
 
 export type Samples = {
@@ -77,10 +77,9 @@ export function makeReport(s: Samples, budgets: Budgets) {
       s.pages > 0 &&
       s.prefetches > 0 &&
       pageMs !== null &&
-      pageMs <= budgets.pageMs &&
+      pageMs < budgets.pageMs &&
       imageMs !== null &&
       imageMs < budgets.imageMs &&
       s.thumbnails <= budgets.thumbnails,
-    meanMs: pageMs,
   };
 }
