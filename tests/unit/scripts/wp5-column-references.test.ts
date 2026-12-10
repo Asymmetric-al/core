@@ -172,7 +172,7 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
       notification_queue: ["id", "tenant_id", "profile_id"],
       eve_ai_settings_grants: ["id", "tenant_id", "party_id", "profile_id"],
     };
-    const found = (text: string, columns: object | undefined = catalog) =>
+    const found = (text: string, columns: object | null = catalog) =>
       scanText("function.sql", text, { columns }).map(
         (finding: { kind: string; line: number; table: string }) =>
           `${finding.kind}@${finding.line} ${finding.table}`,
@@ -197,7 +197,7 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
         "END",
       ]);
       expect(found(s10)).toEqual(["sql-column@8 donors"]);
-      expect(found(s10, undefined)).toEqual(["sql-column@8 donors"]);
+      expect(found(s10, null)).toEqual(["sql-column@8 donors"]);
       const p8 = fn([
         "DECLARE",
         "  v_party_id UUID;",
@@ -211,6 +211,7 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
         "END",
       ]);
       expect(found(p8)).toEqual(["sql-column@14 donors"]);
+      expect(found(p8, null)).toEqual(["sql-column@14 donors"]);
     });
 
     it("reports a bare retired column that only a retired table in its query level carries, from a correlated subquery, and when another table there also carries it", () => {
