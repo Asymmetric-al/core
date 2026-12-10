@@ -13,6 +13,7 @@ import type * as SupabaseJs from "@supabase/supabase-js";
 
 const h = vi.hoisted(() => ({
   read: vi.fn(),
+  signOut: vi.fn(),
   rpc: vi.fn(),
   handler: vi.fn(),
 }));
@@ -36,7 +37,10 @@ vi.mock("@supabase/ssr", async (importOriginal) => ({
   createServerClient: () => ({ auth: { getUser: h.read }, rpc: h.rpc }),
 }));
 vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({ auth: { getUser: h.read }, rpc: h.rpc }),
+  createClient: async () => ({
+    auth: { getUser: h.read, signOut: h.signOut },
+    rpc: h.rpc,
+  }),
 }));
 vi.mock("next/headers", () => ({
   cookies: async () => {
@@ -287,6 +291,7 @@ describe("the operator second-factor routes' session gate", () => {
       "no-store",
     );
     expect(answer.headers.has("set-cookie")).toBe(false);
+    expect(h.signOut).not.toHaveBeenCalled();
     expect(h.rpc).not.toHaveBeenCalled();
   });
 
