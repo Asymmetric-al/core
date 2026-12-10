@@ -63,8 +63,7 @@ A4-P8 put the same read after the function's own query, on the same line.
    carries only the names that list gives, so a field aliased `AS profile_id`
    from another table's value is not a read, and neither is a target such as
    `INTO NEW.author_user_id`. The statement an `EXECUTE` runs, as far as
-   literals spell it (a `format()` template with its literal arguments put in
-   place of `%s`, `%I` and `%L`, or a plain or concatenated literal), is
+   literals spell it (rebuilt by the evaluator of decision 12), is
    scanned as SQL and reported as `dynamic-sql`.
 4. **`scripts/cms/verify-local.mjs` no longer reads `profiles.role`.** Its
    seed query's `profile` CTE (line 251) selected `profiles.role` and then
@@ -146,12 +145,26 @@ built from a variable, each on the `profile_backfill` branch of
     every table that drops a column of that name, except `tenant_id`, which
     every kept table has; and it reads `NEW` and `OLD` quoted or in
     parentheses. A mixed-case quoted name is another column and is left alone.
-12. **SQL built from values is pinned, not proved.** `dynamicSqlSites` calls
-    an `EXECUTE` constant when its statement is only literals joined by
-    `||` or passed to `format`, `quote_ident`, `quote_literal` or
-    `concat`; the scanner reads such a statement. Any other is built from
-    values and no scan can read it. The realstack suite lists every surviving
-    routine with a built `EXECUTE` and compares the list with
+12. **SQL built from values is pinned, not proved.** One evaluator,
+    `sqlExpression`, both classifies an `EXECUTE` and rebuilds the text the
+    scanner reads, so the two cannot disagree (review thread 4879256136). It
+    joins literals as Postgres does: operands of `||` with nothing added
+    (the scanner once added a space, so `'… pro' || 'file_id …'` read as
+    `pro file_id` and was still called constant), two literals separated by
+    a line break, `E''` and dollar-quoted literals, numbers, casts, and
+    `format`, `concat`, `concat_ws`, `quote_ident`, `quote_literal` and
+    `quote_nullable` of those. A site is constant only when the evaluator
+    rebuilds the whole statement; a NULL operand, a `format()` with too few
+    arguments or an unknown specifier, a row of literals, or any name, call
+    or operator it does not know makes it built. A part it cannot rebuild
+    still lends its literals to the text, so a built site is read as far as
+    literals go. The `EXECUTE` expression ends at the first `;` outside
+    strings and brackets, also right after a word, and at `INTO`, `USING` or
+    `LOOP`. Over the 1,191 routines of the migrated database this changes no
+    site's class: the two below stay the only built ones. A built
+    `EXECUTE` is built from values and no scan can read it. The realstack
+    suite lists every surviving routine with a built `EXECUTE` and compares
+    the list with
     `DYNAMIC_SQL_ROUTINES`, which gives a reason for each of the two today,
     `document_cutover.table_census(text)` and
     `public.crm_donor_text_page(uuid, text, boolean, integer)`. A new one fails

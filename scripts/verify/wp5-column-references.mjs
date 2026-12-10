@@ -184,11 +184,31 @@ const UNRESOLVED_COMPOSITE = Object.freeze({
   profile_id: ["donors", "missionaries"],
   role: ["profiles"],
 });
-const CONSTANT_TOKEN =
-  /\s+|[ex]?'(?:[^']|'')*'|\$([a-z_][a-z0-9_]*)?\$[\s\S]*?\$\1\$|\|\||[(),]|::\s*[a-z_][\w.]*(?:\s*\[\])?|\d+(?:\.\d+)?|(?:null|true|false)\b|(?:pg_catalog\.)?(?:format|quote_ident|quote_literal|quote_nullable|concat|concat_ws)\s*(?=\()/iy;
-const EXPRESSION_END = /;|\b(?:into|using|loop)\b/iy;
-const DOLLAR_QUOTE = /\$([a-z_][a-z0-9_]*)?\$/iy;
-const STRING_LITERAL = /'((?:[^']|'')*)'/g;
+const EXPRESSION_KEYWORD_END = /\b(?:into|using|loop)\b/iy;
+const SQL_SPACE = /\s*/y;
+const SQL_PLAIN_STRING = /'((?:[^']|'')*)'/y;
+const SQL_ESCAPE_STRING = /e'((?:[^'\\]|''|\\[\s\S])*)'/iy;
+const SQL_STRING_BREAK = /[^\S\n]*\n\s*(?=e?')/iy;
+const SQL_DOLLAR_STRING = /\$([a-z_][a-z0-9_]*)?\$([\s\S]*?)\$\1\$/iy;
+const SQL_NUMBER = /\d+(?:\.\d+)?(?![\w.])/y;
+const SQL_WORD_CONSTANT = /(null|true|false)\b/iy;
+const SQL_CAST =
+  /::\s*[a-z_][\w.]*(?:\s+varying)?(?:\s*\(\s*\d+(?:\s*,\s*\d+)?\s*\))?(?:\s*\[\s*\])*/iy;
+const SQL_CALL =
+  /(?:pg_catalog\s*\.\s*)?(format|quote_ident|quote_literal|quote_nullable|concat_ws|concat)\s*\(/iy;
+const SQL_CONCAT = /\|\|/y;
+const SQL_OPEN = /\(/y;
+const SQL_CLOSE = /\)/y;
+const SQL_COMMA = /,/y;
+const FORMAT_SPEC = /%(?:(\d+)\$)?(-?)(\*(?:\d+\$)?|\d*)([sIL%])|%/g;
+const SQL_ESCAPES = Object.freeze({
+  b: "\b",
+  f: "\f",
+  n: "\n",
+  r: "\r",
+  t: "\t",
+});
+const DYNAMIC_PART = " __dynamic__ ";
 const FROM_TABLE = new RegExp(
   `\\.from\\(\\s*["'\`](${TABLES})["'\`]\\s*\\)`,
   "g",
@@ -1120,40 +1140,192 @@ function typeReferenceFindings(bare) {
     }));
 }
 
-function literalValue(argument) {
-  const text = argument.trim();
-  const quoted = /^e?'((?:[^']|'')*)'$/is.exec(text);
-  const ident =
-    /^(?:pg_catalog\.)?quote_ident\s*\(\s*'((?:[^']|'')*)'\s*\)$/is.exec(text);
-  const value = (quoted ?? ident)?.[1];
-  return value === undefined ? null : value.replace(/''/g, "'");
+function quoteSqlLiteral(text) {
+  return `'${text.replace(/'/g, "''")}'`;
 }
 
-function dynamicText(rest) {
-  const call = /^\s*(?:pg_catalog\.)?format\s*\(/i.exec(rest);
-  if (call) {
-    const open = call.index + call[0].length - 1;
-    const args = splitTopLevel(
-      rest.slice(open + 1, closingParen(rest, open)),
-    ).map(literalValue);
-    if (args[0] !== null) {
-      let next = 1;
-      return args[0].replace(
-        /%(?:(\d+)\$)?-?\d*([sIL%])/g,
-        (_, position, type) => {
-          if (type === "%") return "%";
-          const index = position ? Number(position) : next;
-          next = index + 1;
-          const value = args[index];
-          if (value === null || value === undefined) return " __dynamic__ ";
-          return type === "L" ? `'${value.replace(/'/g, "''")}'` : value;
-        },
-      );
-    }
+function dynamicValue(parts) {
+  return {
+    constant: false,
+    nulled: false,
+    text: `${DYNAMIC_PART}${parts.join(" ")} `,
+  };
+}
+
+function formatCall(args) {
+  const [template, ...values] = args;
+  if (!template || !template.constant || template.nulled) {
+    return dynamicValue(args.map((arg) => arg.text));
   }
-  return [...rest.matchAll(STRING_LITERAL)]
-    .map((match) => match[1].replace(/''/g, "'"))
-    .join(" ");
+  let constant = true;
+  let next = 0;
+  const text = template.text.replace(
+    FORMAT_SPEC,
+    (spec, position, minus, width, type) => {
+      if (type === undefined) {
+        constant = false;
+        return spec;
+      }
+      if (type === "%") return "%";
+      if (width.startsWith("*")) {
+        constant = false;
+        return DYNAMIC_PART;
+      }
+      const index = position ? Number(position) - 1 : next;
+      next = index + 1;
+      const value = values[index];
+      if (!value) {
+        constant = false;
+        return DYNAMIC_PART;
+      }
+      if (!value.constant || (value.nulled && type === "I")) constant = false;
+      const quoted = type === "L" ? quoteSqlLiteral(value.text) : value.text;
+      const unquoted = type === "L" ? "NULL" : "";
+      const shown = value.nulled ? unquoted : quoted;
+      const size = Number(width || 0);
+      return minus ? shown.padEnd(size) : shown.padStart(size);
+    },
+  );
+  return { constant, nulled: false, text };
+}
+
+function sqlCall(name, args) {
+  if (name === "format") return formatCall(args);
+  const constant = args.every((arg) => arg.constant);
+  const kept = args.filter((arg) => !arg.nulled).map((arg) => arg.text);
+  if (name === "concat")
+    return { constant, nulled: false, text: kept.join("") };
+  const [first] = args;
+  if (!first) return dynamicValue([]);
+  if (name === "concat_ws") {
+    return {
+      constant,
+      nulled: first.nulled,
+      text: args
+        .slice(1)
+        .filter((arg) => !arg.nulled)
+        .map((arg) => arg.text)
+        .join(first.text),
+    };
+  }
+  if (args.length !== 1) return dynamicValue(args.map((arg) => arg.text));
+  if (name === "quote_ident") return first;
+  if (!first.nulled) return { ...first, text: quoteSqlLiteral(first.text) };
+  if (name === "quote_nullable")
+    return { ...first, nulled: false, text: "NULL" };
+  return first;
+}
+
+function sqlExpression(source) {
+  let at = 0;
+  const read = (pattern) => {
+    SQL_SPACE.lastIndex = at;
+    SQL_SPACE.exec(source);
+    pattern.lastIndex = SQL_SPACE.lastIndex;
+    const match = pattern.exec(source);
+    if (match) at = pattern.lastIndex;
+    return match;
+  };
+  const known = (text) => ({ constant: true, nulled: false, text });
+  const stringValue = () => {
+    const plain = read(SQL_PLAIN_STRING);
+    if (plain) return plain[1].replace(/''/g, "'");
+    const escaped = read(SQL_ESCAPE_STRING);
+    if (!escaped) return null;
+    return escaped[1].replace(/''|\\([\s\S])/g, (pair, char) =>
+      pair === "''" ? "'" : (SQL_ESCAPES[char] ?? char),
+    );
+  };
+  const literal = () => {
+    let text = stringValue();
+    while (text !== null) {
+      SQL_STRING_BREAK.lastIndex = at;
+      if (!SQL_STRING_BREAK.test(source)) return text;
+      at = SQL_STRING_BREAK.lastIndex;
+      const next = stringValue();
+      text = next === null ? null : text + next;
+    }
+    return null;
+  };
+  const atBoundary = (nested) => {
+    SQL_SPACE.lastIndex = at;
+    SQL_SPACE.exec(source);
+    const next = SQL_SPACE.lastIndex;
+    return (
+      next >= source.length ||
+      source.startsWith("||", next) ||
+      (nested && (source[next] === "," || source[next] === ")"))
+    );
+  };
+  const skip = (nested) => {
+    const literals = [];
+    let depth = 0;
+    while (at < source.length) {
+      const char = source[at];
+      if (depth === 0 && source.startsWith("||", at)) break;
+      if (depth === 0 && nested && (char === "," || char === ")")) break;
+      const start = at;
+      const text = literal() ?? read(SQL_DOLLAR_STRING)?.[2] ?? null;
+      if (text !== null) {
+        literals.push(text);
+        continue;
+      }
+      at = start + 1;
+      if (char === "(") depth += 1;
+      if (char === ")") depth = Math.max(0, depth - 1);
+    }
+    return dynamicValue(literals);
+  };
+  let concatenation = null;
+  const callValue = (name) => {
+    const args = [];
+    if (read(SQL_CLOSE)) return sqlCall(name, args);
+    args.push(concatenation(true));
+    while (read(SQL_COMMA)) args.push(concatenation(true));
+    return read(SQL_CLOSE) ? sqlCall(name, args) : null;
+  };
+  const primary = () => {
+    const text = literal();
+    if (text !== null) return known(text);
+    const dollar = read(SQL_DOLLAR_STRING);
+    if (dollar) return known(dollar[2]);
+    const number = read(SQL_NUMBER);
+    if (number) return known(number[0]);
+    const word = read(SQL_WORD_CONSTANT);
+    if (word && word[1].toLowerCase() === "null") {
+      return { constant: true, nulled: true, text: "" };
+    }
+    if (word) return known(word[1].toLowerCase());
+    const call = read(SQL_CALL);
+    if (call) return callValue(call[1].toLowerCase());
+    if (!read(SQL_OPEN)) return null;
+    const inner = concatenation(true);
+    return read(SQL_CLOSE) ? inner : null;
+  };
+  const operand = (nested) => {
+    const start = at;
+    const result = primary();
+    let cast = result && read(SQL_CAST);
+    while (cast) cast = read(SQL_CAST);
+    if (result && atBoundary(nested)) return result;
+    at = start;
+    return skip(nested);
+  };
+  concatenation = (nested) => {
+    const parts = [operand(nested)];
+    while (read(SQL_CONCAT)) parts.push(operand(nested));
+    return {
+      constant: parts.every((part) => part.constant),
+      nulled: parts.some((part) => part.nulled),
+      text: parts.map((part) => part.text).join(""),
+    };
+  };
+  const result = concatenation(false);
+  return { constant: result.constant && !result.nulled, text: result.text };
+}
+
+function executedSql(code, start) {
+  return sqlExpression(code.slice(start, expressionEnd(code, start)));
 }
 
 function sqlScan(text, columns) {
@@ -1167,7 +1339,7 @@ function sqlScan(text, columns) {
 function dynamicFindings(offset, body, columns) {
   const findings = [];
   for (const match of body.matchAll(DYNAMIC_SQL)) {
-    const text = dynamicText(body.slice(match.index + match[0].length));
+    const { text } = executedSql(body, match.index + match[0].length);
     if (text.trim() === "") continue;
     for (const finding of sqlScan(text, columns)) {
       findings.push({
@@ -1237,62 +1409,46 @@ export function scanText(relativePath, text, options = {}) {
     });
 }
 
+function stringEnd(code, i) {
+  for (const pattern of [
+    SQL_ESCAPE_STRING,
+    SQL_PLAIN_STRING,
+    SQL_DOLLAR_STRING,
+  ]) {
+    pattern.lastIndex = i;
+    if (pattern.test(code)) return pattern.lastIndex;
+  }
+  return i;
+}
+
 function expressionEnd(code, start) {
   let depth = 0;
   let i = start;
   while (i < code.length) {
     const char = code[i];
-    if (char === "'") {
-      i += 1;
-      while (i < code.length && !(code[i] === "'" && code[i + 1] !== "'")) {
-        i += code[i] === "'" ? 2 : 1;
-      }
-      i += 1;
-      continue;
-    }
-    DOLLAR_QUOTE.lastIndex = i;
-    const dollar = char === "$" ? DOLLAR_QUOTE.exec(code) : null;
-    if (dollar) {
-      const close = code.indexOf(dollar[0], i + dollar[0].length);
-      i = close < 0 ? code.length : close + dollar[0].length;
+    const after = stringEnd(code, i);
+    if (after > i) {
+      i = after;
       continue;
     }
     if (char === "(") depth += 1;
     if (char === ")") depth -= 1;
-    EXPRESSION_END.lastIndex = i;
-    if (
-      depth === 0 &&
-      !/[\w$]/.test(code[i - 1] ?? "") &&
-      EXPRESSION_END.test(code)
-    ) {
-      return i;
-    }
+    EXPRESSION_KEYWORD_END.lastIndex = i;
+    const keyword =
+      !/[\w$]/.test(code[i - 1] ?? "") && EXPRESSION_KEYWORD_END.test(code);
+    if (depth === 0 && (char === ";" || keyword)) return i;
     i += 1;
   }
   return code.length;
 }
 
-function isConstantSql(expression) {
-  let i = 0;
-  while (i < expression.length) {
-    CONSTANT_TOKEN.lastIndex = i;
-    const token = CONSTANT_TOKEN.exec(expression);
-    if (!token || token[0].length === 0) return false;
-    i += token[0].length;
-  }
-  return true;
-}
-
 export function dynamicSqlSites(text) {
   const code = blankComments(text, true);
   const lineOf = lineFinder(text);
-  return [...blankStrings(code).matchAll(DYNAMIC_SQL)].map((match) => {
-    const start = match.index + match[0].length;
-    return {
-      constant: isConstantSql(code.slice(start, expressionEnd(code, start))),
-      line: lineOf(match.index),
-    };
-  });
+  return [...blankStrings(code).matchAll(DYNAMIC_SQL)].map((match) => ({
+    constant: executedSql(code, match.index + match[0].length).constant,
+    line: lineOf(match.index),
+  }));
 }
 
 export function isScanned(relativePath) {
