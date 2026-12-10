@@ -40,14 +40,27 @@
 --    call it as their first statement, after the platform.require_operator()
 --    their DECLARE section runs; the six that only read (eve_history, the
 --    governance view and the four retention lists) do not change.
+-- 3. The wait (fix round, item 3). The migration's SET LOCAL lock_timeout
+--    bounds only its own statements; it is not stored on any function, so
+--    the waits above lasted as long as the calling session allowed: with
+--    lock_timeout 0, a command behind a demotion or removal that did not
+--    commit waited until the holder ended or the session's own
+--    statement_timeout fired. The opening and the helper
+--    now carry SET lock_timeout TO '5s' as a function mark: a lock either
+--    of them waits for, the assignment FOR SHARE, the operator row FOR KEY
+--    SHARE and any lock begin_human_command takes, is given up after five
+--    seconds with 55P03, and the command ends there, refused, having
+--    written nothing. The mark holds whatever the calling role or session
+--    sets, and the caller's own setting returns when the function ends.
 --
 -- Expand-only. It adds one function and replaces 20 whole, each with every
 -- mark restated from the catalog of a fresh replay: the opening
 -- (postgres-owned, plpgsql, VOLATILE, PARALLEL UNSAFE, SECURITY INVOKER,
--- search_path '') and the 19 platform commands (postgres-owned, plpgsql,
--- VOLATILE, PARALLEL UNSAFE, SECURITY DEFINER, search_path ''). CREATE OR
--- REPLACE keeps their owners and grants: the opening's EXECUTE stays with
--- tenant_guard only, and each platform command's with authenticated only.
+-- search_path '', and now lock_timeout '5s') and the 19 platform commands
+-- (postgres-owned, plpgsql, VOLATILE, PARALLEL UNSAFE, SECURITY DEFINER,
+-- search_path ''). CREATE OR REPLACE keeps their owners and grants: the
+-- opening's EXECUTE stays with tenant_guard only, and each platform
+-- command's with authenticated only.
 --
 -- Check begins
 -- SELECT
@@ -69,8 +82,12 @@
 --                FROM aclexplode(p.proacl) a
 --               WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner))
 --      FROM pg_proc p
---     WHERE p.oid = 'private.lock_platform_operator_row(uuid)'::regprocedure) AS helper;
--- -- Expected: true, 34, 19, 'postgres true v tenant_guard'.
+--     WHERE p.oid = 'private.lock_platform_operator_row(uuid)'::regprocedure) AS helper,
+--   (SELECT bool_and('lock_timeout=5s' = ANY (p.proconfig)) AND count(*) = 2
+--      FROM pg_proc p
+--     WHERE p.oid IN ('tenant_guard.begin_eve_operator_command(uuid)'::regprocedure,
+--                     'private.lock_platform_operator_row(uuid)'::regprocedure)) AS waits_bounded;
+-- -- Expected: true, 34, 19, 'postgres true v tenant_guard', true.
 -- Check ends
 --
 -- Down begins
@@ -145,6 +162,7 @@ CREATE OR REPLACE FUNCTION private.lock_platform_operator_row(p_user_id uuid)
  VOLATILE
  PARALLEL UNSAFE
  SECURITY DEFINER
+ SET lock_timeout TO '5s'
  SET search_path TO ''
 AS $function$
 BEGIN
@@ -169,6 +187,7 @@ CREATE OR REPLACE FUNCTION tenant_guard.begin_eve_operator_command(p_tenant_id u
  VOLATILE
  PARALLEL UNSAFE
  SECURITY INVOKER
+ SET lock_timeout TO '5s'
  SET search_path TO ''
 AS $function$
 DECLARE
