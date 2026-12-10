@@ -121,6 +121,7 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
   let hasCreate = false;
   let inTenantGuardRole = false;
   let grantLine = 1;
+  let transactionStart: { hasCreate: boolean; grantLine: number } | null = null;
   const savepoints: Array<{
     name: string;
     hasCreate: boolean;
@@ -128,8 +129,46 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
     grantLine: number;
   }> = [];
 
-  const normalizeSavepointName = (raw: string) =>
-    raw.replace(/"/g, "").trim().toLowerCase();
+  const normalizeSavepointName = (raw: string) => {
+    const name = raw.trim();
+    return name.startsWith('"')
+      ? name.slice(1, -1).replace(/""/g, '"')
+      : name.toLowerCase();
+  };
+  const normalizeIdentifierList = (raw: string) =>
+    raw.split(",").map((part) => normalizeSavepointName(part));
+  const schemaCreateChange = (text: string) => {
+    const match =
+      /^(GRANT|REVOKE)\s+(GRANT\s+OPTION\s+FOR\s+)?([\s\S]+?)\s+ON\s+SCHEMA\s+([\s\S]+?)\s+(?:TO|FROM)\s+([\s\S]+)$/i.exec(
+        text,
+      );
+    if (!match) return null;
+    const privileges = match[3]!
+      .split(",")
+      .map((privilege) => privilege.trim().replace(/\s+/g, " ").toLowerCase());
+    const touchesCreate = privileges.some(
+      (privilege) =>
+        privilege === "create" ||
+        privilege === "all" ||
+        privilege === "all privileges",
+    );
+    const schemas = normalizeIdentifierList(match[4]!);
+    const roles = normalizeIdentifierList(
+      match[5]!.replace(
+        /\s+(?:WITH\s+GRANT\s+OPTION|GRANTED\s+BY\s+\S+|CASCADE|RESTRICT)\b/gi,
+        "",
+      ),
+    );
+    if (!touchesCreate || !schemas.includes("tenant_guard")) return null;
+    const isGrant = match[1]!.toUpperCase() === "GRANT";
+    if (isGrant) {
+      return roles.includes("tenant_guard") || roles.includes("public")
+        ? "grant"
+        : null;
+    }
+    if (match[2] || !roles.includes("tenant_guard")) return null;
+    return "revoke";
+  };
 
   let start = 0;
   let line = 1;
@@ -158,20 +197,13 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
   }
 
   for (const stmt of statements) {
-    if (
-      /^GRANT\s+CREATE\s+ON\s+SCHEMA\s+"?tenant_guard"?\s+TO\s+"?tenant_guard"?$/i.test(
-        stmt.text,
-      )
-    ) {
+    const createChange = schemaCreateChange(stmt.text);
+    if (createChange === "grant") {
+      if (!hasCreate) grantLine = stmt.line;
       hasCreate = true;
-      grantLine = stmt.line;
       continue;
     }
-    if (
-      /^REVOKE\s+CREATE\s+ON\s+SCHEMA\s+"?tenant_guard"?\s+FROM\s+"?tenant_guard"?$/i.test(
-        stmt.text,
-      )
-    ) {
+    if (createChange === "revoke") {
       hasCreate = false;
       continue;
     }
@@ -186,9 +218,10 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
       inTenantGuardRole = false;
       continue;
     }
-    const savepointMatch = /^SAVEPOINT\s+("?[A-Za-z_][A-Za-z0-9_]*"?)$/i.exec(
-      stmt.text,
-    );
+    const savepointMatch =
+      /^SAVEPOINT\s+((?:"(?:[^"]|"")+")|[A-Za-z_][A-Za-z0-9_$]*)$/i.exec(
+        stmt.text,
+      );
     if (savepointMatch) {
       savepoints.push({
         name: normalizeSavepointName(savepointMatch[1]!),
@@ -199,7 +232,7 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
       continue;
     }
     const releaseMatch =
-      /^RELEASE(?:\s+SAVEPOINT)?\s+("?[A-Za-z_][A-Za-z0-9_]*"?)$/i.exec(
+      /^RELEASE(?:\s+SAVEPOINT)?\s+((?:"(?:[^"]|"")+")|[A-Za-z_][A-Za-z0-9_$]*)$/i.exec(
         stmt.text,
       );
     if (releaseMatch) {
@@ -213,7 +246,7 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
       continue;
     }
     const rollbackToMatch =
-      /^ROLLBACK(?:\s+(?:WORK|TRANSACTION))?\s+TO(?:\s+SAVEPOINT)?\s+("?[A-Za-z_][A-Za-z0-9_]*"?)$/i.exec(
+      /^ROLLBACK(?:\s+(?:WORK|TRANSACTION))?\s+TO(?:\s+SAVEPOINT)?\s+((?:"(?:[^"]|"")+")|[A-Za-z_][A-Za-z0-9_$]*)$/i.exec(
         stmt.text,
       );
     if (rollbackToMatch) {
@@ -230,13 +263,22 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
       }
       continue;
     }
-    if (/^(?:ROLLBACK|ABORT)(?:\s+(?:WORK|TRANSACTION))?$/i.test(stmt.text)) {
-      hasCreate = false;
-      inTenantGuardRole = false;
+    if (
+      /^(?:ROLLBACK|ABORT)(?:\s+(?:WORK|TRANSACTION))?(?:\s+AND\s+(?:NO\s+)?CHAIN)?$/i.test(
+        stmt.text,
+      )
+    ) {
+      if (transactionStart) {
+        hasCreate = transactionStart.hasCreate;
+        grantLine = transactionStart.grantLine;
+        inTenantGuardRole = false;
+      }
+      transactionStart = null;
       savepoints.length = 0;
       continue;
     }
     if (/^(?:BEGIN|START\s+TRANSACTION)\b/i.test(stmt.text)) {
+      transactionStart = { hasCreate, grantLine };
       savepoints.length = 0;
       continue;
     }
@@ -252,6 +294,7 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
         hasCreate = false;
       }
       inTenantGuardRole = false;
+      transactionStart = null;
       savepoints.length = 0;
       continue;
     }

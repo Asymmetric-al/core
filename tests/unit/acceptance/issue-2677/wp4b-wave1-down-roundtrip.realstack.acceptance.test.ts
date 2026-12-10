@@ -66,31 +66,75 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
   expect(ADMIN_URL).not.toBe(""),
 );
 
+function withoutDollarBodies(sql: string) {
+  return sql.replace(/\$([A-Za-z_]\w*)?\$[\s\S]*?\$\1\$/g, " ");
+}
+
 function dropBracketProblems(downSql: string) {
-  let inRole = false;
+  const code = withoutDollarBodies(downSql);
   const problems: string[] = [];
-  for (const stmt of downSql.split(";")) {
-    if (/\bSET\s+LOCAL\s+ROLE\s+tenant_guard\b/i.test(stmt)) inRole = true;
-    if (/\bRESET\s+ROLE\b/i.test(stmt)) inRole = false;
+  let inRole = false;
+  let sawSet = false;
+  for (const stmt of code.split(";")) {
+    if (/\bSET\s+LOCAL\s+ROLE\s+tenant_guard\b/i.test(stmt)) {
+      if (inRole)
+        problems.push("SET LOCAL ROLE tenant_guard again before RESET ROLE");
+      inRole = true;
+      sawSet = true;
+      continue;
+    }
+    if (/\bRESET\s+ROLE\b/i.test(stmt)) {
+      if (!inRole)
+        problems.push("RESET ROLE with no SET LOCAL ROLE tenant_guard open");
+      inRole = false;
+      continue;
+    }
     const match =
       /\bDROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?(tenant_guard\.\w+)/i.exec(stmt);
     if (match && !inRole) problems.push(`unbracketed DROP ${match[1]!}`);
   }
-  if (!downSql.includes("SET LOCAL ROLE tenant_guard;"))
-    problems.push("no SET LOCAL ROLE tenant_guard");
-  if (!downSql.includes("RESET ROLE;")) problems.push("no RESET ROLE");
+  if (!sawSet) problems.push("no SET LOCAL ROLE tenant_guard");
+  if (inRole) problems.push("SET LOCAL ROLE tenant_guard is never reset");
   return problems;
 }
 
+const CREATE_BRACKET_ORDER: Array<[string, RegExp]> = [
+  [
+    "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard",
+    /\bGRANT\s+CREATE\s+ON\s+SCHEMA\s+tenant_guard\s+TO\s+tenant_guard\s*;/gi,
+  ],
+  ["SET LOCAL ROLE tenant_guard", /\bSET\s+LOCAL\s+ROLE\s+tenant_guard\s*;/gi],
+  [
+    "CREATE OR REPLACE FUNCTION tenant_guard.create_crm_note",
+    /\bCREATE\s+OR\s+REPLACE\s+FUNCTION\s+tenant_guard\.create_crm_note\s*\(/gi,
+  ],
+  ["RESET ROLE", /\bRESET\s+ROLE\s*;/gi],
+  [
+    "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard",
+    /\bREVOKE\s+CREATE\s+ON\s+SCHEMA\s+tenant_guard\s+FROM\s+tenant_guard\s*;/gi,
+  ],
+];
+
 function createBracketProblems(downSql: string) {
-  return [
-    "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
-    "SET LOCAL ROLE tenant_guard;",
-    "RESET ROLE;",
-    "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
-  ]
-    .filter((statement) => !downSql.includes(statement))
-    .map((statement) => `missing ${statement}`);
+  const code = withoutDollarBodies(downSql);
+  const problems: string[] = [];
+  const positions: number[] = [];
+  for (const [label, pattern] of CREATE_BRACKET_ORDER) {
+    const found = [...code.matchAll(pattern)].map((match) => match.index!);
+    if (found.length !== 1) {
+      problems.push(`${label} occurs ${found.length} times, not once`);
+    }
+    positions.push(found[0] ?? -1);
+  }
+  if (problems.length > 0) return problems;
+  for (let i = 1; i < positions.length; i += 1) {
+    if (positions[i]! < positions[i - 1]!) {
+      problems.push(
+        `${CREATE_BRACKET_ORDER[i]![0]} comes before ${CREATE_BRACKET_ORDER[i - 1]![0]}`,
+      );
+    }
+  }
+  return problems;
 }
 
 describe("WP4b Wave 1 (#3128 and #3129) Down ownership brackets", () => {
