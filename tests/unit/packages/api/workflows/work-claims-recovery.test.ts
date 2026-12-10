@@ -411,6 +411,23 @@ describe("dispatch recovery scan (#289)", () => {
     },
   );
 
+  it("records the second deferred inbox outcome even when the first write fails", async () => {
+    const mock = createScanClientMock({
+      rows: [],
+      acquireResults: [],
+      deferredOutcomeFails: true,
+    });
+    await expect(
+      runDispatchRecoveryScan({ client: mock.client }),
+    ).rejects.toMatchObject({
+      name: "DispatchRecoveryRunError",
+      failures: [{ operation: "resume-inbound" }],
+    });
+    expect(mock.recordedInboxOutcomes).toEqual([
+      { settingsId: TENANT_B, outcome: "incomplete" },
+    ]);
+  });
+
   it("delivers the later due request after the first release fails, then rejects the scan", async () => {
     const table = new WorkflowLedgerTable();
     table.now = "2026-06-12T00:00:00.000Z";
