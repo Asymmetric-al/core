@@ -3137,6 +3137,9 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
       );
       expect(result.stopped?.message).toMatch(pattern);
       expect(result.fake.events).toEqual(["supabase", "core surface hosts"]);
+      expect(result.lines.filter((line) => /moved from/.test(line))).toEqual(
+        [],
+      );
     },
   );
 
@@ -3160,33 +3163,137 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
     ).not.toThrow();
   });
 
-  it("logs a moved host: every link, landing and pending invitation issued on the old one stops working", () => {
-    const moved = migrateHosts({
-      surfaceHosts: HOSTS,
-      state: {
-        coreSurfaceHosts: [
-          { surface: "donor_account", host: "donor.asymmetric.al" },
-          { surface: "missionary", host: "missionary.asymmetric.al" },
-          { surface: "staff", host: "old-admin.asymmetric.al" },
-        ],
-      },
+  const OLD_STAFF = [
+    { surface: "donor_account", host: "donor.asymmetric.al" },
+    { surface: "missionary", host: "missionary.asymmetric.al" },
+    { surface: "staff", host: "old-admin.asymmetric.al" },
+  ];
+  const WRITE = "<the host write ran>";
+  const CLAIMS_A_MOVE = /moved from|stops working|stopped working/;
+
+  /**
+   * The write over a table whose staff row names the old host. `run` and
+   * `query` wrap the fake database's, so a test can fail one call; the log
+   * marks where the write ran.
+   */
+  function moveStaff(
+    options: {
+      run?: (call: { variables?: Record<string, string> }) => unknown;
+      query?: (call: { sql: string }) => unknown;
+    } = {},
+  ) {
+    const fake = fakeDatabase({ coreSurfaceHosts: [...OLD_STAFF] });
+    const lines: string[] = [];
+    let written = false;
+    const run = vi.fn((call: Parameters<typeof fake.run>[0]) => {
+      if (isHostWrite(call)) lines.push(WRITE);
+      const result = options.run?.(call) ?? fake.run(call);
+      if (isHostWrite(call)) written = true;
+      return result;
     });
-    expect(moved.stopped).toBeNull();
-    const notes = moved.lines.filter((line) => /moves from/.test(line));
-    expect(notes).toHaveLength(1);
-    expect(notes[0]).toMatch(
-      /staff moves from old-admin\.asymmetric\.al to admin\.asymmetric\.al/,
+    const query = vi.fn(
+      (call: Parameters<typeof fake.query>[0]) =>
+        (written ? options.query?.(call) : undefined) ?? fake.query(call),
     );
-    expect(notes[0]).toMatch(/invitation/);
+    let stopped: Error | null = null;
+    try {
+      writeCoreSurfaceHosts({
+        settings: settings(),
+        hosts: PAIRS,
+        query: query as unknown as typeof fake.query,
+        run: run as unknown as typeof fake.run,
+        log: (line: string) => lines.push(line),
+      });
+    } catch (error) {
+      stopped = error as Error;
+    }
+    return { fake, lines, stopped, writeAt: lines.indexOf(WRITE) };
+  }
+
+  it("says a moved host is planned before the write, and reports it moved only after the write commits and reads back", () => {
+    const moved = moveStaff();
+    expect(moved.stopped).toBeNull();
+    expect(moved.writeAt).toBeGreaterThan(-1);
+    const before = moved.lines.slice(0, moved.writeAt);
+    expect(before).toContainEqual(
+      expect.stringMatching(
+        /staff: a move from old-admin\.asymmetric\.al to admin\.asymmetric\.al is planned/,
+      ),
+    );
+    expect(before.join("\n")).not.toMatch(CLAIMS_A_MOVE);
+    const after = moved.lines.slice(moved.writeAt + 1);
+    const verifiedAt = after.findIndex((line) =>
+      /Core surface hosts: verified/.test(line),
+    );
+    const notes = after.filter((line) => /moved from/.test(line));
+    expect(notes).toEqual([
+      expect.stringMatching(
+        /staff moved from old-admin\.asymmetric\.al to admin\.asymmetric\.al: every link, landing and pending invitation issued on old-admin\.asymmetric\.al stops working/,
+      ),
+    ]);
+    expect(after.indexOf(notes[0]!)).toBeGreaterThan(verifiedAt);
+    expect(verifiedAt).toBeGreaterThan(-1);
 
     const unchanged = migrateHosts({
       surfaceHosts: HOSTS,
       state: { coreSurfaceHosts: [...PAIRS] },
     });
     expect(unchanged.stopped).toBeNull();
-    expect(unchanged.lines.filter((line) => /moves from/.test(line))).toEqual(
-      [],
+    expect(
+      unchanged.lines.filter((line) => /planned|moved from/.test(line)),
+    ).toEqual([]);
+  });
+
+  it("claims no move when the write fails, and tells the operator to read the mapping before acting on it", () => {
+    const failed = moveStaff({
+      run: (call) => {
+        if (isHostWrite(call))
+          throw new Error(
+            "write the Core surface hosts: psql exited 3. ERROR:  canceling statement due to lock timeout",
+          );
+        return undefined;
+      },
+    });
+    expect(failed.stopped).toBeInstanceOf(ReleaseStop);
+    const message = failed.stopped?.message ?? "";
+    expect(message).toMatch(/^Could not write the Core surface hosts: /);
+    expect(message).toMatch(/lock timeout/);
+    expect(message).toMatch(
+      /staff from old-admin\.asymmetric\.al to admin\.asymmetric\.al/,
     );
+    expect(message).toMatch(/whether the write committed is not known/i);
+    expect(message).toContain(
+      "SELECT surface, host FROM private.core_surface_hosts ORDER BY surface;",
+    );
+    expect(message).toMatch(/before acting on/);
+    expect(message).toMatch(/start a fresh dispatch/);
+    expect(failed.lines.join("\n")).not.toMatch(CLAIMS_A_MOVE);
+    expect(failed.fake.db.coreSurfaceHosts).toEqual(OLD_STAFF);
+  });
+
+  it("says a write whose read-back cannot connect may already be live and is unverified, with the same fresh-dispatch recovery", () => {
+    const unread = moveStaff({
+      query: (call) => {
+        if (call.sql.includes("private.core_surface_hosts"))
+          throw new Error(
+            'check whether private.core_surface_hosts exists: psql exited 2. psql: error: connection to server at "aws-0-us-east-1.pooler.supabase.com" failed: Connection refused',
+          );
+        return undefined;
+      },
+    });
+    expect(unread.stopped).toBeInstanceOf(ReleaseStop);
+    const message = unread.stopped?.message ?? "";
+    expect(message).not.toMatch(/Could not write/);
+    expect(message).toMatch(/read-back failed/);
+    expect(message).toMatch(/Connection refused/);
+    expect(message).toMatch(/may already be live and is unverified/);
+    expect(message).toMatch(
+      /staff from old-admin\.asymmetric\.al to admin\.asymmetric\.al/,
+    );
+    expect(message).toContain(
+      "start a fresh dispatch of the release workflow from branch production (operation release) rather than GitHub's Re-run",
+    );
+    expect(unread.lines.join("\n")).not.toMatch(CLAIMS_A_MOVE);
   });
 
   it.each([
