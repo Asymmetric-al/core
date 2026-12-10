@@ -143,6 +143,13 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       ),
     ).toBe("crm");
   });
+  it("runs the moved Wave 3 handlers' suspended-tenant suite on the tenant stack, where it signs staff in and stores an upload", () => {
+    expect(
+      suites.get(
+        "tests/unit/acceptance/issue-2677/wp4b-wave3-suspended-handlers.postgrest.acceptance.test.ts",
+      ),
+    ).toBe("tenant");
+  });
   it("requires the governed projection round trip on the fingerprinted stack", () => {
     expect(
       suites.get(
