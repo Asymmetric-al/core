@@ -63,7 +63,9 @@ caller in `CALLERS`. The callers are an anonymous caller, a donor member,
 tenant staff, a tenant administrator on aal1 and on aal2, an operator on aal1
 and on aal2, an operator who is not a tenant administrator, and three faults
 of the operator check for an aal2 operator: an answer with no operator record,
-an answer naming another login, and a failed check. Every caller is a declared
+an answer naming another login, and a failed check. A last caller is an aal2
+operator whose request carries no Supabase session, which the operator check
+refuses without asking the database. Every caller is a declared
 state, and so is `a verified operator's request reaches its handler`, so a gate
 that refuses everyone is visible as a reach failure rather than a quiet pass.
 `reachedEveRoute` names the caller's state for every history, and the handler
@@ -73,8 +75,8 @@ history by method, path and caller.
 ## Driver and check
 
 `driveEveRoute` imports the route file itself and calls the method with a
-same-origin JSON request that carries a session cookie and an empty object
-body. The signed-in context comes from `authContextOf`. The database's answer
+same-origin JSON request with an empty object body, and a session cookie for
+every caller but the one without a session. The signed-in context comes from `authContextOf`. The database's answer
 to `platform_operator_session` comes from `operatorAnswerOf`, which stands in
 for the SQL function as ADR-0228 and its migration define it: the caller's own
 login for a listed caller on aal2, 42501 for anyone else, or one of the three
@@ -88,8 +90,9 @@ is owed, rejects a missing answer, a reached handler, any touched data and a
 status below 400. Its calibrations engage emergency off as a tenant
 administrator, read governance as an operator on aal1, read model policies
 before refusing a tenant administrator, answer a donor member with 200,
-change retention for an operator whose record is missing, and drop the answer
-of a failed operator check.
+change retention for an operator whose record is missing, read admin memory
+for an operator whose request carries no session, and drop the answer of a
+failed operator check.
 
 Five hand-made wrong versions, taken from ADR-0241 and not from the
 calibrations, each fail the law: launch readiness's POST without the operator
@@ -109,10 +112,17 @@ operator check, and a gate that admits when the check fails.
   `tests/unit/apps/admin/eve-operations-host-proxy.test.ts` holds that.
 - Only refusal is asserted. The status code, the body and its wording are not,
   and the law does not say that a verified operator is admitted.
-- Every request is a same-origin JSON request with a session cookie and an
-  empty object body. Origin, media type and body admission belong to
-  `withOperation`'s other contracts and their tests; a change there that only
-  those requests expose is an open gap of this oracle, listed in its ledger.
+- Every request is a same-origin JSON request with an empty object body.
+  Origin, media type and body admission belong to `withOperation`'s other
+  contracts and their tests (`packages/api/tests/unit/with-operation-access.test.ts`);
+  a change there that only those requests expose is an open gap of this
+  oracle, listed in `eve-operator-only.oracle.gaps.json`.
+- What the wrapper does after the operator check admits a caller (the
+  assignment and session checks of `withOperation`, a fresh proof, the
+  service client of `withPlatformOperation`, the request ID added to a
+  handler's error, a Next.js prerender signal) runs only for a verified
+  operator, for whom the law owes nothing; those changes are listed in the
+  same ledger and held by `packages/api/tests/unit/with-operation.test.ts`.
 - The route set is what the file tree holds when the oracle runs, and a
   method counts when its route file exports it by name, either directly or by
   re-export.

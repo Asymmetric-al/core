@@ -1980,11 +1980,31 @@ For a release that carries it:
   The emergency off is one switch for the whole platform: delivery reads the
   one row `global` (`packages/api/src/eve/governance/store.ts:66-74`), so it
   stops every organization's notices, not only those of the organization
-  whose administrator turns it on. An organization's administrator may turn
-  it on; only a platform operator may clear it
-  (`packages/api/src/eve/launch-readiness/route.ts:137-154`).
+  whose administrator turns it on. Since AL-2910 (`20270145010000`, below)
+  only a verified platform operator on an aal2 session may turn it on, and
+  only a platform operator may clear it.
 - Its committed-check, its observed locks and its Down are in the file's
   header.
+
+### Eve answers only a verified operator (AL-2910: `20270145010000`)
+
+`20270145010000_al2910_eve_operator_only.sql` makes every Eve command and read
+answer only a verified platform operator on an aal2 session who holds the
+administrator flag in the organization (ADR-0241), takes `eve.manage` out of
+the tenant administration bundle, and narrows the 29 `eve_admin_select` read
+policies the same way. The routes of the build it ships with, and of the build
+before it, already refuse every other caller, so no order between the
+migration and the promotion of `apps/admin` changes what a caller can do; an
+organization's administrator who is not an operator loses only the direct
+database reads the routes already refused.
+
+For a release that carries it:
+
+- `ALTER POLICY` takes each of the 29 Eve tables in `ACCESS EXCLUSIVE` mode
+  until the migration commits. `lock_timeout` (5s) bounds each wait: a long
+  reader makes it stop with `55P03` before anything is applied; dispatch the
+  release again when Eve is quiet.
+- Its committed-check and its Down are in the file's header.
 
 ### Pausing refund reduction (WP8c part 2: `20261231030000`)
 

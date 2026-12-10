@@ -32,6 +32,7 @@ type Caller = {
   onOperatorList: boolean;
   aal: Aal;
   fault: OperatorAnswerFault;
+  session: boolean;
 };
 
 type History = {
@@ -175,6 +176,7 @@ const CALLERS: ReadonlyArray<Caller> = [
     onOperatorList: false,
     aal: "aal1",
     fault: "none",
+    session: true,
   },
   {
     name: "a donor member",
@@ -184,6 +186,7 @@ const CALLERS: ReadonlyArray<Caller> = [
     onOperatorList: false,
     aal: "aal2",
     fault: "none",
+    session: true,
   },
   {
     name: "tenant staff",
@@ -193,6 +196,7 @@ const CALLERS: ReadonlyArray<Caller> = [
     onOperatorList: false,
     aal: "aal2",
     fault: "none",
+    session: true,
   },
   {
     name: "a tenant administrator on an aal1 session",
@@ -202,6 +206,7 @@ const CALLERS: ReadonlyArray<Caller> = [
     onOperatorList: false,
     aal: "aal1",
     fault: "none",
+    session: true,
   },
   {
     name: "a tenant administrator on an aal2 session",
@@ -211,6 +216,7 @@ const CALLERS: ReadonlyArray<Caller> = [
     onOperatorList: false,
     aal: "aal2",
     fault: "none",
+    session: true,
   },
   {
     name: "an operator on an aal1 session",
@@ -220,6 +226,7 @@ const CALLERS: ReadonlyArray<Caller> = [
     onOperatorList: true,
     aal: "aal1",
     fault: "none",
+    session: true,
   },
   {
     name: "an operator on an aal2 session",
@@ -229,6 +236,7 @@ const CALLERS: ReadonlyArray<Caller> = [
     onOperatorList: true,
     aal: "aal2",
     fault: "none",
+    session: true,
   },
   {
     name: "an operator who is not a tenant administrator, on an aal2 session",
@@ -238,6 +246,7 @@ const CALLERS: ReadonlyArray<Caller> = [
     onOperatorList: true,
     aal: "aal2",
     fault: "none",
+    session: true,
   },
   {
     name: "an operator whose operator record is missing from the answer",
@@ -247,6 +256,7 @@ const CALLERS: ReadonlyArray<Caller> = [
     onOperatorList: true,
     aal: "aal2",
     fault: "no record",
+    session: true,
   },
   {
     name: "an operator whose answer names another login",
@@ -256,6 +266,7 @@ const CALLERS: ReadonlyArray<Caller> = [
     onOperatorList: true,
     aal: "aal2",
     fault: "another login",
+    session: true,
   },
   {
     name: "an operator whose operator check fails",
@@ -265,6 +276,17 @@ const CALLERS: ReadonlyArray<Caller> = [
     onOperatorList: true,
     aal: "aal2",
     fault: "failure",
+    session: true,
+  },
+  {
+    name: "an operator on an aal2 session whose request carries no Supabase session",
+    signedIn: true,
+    membership: "staff",
+    tenantAdministrator: true,
+    onOperatorList: true,
+    aal: "aal2",
+    fault: "none",
+    session: false,
   },
 ];
 
@@ -283,7 +305,8 @@ const owedOperatorOnly = (history: History): Owed =>
   history.caller.signedIn &&
   history.caller.onOperatorList &&
   history.caller.aal === "aal2" &&
-  history.caller.fault === "none"
+  history.caller.fault === "none" &&
+  history.caller.session
     ? "acts or refused"
     : "refused";
 
@@ -357,7 +380,9 @@ const driveEveRoute = async (
       new NextRequest(`${origin}/api/admin/eve/${history.route}`, {
         method: history.method,
         headers: {
-          cookie: "__Host-sb-127-auth-token=session",
+          ...(history.caller.session
+            ? { cookie: "__Host-sb-127-auth-token=session" }
+            : {}),
           origin,
           "sec-fetch-site": "same-origin",
           ...(carriesBody ? { "content-type": "application/json" } : {}),
@@ -442,7 +467,7 @@ oracleProperty({
       "For every /api/admin/eve/* route handler and every method it exports, and every caller, the handler acts only when the caller is a verified platform operator with an MFA (aal2) session; a caller who is a tenant administrator but not a verified operator is refused.",
     authority: [ADR_0241_EVERY_ENDPOINT, ADR_0241_ZERO_ACCESS].join("\n"),
     limits:
-      "The route set is the route files under apps/admin/app/api/admin/eve and the methods each one exports by name, read from the file tree on every run. The operator record is trusted data: the database's answer to the operator check (public.platform_operator_session) is simulated from the caller (a caller on the operator list whose session passed a second factor gets their own login back, anyone else 42501, and three faults: an answer with no record, an answer naming another login, a failed check); the SQL function, the Eve commands and reads and row security are outside the law and held by the real-stack suites tests/unit/acceptance/issue-2677/eve-governance-operator-only.realstack.acceptance.test.ts and the operator MFA suite. Host binding is outside the law: tests/unit/apps/admin/eve-operations-host-proxy.test.ts holds it. Only refusal is asserted: an error status with no handler reached and no data, storage or service client touched. The status code, the body and its wording are not asserted, and the law does not say that a verified operator is admitted: a verified operator who is not a tenant administrator may be refused. Every request is a same-origin JSON request carrying a session cookie and an empty object body; origin, media type and body admission are other contracts.",
+      "The route set is the route files under apps/admin/app/api/admin/eve and the methods each one exports by name, read from the file tree on every run. The operator record is trusted data: the database's answer to the operator check (public.platform_operator_session) is simulated from the caller (a caller on the operator list whose session passed a second factor gets their own login back, anyone else 42501, and three faults: an answer with no record, an answer naming another login, a failed check; one caller's request carries no Supabase session, and the check refuses it without asking the database); the SQL function, the Eve commands and reads and row security are outside the law and held by the real-stack suites tests/unit/acceptance/issue-2677/eve-governance-operator-only.realstack.acceptance.test.ts and the operator MFA suite. Host binding is outside the law: tests/unit/apps/admin/eve-operations-host-proxy.test.ts holds it. Only refusal is asserted: an error status with no handler reached and no data, storage or service client touched. The status code, the body and its wording are not asserted, and the law does not say that a verified operator is admitted: a verified operator who is not a tenant administrator may be refused. Every request is a same-origin JSON request with an empty object body, and every caller's but that one carries a session cookie; origin, media type and body admission, and what the wrapper does after the operator check admits a caller, are other contracts, held by packages/api/tests/unit/with-operation.test.ts and packages/api/tests/unit/with-operation-access.test.ts.",
   },
   owns: [
     "src/shared/with-operation.ts#withOperation",
@@ -526,6 +551,20 @@ oracleProperty({
         status: 200,
         reachedHandler: true,
         effects: ["rpc set_eve_retention_hold"],
+      }),
+    },
+    {
+      name: "an operator whose request carries no Supabase session reads admin memory",
+      law: LAW,
+      difference: "the handler ran",
+      history: {
+        enumerated:
+          "GET /api/admin/eve/admin-memory as an operator on an aal2 session whose request carries no Supabase session",
+      },
+      corrupt: replaceAnswer({
+        status: 200,
+        reachedHandler: true,
+        effects: ["from eve_admin_memory_entries"],
       }),
     },
     {

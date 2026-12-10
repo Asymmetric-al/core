@@ -293,6 +293,12 @@ staff tenant administrator, and letting the flag make a donor an administrator.
   hat. A new default holder therefore needs an amendment to ADR-0210 and a
   change to `DEFAULT_HOLDERS` together. The ruling leaves a staff row with no
   sub-role outside the law.
+- `eve.manage` is the one later capability with no holder. AL-2681 put it in
+  the tenant administration bundle; ADR-0241 says "`tenantAdministrator` grants
+  zero read or write access to Eve governance state, run summaries, model
+  policies, or release switches", so since AL-2910 no bundle holds it and no
+  Eve command or read checks it: a verified platform operator on an aal2
+  session is the only Eve actor. The default-holders law does not judge it.
 - A donor or missionary row that carries the tenant administrator flag may be
   refused or resolved without the flag. The accepted text forbids the
   elevation and does not choose between the two.

@@ -109,6 +109,59 @@ function isOperatorPath(pathname: string): boolean {
   return isOperatorAreaPath(pathname) || isOperatorApiPath(pathname);
 }
 
+export const EVE_API_ROOT = "/api/admin/eve";
+export const EVE_PAGE_ROOT = "/settings/eve";
+const EVE_DECODE_ROUNDS = 4;
+
+function decodedForms(pathname: string): string[] {
+  const forms = [pathname];
+  let current = pathname;
+  for (let round = 0; round < EVE_DECODE_ROUNDS; round += 1) {
+    const next = decodedPath(current);
+    if (next === current) break;
+    forms.push(next);
+    current = next;
+  }
+  return forms;
+}
+
+function innerForms(pathname: string): string[] {
+  const tenant = parseTenantAddress(pathname);
+  const named = parseSubRoleAddress(pathname);
+  return [
+    pathname,
+    ...(tenant ? [tenant.innerPathname] : []),
+    ...(named ? [named.innerPathname] : []),
+  ];
+}
+
+export function isEvePath(pathname: string): boolean {
+  return decodedForms(pathname).some((form) =>
+    innerForms(form).some(
+      (inner) =>
+        underRoot(inner, EVE_API_ROOT) || underRoot(inner, EVE_PAGE_ROOT),
+    ),
+  );
+}
+
+export function refuseEveOffOperations(
+  request: NextRequest,
+  env: Record<string, string | undefined>,
+): NextResponse | null {
+  if (!isEvePath(request.nextUrl.pathname)) return null;
+  if (
+    request.headers.has(FRONT_STAMP_HEADER) ||
+    request.headers.has(FRONT_ORIGIN_HEADER) ||
+    request.headers.has(FRONT_VISITOR_HEADER)
+  ) {
+    return frontNotFound();
+  }
+  if (!isOperationsAddress(request.headers, operationsNamesFromEnv(env))) {
+    return isServeUnderPathsEnabled() ? frontRefusal() : frontNotFound();
+  }
+  return null;
+}
+
 export function operationsNamesFromEnv(
   env: Record<string, string | undefined>,
 ): string[] {

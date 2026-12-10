@@ -198,6 +198,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
             session_id: session,
             sub: user,
             role: "authenticated",
+            aal: "aal2",
           }),
           JSON.stringify({
             "x-asym-tenant": tenant,
@@ -369,7 +370,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
       }));
   });
 
-  describe("a retention hold (set_eve_retention_hold, a human command since AL-2681)", () => {
+  describe("a retention hold (set_eve_retention_hold, a human command since AL-2681; D-18, AL-2910 under ADR-0241:23: every caller below is on the operator list with an aal2 session, so each answer turns on the staff row alone)", () => {
     it.each([
       ["a person whose profile role is super_admin", "superAdminFlagged"],
       ["an administrator whose profile role is staff", "staffProfileFlagged"],
@@ -381,6 +382,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
       "is placed by %s who holds a live flagged staff row",
       (_who, person) =>
         tx(async () => {
+          await onList(person);
           expect(await hold(person, TA)).toBeNull();
           expect(await holds(person)).toBe(1);
         }),
@@ -392,6 +394,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
       ["a revoked row", "revoked"],
     ] as const)("is refused to %s, and nothing changes", (_who, person) =>
       tx(async () => {
+        await onList(person);
         expect(await hold(person, TA)).toBe("42501");
         expect(await holds(person)).toBe(0);
       }),
