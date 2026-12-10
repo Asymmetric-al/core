@@ -3,7 +3,6 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GET } from "../../../packages/api/src/donations";
-import { DONATION_WITH_PARTIES_SELECT } from "../../../packages/api/src/donations/select";
 import {
   expectedFieldPolicyRows,
   loadManifest,
@@ -125,6 +124,9 @@ function workerSelect(select: string) {
   return select.slice(open + 1, close);
 }
 
+const DONOR_OWN_DONATIONS_WORKER =
+  "*, missionary:missionaries(id, tenant_id, worker_public_profile, mission_field, funding_goal, current_funding, created_at, updated_at, worker_public_name)";
+
 const s = vi.hoisted(() => ({
   auth: null as unknown,
   donation: null as Row | null,
@@ -150,7 +152,7 @@ vi.mock(
           missionary: {
             ...project(
               s.donation.missionary as Row,
-              workerSelect(DONATION_WITH_PARTIES_SELECT),
+              workerSelect(DONOR_OWN_DONATIONS_WORKER),
             ),
             profile: { id: "profile-m" },
           },
@@ -225,7 +227,7 @@ beforeEach(() => {
 });
 
 describe("AL-2678 r1 (Q4): a donor's donations responses carry none of a worker's private columns", () => {
-  it("GET /api/donations names the worker by its public name and returns none of its private columns or its profile's name (D-18, AL-2678 WP5 rest: the stub answers the caller's account link, through which the donor is found)", async () => {
+  it("GET /api/donations names the worker by its public name and returns none of its private columns or its profile's name (D-18, AL-2678 WP5 rest: the stub answers the caller's account link, through which the donor is found; AL-2677 WP4b PR 9: DONATION_WITH_PARTIES_SELECT is deleted with the GraphQL handler, its one reader, so the stub answers the worker columns donor_own_donations builds in 20270138010000_wp4b_wave2a_portals.sql)", async () => {
     const response = await GET(request("GET"));
     const body = (await response.json()) as {
       donations: Array<{ missionary: Row & { profile: Row } }>;
@@ -267,9 +269,9 @@ describe("AL-2678 r2a (gate g): the projecting stub refuses a select part it can
     ).toThrow();
   });
 
-  it("reads the approved profile without profiles!profile_id for gift history", () => {
+  it("reads the approved profile without profiles!profile_id for gift history (D-18, AL-2677 WP4b PR 9: DONATION_WITH_PARTIES_SELECT is deleted with the GraphQL handler, its one reader, so the projection is the worker object donor_own_donations builds)", () => {
     expect(
-      project(WORKER_ROW, workerSelect(DONATION_WITH_PARTIES_SELECT)),
+      project(WORKER_ROW, workerSelect(DONOR_OWN_DONATIONS_WORKER)),
     ).toEqual({
       id: "missionary-1",
       tenant_id: "tenant-a",

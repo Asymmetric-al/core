@@ -81,12 +81,16 @@ client. Yoga wraps `rpc` once with `as never` at that seam instead of leaking
   after a read of production logs found no request to any GraphQL path.
   `/api/graphql` now falls through to the donor `api/[...slug]` catch-all,
   which answers 404 to every method.
-- **The engagement command modules stay, uncalled.** `beginGiftIntake` no
+- **The engagement command modules are deleted.** `beginGiftIntake` no
   longer exists: GraphQL `createDonation` and the HTTP donation routes were
   retired under AL-2681 (WP8a part 2). `applyMinistryUpdateReaction` and
-  `addMinistryUpdateComment` lost their only callers with the handler; the
-  HTTP reaction routes call `react_to_ministry_update`. Removing the two
-  uncalled modules is left to a follow-up.
+  `addMinistryUpdateComment` lost their only callers with the handler, so
+  AL-2677 (WP4b PR 9) deleted both modules, their `packages/api` exports and
+  their tests. It also deleted `DONATION_WITH_PARTIES_SELECT` and
+  `SUPPORTER_DONATION_SELECT`, the two donation selects only the handler read.
+  The HTTP reaction routes call `react_to_ministry_update`, and the HTTP
+  comments POST stays a read-only demo no-op. The SQL functions that only the
+  deleted modules called stay until a contract migration drops them.
 - **The boundary exception is gone.** The data access boundary no longer lists
   `packages/graphql/handler.ts`, and its service-role allowlist entry and
   ceiling row are removed, taking the allowlist to 51 entries and 70 sites.

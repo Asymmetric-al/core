@@ -1,75 +1,26 @@
 /**
  * #2269 acceptance (spec r1 = issue comment 6385584133, approved with all
- * defaults in 6385601889). Static C1, C2 (SDL), C8, then the (R) real-catalog
- * check C3: each endpoint's donations select is parsed, every embed is
- * resolved against the migrated catalog by PostgREST's FK rules (exactly one
- * relationship each), and the equivalent SQL join runs with the endpoint's
- * filters for a profiled donor and a guest donor (`profile_id IS NULL`).
- * (R) uses TENANT_GUARD_IT_ADMIN_DATABASE_URL (#2250's migrate step); without
- * it the DB block skips, except in the CI `migrate` job, where it fails.
- * Writes run in one transaction that is rolled back. No migration is involved.
+ * defaults in 6385601889). Static C1 and C8 on the donations reads. The (R)
+ * real-catalog check C3, and the spec 1.1 selects it resolved, retired with
+ * the GraphQL handler that sent them (AL-2677 WP4b PR 9). REST GET
+ * /api/donations reads the caller-token donor_own_donations RPC, which
+ * issue-2269/donations-embed.postgrest (C7) and
+ * issue-2678/own-donor-reads.postgrest drive on the real stack.
  *
  * Owned by Acceptance. Implementers must not edit this file to satisfy their PR.
  */
 import { spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { checkDonorsEmbed } from "../issue-2370/donors-embed-scan";
-import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 
-const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const REST = "packages/api/src/donations/index.ts";
 const GQL = "packages/graphql/handler.ts";
 const SELECT_TS = "packages/api/src/donations/select.ts";
-const NAME = "DONATION_WITH_PARTIES_SELECT";
-const SPEC_SELECT =
-  "*, donor:donors(id), missionary:missionaries(id, tenant_id, worker_public_profile, mission_field, funding_goal, current_funding, created_at, updated_at, worker_public_name)";
 const read = (f: string) => (existsSync(f) ? readFileSync(f, "utf8") : "");
-
-const SUPPORTER = "SUPPORTER_DONATION_SELECT";
-type Site = { name: string; filter: Filter; select: string };
-type Filter = "donor" | "missionary" | "id";
-const SITES: Site[] = [
-  { name: "3 myDonations", filter: "donor", select: NAME },
-  { name: "4 mySupporters", filter: "missionary", select: SUPPORTER },
-];
-async function constant(name = NAME): Promise<string> {
-  expect(existsSync(SELECT_TS), `${SELECT_TS} must exist (In 1)`).toBe(true);
-  const mod = (await import(/* @vite-ignore */ resolve(SELECT_TS))) as Record<
-    string,
-    unknown
-  >;
-  expect(typeof mod[name], `${SELECT_TS} exports ${name}`).toBe("string");
-  return mod[name] as string;
-}
-const selectOf = (site: Site) => constant(site.select);
-
-type Embed = { alias: string; table: string; hint?: string; kids: Embed[] };
-/** PostgREST select grammar, embeds only: `alias:table!hint(children)`. */
-function embeds(select: string): Embed[] {
-  const parts: string[] = [];
-  let [depth, cur] = [0, ""];
-  for (const ch of select) {
-    if (ch === "," && depth === 0) {
-      parts.push(cur);
-      cur = "";
-    } else cur += ch;
-    if (ch === "(") depth++;
-    if (ch === ")") depth--;
-  }
-  return [...parts, cur].flatMap((p) => {
-    const m = /^\s*(?:(\w+):)?(\w+)(?:!(\w+))?\s*\(([\s\S]*)\)\s*$/.exec(p);
-    if (!m) return [];
-    return [
-      { alias: m[1] ?? m[2]!, table: m[2]!, hint: m[3], kids: embeds(m[4]!) },
-    ];
-  });
-}
 
 describe("#2269 static (C1, C2, C8)", () => {
   it("C1: no profiles!donor_id hint under apps/ or packages/; donors!donor_id repo-wide only in allow-listed files", () => {
@@ -93,11 +44,17 @@ describe("#2269 static (C1, C2, C8)", () => {
     expect(donors.violations).toEqual([]);
     expect(donors.missing).toEqual([]);
   });
-  it(`C1: ${SELECT_TS} exports ${NAME} = spec 1.1 (D-18, AL-2678 WP5 part 2-r1: the worker's profile narrows to id and avatar_url and the worker is named by worker_public_name; the donor's own profile is unchanged; and, in its fix round, the worker row is an explicit column list, so a donor never receives its private columns)`, async () =>
-    expect((await constant()).replace(/\s+/g, "")).toBe(
-      SPEC_SELECT.replace(/\s+/g, ""),
-    ));
-  it("C1, C2, C3/C7 and C8: D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, whose myDonations and mySupporters resolvers were sites 3 and 4, with its SDL, its tenant filters and its two admin-client calls; the real catalog check below still resolves the two selects those sites sent", () =>
+  it("C1 and C3: D-18, AL-2677 WP4b PR 9: DONATION_WITH_PARTIES_SELECT (spec 1.1, site 3) and SUPPORTER_DONATION_SELECT (site 4) are deleted with the GraphQL handler, their one reader, so the pinned spec 1.1 case, the real-catalog C3 cases that resolved their embeds and the migrate-job guard for those cases retire; the select module now exports only the gift worker mapper", async () => {
+    const mod = (await import(/* @vite-ignore */ resolve(SELECT_TS))) as Record<
+      string,
+      unknown
+    >;
+    expect(Object.keys(mod)).toEqual(["giftWorker"]);
+    expect(read(SELECT_TS)).not.toMatch(
+      /\bselect\s*\(|missionaries\(|donors\(/,
+    );
+  });
+  it("C1, C2, C3/C7 and C8: D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, whose myDonations and mySupporters resolvers were sites 3 and 4, with its SDL, its tenant filters and its two admin-client calls", () =>
     expect(existsSync(GQL)).toBe(false));
   it("C1/In 5: package.json exports ./donations/select", () => {
     const pkg = JSON.parse(read("packages/api/package.json")) as {
@@ -122,154 +79,4 @@ describe("#2269 static (C1, C2, C8)", () => {
     expect(src).not.toContain("profiles!profile_id");
     expect(read(SELECT_TS)).not.toContain("profiles!profile_id");
   });
-});
-
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
-  "C3: the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
-  () => expect(ADMIN_URL).not.toBe(""),
-);
-
-const D18 =
-  "D-18, AL-2678: each fixture missionary names a Party, and each donor and missionary that names a profile is linked to its Party, as the migration backfills";
-describe.skipIf(!ADMIN_URL)(`#2269 C3 real catalog (R) (${D18})`, () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
-  const u = (): string => randomUUID();
-  const [TA, TB, PD, PM, MI, MB, DN1, DN2, DN3, G1, G2, GX] = [
-    u(),
-    u(),
-    u(),
-    u(),
-    u(),
-    u(),
-    u(),
-    u(),
-    u(),
-    u(),
-    u(),
-    u(),
-  ];
-  /** One statement under a savepoint, so a failing case doesn't abort the others. */
-  async function rows(sql: string, args: unknown[] = []) {
-    await db.query("savepoint q");
-    try {
-      const r = await db.query(sql, args);
-      await db.query("release savepoint q");
-      return r.rows as Record<string, string | null>[];
-    } catch (e) {
-      await db.query("rollback to savepoint q");
-      throw e;
-    }
-  }
-
-  beforeAll(async () => {
-    await db.connect();
-    await db.query("begin");
-    await db.query(
-      `insert into public.tenants (id, name, slug) values ($1, 'acc2269 A', 'acc2269-' || $1), ($2, 'acc2269 B', 'acc2269-' || $2);
-       insert into auth.users (id) values ($3), ($4);
-       insert into public.profiles (id, tenant_id, role) values ($3, $1, 'donor'), ($4, $1, 'missionary') on conflict (id) do update set tenant_id = excluded.tenant_id, role = excluded.role;
-       -- D-18: the giving targets name their own tenant's entity.
-       insert into public.legal_entities(id,tenant_id,name,country_code,currency,legal_name) values ($1,$1,'A','US','usd','A'),($2,$2,'B','US','usd','B');
-       insert into public.parties (id, tenant_id, display_name) values ($5, $1, 'Fixture'), ($6, $2, 'Fixture');
-       insert into public.missionaries (id, tenant_id, profile_id,legal_entity_id,party_id) values ($5, $1, $4,$1,$5), ($6, $2, $4,$2,$6);
-       -- D-18, AL-2678 WP5 rest 2a. each fixture donor names its Party through the Party writer, as every donor writer must before party_id becomes NOT NULL (r5b).
-       insert into public.donors (id, tenant_id, party_id, profile_id) values ($7, $1, public.donor_party_for_insert($1, $3, null, null), $3), ($8, $1, public.donor_party_for_insert($1, null, null, null), null), ($9, $2, public.donor_party_for_insert($2, $3, null, null), $3);
-       insert into public.account_links (tenant_id, user_id, party_id, linked_via) select tenant_id, profile_id, party_id, 'profile_backfill' from public.donors where id in ($7, $9) union all select tenant_id, profile_id, party_id, 'profile_backfill' from public.missionaries where id in ($5, $6);
-       insert into public.donations (id, tenant_id, donor_id, missionary_id, amount) values ($10, $1, $7, $5, 1000), ($11, $1, $8, $5, 2000), ($12, $2, $9, $6, 3000);`.replace(
-        /\$(\d+)/g,
-        (_m, i: string) =>
-          `'${[TA, TB, PD, PM, MI, MB, DN1, DN2, DN3, G1, G2, GX][Number(i) - 1]}'`,
-      ),
-    );
-  });
-  afterAll(async () => {
-    await db.query("rollback").catch(() => undefined);
-    await db.end();
-  });
-
-  /** Every FK between two tables, either direction, with its columns. */
-  async function fks(src: string, tgt: string) {
-    return rows(
-      `select conname, conrelid = $1::regclass as m2o,
-        (select string_agg(attname, ',' order by n) from unnest(conkey) with ordinality k(a, n) join pg_attribute on attrelid = conrelid and attnum = a) cols,
-        (select string_agg(attname, ',' order by n) from unnest(confkey) with ordinality k(a, n) join pg_attribute on attrelid = confrelid and attnum = a) fcols
-       from pg_constraint where contype = 'f' and ((conrelid = $1::regclass and confrelid = $2::regclass) or (conrelid = $2::regclass and confrelid = $1::regclass))`,
-      [`public.${src}`, `public.${tgt}`],
-    );
-  }
-  /** Joins for an embed tree; each embed must resolve to exactly one FK. */
-  async function joins(
-    src: string,
-    alias: string,
-    list: Embed[],
-    path = "",
-  ): Promise<string[]> {
-    const out: string[] = [];
-    for (const e of list) {
-      const all = await fks(src, e.table);
-      const hit = all.filter(
-        (f) =>
-          !e.hint ||
-          f.conname === e.hint ||
-          (!f.cols!.includes(",") && (f.cols === e.hint || f.fcols === e.hint)),
-      );
-      const label = `${path}${e.alias}:${e.table}${e.hint ? `!${e.hint}` : ""} from ${src}`;
-      expect(
-        hit.map((f) => f.conname),
-        `${label} must resolve to exactly one relationship`,
-      ).toHaveLength(1);
-      const f = hit[0]!;
-      const [cols, fcols] = [f.cols!.split(","), f.fcols!.split(",")];
-      const a = `${alias}__${e.alias}`;
-      const on = cols.map((c, i) =>
-        f.m2o
-          ? `${alias}.${c} = ${a}.${fcols[i]}`
-          : `${a}.${c} = ${alias}.${fcols[i]}`,
-      );
-      out.push(`left join public.${e.table} ${a} on ${on.join(" and ")}`);
-      out.push(...(await joins(e.table, a, e.kids, `${label} > `)));
-    }
-    return out;
-  }
-  /** The endpoint's query: lookup by profile + tenant (or id), donations filtered, embeds joined. */
-  async function run(
-    site: Site,
-    by: { profile?: string; donor?: string; id?: string },
-  ) {
-    const j = await joins("donations", "d", embeds(await selectOf(site)));
-    const where =
-      site.filter === "id"
-        ? `d.id = '${by.id}'`
-        : site.filter === "missionary"
-          ? `d.missionary_id = (select id from public.missionaries where profile_id = '${by.profile}' and tenant_id = '${TA}') and d.tenant_id = '${TA}'`
-          : `d.donor_id = ${by.donor ? `'${by.donor}'` : `(select id from public.donors where profile_id = '${by.profile}' and tenant_id = '${TA}')`} and d.tenant_id = '${TA}'`;
-    return rows(
-      `select d.id, d.tenant_id, d__donor.id donor, d__missionary.id missionary
-       from public.donations d ${j.join(" ")} where ${where} order by d.amount`,
-    );
-  }
-
-  it.each(SITES.map((s) => [s.name, s] as const))(
-    "C3: %s resolves every embed and returns the OQ1 donor shape (profiled + guest) without profiles!profile_id (D-18, AL-2677 WP4b Wave 2A)",
-    async (_n, site) => {
-      const want = (id: string, donor: string) => ({
-        id,
-        tenant_id: TA,
-        donor,
-        missionary: MI,
-      });
-      if (site.filter === "id") {
-        expect(await run(site, { id: G1 })).toEqual([want(G1, DN1)]);
-        expect(await run(site, { id: G2 })).toEqual([want(G2, DN2)]);
-      } else if (site.filter === "missionary") {
-        expect(await run(site, { profile: PM })).toEqual([
-          want(G1, DN1),
-          want(G2, DN2),
-        ]);
-      } else {
-        expect(await run(site, { profile: PD })).toEqual([want(G1, DN1)]);
-        expect(await run(site, { donor: DN2 })).toEqual([want(G2, DN2)]);
-      }
-    },
-  );
 });

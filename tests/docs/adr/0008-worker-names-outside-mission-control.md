@@ -584,3 +584,18 @@ funding_goal, current_funding, created_at, updated_at`).
   the `parties` read and gives each worker its Party; the L2 ordering test
   and the stub's failing funds read name the read's new columns
   (`id, name, system_purpose, missionary_id`). No assertion is weakened.
+- AL-2677 WP4b PR 9 (2026-12-11; D-07 retires the donor GraphQL endpoint),
+  each reason in its test's title. The handler is deleted, so the cases that
+  drove its readers go, each replaced by an assertion that the handler is
+  gone: `supporter-names.postgrest` D1, `worker-names.postgrest` F8 and r2a
+  test 3, and the GraphQL parts of `worker-names.postgrest`'s feed case and
+  `worker-record.postgrest` T4. `supporter-names.static` and
+  `worker-names.static` no longer scan the handler, and they assert it is
+  absent. `donations-embed-endpoints.test.ts` drops its `mySupporters` select
+  check. `DONATION_WITH_PARTIES_SELECT` (S4's one allowlist entry) and
+  `SUPPORTER_DONATION_SELECT` are deleted with the handler.
+  `donations-embed.realstack` retires its spec 1.1 case and the C3 site cases,
+  and asserts that the select module exports only `giftWorker`.
+  `donations-worker-columns.test.ts` projects the worker object that
+  `donor_own_donations` builds. S4 stays in the scanner for its planted
+  fixtures.
