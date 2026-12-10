@@ -302,6 +302,42 @@ describe("AL-2671 lane A3: migration gate hardening (Down ownership)", () => {
     ]);
   });
 
+  it("keeps quoted commas, parentheses and doubled quotes inside function lists", () => {
+    const names = [
+      'tenant_guard."a,b"(uuid)',
+      'tenant_guard."q""("()',
+      "tenant_guard.c()",
+    ];
+    const sql = "DROP FUNCTION " + names.join(", ") + ";";
+    expect(
+      findDownOwnershipViolations(sql, { isRollbackFile: true }).map(
+        (v) => v.fn,
+      ),
+    ).toEqual(names);
+  });
+
+  it.each(["ROLLBACK;", "ROLLBACK TO s; COMMIT;"])(
+    "restores forward ownership after %s",
+    (end) => {
+      const dir = makeMigrationsDir({
+        "20261024150000_helper.sql":
+          "ALTER FUNCTION tenant_guard.cmd(uuid) OWNER TO tenant_guard;",
+        "20261025150000_replace.sql": [
+          "BEGIN; SAVEPOINT s; DROP FUNCTION tenant_guard.cmd(uuid);",
+          end,
+          "CREATE OR REPLACE FUNCTION tenant_guard.cmd(p uuid) RETURNS void LANGUAGE sql AS $$ SELECT NULL $$;",
+          UNBRACKETED_DOWN_DROP,
+        ].join("\n"),
+      });
+      expect(
+        verifyDownSqlOwnership({
+          migrationsDir: dir,
+          error: () => {},
+        }).violations.map((v) => v.fn),
+      ).toEqual(["tenant_guard.cmd(uuid)"]);
+    },
+  );
+
   it("item 10: an inline Down is judged against the owners right after its own Up, not at the end of the chain", () => {
     const dir = makeMigrationsDir({
       "20261024150000_cmd.sql": [

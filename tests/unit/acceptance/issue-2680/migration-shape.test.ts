@@ -588,6 +588,41 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;`),
     ).toEqual([]);
   });
 
+  it.each([
+    ["PUBLIC", "tenant_guard"],
+    ["tenant_guard", "PUBLIC"],
+  ])(
+    "revoking CREATE from %s leaves the grant to %s in place",
+    (revoked, retained) => {
+      const sql = [
+        "BEGIN;",
+        "GRANT CREATE ON SCHEMA tenant_guard TO PUBLIC, tenant_guard;",
+        `REVOKE CREATE ON SCHEMA tenant_guard FROM ${revoked};`,
+        "COMMIT;",
+      ].join("\n");
+      expect(missingTenantGuardCreateBrackets(sql), retained).toEqual([
+        expect.stringContaining("dangling CREATE"),
+      ]);
+      expect(
+        missingTenantGuardCreateBrackets(
+          sql.replace(
+            "COMMIT;",
+            `REVOKE CREATE ON SCHEMA tenant_guard FROM ${retained}; COMMIT;`,
+          ),
+        ),
+      ).toEqual([]);
+    },
+  );
+
+  it("starts a fresh rollback snapshot after AND CHAIN", () => {
+    const grant = "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;";
+    expect(
+      missingTenantGuardCreateBrackets(
+        ["BEGIN;", grant, "ROLLBACK AND CHAIN;", grant, "ROLLBACK;"].join("\n"),
+      ),
+    ).toEqual([]);
+  });
+
   it("hosted tenant_guard CREATE bracket (AL-2671 lane A3, item 4): a ROLLBACK undoes only what its own open transaction did, so a grant committed before it still dangles", () => {
     expect(
       missingTenantGuardCreateBrackets(

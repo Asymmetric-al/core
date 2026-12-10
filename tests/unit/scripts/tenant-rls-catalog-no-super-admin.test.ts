@@ -936,6 +936,46 @@ describe("evaluateTenantRlsCatalog: a guard or isolation policy's predicate is n
     },
   );
 
+  it.each([
+    "('Active'::text = 'active'::text)",
+    "('a  b'::text = 'a b'::text)",
+  ])(
+    "admits the restrictive SELECT policy with unequal literal values in %s",
+    (predicate) => {
+      expect(
+        codes(
+          run([], {
+            every: [
+              guardRow("donations", predicate, {
+                cmd: "SELECT",
+                permissive: false,
+              }),
+            ],
+          }),
+        ),
+      ).toEqual([]);
+    },
+  );
+
+  it.each(["coalesce(true, false)", "COALESCE(NULL::boolean, true, false)"])(
+    "rejects the constant true guard expression %s",
+    (predicate) => {
+      expect(
+        codes(run([], { every: [guardRow("donations", predicate)] })),
+      ).toEqual(["GUARD_POLICY_CONSTANT_TRUE donations"]);
+    },
+  );
+
+  it("checks an omitted ALL predicate and inherits a tenant-bound USING", () => {
+    expect(
+      codes(
+        run([], {
+          every: [guardRow("donors", null), guardRow("donations", GUARD)],
+        }),
+      ),
+    ).toEqual(["GUARD_POLICY_CONSTANT_TRUE donors"]);
+  });
+
   it("fails a constant-true WITH CHECK on a guard policy known by its role whatever its name, and an isolation policy known by its name when the snapshot carries no roles", () => {
     expect(
       codes(

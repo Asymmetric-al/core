@@ -428,6 +428,45 @@ describe("AL-2671 lane A3: migration gate hardening (expand-only)", () => {
     expect(findDestructiveStatements(separateTransactions)).toEqual([]);
   });
 
+  it("accepts a PostgreSQL non-ASCII table identifier and still refuses an unreadable header", () => {
+    expect(
+      findDestructiveStatements("ALTER TABLE ministère ADD COLUMN note text;"),
+    ).toEqual([]);
+    expect(
+      findDestructiveStatements("ALTER TABLE @ ADD COLUMN note text;").map(
+        (f) => f.kind,
+      ),
+    ).toEqual(["ALTER_TABLE_UNPARSED"]);
+    expect(
+      findDestructiveStatements(
+        "ALTER TABLE ministère ALTER COLUMN été TYPE text;",
+      ).map((f) => f.kind),
+    ).toEqual(["ALTER_COLUMN_TYPE"]);
+  });
+
+  it("distinguishes public domains from catalog argument types", () => {
+    const sql = [
+      "CREATE FUNCTION public.f(p public.uuid) RETURNS void LANGUAGE sql AS $$ SELECT NULL $$;",
+      "REVOKE EXECUTE ON FUNCTION public.f(pg_catalog.uuid) FROM authenticated;",
+    ].join("\n");
+    expect(findDestructiveStatements(sql).map((f) => f.kind)).toEqual([
+      "REVOKE_FUNCTION_EXECUTE",
+    ]);
+  });
+
+  it("keeps savepoint and grant observations across repeated transaction starts", () => {
+    const sql = [
+      "BEGIN;",
+      "SAVEPOINT s;",
+      "START TRANSACTION;",
+      "GRANT EXECUTE ON FUNCTION public.f(uuid) TO authenticated;",
+      "COMMIT;",
+    ].join("\n");
+    expect(findDestructiveStatements(sql).map((f) => f.kind)).toEqual([
+      "SAVEPOINT_WITH_PROTECTED_GRANT",
+    ]);
+  });
+
   it("item 14: the CLI refuses --files with no path", () => {
     const cli = spawnSync(
       process.execPath,
@@ -467,6 +506,7 @@ describe("AL-2671 lane A3: migration gate hardening (expand-only)", () => {
       ["0".repeat(40), "this push has no revision before it"],
       ["f".repeat(40), "is not in this checkout"],
       ["not-a-revision", "is not a revision"],
+      ["missing-before", "develop push is missing its before revision"],
     ]) {
       const errors: string[] = [];
       const result = verifyMigrationExpandOnly({
@@ -489,7 +529,7 @@ describe("AL-2671 lane A3: migration gate hardening (expand-only)", () => {
       );
     expect(steps).toHaveLength(1);
     expect(steps[0]!.env?.MIGRATION_EXPAND_ONLY_PUSHED_FROM).toBe(
-      "${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' && github.event.before || '' }}",
+      "${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' && (github.event.before || 'missing-before') || '' }}",
     );
     expect(steps[0]!.run).toBe(
       "bun run verify:migration-expand-only -- --require-base",

@@ -79,6 +79,15 @@ describe("AL-2671 lane A3: the local-stack suites run and report on every pull r
     }
   });
 
+  it("gives non-PR local-stack runs a unique group and keeps PR supersession", () => {
+    const { concurrency } = loadWorkflowDocument(LOCAL_SUPABASE_WORKFLOW) as {
+      concurrency: { group: string };
+    };
+    expect(concurrency.group).toBe(
+      "local-supabase-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}",
+    );
+  });
+
   it("keeps the three local-stack jobs and the API contract job as unconditional checks named by their job ids, which the required-check list will name", () => {
     const localJobs = loadWorkflowJobs(LOCAL_SUPABASE_WORKFLOW);
     expect(Object.keys(localJobs).sort()).toEqual(LOCAL_STACK_CHECKS);
