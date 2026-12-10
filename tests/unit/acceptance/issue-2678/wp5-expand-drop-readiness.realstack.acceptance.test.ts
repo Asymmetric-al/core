@@ -828,7 +828,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("in one rolled-back transaction: no trigger column list names missionaries.profile_id, the 16 retired signatures and then the four columns drop without CASCADE, every SQL routine but a planted hidden reader still compiles, every surviving routine called with NULL arguments, private.login_party for every linked or member account (its profile_backfill branch included) and a DELETE of a fixture row and a fresh row on each of the three tables answer as they did before the drop but for planted readers (review of T-A4), and a new login, a restricted worker's post, donor_is_restricted_party, a signed-in gift through tenant_guard.money_apply_payment_event, private.accept_worker_invitation and a claim redemption all still work (red: the drop fails on the missionaries triggers)", () =>
+    it("in one rolled-back transaction: no trigger column list names missionaries.profile_id, the 16 retired signatures and then the four columns drop without CASCADE, every SQL routine but a planted hidden reader still compiles, every surviving routine called with NULL arguments, private.login_party for every linked or member account (its profile_backfill branch included) and a DELETE of a fixture row and a fresh row on each of the three tables, each success removing exactly one row while a DELETE that matches none is no success (thread 4879256189), answer as they did before the drop but for planted readers (review of T-A4), and a new login, a restricted worker's post, donor_is_restricted_party, a signed-in gift through tenant_guard.money_apply_payment_event, private.accept_worker_invitation and a claim redemption all still work (red: the drop fails on the missionaries triggers)", () =>
       inTx(db, async () => {
         const tgattr = await db.query(
           `SELECT t.tgname
@@ -909,6 +909,7 @@ describe.skipIf(!ADMIN_URL)(
           ["donors", "fixture", id.dA],
           ["donors", "fresh", fresh.donor],
           ["donors", "planted", fresh.planted],
+          ["donors", "missing", randomUUID()],
           ["missionaries", "fixture", id.mA],
           ["missionaries", "fresh", fresh.worker],
           ["profiles", "fixture", id.US],
@@ -1012,6 +1013,16 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
         expect(deletedBefore).toContain("donors planted ok");
+        expect(deletedBefore).toEqual([
+          "donors fixture 23503",
+          "donors fresh ok",
+          "donors planted ok",
+          "donors missing 0 rows",
+          "missionaries fixture 23503",
+          "missionaries fresh ok",
+          "profiles fixture ok",
+          "profiles fresh ok",
+        ]);
 
         await db.query("SET LOCAL check_function_bodies = on");
         await db.query(
