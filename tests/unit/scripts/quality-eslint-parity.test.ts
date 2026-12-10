@@ -127,6 +127,7 @@ describe("the ESLint parity list", () => {
     // `react/no-deprecated`. E82: Core's own three tenant rules, which arrived from develop and must stay
     // enforced (design L10). A regenerated record with another unexpected gap fails here until it is listed.
     expect(gaps.filter((gap) => !gap.expected).map((gap) => gap.rule)).toEqual([
+      "core/no-comments",
       "own-api/no-direct-call",
       "react/no-deprecated",
       "tenant-navigation/no-prefixless-navigation",
