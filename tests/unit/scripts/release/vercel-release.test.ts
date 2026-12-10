@@ -786,29 +786,30 @@ describe("AL-2671 route probe fix round: the release job", () => {
     routeStatus = 401,
     serveUnderPaths = false,
     reached = true,
+    cmsPool = "runtime",
   }: {
     failing?: string;
     status?: number;
     routeStatus?: number;
     serveUnderPaths?: boolean;
     reached?: boolean;
+    cmsPool?: string | null;
   }) {
     return vi.fn(async (input: URL | string, _init?: RequestInit) => {
       const url = new URL(String(input));
       const app = url.host.split(/[-.]/)[0]!;
       if (url.pathname.endsWith("/api/health/migrations")) {
         if (!reached) return new Response("<html>401</html>", { status: 401 });
-        return {
-          status: 200,
-          json: async () =>
-            healthy({
-              release: {
-                commit: sha,
-                deploymentId: IDS[app] ?? "dpl_dev",
-                serveUnderPaths,
-              },
-            }).body,
-        } as Response;
+        const body: Record<string, unknown> = healthy({
+          release: {
+            commit: sha,
+            deploymentId: IDS[app] ?? "dpl_dev",
+            serveUnderPaths,
+          },
+          cmsPool,
+        }).body;
+        if (cmsPool === null) delete body.cmsPool;
+        return { status: 200, json: async () => body } as Response;
       }
       if (
         url.pathname.endsWith("/api/posts") &&
@@ -864,6 +865,71 @@ describe("AL-2671 route probe fix round: the release job", () => {
       "admin: the route probe asked 2 routes; with CORE_SERVE_UNDER_PATHS on, the front answers before most handlers load, so this is not proof that they load.",
     );
   });
+
+  for (const [state, env, routeStatus, serveUnderPaths] of [
+    ["on", { CORE_SERVE_UNDER_PATHS: "1" }, 403, true],
+    ["off", {}, 401, false],
+  ] as const) {
+    it.each([
+      [
+        "missing",
+        null,
+        /The staged deployment's health answer carries no verdict on Payload's database pool, so this release holds no evidence that a live connection of that pool runs as cms_runtime; not promoted\./,
+      ],
+      [
+        "a refusal",
+        "refused",
+        /The staged deployment's Payload pool refused its database session: a live connection ran the role check and did not run as cms_runtime\. Set PAYLOAD_DATABASE_URI to the cms_runtime Supavisor session pooler URL; not promoted\./,
+      ],
+      [
+        "unchecked",
+        "unchecked",
+        /The migration health check did not pass: Payload's pool answered unchecked \(its role check failed or did not answer\); not promoted\./,
+      ],
+      [
+        "unavailable",
+        "unavailable",
+        /The migration health check did not pass: Payload's pool answered unavailable \(Payload could not start on its database or check out a connection\); not promoted\./,
+      ],
+      [
+        "outside the closed list",
+        "cms_owner@db.internal.example",
+        /The staged deployment's health answer carries an unknown verdict on Payload's database pool; not promoted\./,
+      ],
+    ])(
+      `with the switch ${state}, promotes nothing when the staged admin's verdict on its Payload pool is %s (832)`,
+      async (_case, cmsPool, reason) => {
+        const { call, calls } = fakeVercel();
+        const stopped = await deploy(
+          answers({ routeStatus, serveUnderPaths, cmsPool }),
+          { ...env },
+          [],
+          call,
+        ).then(
+          () => null,
+          (error: unknown) => error as Error,
+        );
+        expect(stopped?.message).toMatch(reason);
+        expect(stopped?.message).not.toContain("db.internal.example");
+        expect(calls.filter((c) => c.path.includes("/promote/"))).toEqual([]);
+      },
+    );
+
+    it(`with the switch ${state}, promotes all three once the staged admin's Payload pool ran its role check as cms_runtime (832)`, async () => {
+      const { call, calls } = fakeVercel();
+      const logs: string[] = [];
+      await deploy(
+        answers({ routeStatus, serveUnderPaths, cmsPool: "runtime" }),
+        { ...env },
+        logs,
+        call,
+      );
+      expect(calls.filter((c) => c.path.includes("/promote/"))).toHaveLength(3);
+      expect(logs).toContain(
+        "admin: Payload's pool ran its role check on a live connection, as cms_runtime.",
+      );
+    });
+  }
 
   it("with the switch on, a 500 still stops the promotion (R2)", async () => {
     const { call, calls } = fakeVercel();

@@ -17,6 +17,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { resolvePayloadDatabaseConfig } from "../../../apps/admin/src/cms/payload-database-config";
+import { readPayloadPoolVerdict } from "../../../apps/admin/src/cms/payload-pool-verdict";
 import { resolveCmsMigrationDatabaseUrl } from "../../../scripts/cms/lib/migration-connection.mjs";
 import { requireDisposableDatabase } from "../../../scripts/lib/environment-marker.mjs";
 import {
@@ -381,6 +382,62 @@ describe.skipIf(!ADMIN_URL)(
             expect(message).not.toContain(secret);
         },
       );
+
+      it.each([
+        [
+          "runtime",
+          "a cms_runtime login",
+          () => loginUrl("cms_runtime", runtimePassword),
+        ],
+        [
+          "refused",
+          "a cms_runtime login whose options switch the session role",
+          () => withRole(loginUrl("cms_runtime", runtimePassword), SWITCH),
+        ],
+        [
+          "refused",
+          "a cms_owner login",
+          () => loginUrl("cms_owner", ownerPassword),
+        ],
+        [
+          "unavailable",
+          "an address where nothing listens",
+          () => {
+            const closed = new URL(loginUrl("cms_runtime", runtimePassword));
+            closed.port = "1";
+            return closed.toString();
+          },
+        ],
+      ])(
+        "gives the verdict %s for %s, from a live connection of the protected pool",
+        async (verdict, _case, uri) => {
+          const pool = protectedPool(uri());
+          try {
+            expect(await readPayloadPoolVerdict(pool)).toBe(verdict);
+          } finally {
+            await pool.end();
+          }
+        },
+      );
+
+      it("refuses the switched session although its URI names cms_runtime, so the verdict is the connection's and not the URI's", async () => {
+        const switched = withRole(
+          loginUrl("cms_runtime", runtimePassword),
+          SWITCH,
+        );
+        expect(
+          resolvePayloadDatabaseConfig({
+            PAYLOAD_DATABASE_URI: switched,
+            VERCEL_ENV: "production",
+          }).loginRole,
+        ).toBe("cms_runtime");
+        const pool = protectedPool(switched);
+        try {
+          expect(await readPayloadPoolVerdict(pool)).toBe("refused");
+        } finally {
+          await pool.end();
+        }
+      });
 
       it("refuses cms_runtime asking for a role it may not take, before any query runs", async () => {
         const refused = await firstQuery(
