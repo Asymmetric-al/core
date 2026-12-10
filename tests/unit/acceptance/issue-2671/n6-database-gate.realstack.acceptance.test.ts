@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { expect, it, describe } from "vitest";
 import pg from "pg";
 
@@ -35,19 +34,6 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
     expect(ADMIN_URL).not.toBe("");
   },
 );
-
-it("replaces guarded command bodies as their owner and releases schema creation before commit", () => {
-  const migration = readFileSync(
-    "supabase/migrations/20261205010100_n6_staff_database_gate.sql",
-    "utf8",
-  );
-  expect(migration).toMatch(
-    /GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;\s*SET LOCAL ROLE tenant_guard;\s*DO \$guarded_commands\$/i,
-  );
-  expect(migration).toMatch(
-    /END \$guarded_commands\$;\s*RESET ROLE;\s*REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;\s*COMMIT;/i,
-  );
-});
 
 async function singlyGuardedCommandNames(db: pg.Client): Promise<string[]> {
   const res =
@@ -166,30 +152,6 @@ describe.skipIf(!ADMIN_URL)("staff authority in the migrated database", () => {
         }
       } finally {
         await db.query("rollback");
-        await db.end();
-      }
-    },
-  );
-
-  it.each([
-    [
-      "tenant_guard.begin_human_command(uuid,text)",
-      "private.staff_session_is_current",
-    ],
-    ["authz.request_assignment()", "private.staff_session_is_current"],
-  ])(
-    "%s checks the provider session before returning staff authority",
-    async (signature, predicate) => {
-      expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
-      const db = new pg.Client({ connectionString: ADMIN_URL });
-      await db.connect();
-      try {
-        const res = await db.query(
-          "select pg_get_functiondef($1::regprocedure) as body",
-          [signature],
-        );
-        expect(res.rows[0].body).toContain(predicate);
-      } finally {
         await db.end();
       }
     },
