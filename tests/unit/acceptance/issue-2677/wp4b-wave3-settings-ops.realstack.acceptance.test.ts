@@ -16,6 +16,8 @@ import {
 import {
   AUTHENTICATED_DEFINERS,
   RETIRED_RLS_EXCEPTIONS,
+  evaluateTenantRlsCatalog,
+  queryTenantRlsCatalog,
 } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
 import {
   ADMIN_URL,
@@ -323,6 +325,40 @@ describe.skipIf(!ADMIN_URL)(
         { policyname: "tenant_guard_isolation_insert", cmd: "INSERT" },
         { policyname: "tenant_guard_isolation_update", cmd: "UPDATE" },
       ]);
+    });
+
+    it("passes the seven retired tables on the committed deny-by-default list and fails each one put back on it (D-18, ADR 0012)", async () => {
+      const exceptions = JSON.parse(
+        readFileSync(
+          "docs/security/rls-deny-by-default-exceptions.json",
+          "utf8",
+        ),
+      ) as { entries: Array<{ table: string }> };
+      const catalog = await queryTenantRlsCatalog(db);
+      const snapshot = JSON.parse(
+        Object.values(catalog.rows[0] as object)[0] as string,
+      );
+      const retiredFailures = (list: typeof exceptions) =>
+        (
+          evaluateTenantRlsCatalog(snapshot, list).failures as Array<{
+            code: string;
+            table?: string;
+          }>
+        )
+          .filter((failure) =>
+            (RETIRED_TABLES as readonly string[]).includes(failure.table ?? ""),
+          )
+          .map((failure) => [failure.table, failure.code]);
+      expect(retiredFailures(exceptions)).toEqual([]);
+      for (const table of RETIRED_TABLES) {
+        expect(
+          retiredFailures({
+            ...exceptions,
+            entries: [...exceptions.entries, { table }],
+          }),
+          table,
+        ).toEqual([[table, "STALE_HAS_POLICY"]]);
+      }
     });
 
     it("never lets a session read the stored Resend key", async () => {
