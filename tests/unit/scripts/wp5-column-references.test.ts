@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  dynamicSqlSites,
   evaluate,
   isScanned,
   RELEASE_12_RETIREMENT_LIST,
@@ -111,6 +112,20 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
     expect(rows("missionaries")).toEqual(["trigger-row@4", "trigger-row@4"]);
     expect(rows("donors")).toEqual(["trigger-row@4", "trigger-row@4"]);
     expect(rows("profiles")).toEqual(["trigger-row@5", "trigger-row@5"]);
+    expect(rows("parties")).toEqual([]);
+  });
+
+  it("finds a trigger function's quoted or parenthesised NEW or OLD read of a retired column (review of T-A4, probe 4)", () => {
+    const fn = [
+      'CREATE FUNCTION private.review_delete() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN PERFORM OLD."profile_id"; RETURN OLD; END$$;',
+      "CREATE FUNCTION private.g() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN PERFORM (NEW).role; RETURN NEW; END$$;",
+    ].join("\n");
+    const rows = (table: string) =>
+      triggerRowFindings(fn, table).map(
+        (finding: { line: number }) => finding.line,
+      );
+    expect(rows("donors")).toEqual([1]);
+    expect(rows("profiles")).toEqual([2]);
     expect(rows("parties")).toEqual([]);
   });
 
@@ -310,6 +325,128 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
           ]),
         ),
       ).toEqual(["dynamic-sql@10 donors", "dynamic-sql@11 profiles"]);
+    });
+
+    it("reports a retired column however it is spelled: quoted, quoted and qualified, inside a JavaScript query string, or read as a field of a composite row value, and counts an unresolved composite read of profile_id or role against every table that drops it (review of T-A4, probes 1 and 2)", () => {
+      expect(
+        found(
+          fn([
+            "BEGIN",
+            '  PERFORM d."profile_id" FROM public.donors AS d LIMIT 1;',
+            '  PERFORM "profile_id" FROM "public"."missionaries" LIMIT 1;',
+            "  PERFORM 1 FROM public.profiles AS p WHERE p.\"role\" = 'staff';",
+            "  RETURN NULL;",
+            "END",
+          ]),
+        ),
+      ).toEqual([
+        "sql-column@8 donors",
+        "sql-column@9 missionaries",
+        "sql-column@10 profiles",
+      ]);
+      expect(
+        found(
+          fn([
+            "BEGIN",
+            "  PERFORM (x.donor).profile_id FROM (SELECT d AS donor FROM public.donors AS d LIMIT 1) AS x;",
+            "  RETURN NULL;",
+            "END",
+          ]),
+        ),
+      ).toEqual(["composite-field@8 donors"]);
+      expect(
+        found(
+          fn([
+            "DECLARE",
+            "  v_worker public.missionaries%ROWTYPE;",
+            "BEGIN",
+            '  RETURN (v_worker)."profile_id";',
+            "END",
+          ]),
+        ),
+      ).toEqual(["composite-field@10 missionaries"]);
+      expect(
+        found(
+          fn([
+            "BEGIN",
+            "  PERFORM (private.worker_row(p_user_id)).profile_id;",
+            "  PERFORM (private.worker_row(p_user_id)).tenant_id;",
+            "  PERFORM (private.login_row(p_user_id)).role;",
+            "  RETURN NULL;",
+            "END",
+          ]),
+        ),
+      ).toEqual([
+        "composite-field@8 donors",
+        "composite-field@8 missionaries",
+        "composite-field@10 profiles",
+      ]);
+      expect(
+        kinds(
+          "scripts/cms/seed.mjs",
+          'const q = `SELECT d."profile_id" FROM public.donors AS d WHERE d.id = $1`;',
+        ),
+      ).toEqual(["sql-column"]);
+      expect(
+        found(
+          fn([
+            "BEGIN",
+            "  PERFORM (x.link).user_id FROM (SELECT l AS link FROM public.account_links AS l) AS x;",
+            '  PERFORM "Profile_Id" FROM public.parties LIMIT 1;',
+            "  RETURN NULL;",
+            "END",
+          ]),
+        ),
+      ).toEqual([]);
+    });
+  });
+
+  describe("classifies each EXECUTE as constant or built from values, since only a constant one can be scanned", () => {
+    const sites = (body: string[]) =>
+      dynamicSqlSites(
+        [
+          "CREATE OR REPLACE FUNCTION private.f(p_user_id uuid)",
+          " RETURNS void",
+          " LANGUAGE plpgsql",
+          "AS $function$",
+          ...body,
+          "$function$",
+        ].join("\n"),
+      ).map(
+        (site: { line: number; constant: boolean }) =>
+          `${site.line} ${site.constant ? "constant" : "built"}`,
+      );
+
+    it("calls a literal, a concatenation of literals and a format() of literals constant, and anything naming a variable, a column or a call on one built (review of T-A4, probe 3)", () => {
+      expect(
+        sites([
+          "DECLARE field_name text := 'profile_id';",
+          "BEGIN",
+          "  EXECUTE 'SELECT 1 FROM public.parties';",
+          "  EXECUTE 'SELECT 1 ' || 'FROM public.parties' INTO v USING p_user_id;",
+          "  EXECUTE format('SELECT %I FROM public.donors', 'id') INTO v;",
+          "  EXECUTE 'SELECT ' || quote_ident(field_name) || ' FROM public.donors LIMIT 1';",
+          "  EXECUTE format('SELECT %I FROM public.donors', field_name);",
+          "  EXECUTE v_sql;",
+          "  RETURN QUERY EXECUTE format('SELECT %s', p_user_id);",
+          "  FOR r IN EXECUTE 'SELECT 1' LOOP END LOOP;",
+          "END",
+        ]),
+      ).toEqual([
+        "7 constant",
+        "8 constant",
+        "9 constant",
+        "10 built",
+        "11 built",
+        "12 built",
+        "13 built",
+        "14 constant",
+      ]);
+      expect(
+        dynamicSqlSites(
+          "CREATE TRIGGER t BEFORE DELETE ON public.donors FOR EACH ROW EXECUTE FUNCTION private.f();",
+        ),
+      ).toEqual([]);
     });
   });
 

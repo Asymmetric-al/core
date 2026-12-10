@@ -14,6 +14,7 @@ import {
   preflight,
 } from "./harness";
 import {
+  dynamicSqlSites,
   scanText,
   triggerRowFindings,
 } from "../../../../scripts/verify/wp5-column-references.mjs";
@@ -70,7 +71,81 @@ const RETIRED_FOR_CONTRACT_DROP = new Set([
   "public.missionary_workspace_tasks(uuid, uuid)",
 ]);
 
+const DYNAMIC_SQL_ROUTINES = new Map([
+  [
+    "document_cutover.table_census(text)",
+    "It counts one table's rows and tenants with format('SELECT count(*), count(DISTINCT t.tenant_id) FROM public.%I AS t', p_table), and it refuses any p_table outside nine named document tables, none of them donors, missionaries or profiles, so no value it runs reads a dropped column.",
+  ],
+  [
+    "public.crm_donor_text_page(uuid, text, boolean, integer)",
+    "Its constant $page$ template, which the scan reads as part of the body, orders the donor page by %1$I and %2$s; it refuses a column outside name, type and status and builds the direction as ASC or DESC, so no value it runs names a dropped column.",
+  ],
+]);
+
+const ROUTINES = `FROM pg_catalog.pg_proc AS p
+           JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
+           JOIN pg_catalog.pg_language AS l ON l.oid = p.prolang
+          WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+            AND n.nspname !~ '^pg_(toast|temp)'
+            AND l.lanname IN ('sql', 'plpgsql')
+            AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend AS d
+                             WHERE d.classid = 'pg_catalog.pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')`;
+
 const SIGNATURE = `n.nspname || '.' || p.proname || '(' || pg_catalog.oidvectortypes(p.proargtypes) || ')'`;
+
+const CALL_EVERY_ROUTINE = (pass: string) => `DO $calls$
+  DECLARE
+    r record;
+    v_code text;
+  BEGIN
+    FOR r IN
+      SELECT ${SIGNATURE} AS sig,
+             pg_catalog.format('SELECT %I.%I(%s)', n.nspname, p.proname,
+               coalesce((SELECT pg_catalog.string_agg('NULL::' || pg_catalog.format_type(a.type, NULL), ', ' ORDER BY a.position)
+                           FROM unnest(p.proargtypes::oid[]) WITH ORDINALITY AS a(type, position)), '')) AS call
+        ${ROUTINES}
+         AND p.prokind = 'f'
+         AND p.prorettype NOT IN ('pg_catalog.trigger'::regtype, 'pg_catalog.event_trigger'::regtype)
+         AND p.provariadic = 0
+         AND NOT EXISTS (SELECT 1 FROM unnest(p.proargtypes::oid[]) AS a(type)
+                           JOIN pg_catalog.pg_type AS ty ON ty.oid = a.type WHERE ty.typtype = 'p')
+    LOOP
+      BEGIN
+        EXECUTE r.call;
+        RAISE EXCEPTION USING ERRCODE = 'WP500';
+      EXCEPTION WHEN OTHERS THEN
+        v_code := NULLIF(SQLSTATE, 'WP500');
+      END;
+      INSERT INTO pg_temp.wp5_called VALUES ('${pass}', r.sig, v_code);
+    END LOOP;
+  END $calls$`;
+
+const LOGIN_EVERY_ACCOUNT = (pass: string) => `DO $accounts$
+  DECLARE
+    r record;
+    v_party uuid;
+    v_code text;
+  BEGIN
+    FOR r IN
+      SELECT DISTINCT s.tenant_id, s.user_id, f.fn,
+             EXISTS (SELECT 1 FROM public.account_links AS al
+                      WHERE al.tenant_id = s.tenant_id AND al.user_id = s.user_id AND al.linked_via = 'profile_backfill') AS backfilled
+        FROM (SELECT al.tenant_id, al.user_id FROM public.account_links AS al
+              UNION SELECT m.tenant_id, m.user_id FROM authz.memberships AS m) AS s
+       CROSS JOIN (VALUES ('private.login_party'), ('private.wp5_planted_login_party')) AS f(fn)
+    LOOP
+      PERFORM pg_catalog.set_config('app.current_tenant_id', r.tenant_id::text, true);
+      BEGIN
+        EXECUTE pg_catalog.format('SELECT %s($1, $2)', r.fn) INTO v_party USING r.tenant_id, r.user_id;
+        v_code := NULL;
+      EXCEPTION WHEN OTHERS THEN
+        v_party := NULL;
+        v_code := SQLSTATE;
+      END;
+      INSERT INTO pg_temp.wp5_logins VALUES ('${pass}', r.fn, r.tenant_id, r.user_id, r.backfilled, v_party, v_code);
+    END LOOP;
+    PERFORM pg_catalog.set_config('app.current_tenant_id', '', true);
+  END $accounts$`;
 
 const LEGACY_COLUMN_KEYS = `(('public.profiles'::regclass::oid, 'role'::name), ('public.profiles'::regclass::oid, 'tenant_id'::name),
                             ('public.donors'::regclass::oid, 'profile_id'::name), ('public.missionaries'::regclass::oid, 'profile_id'::name))`;
@@ -107,6 +182,19 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(async () => {
       await db?.end();
     });
+
+    async function undone(sql: string, params: unknown[]) {
+      await db.query("SAVEPOINT wp5_expand_undone");
+      try {
+        await db.query(sql, params);
+        return null;
+      } catch (error) {
+        return (error as { code?: string }).code ?? "unknown";
+      } finally {
+        await db.query("ROLLBACK TO SAVEPOINT wp5_expand_undone");
+        await db.query("RELEASE SAVEPOINT wp5_expand_undone");
+      }
+    }
 
     async function outcome(sql: string) {
       await db.query("SAVEPOINT wp5_expand_preflight");
@@ -261,6 +349,27 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
+    async function routineDefinitions() {
+      const { rows } = await db.query<{ name: string; def: string }>(
+        `SELECT ${SIGNATURE} AS name, pg_catalog.pg_get_functiondef(p.oid) AS def
+           ${ROUTINES}
+            AND p.prokind IN ('f', 'p')`,
+      );
+      return rows;
+    }
+
+    async function builtDynamicSql() {
+      return (await routineDefinitions())
+        .filter((row) => !RETIRED_FOR_CONTRACT_DROP.has(row.name))
+        .filter((row) =>
+          dynamicSqlSites(row.def).some(
+            (site: { constant: boolean }) => !site.constant,
+          ),
+        )
+        .map((row) => row.name)
+        .sort();
+    }
+
     async function liveReaders() {
       const catalog = await db.query<{ table_name: string; columns: string[] }>(
         `SELECT c.relname AS table_name, array_agg(DISTINCT a.attname::text) AS columns
@@ -272,18 +381,7 @@ describe.skipIf(!ADMIN_URL)(
       const columns = Object.fromEntries(
         catalog.rows.map((row) => [row.table_name, row.columns]),
       );
-      const { rows } = await db.query<{ name: string; def: string }>(
-        `SELECT ${SIGNATURE} AS name, pg_catalog.pg_get_functiondef(p.oid) AS def
-           FROM pg_catalog.pg_proc AS p
-           JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
-           JOIN pg_catalog.pg_language AS l ON l.oid = p.prolang
-          WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
-            AND n.nspname !~ '^pg_(toast|temp)'
-            AND l.lanname IN ('sql', 'plpgsql')
-            AND p.prokind IN ('f', 'p')
-            AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend AS d
-                             WHERE d.classid = 'pg_catalog.pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')`,
-      );
+      const rows = await routineDefinitions();
       const schemas = new Set(rows.map((row) => row.name.split(".")[0]));
       return {
         schemas,
@@ -326,7 +424,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(triggers.rows).toEqual([]);
     });
 
-    it("the scan sees a planted hidden reader in each form the drop would break silently: probe s10's bare column in a two-table statement, a %ROWTYPE read in platform, and an EXECUTE format() read in document_cutover", () =>
+    it("the scan sees a planted hidden reader in each form the drop would break silently: probe s10's bare column in a two-table statement, a %ROWTYPE read in platform, an EXECUTE format() read in document_cutover, a quoted column and a composite field read on a branch no call takes (review of T-A4, probes 1 and 2)", () =>
       inTx(db, async () => {
         await db.query(`CREATE FUNCTION private.wp5_planted_s10(p_user_id uuid) RETURNS void
           LANGUAGE plpgsql SET search_path TO '' AS $function$
@@ -349,11 +447,50 @@ describe.skipIf(!ADMIN_URL)(
             EXECUTE format('SELECT %I FROM public.profiles WHERE id = $1', 'role') INTO v_role USING p_id;
             RETURN v_role;
           END $function$`);
+        await db.query(`CREATE FUNCTION private.wp5_planted_quoted(p_tenant_id uuid, p_user_id uuid) RETURNS void
+          LANGUAGE plpgsql SET search_path TO '' AS $function$
+          BEGIN
+            IF EXISTS (SELECT 1 FROM public.account_links al WHERE al.user_id = p_user_id AND al.tenant_id = p_tenant_id AND al.linked_via = 'profile_backfill') THEN
+              PERFORM d."profile_id" FROM public.donors AS d LIMIT 1;
+            END IF;
+          END $function$`);
+        await db.query(`CREATE FUNCTION private.wp5_planted_composite(p_tenant_id uuid, p_user_id uuid) RETURNS void
+          LANGUAGE plpgsql SET search_path TO '' AS $function$
+          BEGIN
+            IF EXISTS (SELECT 1 FROM public.account_links al WHERE al.user_id = p_user_id AND al.tenant_id = p_tenant_id AND al.linked_via = 'profile_backfill') THEN
+              PERFORM (x.donor).profile_id FROM (SELECT d AS donor FROM public.donors AS d LIMIT 1) AS x;
+            END IF;
+          END $function$`);
         expect((await liveReaders()).live).toEqual([
           "document_cutover.wp5_planted_execute(uuid)",
           "platform.wp5_planted_rowtype(uuid)",
+          "private.wp5_planted_composite(uuid, uuid)",
+          "private.wp5_planted_quoted(uuid, uuid)",
           "private.wp5_planted_s10(uuid)",
         ]);
+      }));
+
+    it("every surviving routine that runs SQL built from values at run time, which no scan can read, is on the pinned list with its reason, and a planted one is seen (review of T-A4, probe 3)", () =>
+      inTx(db, async () => {
+        expect(await builtDynamicSql()).toEqual(
+          [...DYNAMIC_SQL_ROUTINES.keys()].sort(),
+        );
+        for (const reason of DYNAMIC_SQL_ROUTINES.values()) {
+          expect(reason.length).toBeGreaterThan(80);
+        }
+        await db.query(`CREATE FUNCTION private.wp5_planted_built(p_tenant_id uuid, p_user_id uuid) RETURNS void
+          LANGUAGE plpgsql SET search_path TO '' AS $function$
+          BEGIN
+            IF EXISTS (SELECT 1 FROM public.account_links al WHERE al.user_id = p_user_id AND al.tenant_id = p_tenant_id AND al.linked_via = 'profile_backfill') THEN
+              DECLARE field_name text := 'profile_id'; BEGIN EXECUTE 'SELECT ' || quote_ident(field_name) || ' FROM public.donors LIMIT 1'; END;
+            END IF;
+          END $function$`);
+        expect(await builtDynamicSql()).toEqual(
+          [
+            ...DYNAMIC_SQL_ROUTINES.keys(),
+            "private.wp5_planted_built(uuid, uuid)",
+          ].sort(),
+        );
       }));
 
     it("lists every object that depends on the four columns: only their own keys, constraints, indexes and default, which drop with them; no view, policy, trigger, routine or other table's foreign key (PLAN:1013, :1015)", async () => {
@@ -455,7 +592,7 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual([]);
     });
 
-    it("no trigger function on donors, missionaries or profiles reads a dropped column through NEW or OLD; the table is the one pg_trigger binds, since a trigger function's text never names it, and a planted trigger function that does is seen", () =>
+    it("no trigger function on donors, missionaries or profiles reads a dropped column through NEW or OLD, quoted or not; the table is the one pg_trigger binds, since a trigger function's text never names it, and planted trigger functions that do are seen (review of T-A4, probe 4)", () =>
       inTx(db, async () => {
         const reading = async () =>
           (
@@ -485,12 +622,26 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           "CREATE TRIGGER wp5_planted_row_read BEFORE UPDATE ON public.missionaries FOR EACH ROW EXECUTE FUNCTION private.wp5_planted_row_read()",
         );
+        await db.query(
+          `CREATE FUNCTION private.wp5_planted_quoted_delete() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN PERFORM OLD."profile_id"; RETURN OLD; END$$`,
+        );
+        await db.query(
+          "CREATE TRIGGER wp5_planted_quoted_delete BEFORE DELETE ON public.donors FOR EACH ROW EXECUTE FUNCTION private.wp5_planted_quoted_delete()",
+        );
+        await db.query(
+          `CREATE FUNCTION private.wp5_planted_paren_new() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN PERFORM (NEW).role; RETURN NEW; END$$`,
+        );
+        await db.query(
+          "CREATE TRIGGER wp5_planted_paren_new BEFORE UPDATE ON public.profiles FOR EACH ROW EXECUTE FUNCTION private.wp5_planted_paren_new()",
+        );
         expect(await reading()).toEqual([
+          "donors private.wp5_planted_quoted_delete",
           "missionaries private.wp5_planted_row_read",
+          "profiles private.wp5_planted_paren_new",
         ]);
       }));
 
-    it("in one rolled-back transaction: no trigger column list names missionaries.profile_id, the 16 retired signatures and then the four columns drop without CASCADE, every SQL routine but a planted hidden reader still compiles, and a new login, a restricted worker's post, donor_is_restricted_party, a signed-in gift through tenant_guard.money_apply_payment_event, private.accept_worker_invitation and a claim redemption all still work (red: the drop fails on the missionaries triggers)", () =>
+    it("in one rolled-back transaction: no trigger column list names missionaries.profile_id, the 16 retired signatures and then the four columns drop without CASCADE, every SQL routine but a planted hidden reader still compiles, every surviving routine called with NULL arguments, private.login_party for every linked or member account (its profile_backfill branch included) and a DELETE of a fixture row and a fresh row on each of the three tables answer as they did before the drop but for planted readers (review of T-A4), and a new login, a restricted worker's post, donor_is_restricted_party, a signed-in gift through tenant_guard.money_apply_payment_event, private.accept_worker_invitation and a claim redemption all still work (red: the drop fails on the missionaries triggers)", () =>
       inTx(db, async () => {
         const tgattr = await db.query(
           `SELECT t.tgname
@@ -510,11 +661,170 @@ describe.skipIf(!ADMIN_URL)(
           LANGUAGE sql STABLE SET search_path TO '' AS $function$
             SELECT EXISTS (SELECT 1 FROM public.donors d JOIN public.parties pt ON pt.id = d.party_id WHERE profile_id = p_user_id)
           $function$`);
+        await db.query(`CREATE FUNCTION private.wp5_planted_null_path(p_id uuid) RETURNS void
+          LANGUAGE plpgsql SET search_path TO '' AS $function$
+          DECLARE
+            field_name text := 'profile_id';
+          BEGIN
+            IF p_id IS NULL THEN
+              EXECUTE 'SELECT ' || quote_ident(field_name) || ' FROM public.donors LIMIT 1';
+            END IF;
+          END $function$`);
+        await db.query(`CREATE FUNCTION private.wp5_planted_login_party(p_tenant_id uuid, p_user_id uuid) RETURNS uuid
+          LANGUAGE plpgsql STABLE SET search_path TO '' AS $function$
+          DECLARE
+            field_name text := 'profile_id';
+          BEGIN
+            IF EXISTS (SELECT 1 FROM public.account_links al WHERE al.user_id = p_user_id AND al.tenant_id = p_tenant_id AND al.linked_via = 'profile_backfill') THEN
+              EXECUTE 'SELECT ' || quote_ident(field_name) || ' FROM public.donors LIMIT 1';
+            END IF;
+            RETURN private.login_party(p_tenant_id, p_user_id);
+          END $function$`);
+
+        const fresh = {
+          donorParty: randomUUID(),
+          donor: randomUUID(),
+          workerParty: randomUUID(),
+          worker: randomUUID(),
+          login: randomUUID(),
+          plantedParty: randomUUID(),
+          planted: randomUUID(),
+        };
+        await db.query(
+          "INSERT INTO public.parties (id, tenant_id, display_name) VALUES ($1, $4, 'Fresh donor'), ($2, $4, 'Fresh worker'), ($3, $4, 'Planted donor')",
+          [fresh.donorParty, fresh.workerParty, fresh.plantedParty, id.TA],
+        );
+        await db.query(
+          "INSERT INTO public.donors (id, tenant_id, party_id, name) VALUES ($1, $3, $2, 'Fresh donor'), ($4, $3, $5, 'Planted donor')",
+          [
+            fresh.donor,
+            fresh.donorParty,
+            id.TA,
+            fresh.planted,
+            fresh.plantedParty,
+          ],
+        );
+        await db.query(
+          "INSERT INTO public.missionaries (id, tenant_id, party_id, legal_entity_id) VALUES ($1, $2, $3, $2)",
+          [fresh.worker, id.TA, fresh.workerParty],
+        );
+        await db.query(
+          "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
+          [fresh.login, `wp5-expand-fresh-${fresh.login}@example.test`],
+        );
+        await db.query(
+          `CREATE FUNCTION private.wp5_planted_delete_row() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN PERFORM OLD."profile_id"; RETURN OLD; END$$`,
+        );
+        await db.query(
+          `CREATE TRIGGER wp5_planted_delete_row BEFORE DELETE ON public.donors FOR EACH ROW WHEN (OLD.id = '${fresh.planted}'::uuid) EXECUTE FUNCTION private.wp5_planted_delete_row()`,
+        );
+        const deletions = [
+          ["donors", "fixture", id.dA],
+          ["donors", "fresh", fresh.donor],
+          ["donors", "planted", fresh.planted],
+          ["missionaries", "fixture", id.mA],
+          ["missionaries", "fresh", fresh.worker],
+          ["profiles", "fixture", id.US],
+          ["profiles", "fresh", fresh.login],
+        ] as const;
+        const deleteEach = async () => {
+          const codes: string[] = [];
+          for (const [table, kind, row] of deletions) {
+            const code = await undone(
+              `DELETE FROM public.${table} WHERE id = $1`,
+              [row],
+            );
+            codes.push(`${table} ${kind} ${code ?? "ok"}`);
+          }
+          return codes;
+        };
+
+        await db.query(
+          "CREATE TEMP TABLE wp5_called (pass text, sig text, code text) ON COMMIT DROP",
+        );
+        await db.query(
+          "CREATE TEMP TABLE wp5_logins (pass text, fn text, tenant_id uuid, user_id uuid, backfilled boolean, party uuid, code text) ON COMMIT DROP",
+        );
+        await db.query(CALL_EVERY_ROUTINE("before"));
+        await db.query(LOGIN_EVERY_ACCOUNT("before"));
+        const deletedBefore = await deleteEach();
+
         await db.query(
           `DROP FUNCTION ${[...RETIRED_FOR_CONTRACT_DROP].join(", ")} RESTRICT`,
         );
         await db.query(DROP_LEGACY_COLUMNS);
         expect((await liveReaders()).retired).toEqual([]);
+
+        await db.query(CALL_EVERY_ROUTINE("after"));
+        const called = await db.query<{
+          sig: string;
+          before: string | null;
+          after: string | null;
+        }>(
+          `SELECT a.sig, b.code AS before, a.code AS after
+             FROM pg_temp.wp5_called AS a
+             JOIN pg_temp.wp5_called AS b ON b.pass = 'before' AND b.sig = a.sig
+            WHERE a.pass = 'after'
+            ORDER BY a.sig`,
+        );
+        expect(called.rows.length).toBeGreaterThan(900);
+        expect(
+          called.rows
+            .filter((row) => row.before !== row.after)
+            .map(
+              (row) =>
+                `${row.sig} ${row.before ?? "ok"} -> ${row.after ?? "ok"}`,
+            ),
+        ).toEqual([
+          "private.wp5_planted_null_path(uuid) ok -> 42703",
+          "private.wp5_planted_sql_reader(uuid) ok -> 42703",
+        ]);
+
+        await db.query(LOGIN_EVERY_ACCOUNT("after"));
+        const logins = await db.query<{
+          fn: string;
+          account: string;
+          backfilled: boolean;
+          before: string;
+          after: string;
+        }>(
+          `SELECT a.fn, a.tenant_id || ' ' || a.user_id AS account, a.backfilled,
+                  coalesce(b.party::text, b.code, 'null') AS before,
+                  coalesce(a.party::text, a.code, 'null') AS after
+             FROM pg_temp.wp5_logins AS a
+             JOIN pg_temp.wp5_logins AS b
+               ON b.pass = 'before' AND b.fn = a.fn AND b.tenant_id = a.tenant_id AND b.user_id = a.user_id
+            WHERE a.pass = 'after'
+            ORDER BY 1, 2`,
+        );
+        const real = logins.rows.filter(
+          (row) => row.fn === "private.login_party",
+        );
+        expect(real.filter((row) => row.backfilled).length).toBeGreaterThan(5);
+        expect(
+          real.find((row) => row.account === `${id.TA} ${id.UDA}`)?.before,
+        ).toBe(id.pDA);
+        expect(real.filter((row) => row.before !== row.after)).toEqual([]);
+        const planted = logins.rows.filter(
+          (row) => row.fn === "private.wp5_planted_login_party",
+        );
+        expect(planted.length).toBe(real.length);
+        expect(
+          planted
+            .filter((row) => row.before !== row.after)
+            .map((row) => `${row.account} ${row.after}`),
+        ).toEqual(
+          planted
+            .filter((row) => row.backfilled)
+            .map((row) => `${row.account} 42703`),
+        );
+
+        expect(await deleteEach()).toEqual(
+          deletedBefore.map((line) =>
+            line === "donors planted ok" ? "donors planted 42703" : line,
+          ),
+        );
+        expect(deletedBefore).toContain("donors planted ok");
 
         await db.query("SET LOCAL check_function_bodies = on");
         await db.query(

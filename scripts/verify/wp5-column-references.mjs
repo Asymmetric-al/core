@@ -830,6 +830,10 @@ export function scanText(relativePath, text, options = {}) {
     });
 }
 
+export function dynamicSqlSites(_text) {
+  return [];
+}
+
 export function isScanned(relativePath) {
   return (
     SCANNED_ROOTS.some((root) => relativePath.startsWith(root)) &&
