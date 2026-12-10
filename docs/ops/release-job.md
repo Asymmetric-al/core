@@ -12,7 +12,7 @@ The [2 December decision](../../openspec/changes/adopt-tenant-owned-domains/desi
 ## Release 11 domain preflight and read-back
 
 1. **Before release**, inventory the assigned domains on the donor, admin and missionary Vercel projects in each target environment. Compare them with the approved Core surface and operations names and the website names and states in `site_domains`. Account for reserved names and deployment aliases. Stop for an unknown assignment, unproved ownership or a DNS mismatch. Confirm inactive and unregistered organization names return 404. Keep onboarding closed for every organization, including operators.
-2. **Before starting the production release**, verify the presence and server-only scope of `SUPABASE_SECRET_KEY` on all three projects without reading its value into the log. Keep `CORE_SERVE_UNDER_PATHS` off and the provider's “Password changed” notification off. Compare the configured app origins with the approved environment inventory. The migration `20261212010100_n5_2_core_link_hosts.sql` creates an empty mapping table, and the release fills it: `migrate` takes its release environment's three hosts from `scripts/release/core-surface-hosts.json`, refuses a missing or invalid entry before it migrates anything, writes the three rows right after `supabase db push` and reads them back. Unless the table then holds exactly those three pairs, `release-database` fails and `release-deploy`, which needs it, never starts ([The Core surface hosts](#the-core-surface-hosts)). The operator still checks two things. Before the push, compare the file's `production` entry with the production domains assigned to the donor, admin and missionary Vercel projects: the step can only check the form of a name, not that it is the right one. After the release, read the mapping back with this read-only check:
+2. **Before starting the production release**, verify the presence and server-only scope of `SUPABASE_SECRET_KEY` on all three projects without reading its value into the log. Keep `CORE_SERVE_UNDER_PATHS` off and the provider's “Password changed” notification off. Compare the configured app origins with the approved environment inventory. The migration `20261212010100_n5_2_core_link_hosts.sql` creates an empty mapping table, and the release fills it: `migrate` takes the three production hosts from `scripts/release/core-surface-hosts.json`, refuses a missing or invalid entry before it migrates anything, writes the three rows right after `supabase db push` and reads them back. Unless the table then holds exactly those three pairs, `release-database` fails and `release-deploy`, which needs it, never starts ([The Core surface hosts](#the-core-surface-hosts)). The operator still checks two things. Before the push, compare the file's `production` entry with the production domains assigned to the donor, admin and missionary Vercel projects: the step can only check the form of a name, not that it is the right one. After the release, read the mapping back with this read-only check:
 
    ```sql
    SELECT surface, host FROM private.core_surface_hosts ORDER BY surface;
@@ -69,7 +69,7 @@ file applied and not recorded, and the next run applies it again (see
    change of the defaults on hosted is caught by step 4's gates.
 2. **Preflight** (`scripts/release/release-database.mjs`, first part of
    `migrate`). Before it reads the database, `migrate` refuses a release
-   environment without a complete, valid entry in
+   environment without a reviewed entry in
    `scripts/release/core-surface-hosts.json` (see
    [The Core surface hosts](#the-core-surface-hosts)). The connection must address the configured Supabase project as
    `postgres`, over TLS, and never a project its environment refuses: the
@@ -90,9 +90,10 @@ file applied and not recorded, and the next run applies it again (see
    presentation with no Site in `public.sites`, or under another tenant than
    its Site's, naming each, before anything is migrated (see
    [Site presentations](#site-presentations-wp6-rest-pull-request-1)).
-3. **Migrate.** `supabase db push` (pinned CLI), then the Core surface
-   hosts are written and read back (see
-   [The Core surface hosts](#the-core-surface-hosts)), then the two CMS role
+3. **Migrate.** After `supabase db push` (pinned CLI), production writes and
+   reads back the Core surface hosts. Preview logs its reviewed no-host
+   disposition and skips the host table (see
+   [The Core surface hosts](#the-core-surface-hosts)). Next the two CMS role
    passwords are made those of the job's secrets (plan 7.5: after the role
    migration; see [The CMS role passwords](#the-cms-role-passwords)), then
    the Payload migrations run as `cms_owner` through
@@ -1861,29 +1862,34 @@ database's marker: both hosted databases are marked `disposable` until WP11,
 and only the release environment says which deployment, and so which names,
 serves the database. A host changes only through a reviewed commit to that
 file. Each value is a bare, lower-case host name as the table stores it: no
-scheme, port, path or trailing dot, not a loopback name, and fully qualified.
+scheme, port, path or trailing dot. Each fully qualified name has at most 253
+characters. Each DNS label has 1 to 63 lower-case letters, digits or interior
+hyphens. Loopback names are refused.
 
 | Release environment | `donor_account`       | `staff`               | `missionary`               |
 | ------------------- | --------------------- | --------------------- | -------------------------- |
 | `production`        | `donor.asymmetric.al` | `admin.asymmetric.al` | `missionary.asymmetric.al` |
-| `preview`           | no entry              | no entry              | no entry                   |
+| `preview`           | none                  | none                  | none                       |
 
 The `production` names are the domains the release promotes for each
 surface's app (`PRODUCTION_HOSTS` in `scripts/release/vercel-release.mjs`; a
-unit test keeps the two equal). No deployment serves the `preview` project,
-so the file gives it no entry and a dispatched `release` on `preview` stops
-before it migrates anything, until a reviewed entry exists. The `core-development`
-deployments read production's database until WP11, so the links they mail
-open on the production names.
+unit test keeps the two equal). No deployment serves the preview database
+or sends mail from it. Its reviewed entry is the string
+`no-core-surface-hosts`. A database-only `release` on `preview` logs that
+disposition, skips all host reads and writes, and continues through the
+remaining migrations, gates and head recording. Until WP11, ordinary QA
+previews and the `core-development` deployments use the production release's
+database, so links they mail open on the production names.
 
 **What the release does.**
 
-1. Before it reads the database, `migrate` refuses an environment whose entry
-   is missing, lacks a surface, names another surface or holds a host of the
-   wrong form, naming each problem. Nothing is migrated or deployed.
-2. Preflight does not read the table: the release writes it, so a release
+1. Before it reads the database, `migrate` refuses an environment whose key
+   is missing or whose entry is invalid. Only preview accepts the explicit
+   no-host disposition. A host map must contain exactly the three required
+   surfaces, each with a valid host.
+2. For a release with a host map, preflight skips the table so a release
    that stopped between `db push` and the write can run again.
-3. Right after `supabase db push`, before the CMS role passwords, one
+3. For a release with a host map, right after `supabase db push` and before the CMS role passwords, one
    transaction (`lock_timeout` 5 seconds) inserts the three rows or updates
    each row whose host differs; then a separate read requires the table to
    exist and hold exactly the file's three pairs. An absent table or any
@@ -1905,11 +1911,11 @@ each such invitation again, and people ask again for a recovery or sign-up
 link. Move a host only with that in the release notes.
 
 **Rebuilds.** The first rebuild and the preview rebuild seed the local names
-of `supabase/seed.sql` (`localhost` ports) and write no host; the next
-`release` on that database replaces them.
+of `supabase/seed.sql` (`localhost` ports). The next production `release`
+replaces those rows. The database-only preview release skips them.
 
-**What the operator still checks.** Before the push, compare the file's entry
-for the target environment with the domains assigned to the donor, admin and
+**What the operator still checks.** Before the production push, compare the
+file's production entry with the domains assigned to the donor, admin and
 missionary Vercel projects: the step checks a name's form, not that it is the
 right name. After the release, read the table back with the read-only check
 of [Release 11 domain preflight and read-back](#release-11-domain-preflight-and-read-back).

@@ -436,7 +436,7 @@ export const REQUIRED_CORE_SURFACES = Object.freeze([
   "staff",
 ]);
 
-const STORED_CORE_HOST = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/;
+const DNS_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 const CORE_SURFACE_HOSTS_EXISTS_SQL = `SELECT json_build_object(
   'exists', to_regclass('private.core_surface_hosts') IS NOT NULL
@@ -531,6 +531,8 @@ export function coreSurfaceHostsFor({ environment, file }) {
     stop(
       `${CORE_SURFACE_HOSTS_FILE} names no Core surface hosts for the ${environment} release. Add its reviewed entry (${REQUIRED_CORE_SURFACES.join(", ")}) and release again; nothing was migrated or deployed.`,
     );
+  if (environment === "preview" && entry === "no-core-surface-hosts")
+    return null;
   if (entry === null || typeof entry !== "object" || Array.isArray(entry))
     stop(
       `${CORE_SURFACE_HOSTS_FILE}: the ${environment} entry is not a map of surface to host; nothing was migrated or deployed.`,
@@ -547,9 +549,10 @@ export function coreSurfaceHostsFor({ environment, file }) {
     const host = entry[surface];
     const problem =
       coreSurfaceHostProblem(host, "production") ??
-      (STORED_CORE_HOST.test(host)
+      (host.length <= 253 &&
+      host.split(".").every((label) => DNS_LABEL.test(label))
         ? null
-        : `host "${host}" is not written as the table stores a hosted name (lower case, no scheme, port, path or trailing dot)`);
+        : `host "${host}" must be a lower-case DNS name of up to 253 characters with labels of 1 to 63 letters, digits or interior hyphens`);
     if (problem === null) hosts.push(Object.freeze({ surface, host }));
     else problems.push(`surface ${surface}: ${problem}`);
   }
@@ -1095,7 +1098,13 @@ export function migrate({
   preflight({ settings, root, query, log });
   requireSweepInputs(settings, env);
   supabaseCli(runCommand, "Supabase migrations", ["db", "push"], settings);
-  writeCoreSurfaceHosts({ settings, hosts, query, run, log });
+  if (hosts === null) {
+    log(
+      "The preview release has no Core surface hosts. Skipping the host write and read-back.",
+    );
+  } else {
+    writeCoreSurfaceHosts({ settings, hosts, query, run, log });
+  }
   // Plan 7.5: after the role migration, before Payload logs in as cms_owner.
   // Every release makes the secrets log in, so a restore (whose backup drops
   // custom role passwords, plan 8.5) is repaired by the next release too.
