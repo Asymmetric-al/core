@@ -85,9 +85,9 @@
       "replacement": ".",
       "outcome": "not-distinguished",
       "law": "contribution.effective.posted-projection-lines",
-      "class": "outside-limits",
+      "class": "redundant-code",
       "reason": "originalWorker is called with originalTarget only when single is defined or with an explicit posted line, so posted is always defined whenever original.fund_id is truthy; optional chaining on posted is an equivalent guard.",
-      "reference": "packages/api/src/admin/contribution-shared/effective-values.ts#originalWorker; contribution.effective.posted-projection-lines"
+      "reference": "#2671; tests/unit/packages/api/admin/contribution-effective-values.test.ts: matches a staged worker fund to its resolved missionary but detects a real transfer"
     },
     {
       "key": "src/admin/contribution-shared/effective-values.ts#deriveEffectiveContribution:binary-swap:const originalTarget = designated . length === 1 && single ? originals . get ( single . line_number ) : undefined ;",
@@ -96,9 +96,9 @@
       "replacement": "||",
       "outcome": "not-distinguished",
       "law": "contribution.effective.posted-projection-lines",
-      "class": "outside-limits",
+      "class": "redundant-code",
       "reason": "single is defined if and only if designated.length === 1, so swapping && to || is semantically equivalent for every input.",
-      "reference": "packages/api/src/admin/contribution-shared/effective-values.ts#deriveEffectiveContribution; contribution.effective.posted-projection-lines"
+      "reference": "#2671; tests/unit/packages/api/admin/contribution-effective-values.test.ts: projects a header target only for a single designation"
     }
   ]
 }
