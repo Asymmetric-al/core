@@ -181,6 +181,27 @@ describe("api/shared/queries", () => {
     ).toEqual({ status: "multiple" });
   });
 
+  it("answers none for a relinked login whose new Party has no donor, although the old Party's donor still names the login by its legacy profile reference and another login now owns it", async () => {
+    const client = world(
+      [
+        link("tenant-1", "user-1", "party-new"),
+        link("tenant-1", "user-2", "party-old"),
+      ],
+      [
+        donorRow("donor-old", "tenant-1", "party-old", {
+          profile_id: "user-1",
+        }),
+      ],
+    );
+
+    expect(await findOwnDonor(client as never, person)).toEqual({
+      status: "none",
+    });
+    expect(
+      await findOwnDonor(client as never, { ...person, userId: "user-2" }),
+    ).toEqual({ status: "found", donor: { id: "donor-old" } });
+  });
+
   it("throws when the link or the donor read fails", async () => {
     const tables = {
       account_links: [link("tenant-1", "user-1", "party-1")],

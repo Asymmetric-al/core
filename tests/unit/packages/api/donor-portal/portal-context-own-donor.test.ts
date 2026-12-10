@@ -11,10 +11,16 @@ const link = (tenant_id: string, user_id: string, party_id: string) => ({
   user_id,
   party_id,
 });
-const donor = (id: string, tenant_id: string, party_id: string) => ({
+const donor = (
+  id: string,
+  tenant_id: string,
+  party_id: string,
+  extra: Row = {},
+) => ({
   id,
   tenant_id,
   party_id,
+  ...extra,
 });
 
 function serviceKeyClient(links: Row[], donors: Row[]) {
@@ -39,6 +45,36 @@ describe("resolveDonorPortalContext on the service key reads only the caller's o
       resolveDonorPortalContext(client as never, "profile-1", "tenant-1"),
     ).rejects.toMatchObject({ status: 404 });
   });
+
+  it.each([
+    ["its profile id", "profile-1"],
+    ["its login id", "user-1"],
+  ])(
+    "answers 404 for a relinked caller whose new Party has no donor, although the old Party's donor, now another login's, still names the caller by %s",
+    async (_form, legacyReference) => {
+      const client = serviceKeyClient(
+        [
+          link("tenant-1", "user-1", "party-new"),
+          link("tenant-1", "user-2", "party-old"),
+        ],
+        [
+          donor("donor-old", "tenant-1", "party-old", {
+            profile_id: legacyReference,
+          }),
+        ],
+      );
+
+      await expect(
+        resolveDonorPortalContext(client as never, "profile-1", "tenant-1"),
+      ).rejects.toMatchObject({ status: 404 });
+      const owner = await resolveDonorPortalContext(
+        client as never,
+        "profile-2",
+        "tenant-1",
+      );
+      expect(owner.donor).toMatchObject({ id: "donor-old" });
+    },
+  );
 
   it("returns the caller's own donor, not another login's donor in the same organization", async () => {
     const client = serviceKeyClient(
