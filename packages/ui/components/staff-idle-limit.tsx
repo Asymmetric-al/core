@@ -364,19 +364,27 @@ export function StaffIdleLimit({
     };
   }, [ask, current]);
 
-  const signOut = useCallback(async () => {
+  const signOut = useCallback(() => {
     if (signingOut.current || !shown) return;
     signingOut.current = true;
     runSessionEndCleanups();
-    const result = await signOutOnServer();
-    if (result.ok) {
-      reloadDocument();
-      return;
-    }
-    signingOut.current = false;
-    setSignOutFailed({
-      warning: shown,
-      message: result.message ?? SIGN_OUT_FAILED,
+
+    const failed = (message: string) => {
+      signingOut.current = false;
+      setSignOutFailed({ warning: shown, message });
+    };
+
+    const finish = async () => {
+      const result = await signOutOnServer();
+      if (result.ok) {
+        reloadDocument();
+        return;
+      }
+      failed(result.message ?? SIGN_OUT_FAILED);
+    };
+
+    finish().catch(() => {
+      failed(SIGN_OUT_FAILED);
     });
   }, [shown]);
 
@@ -442,7 +450,7 @@ export function StaffIdleLimit({
             </p>
           ) : null}
           <AlertDialogFooter>
-            <Button variant="outline" onClick={() => void signOut()}>
+            <Button variant="outline" onClick={signOut}>
               Sign out
             </Button>
             <AlertDialogAction>
