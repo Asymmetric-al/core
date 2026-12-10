@@ -123,7 +123,7 @@ export const supportStore = {
       authorAgentId: z.string().min(1),
       payload: supportReplyPayloadSchema,
       /**
-       * `send` (default) stores the reply with `deliveryState: "queued"` and
+       * `send` (default) stores the reply with `deliveryState: "stored"` and
        * bumps the conversation's reply timestamps. `draft` writes a
        * `support_messages` row with `deliveryState: "draft"` and skips those
        * bumps so the inbox does not treat the draft as a real outbound

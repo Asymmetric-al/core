@@ -196,6 +196,12 @@ function createFakeClient(
       if (fn === "missionary_own_partners") {
         return new FakeQuery(tables.donors ?? []).eq("tenant_id", TENANT);
       }
+      if (fn === "missionary_own_legacy_gifts") {
+        return new FakeQuery(tables.donations ?? [])
+          .eq("tenant_id", TENANT)
+          .eq("missionary_id", WORKER_1)
+          .neq("intake_format", "line_based");
+      }
       if (
         fn === "missionary_own_tasks" ||
         fn === "missionary_workspace_tasks"

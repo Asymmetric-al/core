@@ -238,14 +238,18 @@ export async function readMissionaryGiftHistory(
   },
 ) {
   const gifts = [];
+  const columns =
+    "id, amount, refund_amount, currency, donation_type, created_at, gift_date, status, donor_id, fund_id, missionary_id";
   for (let from = 0; ;) {
-    let query = reader
-      .from("donations")
-      .select(
-        "id, amount, refund_amount, currency, donation_type, created_at, gift_date, status, donor_id, fund_id, missionary_id",
-      )
-      .eq("missionary_id", missionaryId)
-      .neq("intake_format", "line_based")
+    let query = (
+      options?.useMissionaryReader
+        ? reader.rpc("missionary_own_legacy_gifts").select(columns)
+        : reader
+            .from("donations")
+            .select(columns)
+            .eq("missionary_id", missionaryId)
+            .neq("intake_format", "line_based")
+    )
       .gte("created_at", windowStartIso)
       .order("created_at", { ascending: true })
       .order("id", { ascending: true })
@@ -255,7 +259,7 @@ export async function readMissionaryGiftHistory(
     }
     const { data, error } = await query;
     if (error) return { data: null, error };
-    const page = data ?? [];
+    const page = Array.isArray(data) ? data : [];
     if (page.length === 0) break;
     gifts.push(...page);
     from += page.length;

@@ -95,6 +95,9 @@ function createCappedClient(tables: Record<string, Row[]>) {
           tables.contribution_adjustments ?? [],
         );
       }
+      if (name === "missionary_own_legacy_gifts") {
+        return this.from("donations");
+      }
       throw new Error(`Unexpected RPC ${name}`);
     },
     from(table: string) {

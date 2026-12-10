@@ -28,6 +28,12 @@ interface EmailMessageProps {
   message: SupportMessage;
 }
 
+const STORED_ONLY = {
+  variant: "secondary",
+  label: "Stored only",
+  title: "Stored in Support Hub only (not sent by email).",
+} as const;
+
 const DELIVERY_TONES: Partial<
   Record<
     SupportMessageDeliveryState,
@@ -35,11 +41,8 @@ const DELIVERY_TONES: Partial<
   >
 > = {
   draft: { variant: "warning", label: "Draft" },
-  queued: {
-    variant: "secondary",
-    label: "Stored only",
-    title: "Stored in Support Hub only (not sent by email).",
-  },
+  queued: STORED_ONLY,
+  stored: STORED_ONLY,
   sending: { variant: "secondary", label: "Sending" },
   sent: { variant: "secondary", label: "Sent" },
   delivered: { variant: "success", label: "Delivered" },
@@ -50,7 +53,9 @@ const DELIVERY_TONES: Partial<
 function emailMessageChrome(message: SupportMessage) {
   const isOutbound = message.direction === "outbound";
   const isDraft = message.deliveryState === "draft";
-  const isStoredOnly = isOutbound && message.deliveryState === "queued";
+  const isStoredOnly =
+    isOutbound &&
+    (message.deliveryState === "stored" || message.deliveryState === "queued");
 
   return {
     isDraft,

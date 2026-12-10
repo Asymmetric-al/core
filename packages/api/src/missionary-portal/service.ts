@@ -280,11 +280,9 @@ export async function getMissionaryPortalSnapshot(
     missionaryPolicies,
   ] = await Promise.all([
     input.sessionClient
-      .from("donations")
+      .rpc("missionary_own_legacy_gifts")
       .select(DONATION_SELECT)
       .eq("tenant_id", input.tenantId)
-      .eq("missionary_id", rawMissionary.id)
-      .neq("intake_format", "line_based")
       .order("gift_date", { ascending: false })
       .limit(250) as unknown as Promise<
       SupabaseResult<MissionaryPortalDonationRow[]>

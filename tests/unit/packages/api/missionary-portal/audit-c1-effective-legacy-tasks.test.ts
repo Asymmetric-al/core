@@ -51,6 +51,16 @@ function createFakeClient(tables: Record<string, Row[]>) {
         );
         return this.fromData("contribution_adjustments", rows);
       }
+      if (name === "missionary_own_legacy_gifts") {
+        return this.fromData(
+          "donations",
+          (tables.donations ?? []).filter(
+            (row) =>
+              row.missionary_id === WORKER &&
+              row.intake_format === "legacy_header",
+          ),
+        );
+      }
       throw new Error(`Unexpected RPC ${name}`);
     },
     from(table: string) {
