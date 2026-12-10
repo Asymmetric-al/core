@@ -118,13 +118,14 @@ function stripSqlForBracketCheck(sql: string) {
 function missingTenantGuardCreateBrackets(text: string): string[] {
   const cleaned = stripSqlForBracketCheck(text);
   const findings: string[] = [];
-  let hasCreate = false;
+  let grantees = new Set<string>();
   let inTenantGuardRole = false;
   let grantLine = 1;
-  let transactionStart: { hasCreate: boolean; grantLine: number } | null = null;
+  let transactionStart: { grantees: Set<string>; grantLine: number } | null =
+    null;
   const savepoints: Array<{
     name: string;
-    hasCreate: boolean;
+    grantees: Set<string>;
     inTenantGuardRole: boolean;
     grantLine: number;
   }> = [];
@@ -161,13 +162,13 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
     );
     if (!touchesCreate || !schemas.includes("tenant_guard")) return null;
     const isGrant = match[1]!.toUpperCase() === "GRANT";
-    if (isGrant) {
-      return roles.includes("tenant_guard") || roles.includes("public")
-        ? "grant"
-        : null;
-    }
-    if (match[2] || !roles.includes("tenant_guard")) return null;
-    return "revoke";
+    if (!isGrant && match[2]) return null;
+    return {
+      isGrant,
+      roles: roles.filter(
+        (role) => role === "public" || role === "tenant_guard",
+      ),
+    };
   };
 
   let start = 0;
@@ -198,13 +199,12 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
 
   for (const stmt of statements) {
     const createChange = schemaCreateChange(stmt.text);
-    if (createChange === "grant") {
-      if (!hasCreate) grantLine = stmt.line;
-      hasCreate = true;
-      continue;
-    }
-    if (createChange === "revoke") {
-      hasCreate = false;
+    if (createChange) {
+      if (grantees.size === 0) grantLine = stmt.line;
+      for (const role of createChange.roles) {
+        if (createChange.isGrant) grantees.add(role);
+        else grantees.delete(role);
+      }
       continue;
     }
     if (/^SET\s+(?:LOCAL\s+)?ROLE\s+"?tenant_guard"?$/i.test(stmt.text)) {
@@ -225,7 +225,7 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
     if (savepointMatch) {
       savepoints.push({
         name: normalizeSavepointName(savepointMatch[1]!),
-        hasCreate,
+        grantees: new Set(grantees),
         inTenantGuardRole,
         grantLine,
       });
@@ -254,7 +254,7 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
       for (let idx = savepoints.length - 1; idx >= 0; idx -= 1) {
         const snapshot = savepoints[idx]!;
         if (snapshot.name === target) {
-          hasCreate = snapshot.hasCreate;
+          grantees = new Set(snapshot.grantees);
           inTenantGuardRole = snapshot.inTenantGuardRole;
           grantLine = snapshot.grantLine;
           savepoints.length = idx + 1;
@@ -269,17 +269,18 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
       )
     ) {
       if (transactionStart) {
-        hasCreate = transactionStart.hasCreate;
+        grantees = new Set(transactionStart.grantees);
         grantLine = transactionStart.grantLine;
         inTenantGuardRole = false;
       }
-      transactionStart = null;
+      transactionStart = /\bAND\s+CHAIN$/i.test(stmt.text)
+        ? { grantees: new Set(grantees), grantLine }
+        : null;
       savepoints.length = 0;
       continue;
     }
     if (/^(?:BEGIN|START\s+TRANSACTION)\b/i.test(stmt.text)) {
-      transactionStart = { hasCreate, grantLine };
-      savepoints.length = 0;
+      transactionStart ??= { grantees: new Set(grantees), grantLine };
       continue;
     }
     if (
@@ -287,14 +288,16 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
         stmt.text,
       )
     ) {
-      if (hasCreate) {
+      if (grantees.size > 0) {
         findings.push(
           `line ${grantLine}: dangling CREATE privilege on schema tenant_guard at COMMIT`,
         );
-        hasCreate = false;
+        grantees.clear();
       }
       inTenantGuardRole = false;
-      transactionStart = null;
+      transactionStart = /\bAND\s+CHAIN$/i.test(stmt.text)
+        ? { grantees: new Set(grantees), grantLine }
+        : null;
       savepoints.length = 0;
       continue;
     }
@@ -303,7 +306,7 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
       /^ALTER\s+FUNCTION\s+((?:"?[A-Za-z_][A-Za-z0-9_]*"?\s*\.\s*)?"?[A-Za-z_][A-Za-z0-9_]*"?\s*\([^)]*\))\s+OWNER\s+TO\s+"?tenant_guard"?$/i.exec(
         stmt.text,
       );
-    if (alterOwner && !hasCreate) {
+    if (alterOwner && grantees.size === 0) {
       findings.push(
         `line ${stmt.line}: unbracketed ALTER FUNCTION ${alterOwner[1]} OWNER TO tenant_guard`,
       );
@@ -314,14 +317,14 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
       /^CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+("?tenant_guard"?\s*\.\s*"?[A-Za-z_][A-Za-z0-9_]*"?)/i.exec(
         stmt.text,
       );
-    if (roleCreate && inTenantGuardRole && !hasCreate) {
+    if (roleCreate && inTenantGuardRole && grantees.size === 0) {
       findings.push(
         `line ${stmt.line}: unbracketed role-owned CREATE FUNCTION ${roleCreate[1]}`,
       );
     }
   }
 
-  if (hasCreate) {
+  if (grantees.size > 0) {
     findings.push(
       `line ${grantLine}: dangling CREATE privilege on schema tenant_guard at EOF`,
     );

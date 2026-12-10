@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
+  IDENTIFIER_SOURCE,
   QUALIFIED_NAME_SOURCE,
   extractBalancedParens,
   normalizeArgList,
@@ -29,7 +30,11 @@ const SECTION_BREAK_RE =
 
 const TENANT_GUARD_FUNCTION_NAME_SOURCE =
   '(?:"tenant_guard"|tenant_guard)\\s*\\.\\s*(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*)';
-const ROLE_NAME_SOURCE = '(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*)';
+const ROLE_NAME_SOURCE = IDENTIFIER_SOURCE;
+const SAVEPOINT_OPERATION = new RegExp(
+  `^(SAVEPOINT|RELEASE(?:\\s+SAVEPOINT)?|ROLLBACK(?:\\s+(?:WORK|TRANSACTION))?\\s+TO(?:\\s+SAVEPOINT)?)\\s+(${IDENTIFIER_SOURCE})$`,
+  "i",
+);
 
 function isTenantGuardName(name) {
   return name.startsWith("tenant_guard.");
@@ -375,26 +380,71 @@ export function collectTenantGuardOwnershipTimeline(
     .filter((file) => FORWARD_MIGRATION_RE.test(file))
     .sort();
 
-  const ownerByFn = new Map();
+  let ownerByFn = new Map();
   const afterFile = new Map();
 
   for (const file of files) {
     const raw = readFileSync(path.join(migrationsDir, file), "utf8");
     const stripped = stripNonCodeFromSql(raw, { stripLineComments: true });
     let inTenantGuardRole = false;
+    let sessionGuardRole = false;
+    const snapshot = () => ({
+      owners: new Map(ownerByFn),
+      inTenantGuardRole,
+      sessionGuardRole,
+    });
+    const restore = (state) => {
+      ownerByFn = new Map(state.owners);
+      inTenantGuardRole = state.inTenantGuardRole;
+      sessionGuardRole = state.sessionGuardRole;
+    };
+    let transactionStart = null;
+    const savepoints = [];
 
     for (const { text } of splitStatementsWithLines(stripped, 1)) {
       const trimmed = text.trim();
-      if (/^SET\s+(?:LOCAL\s+)?ROLE\s+"?tenant_guard"?$/i.test(trimmed)) {
-        inTenantGuardRole = true;
+      if (/^(?:BEGIN|START\s+TRANSACTION)\b/i.test(trimmed)) {
+        transactionStart ??= snapshot();
+        continue;
+      }
+      const savepoint = SAVEPOINT_OPERATION.exec(trimmed);
+      if (savepoint) {
+        const name = normalizeQualifiedName(savepoint[2]);
+        if (/^SAVEPOINT$/i.test(savepoint[1])) {
+          savepoints.push({ name, state: snapshot() });
+        } else {
+          const index = savepoints.findLastIndex(
+            (entry) => entry.name === name,
+          );
+          if (index >= 0 && /^ROLLBACK/i.test(savepoint[1])) {
+            restore(savepoints[index].state);
+            savepoints.length = index + 1;
+          } else if (index >= 0) {
+            savepoints.length = index;
+          }
+        }
         continue;
       }
       if (
-        /^RESET\s+ROLE$/i.test(trimmed) ||
-        /^SET\s+(?:LOCAL\s+)?ROLE\s+/i.test(trimmed) ||
-        /^COMMIT$/i.test(trimmed)
+        /^(?:COMMIT|END|ROLLBACK|ABORT)(?:\s+(?:WORK|TRANSACTION))?(?:\s+AND\s+(?:NO\s+)?CHAIN)?$/i.test(
+          trimmed,
+        )
       ) {
-        inTenantGuardRole = false;
+        if (transactionStart && /^(?:ROLLBACK|ABORT)/i.test(trimmed))
+          restore(transactionStart);
+        inTenantGuardRole = sessionGuardRole;
+        transactionStart = /\bAND\s+CHAIN$/i.test(trimmed) ? snapshot() : null;
+        savepoints.length = 0;
+        continue;
+      }
+      const setRole = /^SET\s+(?:(LOCAL|SESSION)\s+)?ROLE\s+(.+)$/i.exec(
+        trimmed,
+      );
+      if (setRole || /^RESET\s+ROLE$/i.test(trimmed)) {
+        inTenantGuardRole =
+          !!setRole && normalizeQualifiedName(setRole[2]) === "tenant_guard";
+        if (setRole?.[1]?.toUpperCase() !== "LOCAL")
+          sessionGuardRole = inTenantGuardRole;
         continue;
       }
       applyForwardStatement(ownerByFn, trimmed, inTenantGuardRole);

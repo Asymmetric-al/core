@@ -34,7 +34,7 @@ const SQL_TYPE_ALIASES = new Map([
   ["serial2", "smallint"],
 ]);
 
-const PLAIN_LOWER_IDENTIFIER = /^[a-z_][a-z0-9_$]*$/;
+const PLAIN_LOWER_IDENTIFIER = /^[a-z_\x80-\uFFFF][a-z0-9_$\x80-\uFFFF]*$/;
 
 function quotedPart(name) {
   return PLAIN_LOWER_IDENTIFIER.test(name)
@@ -68,7 +68,7 @@ export function foldIdentifiers(text) {
       out += quotedPart(name);
       i = end;
     } else {
-      out += text[i].toLowerCase();
+      out += /[A-Z]/.test(text[i]) ? text[i].toLowerCase() : text[i];
       i += 1;
     }
   }
@@ -93,7 +93,7 @@ export function normalizeQualifiedName(raw) {
     } else if (/\s/.test(ch)) {
       i += 1;
     } else {
-      current += ch.toLowerCase();
+      current += /[A-Z]/.test(ch) ? ch.toLowerCase() : ch;
       i += 1;
     }
   }
@@ -106,7 +106,8 @@ export function extractBalancedParens(text, openIndex) {
   let depth = 0;
   for (let i = openIndex; i < text.length; i += 1) {
     const ch = text[i];
-    if (ch === "(") depth += 1;
+    if (ch === '"') i = readQuoted(text, i).end - 1;
+    else if (ch === "(") depth += 1;
     else if (ch === ")") {
       depth -= 1;
       if (depth === 0) {
@@ -123,7 +124,8 @@ export function splitTopLevelCommas(text) {
   let start = 0;
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i];
-    if (ch === "(") depth += 1;
+    if (ch === '"') i = readQuoted(text, i).end - 1;
+    else if (ch === "(") depth += 1;
     else if (ch === ")") depth = Math.max(0, depth - 1);
     else if (ch === "," && depth === 0) {
       parts.push(text.slice(start, i));
@@ -138,7 +140,8 @@ function stripTopLevelDefault(rawParam) {
   let depth = 0;
   for (let i = 0; i < rawParam.length; i += 1) {
     const ch = rawParam[i];
-    if (ch === "(") depth += 1;
+    if (ch === '"') i = readQuoted(rawParam, i).end - 1;
+    else if (ch === "(") depth += 1;
     else if (ch === ")") depth = Math.max(0, depth - 1);
     else if (depth === 0) {
       if (ch === "=") {
@@ -186,14 +189,22 @@ function splitArraySuffix(cleaned) {
   return { base, arraySuffix: isArray ? "[]" : "" };
 }
 
-export function normalizeSqlType(rawType) {
+export function normalizeSqlType(rawType, preserveCatalogSchema = false) {
   const { base, arraySuffix } = splitArraySuffix(cleanTypeText(rawType));
-  const unqualified = base.replace(/^(?:pg_catalog|public)\./, "");
-  const canonical = SQL_TYPE_ALIASES.get(unqualified) ?? unqualified;
-  return `${canonical}${arraySuffix}`;
+  const inCatalog = base.startsWith("pg_catalog.");
+  const type = inCatalog ? base.slice("pg_catalog.".length) : base;
+  const canonical = SQL_TYPE_ALIASES.get(type) ?? type;
+  return (
+    (inCatalog && preserveCatalogSchema ? "pg_catalog." : "") +
+    canonical +
+    arraySuffix
+  );
 }
 
-export function normalizeParameterType(rawParam) {
+export function normalizeParameterType(
+  rawParam,
+  preserveCatalogSchema = false,
+) {
   let text = stripTopLevelDefault(rawParam).trim();
   if (!text) return null;
 
@@ -231,14 +242,14 @@ export function normalizeParameterType(rawParam) {
     typeText = tokens.slice(1).join(" ");
   }
 
-  return normalizeSqlType(`${typeText}${arraySuffix}`);
+  return normalizeSqlType(`${typeText}${arraySuffix}`, preserveCatalogSchema);
 }
 
-export function normalizeArgList(argsText) {
+export function normalizeArgList(argsText, preserveCatalogSchema = false) {
   if (!argsText.trim()) return "";
   const types = [];
   for (const part of splitTopLevelCommas(argsText)) {
-    const normalized = normalizeParameterType(part);
+    const normalized = normalizeParameterType(part, preserveCatalogSchema);
     if (normalized) {
       types.push(normalized);
     }
@@ -246,5 +257,6 @@ export function normalizeArgList(argsText) {
   return types.join(",");
 }
 
-export const QUALIFIED_NAME_SOURCE =
-  '(?:(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*)\\s*\\.\\s*)?(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*)';
+export const IDENTIFIER_SOURCE =
+  '(?:"(?:[^"]|"")+"|[A-Za-z_\\x80-\\uFFFF][A-Za-z0-9_$\\x80-\\uFFFF]*)';
+export const QUALIFIED_NAME_SOURCE = `(?:${IDENTIFIER_SOURCE}\\s*\\.\\s*)?${IDENTIFIER_SOURCE}`;

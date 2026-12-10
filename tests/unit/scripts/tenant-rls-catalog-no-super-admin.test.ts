@@ -29,6 +29,7 @@ const table = (name: string, over: Record<string, unknown> = {}) => ({
 const TABLES = [
   table("donors"),
   table("donations"),
+  table("stripe_connect_events"),
   table("funds"),
   table("crm_notes"),
   table("member_care_goals"),
@@ -946,7 +947,7 @@ describe("evaluateTenantRlsCatalog: a guard or isolation policy's predicate is n
         codes(
           run([], {
             every: [
-              guardRow("donations", predicate, {
+              guardRow("stripe_connect_events", predicate, {
                 cmd: "SELECT",
                 permissive: false,
               }),
@@ -957,14 +958,30 @@ describe("evaluateTenantRlsCatalog: a guard or isolation policy's predicate is n
     },
   );
 
-  it.each(["coalesce(true, false)", "COALESCE(NULL::boolean, true, false)"])(
-    "rejects the constant true guard expression %s",
-    (predicate) => {
-      expect(
-        codes(run([], { every: [guardRow("donations", predicate)] })),
-      ).toEqual(["GUARD_POLICY_CONSTANT_TRUE donations"]);
-    },
-  );
+  it.each([
+    "coalesce(true, false)",
+    "COALESCE(true, false)",
+    "COALESCE(NULL::boolean, true, false)",
+  ])("rejects the constant true guard expression %s", (predicate) => {
+    expect(
+      codes(run([], { every: [guardRow("donations", predicate)] })),
+    ).toEqual(["GUARD_POLICY_CONSTANT_TRUE donations"]);
+  });
+
+  it("preserves the rest of a predicate after a COALESCE call", () => {
+    expect(
+      codes(
+        run([], {
+          every: [
+            guardRow(
+              "donations",
+              "COALESCE(true, false) IS NOT DISTINCT FROM (false)",
+            ),
+          ],
+        }),
+      ),
+    ).toEqual([]);
+  });
 
   it("checks an omitted ALL predicate and inherits a tenant-bound USING", () => {
     expect(

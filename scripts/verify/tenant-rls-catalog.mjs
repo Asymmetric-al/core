@@ -1317,16 +1317,38 @@ export function splitTopLevel(text, op) {
 
 const TRUE_LITERAL = /^(?:true|'(?:t|true|y|yes|on|1)'(?:::boolean)?)$/i;
 const FALSE_LITERAL = /^(?:false|'(?:f|false|n|no|off|0)'(?:::boolean)?)$/i;
-const PLAIN_LITERAL =
-  /^(?:-?\d+(?:\.\d+)?|'(?:[^']|'')*'(?:::[a-z ]+)?|true|false)$/i;
+const TEXT_LITERAL = /^'((?:[^']|'')*)'(?:::text)?$/i;
+const DECIMAL_LITERAL = /^(-?)(\d+)(?:\.(\d+))?$/;
+
+function decimalValue(match) {
+  const whole = match[2].replace(/^0+(?=\d)/, "");
+  const fraction = (match[3] ?? "").replace(/0+$/, "");
+  return (whole === "0" && !fraction ? "" : match[1]) + whole + "." + fraction;
+}
+
+function literalEquality(left, right) {
+  const leftText = TEXT_LITERAL.exec(left);
+  const rightText = TEXT_LITERAL.exec(right);
+  if (leftText && rightText) return leftText[1] === rightText[1];
+  const leftNumber = DECIMAL_LITERAL.exec(left);
+  const rightNumber = DECIMAL_LITERAL.exec(right);
+  if (leftNumber && rightNumber)
+    return decimalValue(leftNumber) === decimalValue(rightNumber);
+  if (/^(?:true|false)$/i.test(left) && /^(?:true|false)$/i.test(right))
+    return left.toLowerCase() === right.toLowerCase();
+  return null;
+}
 
 export function constantBoolean(expr) {
-  const s = stripParens(String(expr ?? ""))
-    .replace(/\s+/g, " ")
-    .replace(/::boolean$/i, "")
-    .trim();
+  const s = stripParens(
+    String(expr ?? "").replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"|\s+/g, (token) =>
+      /^\s/.test(token) ? " " : token,
+    ),
+  );
   if (TRUE_LITERAL.test(s)) return true;
   if (FALSE_LITERAL.test(s)) return false;
+  if (/^(?:true|false)::boolean$/i.test(s)) return /^true/i.test(s);
+
   const ors = splitTopLevel(s, "OR");
   if (ors.length > 1) {
     const values = ors.map(constantBoolean);
@@ -1345,12 +1367,24 @@ export function constantBoolean(expr) {
     return value === null ? null : !value;
   }
   const sides = splitTopLevel(s, "=").map((side) => stripParens(side));
-  if (
-    sides.length === 2 &&
-    sides.every((side) => PLAIN_LITERAL.test(side)) &&
-    sides[0].toLowerCase() === sides[1].toLowerCase()
-  )
-    return true;
+  if (sides.length === 2) return literalEquality(sides[0], sides[1]);
+  const coalesce = /^COALESCE\s*(\([\s\S]*\))$/i.exec(s);
+  if (coalesce && stripParens(coalesce[1]) !== coalesce[1]) {
+    const args = coalesce[1].slice(1, -1);
+    let start = 0;
+    const operands = [];
+    walkExpression(args, (index, depth) => {
+      if (depth === 0 && args[index] === ",") {
+        operands.push(args.slice(start, index));
+        start = index + 1;
+      }
+    });
+    operands.push(args.slice(start));
+    for (const operand of operands) {
+      if (/^NULL(?:::boolean)?$/i.test(stripParens(operand))) continue;
+      return constantBoolean(operand);
+    }
+  }
   return null;
 }
 
@@ -2644,17 +2678,11 @@ export function evaluateTenantRlsCatalog(
     const where = e.schema === "public" ? e.table : `${e.schema}.${e.table}`;
     const text = [e.using, e.check].filter((x) => x != null).join("\n");
     if (coveredTable(e) && guardOrIsolation(e)) {
-      const open = [
-        ["USING", e.using],
-        ["WITH CHECK", e.check],
-      ]
-        .filter(([, expr]) => expr != null && constantBoolean(expr) === true)
-        .map(([clause]) => clause);
-      if (open.length)
+      if (effectivePredicates(e).some((expr) => constantBoolean(expr) === true))
         fail(
           "GUARD_POLICY_CONSTANT_TRUE",
           where,
-          `policy "${e.policy}" (${e.cmd}) is a guard or isolation policy whose ${open.join(" and ")} is constant true, so it admits every organization's rows: bind it to tenant_guard.current_tenant_id()`,
+          `policy "${e.policy}" (${e.cmd}) has a constant-true effective guard predicate: bind it to tenant_guard.current_tenant_id()`,
         );
     }
     const { reached, unresolved } = reachDetailsFrom(e.functions);

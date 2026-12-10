@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  extractDefinedFunctionNames,
   findDestructiveStatements,
   hasExpandOnlyAnnotation,
   verifyMigrationExpandOnly,
@@ -452,6 +453,17 @@ describe("AL-2671 lane A3: migration gate hardening (expand-only)", () => {
     expect(findDestructiveStatements(sql).map((f) => f.kind)).toEqual([
       "REVOKE_FUNCTION_EXECUTE",
     ]);
+  });
+
+  it("permits revoking a new public-domain overload when an explicit catalog overload already exists", () => {
+    const existingFunctions = extractDefinedFunctionNames(
+      "CREATE FUNCTION public.f(pg_catalog.uuid) RETURNS void LANGUAGE sql AS $$ SELECT NULL $$;",
+    );
+    const sql = [
+      "CREATE OR REPLACE FUNCTION public.f(public.uuid) RETURNS void LANGUAGE sql AS $$ SELECT NULL $$;",
+      "REVOKE EXECUTE ON FUNCTION public.f(public.uuid) FROM authenticated;",
+    ].join("\n");
+    expect(findDestructiveStatements(sql, { existingFunctions })).toEqual([]);
   });
 
   it("keeps savepoint and grant observations across repeated transaction starts", () => {

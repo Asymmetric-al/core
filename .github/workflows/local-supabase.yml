@@ -45,7 +45,7 @@ env:
   NODE_VERSION: "24.22.3"
 
 concurrency:
-  group: local-supabase-${{ github.event.pull_request.number || github.ref }}
+  group: local-supabase-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

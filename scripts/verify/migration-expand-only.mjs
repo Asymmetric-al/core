@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
+  IDENTIFIER_SOURCE,
   QUALIFIED_NAME_SOURCE,
   extractBalancedParens,
   normalizeArgList,
@@ -151,14 +152,18 @@ function splitStatementsWithLines(text) {
   return statements;
 }
 
-function extractCreateFunctionSignature(trimmed, pattern) {
+function extractCreateFunctionSignature(
+  trimmed,
+  pattern,
+  preserveCatalogSchema = false,
+) {
   const match = pattern.exec(trimmed);
   if (!match) return null;
   const name = normalizeQualifiedName(match[1]);
   const openParenIndex = match.index + match[0].length - 1;
   const parens = extractBalancedParens(trimmed, openParenIndex);
   if (!parens) return null;
-  return `${name}(${normalizeArgList(parens.inner)})`;
+  return `${name}(${normalizeArgList(parens.inner, preserveCatalogSchema)})`;
 }
 
 function extractFunctionTargets(listText) {
@@ -247,7 +252,11 @@ export function extractDefinedFunctionNames(sql) {
   const createRe =
     /^CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+((?:"?[A-Za-z_][A-Za-z0-9_]*"?\s*\.\s*)?"?[A-Za-z_][A-Za-z0-9_]*"?)\s*\(/i;
   for (const { text } of statements) {
-    const signature = extractCreateFunctionSignature(text.trim(), createRe);
+    const signature = extractCreateFunctionSignature(
+      text.trim(),
+      createRe,
+      true,
+    );
     if (signature) {
       defined.add(signature);
     }
@@ -255,7 +264,6 @@ export function extractDefinedFunctionNames(sql) {
   return defined;
 }
 
-const IDENTIFIER_SOURCE = '(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*)';
 const ALTER_TABLE_HEADER_RE = new RegExp(
   `^ALTER\\s+TABLE\\s+(?:IF\\s+EXISTS\\s+)?(?:ONLY\\s+)?${QUALIFIED_NAME_SOURCE}(?:\\s*\\*)?\\s+([\\s\\S]+)$`,
   "i",
@@ -309,6 +317,16 @@ function analyzeAlterTableActions(trimmed) {
   return { unparsed: false, hasDropColumn, hasRename, hasAlterColumnType };
 }
 
+function mayNameSameType(left, right) {
+  return (
+    left === right ||
+    left === "public." + right ||
+    right === "public." + left ||
+    left === "pg_catalog." + right ||
+    right === "pg_catalog." + left
+  );
+}
+
 export function findDestructiveStatements(sql, { existingFunctions } = {}) {
   const cleaned = stripCommentsAndLiteralsFromSql(sql);
   const statements = splitStatementsWithLines(cleaned);
@@ -327,11 +345,21 @@ export function findDestructiveStatements(sql, { existingFunctions } = {}) {
     pendingRevokes.clear();
   };
 
+  const existingByName = new Map();
+  for (const signature of existingFunctions ?? []) {
+    const open = signature.indexOf("(");
+    const name = signature.slice(0, open);
+    const overloads = existingByName.get(name) ?? [];
+    overloads.push(splitTopLevelCommas(signature.slice(open + 1, -1)));
+    existingByName.set(name, overloads);
+  }
+
   const createFreshRe =
     /^CREATE\s+FUNCTION\s+((?:"?[A-Za-z_][A-Za-z0-9_]*"?\s*\.\s*)?"?[A-Za-z_][A-Za-z0-9_]*"?)\s*\(/i;
   const createOrReplaceRe =
     /^CREATE\s+OR\s+REPLACE\s+FUNCTION\s+((?:"?[A-Za-z_][A-Za-z0-9_]*"?\s*\.\s*)?"?[A-Za-z_][A-Za-z0-9_]*"?)\s*\(/i;
 
+  let inTransaction = false;
   let transaction = { savepointLine: null, protectedGrant: false };
   const closeTransaction = () => {
     if (transaction.savepointLine !== null && transaction.protectedGrant) {
@@ -349,7 +377,8 @@ export function findDestructiveStatements(sql, { existingFunctions } = {}) {
     const trimmed = text.trim();
 
     if (/^(?:BEGIN|START\s+TRANSACTION)\b/i.test(trimmed)) {
-      closeTransaction();
+      if (!inTransaction) closeTransaction();
+      inTransaction = true;
       continue;
     }
 
@@ -371,6 +400,7 @@ export function findDestructiveStatements(sql, { existingFunctions } = {}) {
     ) {
       flushPendingRevokes();
       closeTransaction();
+      inTransaction = /\bAND\s+CHAIN$/i.test(trimmed);
       continue;
     }
 
@@ -380,6 +410,7 @@ export function findDestructiveStatements(sql, { existingFunctions } = {}) {
       )
     ) {
       closeTransaction();
+      inTransaction = /\bAND\s+CHAIN$/i.test(trimmed);
       continue;
     }
 
@@ -397,11 +428,26 @@ export function findDestructiveStatements(sql, { existingFunctions } = {}) {
       createOrReplaceRe,
     );
     if (createOrReplaceSignature) {
-      if (
-        existingFunctions &&
-        !existingFunctions.has(createOrReplaceSignature)
-      ) {
-        freshlyCreatedFunctions.add(createOrReplaceSignature);
+      if (existingFunctions) {
+        const identity = extractCreateFunctionSignature(
+          trimmed,
+          createOrReplaceRe,
+          true,
+        );
+        const open = identity.indexOf("(");
+        const parameters = splitTopLevelCommas(identity.slice(open + 1, -1));
+        const overloads = existingByName.get(identity.slice(0, open)) ?? [];
+        if (
+          !overloads.some(
+            (args) =>
+              args.length === parameters.length &&
+              args.every((arg, index) =>
+                mayNameSameType(arg, parameters[index]),
+              ),
+          )
+        ) {
+          freshlyCreatedFunctions.add(createOrReplaceSignature);
+        }
       }
       continue;
     }
@@ -558,6 +604,9 @@ function gitRevParse(repoRoot, ref) {
 }
 
 function resolvePushedFrom(repoRoot, pushedFrom) {
+  if (pushedFrom === "missing-before") {
+    return { failure: "the develop push is missing its before revision." };
+  }
   if (PUSHED_REVISION_RE.test(pushedFrom)) {
     if (!gitRefExists(repoRoot, pushedFrom)) {
       return {
