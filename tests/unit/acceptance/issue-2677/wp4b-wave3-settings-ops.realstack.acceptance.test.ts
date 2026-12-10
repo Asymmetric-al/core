@@ -189,15 +189,10 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
     expect(CALLER_MEDIA_STORE_ALLOWED_EXPORTS).toContain("uploadEmailAsset");
   });
 
-  it("removes the seven retired tables from the deny-by-default exceptions and records each closure", () => {
+  it("records each retired table's closure and keeps the deny-by-default list one entry a line (D-18, ADR 0012: the list's own absence check moved to the real-stack gate case)", () => {
     const raw = readFileSync(
       "docs/security/rls-deny-by-default-exceptions.json",
       "utf8",
-    );
-    const listed = new Set(
-      (JSON.parse(raw) as { entries: Array<{ table: string }> }).entries.map(
-        (entry) => entry.table,
-      ),
     );
     for (const line of raw.split("\n").filter((l) => l.includes('"table"'))) {
       expect(line.trim().startsWith('{"table"'), line).toBe(true);
@@ -206,7 +201,6 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
       RETIRED_RLS_EXCEPTIONS.map((entry) => [entry.table, entry]),
     );
     for (const table of RETIRED_TABLES) {
-      expect(listed.has(table), table).toBe(false);
       expect(retired.get(table)?.closedByMigration, table).toBe(
         "20270144010000_wp4b_wave3_settings_ops.sql",
       );
