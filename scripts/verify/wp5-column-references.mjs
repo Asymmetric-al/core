@@ -1007,6 +1007,14 @@ function selectBranches(body) {
   });
 }
 
+let projectionLookups = 0;
+
+export function countProjectionLookups(run) {
+  const before = projectionLookups;
+  run();
+  return projectionLookups - before;
+}
+
 function projectionRelation(statement, body, columns, ctes, depth) {
   const branches = selectBranches(statement.slice(body.start + 1, body.end));
   const resolve = (name, qualified, column, index) => {
@@ -1015,6 +1023,7 @@ function projectionRelation(statement, body, columns, ctes, depth) {
     return { legacy: relation.legacy(column), owned: relation.owns(column) };
   };
   const lookup = (column) => {
+    projectionLookups += 1;
     if (branches.length === 0) return { legacy: null, owned: undefined };
     let unknown = false;
     for (const { from, fromAt, items } of branches) {

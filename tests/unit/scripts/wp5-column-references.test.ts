@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import {
+  countProjectionLookups,
   dynamicSqlSites,
   evaluate,
   isScanned,
@@ -529,6 +530,42 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
         "sql-column@9 donors",
         "sql-column@10 donors",
       ]);
+    });
+
+    it("answers a 16-level SELECT * chain of CTEs ending in SELECT profile_id with at most two lookups per CTE, not a number that doubles at each level, and a CTE that selects * from itself without running out of stack (thread 4879256117)", () => {
+      const chain = (levels: number, innermost: string) => {
+        const ctes = [`c0 AS (${innermost})`];
+        for (let level = 1; level < levels; level += 1) {
+          ctes.push(`c${level} AS (SELECT * FROM c${level - 1})`);
+        }
+        return fn([
+          "BEGIN",
+          `  PERFORM profile_id FROM (WITH ${ctes.join(", ")} SELECT * FROM c${levels - 1}) AS x;`,
+          "  RETURN NULL;",
+          "END",
+        ]);
+      };
+      const kept = chain(
+        16,
+        "SELECT user_id AS profile_id FROM public.account_links",
+      );
+      expect(countProjectionLookups(() => found(kept))).toBeLessThanOrEqual(
+        2 * 17,
+      );
+      expect(found(kept)).toEqual([]);
+      expect(found(chain(16, "SELECT * FROM public.donors"))).toEqual([
+        "sql-column@8 donors",
+      ]);
+      expect(
+        found(
+          fn([
+            "BEGIN",
+            "  PERFORM profile_id FROM (WITH RECURSIVE t AS (SELECT * FROM t) SELECT * FROM t) AS x;",
+            "  RETURN NULL;",
+            "END",
+          ]),
+        ),
+      ).toEqual([]);
     });
 
     it("resolves an alias or a CTE name from the level where the reference stands, so a derived table or CTE bound inside a subquery hides nothing outside it (threads 4879256073 and 4879256110)", () => {
