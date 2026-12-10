@@ -35,70 +35,121 @@ const off = (names: Iterable<string>) =>
     Array.from(names, (name): [string, "off"] => [configName(name), "off"]),
   );
 
-const adaptations: DummyRuleMap = {
-  ...off([
-    // These rewrites change observable behavior without establishing a defect.
-    "require-await",
-    "typescript/promise-function-async",
-    "no-await-in-loop",
-    "require-unicode-regexp",
-    "unicorn/no-array-sort",
-    "unicorn/no-array-reverse",
-    "unicorn/prefer-dom-node-dataset",
-    "jsx-a11y/prefer-tag-over-role",
-    "unicorn/prefer-number-coercion",
-    // Preserve Core's existing declaration, naming, comment and module conventions.
-    "func-style",
-    "unicorn/filename-case",
-    "no-inline-comments",
-    "no-warning-comments",
-    "prefer-named-capture-group",
-    "oxc/no-barrel-file",
-    "typescript/consistent-type-definitions",
-    "typescript/non-nullable-type-assertion-style",
-    "anti-slop/require-safety-comment-for-type-assertion",
-    "react/hook-use-state",
-    // Numeric limits and stylistic rewrites are not defect checks.
-    "complexity",
-    "class-methods-use-this",
-    "prefer-destructuring",
-    "no-plusplus",
-    "no-bitwise",
-    "unicorn/no-await-expression-member",
-    "unicorn/consistent-function-scoping",
-    "promise/avoid-new",
-    "unicorn/no-array-for-each",
-    "react/jsx-handler-names",
-    "react/todo",
-    "vitest/require-mock-type-parameters",
-    // Keep exact intent in assertions, fixtures, mock imports and test organization.
-    "vitest/prefer-to-be-truthy",
-    "vitest/prefer-to-be-falsy",
-    "vitest/prefer-strict-equal",
-    "vitest/max-expects",
-    "vitest/require-top-level-describe",
-    "vitest/prefer-import-in-mock",
-    "vitest/prefer-describe-function-title",
-  ]),
-  "no-use-before-define": ["error", { variables: false, classes: false }],
-  eqeqeq: ["error", "always", { null: "ignore" }],
-  "typescript/strict-boolean-expressions": [
-    "error",
-    {
-      allowNullableBoolean: true,
-      allowNullableString: true,
-      allowNullableNumber: false,
+type Reasoned = { reason: string; override: OxlintOverride };
+const each = (
+  reason: string,
+  overrides: Iterable<OxlintOverride>,
+): Reasoned[] => Array.from(overrides, (override) => ({ reason, override }));
+
+const adaptationGroups: { reason: string; rules: DummyRuleMap }[] = [
+  {
+    reason:
+      "Design 4.2: these rewrites change observable behavior without establishing a defect.",
+    rules: off([
+      "require-await",
+      "typescript/promise-function-async",
+      "no-await-in-loop",
+      "require-unicode-regexp",
+      "unicorn/no-array-sort",
+      "unicorn/no-array-reverse",
+      "unicorn/prefer-dom-node-dataset",
+      "jsx-a11y/prefer-tag-over-role",
+      "unicorn/prefer-number-coercion",
+    ]),
+  },
+  {
+    reason:
+      "Design 4.2: these rules contradict Core's declaration, naming, comment and module conventions.",
+    rules: off([
+      "func-style",
+      "unicorn/filename-case",
+      "no-inline-comments",
+      "no-warning-comments",
+      "prefer-named-capture-group",
+      "oxc/no-barrel-file",
+      "typescript/consistent-type-definitions",
+      "typescript/non-nullable-type-assertion-style",
+    ]),
+  },
+  {
+    reason:
+      "Decision 6.1: the rule demands a SAFETY comment, which the comment ban forbids; unsafe casts stay errors under no-unsafe-type-assertion and the other cast rules.",
+    rules: off(["anti-slop/require-safety-comment-for-type-assertion"]),
+  },
+  {
+    reason:
+      "Decision 6.8: React's documented purity repair, a value-only lazy initializer such as const [now] = useState(() => new Date()), has no setter, and the rule demands a value and setter pair.",
+    rules: off(["react/hook-use-state"]),
+  },
+  {
+    reason:
+      "Design 4.2: a function may name a module constant or class declared below it, because it runs after the module has loaded, while a use in the same scope stays an error; == null is Core's test for null or undefined.",
+    rules: {
+      "no-use-before-define": ["error", { variables: false, classes: false }],
+      eqeqeq: ["error", "always", { null: "ignore" }],
     },
-  ],
-  "typescript/prefer-nullish-coalescing": ["error", { ignorePrimitives: true }],
-  "typescript/no-confusing-void-expression": [
-    "error",
-    { ignoreArrowShorthand: true },
-  ],
-  "typescript/no-floating-promises": ["error", { ignoreVoid: false }],
-  "typescript/return-await": ["error", "always"],
-  "object-shorthand": ["error", "always", { ignoreConstructors: true }],
-};
+  },
+  {
+    reason:
+      "Design 4.2: numeric limits and stylistic rewrites are not defect checks.",
+    rules: off([
+      "complexity",
+      "class-methods-use-this",
+      "prefer-destructuring",
+      "no-plusplus",
+      "no-bitwise",
+      "unicorn/no-await-expression-member",
+      "unicorn/consistent-function-scoping",
+      "promise/avoid-new",
+      "unicorn/no-array-for-each",
+      "react/jsx-handler-names",
+      "react/todo",
+      "vitest/require-mock-type-parameters",
+    ]),
+  },
+  {
+    reason:
+      "Design 4.2: these rewrites weaken exact intent in assertions, fixtures, mock imports and test organization.",
+    rules: off([
+      "vitest/prefer-to-be-truthy",
+      "vitest/prefer-to-be-falsy",
+      "vitest/prefer-strict-equal",
+      "vitest/max-expects",
+      "vitest/require-top-level-describe",
+      "vitest/prefer-import-in-mock",
+      "vitest/prefer-describe-function-title",
+    ]),
+  },
+  {
+    reason:
+      "Design 4.2: nullable strings and booleans may be tested directly, nullable numbers never; primitives may keep ||; arrow shorthand may return void; void never handles a promise; a returned promise is awaited; constructor-named functions keep their long form.",
+    rules: {
+      "typescript/strict-boolean-expressions": [
+        "error",
+        {
+          allowNullableBoolean: true,
+          allowNullableString: true,
+          allowNullableNumber: false,
+        },
+      ],
+      "typescript/prefer-nullish-coalescing": [
+        "error",
+        { ignorePrimitives: true },
+      ],
+      "typescript/no-confusing-void-expression": [
+        "error",
+        { ignoreArrowShorthand: true },
+      ],
+      "typescript/no-floating-promises": ["error", { ignoreVoid: false }],
+      "typescript/return-await": ["error", "always"],
+      "object-shorthand": ["error", "always", { ignoreConstructors: true }],
+    },
+  },
+];
+const adaptations: DummyRuleMap = Object.assign(
+  {},
+  ...adaptationGroups.map((group) => group.rules),
+);
 
 const parityOptions: Record<string, DummyRule> = {
   "typescript/ban-ts-comment": [
@@ -160,10 +211,6 @@ const vendoredGrid = [
   "data-grid-table-virtual",
 ].map((name) => `packages/ui/components/reui/data-grid/${name}.tsx`);
 
-// Design 4.3: the four import tiers, ported from eslint.config.mjs, tooling/eslint-config/{base,restricted-imports}.mjs
-// and packages/api/eslint.config.mjs (the union of every config that lints a path). A later setting of this rule
-// replaces an earlier one, so each block carries every ban for its paths, widest first. ESLint's gitignore matching
-// also bans what lies below a matched path; Oxlint matches the exact depth only, so each group adds its `/**` form.
 type Restriction = {
   patterns: { group: string[]; message: string }[];
   paths: { name: string; message: string }[];
@@ -312,61 +359,102 @@ const tableBoundary = [
 
 const appTier = [crossApp, twentyClient, motion, tableEngine];
 
-const importTiers: OxlintOverride[] = [
+const importTiers: Reasoned[] = [
   {
-    files: firstParty.map((area) => `${area}/${source}`),
-    rules: { "no-restricted-imports": restriction(crossApp, motion) },
-  }, // Tier 0: first-party code never imports an app and reaches motion only through @asym/lib/motion.
-  {
-    files: ["packages/lib/motion.ts", "packages/lib/motion-provider.tsx"],
-    rules: { "no-restricted-imports": restriction(crossApp) },
-  }, // The motion re-export and the provider that mounts LazyMotion and MotionConfig.
-  {
-    files: [`apps/${source}`],
-    rules: { "no-restricted-imports": restriction(...appTier) },
-  }, // Tier 1: app-wide.
-  {
-    files: uiLayer.map((dir) => `${dir}/${source}`),
-    rules: { "no-restricted-imports": restriction(...appTier, uiClients) },
-  }, // Tier 2: the UI layer.
-  {
-    files: firstParty.map((area) => `${area}/**/src/cms-ui/**`),
-    rules: {
-      "no-restricted-imports": restriction(crossApp, twentyClient, tableEngine),
+    reason:
+      "Design 4.3 tier 0: first-party code never imports an app and reaches motion only through @asym/lib/motion; each later tier repeats every ban for its paths because a later setting of this rule replaces an earlier one.",
+    override: {
+      files: firstParty.map((area) => `${area}/${source}`),
+      rules: { "no-restricted-imports": restriction(crossApp, motion) },
     },
-  }, // Payload's admin React tree mounts no MotionProvider or LazyMotion, so direct motion/react stays allowed.
+  },
   {
-    files: [...tableBoundary, ...vendoredGrid],
-    rules: {
-      "no-restricted-imports": restriction(
-        crossApp,
-        twentyClient,
-        motion,
-        uiClients,
+    reason:
+      "The motion re-export and the provider that mounts LazyMotion and MotionConfig import motion directly.",
+    override: {
+      files: ["packages/lib/motion.ts", "packages/lib/motion-provider.tsx"],
+      rules: { "no-restricted-imports": restriction(crossApp) },
+    },
+  },
+  {
+    reason:
+      "Design 4.3 tier 1: apps import no other app, no raw Twenty client, motion only through @asym/lib/motion and the table engine only through its boundary.",
+    override: {
+      files: [`apps/${source}`],
+      rules: { "no-restricted-imports": restriction(...appTier) },
+    },
+  },
+  {
+    reason:
+      "Design 4.3 tier 2: the UI layer reaches data only through its own app's API, never through a database client.",
+    override: {
+      files: uiLayer.map((dir) => `${dir}/${source}`),
+      rules: { "no-restricted-imports": restriction(...appTier, uiClients) },
+    },
+  },
+  {
+    reason:
+      "Payload's admin React tree mounts no MotionProvider or LazyMotion, so direct motion/react stays allowed there.",
+    override: {
+      files: firstParty.map((area) => `${area}/**/src/cms-ui/**`),
+      rules: {
+        "no-restricted-imports": restriction(
+          crossApp,
+          twentyClient,
+          tableEngine,
+        ),
+      },
+    },
+  },
+  {
+    reason:
+      "ADR-3: the table boundary modules, the engine's module augmentation and the vendored ReUI grid import the engine.",
+    override: {
+      files: [...tableBoundary, ...vendoredGrid],
+      rules: {
+        "no-restricted-imports": restriction(
+          crossApp,
+          twentyClient,
+          motion,
+          uiClients,
+        ),
+      },
+    },
+  },
+  {
+    reason: "ADR-0027: the public-content contract never imports Payload.",
+    override: {
+      files: [`packages/api/src/cms/public/${source}`],
+      rules: {
+        "no-restricted-imports": restriction(
+          crossApp,
+          twentyClient,
+          motion,
+          publicContract,
+        ),
+      },
+    },
+  },
+  {
+    reason:
+      "Design 4.3 tier 3: route handlers re-export @asym/api handlers and import no Supabase client.",
+    override: {
+      files: routeHandlers.map((dir) => `${dir}/${source}`),
+      rules: {
+        "no-restricted-imports": restriction(...appTier, routeClients),
+      },
+    },
+  },
+  {
+    reason:
+      "The health probe is excepted from tier 3 only (docs/guides/architecture/data-access-boundary.md).",
+    override: {
+      files: routeHandlers.map(
+        (dir) => `${dir}/health/route.{ts,tsx,mts,cts,js,jsx,mjs,cjs}`,
       ),
+      rules: { "no-restricted-imports": restriction(...appTier) },
     },
-  }, // ADR-3: the table boundary modules, the engine's module augmentation and the vendored ReUI grid import the engine.
-  {
-    files: [`packages/api/src/cms/public/${source}`],
-    rules: {
-      "no-restricted-imports": restriction(
-        crossApp,
-        twentyClient,
-        motion,
-        publicContract,
-      ),
-    },
-  }, // ADR-0027: the public-content contract never imports Payload.
-  {
-    files: routeHandlers.map((dir) => `${dir}/${source}`),
-    rules: { "no-restricted-imports": restriction(...appTier, routeClients) },
-  }, // Tier 3: route handlers re-export @asym/api handlers.
-  {
-    files: routeHandlers.map(
-      (dir) => `${dir}/health/route.{ts,tsx,mts,cts,js,jsx,mjs,cjs}`,
-    ),
-    rules: { "no-restricted-imports": restriction(...appTier) },
-  }, // The health probe is excepted from tier 3 only (data-access-boundary.md).
+  },
 ];
 
 const jsxRule = (name: string) =>
@@ -533,6 +621,200 @@ for (const { rule, workspace } of process.env.CORE_LINT_AUDIT_PENDING === "1"
   pendingGroups.set(key, group);
 }
 
+const ignores: { patterns: string[]; reason: string }[] = [
+  {
+    patterns: [...core.ignorePatterns],
+    reason:
+      "Ultracite's ignores: build outputs, dependency trees and generated-source conventions.",
+  },
+  {
+    patterns: ["apps/admin/app/(payload)/**/importMap.js"],
+    reason: "Payload regenerates its admin import map.",
+  },
+  {
+    patterns: ["apps/admin/payload-types.ts"],
+    reason: "Payload generates the CMS types.",
+  },
+  {
+    patterns: ["**/public/maplibre/**"],
+    reason: "Worker bundles copied from the MapLibre package.",
+  },
+  { patterns: ["**/.eve/**"], reason: "Local Eve SDK service output." },
+  {
+    patterns: ["playwright-report/**", "test-results/**"],
+    reason: "Generated browser reports and local test artifacts.",
+  },
+  {
+    patterns: [".agents/**", ".claude/**", ".cursor/**"],
+    reason: "Installed, mirrored and managed agent skills and assets.",
+  },
+  {
+    patterns: [".next-docs/**"],
+    reason: "Mirrored framework documentation.",
+  },
+  {
+    patterns: ["docs/**"],
+    reason: "Documentation, evidence and vendored skill sources.",
+  },
+  {
+    patterns: ["tests/fixtures/skills/**"],
+    reason: "Mirrored upstream skill samples, not authored test helpers.",
+  },
+  {
+    patterns: ["tests/fixtures/capability-registry/**"],
+    reason:
+      "The negative compiler suite asserts the unmodified native diagnostics of these files.",
+  },
+  {
+    patterns: ["scripts/archon-factory/pack/**"],
+    reason:
+      "The released factory pack: a change is a new pack release under its own review.",
+  },
+  {
+    patterns: ["vendor/react-pdf-packages/**"],
+    reason: "Unpacked third-party PDF distributions.",
+  },
+  {
+    patterns: ["apps/*/bones/registry.ts"],
+    reason: "Boneyard generates the component registries.",
+  },
+];
+
+const scoped: Reasoned[] = [
+  {
+    reason:
+      "Design 4.2: React rules that inspect JSX apply to TSX and JSX in apps, packages and tests.",
+    override: {
+      files: framework.map((area) => `${area}/**/*.{tsx,jsx}`),
+      rules: {
+        ...Object.fromEntries(
+          Object.entries(react.rules).filter(([name]) => jsxRule(name)),
+        ),
+        "react/no-danger": "error",
+      },
+    },
+  },
+  {
+    reason:
+      "Design 4.2: the rest of the React preset applies to all TypeScript in apps, packages and tests.",
+    override: {
+      files: framework.map((area) => `${area}/${typescript}`),
+      rules: {
+        ...Object.fromEntries(
+          Object.entries(react.rules).filter(([name]) => !jsxRule(name)),
+        ),
+        "react/incompatible-library": "error",
+      },
+    },
+  },
+  {
+    reason: "Design 4.2: the Next preset applies to the four apps.",
+    override: {
+      files: apps.map((dir) => `${dir}/${source}`),
+      rules: next.rules,
+    },
+  },
+  {
+    reason:
+      "Design 4.2: the Vitest preset applies to the Vitest globs and never to browser tests.",
+    override: {
+      files: [
+        "tests/unit/**/*.test.{ts,tsx}",
+        "packages/api/tests/unit/**/*.test.{ts,tsx}",
+        "packages/auth/**/*.test.ts",
+        "apps/factory-console/tests/**/*.test.ts",
+      ],
+      excludeFiles: e2e,
+      rules: vitestRules,
+    },
+  },
+  {
+    reason:
+      "Design 4.2: the recommended Playwright rules apply only to browser spec and test files.",
+    override: { files: e2e, rules: playwrightRules },
+  },
+  {
+    reason:
+      "Design 4.4: the five native TanStack Query rules apply to all TypeScript.",
+    override: { files: [typescript], rules: queryRules },
+  },
+  {
+    reason:
+      "Design 4.2 adaptations; the parity rules are off here and return on exactly the paths where ESLint enforces them today (PL-0).",
+    override: {
+      files: [source],
+      rules: { ...adaptations, ...off(parityRules) },
+    },
+  },
+  {
+    reason:
+      "Design L2: typed rules and the type-only anti-slop rules have no types to work with in JavaScript.",
+    override: { files: ["**/*.{js,mjs,cjs,jsx}"], rules: jsRules },
+  },
+  {
+    reason:
+      "TS-3: these Vite fixtures have no TypeScript program; syntax and framework rules still apply.",
+    override: {
+      files: [`${fixtureDirectory}/*.{ts,tsx}`],
+      excludeFiles: fixtureProgram.include.map(
+        (glob) => `${fixtureDirectory}/${glob}`,
+      ),
+      rules: off(typedRules),
+    },
+  },
+  {
+    reason: "Negative-test helpers deliberately accept invalid boundary input.",
+    override: {
+      files: tests,
+      rules: { "anti-slop/no-unknown-parameters": "off" },
+    },
+  },
+  {
+    reason:
+      "Validators for CLI, filesystem and subprocess input cannot assume a trusted caller.",
+    override: {
+      files: ["scripts/**", "tooling/**"],
+      excludeFiles: tests,
+      rules: { "anti-slop/no-unknown-parameters": "off" },
+    },
+  },
+  ...each(
+    "PL-0: each rule ESLint enforces at error today, on exactly the paths where it enforces it.",
+    parityGroups.values(),
+  ),
+  ...importTiers,
+  {
+    reason:
+      "PL-0 F1: React 19 exports none of react/no-deprecated's main targets, so react/no-unsafe with aliases keeps the incumbent's coverage in the apps.",
+    override: {
+      files: apps.map((dir) => `${dir}/**/*.{ts,tsx,mts,cts,js,jsx,mjs}`),
+      excludeFiles: ["**/*.config.mjs"],
+      rules: { "react/no-unsafe": ["error", { checkAliases: true }] },
+    },
+  },
+  {
+    reason:
+      "The vendored ReUI grid keeps the incumbent checks except the nine upstream hook dependency lists; no new policy applies to vendored bytes.",
+    override: {
+      files: vendoredGrid,
+      rules: {
+        ...off([...policyRules].filter((rule) => !parityRules.has(rule))),
+        "react/exhaustive-deps": "off",
+      },
+    },
+  },
+  ...each(
+    "Design L5: a policy rule not yet enforced in a workspace, owned by the task its pending entry names.",
+    pendingGroups.values(),
+  ),
+];
+
+export const reasons = {
+  ignores,
+  adaptations: adaptationGroups,
+  overrides: scoped,
+};
+
 export default defineConfig({
   extends: [core, antiSlop],
   categories: { correctness: "off" },
@@ -548,86 +830,6 @@ export default defineConfig({
   },
   env: { ...core.env },
   options: { respectEslintDisableDirectives: false },
-  ignorePatterns: [
-    ...core.ignorePatterns, // Upstream build outputs, dependency trees and generated-source conventions.
-    "apps/admin/app/(payload)/**/importMap.js", // Payload regenerates its admin import map.
-    "apps/admin/payload-types.ts", // Generated CMS types.
-    "**/public/maplibre/**", // Worker bundles copied from the MapLibre package.
-    "**/.eve/**", // Local Eve SDK service output.
-    "playwright-report/**", // Generated browser report.
-    "test-results/**", // Local test artifacts.
-    ".agents/**", // Installed and mirrored agent skills.
-    ".claude/**", // Managed Claude assets.
-    ".cursor/**", // Managed Cursor assets.
-    ".next-docs/**", // Mirrored framework documentation.
-    "docs/**", // Documentation, evidence and vendored skill sources.
-    "tests/fixtures/skills/**", // Mirrored upstream skill samples, not authored test helpers.
-    "tests/fixtures/capability-registry/**", // The negative compiler suite asserts the unmodified native diagnostics.
-    "scripts/archon-factory/pack/**", // Released factory pack: a change is a new pack release under its own review.
-    "vendor/react-pdf-packages/**", // Unpacked third-party PDF distributions.
-    "apps/*/bones/registry.ts", // Generated Boneyard component registries.
-  ],
-  overrides: [
-    {
-      files: framework.map((area) => `${area}/**/*.{tsx,jsx}`),
-      rules: {
-        ...Object.fromEntries(
-          Object.entries(react.rules).filter(([name]) => jsxRule(name)),
-        ),
-        "react/no-danger": "error",
-      },
-    },
-    {
-      files: framework.map((area) => `${area}/${typescript}`),
-      rules: {
-        ...Object.fromEntries(
-          Object.entries(react.rules).filter(([name]) => !jsxRule(name)),
-        ),
-        "react/incompatible-library": "error",
-      },
-    },
-    { files: apps.map((dir) => `${dir}/${source}`), rules: next.rules },
-    {
-      files: [
-        "tests/unit/**/*.test.{ts,tsx}",
-        "packages/api/tests/unit/**/*.test.{ts,tsx}",
-        "packages/auth/**/*.test.ts",
-        "apps/factory-console/tests/**/*.test.ts",
-      ],
-      excludeFiles: e2e,
-      rules: vitestRules,
-    },
-    { files: e2e, rules: playwrightRules },
-    { files: [typescript], rules: queryRules },
-    { files: [source], rules: { ...adaptations, ...off(parityRules) } },
-    { files: ["**/*.{js,mjs,cjs,jsx}"], rules: jsRules },
-    {
-      files: [`${fixtureDirectory}/*.{ts,tsx}`],
-      excludeFiles: fixtureProgram.include.map(
-        (glob) => `${fixtureDirectory}/${glob}`,
-      ),
-      rules: off(typedRules),
-    }, // TS-3: these Vite fixtures have no TypeScript program; syntax and framework rules still apply.
-    { files: tests, rules: { "anti-slop/no-unknown-parameters": "off" } }, // Negative-test helpers deliberately accept invalid boundary input.
-    {
-      files: ["scripts/**", "tooling/**"],
-      excludeFiles: tests,
-      rules: { "anti-slop/no-unknown-parameters": "off" },
-    }, // Validators for CLI, filesystem and subprocess input cannot assume a trusted caller.
-    ...parityGroups.values(),
-    ...importTiers,
-    {
-      files: apps.map((dir) => `${dir}/**/*.{ts,tsx,mts,cts,js,jsx,mjs}`),
-      excludeFiles: ["**/*.config.mjs"],
-      rules: { "react/no-unsafe": ["error", { checkAliases: true }] },
-    },
-    {
-      files: vendoredGrid,
-      rules: {
-        ...off([...policyRules].filter((rule) => !parityRules.has(rule))),
-        "react/exhaustive-deps": "off",
-      },
-    }, // Preserve incumbent checks except the nine upstream hook lists; no new policy on vendored bytes.
-    ...pendingGroups.values(),
-  ],
+  ignorePatterns: ignores.flatMap((ignore) => ignore.patterns),
+  overrides: scoped.map((entry) => entry.override),
 });
