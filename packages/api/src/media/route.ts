@@ -12,6 +12,7 @@ import {
 import {
   cannotBeAToken,
   providerDidNotAnswer,
+  rejectedUserRead,
   SessionUnavailableError,
 } from "@asym/auth/provider-answer";
 import {
@@ -116,15 +117,14 @@ function reportMediaFailure(error: unknown, stage: string): void {
 }
 
 function isAuthServiceFailure(error: unknown): boolean {
-  const value = error as { name?: unknown; status?: unknown } | null;
-  if (!value) return false;
-  if (value.name === "AuthRetryableFetchError") return true;
+  if (!providerDidNotAnswer(error)) return false;
+  const { status } = error as { status?: number };
   return (
-    typeof value.status === "number" &&
-    (value.status === 0 ||
-      value.status === 408 ||
-      value.status === 429 ||
-      value.status >= 500)
+    status === undefined ||
+    status < 400 ||
+    status >= 500 ||
+    status === 408 ||
+    status === 429
   );
 }
 
@@ -370,13 +370,7 @@ export async function GET(
     error: userError,
   } = await sessionClient.auth
     .getUser(bearerToken ?? undefined)
-    .catch((cause: unknown) => ({
-      data: { user: null },
-      error:
-        cause && !providerDidNotAnswer(cause)
-          ? cause
-          : new SessionUnavailableError(),
-    }));
+    .catch(rejectedUserRead);
 
   if (isAuthServiceFailure(userError) && !cannotBeAToken(bearerToken)) {
     reportMediaFailure(userError, "auth-service");
