@@ -448,5 +448,33 @@ describe.skipIf(!ADMIN_URL)(
         ].sort(),
       );
     });
+
+    it("defines both privileged read helpers, at the head of the migration chain, on the request's organization and the approved-update audience, and the guard's delete outside ministry uploads", async () => {
+      const definitions = new Map(
+        (
+          await db.query<{ name: string; body: string }>(
+            `select p.proname as name, pg_get_functiondef(p.oid) as body
+               from pg_proc as p
+              where p.oid in ('authz.media_asset_candidates(uuid)'::regprocedure,
+                              'authz.post_comment_author_names(uuid)'::regprocedure,
+                              'tenant_guard.delete_media_asset(uuid,uuid)'::regprocedure)`,
+          )
+        ).rows.map((row) => [row.name, row.body]),
+      );
+      for (const name of [
+        "media_asset_candidates",
+        "post_comment_author_names",
+      ]) {
+        expect(definitions.get(name), name).toContain(
+          "authz.current_tenant_id()",
+        );
+        expect(definitions.get(name), name).toContain(
+          "private.approved_update_audience(",
+        );
+      }
+      expect(definitions.get("delete_media_asset")).toContain(
+        "public.ministry_media_uploads",
+      );
+    });
   },
 );
