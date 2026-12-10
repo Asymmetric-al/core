@@ -348,15 +348,21 @@ Checked on npm and GitHub on 1 December 2026 (evidence E84):
 - **Ultracite 8.3.2's Landmines preset adds `SAFETY` to its comment allow-list.** That changes the reason design
   section 10 gives for deferring Landmines, and bears on decision 6.1.
 - **Two regressions in the newest releases (10 December, E91).** Every TSRS release from 7.1.0-beta.tsrs8 to
-  7.1.0-rc.3 grows without bound on 38 files of `tests/fixtures/base-ui-compliance` until the system kills it;
-  tsrs2 to tsrs7 lint them in 5 seconds. Oxlint 1.97.0 crashes the anti-slop `require-readable-spacing` rule through
-  `sourceCode.getNodeByRangeIndex` on eight files; 1.95.0 and 1.96.0 do not. UP-1 therefore pins Oxlint 1.96.0,
-  Oxfmt 0.81.0 and TSRS 7.1.0-beta.tsrs7 (decision 6.15).
-- **UP-1 adds no pending entry.** The three rules the cohort brings into the policy,
-  `unicorn/prefer-export-from`, `typescript/no-unsafe-class-instance-assignment` and
-  `typescript/no-meaningless-void-operator` (672 findings), stay off in the adaptation block until task 7.3 repairs
-  them. Two false positives outside every pending scope, one `unicorn/prefer-math-trunc` and one `react/invariant`,
-  take one-line directives, each with a seeded violation that shows the rule still fires (E91).
+  7.1.0-rc.3 passes a 6 GiB cap within a minute on 38 files of `tests/fixtures/base-ui-compliance`, and on the whole
+  tree rc.2 was killed by the system; tsrs2 to tsrs7 lint those files in 5 seconds. The rule is
+  `typescript/no-base-to-string` on `String()` of a recursive union, filed as
+  [oxc-project/tsrs#1359](https://github.com/oxc-project/tsrs/issues/1359). Oxlint 1.97.0 crashes the anti-slop
+  `require-readable-spacing` rule through `sourceCode.getNodeByRangeIndex` on eight files; 1.95.0 and 1.96.0 do not.
+  That is [oxc-project/oxc#30960](https://github.com/oxc-project/oxc/issues/30960), with a fix open in
+  [oxc-project/oxc#30961](https://github.com/oxc-project/oxc/pull/30961). UP-1 therefore pins Oxlint 1.96.0, Oxfmt
+  0.81.0 and TSRS 7.1.0-beta.tsrs7 (decision 6.15).
+- **UP-1 adds no pending entry.** The two rules new to the policy, `unicorn/prefer-export-from` and
+  `typescript/no-unsafe-class-instance-assignment` (628 findings), stay off in the adaptation block until task 7.3
+  repairs them. `typescript/no-meaningless-void-operator` was already in the policy, so it stays on and its 44 new
+  findings are repaired in code. One false positive outside every pending scope, `unicorn/prefer-math-trunc`, takes a
+  one-line directive with a seeded violation that shows the rule still fires; the one `react/invariant` finding is
+  true and repaired. The 13 entries of the alias `eslint/no-negated-condition`, which the preset turns off, go,
+  because `unicorn/no-negated-condition` reports the same 290 places and keeps its own 13 entries (E91).
 
 ## 6. Decisions to make before the next steps
 
@@ -404,7 +410,7 @@ decision.
 | 6.12 | **Owner.** Whether `ban-source-comments` (AL-2751; every task checked) is synced or archived before FC-1 amends its design D5, which names Prettier as the formatter | FC-1 | Let FC-1 amend D5 to "the repository formatter" and record it in both changes; ask only if the owner wants that change archived first |
 | 6.13 | Whether to adopt Ultracite's Landmines preset, whole or rule by rule (design section 10) | LC-1 | Decision 6.1 removed the comment conflict that deferred it. Count its findings with the cohort of UP-1, then let a fresh decider rule per rule: adopt a rule that finds real hazards and fits Core's conventions, and record a reason for each rule left out |
 | 6.14 | How a deliberate no-op is written, when the preset's `unicorn/no-useless-undefined` flags `() => undefined` and its `no-empty-function` flags `() => {}` | The LC-0 repairs | Taken: set `checkArrowFunctionBody: false`, so an arrow returning `undefined` is the no-op, and keep `no-empty-function` on to catch unfinished functions. A redundant `return undefined` or `= undefined` stays an error. Rewrite the remaining `() => {}` no-ops during the repairs (E89) |
-| 6.15 | Which releases UP-1 installs, when the newest TSRS and Oxlint regress on Core | UP-1 | Taken: Ultracite 8.3.2, Oxlint 1.96.0, Oxfmt 0.81.0 and TSRS 7.1.0-beta.tsrs7. TSRS 7.1.0-beta.tsrs8 to 7.1.0-rc.3 grow without bound on the root files of `tests/fixtures/base-ui-compliance` until killed; Oxlint 1.97.0 crashes `anti-slop/require-readable-spacing` through `getNodeByRangeIndex`. Oxfmt 0.81.0 writes the same bytes as 0.82.0. Each pin is at least a week old. The rules the cohort brings into the policy (`unicorn/prefer-export-from`, `typescript/no-unsafe-class-instance-assignment`, `typescript/no-meaningless-void-operator`) stay off in the adaptation block until task 7.3 repairs their findings, so the pending list only shrinks. A later upgrade first reruns E91's two reproducers |
+| 6.15 | Which releases UP-1 installs, when the newest TSRS and Oxlint regress on Core | UP-1 | Taken: Ultracite 8.3.2, Oxlint 1.96.0, Oxfmt 0.81.0 and TSRS 7.1.0-beta.tsrs7. TSRS 7.1.0-beta.tsrs8 to 7.1.0-rc.3 pass a 6 GiB cap on the root files of `tests/fixtures/base-ui-compliance` through `typescript/no-base-to-string` (oxc-project/tsrs#1359); Oxlint 1.97.0 crashes `anti-slop/require-readable-spacing` through `getNodeByRangeIndex` (oxc-project/oxc#30960). Oxfmt 0.81.0 writes the same bytes as 0.82.0. Each pin is at least a week old. The two rules new to the policy (`unicorn/prefer-export-from`, `typescript/no-unsafe-class-instance-assignment`) stay off in the adaptation block until task 7.3 repairs their findings, so the pending list only shrinks; `typescript/no-meaningless-void-operator`, already in the policy, stays on with its findings repaired. A later upgrade first reruns E91's two reproducers |
 
 Decisions taken earlier that still stand (old section 8): four import restrictions stricter than ESLint's; root
 `tests/**` and `scripts/**` outside the import tiers; `tsconfig.root.json` rather than a root `tsconfig.json`; the local

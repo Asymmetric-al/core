@@ -122,8 +122,8 @@ release passes VR-1. Until then the patch is permanent: each Ultracite bump re-k
 in its test (E84). Within this change the cohort moves once (UP-1), before the formatter cutover, so that Oxfmt's
 output changes land in one formatting commit rather than two (E86); after this change an upgrade is its own change.
 UP-1 chose the cohort above, not the newest releases (decision 6.15, E91): every TSRS release from 7.1.0-beta.tsrs8
-to 7.1.0-rc.3 grows without bound on a group of Core's test fixtures until the system kills it, and Oxlint 1.97.0
-crashes an anti-slop rule through its JS plugin interface. Oxfmt 0.81.0 writes the same bytes as 0.82.0 on Core. The
+to 7.1.0-rc.3 passes a 6 GiB memory cap in `typescript/no-base-to-string` on a group of Core's test fixtures, and
+Oxlint 1.97.0 crashes an anti-slop rule through its JS plugin interface. Oxfmt 0.81.0 writes the same bytes as 0.82.0 on Core. The
 next upgrade starts from E91's reproducers. The compiler moves to 7.1 stable on its own (L8).
 
 ### L2. One lint config
