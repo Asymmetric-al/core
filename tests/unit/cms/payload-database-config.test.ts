@@ -133,6 +133,7 @@ describe("resolvePayloadDatabaseConfig", () => {
       connectionTimeoutMillis: 5000,
       idleTimeoutMillis: 5000,
       max: 2,
+      onConnect: requirePayloadRuntimeSession,
     });
     expect(config.issue).toBeNull();
     expect(assertPayloadDatabaseConfiguration(config)).toBe(config);
@@ -395,6 +396,7 @@ describe("verified Payload database CA configuration", () => {
       connectionTimeoutMillis: 5000,
       idleTimeoutMillis: 5000,
       max: 2,
+      onConnect: requirePayloadRuntimeSession,
     });
     expect(assertPayloadDatabaseConfiguration(config)).toBe(config);
   });

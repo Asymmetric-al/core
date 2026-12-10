@@ -47,6 +47,7 @@ export type PayloadDatabaseConfigIssueCode =
   | "invalid-protected-database-url"
   | "database-url-routing-override"
   | "non-runtime-database-role"
+  | "non-runtime-session-role"
   | "direct-supabase-host"
   | "supavisor-ssl-mode";
 
@@ -86,6 +87,13 @@ export type PayloadDatabasePoolOptions = {
   connectionTimeoutMillis?: number;
   idleTimeoutMillis?: number;
   max?: number;
+  onConnect?: (client: PayloadDatabaseSessionClient) => Promise<void>;
+};
+
+export type PayloadDatabaseSessionClient = {
+  query: (
+    text: string,
+  ) => Promise<{ rows: ReadonlyArray<Record<string, unknown>> }>;
 };
 
 export class PayloadDatabaseConfigurationError extends Error {
@@ -100,6 +108,32 @@ export class PayloadDatabaseConfigurationError extends Error {
     this.name = "PayloadDatabaseConfigurationError";
     this.code = issue.code;
   }
+}
+
+const PAYLOAD_SESSION_ROLE_QUERY = "select current_user, session_user";
+
+function sessionRoleName(value: unknown) {
+  return typeof value === "string" && value.length > 0 ? value : "unknown";
+}
+
+export async function requirePayloadRuntimeSession(
+  client: PayloadDatabaseSessionClient,
+): Promise<void> {
+  const { rows } = await client.query(PAYLOAD_SESSION_ROLE_QUERY);
+  const currentUser = rows[0]?.current_user;
+  const sessionUser = rows[0]?.session_user;
+
+  if (
+    currentUser === PAYLOAD_RUNTIME_DATABASE_ROLE &&
+    sessionUser === PAYLOAD_RUNTIME_DATABASE_ROLE
+  ) {
+    return;
+  }
+
+  throw new PayloadDatabaseConfigurationError({
+    code: "non-runtime-session-role",
+    message: `Payload's database session runs as ${sessionRoleName(currentUser)} (login ${sessionRoleName(sessionUser)}), not ${PAYLOAD_RUNTIME_DATABASE_ROLE}, so Web Studio does not serve on it. Set PAYLOAD_DATABASE_URI to the ${PAYLOAD_RUNTIME_DATABASE_ROLE} Supavisor session pooler URL, with no option that changes the session role.`,
+  });
 }
 
 function firstNonEmptyEnv(env: PayloadDatabaseEnv) {
@@ -307,6 +341,9 @@ function resolvePayloadDatabasePoolOptions(input: {
       DEFAULT_HOSTED_PAYLOAD_DATABASE_POOL_CONNECTION_TIMEOUT_MS,
     idleTimeoutMillis: DEFAULT_HOSTED_PAYLOAD_DATABASE_POOL_IDLE_TIMEOUT_MS,
     max: configuredPoolMax ?? DEFAULT_HOSTED_PAYLOAD_DATABASE_POOL_MAX,
+    ...(input.isProtectedDeployment
+      ? { onConnect: requirePayloadRuntimeSession }
+      : {}),
   };
 }
 
