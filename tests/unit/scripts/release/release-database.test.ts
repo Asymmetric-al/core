@@ -42,7 +42,10 @@ import {
   withDatabaseCaFile,
   writeCoreSurfaceHosts,
 } from "../../../../scripts/release/release-database.mjs";
-import { buildFingerprint } from "../../../../scripts/release/schema-fingerprint.mjs";
+import {
+  FINGERPRINT_SQL,
+  buildFingerprint,
+} from "../../../../scripts/release/schema-fingerprint.mjs";
 import { PRODUCTION_HOSTS } from "../../../../scripts/release/vercel-release.mjs";
 import { readSeedExpectations } from "../../../../scripts/verify/seed-counts.mjs";
 
@@ -443,6 +446,81 @@ describe("release database steps", () => {
     expect(run).not.toHaveBeenCalled();
     expect(catalogGates).not.toHaveBeenCalled();
   });
+
+  it.each([
+    {
+      label:
+        "the schema fingerprint differs from CI's replay while the catalog gates pass",
+      catalog: { ok: true, report: "Catalog gates passed." },
+      target: [
+        ["schema public", '{"owner":"postgres"}'],
+        ["function public.gift_total()", "body changed after the replay"],
+      ],
+      named: "function public.gift_total()",
+    },
+    {
+      label:
+        "the catalog gates fail while the schema fingerprint equals CI's replay",
+      catalog: { ok: false, report: "Catalog gate failed: tenant RLS." },
+      target: [
+        ["schema public", '{"owner":"postgres"}'],
+        ["function public.gift_total()", "body as replayed"],
+      ],
+      named: "Catalog gate failed: tenant RLS.",
+    },
+  ])(
+    "stops the release at the gates when $label, so record-heads and the deployment never run (830, B4-P1-9)",
+    ({ catalog, target, named }) => {
+      const replay = buildFingerprint([
+        ["schema public", '{"owner":"postgres"}'],
+        ["function public.gift_total()", "body as replayed"],
+      ]);
+      const root = mkdtempSync(path.join(os.tmpdir(), "release-gates-"));
+      onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+      const replayFingerprintFile = path.join(root, "replay.json");
+      writeFileSync(replayFingerprintFile, JSON.stringify(replay));
+      const fake = fakeDatabase({});
+      const query = vi.fn((call: { sql: string; databaseUrl: string }) =>
+        call.sql === FINGERPRINT_SQL ? target : fake.query(call),
+      );
+      const deploy = vi.fn();
+      const lines: string[] = [];
+      const jobInWorkflowOrder = [
+        () =>
+          gates({
+            settings: settings(),
+            replayFingerprintFile,
+            query,
+            catalogGates: () => catalog,
+            log: (line: string) => lines.push(line),
+          }),
+        () =>
+          recordHeads({
+            settings: settings(),
+            query: fake.query,
+            run: fake.run,
+            log: silent,
+          }),
+        deploy,
+      ];
+      let stopped: unknown = null;
+      for (const step of jobInWorkflowOrder) {
+        try {
+          step();
+        } catch (error) {
+          stopped = error;
+          break;
+        }
+      }
+      expect(fake.run).not.toHaveBeenCalled();
+      expect(deploy).not.toHaveBeenCalled();
+      expect(stopped).toBeInstanceOf(ReleaseStop);
+      expect((stopped as Error).message).toMatch(
+        /the expected heads were not recorded and nothing was deployed/,
+      );
+      expect(lines.join("\n")).toContain(named);
+    },
+  );
 
   it("lets the preview environment rebuild the preview project, and still keeps the production environment off it (D-18, AL-2678: the fake database answers the seed's new counts, among them Parties, account links and the restricted worker; AL-2679: the settings carry the cms_runtime password the sweep needs)", async () => {
     // Two hosted projects and no third (hosted plan 3.1): the production-named
