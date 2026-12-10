@@ -58,7 +58,7 @@ describe("#2269 static (C1, C2, C8; spec r1, issue comment 6385584133, approved 
       if (n === 0) expect(src).not.toContain("@asym/database/supabase/admin");
     },
   );
-  it("C1 (D-18, AL-2677 WP4b Wave 2A): REST GET /api/donations reads through caller-token donor_own_donations RPC with zero profiles!profile_id embeds; issue-2269/donations-embed.postgrest (C7) and issue-2678/own-donor-reads.postgrest drive that read on the real stack", () => {
+  it("C1 (D-18, AL-2677 WP4b Wave 2A): REST GET /api/donations reads through caller-token donor_own_donations RPC with zero profiles!profile_id embeds (D-18, AL-2677 WP4b PR 9: this file reads no database, so the title names where the read runs on a real stack: issue-2678/own-donor-reads.postgrest, in the local-stack job, reads it on a donor's session with each gift's nested donor and gift worker, and issue-2269/donations-embed.postgrest (C7), run outside CI from its recipe, reaches the RPC with the donor's selected assignment and session)", () => {
     const src = read(REST);
     expect(src).toContain('"donor_own_donations"');
     expect(src).not.toContain("profiles!profile_id");
