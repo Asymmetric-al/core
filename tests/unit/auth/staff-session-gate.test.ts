@@ -173,3 +173,55 @@ it.each([
   expect(response.status).toBe(401);
   expect(response.headers.get("cache-control")).toContain("no-store");
 });
+
+describe.each([
+  [
+    "answers an error",
+    () =>
+      session.rpc.mockResolvedValue({
+        data: null,
+        error: { code: "57014", message: "canceling statement" },
+      }),
+  ],
+  [
+    "throws",
+    () => session.rpc.mockRejectedValue(new Error("connection reset")),
+  ],
+  [
+    "answers a state it does not know",
+    () =>
+      session.rpc.mockResolvedValue({ data: { state: "weird" }, error: null }),
+  ],
+] as const)(
+  "AL-2671 A-G6: the staff session gate fails closed when check_staff_session %s",
+  (_label, failSessionCheck) => {
+    it.each([
+      "/account",
+      "/api/admin/domains",
+      "/web-studio/api/pages",
+      "/eve/v1/session",
+    ])(
+      "answers 503 SESSION_UNAVAILABLE on %s and admits nothing",
+      async (path) => {
+        failSessionCheck();
+        const response = await gate(
+          new NextRequest("http://admin.localhost" + path, {
+            headers: {
+              host: "admin.localhost",
+              cookie: "sb-local-db-auth-token.0=fixture; asym-session=fixture",
+            },
+          }),
+        );
+        expect(session.rpc).toHaveBeenCalledWith("check_staff_session", {
+          p_tenant_id: null,
+          p_touch: expect.any(Boolean),
+        });
+        expect(response.status).toBe(503);
+        expect(await response.json()).toEqual({ code: "SESSION_UNAVAILABLE" });
+        expect(response.headers.get("cache-control")).toContain("no-store");
+        expect(response.headers.has("x-middleware-next")).toBe(false);
+        expect(response.headers.has("x-middleware-rewrite")).toBe(false);
+      },
+    );
+  },
+);
