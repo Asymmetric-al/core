@@ -1590,6 +1590,49 @@ describe("release database steps", () => {
     );
   });
 
+  it("still names what the Supabase ledger holds when the Payload ledger cannot be read after the failed push (ruling 2)", () => {
+    const batch = source.supabase.slice(-4);
+    const fake = fakeDatabase({
+      supabase: source.supabase.slice(0, -4),
+      heads: {
+        supabase: source.supabase.at(-5)!,
+        payload: source.payload.at(-1)!,
+      },
+    });
+    let pushed = false;
+    const query = vi.fn((call: { sql: string; databaseUrl: string }) => {
+      if (pushed && call.sql.includes("FROM cms.payload_migrations"))
+        throw new Error(
+          "read Payload ledger: psql exited 1. permission denied for schema cms",
+        );
+      return fake.query(call);
+    });
+    const runCommand = vi.fn((_command: string, _args: string[]) => {
+      pushed = true;
+      fake.db.supabase = [...fake.db.supabase, batch[0]!];
+      return { status: 1 };
+    });
+    let stopped: unknown = null;
+    try {
+      migrate({
+        settings: settings(),
+        env: passwords,
+        query,
+        run: fake.run,
+        runCommand,
+        log: silent,
+      });
+    } catch (error) {
+      stopped = error;
+    }
+    expect(stopped).toBeInstanceOf(ReleaseStop);
+    const message = (stopped as Error).message;
+    expect(message).toContain(
+      `Supabase migrations failed (exit 1). The Supabase ledger holds 1 of the 4 Supabase migrations this release carries, and its head is ${batch[0]}: the first of them it does not hold is ${batch[1]}, and it does not hold 2 more after it.`,
+    );
+    expect(message.endsWith(committedCheckSteps(batch[1]!))).toBe(true);
+  });
+
   it("says the ledger holds none of the release's migrations, its head and the first it does not hold, when none were applied (ruling 2)", () => {
     const batch = source.supabase.slice(-3);
     const fake = fakeDatabase({
