@@ -1533,10 +1533,10 @@ at E83); `bun run lint:query` reports the four findings of E83; Prettier's `form
 293 files (261 at E83); `verify:comments` passes; the parity record and the program inventory are stale. The
 all-rules count crashed (E87).
 
-After TK-1, at `72d13cafa`:
+After TK-1, at `74f7c5b5e`:
 
-- **Counts.** With every rule on, typed lint reports 192,760 findings: 42,213 in product code, 138,137 in tests and
-  12,410 in scripts and tooling (146,691 at E83).
+- **Counts.** With every rule on, typed lint reports 192,735 findings: 42,213 in product code, 138,115 in tests and
+  12,407 in scripts and tooling (146,691 at E83).
 - **Pending list.** Decisions 6.1 and 6.8 removed 27 entries whose rules are now off (833 to 806), and
   `node scripts/verify/lint-pending.mts --base origin/develop` verifies all 806 scopes.
 - **Records.** The parity record lists 75 rules at `error` (E85). The program inventory, the parity record and
