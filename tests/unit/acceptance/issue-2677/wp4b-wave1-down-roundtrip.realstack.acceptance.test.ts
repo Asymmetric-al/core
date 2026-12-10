@@ -1,9 +1,16 @@
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  fixtureIds,
+  fixtureSql,
+} from "../issue-2675/harness";
+import { fixtureSessionId } from "../shared/provider-session";
 
 const PR1_MIGRATION =
   "supabase/migrations/20270134010000_wp4b_pr1_mc_reads.sql";
@@ -330,6 +337,80 @@ describe.skipIf(!ADMIN_URL)(
         insert_policy_removed: true,
         note_owner: "tenant_guard",
       });
+    });
+
+    it("D-18 (AL-2671 lane A3, item 16): a staff caller writes a CRM note through public.create_crm_note after #3128's Down and after its Up, and may insert into public.crm_notes directly only after the Down", async () => {
+      const id = fixtureIds();
+      await db.query(fixtureSql(id));
+      const asStaff = async (sql: string, params: unknown[]) => {
+        await db.query("savepoint act");
+        try {
+          const sessionId = await fixtureSessionId(
+            db,
+            "authenticated",
+            id.UDEV,
+          );
+          await db.query("set local role authenticated");
+          await db.query(
+            "select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', '', true), set_config('request.headers', $2, true)",
+            [
+              JSON.stringify({
+                session_id: sessionId,
+                sub: id.UDEV,
+                role: "authenticated",
+              }),
+              JSON.stringify({
+                "x-asym-tenant": id.TA,
+                "x-asym-assignment": id.mDev,
+              }),
+            ],
+          );
+          await db.query(sql, params);
+          await db.query("reset role");
+          await db.query(
+            "select set_config('request.jwt.claims', '', true), set_config('request.headers', '', true)",
+          );
+          await db.query("release savepoint act");
+          return null;
+        } catch (error) {
+          await db.query("rollback to savepoint act");
+          return (error as { code?: string }).code ?? "?";
+        }
+      };
+      const command = (key: string) =>
+        asStaff(
+          "select public.create_crm_note($1, $2, 'Meeting', 'Summary', 'standard', null, null, null, $3)",
+          [id.TA, key, randomUUID()],
+        );
+      const direct = (title: string) =>
+        asStaff(
+          "insert into public.crm_notes (tenant_id, title, body, visibility, author_profile_id) values ($1, $2, 'Body', 'standard', $3)",
+          [id.TA, title, id.UDEV],
+        );
+      const notes = async (column: string, value: string) =>
+        (
+          await db.query(
+            `select tenant_id, author_profile_id from public.crm_notes where ${column} = $1`,
+            [value],
+          )
+        ).rows;
+      const written = [{ tenant_id: id.TA, author_profile_id: id.UDEV }];
+
+      await db.query(extractDownSql(PR1_MIGRATION));
+      const afterDownKey = randomUUID();
+      expect(await command(afterDownKey)).toBeNull();
+      expect(await notes("idempotency_key", afterDownKey)).toEqual(written);
+      const afterDownTitle = `Direct ${randomUUID()}`;
+      expect(await direct(afterDownTitle)).toBeNull();
+      expect(await notes("title", afterDownTitle)).toEqual(written);
+
+      await db.query(extractUpBodySql(PR1_MIGRATION));
+      const afterUpKey = randomUUID();
+      expect(await command(afterUpKey)).toBeNull();
+      expect(await notes("idempotency_key", afterUpKey)).toEqual(written);
+      const afterUpTitle = `Direct ${randomUUID()}`;
+      expect(await direct(afterUpTitle)).toBe("42501");
+      expect(await notes("title", afterUpTitle)).toEqual([]);
     });
 
     it("executes stacked Wave 3 Down -> #3129 Down -> #3128 Down -> #3128 Up -> #3129 Up -> Wave 3 Up round-trip cleanly inside one rolled-back transaction", async () => {
