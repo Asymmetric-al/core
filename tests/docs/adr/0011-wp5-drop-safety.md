@@ -302,6 +302,12 @@ It cannot prove that:
 - application code is safe outside `apps/`, `packages/`, `scripts/` and
   `supabase/`, or where it assembles SQL from values.
 
+Where it does no flow analysis it errs toward a finding: a record variable
+filled from a retired table and later from a table that keeps the column,
+such as `r` from `donors` and then from `notification_queue`, still reports
+`r.profile_id` as a `donors` read (review thread 4879256126); the way out is a
+second record variable for the second table.
+
 ## Frozen assertions kept and replaced (D-18)
 
 | Before                                                                                                                                                                                                                                                                                                                                                   | After                                                                                                                                                                                                                                                                                                                                                                                                                                          | CI job                                           |

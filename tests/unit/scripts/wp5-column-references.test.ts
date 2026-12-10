@@ -334,6 +334,36 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
       ).toEqual([]);
     });
 
+    it("over-reports on purpose a record filled from a retired table and then from a table that keeps the column, since it does no flow analysis, and leaves a second record variable for the second table alone (thread 4879256126)", () => {
+      expect(
+        found(
+          fn([
+            "DECLARE",
+            "  r RECORD;",
+            "BEGIN",
+            "  SELECT * INTO r FROM public.donors WHERE id = p_user_id;",
+            "  SELECT * INTO r FROM public.notification_queue WHERE id = p_user_id;",
+            "  RETURN r.profile_id;",
+            "END",
+          ]),
+        ),
+      ).toEqual(["row-variable@12 donors"]);
+      expect(
+        found(
+          fn([
+            "DECLARE",
+            "  r RECORD;",
+            "  q RECORD;",
+            "BEGIN",
+            "  SELECT * INTO r FROM public.donors WHERE id = p_user_id;",
+            "  SELECT * INTO q FROM public.notification_queue WHERE id = p_user_id;",
+            "  RETURN q.profile_id;",
+            "END",
+          ]),
+        ),
+      ).toEqual([]);
+    });
+
     it("reports a retired column read through EXECUTE, whether the statement is a literal or a format() template, and not a dynamic read of another table", () => {
       expect(
         found(
