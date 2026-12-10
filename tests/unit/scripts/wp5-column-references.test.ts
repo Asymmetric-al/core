@@ -351,6 +351,27 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
       ).toEqual(["dynamic-sql@10 donors", "dynamic-sql@11 profiles"]);
     });
 
+    it("reports a retired column that only the joined statement spells: literals concatenated across the name, two literals joined by a line break, a format() argument built from literals and a concat() of literals (thread 4879256136)", () => {
+      expect(
+        found(
+          fn([
+            "BEGIN",
+            "  EXECUTE 'SELECT 1 FROM public.donors WHERE pro' || 'file_id IS NULL';",
+            "  EXECUTE 'SELECT 1 FROM public.donors WHERE pro'",
+            "    'file_id IS NULL';",
+            "  EXECUTE format('SELECT 1 FROM public.%s WHERE %s IS NULL', 'donors', 'pro' || 'file_id');",
+            "  EXECUTE concat('SELECT 1 FROM public.donors WHERE pro', 'file_id IS NULL');",
+            "END",
+          ]),
+        ),
+      ).toEqual([
+        "dynamic-sql@8 donors",
+        "dynamic-sql@9 donors",
+        "dynamic-sql@11 donors",
+        "dynamic-sql@12 donors",
+      ]);
+    });
+
     it("reports a retired column however it is spelled: quoted, quoted and qualified, inside a JavaScript query string, or read as a field of a composite row value, and counts an unresolved composite read of profile_id or role against every table that drops it (review of T-A4, probes 1 and 2)", () => {
       expect(
         found(
@@ -527,6 +548,28 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
           "CREATE TRIGGER t BEFORE DELETE ON public.donors FOR EACH ROW EXECUTE FUNCTION private.f();",
         ),
       ).toEqual([]);
+    });
+
+    it("calls a site constant only when the evaluator that rebuilds its text rebuilds the whole statement, so a format() with too few arguments, a NULL operand or a row of literals is built, and a dollar-quoted literal before the semicolon is constant (thread 4879256136)", () => {
+      expect(
+        sites([
+          "BEGIN",
+          "  EXECUTE 'SELECT 1 FROM public.parties WHERE pa' || 'rty_id IS NULL';",
+          "  EXECUTE $q$SELECT 1 FROM public.parties$q$;",
+          "  EXECUTE format('SELECT %2$s FROM public.parties', 'id');",
+          "  EXECUTE 'SELECT 1' || NULL;",
+          "  EXECUTE ('SELECT 1', 'x');",
+          "  EXECUTE concat_ws(' ', 'SELECT', 1::text, 'FROM public.parties');",
+          "END",
+        ]),
+      ).toEqual([
+        "6 constant",
+        "7 constant",
+        "8 built",
+        "9 built",
+        "10 built",
+        "11 constant",
+      ]);
     });
   });
 
