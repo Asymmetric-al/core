@@ -93,10 +93,7 @@ export async function operatorSession(
     const {
       data: { user },
       error: userError,
-    } = await supabase.auth.getUser().catch((cause: unknown) => ({
-      ...rejectedUserRead(cause),
-      error: null,
-    }));
+    } = await supabase.auth.getUser().catch(rejectedUserRead);
     if (!user && providerDidNotAnswer(userError)) {
       console.error("[operator] the operator's session read failed.");
       return noStoreJson({ error: "Unavailable" }, 503);
