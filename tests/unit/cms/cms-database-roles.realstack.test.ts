@@ -16,6 +16,7 @@ import path from "node:path";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { resolvePayloadDatabaseConfig } from "../../../apps/admin/src/cms/payload-database-config";
 import { resolveCmsMigrationDatabaseUrl } from "../../../scripts/cms/lib/migration-connection.mjs";
 import { requireDisposableDatabase } from "../../../scripts/lib/environment-marker.mjs";
 import {
@@ -299,6 +300,95 @@ describe.skipIf(!ADMIN_URL)(
       expect(rows).toEqual([
         { current_user: "cms_runtime", session_user: "cms_runtime", su: "off" },
       ]);
+    });
+
+    describe("the admin app's Payload pool on a protected deployment (832, T-B6)", () => {
+      const SWITCH = `${PROBE}_switch`;
+      const protectedPool = (connectionString: string) =>
+        new pg.Pool(
+          resolvePayloadDatabaseConfig({
+            PAYLOAD_DATABASE_URI: connectionString,
+            VERCEL_ENV: "production",
+          }).pool,
+        );
+      const withRole = (url: string, role: string) => {
+        const target = new URL(url);
+        target.searchParams.set("options", `-c role=${role}`);
+        return target.toString();
+      };
+      async function firstQuery(connectionString: string) {
+        const pool = protectedPool(connectionString);
+        try {
+          const { rows } = await pool.query(
+            "SELECT current_user, session_user",
+          );
+          return rows;
+        } catch (error) {
+          return error as Error & { code?: string };
+        } finally {
+          await pool.end();
+        }
+      }
+
+      beforeAll(async () => {
+        await admin.query(`CREATE ROLE ${SWITCH} NOLOGIN`);
+        await admin.query(`GRANT ${SWITCH} TO cms_runtime`);
+      });
+
+      afterAll(async () => {
+        await admin.query(`REVOKE ${SWITCH} FROM cms_runtime`).catch(() => {});
+        await admin.query(`DROP ROLE IF EXISTS ${SWITCH}`).catch(() => {});
+      });
+
+      it("serves a session that logs in and runs as cms_runtime", async () => {
+        expect(
+          await firstQuery(loginUrl("cms_runtime", runtimePassword)),
+        ).toEqual([
+          { current_user: "cms_runtime", session_user: "cms_runtime" },
+        ]);
+      });
+
+      it.each([
+        ["names postgres", () => ADMIN_URL, "postgres"],
+        [
+          "names cms_owner (a local stack)",
+          () => loginUrl("cms_owner", ownerPassword),
+          "cms_owner",
+        ],
+        [
+          "keeps cms_runtime as the user and switches the role with options=-c role=",
+          () => withRole(loginUrl("cms_runtime", runtimePassword), SWITCH),
+          SWITCH,
+        ],
+      ])(
+        "refuses a URI that %s before any query runs, naming no address or password",
+        async (_case, uri, role) => {
+          const refused = await firstQuery(uri());
+          expect(refused).toBeInstanceOf(Error);
+          expect((refused as { code?: string }).code).toBe(
+            "non-runtime-session-role",
+          );
+          const message = (refused as Error).message;
+          expect(message).toContain(role);
+          for (const secret of [
+            ownerPassword,
+            runtimePassword,
+            new URL(ADMIN_URL).host,
+            new URL(ADMIN_URL).hostname,
+          ])
+            expect(message).not.toContain(secret);
+        },
+      );
+
+      it("refuses cms_runtime asking for a role it may not take, before any query runs", async () => {
+        const refused = await firstQuery(
+          withRole(loginUrl("cms_runtime", runtimePassword), "cms_owner"),
+        );
+        expect(refused).toBeInstanceOf(Error);
+        expect((refused as Error).message).toMatch(
+          /permission denied to set role "cms_owner"/,
+        );
+      });
     });
 
     it("refuses cms_runtime a select from public.donors", async () => {

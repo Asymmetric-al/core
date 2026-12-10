@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { LOOPBACK_DATABASE_HOSTS } from "@asym/env/database-url";
 import { isProtectedDeployment } from "@asym/env/target-env";
@@ -10,6 +10,7 @@ import {
   assertPayloadDatabaseConfiguration,
   DEFAULT_LOCAL_PAYLOAD_DATABASE_URL,
   PayloadDatabaseConfigurationError,
+  requirePayloadRuntimeSession,
   resolvePayloadDatabaseConfig,
 } from "../../../apps/admin/src/cms/payload-database-config";
 
@@ -737,6 +738,92 @@ describe("admin build step for protected Payload database TLS (WP6 part 2a, Q4)"
     };
     expect(adminTurbo.tasks.build.inputs).toContain(
       "$TURBO_ROOT$/scripts/cms/check-payload-database-config.mjs",
+    );
+  });
+});
+
+describe("the role a protected deployment's Payload session runs as (832, T-B6)", () => {
+  const LOOPBACK_RUNTIME_URL =
+    "postgresql://cms_runtime:super-secret@127.0.0.1:54322/postgres";
+
+  function sessionAnswering(row: Record<string, unknown> | undefined) {
+    const query = vi.fn(async (_text: string) => ({ rows: row ? [row] : [] }));
+    return { query };
+  }
+
+  it("checks every new connection of a protected deployment's pool, and none of a local one", () => {
+    const hosted = resolvePayloadDatabaseConfig({
+      PAYLOAD_DATABASE_URI: SUPAVISOR_VERIFY_FULL_URL,
+      PAYLOAD_DATABASE_SSL_CA: FIXTURE_SSL_CA,
+      VERCEL_ENV: "production",
+    });
+    expect(typeof hosted.pool.onConnect).toBe("function");
+    expect(hosted.pool.onConnect).toBe(requirePayloadRuntimeSession);
+    const local = resolvePayloadDatabaseConfig({
+      PAYLOAD_DATABASE_URI: LOOPBACK_RUNTIME_URL,
+    });
+    expect(local.pool.onConnect).toBeUndefined();
+  });
+
+  it("admits a session whose current_user and session_user are both cms_runtime", async () => {
+    const client = sessionAnswering({
+      current_user: "cms_runtime",
+      session_user: "cms_runtime",
+    });
+    await expect(requirePayloadRuntimeSession(client)).resolves.toBeUndefined();
+    expect(client.query).toHaveBeenCalledWith(
+      "select current_user, session_user",
+    );
+  });
+
+  it.each([
+    [
+      "a login as postgres",
+      { current_user: "postgres", session_user: "postgres" },
+    ],
+    [
+      "a login as cms_owner",
+      { current_user: "cms_owner", session_user: "cms_owner" },
+    ],
+    [
+      "cms_runtime switched to another role by a startup parameter",
+      { current_user: "cms_owner", session_user: "cms_runtime" },
+    ],
+    [
+      "another login switched to cms_runtime",
+      { current_user: "cms_runtime", session_user: "postgres" },
+    ],
+    ["no row", undefined],
+  ])("refuses %s, naming no address, host or password", async (_case, row) => {
+    const refused = await requirePayloadRuntimeSession(
+      sessionAnswering(row),
+    ).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(refused).toBeInstanceOf(PayloadDatabaseConfigurationError);
+    expect((refused as PayloadDatabaseConfigurationError).code).toBe(
+      "non-runtime-session-role",
+    );
+    const message = (refused as Error).message;
+    expect(message).toContain("cms_runtime");
+    for (const secret of [
+      "super-secret",
+      "127.0.0.1",
+      "pooler.supabase.com",
+      "postgresql://",
+    ])
+      expect(message).not.toContain(secret);
+  });
+
+  it("refuses when the role query itself fails, so a session it cannot read never serves", async () => {
+    const client = {
+      query: vi.fn(async () => {
+        throw new Error("connection reset");
+      }),
+    };
+    await expect(requirePayloadRuntimeSession(client)).rejects.toThrow(
+      "connection reset",
     );
   });
 });
