@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { leftovers, removeTenantsAndLogins } from "./money-proofs-lane-harness";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -39,7 +40,6 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 const AMOUNT = 5000;
-const seconds = () => Math.floor(Date.now() / 1000);
 const refusal = (a: { ok: boolean; code?: string; message?: string }) =>
   a.ok ? "answered" : `${a.code} ${a.message}`;
 
@@ -302,49 +302,96 @@ describe.skipIf(!ADMIN_URL)(
 const CHECKED =
   "SELECT public.signed_in_gift_for_fund($1::uuid, 'checked_begin', $2::jsonb) AS r";
 
+async function dbSeconds(db: pg.Client) {
+  await role(db, null);
+  return Number(
+    (
+      await db.query(
+        "SELECT floor(extract(epoch FROM clock_timestamp()))::bigint AS s",
+      )
+    ).rows[0].s,
+  );
+}
+
+async function donorLogin(db: pg.Client, side: Side, made: string[]) {
+  const login = await person(db, side);
+  made.push(login.user);
+  await role(db, null);
+  await db.query(
+    "INSERT INTO authz.memberships (user_id, tenant_id, role, is_active) VALUES ($1, $2, 'donor', true)",
+    [login.user, side.tenant],
+  );
+  return login;
+}
+
+function signed(
+  host: string,
+  fund: string,
+  login: { user: string; email: string },
+): GiftRequest {
+  return {
+    host,
+    surface: "donor_account",
+    key: randomUUID(),
+    lines: [{ fund, amount: AMOUNT }],
+    contact: { email: login.email },
+    actor: {
+      user_id: login.user,
+      email: login.email,
+      email_confirmed: true,
+    },
+  };
+}
+
+async function backdate(db: pg.Client, donationId: string, minutes: number) {
+  await replica(
+    db,
+    "UPDATE public.donations SET created_at = clock_timestamp() - make_interval(mins => $2) WHERE id = $1",
+    [donationId, minutes],
+  );
+}
+
+async function paidPrior(
+  db: pg.Client,
+  side: Side,
+  r: GiftRequest,
+  beganMinutesAgo: number,
+) {
+  const g = begun(await signedInStep(db, { ...r, key: randomUUID() }, "begin"));
+  const pi = paymentIntent();
+  await recordReference(db, g.donation_id, pi);
+  await work(
+    db,
+    (
+      await storeEvent(db, side, {
+        type: "payment_intent.succeeded",
+        pi,
+        amount: g.amount,
+        created: (await dbSeconds(db)) - 60,
+      })
+    ).id,
+  );
+  await backdate(db, g.donation_id, beganMinutesAgo);
+  return g;
+}
+
+const SEVEN_DAYS = 7 * 24 * 60;
+const DAY = 24 * 60;
+
 describe.skipIf(!ADMIN_URL)(
-  "AL-2681 item 61: clear locks and reads only this login's gifts begun in the last 24 hours, so the seven-day sweep and any writer on an older gift never make it wait (D-18, AL-2681 lane T-B2: replaces the static migration-text pins C4 and B6 of repeat-gift.static; two sessions, committed fixtures; tests/docs/adr/0010)",
+  "AL-2681 item 61: clear locks and reads only this login's gifts begun in the last 24 hours, so the seven-day sweep and any writer on an older gift never make it wait (D-18, AL-2681 lane T-B2: beside the static migration-text pins C4 and B6 of repeat-gift.static, which stay; two sessions, committed fixtures; tests/docs/adr/0010)",
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
+    const made = { tenants: [] as string[], users: [] as string[] };
     beforeAll(() => db.connect());
-    afterAll(() => db.end());
-
-    async function donorLogin(side: Side) {
-      const login = await person(db, side);
-      await role(db, null);
-      await db.query(
-        "INSERT INTO authz.memberships (user_id, tenant_id, role, is_active) VALUES ($1, $2, 'donor', true)",
-        [login.user, side.tenant],
-      );
-      return login;
-    }
-
-    function signed(
-      host: string,
-      fund: string,
-      login: { user: string; email: string },
-    ): GiftRequest {
-      return {
-        host,
-        surface: "donor_account",
-        key: randomUUID(),
-        lines: [{ fund, amount: AMOUNT }],
-        contact: { email: login.email },
-        actor: {
-          user_id: login.user,
-          email: login.email,
-          email_confirmed: true,
-        },
-      };
-    }
-
-    async function backdate(donationId: string, minutes: number) {
-      await replica(
-        db,
-        "UPDATE public.donations SET created_at = clock_timestamp() - make_interval(mins => $2) WHERE id = $1",
-        [donationId, minutes],
-      );
-    }
+    afterAll(async () => {
+      try {
+        await removeTenantsAndLogins(db, made);
+        expect(await leftovers(db, made)).toEqual({});
+      } finally {
+        await db.end();
+      }
+    });
 
     async function continueClear(s: pg.Client, r: GiftRequest) {
       await s.query("BEGIN");
@@ -354,31 +401,6 @@ describe.skipIf(!ADMIN_URL)(
         r.lines[0]!.fund,
         JSON.stringify(signedInRequest(r, { repeat_check: "clear" })),
       ]);
-    }
-
-    async function paidPrior(
-      side: Side,
-      r: GiftRequest,
-      beganMinutesAgo: number,
-    ) {
-      const g = begun(
-        await signedInStep(db, { ...r, key: randomUUID() }, "begin"),
-      );
-      const pi = paymentIntent();
-      await recordReference(db, g.donation_id, pi);
-      await work(
-        db,
-        (
-          await storeEvent(db, side, {
-            type: "payment_intent.succeeded",
-            pi,
-            amount: g.amount,
-            created: seconds() - 60,
-          })
-        ).id,
-      );
-      await backdate(g.donation_id, beganMinutesAgo);
-      return g;
     }
 
     async function holdRows(
@@ -400,13 +422,14 @@ describe.skipIf(!ADMIN_URL)(
 
     it("the sweep abandons this login's unpaid gift begun seven days and an hour ago and holds its locks; the same login's Continue on the same lines meanwhile begins a gift without waiting", () =>
       twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
+        made.tenants.push(fx.A.tenant, fx.B.tenant);
         await db.query("BEGIN");
-        const login = await donorLogin(fx.A);
+        const login = await donorLogin(db, fx.A, made.users);
         const r = signed(hosts.home, fx.A.fund, login);
         const old = begun(
           await signedInStep(db, { ...r, key: randomUUID() }, "begin"),
         );
-        await backdate(old.donation_id, 7 * 24 * 60 + 60);
+        await backdate(db, old.donation_id, SEVEN_DAYS + 60);
         await role(db, null);
         await db.query("COMMIT");
 
@@ -428,48 +451,153 @@ describe.skipIf(!ADMIN_URL)(
         expect(outcome(answer)).toBe("created");
       }));
 
-    it("a gift of the same lines begun 25 hours ago and paid a minute ago, its request and intake rows held by another writer: Continue neither waits nor answers repeat_check_stale", () =>
-      twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
-        await db.query("BEGIN");
-        const login = await donorLogin(fx.A);
-        const r = signed(hosts.home, fx.A.fund, login);
-        const g = await paidPrior(fx.A, r, 25 * 60);
-        await role(db, null);
-        await db.query("COMMIT");
+    it.each([
+      ["25 hours", 25 * 60],
+      ["24 hours and a minute", DAY + 1],
+    ])(
+      "a gift of the same lines begun %s ago and paid a minute ago, its request and intake rows held by another writer: Continue neither waits nor answers repeat_check_stale",
+      (_label, minutes) =>
+        twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
+          made.tenants.push(fx.A.tenant, fx.B.tenant);
+          await db.query("BEGIN");
+          const login = await donorLogin(db, fx.A, made.users);
+          const r = signed(hosts.home, fx.A.fund, login);
+          const g = await paidPrior(db, fx.A, r, minutes);
+          await role(db, null);
+          await db.query("COMMIT");
 
-        await holdRows(s1, g);
-        const answer = await continueClear(s2, r);
-        await s2.query(answer.ok ? "COMMIT" : "ROLLBACK");
-        await s1.query("ROLLBACK");
-        expect(outcome(answer)).toBe("created");
+          await holdRows(s1, g);
+          const answer = await continueClear(s2, r);
+          await s2.query(answer.ok ? "COMMIT" : "ROLLBACK");
+          await s1.query("ROLLBACK");
+          expect(outcome(answer)).toBe("created");
+        }),
+    );
+
+    it.each([
+      ["23 hours", 23 * 60],
+      ["24 hours less a minute", DAY - 1],
+    ])(
+      "control: the same gift begun %s ago makes Continue wait for the writer, and once it is released Continue answers repeat_check_stale",
+      (_label, minutes) =>
+        twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
+          made.tenants.push(fx.A.tenant, fx.B.tenant);
+          await db.query("BEGIN");
+          const login = await donorLogin(db, fx.A, made.users);
+          const r = signed(hosts.home, fx.A.fund, login);
+          const g = await paidPrior(db, fx.A, r, minutes);
+          await role(db, null);
+          await db.query("COMMIT");
+
+          await holdRows(s1, g);
+          const pid2 = await pidOf(s2);
+          await s2.query("BEGIN");
+          await s2.query("SET LOCAL ROLE service_role");
+          await s2.query("SET LOCAL lock_timeout = '20s'");
+          const racing = launch(s2, CHECKED, [
+            r.lines[0]!.fund,
+            JSON.stringify(signedInRequest(r, { repeat_check: "clear" })),
+          ]);
+          const waited = await blockedBy(db, pid2);
+          await s1.query("ROLLBACK");
+          const answer = await racing;
+          await s2.query("ROLLBACK");
+          expect({ waited, answer: said(answer) }).toEqual({
+            waited: true,
+            answer: "22023 repeat_check_stale",
+          });
+        }),
+    );
+  },
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2681 item 61: the sweep's seven days and the repeat window's 24 hours are exact cutoffs, each shown a minute either side by the database's clock (D-18, AL-2681 lane T-B2 fix round: beside the static pins C4 and B6 of repeat-gift.static, which stay; real stack, every case rolled back; tests/docs/adr/0010)",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    beforeAll(() => db.connect());
+    afterAll(() => db.end());
+
+    async function sweep(donationId: string) {
+      await role(db, null);
+      await db.query(
+        "SELECT pg_catalog.set_config('app.current_tenant_id', '', true)",
+      );
+      await role(db, "service_role");
+      const answer = (
+        await db.query("SELECT public.abandon_unpaid_intake($1) AS r", [
+          donationId,
+        ])
+      ).rows[0].r as Outcome;
+      await role(db, null);
+      return answer;
+    }
+
+    async function status(donationId: string) {
+      await role(db, null);
+      return (
+        await db.query("SELECT status FROM public.donations WHERE id = $1", [
+          donationId,
+        ])
+      ).rows[0].status as string;
+    }
+
+    it("the sweep answers not_due for an unpaid gift begun seven days less a minute ago and leaves it pending, and abandons one begun seven days and a minute ago", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        const guest = (): GiftRequest => ({
+          host: w.hostsA.site,
+          lines: [{ fund: w.A.fund, amount: AMOUNT }],
+        });
+        const young = begun(await begin(db, guest()));
+        const old = begun(await begin(db, guest()));
+        await backdate(db, young.donation_id, SEVEN_DAYS - 1);
+        await backdate(db, old.donation_id, SEVEN_DAYS + 1);
+        expect(await sweep(young.donation_id)).toMatchObject({
+          outcome: "not_due",
+        });
+        expect(await status(young.donation_id)).toBe("pending");
+        expect(await sweep(old.donation_id)).toMatchObject({
+          outcome: "abandoned",
+        });
+        expect(await status(old.donation_id)).toBe("abandoned");
       }));
 
-    it("control: the same gift begun 23 hours ago makes Continue wait for the writer, and once it is released Continue answers repeat_check_stale", () =>
-      twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
-        await db.query("BEGIN");
-        const login = await donorLogin(fx.A);
-        const r = signed(hosts.home, fx.A.fund, login);
-        const g = await paidPrior(fx.A, r, 23 * 60);
-        await role(db, null);
-        await db.query("COMMIT");
-
-        await holdRows(s1, g);
-        const pid2 = await pidOf(s2);
-        await s2.query("BEGIN");
-        await s2.query("SET LOCAL ROLE service_role");
-        await s2.query("SET LOCAL lock_timeout = '20s'");
-        const racing = launch(s2, CHECKED, [
-          r.lines[0]!.fund,
-          JSON.stringify(signedInRequest(r, { repeat_check: "clear" })),
-        ]);
-        const waited = await blockedBy(db, pid2);
-        await s1.query("ROLLBACK");
-        const answer = await racing;
-        await s2.query("ROLLBACK");
-        expect({ waited, answer: said(answer) }).toEqual({
-          waited: true,
-          answer: "22023 repeat_check_stale",
+    it("the check pauses on this login's matching gift begun 24 hours less a minute ago and paid a minute ago, and is clear when that gift began 24 hours and a minute ago", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        const check = async (minutes: number) => {
+          const login = await donorLogin(db, w.A, []);
+          const r = signed(w.hostsA.home, w.A.fund, login);
+          await paidPrior(db, w.A, r, minutes);
+          const a = await signedInStep(db, r, "check", { provider: {} });
+          if (!a.ok) throw new Error(`check refused: ${a.code} ${a.message}`);
+          return a.rows[0]!.r as Outcome;
+        };
+        expect(await check(DAY - 1)).toMatchObject({
+          state: "paused",
+          outcome: "match_found",
+          prior_state: "paid",
         });
+        expect(await check(DAY + 1)).toEqual({ state: "clear" });
+      }));
+
+    it("Continue answers repeat_check_stale for this login's matching gift begun 24 hours less a minute ago and paid a minute ago, and begins a gift when that gift began 24 hours and a minute ago", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        const clear = async (minutes: number) => {
+          const login = await donorLogin(db, w.A, []);
+          const r = signed(w.hostsA.home, w.A.fund, login);
+          await paidPrior(db, w.A, r, minutes);
+          const a = await signedInStep(db, r, "checked_begin", {
+            repeat_check: "clear",
+          });
+          return a.ok
+            ? (a.rows[0]!.r as Outcome).outcome
+            : `${a.code} ${a.message}`;
+        };
+        expect(await clear(DAY - 1)).toBe("22023 repeat_check_stale");
+        expect(await clear(DAY + 1)).toBe("created");
       }));
   },
 );
