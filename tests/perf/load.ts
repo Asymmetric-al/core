@@ -10,7 +10,7 @@ import {
   type Samples,
 } from "./report";
 import {
-  databaseReads,
+  publicReadCounts,
   SEED_WORKER_PAGES,
 } from "../e2e/helpers/public-release";
 
@@ -79,6 +79,8 @@ export async function runLoad(
     refusedReads: 0,
     prefetches: 0,
     pageReads: 0,
+    images: 0,
+    imageReads: 0,
     prefetchReads: 0,
   };
   const request = async (
@@ -91,13 +93,12 @@ export async function runLoad(
     countResponse(samples.counts, response.status, expected);
     return response;
   };
-  const beforeWarm = await databaseReads(db);
+  const reads = () =>
+    publicReadCounts(db, ["admit_public_request", "admit_public_media"]);
+  const beforeWarm = await reads();
   const warm = await request(page, 200, {}, true);
   if (warm.status !== 200 || !warm.body) return makeReport(samples, budgets);
-  if (
-    (await databaseReads(db)).admit_public_request <=
-    beforeWarm.admit_public_request
-  )
+  if ((await reads()).admit_public_request <= beforeWarm.admit_public_request)
     return makeReport(samples, budgets, [
       "warm page: no admission read observed",
     ]);
@@ -122,7 +123,6 @@ export async function runLoad(
   if ((await request(prefetch, 200, prefetchHeaders)).status !== 200)
     return makeReport(samples, budgets);
 
-  const reads = async () => (await databaseReads(db)).admit_public_request;
   const cohort = (visit: () => Promise<void>) =>
     Promise.all(Array.from({ length: visitors }, visit));
   async function phase(seconds: number, withdrawn: boolean) {
@@ -136,13 +136,18 @@ export async function runLoad(
         if (withdrawn || response.status !== 200) return;
         samples.pageMs.push(response.ttfb!);
         for (const image of images) {
+          samples.images++;
           const result = await request(image.url, 304, image.headers);
           if (result.status === 304) samples.imageMs.push(result.ttfb!);
         }
       });
       const afterPages = await reads();
-      if (withdrawn) samples.refusedReads += afterPages - before;
-      else samples.pageReads += afterPages - before;
+      const pageReads =
+        afterPages.admit_public_request - before.admit_public_request;
+      if (withdrawn) samples.refusedReads += pageReads;
+      else samples.pageReads += pageReads;
+      samples.imageReads +=
+        afterPages.admit_public_media - before.admit_public_media;
       before = afterPages;
       if (!withdrawn) {
         await cohort(async () => {
@@ -150,7 +155,8 @@ export async function runLoad(
           await request(prefetch, 200, prefetchHeaders);
         });
         before = await reads();
-        samples.prefetchReads += before - afterPages;
+        samples.prefetchReads +=
+          before.admit_public_request - afterPages.admit_public_request;
       }
     } while (performance.now() < until);
   }

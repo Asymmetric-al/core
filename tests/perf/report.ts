@@ -44,6 +44,8 @@ export type Samples = {
   imageMs: number[];
   counts: ReturnType<typeof emptyCounts>;
   pages: number;
+  images: number;
+  imageReads: number;
   pageReads: number;
   refused: number;
   refusedReads: number;
@@ -78,6 +80,7 @@ export function makeReport(
   }
   const admitted = metric("admitted page", s.pages, s.pageReads);
   const refused = metric("refused page", s.refused, s.refusedReads);
+  const image = metric("image request", s.images, s.imageReads);
   const prefetch = metric("prefetch request", s.prefetches, s.prefetchReads);
   if (errors) breaches.push("unexpected response");
   if (pageMs === null || pageMs >= budgets.pageMs) breaches.push("page TTFB");
@@ -99,7 +102,11 @@ export function makeReport(
       admittedSamples: s.pageMs.length,
       p95TtfbMs: pageMs,
     },
-    image: { revalidatedSamples: s.imageMs.length, p95TtfbMs: imageMs },
+    image: {
+      ...image,
+      revalidatedSamples: s.imageMs.length,
+      p95TtfbMs: imageMs,
+    },
     prefetch,
     breaches,
     passed: breaches.length === 0,
