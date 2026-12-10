@@ -14,9 +14,6 @@ import type {
   SupportReportSeries,
 } from "../types";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-const WEEK_MS = 7 * DAY_MS;
-
 interface AggregationInput {
   conversations: SupportConversation[];
   messages: SupportMessage[];
@@ -125,7 +122,6 @@ export function buildReportSeries(
       return buildOwnerMixSeries(request, inRangeConversations, now, "team");
     default: {
       const _exhaustive: never = slice;
-      void _exhaustive;
       return emptySeries(request, "count", now);
     }
   }
@@ -741,6 +737,3 @@ export function reportRangeInputValues(range: SupportReportRange): {
     to: Number.isNaN(lastInstant.getTime()) ? "" : localDateKey(lastInstant),
   };
 }
-
-void DAY_MS;
-void WEEK_MS;

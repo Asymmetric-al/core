@@ -69,8 +69,7 @@ function mockSessionClient(options: {
     error: { code?: string; message: string } | null;
   };
 }) {
-  const rpc = vi.fn(async (fn: string, args?: Record<string, unknown>) => {
-    void args;
+  const rpc = vi.fn(async (fn: string) => {
     if (fn === "platform_operator_session") {
       return (
         options.operatorSession ?? {

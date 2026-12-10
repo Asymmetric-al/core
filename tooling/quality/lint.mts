@@ -147,7 +147,7 @@ function checkFixScope(paths: string[]) {
 }
 
 export const toolFailure =
-  /^[ \t]*(?:[x×!⚠][ \t]+)?(?:Error running (?:JS plugin|type-aware linter)|Failed to (?:parse oxlint configuration file|load config|write file|open file|initialize type-aware linting|(?:find|spawn|write to|read from|parse) type-aware linter)|typescript\(tsconfig-error\))/im;
+  /^[ \t]*(?:[x×!⚠][ \t]+)?(?:Error running (?:JS plugin|type-aware linter)|Failed to (?:parse oxlint configuration file|load config|write file|open file|initialize type-aware linting|(?:find|spawn|write to|read from|parse) type-aware linter|open tsgolint std(?:in|out)|wait for tsgolint process|find tsgolint executable|join stdout processing thread)|typescript\(tsconfig-error\))/im;
 
 function classifyOutput(stdout: string, json: boolean) {
   const plain = stripVTControlCharacters(stdout);

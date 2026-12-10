@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  getEnabledWebStudioCollections,
+  getGroupedWebStudioCollections,
+} from "../../../apps/admin/src/cms-ui/web-studio/collections/config";
+import {
   isNativeCollectionWebStudioEnabled,
   isNativePagesWebStudioEnabled,
 } from "../../../apps/admin/src/cms-ui/web-studio/feature-flags";
@@ -40,5 +44,33 @@ describe("Web Studio feature flags", () => {
     expect(isNativeCollectionWebStudioEnabled("media")).toBe(true);
     expect(isNativeCollectionWebStudioEnabled("navigation")).toBe(true);
     expect(isNativeCollectionWebStudioEnabled("pages")).toBe(true);
+  });
+
+  it("reads the slices a given rollout enables instead of the environment, which it reads when given none", () => {
+    delete process.env.CMS_WEB_STUDIO_NATIVE_MEDIA;
+    delete process.env.CMS_WEB_STUDIO_NATIVE_NAVIGATION;
+    delete process.env.CMS_WEB_STUDIO_NATIVE_PAGES;
+    const rollout = { media: "false", navigation: "0", pages: "" };
+
+    expect(isNativeCollectionWebStudioEnabled("media", rollout)).toBe(false);
+    expect(isNativeCollectionWebStudioEnabled("navigation", rollout)).toBe(
+      false,
+    );
+    expect(isNativeCollectionWebStudioEnabled("pages", rollout)).toBe(true);
+    expect(
+      getEnabledWebStudioCollections(rollout).map(({ slug }) => slug),
+    ).toEqual(["pages"]);
+    expect(getGroupedWebStudioCollections(rollout).map(({ id }) => id)).toEqual(
+      ["content"],
+    );
+    expect(
+      getEnabledWebStudioCollections()
+        .map(({ slug }) => slug)
+        .toSorted(),
+    ).toEqual(["media", "navigation", "pages"]);
+    expect(getGroupedWebStudioCollections().map(({ id }) => id)).toEqual([
+      "content",
+      "site",
+    ]);
   });
 });

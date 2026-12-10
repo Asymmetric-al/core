@@ -113,12 +113,9 @@ function useStudioNavRailState() {
   const [hydrated, setHydrated] = useState(false);
   const [recentDocs, setRecentDocs] = useState<RecentDocLink[]>([]);
 
-  /** Snapshot of collection rollout flags — stable string when env is unchanged (avoids new array ref every render). */
-  const webStudioNativeRolloutKey = [
-    process.env.CMS_WEB_STUDIO_NATIVE_MEDIA ?? "",
-    process.env.CMS_WEB_STUDIO_NATIVE_NAVIGATION ?? "",
-    process.env.CMS_WEB_STUDIO_NATIVE_PAGES ?? "",
-  ].join("|");
+  const nativeMedia = process.env.CMS_WEB_STUDIO_NATIVE_MEDIA ?? "";
+  const nativeNavigation = process.env.CMS_WEB_STUDIO_NATIVE_NAVIGATION ?? "";
+  const nativePages = process.env.CMS_WEB_STUDIO_NATIVE_PAGES ?? "";
 
   useEffect(() => {
     let cancelled = false;
@@ -155,15 +152,25 @@ function useStudioNavRailState() {
     }
   };
 
-  const enabledCollections = useMemo(() => {
-    void webStudioNativeRolloutKey;
-    return getEnabledWebStudioCollections();
-  }, [webStudioNativeRolloutKey]);
+  const enabledCollections = useMemo(
+    () =>
+      getEnabledWebStudioCollections({
+        media: nativeMedia,
+        navigation: nativeNavigation,
+        pages: nativePages,
+      }),
+    [nativeMedia, nativeNavigation, nativePages],
+  );
 
-  const groupedCollections = useMemo(() => {
-    void webStudioNativeRolloutKey;
-    return getGroupedWebStudioCollections();
-  }, [webStudioNativeRolloutKey]);
+  const groupedCollections = useMemo(
+    () =>
+      getGroupedWebStudioCollections({
+        media: nativeMedia,
+        navigation: nativeNavigation,
+        pages: nativePages,
+      }),
+    [nativeMedia, nativeNavigation, nativePages],
+  );
 
   const configuredSlugsKey = (configuredCollections ?? [])
     .map((collection) => collection.slug)

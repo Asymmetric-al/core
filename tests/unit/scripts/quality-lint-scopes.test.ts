@@ -260,6 +260,13 @@ const cases: Case[] = [
     count: 1,
     clean: "apps/admin/features/preview-state.tsx",
   },
+  {
+    scope: "a negated condition in a package with no pending entry for it",
+    rule: "unicorn/no-negated-condition",
+    fail: "packages/config/negated.ts",
+    count: 1,
+    clean: "packages/config/negated.ts",
+  },
 ];
 
 // Root tests and scripts are outside every tier: they import app code and motion/react directly.

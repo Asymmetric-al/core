@@ -45,6 +45,24 @@ beforeAll(() => {
     'export const narrowed = (value: string | undefined): string => value as string;\nexport const parsed = JSON.parse("1") as number;\n',
   );
   writeFileSync(
+    join(directory, "voids.ts"),
+    [
+      "export function discard(effect: () => void): void {",
+      "  void effect();",
+      "}",
+      "",
+      "export function keep(value: number): number {",
+      "  void value;",
+      "  return value;",
+      "}",
+      "",
+      "export function start(task: () => Promise<number>): void {",
+      "  void task();",
+      "}",
+      "",
+    ].join("\n"),
+  );
+  writeFileSync(
     join(directory, "tsconfig.json"),
     JSON.stringify({
       compilerOptions: {
@@ -55,7 +73,7 @@ beforeAll(() => {
         allowJs: true,
         checkJs: true,
       },
-      files: ["promise.ts", "plain.js", "casts.ts"],
+      files: ["promise.ts", "plain.js", "casts.ts", "voids.ts"],
     }),
   );
   record = join(directory, "backend-calls.jsonl");
@@ -161,6 +179,32 @@ it(
     expect(parsed).toMatchObject({ diagnostics: [cast(1), cast(2)] });
   },
 );
+it(
+  "reports a void of a call that returns nothing and a void of a value, but not a void of a promise",
+  { timeout },
+  () => {
+    const meaninglessVoid = "typescript(no-meaningless-void-operator)";
+    const result = invoke([
+      "--typed",
+      "--format",
+      "json",
+      join(directory, "voids.ts"),
+    ]);
+    expect(result.status, result.output).toBe(1);
+    const parsed: unknown = JSON.parse(result.stdout);
+    const voidAt = (line: number) =>
+      expect.objectContaining({
+        code: meaninglessVoid,
+        labels: [
+          expect.objectContaining({ span: expect.objectContaining({ line }) }),
+        ],
+      });
+    expect(parsed).toMatchObject({
+      diagnostics: expect.arrayContaining([voidAt(2), voidAt(6)]),
+    });
+    expect(result.stdout.split(`"${meaninglessVoid}"`)).toHaveLength(3);
+  },
+);
 it("does not report the typed rule without --typed", { timeout }, () => {
   const result = invoke(["--format", "json", source]);
   expect(result.status, result.output).toBe(0);
@@ -263,6 +307,11 @@ const backendFailures = [
   "Failed to parse type-aware linter diagnostic payload: expected value at line 1 column 1",
   "Failed to parse type-aware linter error payload: expected value at line 1 column 1",
   "Failed to parse type-aware linter timing payload: expected value at line 1 column 1",
+  "Failed to open tsgolint stdin",
+  "Failed to open tsgolint stdout",
+  "Failed to wait for tsgolint process",
+  "Failed to join stdout processing thread",
+  "Failed to find tsgolint executable. Go profiling requires the `oxlint-tsgolint` package.",
 ];
 it.each(
   backendFailures.flatMap((message) => [

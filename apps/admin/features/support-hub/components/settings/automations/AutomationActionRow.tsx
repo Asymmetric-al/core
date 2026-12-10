@@ -302,7 +302,6 @@ function defaultForKind(
       return { kind: "run_macro", macroId: "" };
     default: {
       const _exhaustive: never = kind;
-      void _exhaustive;
       return { kind: "mark_escalated" };
     }
   }

@@ -249,7 +249,6 @@ export async function readCurrentDonorAvatarState(
   sessionClient: Pick<RequestSessionClient, "rpc">,
   _input?: { tenantId?: string; donorId?: string; loginId?: string },
 ): Promise<DonorAvatarState> {
-  void _input;
   const result = await portalReads(sessionClient).rpc("donor_own_avatar_state");
   if (result.error) {
     throw toApiHttpError(
