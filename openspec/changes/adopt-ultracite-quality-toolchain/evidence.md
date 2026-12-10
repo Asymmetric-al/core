@@ -1878,3 +1878,39 @@ upstream.
   `react/memo-dependencies` findings are gone (and its row in `apps/admin`), and the edits remove 8 `anti-slop`
   findings; the new test cases add 7 in `tests`, and the rollout type's inline `type` import adds one
   `import/consistent-type-specifier-style` in `apps/admin`, each inside an existing pending entry.
+
+## E92. Records, sizing and CI coverage checked on 10 December 2026 [X/I]
+
+Read from committed records and workflow files on 10 December 2026. The independent audits of that day reported
+these figures. The author of this entry recomputed the ledger sums, the count totals, the pending entry counts, the
+absent proof and the CI line numbers. The 14 baseline hash mismatches were taken from audit 2 and not recomputed by
+the author; the independent review of this entry (Codex, 10 December 2026) recomputed them and found the same 14 on
+11 existing paths, plus the absent proof.
+
+- **The shadcn ESLint ledger.** Summing every rule's `count` in `tooling/eslint-config/suppressions.json` gives 1,098
+  allowed findings in 84 files, at `a3e5f028a` (#3141) and at `2bb24e4c5` (#3145): `no-restyle` 870, `no-raw-colors`
+  142, `no-arbitrary-values` 64, `require-static-classes` 17, `no-unknown-classes` 3, `no-inline-styles` 2. E60's
+  figure was taken at the plan's base. The ledger holds allowances, not a raw lint count.
+- **The shadcn upstream-review baseline is stale before formatting.** An independent audit compared the 256
+  local-source, protected-source and proof hashes of `tooling/shadcn/upstream-review-baseline.json` with the git
+  blobs, with the verifier's CRLF-to-LF normalization: on develop, #3141 and both LC-0 siblings, 14 entries do not
+  match and one file is absent, across twelve paths. The absent proof is
+  `tests/unit/packages/ui/base-ui-navigation.test.tsx`; `git cat-file -e a3e5f02:<that path>` fails here too.
+- **Repair sizing.** `lint-counts.json` on #3141 (head `a3e5f028a`, measured at `5a67cfe3c`, every rule on) totals
+  191,794 findings. `anti-slop/require-readable-spacing` is 91,188 of them (47.5%), leaving 100,606; `eslint/curly`
+  is 15,051 and `typescript/no-non-null-assertion` 8,490. On #3145 (`2bb24e4c5`, measured at `56c06878c`) the total
+  is 191,436, with spacing 91,190 and `curly` 15,051. The pending list has 805 entries on #3141 and 789 on #3145.
+- **Root programs on pull requests.** In `.github/workflows/ci.yml` the `typecheck` job runs
+  `turbo run typecheck --affected` on pull requests (line 227), which can select no task for a change to root
+  configuration, `scripts/` or `tooling/` alone. The `test-unit` job (line 284) runs on every event whose pull
+  request comes from this repository (line 285), in three shards (line 291), with no changed-path filter, and the
+  CI gate needs it. `tests/unit/scripts/typescript-root-programs.test.ts` compiles the root, `scripts/` and
+  `tooling/` programs, so it runs on every same-repository pull request. A fork's pull request skips `test-unit`
+  and is not covered. The WP-B report of 10 December gives a one-step insertion that would cover forks; it is
+  optional and not part of this change.
+- **Correction to E88 and task 1.4: the counts record was regenerated, not checked.** E88 and the checked TK-1 line
+  say the program inventory, the parity record and `lint-counts.json` pass their `--check` modes at `74f7c5b5e`.
+  `scripts/verify/lint-pending.mts` at that revision and at `2bb24e4c5` accepts only `--counts` and `--base`; given
+  `--check` it prints its usage and exits 2 (run again by the author on Windows at `2bb24e4c5`). Only the program inventory and the parity record were checked;
+  `lint-counts.json` was regenerated with `--counts`. The WP-B fixes on #3139 add a `--check` mode that compares count
+  rows by rule, workspace and scope; a counts check is recorded at the revision where it first runs.
