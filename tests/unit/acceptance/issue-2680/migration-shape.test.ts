@@ -544,4 +544,128 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;`),
       ),
     ).toEqual([]);
   });
+
+  it("hosted tenant_guard CREATE bracket (AL-2671 lane A3, item 4): a ROLLBACK undoes only what its own open transaction did, so a grant committed before it still dangles", () => {
+    expect(
+      missingTenantGuardCreateBrackets(
+        [
+          "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "ROLLBACK;",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      expect.stringContaining(
+        "dangling CREATE privilege on schema tenant_guard at EOF",
+      ),
+    ]);
+    expect(
+      missingTenantGuardCreateBrackets(
+        [
+          "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "BEGIN;",
+          "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+          "ROLLBACK;",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      expect.stringContaining(
+        "dangling CREATE privilege on schema tenant_guard at EOF",
+      ),
+    ]);
+    expect(
+      missingTenantGuardCreateBrackets(
+        [
+          "BEGIN;",
+          "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "ROLLBACK;",
+        ].join("\n"),
+      ),
+    ).toEqual([]);
+  });
+
+  it('hosted tenant_guard CREATE bracket (AL-2671 lane A3, item 17): a quoted savepoint name keeps its case, so ROLLBACK TO a does not stop at SAVEPOINT "A"', () => {
+    expect(
+      missingTenantGuardCreateBrackets(
+        [
+          "BEGIN;",
+          "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "SAVEPOINT a;",
+          "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+          'SAVEPOINT "A";',
+          "ROLLBACK TO a;",
+          "COMMIT;",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      expect.stringContaining(
+        "dangling CREATE privilege on schema tenant_guard at COMMIT",
+      ),
+    ]);
+    expect(
+      missingTenantGuardCreateBrackets(
+        [
+          "BEGIN;",
+          'SAVEPOINT "Sp";',
+          "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "SAVEPOINT sp;",
+          'ROLLBACK TO "Sp";',
+          "COMMIT;",
+        ].join("\n"),
+      ),
+    ).toEqual([]);
+  });
+
+  it("hosted tenant_guard CREATE bracket (AL-2671 lane A3, item 18): GRANT and REVOKE of ALL PRIVILEGES, or of a list holding CREATE, move the CREATE bit; REVOKE GRANT OPTION FOR does not", () => {
+    expect(
+      missingTenantGuardCreateBrackets(
+        [
+          "BEGIN;",
+          "GRANT ALL PRIVILEGES ON SCHEMA tenant_guard TO tenant_guard;",
+          "ALTER FUNCTION tenant_guard.foo() OWNER TO tenant_guard;",
+          "COMMIT;",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      expect.stringContaining(
+        "dangling CREATE privilege on schema tenant_guard at COMMIT",
+      ),
+    ]);
+    expect(
+      missingTenantGuardCreateBrackets(
+        [
+          "BEGIN;",
+          "GRANT USAGE, CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "ALTER FUNCTION tenant_guard.foo() OWNER TO tenant_guard;",
+          "REVOKE ALL PRIVILEGES ON SCHEMA tenant_guard FROM tenant_guard;",
+          "COMMIT;",
+        ].join("\n"),
+      ),
+    ).toEqual([]);
+    expect(
+      missingTenantGuardCreateBrackets(
+        [
+          "BEGIN;",
+          "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "ALTER FUNCTION tenant_guard.foo() OWNER TO tenant_guard;",
+          "REVOKE ALL ON SCHEMA tenant_guard FROM tenant_guard;",
+          "COMMIT;",
+        ].join("\n"),
+      ),
+    ).toEqual([]);
+    expect(
+      missingTenantGuardCreateBrackets(
+        [
+          "BEGIN;",
+          "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "ALTER FUNCTION tenant_guard.foo() OWNER TO tenant_guard;",
+          "REVOKE GRANT OPTION FOR CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+          "COMMIT;",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      expect.stringContaining(
+        "dangling CREATE privilege on schema tenant_guard at COMMIT",
+      ),
+    ]);
+  });
 });

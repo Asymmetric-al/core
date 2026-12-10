@@ -66,35 +66,100 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
   expect(ADMIN_URL).not.toBe(""),
 );
 
+function dropBracketProblems(downSql: string) {
+  let inRole = false;
+  const problems: string[] = [];
+  for (const stmt of downSql.split(";")) {
+    if (/\bSET\s+LOCAL\s+ROLE\s+tenant_guard\b/i.test(stmt)) inRole = true;
+    if (/\bRESET\s+ROLE\b/i.test(stmt)) inRole = false;
+    const match =
+      /\bDROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?(tenant_guard\.\w+)/i.exec(stmt);
+    if (match && !inRole) problems.push(`unbracketed DROP ${match[1]!}`);
+  }
+  if (!downSql.includes("SET LOCAL ROLE tenant_guard;"))
+    problems.push("no SET LOCAL ROLE tenant_guard");
+  if (!downSql.includes("RESET ROLE;")) problems.push("no RESET ROLE");
+  return problems;
+}
+
+function createBracketProblems(downSql: string) {
+  return [
+    "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+    "SET LOCAL ROLE tenant_guard;",
+    "RESET ROLE;",
+    "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+  ]
+    .filter((statement) => !downSql.includes(statement))
+    .map((statement) => `missing ${statement}`);
+}
+
 describe("WP4b Wave 1 (#3128 and #3129) Down ownership brackets", () => {
   it("20270135010000 (#3129) Down wraps every tenant_guard.* DROP inside SET LOCAL ROLE tenant_guard ... RESET ROLE", () => {
-    const downSql = extractDownSql(PR2_MIGRATION);
-    let inRole = false;
-    const unbracketed: string[] = [];
-    for (const stmt of downSql.split(";")) {
-      if (/\bSET\s+LOCAL\s+ROLE\s+tenant_guard\b/i.test(stmt)) inRole = true;
-      if (/\bRESET\s+ROLE\b/i.test(stmt)) inRole = false;
-      const match =
-        /\bDROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?(tenant_guard\.\w+)/i.exec(
-          stmt,
-        );
-      if (match && !inRole) unbracketed.push(match[1]!);
-    }
-    expect(unbracketed).toEqual([]);
-    expect(downSql).toContain("SET LOCAL ROLE tenant_guard;");
-    expect(downSql).toContain("RESET ROLE;");
+    expect(dropBracketProblems(extractDownSql(PR2_MIGRATION))).toEqual([]);
   });
 
   it("20270134010000 (#3128) Down replaces tenant_guard.create_crm_note inside SET LOCAL ROLE tenant_guard ... RESET ROLE", () => {
-    const downSql = extractDownSql(PR1_MIGRATION);
-    expect(downSql).toContain(
-      "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
-    );
-    expect(downSql).toContain("SET LOCAL ROLE tenant_guard;");
-    expect(downSql).toContain("RESET ROLE;");
-    expect(downSql).toContain(
-      "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
-    );
+    expect(createBracketProblems(extractDownSql(PR1_MIGRATION))).toEqual([]);
+  });
+
+  it("D-18 (AL-2671 lane A3, item 15): the two bracket checks read the statements' order, not only that each is present", () => {
+    const drop =
+      "DROP FUNCTION IF EXISTS tenant_guard.support_send_reply(uuid);";
+    expect(
+      dropBracketProblems(
+        ["RESET ROLE;", "SET LOCAL ROLE tenant_guard;", drop].join("\n"),
+      ),
+    ).not.toEqual([]);
+    expect(
+      dropBracketProblems(
+        [
+          "SET LOCAL ROLE tenant_guard;",
+          drop,
+          "RESET ROLE;",
+          "SET LOCAL ROLE tenant_guard;",
+        ].join("\n"),
+      ),
+    ).not.toEqual([]);
+    expect(
+      dropBracketProblems(
+        ["SET LOCAL ROLE tenant_guard;", drop, "RESET ROLE;"].join("\n"),
+      ),
+    ).toEqual([]);
+    const replace =
+      "CREATE OR REPLACE FUNCTION tenant_guard.create_crm_note(p uuid) RETURNS void LANGUAGE sql AS $$ SELECT 1; $$;";
+    expect(
+      createBracketProblems(
+        [
+          "SET LOCAL ROLE tenant_guard;",
+          replace,
+          "RESET ROLE;",
+          "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+        ].join("\n"),
+      ),
+    ).not.toEqual([]);
+    expect(
+      createBracketProblems(
+        [
+          "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "SET LOCAL ROLE tenant_guard;",
+          "RESET ROLE;",
+          replace,
+          "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+        ].join("\n"),
+      ),
+    ).not.toEqual([]);
+    expect(
+      createBracketProblems(
+        [
+          "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "SET LOCAL ROLE tenant_guard;",
+          replace,
+          "RESET ROLE;",
+          "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+        ].join("\n"),
+      ),
+    ).toEqual([]);
   });
 });
 

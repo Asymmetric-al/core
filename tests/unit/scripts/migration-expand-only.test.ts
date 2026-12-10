@@ -1,5 +1,5 @@
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,6 +11,7 @@ import {
   hasExpandOnlyAnnotation,
   verifyMigrationExpandOnly,
 } from "../../../scripts/verify/migration-expand-only.mjs";
+import { loadWorkflowJobs, type WorkflowStep } from "../helpers/workflow-yaml";
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const tempDirs: string[] = [];
@@ -323,5 +324,175 @@ describe("migration-expand-only guard", () => {
         line: 2,
       }),
     ]);
+  });
+});
+
+function makeGitFixture() {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "migration-expand-push-"));
+  tempDirs.push(dir);
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
+  git("init", "-q");
+  git("config", "user.email", "fixture@example.invalid");
+  git("config", "user.name", "fixture");
+  git("config", "commit.gpgsign", "false");
+  mkdirSync(path.join(dir, "supabase", "migrations"), { recursive: true });
+  writeFileSync(
+    path.join(dir, "supabase/migrations/20270201010000_expand.sql"),
+    "BEGIN;\nCREATE TABLE public.kept (id uuid primary key);\nCOMMIT;\n",
+  );
+  git("add", ".");
+  git("commit", "-q", "-m", "before the push");
+  const before = git("rev-parse", "HEAD");
+  writeFileSync(
+    path.join(dir, "supabase/migrations/20270201020000_contract.sql"),
+    "BEGIN;\nALTER TABLE public.kept DROP COLUMN id;\nCOMMIT;\n",
+  );
+  git("add", ".");
+  git("commit", "-q", "-m", "the push");
+  return { dir, before };
+}
+
+describe("AL-2671 lane A3: migration gate hardening (expand-only)", () => {
+  it("N3: fails closed on an ALTER TABLE header it cannot parse, and parses $ in an unquoted name and a doubled quote in a quoted one, so the first action's DROP, RENAME or TYPE is not missed", () => {
+    expect(
+      findDestructiveStatements(
+        "ALTER TABLE public.price$list DROP COLUMN legacy;",
+      ).map((f) => f.kind),
+    ).toEqual(["DROP_COLUMN"]);
+    expect(
+      findDestructiveStatements(
+        'ALTER TABLE public."odd""name" RENAME COLUMN a TO b;',
+      ).map((f) => f.kind),
+    ).toEqual(["ALTER_TABLE_RENAME"]);
+    expect(
+      findDestructiveStatements(
+        'ALTER TABLE "odd""name" ALTER COLUMN a TYPE text;',
+      ).map((f) => f.kind),
+    ).toEqual(["ALTER_COLUMN_TYPE"]);
+    expect(
+      findDestructiveStatements(
+        'ALTER TABLE U&"d\\0061ta" DROP COLUMN legacy;',
+      ).map((f) => f.kind),
+    ).toEqual(["ALTER_TABLE_UNPARSED"]);
+  });
+
+  it.each([
+    ["public.f(t)", "p public.t", "public.t"],
+    ["public.f(double precision)", "p float", "float"],
+    ["public.f(real)", "p float(10)", "float(10)"],
+    ["public.f(double precision)", "p float(40)", "float(40)"],
+    ["public.f(integer[])", "p integer[][]", "integer[][]"],
+    ["public.f(integer[])", "p int4 ARRAY[3][3]", "int4[3][3]"],
+  ])(
+    "N4 and item 11: CREATE OR REPLACE of the existing %s spelled (%s) is not a new function, so a revoke on it is flagged",
+    (existing, parameters, revokeArgs) => {
+      const sql = [
+        "BEGIN;",
+        `CREATE OR REPLACE FUNCTION public.f(${parameters}) RETURNS void LANGUAGE sql AS $$ SELECT NULL $$;`,
+        `REVOKE ALL ON FUNCTION public.f(${revokeArgs}) FROM authenticated;`,
+        "COMMIT;",
+      ].join("\n");
+      expect(
+        findDestructiveStatements(sql, {
+          existingFunctions: new Set([existing]),
+        }).map((f) => f.kind),
+      ).toEqual(["REVOKE_FUNCTION_EXECUTE"]);
+    },
+  );
+
+  it("item 13: refuses a savepoint in a transaction that changes a protected EXECUTE grant, since ROLLBACK TO can undo the re-grant and leave the revoke committed", () => {
+    const sql = [
+      "BEGIN;",
+      "SAVEPOINT before_revoke;",
+      "REVOKE EXECUTE ON FUNCTION public.existing_reader(uuid) FROM authenticated;",
+      "SAVEPOINT after_revoke;",
+      "GRANT EXECUTE ON FUNCTION public.existing_reader(uuid) TO authenticated;",
+      "ROLLBACK TO SAVEPOINT after_revoke;",
+      "COMMIT;",
+    ].join("\n");
+    expect(findDestructiveStatements(sql).map((f) => [f.kind, f.line])).toEqual(
+      [["SAVEPOINT_WITH_PROTECTED_GRANT", 2]],
+    );
+
+    const separateTransactions = [
+      "BEGIN;",
+      "SAVEPOINT only_data;",
+      "RELEASE SAVEPOINT only_data;",
+      "COMMIT;",
+      "BEGIN;",
+      "REVOKE EXECUTE ON FUNCTION public.existing_reader(uuid) FROM authenticated;",
+      "GRANT EXECUTE ON FUNCTION public.existing_reader(uuid) TO authenticated;",
+      "COMMIT;",
+    ].join("\n");
+    expect(findDestructiveStatements(separateTransactions)).toEqual([]);
+  });
+
+  it("item 14: the CLI refuses --files with no path", () => {
+    const cli = spawnSync(
+      process.execPath,
+      [
+        path.join(repoRoot, "scripts/verify/migration-expand-only.mjs"),
+        "--files",
+      ],
+      { cwd: repoRoot, encoding: "utf8" },
+    );
+    expect(cli.status).not.toBe(0);
+    expect(cli.stderr).toContain("--files requires at least one path");
+  });
+
+  it("item 7: on a push it checks the migrations added since the revision before the push, not the tip against itself", () => {
+    const { dir, before } = makeGitFixture();
+    const errors: string[] = [];
+    const result = verifyMigrationExpandOnly({
+      repoRoot: dir,
+      requireBase: true,
+      env: { MIGRATION_EXPAND_ONLY_PUSHED_FROM: before },
+      log: () => {},
+      error: (line: string) => errors.push(line),
+    });
+    expect(result.ok).toBe(false);
+    expect(result.checkedFiles).toBe(1);
+    expect(result.violations).toEqual([
+      expect.objectContaining({
+        file: "supabase/migrations/20270201020000_contract.sql",
+        kind: "DROP_COLUMN",
+      }),
+    ]);
+  });
+
+  it("item 7: a new branch's all-zero revision, or a revision missing from the checkout, fails closed and says why", () => {
+    const { dir } = makeGitFixture();
+    for (const [pushedFrom, reason] of [
+      ["0".repeat(40), "this push has no revision before it"],
+      ["f".repeat(40), "is not in this checkout"],
+      ["not-a-revision", "is not a revision"],
+    ]) {
+      const errors: string[] = [];
+      const result = verifyMigrationExpandOnly({
+        repoRoot: dir,
+        env: { MIGRATION_EXPAND_ONLY_PUSHED_FROM: pushedFrom },
+        log: () => {},
+        error: (line: string) => errors.push(line),
+      });
+      expect(result.ok, pushedFrom).toBe(false);
+      expect(errors.join("\n"), pushedFrom).toContain(reason);
+    }
+  });
+
+  it("item 7: CI passes the push's revision before it to the expand-only step", () => {
+    const steps = Object.values(loadWorkflowJobs(".github/workflows/ci.yml"))
+      .flatMap((job) => job.steps ?? [])
+      .filter(
+        (step: WorkflowStep) =>
+          step.name === "Check new migrations are expand-only",
+      );
+    expect(steps).toHaveLength(1);
+    expect(steps[0]!.env?.MIGRATION_EXPAND_ONLY_PUSHED_FROM).toBe(
+      "${{ github.event_name == 'push' && github.event.before || '' }}",
+    );
+    expect(steps[0]!.run).toBe(
+      "bun run verify:migration-expand-only -- --require-base",
+    );
   });
 });
