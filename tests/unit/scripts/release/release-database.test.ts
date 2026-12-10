@@ -360,6 +360,21 @@ describe("release database steps", () => {
     expect(head).toMatch(/^\d{14}$/);
   });
 
+  it("stops before migrating, and so before deploying, when a release carries a Payload migration behind the Payload ledger's head (836 c, B4-P1-2b)", () => {
+    const behind = source.payload[2]!;
+    expect(source.payload.at(-1)! > behind).toBe(true);
+    const { query } = fakeDatabase({
+      payload: source.payload.filter((name) => name !== behind),
+    });
+    const runCommand = vi.fn();
+    expect(() =>
+      migrate({ settings: settings(), query, runCommand, log: silent }),
+    ).toThrow(
+      `1 payload migration(s) out of order: ${behind} precede the database head ${source.payload.at(-1)}`,
+    );
+    expect(runCommand).not.toHaveBeenCalled();
+  });
+
   it("refuses a database with no health function, no marker, or, in the production environment, the preview project", () => {
     expect(() =>
       preflight({
