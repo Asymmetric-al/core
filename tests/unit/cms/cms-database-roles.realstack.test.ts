@@ -16,7 +16,9 @@ import path from "node:path";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+// eslint-disable-next-line no-restricted-imports -- AL-2671: The admin's Payload pool settings are the unit under test.
 import { resolvePayloadDatabaseConfig } from "../../../apps/admin/src/cms/payload-database-config";
+// eslint-disable-next-line no-restricted-imports -- AL-2671: The admin's verdict on its Payload pool is the unit under test.
 import { readPayloadPoolVerdict } from "../../../apps/admin/src/cms/payload-pool-verdict";
 import { resolveCmsMigrationDatabaseUrl } from "../../../scripts/cms/lib/migration-connection.mjs";
 import { requireDisposableDatabase } from "../../../scripts/lib/environment-marker.mjs";

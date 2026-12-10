@@ -2,10 +2,12 @@ import { readFileSync } from "node:fs";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+// eslint-disable-next-line no-restricted-imports -- AL-2671: The admin's Payload role check feeds the verdict under test.
 import {
   PayloadDatabaseConfigurationError,
   requirePayloadRuntimeSession,
 } from "../../../apps/admin/src/cms/payload-database-config";
+// eslint-disable-next-line no-restricted-imports -- AL-2671: The admin's verdict on its Payload pool is the unit under test.
 import {
   readAdminPayloadPoolVerdict,
   readPayloadPoolVerdict,

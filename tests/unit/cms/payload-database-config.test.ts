@@ -9,6 +9,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { LOOPBACK_DATABASE_HOSTS } from "@asym/env/database-url";
 import { isProtectedDeployment } from "@asym/env/target-env";
+// eslint-disable-next-line no-restricted-imports -- AL-2671: The admin's Payload database settings are the unit under test.
 import {
   assertPayloadDatabaseConfiguration,
   DEFAULT_LOCAL_PAYLOAD_DATABASE_URL,
