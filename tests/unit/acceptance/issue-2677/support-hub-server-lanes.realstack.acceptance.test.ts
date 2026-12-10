@@ -315,6 +315,7 @@ describe.skipIf(!ADMIN_URL)(
             author: { id: string; role: string };
             type: string;
             is_private: boolean;
+            delivery_state: string;
           };
         };
         expect(replyPayload.message.author).toMatchObject({
@@ -323,6 +324,21 @@ describe.skipIf(!ADMIN_URL)(
         });
         expect(replyPayload.message.type).toBe("email");
         expect(replyPayload.message.is_private).toBe(false);
+        expect(
+          replyPayload.message.delivery_state,
+          "AL-2671 lane A4 (plan-gap miss 7): a reply that is only stored is written as stored, not as queued for a sender",
+        ).toBe("stored");
+
+        const draft = await as(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_send_reply('${allIds.TA}'::uuid, '${CONV_A1}', 'draft', null, '<p>Draft</p>', 'Draft', '[]'::jsonb) as res`,
+        );
+        expect(draft.code, draft.message).toBeNull();
+        expect(
+          (draft.rows[0]?.res as { message: { delivery_state: string } })
+            .message.delivery_state,
+        ).toBe("draft");
 
         const note = await as(
           "authenticated",
@@ -657,6 +673,21 @@ describe.skipIf(!ADMIN_URL)(
           `select public.support_send_reply('${allIds.TA}'::uuid, '${CONV_A1}', 'send', null, '<p>Audited</p>', 'Audited', '[]'::jsonb) as res`,
         );
         expect(replyOk.code, replyOk.message).toBeNull();
+        const storedReplyId = (
+          replyOk.rows[0]?.res as { message: { id: string } }
+        ).message.id;
+        const storedReply = await db.query(
+          `select m.delivery_state, a.metadata ->> 'deliveryState' as audited
+             from public.support_messages m
+             join public.support_audit_log a
+               on a.tenant_id = m.tenant_id and a.verb = 'reply_recorded'
+              and a.metadata ->> 'messageId' = m.id
+            where m.tenant_id = $1 and m.id = $2`,
+          [allIds.TA, storedReplyId],
+        );
+        expect(storedReply.rows).toEqual([
+          { delivery_state: "stored", audited: "stored" },
+        ]);
 
         const noteOk = await asKeep(
           "authenticated",

@@ -920,7 +920,14 @@ describe.skipIf(!ADMIN_URL)(
       );
       expect(missingProfile.ok).toBe(false);
       if (!missingProfile.ok) {
-        expect(missingProfile.code).toBe("P0002");
+        expect(
+          [missingProfile.code, missingProfile.hint, missingProfile.message],
+          "AL-2671 lane A4 (audit C1 #8): the donor route answers this typed refusal as its own not-found answer",
+        ).toEqual([
+          "P0002",
+          "profile_not_found",
+          "Profile not found for this account",
+        ]);
       }
       const noProfileDonor = await db.query<{ phone: string }>(
         "SELECT phone FROM public.donors WHERE id = $1",
