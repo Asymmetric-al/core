@@ -1,0 +1,145 @@
+import { describe, expect, it } from "vitest";
+
+import { resolveAssignmentCapabilities } from "../../../../packages/auth/capabilities/effective-capabilities";
+import { STAFF_SUBROLES } from "../../../../packages/auth/staff-subroles";
+
+import type {
+  MembershipRole,
+  StaffSubrole,
+} from "../../../../packages/database/types";
+
+const TENANT = "tenant-holders-by-text";
+
+const SUBROLES_NAMED_IN_THE_PLAN = [
+  "finance",
+  "mobilizer",
+  "development",
+  "hr",
+  "member_care",
+] as const satisfies readonly StaffSubrole[];
+
+const ADMINISTRATOR_ONLY = {
+  "contributions.manage_settings":
+    "PLAN:886 and ADR-0210 (2026-11-17): the contribution-settings bundle moves to the tenant administrator",
+  "contributions.approve_corrections":
+    "ADR-0210 (2026-11-17) and D-06: the tenant administrator alone holds the finance-approver bundle",
+  "contributions.run_refunds":
+    "ADR-0210 (2026-11-17) and D-06: the tenant administrator alone holds the finance-approver bundle",
+  "contributions.use_provider_actions":
+    "ADR-0210 (2026-11-17) and D-06: the tenant administrator alone holds the finance-approver bundle",
+} as const;
+
+const HELD_BY_NO_ONE = {
+  "permissions.approve_widening":
+    "ADR-0210 (2026-11-17): approving a widening of permissions has no holder until Phase 12",
+} as const;
+
+const MEMBER_ROWS_HOLD_EXACTLY: Record<
+  Exclude<MembershipRole, "staff">,
+  string[]
+> = {
+  donor: [],
+  missionary: ["partners.add"],
+};
+
+const held = (
+  membershipRole: MembershipRole,
+  staffRole: StaffSubrole | null,
+  isTenantAdmin: boolean,
+) =>
+  new Set<string>(
+    resolveAssignmentCapabilities({
+      assignmentId: `assignment-${membershipRole}-${staffRole ?? "none"}-${isTenantAdmin}`,
+      tenantId: TENANT,
+      membershipRole,
+      staffRole,
+      isTenantAdmin,
+    }),
+  );
+
+const STAFF_ROWS = SUBROLES_NAMED_IN_THE_PLAN.flatMap((subrole) =>
+  [false, true].map((flag) => ({ subrole, flag })),
+);
+
+describe("capability holders, derived from the accepted text rather than the bundle table (AL-2671 T-A6, gap A-G7)", () => {
+  it("judges every staff sub-role the resolver knows", () => {
+    expect([...STAFF_SUBROLES].sort()).toEqual(
+      [...SUBROLES_NAMED_IN_THE_PLAN].sort(),
+    );
+  });
+
+  describe.each(Object.entries(ADMINISTRATOR_ONLY))(
+    "%s is the tenant administrator's alone (%s)",
+    (capability) => {
+      it.each(SUBROLES_NAMED_IN_THE_PLAN)(
+        "a staff:%s row without the administrator flag does not hold it",
+        (subrole) => {
+          expect(held("staff", subrole, false).has(capability)).toBe(false);
+        },
+      );
+
+      it.each(SUBROLES_NAMED_IN_THE_PLAN)(
+        "a staff:%s row with the administrator flag holds it",
+        (subrole) => {
+          expect(held("staff", subrole, true).has(capability)).toBe(true);
+        },
+      );
+
+      it.each(Object.keys(MEMBER_ROWS_HOLD_EXACTLY))(
+        "a %s row does not hold it, with the flag set or not",
+        (role) => {
+          for (const flag of [false, true])
+            expect(
+              held(role as MembershipRole, null, flag).has(capability),
+            ).toBe(false);
+        },
+      );
+    },
+  );
+
+  describe.each(Object.entries(HELD_BY_NO_ONE))(
+    "%s has no holder (%s)",
+    (capability) => {
+      it("no staff row holds it, with the administrator flag set or not", () => {
+        for (const { subrole, flag } of STAFF_ROWS)
+          expect(held("staff", subrole, flag).has(capability)).toBe(false);
+      });
+
+      it("no member row holds it, with the flag set or not", () => {
+        for (const role of Object.keys(MEMBER_ROWS_HOLD_EXACTLY))
+          for (const flag of [false, true])
+            expect(
+              held(role as MembershipRole, null, flag).has(capability),
+            ).toBe(false);
+      });
+    },
+  );
+
+  describe("a member row never holds a staff capability (ADR-0227 section 1; ADR-0210 2026-11-26; D-16 ruling item 9)", () => {
+    it.each(Object.entries(MEMBER_ROWS_HOLD_EXACTLY))(
+      "a %s row holds exactly %j, with the administrator flag set or not, since the flag counts only on a staff row",
+      (role, capabilities) => {
+        for (const flag of [false, true])
+          expect([...held(role as MembershipRole, null, flag)].sort()).toEqual(
+            capabilities,
+          );
+      },
+    );
+
+    it("no capability a member row holds is held by any staff row, with the administrator flag set or not", () => {
+      const staff = new Set(
+        STAFF_ROWS.flatMap(({ subrole, flag }) => [
+          ...held("staff", subrole, flag),
+        ]),
+      );
+      const shared = Object.keys(MEMBER_ROWS_HOLD_EXACTLY).flatMap((role) =>
+        [false, true].flatMap((flag) =>
+          [...held(role as MembershipRole, null, flag)].filter((capability) =>
+            staff.has(capability),
+          ),
+        ),
+      );
+      expect(shared).toEqual([]);
+    });
+  });
+});
