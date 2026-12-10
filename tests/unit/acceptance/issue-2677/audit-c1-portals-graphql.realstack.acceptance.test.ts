@@ -1367,7 +1367,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("F4: missionary_own_legacy_adjustments names no other worker and leaves the caller's share unchanged", async () => {
+    it("F4: missionary_own_legacy_adjustments names no other worker, returns only the caller's own line and nothing for a gift moved away, and the caller's raw share equals the staff rule (AL-2671 lane A4 fix round)", async () => {
       const splitGift = randomUUID();
       const movedGift = randomUUID();
       const returnedGift = randomUUID();
@@ -1452,20 +1452,16 @@ describe.skipIf(!ADMIN_URL)(
                   fundId: ids.fundA,
                   missionaryId: ids.workerA,
                 },
-                {
-                  id: "line-other",
-                  amountCents: 4000,
-                  fundId: ids.fundOtherA,
-                  missionaryId: null,
-                },
               ],
             },
           ],
-          [movedAdj, { missionaryId: null }],
           [awayAdj, { missionaryId: null }],
           [backAdj, { missionaryId: ids.workerA }],
         ]);
         expect(JSON.stringify(own.rows)).not.toContain(ids.workerOtherA);
+        expect(JSON.stringify(own.rows)).not.toContain(ids.fundOtherA);
+        expect(JSON.stringify(own.rows)).not.toContain("line-other");
+        expect(JSON.stringify(own.rows)).not.toContain(movedAdj);
         expect(JSON.stringify(own.rows)).not.toContain("STAFF ONLY F4 MEMO");
 
         const stored = await db.query<Record<string, unknown>>(
@@ -1505,18 +1501,36 @@ describe.skipIf(!ADMIN_URL)(
             );
           });
         expect(shares(stored.rows)).toEqual([6000, null, 5000]);
-        expect(shares(own.rows)).toEqual(shares(stored.rows));
+        const ownGifts = await asCaller<{
+          id: string;
+          amount: string;
+          refund_amount: string;
+        }>(
+          missACtx,
+          "SELECT id, amount::text AS amount, refund_amount::text AS refund_amount FROM public.missionary_own_legacy_gifts()",
+        );
+        expect(ownGifts.ok, !ownGifts.ok ? ownGifts.message : "").toBe(true);
+        if (!ownGifts.ok) return;
+        expect(
+          gifts.map((giftId) => {
+            const row = ownGifts.rows.find((gift) => gift.id === giftId);
+            return row
+              ? Number(row.amount) - Number(row.refund_amount)
+              : null;
+          }),
+        ).toEqual(shares(stored.rows));
       } finally {
         await db.query("ROLLBACK TO SAVEPOINT sp_audit_c1_f4");
         await db.query("RELEASE SAVEPOINT sp_audit_c1_f4");
       }
     });
 
-    it("G5: missionary_own_legacy_adjustments omits a designationLines value that is not an array and keeps a redacted missionaryId as null", async () => {
+    it("G5: missionary_own_legacy_adjustments omits a designationLines value that is not an array and keeps a redacted missionaryId as null (AL-2671 lane A4 fix round: the gift moves back, so the caller is its current worker)", async () => {
       const gift = randomUUID();
       const objectAdj = randomUUID();
       const stringAdj = randomUUID();
       const nullAdj = randomUUID();
+      const backAdj = randomUUID();
       await db.query("SAVEPOINT sp_audit_c1_g5");
       try {
         await db.query(
@@ -1540,7 +1554,10 @@ describe.skipIf(!ADMIN_URL)(
               'String lines', 'contribution_hub', '2025-08-02T00:00:00Z'),
              ($3, $4, $5, 'correction', 'applied',
               jsonb_build_object('designationLines', NULL::jsonb, 'currency', 'usd'),
-              'Null lines', 'contribution_hub', '2025-08-03T00:00:00Z')`,
+              'Null lines', 'contribution_hub', '2025-08-03T00:00:00Z'),
+             ($8, $4, $5, 'correction', 'applied',
+              jsonb_build_object('missionaryId', $9::text),
+              'Moved back', 'contribution_hub', '2025-08-04T00:00:00Z')`,
           [
             objectAdj,
             stringAdj,
@@ -1549,6 +1566,8 @@ describe.skipIf(!ADMIN_URL)(
             gift,
             ids.workerOtherA,
             ids.fundOtherA,
+            backAdj,
+            ids.workerA,
           ],
         );
 
@@ -1566,6 +1585,7 @@ describe.skipIf(!ADMIN_URL)(
           [objectAdj, { missionaryId: null, amountCents: 9000 }],
           [stringAdj, { amountCents: 8000 }],
           [nullAdj, { currency: "usd" }],
+          [backAdj, { missionaryId: ids.workerA }],
         ]);
         for (const row of own.rows) {
           expect(Object.keys(row.effective_values), row.id).not.toContain(

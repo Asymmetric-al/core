@@ -4,6 +4,10 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { mapContributionAdjustmentRow } from "../../../../packages/api/src/admin/contribution-shared/effective-values";
+import {
+  projectMetricsMoney,
+  readMissionaryGiftHistory,
+} from "../../../../packages/api/src/missionaries/metrics";
 import { toWorkerLegacyGift } from "../../../../packages/api/src/shared/effective-legacy-gifts";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { fixtureSessionId } from "../shared/provider-session";
@@ -43,8 +47,14 @@ type AdjustmentRow = {
   created_at: string;
 };
 
+type PartnerRow = {
+  id: string;
+  named_to_worker?: boolean | null;
+  giving_preferences?: unknown;
+};
+
 describe.skipIf(!ADMIN_URL)(
-  "AL-2671 lane A4 (audit C1 N7): a legacy gift moved to another worker shows on the new worker and not on the old one (real stack)",
+  "AL-2671 lane A4 (audit C1 N7, fix round): each worker's raw legacy readers return that worker's own share of a moved or split gift, name a donor only for a gift given to that worker, and nothing to a former worker (real stack)",
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     let seq = 0;
@@ -62,10 +72,12 @@ describe.skipIf(!ADMIN_URL)(
       partyA: randomUUID(),
       partyB: randomUUID(),
       partyDonor: randomUUID(),
+      partyDonorAnon: randomUUID(),
       partyDonorB: randomUUID(),
       workerA: randomUUID(),
       workerB: randomUUID(),
       donor: randomUUID(),
+      donorAnon: randomUUID(),
       donorTenantB: randomUUID(),
       fundA: randomUUID(),
       fundB: randomUUID(),
@@ -77,6 +89,7 @@ describe.skipIf(!ADMIN_URL)(
       ownA: randomUUID(),
       ownB: randomUUID(),
       movedToA: randomUUID(),
+      anonGift: randomUUID(),
       tenantBGift: randomUUID(),
       adjMoved: randomUUID(),
       adjPending: randomUUID(),
@@ -110,6 +123,7 @@ describe.skipIf(!ADMIN_URL)(
       id.ownA,
       id.ownB,
       id.movedToA,
+      id.anonGift,
       id.tenantBGift,
     ];
 
@@ -182,24 +196,202 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    function workerView(
-      gifts: GiftRow[],
-      adjustments: AdjustmentRow[],
-      workerId: string,
-    ) {
+    async function partnersFor(ctx: Ctx, donorIds: string[]) {
+      return rowsOf(
+        await asCaller<PartnerRow>(
+          ctx,
+          "SELECT * FROM public.missionary_own_partners($1::uuid[]) ORDER BY id",
+          [donorIds],
+        ),
+      );
+    }
+
+    const projected = (gifts: GiftRow[]) =>
+      gifts.map((gift) => [
+        gift.id,
+        Number(gift.amount),
+        Number(gift.refund_amount),
+        gift.fund_id,
+        gift.donor_id,
+        gift.missionary_id,
+        gift.status,
+      ]);
+
+    async function staffRuleNetShares(workerId: string, giftIds: string[]) {
+      const gifts = await db.query<Record<string, unknown>>(
+        `SELECT id, amount, refund_amount, currency, status, fund_id, missionary_id
+           FROM public.donations WHERE id = ANY ($1::uuid[])`,
+        [giftIds],
+      );
+      const adjustments = await db.query<Record<string, unknown>>(
+        `SELECT id, donation_id, status, effective_values, created_at::text AS created_at
+           FROM public.contribution_adjustments
+          WHERE donation_id = ANY ($1::uuid[]) AND status = 'applied'
+          ORDER BY created_at, id`,
+        [giftIds],
+      );
       return Object.fromEntries(
-        gifts.map((gift) => {
-          const own = adjustments
-            .filter((row) => row.donation_id === gift.id)
-            .map((row) => mapContributionAdjustmentRow(row));
-          const worker = toWorkerLegacyGift(gift, own, workerId);
+        giftIds.map((giftId) => {
+          const gift = gifts.rows.find((row) => row.id === giftId)!;
+          const worker = toWorkerLegacyGift(
+            gift as never,
+            adjustments.rows
+              .filter((row) => row.donation_id === giftId)
+              .map((row) => mapContributionAdjustmentRow(row)),
+            workerId,
+          );
           return [
-            gift.id,
-            worker ? { amount: worker.amount, status: worker.status } : null,
+            giftId,
+            worker ? { net: worker.amount, status: worker.status } : null,
           ];
         }),
       );
     }
+
+    function jsonAt(row: Record<string, unknown>, column: string) {
+      const [head, ...path] = column.split(/->>?/);
+      let value: unknown = row[head!];
+      for (const key of path) {
+        value =
+          value && typeof value === "object"
+            ? (value as Record<string, unknown>)[key]
+            : undefined;
+      }
+      return value;
+    }
+
+    function containsAll(haystack: unknown, needle: unknown): boolean {
+      if (Array.isArray(needle)) {
+        return (
+          Array.isArray(haystack) &&
+          needle.every((want) =>
+            haystack.some((have) => containsAll(have, want)),
+          )
+        );
+      }
+      if (needle && typeof needle === "object") {
+        return (
+          !!haystack &&
+          typeof haystack === "object" &&
+          Object.entries(needle).every(([key, want]) =>
+            containsAll((haystack as Record<string, unknown>)[key], want),
+          )
+        );
+      }
+      return haystack === needle;
+    }
+
+    function staffReaderOver(
+      tables: Record<string, Record<string, unknown>[]>,
+    ) {
+      const builder = (source: Record<string, unknown>[]) => {
+        const filters: Array<(row: Record<string, unknown>) => boolean> = [];
+        const orders: string[] = [];
+        let window: [number, number] | null = null;
+        const query = {
+          select: () => query,
+          eq(column: string, value: unknown) {
+            filters.push(
+              (row) => String(jsonAt(row, column)) === String(value),
+            );
+            return query;
+          },
+          neq(column: string, value: unknown) {
+            filters.push(
+              (row) => String(jsonAt(row, column)) !== String(value),
+            );
+            return query;
+          },
+          gte(column: string, value: string) {
+            filters.push((row) => String(jsonAt(row, column)) >= value);
+            return query;
+          },
+          in(column: string, values: unknown[]) {
+            filters.push((row) =>
+              values.map(String).includes(String(row[column])),
+            );
+            return query;
+          },
+          contains(column: string, value: unknown) {
+            const needle =
+              typeof value === "string" ? JSON.parse(value) : value;
+            filters.push((row) => containsAll(jsonAt(row, column), needle));
+            return query;
+          },
+          filter(column: string, operator: string, value: string) {
+            expect(operator).toBe("cs");
+            return query.contains(column, value);
+          },
+          order(column: string) {
+            orders.push(column);
+            return query;
+          },
+          range(from: number, to: number) {
+            window = [from, to];
+            return query;
+          },
+          then(resolve: (value: unknown) => unknown) {
+            let rows = source.filter((row) => filters.every((f) => f(row)));
+            rows = [...rows].sort((left, right) => {
+              for (const column of orders) {
+                const compared = String(left[column]).localeCompare(
+                  String(right[column]),
+                );
+                if (compared !== 0) return compared;
+              }
+              return 0;
+            });
+            if (window) rows = rows.slice(window[0], window[1] + 1);
+            return Promise.resolve({ data: rows, error: null }).then(resolve);
+          },
+        };
+        return query;
+      };
+      return {
+        from: (table: string) => builder(tables[table] ?? []),
+        rpc: (name: string) => {
+          expect(name).toBe("posted_gift_effective_lines_for_staff");
+          return builder([]);
+        },
+      };
+    }
+
+    async function staffTenantTables() {
+      const donations = await db.query<Record<string, unknown>>(
+        `SELECT id::text AS id, tenant_id::text AS tenant_id, donor_id::text AS donor_id,
+                missionary_id::text AS missionary_id, fund_id::text AS fund_id,
+                amount::int AS amount, refund_amount::int AS refund_amount, currency, status,
+                donation_type, intake_format, gift_date::text AS gift_date,
+                to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
+           FROM public.donations WHERE tenant_id = $1`,
+        [id.tenantA],
+      );
+      const adjustments = await db.query<Record<string, unknown>>(
+        `SELECT id::text AS id, tenant_id::text AS tenant_id, donation_id::text AS donation_id,
+                status, effective_values,
+                to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
+           FROM public.contribution_adjustments WHERE tenant_id = $1`,
+        [id.tenantA],
+      );
+      return {
+        donations: donations.rows,
+        contribution_adjustments: adjustments.rows,
+      };
+    }
+
+    const rawNetShares = (gifts: GiftRow[]) =>
+      Object.fromEntries(
+        gifts.map((gift) => [
+          gift.id,
+          {
+            net: Math.max(
+              0,
+              Number(gift.amount) - Math.max(0, Number(gift.refund_amount)),
+            ),
+            status: gift.status,
+          },
+        ]),
+      );
 
     beforeAll(async () => {
       await db.connect();
@@ -245,12 +437,14 @@ describe.skipIf(!ADMIN_URL)(
       );
       await db.query(
         `INSERT INTO public.parties (id, tenant_id, display_name)
-         VALUES ($1, $5, 'Worker A'), ($2, $5, 'Worker B'),
-                ($3, $5, 'Donor A'), ($4, $6, 'Donor in B')`,
+         VALUES ($1, $6, 'Worker A'), ($2, $6, 'Worker B'),
+                ($3, $6, 'Donor A'), ($4, $6, 'Anonymous Donor A'),
+                ($5, $7, 'Donor in B')`,
         [
           id.partyA,
           id.partyB,
           id.partyDonor,
+          id.partyDonorAnon,
           id.partyDonorB,
           id.tenantA,
           id.tenantB,
@@ -288,15 +482,18 @@ describe.skipIf(!ADMIN_URL)(
       );
       await db.query(
         `INSERT INTO public.donors (id, tenant_id, profile_id, party_id, missionary_id, ministry_assignment_id, name, email, giving_preferences)
-         VALUES ($1, $3, $5, $6, $8, $9, 'Moved Gift Donor', 'moved@a4.test', '{"defaultAnonymousToRecipient": false}'::jsonb),
-                ($2, $4, NULL, $7, NULL, NULL, 'Tenant B Donor', 'tb@a4.test', '{"defaultAnonymousToRecipient": false}'::jsonb)`,
+         VALUES ($1, $4, $6, $7, $10, $11, 'Moved Gift Donor', 'moved@a4.test', '{"defaultAnonymousToRecipient": false}'::jsonb),
+                ($2, $4, NULL, $8, $10, $11, 'Anonymous Gift Donor', 'anon@a4.test', '{"defaultAnonymousToRecipient": true}'::jsonb),
+                ($3, $5, NULL, $9, NULL, NULL, 'Tenant B Donor', 'tb@a4.test', '{"defaultAnonymousToRecipient": false}'::jsonb)`,
         [
           id.donor,
+          id.donorAnon,
           id.donorTenantB,
           id.tenantA,
           id.tenantB,
           id.userDonor,
           id.partyDonor,
+          id.partyDonorAnon,
           id.partyDonorB,
           id.userA,
           id.workerA,
@@ -319,16 +516,17 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
       await db.query(
-        `INSERT INTO public.donations (id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, intake_format, gift_date)
+        `INSERT INTO public.donations (id, tenant_id, donor_id, missionary_id, fund_id, amount, refund_amount, currency, status, intake_format, gift_date)
          VALUES
-           ($1, $9, $11, $13, $15, 7000, 'usd', 'completed', 'legacy_header', '2025-04-01'),
-           ($2, $9, $11, $13, $15, 3000, 'usd', 'pending', 'legacy_header', '2025-04-02'),
-           ($3, $9, $11, $13, $15, 10000, 'usd', 'completed', 'legacy_header', '2025-04-03'),
-           ($4, $9, $11, $13, $15, 5000, 'usd', 'completed', 'legacy_header', '2025-04-04'),
-           ($5, $9, $11, $13, $15, 2000, 'usd', 'completed', 'legacy_header', '2025-04-05'),
-           ($6, $9, $11, $14, $16, 1500, 'usd', 'completed', 'legacy_header', '2025-04-06'),
-           ($7, $9, $11, $14, $16, 2500, 'usd', 'completed', 'legacy_header', '2025-04-07'),
-           ($8, $10, $12, NULL, $17, 9000, 'usd', 'completed', 'legacy_header', '2025-04-08')`,
+           ($1, $10, $12, $15, $17, 7000, 0, 'usd', 'completed', 'legacy_header', '2025-04-01'),
+           ($2, $10, $12, $15, $17, 3000, 0, 'usd', 'pending', 'legacy_header', '2025-04-02'),
+           ($3, $10, $12, $15, $17, 10000, 333, 'usd', 'completed', 'legacy_header', '2025-04-03'),
+           ($4, $10, $12, $15, $17, 5000, 0, 'usd', 'completed', 'legacy_header', '2025-04-04'),
+           ($5, $10, $12, $15, $17, 2000, 0, 'usd', 'completed', 'legacy_header', '2025-04-05'),
+           ($6, $10, $12, $16, $18, 1500, 0, 'usd', 'completed', 'legacy_header', '2025-04-06'),
+           ($7, $10, $12, $16, $18, 2500, 0, 'usd', 'completed', 'legacy_header', '2025-04-07'),
+           ($8, $10, $13, $15, $17, 1200, 0, 'usd', 'completed', 'legacy_header', '2025-04-08'),
+           ($9, $11, $14, NULL, $19, 9000, 0, 'usd', 'completed', 'legacy_header', '2025-04-09')`,
         [
           id.moved,
           id.movedPending,
@@ -337,10 +535,12 @@ describe.skipIf(!ADMIN_URL)(
           id.ownA,
           id.ownB,
           id.movedToA,
+          id.anonGift,
           id.tenantBGift,
           id.tenantA,
           id.tenantB,
           id.donor,
+          id.donorAnon,
           id.donorTenantB,
           id.workerA,
           id.workerB,
@@ -414,76 +614,221 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("gives the new worker the corrections of a legacy gift moved onto them, with no other worker's id", async () => {
+    it("B1: the split gift's raw row carries each worker's own share, its refund split by the line weights with the existing rounding, and that worker's fund only", async () => {
+      const giftsA = await giftsFor(ctxA);
+      const giftsB = await giftsFor(ctxB);
+      expect(
+        projected(giftsA.filter((gift) => gift.id === id.split)),
+        "worker A: net 9,667 split 6,000:4,000 is 5,801 (the remainder cent goes to the heavier line), refund 333 split is 200",
+      ).toEqual([
+        [id.split, 6001, 200, id.fundA, id.donor, id.workerA, "completed"],
+      ]);
+      expect(
+        projected(giftsB.filter((gift) => gift.id === id.split)),
+        "worker B: net 3,866 and refund 133, on B's fund, with no donor named for a gift corrected onto B",
+      ).toEqual([[id.split, 3999, 133, id.fundB, null, null, "completed"]]);
+      expect(
+        Number(giftsA.find((gift) => gift.id === id.split)!.refund_amount) +
+          Number(giftsB.find((gift) => gift.id === id.split)!.refund_amount),
+      ).toBe(333);
+      expect(JSON.stringify(giftsB)).not.toContain(id.fundA);
+      expect(JSON.stringify(giftsB)).not.toContain(id.workerA);
+      expect(JSON.stringify(giftsA)).not.toContain(id.fundB);
+      expect(JSON.stringify(giftsA)).not.toContain(id.workerB);
+    });
+
+    it("B1: the adjustment reader returns only the caller's own designation line, never the other line's id, amount or fund", async () => {
+      const splitFor = async (ctx: Ctx) =>
+        (await adjustmentsFor(ctx)).find((row) => row.id === id.adjSplit)
+          ?.effective_values;
+      expect(await splitFor(ctxB)).toEqual({
+        designationLines: [
+          {
+            id: "line-b",
+            amountCents: 4000,
+            fundId: id.fundB,
+            missionaryId: id.workerB,
+          },
+        ],
+      });
+      expect(await splitFor(ctxA)).toEqual({
+        designationLines: [
+          {
+            id: "line-a",
+            amountCents: 6000,
+            fundId: id.fundA,
+            missionaryId: id.workerA,
+          },
+        ],
+      });
+      const rawB = JSON.stringify(await adjustmentsFor(ctxB));
+      expect(rawB).not.toContain("line-a");
+      expect(rawB).not.toContain(id.fundA);
+      expect(rawB).not.toContain(id.workerA);
+      expect(rawB).not.toContain("STAFF ONLY A4 MEMO");
+      const rawA = JSON.stringify(await adjustmentsFor(ctxA));
+      expect(rawA).not.toContain("line-b");
+      expect(rawA).not.toContain(id.fundB);
+      expect(rawA).not.toContain(id.workerB);
+    });
+
+    it("B1: SQL owns the split; each worker's raw net equals the staff rule (toWorkerLegacyGift over the whole gift and every applied correction) after the moves", async () => {
+      for (const [ctx, workerId] of [
+        [ctxA, id.workerA],
+        [ctxB, id.workerB],
+      ] as const) {
+        const gifts = await giftsFor(ctx);
+        expect(rawNetShares(gifts), workerId).toEqual(
+          await staffRuleNetShares(
+            workerId,
+            gifts.map((gift) => gift.id),
+          ),
+        );
+      }
+    });
+
+    it("N3: staff metrics for each worker apply the effective designation and count what that worker's Home reader counts, and name the donor only on a gift stored on that worker", async () => {
+      const tables = await staffTenantTables();
+      const stored = new Map(
+        tables.donations.map((row) => [String(row.id), row]),
+      );
+      const money = (
+        rows: Array<{
+          id: string;
+          amount: number;
+          refund_amount?: number | null;
+          status?: string | null;
+          currency?: string | null;
+        }>,
+      ) =>
+        projectMetricsMoney(rows)
+          .donations.map((gift) => [gift.id, gift.amount, gift.status])
+          .sort((left, right) =>
+            String(left[0]).localeCompare(String(right[0])),
+          );
+      for (const [ctx, workerId] of [
+        [ctxA, id.workerA],
+        [ctxB, id.workerB],
+      ] as const) {
+        const staff = await readMissionaryGiftHistory(
+          staffReaderOver(tables) as never,
+          workerId,
+          "2000-01-01T00:00:00.000Z",
+          { tenantId: id.tenantA, useStaffReader: true },
+        );
+        expect(staff.error, workerId).toBeNull();
+        const home = (await giftsFor(ctx)).map((gift) => ({
+          ...gift,
+          amount: Number(gift.amount),
+          refund_amount: Number(gift.refund_amount),
+        }));
+        expect(money(staff.data ?? []), workerId).toEqual(money(home));
+        expect(
+          (staff.data ?? []).map((gift) => [gift.id, gift.donor_id]),
+          workerId,
+        ).toEqual(
+          (staff.data ?? []).map((gift) => {
+            const row = stored.get(gift.id)!;
+            return [
+              gift.id,
+              row.missionary_id === workerId ? row.donor_id : null,
+            ];
+          }),
+        );
+      }
+    });
+
+    it("B2: an ordinary gift and a moved gift from the same donor to the same worker: the ordinary one names the donor, the moved one does not, and an anonymous donor's gift carries no donor id", async () => {
+      const giftsA = await giftsFor(ctxA);
+      expect(
+        giftsA.map((gift) => [gift.id, gift.donor_id]),
+        "worker A knows the donor through ownA, which does not name the giver of movedToA",
+      ).toEqual([
+        [id.split, id.donor],
+        [id.returned, id.donor],
+        [id.ownA, id.donor],
+        [id.movedToA, null],
+        [id.anonGift, null],
+      ]);
+      expect(JSON.stringify(giftsA)).not.toContain(id.donorAnon);
+      const giftsB = await giftsFor(ctxB);
+      expect(giftsB.map((gift) => gift.donor_id)).toEqual([
+        null,
+        null,
+        null,
+        null,
+      ]);
+    });
+
+    it("B3: after a full move the former worker sees neither the gift nor any correction for it", async () => {
       const toB = await adjustmentsFor(ctxB);
       expect(toB.map((row) => row.id).sort()).toEqual(
-        [id.adjMoved, id.adjPending, id.adjSplit, id.adjToA].sort(),
+        [id.adjMoved, id.adjPending, id.adjSplit].sort(),
       );
       expect(
         toB.find((row) => row.id === id.adjMoved)?.effective_values,
       ).toEqual({ missionaryId: id.workerB, fundId: id.fundB });
-      expect(toB.find((row) => row.id === id.adjToA)?.effective_values).toEqual(
-        { missionaryId: null },
-      );
-      expect(JSON.stringify(toB)).not.toContain(id.workerA);
-      expect(JSON.stringify(toB)).not.toContain("STAFF ONLY A4 MEMO");
 
       const toA = await adjustmentsFor(ctxA);
-      expect(toA.map((row) => row.id).sort()).toEqual(
-        [
-          id.adjMoved,
-          id.adjPending,
-          id.adjSplit,
-          id.adjAway,
-          id.adjBack,
-          id.adjToA,
-        ].sort(),
+      expect(
+        toA.map((row) => row.id).sort(),
+        "worker A no longer holds the moved or moved-pending gift, so none of their corrections reach A",
+      ).toEqual([id.adjSplit, id.adjAway, id.adjBack, id.adjToA].sort());
+      expect(
+        toA.find((row) => row.id === id.adjAway)?.effective_values,
+      ).toEqual({ missionaryId: null });
+
+      expect((await giftsFor(ctxA)).map((gift) => gift.id)).not.toContain(
+        id.moved,
       );
-      expect(JSON.stringify(toA)).not.toContain(id.workerB);
+      expect((await giftsFor(ctxB)).map((gift) => gift.id)).not.toContain(
+        id.movedToA,
+      );
     });
 
-    it("lists a legacy gift on the worker its corrections designate it to, and only there", async () => {
+    it("lists a legacy gift on the worker its corrections designate it to, and only there, with no other worker's fund", async () => {
       const giftsB = await giftsFor(ctxB);
-      expect(giftsB.map((gift) => gift.id)).toEqual([
-        id.moved,
-        id.movedPending,
-        id.split,
-        id.ownB,
+      expect(projected(giftsB)).toEqual([
+        [id.moved, 7000, 0, id.fundB, null, null, "completed"],
+        [id.movedPending, 3000, 0, null, null, null, "pending"],
+        [id.split, 3999, 133, id.fundB, null, null, "completed"],
+        [id.ownB, 1500, 0, id.fundB, null, id.workerB, "completed"],
       ]);
-      expect(JSON.stringify(giftsB)).not.toContain(id.workerA);
-      expect(
-        giftsB.map((gift) => [gift.id, gift.missionary_id, gift.tenant_id]),
-      ).toEqual([
-        [id.moved, null, id.tenantA],
-        [id.movedPending, null, id.tenantA],
-        [id.split, null, id.tenantA],
-        [id.ownB, id.workerB, id.tenantA],
-      ]);
-      expect(
-        workerView(giftsB, await adjustmentsFor(ctxB), id.workerB),
-      ).toEqual({
-        [id.moved]: { amount: 7000, status: "completed" },
-        [id.movedPending]: { amount: 3000, status: "pending" },
-        [id.split]: { amount: 4000, status: "completed" },
-        [id.ownB]: { amount: 1500, status: "completed" },
-      });
+      expect(giftsB.every((gift) => gift.tenant_id === id.tenantA)).toBe(true);
 
       const giftsA = await giftsFor(ctxA);
-      expect(giftsA.map((gift) => gift.id)).toEqual([
-        id.split,
-        id.returned,
-        id.ownA,
-        id.movedToA,
+      expect(projected(giftsA)).toEqual([
+        [id.split, 6001, 200, id.fundA, id.donor, id.workerA, "completed"],
+        [id.returned, 5000, 0, id.fundA, id.donor, id.workerA, "completed"],
+        [id.ownA, 2000, 0, id.fundA, id.donor, id.workerA, "completed"],
+        [id.movedToA, 2500, 0, null, null, null, "completed"],
+        [id.anonGift, 1200, 0, id.fundA, null, id.workerA, "completed"],
       ]);
-      expect(JSON.stringify(giftsA)).not.toContain(id.workerB);
+      expect(JSON.stringify([...giftsA, ...giftsB])).not.toContain(
+        id.tenantBGift,
+      );
+      expect(JSON.stringify(await adjustmentsFor(ctxB))).not.toContain(
+        id.adjTenantB,
+      );
+    });
+
+    it("N2: the partner reader returns the derived naming flag and no preferences object, with the same rule as the gift reader", async () => {
+      const toA = await partnersFor(ctxA, [id.donor, id.donorAnon]);
       expect(
-        workerView(giftsA, await adjustmentsFor(ctxA), id.workerA),
-      ).toEqual({
-        [id.split]: { amount: 6000, status: "completed" },
-        [id.returned]: { amount: 5000, status: "completed" },
-        [id.ownA]: { amount: 2000, status: "completed" },
-        [id.movedToA]: { amount: 2500, status: "completed" },
-      });
+        toA
+          .map((row) => [row.id, row.named_to_worker, row.giving_preferences])
+          .sort(),
+      ).toEqual(
+        [
+          [id.donor, true, null],
+          [id.donorAnon, false, null],
+        ].sort(),
+      );
+      const toB = await partnersFor(ctxB, [id.donor]);
+      expect(
+        toB.map((row) => [row.id, row.named_to_worker, row.giving_preferences]),
+        "worker B knows the donor only through gifts; the donor is A's partner and is not named to B",
+      ).toEqual([[id.donor, false, null]]);
     });
 
     it("refuses a caller that holds no missionary assignment", async () => {

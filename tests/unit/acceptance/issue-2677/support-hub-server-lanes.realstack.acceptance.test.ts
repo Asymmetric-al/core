@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { supportMessageSchema } from "../../../../packages/database/collections/support-hub.schema";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -326,8 +327,8 @@ describe.skipIf(!ADMIN_URL)(
         expect(replyPayload.message.is_private).toBe(false);
         expect(
           replyPayload.message.delivery_state,
-          "AL-2671 lane A4 (plan-gap miss 7): a reply that is only stored is written as stored, not as queued for a sender",
-        ).toBe("stored");
+          "AL-2671 lane A4 fix round (N4): the writer keeps writing queued until the release-12 contract set, so the previous build never meets stored",
+        ).toBe("queued");
 
         const draft = await as(
           "authenticated",
@@ -686,8 +687,20 @@ describe.skipIf(!ADMIN_URL)(
           [allIds.TA, storedReplyId],
         );
         expect(storedReply.rows).toEqual([
-          { delivery_state: "stored", audited: "stored" },
+          { delivery_state: "queued", audited: "queued" },
         ]);
+        const admitted = await db.query(
+          `update public.support_messages set delivery_state = 'stored'
+            where tenant_id = $1 and id = $2
+            returning delivery_state`,
+          [allIds.TA, storedReplyId],
+        );
+        expect(
+          admitted.rows.map((row) =>
+            supportMessageSchema.shape.deliveryState.parse(row.delivery_state),
+          ),
+          "AL-2671 lane A4 fix round (N4): the table and the current reader already accept a stored reply",
+        ).toEqual(["stored"]);
 
         const noteOk = await asKeep(
           "authenticated",

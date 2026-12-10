@@ -1,17 +1,26 @@
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
+import {
+  BEGIN_SQL,
+  beginArgs,
+  removeTwoTenants,
+  rest2aWorld,
+  type Fixture,
+  type Hosts,
+  type Side,
+} from "../issue-2681/wp8a-rest2a-harness";
 import { createProviderSession } from "../shared/provider-session";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const CLOSE_SQL =
   "select public.set_tenant_status($1::uuid, 'closed', 'A4 close race') as r";
-const SHARE_LOCK_SQL = "select private.share_lock_tenant($1::uuid) as r";
 
 type Settled = { code: string | null; message: string; result?: unknown };
+type World = { side: Side; hosts: Hosts };
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate job requires TENANT_GUARD_IT_ADMIN_DATABASE_URL",
@@ -29,13 +38,15 @@ function settle(query: Promise<pg.QueryResult>): Promise<Settled> {
 }
 
 describe.skipIf(!ADMIN_URL)(
-  "AL-2671 lane A4 (wp3a #1): a checkout that runs while an organization closes is either seen or blocked (real stack, two committed sessions)",
+  "AL-2671 lane A4 (wp3a #1, fix round): the production checkout command (public.begin_line_gift as service_role) that runs while an operator closes the organization is either seen or blocked (real stack, committed sessions)",
   () => {
     const admin = new pg.Client({ connectionString: ADMIN_URL });
     const checkout = new pg.Client({ connectionString: ADMIN_URL });
     const closer = new pg.Client({ connectionString: ADMIN_URL });
+    const blocker = new pg.Client({ connectionString: ADMIN_URL });
     const operator = randomUUID();
-    const tenants = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    const fixtures: Fixture[] = [];
+    const worlds: World[] = [];
     let sessionId = "";
     let closerPid = 0;
     let checkoutPid = 0;
@@ -45,18 +56,21 @@ describe.skipIf(!ADMIN_URL)(
         admin.connect(),
         checkout.connect(),
         closer.connect(),
+        blocker.connect(),
       ]);
       closerPid = (await closer.query("select pg_backend_pid() as p")).rows[0]
         .p;
       checkoutPid = (await checkout.query("select pg_backend_pid() as p"))
         .rows[0].p;
+      for (let i = 0; i < 2; i += 1) {
+        const world = await rest2aWorld(admin);
+        fixtures.push(world.fx);
+        worlds.push(
+          { side: world.A, hosts: world.hostsA },
+          { side: world.B, hosts: world.hostsB },
+        );
+      }
       await admin.query("begin");
-      await admin.query(
-        `insert into public.tenants (id, name, slug, status)
-         select t, 'A4 close race', 'a4-close-race-' || t::text, 'active'
-           from unnest($1::uuid[]) as t`,
-        [tenants],
-      );
       await admin.query("insert into auth.users (id) values ($1)", [operator]);
       await admin.query("delete from authz.memberships where user_id = $1", [
         operator,
@@ -69,23 +83,30 @@ describe.skipIf(!ADMIN_URL)(
       sessionId = await createProviderSession(admin, operator);
     });
 
+    afterEach(async () => {
+      await blocker.query("rollback");
+      await closer.query("rollback");
+      await checkout.query("rollback");
+    });
+
     afterAll(async () => {
       try {
-        await checkout.query("rollback");
-        await closer.query("rollback");
+        const tenants = worlds.map((world) => world.side.tenant);
         await admin.query("begin");
-        await admin.query(
-          "delete from public.audit_logs where tenant_id = any($1::uuid[])",
-          [tenants],
-        );
-        await admin.query(
-          "delete from public.donations where tenant_id = any($1::uuid[])",
-          [tenants],
-        );
-        await admin.query(
-          "delete from public.tenants where id = any($1::uuid[])",
-          [tenants],
-        );
+        await admin.query("set local session_replication_role = replica");
+        for (const table of [
+          "public.donor_portal_hosts",
+          "public.site_domains",
+          "public.sites",
+        ]) {
+          await admin.query(
+            `delete from ${table} where tenant_id = any($1::uuid[])`,
+            [tenants],
+          );
+        }
+        await admin.query("commit");
+        for (const fx of fixtures) await removeTwoTenants(admin, fx);
+        await admin.query("begin");
         await admin.query(
           "delete from authz.platform_operators where user_id = $1",
           [operator],
@@ -93,7 +114,12 @@ describe.skipIf(!ADMIN_URL)(
         await admin.query("delete from auth.users where id = $1", [operator]);
         await admin.query("commit");
       } finally {
-        await Promise.all([admin.end(), checkout.end(), closer.end()]);
+        await Promise.all([
+          admin.end(),
+          checkout.end(),
+          closer.end(),
+          blocker.end(),
+        ]);
       }
     });
 
@@ -113,13 +139,31 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    async function beginCheckout(tenantId: string) {
+    async function beginCheckout() {
       await checkout.query("begin isolation level read committed");
-      const lock = await checkout.query(SHARE_LOCK_SQL, [tenantId]);
-      expect(lock.rows).toEqual([{ r: "active" }]);
       await checkout.query(
-        "insert into public.donations (id, tenant_id, amount, currency, status, intake_format) values ($1, $2, 1500, 'usd', 'pending', 'legacy_header')",
-        [randomUUID(), tenantId],
+        "select pg_catalog.set_config('app.current_tenant_id', '', true)",
+      );
+      await checkout.query("set local role service_role");
+    }
+
+    function checkoutGift(world: World) {
+      return settle(
+        checkout.query(
+          BEGIN_SQL,
+          beginArgs({
+            host: world.hosts.site,
+            lines: [{ fund: world.side.fund, amount: 1500 }],
+          }),
+        ),
+      );
+    }
+
+    async function holdSiteDomain(world: World) {
+      await blocker.query("begin");
+      await blocker.query(
+        "select 1 from public.site_domains where host = $1 for update",
+        [world.hosts.site],
       );
     }
 
@@ -148,12 +192,35 @@ describe.skipIf(!ADMIN_URL)(
       ).rows[0]?.status;
     }
 
-    it("sees a checkout that held the organization first: the close waits for it, then refuses", async () => {
-      const tenantId = tenants[0]!;
-      await beginCheckout(tenantId);
+    async function giftWork(tenantId: string) {
+      return (
+        await admin.query<{ gifts: number; requests: number }>(
+          `select (select count(*)::int from public.donations where tenant_id = $1) as gifts,
+                  (select count(*)::int from public.donation_saga_outbox where tenant_id = $1) as requests`,
+          [tenantId],
+        )
+      ).rows[0];
+    }
+
+    it("sees a checkout that holds the organization first: the close waits for the checkout's organization lock, then refuses, and the checkout's gift and provider request stand", async () => {
+      const world = worlds[0]!;
+      await holdSiteDomain(world);
+      await beginCheckout();
+      const gift = checkoutGift(world);
+      expect(
+        await waitsOnLock(checkoutPid, gift),
+        "the checkout pauses at the Site, after it has taken the organization",
+      ).toBe(true);
       await beginAsOperator("read committed");
-      const close = settle(closer.query(CLOSE_SQL, [tenantId]));
-      expect(await waitsOnLock(closerPid, close)).toBe(true);
+      const close = settle(closer.query(CLOSE_SQL, [world.side.tenant]));
+      expect(
+        await waitsOnLock(closerPid, close),
+        "the close must wait for the checkout's organization lock",
+      ).toBe(true);
+      await blocker.query("rollback");
+      const created = await gift;
+      expect(created.code, created.message).toBeNull();
+      expect(created.result).toMatchObject({ outcome: "created" });
       await checkout.query("commit");
       const outcome = await close;
       await closer.query("rollback");
@@ -161,54 +228,69 @@ describe.skipIf(!ADMIN_URL)(
         "40001",
         "tenant_has_active_obligations",
       ]);
-      expect(await tenantStatus(tenantId)).toBe("active");
+      expect(await tenantStatus(world.side.tenant)).toBe("active");
+      expect(await giftWork(world.side.tenant)).toEqual({
+        gifts: 1,
+        requests: 1,
+      });
     });
 
-    it("blocks a checkout that arrives while the organization closes: it waits, then reads the organization closed", async () => {
-      const tenantId = tenants[1]!;
+    it("blocks a checkout that arrives while the organization closes: it waits, then refuses as the organization is closed, with no gift and no provider request", async () => {
+      const world = worlds[1]!;
       await beginAsOperator("read committed");
-      const closed = await settle(closer.query(CLOSE_SQL, [tenantId]));
+      const closed = await settle(closer.query(CLOSE_SQL, [world.side.tenant]));
       expect(closed.code, closed.message).toBeNull();
-      await checkout.query("begin isolation level read committed");
-      const lock = settle(checkout.query(SHARE_LOCK_SQL, [tenantId]));
-      expect(await waitsOnLock(checkoutPid, lock)).toBe(true);
+      await beginCheckout();
+      const gift = checkoutGift(world);
+      expect(
+        await waitsOnLock(checkoutPid, gift),
+        "the checkout must wait for the closing organization",
+      ).toBe(true);
       await closer.query("commit");
-      const seen = await lock;
+      const refused = await gift;
       await checkout.query("rollback");
-      expect([seen.code, seen.result]).toEqual([null, "closed"]);
-      expect(await tenantStatus(tenantId)).toBe("closed");
+      expect([refused.code, refused.message]).toEqual([
+        "55000",
+        "organization_inactive",
+      ]);
+      expect(await tenantStatus(world.side.tenant)).toBe("closed");
+      expect(await giftWork(world.side.tenant)).toEqual({
+        gifts: 0,
+        requests: 0,
+      });
     });
 
     it("refuses to close under REPEATABLE READ, whose snapshot would miss a checkout that commits while the close waits", async () => {
-      const tenantId = tenants[2]!;
-      await beginCheckout(tenantId);
+      const world = worlds[2]!;
+      await beginCheckout();
+      const created = await checkoutGift(world);
+      expect(created.code, created.message).toBeNull();
       await beginAsOperator("repeatable read");
-      const close = settle(closer.query(CLOSE_SQL, [tenantId]));
+      const close = settle(closer.query(CLOSE_SQL, [world.side.tenant]));
       await waitsOnLock(closerPid, close);
       await checkout.query("commit");
       const outcome = await close;
       await closer.query(outcome.code ? "rollback" : "commit");
-      const pending = await admin.query(
-        "select count(*)::int as n from public.donations where tenant_id = $1 and status = 'pending'",
-        [tenantId],
-      );
-      expect(pending.rows).toEqual([{ n: 1 }]);
+      expect(await giftWork(world.side.tenant)).toEqual({
+        gifts: 1,
+        requests: 1,
+      });
       expect(
-        [outcome.code, outcome.message, await tenantStatus(tenantId)],
+        [outcome.code, outcome.message, await tenantStatus(world.side.tenant)],
         "the close must not commit an organization closed over a pending checkout",
       ).toEqual(["25001", "read_committed_required", "active"]);
     });
 
     it("refuses to close under SERIALIZABLE as well, before it reads or writes anything", async () => {
-      const tenantId = tenants[3]!;
+      const world = worlds[3]!;
       await beginAsOperator("serializable");
-      const outcome = await settle(closer.query(CLOSE_SQL, [tenantId]));
+      const outcome = await settle(closer.query(CLOSE_SQL, [world.side.tenant]));
       await closer.query("rollback");
       expect([outcome.code, outcome.message]).toEqual([
         "25001",
         "read_committed_required",
       ]);
-      expect(await tenantStatus(tenantId)).toBe("active");
+      expect(await tenantStatus(world.side.tenant)).toBe("active");
     });
   },
 );

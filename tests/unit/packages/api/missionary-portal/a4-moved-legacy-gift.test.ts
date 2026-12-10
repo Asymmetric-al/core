@@ -14,14 +14,21 @@ const ASSIGNMENT = "44444444-4444-4444-8444-444444444444";
 
 type Row = Record<string, unknown>;
 
-const legacyGift = (id: string, missionaryId: string | null, day: string) => ({
+const legacyGift = (
+  id: string,
+  donorId: string | null,
+  missionaryId: string | null,
+  amount: number,
+  refund: number,
+  day: string,
+) => ({
   id,
   tenant_id: TENANT,
-  donor_id: "donor-1",
+  donor_id: donorId,
   fund_id: "fund-1",
   missionary_id: missionaryId,
-  amount: id === "gift-moved-in" ? 7_000 : 2_000,
-  refund_amount: 0,
+  amount,
+  refund_amount: refund,
   currency: "usd",
   status: "completed",
   donation_type: "one_time",
@@ -66,13 +73,15 @@ function fakeClient(calls: string[]) {
         name: "Ada Lovelace",
         email: "ada@example.test",
         status: "active",
-        giving_preferences: { defaultAnonymousToRecipient: false },
+        named_to_worker: true,
+        giving_preferences: null,
         donor_is_restricted_party: false,
       },
     ],
     legacy_gifts: [
-      legacyGift("gift-moved-in", null, "10"),
-      legacyGift("gift-own", WORKER, "11"),
+      legacyGift("gift-moved-in", null, null, 7_000, 0, "10"),
+      legacyGift("gift-own", "donor-1", WORKER, 2_000, 0, "11"),
+      legacyGift("gift-split", "donor-1", WORKER, 6_001, 200, "12"),
     ],
     adjustments: [
       {
@@ -81,6 +90,28 @@ function fakeClient(calls: string[]) {
         status: "applied",
         effective_values: { missionaryId: WORKER },
         created_at: "2026-08-12T00:00:00.000Z",
+      },
+      {
+        id: "adj-split",
+        donation_id: "gift-split",
+        status: "applied",
+        effective_values: {
+          designationLines: [
+            {
+              id: "line-own",
+              amountCents: 6_000,
+              fundId: "fund-1",
+              missionaryId: WORKER,
+            },
+            {
+              id: "line-other",
+              amountCents: 4_000,
+              fundId: null,
+              missionaryId: null,
+            },
+          ],
+        },
+        created_at: "2026-08-13T00:00:00.000Z",
       },
     ],
   };
@@ -179,8 +210,8 @@ function query(source: Row[]) {
   return q;
 }
 
-describe("a legacy gift moved onto a worker (AL-2671 lane A4, audit C1 #4)", () => {
-  it("shows on the worker's Home, read through the worker's own legacy-gift reader", async () => {
+describe("a legacy gift moved onto a worker (AL-2671 lane A4, audit C1 #4; fix round B1, B2, N2)", () => {
+  it("shows on the worker's Home as the reader returns it: the caller's own share, the moved gift unnamed, the ordinary gift from the same donor named, and no second split in the app", async () => {
     const calls: string[] = [];
     const snapshot = await getMissionaryPortalSnapshot({
       sessionClient: fakeClient(calls) as never,
@@ -188,16 +219,18 @@ describe("a legacy gift moved onto a worker (AL-2671 lane A4, audit C1 #4)", () 
       profileId: PROFILE,
       tenantId: TENANT,
     });
-    expect(calls).toContain("rpc:missionary_own_legacy_gifts");
     expect(
       recentGifts(snapshot, 10).map((g) => [g.id, g.amountCents, g.name]),
     ).toEqual([
+      ["gift-split", 5_801, "Ada Lovelace"],
       ["gift-own", 2_000, "Ada Lovelace"],
-      ["gift-moved-in", 7_000, "Ada Lovelace"],
+      ["gift-moved-in", 7_000, "Anonymous partner"],
     ]);
+    expect(calls).toContain("rpc:missionary_own_legacy_gifts");
+    expect(calls).not.toContain("rpc:missionary_own_legacy_adjustments");
   });
 
-  it("counts on the worker's Analytics, read through the same reader", async () => {
+  it("counts on the worker's Analytics as the same reader returns it, with the same total as Home", async () => {
     const calls: string[] = [];
     const history = await readMissionaryGiftHistory(
       fakeClient(calls) as never,
@@ -206,16 +239,62 @@ describe("a legacy gift moved onto a worker (AL-2671 lane A4, audit C1 #4)", () 
       { tenantId: TENANT, useMissionaryReader: true },
     );
     expect(history.error).toBeNull();
-    expect(calls).toContain("rpc:missionary_own_legacy_gifts");
+    const donations = projectMetricsMoney(history.data ?? []).donations;
     expect(
-      projectMetricsMoney(history.data ?? []).donations.map((g) => [
-        g.id,
-        g.amount,
-        g.status,
-      ]),
+      donations.map((g) => [g.id, g.amount, g.status, g.donor_id]),
     ).toEqual([
-      ["gift-moved-in", 7_000, "completed"],
-      ["gift-own", 2_000, "completed"],
+      ["gift-moved-in", 7_000, "completed", null],
+      ["gift-own", 2_000, "completed", "donor-1"],
+      ["gift-split", 5_801, "completed", "donor-1"],
+    ]);
+    expect(calls).toContain("rpc:missionary_own_legacy_gifts");
+    expect(calls).not.toContain("rpc:missionary_own_legacy_adjustments");
+
+    const home = await getMissionaryPortalSnapshot({
+      sessionClient: fakeClient([]) as never,
+      assignmentId: ASSIGNMENT,
+      profileId: PROFILE,
+      tenantId: TENANT,
+    });
+    const homeTotal = recentGifts(home, 10).reduce(
+      (sum, gift) => sum + gift.amountCents,
+      0,
+    );
+    expect(donations.reduce((sum, gift) => sum + gift.amount, 0)).toBe(
+      homeTotal,
+    );
+    expect(homeTotal).toBe(14_801);
+  });
+
+  it("withholds the donor on Home when the partner row carries no naming flag, whatever its preferences say", async () => {
+    const calls: string[] = [];
+    const client = fakeClient(calls);
+    const rpc = client.rpc.bind(client);
+    client.rpc = (name: string, args?: Row) =>
+      name === "missionary_own_partners"
+        ? query([
+            {
+              id: "donor-1",
+              tenant_id: TENANT,
+              ministry_assignment_id: WORKER,
+              name: "Ada Lovelace",
+              email: "ada@example.test",
+              status: "active",
+              giving_preferences: { defaultAnonymousToRecipient: false },
+              donor_is_restricted_party: false,
+            },
+          ])
+        : rpc(name, args);
+    const snapshot = await getMissionaryPortalSnapshot({
+      sessionClient: client as never,
+      assignmentId: ASSIGNMENT,
+      profileId: PROFILE,
+      tenantId: TENANT,
+    });
+    expect(recentGifts(snapshot, 10).map((g) => [g.id, g.name])).toEqual([
+      ["gift-split", "Anonymous partner"],
+      ["gift-own", "Anonymous partner"],
+      ["gift-moved-in", "Anonymous partner"],
     ]);
   });
 });
