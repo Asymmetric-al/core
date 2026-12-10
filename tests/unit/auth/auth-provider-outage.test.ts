@@ -1,0 +1,252 @@
+import {
+  AuthApiError,
+  AuthInvalidJwtError,
+  AuthRetryableFetchError,
+  AuthSessionMissingError,
+  AuthUnknownError,
+} from "@supabase/supabase-js";
+import { NextRequest, NextResponse } from "next/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type * as SupabaseSsr from "@supabase/ssr";
+import type * as SupabaseJs from "@supabase/supabase-js";
+
+const h = vi.hoisted(() => ({
+  read: vi.fn(),
+  rpc: vi.fn(),
+  handler: vi.fn(),
+}));
+
+vi.mock("@asym/database/supabase/config", () => ({
+  getSupabasePublicConfig: () => ({
+    url: "http://local-db.example",
+    key: "fixture",
+    keyType: "anon",
+  }),
+}));
+vi.mock("@asym/database/supabase/admin", () => ({
+  getAdminClient: () => ({ client: null, error: "no service key here" }),
+}));
+vi.mock("@supabase/supabase-js", async (importOriginal) => ({
+  ...(await importOriginal<typeof SupabaseJs>()),
+  createClient: () => ({ auth: { getUser: h.read }, rpc: h.rpc }),
+}));
+vi.mock("@supabase/ssr", async (importOriginal) => ({
+  ...(await importOriginal<typeof SupabaseSsr>()),
+  createServerClient: () => ({ auth: { getUser: h.read }, rpc: h.rpc }),
+}));
+vi.mock("@asym/database/supabase/server", () => ({
+  createClient: async () => ({ auth: { getUser: h.read }, rpc: h.rpc }),
+}));
+vi.mock("next/headers", () => ({
+  cookies: async () => {
+    throw new Error("outside a request");
+  },
+  headers: async () => {
+    throw new Error("outside a request");
+  },
+}));
+vi.mock("../../../packages/api/src/identity/protected-links", () => ({
+  takeLinkIssuanceLease: vi.fn(),
+  releaseLinkIssuanceLease: vi.fn(),
+}));
+vi.mock("../../../packages/api/src/identity/sign-in-limits", () => ({
+  takeSignInAttempt: vi.fn(),
+  settleSignInAttempt: vi.fn(),
+}));
+vi.mock("../../../packages/api/src/auth/auth-links", () => ({
+  visitorForwardingFetch: () => undefined,
+}));
+
+const { getAuthContext } = await import("../../../packages/auth/context");
+const { withOperation } =
+  await import("../../../packages/api/src/shared/with-operation");
+const { operatorSession } =
+  await import("../../../packages/api/src/operator/mfa");
+
+const said = (error: () => unknown) => async () => ({
+  data: { user: null },
+  error: error(),
+});
+
+const silences = [
+  [
+    "a network failure",
+    said(() => new AuthRetryableFetchError("fetch failed", 0)),
+  ],
+  [
+    "a 503 from the provider",
+    said(() => new AuthRetryableFetchError("down", 503)),
+  ],
+  [
+    "a rate limit",
+    said(() => new AuthApiError("slow down", 429, "over_request_rate_limit")),
+  ],
+  [
+    "a 500 the client did not retry",
+    said(() => new AuthApiError("broken", 505, undefined)),
+  ],
+  [
+    "an answer the client could not read",
+    said(() => new AuthUnknownError("not json", null)),
+  ],
+  [
+    "a time-out the provider answers (408)",
+    said(() => new AuthApiError("timed out", 408, "request_timeout")),
+  ],
+] as const;
+
+const definiteAnswers = [
+  ["no session in the cookie", () => new AuthSessionMissingError()],
+  ["a token that is no JWT", () => new AuthInvalidJwtError("not a jwt")],
+  [
+    "a token the provider refuses",
+    () => new AuthApiError("bad jwt", 403, "bad_jwt"),
+  ],
+  [
+    "no token at all (401)",
+    () => new AuthApiError("no token", 401, "no_authorization"),
+  ],
+  [
+    "a person the provider no longer has (404)",
+    () => new AuthApiError("gone", 404, "user_not_found"),
+  ],
+  [
+    "a refresh token not found",
+    () => new AuthApiError("not found", 400, "refresh_token_not_found"),
+  ],
+  [
+    "a refresh token already used",
+    () => new AuthApiError("used", 400, "refresh_token_already_used"),
+  ],
+  [
+    "a session past the provider's own limit",
+    () => new AuthApiError("expired", 400, "session_expired"),
+  ],
+  ["no error and no person", () => null],
+] as const;
+
+const credentials = [
+  ["a bearer token", { authorization: "Bearer token-of-someone" }],
+  [
+    "a session cookie",
+    { cookie: "sb-local-db-auth-token.0=fixture; asym-session=fixture" },
+  ],
+] as const;
+
+const NO_STORE = "private, no-cache, no-store, must-revalidate, max-age=0";
+const route = (headers: Record<string, string>) =>
+  new NextRequest("http://localhost:3002/api/missionary/tasks", { headers });
+
+let quiet: ReturnType<typeof vi.spyOn>;
+
+beforeEach(() => {
+  h.read.mockReset();
+  h.rpc
+    .mockReset()
+    .mockResolvedValue({ data: null, error: { message: "not in this test" } });
+  h.handler.mockReset().mockResolvedValue(NextResponse.json({ ok: true }));
+  quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  quiet.mockRestore();
+  vi.unstubAllEnvs();
+});
+
+describe.each(credentials)(
+  "getAuthContext for a request with %s",
+  (_credential, headers) => {
+    it.each(silences)(
+      "is unavailable, not signed out, when the provider does not say whose it is: %s",
+      async (_silence, read) => {
+        h.read.mockImplementation(read);
+        await expect(getAuthContext(route(headers))).rejects.toMatchObject({
+          name: "SessionUnavailableError",
+          status: 503,
+        });
+        expect(h.rpc).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(definiteAnswers)(
+      "is signed out when the provider says there is no session: %s",
+      async (_answer, error) => {
+        h.read.mockResolvedValue({ data: { user: null }, error: error() });
+        await expect(getAuthContext(route(headers))).resolves.toMatchObject({
+          isAuthenticated: false,
+          userId: null,
+        });
+        expect(h.rpc).not.toHaveBeenCalled();
+      },
+    );
+  },
+);
+
+describe.each(credentials)(
+  "a withOperation route called with %s",
+  (_credential, headers) => {
+    const GET = withOperation(h.handler);
+
+    it.each(silences)(
+      "answers 503 and reaches no handler when the provider is down: %s",
+      async (_silence, read) => {
+        h.read.mockImplementation(read);
+        const response = await GET(route(headers));
+        expect(response.status).toBe(503);
+        expect(await response.json()).toMatchObject({
+          code: "SESSION_UNAVAILABLE",
+          error: "Session verification is unavailable.",
+        });
+        expect(response.headers.get("cache-control")).toBe(NO_STORE);
+        expect(h.handler).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(definiteAnswers)(
+      "answers 401 and reaches no handler when there is no session: %s",
+      async (_answer, error) => {
+        h.read.mockResolvedValue({ data: { user: null }, error: error() });
+        const response = await GET(route(headers));
+        expect(response.status).toBe(401);
+        expect(h.handler).not.toHaveBeenCalled();
+      },
+    );
+  },
+);
+
+describe("the operator second-factor routes' session gate", () => {
+  const ask = () =>
+    operatorSession(
+      new Request("https://ops.example.test/api/operator/mfa/enrol", {
+        method: "POST",
+        headers: { host: "ops.example.test" },
+      }),
+    );
+
+  beforeEach(() => {
+    vi.stubEnv("OPERATIONS_NAMES", "ops.example.test");
+  });
+
+  it.each(silences)(
+    "answers 503 and reads no operator list when the provider is down: %s",
+    async (_silence, read) => {
+      h.read.mockImplementation(read);
+      const answer = await ask();
+      expect(answer).toBeInstanceOf(Response);
+      expect((answer as Response).status).toBe(503);
+      expect(h.rpc).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(definiteAnswers)(
+    "answers 401 and reads no operator list when there is no session: %s",
+    async (_answer, error) => {
+      h.read.mockResolvedValue({ data: { user: null }, error: error() });
+      const answer = await ask();
+      expect(answer).toBeInstanceOf(Response);
+      expect((answer as Response).status).toBe(401);
+      expect(h.rpc).not.toHaveBeenCalled();
+    },
+  );
+});
