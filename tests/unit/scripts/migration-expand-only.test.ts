@@ -480,7 +480,7 @@ describe("AL-2671 lane A3: migration gate hardening (expand-only)", () => {
     }
   });
 
-  it("item 7: CI passes the push's revision before it to the expand-only step", () => {
+  it("item 7: CI passes the push's revision before it to the expand-only step on a push to develop only, since a push to production would check the whole release, which a pull request into production does not", () => {
     const steps = Object.values(loadWorkflowJobs(".github/workflows/ci.yml"))
       .flatMap((job) => job.steps ?? [])
       .filter(
@@ -489,7 +489,7 @@ describe("AL-2671 lane A3: migration gate hardening (expand-only)", () => {
       );
     expect(steps).toHaveLength(1);
     expect(steps[0]!.env?.MIGRATION_EXPAND_ONLY_PUSHED_FROM).toBe(
-      "${{ github.event_name == 'push' && github.event.before || '' }}",
+      "${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' && github.event.before || '' }}",
     );
     expect(steps[0]!.run).toBe(
       "bun run verify:migration-expand-only -- --require-base",
