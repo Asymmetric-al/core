@@ -3,6 +3,8 @@ import type { DonorPage } from "../../../../apps/donor/page";
 
 export { createCrmClient } from "@asym/api/crm/client";
 
+export { fulfilSitePublish } from "@asym/api/cms/publish/fulfil";
+
 export type Page = DonorPage;
 
 export const render = flexRender;

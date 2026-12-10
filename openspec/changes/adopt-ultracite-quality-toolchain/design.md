@@ -386,7 +386,7 @@ Counts are raw findings in tests and in product code at the plan's base (E6); PL
 | Rule | Tests / product | Scope | Repair |
 |---|---|---|---|
 | `require-readable-spacing` | 42,963 in all | everywhere | the mechanical fix (M1) |
-| `require-safety-comment-for-type-assertion` | 2,971 / 1,328 | off (decision 6.1, E87) | the rule only demands a `SAFETY:` comment, which the comment ban forbids. Unsafe casts stay errors under `typescript/no-unsafe-type-assertion`, `typescript/no-unnecessary-type-assertion`, `no-chained-type-assertions` and `no-widen-then-assert`; a cast that cannot be removed carries `oxlint-disable-next-line typescript/no-unsafe-type-assertion -- <invariant> AL-###` |
+| `require-safety-comment-for-type-assertion` | 2,971 / 1,328 | off (decision 6.1, E87) | the rule only demands a `SAFETY:` comment, which the comment ban forbids. Casts stay errors under `typescript/no-unsafe-type-assertion` (where it is not pending), `typescript/no-unnecessary-type-assertion`, `no-chained-type-assertions` and `no-widen-then-assert`. Known gap: no rule reports a cast of a Supabase row whose columns are `any` because its client has no `Database` type; #3142 types those reads and deletes the casts. A cast that cannot be removed carries `oxlint-disable-next-line typescript/no-unsafe-type-assertion -- <invariant> AL-###` |
 | `no-runtime-typeof` | 317 / 893 | product, TypeScript only | parse at the boundary, or remove with type evidence; never remove a check on `unknown`, `any` or I/O data |
 | `no-unsafe-dictionary-type` | 884 / 509 | product | an owned value type, a recursive `Json` type for validated JSON, or `Map` |
 | `no-unknown-parameters` | 559 / 438 | product | a precise type; parse at decode |
@@ -438,11 +438,13 @@ an earlier one, so each path's block carries the full list):
 
 Across tiers 0 and 1, `fulfilSitePublish` is imported only by `apps/admin/src/cms/publish-endpoints.ts` and by unit
 tests outside the UI layer, Payload's admin UI, the table boundary, the public-content contract and route handlers
-(AL-2680, E88).
+(AL-2680, E88). Every first-party unit test, in packages and tooling too, carries tier 1's other bans, as ESLint's
+test block does.
 
 PL-2 ports every incumbent ban with its message and file-specific exceptions (the motion modules, Payload's
 admin UI, the table boundary and the vendored grid files, the health route, the public-content contract) into
-ordered blocks, each pattern also in an explicit `/**` form (E81); the `fulfilSitePublish` port made them eleven.
+ordered blocks, each pattern also in an explicit `/**` form (E81). With the `fulfilSitePublish` port there are ten, and
+eight of them carry its ban (E88).
 Root `tests/**` and `scripts/**` stay outside the tiers, as before; `require()` is not covered by either engine's
 rule.
 
@@ -465,10 +467,10 @@ A repair in a file that imports one of these runs that library's existing suites
 ### 4.5 Repairs
 
 **Never** repair a finding by: replacing a useful type with `any`; a disguised assertion or a cast helper; an
-always-true guard; an empty or boilerplate safety comment; a way around mock detection; deleting or loosening a
+always-true guard; an empty or boilerplate reason on a disable directive; a way around mock detection; deleting or loosening a
 negative test; removing a runtime check. Every repair brief carries this list, and every review checks the diff
 against it. A reviewer reliably sees `any`, a chained assertion and a deleted test; an always-true guard, an
-overloaded cast helper and a boilerplate safety reason are easier to miss, so the reviewer reads every new type
+overloaded cast helper and a boilerplate directive reason are easier to miss, so the reviewer reads every new type
 guard, helper and disable directive's stated invariant in the diff. No repair adds a comment (AL-2751). A lint rule
 is added only if a review finds one of these actually being done; Oxlint 1.94.0 has no `no-restricted-syntax`, so such a rule would be `no-restricted-properties`,
 `vitest/no-restricted-vi-methods` or a small JS-plugin rule.

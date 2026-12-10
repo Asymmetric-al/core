@@ -1,0 +1,10 @@
+import { m } from "motion/react";
+import type { CrmClient } from "@asym/api/crm/client";
+
+export { flexRender } from "@tanstack/react-table";
+
+export type Client = CrmClient;
+
+export const Box = m.div;
+
+export const loadPage = () => import("../../apps/donor/page");

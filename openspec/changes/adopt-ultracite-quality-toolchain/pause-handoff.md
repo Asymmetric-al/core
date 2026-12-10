@@ -357,7 +357,9 @@ decision.
 
 - **Taken in TK-1:**
   - 6.1: option (a), by a fresh decider (E87). The rule is off, its pending entries are gone, and the directive check
-    of LC-1 requires an invariant and an AL issue.
+    of LC-1 requires an invariant and an AL issue. The review of #3139 showed that the rule had caught 51 casts of
+    `any`-typed Supabase rows that no other rule reports. A second fresh decider kept (a) and named the gap: task
+    7.2 (#3142) types those reads.
   - 6.2: reasons are data, with a test (design L2).
   - 6.8: the rule is off as a convention.
 - **Taken, with work still to do:**
