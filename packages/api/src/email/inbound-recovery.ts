@@ -85,6 +85,7 @@ export async function resumeDeferredInboundRecovery(
     .limit(limit);
   if (error)
     throw new Error("inbound_recovery_resume_failed: " + error.message);
+  let outcomeRecordFailed = false;
   for (const settings of (data ?? []) as {
     id: string;
     tenant_id: string;
@@ -103,10 +104,16 @@ export async function resumeDeferredInboundRecovery(
     } catch {
       outcome = "incomplete";
     }
-    await client.rpc("mark_tenant_email_settings_inbound_proven", {
-      p_settings_id: settings.id,
-      p_connection_verified_at: settings.connection_verified_at,
-      p_outcome: outcome,
-    });
+    const { error: recordError } = await client.rpc(
+      "mark_tenant_email_settings_inbound_proven",
+      {
+        p_settings_id: settings.id,
+        p_connection_verified_at: settings.connection_verified_at,
+        p_outcome: outcome,
+      },
+    );
+    if (recordError) outcomeRecordFailed = true;
   }
+  if (outcomeRecordFailed)
+    throw new Error("inbound_recovery_outcome_record_failed");
 }

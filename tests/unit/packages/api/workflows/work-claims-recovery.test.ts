@@ -6,6 +6,7 @@ import {
   acquireWorkClaim,
   releaseWorkClaim,
 } from "../../../../../packages/api/src/workflows/claims";
+import { WorkflowLedgerTable } from "../../../../../packages/api/tests/oracles/workflow-ledger-table";
 import { EMAIL_INBOUND_PROCESS_EVENT } from "../../../../../packages/api/src/workflows/events";
 import type { WorkflowDispatchRequestRow } from "../../../../../packages/api/src/workflows/ledger";
 import { runDispatchRecoveryScan } from "../../../../../packages/api/src/workflows/recovery";
@@ -310,7 +311,6 @@ function createScanClientMock(options: ScanClientOptions) {
     client: { from, rpc } as never,
     from,
     update,
-    updateIn: batchIn,
     rpc,
     ledgerReads,
     otherReads,
@@ -654,28 +654,20 @@ describe("dispatch recovery scan (#289)", () => {
     expect(dispatcher).not.toHaveBeenCalled();
   });
 
-  it("moves exhausted requests to dead letter instead of redispatching", async () => {
-    const exhausted = recoverableRow({ dispatch_attempts: 10 });
-    const mock = createScanClientMock({
-      rows: [exhausted],
-      acquireResults: [{ acquired: true, claim_id: CLAIM_ID }],
-    });
+  it("parks only still-recoverable exhausted rows when another writer delivers one after the scan", async () => {
+    const table = new WorkflowLedgerTable();
+    table.now = "2026-06-12T00:00:00.000Z";
+    const delivered = recoverableRow({ dispatch_attempts: 10 });
+    const exhausted = recoverableRow({ id: TENANT_B, tenant_id: TENANT_B, dispatch_attempts: 10 });
+    table.rows.push(delivered, exhausted);
+    table.beforeWrite = () => {
+      Object.assign(delivered, { status: "dispatched", dispatched_at: table.now, event_ids: ["rival-receipt"] });
+    };
     const dispatcher = vi.fn();
-
-    const summary = await runDispatchRecoveryScan(
-      { client: mock.client, dispatcher },
-      { limit: 10 },
-    );
-
-    expect(summary.deadLettered).toBe(1);
+    await runDispatchRecoveryScan({ client: table.client(), dispatcher }, { now: new Date(table.now) });
+    expect(delivered).toMatchObject({ status: "dispatched", dead_letter_at: null, event_ids: ["rival-receipt"] });
+    expect(exhausted).toMatchObject({ status: "dead_letter", dead_letter_at: table.now });
     expect(dispatcher).not.toHaveBeenCalled();
-    expect(mock.update).toHaveBeenCalledWith(
-      expect.objectContaining({ status: "dead_letter" }),
-    );
-    // All exhausted rows dead-letter in ONE batched update.
-    expect(mock.updateIn).toHaveBeenCalledTimes(2);
-    expect(mock.updateIn).toHaveBeenCalledWith("id", [exhausted.id]);
-    expect(mock.updateIn).toHaveBeenCalledWith("status", ["pending", "failed"]);
   });
 
   it("keeps claims tenant-scoped when scanning work from multiple tenants", async () => {

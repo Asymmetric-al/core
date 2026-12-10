@@ -253,6 +253,7 @@ export type WorkflowDispatchOutcome =
   "dispatched" | "failed" | "already_dispatched" | "pending";
 
 export interface RequestWorkflowDispatchResult {
+  claimReleaseFailed?: true;
   outcome: WorkflowDispatchOutcome;
   request: WorkflowDispatchRequest;
   reused: boolean;
@@ -519,6 +520,8 @@ export async function dispatchWithWorkClaim(
   });
   if (!claim.acquired || !claim.claimId)
     return { outcome: "pending", request, reused: true, error: null };
+  let result: RequestWorkflowDispatchResult;
+  let releaseFailed = false;
   try {
     const prepared = nextResumeKey
       ? await createOrReuseDispatchRequest(deps.client, {
@@ -529,19 +532,25 @@ export async function dispatchWithWorkClaim(
           idempotencyKey: nextResumeKey,
         })
       : { request, reused: true };
-    const result = await dispatchClaimedRequest(deps, prepared.request);
-    return { ...result, reused: prepared.reused };
+    result = {
+      ...(await dispatchClaimedRequest(deps, prepared.request)),
+      reused: prepared.reused,
+    };
   } finally {
     const released = await releaseWorkClaim(deps.client, {
       tenantId: request.tenantId,
       claimId: claim.claimId,
-    }).catch(() => false);
+    }).catch(() => {
+      releaseFailed = true;
+      return false;
+    });
     if (!released) {
       console.warn("[workflows] dispatch_claim_release_failed", {
         requestId: request.id,
       });
     }
   }
+  return releaseFailed ? { ...result, claimReleaseFailed: true } : result;
 }
 
 /**
@@ -599,10 +608,5 @@ export async function requestWorkflowDispatch(
     ? await dispatchWithWorkClaim(deps, request, "inbound-email-dispatch")
     : await dispatchLedgerRequest(deps, request);
 
-  return {
-    outcome: result.outcome,
-    request: result.request,
-    reused,
-    error: result.error,
-  };
+  return { ...result, reused };
 }

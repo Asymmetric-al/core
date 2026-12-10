@@ -114,6 +114,8 @@ export async function runDispatchRecoveryScan(
         row.resend_email_id,
         dispatcher,
       );
+      if ("claimReleaseFailed" in result && result.claimReleaseFailed)
+        unanswered++;
       if (result.outcome === "pending") summary.skippedClaimed++;
       else if (result.outcome === "dispatched") summary.dispatched++;
       else if (result.outcome === "failed") summary.failed++;
@@ -203,6 +205,8 @@ export async function runDispatchRecoveryScan(
         request,
         RECOVERY_CLAIMED_BY,
       );
+      if ("claimReleaseFailed" in result && result.claimReleaseFailed)
+        unanswered++;
       if (result.outcome === "pending") summary.skippedClaimed++;
       else if (result.outcome === "dispatched") summary.dispatched++;
       else if (result.outcome === "failed") summary.failed++;
