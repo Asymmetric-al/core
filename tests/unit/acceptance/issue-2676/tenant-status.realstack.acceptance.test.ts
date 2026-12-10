@@ -183,4 +183,41 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
       await db.query("rollback");
     }
   });
+
+  it.each([
+    ["revoked", "revoked_at = now()"],
+    ["deactivated", "is_active = false"],
+  ])(
+    "current_user_memberships leaves out a %s row of a caller who still holds a live row in that organization",
+    async (_state, change) => {
+      await db.query("begin");
+      try {
+        await db.query(fixtureSql(id));
+        const caller = {
+          sub: "UFC",
+          headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mFin! },
+        };
+        const read = () =>
+          queryAs(
+            "authenticated",
+            caller,
+            `select staff_role from public.current_user_memberships('${id.TA}') order by staff_role`,
+          );
+        const before = await read();
+        expect(before.code, before.message).toBeNull();
+        expect(before.rows).toEqual([
+          { staff_role: "finance" },
+          { staff_role: "member_care" },
+        ]);
+        await db.query(`update authz.memberships set ${change} where id = $1`, [
+          id.mCare,
+        ]);
+        const after = await read();
+        expect(after.code, after.message).toBeNull();
+        expect(after.rows).toEqual([{ staff_role: "finance" }]);
+      } finally {
+        await db.query("rollback");
+      }
+    },
+  );
 });
