@@ -9,6 +9,10 @@ import {
 import { getMissionaryPortalSnapshot } from "../../../../../packages/api/src/missionary-portal/service";
 import { toWorkerLegacyGift } from "../../../../../packages/api/src/shared/effective-legacy-gifts";
 import {
+  StrictTableQuery,
+  strictTableClient,
+} from "../../../../../packages/api/tests/fixtures/strict-table-client";
+import {
   buildNeedsYou,
   recentGifts,
 } from "../../../../../packages/missionary/components/home/home-model";
@@ -21,100 +25,42 @@ const ASSIGNMENT = "44444444-4444-4444-8444-444444444444";
 type Row = Record<string, unknown>;
 
 function createFakeClient(tables: Record<string, Row[]>) {
+  const strict = strictTableClient(tables);
+  const answer = (name: string, rows: readonly Row[]) =>
+    new StrictTableQuery(name, rows);
   return {
     rpc(name: string, args?: Row) {
       if (name === "missionary_own_workspace_record") {
-        return this.from("missionaries");
+        return strict.from("missionaries");
       }
       if (name === "missionary_own_partners") {
-        return this.from("donors");
+        return strict.from("donors");
       }
-      if (name === "missionary_posted_effective_lines") {
-        return this.fromData("posted_lines", []);
-      }
-      if (name === "posted_gift_effective_lines_for_staff") {
-        return this.fromData("posted_lines", []);
-      }
-      if (name === "crm_missionary_labels") {
-        return this.fromData("missionary_labels", []);
+      if (
+        name === "missionary_posted_effective_lines" ||
+        name === "posted_gift_effective_lines_for_staff" ||
+        name === "crm_missionary_labels"
+      ) {
+        return answer(name, []);
       }
       if (name === "missionary_own_tasks") {
-        return this.fromData("missionary_tasks", tables.missionary_tasks ?? []);
+        return strict.from("missionary_tasks");
       }
       if (name === "missionary_own_legacy_adjustments") {
         const ids = Array.isArray(args?.p_donation_ids)
           ? (args.p_donation_ids as string[])
           : [];
-        const rows = (tables.contribution_adjustments ?? []).filter(
-          (row) =>
-            row.status === "applied" && ids.includes(String(row.donation_id)),
+        return answer(
+          name,
+          (tables.contribution_adjustments ?? []).filter(
+            (row) =>
+              row.status === "applied" && ids.includes(String(row.donation_id)),
+          ),
         );
-        return this.fromData("contribution_adjustments", rows);
       }
       throw new Error(`Unexpected RPC ${name}`);
     },
-    from(table: string) {
-      return this.fromData(table, tables[table] ?? []);
-    },
-    fromData(_table: string, source: Row[]) {
-      const filters: Array<(row: Row) => boolean> = [];
-      let limitVal: number | null = null;
-      let rangeVal: [number, number] | null = null;
-      const query = {
-        select: () => query,
-        eq: (col: string, val: unknown) => {
-          filters.push((r) => r[col] === val);
-          return query;
-        },
-        neq: (col: string, val: unknown) => {
-          filters.push((r) => r[col] !== val);
-          return query;
-        },
-        gte: (col: string, val: string) => {
-          filters.push((r) => String(r[col] ?? "") >= val);
-          return query;
-        },
-        in: (col: string, vals: unknown[]) => {
-          filters.push((r) => vals.includes(r[col]));
-          return query;
-        },
-        gt: (col: string, val: string) => {
-          filters.push((r) => String(r[col] ?? "") > val);
-          return query;
-        },
-        or: () => query,
-        order: () => query,
-        limit: (n: number) => {
-          limitVal = n;
-          return query;
-        },
-        range: (from: number, to: number) => {
-          rangeVal = [from, to];
-          return query;
-        },
-        maybeSingle: () => {
-          const rows = source.filter((r) => filters.every((f) => f(r)));
-          return Promise.resolve({ data: rows[0] ?? null, error: null });
-        },
-        single: () => {
-          const rows = source.filter((r) => filters.every((f) => f(r)));
-          return Promise.resolve({
-            data: rows[0] ?? null,
-            error: rows[0] ? null : { code: "PGRST116", message: "not found" },
-          });
-        },
-        then: (resolve: (val: { data: Row[]; error: null }) => unknown) => {
-          let rows = source.filter((r) => filters.every((f) => f(r)));
-          if (rangeVal) {
-            rows = rows.slice(rangeVal[0], rangeVal[1] + 1);
-          } else if (limitVal !== null) {
-            rows = rows.slice(0, limitVal);
-          }
-          return Promise.resolve({ data: rows, error: null }).then(resolve);
-        },
-      };
-      return query;
-    },
+    from: (table: string) => strict.from(table),
   };
 }
 
