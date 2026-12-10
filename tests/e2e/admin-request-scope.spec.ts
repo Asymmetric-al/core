@@ -318,8 +318,7 @@ test("two tabs: the second signs in as a person of the other organization, and n
   await expect(careRegion(page).getByText("Demo Person 01")).toBeVisible();
   expect(seen.at(-1)).toMatchObject({ tenant: DEMO, assignment: first!.id });
 
-  // Watch the first tab before anything can make it reload (JR13): closing
-  // the second tab focuses it.
+  // A refused background request can reload this document before the other tab closes.
   const documents = trackDocumentLoads(page);
   const other = await page.context().newPage();
   await signInAs(other, "admin", "secondAdmin", baseURL());
@@ -328,8 +327,22 @@ test("two tabs: the second signs in as a person of the other organization, and n
   const callsBefore = seen.length;
   await other.close();
 
-  // The first tab's next request: it opens a record.
-  await softNavigate(page, tenantPath(DEMO, "/care/directory/demo-02"));
+  if (documents.length === 0) {
+    try {
+      await softNavigate(page, tenantPath(DEMO, "/care/directory/demo-02"));
+    } catch (error) {
+      // A main-frame document request can also begin during the router push.
+      if (
+        documents.length === 0 ||
+        !(error instanceof Error) ||
+        !error.message.includes(
+          "Execution context was destroyed, most likely because of a navigation",
+        )
+      ) {
+        throw error;
+      }
+    }
+  }
 
   await expect.poll(() => documents.length).toBeGreaterThan(0);
   await expect
