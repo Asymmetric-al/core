@@ -3,13 +3,15 @@ import {
   copyFileSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { z } from "zod";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import config, { policyRules } from "../../../oxlint.config.mts";
 import {
@@ -256,10 +258,17 @@ it(
           result.status,
           result.stderr || result.stdout.slice(0, 1200),
         ).toBe(1);
-        const report: { diagnostics: { code: string; filename: string }[] } =
-          JSON.parse(result.stdout);
+        const javascriptReport = z
+          .object({
+            number_of_files: z.int().nonnegative(),
+            diagnostics: z.array(
+              z.object({ code: z.string(), filename: z.string() }),
+            ),
+          })
+          .parse(JSON.parse(result.stdout));
+        expect(javascriptReport.number_of_files).toBe(5);
         return (code: string) =>
-          report.diagnostics
+          javascriptReport.diagnostics
             .filter((item) => item.code === `eslint(${code})`)
             .map((item) => item.filename.replaceAll("\\", "/"))
             .sort();
@@ -298,7 +307,9 @@ it(
         { cwd: directory, encoding: "utf8", shell: false },
       );
       expect(typed.status, typed.stderr || typed.stdout.slice(0, 1200)).toBe(1);
-      const findings = countFindings(JSON.parse(typed.stdout));
+      const typedReport: unknown = JSON.parse(typed.stdout);
+      expect(typedReport).toHaveProperty("number_of_files", 2);
+      const findings = countFindings(typedReport);
       expect(findings.find((row) => row.rule === rule)?.count).toBe(1);
       expect(
         findings.find((row) => row.rule === "eslint/no-debugger")?.count,
@@ -309,9 +320,26 @@ it(
   },
 );
 
-it("counts a typed lint audit larger than 64 MiB", { timeout }, () => {
-  const directory = mkdtempSync(join(tmpdir(), "quality-pending-large-"));
-  try {
+describe("lint count records", () => {
+  let directory: string;
+  const recordPath =
+    "openspec/changes/adopt-ultracite-quality-toolchain/lint-counts.json";
+  const successfulAudit = () =>
+    writeFileSync(
+      join(directory, "tooling/quality/lint.mts"),
+      "console.log(JSON.stringify({number_of_files:1,diagnostics:[]}));",
+    );
+  const command = (flag: string, ...nodeArgs: string[]) =>
+    spawnSync(
+      process.execPath,
+      [...nodeArgs, "scripts/verify/lint-pending.mts", flag],
+      {
+        cwd: directory,
+        encoding: "utf-8",
+      },
+    );
+  beforeEach(() => {
+    directory = mkdtempSync(join(tmpdir(), "quality-counts-"));
     for (const file of [
       "oxlint.config.mts",
       "scripts/verify/lint-pending.mts",
@@ -325,15 +353,6 @@ it("counts a typed lint audit larger than 64 MiB", { timeout }, () => {
       join(root, "node_modules"),
       join(directory, "node_modules"),
       "junction",
-    );
-    writeFileSync(
-      join(directory, "tooling/quality/lint.mts"),
-      [
-        'const diagnostic = { code: "eslint(no-debugger)", filename: "apps/admin/sample.ts", message: "x".repeat(300) };',
-        "const diagnostics = Array.from({ length: 250_000 }, () => diagnostic);",
-        "process.stdout.write(JSON.stringify({ number_of_files: 1, diagnostics }));",
-        "process.exitCode = 1;",
-      ].join("\n"),
     );
     execFileSync("git", ["init", "--quiet"], { cwd: directory });
     execFileSync(
@@ -350,11 +369,93 @@ it("counts a typed lint audit larger than 64 MiB", { timeout }, () => {
       ],
       { cwd: directory },
     );
-    const result = spawnSync(
-      process.execPath,
-      ["scripts/verify/lint-pending.mts", "--counts"],
-      { cwd: directory, encoding: "utf8", shell: false },
+  });
+  afterEach(() => removeFixture(tmpdir(), directory));
+  it("treats a missing count record as setup failure", () => {
+    successfulAudit();
+    const result = command("--check");
+    expect(result.stderr).toContain("lint-counts.json");
+    expect(result.status).toBe(2);
+  });
+
+  it.each(["--write", "--counts"])(
+    "refuses %s with staged and unstaged tracked inputs",
+    (flag) => {
+      successfulAudit();
+      const file = join(directory, "oxlint.config.mts");
+      execFileSync("git", ["add", "--", "oxlint.config.mts"], {
+        cwd: directory,
+      });
+      const staged = command(flag);
+      expect(staged.status).toBe(2);
+      expect(staged.stderr).toContain("oxlint.config.mts");
+      execFileSync(
+        "git",
+        [
+          "-c",
+          "user.name=fixture",
+          "-c",
+          "user.email=fixture@example.invalid",
+          "commit",
+          "-qm",
+          "track config",
+        ],
+        { cwd: directory },
+      );
+      writeFileSync(file, `${readFileSync(file, "utf-8")}\n`);
+      const unstaged = command(flag);
+      expect(unstaged.status).toBe(2);
+      expect(unstaged.stderr).toContain("oxlint.config.mts");
+    },
+  );
+
+  it("allows the count record itself to differ from HEAD", () => {
+    successfulAudit();
+    const target = join(directory, recordPath);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, "old record");
+    execFileSync("git", ["add", "--", recordPath], { cwd: directory });
+    expect(command("--write").status).toBe(0);
+    expect(command("--counts").status).toBe(0);
+    expect(command("--check").status).toBe(0);
+  });
+
+  it("preserves the previous record when writing fails after a partial write", () => {
+    successfulAudit();
+    const target = join(directory, recordPath);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, "previous record");
+    const fault = join(directory, "fail-record-write.cjs");
+    writeFileSync(
+      fault,
+      [
+        'const fs = require("node:fs");',
+        "const original = fs.writeFileSync;",
+        "fs.writeFileSync = function(file, data, options) {",
+        '  if (!String(file).includes("lint-counts.json")) return original(file, data, options);',
+        "  original(file, data.slice(0, 5), options);",
+        '  throw new Error("fixture partial record write");',
+        "};",
+        'require("node:module").syncBuiltinESMExports();',
+      ].join("\n"),
     );
+    const result = command("--write", "--require", fault);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("fixture partial record write");
+    expect(readFileSync(target, "utf-8")).toBe("previous record");
+  });
+
+  it("counts a typed lint audit larger than 64 MiB", { timeout }, () => {
+    writeFileSync(
+      join(directory, "tooling/quality/lint.mts"),
+      [
+        'const diagnostic = { code: "eslint(no-debugger)", filename: "apps/admin/sample.ts", message: "x".repeat(300) };',
+        "const diagnostics = Array.from({ length: 250_000 }, () => diagnostic);",
+        "process.stdout.write(JSON.stringify({ number_of_files: 1, diagnostics }));",
+        "process.exitCode = 1;",
+      ].join("\n"),
+    );
+    const result = command("--counts");
     expect(result).toMatchObject({ status: 0 });
     const parsed: unknown = JSON.parse(result.stdout);
     expect(parsed).toHaveProperty("counts", [
@@ -365,7 +466,57 @@ it("counts a typed lint audit larger than 64 MiB", { timeout }, () => {
         count: 250_000,
       },
     ]);
-  } finally {
-    removeFixture(tmpdir(), directory);
-  }
+  });
+  it(
+    "checks normalized rows, reports drift and preserves the record if the audit fails",
+    { timeout },
+    () => {
+      const target = join(
+        directory,
+        "openspec/changes/adopt-ultracite-quality-toolchain/lint-counts.json",
+      );
+      const audit = join(directory, "tooling/quality/lint.mts");
+      const diagnostics = [
+        { code: "eslint(no-debugger)", filename: "apps/admin/sample.ts" },
+        { code: "eslint(no-var)", filename: "scripts/sample.ts" },
+      ];
+      writeFileSync(
+        audit,
+        `process.stdout.write(${JSON.stringify(JSON.stringify({ number_of_files: 2, diagnostics }))});process.exitCode=1;`,
+      );
+      expect(command("--write").status).toBe(0);
+      const current = z
+        .object({
+          revision: z.string(),
+          counts: z.array(
+            z.object({
+              rule: z.string(),
+              workspace: z.string(),
+              scope: z.string(),
+              count: z.int(),
+            }),
+          ),
+        })
+        .parse(JSON.parse(readFileSync(target, "utf-8")));
+      writeFileSync(
+        target,
+        JSON.stringify({
+          ...current,
+          revision: "earlier",
+          counts: [current.counts[1], current.counts[0]],
+        }),
+      );
+      expect(command("--check").status).toBe(0);
+      const stale = JSON.stringify({ ...current, counts: [current.counts[0]] });
+      writeFileSync(target, stale);
+      const drift = command("--check");
+      expect(drift.status).toBe(1);
+      expect(drift.stderr).toContain("eslint/no-var");
+      expect(readFileSync(target, "utf-8")).toBe(stale);
+      writeFileSync(audit, "process.exitCode = 2;");
+      expect(command("--check").status).toBe(2);
+      expect(command("--write").status).toBe(2);
+      expect(readFileSync(target, "utf-8")).toBe(stale);
+    },
+  );
 });
