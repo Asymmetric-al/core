@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import pg from "pg";
@@ -8,6 +8,7 @@ import {
   ADMIN_URL,
   fixtureIds,
   fixtureSql,
+  keepAs,
   migration,
   preflight,
 } from "./harness";
@@ -41,13 +42,14 @@ const SET_ASIDE_OTHER_SUITES_ROWS = [
             WHERE o.tenant_id = al.tenant_id AND o.party_id = al.party_id) > 1`,
 ];
 
-const DROP_LEGACY_COLUMNS = `ALTER TABLE public.profiles DROP COLUMN role, DROP COLUMN tenant_id;
-ALTER TABLE public.donors DROP COLUMN profile_id;
-ALTER TABLE public.missionaries DROP COLUMN profile_id;`;
+const DROP_LEGACY_COLUMNS = `ALTER TABLE public.profiles DROP COLUMN role RESTRICT, DROP COLUMN tenant_id RESTRICT;
+ALTER TABLE public.donors DROP COLUMN profile_id RESTRICT;
+ALTER TABLE public.missionaries DROP COLUMN profile_id RESTRICT;`;
 
 // D-18 (AL-2671 T-A4): the retired set is matched by schema, name and
-// argument types. It was matched by schema and name, so a new overload of a
-// retired name that read a dropped column escaped the live-reader scan.
+// argument types. It was matched by schema and name, so a retired function
+// whose live signature changed stayed outside the live-reader scan while the
+// contract's DROP FUNCTION, which names the signature, would miss it.
 const RETIRED_FOR_CONTRACT_DROP = new Set([
   "authz.workspace_assignment(uuid, uuid)",
   "authz.workspace_place_for_write(uuid, uuid)",
@@ -265,26 +267,66 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it("no live function or missionaries trigger outside the 16 signatures retired for the contract drop names a dropped column, and each retired signature exists exactly (red: 31 functions and 3 triggers still do)", async () => {
+    // D-18 (AL-2671 T-A4): the scan read four schemas and resolved no bare
+    // column in a statement that named another table, so probe s10 (a hidden
+    // donors.profile_id read in private.login_party) passed it. It now reads
+    // every SQL and PL/pgSQL routine outside the system schemas, including
+    // platform and document_cutover, and resolves each bare column against
+    // the catalog's own column sets; the planted case below proves both.
+    async function liveReaders() {
+      const catalog = await db.query<{ table_name: string; columns: string[] }>(
+        `SELECT c.relname AS table_name, array_agg(DISTINCT a.attname::text) AS columns
+           FROM pg_catalog.pg_class AS c
+           JOIN pg_catalog.pg_attribute AS a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+          WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f')
+          GROUP BY c.relname`,
+      );
+      const columns = Object.fromEntries(
+        catalog.rows.map((row) => [row.table_name, row.columns]),
+      );
       const { rows } = await db.query<{ name: string; def: string }>(
         `SELECT ${SIGNATURE} AS name, pg_catalog.pg_get_functiondef(p.oid) AS def
            FROM pg_catalog.pg_proc AS p
            JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
            JOIN pg_catalog.pg_language AS l ON l.oid = p.prolang
-          WHERE n.nspname IN ('public', 'private', 'authz', 'tenant_guard')
+          WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+            AND n.nspname !~ '^pg_(toast|temp)'
             AND l.lanname IN ('sql', 'plpgsql')
-            AND p.prokind IN ('f', 'p')`,
+            AND p.prokind IN ('f', 'p')
+            AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend AS d
+                             WHERE d.classid = 'pg_catalog.pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')`,
       );
-      const live = rows
-        .filter((row) => !RETIRED_FOR_CONTRACT_DROP.has(row.name))
-        .filter((row) => scanText("function.sql", row.def).length > 0)
-        .map((row) => row.name)
-        .sort();
+      const schemas = new Set(rows.map((row) => row.name.split(".")[0]));
+      return {
+        schemas,
+        retired: rows
+          .filter((row) => RETIRED_FOR_CONTRACT_DROP.has(row.name))
+          .map((row) => row.name)
+          .sort(),
+        live: rows
+          .filter((row) => !RETIRED_FOR_CONTRACT_DROP.has(row.name))
+          .filter(
+            (row) => scanText("function.sql", row.def, { columns }).length > 0,
+          )
+          .map((row) => row.name)
+          .sort(),
+      };
+    }
+
+    it("no live function or missionaries trigger outside the 16 signatures retired for the contract drop names a dropped column, in any schema, and each retired signature exists exactly (red: 31 functions and 3 triggers still do)", async () => {
+      const { live, retired, schemas } = await liveReaders();
+      for (const schema of [
+        "authz",
+        "document_cutover",
+        "platform",
+        "private",
+        "public",
+        "tenant_guard",
+      ]) {
+        expect(schemas, schema).toContain(schema);
+      }
       expect(live).toEqual([]);
-      const retired = rows
-        .filter((row) => RETIRED_FOR_CONTRACT_DROP.has(row.name))
-        .map((row) => row.name);
-      expect(retired.sort()).toEqual([...RETIRED_FOR_CONTRACT_DROP].sort());
+      expect(retired).toEqual([...RETIRED_FOR_CONTRACT_DROP].sort());
 
       const triggers = await db.query<{ tgname: string }>(
         `SELECT t.tgname
@@ -295,6 +337,36 @@ describe.skipIf(!ADMIN_URL)(
       );
       expect(triggers.rows).toEqual([]);
     });
+
+    it("the scan sees a planted hidden reader in each form the drop would break silently: probe s10's bare column in a two-table statement, a %ROWTYPE read in platform, and an EXECUTE format() read in document_cutover", () =>
+      inTx(db, async () => {
+        await db.query(`CREATE FUNCTION private.wp5_planted_s10(p_user_id uuid) RETURNS void
+          LANGUAGE plpgsql SET search_path TO '' AS $function$
+          BEGIN
+            PERFORM 1 FROM public.donors d JOIN public.parties pt ON pt.id = d.party_id WHERE profile_id = p_user_id;
+          END $function$`);
+        await db.query(`CREATE FUNCTION platform.wp5_planted_rowtype(p_id uuid) RETURNS uuid
+          LANGUAGE plpgsql SET search_path TO '' AS $function$
+          DECLARE
+            v_worker public.missionaries%ROWTYPE;
+          BEGIN
+            SELECT * INTO v_worker FROM public.missionaries WHERE id = p_id;
+            RETURN v_worker.profile_id;
+          END $function$`);
+        await db.query(`CREATE FUNCTION document_cutover.wp5_planted_execute(p_id uuid) RETURNS text
+          LANGUAGE plpgsql SET search_path TO '' AS $function$
+          DECLARE
+            v_role text;
+          BEGIN
+            EXECUTE format('SELECT %I FROM public.profiles WHERE id = $1', 'role') INTO v_role USING p_id;
+            RETURN v_role;
+          END $function$`);
+        expect((await liveReaders()).live).toEqual([
+          "document_cutover.wp5_planted_execute(uuid)",
+          "platform.wp5_planted_rowtype(uuid)",
+          "private.wp5_planted_s10(uuid)",
+        ]);
+      }));
 
     it("lists every object that depends on the four columns: only their own keys, constraints, indexes and default, which drop with them; no view, policy, trigger, routine or other table's foreign key (PLAN:1013, :1015)", async () => {
       const { rows } = await db.query<{ dependent: string; kind: string }>(
@@ -430,7 +502,14 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("in one rolled-back transaction: no trigger column list names missionaries.profile_id, the four columns drop without CASCADE, and a new login, a restricted worker's post, donor_is_restricted_party, a signed-in gift through tenant_guard.money_apply_payment_event and private.accept_worker_invitation all still work (red: the drop fails on the missionaries triggers)", () =>
+    // D-18 (AL-2671 T-A4): the rolled-back drop exercised five paths and
+    // nothing else, so a hidden reader in a body Postgres does not track
+    // (probe s10 in private.login_party, which every claim redemption calls)
+    // survived it. It now drops the retired signatures and the four columns
+    // without CASCADE, recompiles every SQL routine against the dropped
+    // columns (a planted hidden SQL reader must be the only failure), and
+    // redeems a claim as well as the five paths it kept.
+    it("in one rolled-back transaction: no trigger column list names missionaries.profile_id, the 16 retired signatures and then the four columns drop without CASCADE, every SQL routine but a planted hidden reader still compiles, and a new login, a restricted worker's post, donor_is_restricted_party, a signed-in gift through tenant_guard.money_apply_payment_event, private.accept_worker_invitation and a claim redemption all still work (red: the drop fails on the missionaries triggers)", () =>
       inTx(db, async () => {
         const tgattr = await db.query(
           `SELECT t.tgname
@@ -446,7 +525,53 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(fixtureSql(id));
         const payments = await seedTwoTenants(db);
 
+        await db.query(`CREATE FUNCTION private.wp5_planted_sql_reader(p_user_id uuid) RETURNS boolean
+          LANGUAGE sql STABLE SET search_path TO '' AS $function$
+            SELECT EXISTS (SELECT 1 FROM public.donors d JOIN public.parties pt ON pt.id = d.party_id WHERE profile_id = p_user_id)
+          $function$`);
+        await db.query(
+          `DROP FUNCTION ${[...RETIRED_FOR_CONTRACT_DROP].join(", ")} RESTRICT`,
+        );
         await db.query(DROP_LEGACY_COLUMNS);
+        expect((await liveReaders()).retired).toEqual([]);
+
+        await db.query("SET LOCAL check_function_bodies = on");
+        await db.query(
+          "CREATE TEMP TABLE wp5_recompiled (sig text, code text) ON COMMIT DROP",
+        );
+        await db.query(`DO $recompile$
+          DECLARE
+            r record;
+          BEGIN
+            FOR r IN
+              SELECT p.oid, ${SIGNATURE} AS sig
+                FROM pg_catalog.pg_proc AS p
+                JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
+                JOIN pg_catalog.pg_language AS l ON l.oid = p.prolang
+               WHERE l.lanname = 'sql'
+                 AND p.prokind IN ('f', 'p')
+                 AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+                 AND n.nspname !~ '^pg_(toast|temp)'
+                 AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend AS d
+                                  WHERE d.classid = 'pg_catalog.pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
+            LOOP
+              BEGIN
+                EXECUTE pg_catalog.pg_get_functiondef(r.oid);
+                INSERT INTO pg_temp.wp5_recompiled VALUES (r.sig, NULL);
+              EXCEPTION WHEN OTHERS THEN
+                INSERT INTO pg_temp.wp5_recompiled VALUES (r.sig, SQLSTATE);
+              END;
+            END LOOP;
+          END $recompile$`);
+        const recompiled = await db.query<{ sig: string; code: string | null }>(
+          "SELECT sig, code FROM pg_temp.wp5_recompiled ORDER BY sig",
+        );
+        expect(recompiled.rows.length).toBeGreaterThan(300);
+        expect(
+          recompiled.rows
+            .filter((row) => row.code !== null)
+            .map((row) => `${row.sig} ${row.code}`),
+        ).toEqual(["private.wp5_planted_sql_reader(uuid) 42703"]);
 
         const login = randomUUID();
         await db.query(
@@ -561,6 +686,77 @@ describe.skipIf(!ADMIN_URL)(
         expect(written.rows).toEqual([
           { links: ["invitation"], keys: [workerRow] },
         ]);
+
+        const claimant = randomUUID();
+        const claimEmail = `wp5-expand-claim-${claimant}@example.test`;
+        await db.query(
+          "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
+          [claimant, claimEmail],
+        );
+        await db.query("DELETE FROM authz.memberships WHERE user_id = $1", [
+          claimant,
+        ]);
+        await db.query("SELECT set_config('app.current_tenant_id', $1, true)", [
+          id.TA,
+        ]);
+        const claimedParty = (
+          await db.query(
+            "SELECT public.donor_party_for_insert($1, null, 'Claimed giver', $2) AS p",
+            [id.TA, claimEmail],
+          )
+        ).rows[0].p as string;
+        await db.query(
+          "SELECT private.insert_giver_donor($1, $2, 'Claimed giver', $3, null)",
+          [id.TA, claimedParty, claimEmail],
+        );
+        await db.query("SELECT set_config('app.current_tenant_id', '', true)");
+        const as = keepAs(db, { claimant, TA: id.TA });
+        const inTenant = {
+          sub: "claimant",
+          headers: { "x-asym-tenant": id.TA },
+        };
+        expect(
+          await as(
+            "authenticated",
+            inTenant,
+            `SELECT public.start_account_claim('${id.TA}') AS r`,
+          ),
+        ).toEqual({
+          rows: [{ r: { status: "received" } }],
+          code: null,
+          message: "",
+        });
+        const pending = await db.query(
+          "SELECT id FROM public.account_claim_requests WHERE tenant_id = $1 AND requested_by = $2 AND status = 'pending'",
+          [id.TA, claimant],
+        );
+        expect(pending.rows).toHaveLength(1);
+        const token = randomBytes(32).toString("base64url");
+        const issued = await db.query(
+          "SELECT public.issue_account_claim_token($1, $2) AS r",
+          [
+            pending.rows[0].id,
+            createHash("sha256").update(token, "utf8").digest(),
+          ],
+        );
+        expect(issued.rows[0].r).toMatchObject({ issued: true });
+        await db.query("SELECT set_config('app.current_tenant_id', '', true)");
+        expect(
+          await as(
+            "authenticated",
+            inTenant,
+            `SELECT public.redeem_account_claim('${id.TA}', '${token}') AS r`,
+          ),
+        ).toEqual({
+          rows: [{ r: { status: "linked" } }],
+          code: null,
+          message: "",
+        });
+        const claimed = await db.query(
+          "SELECT party_id FROM public.account_links WHERE tenant_id = $1 AND user_id = $2",
+          [id.TA, claimant],
+        );
+        expect(claimed.rows).toEqual([{ party_id: claimedParty }]);
       }));
   },
 );
