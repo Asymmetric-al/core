@@ -279,6 +279,20 @@ const twentyClient = {
   ],
 };
 
+const fulfilPublish = {
+  patterns: [
+    banned(
+      "fulfilSitePublish may be imported only by apps/admin/src/cms/publish-endpoints.ts.",
+      "@asym/api/cms/publish/fulfil",
+      "@asym/api/src/cms/publish/fulfil",
+      "**/cms/publish/fulfil",
+      "**/cms/publish/fulfil.*",
+      "./fulfil",
+      "../publish/fulfil",
+    ),
+  ],
+};
+
 const tableEngine = {
   paths: [
     {
@@ -357,15 +371,21 @@ const tableBoundary = [
   "packages/ui/components/data-grid-panel/data-grid-engine.ts",
 ];
 
-const appTier = [crossApp, twentyClient, motion, tableEngine];
+const appTier = [crossApp, fulfilPublish, twentyClient, motion, tableEngine];
+const appTierWithoutFulfil = appTier.filter((part) => part !== fulfilPublish);
+
+const publishEndpoint = "apps/admin/src/cms/publish-endpoints.ts";
+const unitTests = (area: string) => `${area}/**/*.test.{ts,tsx}`;
 
 const importTiers: Reasoned[] = [
   {
     reason:
-      "Design 4.3 tier 0: first-party code never imports an app and reaches motion only through @asym/lib/motion; each later tier repeats every ban for its paths because a later setting of this rule replaces an earlier one.",
+      "Design 4.3 tier 0: first-party code never imports an app or fulfilSitePublish and reaches motion only through @asym/lib/motion; each later tier repeats every ban for its paths because a later setting of this rule replaces an earlier one.",
     override: {
       files: firstParty.map((area) => `${area}/${source}`),
-      rules: { "no-restricted-imports": restriction(crossApp, motion) },
+      rules: {
+        "no-restricted-imports": restriction(crossApp, fulfilPublish, motion),
+      },
     },
   },
   {
@@ -378,10 +398,26 @@ const importTiers: Reasoned[] = [
   },
   {
     reason:
-      "Design 4.3 tier 1: apps import no other app, no raw Twenty client, motion only through @asym/lib/motion and the table engine only through its boundary.",
+      "Design 4.3 tier 1: apps import no other app, no raw Twenty client and no fulfilSitePublish, motion only through @asym/lib/motion and the table engine only through its boundary.",
     override: {
       files: [`apps/${source}`],
       rules: { "no-restricted-imports": restriction(...appTier) },
+    },
+  },
+  {
+    reason:
+      "AL-2680: unit tests may import fulfilSitePublish; the other tier-0 bans still apply to package tests.",
+    override: {
+      files: firstParty.map(unitTests),
+      rules: { "no-restricted-imports": restriction(crossApp, motion) },
+    },
+  },
+  {
+    reason:
+      "AL-2680: the publish endpoint is the one caller of fulfilSitePublish and app unit tests may import it; the UI-layer, Payload admin, table, contract and route blocks below ban it again, as ESLint's later blocks do.",
+    override: {
+      files: [publishEndpoint, unitTests("apps")],
+      rules: { "no-restricted-imports": restriction(...appTierWithoutFulfil) },
     },
   },
   {
@@ -400,6 +436,7 @@ const importTiers: Reasoned[] = [
       rules: {
         "no-restricted-imports": restriction(
           crossApp,
+          fulfilPublish,
           twentyClient,
           tableEngine,
         ),
@@ -414,6 +451,7 @@ const importTiers: Reasoned[] = [
       rules: {
         "no-restricted-imports": restriction(
           crossApp,
+          fulfilPublish,
           twentyClient,
           motion,
           uiClients,
@@ -428,6 +466,7 @@ const importTiers: Reasoned[] = [
       rules: {
         "no-restricted-imports": restriction(
           crossApp,
+          fulfilPublish,
           twentyClient,
           motion,
           publicContract,
