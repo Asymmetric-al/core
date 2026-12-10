@@ -4,6 +4,7 @@ import pg from "pg";
 
 import { runLoad } from "./load";
 import { planBudgets } from "./report";
+import { isLoopbackDatabaseUrl } from "../../packages/env/src/database-url.mjs";
 
 function positive(value: string, integer = false) {
   const number = Number(value);
@@ -60,6 +61,21 @@ async function main() {
   });
   await db.connect();
   try {
+    if (!isLoopbackDatabaseUrl(connectionString)) {
+      const marker = await db
+        .query<{ kind: string }>("SELECT platform.environment_kind() AS kind")
+        .catch(() => null);
+      if (marker?.rows[0]?.kind !== "disposable") {
+        console.log(
+          JSON.stringify({
+            passed: false,
+            error: "Counter database must be loopback or marked disposable.",
+          }),
+        );
+        process.exitCode = 1;
+        return;
+      }
+    }
     const report = await runLoad(db, options);
     console.log(JSON.stringify(report));
     process.exitCode = report.passed ? 0 : 1;
