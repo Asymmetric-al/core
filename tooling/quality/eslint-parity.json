@@ -3,11 +3,11 @@
   "eslint": "10.13.0",
   "oxlint": "1.96.0",
   "counts": {
-    "rules": 75,
+    "rules": 81,
     "oxlint": 60,
     "bridge": 6,
-    "gaps": 9,
-    "unexpectedGaps": 5
+    "gaps": 15,
+    "unexpectedGaps": 11
   },
   "sources": [
     {
@@ -75,7 +75,24 @@
         "tooling/eslint-config/**/*.{cjs,js,jsx,mjs,ts,tsx}",
         "tooling/quality/**/*.{cjs,js,jsx,mjs,ts,tsx}"
       ],
-      "rulesAtError": 38
+      "noInlineConfig": [
+        "packages/api/tests/oracles/contribution-effective-values.oracle.ts",
+        "packages/api/tests/oracles/gift-fee-quote.oracle.ts",
+        "packages/api/tests/oracles/money-units.oracle.ts",
+        "packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts",
+        "packages/auth/tests/oracles/capability-grants.oracle.ts"
+      ],
+      "noInlineDeclarations": [
+        {
+          "files": ["**/tests/oracles/**/*.oracle.ts"],
+          "ignores": [
+            "**/{eslint,vite,vitest}.config.*",
+            "**/{eslint,vite,vitest}.*.config.*",
+            "**/*.oracle.config.*"
+          ]
+        }
+      ],
+      "rulesAtError": 44
     },
     {
       "config": "packages/api/eslint.config.mjs",
@@ -83,7 +100,23 @@
       "configLookup": true,
       "commands": ["packages/api: lint"],
       "scopes": ["packages/api/**"],
-      "rulesAtError": 30
+      "noInlineConfig": [
+        "packages/api/tests/oracles/contribution-effective-values.oracle.ts",
+        "packages/api/tests/oracles/gift-fee-quote.oracle.ts",
+        "packages/api/tests/oracles/money-units.oracle.ts",
+        "packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts"
+      ],
+      "noInlineDeclarations": [
+        {
+          "files": ["**/tests/oracles/**/*.oracle.ts"],
+          "ignores": [
+            "**/{eslint,vite,vitest}.config.*",
+            "**/{eslint,vite,vitest}.*.config.*",
+            "**/*.oracle.config.*"
+          ]
+        }
+      ],
+      "rulesAtError": 36
     },
     {
       "config": "packages/auth/eslint.config.mjs",
@@ -91,7 +124,20 @@
       "configLookup": true,
       "commands": ["packages/auth: lint"],
       "scopes": ["packages/auth/**"],
-      "rulesAtError": 30
+      "noInlineConfig": [
+        "packages/auth/tests/oracles/capability-grants.oracle.ts"
+      ],
+      "noInlineDeclarations": [
+        {
+          "files": ["**/tests/oracles/**/*.oracle.ts"],
+          "ignores": [
+            "**/{eslint,vite,vitest}.config.*",
+            "**/{eslint,vite,vitest}.*.config.*",
+            "**/*.oracle.config.*"
+          ]
+        }
+      ],
+      "rulesAtError": 36
     },
     {
       "config": "packages/config/eslint.config.mjs",
@@ -1633,6 +1679,94 @@
         "packages/ui/eslint.config.mjs": ["packages/ui/**"]
       },
       "options": false,
+      "declarations": {
+        "apps/admin/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/admin"
+          }
+        ],
+        "apps/donor/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/donor"
+          }
+        ],
+        "apps/factory-console/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/factory-console"
+          }
+        ],
+        "apps/missionary/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/missionary"
+          }
+        ],
+        "eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]
+          }
+        ],
+        "packages/api/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]
+          }
+        ],
+        "packages/auth/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]
+          }
+        ],
+        "packages/config/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]
+          }
+        ],
+        "packages/database/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]
+          }
+        ],
+        "packages/email/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]
+          }
+        ],
+        "packages/env/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]
+          }
+        ],
+        "packages/eve-runtime/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]
+          }
+        ],
+        "packages/graphql/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]
+          }
+        ],
+        "packages/lib/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]
+          }
+        ],
+        "packages/missionary/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/missionary"
+          }
+        ],
+        "packages/ui/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/ui"
+          }
+        ]
+      },
       "mapping": {
         "kind": "gap",
         "expected": false,
@@ -1834,6 +1968,360 @@
       }
     },
     {
+      "rule": "oracle/no-disabled",
+      "scopes": {
+        "eslint.config.mjs": [
+          "packages/api/tests/oracles/contribution-effective-values.oracle.ts",
+          "packages/api/tests/oracles/gift-fee-quote.oracle.ts",
+          "packages/api/tests/oracles/money-units.oracle.ts",
+          "packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts",
+          "packages/auth/tests/oracles/capability-grants.oracle.ts"
+        ],
+        "packages/api/eslint.config.mjs": [
+          "packages/api/tests/oracles/contribution-effective-values.oracle.ts",
+          "packages/api/tests/oracles/gift-fee-quote.oracle.ts",
+          "packages/api/tests/oracles/money-units.oracle.ts",
+          "packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts"
+        ],
+        "packages/auth/eslint.config.mjs": [
+          "packages/auth/tests/oracles/capability-grants.oracle.ts"
+        ]
+      },
+      "options": false,
+      "declarations": {
+        "eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ],
+        "packages/api/eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ],
+        "packages/auth/eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ]
+      },
+      "mapping": {
+        "kind": "gap",
+        "expected": false,
+        "reason": "No Oxlint 1.96.0 rule matches (no Oxlint plugin ports \"oracle\"); design L5 does not expect this gap."
+      }
+    },
+    {
+      "rule": "oracle/no-oracle-disable",
+      "scopes": {
+        "eslint.config.mjs": [
+          "packages/api/tests/oracles/contribution-effective-values.oracle.ts",
+          "packages/api/tests/oracles/gift-fee-quote.oracle.ts",
+          "packages/api/tests/oracles/money-units.oracle.ts",
+          "packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts",
+          "packages/auth/tests/oracles/capability-grants.oracle.ts"
+        ],
+        "packages/api/eslint.config.mjs": [
+          "packages/api/tests/oracles/contribution-effective-values.oracle.ts",
+          "packages/api/tests/oracles/gift-fee-quote.oracle.ts",
+          "packages/api/tests/oracles/money-units.oracle.ts",
+          "packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts"
+        ],
+        "packages/auth/eslint.config.mjs": [
+          "packages/auth/tests/oracles/capability-grants.oracle.ts"
+        ]
+      },
+      "options": false,
+      "declarations": {
+        "eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ],
+        "packages/api/eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ],
+        "packages/auth/eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ]
+      },
+      "mapping": {
+        "kind": "gap",
+        "expected": false,
+        "reason": "No Oxlint 1.96.0 rule matches (no Oxlint plugin ports \"oracle\"); design L5 does not expect this gap."
+      }
+    },
+    {
+      "rule": "oracle/no-unit-test",
+      "scopes": {
+        "eslint.config.mjs": [
+          "packages/api/tests/oracles/contribution-effective-values.oracle.ts",
+          "packages/api/tests/oracles/gift-fee-quote.oracle.ts",
+          "packages/api/tests/oracles/money-units.oracle.ts",
+          "packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts",
+          "packages/auth/tests/oracles/capability-grants.oracle.ts"
+        ],
+        "packages/api/eslint.config.mjs": [
+          "packages/api/tests/oracles/contribution-effective-values.oracle.ts",
+          "packages/api/tests/oracles/gift-fee-quote.oracle.ts",
+          "packages/api/tests/oracles/money-units.oracle.ts",
+          "packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts"
+        ],
+        "packages/auth/eslint.config.mjs": [
+          "packages/auth/tests/oracles/capability-grants.oracle.ts"
+        ]
+      },
+      "options": false,
+      "declarations": {
+        "eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ],
+        "packages/api/eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ],
+        "packages/auth/eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ]
+      },
+      "mapping": {
+        "kind": "gap",
+        "expected": false,
+        "reason": "No Oxlint 1.96.0 rule matches (no Oxlint plugin ports \"oracle\"); design L5 does not expect this gap."
+      }
+    },
+    {
+      "rule": "oracle/oracle-property-only",
+      "scopes": {
+        "eslint.config.mjs": [
+          "packages/api/tests/oracles/contribution-effective-values.oracle.ts",
+          "packages/api/tests/oracles/gift-fee-quote.oracle.ts",
+          "packages/api/tests/oracles/money-units.oracle.ts",
+          "packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts",
+          "packages/auth/tests/oracles/capability-grants.oracle.ts"
+        ],
+        "packages/api/eslint.config.mjs": [
+          "packages/api/tests/oracles/contribution-effective-values.oracle.ts",
+          "packages/api/tests/oracles/gift-fee-quote.oracle.ts",
+          "packages/api/tests/oracles/money-units.oracle.ts",
+          "packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts"
+        ],
+        "packages/auth/eslint.config.mjs": [
+          "packages/auth/tests/oracles/capability-grants.oracle.ts"
+        ]
+      },
+      "options": false,
+      "declarations": {
+        "eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ],
+        "packages/api/eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ],
+        "packages/auth/eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ]
+      },
+      "mapping": {
+        "kind": "gap",
+        "expected": false,
+        "reason": "No Oxlint 1.96.0 rule matches (no Oxlint plugin ports \"oracle\"); design L5 does not expect this gap."
+      }
+    },
+    {
+      "rule": "oracle/pure-model",
+      "scopes": {
+        "eslint.config.mjs": [
+          "packages/api/tests/oracles/contribution-effective-values.oracle.ts",
+          "packages/api/tests/oracles/gift-fee-quote.oracle.ts",
+          "packages/api/tests/oracles/money-units.oracle.ts",
+          "packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts",
+          "packages/auth/tests/oracles/capability-grants.oracle.ts"
+        ],
+        "packages/api/eslint.config.mjs": [
+          "packages/api/tests/oracles/contribution-effective-values.oracle.ts",
+          "packages/api/tests/oracles/gift-fee-quote.oracle.ts",
+          "packages/api/tests/oracles/money-units.oracle.ts",
+          "packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts"
+        ],
+        "packages/auth/eslint.config.mjs": [
+          "packages/auth/tests/oracles/capability-grants.oracle.ts"
+        ]
+      },
+      "options": false,
+      "declarations": {
+        "eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ],
+        "packages/api/eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ],
+        "packages/auth/eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ]
+      },
+      "mapping": {
+        "kind": "gap",
+        "expected": false,
+        "reason": "No Oxlint 1.96.0 rule matches (no Oxlint plugin ports \"oracle\"); design L5 does not expect this gap."
+      }
+    },
+    {
+      "rule": "oracle/replayable-seed",
+      "scopes": {
+        "eslint.config.mjs": [
+          "packages/api/tests/oracles/contribution-effective-values.oracle.ts",
+          "packages/api/tests/oracles/gift-fee-quote.oracle.ts",
+          "packages/api/tests/oracles/money-units.oracle.ts",
+          "packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts",
+          "packages/auth/tests/oracles/capability-grants.oracle.ts"
+        ],
+        "packages/api/eslint.config.mjs": [
+          "packages/api/tests/oracles/contribution-effective-values.oracle.ts",
+          "packages/api/tests/oracles/gift-fee-quote.oracle.ts",
+          "packages/api/tests/oracles/money-units.oracle.ts",
+          "packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts"
+        ],
+        "packages/auth/eslint.config.mjs": [
+          "packages/auth/tests/oracles/capability-grants.oracle.ts"
+        ]
+      },
+      "options": false,
+      "declarations": {
+        "eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ],
+        "packages/api/eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ],
+        "packages/auth/eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ]
+      },
+      "mapping": {
+        "kind": "gap",
+        "expected": false,
+        "reason": "No Oxlint 1.96.0 rule matches (no Oxlint plugin ports \"oracle\"); design L5 does not expect this gap."
+      }
+    },
+    {
       "rule": "own-api/no-direct-call",
       "scopes": {
         "apps/admin/eslint.config.mjs": ["apps/admin/**"],
@@ -1856,6 +2344,67 @@
         "packages/ui/eslint.config.mjs": ["packages/ui/**"]
       },
       "options": false,
+      "declarations": {
+        "apps/admin/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/admin"
+          }
+        ],
+        "apps/donor/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/donor"
+          }
+        ],
+        "apps/missionary/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/missionary"
+          }
+        ],
+        "eslint.config.mjs": [
+          {
+            "files": [
+              "apps/admin/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+              "apps/donor/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+              "apps/missionary/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+              "packages/auth/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+              "packages/database/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+              "packages/lib/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+              "packages/missionary/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+              "packages/ui/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"
+            ]
+          }
+        ],
+        "packages/auth/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]
+          }
+        ],
+        "packages/database/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]
+          }
+        ],
+        "packages/lib/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]
+          }
+        ],
+        "packages/missionary/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/missionary"
+          }
+        ],
+        "packages/ui/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/ui"
+          }
+        ]
+      },
       "mapping": {
         "kind": "gap",
         "expected": false,
@@ -2117,6 +2666,32 @@
         ]
       },
       "options": false,
+      "declarations": {
+        "apps/admin/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/admin"
+          }
+        ],
+        "apps/donor/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/donor"
+          }
+        ],
+        "apps/factory-console/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/factory-console"
+          }
+        ],
+        "apps/missionary/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/missionary"
+          }
+        ]
+      },
       "mapping": {
         "kind": "gap",
         "expected": true,
@@ -2215,6 +2790,32 @@
         ]
       },
       "options": false,
+      "declarations": {
+        "apps/admin/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/admin"
+          }
+        ],
+        "apps/donor/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/donor"
+          }
+        ],
+        "apps/factory-console/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/factory-console"
+          }
+        ],
+        "apps/missionary/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/missionary"
+          }
+        ]
+      },
       "mapping": {
         "kind": "gap",
         "expected": true,
@@ -2706,6 +3307,32 @@
         ]
       },
       "options": false,
+      "declarations": {
+        "apps/admin/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/admin"
+          }
+        ],
+        "apps/donor/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/donor"
+          }
+        ],
+        "apps/factory-console/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/factory-console"
+          }
+        ],
+        "apps/missionary/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/missionary"
+          }
+        ]
+      },
       "mapping": {
         "kind": "gap",
         "expected": true,
@@ -2733,6 +3360,32 @@
         ]
       },
       "options": false,
+      "declarations": {
+        "apps/admin/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/admin"
+          }
+        ],
+        "apps/donor/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/donor"
+          }
+        ],
+        "apps/factory-console/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/factory-console"
+          }
+        ],
+        "apps/missionary/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/missionary"
+          }
+        ]
+      },
       "mapping": {
         "kind": "gap",
         "expected": true,
@@ -2818,6 +3471,32 @@
         ]
       },
       "options": false,
+      "declarations": {
+        "apps/admin/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/admin"
+          }
+        ],
+        "apps/donor/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/donor"
+          }
+        ],
+        "apps/factory-console/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/factory-console"
+          }
+        ],
+        "apps/missionary/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/missionary"
+          }
+        ]
+      },
       "mapping": {
         "kind": "gap",
         "expected": false,
@@ -3081,7 +3760,7 @@
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
         "packages/ui/eslint.config.mjs": ["packages/ui/**"]
       },
-      "options": false,
+      "options": true,
       "mapping": {
         "kind": "bridge",
         "bridge": "bun run lint:ui (tooling/eslint-config/lint.mjs)"
@@ -3230,6 +3909,94 @@
         "packages/ui/eslint.config.mjs": ["packages/ui/**"]
       },
       "options": true,
+      "declarations": {
+        "apps/admin/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/admin"
+          }
+        ],
+        "apps/missionary/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/missionary"
+          }
+        ],
+        "eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/admin"
+          },
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/missionary"
+          },
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/ui"
+          },
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/lib"
+          },
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/missionary"
+          },
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/api"
+          },
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "ignores": ["tenant-navigation.tsx", "tenant-server.ts"],
+            "basePath": "packages/auth"
+          },
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "ignores": ["document-reload.ts"],
+            "basePath": "packages/database"
+          }
+        ],
+        "packages/api/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/api"
+          }
+        ],
+        "packages/auth/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "ignores": ["tenant-navigation.tsx", "tenant-server.ts"],
+            "basePath": "packages/auth"
+          }
+        ],
+        "packages/database/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "ignores": ["document-reload.ts"],
+            "basePath": "packages/database"
+          }
+        ],
+        "packages/lib/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/lib"
+          }
+        ],
+        "packages/missionary/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/missionary"
+          }
+        ],
+        "packages/ui/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/ui"
+          }
+        ]
+      },
       "mapping": {
         "kind": "gap",
         "expected": false,
@@ -3255,6 +4022,70 @@
         "packages/ui/eslint.config.mjs": ["packages/ui/**"]
       },
       "options": true,
+      "declarations": {
+        "apps/admin/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/admin"
+          }
+        ],
+        "apps/missionary/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/missionary"
+          }
+        ],
+        "eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/admin"
+          },
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/missionary"
+          },
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/ui"
+          },
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/lib"
+          },
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/missionary"
+          },
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/api"
+          }
+        ],
+        "packages/api/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/api"
+          }
+        ],
+        "packages/lib/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/lib"
+          }
+        ],
+        "packages/missionary/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/missionary"
+          }
+        ],
+        "packages/ui/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/ui"
+          }
+        ]
+      },
       "mapping": {
         "kind": "gap",
         "expected": false,
