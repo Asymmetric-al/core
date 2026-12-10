@@ -190,8 +190,8 @@ function callArities(body: string, schema: string, name: string) {
         continue;
       }
       if (char === ")" && depth === 0) break;
-      if (char === "(") depth += 1;
-      if (char === ")") depth -= 1;
+      if (char === "(" || char === "[") depth += 1;
+      if (char === ")" || char === "]") depth -= 1;
       if (char === "," && depth === 0) commas += 1;
       if (!/\s/.test(char)) empty = false;
     }

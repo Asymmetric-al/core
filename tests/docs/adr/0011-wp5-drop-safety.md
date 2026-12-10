@@ -85,7 +85,8 @@ A4-P8 put the same read after the function's own query, on the same line.
    A caller is a surviving routine body that names a retired routine,
    schema-qualified or bare, quoted or not, in any case, with whitespace or
    comments before the bracket, with an argument count the retired signature
-   accepts (its arguments, less those with defaults, up to all of them); a
+   accepts (its arguments, less those with defaults, up to all of them),
+   counting only commas outside nested brackets, square brackets and strings; a
    name match rejected a caller of a safe overload such as
    `public.missionary_directory(boolean)`. What stays ambiguous: an overload of
    a retired name with the same argument count and other types is still
