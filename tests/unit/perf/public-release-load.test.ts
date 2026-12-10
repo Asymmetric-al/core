@@ -10,6 +10,8 @@ const sample = () => ({
   imageMs: [299.9],
   counts: { ...emptyCounts(), requests: 26 },
   pages: 1,
+  refused: 0,
+  refusedReads: 0,
   prefetches: 1,
   pageReads: 1,
   prefetchReads: 1,
@@ -87,16 +89,15 @@ describe("public release load report", () => {
       networkErrors: 0,
       errorRate: 0,
       page: {
-        views: 3,
+        admitted: { requests: 3, admissionReads: 6, readsPerRequest: 2 },
+        refused: { requests: 0, admissionReads: 0, readsPerRequest: null },
         admittedSamples: 1,
         p95TtfbMs: 399.9,
-        admissionReads: 6,
-        readsPerView: 2,
       },
       image: { revalidatedSamples: 1, p95TtfbMs: 299.9 },
-      prefetch: { requests: 4, admissionReads: 4, readsPerPrefetch: 1 },
-      breaches: [],
-      passed: true,
+      prefetch: { requests: 4, admissionReads: 4, readsPerRequest: 1 },
+      breaches: ["admitted page: more than one admission read per request"],
+      passed: false,
     });
   });
 });

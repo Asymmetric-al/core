@@ -45,6 +45,8 @@ export type Samples = {
   counts: ReturnType<typeof emptyCounts>;
   pages: number;
   pageReads: number;
+  refused: number;
+  refusedReads: number;
   prefetches: number;
   prefetchReads: number;
 };
@@ -52,11 +54,38 @@ export type Samples = {
 export function makeReport(
   s: Samples,
   budgets: Budgets,
-  breaches: string[] = [],
+  setupFailures: string[] = [],
 ) {
   const pageMs = p95(s.pageMs);
   const imageMs = p95(s.imageMs);
   const { requests, errors } = s.counts;
+  const breaches = [...setupFailures];
+  function metric(label: string, requests: number, admissionReads: number) {
+    if (requests > 0 && admissionReads !== requests) {
+      const reason =
+        admissionReads <= 0
+          ? "no admission read observed"
+          : admissionReads > requests
+            ? "more than one admission read per request"
+            : "fewer admission reads than requests";
+      breaches.push(label + ": " + reason);
+    }
+    return {
+      requests,
+      admissionReads,
+      readsPerRequest: requests ? admissionReads / requests : null,
+    };
+  }
+  const admitted = metric("admitted page", s.pages, s.pageReads);
+  const refused = metric("refused page", s.refused, s.refusedReads);
+  const prefetch = metric("prefetch request", s.prefetches, s.prefetchReads);
+  if (errors) breaches.push("unexpected response");
+  if (pageMs === null || pageMs >= budgets.pageMs) breaches.push("page TTFB");
+  if (imageMs === null || imageMs >= budgets.imageMs)
+    breaches.push("image TTFB");
+  if (s.thumbnails > budgets.thumbnails) breaches.push("thumbnail limit");
+  if (!requests || !s.pages || !s.prefetches)
+    breaches.push("missing load samples");
   return {
     visitors: s.visitors,
     durationSeconds: s.durationSeconds,
@@ -65,29 +94,14 @@ export function makeReport(
     ...s.counts,
     errorRate: requests ? errors / requests : null,
     page: {
-      views: s.pages,
+      admitted,
+      refused,
       admittedSamples: s.pageMs.length,
       p95TtfbMs: pageMs,
-      admissionReads: s.pageReads,
-      readsPerView: s.pages ? s.pageReads / s.pages : null,
     },
     image: { revalidatedSamples: s.imageMs.length, p95TtfbMs: imageMs },
-    prefetch: {
-      requests: s.prefetches,
-      admissionReads: s.prefetchReads,
-      readsPerPrefetch: s.prefetches ? s.prefetchReads / s.prefetches : null,
-    },
+    prefetch,
     breaches,
-    passed:
-      breaches.length === 0 &&
-      errors === 0 &&
-      requests > 0 &&
-      s.pages > 0 &&
-      s.prefetches > 0 &&
-      pageMs !== null &&
-      pageMs < budgets.pageMs &&
-      imageMs !== null &&
-      imageMs < budgets.imageMs &&
-      s.thumbnails <= budgets.thumbnails,
+    passed: breaches.length === 0,
   };
 }

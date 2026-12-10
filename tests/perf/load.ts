@@ -75,6 +75,8 @@ export async function runLoad(
     imageMs: [],
     counts: emptyCounts(),
     pages: 0,
+    refused: 0,
+    refusedReads: 0,
     prefetches: 0,
     pageReads: 0,
     prefetchReads: 0,
@@ -128,7 +130,8 @@ export async function runLoad(
     let before = await reads();
     do {
       await cohort(async () => {
-        samples.pages++;
+        if (withdrawn) samples.refused++;
+        else samples.pages++;
         const response = await request(page, withdrawn ? 404 : 200);
         if (withdrawn || response.status !== 200) return;
         samples.pageMs.push(response.ttfb!);
@@ -138,7 +141,8 @@ export async function runLoad(
         }
       });
       const afterPages = await reads();
-      samples.pageReads += afterPages - before;
+      if (withdrawn) samples.refusedReads += afterPages - before;
+      else samples.pageReads += afterPages - before;
       before = afterPages;
       if (!withdrawn) {
         await cohort(async () => {

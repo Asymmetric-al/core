@@ -43,7 +43,7 @@ async function prove() {
     const admitted: Awaited<ReturnType<typeof runLoad>> = JSON.parse(
       live.stdout,
     );
-    assert.equal(admitted.page.readsPerView, 1);
+    assert.equal(admitted.page.admitted.readsPerRequest, 1);
     const refused = await runLoad(db, options, () =>
       withdrawPath(db, world, directoryPath),
     );
@@ -54,10 +54,17 @@ async function prove() {
     ] as const) {
       assert.equal(report.thumbnails, 24);
 
-      assert.equal(report.prefetch.readsPerPrefetch, 1);
+      assert.equal(report.prefetch.readsPerRequest, 1);
       assert.equal(report.unexpected404, 0);
       assert.equal(report.expected404 > 0, withdrawal);
-      assert.equal(report.passed, true);
+      assert.equal(report.passed, !withdrawal);
+      assert.deepEqual(
+        report.breaches,
+        withdrawal
+          ? ["refused page: more than one admission read per request"]
+          : [],
+      );
+      assert.equal(report.page.refused.readsPerRequest, withdrawal ? 2 : null);
     }
   } finally {
     await db.end();
