@@ -41,7 +41,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 describe.skipIf(!ADMIN_URL)(
-  "AL-2910 lane A2b fix round, item 2: an Eve write holds its operator's row on the operator list from its operator check to its end (real stack, separate sessions, committed fixtures removed afterwards)",
+  "AL-2910 lane A2b fix round, items 2 and 3: an Eve write holds its operator's row on the operator list from its operator check to its end, and waits for a row only as long as its own bound (real stack, separate sessions, committed fixtures removed afterwards)",
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const sessions: pg.Client[] = [];
@@ -319,6 +319,89 @@ describe.skipIf(!ADMIN_URL)(
           ok: false,
           code: "42501",
           message: NOT_AN_OPERATOR,
+        });
+        expect(await governance()).toEqual(before);
+        expect(await auditRows(audit)).toBe(0);
+      }, 30_000);
+    });
+
+    describe("item 3: a command behind a demotion or a removal that does not commit ends within the opening's own bound, whatever its session allows, refused and with nothing written", () => {
+      const GUARD_MS = 12_000;
+
+      async function behindUncommitted(
+        hold: (client: pg.Client) => Promise<unknown>,
+        attempt: (client: pg.Client) => Promise<Outcome>,
+      ) {
+        const a = await session();
+        const b = await session();
+        await a.client.query("SET lock_timeout = 0");
+        await a.client.query("SET statement_timeout = 0");
+        await b.client.query("BEGIN");
+        await hold(b.client);
+        const command = attempt(a.client);
+        const first = await Promise.race([
+          command,
+          new Promise<null>((resolve) =>
+            setTimeout(() => resolve(null), GUARD_MS),
+          ),
+        ]);
+        await b.client.query("ROLLBACK");
+        return { endedBeforeTheHolder: first !== null, outcome: await command };
+      }
+
+      it("refuses a tenant Eve command behind its operator's uncommitted demotion", async () => {
+        const { tenant, who, ctx } = await committedOperator(
+          "lock bound demotion",
+        );
+        const seen = await behindUncommitted(
+          (client) =>
+            client.query(
+              "UPDATE authz.memberships SET is_tenant_admin = false WHERE id = $1",
+              [who.assignment],
+            ),
+          (client) => committedAttempt(client, ctx, SET_EMAIL, [randomUUID()]),
+        );
+        expect(seen).toMatchObject({
+          endedBeforeTheHolder: true,
+          outcome: { ok: false, code: "55P03" },
+        });
+        expect(await emailEnabled(tenant)).toEqual([{ enabled: false }]);
+      }, 30_000);
+
+      it("refuses a tenant Eve command behind its operator's uncommitted removal", async () => {
+        const { tenant, who, ctx } = await committedOperator(
+          "lock bound removal tenant",
+        );
+        const seen = await behindUncommitted(
+          (client) => remove(client, who),
+          (client) => committedAttempt(client, ctx, SET_EMAIL, [randomUUID()]),
+        );
+        expect(seen).toMatchObject({
+          endedBeforeTheHolder: true,
+          outcome: { ok: false, code: "55P03" },
+        });
+        expect(await emailEnabled(tenant)).toEqual([{ enabled: false }]);
+      }, 30_000);
+
+      it("refuses a platform Eve command behind its operator's uncommitted removal", async () => {
+        const { tenant, who, ctx } = await committedOperator(
+          "lock bound removal platform",
+        );
+        const before = await governance();
+        const audit = randomUUID();
+        const seen = await behindUncommitted(
+          (client) => remove(client, who),
+          (client) =>
+            committedAttempt(client, ctx, SET_FORCE_APPROVAL, [
+              tenant,
+              before.force_approval,
+              before.version,
+              audit,
+            ]),
+        );
+        expect(seen).toMatchObject({
+          endedBeforeTheHolder: true,
+          outcome: { ok: false, code: "55P03" },
         });
         expect(await governance()).toEqual(before);
         expect(await auditRows(audit)).toBe(0);
