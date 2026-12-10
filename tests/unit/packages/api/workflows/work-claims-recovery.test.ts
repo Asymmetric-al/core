@@ -303,6 +303,42 @@ function createScanClientMock(options: ScanClientOptions) {
 }
 
 describe("dispatch recovery scan (#289)", () => {
+  it("keeps a rival scan from sending again while the accepted outcome is being recorded", async () => {
+    const table = new WorkflowLedgerTable();
+    table.now = "2026-06-12T00:00:00.000Z";
+    const row = recoverableRow();
+    table.rows.push(row);
+    const dispatcher = vi
+      .fn()
+      .mockResolvedValue({
+        dispatched: true,
+        eventIds: ["receipt"],
+        error: null,
+      });
+    const options = { now: new Date(table.now) };
+    const rival = table.client();
+    const beforeRecord = vi.fn(async () => {
+      const summary = await runDispatchRecoveryScan(
+        { client: rival, dispatcher },
+        options,
+      );
+      expect(summary).toMatchObject({
+        scanned: 1,
+        skippedClaimed: 1,
+        dispatched: 0,
+      });
+    });
+    const owner = table.client(beforeRecord);
+    await runDispatchRecoveryScan({ client: owner, dispatcher }, options);
+    expect(beforeRecord).toHaveBeenCalledOnce();
+    expect(dispatcher).toHaveBeenCalledOnce();
+    expect(row).toMatchObject({
+      status: "dispatched",
+      dispatch_attempts: 2,
+      event_ids: ["receipt"],
+    });
+  });
+
   it("redispatches recoverable requests after acquiring a work claim", async () => {
     const row = recoverableRow();
     const mock = createScanClientMock({
