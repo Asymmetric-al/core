@@ -4,17 +4,30 @@
  * every reset and reseed script are pinned here; the real-stack suite
  * (tests/unit/acceptance/issue-2674) runs the guard against real databases.
  */
-import {
-  chmodSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import type { SpawnSyncOptions } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const fakePsqlScripts = vi.hoisted(() => new Set<string>());
+vi.mock("node:child_process", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:child_process")>();
+  const spawnSync = (
+    command: string,
+    args?: readonly string[] | SpawnSyncOptions,
+    options?: SpawnSyncOptions,
+  ) =>
+    fakePsqlScripts.has(command)
+      ? actual.spawnSync(
+          process.execPath,
+          [command, ...(Array.isArray(args) ? args : [])],
+          Array.isArray(args) ? options : args,
+        )
+      : actual.spawnSync(command, args as readonly string[], options);
+  return { ...actual, spawnSync };
+});
 
 import {
   parseStatusDatabaseUrl,
@@ -29,7 +42,6 @@ import {
 } from "../../../scripts/lib/environment-marker.mjs";
 
 const read = (file: string) => readFileSync(file, "utf8");
-const itPosix = process.platform === "win32" ? it.skip : it;
 const roots: string[] = [];
 afterEach(() => {
   for (const dir of roots.splice(0))
@@ -95,12 +107,12 @@ describe("requireDisposableDatabase", () => {
 function fakeMarkerPsql(state: "missing" | "unset" | "unreadable" | string) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "core-marker-psql-"));
   roots.push(dir);
-  const bin = path.join(dir, "psql");
+  const bin = path.join(dir, "psql.cjs");
   const log = path.join(dir, "calls.jsonl");
+  fakePsqlScripts.add(bin);
   writeFileSync(
     bin,
-    `#!${process.execPath}
-// Review N6: answer the version check like a psql 16 or later, unlogged.
+    `// Review N6: answer the version check like a psql 16 or later, unlogged.
 if (process.argv[2] === "--version") { console.log("psql (PostgreSQL) 17.11"); process.exit(0); }
 const fs = require("node:fs");
 const args = process.argv.slice(2);
@@ -112,7 +124,6 @@ if (sql.includes("to_regprocedure")) { console.log(state === "missing" ? "f" : "
 console.log(state === "unset" ? "" : state);
 `,
   );
-  chmodSync(bin, 0o755);
   const calls = () =>
     readFileSync(log, "utf8")
       .trim()
@@ -135,7 +146,7 @@ describe("requireDisposableDatabase reads the marker from the target (fake psql)
     return { message, calls: psql.calls() };
   };
 
-  itPosix.each<[string, RegExp]>([
+  it.each<[string, RegExp]>([
     ["missing", /no environment marker, so it counts as not disposable/],
     ["unset", /no environment marker, so it counts as not disposable/],
     ["shared", /is marked shared; only a database marked disposable/],
@@ -157,26 +168,23 @@ describe("requireDisposableDatabase reads the marker from the target (fake psql)
     }
   });
 
-  itPosix(
-    "reads the marker only after the function exists, and admits disposable",
-    () => {
-      const psql = fakeMarkerPsql("disposable");
-      expect(
-        requireDisposableDatabase({ databaseUrl: URL_, psqlBin: psql.bin }),
-      ).toEqual({ ok: true, kind: "disposable" });
-      const sql = psql.calls().map((c) => c.args[c.args.indexOf("-c") + 1]);
-      expect(sql).toEqual([
-        "select to_regprocedure('platform.environment_kind()') is not null",
-        "select coalesce(platform.environment_kind(), '')",
-      ]);
-      expect(
-        readEnvironmentMarker({
-          databaseUrl: URL_,
-          psqlBin: fakeMarkerPsql("missing").bin,
-        }),
-      ).toBeNull();
-    },
-  );
+  it("reads the marker only after the function exists, and admits disposable", () => {
+    const psql = fakeMarkerPsql("disposable");
+    expect(
+      requireDisposableDatabase({ databaseUrl: URL_, psqlBin: psql.bin }),
+    ).toEqual({ ok: true, kind: "disposable" });
+    const sql = psql.calls().map((c) => c.args[c.args.indexOf("-c") + 1]);
+    expect(sql).toEqual([
+      "select to_regprocedure('platform.environment_kind()') is not null",
+      "select coalesce(platform.environment_kind(), '')",
+    ]);
+    expect(
+      readEnvironmentMarker({
+        databaseUrl: URL_,
+        psqlBin: fakeMarkerPsql("missing").bin,
+      }),
+    ).toBeNull();
+  });
 
   it("requireDisposableTarget refuses an unreadable target and any kind but disposable", () => {
     const read = (kind: unknown) => () => {
