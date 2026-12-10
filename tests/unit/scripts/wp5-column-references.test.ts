@@ -250,6 +250,18 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
       ).toEqual(["sql-column@1 donors"]);
     });
 
+    it("reports a retired column in an ON CONFLICT target of an insert into its table, with or without a catalog, and leaves the same target on a table that keeps the column alone (thread 4879256088)", () => {
+      const donors =
+        "INSERT INTO public.donors (id, tenant_id, name) VALUES ($1, $2, $3) ON CONFLICT (tenant_id, profile_id) DO NOTHING;";
+      expect(found(donors)).toEqual(["sql-column@1 donors"]);
+      expect(found(donors, null)).toEqual(["sql-column@1 donors"]);
+      expect(
+        found(
+          "INSERT INTO public.notification_queue (id, tenant_id) VALUES ($1, $2) ON CONFLICT (tenant_id, profile_id) DO NOTHING;",
+        ),
+      ).toEqual([]);
+    });
+
     it("leaves a bare profile_id that belongs only to a table which keeps it, a live tenant_id, and another table's insert list or update target alone", () => {
       expect(
         found(
