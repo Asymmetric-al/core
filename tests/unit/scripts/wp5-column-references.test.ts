@@ -697,6 +697,60 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
     ]);
   });
 
+  it("fails a pinned chain that gains a legacy operation on another line, while the same chain moved or re-wrapped stays allowed (thread 4879256150)", () => {
+    const file = "packages/graphql/handler.ts";
+    const source = readFileSync(
+      fileURLToPath(new URL(`../../../${file}`, import.meta.url)),
+      "utf8",
+    );
+    const entries = RELEASE_12_RETIREMENT_LIST.filter(
+      (entry: { path: string }) => entry.path === file,
+    );
+    const described = (list: { kind: string; table: string }[]) =>
+      list.map((item) => `${item.kind} ${item.table}`);
+    const anchor = '.eq("profile_id", auth.profileId)';
+    expect(source.split(anchor)).toHaveLength(3);
+
+    const grown = evaluate(
+      scanText(
+        file,
+        source.replace(anchor, `${anchor}\n          .order("profile_id")`),
+      ),
+      entries,
+    );
+    expect(described(grown.unallowed)).toEqual(["chain missionaries"]);
+    expect(described(grown.stale)).toEqual(["chain missionaries"]);
+
+    const moved = evaluate(
+      scanText(
+        file,
+        `\n\n${source.replace(anchor, '.eq(\n            "profile_id",\n            auth.profileId,\n          )')}`,
+      ),
+      entries,
+    );
+    expect(moved).toEqual({ stale: [], unallowed: [] });
+
+    const seed = "supabase/x.sql";
+    const insert = (columns: string[]) =>
+      [
+        "INSERT INTO public.profiles (",
+        "  id,",
+        ...columns.map((column) => `  ${column},`),
+        "  email",
+        ") VALUES ($1, $2, $3, $4);",
+      ].join("\n");
+    const pinToday = scanText(seed, insert(["role"])).map(
+      (finding: Record<string, unknown>) => {
+        const { line, path, ...reference } = finding;
+        return reference;
+      },
+    );
+    const written = evaluate(scanText(seed, insert(["role", "tenant_id"])), [
+      { path: seed, reason: "test", references: pinToday },
+    ]);
+    expect(described(written.unallowed)).toEqual(["sql-write profiles"]);
+  });
+
   it("finds no legacy read in scripts/cms/verify-local.mjs, which reads only the seed profile's email, and keeps no retirement entry for it (ruling of 11 Dec on T-A4)", () => {
     const file = "scripts/cms/verify-local.mjs";
     const source = readFileSync(
