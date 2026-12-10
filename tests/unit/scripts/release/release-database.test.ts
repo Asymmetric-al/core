@@ -3171,11 +3171,6 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
   const WRITE = "<the host write ran>";
   const CLAIMS_A_MOVE = /moved from|stops working|stopped working/;
 
-  /**
-   * The write over a table whose staff row names the old host. `run` and
-   * `query` wrap the fake database's, so a test can fail one call; the log
-   * marks where the write ran.
-   */
   function moveStaff(
     options: {
       run?: (call: { variables?: Record<string, string> }) => unknown;
