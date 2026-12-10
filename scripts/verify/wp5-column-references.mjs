@@ -49,6 +49,12 @@ export const RELEASE_12_RETIREMENT_LIST = Object.freeze([
       "The local seed still fills the legacy columns beside the account links it seeds; it runs after the full migration chain, so the contract release removes these writes in the same change as the drop.",
   },
   {
+    path: "scripts/cms/verify-local.mjs",
+    kinds: ["sql-column"],
+    reason:
+      "The local CMS check's seed query selects profiles.role in its profile CTE and then reads only the email; once a bare column resolved across statements that name other tables, the scan found it (AL-2671 T-A4). The contract release drops role from that select in the same change as the column, or cms:local:verify fails with 42703.",
+  },
+  {
     path: "packages/graphql/handler.ts",
     kinds: ["chain", "fk-hint"],
     reason:
@@ -62,11 +68,64 @@ const FK_COLUMN_HINT =
   /\b(profiles|donors|missionaries)!(profile_id|tenant_id)\b/g;
 const ANY_FROM = /\.from\(\s*["'`]([A-Za-z_]\w*)["'`]\s*\)/g;
 const ROW_COLUMN = /\b(new|old)\.(profile_id|role|tenant_id)\b/gi;
-const NAMED_TABLE =
-  /\b(?:from|join|update|into)\s+(?:only\s+)?(?:[a-z_][a-z0-9_]*\.)?([a-z_][a-z0-9_]*)\b(?:\s+(?:as\s+)?[a-z_][a-z0-9_]*)?((?:\s*,\s*(?:[a-z_][a-z0-9_]*\.)?[a-z_][a-z0-9_]*(?:\s+(?:as\s+)?[a-z_][a-z0-9_]*)?)*)/gi;
+const IDENT = "[a-z_][a-z0-9_]*";
+const NOT_ALIAS =
+  "(?!(?:on|where|join|left|right|inner|outer|full|cross|natural|using|group|order|limit|offset|having|window|union|intersect|except|set|values|select|returning|for|lateral|and|or|when|then|into|from|loop)\\b)";
+const ALIAS = `(?:\\s+(?:as\\s+)?${NOT_ALIAS}${IDENT})?`;
+const NAMED_ITEM = new RegExp(
+  `\\b(from|join|update|into|using)\\s+(?:only\\s+)?(?:${IDENT}\\.)?(${IDENT})\\b(\\s*\\()?${ALIAS}((?:\\s*,\\s*${NOT_ALIAS}(?:${IDENT}\\.)?${IDENT}${ALIAS})*)`,
+  "gi",
+);
+const LISTED_ITEM = new RegExp(`,\\s*(?:${IDENT}\\.)?(${IDENT})`, "gi");
+const NOT_A_RELATION = new Set([
+  "cascade",
+  "column",
+  "constraint",
+  "datatype",
+  "detail",
+  "errcode",
+  "hint",
+  "lateral",
+  "message",
+  "nowait",
+  "of",
+  "restrict",
+  "schema",
+  "set",
+  "skip",
+  "table",
+]);
+const QUERY_OPEN = /\(\s*(?:select|with|values)\b/iy;
+const ROOT_SCOPE = Object.freeze({ start: -1, end: Number.POSITIVE_INFINITY });
 const LIVE_ON_LEGACY_TABLE = Object.freeze({
   tenant_id: ["donors", "missionaries"],
 });
+const BARE_COLUMNS = [...new Set(Object.values(LEGACY_COLUMNS).flat())];
+const BARE_COLUMN = new RegExp(
+  `(?<![\\w.$"])(?<!\\bas\\s+)(${BARE_COLUMNS.join("|")})(?![\\w$"])(?!\\s*(?:=>|:=))`,
+  "gi",
+);
+const TYPE_REFERENCE = new RegExp(
+  `\\b(?:${IDENT}\\.)?(${TABLES})\\.(${BARE_COLUMNS.join("|")})%type\\b`,
+  "gi",
+);
+const ROUTINE_HEAD =
+  /\bcreate\s+(?:or\s+replace\s+)?(?:function|procedure)\s+(?:"?[a-z_][a-z0-9_]*"?\.)?"?[a-z_][a-z0-9_]*"?\s*\(/gi;
+const ROUTINE_BODY_START =
+  /\bas\s+(?:\$[a-z0-9_]*\$|')|\bbegin\s+atomic\b|\breturn\b/i;
+const DECLARE_SECTION = /\bdeclare\b([\s\S]*?)\bbegin\b/gi;
+const DECLARED_ROW = new RegExp(
+  `\\b(${IDENT})\\s+(?:constant\\s+)?(?:${IDENT}\\.)?(${TABLES})(?:%rowtype)?\\s*(?=;|:=|=|\\bdefault\\b|\\bnot\\s+null\\b)`,
+  "gi",
+);
+const RECORD_TARGET = new RegExp(
+  `\\binto\\s+(?:strict\\s+)?(${IDENT})\\b(?!\\s*[.,])|\\bfor\\s+(${IDENT})\\s+in\\b`,
+  "gi",
+);
+const WHOLE_ROW = /\b(?:select\s+(?:distinct\s+)?|returning\s+)\*/i;
+const ROW_STAR = new RegExp(`\\b(${IDENT})\\.\\*`, "gi");
+const DYNAMIC_SQL = /\bexecute\b(?!\s+(?:function|procedure)\b)/gi;
+const STRING_LITERAL = /'((?:[^']|'')*)'/g;
 const FROM_TABLE = new RegExp(
   `\\.from\\(\\s*["'\`](${TABLES})["'\`]\\s*\\)`,
   "g",
@@ -208,8 +267,9 @@ function sqlStatements(text) {
   return statements;
 }
 
-function sqlFindings(text) {
+function sqlFindings(text, bareText, columns, sql) {
   const findings = [];
+  const writes = [];
   for (const { offset, body } of sqlStatements(text)) {
     const written = new Set();
     for (const match of body.matchAll(SQL_WRITE)) {
@@ -227,7 +287,8 @@ function sqlFindings(text) {
         });
       }
     }
-    findings.push(...unqualifiedFindings(offset, body, written));
+    writes.push({ start: offset, end: offset + body.length, written });
+    if (sql) findings.push(...dynamicFindings(offset, body, columns));
     const aliases = new Map();
     for (const match of body.matchAll(SQL_ALIAS)) {
       const table = match[1].toLowerCase();
@@ -247,6 +308,12 @@ function sqlFindings(text) {
         });
       }
     }
+  }
+  for (const { offset, body } of sqlStatements(bareText)) {
+    const written =
+      writes.find(({ start, end }) => offset >= start && offset <= end)
+        ?.written ?? new Set();
+    findings.push(...bareFindings(offset, body, written, columns));
   }
   return findings;
 }
@@ -309,62 +376,470 @@ export function triggerRowFindings(text, table) {
     }));
 }
 
-function blankStrings(statement) {
-  return statement.replace(/'(?:[^']|'')*'/g, blank);
+function isLegacyTable(name) {
+  return Object.hasOwn(LEGACY_COLUMNS, name);
 }
 
-function namedTables(statement) {
-  const tables = new Set();
-  for (const match of statement.matchAll(NAMED_TABLE)) {
-    tables.add(match[1].toLowerCase());
-    for (const listed of match[2].matchAll(
-      /,\s*(?:[a-z_][a-z0-9_]*\.)?([a-z_][a-z0-9_]*)/gi,
-    )) {
-      tables.add(listed[1].toLowerCase());
+function blankStrings(text) {
+  return text.replace(/'(?:[^']|'')*'/g, blank);
+}
+
+function blankRange(text, start, end) {
+  return text.slice(0, start) + blank(text.slice(start, end)) + text.slice(end);
+}
+
+function closingParen(text, open) {
+  let depth = 0;
+  let quoted = false;
+  for (let i = open; i < text.length; i += 1) {
+    if (text[i] === "'") quoted = !quoted;
+    if (quoted) continue;
+    if (text[i] === "(") depth += 1;
+    if (text[i] === ")") {
+      depth -= 1;
+      if (depth === 0) return i;
     }
   }
-  return tables;
+  return text.length;
 }
 
-function unqualifiedFindings(offset, body, written) {
-  const statement = blankStrings(body);
-  const tables = namedTables(statement);
-  const legacy = [...tables].filter((table) => table in LEGACY_COLUMNS);
-  if (legacy.length === 0 || legacy.length !== tables.size) return [];
+function splitTopLevel(text) {
+  const parts = [];
+  let depth = 0;
+  let quoted = false;
+  let start = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === "'") quoted = !quoted;
+    if (quoted) continue;
+    if (text[i] === "(") depth += 1;
+    if (text[i] === ")") depth -= 1;
+    if (text[i] === "," && depth === 0) {
+      parts.push(text.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(text.slice(start));
+  return parts;
+}
+
+// A routine's header (its arguments, return type and options) is not part of
+// any statement; a row-typed argument names a retired table's row.
+function routineHeads(code) {
+  const heads = [];
+  for (const match of code.matchAll(ROUTINE_HEAD)) {
+    const open = match.index + match[0].length - 1;
+    const close = closingParen(code, open);
+    const body = ROUTINE_BODY_START.exec(code.slice(close));
+    const end = body ? close + body.index + body[0].length : close + 1;
+    const rows = new Map();
+    const args = splitTopLevel(code.slice(open + 1, close));
+    for (const [position, argument] of args.entries()) {
+      const words = argument
+        .replace(/\s+default\s[\s\S]*$|\s*=[\s\S]*$/i, "")
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
+      if (/^(?:in|out|inout|variadic)$/i.test(words[0] ?? "")) words.shift();
+      const type = (words.length > 1 ? words.slice(1) : words)
+        .join(" ")
+        .toLowerCase()
+        .replace(/"/g, "")
+        .replace(/%rowtype$/, "")
+        .replace(/\[\]$/, "")
+        .replace(new RegExp(`^${IDENT}\\.`), "");
+      if (!isLegacyTable(type)) continue;
+      rows.set(`$${position + 1}`, type);
+      if (words.length > 1) rows.set(words[0].toLowerCase(), type);
+    }
+    heads.push({ start: match.index, end, rows });
+  }
+  return heads;
+}
+
+const INSERT_LIST = new RegExp(
+  `\\binsert\\s+into\\s+(?:${IDENT}\\.)?${IDENT}(?:\\s+as\\s+${IDENT})?\\s*\\(|\\bon\\s+conflict\\s*\\(`,
+  "gi",
+);
+const UPDATE_SET = new RegExp(
+  `\\bupdate\\s+(?:only\\s+)?(?:${IDENT}\\.)?${IDENT}${ALIAS}\\s+set\\b|\\bdo\\s+update\\s+set\\b`,
+  "gi",
+);
+const SET_TARGET = new RegExp(`(^|,)(\\s*)(${IDENT})(?=\\s*=(?![=>]))`, "gi");
+
+function setClauseEnd(text, start) {
+  let depth = 0;
+  for (let i = start; i < text.length; i += 1) {
+    const char = text[i];
+    if (char === "(") depth += 1;
+    else if (char === ")") {
+      if (depth === 0) return i;
+      depth -= 1;
+    } else if (depth === 0 && char === ";") return i;
+    else if (
+      depth === 0 &&
+      !/[\w$]/.test(text[i - 1] ?? "") &&
+      /^(?:where|from|returning)\b/i.test(text.slice(i, i + 10))
+    ) {
+      return i;
+    }
+  }
+  return text.length;
+}
+
+// An insert's column list and an update's SET targets name the written
+// table's columns, which no FROM item resolves; the write rule covers them.
+function blankWriteTargets(text) {
+  let out = text;
+  for (const match of text.matchAll(INSERT_LIST)) {
+    const open = match.index + match[0].length - 1;
+    out = blankRange(out, open + 1, closingParen(text, open));
+  }
+  for (const match of text.matchAll(UPDATE_SET)) {
+    const start = match.index + match[0].length;
+    const clause = text.slice(start, setClauseEnd(text, start));
+    for (const target of clause.matchAll(SET_TARGET)) {
+      const at = start + target.index + target[1].length + target[2].length;
+      out = blankRange(out, at, at + target[3].length);
+    }
+  }
+  return out;
+}
+
+function sqlBareText(code, heads) {
+  let bare = blankStrings(code);
+  for (const head of heads) bare = blankRange(bare, head.start, head.end);
+  return blankWriteTargets(bare);
+}
+
+// In application code only string and template literals hold SQL: keep their
+// contents, end a statement at each delimiter, and blank everything else,
+// including template interpolations.
+function literalBareText(code) {
+  let out = "";
+  let i = 0;
+  while (i < code.length) {
+    const quote = code[i];
+    if (quote !== "'" && quote !== '"' && quote !== "`") {
+      out += quote === ";" || quote === "\n" ? quote : " ";
+      i += 1;
+      continue;
+    }
+    let content = "";
+    let j = i + 1;
+    while (j < code.length && code[j] !== quote) {
+      if (code[j] === "\\") {
+        content += blank(code.slice(j, j + 2));
+        j += 2;
+      } else if (quote === "`" && code[j] === "$" && code[j + 1] === "{") {
+        let depth = 0;
+        let k = j + 1;
+        for (; k < code.length; k += 1) {
+          if (code[k] === "{") depth += 1;
+          if (code[k] === "}" && --depth === 0) break;
+        }
+        content += blank(code.slice(j, k + 1));
+        j = k + 1;
+      } else {
+        content += code[j];
+        j += 1;
+      }
+    }
+    out += `;${blankStrings(content.slice(0, j - i - 1))}`;
+    if (j < code.length) out += ";";
+    i = j + 1;
+  }
+  return blankWriteTargets(out.slice(0, code.length));
+}
+
+function namedItems(statement) {
+  const items = [];
+  for (const match of statement.matchAll(NAMED_ITEM)) {
+    const keyword = match[1].toLowerCase();
+    const name = match[2].toLowerCase();
+    const before = statement.slice(Math.max(0, match.index - 12), match.index);
+    if (keyword === "into" && !/\b(?:insert|merge)\s+$/i.test(before)) continue;
+    if (keyword === "from" && /\bdistinct\s+$/i.test(before)) continue;
+    if (NOT_A_RELATION.has(name)) continue;
+    if (match[3] && keyword !== "into") {
+      items.push({ index: match.index, name: `${name}()` });
+      continue;
+    }
+    items.push({ index: match.index, name });
+    for (const listed of (match[4] ?? "").matchAll(LISTED_ITEM)) {
+      items.push({ index: match.index, name: listed[1].toLowerCase() });
+    }
+  }
+  return items;
+}
+
+function queryScopes(statement) {
+  const scopes = [];
+  const open = [];
+  for (let i = 0; i < statement.length; i += 1) {
+    if (statement[i] === "(") {
+      QUERY_OPEN.lastIndex = i;
+      open.push({ start: i, query: QUERY_OPEN.test(statement) });
+    } else if (statement[i] === ")") {
+      const scope = open.pop();
+      if (scope?.query) scopes.push({ start: scope.start, end: i });
+    }
+  }
+  for (const scope of open) {
+    if (scope.query) scopes.push({ start: scope.start, end: statement.length });
+  }
+  return scopes;
+}
+
+function scopeChain(scopes, index) {
+  return scopes
+    .filter((scope) => scope.start < index && index < scope.end)
+    .sort((a, b) => b.start - a.start)
+    .concat(ROOT_SCOPE);
+}
+
+// true or false when the catalog (or, without one, this script's own list)
+// knows the relation; undefined for a relation it cannot see into.
+function owns(columns, name, column) {
+  const known = columns?.get(name);
+  if (known) return known.has(column);
+  if (isLegacyTable(name)) {
+    return (
+      LEGACY_COLUMNS[name].includes(column) ||
+      (LIVE_ON_LEGACY_TABLE[column] ?? []).includes(name)
+    );
+  }
+  return undefined;
+}
+
+// A bare column resolves as Postgres resolves it: in the nearest query level
+// that has a relation carrying it. If a retired table there carries it, the
+// statement reads the retired column (or, when another relation there also
+// carries it, fails as ambiguous until the drop silently changes it).
+function bareFindings(offset, statement, written, columns) {
+  const scopes = queryScopes(statement);
+  const relations = new Map();
+  for (const item of namedItems(statement)) {
+    const scope = scopeChain(scopes, item.index)[0];
+    relations.set(scope, [...(relations.get(scope) ?? []), item.name]);
+  }
+  if (relations.size === 0) return [];
   const findings = [];
-  for (const table of legacy) {
-    for (const column of LEGACY_COLUMNS[table]) {
-      if (written.has(table)) continue;
-      const shared = (LIVE_ON_LEGACY_TABLE[column] ?? []).some((other) =>
-        tables.has(other),
-      );
-      if (shared) continue;
-      const bare = new RegExp(
-        `(?<![\\w.$"])(?<!\\bas\\s+)${column}(?![\\w$"])`,
-        "gi",
-      );
-      for (const match of statement.matchAll(bare)) {
-        findings.push({
-          index: offset + match.index,
-          kind: "sql-column",
-          table,
-        });
+  for (const match of statement.matchAll(BARE_COLUMN)) {
+    const column = match[1].toLowerCase();
+    for (const scope of scopeChain(scopes, match.index)) {
+      const names = relations.get(scope) ?? [];
+      const owners = names.filter((name) => owns(columns, name, column));
+      if (owners.length > 0) {
+        for (const table of new Set(owners)) {
+          if (
+            isLegacyTable(table) &&
+            LEGACY_COLUMNS[table].includes(column) &&
+            !written.has(table)
+          ) {
+            findings.push({
+              index: offset + match.index,
+              kind: "sql-column",
+              table,
+            });
+          }
+        }
+        break;
+      }
+      if (names.some((name) => owns(columns, name, column) === undefined)) {
+        break;
       }
     }
   }
   return findings;
 }
 
-export function scanText(relativePath, text) {
+function statementAt(statements, index) {
+  return (
+    statements.find(
+      ({ offset, body }) => index >= offset && index <= offset + body.length,
+    )?.body ?? ""
+  );
+}
+
+// The retired tables whose whole row a statement selects or returns (* or
+// alias.*): a record filled from it carries their retired columns. A record
+// filled from a column list carries only the names that list gives.
+function wholeRowTables(statement) {
+  const tables = new Set();
+  const legacy = namedItems(statement)
+    .map((item) => item.name)
+    .filter(isLegacyTable);
+  if (WHOLE_ROW.test(statement)) for (const table of legacy) tables.add(table);
+  for (const star of statement.matchAll(ROW_STAR)) {
+    const alias = star[1].toLowerCase();
+    if (isLegacyTable(alias)) tables.add(alias);
+    const bound = new RegExp(
+      `\\b(?:from|join)\\s+(?:only\\s+)?(?:${IDENT}\\.)?(${TABLES})\\s+(?:as\\s+)?${alias}\\b`,
+      "i",
+    ).exec(statement);
+    if (bound) tables.add(bound[1].toLowerCase());
+  }
+  return [...tables];
+}
+
+// A PL/pgSQL row variable (%ROWTYPE, a table-typed declaration, or a record
+// selected or looped from a retired table) and a row-typed argument read a
+// retired column through name.column, which no FROM item resolves.
+function rowVariableFindings(bare, heads) {
+  const rows = new Map();
+  const add = (name, table) => {
+    const key = name.toLowerCase();
+    rows.set(key, new Set([...(rows.get(key) ?? []), table]));
+  };
+  for (const head of heads) {
+    for (const [name, table] of head.rows) add(name, table);
+  }
+  for (const section of bare.matchAll(DECLARE_SECTION)) {
+    for (const declared of section[1].matchAll(DECLARED_ROW)) {
+      add(declared[1], declared[2].toLowerCase());
+    }
+  }
+  const statements = sqlStatements(bare);
+  for (const { body } of statements) {
+    const legacy = wholeRowTables(body);
+    if (legacy.length === 0) continue;
+    for (const target of body.matchAll(RECORD_TARGET)) {
+      const before = body.slice(Math.max(0, target.index - 12), target.index);
+      if (target[1] && /\b(?:insert|merge)\s+$/i.test(before)) continue;
+      for (const table of legacy) add(target[1] ?? target[2], table);
+    }
+  }
+  const findings = [];
+  for (const [name, tables] of rows) {
+    const escaped = name.replace(/\$/g, "\\$");
+    const read = new RegExp(
+      `(?<![\\w.$])${escaped}\\.(${BARE_COLUMNS.join("|")})\\b`,
+      "gi",
+    );
+    const aliased = new RegExp(
+      `\\b(?:from|join|update|into|using)\\s+(?:only\\s+)?(?:${IDENT}\\.)?${IDENT}\\s+(?:as\\s+)?${escaped}\\b`,
+      "i",
+    );
+    for (const match of bare.matchAll(read)) {
+      if (aliased.test(statementAt(statements, match.index))) continue;
+      const column = match[1].toLowerCase();
+      for (const table of tables) {
+        if (LEGACY_COLUMNS[table].includes(column)) {
+          findings.push({ index: match.index, kind: "row-variable", table });
+        }
+      }
+    }
+  }
+  return findings;
+}
+
+function typeReferenceFindings(bare) {
+  return [...bare.matchAll(TYPE_REFERENCE)]
+    .filter((match) =>
+      LEGACY_COLUMNS[match[1].toLowerCase()].includes(match[2].toLowerCase()),
+    )
+    .map((match) => ({
+      index: match.index,
+      kind: "sql-column",
+      table: match[1].toLowerCase(),
+    }));
+}
+
+function literalValue(argument) {
+  const text = argument.trim();
+  const quoted = /^e?'((?:[^']|'')*)'$/is.exec(text);
+  const ident =
+    /^(?:pg_catalog\.)?quote_ident\s*\(\s*'((?:[^']|'')*)'\s*\)$/is.exec(text);
+  const value = (quoted ?? ident)?.[1];
+  return value === undefined ? null : value.replace(/''/g, "'");
+}
+
+// The statement text an EXECUTE runs, as far as literals spell it: a
+// format() template with its literal arguments filled in, or the literals of
+// a plain or concatenated string.
+function dynamicText(rest) {
+  const call = /^\s*(?:pg_catalog\.)?format\s*\(/i.exec(rest);
+  if (call) {
+    const open = call.index + call[0].length - 1;
+    const args = splitTopLevel(
+      rest.slice(open + 1, closingParen(rest, open)),
+    ).map(literalValue);
+    if (args[0] !== null) {
+      let next = 1;
+      return args[0].replace(
+        /%(?:(\d+)\$)?-?\d*([sIL%])/g,
+        (_, position, type) => {
+          if (type === "%") return "%";
+          const index = position ? Number(position) : next;
+          next = index + 1;
+          const value = args[index];
+          if (value === null || value === undefined) return " __dynamic__ ";
+          return type === "L" ? `'${value.replace(/'/g, "''")}'` : value;
+        },
+      );
+    }
+  }
+  return [...rest.matchAll(STRING_LITERAL)]
+    .map((match) => match[1].replace(/''/g, "'"))
+    .join(" ");
+}
+
+function sqlScan(text, columns) {
+  const bare = sqlBareText(text, []);
+  return [
+    ...sqlFindings(text, bare, columns, true),
+    ...typeReferenceFindings(bare),
+  ];
+}
+
+function dynamicFindings(offset, body, columns) {
+  const findings = [];
+  for (const match of body.matchAll(DYNAMIC_SQL)) {
+    const text = dynamicText(body.slice(match.index + match[0].length));
+    if (text.trim() === "") continue;
+    for (const finding of sqlScan(text, columns)) {
+      findings.push({
+        index: offset + match.index,
+        kind: "dynamic-sql",
+        table: finding.table,
+      });
+    }
+  }
+  return findings;
+}
+
+function catalogColumns(input) {
+  if (!input) return null;
+  const entries = input instanceof Map ? [...input] : Object.entries(input);
+  return new Map(
+    entries.map(([table, names]) => [
+      String(table).toLowerCase(),
+      new Set([...names].map((name) => String(name).toLowerCase())),
+    ]),
+  );
+}
+
+// options.columns: the catalog's column sets ({ table: [column, ...] }), so a
+// bare column in a statement that names other tables resolves to the table
+// that actually carries it. Without it, only this script's own knowledge of
+// the retired tables is used, and an unknown relation is assumed to carry it.
+export function scanText(relativePath, text, options = {}) {
   const sql = relativePath.endsWith(".sql");
+  const columns = catalogColumns(options.columns);
   const code = blankComments(text, sql);
+  const heads = sql ? routineHeads(code) : [];
+  const bare = sql ? sqlBareText(code, heads) : literalBareText(code);
   const findings = [];
   for (const match of code.matchAll(FK_HINT)) {
     findings.push({ index: match.index, kind: "fk-hint", table: match[1] });
   }
   if (!sql) findings.push(...columnHintFindings(code));
   if (!sql) findings.push(...chainFindings(code));
-  findings.push(...sqlFindings(code));
+  findings.push(...sqlFindings(code, bare, columns, sql));
+  if (sql) {
+    findings.push(...rowVariableFindings(bare, heads));
+    findings.push(...typeReferenceFindings(bare));
+  }
   const seen = new Set();
   return findings
     .map(({ index, kind, table }) => ({

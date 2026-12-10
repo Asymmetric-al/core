@@ -284,6 +284,23 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
       ).toEqual(["row-variable@4 profiles"]);
     });
 
+    it("leaves a record whose field takes a retired column's name from another table's value, and a trigger row's field filled from a retired table, alone", () => {
+      expect(
+        found(
+          fn([
+            "DECLARE",
+            "  v_worker RECORD;",
+            "BEGIN",
+            "  SELECT (SELECT link.user_id FROM public.account_links AS link WHERE link.party_id = worker.party_id) AS profile_id, worker.party_id",
+            "    INTO v_worker FROM public.missionaries AS worker WHERE worker.id = p_user_id;",
+            "  SELECT profile.id INTO NEW.author_user_id FROM public.profiles AS profile WHERE profile.id = p_user_id;",
+            "  RETURN v_worker.profile_id;",
+            "END",
+          ]),
+        ),
+      ).toEqual([]);
+    });
+
     it("reports a retired column read through EXECUTE, whether the statement is a literal or a format() template, and not a dynamic read of another table", () => {
       expect(
         found(
