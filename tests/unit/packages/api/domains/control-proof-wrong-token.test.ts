@@ -16,6 +16,10 @@ const OWN_TOKEN = `asym-verify=${"c".repeat(64)}`;
 const ANOTHER_ATTEMPTS_TOKEN = `asym-verify=${"d".repeat(64)}`;
 const NOT_OUR_PROOF = [
   ["another attempt's token", [ANOTHER_ATTEMPTS_TOKEN]],
+  [
+    "another attempt's token differing only in its last digit",
+    [`${OWN_TOKEN.slice(0, -1)}d`],
+  ],
   ["an unrelated value", ["x"]],
   ["no TXT value", []],
 ] as const;
