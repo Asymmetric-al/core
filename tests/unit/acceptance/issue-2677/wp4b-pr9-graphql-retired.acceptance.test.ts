@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
@@ -233,5 +233,56 @@ describe("AL-2677 WP4b PR 9: the donor GraphQL endpoint is retired on D-07's def
     expect(adr).toContain("**Status:** Accepted");
     expect(adr).toMatch(/## Amendment[^\n]*\n[\s\S]*retired[\s\S]*D-07/i);
     expect(adr).toMatch(/AL-2677/);
+  });
+
+  it("the engagement command modules and the two donation selects only the handler used are deleted with their exports and tests, and ADR-0120's amendment says so (coordinator ruling on the uncalled code)", () => {
+    for (const file of [
+      "packages/api/src/posts/ministry-update-reaction.ts",
+      "packages/api/src/posts/ministry-update-comment.ts",
+      "packages/api/tests/unit/ministry-update-reaction.test.ts",
+      "packages/api/tests/unit/ministry-update-comment.test.ts",
+    ])
+      expect(existsSync(file), file).toBe(false);
+
+    const { exports } = JSON.parse(
+      readFileSync("packages/api/package.json", "utf8"),
+    ) as { exports: Record<string, string> };
+    expect(
+      Object.keys(exports).filter((key) =>
+        /ministry-update-(?:reaction|comment)/.test(key),
+      ),
+    ).toEqual([]);
+
+    const grep = (pattern: string, ...specs: string[]) => {
+      const result = spawnSync(
+        "git",
+        ["grep", "-n", "-I", "-P", "-e", pattern, "--", ...specs],
+        { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
+      );
+      expect([0, 1], result.stderr).toContain(result.status);
+      return result.stdout.split("\n").filter(Boolean);
+    };
+    expect(
+      grep(
+        String.raw`\b(?:applyMinistryUpdateReaction|addMinistryUpdateComment|DONATION_WITH_PARTIES_SELECT|SUPPORTER_DONATION_SELECT)\b|posts/ministry-update-(?:reaction|comment)\b`,
+        "apps",
+        "packages",
+        "scripts",
+      ),
+    ).toEqual([]);
+    expect(
+      grep(
+        String.raw`^import\b.*(?:\b(?:DONATION_WITH_PARTIES_SELECT|SUPPORTER_DONATION_SELECT)\b|posts/ministry-update-(?:reaction|comment)\b)`,
+        "tests",
+      ),
+    ).toEqual([]);
+
+    const adr = readFileSync(
+      "docs/adr/0120-graphql-gift-engagement-command-adapters.md",
+      "utf8",
+    );
+    const amendment = adr.slice(adr.indexOf("## Amendments"));
+    expect(amendment).toMatch(/engagement command modules are deleted/i);
+    expect(amendment).not.toMatch(/stay, uncalled|left to a follow-up/i);
   });
 });
