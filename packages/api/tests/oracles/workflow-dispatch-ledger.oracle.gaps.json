@@ -464,50 +464,6 @@
       "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
-      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:if-true:if ( exhaustedIds . length > 0 ) { const deadLettered = await deps . client . from ( LEDGER_TABLE ) . update ( { status : \"dead_letter\" , dead_letter_at : now . toISOString ( ) , } ) . in ( \"id\" , exhaustedIds ) . in ( \"status\" , [ \"pending\" , \"failed\" ] ) ; if ( deadLettered . error ) { throw new Error ( `workflow_recovery_dead_letter_failed: ${ deadLettered . error . message } `,\n      );\n    }\n\n    summary.deadLettered = exhaustedIds.length;\n  }",
-      "operator": "if-true",
-      "original": "exhaustedIds.length > 0",
-      "replacement": "true",
-      "outcome": "not-judged",
-      "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "allowed-alternative",
-      "reason": "An empty exhausted-ID set matches no row. Issuing or skipping its filtered update changes work only, and the contract specifies no query-count bound. The probe makes this branch unconditional.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
-    },
-    {
-      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:binary-swap:if ( exhaustedIds . length > 0 ) { const deadLettered = await deps . client . from ( LEDGER_TABLE ) . update ( { status : \"dead_letter\" , dead_letter_at : now . toISOString ( ) , } ) . in ( \"id\" , exhaustedIds ) . in ( \"status\" , [ \"pending\" , \"failed\" ] ) ; if ( deadLettered . error ) { throw new Error ( `workflow_recovery_dead_letter_failed: ${ deadLettered . error . message } `,\n      );\n    }\n\n    summary.deadLettered = exhaustedIds.length;\n  }",
-      "operator": "binary-swap",
-      "original": ">",
-      "replacement": ">=",
-      "outcome": "not-judged",
-      "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "allowed-alternative",
-      "reason": "An empty exhausted-ID set matches no row. Issuing or skipping its filtered update changes work only, and the contract specifies no query-count bound. The probe changes `>` to `>=`.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
-    },
-    {
-      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:field-drop:const deadLettered = await deps . client . from ( LEDGER_TABLE ) . update ( { status : \"dead_letter\" , dead_letter_at : now . toISOString ( ) , } ) . in ( \"id\" , exhaustedIds ) . in ( \"status\" , [ \"pending\" , \"failed\" ] ) ;~2",
-      "operator": "field-drop",
-      "original": "dead_letter_at: now.toISOString()",
-      "replacement": "",
-      "outcome": "not-judged",
-      "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "allowed-alternative",
-      "reason": "The exhausted row must stop being sent. The accepted scenario does not specify a dead-letter timestamp. Dropping dead_letter_at removes the field at this call site.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
-    },
-    {
-      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:value-undefined:const deadLettered = await deps . client . from ( LEDGER_TABLE ) . update ( { status : \"dead_letter\" , dead_letter_at : now . toISOString ( ) , } ) . in ( \"id\" , exhaustedIds ) . in ( \"status\" , [ \"pending\" , \"failed\" ] ) ;~2",
-      "operator": "value-undefined",
-      "original": "now.toISOString()",
-      "replacement": "undefined",
-      "outcome": "not-judged",
-      "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "allowed-alternative",
-      "reason": "The exhausted row must stop being sent. The accepted scenario does not specify a dead-letter timestamp. The probe changes `now.toISOString()` to `undefined`.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
-    },
-    {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:return-undefined:return summary ;",
       "operator": "return-undefined",
       "original": "summary",
@@ -3322,6 +3278,83 @@
       "class": "outside-limits",
       "reason": "Suppressing the whole aggregate changes the scheduled step's success result. The recovery law leaves that result open while checking sends, claims and durable rows. Recovery examples separately require the step to reject.",
       "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:if-true:if ( exhaustedIds . length > 0 ) { const { count , error } = await deps . client . from ( LEDGER_TABLE ) . update ( { status : \"dead_letter\" , dead_letter_at : now . toISOString ( ) } , { count : \"exact\" } , ) . in ( \"id\" , exhaustedIds ) . in ( \"status\" , [ \"pending\" , \"failed\" ] ) ; if ( error || count == null ) { throw new Error ( `workflow_recovery_dead_letter_failed: ${ error ?. message ?? \"missing affected row count\" } `,\n      );\n    }\n\n    summary.deadLettered = count;\n  }",
+      "operator": "if-true",
+      "original": "exhaustedIds.length > 0",
+      "replacement": "true",
+      "outcome": "not-judged",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "allowed-alternative",
+      "reason": "An empty exhausted-ID set matches no row. Issuing or skipping its filtered update changes work only, and the contract specifies no query-count bound. The probe makes this branch unconditional.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:binary-swap:if ( exhaustedIds . length > 0 ) { const { count , error } = await deps . client . from ( LEDGER_TABLE ) . update ( { status : \"dead_letter\" , dead_letter_at : now . toISOString ( ) } , { count : \"exact\" } , ) . in ( \"id\" , exhaustedIds ) . in ( \"status\" , [ \"pending\" , \"failed\" ] ) ; if ( error || count == null ) { throw new Error ( `workflow_recovery_dead_letter_failed: ${ error ?. message ?? \"missing affected row count\" } `,\n      );\n    }\n\n    summary.deadLettered = count;\n  }",
+      "operator": "binary-swap",
+      "original": ">",
+      "replacement": ">=",
+      "outcome": "not-judged",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "allowed-alternative",
+      "reason": "An empty exhausted-ID set matches no row. Issuing or skipping its filtered update changes work only, and the contract specifies no query-count bound. The probe changes `>` to `>=`.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:field-drop:const { count , error } = await deps . client . from ( LEDGER_TABLE ) . update ( { status : \"dead_letter\" , dead_letter_at : now . toISOString ( ) } , { count : \"exact\" } , ) . in ( \"id\" , exhaustedIds ) . in ( \"status\" , [ \"pending\" , \"failed\" ] ) ;~2",
+      "operator": "field-drop",
+      "original": "dead_letter_at: now.toISOString()",
+      "replacement": "",
+      "outcome": "not-judged",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "allowed-alternative",
+      "reason": "The exhausted row must stop being sent. The accepted scenario does not specify a dead-letter timestamp. Dropping dead_letter_at removes the field at this call site.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:value-undefined:const { count , error } = await deps . client . from ( LEDGER_TABLE ) . update ( { status : \"dead_letter\" , dead_letter_at : now . toISOString ( ) } , { count : \"exact\" } , ) . in ( \"id\" , exhaustedIds ) . in ( \"status\" , [ \"pending\" , \"failed\" ] ) ;~2",
+      "operator": "value-undefined",
+      "original": "now.toISOString()",
+      "replacement": "undefined",
+      "outcome": "not-judged",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "allowed-alternative",
+      "reason": "The exhausted row must stop being sent. The accepted scenario does not specify a dead-letter timestamp. The probe changes `now.toISOString()` to `undefined`.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:binary-swap:if ( error || count == null ) { throw new Error ( `workflow_recovery_dead_letter_failed: ${ error ?. message ?? \"missing affected row count\" } `,\n      );\n    }",
+      "operator": "binary-swap",
+      "original": "||",
+      "replacement": "&&",
+      "outcome": "not-distinguished",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "outside-limits",
+      "reason": "Both error checks agree for the fixture responses. A successful guarded update returns an exact count, including zero, and an injected storage failure returns an error without a count. A success response lacking a requested count falls outside these histories.",
+      "reference": "packages/api/src/workflows/recovery.ts#runDispatchRecoveryScan; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:binary-swap:throw new Error ( `workflow_recovery_dead_letter_failed: ${ error ?. message ?? \"missing affected row count\" } `,\n      );",
+      "operator": "binary-swap",
+      "original": "??",
+      "replacement": "&&",
+      "outcome": "not-judged",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "allowed-alternative",
+      "reason": "Changing the fallback can change the dead-letter update error message. The law requires a storage failure to surface and leaves its diagnostic wording open.",
+      "reference": "packages/api/src/workflows/recovery.ts#runDispatchRecoveryScan; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:optional-chain:throw new Error ( `workflow_recovery_dead_letter_failed: ${ error ?. message ?? \"missing affected row count\" } `,\n      );",
+      "operator": "optional-chain",
+      "original": "?.",
+      "replacement": ".",
+      "outcome": "not-distinguished",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "outside-limits",
+      "reason": "Reading the message directly can throw if a successful update omits its requested count. The fixture supplies that count on success and an error object on failure, so it never reaches that combination.",
+      "reference": "packages/api/src/workflows/recovery.ts#runDispatchRecoveryScan; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     }
   ]
 }
