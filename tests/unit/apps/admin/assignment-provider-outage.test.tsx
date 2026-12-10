@@ -10,8 +10,7 @@ import {
   WebStudioServerFunctionUnavailable,
 } from "../../../../apps/admin/src/cms/web-studio-server-function";
 import { loadOrganizationChoices } from "../../../../packages/api/src/auth/organization-choices";
-
-import type { ReactElement } from "react";
+import { resolveAsyncElement } from "../../helpers/resolve-async-element";
 
 const provider = vi.hoisted(() => ({
   getUser: vi.fn(),
@@ -67,10 +66,7 @@ async function renderChooser(address: URL) {
   const page = WebStudioOrganizationPage({
     searchParams: Promise.resolve(Object.fromEntries(address.searchParams)),
   });
-  const choices = page.props.children as ReactElement<object> & {
-    type: (props: object) => Promise<ReactElement>;
-  };
-  return renderToStaticMarkup(await choices.type(choices.props));
+  return renderToStaticMarkup(await resolveAsyncElement(page));
 }
 
 async function followOutageRedirect(request: Promise<unknown>) {
