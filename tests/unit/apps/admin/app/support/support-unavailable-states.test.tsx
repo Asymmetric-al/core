@@ -74,6 +74,7 @@ import { GET as getSupportSummaryRoute } from "../../../../../../packages/api/sr
 import { GET as getSupportTicketRoute } from "../../../../../../packages/api/src/admin/support/ticket";
 import { GET as getSupportTicketsRoute } from "../../../../../../packages/api/src/admin/support/tickets";
 import { ApiHttpError } from "../../../../../../packages/api/src/shared/http-errors";
+import { SessionUnavailableError } from "../../../../../../packages/auth/provider-answer";
 import { membershipsForRole } from "../../../../../fixtures/auth-memberships";
 import { resolveAsyncElement } from "../../../../helpers/resolve-async-element";
 
@@ -312,3 +313,56 @@ describe("Support tickets, detail, and contacts outage vs empty states", () => {
     ).rejects.toMatchObject({ status: 400 });
   });
 });
+
+const supportPages = [
+  [
+    "the tickets page",
+    mocks.loadSupportTicketList,
+    async () => SupportTicketsPage({ searchParams: Promise.resolve({}) }),
+  ],
+  [
+    "a ticket's page",
+    mocks.loadSupportTicketDetail,
+    async () =>
+      SupportTicketDetailPage({ params: Promise.resolve({ id: "SUP-1" }) }),
+  ],
+  [
+    "the contacts page",
+    mocks.loadSupportContacts,
+    async () =>
+      (await resolveAsyncElement(
+        SupportContactsPage({ searchParams: Promise.resolve({}) }),
+      )) as ReactNode,
+  ],
+] as const;
+
+describe.each(supportPages)(
+  "the load-error contract of %s",
+  (_page, load, renderPage) => {
+    afterEach(cleanup);
+
+    it.each([
+      ["not found (404)", new ApiHttpError(404, "Missing")],
+      ["a conflict (409)", new ApiHttpError(409, "Changed")],
+    ])(
+      "hands %s to the route's error boundary: trying again would not change it",
+      async (_answer, error) => {
+        load.mockReset().mockRejectedValue(error);
+        await expect(renderPage()).rejects.toBe(error);
+      },
+    );
+
+    it.each([
+      ["a time-out (408)", new ApiHttpError(408, "Timeout")],
+      ["a rate limit (429)", new ApiHttpError(429, "Limited")],
+      ["an Auth provider outage (503)", new SessionUnavailableError()],
+    ])("shows the retryable state for %s", async (_answer, error) => {
+      load.mockReset().mockRejectedValue(error);
+      render(await renderPage());
+      expect(screen.getByRole("alert").textContent).toMatch(
+        /couldn’t be loaded/i,
+      );
+      expect(screen.getByRole("button", { name: /try again/i })).toBeTruthy();
+    });
+  },
+);

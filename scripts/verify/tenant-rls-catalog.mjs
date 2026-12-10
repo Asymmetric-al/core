@@ -35,6 +35,7 @@ import { EXCLUDED_SCHEMA_PATTERN } from "../release/schema-fingerprint.mjs";
 import {
   isAssignmentReader,
   ownMinistryEntry,
+  eveOperatorOpeningExceptions,
   ownMinistryExceptions,
   reviewedOwnMinistryHelpers,
   preMembershipExceptions,
@@ -125,6 +126,7 @@ const COMMAND_SCHEMAS = Object.keys(COMMAND_PREAMBLES);
 export const AUTHENTICATED_DEFINERS = Object.freeze([
   "authz.approved_profile_photo_uses(p_asset_id uuid)",
   "authz.assignment_holds(p_capability text)",
+  "authz.caller_is_verified_operator()",
   "authz.caller_missionary_ids()",
   "authz.caller_tenant_ids()",
   "authz.has_membership(target_tenant uuid, required_roles authz.membership_role[])",
@@ -162,6 +164,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.missionary_own_donor_activities(p_donor_ids uuid[])",
   "public.missionary_own_follower_requests()",
   "public.missionary_own_legacy_adjustments(p_donation_ids uuid[])",
+  "public.missionary_own_legacy_gifts()",
   "public.missionary_own_partners(p_donor_ids uuid[], p_limit integer, p_offset integer)",
   "public.missionary_own_tasks()",
   "public.missionary_own_workspace_record()",
@@ -1077,7 +1080,7 @@ export function stripComments(
 }
 
 const HUMAN_FIRST_STATEMENT =
-  /^\s*(?:PERFORM\s+|[A-Za-z_][A-Za-z0-9_]*\s*:=\s*)tenant_guard\.begin_human_command\s*\(/i;
+  /^\s*(?:PERFORM\s+|[A-Za-z_][A-Za-z0-9_]*\s*:=\s*)tenant_guard\.(?:begin_human_command|begin_eve_operator_command)\s*\(/i;
 // The operator check is the whole initialiser: `... := platform.require_operator();`.
 const OPERATOR_INITIALISER =
   /(?::=|=|\bDEFAULT\b)\s*platform\.require_operator\s*\(\s*\)\s*;/i;
@@ -1996,6 +1999,10 @@ export function evaluateTenantRlsCatalog(
       : (ownMinistryList.helpers ?? {}),
   );
   failures.push(...ownMinistry.failures);
+  failures.push(
+    ...eveOperatorOpeningExceptions(commands, undefined, stripComments)
+      .failures,
+  );
   for (const c of commands) {
     if (c.public_execute || c.anon)
       failFn(

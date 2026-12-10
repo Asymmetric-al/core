@@ -5,8 +5,6 @@ import { createRoot } from "react-dom/client";
 
 // eslint-disable-next-line no-restricted-imports -- AL-1864: Browser fixture exercises the actual audit layout without live governance requests.
 import { EveGovernanceView } from "../../../apps/admin/app/(app)/settings/eve/page-client";
-// eslint-disable-next-line no-restricted-imports -- AL-1864: Browser fixture exercises the actual Eve panel with inert transport and identity boundaries.
-import { EveGlobalPanel } from "../../../apps/admin/app/eve/global-panel";
 // eslint-disable-next-line no-restricted-imports -- AL-1864: Browser fixture exercises the actual independent tile actions.
 import { TileCard } from "../../../apps/admin/features/mission-control/components/tiles/tile-card";
 // eslint-disable-next-line no-restricted-imports -- AL-1864: Browser fixture exercises the actual standalone Studio shell with inert Payload preferences.
@@ -78,11 +76,6 @@ createRoot(document.getElementById("root")!).render(
         }}
       />
     </main>
-  ) : surface === "eve" ? (
-    <>
-      <EveGlobalPanel />
-      <ShortcutHelp />
-    </>
   ) : (
     <ShortcutHelp />
   ),
