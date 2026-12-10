@@ -335,17 +335,17 @@ export async function stageDeployment({
   }
 }
 
-/**
- * The health gate: the deployment must answer 200 from its migration health
- * route, built from this commit, on the expected Supabase project. A database
- * behind the build answers 503 and stops the release.
- */
 const CMS_POOL_NOT_READY = Object.freeze({
   unchecked: "its role check failed or did not answer",
   unavailable:
     "Payload could not start on its database or check out a connection",
 });
 
+/**
+ * The health gate: the deployment must answer 200 from its migration health
+ * route, built from this commit, on the expected Supabase project. A database
+ * behind the build answers 503 and stops the release.
+ */
 export async function checkDeploymentHealth({
   url,
   bypassSecret,
