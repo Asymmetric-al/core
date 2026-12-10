@@ -1320,6 +1320,15 @@ const FALSE_LITERAL = /^(?:false|'(?:f|false|n|no|off|0)'(?:::boolean)?)$/i;
 const TEXT_LITERAL = /^'((?:[^']|'')*)'(?:::text)?$/i;
 const DECIMAL_LITERAL = /^(-?)(\d+)(?:\.(\d+))?$/;
 
+const TYPED_LITERAL =
+  /^'((?:[^']|'')*)'::(uuid|date|interval|time(?:stamp)?(?: with(?:out)? time zone)?|smallint|integer|bigint|numeric|real|double precision|bytea|character(?: varying)?|jsonb|inet|cidr|oid)$/i;
+
+function booleanLiteral(text) {
+  if (TRUE_LITERAL.test(text) || /^true::boolean$/i.test(text)) return true;
+  if (FALSE_LITERAL.test(text) || /^false::boolean$/i.test(text)) return false;
+  return null;
+}
+
 function decimalValue(match) {
   const whole = match[2].replace(/^0+(?=\d)/, "");
   const fraction = (match[3] ?? "").replace(/0+$/, "");
@@ -1334,8 +1343,18 @@ function literalEquality(left, right) {
   const rightNumber = DECIMAL_LITERAL.exec(right);
   if (leftNumber && rightNumber)
     return decimalValue(leftNumber) === decimalValue(rightNumber);
-  if (/^(?:true|false)$/i.test(left) && /^(?:true|false)$/i.test(right))
-    return left.toLowerCase() === right.toLowerCase();
+  const leftBool = booleanLiteral(left);
+  const rightBool = booleanLiteral(right);
+  if (leftBool !== null && rightBool !== null) return leftBool === rightBool;
+  const leftTyped = TYPED_LITERAL.exec(left);
+  const rightTyped = TYPED_LITERAL.exec(right);
+  if (
+    leftTyped &&
+    rightTyped &&
+    leftTyped[2].toLowerCase() === rightTyped[2].toLowerCase() &&
+    leftTyped[1] === rightTyped[1]
+  )
+    return true;
   return null;
 }
 
@@ -1345,9 +1364,8 @@ export function constantBoolean(expr) {
       /^\s/.test(token) ? " " : token,
     ),
   );
-  if (TRUE_LITERAL.test(s)) return true;
-  if (FALSE_LITERAL.test(s)) return false;
-  if (/^(?:true|false)::boolean$/i.test(s)) return /^true/i.test(s);
+  const literal = booleanLiteral(s);
+  if (literal !== null) return literal;
 
   const ors = splitTopLevel(s, "OR");
   if (ors.length > 1) {
