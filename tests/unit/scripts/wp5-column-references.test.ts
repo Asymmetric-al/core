@@ -615,6 +615,31 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
     }
   });
 
+  it("scans in time linear in its text: four times the statements, SET targets, row reads and DECLARE sections with no BEGIN take well under sixteen times as long (review of T-A4, the rescans)", () => {
+    const text = (n: number) =>
+      [
+        "DECLARE v public.donors%ROWTYPE; BEGIN",
+        ...Array.from(
+          { length: n },
+          (_, i) =>
+            `UPDATE public.parties SET display_name = 'x${i}' WHERE id = $1; PERFORM v.party_id;`,
+        ),
+        "RETURN v.profile_id; END;",
+        ...Array.from({ length: n }, (_, i) => `DECLARE v${i} int;`),
+      ].join("\n");
+    const fastest = (source: string) =>
+      Math.min(
+        ...[0, 1, 2].map(() => {
+          const start = performance.now();
+          scanText("function.sql", source);
+          return performance.now() - start;
+        }),
+      );
+    const small = fastest(text(1000));
+    const large = fastest(text(4000));
+    expect(large / small).toBeLessThan(8);
+  }, 120_000);
+
   it("leaves no live reference in the repository outside the retirement list", () => {
     const { stale, unallowed } = evaluate(scanRepository());
     expect(
