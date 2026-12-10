@@ -308,30 +308,29 @@ describe("dispatch recovery scan (#289)", () => {
     table.now = "2026-06-12T00:00:00.000Z";
     const row = recoverableRow();
     table.rows.push(row);
-    const dispatcher = vi
-      .fn()
-      .mockResolvedValue({
-        dispatched: true,
-        eventIds: ["receipt"],
-        error: null,
-      });
+    const dispatcher = vi.fn().mockResolvedValue({
+      dispatched: true,
+      eventIds: ["receipt"],
+      error: null,
+    });
     const options = { now: new Date(table.now) };
     const rival = table.client();
-    const beforeRecord = vi.fn(async () => {
-      const summary = await runDispatchRecoveryScan(
+    let rivalSummary:
+      Awaited<ReturnType<typeof runDispatchRecoveryScan>> | undefined;
+    const beforeRecord = async () => {
+      rivalSummary = await runDispatchRecoveryScan(
         { client: rival, dispatcher },
         options,
       );
-      expect(summary).toMatchObject({
-        scanned: 1,
-        skippedClaimed: 1,
-        dispatched: 0,
-      });
-    });
+    };
     const owner = table.client(beforeRecord);
     await runDispatchRecoveryScan({ client: owner, dispatcher }, options);
-    expect(beforeRecord).toHaveBeenCalledOnce();
     expect(dispatcher).toHaveBeenCalledOnce();
+    expect(rivalSummary).toMatchObject({
+      scanned: 1,
+      skippedClaimed: 1,
+      dispatched: 0,
+    });
     expect(row).toMatchObject({
       status: "dispatched",
       dispatch_attempts: 2,

@@ -55,7 +55,7 @@ type LedgerAdapter = {
       | "release_workflow_work_claim"
       | "record_workflow_dispatch_outcome",
     args: Fields,
-  ): Result;
+  ): Result | Promise<Result>;
 };
 const requiredOutcomeArguments = [
   "p_request_id",
@@ -690,7 +690,7 @@ export class WorkflowLedgerTable {
     };
     return query;
   }
-  client() {
+  client(beforeRecord?: () => Promise<void>) {
     const adapter = {
       from: (table: string) => {
         if (
@@ -710,7 +710,10 @@ export class WorkflowLedgerTable {
           upsert: this.insert.bind(this),
         };
       },
-      rpc: this.rpc.bind(this),
+      rpc: (name, args) =>
+        beforeRecord && name === "record_workflow_dispatch_outcome"
+          ? beforeRecord().then(() => this.rpc(name, args))
+          : this.rpc(name, args),
     } satisfies LedgerAdapter;
     return adapter as unknown as RequestWorkflowDispatchDeps["client"];
   }
