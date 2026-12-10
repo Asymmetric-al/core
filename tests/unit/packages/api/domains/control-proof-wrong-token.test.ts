@@ -69,10 +69,10 @@ import { EXPECTED_PROJECT_IDS } from "../../../../../packages/api/src/domains/ho
 import { createOperatorDomainRouteHandlers } from "../../../../../packages/api/src/domains/operator-routes";
 import { verifyDomainProbe } from "../../../../../packages/auth/domain-probe";
 
+import type { DomainOnboardingPorts } from "../../../../../packages/api/src/domains/ports";
 import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
 import type * as AuthModule from "../../../../../packages/auth/context";
 import type { AuthContext } from "../../../../../packages/auth/context";
-import type { DomainOnboardingPorts } from "../../../../../packages/api/src/domains/ports";
 
 function futureIso(daysFromNow: number): string {
   return new Date(Date.now() + daysFromNow * 86_400_000).toISOString();
