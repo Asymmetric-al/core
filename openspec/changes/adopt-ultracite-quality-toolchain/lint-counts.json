@@ -1,6 +1,6 @@
 {
   "command": "CORE_LINT_AUDIT_PENDING=1 node tooling/quality/lint.mts --typed --format json",
-  "revision": "8c80591e97bf6b5b2304fab9fb8f61b763396966",
+  "revision": "56c06878c41c08ba5d8917268515842b2eaf05bb",
   "counts": [
     {
       "rule": "anti-slop/no-array-filter-map",
@@ -882,7 +882,7 @@
       "rule": "anti-slop/no-unsafe-dictionary-type",
       "workspace": "tests",
       "scope": "tests",
-      "count": 2198
+      "count": 2197
     },
     {
       "rule": "anti-slop/require-readable-spacing",
@@ -900,7 +900,7 @@
       "rule": "anti-slop/require-readable-spacing",
       "workspace": "apps/admin",
       "scope": "product",
-      "count": 5449
+      "count": 5446
     },
     {
       "rule": "anti-slop/require-readable-spacing",
@@ -930,7 +930,7 @@
       "rule": "anti-slop/require-readable-spacing",
       "workspace": "packages/api",
       "scope": "product",
-      "count": 9202
+      "count": 9200
     },
     {
       "rule": "anti-slop/require-readable-spacing",
@@ -1014,7 +1014,7 @@
       "rule": "anti-slop/require-readable-spacing",
       "workspace": "tests",
       "scope": "tests",
-      "count": 58935
+      "count": 58933
     },
     {
       "rule": "anti-slop/require-readable-spacing",
@@ -2598,7 +2598,7 @@
       "rule": "import/consistent-type-specifier-style",
       "workspace": "apps/admin",
       "scope": "product",
-      "count": 271
+      "count": 272
     },
     {
       "rule": "import/consistent-type-specifier-style",
@@ -3607,12 +3607,6 @@
       "workspace": "tests",
       "scope": "tests",
       "count": 19
-    },
-    {
-      "rule": "react/memo-dependencies",
-      "workspace": "apps/admin",
-      "scope": "product",
-      "count": 2
     },
     {
       "rule": "react/memo-dependencies",
@@ -5082,7 +5076,7 @@
       "rule": "typescript/no-unsafe-assignment",
       "workspace": "tests",
       "scope": "tests",
-      "count": 3154
+      "count": 3156
     },
     {
       "rule": "typescript/no-unsafe-call",
@@ -5118,7 +5112,7 @@
       "rule": "typescript/no-unsafe-call",
       "workspace": "tests",
       "scope": "tests",
-      "count": 994
+      "count": 995
     },
     {
       "rule": "typescript/no-unsafe-enum-comparison",
@@ -5304,7 +5298,7 @@
       "rule": "typescript/no-unsafe-return",
       "workspace": "tests",
       "scope": "tests",
-      "count": 870
+      "count": 871
     },
     {
       "rule": "typescript/no-unsafe-type-assertion",
@@ -8280,7 +8274,7 @@
       "rule": "vitest/consistent-test-it",
       "workspace": "tests",
       "scope": "tests",
-      "count": 1631
+      "count": 1632
     },
     {
       "rule": "vitest/expect-expect",
@@ -8376,7 +8370,7 @@
       "rule": "vitest/padding-around-test-blocks",
       "workspace": "tests",
       "scope": "tests",
-      "count": 1468
+      "count": 1469
     },
     {
       "rule": "vitest/prefer-called-exactly-once-with",
@@ -8604,7 +8598,7 @@
       "rule": "vitest/valid-expect",
       "workspace": "tests",
       "scope": "tests",
-      "count": 3403
+      "count": 3404
     },
     {
       "rule": "vitest/warn-todo",
