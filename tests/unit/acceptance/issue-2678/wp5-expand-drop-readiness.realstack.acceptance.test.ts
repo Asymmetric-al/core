@@ -424,7 +424,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(triggers.rows).toEqual([]);
     });
 
-    it("the scan sees a planted hidden reader in each form the drop would break silently: probe s10's bare column in a two-table statement, a %ROWTYPE read in platform, an EXECUTE format() read in document_cutover, a quoted column and a composite field read on a branch no call takes (review of T-A4, probes 1 and 2)", () =>
+    it("the scan sees a planted hidden reader in each form the drop would break silently: probe s10's bare column in a two-table statement, a %ROWTYPE read in platform, an EXECUTE format() read in document_cutover, a quoted column and a composite field read on a branch no call takes (review of T-A4, probes 1 and 2), and not a CTE named donors that projects account_links.user_id AS profile_id (the shadow CTE)", () =>
       inTx(db, async () => {
         await db.query(`CREATE FUNCTION private.wp5_planted_s10(p_user_id uuid) RETURNS void
           LANGUAGE plpgsql SET search_path TO '' AS $function$
@@ -459,6 +459,13 @@ describe.skipIf(!ADMIN_URL)(
           BEGIN
             IF EXISTS (SELECT 1 FROM public.account_links al WHERE al.user_id = p_user_id AND al.tenant_id = p_tenant_id AND al.linked_via = 'profile_backfill') THEN
               PERFORM (x.donor).profile_id FROM (SELECT d AS donor FROM public.donors AS d LIMIT 1) AS x;
+            END IF;
+          END $function$`);
+        await db.query(`CREATE FUNCTION private.wp5_shadow_cte(p_tenant_id uuid, p_user_id uuid) RETURNS void
+          LANGUAGE plpgsql SET search_path TO '' AS $function$
+          BEGIN
+            IF EXISTS (SELECT 1 FROM public.account_links al WHERE al.user_id = p_user_id AND al.tenant_id = p_tenant_id AND al.linked_via = 'profile_backfill') THEN
+              PERFORM 1 FROM (WITH donors AS (SELECT user_id AS profile_id FROM public.account_links) SELECT d.profile_id FROM donors AS d) AS actual_links;
             END IF;
           END $function$`);
         expect((await liveReaders()).live).toEqual([
@@ -532,9 +539,13 @@ describe.skipIf(!ADMIN_URL)(
       ]);
     });
 
-    it("PLAN:1013's foreign-key half: the only columns named missionary_id that still point at profiles are the five profile-keyed ones moved in Release 13 (B11), and no new one appears", async () => {
-      const { rows } = await db.query<{ key: string }>(
-        `SELECT n.nspname || '.' || cl.relname || '.' || a.attname || ' ' || c.conname AS key
+    it("PLAN:1013's foreign-key half: the only columns named missionary_id that still point at profiles are the five profile-keyed ones moved in Release 13 (B11), and one of them may go early (review of T-A4, the removed key)", () =>
+      inTx(db, async () => {
+        await db.query(
+          "ALTER TABLE public.posts DROP CONSTRAINT posts_missionary_id_fkey",
+        );
+        const { rows } = await db.query<{ key: string }>(
+          `SELECT n.nspname || '.' || cl.relname || '.' || a.attname || ' ' || c.conname AS key
            FROM pg_catalog.pg_constraint AS c
            JOIN pg_catalog.pg_class AS cl ON cl.oid = c.conrelid
            JOIN pg_catalog.pg_namespace AS n ON n.oid = cl.relnamespace
@@ -543,54 +554,63 @@ describe.skipIf(!ADMIN_URL)(
             AND c.confrelid = 'public.profiles'::regclass
             AND a.attname = 'missionary_id'
           ORDER BY 1`,
-      );
-      expect(rows.map((row) => row.key)).toEqual(PROFILE_KEYED_MISSIONARY_IDS);
-    });
+        );
+        expect(rows.map((row) => row.key)).toEqual(
+          PROFILE_KEYED_MISSIONARY_IDS,
+        );
+      }));
 
-    it("nothing outside the retired signatures depends on or calls one of them: no policy, view, default or routine records a dependency, and no surviving routine body names one", async () => {
-      const { rows } = await db.query<{
-        sig: string;
-        oid: number;
-        name: string;
-      }>(
-        `SELECT ${SIGNATURE} AS sig, p.oid::int AS oid, p.proname AS name
+    it("nothing outside the retired signatures depends on or calls one of them: no policy, view, default or routine records a dependency, and no surviving routine body calls one, while a caller of a safe overload of a retired name is left alone (review of T-A4, the safe overload)", () =>
+      inTx(db, async () => {
+        await db.query(
+          "CREATE FUNCTION public.missionary_directory(boolean) RETURNS boolean LANGUAGE sql AS $$SELECT $1$$",
+        );
+        await db.query(
+          "CREATE FUNCTION private.review_safe_call() RETURNS boolean LANGUAGE sql AS $$ SELECT public.missionary_directory(true) $$",
+        );
+        const { rows } = await db.query<{
+          sig: string;
+          oid: number;
+          name: string;
+        }>(
+          `SELECT ${SIGNATURE} AS sig, p.oid::int AS oid, p.proname AS name
            FROM pg_catalog.pg_proc AS p
            JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
           WHERE n.nspname IN ('public', 'authz')`,
-      );
-      const retired = rows.filter((row) =>
-        RETIRED_FOR_CONTRACT_DROP.has(row.sig),
-      );
-      expect(retired.map((row) => row.sig).sort()).toEqual(
-        [...RETIRED_FOR_CONTRACT_DROP].sort(),
-      );
+        );
+        const retired = rows.filter((row) =>
+          RETIRED_FOR_CONTRACT_DROP.has(row.sig),
+        );
+        expect(retired.map((row) => row.sig).sort()).toEqual(
+          [...RETIRED_FOR_CONTRACT_DROP].sort(),
+        );
 
-      const dependents = await db.query<{ dependent: string }>(
-        `SELECT pg_catalog.pg_describe_object(d.classid, d.objid, d.objsubid) AS dependent
+        const dependents = await db.query<{ dependent: string }>(
+          `SELECT pg_catalog.pg_describe_object(d.classid, d.objid, d.objsubid) AS dependent
            FROM pg_catalog.pg_depend AS d
           WHERE d.refclassid = 'pg_catalog.pg_proc'::regclass
             AND d.refobjid = ANY ($1::oid[])
             AND d.deptype = 'n'`,
-        [retired.map((row) => row.oid)],
-      );
-      expect(dependents.rows).toEqual([]);
+          [retired.map((row) => row.oid)],
+        );
+        expect(dependents.rows).toEqual([]);
 
-      const names = [...new Set(retired.map((row) => row.name))];
-      const callers = await db.query<{ sig: string; body: string }>(
-        `SELECT ${SIGNATURE} AS sig, p.prosrc AS body
+        const names = [...new Set(retired.map((row) => row.name))];
+        const callers = await db.query<{ sig: string; body: string }>(
+          `SELECT ${SIGNATURE} AS sig, p.prosrc AS body
            FROM pg_catalog.pg_proc AS p
            JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
           WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
             AND n.nspname !~ '^pg_(toast|temp)'
             AND p.prosrc ~ ('\\m(' || array_to_string($1::text[], '|') || ')\\s*\\(')`,
-        [names],
-      );
-      expect(
-        callers.rows
-          .filter((row) => !RETIRED_FOR_CONTRACT_DROP.has(row.sig))
-          .map((row) => row.sig),
-      ).toEqual([]);
-    });
+          [names],
+        );
+        expect(
+          callers.rows
+            .filter((row) => !RETIRED_FOR_CONTRACT_DROP.has(row.sig))
+            .map((row) => row.sig),
+        ).toEqual([]);
+      }));
 
     it("no trigger function on donors, missionaries or profiles reads a dropped column through NEW or OLD, quoted or not; the table is the one pg_trigger binds, since a trigger function's text never names it, and planted trigger functions that do are seen (review of T-A4, probe 4)", () =>
       inTx(db, async () => {

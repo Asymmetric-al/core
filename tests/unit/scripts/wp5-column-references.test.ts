@@ -404,6 +404,62 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
     });
   });
 
+  describe("resolves a name against its own query first (review of T-A4, the shadow CTE)", () => {
+    const found = (text: string) =>
+      scanText("function.sql", text, {
+        columns: {
+          donors: ["id", "tenant_id", "party_id", "profile_id"],
+          account_links: ["tenant_id", "user_id", "party_id"],
+        },
+      }).map(
+        (finding: { kind: string; line: number; table: string }) =>
+          `${finding.kind}@${finding.line} ${finding.table}`,
+      );
+    const fn = (body: string[]) =>
+      [
+        "CREATE OR REPLACE FUNCTION private.f(p_user_id uuid)",
+        " RETURNS uuid",
+        " LANGUAGE plpgsql",
+        " STABLE SECURITY DEFINER",
+        " SET search_path TO ''",
+        "AS $function$",
+        ...body,
+        "$function$",
+      ].join("\n");
+
+    it("leaves a CTE or derived table named like a retired table, or one that projects another table's value as profile_id, alone, and still reports a retired column such a name passes through with * or reads beside it", () => {
+      expect(
+        found(
+          fn([
+            "BEGIN",
+            "  PERFORM 1 FROM (WITH donors AS (SELECT user_id AS profile_id FROM public.account_links) SELECT d.profile_id FROM donors AS d) AS actual_links;",
+            "  PERFORM donors.profile_id FROM (SELECT user_id AS profile_id FROM public.account_links) AS donors;",
+            "  PERFORM 1 FROM (WITH donors AS (SELECT user_id AS profile_id FROM public.account_links) SELECT profile_id FROM donors) AS bare;",
+            "  PERFORM 1 FROM public.donors AS d WHERE EXISTS (SELECT profile_id FROM (SELECT user_id AS profile_id FROM public.account_links) AS x);",
+            "  RETURN NULL;",
+            "END",
+          ]),
+        ),
+      ).toEqual([]);
+      expect(
+        found(
+          fn([
+            "BEGIN",
+            "  PERFORM 1 FROM (WITH donors AS (SELECT * FROM public.donors) SELECT d.profile_id FROM donors AS d) AS starred;",
+            "  PERFORM 1 FROM (WITH x AS (SELECT 1) SELECT d.profile_id FROM public.donors AS d, x) AS qualified;",
+            "  PERFORM profile_id FROM (SELECT * FROM public.donors) AS x;",
+            "  RETURN NULL;",
+            "END",
+          ]),
+        ),
+      ).toEqual([
+        "sql-column@8 donors",
+        "sql-column@9 donors",
+        "sql-column@10 donors",
+      ]);
+    });
+  });
+
   describe("classifies each EXECUTE as constant or built from values, since only a constant one can be scanned", () => {
     const sites = (body: string[]) =>
       dynamicSqlSites(
