@@ -241,6 +241,14 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
       ).toEqual(["sql-column@1 profiles"]);
     });
 
+    it("reports the frozen case's comma join of donors with eve_ai_settings_grants, where both carry profile_id and the bare name stays ambiguous (D-18)", () => {
+      expect(
+        found(
+          "SELECT d.id FROM public.donors d, public.eve_ai_settings_grants g WHERE profile_id = $1;",
+        ),
+      ).toEqual(["sql-column@1 donors"]);
+    });
+
     it("leaves a bare profile_id that belongs only to a table which keeps it, a live tenant_id, and another table's insert list or update target alone", () => {
       expect(
         found(

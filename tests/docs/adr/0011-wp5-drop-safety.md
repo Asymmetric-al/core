@@ -251,4 +251,8 @@ account's branch; the trigger-function case (no trigger on `donors`,
 `missionaries` or `profiles` reads a dropped column through `NEW` or
 `OLD`) reads them quoted or in parentheses and adds two planted trigger
 functions; and the rehearsal adds the three passes of decision 13. The
-pinned list of decision 12 is a new case.
+pinned list of decision 12 is a new case. Of the first row's three inputs,
+the comma join of `donors` with `eve_ai_settings_grants` had no case of its
+own once the three moved; the case "reports the frozen case's comma join"
+gives it back and asserts the finding. It passed when added and fails
+against the scanner before T-A4, which reported nothing.
