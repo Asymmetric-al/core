@@ -477,21 +477,17 @@ export async function getAuthContext(
   const {
     data: { user },
     error: userError,
-  } = await supabase.auth.getUser(bearerToken ?? undefined);
+  } = await supabase.auth
+    .getUser(bearerToken ?? undefined)
+    .catch((error: unknown) => ({
+      data: { user: null },
+      error: error ?? new SessionUnavailableError(),
+    }));
 
   if (userError || !user) {
-    const signedOut = await resolveUnauthenticatedOrE2EContext(
-      bearerToken,
-      request,
-      narrowing,
-    );
-    if (
-      !signedOut.isAuthenticated &&
-      providerDidNotAnswer(userError) &&
-      !cannotBeAToken(bearerToken)
-    )
+    if (providerDidNotAnswer(userError) && !cannotBeAToken(bearerToken))
       throw new SessionUnavailableError();
-    return signedOut;
+    return resolveUnauthenticatedOrE2EContext(bearerToken, request, narrowing);
   }
 
   const email = typeof user.email === "string" ? user.email : null;
