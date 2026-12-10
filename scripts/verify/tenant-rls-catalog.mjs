@@ -844,6 +844,8 @@ select jsonb_build_object(
       'policy', p.polname,
       'cmd', case p.polcmd when 'r' then 'SELECT' when 'a' then 'INSERT'
                            when 'w' then 'UPDATE' when 'd' then 'DELETE' else 'ALL' end,
+      'roles', (select jsonb_agg(case r when 0 then 'public' else r::regrole::text end order by 1)
+                  from unnest(p.polroles) r),
       'using', pg_get_expr(p.polqual, p.polrelid),
       'check', pg_get_expr(p.polwithcheck, p.polrelid),
       'functions', coalesce((
@@ -1311,6 +1313,45 @@ export function splitTopLevel(text, op) {
   });
   parts.push(s.slice(start));
   return parts.map((p) => p.trim());
+}
+
+const TRUE_LITERAL = /^(?:true|'(?:t|true|y|yes|on|1)'(?:::boolean)?)$/i;
+const FALSE_LITERAL = /^(?:false|'(?:f|false|n|no|off|0)'(?:::boolean)?)$/i;
+const PLAIN_LITERAL =
+  /^(?:-?\d+(?:\.\d+)?|'(?:[^']|'')*'(?:::[a-z ]+)?|true|false)$/i;
+
+export function constantBoolean(expr) {
+  const s = stripParens(String(expr ?? ""))
+    .replace(/\s+/g, " ")
+    .replace(/::boolean$/i, "")
+    .trim();
+  if (TRUE_LITERAL.test(s)) return true;
+  if (FALSE_LITERAL.test(s)) return false;
+  const ors = splitTopLevel(s, "OR");
+  if (ors.length > 1) {
+    const values = ors.map(constantBoolean);
+    if (values.includes(true)) return true;
+    return values.every((v) => v === false) ? false : null;
+  }
+  const ands = splitTopLevel(s, "AND");
+  if (ands.length > 1) {
+    const values = ands.map(constantBoolean);
+    if (values.includes(false)) return false;
+    return values.every((v) => v === true) ? true : null;
+  }
+  const negated = /^NOT ([\s\S]+)$/i.exec(s);
+  if (negated) {
+    const value = constantBoolean(negated[1]);
+    return value === null ? null : !value;
+  }
+  const sides = splitTopLevel(s, "=").map((side) => stripParens(side));
+  if (
+    sides.length === 2 &&
+    sides.every((side) => PLAIN_LITERAL.test(side)) &&
+    sides[0].toLowerCase() === sides[1].toLowerCase()
+  )
+    return true;
+  return null;
 }
 
 export function tenantBound(expr) {
@@ -2590,9 +2631,32 @@ export function evaluateTenantRlsCatalog(
         `no signed-in SELECT policy "${policy}" on this table: update STAFF_NARROWED_READS or OWN_ROW_READS in ${CATALOG_GATE_PATH}`,
       );
     }
+  const tenantKeyTables = new Set(
+    (snapshot.tenant_keys ?? []).map((item) => item.table),
+  );
+  const coveredTable = (e) =>
+    (e.schema === "public" && tables.has(e.table)) ||
+    tenantKeyTables.has(`${e.schema}.${e.table}`);
+  const guardOrIsolation = (e) =>
+    (Array.isArray(e.roles) && e.roles.includes(COMMAND_OWNER)) ||
+    /^tenant_guard_|isolation/i.test(e.policy ?? "");
   for (const e of everyList) {
     const where = e.schema === "public" ? e.table : `${e.schema}.${e.table}`;
     const text = [e.using, e.check].filter((x) => x != null).join("\n");
+    if (coveredTable(e) && guardOrIsolation(e)) {
+      const open = [
+        ["USING", e.using],
+        ["WITH CHECK", e.check],
+      ]
+        .filter(([, expr]) => expr != null && constantBoolean(expr) === true)
+        .map(([clause]) => clause);
+      if (open.length)
+        fail(
+          "GUARD_POLICY_CONSTANT_TRUE",
+          where,
+          `policy "${e.policy}" (${e.cmd}) is a guard or isolation policy whose ${open.join(" and ")} is constant true, so it admits every organization's rows: bind it to tenant_guard.current_tenant_id()`,
+        );
+    }
     const { reached, unresolved } = reachDetailsFrom(e.functions);
     const seenUnresolved = new Set();
     for (const u of unresolved) {
