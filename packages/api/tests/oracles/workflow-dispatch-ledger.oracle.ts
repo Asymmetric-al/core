@@ -1758,11 +1758,11 @@ function changeTrace(change: (steps: Step[]) => void) {
 const SIMULATION =
   " Sequential in-memory histories do not exercise Postgres atomicity, claim SQL, row security or Inngest's deduplication window.";
 const LEDGER =
-  "openspec/specs/workflow-orchestration/spec.md Ã‚Â§ Durable Work Uses Product Claims And A Shared Dispatch Ledger :: ";
+  "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger :: ";
 const TENANT =
-  "openspec/specs/workflow-orchestration/spec.md Ã‚Â§ Tenants Are Product Boundaries In Shared Workflow Infrastructure :: ";
+  "openspec/specs/workflow-orchestration/spec.md § Tenants Are Product Boundaries In Shared Workflow Infrastructure :: ";
 const ENVELOPE =
-  "openspec/specs/workflow-orchestration/spec.md Ã‚Â§ Workflow Events Are Identifier-Only Envelopes :: ";
+  "openspec/specs/workflow-orchestration/spec.md § Workflow Events Are Identifier-Only Envelopes :: ";
 const RECORD =
   LEDGER +
   '"Every request to hand work to workflow orchestration MUST be recorded in the shared product-owned workflow dispatch ledger."';
@@ -1781,15 +1781,15 @@ const CLAIM =
   LEDGER +
   '"Each retryable business effect MUST be guarded by a product work claim so manual replay, recovery scans, and workflow retries cannot run the same effect concurrently."';
 const OUTCOME =
-  'openspec/specs/workflow-orchestration/spec.md Ã‚Â§ Workflow Orchestration Is Not The Source Of Truth :: "the workflow result is recorded back into product-owned records"';
+  'openspec/specs/workflow-orchestration/spec.md § Workflow Orchestration Is Not The Source Of Truth :: "the workflow result is recorded back into product-owned records"';
 const RESUME =
-  'openspec/specs/workflow-orchestration/spec.md Ã‚Â§ Workflow Runtime Stays Rollback-Safe :: "re-enabling dispatch resumes recovery from the ledger without data loss"';
+  'openspec/specs/workflow-orchestration/spec.md § Workflow Runtime Stays Rollback-Safe :: "re-enabling dispatch resumes recovery from the ledger without data loss"';
 const BOUNDED =
   'docs/adr/0233-money-effect-identities-lease-and-provider-retry-window.md :: "After a fixed number of attempts a row dead-letters and raises a Mission Control task."';
 const COUNTER =
   'docs/adr/0233-money-effect-identities-lease-and-provider-retry-window.md :: "Claims carry an expiry and an attempt counter"';
 const EXHAUSTION =
-  'openspec/specs/workflow-orchestration/spec.md Ã‚Â§ Workflow Problems Escalate By Tenant Notification Policy :: "exhausts retries and dead-letters"';
+  'openspec/specs/workflow-orchestration/spec.md § Workflow Problems Escalate By Tenant Notification Policy :: "exhausts retries and dead-letters"';
 oracleProperty({
   id: "workflow.ledger.records-intent",
   law: {

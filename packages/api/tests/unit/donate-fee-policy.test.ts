@@ -10,14 +10,14 @@ import {
 } from "../../src/donate/fee-policy";
 
 /**
- * Gift processing-fee policy â€” integer-cents quotes for Guest Giving.
+ * Gift processing-fee policy — integer-cents quotes for Guest Giving.
  *
  * Card/wallet estimates use Stripe's published US card-not-present rate
- * (2.9% + 30Â¢). ACH uses US bank debit 0.8% capped at $5. These are
+ * (2.9% + 30¢). ACH uses US bank debit 0.8% capped at $5. These are
  * estimates, not Stripe's eventual settlement fee.
  */
 
-describe("quoteGiftProcessingFee â€” card", () => {
+describe("quoteGiftProcessingFee — card", () => {
   it("grosses up a $100 gift so the estimated Stripe cut is covered", () => {
     const quote = quoteGiftProcessingFee({
       giftAmountCents: 10000,
@@ -59,7 +59,7 @@ describe("quoteGiftProcessingFee â€” card", () => {
   });
 });
 
-describe("quoteGiftProcessingFee â€” wallet", () => {
+describe("quoteGiftProcessingFee — wallet", () => {
   it("uses the same estimate as card", () => {
     const card = quoteGiftProcessingFee({
       giftAmountCents: 10000,
@@ -79,7 +79,7 @@ describe("quoteGiftProcessingFee â€” wallet", () => {
   });
 });
 
-describe("quoteGiftProcessingFee â€” ACH", () => {
+describe("quoteGiftProcessingFee — ACH", () => {
   it("grosses up a $100 gift under the 0.8% uncapped schedule", () => {
     const quote = quoteGiftProcessingFee({
       giftAmountCents: 10000,
@@ -129,7 +129,7 @@ describe("quoteGiftProcessingFee â€” ACH", () => {
   });
 });
 
-describe("quoteGiftProcessingFee â€” invalid input", () => {
+describe("quoteGiftProcessingFee — invalid input", () => {
   it("rejects a non-positive gift amount", () => {
     expect(() =>
       quoteGiftProcessingFee({

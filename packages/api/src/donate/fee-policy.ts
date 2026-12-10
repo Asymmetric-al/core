@@ -6,7 +6,7 @@
  * never owns rates, rounding, or gross-up.
  *
  * These figures are estimates of Stripe's published US rates, not the fee
- * Stripe eventually settles. Card and wallet use 2.9% + 30Â¢ (card-not-present).
+ * Stripe eventually settles. Card and wallet use 2.9% + 30¢ (card-not-present).
  * ACH uses 0.8% capped at $5. International card rates are not estimated here.
  *
  * Tenant processor-cost attribution (ADR-0060) is a different concern. This
