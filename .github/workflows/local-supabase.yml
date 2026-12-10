@@ -2,7 +2,8 @@ name: Local Supabase Stack
 
 # The proof job and the two mail jobs each start a fresh Supabase stack.
 # The migration chain and seed run with the real image's roles and grants.
-# A change to the chain, seed, stack configuration or CLI pin starts all three.
+# Every pull request, every push to develop and every merge group starts all
+# three (AL-2671), so each reports and can be a required check.
 # - Missionary handler authority through PostgREST, with release policies in force.
 # - Identity keys through PostgREST (AL-2678): the running build's task embed
 #   and own-row reads on the new keys, the worker safety room and the claim.
@@ -20,295 +21,20 @@ name: Local Supabase Stack
 #   Supabase's default privileges (scripts/sql/hosted-default-privileges.sql),
 #   and stops when a hosted database differs from it. The stack runs
 #   Supabase's own image, so the same replay must fingerprint exactly as the
-#   stack does. This job runs only when a listed path changes, and it compares
-#   with the image the pinned CLI starts, not with hosted: a change of the
-#   defaults on hosted is caught by the release's gates.
+#   stack does. It compares with the image the pinned CLI starts, not with
+#   hosted: a change of the defaults on hosted is caught by the release's
+#   gates.
 #
 # Its own workflow, so that no frozen suite of ci.yml or ci-integration.yml
-# changes. Not a required check.
+# changes.
 
 on:
   workflow_dispatch:
   pull_request:
-    paths:
-      - .github/workflows/local-supabase.yml
-      - scripts/github/run-local-stack-suites.mjs
-      - scripts/github/local-stack-suite-profiles.mjs
-      - tests/fixtures/local-stack-suite-environment.mjs
-      - tests/fixtures/load-local-stack-suite.mjs
-      - tests/unit/acceptance/**/local-stack.json
-      - tests/unit/acceptance/**/*.postgrest.acceptance.test.ts
-      - tests/unit/acceptance/**/*.localstack.test.ts
-      # The chain, the seed, the stack's configuration and the CLI pin.
-      - supabase/migrations/**
-      - supabase/seed.sql
-      - supabase/config.toml
-      - scripts/supabase-cli.mjs
-      # The release job's replay and its fingerprint (WP1.6).
-      - scripts/sql/hosted-default-privileges.sql
-      - scripts/sql/supabase-compat-bootstrap.sql
-      - scripts/verify/supabase-migrations.mjs
-      - scripts/verify/tenant-rls-catalog.mjs
-      - docs/security/*.json
-      - scripts/release/schema-fingerprint.mjs
-      # The auth screens, packages, routes and proxies the round trips cover.
-      - packages/ui/components/auth/**
-      - packages/auth/**
-      - packages/api/src/auth/**
-      - apps/*/proxy.ts
-      - apps/missionary/lib/route-policy.ts
-      - apps/*/app/(auth)/**
-      - apps/*/app/auth/**
-      - apps/missionary/app/forgot-password/**
-      - apps/missionary/app/register/**
-      # The chooser the two-organization journey walks (AL-2675; Mission
-      # Control's lives in (auth), above).
-      - apps/missionary/app/choose-organization/**
-      # The missionary RPC arguments, embedded rows, writes and their route proof.
-      - packages/api/src/missionary-portal/**
-      - packages/api/src/follower-requests/**
-      - packages/api/src/missionaries/**
-      - packages/api/src/profile/**
-      - packages/api/src/shared/api-http-error.ts
-      - packages/api/src/shared/http-errors.ts
-      - packages/api/src/shared/missionary-authority.ts
-      - packages/api/src/shared/queries.ts
-      - packages/api/src/shared/route-uuid.ts
-      - packages/api/src/shared/tenant-members.ts
-      - packages/api/src/shared/with-operation.ts
-      - packages/database/supabase/admin.ts
-      - packages/database/supabase/config.ts
-      - tests/fixtures/auth-memberships.ts
-      - tests/fixtures/missionary-task-patch.ts
-      - vitest.config.mts
-      - vitest.per-importer-alias.mts
-      - vitest.pin-workspace-packages.mts
-      - tests/unit/acceptance/issue-2675/missionary-handler-authority.postgrest.acceptance.test.ts
-      - tests/unit/acceptance/issue-2676/sites.postgrest.acceptance.test.ts
-      - tests/unit/acceptance/issue-2676/site-fixture.ts
-      - tests/unit/acceptance/issue-2676/tenant-records.postgrest.acceptance.test.ts
-      - tests/unit/acceptance/issue-2678/identity-keys.postgrest.acceptance.test.ts
-      - tests/unit/acceptance/issue-2678/identity-keys.postgrest-fixture.ts
-      - tests/unit/acceptance/issue-2678/worker-names.postgrest.acceptance.test.ts
-      - tests/unit/acceptance/issue-2678/supporter-names.postgrest.acceptance.test.ts
-      # The assignment keys and the CRM's owner by key (AL-2678, WP5 part 2-r3).
-      - tests/unit/acceptance/issue-2678/assignment-keys.postgrest.acceptance.test.ts
-      - tests/unit/acceptance/issue-2678/assignment-keys.realstack.acceptance.test.ts
-      - tests/unit/acceptance/issue-2678/assignment-keys-race.realstack.acceptance.test.ts
-      - tests/unit/acceptance/issue-2678/assignment-keys-migration.realstack.acceptance.test.ts
-      - tests/unit/acceptance/issue-2678/assignment-keys.helpers.ts
-      - packages/database/types/crm-detail.ts
-      - packages/database/types/crm-grid.ts
-      # The worker's record in Mission Control: its routes on real tokens, the
-      # screens over them and their journey (AL-2678, WP5 part 2-r2b1).
-      - tests/unit/acceptance/issue-2678/worker-record.postgrest.acceptance.test.ts
-      - tests/unit/acceptance/issue-2678/worker-record.postgrest-fixture.ts
-      - packages/api/src/admin/workers/**
-      # The missionary workspace by assignment through its routes on real
-      # tokens (AL-2678, WP5 rest part C).
-      - tests/unit/acceptance/issue-2678/workspace.postgrest.acceptance.test.ts
-      - tests/unit/acceptance/issue-2678/workspace.postgrest-fixture.ts
-      # An update under review through the routes on real tokens (AL-2680,
-      # WP7 pull request 1, fix round T7).
-      - tests/unit/acceptance/issue-2680/review-routes.postgrest.acceptance.test.ts
-      - packages/api/src/admin/posts/**
-      # A signed-in person's own donor through account link and Party, by
-      # every reader that found it by profile (AL-2678, WP5 rest).
-      - tests/unit/acceptance/issue-2678/own-donor-reads.postgrest.acceptance.test.ts
-      # The CRM's notes and relationships paged in Postgres (AL-2678, WP5 rest r6).
-      - tests/unit/acceptance/issue-2678/crm-pages.postgrest.acceptance.test.ts
-      # A partner added by hand is named to its missionary alone (AL-2678,
-      # WP5 rest, fix round F7).
-      - tests/unit/acceptance/issue-2678/added-partner-visibility.postgrest.acceptance.test.ts
-      # A gift stored for a worker's login is answered as stored on all three
-      # entry points (AL-2678, WP5 rest 2a, fix round F1).
-      - tests/unit/acceptance/issue-2678/worker-gift.postgrest.acceptance.test.ts
-      - packages/api/src/donate/**
-      - packages/api/src/feed-preferences/**
-      - packages/api/src/reads/**
-      - apps/admin/app/api/admin/workers/**
-      - apps/admin/app/(app)/workers/**
-      - apps/admin/features/mission-control/workers/**
-      - tests/e2e/auth-worker-record.spec.ts
-      # Add Partner from both of the Partners page's buttons, on the
-      # missionary's token (AL-2678, WP5 rest).
-      - tests/e2e/auth-add-partner.spec.ts
-      - packages/missionary/components/add-partner-*
-      # The one "not set up" state on every workspace page (AL-2678, WP5 rest
-      # part C).
-      - tests/e2e/auth-worker-not-set-up.spec.ts
-      - packages/missionary/components/worker-record-not-set-up.tsx
-      - packages/database/worker-record-state.ts
-      - packages/missionary/components/dashboard-home.tsx
-      - apps/missionary/app/analytics/**
-      - apps/missionary/app/tasks/**
-      - apps/missionary/app/feed/**
-      - apps/missionary/app/profile/**
-      - apps/missionary/app/donors/**
-      - apps/missionary/app/api/missionary/donors/**
-      - packages/database/collections/schemas/giving.ts
-      # The readers that name a worker outside Mission Control, which the
-      # identity-key proof drives (AL-2678, WP5 part 2-r1).
-      - packages/api/src/donor-portal/**
-      - packages/api/src/posts/**
-      - packages/api/src/donations/**
-      - packages/graphql/**
-      - packages/database/hooks/donor-feed-posts.ts
-      # The updated receipts the worker-name proof renders (AL-2678, r2a).
-      - packages/api/src/admin/contribution-operations/**
-      - tests/unit/workflows/local-supabase.test.ts
-      # The round trips themselves.
-      - apps/admin/src/cms/**
-      - apps/admin/src/cms-ui/**
-      - tests/e2e/cms-local-happy-path.spec.ts
-      - tests/e2e/helpers/cms-local-login.ts
-      - scripts/cms/seed-fixtures.mjs
-      - scripts/cms/lib/cms-fixtures.mjs
-      - playwright.auth-mail.config.ts
-      - tests/e2e/auth-password-recovery.spec.ts
-      - tests/e2e/auth-sign-in-through-core.spec.ts
-      - tests/e2e/auth-signup-confirmation.spec.ts
-      - tests/e2e/auth-two-organizations.spec.ts
-      - tests/e2e/helpers/auth-mail.ts
-      - scripts/e2e/auth-mail-ports.mjs
-      - scripts/e2e/run-auth-mail.mjs
-      - playwright.guest-giving.config.ts
-      - tests/e2e/guest-giving.spec.ts
-      - tests/e2e/helpers/guest-giving.ts
-      - scripts/e2e/run-guest-giving.mjs
-      - apps/donor/app/(public)/(solid)/checkout/**
-      - apps/donor/app/api/donate/**
-      - apps/donor/app/api/checkout/**
-      - apps/donor/lib/route-policy.ts
-      - packages/api/src/donate/**
-      # The public pages from their live releases, with the switch on (AL-2680).
-      - playwright.public-release.config.ts
-      - tests/e2e/public-release.spec.ts
-      - tests/e2e/public-site-frames.spec.ts
-      - tests/e2e/helpers/public-release.ts
-      - scripts/e2e/run-public-release.mjs
-      - apps/donor/app/(public)/**
-      - apps/donor/lib/public-release-request.ts
-      - apps/donor/lib/release-admission.ts
-      - packages/api/src/cms/public/**
-      - packages/lib/cms/**
-      - packages/ui/components/public/**
-      - scripts/lib/psql.mjs
-      - scripts/release/lib/database-target.mjs
-      - scripts/release/lib/release-environment.mjs
-      - packages/env/src/database-url.mjs
-      # The operators' second factor (AL-2675, WP2c).
-      - scripts/e2e/run-operator-mfa.mjs
-      - scripts/platform/**
-      - packages/api/src/shared/platform-operator.ts
-      - scripts/cms/lib/postgres.mjs
-      - scripts/release/release-database.mjs
-      - tests/unit/acceptance/issue-2675/operator-mfa.localstack.test.ts
-      # Sign-in through Core against the installed provider (AL-2671 N4).
-      - packages/api/src/identity/sign-in-limits.ts
-      - tests/unit/acceptance/issue-2671/n4-sign-in-through-core.localstack.test.ts
-      - tests/unit/acceptance/issue-2671/n4-2b-registration.localstack.test.ts
-      - tests/unit/acceptance/issue-2671/n4-2c-change-of-email.localstack.test.ts
-      - tests/unit/acceptance/issue-2671/protected-links-fixtures.ts
-      # The session cookie, the tab signal and the operator's routes (AL-2671
-      # N6 pull request 1).
-      - packages/database/session-cookie.ts
-      - packages/database/document-session.ts
-      - packages/database/supabase/server.ts
-      - packages/api/src/operator/**
-      - apps/admin/app/api/operator/**
-      - apps/*/app/api/auth/**
-      - tests/e2e/auth-session-cookie.spec.ts
-      # The first release's reads against the second release's policies
-      # (AL-2675): the journeys, and the request scope they prove.
-      - tests/e2e/auth-crm-reads.spec.ts
-      - tests/e2e/auth-request-scope-reads.spec.ts
-      - tests/e2e/helpers/request-scope-reads.ts
-      - packages/database/document-scope.tsx
-      - packages/database/own-api.ts
-      - packages/database/request-scope-headers.ts
-      - packages/database/supabase/server.ts
-      - packages/api/src/shared/request-session-client.ts
-      - packages/api/src/field-policies/**
-      - packages/api/src/admin/crm/**
-      - packages/api/src/admin/contribution-shared/**
-      - packages/api/src/admin/contribution-operations/correction-requests.ts
-      - tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts
-      - tests/unit/acceptance/issue-2677/crm-directory.realstack.acceptance.test.ts
-      # WP8a part 1: payment accounts, connected-account events and leases
-      # (AL-2681), on Supabase's own image.
-      - tests/unit/acceptance/issue-2681/wp8a-part1.realstack.acceptance.test.ts
-      - packages/api/src/projection/**
-      - tests/unit/acceptance/issue-2677/field-policy-reader.postgrest.acceptance.test.ts
-      - packages/api/src/health/app.ts
-      - tests/unit/acceptance/issue-2674/app-health.postgrest.acceptance.test.ts
-      - packages/api/src/reads/member-care.ts
-      - packages/api/src/admin/member-care/**
-      - apps/admin/app/api/admin/member-care/**
-      - apps/admin/app/(app)/care/**
-      - apps/admin/features/mission-control/care/**
-      - tests/unit/acceptance/issue-2677/member-care.postgrest.acceptance.test.ts
-      - tests/unit/acceptance/issue-2677/demo-care-person.postgrest.acceptance.test.ts
-      - tests/e2e/auth-member-care.spec.ts
-      # Membership invitations, doorway and Members screen (AL-2676, WP3c part 1).
-      - apps/admin/app/(app)/settings/teams/**
-      - apps/admin/app/api/admin/members/**
-      - apps/admin/app/api/admin/users/route.ts
-      - apps/admin/app/api/invitations/**
-      - apps/missionary/app/api/invitations/**
-      - apps/missionary/app/invite/**
-      - apps/admin/lib/admin-access.ts
-      - apps/*/instrumentation-client.ts
-      - packages/api/src/admin/members/**
-      - packages/api/src/admin/users.ts
-      - packages/api/src/invitations/**
-      - packages/lib/monitoring/**
-      - tests/e2e/auth-members-invitations.spec.ts
-      - tests/unit/acceptance/issue-2676/membership-invitations.postgrest.acceptance.test.ts
-      - tests/unit/acceptance/issue-2676/operator-admin-invite.localstack.test.ts
-      # Provisioning's second factor (AL-2676, WP3a part 2a).
-      - tests/unit/acceptance/issue-2676/tenant-provisioning.localstack.test.ts
-      # Mission Control's Sites and brand settings (AL-2676, WP3b part 3).
-      - apps/admin/app/(app)/settings/sites/**
-      - apps/admin/app/api/admin/sites/**
-      - packages/api/src/admin/sites/**
-      - tests/e2e/auth-sites-settings.spec.ts
-      # The operator area, its enrolment and its challenge (AL-2675, WP2c part 2a).
-      - apps/admin/app/(operator)/**
-      - tests/e2e/auth-operator-area.spec.ts
-      - tests/e2e/helpers/totp.ts
-      - scripts/e2e/tee-dev-server.mjs
-      # Every other file that journey imports, which its path-filter pin
-      # derives (#2845 item 2; AL-2675, WP2c rest).
-      - tests/e2e/helpers/browser-stores.ts
-      - tests/e2e/helpers/operator-reads.ts
-      - tests/e2e/helpers/secret-pages.ts
-      - tests/e2e/playwright-shared.ts
-      - scripts/verify/failure-summary-reporter.cjs
-      # Media custody, Storage refusal and signed-in delivery (AL-2679, WP6 part 1).
-      - packages/api/src/storage/**
-      - packages/api/src/media/**
-      - packages/api/src/cms/media/**
-      - apps/*/app/api/media/**
-      - apps/admin/app/api/cms/media/**
-      - tests/unit/acceptance/issue-2679/media-storage.postgrest.acceptance.test.ts
-      # What a person reads of a line-based gift (AL-2681, WP8a part 2 rest, PR 1).
-      - packages/api/src/admin/contribution-operations/**
-      - packages/api/src/admin/contributions/**
-      - packages/api/src/donor-portal/**
-      - packages/api/src/missionaries/**
-      - packages/api/src/shared/line-based-gifts.ts
-      - tests/unit/acceptance/issue-2681/wp8a-rest1-harness.ts
-      - tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts
-      - tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts
-      - tests/unit/acceptance/issue-2675/no-super-admin-fixture.ts
-      - tests/unit/acceptance/issue-2675/no-super-admin.postgrest.acceptance.test.ts
-      # The dispatch ledger's outcome command through the Data API (AL-2973,
-      # issue 3013): the caller, the in-memory table it compares PGRST202
-      # against, and the two-tenant fixture it imports.
-      - packages/api/src/workflows/ledger.ts
-      - packages/api/tests/oracles/workflow-ledger-table.ts
-      - tests/unit/acceptance/issue-2681/wp8a-p2r1a-harness.ts
+  push:
+    branches: [develop]
+  merge_group:
+    types: [checks_requested]
 
 permissions:
   contents: read
@@ -320,7 +46,7 @@ env:
 
 concurrency:
   group: local-supabase-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   local-supabase:
