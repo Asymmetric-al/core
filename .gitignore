@@ -78,6 +78,9 @@ docs/ai/working-set.local.md
 /p3-models.md
 /orchestrate/
 decision.tsv
+# Eval transcripts, traces and results from /hillclimb, /build-eval and
+# /single-agent-loop (docs/ai/skills/claude-api, docs/ai/skills/single-agent-loop)
+.claude/hillclimb/
 
 # Python
 __pycache__/
