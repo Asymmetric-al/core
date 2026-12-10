@@ -321,6 +321,49 @@ describe.skipIf(!ADMIN_URL)(
       ]);
     });
 
+    it.each(STAFF_READ_TABLES)(
+      "lets staff of the organization read %s, and neither staff of another organization nor a donor of the same one (D-18, ADR 0012)",
+      (table) =>
+        inTx(db, async () => {
+          const A = await eveOrg(db, `Wave3 ${table} A`);
+          const B = await eveOrg(db, `Wave3 ${table} B`);
+          const staffA = await caller(db, A, "staff");
+          const staffB = await caller(db, B, "staff");
+          const donorA = await caller(db, A, "donor");
+          if (table === "locations")
+            await db.query(
+              "INSERT INTO public.locations (tenant_id, title, lat, lng) VALUES ($1, 'Base', 1, 2)",
+              [A],
+            );
+          if (table === "workflow_notification_policies")
+            await db.query(
+              "INSERT INTO public.workflow_notification_policies (tenant_id) VALUES ($1)",
+              [A],
+            );
+          if (table === "post_comments") {
+            const post = randomUUID();
+            await db.query(
+              "INSERT INTO public.posts (id, tenant_id, content) VALUES ($1, $2, 'Wave3 unreviewed post')",
+              [post, A],
+            );
+            await db.query(
+              "INSERT INTO public.post_comments (post_id, user_id, content) VALUES ($1, $2, 'staff note')",
+              [post, staffA.user],
+            );
+          }
+          const read = `SELECT tenant_id::text AS tenant FROM public.${table}`;
+          const own = await asCaller(db, staffA, read);
+          expect(own.ok, own.message ?? "").toBe(true);
+          expect(own.rows).toEqual([{ tenant: A }]);
+          const other = await asCaller(db, staffB, read);
+          expect(other.ok, other.message ?? "").toBe(true);
+          expect(other.rows).toEqual([]);
+          const donor = await asCaller(db, donorA, read);
+          expect(donor.ok, donor.message ?? "").toBe(true);
+          expect(donor.rows).toEqual([]);
+        }),
+    );
+
     it("passes the seven retired tables on the committed deny-by-default list and fails each one put back on it (D-18, ADR 0012)", async () => {
       const exceptions = JSON.parse(
         readFileSync(
