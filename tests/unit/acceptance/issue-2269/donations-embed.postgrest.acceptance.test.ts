@@ -37,6 +37,7 @@ import {
   afterAll,
   afterEach,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   it,
@@ -80,7 +81,9 @@ const s = vi.hoisted(() => ({
   db: null as unknown as pg.Client,
   /** Fault injection: a request whose URL matches gets develop's real PGRST200 body. */
   fail: null as RegExp | null,
+  asked: [] as string[],
 }));
+const realFetch = globalThis.fetch;
 vi.mock("@asym/auth/context", async (orig) => ({
   ...(await orig<typeof AuthModule>()),
   getAuthContext: async () => s.auth,
@@ -165,14 +168,27 @@ describe.skipIf(!LIVE)("#2269 live PostgREST (P)", () => {
     await s.db.end();
   });
 
-  afterEach(() => {
-    s.fail = null;
+  beforeEach(() => {
+    s.asked = [];
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      s.asked.push(String(input));
+      return realFetch(input, init);
+    });
   });
 
-  it("C7 (P): REST GET /api/donations → 200, non-empty, nested donor.profile (D-18, AL-2678: each fixture missionary names a Party, the donor and missionaries that name a profile are linked to their Parties as the migration backfills, and the cleanup removes links and Parties before the tenant)", async () => {
+  afterEach(() => {
+    s.fail = null;
+    vi.unstubAllGlobals();
+  });
+
+  it("C7 (P): REST GET /api/donations → 200, non-empty, nested donor.profile (D-18, AL-2678: each fixture missionary names a Party, the donor and missionaries that name a profile are linked to their Parties as the migration backfills, and the cleanup removes links and Parties before the tenant; D-18, AL-2677 WP4b PR 9: the handler reads through donor_own_donations on the request's own session, so the case first asserts that RPC was asked)", async () => {
     s.auth = as(PD, "donor");
     const res = await GET(rest("GET"));
     const body = (await res.json()) as { donations?: Row[] };
+    expect(
+      s.asked.filter((url) => url.includes("/rpc/donor_own_donations")),
+      `the handler never asked donor_own_donations: ${res.status} ${JSON.stringify(body)}`,
+    ).toHaveLength(1);
     expect(res.status, JSON.stringify(body)).toBe(200);
     expect(body.donations!.map((d) => d.id)).toEqual([G1]);
     expect(body.donations![0]!.donor).toMatchObject({
