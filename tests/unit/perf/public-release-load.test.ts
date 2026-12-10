@@ -5,6 +5,7 @@ import { countResponse, emptyCounts, makeReport, p95 } from "../../perf/report";
 const sample = () => ({
   visitors: 1,
   durationSeconds: 2,
+  elapsedSeconds: 4,
   thumbnails: 24,
   pageMs: [399.9],
   imageMs: [299.9],
@@ -81,6 +82,12 @@ describe("public release load report", () => {
     ).toStrictEqual({
       visitors: 1,
       durationSeconds: 2,
+      load: {
+        mode: "batched",
+        elapsedSeconds: 4,
+        pageRequestsPerSecond: 0.75,
+        imageRequestsPerSecond: 0.25,
+      },
       thumbnails: 24,
       budgets,
       requests: 26,

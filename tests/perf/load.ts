@@ -67,6 +67,7 @@ export async function runLoad(
   const samples: Samples = {
     visitors,
     durationSeconds,
+    elapsedSeconds: 0,
     thumbnails: 0,
     pageMs: [],
     imageMs: [],
@@ -166,10 +167,12 @@ export async function runLoad(
     } while (performance.now() < until);
   }
 
+  const started = performance.now();
   await phase(withdraw ? durationSeconds / 2 : durationSeconds, false);
   if (withdraw) {
     await withdraw();
     await phase(durationSeconds / 2, true);
   }
+  samples.elapsedSeconds = (performance.now() - started) / 1000;
   return makeReport(samples, budgets);
 }

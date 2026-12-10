@@ -39,6 +39,7 @@ export function p95(values: number[]) {
 export type Samples = {
   visitors: number;
   durationSeconds: number;
+  elapsedSeconds: number;
   thumbnails: number;
   pageMs: number[];
   imageMs: number[];
@@ -92,6 +93,16 @@ export function makeReport(
   return {
     visitors: s.visitors,
     durationSeconds: s.durationSeconds,
+    load: {
+      mode: "batched",
+      elapsedSeconds: s.elapsedSeconds,
+      pageRequestsPerSecond: s.elapsedSeconds
+        ? (s.pages + s.refused) / s.elapsedSeconds
+        : null,
+      imageRequestsPerSecond: s.elapsedSeconds
+        ? s.images / s.elapsedSeconds
+        : null,
+    },
     thumbnails: s.thumbnails,
     budgets,
     ...s.counts,
