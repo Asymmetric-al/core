@@ -26,19 +26,36 @@ function refuse(table: string, what: string): never {
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const INSTANT =
-  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
+const DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+
+function microseconds(fraction = "0") {
+  const value = Number(fraction) * 1_000_000;
+  const lower = Math.floor(value);
+  return value - lower === 0.5 && lower % 2 === 0 ? lower : Math.round(value);
+}
 
 function rank(value: unknown) {
   if (typeof value === "number" && Number.isFinite(value))
     return { kind: "number", at: value };
   if (typeof value !== "string") return null;
-  const kind = DATE.test(value)
-    ? "date"
-    : INSTANT.test(value)
-      ? "instant"
-      : null;
-  const at = Date.parse(value);
-  return kind && Number.isFinite(at) ? { kind, at } : null;
+  const instant = INSTANT.exec(value);
+  if (!instant && !DATE.test(value)) return null;
+  const day = value.slice(0, 10);
+  const midnight = Date.parse(day);
+  if (
+    !Number.isFinite(midnight) ||
+    new Date(midnight).toISOString().slice(0, 10) !== day
+  )
+    return null;
+  if (!instant) return { kind: "date", at: midnight };
+  const milliseconds = Date.parse(value);
+  if (!Number.isFinite(milliseconds)) return null;
+  const seconds = BigInt(Math.floor(milliseconds / 1000));
+  return {
+    kind: "instant",
+    at: seconds * 1_000_000n + BigInt(microseconds(instant[1])),
+  };
 }
 
 const compareValues = (a: unknown, b: unknown) =>
@@ -89,13 +106,17 @@ export class StrictTableQuery implements PromiseLike<Result> {
     keep: (order: number) => boolean,
   ) {
     const what = `${method}("${column}", ${JSON.stringify(value)})`;
-    const limit = rank(value);
+    const limit = rank(
+      typeof value === "string" && DECIMAL.test(value.trim())
+        ? Number(value)
+        : value,
+    );
     if (!limit) refuse(this.table, what);
     return this.where(method, column, (cell) => {
       if (cell === null) return false;
       const at = rank(cell);
       if (!at || at.kind !== limit.kind) refuse(this.table, what);
-      return keep(at.at - limit.at);
+      return keep(at.at < limit.at ? -1 : at.at > limit.at ? 1 : 0);
     });
   }
 

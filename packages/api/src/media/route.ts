@@ -10,6 +10,12 @@ import {
   requestHost,
 } from "@asym/auth/organization-name";
 import {
+  cannotBeAToken,
+  providerDidNotAnswer,
+  rejectedUserRead,
+  SessionUnavailableError,
+} from "@asym/auth/provider-answer";
+import {
   isPublicReleaseAdmissionOn,
   withinPublicReadDeadline,
 } from "@asym/auth/release-admission";
@@ -31,6 +37,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { commandClient } from "../posts/command-client";
 import { ApiHttpError } from "../shared/api-http-error";
+import { respondToSessionOutage, toErrorResponse } from "../shared/http-errors";
 import {
   createRequestSessionClient,
   type RequestSessionClient,
@@ -110,12 +117,14 @@ function reportMediaFailure(error: unknown, stage: string): void {
 }
 
 function isAuthServiceFailure(error: unknown): boolean {
-  const value = error as { name?: unknown; status?: unknown } | null;
-  if (!value) return false;
-  if (value.name === "AuthRetryableFetchError") return true;
+  if (!providerDidNotAnswer(error)) return false;
+  const { status } = error as { status?: number };
   return (
-    typeof value.status === "number" &&
-    (value.status === 0 || value.status >= 500)
+    status === undefined ||
+    status < 400 ||
+    status >= 500 ||
+    status === 408 ||
+    status === 429
   );
 }
 
@@ -227,7 +236,8 @@ async function serveSignedIn(
     ...(isServeUnderPathsEnabled()
       ? { allowAbsentScopeGeneration: true as const }
       : {}),
-  });
+  }).catch(respondToSessionOutage);
+  if (authContext instanceof Response) return authContext;
   const scope = authContext.isAuthenticated
     ? requestScopeOf(authContext)
     : null;
@@ -358,11 +368,13 @@ export async function GET(
   const {
     data: { user },
     error: userError,
-  } = await sessionClient.auth.getUser(bearerToken ?? undefined);
+  } = await sessionClient.auth
+    .getUser(bearerToken ?? undefined)
+    .catch(rejectedUserRead);
 
-  if (userError && isAuthServiceFailure(userError)) {
+  if (isAuthServiceFailure(userError) && !cannotBeAToken(bearerToken)) {
     reportMediaFailure(userError, "auth-service");
-    return emptyResponse(503);
+    return toErrorResponse(new SessionUnavailableError());
   }
   if (userError || !user) {
     return emptyResponse(401);
@@ -403,7 +415,8 @@ export async function GET(
     ...(isServeUnderPathsEnabled()
       ? { allowAbsentScopeGeneration: true as const }
       : {}),
-  });
+  }).catch(respondToSessionOutage);
+  if (authContext instanceof Response) return authContext;
 
   try {
     requireCapability(authContext, "web_studio.edit");

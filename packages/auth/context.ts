@@ -46,6 +46,7 @@ import { createRpcAssignmentReader } from "./principal/reader";
 import {
   cannotBeAToken,
   providerDidNotAnswer,
+  rejectedUserRead,
   SessionUnavailableError,
 } from "./provider-answer";
 import {
@@ -474,24 +475,27 @@ export async function getAuthContext(
     return resolveUnauthenticatedOrE2EContext(bearerToken, request, narrowing);
   }
 
+  const answer = await supabase.auth
+    .getUser(bearerToken ?? undefined)
+    .catch(rejectedUserRead);
   const {
     data: { user },
     error: userError,
-  } = await supabase.auth.getUser(bearerToken ?? undefined);
+  } = answer;
 
   if (userError || !user) {
-    const signedOut = await resolveUnauthenticatedOrE2EContext(
-      bearerToken,
-      request,
-      narrowing,
-    );
-    if (
-      !signedOut.isAuthenticated &&
-      providerDidNotAnswer(userError) &&
-      !cannotBeAToken(bearerToken)
-    )
+    if (providerDidNotAnswer(userError) && !cannotBeAToken(bearerToken))
       throw new SessionUnavailableError();
-    return signedOut;
+    if (
+      "rejected" in answer ||
+      (userError &&
+        !(
+          userError instanceof Error &&
+          userError.name === "AuthSessionMissingError"
+        ))
+    )
+      return createUnauthenticatedContext();
+    return resolveUnauthenticatedOrE2EContext(bearerToken, request, narrowing);
   }
 
   const email = typeof user.email === "string" ? user.email : null;
