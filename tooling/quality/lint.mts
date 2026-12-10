@@ -258,7 +258,7 @@ function classifyText(stdout: string) {
       continue;
     }
     if (section === "after-elided") return 2;
-    if (/^\s*! File is too long to fit on the screen$/.test(line)) {
+    if (/^\s*[!⚠] File is too long to fit on the screen$/.test(line)) {
       if (section === "message" || section === "source") return 2;
       elided += 1;
       section = "elided";

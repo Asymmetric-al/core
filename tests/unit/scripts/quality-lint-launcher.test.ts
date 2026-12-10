@@ -67,7 +67,10 @@ beforeEach(() => {
   );
   sample("export const value = 1;\n");
 });
-afterEach(() => removeFixture(tmpdir(), repo));
+afterEach(() => {
+  vi.unstubAllEnvs();
+  removeFixture(tmpdir(), repo);
+});
 
 const fakeFinding = {
   message: "Debugger statement",
@@ -170,6 +173,13 @@ test.each([
     "2 errors",
     1,
   ],
+  [
+    "an elided file in the Unicode theme",
+    1,
+    elidedFile.replace("!", "⚠"),
+    "2 errors",
+    1,
+  ],
   ["an elided file whose summary hides nothing", 0, elidedFile, "0 errors", 2],
   [
     "an elided file beside a finding when the summary hides nothing",
@@ -200,10 +210,14 @@ test.each([
   expect(run("sample.js").status).toBe(expected);
 });
 
-it(
-  "counts the findings Oxlint hides in a file with a very long line",
+it.each([
+  ["outside CI", undefined],
+  ["in CI", "true"],
+])(
+  "counts the findings Oxlint hides in a file with a very long line (%s)",
   { timeout },
-  () => {
+  (_name, ci) => {
+    vi.stubEnv("CI", ci);
     sample(`debugger;\nexport const value = "${"a".repeat(1600)}";\n`);
     writeFileSync(join(repo, "other.js"), "debugger;\n");
     const result = run("sample.js", "other.js");
