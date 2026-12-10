@@ -434,9 +434,10 @@ SELECT 'shared worker Parties', count(*)
            AND al.party_id = m.party_id) > 1;
 ```
 
-If any count is above zero it raises SQLSTATE `55000` with the three counts,
-and nothing is applied: the release stops whole, not half way. Run the same
-query read-only on the target database before the release; proceed at zero.
+If any count is above zero, the migration raises SQLSTATE `55000` with the
+three counts and rolls back. Earlier committed migrations stay applied, and
+app promotion does not start. Run the same query read-only on the target
+database before the release and proceed at zero.
 To list the rows instead of counting them, select `tenant_id`, `id`,
 `party_id` and `profile_id` with the same conditions.
 
