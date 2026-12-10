@@ -375,6 +375,16 @@ const operatorAnswerOf = (caller: Caller) => {
   return { data: { operator_id: USER }, error: null };
 };
 
+const recordedAnswer = (
+  result: unknown,
+  reachedHandler: boolean,
+  effects: ReadonlyArray<string>,
+): Answer => ({
+  status: (result as Response).status,
+  reachedHandler,
+  effects: [...effects],
+});
+
 const driveEveRoute = async (
   history: History,
   observe: (checkpoint: string, value: unknown) => void,
@@ -389,7 +399,7 @@ const driveEveRoute = async (
       throw new Error(`${history.route} exports no ${history.method} handler`);
     const origin = "https://admin.example.test";
     const carriesBody = history.method !== "GET" && history.method !== "HEAD";
-    const response = (await handler(
+    const result: unknown = await handler(
       new NextRequest(`${origin}/api/admin/eve/${history.route}`, {
         method: history.method,
         headers: {
@@ -402,12 +412,11 @@ const driveEveRoute = async (
         },
         body: carriesBody ? "{}" : undefined,
       }),
-    )) as Response;
-    observe("answer", {
-      status: response.status,
-      reachedHandler: world.reachedHandler,
-      effects: [...world.effects],
-    } satisfies Answer);
+    );
+    observe(
+      "answer",
+      recordedAnswer(result, world.reachedHandler, world.effects),
+    );
   } catch (error) {
     observe("crash", error instanceof Error ? error.message : String(error));
   }
@@ -588,6 +597,35 @@ oracleProperty({
         reachedHandler: true,
         effects: ["from eve_admin_memory_entries"],
       }),
+    },
+    {
+      name: "a handler that returns an empty object to a tenant administrator",
+      law: LAW,
+      difference: "not a response",
+      history: {
+        enumerated:
+          "POST /api/admin/eve/launch-readiness as a tenant administrator on an aal2 session",
+      },
+      corrupt: replaceAnswer(recordedAnswer({}, false, [])),
+    },
+    {
+      name: "a handler that returns a plain object with a refusal status to tenant staff",
+      law: LAW,
+      difference: "not a response",
+      history: {
+        enumerated: "GET /api/admin/eve/governance as tenant staff",
+      },
+      corrupt: replaceAnswer(recordedAnswer({ status: 403 }, false, [])),
+    },
+    {
+      name: "a handler that returns an empty object to a verified operator",
+      law: LAW,
+      difference: "not a response",
+      history: {
+        enumerated:
+          "GET /api/admin/eve/governance as an operator on an aal2 session",
+      },
+      corrupt: replaceAnswer(recordedAnswer({}, true, [])),
     },
     {
       name: "a failed operator check that gives no answer",
