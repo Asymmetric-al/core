@@ -1535,6 +1535,13 @@ describe("release database steps", () => {
     expect(calls[1]).toEqual(["bun", "run", "cms:migrate"]);
   });
 
+  function committedCheckSteps(version: string) {
+    return `Before a fresh dispatch, run the committed-check of ${version} (in its header under "Recovery.", or worked out from the file): if it committed, repair its ledger row as docs/ops/release-job.md says under "If the migration committed but its ledger row is missing" and do not run the file again. Only once the check shows that ${version} rolled back, fix what the error above names (the migration, or the data it refuses). Then start a fresh dispatch of the release workflow from branch production (operation release) rather than GitHub's Re-run; db push resumes at the first migration the Supabase ledger does not hold.`;
+  }
+
+  const PLAIN_STEPS =
+    "Fix what the error above names, then start a fresh dispatch of the release workflow from branch production (operation release) rather than GitHub's Re-run; db push resumes at the first migration the Supabase ledger does not hold.";
+
   it("says how many of the release's migrations the ledger holds, its head and the first it does not hold, when some were applied (ruling 2)", () => {
     const batch = source.supabase.slice(-5);
     const fake = fakeDatabase({
@@ -1577,9 +1584,7 @@ describe("release database steps", () => {
     expect(message).toMatch(
       /Nothing after the push ran: not the Core surface hosts, the CMS role passwords, Payload's migrations, the gates, the heads or the deployment, so nothing was deployed\./,
     );
-    expect(message).toMatch(
-      /fresh dispatch of the release workflow from branch production \(operation release\) rather than GitHub's Re-run/,
-    );
+    expect(message.endsWith(committedCheckSteps(batch[2]!))).toBe(true);
     expect(message).not.toMatch(
       /postgres(ql)?:\/\/|pw@|owner-password-fixture/,
     );
@@ -1615,6 +1620,7 @@ describe("release database steps", () => {
     expect(message).toContain(
       `Supabase migrations failed (exit 1). The Supabase ledger holds none of the 3 Supabase migrations this release carries, and its head is ${source.supabase.at(-4)}: the first of them it does not hold is ${batch[0]}.`,
     );
+    expect(message.endsWith(committedCheckSteps(batch[0]!))).toBe(true);
     expect(message.split(" Nothing after the push ran")[0]).not.toMatch(
       /stopped at|did not apply|did not run|the one that failed/,
     );
@@ -1643,7 +1649,7 @@ describe("release database steps", () => {
         log: silent,
       }),
     ).toThrow(
-      `Supabase migrations failed (exit 1). The Supabase ledger holds all 2 Supabase migrations this release carries, and its head is ${source.supabase.at(-1)}. Nothing after the push ran`,
+      `Supabase migrations failed (exit 1). The Supabase ledger holds all 2 Supabase migrations this release carries, and its head is ${source.supabase.at(-1)}. Nothing after the push ran: not the Core surface hosts, the CMS role passwords, Payload's migrations, the gates, the heads or the deployment, so nothing was deployed. ${PLAIN_STEPS}`,
     );
     expect(fake.run).not.toHaveBeenCalled();
   });
@@ -1680,6 +1686,7 @@ describe("release database steps", () => {
     expect(message.split(" Nothing after the push ran")[0]).not.toMatch(
       /after applying|stopped at|did not apply/,
     );
+    expect(message.endsWith(PLAIN_STEPS)).toBe(true);
     expect(fake.run).not.toHaveBeenCalled();
   });
 
@@ -1701,7 +1708,8 @@ describe("release database steps", () => {
       pushed = true;
       return { status: 1 };
     });
-    expect(() =>
+    let stopped: unknown = null;
+    try {
       migrate({
         settings: settings(),
         env: passwords,
@@ -1709,10 +1717,22 @@ describe("release database steps", () => {
         run: fake.run,
         runCommand,
         log: silent,
-      }),
-    ).toThrow(
-      /Supabase migrations failed \(exit 1\)\. The Supabase ledger could not be read after the push \(read the Supabase ledger: psql exited 2\. connection refused\), so this run cannot say where db push stopped: read supabase_migrations\.schema_migrations before dispatching again\./,
+      });
+    } catch (error) {
+      stopped = error;
+    }
+    expect(stopped).toBeInstanceOf(ReleaseStop);
+    const message = (stopped as Error).message;
+    expect(message).toContain(
+      "Supabase migrations failed (exit 1). The Supabase ledger could not be read after the push (read the Supabase ledger: psql exited 2. connection refused), so this run cannot say which migration of this release it does not hold: read supabase_migrations.schema_migrations first.",
     );
+    expect(
+      message.endsWith(
+        committedCheckSteps(
+          "the first migration of this release the Supabase ledger does not hold",
+        ),
+      ),
+    ).toBe(true);
   });
 
   // WP1.6: only the two rebuild operations put the platform's defaults
