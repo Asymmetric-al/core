@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   openSync,
   readFileSync,
+  renameSync,
   statSync,
   symlinkSync,
   unlinkSync,
@@ -15,7 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, test, vi } from "vitest";
 
 import {
   bin,
@@ -66,7 +67,182 @@ beforeEach(() => {
   );
   sample("export const value = 1;\n");
 });
-afterEach(() => removeFixture(tmpdir(), repo));
+afterEach(() => {
+  vi.unstubAllEnvs();
+  removeFixture(tmpdir(), repo);
+});
+
+const fakeFinding = {
+  message: "Debugger statement",
+  code: "eslint(no-debugger)",
+  severity: "error",
+  filename: "sample.js",
+  labels: [{ span: { offset: 0, length: 1, line: 1, column: 1 } }],
+};
+const jsonReport = (diagnostics: object[]) =>
+  JSON.stringify({
+    number_of_files: 1,
+    number_of_rules: 1,
+    threads_count: 1,
+    start_time: 0.1,
+    diagnostics,
+  });
+
+function fakeOxlint(status: number, output: string) {
+  const module = join(repo, "node_modules/oxlint");
+  renameSync(module, join(repo, "node_modules/real-oxlint"));
+  mkdirSync(join(module, "bin"), { recursive: true });
+  const child = join(module, "bin/oxlint");
+  writeFileSync(
+    child,
+    `#!/usr/bin/env node\nprocess.stdout.write(${JSON.stringify(output)});process.exitCode = ${status};\n`,
+  );
+  chmodSync(child, 0o755);
+}
+
+test.each([
+  ["truncated JSON", 0, '{"diagnostics":'],
+  ["missing report fields", 0, '{"diagnostics":[]}'],
+  ["findings on success", 0, jsonReport([fakeFinding])],
+  ["empty findings on failure", 1, jsonReport([])],
+  [
+    "an unidentified failure among findings",
+    1,
+    jsonReport([
+      fakeFinding,
+      { message: "Worker stopped", severity: "error", labels: [] },
+    ]),
+  ],
+])("fails closed on %s", { timeout }, (_name, status, output) => {
+  fakeOxlint(status, output);
+  expect(run("--format", "json", "sample.js").status).toBe(2);
+});
+
+const cleanSummary =
+  "Found 0 warnings and 0 errors.\nFinished in 1ms on 1 file with 1 rule using 1 thread.\n";
+test("rejects a rule diagnostic without a source label", () => {
+  fakeOxlint(1, jsonReport([{ ...fakeFinding, labels: [] }]));
+  expect(run("--format", "json", "sample.js").status).toBe(2);
+});
+test("rejects an operational line alongside clean text output", () => {
+  fakeOxlint(0, `Error: worker restarted\n${cleanSummary}`);
+  expect(run("sample.js").status).toBe(2);
+});
+test("rejects a text finding count without its diagnostic block", () => {
+  fakeOxlint(1, cleanSummary.replace("0 errors", "1 error"));
+  expect(run("sample.js").status).toBe(2);
+});
+
+const continuedDiagnostic = [
+  "  x typescript(no-deprecated): This option is deprecated.",
+  "  | Use the newer option.",
+  "   ,-[sample.js:1:1]",
+  " 1 | oldOption",
+  "   : ^^^^^^^^^",
+  "   `----",
+].join("\n");
+test.each([
+  ["a continued diagnostic message", "", 1],
+  [
+    "an unexpected line after the source frame",
+    "\n        Error: worker restarted",
+    2,
+  ],
+])("classifies %s", (_name, extra, expected) => {
+  fakeOxlint(
+    1,
+    [
+      continuedDiagnostic,
+      extra,
+      cleanSummary.replace("0 errors", "1 error"),
+    ].join("\n"),
+  );
+  expect(run("sample.js").status).toBe(expected);
+});
+
+const elidedFile = [
+  "  ! File is too long to fit on the screen",
+  "  help: sample.js seems like a minified file",
+].join("\n");
+test.each([
+  ["an elided file with its hidden findings", 1, elidedFile, "2 errors", 1],
+  [
+    "an elided file beside a shown finding",
+    1,
+    `${continuedDiagnostic}\n\n${elidedFile}`,
+    "2 errors",
+    1,
+  ],
+  [
+    "an elided file in the Unicode theme",
+    1,
+    elidedFile.replace("!", "⚠"),
+    "2 errors",
+    1,
+  ],
+  ["an elided file whose summary hides nothing", 0, elidedFile, "0 errors", 2],
+  [
+    "an elided file beside a finding when the summary hides nothing",
+    1,
+    `${continuedDiagnostic}\n\n${elidedFile}`,
+    "1 error",
+    2,
+  ],
+  [
+    "a placeholder without its minified-file note",
+    1,
+    "  ! File is too long to fit on the screen",
+    "1 error",
+    2,
+  ],
+  [
+    "a placeholder followed by another note",
+    1,
+    `${elidedFile}\n  help: Remove the debugger statement`,
+    "1 error",
+    2,
+  ],
+])("classifies %s", (_name, status, body, count, expected) => {
+  fakeOxlint(
+    status,
+    [body, "", cleanSummary.replace("0 errors", count)].join("\n"),
+  );
+  expect(run("sample.js").status).toBe(expected);
+});
+
+it.each([
+  ["outside CI", undefined],
+  ["in CI", "true"],
+])(
+  "counts the findings Oxlint hides in a file with a very long line (%s)",
+  { timeout },
+  (_name, ci) => {
+    vi.stubEnv("CI", ci);
+    sample(`debugger;\nexport const value = "${"a".repeat(1600)}";\n`);
+    writeFileSync(join(repo, "other.js"), "debugger;\n");
+    const result = run("sample.js", "other.js");
+    expect(result).toMatchObject({ status: 1 });
+    expect(result.output).toContain("File is too long to fit on the screen");
+    expect(result.output).toContain("eslint(no-debugger)");
+  },
+);
+
+test.each(["default", "json"])(
+  "keeps a source parser error alongside a rule finding (%s)",
+  { timeout },
+  (format) => {
+    sample("export const = 1;");
+    writeFileSync(join(repo, "other.js"), "debugger;");
+    const result = run(
+      ...(format === "json" ? ["--format", "json"] : []),
+      "sample.js",
+      "other.js",
+    );
+    expect(result.status).toBe(1);
+    expect(result.output).toMatch(/Unexpected token/i);
+    expect(result.output).toContain("eslint(no-debugger)");
+  },
+);
 
 it("returns 0 for a clean file", { timeout }, () => {
   const result = run("--format", "json", "sample.js");
