@@ -47,7 +47,12 @@ A4-P8 put the same read after the function's own query, on the same line.
    options) belongs to no statement and is blanked; a row-typed argument is
    recorded as a row variable. An insert's column list, an `ON CONFLICT` list
    and an update's `SET` targets name the written table's columns, which no
-   FROM item resolves; the existing write rule covers them. In application
+   FROM item resolves; the existing write rule covers the column list and the
+   `SET` targets. The write rule never read the `ON CONFLICT` list, so an
+   insert into a retired table whose conflict target names a retired column
+   went unseen; that list is now read on its own and reported as `sql-column`
+   (review thread 4879256088). The same target on a table that keeps the
+   column is no finding. In application
    code only string and template literals hold SQL: their contents are kept,
    each delimiter ends a statement, and template interpolations are blanked.
 3. **Rows and dynamic SQL are read too.** A PL/pgSQL row variable, meaning a

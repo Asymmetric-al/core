@@ -389,6 +389,27 @@ function sqlFindings(text, bareText, columns, sql) {
           table,
         });
       }
+      const conflict = /^update$/i.test(match[1])
+        ? null
+        : /\bon\s+conflict\s*\(/i.exec(rest);
+      if (conflict) {
+        const open =
+          match.index +
+          match[0].length +
+          conflict.index +
+          conflict[0].length -
+          1;
+        const target = columnPattern(table).exec(
+          body.slice(open + 1, closingParen(body, open)),
+        );
+        if (target) {
+          findings.push({
+            index: offset + open + 1 + target.index,
+            kind: "sql-column",
+            table,
+          });
+        }
+      }
     }
     writes.push({ start: offset, end: offset + body.length, written });
     if (sql) findings.push(...dynamicFindings(offset, body, columns));
