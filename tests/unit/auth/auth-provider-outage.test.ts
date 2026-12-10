@@ -127,7 +127,13 @@ const definiteAnswers = [
 ] as const;
 
 const credentials = [
-  ["a bearer token", { authorization: "Bearer token-of-someone" }],
+  [
+    "a bearer token",
+    {
+      authorization:
+        "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJzb21lb25lIn0.c2lnbmF0dXJl",
+    },
+  ],
   [
     "a session cookie",
     { cookie: "sb-local-db-auth-token.0=fixture; asym-session=fixture" },
@@ -214,6 +220,33 @@ describe.each(credentials)(
     );
   },
 );
+
+describe("a bearer that cannot be a token", () => {
+  const notAToken = { authorization: "Bearer invalid-token" };
+  const GET = withOperation(h.handler);
+
+  it.each(silences)(
+    "is signed out, not unavailable, while the provider is silent: %s",
+    async (_silence, read) => {
+      h.read.mockImplementation(read);
+      await expect(getAuthContext(route(notAToken))).resolves.toMatchObject({
+        isAuthenticated: false,
+        userId: null,
+      });
+      expect(h.rpc).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(silences)(
+    "answers 401 and reaches no handler while the provider is silent: %s",
+    async (_silence, read) => {
+      h.read.mockImplementation(read);
+      const response = await GET(route(notAToken));
+      expect(response.status).toBe(401);
+      expect(h.handler).not.toHaveBeenCalled();
+    },
+  );
+});
 
 describe("the operator second-factor routes' session gate", () => {
   const ask = () =>
