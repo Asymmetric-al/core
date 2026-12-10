@@ -34,6 +34,7 @@ import {
   type Answer,
   type Caller,
   type HumanContext,
+  verifiedOperator,
 } from "../issue-2681/eve-human-commands-harness";
 
 const RETIRED_EXCEPTIONS = [
@@ -249,13 +250,13 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("Plan L968: two-tenant assistant isolation refuses cross-tenant reads and writes identically to the person", () =>
+    it("Plan L968: two-tenant assistant isolation refuses cross-tenant reads and writes identically to the person (D-18, AL-2910 under ADR-0241:23: each acting administrator is a verified operator on an aal2 session)", () =>
       inTx(db, async () => {
         const A = await eveOrg(db, "Wave2B A");
         const B = await eveOrg(db, "Wave2B B");
-        const adminA = await caller(db, A, "admin");
-        const adminA2 = await caller(db, A, "admin");
-        const adminB = await caller(db, B, "admin");
+        const adminA = await verifiedOperator(db, A);
+        const adminA2 = await verifiedOperator(db, A);
+        const adminB = await verifiedOperator(db, B);
 
         const sessionA = `eve-session-${randomUUID()}`;
         const sessionB = `eve-session-${randomUUID()}`;
@@ -563,12 +564,12 @@ describe.skipIf(!ADMIN_URL)(
         expect(opExpiry.ok).toBe(true);
       }));
 
-    it("Plan L969: suspending a tenant or revoking membership immediately blocks assistant reads and writes on the same pre-admitted session", () =>
+    it("Plan L969: suspending a tenant or revoking membership immediately blocks assistant reads and writes on the same pre-admitted session (D-18, AL-2910 under ADR-0241:23: each acting administrator is a verified operator on an aal2 session)", () =>
       inTx(db, async () => {
         const A = await eveOrg(db, "Wave2B Suspend");
-        const adminA = await caller(db, A, "admin");
+        const adminA = await verifiedOperator(db, A);
         const B = await eveOrg(db, "Wave2B Revoke");
-        const adminB = await caller(db, B, "admin");
+        const adminB = await verifiedOperator(db, B);
 
         const ctxA = await humanContext(db, adminA);
         const ctxB = await humanContext(db, adminB);
@@ -794,10 +795,10 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("executes PG17 FOR SHARE / FOR UPDATE / EXCLUDED RPCs, unconfigured budget pause, aal2 operator elevation, NULL version refusal, and auto-save lock", () =>
+    it("executes PG17 FOR SHARE / FOR UPDATE / EXCLUDED RPCs, unconfigured budget pause, aal2 operator elevation, NULL version refusal, and auto-save lock (D-18, AL-2910 under ADR-0241:23: each acting administrator is a verified operator on an aal2 session, and the operator's approval request on an aal1 session, which this test admitted, is refused 42501 before the same request on aal2 is admitted)", () =>
       inTx(db, async () => {
         const A = await eveOrg(db, "Wave2B PG17 RPCs");
-        const adminA = await caller(db, A, "admin");
+        const adminA = await verifiedOperator(db, A);
         const opA = await caller(db, A, "admin");
         await onOperatorList(db, opA);
 
@@ -1045,11 +1046,23 @@ describe.skipIf(!ADMIN_URL)(
         expect(nullVersionDelete.ok).toBe(false);
         expect(nullVersionDelete.code).toBe("40001");
 
-        const opApprovalReq = await asOperator(
+        const opApprovalReqAal1 = await asOperator(
           opA,
           "SELECT public.request_eve_policy_approval_for_session($1::uuid, 'engineering.github_operation.write', 'repo:aal', $2::uuid) AS id",
           [A, randomUUID()],
           "aal1",
+        );
+        expect(opApprovalReqAal1).toMatchObject({
+          ok: false,
+          code: "42501",
+          message:
+            "platform: a platform command needs a session verified with a second factor",
+        });
+        const opApprovalReq = await asOperator(
+          opA,
+          "SELECT public.request_eve_policy_approval_for_session($1::uuid, 'engineering.github_operation.write', 'repo:aal', $2::uuid) AS id",
+          [A, randomUUID()],
+          "aal2",
         );
         expect(opApprovalReq.ok, opApprovalReq.message).toBe(true);
         const opApprovalId = String(opApprovalReq.rows[0]?.id);
@@ -1088,10 +1101,10 @@ describe.skipIf(!ADMIN_URL)(
         expect(opDecideWithGrant.ok, opDecideWithGrant.message).toBe(true);
       }));
 
-    it("preserves auth.users.id namespace for owner_actor_id and audit actor_id when profiles.id <> auth.users.id, and enforces profile resolution precedence", () =>
+    it("preserves auth.users.id namespace for owner_actor_id and audit actor_id when profiles.id <> auth.users.id, and enforces profile resolution precedence (D-18, AL-2910 under ADR-0241:23: each acting administrator is a verified operator on an aal2 session)", () =>
       inTx(db, async () => {
         const A = await eveOrg(db, "Wave2B DivergentProfile");
-        const adminA = await caller(db, A, "admin");
+        const adminA = await verifiedOperator(db, A);
         const distinctProfileId = randomUUID();
         const otherUserId = randomUUID();
         await db.query(
@@ -1188,10 +1201,10 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it("returns active model policy and lookup-by-ID independently of >30 newer drafts", () =>
+    it("returns active model policy and lookup-by-ID independently of >30 newer drafts (D-18, AL-2910 under ADR-0241:23: each acting administrator is a verified operator on an aal2 session)", () =>
       inTx(db, async () => {
         const A = await eveOrg(db, "Wave2B ModelPolicy");
-        const adminA = await caller(db, A, "admin");
+        const adminA = await verifiedOperator(db, A);
         const defaultDoc = createDefaultEveModelPolicy();
         const activeId = randomUUID();
         const activeHash = "1".repeat(64);
@@ -1359,7 +1372,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(derived).toBe(A);
       }));
 
-    it("enforces governance FOR SHARE lock, cross-admin approval decisions, and server-derived model-policy evaluation", () =>
+    it("enforces governance FOR SHARE lock, cross-admin approval decisions, and server-derived model-policy evaluation (D-18, AL-2910 under ADR-0241:23: each acting administrator is a verified operator on an aal2 session)", () =>
       inTx(db, async () => {
         const runtimeBudgetDef = String(
           (
@@ -1374,9 +1387,9 @@ describe.skipIf(!ADMIN_URL)(
 
         const A = await eveOrg(db, "Wave2B CodexP1 A");
         const B = await eveOrg(db, "Wave2B CodexP1 B");
-        const requesterA = await caller(db, A, "admin");
-        const approverA = await caller(db, A, "admin");
-        const approverB = await caller(db, B, "admin");
+        const requesterA = await verifiedOperator(db, A);
+        const approverA = await verifiedOperator(db, A);
+        const approverB = await verifiedOperator(db, B);
 
         await db.query(
           `INSERT INTO public.eve_policy_permission_grants

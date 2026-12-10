@@ -17,6 +17,7 @@ export type Caller = {
   user: string;
   tenant: string;
   assignment: string | null;
+  aal?: "aal1" | "aal2";
 };
 
 export type CallerKind = "admin" | "staff" | "donor";
@@ -113,6 +114,15 @@ export async function onOperatorList(db: pg.Client, who: Caller) {
   );
 }
 
+export async function verifiedOperator(
+  db: pg.Client,
+  tenant: string,
+): Promise<Caller> {
+  const who = await caller(db, tenant, "admin");
+  await onOperatorList(db, who);
+  return { ...who, aal: "aal2" };
+}
+
 export type HumanContext = { claims: string; headers: string };
 
 export async function humanContext(
@@ -131,6 +141,7 @@ export async function humanContext(
       session_id: sessionId,
       sub: who.user,
       role: "authenticated",
+      ...(who.aal ? { aal: who.aal } : {}),
     }),
     headers: JSON.stringify(
       headers ?? {
@@ -227,6 +238,16 @@ export async function laneAdminCaller(
   ).rows[0]?.id as string | undefined;
   if (!assignment) throw new Error("the lane administrator has no live row");
   return { user: profile, tenant, assignment };
+}
+
+export async function laneOperatorCaller(
+  db: pg.Client,
+  tenant: string,
+  profile: string,
+): Promise<Caller> {
+  const who = await laneAdminCaller(db, tenant, profile);
+  await onOperatorList(db, who);
+  return { ...who, aal: "aal2" };
 }
 
 export async function endSessions(db: pg.Client, who: Caller) {
