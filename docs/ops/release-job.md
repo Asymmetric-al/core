@@ -2065,26 +2065,45 @@ For a release that carries it:
 
 - Between the migration and the promotion of `apps/admin`, staff cannot pause
   or switch off a channel or remove a recipient through Mission Control while
-  the lane still delivers: a notice they wanted stopped can still go out. What
-  still stops one: the emergency off in Mission Control's Eve settings, which
-  delivery checks before each notice, and, for an email, ending the
-  recipient's administrator membership, after which delivery cancels it.
-  The emergency off is one switch for the whole platform: delivery reads the
-  one row `global` (`packages/api/src/eve/governance/store.ts:66-74`), so it
-  stops every organization's notices, not only those of the organization
-  whose administrator turns it on. Since AL-2910 (`20270145010000`, below)
-  the human command requires a verified platform operator on an aal2 session, and
-  only a platform operator may clear it.
+  the lane still delivers: a notice they wanted stopped can still go out.
+  Delivery checks Eve's emergency off before each notice. The emergency off
+  is one switch for the whole platform: delivery reads the one row `global`
+  (`packages/api/src/eve/governance/store.ts:66-74`), so it stops every
+  organization's notices, not only those of the organization whose
+  administrator turns it on. A release that also carries AL-2910
+  (`20270145010000`, below), as release 11 does, leaves no emergency off in
+  that window: the older build sends it as an administrator, which that
+  migration refuses. For such a release, engage the emergency off before
+  dispatch, as [its section](#eve-answers-only-a-verified-operator-al-2910-20270145010000)
+  requires. Ending an email recipient's administrator membership makes
+  delivery cancel that recipient's emails
+  (`packages/api/src/eve/notifications/delivery.ts`), but it stops one
+  recipient's email alone and has not been tried against the older build in
+  this window, so do not count on it. Since AL-2910 only a verified platform
+  operator on an aal2 session, on the operations address, turns the
+  emergency off on or clears it.
 - Its committed-check, its observed locks and its Down are in the file's
   header.
 
 ### Eve answers only a verified operator (AL-2910: `20270145010000`)
 
-`20270145010000_al2910_eve_operator_only.sql` makes every Eve command and read
-answer only a verified platform operator on an aal2 session who holds the
-administrator flag in the organization (ADR-0241), takes `eve.manage` out of
-the tenant administration bundle, and narrows the 29 `eve_admin_select` read
-policies the same way.
+`20270145010000_al2910_eve_operator_only.sql` makes the 34 tenant Eve human
+commands and reads answer only a verified platform operator on an aal2 session
+who holds the administrator flag in the organization (ADR-0241), takes
+`eve.manage` out of the tenant administration bundle, and narrows the 29
+`eve_admin_select` read policies the same way. It leaves two other Eve paths
+as they were: the platform read `public.platform_eve_history(integer)`
+already answers only a verified platform operator on an aal2 session and
+reads no one organization, and
+the worker commands of the notification lane and the retention run execute
+under `service_role`.
+
+`20270147010000_al2910_eve_operator_assignment_lock.sql` replaces that
+opening, `tenant_guard.begin_eve_operator_command`, alone: it reads the
+operator's administrator row `FOR SHARE`, so a demotion or removal of that row
+waits until an Eve command in flight ends, and a command that starts after the
+demotion commits is refused. It touches no table, and `lock_timeout` (5s)
+bounds its wait.
 
 Release 11 requires both the Core surface-host repair (AL-2671) and AL-2910.
 The admin rollback floor is the first build containing #3136 (develop merge
@@ -2095,6 +2114,18 @@ migration commits, the compatibility RPC refuses the old admin-role stop,
 even for an operator using that old route. The service-key branch used by
 the checked operator path remains available for M-6.
 
+- Before dispatch, engage Eve's emergency off in Mission Control's Eve
+  settings on the serving build, or confirm that it is already on, and leave
+  it on until the release's `apps/admin` is promoted. From the moment this
+  migration commits until that promotion nothing else stops Eve's delivery:
+  the serving build's emergency off sends the actor role `admin`, and
+  `set_eve_release_safety_control` now refuses every role but `super_admin`
+  with `42501` (`eve_launch_safety_permission_required`), even for a verified
+  operator, while the candidate's own Eve settings serve only once it is
+  promoted. Before the migration the serving build's emergency off still
+  works, and delivery reads it before each notice, so a stop engaged then
+  holds through the window. After promotion, only a verified platform
+  operator on an aal2 session, on the operations address, clears it.
 - If promotion stops after migration, keep the database protection in place.
   Record the deployment ID actually serving each app and check the migration
   health response on each promoted domain. Follow [partial-promotion
@@ -2423,7 +2454,7 @@ below follow those decisions.
    7. In Web Studio choose the organization and read its pages and media lists; an empty list can be a successful scoped read. Production checks that write demonstration rows (such as uploading/deleting a Web Studio image or creating a Site or page draft) require owner leave when avoiding production writes.
    8. When registration is enabled, check the production Inngest app, sync, functions and schedules from Inngest itself. Since release 11, `packages/api/src/workflows/serve.ts` declares nine functions, one in each file of `packages/api/src/workflows/functions`: `workflow-smoke`, `inbound-email-processing`, `workflow-dispatch-recovery-scan`, `money-schedule`, `mail-schedule`, `member-invitation-dispatch`, `receipt-file-schedule`, `media-purge` and `website-recheck`, plus two SDK failure handlers (of `inbound-email-processing` and `member-invitation-dispatch`). Four run every half hour (`workflow-dispatch-recovery-scan`, `money-schedule`, `mail-schedule` and `receipt-file-schedule`), `website-recheck` on `0 */6 * * *` and `media-purge` on `0 4 * * *`; the other three run on events. Release 11 adds `mail-schedule`, `member-invitation-dispatch`, `receipt-file-schedule`, `media-purge` and `website-recheck` to the four functions plus one SDK failure handler of releases 9 and 10 (#2891, #2892), whose two half-hour schedules were `workflow-dispatch-recovery-scan` and `money-schedule`. Earlier, at release 7 (`#2860`, `money-schedule`), it declared eight functions plus two SDK failure handlers with four half-hour schedules, and at switch-on seven declared plus two SDK failure handlers with three half-hour recovery schedules. An unsigned serve request answers 401, a sync (`PUT`) included, unless it carries the release's proof.
    9. While Production reads disposable demo data, check Stripe’s **test** publishable mode in its delivered bundles. That does not reveal the secret key’s mode.
-   10. Check that the signed-in staff header shows no assistant and that `/settings/eve` is inaccessible on the staff host. Check Eve's session endpoint separately. For each row below, sign in on the indicated host as the indicated caller. Use an account with a tenant administrator membership in each case. Run this in that tab's browser console so the request carries the session cookie and uses the same origin. Keep the JSON body empty so the probe cannot start a conversation.
+   10. Check that the signed-in staff header shows no assistant and that `/settings/eve` is inaccessible on the staff host. Check Eve's session endpoint separately. For each row below, sign in on the indicated host as the indicated caller. Use an account whose only live staff assignment is a tenant administrator membership in each case: the probe names no assignment, and Eve's session check (`packages/api/src/eve/session-ownership/identity.ts`) refuses an account with a second live staff assignment as ambiguous before the operator check, so the last row would fail for a reason that is not the operator's. Run this in that tab's browser console so the request carries the session cookie and uses the same origin. Keep the JSON body empty so the probe cannot start a conversation.
 
        ```js
        const r = await fetch("/eve/v1/session", {
