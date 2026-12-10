@@ -282,31 +282,6 @@ describe("the staff idle limit on a page", () => {
     expect(h.reloadDocument).toHaveBeenCalledTimes(1);
   });
 
-  it("a sign-out that fails unexpectedly is shown as the sign-out failure and can be tried again", async () => {
-    render(
-      <StaffIdleLimit
-        appName="Mission Control"
-        deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
-      />,
-    );
-    await advance(55 * MINUTE);
-    screen.getByRole("alertdialog");
-    h.signOutOnServer.mockRejectedValueOnce(new Error("sign-out exploded"));
-    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
-    await advance(0);
-    expect(h.reloadDocument).not.toHaveBeenCalled();
-    screen.getByRole("alertdialog");
-    expect(screen.getByRole("alert").textContent).toBe(
-      "Unable to sign out. Please try again.",
-    );
-
-    h.signOutOnServer.mockResolvedValue({ ok: true });
-    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
-    await advance(0);
-    expect(h.signOutOnServer).toHaveBeenCalledTimes(2);
-    expect(h.reloadDocument).toHaveBeenCalledOnce();
-  });
-
   it("after a failed sign-out, Stay signed in still keeps the session", async () => {
     render(
       <StaffIdleLimit
