@@ -968,6 +968,18 @@ describe("evaluateTenantRlsCatalog: a guard or isolation policy's predicate is n
     ).toEqual(["GUARD_POLICY_CONSTANT_TRUE donations"]);
   });
 
+  it.each([
+    "('2000-01-01'::date = '2000-01-01'::date)",
+    "('yes'::boolean = 't'::boolean)",
+  ])(
+    "keeps constant equality for built-in typed literals in %s",
+    (predicate) => {
+      expect(
+        codes(run([], { every: [guardRow("donations", predicate)] })),
+      ).toEqual(["GUARD_POLICY_CONSTANT_TRUE donations"]);
+    },
+  );
+
   it("preserves the rest of a predicate after a COALESCE call", () => {
     expect(
       codes(
