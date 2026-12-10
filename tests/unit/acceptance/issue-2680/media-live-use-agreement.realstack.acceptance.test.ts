@@ -17,6 +17,7 @@ import { insertSameDocumentRelease } from "./same-document-release";
 import { claimSql } from "../issue-2676/site-fixture";
 
 import type { Ids, Who } from "./harness";
+import type { AdmissionIds } from "./public-admission-fixture";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -187,7 +188,10 @@ describe.skipIf(!ADMIN_URL)(
         [id.fA, id.mA],
       );
 
-      const publisher = { user: id.UST, assignment: id.mST };
+      const publisher = {
+        user: id.UST,
+        assignment: id.mST,
+      } as Pick<AdmissionIds, "user" | "assignment">;
       for (const worker of [id.mA, id.m2])
         await insertRelease(db, publisher, {
           tenant: id.TA,
