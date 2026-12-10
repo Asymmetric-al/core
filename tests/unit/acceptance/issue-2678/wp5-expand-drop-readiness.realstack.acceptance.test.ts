@@ -25,8 +25,6 @@ import {
   seedTwoTenants,
 } from "../issue-2681/wp8a-rest1-harness";
 
-// D-18 (AL-2671 T-A4, G7): added, nothing removed. Without it a migrate job
-// that lost its database variable skipped this whole file and passed green.
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
@@ -53,10 +51,6 @@ const DROP_LEGACY_COLUMNS = `ALTER TABLE public.profiles DROP COLUMN role RESTRI
 ALTER TABLE public.donors DROP COLUMN profile_id RESTRICT;
 ALTER TABLE public.missionaries DROP COLUMN profile_id RESTRICT;`;
 
-// D-18 (AL-2671 T-A4): the retired set is matched by schema, name and
-// argument types. It was matched by schema and name, so a retired function
-// whose live signature changed stayed outside the live-reader scan while the
-// contract's DROP FUNCTION, which names the signature, would miss it.
 const RETIRED_FOR_CONTRACT_DROP = new Set([
   "authz.workspace_assignment(uuid, uuid)",
   "authz.workspace_place_for_write(uuid, uuid)",
@@ -81,9 +75,6 @@ const SIGNATURE = `n.nspname || '.' || p.proname || '(' || pg_catalog.oidvectort
 const LEGACY_COLUMN_KEYS = `(('public.profiles'::regclass::oid, 'role'::name), ('public.profiles'::regclass::oid, 'tenant_id'::name),
                             ('public.donors'::regclass::oid, 'profile_id'::name), ('public.missionaries'::regclass::oid, 'profile_id'::name))`;
 
-// Every object the catalog records as depending on one of the four columns.
-// Each goes with its column in a drop without CASCADE; a view, policy,
-// trigger, routine or another table's key would refuse the drop instead.
 const COLUMN_DEPENDENTS = [
   "donors.profile_id: constraint donors_profile_id_fkey on table donors",
   "donors.profile_id: constraint donors_tenant_id_profile_id_key on table donors",
@@ -95,10 +86,6 @@ const COLUMN_DEPENDENTS = [
   "profiles.tenant_id: constraint profiles_tenant_id_fkey on table profiles",
 ];
 
-// PLAN:1013's foreign-key half ("no column named missionary_id points at
-// profiles") is not met yet: these five profile-keyed columns move to the
-// assignment in their own later expand and contract (B11, Release 13). The
-// list may only shrink.
 const PROFILE_KEYED_MISSIONARY_IDS = [
   "public.donors.missionary_id donors_missionary_id_fkey",
   "public.follower_requests.missionary_id follower_requests_missionary_id_fkey",
@@ -274,12 +261,6 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    // D-18 (AL-2671 T-A4): the scan read four schemas and resolved no bare
-    // column in a statement that named another table, so probe s10 (a hidden
-    // donors.profile_id read in private.login_party) passed it. It now reads
-    // every SQL and PL/pgSQL routine outside the system schemas, including
-    // platform and document_cutover, and resolves each bare column against
-    // the catalog's own column sets; the planted case below proves both.
     async function liveReaders() {
       const catalog = await db.query<{ table_name: string; columns: string[] }>(
         `SELECT c.relname AS table_name, array_agg(DISTINCT a.attname::text) AS columns
@@ -509,13 +490,6 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    // D-18 (AL-2671 T-A4): the rolled-back drop exercised five paths and
-    // nothing else, so a hidden reader in a body Postgres does not track
-    // (probe s10 in private.login_party, which every claim redemption calls)
-    // survived it. It now drops the retired signatures and the four columns
-    // without CASCADE, recompiles every SQL routine against the dropped
-    // columns (a planted hidden SQL reader must be the only failure), and
-    // redeems a claim as well as the five paths it kept.
     it("in one rolled-back transaction: no trigger column list names missionaries.profile_id, the 16 retired signatures and then the four columns drop without CASCADE, every SQL routine but a planted hidden reader still compiles, and a new login, a restricted worker's post, donor_is_restricted_party, a signed-in gift through tenant_guard.money_apply_payment_event, private.accept_worker_invitation and a claim redemption all still work (red: the drop fails on the missionaries triggers)", () =>
       inTx(db, async () => {
         const tgattr = await db.query(

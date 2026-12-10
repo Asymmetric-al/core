@@ -422,8 +422,6 @@ function splitTopLevel(text) {
   return parts;
 }
 
-// A routine's header (its arguments, return type and options) is not part of
-// any statement; a row-typed argument names a retired table's row.
 function routineHeads(code) {
   const heads = [];
   for (const match of code.matchAll(ROUTINE_HEAD)) {
@@ -486,8 +484,6 @@ function setClauseEnd(text, start) {
   return text.length;
 }
 
-// An insert's column list and an update's SET targets name the written
-// table's columns, which no FROM item resolves; the write rule covers them.
 function blankWriteTargets(text) {
   let out = text;
   for (const match of text.matchAll(INSERT_LIST)) {
@@ -511,9 +507,6 @@ function sqlBareText(code, heads) {
   return blankWriteTargets(bare);
 }
 
-// In application code only string and template literals hold SQL: keep their
-// contents, end a statement at each delimiter, and blank everything else,
-// including template interpolations.
 function literalBareText(code) {
   let out = "";
   let i = 0;
@@ -597,8 +590,6 @@ function scopeChain(scopes, index) {
     .concat(ROOT_SCOPE);
 }
 
-// true or false when the catalog (or, without one, this script's own list)
-// knows the relation; undefined for a relation it cannot see into.
 function owns(columns, name, column) {
   const known = columns?.get(name);
   if (known) return known.has(column);
@@ -611,10 +602,6 @@ function owns(columns, name, column) {
   return undefined;
 }
 
-// A bare column resolves as Postgres resolves it: in the nearest query level
-// that has a relation carrying it. If a retired table there carries it, the
-// statement reads the retired column (or, when another relation there also
-// carries it, fails as ambiguous until the drop silently changes it).
 function bareFindings(offset, statement, written, columns) {
   const scopes = queryScopes(statement);
   const relations = new Map();
@@ -661,9 +648,6 @@ function statementAt(statements, index) {
   );
 }
 
-// The retired tables whose whole row a statement selects or returns (* or
-// alias.*): a record filled from it carries their retired columns. A record
-// filled from a column list carries only the names that list gives.
 function wholeRowTables(statement) {
   const tables = new Set();
   const legacy = namedItems(statement)
@@ -682,9 +666,6 @@ function wholeRowTables(statement) {
   return [...tables];
 }
 
-// A PL/pgSQL row variable (%ROWTYPE, a table-typed declaration, or a record
-// selected or looped from a retired table) and a row-typed argument read a
-// retired column through name.column, which no FROM item resolves.
 function rowVariableFindings(bare, heads) {
   const rows = new Map();
   const add = (name, table) => {
@@ -754,9 +735,6 @@ function literalValue(argument) {
   return value === undefined ? null : value.replace(/''/g, "'");
 }
 
-// The statement text an EXECUTE runs, as far as literals spell it: a
-// format() template with its literal arguments filled in, or the literals of
-// a plain or concatenated string.
 function dynamicText(rest) {
   const call = /^\s*(?:pg_catalog\.)?format\s*\(/i.exec(rest);
   if (call) {
@@ -819,10 +797,6 @@ function catalogColumns(input) {
   );
 }
 
-// options.columns: the catalog's column sets ({ table: [column, ...] }), so a
-// bare column in a statement that names other tables resolves to the table
-// that actually carries it. Without it, only this script's own knowledge of
-// the retired tables is used, and an unknown relation is assumed to carry it.
 export function scanText(relativePath, text, options = {}) {
   const sql = relativePath.endsWith(".sql");
   const columns = catalogColumns(options.columns);

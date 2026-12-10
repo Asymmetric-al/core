@@ -144,12 +144,6 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
     ).toEqual([]);
   });
 
-  // Replaces a case that pinned a false negative as correct: a bare retired
-  // column in a statement naming any other table was never reported, so
-  // probe s10 (a hidden donors.profile_id read in private.login_party) passed
-  // every check (test-signal audit A, row A-4). A bare column now resolves
-  // the way Postgres resolves it: in the nearest query level whose tables
-  // carry it, using the catalog's column sets when the caller has them.
   describe("resolves a bare retired column in a multi-table statement against the catalog's column sets", () => {
     const catalog = {
       donors: ["id", "tenant_id", "party_id", "profile_id", "email"],
