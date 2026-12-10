@@ -11,6 +11,7 @@ import {
   CALLER_PRIVILEGED_IMPORT_EXCEPTIONS,
   CEILING,
   runServiceRoleClientGate,
+  scanSource,
 } from "../../../../scripts/verify/service-role-client-gate.mjs";
 import {
   AUTHENTICATED_DEFINERS,
@@ -135,6 +136,19 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
     expect(entries).toHaveLength(52);
     expect(entries.reduce((sum, entry) => sum + entry.count, 0)).toBe(72);
   });
+
+  it.each(RETIRED_CALLERS)(
+    "%s holds no service-role site of any kind, no allowlist entry and no ceiling row (D-18, ADR 0012)",
+    (file) => {
+      expect(scanSource(file, readFileSync(file, "utf8")).sites).toEqual([]);
+      expect(
+        readAllowlist().entries.filter((entry) => entry.file === file),
+      ).toEqual([]);
+      expect(
+        [...CEILING.keys()].filter((key) => key.startsWith(`${file} `)),
+      ).toEqual([]);
+    },
+  );
 
   it("admits the mail hub as one ruled admin_client site", () => {
     const hub = readAllowlist().entries.filter((entry) => entry.file === HUB);
