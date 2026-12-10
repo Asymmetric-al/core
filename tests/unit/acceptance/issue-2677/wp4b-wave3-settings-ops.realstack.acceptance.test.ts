@@ -1419,7 +1419,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(changed.ok, changed.message ?? "").toBe(true);
       }));
-    describe("plan :970, AL-2677 WP4b PR 9: with the tenant suspended, each moved handler's reads return nothing and its commands write nothing", () => {
+    describe("plan :970, AL-2677 WP4b PR 9: with the tenant suspended, the reads each moved handler makes return nothing and its commands write nothing, run as the caller on the database (D-18: these cases run the handlers' SQL, not the handlers; wp4b-wave3-suspended-handlers.postgrest runs each handler on a real stack)", () => {
       const ASSIGNMENTS =
         "SELECT tenant_id FROM public.current_user_assignments()";
 
