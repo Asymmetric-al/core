@@ -208,14 +208,12 @@ function createScanClientMock(options: ScanClientOptions) {
       )
         return options.inboxRows ?? [];
       if (table === "tenant_email_settings" && options.deferredOutcomeFails)
-        return [
-          {
-            id: CLAIM_ID,
-            tenant_id: TENANT_A,
-            connection_verified_at: "2026-06-11T00:00:00Z",
-            resend_api_key_encrypted: "malformed-envelope",
-          },
-        ];
+        return [TENANT_A, TENANT_B].map((tenantId) => ({
+          id: tenantId,
+          tenant_id: tenantId,
+          connection_verified_at: "2026-06-11T00:00:00Z",
+          resend_api_key_encrypted: "malformed-envelope",
+        }));
       if (seen[0]?.[1] !== "initial_dispatch_request_id") return [];
       return (options.inboundRows ?? [])
         .filter(
@@ -236,6 +234,8 @@ function createScanClientMock(options: ScanClientOptions) {
     return query;
   });
 
+  const recordedInboxOutcomes: Array<{ settingsId: string; outcome: string }> =
+    [];
   const rpc = vi.fn();
   // Guarded RPCs echo the tenant they ran for (#2250).
   rpc.mockImplementation(
@@ -243,6 +243,8 @@ function createScanClientMock(options: ScanClientOptions) {
       fn: string,
       args: {
         p_tenant_id?: string;
+        p_settings_id?: string;
+        p_outcome?: string;
         p_request_id?: string;
         p_dispatched?: boolean;
         p_attempt_already_counted?: boolean;
@@ -272,12 +274,24 @@ function createScanClientMock(options: ScanClientOptions) {
       if (
         (fn === "release_workflow_work_claim" && options.releaseFails) ||
         (fn === "mark_tenant_email_settings_inbound_proven" &&
-          options.deferredOutcomeFails)
+          options.deferredOutcomeFails &&
+          args.p_settings_id === TENANT_A)
       )
         return Promise.resolve({
           data: null,
           error: { message: "unavailable" },
         });
+      if (
+        fn === "mark_tenant_email_settings_inbound_proven" &&
+        args.p_settings_id &&
+        args.p_outcome
+      ) {
+        recordedInboxOutcomes.push({
+          settingsId: args.p_settings_id,
+          outcome: args.p_outcome,
+        });
+        return Promise.resolve({ data: null, error: null });
+      }
       const echo = { tenant_id: args.p_tenant_id };
       if (fn === "acquire_workflow_work_claim") {
         const next = options.acquireResults.shift() ?? {
@@ -297,6 +311,7 @@ function createScanClientMock(options: ScanClientOptions) {
     client: { from, rpc } as never,
     from,
     rpc,
+    recordedInboxOutcomes,
     ledgerReads,
     otherReads,
   };
