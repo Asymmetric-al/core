@@ -164,6 +164,16 @@ const adaptations: DummyRuleMap = Object.fromEntries(
 );
 
 const parityOptions: Record<string, DummyRule> = {
+  "no-unused-vars": [
+    "error",
+    {
+      vars: "all",
+      args: "after-used",
+      caughtErrors: "all",
+      ignoreRestSiblings: false,
+      ignoreUsingDeclarations: false,
+    },
+  ],
   "typescript/ban-ts-comment": [
     "error",
     {
@@ -664,15 +674,35 @@ for (const { rule, workspace } of process.env.CORE_LINT_AUDIT_PENDING === "1"
   pendingGroups.set(key, group);
 }
 
+const { ignorePatterns: presetIgnores, ...corePolicy } = core;
+const generatedNames = new Set([
+  "**/_generated",
+  "**/*.gen.*",
+  "**/*.generated.*",
+  "**/*.auto.*",
+  "**/generated",
+  "**/auto-generated",
+  "**/codegen",
+  "**/__generated__",
+  "**/graphql-types.*",
+  "**/schema.d.ts",
+  "**/schema.graphql.d.ts",
+  "**/worker-configuration.d.ts",
+]);
+
 const ignores: { patterns: string[]; reason: string }[] = [
   {
-    patterns: [...core.ignorePatterns],
-    reason:
-      "Ultracite's ignores: build outputs, dependency trees and generated-source conventions.",
+    patterns: presetIgnores.filter((pattern) => !generatedNames.has(pattern)),
+    reason: "Ultracite excludes dependency trees, caches and build artifacts.",
   },
   {
     patterns: ["apps/admin/app/(payload)/**/importMap.js"],
     reason: "Payload regenerates its admin import map.",
+  },
+  {
+    patterns: ["packages/database/types/currency-foundation.generated.ts"],
+    reason:
+      "The currency foundation type generator writes the Supabase schema projection.",
   },
   {
     patterns: ["apps/admin/payload-types.ts"],
@@ -766,6 +796,9 @@ const scoped: Reasoned[] = [
         "packages/api/tests/unit/**/*.test.{ts,tsx}",
         "packages/auth/**/*.test.ts",
         "apps/factory-console/tests/**/*.test.ts",
+        "tests/integration/api-contract/**/*.test.ts",
+        "packages/{api,auth}/tests/oracles/**/*.oracle.ts",
+        "tests/unit/acceptance/issue-2206/probe/*.probe.ts",
       ],
       excludeFiles: e2e,
       rules: vitestRules,
@@ -860,7 +893,7 @@ export const reasons = {
 };
 
 export default defineConfig({
-  extends: [core, antiSlop],
+  extends: [corePolicy, antiSlop],
   categories: { correctness: "off" },
   plugins: [...core.plugins, ...react.plugins, ...next.plugins, "vitest"],
   jsPlugins: [
