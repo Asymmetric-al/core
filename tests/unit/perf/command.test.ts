@@ -1,5 +1,7 @@
 import { spawn } from "node:child_process";
+
 import { afterEach, beforeEach, expect, it } from "vitest";
+
 import { loadFixture } from "./load-fixture";
 
 let local: Awaited<ReturnType<typeof loadFixture>>;

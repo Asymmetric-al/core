@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+
 import { countResponse, emptyCounts, p95 } from "../../perf/report";
 
 it("orders TTFB numerically across digit widths", () => {

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
 import { loadFixture } from "./load-fixture";
 
 let local: Awaited<ReturnType<typeof loadFixture>>;
@@ -173,10 +174,11 @@ it("reports achieved page and image rates over the elapsed batched load", async 
   const actual = report.load;
   expect(actual.mode).toBe("batched");
   expect(actual.elapsedSeconds).toBeGreaterThan(report.durationSeconds);
-  expect(actual.pageRequestsPerSecond * actual.elapsedSeconds).toBeCloseTo(
-    report.page.admitted.requests + report.page.refused.requests,
+  expect(actual.pageRequestsPerSecond).toBeCloseTo(
+    (report.page.admitted.requests + report.page.refused.requests) /
+      actual.elapsedSeconds,
   );
-  expect(actual.imageRequestsPerSecond * actual.elapsedSeconds).toBeCloseTo(
-    report.image.requests,
+  expect(actual.imageRequestsPerSecond).toBeCloseTo(
+    report.image.requests / actual.elapsedSeconds,
   );
 });

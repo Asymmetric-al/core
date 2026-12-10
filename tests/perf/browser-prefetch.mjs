@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
+
 import { chromium, expect } from "@playwright/test";
 
 function forLink(request, link) {
