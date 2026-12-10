@@ -169,8 +169,12 @@ built from a variable, each on the `profile_backfill` branch of
     `donors`, `missionaries` and `profiles`, each inside a savepoint it
     rolls back; a delete counts as a success only when it removed exactly one
     row before the rollback, and a delete of an id that matches none reads
-    `0 rows`. Every answer must equal the one before the drop, except four
-    planted readers': a reader built from a value on the NULL path, the SQL
+    `0 rows`. What is compared is how each step ends, not what it returns: a
+    NULL call completes or raises the same SQLSTATE as before the drop (its
+    result is discarded), a delete removes its one row or raises the same
+    SQLSTATE, and only `login_party` is compared by its result, the Party it
+    returns for each account. Each must match the run before the drop, except
+    four planted readers': a reader built from a value on the NULL path, the SQL
     reader, a wrapper of `login_party` that reads on its `profile_backfill`
     branch, and a `DELETE` trigger reading `OLD."profile_id"` on one planted
     row. The profiles fixture row is the staff login, which no
@@ -241,10 +245,11 @@ On the catalog it runs against, the gate proves that:
   retired signature;
 - the drop succeeds without CASCADE, since nothing else depends on the four
   columns or the 16 signatures;
-- every `LANGUAGE sql` routine still compiles; every callable routine answers
-  a NULL call as it did; `login_party` answers every account as it did; a
-  `DELETE` on each of the three tables behaves as it did; and the named flows
-  still work.
+- every `LANGUAGE sql` routine still compiles; every callable routine
+  completes a NULL call, or raises the same SQLSTATE, as it did (its result
+  is not compared); `login_party` returns the same Party for every account; a
+  `DELETE` on each of the three tables removes its one row, or raises the same
+  SQLSTATE, as it did; and the named flows still work.
 
 It cannot prove that:
 
