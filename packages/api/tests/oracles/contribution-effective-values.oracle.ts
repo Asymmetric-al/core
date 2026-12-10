@@ -501,7 +501,7 @@ oracleProperty({
       'openspec/specs/contribution-operations/spec.md § Contribution Corrections Preserve Money And Identity Truth :: "related donor-visible and staff-visible read models derive from the same corrected contribution truth"',
     ].join("\n"),
     limits:
-      "Histories use finite database timestamps at microsecond precision and distinct record IDs. Competing suppliers may contribute any supplied value for that field. Example tests hold the implementationâ€™s timestamp and ID ordering. Only applied corrections are generated: no accepted text says what a reversed correction contributes. This law checks scalar values. The allocation law covers the unambiguous designation sets.",
+      "Histories use finite database timestamps at microsecond precision and distinct record IDs. Competing suppliers may contribute any supplied value for that field. Example tests hold the timestamp and ID ordering used by the implementation. Only applied corrections are generated: no accepted text says what a reversed correction contributes. This law checks scalar values. The allocation law covers the unambiguous designation sets.",
   },
   owns: [
     "src/admin/contribution-shared/effective-values.ts#creationTime",
