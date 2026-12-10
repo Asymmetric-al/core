@@ -3,10 +3,11 @@ import { FileText, ImageIcon, LayoutList } from "lucide-react";
 import { buildDonorPreviewPathForPageSlug } from "../adapters/preview-url";
 import {
   isNativeCollectionWebStudioEnabled,
-  type NativeWebStudioRollout,
   readNativeWebStudioRollout,
 } from "../feature-flags";
 import { WEB_STUDIO_COLLECTION_PREFERENCE_MAP } from "../preferences/keys";
+
+import type { NativeWebStudioRollout } from "../feature-flags";
 
 export type WebStudioCollectionSlug = "media" | "navigation" | "pages";
 

@@ -63,11 +63,11 @@ describe("Web Studio feature flags", () => {
     expect(getGroupedWebStudioCollections(rollout).map(({ id }) => id)).toEqual(
       ["content"],
     );
-    expect(
-      getEnabledWebStudioCollections()
-        .map(({ slug }) => slug)
-        .toSorted(),
-    ).toEqual(["media", "navigation", "pages"]);
+    expect(getEnabledWebStudioCollections().map(({ slug }) => slug)).toEqual([
+      "media",
+      "navigation",
+      "pages",
+    ]);
     expect(getGroupedWebStudioCollections().map(({ id }) => id)).toEqual([
       "content",
       "site",

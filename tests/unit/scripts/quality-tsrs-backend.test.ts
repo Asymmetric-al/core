@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   bin,
@@ -190,19 +191,23 @@ it(
       "json",
       join(directory, "voids.ts"),
     ]);
-    expect(result.status, result.output).toBe(1);
+    expect(result).toMatchObject({ status: 1 });
     const parsed: unknown = JSON.parse(result.stdout);
-    const voidAt = (line: number) =>
-      expect.objectContaining({
-        code: meaninglessVoid,
-        labels: [
-          expect.objectContaining({ span: expect.objectContaining({ line }) }),
-        ],
-      });
-    expect(parsed).toMatchObject({
-      diagnostics: expect.arrayContaining([voidAt(2), voidAt(6)]),
-    });
-    expect(result.stdout.split(`"${meaninglessVoid}"`)).toHaveLength(3);
+    const report = z
+      .object({
+        diagnostics: z.array(
+          z.object({
+            code: z.string().optional(),
+            labels: z.array(z.object({ span: z.object({ line: z.number() }) })),
+          }),
+        ),
+      })
+      .parse(parsed);
+    const lines = report.diagnostics
+      .filter(({ code }) => code === meaninglessVoid)
+      .flatMap(({ labels }) => labels.map(({ span }) => span.line));
+    expect(lines).toHaveLength(2);
+    expect(new Set(lines)).toEqual(new Set([2, 6]));
   },
 );
 it("does not report the typed rule without --typed", { timeout }, () => {
