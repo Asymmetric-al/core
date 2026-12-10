@@ -1557,6 +1557,35 @@ type HeaderCondition = { type: string; key?: string; value?: string };
 const keptByASharedCache = (value: string) =>
   /\bpublic\b|immutable|\bs-maxage=(?!0\b)\d|\bmax-age=(?!0\b)\d/.test(value);
 
+const letsACacheKeepACopy = (rule: {
+  headers: { key: string; value: string }[];
+}) =>
+  rule.headers.some(
+    (header) =>
+      header.key.toLowerCase() === "cache-control" &&
+      keptByASharedCache(header.value),
+  );
+
+describe("a donor header rule that lets a cache keep a copy", () => {
+  it.each([
+    ["Cache-Control", "Public, Max-Age=31536000, Immutable"],
+    ["Vercel-CDN-Cache-Control", "s-maxage=31536000, immutable"],
+    ["CDN-Cache-Control", "max-age=600"],
+    ["cache-control", "public, max-age=31536000, immutable"],
+  ])("is found in %s: %s", (key, value) => {
+    expect(letsACacheKeepACopy({ headers: [{ key, value }] })).toBe(true);
+  });
+
+  it.each([
+    ["Cache-Control", "no-store"],
+    ["Cache-Control", "private, no-cache, max-age=0"],
+    ["Vercel-CDN-Cache-Control", "s-maxage=0"],
+    ["Content-Type", "image/webp; public"],
+  ])("is not found in %s: %s", (key, value) => {
+    expect(letsACacheKeepACopy({ headers: [{ key, value }] })).toBe(false);
+  });
+});
+
 describe.each([
   ["off", ""],
   ["on", "1"],
@@ -1578,12 +1607,8 @@ describe.each([
         await import("next/dist/compiled/path-to-regexp");
       const config = (await import("../../../../../apps/donor/next.config"))
         .default;
-      const kept = ((await config.headers?.()) ?? []).filter((rule) =>
-        rule.headers.some(
-          (header) =>
-            header.key.toLowerCase() === "cache-control" &&
-            keptByASharedCache(header.value),
-        ),
+      const kept = ((await config.headers?.()) ?? []).filter(
+        letsACacheKeepACopy,
       );
       const queryHolds = (condition: HeaderCondition, address: URL) =>
         condition.key !== undefined &&
