@@ -526,5 +526,87 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
       }
     });
+
+    it("the donations route returns each gift's nested donor and gift worker on the real stack: the donor and the signed-in person's profile, the worker's public name and account, and no approved-profile JSON (D-18, AL-2677 WP4b PR 9: with the donor GraphQL endpoint retired, this REST read is the one that checks the nested shape)", async () => {
+      const [party, worker, missionary, gift] = [
+        randomUUID(),
+        randomUUID(),
+        randomUUID(),
+        randomUUID(),
+      ];
+      await db.query("insert into auth.users (id) values ($1)", [worker]);
+      try {
+        await db.query(
+          "insert into public.parties (id, tenant_id, display_name) values ($1, $2, 'Shape Worker')",
+          [party, TA],
+        );
+        await db.query(
+          "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'account_claim')",
+          [TA, worker, party],
+        );
+        await db.query(
+          "insert into public.missionaries (id, tenant_id, party_id, legal_entity_id, mission_field) values ($1, $2, $3, $2, 'Shape field')",
+          [missionary, TA, party],
+        );
+        await db.query(
+          "insert into public.donations (id, tenant_id, donor_id, missionary_id, amount, status, gift_date) values ($1, $2, $3, $4, 1000, 'completed', $5::date)",
+          [gift, TA, k.dC, missionary, `${new Date().getUTCFullYear()}-03-01`],
+        );
+        s.auth = auth("claimed");
+        const res = await getDonations(
+          request("/api/donations", "claimed") as never,
+        );
+        const body = (await res.json()) as {
+          donations: Record<string, Record<string, unknown>>[];
+        };
+        expect(res.status, JSON.stringify(body)).toBe(200);
+        expect(body.donations.map((row) => row.id).sort()).toEqual(
+          [k.gC, gift].sort(),
+        );
+        const row = body.donations.find((entry) => entry.id === gift)!;
+        expect(row).toMatchObject({
+          donor_id: k.dC,
+          missionary_id: missionary,
+          donor: { id: k.dC, profile: { id: user.claimed } },
+          missionary: {
+            id: missionary,
+            tenant_id: TA,
+            worker_public_name: "Shape Worker",
+            mission_field: "Shape field",
+            bio: null,
+            profile: { id: worker, avatar_url: null },
+          },
+        });
+        expect(Object.keys(row.missionary!).sort()).toEqual([
+          "bio",
+          "created_at",
+          "current_funding",
+          "funding_goal",
+          "id",
+          "mission_field",
+          "profile",
+          "tenant_id",
+          "updated_at",
+          "worker_public_name",
+        ]);
+        expect(
+          body.donations.find((entry) => entry.id === k.gC)!.missionary,
+        ).toBeNull();
+      } finally {
+        for (const [sql, value] of [
+          ["delete from public.donations where id = $1", gift],
+          [
+            "delete from public.giving_target_entity_locks where missionary_id = $1",
+            missionary,
+          ],
+          ["delete from public.missionaries where id = $1", missionary],
+          ["delete from public.account_links where user_id = $1", worker],
+          ["delete from public.parties where id = $1", party],
+          ["delete from public.profiles where id = $1 or user_id = $1", worker],
+          ["delete from auth.users where id = $1", worker],
+        ] as const)
+          await db.query(sql, [value]);
+      }
+    });
   },
 );
