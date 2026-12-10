@@ -158,8 +158,8 @@ const eveOperatorOpening =
 export const reviewedEveOperatorOpening = Object.freeze({
   [eveOperatorOpening]: Object.freeze({
     reason:
-      "AL-2910 under ADR-0241:23-24 (every Eve endpoint enforces a verified authz.platform_operators identity with MFA; tenantAdministrator grants zero access to Eve governance state): the opening of every Eve human command. It runs tenant_guard.begin_human_command(<tenant>) with no capability, then refuses (42501, 'platform: ...') a caller who is not signed in, is not on the operator list (private.is_platform_operator) or whose session is not aal2, as platform.require_operator() does, then refuses (42501) unless the selected assignment is a staff row carrying the administrator flag. It names no capability, so no tenant bundle can admit a caller",
-    digest: "8fc089fcab396494990a78eee2e3bda8e82fe92f781e9745979d7e8140cdffcc",
+      "AL-2910 under ADR-0241:23-24 (every Eve endpoint enforces a verified authz.platform_operators identity with MFA; tenantAdministrator grants zero access to Eve governance state): the opening of every Eve human command. It runs tenant_guard.begin_human_command(<tenant>) with no capability, then refuses (42501, 'platform: ...') a caller who is not signed in, is not on the operator list (private.is_platform_operator) or whose session is not aal2, as platform.require_operator() does, then refuses (42501) unless the selected assignment is a staff row carrying the administrator flag. It names no capability, so no tenant bundle can admit a caller. AL-2910 lane A2b, item 12 (20270147010000): it reads that assignment FOR SHARE in the organization it entered and refuses (42501) unless the row is still the caller's live staff row with the administrator flag, so a demotion cannot commit between the opening and the command's write",
+    digest: "db2205e7e53448374be7b3cf397d954c367837d910cac34e72ac8ca79427d744",
   }),
 });
 

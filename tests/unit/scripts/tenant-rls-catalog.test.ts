@@ -4258,13 +4258,13 @@ describe("AL-2910 under ADR-0241:23-24: an Eve human command opens with tenant_g
   const OPENING = "tenant_guard.begin_eve_operator_command(p_tenant_id uuid)";
   const migration = readFileSync(
     new URL(
-      "../../../supabase/migrations/20270145010000_al2910_eve_operator_only.sql",
+      "../../../supabase/migrations/20270147010000_al2910_eve_operator_assignment_lock.sql",
       import.meta.url,
     ),
     "utf8",
   );
   const OPENING_BODY =
-    /CREATE FUNCTION tenant_guard\.begin_eve_operator_command\(p_tenant_id uuid\)[\s\S]*?AS \$\$([\s\S]*?)\$\$;/.exec(
+    /^CREATE OR REPLACE FUNCTION tenant_guard\.begin_eve_operator_command\(p_tenant_id uuid\)[\s\S]*?^AS \$function\$([\s\S]*?)\$function\$;/m.exec(
       migration,
     )?.[1] ?? "";
   const reviewed = (
@@ -4295,8 +4295,12 @@ END;
   const name = "tenant_guard.read_eve_example(p_tenant_id uuid)";
   const run = (rows: object[]) => codes(evaluate([], listed(), [], rows));
 
-  it("pins the opening to the text of 20270145010000, with a reason that names the operator check and the administrator flag", () => {
+  it("pins the opening to the text of 20270147010000 (AL-2910 lane A2b, item 12: 20270145010000's opening, the assignment re-read FOR SHARE), with a reason that names the operator check, the administrator flag and the lock", () => {
     expect(OPENING_BODY).toContain("private.is_platform_operator");
+    expect(OPENING_BODY).toMatch(
+      /FROM authz\.memberships AS member[\s\S]*FOR SHARE;/,
+    );
+    expect(OPENING_BODY).toContain("v_assignment.is_tenant_admin");
     const pin = reviewed?.[OPENING];
     expect(pin?.digest).toBe(
       createHash("sha256").update(OPENING_BODY.trim()).digest("hex"),
@@ -4304,6 +4308,7 @@ END;
     expect(pin?.reason).toMatch(/ADR-0241/);
     expect(pin?.reason).toMatch(/aal2/);
     expect(pin?.reason).toMatch(/administrator flag/);
+    expect(pin?.reason).toMatch(/FOR SHARE/);
     expect(Object.keys(reviewed ?? {})).toEqual([OPENING]);
   });
 
