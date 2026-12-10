@@ -18,6 +18,7 @@ import {
   suspend,
   type Answer,
   type Caller,
+  verifiedOperator,
 } from "./eve-human-commands-harness";
 import {
   auditEvent,
@@ -69,7 +70,7 @@ it("the capability mapping is replaced with one row added and its parallel mark 
 });
 
 describe.skipIf(!ADMIN_URL)(
-  "AL-2681 Eve human commands, A: the retention commands under the guard (real stack, every test rolled back)",
+  "AL-2681 Eve human commands, A: the retention commands under the guard (real stack, every test rolled back; D-18, AL-2910 under ADR-0241:23, every Eve endpoint enforces a verified operator identity with MFA: each acting administrator is on the operator list with an aal2 session)",
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
@@ -81,8 +82,8 @@ describe.skipIf(!ADMIN_URL)(
       return {
         A,
         B,
-        adminA: await caller(db, A, "admin"),
-        adminB: await caller(db, B, "admin"),
+        adminA: await verifiedOperator(db, A),
+        adminB: await verifiedOperator(db, B),
       };
     }
 
@@ -439,11 +440,10 @@ describe.skipIf(!ADMIN_URL)(
           ]);
         }));
 
-      it("a platform operator who holds the flag acts as any administrator", () =>
+      it("a platform operator who holds the flag acts as any administrator (D-18, AL-2910: on an aal2 session)", () =>
         inTx(db, async () => {
           const { A } = await world();
-          const operator = await caller(db, A, "admin");
-          await onOperatorList(db, operator);
+          const operator = await verifiedOperator(db, A);
 
           const set = answer(
             await setHold(operator, "category", "run_summary"),
@@ -654,37 +654,46 @@ describe.skipIf(!ADMIN_URL)(
         ["a platform operator without the flag", "operator"],
       ] as const;
 
-      it.each(kinds)("%s", (_label, kind) =>
-        inTx(db, async () => {
-          const { A, adminA } = await world();
-          const who = await caller(
-            db,
-            A,
-            kind === "staff" || kind === "operator"
-              ? "staff"
-              : kind === "donor"
-                ? "donor"
-                : "admin",
-          );
-          if (kind === "operator") await onOperatorList(db, who);
-          const theirs = await replayArtifact(db, own(who), {
-            status: "upload_pending",
-          });
-          const held = await hold(db, own(adminA), "category", "audit_record");
-          if (kind === "revoked") await revoke(db, who);
-          if (kind === "suspended") await suspend(db, A);
-          const before = await retentionState(db, A);
+      it.each(kinds)(
+        "%s (D-18, AL-2910: the revoked administrator, the suspended organization's administrator and the operator without the flag are verified operators on an aal2 session, so each is refused for its own reason)",
+        (_label, kind) =>
+          inTx(db, async () => {
+            const { A, adminA } = await world();
+            const who =
+              kind === "revoked" || kind === "suspended"
+                ? await verifiedOperator(db, A)
+                : await caller(
+                    db,
+                    A,
+                    kind === "staff" || kind === "operator" ? "staff" : "donor",
+                  );
+            if (kind === "operator") {
+              await onOperatorList(db, who);
+              who.aal = "aal2";
+            }
+            const theirs = await replayArtifact(db, own(who), {
+              status: "upload_pending",
+            });
+            const held = await hold(
+              db,
+              own(adminA),
+              "category",
+              "audit_record",
+            );
+            if (kind === "revoked") await revoke(db, who);
+            if (kind === "suspended") await suspend(db, A);
+            const before = await retentionState(db, A);
 
-          for (const refused of [
-            await prepare(who),
-            await complete(who, theirs),
-            await abandon(who, theirs),
-            await setHold(who, "category", "run_summary"),
-            await clearHold(who, held),
-          ])
-            expect(refused).toMatchObject({ ok: false, code: "42501" });
-          expect(await retentionState(db, A)).toEqual(before);
-        }),
+            for (const refused of [
+              await prepare(who),
+              await complete(who, theirs),
+              await abandon(who, theirs),
+              await setHold(who, "category", "run_summary"),
+              await clearHold(who, held),
+            ])
+              expect(refused).toMatchObject({ ok: false, code: "42501" });
+            expect(await retentionState(db, A)).toEqual(before);
+          }),
       );
     });
 
@@ -780,7 +789,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("the capability mapping", () => {
-      it("answers as before for every subject and every capability that existed, and adds eve.manage for the administrator alone", () =>
+      it("answers as before for every subject and every capability that existed, and grants eve.manage to no subject (D-18, AL-2910 under ADR-0241:24, `tenantAdministrator` grants zero read or write access to Eve governance state: the administrator's eve.manage that this migration added is gone since 20270145010000)", () =>
         inTx(db, async () => {
           const tenant = await eveOrg(db, "capabilities");
           await db.query(
@@ -833,11 +842,8 @@ describe.skipIf(!ADMIN_URL)(
             const now = rows[0].now as string[];
             const before = rows[0].before as string[];
             const label = `${roleName}:${staffRole ?? "-"}${flag ? "+admin" : ""}${live ? "" : " revoked"}`;
-            expect(
-              now.filter((c) => c !== "eve.manage"),
-              label,
-            ).toEqual(before);
-            expect(now.includes("eve.manage"), label).toBe(flag && live);
+            expect(now, label).toEqual(before);
+            expect(now.includes("eve.manage"), label).toBe(false);
             compared += 1;
           }
           expect(compared).toBe(shapes.length);

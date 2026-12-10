@@ -7,6 +7,12 @@ product intent. Accepted platform intent is in
 [`docs/adr/`](../../../../docs/adr/README.md) and in the OpenSpec change
 `adopt-tenant-owned-domains`.
 
+AL-2910 supersedes the human Eve session admission in the stamp decisions below.
+The service accepts direct requests on the operations address in both routing
+modes, using the same address check as the operator area. It refuses front
+stamps before session authorization. The shared stamp functions and the
+front's forwarding rules still apply to their other consumers.
+
 ## Context
 
 With `CORE_SERVE_UNDER_PATHS=1`, the donor app is the front for every name and

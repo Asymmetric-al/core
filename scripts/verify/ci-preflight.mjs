@@ -249,10 +249,12 @@ const STAGE_INPUTS = {
   "verify-down-sql-ownership": [
     "supabase/migrations/",
     "scripts/verify/down-sql-ownership.mjs",
+    "scripts/lib/sql-signature.mjs",
   ],
   "verify-migration-expand-only": [
     "supabase/migrations/",
     "scripts/verify/migration-expand-only.mjs",
+    "scripts/lib/sql-signature.mjs",
   ],
   "verify-comments": [
     "apps/",

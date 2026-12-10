@@ -162,7 +162,11 @@ below record the set as #2256 froze it, not current authorization:
     (AL-2681, `20261224010000`), with the four retention functions that
     called it. Their human commands open with
     `tenant_guard.begin_human_command` and `eve.manage`, read the caller's
-    selected assignment and no profile's tenant.
+    selected assignment and no profile's tenant. Since AL-2910
+    (`20270145010000`) they open with
+    `tenant_guard.begin_eve_operator_command` instead, which admits only a
+    verified platform operator on an aal2 session who holds the
+    administrator flag, and no bundle holds `eve.manage`.
   - `assert_eve_admin_memory_owner`: a live row in the tenant since R1.
   - `validate_eve_notification_recipient`: since WP2c, a live
     administrator of the tenant (a staff row with the flag) whose profile
@@ -430,9 +434,10 @@ SELECT 'shared worker Parties', count(*)
            AND al.party_id = m.party_id) > 1;
 ```
 
-If any count is above zero it raises SQLSTATE `55000` with the three counts,
-and nothing is applied: the release stops whole, not half way. Run the same
-query read-only on the target database before the release; proceed at zero.
+If any count is above zero, the migration raises SQLSTATE `55000` with the
+three counts and rolls back. Earlier committed migrations stay applied, and
+app promotion does not start. Run the same query read-only on the target
+database before the release and proceed at zero.
 To list the rows instead of counting them, select `tenant_id`, `id`,
 `party_id` and `profile_id` with the same conditions.
 

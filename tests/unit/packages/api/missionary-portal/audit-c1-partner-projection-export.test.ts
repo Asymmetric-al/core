@@ -9,6 +9,10 @@ import {
 } from "../../../../../apps/missionary/app/donors/partners-export";
 import { getMissionaryDonorRows } from "../../../../../packages/api/src/missionary-portal/donors";
 import { getMissionaryPortalSnapshot } from "../../../../../packages/api/src/missionary-portal/service";
+import {
+  StrictTableQuery,
+  strictTableClient,
+} from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
 import type { Donor } from "../../../../../apps/missionary/app/donors/donor-types";
 
@@ -62,114 +66,53 @@ const POSTGREST_MAX_ROWS = 1000;
 type Row = Record<string, unknown>;
 
 function createCappedClient(tables: Record<string, Row[]>) {
+  const strict = strictTableClient(
+    {
+      ...tables,
+      field_policies: [...DONOR_POLICIES, ...MISSIONARY_POLICIES],
+    },
+    { cap: POSTGREST_MAX_ROWS },
+  );
+  const answer = (name: string, rows: readonly Row[]) =>
+    new StrictTableQuery(name, rows, { cap: POSTGREST_MAX_ROWS });
   return {
     rpc(name: string, args?: Row) {
       if (name === "missionary_own_workspace_record") {
-        return this.from("missionaries");
+        return strict.from("missionaries");
       }
       if (name === "missionary_own_partners") {
         const all = tables.donors ?? [];
         const offset = typeof args?.p_offset === "number" ? args.p_offset : 0;
         const limit =
           typeof args?.p_limit === "number" ? args.p_limit : all.length;
-        return this.fromData("donors", all.slice(offset, offset + limit));
+        return answer(name, all.slice(offset, offset + limit));
       }
       if (name === "missionary_own_donor_activities") {
         const ids = Array.isArray(args?.p_donor_ids)
           ? (args.p_donor_ids as string[])
           : [];
-        const rows = (tables.donor_activities ?? []).filter((r) =>
-          ids.includes(String(r.donor_id)),
+        return answer(
+          name,
+          (tables.donor_activities ?? []).filter((row) =>
+            ids.includes(String(row.donor_id)),
+          ),
         );
-        return this.fromData("donor_activities", rows);
       }
       if (name === "missionary_posted_effective_lines") {
-        return this.fromData("posted_lines", []);
+        return answer(name, []);
       }
       if (name === "missionary_own_tasks") {
-        return this.fromData("missionary_tasks", tables.missionary_tasks ?? []);
+        return strict.from("missionary_tasks");
       }
       if (name === "missionary_own_legacy_adjustments") {
-        return this.fromData(
-          "contribution_adjustments",
-          tables.contribution_adjustments ?? [],
-        );
+        return answer(name, tables.contribution_adjustments ?? []);
       }
       if (name === "missionary_own_legacy_gifts") {
         return this.from("donations");
       }
       throw new Error(`Unexpected RPC ${name}`);
     },
-    from(table: string) {
-      if (table === "field_policies") {
-        return this.fromData("field_policies", [
-          ...DONOR_POLICIES,
-          ...MISSIONARY_POLICIES,
-        ]);
-      }
-      return this.fromData(table, tables[table] ?? []);
-    },
-    fromData(table: string, source: Row[]) {
-      const filters: Array<(row: Row) => boolean> = [];
-      let limitVal: number | null = null;
-      let rangeVal: [number, number] | null = null;
-      const query = {
-        select: () => query,
-        eq: (col: string, val: unknown) => {
-          filters.push((r) => r[col] === val);
-          return query;
-        },
-        is: (col: string, val: unknown) => {
-          filters.push((r) => r[col] === val);
-          return query;
-        },
-        neq: (col: string, val: unknown) => {
-          filters.push((r) => r[col] !== val);
-          return query;
-        },
-        in: (col: string, vals: unknown[]) => {
-          filters.push((r) => vals.includes(r[col]));
-          return query;
-        },
-        gt: (col: string, val: string) => {
-          filters.push((r) => String(r[col]) > val);
-          return query;
-        },
-        order: () => query,
-        limit: (n: number) => {
-          limitVal = n;
-          return query;
-        },
-        range: (from: number, to: number) => {
-          rangeVal = [from, to];
-          return query;
-        },
-        maybeSingle: () => {
-          const rows = source.filter((r) => filters.every((f) => f(r)));
-          return Promise.resolve({ data: rows[0] ?? null, error: null });
-        },
-        single: () => {
-          const rows = source.filter((r) => filters.every((f) => f(r)));
-          return Promise.resolve({
-            data: rows[0] ?? null,
-            error: rows[0] ? null : { code: "PGRST116", message: "not found" },
-          });
-        },
-        then: (resolve: (val: { data: Row[]; error: null }) => unknown) => {
-          let rows = source.filter((r) => filters.every((f) => f(r)));
-          if (rangeVal) {
-            rows = rows.slice(rangeVal[0], rangeVal[1] + 1);
-          } else if (limitVal !== null) {
-            rows = rows.slice(0, limitVal);
-          }
-          if (table !== "field_policies") {
-            rows = rows.slice(0, POSTGREST_MAX_ROWS);
-          }
-          return Promise.resolve({ data: rows, error: null }).then(resolve);
-        },
-      };
-      return query;
-    },
+    from: (table: string) => strict.from(table),
   };
 }
 

@@ -15,9 +15,6 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/crm",
   useRouter: () => ({ push: vi.fn() }),
 }));
-vi.mock("../../../../apps/admin/app/eve/global-panel", () => ({
-  EveGlobalPanel: () => null,
-}));
 
 function renderShell() {
   const markup = renderToStaticMarkup(

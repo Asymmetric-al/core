@@ -4,6 +4,7 @@
 // contract the release code assumes.
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -15,6 +16,7 @@ import {
   replaceSeededLoginPasswords,
   readStateAfterFailedReset,
   setCmsRolePasswords,
+  writeCoreSurfaceHosts,
 } from "../../../../scripts/release/release-database.mjs";
 import {
   CONTRACT_STUB_SQL,
@@ -537,6 +539,165 @@ describe.skipIf(!adminDatabaseUrl)(
         `DELETE FROM cms.site_presentations WHERE id IN ('${s2}', '${loose}');`,
       );
       expect(step("preflight", db.url).status).toBe(0);
+    });
+  },
+);
+
+describe.skipIf(!adminDatabaseUrl)(
+  "Core surface hosts on a real database",
+  { timeout: 180_000 },
+  () => {
+    const migration = (name: string) =>
+      readFileSync(`supabase/migrations/${name}`, "utf8");
+    const extract = (text: string, pattern: RegExp) => {
+      const found = pattern.exec(text)?.[0];
+      if (!found) throw new Error(`no match for ${pattern}`);
+      return found;
+    };
+    const TABLE_SQL = extract(
+      migration("20261212010100_n5_2_core_link_hosts.sql"),
+      /CREATE TABLE private\.core_surface_hosts \([\s\S]*?\nALTER TABLE private\.core_surface_hosts FORCE ROW LEVEL SECURITY;/,
+    );
+    const GUARD_SQL = extract(
+      migration("20270127010000_wp3c_invitation_dispatch_activate.sql"),
+      /CREATE OR REPLACE FUNCTION private\.check_member_invitation_accept_host\(\)[\s\S]*?\$\$;/,
+    );
+    const TRIGGER_SQL = extract(
+      migration("20270114010000_wp3c_invitation_dispatch.sql"),
+      /CREATE TRIGGER check_member_invitation_accept_host[\s\S]*?;/,
+    );
+    const HOSTS = [
+      { surface: "donor_account", host: "donor.asymmetric.al" },
+      { surface: "missionary", host: "missionary.asymmetric.al" },
+      { surface: "staff", host: "admin.asymmetric.al" },
+    ];
+    const WRITTEN =
+      "donor_account=donor.asymmetric.al,missionary=missionary.asymmetric.al,staff=admin.asymmetric.al";
+
+    function hostDatabase(label: string, { table = true } = {}) {
+      const db = database(label);
+      psql(db.url, "CREATE SCHEMA IF NOT EXISTS private;");
+      if (table) psql(db.url, TABLE_SQL);
+      return db;
+    }
+    const settingsOf = (url: string) =>
+      readReleaseSettings({
+        RELEASE_ENVIRONMENT: "production",
+        RELEASE_SUPABASE_PROJECT_REF: ref,
+        RELEASE_DATABASE_URL: url,
+        RELEASE_ALLOW_LOOPBACK_DATABASE: "1",
+      });
+    const rows = (url: string) =>
+      psql(
+        url,
+        "SELECT string_agg(surface || '=' || host, ',' ORDER BY surface) FROM private.core_surface_hosts;",
+      );
+
+    it("writes the three pairs over an empty table and over a moved host, and reads them back", () => {
+      const db = hostDatabase("hosts_write");
+      const lines: string[] = [];
+      const log = (line: string) => lines.push(line);
+      writeCoreSurfaceHosts({
+        settings: settingsOf(db.url),
+        hosts: HOSTS,
+        log,
+      });
+      expect(rows(db.url)).toBe(WRITTEN);
+
+      psql(
+        db.url,
+        "UPDATE private.core_surface_hosts SET host = 'old-admin.asymmetric.al' WHERE surface = 'staff';",
+      );
+      writeCoreSurfaceHosts({
+        settings: settingsOf(db.url),
+        hosts: HOSTS,
+        log,
+      });
+      expect(rows(db.url)).toBe(WRITTEN);
+      expect(lines.filter((line) => /planned|moved from/.test(line))).toEqual([
+        expect.stringMatching(
+          /staff: a move from old-admin\.asymmetric\.al to admin\.asymmetric\.al is planned/,
+        ),
+        expect.stringMatching(
+          /staff moved from old-admin\.asymmetric\.al to admin\.asymmetric\.al/,
+        ),
+      ]);
+    });
+
+    it("stops when the table does not exist, and writes all three pairs or none", () => {
+      const absent = hostDatabase("hosts_absent", { table: false });
+      expect(() =>
+        writeCoreSurfaceHosts({
+          settings: settingsOf(absent.url),
+          hosts: HOSTS,
+          log: () => {},
+        }),
+      ).toThrow(
+        /private\.core_surface_hosts does not exist after the migrations/,
+      );
+
+      const db = hostDatabase("hosts_atomic");
+      psql(
+        db.url,
+        "INSERT INTO private.core_surface_hosts VALUES ('donor_account', 'old-donor.example'), ('missionary', 'old-missionary.example'), ('staff', 'old-admin.example');",
+      );
+      expect(() =>
+        writeCoreSurfaceHosts({
+          settings: settingsOf(db.url),
+          hosts: [
+            HOSTS[0]!,
+            HOSTS[1]!,
+            { surface: "staff", host: "Not_A_Host" },
+          ],
+          log: () => {},
+        }),
+      ).toThrow(/core_surface_hosts_host_check/);
+      expect(rows(db.url)).toBe(
+        "donor_account=old-donor.example,missionary=old-missionary.example,staff=old-admin.example",
+      );
+    });
+
+    it("a pending invitation issued under the old staff host can no longer be accepted once the write moves the host; one issued under the new host can", () => {
+      const db = hostDatabase("hosts_invitation");
+      psql(
+        db.url,
+        `CREATE TABLE public.membership_invitations (
+           id int PRIMARY KEY, role text NOT NULL, issuance_host text,
+           issuance_key uuid, status text NOT NULL);
+         ${GUARD_SQL}
+         ${TRIGGER_SQL}
+         INSERT INTO private.core_surface_hosts VALUES
+           ('donor_account', 'donor.asymmetric.al'),
+           ('missionary', 'missionary.asymmetric.al'),
+           ('staff', 'old-admin.asymmetric.al');
+         INSERT INTO public.membership_invitations VALUES
+           (1, 'staff', 'old-admin.asymmetric.al', gen_random_uuid(), 'issued'),
+           (2, 'staff', 'admin.asymmetric.al', gen_random_uuid(), 'issued');`,
+      );
+      const accept = (id: number) =>
+        psql(
+          db.url,
+          `UPDATE public.membership_invitations SET status = 'accepted' WHERE id = ${id};`,
+        );
+      psql(
+        db.url,
+        "BEGIN; UPDATE public.membership_invitations SET status = 'accepted' WHERE id = 1; ROLLBACK;",
+      );
+      writeCoreSurfaceHosts({
+        settings: settingsOf(db.url),
+        hosts: HOSTS,
+        log: () => {},
+      });
+      expect(() => accept(1)).toThrow(
+        /Invitation is invalid or no longer available/,
+      );
+      accept(2);
+      expect(
+        psql(
+          db.url,
+          "SELECT string_agg(id || '=' || status, ',' ORDER BY id) FROM public.membership_invitations;",
+        ),
+      ).toBe("1=issued,2=accepted");
     });
   },
 );
