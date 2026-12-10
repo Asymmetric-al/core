@@ -285,19 +285,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(answer.code, answer.message ?? "").toBe(code);
     }
 
-    it("gives the retired tables staff_read or admin SELECT policies and tenant_guard isolation", async () => {
-      for (const table of STAFF_READ_TABLES) {
-        const policies = await db.query(
-          `SELECT qual FROM pg_policies
-            WHERE schemaname = 'public' AND tablename = $1
-              AND cmd = 'SELECT' AND 'authenticated' = ANY (roles)`,
-          [table],
-        );
-        expect(
-          policies.rows.some((row) => String(row.qual).includes("staff_read")),
-          table,
-        ).toBe(true);
-      }
+    it("gives the retired tables tenant_guard isolation (D-18, ADR 0012: the staff_read text check moved to the per-role read case)", async () => {
       for (const table of ISOLATED_TABLES) {
         const isolation = await db.query(
           `SELECT 1 FROM pg_policies
