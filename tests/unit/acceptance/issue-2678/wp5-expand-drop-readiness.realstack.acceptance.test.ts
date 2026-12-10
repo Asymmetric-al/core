@@ -401,6 +401,15 @@ describe.skipIf(!ADMIN_URL)(
         .sort();
     }
 
+    async function pinProblems() {
+      const built = await builtDynamicSql();
+      return [...new Set([...built, ...DYNAMIC_SQL_ROUTINES.keys()])]
+        .filter(
+          (name) => !built.includes(name) || !DYNAMIC_SQL_ROUTINES.has(name),
+        )
+        .sort();
+    }
+
     async function liveReaders() {
       const catalog = await db.query<{ table_name: string; columns: string[] }>(
         `SELECT c.relname AS table_name, array_agg(DISTINCT a.attname::text) AS columns
@@ -508,7 +517,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("every surviving routine that runs SQL built from values at run time, which no scan can read, is on the pinned list with its reason, and a planted one is seen (review of T-A4, probe 3)", () =>
+    it("every surviving routine that runs SQL built from values at run time, which no scan can read, is on the pinned list with its reason and the digest of what was read, so a pinned routine that changes, such as crm_donor_text_page with its guard widened to profile_id, fails until a person reads it again (thread 4879256197), and a planted one is seen (review of T-A4, probe 3)", () =>
       inTx(db, async () => {
         expect(await builtDynamicSql()).toEqual(
           [...DYNAMIC_SQL_ROUTINES.keys()].sort(),
@@ -516,6 +525,21 @@ describe.skipIf(!ADMIN_URL)(
         for (const reason of DYNAMIC_SQL_ROUTINES.values()) {
           expect(reason.length).toBeGreaterThan(80);
         }
+        const crm = "public.crm_donor_text_page(uuid, text, boolean, integer)";
+        const guard = "p_column NOT IN ('name', 'type', 'status')";
+        await db.query("SAVEPOINT wp5_widened_guard");
+        const current = await db.query<{ def: string }>(
+          `SELECT pg_catalog.pg_get_functiondef('${crm}'::regprocedure) AS def`,
+        );
+        expect(current.rows[0]!.def).toContain(guard);
+        await db.query(
+          current.rows[0]!.def.replace(
+            guard,
+            "p_column NOT IN ('name', 'type', 'status', 'profile_id')",
+          ),
+        );
+        expect(await pinProblems()).toEqual([crm]);
+        await db.query("ROLLBACK TO SAVEPOINT wp5_widened_guard");
         await db.query(`CREATE FUNCTION private.wp5_planted_built(p_tenant_id uuid, p_user_id uuid) RETURNS void
           LANGUAGE plpgsql SET search_path TO '' AS $function$
           BEGIN
