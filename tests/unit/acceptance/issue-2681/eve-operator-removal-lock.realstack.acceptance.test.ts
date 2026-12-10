@@ -1,0 +1,328 @@
+import { randomUUID } from "node:crypto";
+
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  asHumanInTx,
+  eveOrg,
+  humanContext,
+  verifiedOperator,
+  type Caller,
+  type HumanContext,
+} from "./eve-human-commands-harness";
+import { backendPid, waitsOrSettles } from "../issue-2678/harness";
+
+type Outcome = { ok: boolean; code?: string; message?: string };
+
+type Fixture = { tenant: string; who: Caller; ctx: HumanContext };
+
+const SET_EMAIL =
+  "SELECT public.set_eve_notification_channel('email', true, NULL, NULL, NULL, $1::uuid) AS r";
+const SET_FORCE_APPROVAL =
+  "SELECT public.set_eve_kill_switch_for_operator($1::uuid, 'force_approval', $2::boolean, $3::bigint, $4::uuid, 'AL-2910 operator removal lock') AS r";
+const NOT_AN_OPERATOR = "platform: the caller is not a platform operator";
+
+async function settle(call: Promise<unknown>): Promise<Outcome> {
+  try {
+    await call;
+    return { ok: true };
+  } catch (error) {
+    const e = error as { code?: string; message?: string };
+    return { ok: false, code: e.code, message: e.message };
+  }
+}
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2910 lane A2b fix round, item 2: an Eve write holds its operator's row on the operator list from its operator check to its end (real stack, separate sessions, committed fixtures removed afterwards)",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const sessions: pg.Client[] = [];
+    const fixtures: Fixture[] = [];
+
+    beforeAll(() => db.connect());
+
+    afterAll(async () => {
+      for (const client of sessions) await client.end().catch(() => undefined);
+      for (const { tenant, who } of fixtures) {
+        await db.query("BEGIN");
+        try {
+          await db.query(
+            "DELETE FROM public.eve_notification_channel_configs WHERE tenant_id = $1",
+            [tenant],
+          );
+          await db.query("DELETE FROM authz.memberships WHERE tenant_id = $1", [
+            tenant,
+          ]);
+          await db.query(
+            "DELETE FROM authz.platform_operators WHERE user_id = $1",
+            [who.user],
+          );
+          await db.query("DELETE FROM auth.sessions WHERE user_id = $1", [
+            who.user,
+          ]);
+          await db.query("DELETE FROM public.profiles WHERE id = $1", [
+            who.user,
+          ]);
+          await db.query("DELETE FROM auth.users WHERE id = $1", [who.user]);
+          await db.query("DELETE FROM public.tenants WHERE id = $1", [tenant]);
+          await db.query("COMMIT");
+        } catch (error) {
+          await db.query("ROLLBACK");
+          throw error;
+        }
+      }
+      await db.end();
+    });
+
+    async function session() {
+      const client = new pg.Client({ connectionString: ADMIN_URL });
+      await client.connect();
+      sessions.push(client);
+      return { client, pid: await backendPid(client) };
+    }
+
+    async function committedOperator(label: string): Promise<Fixture> {
+      await db.query("BEGIN");
+      try {
+        const tenant = await eveOrg(db, label);
+        const who = await verifiedOperator(db, tenant);
+        const ctx = await humanContext(db, who);
+        await db.query(
+          `INSERT INTO public.eve_notification_channel_configs
+             (tenant_id, channel, minimum_severity, destination_key, dedupe_window_seconds, max_attempts, retry_base_seconds, policy_version)
+           VALUES ($1, 'email', 'medium', 'platform-owners', 21600, 3, 60, 1)`,
+          [tenant],
+        );
+        await db.query("COMMIT");
+        const fixture = { tenant, who, ctx };
+        fixtures.push(fixture);
+        return fixture;
+      } catch (error) {
+        await db.query("ROLLBACK");
+        throw error;
+      }
+    }
+
+    async function remove(client: pg.Client, who: Caller) {
+      await client.query("SET LOCAL lock_timeout = '30s'");
+      await client.query(
+        "LOCK TABLE authz.platform_operators IN SHARE ROW EXCLUSIVE MODE",
+      );
+      await client.query(
+        "DELETE FROM authz.platform_operators WHERE user_id = $1",
+        [who.user],
+      );
+    }
+
+    async function committedAttempt(
+      client: pg.Client,
+      ctx: HumanContext,
+      sql: string,
+      params: unknown[],
+    ): Promise<Outcome> {
+      await client.query("BEGIN");
+      const outcome = await settle(asHumanInTx(client, ctx, sql, params));
+      await client.query(outcome.ok ? "COMMIT" : "ROLLBACK");
+      return outcome;
+    }
+
+    const emailEnabled = async (tenant: string) =>
+      (
+        await db.query(
+          "SELECT enabled FROM public.eve_notification_channel_configs WHERE tenant_id = $1 AND channel = 'email'",
+          [tenant],
+        )
+      ).rows;
+
+    const governance = async () =>
+      (
+        await db.query(
+          "SELECT state_version::text AS version, (kill_switch_state ->> 'force_approval')::boolean AS force_approval FROM public.eve_governance_state WHERE id = 'global'",
+        )
+      ).rows[0] as { version: string; force_approval: boolean };
+
+    const auditRows = async (audit: string) =>
+      Number(
+        (
+          await db.query(
+            "SELECT count(*) AS n FROM public.eve_audit_events WHERE id = $1",
+            [audit],
+          )
+        ).rows[0].n,
+      );
+
+    describe("the tenant Eve opening (tenant_guard.begin_eve_operator_command, through set_eve_notification_channel)", () => {
+      it("makes a removal wait for a command in flight; a command that starts after the removal commits is refused and writes nothing", async () => {
+        const { tenant, who, ctx } = await committedOperator(
+          "removal lock tenant in flight",
+        );
+        const a = await session();
+        const b = await session();
+        const c = await session();
+
+        await c.client.query("BEGIN");
+        await c.client.query(
+          "SELECT 1 FROM public.eve_notification_channel_configs WHERE tenant_id = $1 AND channel = 'email' FOR UPDATE",
+          [tenant],
+        );
+
+        await a.client.query("BEGIN");
+        await a.client.query("SET LOCAL lock_timeout = '15s'");
+        const command = settle(
+          asHumanInTx(a.client, ctx, SET_EMAIL, [randomUUID()]),
+        );
+        const heldAtWrite = await waitsOrSettles(db, command, a.pid, c.pid);
+
+        await b.client.query("BEGIN");
+        const removal = settle(remove(b.client, who));
+        const removalSeen = await waitsOrSettles(db, removal, b.pid, a.pid);
+
+        await c.client.query("ROLLBACK");
+        const outcome = await command;
+        await a.client.query("ROLLBACK");
+        const removed = await removal;
+        await b.client.query(removed.ok ? "COMMIT" : "ROLLBACK");
+
+        expect(heldAtWrite).toBe("waiting");
+        expect(removalSeen).toBe("waiting");
+        expect(outcome).toEqual({ ok: true });
+        expect(removed).toEqual({ ok: true });
+
+        const next = await committedAttempt(a.client, ctx, SET_EMAIL, [
+          randomUUID(),
+        ]);
+        expect(next).toEqual({
+          ok: false,
+          code: "42501",
+          message: NOT_AN_OPERATOR,
+        });
+        expect(await emailEnabled(tenant)).toEqual([{ enabled: false }]);
+      }, 30_000);
+
+      it("makes a command that opens while a removal is in flight wait for it, then refuses it, and it writes nothing", async () => {
+        const { tenant, who, ctx } = await committedOperator(
+          "removal lock tenant opening",
+        );
+        const a = await session();
+        const b = await session();
+
+        await b.client.query("BEGIN");
+        await remove(b.client, who);
+
+        const command = committedAttempt(a.client, ctx, SET_EMAIL, [
+          randomUUID(),
+        ]);
+        const seen = await waitsOrSettles(db, command, a.pid, b.pid);
+        await b.client.query("COMMIT");
+        const outcome = await command;
+
+        expect(seen).toBe("waiting");
+        expect(outcome).toEqual({
+          ok: false,
+          code: "42501",
+          message: NOT_AN_OPERATOR,
+        });
+        expect(await emailEnabled(tenant)).toEqual([{ enabled: false }]);
+      }, 30_000);
+    });
+
+    describe("a platform Eve command (platform.set_eve_kill_switch, through set_eve_kill_switch_for_operator)", () => {
+      it("makes a removal wait for a command in flight; a command that starts after the removal commits is refused and writes nothing", async () => {
+        const { tenant, who, ctx } = await committedOperator(
+          "removal lock platform in flight",
+        );
+        const before = await governance();
+        const a = await session();
+        const b = await session();
+        const c = await session();
+
+        await c.client.query("BEGIN");
+        await c.client.query(
+          "SELECT 1 FROM public.eve_governance_state WHERE id = 'global' FOR UPDATE",
+        );
+
+        await a.client.query("BEGIN");
+        await a.client.query("SET LOCAL lock_timeout = '15s'");
+        const command = settle(
+          asHumanInTx(a.client, ctx, SET_FORCE_APPROVAL, [
+            tenant,
+            before.force_approval,
+            before.version,
+            randomUUID(),
+          ]),
+        );
+        const heldAtWrite = await waitsOrSettles(db, command, a.pid, c.pid);
+
+        await b.client.query("BEGIN");
+        const removal = settle(remove(b.client, who));
+        const removalSeen = await waitsOrSettles(db, removal, b.pid, a.pid);
+
+        await c.client.query("ROLLBACK");
+        const outcome = await command;
+        await a.client.query("ROLLBACK");
+        const removed = await removal;
+        await b.client.query(removed.ok ? "COMMIT" : "ROLLBACK");
+
+        expect(heldAtWrite).toBe("waiting");
+        expect(removalSeen).toBe("waiting");
+        expect(outcome).toEqual({ ok: true });
+        expect(removed).toEqual({ ok: true });
+
+        const audit = randomUUID();
+        const next = await committedAttempt(a.client, ctx, SET_FORCE_APPROVAL, [
+          tenant,
+          before.force_approval,
+          before.version,
+          audit,
+        ]);
+        expect(next).toEqual({
+          ok: false,
+          code: "42501",
+          message: NOT_AN_OPERATOR,
+        });
+        expect(await governance()).toEqual(before);
+        expect(await auditRows(audit)).toBe(0);
+      }, 30_000);
+
+      it("makes a command that starts while a removal is in flight wait for it, then refuses it, and it writes nothing", async () => {
+        const { tenant, who, ctx } = await committedOperator(
+          "removal lock platform opening",
+        );
+        const before = await governance();
+        const a = await session();
+        const b = await session();
+
+        await b.client.query("BEGIN");
+        await remove(b.client, who);
+
+        const audit = randomUUID();
+        const command = committedAttempt(a.client, ctx, SET_FORCE_APPROVAL, [
+          tenant,
+          before.force_approval,
+          before.version,
+          audit,
+        ]);
+        const seen = await waitsOrSettles(db, command, a.pid, b.pid);
+        await b.client.query("COMMIT");
+        const outcome = await command;
+
+        expect(seen).toBe("waiting");
+        expect(outcome).toEqual({
+          ok: false,
+          code: "42501",
+          message: NOT_AN_OPERATOR,
+        });
+        expect(await governance()).toEqual(before);
+        expect(await auditRows(audit)).toBe(0);
+      }, 30_000);
+    });
+  },
+);
