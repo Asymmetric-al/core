@@ -31,7 +31,9 @@ export function countResponse(
 
 export function p95(values: number[]) {
   if (!values.length) return null;
-  return values.toSorted((a, b) => a - b)[Math.ceil(values.length * 0.95) - 1]!;
+  return [...values].sort((a, b) => a - b)[
+    Math.ceil(values.length * 0.95) - 1
+  ]!;
 }
 
 export type Samples = {

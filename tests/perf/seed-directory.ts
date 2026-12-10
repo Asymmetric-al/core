@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import type pg from "pg";
 import sharp from "sharp";
 
+import { directoryBody, directoryPath } from "./directory";
 import { isLoopbackDatabaseUrl } from "../../packages/env/src/database-url.mjs";
 import {
   createGivingWorld,
@@ -13,7 +13,8 @@ import {
   seedReleaseWorld,
 } from "../e2e/helpers/public-release";
 import { insertRelease } from "../unit/acceptance/issue-2680/public-admission-fixture";
-import { directoryBody, directoryPath } from "./directory";
+
+import type pg from "pg";
 
 export async function seedDirectory(db: pg.Client) {
   const storage = new URL(

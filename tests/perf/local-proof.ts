@@ -3,22 +3,16 @@ import { spawnSync } from "node:child_process";
 
 import pg from "pg";
 
-import { statusArguments } from "../../scripts/e2e/run-auth-mail.mjs";
-import { publicReleaseEnvFromStatus } from "../../scripts/e2e/run-public-release.mjs";
-import { releaseOrigin, withdrawPath } from "../e2e/helpers/public-release";
 import { directoryPath } from "./directory";
 import { runLoad } from "./load";
 import { planBudgets } from "./report";
 import { seedDirectory } from "./seed-directory";
+import { isLoopbackDatabaseUrl } from "../../packages/env/src/database-url.mjs";
+import { releaseOrigin, withdrawPath } from "../e2e/helpers/public-release";
 
 async function prove() {
-  const status = spawnSync(
-    "node",
-    ["scripts/supabase-cli.mjs", ...statusArguments()],
-    { encoding: "utf8" },
-  );
-  if (status.status !== 0) throw new Error("Local stack unavailable.");
-  Object.assign(process.env, publicReleaseEnvFromStatus(status.stdout));
+  if (!isLoopbackDatabaseUrl(process.env.PUBLIC_RELEASE_E2E_DB_URL))
+    throw new Error("Use the local public release runner.");
   const db = new pg.Client({
     connectionString: process.env.PUBLIC_RELEASE_E2E_DB_URL,
   });
@@ -31,15 +25,35 @@ async function prove() {
       durationSeconds: 20,
       budgets: planBudgets,
     };
-    for (const withdrawal of [false, true]) {
-      const report = await runLoad(
-        db,
-        options,
-        withdrawal ? () => withdrawPath(db, world, directoryPath) : undefined,
-      );
-      console.log(JSON.stringify(report));
+    const live = spawnSync(
+      "bun",
+      [
+        "tests/perf/public-release-load.ts",
+        "--origin",
+        options.origin,
+        "--visitors",
+        String(options.visitors),
+        "--duration-seconds",
+        String(options.durationSeconds),
+      ],
+      { encoding: "utf8" },
+    );
+    process.stdout.write(live.stdout);
+    assert.equal(live.status, 0, "The live load CLI must exit successfully.");
+    const admitted: Awaited<ReturnType<typeof runLoad>> = JSON.parse(
+      live.stdout,
+    );
+    assert.equal(admitted.page.readsPerView, 1);
+    const refused = await runLoad(db, options, () =>
+      withdrawPath(db, world, directoryPath),
+    );
+    console.log(JSON.stringify(refused));
+    for (const [report, withdrawal] of [
+      [admitted, false],
+      [refused, true],
+    ] as const) {
       assert.equal(report.thumbnails, 24);
-      assert.equal(report.page.readsPerView, 1);
+
       assert.equal(report.prefetch.readsPerPrefetch, 1);
       assert.equal(report.unexpected404, 0);
       assert.equal(report.expected404 > 0, withdrawal);
