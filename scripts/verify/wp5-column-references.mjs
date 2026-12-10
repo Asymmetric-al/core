@@ -434,34 +434,47 @@ function sqlFindings(text, bareText, columns, sql) {
     writes.push({ start: offset, end: offset + body.length, written });
     if (sql) findings.push(...dynamicFindings(offset, body, columns));
     const parsed = blankStrings(body);
-    const ctes = cteRelations(parsed, columns);
+    const scopes = queryScopes(parsed);
+    const ctes = cteRelations(parsed, columns, scopes);
     const qualifiers = new Map();
+    const bind = (name, index, relation) =>
+      qualifiers.set(name, [
+        ...(qualifiers.get(name) ?? []),
+        { relation, scope: scopeChain(scopes, index)[0] },
+      ]);
     for (const match of body.matchAll(SQL_ALIAS)) {
       const table = match[2].toLowerCase();
       const relation =
-        (!match[1] && ctes.get(table)) || tableRelation(table, columns);
-      qualifiers.set(table, relation);
-      if (match[3]) qualifiers.set(match[3].toLowerCase(), relation);
+        (!match[1] && ctes.get(table, match.index)) ||
+        tableRelation(table, columns);
+      bind(table, match.index, relation);
+      if (match[3]) bind(match[3].toLowerCase(), match.index, relation);
     }
-    for (const derived of derivedTables(parsed, queryScopes(parsed))) {
-      qualifiers.set(
+    for (const derived of derivedTables(parsed, scopes)) {
+      bind(
         derived.alias,
+        derived.start,
         projectionRelation(parsed, derived, columns, ctes, 0),
       );
     }
-    for (const [name, relation] of qualifiers) {
+    for (const [name, bindings] of qualifiers) {
       const qualified = new RegExp(
         `\\b${name}\\.(${BARE_COLUMNS.join("|")})\\b`,
         "gi",
       );
       for (const match of body.matchAll(qualified)) {
-        const table = relation.legacy(match[1].toLowerCase());
-        if (table) {
-          findings.push({
-            index: offset + match.index,
-            kind: "sql-column",
-            table,
-          });
+        const chain = scopeChain(scopes, match.index);
+        const tables = nearestBindings(bindings, chain).map(({ relation }) =>
+          relation.legacy(match[1].toLowerCase()),
+        );
+        for (const table of new Set(tables)) {
+          if (table) {
+            findings.push({
+              index: offset + match.index,
+              kind: "sql-column",
+              table,
+            });
+          }
         }
       }
     }
@@ -791,9 +804,31 @@ function tableRelation(name, columns) {
   };
 }
 
-function cteRelations(statement, columns) {
-  const bodies = new Map();
+function inScope(scope, index) {
+  return scope.start < index && index < scope.end;
+}
+
+function cteRelations(statement, columns, scopes = queryScopes(statement)) {
+  const entries = [];
+  const ctes = {
+    get(name, index) {
+      let best;
+      for (const entry of entries) {
+        if (entry.name !== name) continue;
+        if (index === undefined) best = entry;
+        else if (
+          inScope(entry.scope, index) &&
+          (!best || entry.scope.start >= best.scope.start)
+        ) {
+          best = entry;
+        }
+      }
+      return best?.relation;
+    },
+    has: (name, index) => ctes.get(name, index) !== undefined,
+  };
   for (const head of statement.matchAll(WITH_WORD)) {
+    const scope = scopeChain(scopes, head.index)[0];
     let at = head.index + head[0].length;
     for (;;) {
       CTE_HEAD.lastIndex = at;
@@ -801,20 +836,31 @@ function cteRelations(statement, columns) {
       if (!cte) break;
       const start = cte.index + cte[0].length - 1;
       const end = closingParen(statement, start);
-      bodies.set(cte[1].toLowerCase(), { end, start });
+      entries.push({
+        name: cte[1].toLowerCase(),
+        relation: projectionRelation(
+          statement,
+          { end, start },
+          columns,
+          ctes,
+          0,
+        ),
+        scope,
+      });
       LIST_COMMA.lastIndex = end + 1;
       if (!LIST_COMMA.test(statement)) break;
       at = LIST_COMMA.lastIndex;
     }
   }
-  const relations = new Map();
-  for (const [name, body] of bodies) {
-    relations.set(
-      name,
-      projectionRelation(statement, body, columns, relations, 0),
-    );
+  return ctes;
+}
+
+function nearestBindings(bindings, chain) {
+  for (const scope of chain) {
+    const here = bindings.filter((binding) => binding.scope === scope);
+    if (here.length > 0) return here;
   }
-  return relations;
+  return bindings;
 }
 
 function inFromList(statement, index) {
@@ -873,22 +919,30 @@ function selectBranches(body) {
     const branch = body.slice(start + 6, starts[position + 1] ?? body.length);
     const end = topLevel(branch, LIST_END)[0]?.index ?? branch.length;
     const list = branch.slice(0, end).replace(SELECT_MODIFIER, "");
-    return { from: branch.slice(end), items: splitTopLevel(list) };
+    return {
+      from: branch.slice(end),
+      fromAt: start + 6 + end,
+      items: splitTopLevel(list),
+    };
   });
 }
 
 function projectionRelation(statement, body, columns, ctes, depth) {
   const branches = selectBranches(statement.slice(body.start + 1, body.end));
-  const resolve = (name, qualified, column) => {
-    const cte = !qualified && depth < 3 ? ctes.get(name) : undefined;
+  const resolve = (name, qualified, column, index) => {
+    const cte = !qualified && depth < 3 ? ctes.get(name, index) : undefined;
     const relation = cte ?? tableRelation(name, columns);
     return { legacy: relation.legacy(column), owned: relation.owns(column) };
   };
   const lookup = (column) => {
     if (branches.length === 0) return { legacy: null, owned: undefined };
     let unknown = false;
-    for (const { from, items } of branches) {
-      const sources = namedItems(from);
+    for (const { from, fromAt, items } of branches) {
+      const at = body.start + 1 + fromAt;
+      const sources = namedItems(from).map((source) => ({
+        ...source,
+        index: at + source.index,
+      }));
       for (const raw of items) {
         const item = raw.trim().toLowerCase();
         const star = new RegExp(`^(?:(${IDENT})\\.)?\\*$`).exec(item);
@@ -901,12 +955,18 @@ function projectionRelation(statement, body, columns, ctes, depth) {
         }
         const bound = star[1]
           ? (boundTables(star[1], from) ?? []).map((name) => ({
+              index: at,
               name,
               qualified: true,
             }))
           : sources;
         for (const source of bound) {
-          const found = resolve(source.name, source.qualified, column);
+          const found = resolve(
+            source.name,
+            source.qualified,
+            column,
+            source.index,
+          );
           if (found.owned === true) return found;
           if (found.owned === undefined) unknown = true;
         }
@@ -923,14 +983,14 @@ function projectionRelation(statement, body, columns, ctes, depth) {
 
 function bareFindings(offset, statement, written, columns) {
   const scopes = queryScopes(statement);
-  const ctes = cteRelations(statement, columns);
+  const ctes = cteRelations(statement, columns, scopes);
   const relations = new Map();
   const add = (scope, relation) =>
     relations.set(scope, [...(relations.get(scope) ?? []), relation]);
   for (const item of namedItems(statement)) {
     add(
       scopeChain(scopes, item.index)[0],
-      (!item.qualified && ctes.get(item.name)) ||
+      (!item.qualified && ctes.get(item.name, item.index)) ||
         tableRelation(item.name, columns),
     );
   }
@@ -1001,7 +1061,7 @@ function wholeRowTables(statement) {
   const tables = new Set();
   const ctes = cteRelations(statement, null);
   const legacy = namedItems(statement)
-    .filter((item) => item.qualified || !ctes.has(item.name))
+    .filter((item) => item.qualified || !ctes.has(item.name, item.index))
     .map((item) => item.name)
     .filter(isLegacyTable);
   if (WHOLE_ROW.test(statement)) for (const table of legacy) tables.add(table);

@@ -42,7 +42,15 @@ A4-P8 put the same read after the function's own query, on the same line.
    them it answers for the retired tables from the scanner's own lists and
    assumes an unknown relation carries the column. The realstack suite passes
    the catalog (`pg_class` kinds `r`, `p`, `v`, `m` and `f`); the repository
-   scan has none.
+   scan has none. A qualified `name.column` resolves the same way: an alias,
+   a derived table or a table name is bound at the query level of its `FROM`
+   item, and a reference takes the binding at the nearest level that binds
+   its name, so an inner `d` or an inner CTE named `donors` shadows only
+   inside its own subquery (review threads 4879256073 and 4879256110). A CTE
+   is visible in the level that holds its `WITH` and the levels nested in
+   it, for bare columns, qualified ones and the `SELECT *` of a derived
+   table or CTE alike. A name that no enclosing level binds is checked
+   against every binding in the statement, which errs toward a finding.
 2. **What is not a read.** A routine's header (its arguments, return type and
    options) belongs to no statement and is blanked; a row-typed argument is
    recorded as a row variable. An insert's column list, an `ON CONFLICT` list
