@@ -256,7 +256,7 @@
       "named_to_worker": {
         "type": "boolean",
         "nullable": false,
-        "category": "internal",
+        "category": "financial",
         "mission_control": "---",
         "donor": "---",
         "missionary": "v--",

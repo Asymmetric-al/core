@@ -1387,7 +1387,7 @@ BEGIN
     (record_type, field_key, surface, tenant_id, visible, editable, exportable, sensitivity_category)
   SELECT 'missionary_partner_naming', 'named_to_worker', surfaces.surface, NULL,
          surfaces.surface = 'missionary', FALSE, FALSE,
-         'internal'::public.field_sensitivity_category
+         'financial'::public.field_sensitivity_category
     FROM (VALUES ('mission_control'), ('donor'), ('missionary'), ('public'), ('export'))
       AS surfaces(surface);
   SELECT pg_catalog.count(*)
@@ -1397,7 +1397,7 @@ BEGIN
      AND p.record_type = 'missionary_partner_naming'
      AND p.field_key = 'named_to_worker'
      AND p.surface IN ('mission_control', 'donor', 'missionary', 'public', 'export')
-     AND p.sensitivity_category::TEXT = 'internal'
+     AND p.sensitivity_category::TEXT = 'financial'
      AND p.visible = (p.surface = 'missionary')
      AND p.editable IS FALSE
      AND p.exportable IS FALSE;
