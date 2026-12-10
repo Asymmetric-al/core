@@ -473,7 +473,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("publishes an editor's own draft into 1 release, 1 live head, and 1 audit row naming actor and assignment, and refuses non-publish roles and direct signed-in fulfil", async () => {
+    it("publishes an editor's own draft into 1 release, 1 live head, and 1 audit row naming actor and assignment, and refuses non-publish roles and direct signed-in fulfil (D-18, AL-2680: every earlier assertion is kept; the direct fulfil still answered 42501 from a table privilege when EXECUTE on both fulfil functions was granted to authenticated, so it now requires the function-privilege refusal of both signatures and their absent grants, and the expired fulfil requires hint intent_expired, not any 22023)", async () => {
       const pageDoc = randomUUID();
       const pageVer = randomUUID();
 
@@ -540,6 +540,41 @@ describe.skipIf(!ADMIN_URL)(
       );
       expect(directFulfil.ok).toBe(false);
       expect(directFulfil.code).toBe("42501");
+      expect(directFulfil.message).toMatch(
+        /^permission denied for function fulfil_site_publish$/,
+      );
+      const directGuardFulfil = await runAs(
+        dev,
+        fulfilPublishSql({
+          intentId,
+          pageDoc,
+          pageVersion: pageVer,
+          pageSlug: "our-story",
+          pageBody: { title: "Our Story", blocks: [] },
+          digest,
+        }).replace(
+          "public.fulfil_site_publish(",
+          `tenant_guard.fulfil_site_publish(${lit(id.TA)}::uuid,`,
+        ),
+      );
+      expect(directGuardFulfil.ok).toBe(false);
+      expect(directGuardFulfil.code).toBe("42501");
+      expect(directGuardFulfil.message).toMatch(
+        /^permission denied for function fulfil_site_publish$/,
+      );
+      expect(
+        await rows(
+          `select n.nspname as schema, p.pronargs as args,
+                  has_function_privilege('authenticated', p.oid, 'EXECUTE') as granted
+             from pg_proc as p
+             join pg_namespace as n on n.oid = p.pronamespace
+            where p.proname = 'fulfil_site_publish'
+            order by n.nspname, p.pronargs`,
+        ),
+      ).toEqual([
+        { schema: "public", args: 16, granted: false },
+        { schema: "tenant_guard", args: 17, granted: false },
+      ]);
 
       const fulfilled = await runService(
         fulfilPublishSql({
@@ -666,6 +701,7 @@ describe.skipIf(!ADMIN_URL)(
       );
       expect(expiredFulfil.ok).toBe(false);
       expect(expiredFulfil.code).toBe("22023");
+      expect(expiredFulfil.hint).toBe("intent_expired");
     });
 
     it("publishes an atomic page + navigation set in 1 tx and refuses moved navigation updatedAt or foreign references", async () => {

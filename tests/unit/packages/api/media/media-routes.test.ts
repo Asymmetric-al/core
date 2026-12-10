@@ -84,6 +84,10 @@ vi.mock("../../../../../packages/api/src/storage/media-store", () => ({
   readPublicMediaVariant: mocks.readPublicMediaVariant,
 }));
 
+vi.mock("../../../../../scripts/load-workspace-env.mjs", () => ({
+  loadWorkspaceEnvironment: () => ({}),
+}));
+
 const assignmentCapabilities = new Map<string, readonly string[]>();
 
 function makeStaffAuth(
@@ -1547,3 +1551,106 @@ describe("AL-2680 WP7 4f part 1: /api/media/[assetId] on an organization's name 
     expect(mocks.readPublicMediaVariant).not.toHaveBeenCalled();
   });
 });
+
+type HeaderCondition = { type: string; key?: string; value?: string };
+
+const CACHE_HEADERS = new Set([
+  "cache-control",
+  "cdn-cache-control",
+  "vercel-cdn-cache-control",
+]);
+
+const keptByASharedCache = (value: string) =>
+  /\bpublic\b|immutable|\bs-maxage=(?!0\b)\d|\bmax-age=(?!0\b)\d/i.test(value);
+
+const letsACacheKeepACopy = (rule: {
+  headers: { key: string; value: string }[];
+}) =>
+  rule.headers.some(
+    (header) =>
+      CACHE_HEADERS.has(header.key.toLowerCase()) &&
+      keptByASharedCache(header.value),
+  );
+
+describe("a donor header rule that lets a cache keep a copy", () => {
+  it.each([
+    ["Cache-Control", "Public, Max-Age=31536000, Immutable"],
+    ["Vercel-CDN-Cache-Control", "s-maxage=31536000, immutable"],
+    ["CDN-Cache-Control", "max-age=600"],
+    ["cache-control", "public, max-age=31536000, immutable"],
+  ])("is found in %s: %s", (key, value) => {
+    expect(letsACacheKeepACopy({ headers: [{ key, value }] })).toBe(true);
+  });
+
+  it.each([
+    ["Cache-Control", "no-store"],
+    ["Cache-Control", "private, no-cache, max-age=0"],
+    ["Vercel-CDN-Cache-Control", "s-maxage=0"],
+    ["Content-Type", "image/webp; public"],
+  ])("is not found in %s: %s", (key, value) => {
+    expect(letsACacheKeepACopy({ headers: [{ key, value }] })).toBe(false);
+  });
+});
+
+describe.each([
+  ["off", ""],
+  ["on", "1"],
+])(
+  "the donor app's header rules for a media variant address, switch %s",
+  (_label, mode) => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    });
+
+    it("let no browser or shared cache keep /api/media/<asset>?variant=w960, while a year-long rule still matches an image file", async () => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", mode);
+      vi.stubEnv("VERCEL_ENV", "");
+      vi.stubEnv("VERCEL_TARGET_ENV", "");
+      vi.stubEnv("FRONT_ADMIN_ORIGIN", "https://a.example.test");
+      vi.stubEnv("FRONT_MISSIONARY_ORIGIN", "https://m.example.test");
+      const { pathToRegexp } =
+        await import("next/dist/compiled/path-to-regexp");
+      const config = (await import("../../../../../apps/donor/next.config"))
+        .default;
+      const kept = ((await config.headers?.()) ?? []).filter(
+        letsACacheKeepACopy,
+      );
+      const queryHolds = (condition: HeaderCondition, address: URL) =>
+        condition.key !== undefined &&
+        address.searchParams.has(condition.key) &&
+        (condition.value === undefined ||
+          new RegExp(`^(?:${condition.value})$`).test(
+            address.searchParams.get(condition.key) ?? "",
+          ));
+      const mayMatch = (
+        rule: {
+          source: string;
+          has?: HeaderCondition[];
+          missing?: HeaderCondition[];
+        },
+        address: URL,
+      ) =>
+        pathToRegexp(rule.source).test(address.pathname) &&
+        (rule.has ?? []).every(
+          (condition) =>
+            condition.type !== "query" || queryHolds(condition, address),
+        ) &&
+        (rule.missing ?? []).every(
+          (condition) =>
+            condition.type !== "query" || !queryHolds(condition, address),
+        );
+      const variant = new URL(
+        `http://localhost/api/media/${randomUUID()}?variant=w960`,
+      );
+      expect(
+        kept.filter((rule) => mayMatch(rule, variant)).map((r) => r.source),
+      ).toEqual([]);
+      expect(
+        kept.some((rule) =>
+          mayMatch(rule, new URL("http://localhost/og-image.png")),
+        ),
+      ).toBe(true);
+    });
+  },
+);
