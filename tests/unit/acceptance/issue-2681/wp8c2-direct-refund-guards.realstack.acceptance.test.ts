@@ -4,6 +4,12 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
+  leftovers,
+  postingPathTables,
+  removeTenantsAndLogins,
+  tenantTables,
+} from "./money-proofs-lane-harness";
+import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   asCaller,
@@ -14,7 +20,6 @@ import {
   inTx,
   pay,
   recordReference,
-  removeTwoTenants,
   role,
   seedTwoTenants,
   staff,
@@ -24,6 +29,7 @@ import {
   type Side,
   type Staff,
 } from "./wp8a-rest1-harness";
+import { createProviderSession } from "../shared/provider-session";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the direct refund guard database",
@@ -320,44 +326,65 @@ describe.skipIf(!ADMIN_URL)(
 
     async function moneyDigest(tenant: string) {
       await role(db, null);
-      const tables = (
-        await db.query(
-          `SELECT c.relname FROM pg_catalog.pg_class c
-             JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
-            WHERE n.nspname='public' AND c.relkind='r'
-              AND (c.relname LIKE 'posted\\_%' OR c.relname IN (
-                'donations','donation_intake_lines','donation_intake_contacts',
-                'donation_intake_requests','donation_saga_outbox','staged_gifts',
-                'staged_gift_allocations','staged_gift_holds','payment_observations',
-                'payment_event_cases','payment_repair_cases','gift_receipt_facts',
-                'gift_receipt_files','giving_reconciliation_runs'))
-              AND EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a
-                           WHERE a.attrelid=c.oid AND a.attname='tenant_id' AND NOT a.attisdropped)
-            ORDER BY c.relname`,
-        )
-      ).rows.map((r) => r.relname as string);
+      const tables = await tenantTables(db);
       expect(tables).toEqual(
         expect.arrayContaining([
-          "donations",
-          "staged_gifts",
-          "posted_gifts",
-          "posted_gift_lines",
-          "posted_gift_entries",
+          ...(await postingPathTables(db)),
+          "public.donations",
+          "public.staged_gifts",
+          "public.posted_gifts",
+          "public.posted_gift_lines",
+          "public.posted_gift_entries",
+          "public.gift_receipt_files",
+          "private.posted_item_commands",
+          "private.posted_refund_reservations",
+          "private.gift_refunds",
+          "private.staff_refund_activation",
+          "private.staged_gift_auto_post_failures",
         ]),
       );
       const digest: Record<string, string> = {};
-      for (const table of tables) {
+      for (const table of [...tables, "public.tenants"]) {
         const row = (
           await db.query(
             `SELECT count(*)::int AS n,
                     md5(coalesce(string_agg(t::text || '@' || t.xmin::text, '|' ORDER BY t::text), '')) AS d
-               FROM public.${table} AS t WHERE t.tenant_id=$1`,
+               FROM ${table} AS t WHERE ${table === "public.tenants" ? "t.id" : "t.tenant_id"}=$1`,
             [tenant],
           )
         ).rows[0];
         digest[table] = `${row.n}:${row.d}`;
       }
+      expect(digest["public.posted_gifts"]).toMatch(/^1:/);
       return digest;
+    }
+
+    async function readPageSignedIn(who: Staff, session: string) {
+      await role(db, null);
+      await db.query(
+        `SELECT set_config('request.jwt.claims', $1, true),
+                set_config('request.jwt.claim.sub', '', true),
+                set_config('request.headers', $2, true),
+                set_config('app.current_tenant_id', '', true)`,
+        [
+          JSON.stringify({
+            session_id: session,
+            sub: who.user,
+            role: "authenticated",
+          }),
+          JSON.stringify({
+            "x-asym-tenant": who.tenant,
+            "x-asym-assignment": who.assignment,
+          }),
+        ],
+      );
+      await role(db, "authenticated");
+      const page = await attempt(db, READ_PAGE, [null]);
+      await role(db, null);
+      await db.query(
+        "SELECT set_config('request.jwt.claims', '', true), set_config('request.headers', '', true), set_config('app.current_tenant_id', '', true)",
+      );
+      return page;
     }
 
     beforeAll(async () => {
@@ -443,16 +470,28 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(async () => {
       try {
-        if (fx) await removeTwoTenants(db, fx);
+        if (fx) {
+          const made = {
+            tenants: [fx.A.tenant, fx.B.tenant],
+            users: [finance, admin].filter(Boolean).map((s) => s.user),
+          };
+          await removeTenantsAndLogins(db, made);
+          expect(await leftovers(db, made)).toEqual({});
+        }
       } finally {
         await db.end();
       }
     });
 
-    it("reports both unstaged payments, counts the staged and the posted gift, and leaves every money row of the organization byte-for-byte as it was", () =>
+    it("reports both unstaged payments, counts the staged and the posted gift, and leaves every row of the organization in every schema byte-for-byte as it was, private posted commands and refund reservations included", () =>
       inTx(db, async () => {
+        const session = await createProviderSession(
+          db,
+          finance.user,
+          fx.A.tenant,
+        );
         const before = await moneyDigest(fx.A.tenant);
-        const page = await asCaller(db, finance, READ_PAGE, [null]);
+        const page = await readPageSignedIn(finance, session);
         expect(page.ok, page.message).toBe(true);
         const unstaged = [ids.planted, ids.afterAbandon].sort();
         expect(page.rows[0]!.page).toMatchObject({
