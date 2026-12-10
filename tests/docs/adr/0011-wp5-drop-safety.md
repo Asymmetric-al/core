@@ -167,7 +167,9 @@ built from a variable, each on the `profile_backfill` branch of
     `profile_backfill` branch runs for every backfilled account (the fixture
     alone has six); and it deletes a fixture row and a fresh row on each of
     `donors`, `missionaries` and `profiles`, each inside a savepoint it
-    rolls back. Every answer must equal the one before the drop, except four
+    rolls back; a delete counts as a success only when it removed exactly one
+    row before the rollback, and a delete of an id that matches none reads
+    `0 rows`. Every answer must equal the one before the drop, except four
     planted readers': a reader built from a value on the NULL path, the SQL
     reader, a wrapper of `login_party` that reads on its `profile_backfill`
     branch, and a `DELETE` trigger reading `OLD."profile_id"` on one planted

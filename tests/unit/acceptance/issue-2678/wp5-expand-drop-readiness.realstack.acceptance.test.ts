@@ -235,8 +235,8 @@ describe.skipIf(!ADMIN_URL)(
     async function undone(sql: string, params: unknown[]) {
       await db.query("SAVEPOINT wp5_expand_undone");
       try {
-        await db.query(sql, params);
-        return null;
+        const result = await db.query(sql, params);
+        return result.rowCount === 1 ? null : `${result.rowCount ?? 0} rows`;
       } catch (error) {
         return (error as { code?: string }).code ?? "unknown";
       } finally {
