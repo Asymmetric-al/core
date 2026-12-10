@@ -358,7 +358,7 @@ describe.skipIf(!ADMIN_URL)(
         [
           "keeps cms_runtime as the user and switches the role with options=-c role=",
           () => withRole(loginUrl("cms_runtime", runtimePassword), SWITCH),
-          SWITCH,
+          "another role",
         ],
       ])(
         "refuses a URI that %s before any query runs, naming no address or password",
@@ -370,7 +370,9 @@ describe.skipIf(!ADMIN_URL)(
           );
           const message = (refused as Error).message;
           expect(message).toContain(role);
+          expect((refused as Error).cause).toBeUndefined();
           for (const secret of [
+            SWITCH,
             ownerPassword,
             runtimePassword,
             new URL(ADMIN_URL).host,
