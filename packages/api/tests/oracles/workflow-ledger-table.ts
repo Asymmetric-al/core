@@ -392,6 +392,22 @@ export class WorkflowLedgerTable {
       return [row];
     });
   }
+  deliverElsewhere(row: FixtureRow, receipt: string) {
+    if (row.status !== "failed" && row.status !== "pending") return false;
+    const delivered = {
+      ...row,
+      status: "dispatched",
+      dispatched_at: this.now,
+      event_ids: [receipt],
+      dispatch_attempts: row.dispatch_attempts + 1,
+      last_error_code: null,
+      last_error_message: null,
+      updated_at: this.now,
+    };
+    validate(delivered);
+    Object.assign(row, delivered);
+    return true;
+  }
   refusedElsewhere(id: string, refusals: number, parks: boolean) {
     const row = this.rows.find((item) => item.id === id);
     if (!row || (row.status !== "pending" && row.status !== "failed"))

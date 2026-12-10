@@ -518,6 +518,21 @@ async function runDispatch(
       table.failureOperation = null;
       table.beforeWrite = null;
       const calls: Call[] = [];
+      let rivalDelivery: string | null = null;
+      const deliver = (row: Row) => {
+        if (table.deliverElsewhere(row, RIVAL_RECEIPT)) rivalDelivery = row.id;
+      };
+      if (
+        command.kind === "scan" &&
+        command.rivalDeliveryTenant !== undefined
+      ) {
+        const target = table.rows.find(
+          (row) =>
+            row.tenant_id === tenants[command.rivalDeliveryTenant!] &&
+            row.idempotency_key === "key-0",
+        );
+        if (target) table.beforeWrite = () => deliver(target);
+      }
       let movedElsewhere = false;
       const movedBeforeWrites: Under[] = [];
       const injected = new Error("scripted transport exception");
@@ -543,6 +558,8 @@ async function runDispatch(
               [row.tenant_id, row.subject_type, row.subject_id].join("/"),
             ),
         });
+        if (command.kind === "request" && command.rivalDelivers && row)
+          deliver(row);
         if (command.kind === "request" && command.rival && row) {
           movedElsewhere = table.refusedElsewhere(
             row.id,
@@ -663,7 +680,7 @@ async function runDispatch(
         thrown,
         validationRejected,
         scanAnswer,
-        rivalDelivery: null,
+        rivalDelivery,
         movedElsewhere,
         movedBeforeWrites,
         returnedContext,
@@ -1867,7 +1884,7 @@ oracleProperty({
       "For every accepted handoff, the row records delivery and the event IDs returned by the executor, including when another writer recorded refusals on the row or parked it while the send was in flight or just before its outcome was recorded. A refusal cannot record delivery. A failed receipt write surfaces an error. Any reported result must agree with its durable record.",
     authority: [OUTCOME, RECORD, DEDUPE].join("\n"),
     limits:
-      "Whether a dead-lettered key may be sent again is open (#2980); when it is sent and accepted, the row records it. A refused or thrown send on such a row has no prescribed record. Exact return fields and diagnostic wording are unspecified. An answer from the outcome command that is malformed, names another tenant or reports the request gone is outside the driver and held by example tests. Two interleavings are simulated: another writer records refusals on the row, and may park it, while a send is in flight, and again before each write that records the outcome. A writer that delivers the row, or holds a lease on it, before the outcome is recorded is outside and held by example tests. The attempt count is held by workflow.ledger.counts-attempts." +
+      "Whether a dead-lettered key may be sent again is open (#2980); when it is sent and accepted, the row records it. A refused or thrown send on such a row has no prescribed record. Exact return fields and diagnostic wording are unspecified. An answer from the outcome command that is malformed, names another tenant or reports the request gone is outside the driver and held by example tests. Two interleavings are simulated: another writer records refusals on the row, and may park it, while a send is in flight, and again before each write that records the outcome. A competing delivery before a refusal is recorded preserves the rival's receipt. A lease held before the outcome is recorded is covered by example tests. The attempt count is held by workflow.ledger.counts-attempts." +
       SIMULATION,
   },
   owns: [
@@ -2248,7 +2265,7 @@ oracleProperty({
       BOUNDED,
     ].join("\n"),
     limits:
-      "The caller supplies a budget and sufficient batch capacity. An exhausted, externally held row may dead-letter now or after release. The law leaves backoff, scan order and counters, continuation after a thrown send, business effects and notifications open. Storage errors may surface in any form. Malformed claim RPC responses outside the SQL success/ID pairing are excluded. One interleaving is simulated: another writer records refusals on a request while its send is in flight. Other races are outside." +
+      "The caller supplies a budget and sufficient batch capacity. An exhausted, externally held row may dead-letter now or after release. The law leaves backoff, scan order and counters, continuation after a thrown send, business effects and notifications open. Storage errors may surface in any form. Malformed claim RPC responses outside the SQL success/ID pairing are excluded. One interleaving is simulated: another writer records refusals on a request while its send is in flight. A competing delivery after selection for dead letter survives the batch update. Other races are outside." +
       SIMULATION,
   },
   owns: [
