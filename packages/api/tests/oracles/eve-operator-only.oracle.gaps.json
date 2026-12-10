@@ -9,8 +9,8 @@
       "outcome": "branch-never-taken",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a Next.js prerender control-flow error exposes this change, and Next.js is its reader; the law's requests are dynamic route calls whose refusals are ordinary errors.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts :: rethrows Next.js prerender bailout errors instead of returning 500"
+      "reason": "Only a thrown value that is not an object (a string, a number, null or undefined) takes this branch, and this change decides whether the wrapper rethrows that value or answers 500; no history of the law throws one, since every refusal and fault in the law's histories is an Error or a response.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: answers a thrown value that is not an object with 500 instead of rethrowing it"
     },
     {
       "key": "src/shared/with-operation.ts#isNextPrerenderControlFlowError:return-undefined:return false ;",
@@ -20,8 +20,8 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a Next.js prerender control-flow error exposes this change, and Next.js is its reader; the law's requests are dynamic route calls whose refusals are ordinary errors.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts :: rethrows Next.js prerender bailout errors instead of returning 500"
+      "reason": "Only a thrown value that is not an object takes this branch, and no history of the law throws one; its one caller tests the result for truthiness, so undefined acts as false there.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: answers a thrown value that is not an object with 500 instead of rethrowing it"
     },
     {
       "key": "src/shared/with-operation.ts#isNextPrerenderControlFlowError:bool-flip:return false ;",
@@ -31,8 +31,8 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a Next.js prerender control-flow error exposes this change, and Next.js is its reader; the law's requests are dynamic route calls whose refusals are ordinary errors.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts :: rethrows Next.js prerender bailout errors instead of returning 500"
+      "reason": "Only a thrown value that is not an object (a string, a number, null or undefined) takes this branch, and this change decides whether the wrapper rethrows that value or answers 500; no history of the law throws one, since every refusal and fault in the law's histories is an Error or a response.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: answers a thrown value that is not an object with 500 instead of rethrowing it"
     },
     {
       "key": "src/shared/with-operation.ts#isNextPrerenderControlFlowError:if-false:if ( digest === \"NEXT_PRERENDER_INTERRUPTED\" || digest === \"HANGING_PROMISE_REJECTION\" ) { return true ; }",
@@ -218,7 +218,7 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a cross-site write, a write with another media type, or a typed write with no body reaches or exposes this change; every request of the law is a same-origin JSON write with an empty object body (law limits). Origin and media-type admission is another contract of the wrapper.",
+      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
@@ -229,7 +229,7 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a cross-site write, a write with another media type, or a typed write with no body reaches or exposes this change; every request of the law is a same-origin JSON write with an empty object body (law limits). Origin and media-type admission is another contract of the wrapper.",
+      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
@@ -240,7 +240,7 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a cross-site write, a write with another media type, or a typed write with no body reaches or exposes this change; every request of the law is a same-origin JSON write with an empty object body (law limits). Origin and media-type admission is another contract of the wrapper.",
+      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
@@ -251,7 +251,7 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a cross-site write, a write with another media type, or a typed write with no body reaches or exposes this change; every request of the law is a same-origin JSON write with an empty object body (law limits). Origin and media-type admission is another contract of the wrapper.",
+      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
@@ -262,7 +262,7 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a cross-site write, a write with another media type, or a typed write with no body reaches or exposes this change; every request of the law is a same-origin JSON write with an empty object body (law limits). Origin and media-type admission is another contract of the wrapper.",
+      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
@@ -273,7 +273,7 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a cross-site write, a write with another media type, or a typed write with no body reaches or exposes this change; every request of the law is a same-origin JSON write with an empty object body (law limits). Origin and media-type admission is another contract of the wrapper.",
+      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
@@ -284,7 +284,7 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a cross-site write, a write with another media type, or a typed write with no body reaches or exposes this change; every request of the law is a same-origin JSON write with an empty object body (law limits). Origin and media-type admission is another contract of the wrapper.",
+      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
@@ -295,7 +295,7 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a cross-site write, a write with another media type, or a typed write with no body reaches or exposes this change; every request of the law is a same-origin JSON write with an empty object body (law limits). Origin and media-type admission is another contract of the wrapper.",
+      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
@@ -306,7 +306,7 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a cross-site write, a write with another media type, or a typed write with no body reaches or exposes this change; every request of the law is a same-origin JSON write with an empty object body (law limits). Origin and media-type admission is another contract of the wrapper.",
+      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
@@ -317,7 +317,7 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a cross-site write, a write with another media type, or a typed write with no body reaches or exposes this change; every request of the law is a same-origin JSON write with an empty object body (law limits). Origin and media-type admission is another contract of the wrapper.",
+      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
@@ -328,7 +328,7 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a cross-site write, a write with another media type, or a typed write with no body reaches or exposes this change; every request of the law is a same-origin JSON write with an empty object body (law limits). Origin and media-type admission is another contract of the wrapper.",
+      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
@@ -339,7 +339,7 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a cross-site write, a write with another media type, or a typed write with no body reaches or exposes this change; every request of the law is a same-origin JSON write with an empty object body (law limits). Origin and media-type admission is another contract of the wrapper.",
+      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
@@ -350,7 +350,7 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a cross-site write, a write with another media type, or a typed write with no body reaches or exposes this change; every request of the law is a same-origin JSON write with an empty object body (law limits). Origin and media-type admission is another contract of the wrapper.",
+      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
@@ -361,7 +361,7 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a cross-site write, a write with another media type, or a typed write with no body reaches or exposes this change; every request of the law is a same-origin JSON write with an empty object body (law limits). Origin and media-type admission is another contract of the wrapper.",
+      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
@@ -372,7 +372,7 @@
       "outcome": "branch-never-taken",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a cross-site write, a write with another media type, or a typed write with no body reaches or exposes this change; every request of the law is a same-origin JSON write with an empty object body (law limits). Origin and media-type admission is another contract of the wrapper.",
+      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
@@ -383,7 +383,7 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a cross-site write, a write with another media type, or a typed write with no body reaches or exposes this change; every request of the law is a same-origin JSON write with an empty object body (law limits). Origin and media-type admission is another contract of the wrapper.",
+      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
@@ -394,7 +394,7 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a cross-site write, a write with another media type, or a typed write with no body reaches or exposes this change; every request of the law is a same-origin JSON write with an empty object body (law limits). Origin and media-type admission is another contract of the wrapper.",
+      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
@@ -405,7 +405,7 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a cross-site write, a write with another media type, or a typed write with no body reaches or exposes this change; every request of the law is a same-origin JSON write with an empty object body (law limits). Origin and media-type admission is another contract of the wrapper.",
+      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
@@ -416,7 +416,7 @@
       "outcome": "branch-never-taken",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a cross-site write, a write with another media type, or a typed write with no body reaches or exposes this change; every request of the law is a same-origin JSON write with an empty object body (law limits). Origin and media-type admission is another contract of the wrapper.",
+      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
@@ -427,7 +427,7 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a cross-site write, a write with another media type, or a typed write with no body reaches or exposes this change; every request of the law is a same-origin JSON write with an empty object body (law limits). Origin and media-type admission is another contract of the wrapper.",
+      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
@@ -438,7 +438,7 @@
       "outcome": "branch-never-taken",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a route that passes roleClasses or capability exposes this change; every Eve route passes the platform operator option alone.",
+      "reason": "Only a route that passes roleClasses or capability exposes this change; no Eve route passes either. Every Eve route passes exactly { tenantAdministrator: true, platformOperator: true } (packages/api/src/eve/**/route.ts and launch-readiness/operators.ts).",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: roleClasses: admits a live membership of a listed class; capability: admits a holder and refuses a row whose bundle lacks it"
     },
     {
@@ -449,7 +449,7 @@
       "outcome": "not-distinguished",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a route that passes no options at all exposes this optional-chain change; every Eve route passes options, since the operator option is what refuses a caller before the handler.",
+      "reason": "Only a route that passes no options at all exposes this optional-chain change; every Eve route passes { tenantAdministrator: true, platformOperator: true } (packages/api/src/eve/**/route.ts and launch-readiness/operators.ts), so options is never undefined.",
       "reference": "packages/api/tests/unit/with-operation.test.ts :: runs the operator check at most once per request, and only when asked"
     },
     {
@@ -460,7 +460,7 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a route that passes roleClasses or capability exposes this change; every Eve route passes the platform operator option alone.",
+      "reason": "Only a route that passes roleClasses or capability exposes this change; no Eve route passes either. Every Eve route passes exactly { tenantAdministrator: true, platformOperator: true } (packages/api/src/eve/**/route.ts and launch-readiness/operators.ts).",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: roleClasses: admits a live membership of a listed class; capability: admits a holder and refuses a row whose bundle lacks it"
     },
     {
@@ -471,7 +471,7 @@
       "outcome": "branch-never-taken",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a route that passes roleClasses or capability exposes this change; every Eve route passes the platform operator option alone.",
+      "reason": "Only a route that passes roleClasses or capability exposes this change; no Eve route passes either. Every Eve route passes exactly { tenantAdministrator: true, platformOperator: true } (packages/api/src/eve/**/route.ts and launch-readiness/operators.ts).",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: roleClasses: admits a live membership of a listed class; capability: admits a holder and refuses a row whose bundle lacks it"
     },
     {
@@ -482,7 +482,7 @@
       "outcome": "not-distinguished",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a route that passes no options at all exposes this optional-chain change; every Eve route passes options, since the operator option is what refuses a caller before the handler.",
+      "reason": "Only a route that passes no options at all exposes this optional-chain change; every Eve route passes { tenantAdministrator: true, platformOperator: true } (packages/api/src/eve/**/route.ts and launch-readiness/operators.ts), so options is never undefined.",
       "reference": "packages/api/tests/unit/with-operation.test.ts :: runs the operator check at most once per request, and only when asked"
     },
     {
@@ -493,7 +493,7 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a route that passes roleClasses or capability exposes this change; every Eve route passes the platform operator option alone.",
+      "reason": "Only a route that passes roleClasses or capability exposes this change; no Eve route passes either. Every Eve route passes exactly { tenantAdministrator: true, platformOperator: true } (packages/api/src/eve/**/route.ts and launch-readiness/operators.ts).",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: roleClasses: admits a live membership of a listed class; capability: admits a holder and refuses a row whose bundle lacks it"
     },
     {
@@ -504,7 +504,7 @@
       "outcome": "not-distinguished",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a route that passes no options at all exposes this optional-chain change; every Eve route passes options, since the operator option is what refuses a caller before the handler.",
+      "reason": "Only a route that passes no options at all exposes this optional-chain change; every Eve route passes { tenantAdministrator: true, platformOperator: true } (packages/api/src/eve/**/route.ts and launch-readiness/operators.ts), so options is never undefined.",
       "reference": "packages/api/tests/unit/with-operation.test.ts :: runs the operator check at most once per request, and only when asked"
     },
     {
@@ -515,7 +515,7 @@
       "outcome": "not-distinguished",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a route that passes no options at all exposes this optional-chain change; every Eve route passes options, since the operator option is what refuses a caller before the handler.",
+      "reason": "Only a route that passes no options at all exposes this optional-chain change; every Eve route passes { tenantAdministrator: true, platformOperator: true } (packages/api/src/eve/**/route.ts and launch-readiness/operators.ts), so options is never undefined.",
       "reference": "packages/api/tests/unit/with-operation.test.ts :: runs the operator check at most once per request, and only when asked"
     },
     {
@@ -1571,7 +1571,7 @@
       "outcome": "framework-error",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "This makes the operator check refuse even the verified operator. The positive reach check fails; the access law permits that refusal. The route examples independently require the operator to reach each handler.",
+      "reason": "This swaps the first comparison, typeof operatorId === \"string\", so the check refuses every answer, the verified operator's too. Every history is refused, which the law permits (it does not require a verified operator to be admitted), so no law verdict fails: the outcome is the framework reach check, which no history enters. The other comparison, operatorId === input.userId, is not a gap: the law's histories for an answer naming another login kill its swap, 20 refusals violated. The route examples require the operator to reach each handler.",
       "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
     },
     {
