@@ -277,6 +277,19 @@ describe("the operator second-factor routes' session gate", () => {
     vi.stubEnv("OPERATIONS_NAMES", "ops.example.test");
   });
 
+  it("returns a no-store 503 when the operator session read rejects with a network error", async () => {
+    h.read.mockRejectedValueOnce(new TypeError("fetch failed"));
+    const answer = await ask();
+    expect(answer).toBeInstanceOf(Response);
+    if (!(answer instanceof Response)) throw new Error("Operator was admitted");
+    expect(answer.status).toBe(503);
+    expect(answer.headers.get("cache-control")?.split(/\s*,\s*/)).toContain(
+      "no-store",
+    );
+    expect(answer.headers.has("set-cookie")).toBe(false);
+    expect(h.rpc).not.toHaveBeenCalled();
+  });
+
   it("answers 401 instead of 503 when the provider throws a bad_jwt refusal", async () => {
     h.read.mockRejectedValue(new AuthApiError("bad jwt", 403, "bad_jwt"));
     const answer = await ask();
