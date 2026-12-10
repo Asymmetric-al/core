@@ -35,12 +35,13 @@ const off = (names: Iterable<string>) =>
     Array.from(names, (name): [string, "off"] => [configName(name), "off"]),
   );
 
-type Reasoned = { reason: string; override: OxlintOverride };
+type Reasoned = { reason: string; override: OxlintOverride; series?: true };
 
 const each = (
   reason: string,
   overrides: Iterable<OxlintOverride>,
-): Reasoned[] => Array.from(overrides, (override) => ({ reason, override }));
+): Reasoned[] =>
+  Array.from(overrides, (override) => ({ reason, override, series: true }));
 
 const adaptationGroups: { reason: string; rules: DummyRuleMap }[] = [
   {
@@ -74,7 +75,7 @@ const adaptationGroups: { reason: string; rules: DummyRuleMap }[] = [
   },
   {
     reason:
-      "Decision 6.1: the rule demands a SAFETY comment, which the comment ban forbids; unsafe casts stay errors under no-unsafe-type-assertion and the other cast rules.",
+      "Decision 6.1: the rule only demands a SAFETY comment, which the comment ban forbids, and the enabled cast rules report the other cast classes, except a cast of a Supabase row whose columns are any because its client has no Database type, the known gap AL-3142 closes by typing those reads.",
     rules: off(["anti-slop/require-safety-comment-for-type-assertion"]),
   },
   {
@@ -401,7 +402,7 @@ const importTiers: Reasoned[] = [
   },
   {
     reason:
-      "The motion re-export and the provider that mounts LazyMotion and MotionConfig import motion directly.",
+      "Design 4.3: the motion re-export and the provider that mounts LazyMotion and MotionConfig import motion directly.",
     override: {
       files: ["packages/lib/motion.ts", "packages/lib/motion-provider.tsx"],
       rules: { "no-restricted-imports": restriction(crossApp) },
@@ -417,17 +418,9 @@ const importTiers: Reasoned[] = [
   },
   {
     reason:
-      "AL-2680: unit tests may import fulfilSitePublish; the other tier-0 bans still apply to package tests.",
+      "AL-2680: the publish endpoint, the one caller of fulfilSitePublish, and first-party unit tests may import it, while every other app-tier ban still applies, as in ESLint's test block; the UI-layer, Payload admin, table, contract and route blocks below ban it again, as ESLint's later blocks do.",
     override: {
-      files: firstParty.map(unitTests),
-      rules: { "no-restricted-imports": restriction(crossApp, motion) },
-    },
-  },
-  {
-    reason:
-      "AL-2680: the publish endpoint is the one caller of fulfilSitePublish and app unit tests may import it; the UI-layer, Payload admin, table, contract and route blocks below ban it again, as ESLint's later blocks do.",
-    override: {
-      files: [publishEndpoint, unitTests("apps")],
+      files: [publishEndpoint, ...firstParty.map(unitTests)],
       rules: { "no-restricted-imports": restriction(...appTierWithoutFulfil) },
     },
   },
@@ -441,7 +434,7 @@ const importTiers: Reasoned[] = [
   },
   {
     reason:
-      "Payload's admin React tree mounts no MotionProvider or LazyMotion, so direct motion/react stays allowed there.",
+      "Design 4.3: Payload's admin React tree mounts no MotionProvider or LazyMotion, so direct motion/react stays allowed there.",
     override: {
       files: firstParty.map((area) => `${area}/**/src/cms-ui/**`),
       rules: {
@@ -497,7 +490,7 @@ const importTiers: Reasoned[] = [
   },
   {
     reason:
-      "The health probe is excepted from tier 3 only (docs/guides/architecture/data-access-boundary.md).",
+      "Design 4.3: the health probe is excepted from tier 3 only (docs/guides/architecture/data-access-boundary.md).",
     override: {
       files: routeHandlers.map(
         (dir) => `${dir}/health/route.{ts,tsx,mts,cts,js,jsx,mjs,cjs}`,
@@ -790,7 +783,7 @@ const scoped: Reasoned[] = [
   },
   {
     reason:
-      "Design 4.2 adaptations; the parity rules are off here and return on exactly the paths where ESLint enforces them today (PL-0).",
+      "Design 4.2: the adaptations apply to every source file, and the parity rules are off here and return on exactly the paths where ESLint enforces them today (PL-0).",
     override: {
       files: [source],
       rules: { ...adaptations, ...off(parityRules) },
@@ -813,7 +806,8 @@ const scoped: Reasoned[] = [
     },
   },
   {
-    reason: "Negative-test helpers deliberately accept invalid boundary input.",
+    reason:
+      "Design 4.1: negative-test helpers deliberately accept invalid boundary input, so the rule applies to product code only.",
     override: {
       files: tests,
       rules: { "anti-slop/no-unknown-parameters": "off" },
@@ -821,7 +815,7 @@ const scoped: Reasoned[] = [
   },
   {
     reason:
-      "Validators for CLI, filesystem and subprocess input cannot assume a trusted caller.",
+      "Design 4.1: validators for CLI, filesystem and subprocess input cannot assume a trusted caller.",
     override: {
       files: ["scripts/**", "tooling/**"],
       excludeFiles: tests,
@@ -844,7 +838,7 @@ const scoped: Reasoned[] = [
   },
   {
     reason:
-      "The vendored ReUI grid keeps the incumbent checks except the nine upstream hook dependency lists; no new policy applies to vendored bytes.",
+      "Design L2: the vendored ReUI grid keeps the incumbent checks except the nine upstream hook dependency lists; no new policy applies to vendored bytes.",
     override: {
       files: vendoredGrid,
       rules: {

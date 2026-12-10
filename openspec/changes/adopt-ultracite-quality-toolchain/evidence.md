@@ -1513,18 +1513,32 @@ therefore rewrite them twice; upgrading first leaves one formatting commit.
 ## E87. The 64 MiB report limit, and the measurement behind decision 6.1 [X]
 
 With every policy rule on at `5ad471c58`, the launcher's JSON report is 74,688,683 bytes, with 202,576 diagnostics.
-The launcher and `lint-pending.mts` read their child's output with `spawnSync` and Node's default `maxBuffer` of
-64 MiB, so `lint-pending.mts --counts` and `--base` failed with `ENOBUFS`. Both now size the buffer to
-`buffer.constants.MAX_STRING_LENGTH`. Two regression tests build reports over 64 MiB, 240,000 `no-debugger`
-findings through the real launcher and 250,000 generated diagnostics through the verifier; both failed with
-`ENOBUFS` before the fix and pass after it.
+The launcher and `lint-pending.mts` read their child's output with `spawnSync` and a `maxBuffer` they set to 64 MiB
+(Node's default is 1 MiB), so `lint-pending.mts --counts` and `--base` failed with `ENOBUFS`. Both now size the
+buffer to `buffer.constants.MAX_STRING_LENGTH`. Two regression tests build reports over 64 MiB, 240,000
+`no-debugger` findings through the real launcher and 250,000 generated diagnostics through the verifier; both
+failed with `ENOBUFS` before the fix and pass after it.
 
 For decision 6.1, the deciding agent ran typed lint over `packages/api/src`: `require-safety-comment-for-type-assertion`
-reported 893 casts. Another enabled cast rule also reports 680 of them, `typescript/no-unnecessary-type-assertion`
-reports 53 more, and the other 160 are widening casts that are type-safe. The rule adds no check of its own. It
-demands a `SAFETY:` comment, which `core/no-comments` forbids, so every fix it asks for is a banned comment. The
-decider found no `any` hidden behind a third-party index signature that only this rule would catch. With the rule
-off, the comment conflict that deferred the Landmines preset is gone, so adopting Landmines is decision 6.13.
+reported 893 casts. Another enabled cast rule also reports 680 of them, and `typescript/no-unnecessary-type-assertion`
+reports 53 more. The decider took the other 160 for type-safe widening casts and concluded that the rule adds no
+check of its own.
+
+That conclusion was wrong. An independent review of #3139 (Fable 5.2) reproduced the split and found that 51 of the
+160, in 24 files, cast rows whose columns are `any` to concrete row types. For example,
+`packages/api/src/shared/queries.ts:164` casts `{ id: any; party_id: any }[]` to
+`{ id: string; party_id: string | null }[]`. The columns are `any` because `AdminSupabaseClient`
+(`packages/database/supabase/admin.ts:6`) has no `Database` type. No other enabled rule reports these casts:
+`typescript/no-unsafe-type-assertion` does not report `any` nested in properties. That rule is also still pending in
+18 workspaces, and the base-ui-compliance fixtures run with typed rules off.
+
+A fresh decider re-decided 6.1 on the corrected evidence and kept option (a): the rule stays off. Turning it back on
+would only put an unchecked reason above the same `any` cast, and in `packages/api` it would report all 893 casts,
+not the 51. The fix is to type the client. Issue #3142 (AL-3142) owns this known gap. Once the reads are typed, the
+existing rules report each cast as unnecessary or unsafe, and the repair deletes it. Until then, new casts of
+untyped Supabase rows are not flagged, so reviewers read every new cast of a query result. The rule demands a
+`SAFETY:` comment, which `core/no-comments` forbids. With it off, the comment conflict that deferred the Landmines
+preset is gone, so adopting Landmines is decision 6.13.
 
 ## E88. Re-measurement at the takeover [X]
 
@@ -1537,15 +1551,52 @@ After TK-1, at `74f7c5b5e`:
 
 - **Counts.** With every rule on, typed lint reports 192,735 findings: 42,213 in product code, 138,115 in tests and
   12,407 in scripts and tooling (146,691 at E83).
-- **Pending list.** Decisions 6.1 and 6.8 removed 27 entries whose rules are now off (833 to 806), and
-  `node scripts/verify/lint-pending.mts --base origin/develop` verifies all 806 scopes.
+- **Pending list.** The list falls from 833 entries to 806. 19 entries go because decisions 6.1 and 6.8 turned
+  their rules off, and 8 because their rules were already clean. `node scripts/verify/lint-pending.mts --base
+origin/develop` verifies all 806 scopes.
 - **Records.** The parity record lists 75 rules at `error` (E85). The program inventory, the parity record and
   `lint-counts.json` pass their `--check` modes.
 - **Reasons as data.** The resolved config is byte-identical before and after the reasons became data, both with the
   pending list applied and with `CORE_LINT_AUDIT_PENDING=1`.
-- **The `fulfilSitePublish` port.** The tiers carry develop's ban in eleven blocks (design 4.3). Three ban cases of
-  `quality-lint-scopes.test.ts` failed before the port; after it, all 35 cases pass, and the tree has no
+- **The `fulfilSitePublish` port.** Eight of the eleven tier blocks carry develop's ban (design 4.3). Three ban cases
+  of `quality-lint-scopes.test.ts` failed before the port; after it, all 35 cases pass, and the tree has no
   `no-restricted-imports` finding in either mode.
+
+The independent review of #3139 (Fable 5.2) found nothing blocking. It found the 6.1 gap (E87), and the following,
+each now fixed:
+
+- **The reasons test passed on boilerplate.** Mutations stayed green: three uncited reasons, the adaptation block
+  narrowed to `apps/donor`, an unreasoned `no-console: off` inside it, a later override that turns `func-style` back
+  on, and a top-level `no-debugger: off`. The test now requires:
+  - each adaptation reason to cite design 4.2 or a recorded decision;
+  - each override reason to cite a design section, decision, task, ADR or issue, with every design section,
+    decision and task it cites defined in the change, and to explain itself in at least six words after the
+    citation;
+  - no reason used twice, except one series of `each()` blocks that share it;
+  - exactly one block, on every source file, to carry the written adaptations and turn the parity rules off, and
+    nothing else;
+  - no later block to set an adaptation to any value but its own or `off`;
+  - no top-level `rules`.
+
+  Against the TK-1 head config the new test fails. Eight mutations of the new config each fail the assertion meant
+  for them: uncited reasons, an undefined section, a five-word reason, a reused reason, the narrowed block, the
+  extra rule, `func-style` turned back on, and the top-level rule. The description of #3139 had claimed the test
+  caught boilerplate. It did not until now.
+
+- **Untested re-bans.** Five of the six blocks that ban `fulfilSitePublish` again had no fixture that imports it:
+  Payload's admin UI, the table boundary, the public-content contract, route handlers and the health probe. Each
+  failing fixture now imports it. New cases cover a tooling unit test, where the import is allowed, and a helper in
+  a package's `tests` directory, which is not a unit test and so is banned.
+- **Package and tooling tests lacked two bans.** ESLint's test block bans `@tanstack/react-table` and the raw Twenty
+  client in every unit test. Oxlint's test lift carried only the cross-app and motion bans. The lift now carries every
+  app-tier ban except `fulfilSitePublish`, and the publish endpoint shares its block, so ten tier blocks remain and
+  eight carry the ban. The new package and tooling test cases failed against the TK-1 head config, and no test in the
+  tree imports either module.
+- **Where Oxlint is stricter.** In tests under `apps/*/src/components`, `apps/*/src/features` and `apps/*/src/app/api`,
+  ESLint allows `fulfilSitePublish`, while Oxlint's UI and route tiers ban it again. Design 4.3 extends those tiers
+  to the `src` paths on purpose.
+- **Record errors.** E87 named Node's default buffer where the code set its own, and this entry counted all 27
+  removed pending entries as removed by decisions. Both are corrected above.
 
 ## E89. The explicit no-op (decision 6.14) [X]
 
