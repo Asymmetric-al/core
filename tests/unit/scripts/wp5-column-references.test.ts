@@ -263,6 +263,290 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
       ).toEqual([]);
     });
 
+    const guarded = (statement: string) =>
+      fn(
+        [
+          "BEGIN",
+          "  IF p_id IS NOT NULL THEN",
+          `    ${statement}`,
+          "  END IF;",
+          "  RETURN NULL;",
+          "END",
+        ],
+        "private.f(p_id uuid)",
+      );
+
+    it("reports UPDATE ONLY public.donors SET profile_id = NULL as plain SQL and inside a plpgsql body behind IF p_id IS NOT NULL, with or without a catalog (thread 4880663726)", () => {
+      const statement =
+        "UPDATE ONLY public.donors SET profile_id = NULL WHERE id = p_id;";
+      expect(found(statement)).toEqual(["sql-write@1 donors"]);
+      expect(found(statement, null)).toEqual(["sql-write@1 donors"]);
+      expect(found(guarded(statement))).toEqual(["sql-write@9 donors"]);
+      expect(found(guarded(statement), null)).toEqual(["sql-write@9 donors"]);
+    });
+
+    it.each([
+      [
+        "UPDATE ONLY t",
+        "UPDATE ONLY public.donors SET profile_id = NULL WHERE id = p_id;",
+        "sql-write",
+      ],
+      [
+        "UPDATE t *",
+        "UPDATE public.donors * SET profile_id = NULL WHERE id = p_id;",
+        "sql-write",
+      ],
+      [
+        "UPDATE ONLY t *, which Postgres 17 rejects at the *",
+        "UPDATE ONLY public.donors * SET profile_id = NULL WHERE id = p_id;",
+        "sql-write",
+      ],
+      [
+        "UPDATE ONLY (t)",
+        "UPDATE ONLY (public.donors) SET profile_id = NULL WHERE id = p_id;",
+        "sql-write",
+      ],
+      [
+        "UPDATE ONLY ( s . t ) AS d",
+        "UPDATE ONLY ( public . donors ) AS d SET profile_id = NULL WHERE d.id = p_id;",
+        "sql-write",
+      ],
+      [
+        "UPDATE t * AS d",
+        "UPDATE public.donors * AS d SET profile_id = NULL WHERE d.id = p_id;",
+        "sql-write",
+      ],
+      [
+        "UPDATE t AS d",
+        "UPDATE public.donors AS d SET profile_id = NULL WHERE d.id = p_id;",
+        "sql-write",
+      ],
+      [
+        "UPDATE t d",
+        "UPDATE public.donors d SET profile_id = NULL WHERE d.id = p_id;",
+        "sql-write",
+      ],
+      [
+        'UPDATE "public"."donors"',
+        'UPDATE "public"."donors" SET profile_id = NULL WHERE id = p_id;',
+        "sql-write",
+      ],
+      [
+        'UPDATE public."donors" SET "profile_id"',
+        'UPDATE public."donors" SET "profile_id" = NULL WHERE id = p_id;',
+        "sql-write",
+      ],
+      [
+        "UPDATE in mixed case",
+        "UPDATE Public.Donors SET Profile_Id = NULL WHERE Id = p_id;",
+        "sql-write",
+      ],
+      [
+        "UPDATE with a newline after the keyword and the table",
+        "UPDATE\n      public.donors\n      SET profile_id = NULL WHERE id = p_id;",
+        "sql-write",
+      ],
+      [
+        "UPDATE with a comment before the table",
+        "UPDATE /* the donor row */ public.donors SET profile_id = NULL WHERE id = p_id;",
+        "sql-write",
+      ],
+      [
+        "UPDATE s . t",
+        "UPDATE public . donors SET profile_id = NULL WHERE id = p_id;",
+        "sql-write",
+      ],
+      [
+        "UPDATE with a comment inside the dot",
+        "UPDATE public/* x */.donors SET profile_id = NULL WHERE id = p_id;",
+        "sql-write",
+      ],
+      [
+        "UPDATE ... SET (a, b) = (...)",
+        "UPDATE public.donors SET (profile_id, email) = (NULL, NULL) WHERE id = p_id;",
+        "sql-write",
+      ],
+      [
+        'INSERT INTO "public"."donors"',
+        'INSERT INTO "public"."donors" (id, profile_id) VALUES (p_id, NULL);',
+        "sql-write",
+      ],
+      [
+        "INSERT INTO t AS d",
+        "INSERT INTO public.donors AS d (id, profile_id) VALUES (p_id, NULL);",
+        "sql-write",
+      ],
+      [
+        "INSERT in mixed case",
+        "INSERT INTO Public.Donors (Id, Profile_Id) VALUES (p_id, NULL);",
+        "sql-write",
+      ],
+      [
+        "INSERT with a comment and a newline before the table",
+        "INSERT INTO -- the donor row\n      public.donors (id, profile_id) VALUES (p_id, NULL);",
+        "sql-write",
+      ],
+      [
+        "INSERT INTO s . t",
+        "INSERT INTO public . donors (id, profile_id) VALUES (p_id, NULL);",
+        "sql-write",
+      ],
+      [
+        "INSERT ... ON CONFLICT DO UPDATE SET",
+        "INSERT INTO public.donors (id, email) VALUES (p_id, NULL) ON CONFLICT (id) DO UPDATE SET profile_id = NULL;",
+        "sql-write",
+      ],
+      [
+        "INSERT INTO s . t ... ON CONFLICT (column)",
+        "INSERT INTO public . donors (id, email) VALUES (p_id, NULL) ON CONFLICT (profile_id) DO NOTHING;",
+        "sql-column",
+      ],
+      [
+        "DELETE FROM ONLY t",
+        "DELETE FROM ONLY public.donors WHERE profile_id = p_id;",
+        "sql-column",
+      ],
+      [
+        "DELETE FROM t *",
+        "DELETE FROM public.donors * WHERE profile_id = p_id;",
+        "sql-column",
+      ],
+      [
+        "DELETE FROM ONLY (t) d",
+        "DELETE FROM ONLY (public.donors) d WHERE d.profile_id = p_id;",
+        "sql-column",
+      ],
+      [
+        "DELETE FROM ONLY t d",
+        "DELETE FROM ONLY public.donors d WHERE d.profile_id = p_id;",
+        "sql-column",
+      ],
+      [
+        "DELETE FROM ONLY t AS d",
+        "DELETE FROM ONLY public.donors AS d WHERE d.profile_id = p_id;",
+        "sql-column",
+      ],
+      [
+        "DELETE in mixed case",
+        "DELETE FROM Public.Donors WHERE Profile_Id = p_id;",
+        "sql-column",
+      ],
+      [
+        "DELETE FROM s . t",
+        "DELETE FROM public . donors WHERE profile_id = p_id;",
+        "sql-column",
+      ],
+      [
+        "DELETE ... USING ONLY t d",
+        "DELETE FROM public.notification_queue q USING ONLY public.donors d WHERE d.profile_id = q.profile_id;",
+        "sql-column",
+      ],
+      [
+        "FROM ONLY t d",
+        "PERFORM d.profile_id FROM ONLY public.donors d WHERE d.id = p_id;",
+        "sql-column",
+      ],
+      [
+        "FROM t * d",
+        "PERFORM d.profile_id FROM public.donors * d WHERE d.id = p_id;",
+        "sql-column",
+      ],
+      [
+        "FROM ONLY (t) AS d",
+        "PERFORM d.profile_id FROM ONLY (public.donors) AS d WHERE d.id = p_id;",
+        "sql-column",
+      ],
+      [
+        "FROM ONLY t, unqualified",
+        "PERFORM profile_id FROM ONLY public.donors WHERE id = p_id;",
+        "sql-column",
+      ],
+      [
+        "FROM s . t d",
+        "PERFORM d.profile_id FROM public . donors d WHERE d.id = p_id;",
+        "sql-column",
+      ],
+      [
+        "a read in mixed case",
+        "PERFORM D.Profile_Id FROM Public.Donors D WHERE D.Id = p_id;",
+        "sql-column",
+      ],
+      [
+        'FROM "public"."donors" d',
+        'PERFORM d.profile_id FROM "public"."donors" d WHERE d.id = p_id;',
+        "sql-column",
+      ],
+      [
+        "FROM with a comment before the table",
+        "PERFORM d.profile_id FROM /* the donor row */ public.donors d WHERE d.id = p_id;",
+        "sql-column",
+      ],
+      [
+        "JOIN ONLY t d",
+        "PERFORM d.profile_id FROM public.notification_queue q JOIN ONLY public.donors d ON d.id = q.id;",
+        "sql-column",
+      ],
+      [
+        "MERGE INTO t ... UPDATE SET",
+        "MERGE INTO public.donors d USING (SELECT p_id AS id) s ON d.id = s.id WHEN MATCHED THEN UPDATE SET profile_id = NULL;",
+        "sql-column",
+      ],
+      [
+        "MERGE INTO ONLY t AS d ... INSERT (columns)",
+        "MERGE INTO ONLY public.donors AS d USING (SELECT p_id AS id) s ON d.id = s.id WHEN NOT MATCHED THEN INSERT (id, profile_id) VALUES (s.id, NULL);",
+        "sql-column",
+      ],
+      [
+        "MERGE ... USING t d",
+        "MERGE INTO public.notification_queue q USING public.donors d ON d.id = q.id WHEN MATCHED THEN UPDATE SET tenant_id = d.profile_id;",
+        "sql-column",
+      ],
+    ])(
+      "reports the retired column for the head form %s, as plain SQL and behind IF p_id IS NOT NULL, with or without a catalog (piece 3: nothing is blanked that was not checked)",
+      (_form, statement, kind) => {
+        const want = (line: number) =>
+          kind === "not seen" ? [] : [`${kind}@${line} donors`];
+        expect(found(statement)).toEqual(want(1));
+        expect(found(statement, null)).toEqual(want(1));
+        expect(found(guarded(statement))).toEqual(want(9));
+        expect(found(guarded(statement), null)).toEqual(want(9));
+      },
+    );
+
+    it("still leaves a kept table's update targets, insert list, conflict target and DO UPDATE targets alone in every head form the write check reads, beside a retired table that carries the same column (piece 3)", () => {
+      expect(
+        found(
+          [
+            "UPDATE ONLY (public.notification_queue) AS q SET profile_id = d.id FROM public.donors AS d WHERE q.id = d.id;",
+            "UPDATE public.notification_queue * q SET profile_id = d.id FROM ONLY public.donors d WHERE q.id = d.id;",
+            "UPDATE Public.Notification_Queue q SET Profile_Id = d.id FROM public.donors d WHERE q.id = d.id;",
+            'INSERT INTO "public"."notification_queue" AS q (id, profile_id) SELECT d.id, d.id FROM public.donors d;',
+            "INSERT INTO public . notification_queue (id, profile_id) SELECT d.id, d.id FROM public.donors d ON CONFLICT (profile_id) DO UPDATE SET profile_id = EXCLUDED.profile_id;",
+          ].join("\n"),
+        ),
+      ).toEqual([]);
+    });
+
+    it("reads a parenthesised query an INSERT takes its rows from, which is no column list, a statement's read of a retired column of the table it writes outside the SET clause or insert list the write check read, and a name followed by = inside a SET value, which is no SET target (piece 3, item 4)", () => {
+      const text = [
+        "INSERT INTO public.notification_queue (SELECT d.id, d.tenant_id, profile_id FROM public.donors d);",
+        "INSERT INTO public.profiles (id, role) SELECT id, 'staff' FROM public.profiles WHERE role = 'admin';",
+        "UPDATE public.donors SET profile_id = NULL WHERE email IN (SELECT email FROM public.donors WHERE profile_id = p_id);",
+        "UPDATE public.donors SET email = profile_id WHERE id = p_id;",
+        "UPDATE public.donors SET email = (SELECT max(s.email) FROM (SELECT p.email, role = 'admin' AS staff FROM public.profiles p) s WHERE s.staff) WHERE id = p_id;",
+      ].join("\n");
+      expect(found(text)).toEqual([
+        "sql-column@1 donors",
+        "sql-write@2 profiles",
+        "sql-column@2 profiles",
+        "sql-write@3 donors",
+        "sql-column@3 donors",
+        "sql-write@4 donors",
+        "sql-column@5 profiles",
+      ]);
+      expect(found(text, null)).toEqual(found(text));
+    });
+
     it("leaves a bare profile_id that belongs only to a table which keeps it, a live tenant_id, and another table's insert list or update target alone", () => {
       expect(
         found(
@@ -401,6 +685,50 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
         "dynamic-sql@11 donors",
         "dynamic-sql@12 donors",
       ]);
+    });
+
+    it("reports a constant EXECUTE whose SQL text holds a semicolon, in a format() template, a dollar-quoted literal or a -- comment inside an E'' literal, and one with a semicolon in a -- comment between its literals, behind a non-NULL branch, and calls each of them constant (piece 3, item 7)", () => {
+      const body = fn([
+        "BEGIN",
+        "  IF p_user_id IS NOT NULL THEN",
+        "    EXECUTE format('SELECT 1; SELECT %I FROM %I', 'profile_id', 'donors');",
+        "    EXECUTE $q$SELECT 1; SELECT profile_id FROM public.donors$q$;",
+        "    EXECUTE E'SELECT profile_id -- the old link; gone\\nFROM public.donors';",
+        "    EXECUTE 'SELECT profile_id ' -- the old link; gone",
+        "      || 'FROM public.donors';",
+        "  END IF;",
+        "  RETURN NULL;",
+        "END",
+      ]);
+      expect(found(body)).toEqual([
+        "dynamic-sql@9 donors",
+        "dynamic-sql@10 donors",
+        "sql-column@10 donors",
+        "dynamic-sql@11 donors",
+        "dynamic-sql@12 donors",
+      ]);
+      expect(found(body, null)).toEqual(found(body));
+      expect(
+        dynamicSqlSites(body).map(
+          (site: { line: number; constant: boolean }) =>
+            `${site.line} ${site.constant ? "constant" : "built"}`,
+        ),
+      ).toEqual(["9 constant", "10 constant", "11 constant", "12 constant"]);
+    });
+
+    it("reads a statement to its own end, not to a semicolon inside a string literal, so a qualified read or an update target after such a semicolon is still reported (piece 3, item 7)", () => {
+      const body = fn([
+        "BEGIN",
+        "  PERFORM d.profile_id, 'a;b' FROM public.donors d WHERE d.id = p_user_id;",
+        "  UPDATE public.donors SET email = 'a;b', profile_id = NULL WHERE id = p_user_id;",
+        "  RETURN NULL;",
+        "END",
+      ]);
+      expect(found(body)).toEqual([
+        "sql-column@8 donors",
+        "sql-write@9 donors",
+      ]);
+      expect(found(body, null)).toEqual(found(body));
     });
 
     it("reports a retired column however it is spelled: quoted, quoted and qualified, inside a JavaScript query string, or read as a field of a composite row value, and counts an unresolved composite read of profile_id or role against every table that drops it (review of T-A4, probes 1 and 2)", () => {
