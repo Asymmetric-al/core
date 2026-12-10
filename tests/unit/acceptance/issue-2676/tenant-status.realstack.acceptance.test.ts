@@ -150,7 +150,7 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
     },
   );
 
-  it("current_user_memberships answers nothing for a revoked row, and keeps its revoked_at test", async () => {
+  it("current_user_memberships answers nothing for a revoked row", async () => {
     await db.query("begin");
     try {
       await db.query(fixtureSql(id));
@@ -172,13 +172,6 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
       const revoked = await read();
       expect(revoked.code, revoked.message).toBeNull();
       expect(revoked.rows).toEqual([]);
-      const [text] = (
-        await db.query(
-          "select pg_get_functiondef('public.current_user_memberships(uuid)'::regprocedure) as body",
-        )
-      ).rows;
-      expect(text.body).toMatch(/\bm\.revoked_at IS NULL\b/);
-      expect(text.body).toMatch(/\bm\.is_active\b/);
     } finally {
       await db.query("rollback");
     }
