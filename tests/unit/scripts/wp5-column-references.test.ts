@@ -114,7 +114,7 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
     expect(rows("parties")).toEqual([]);
   });
 
-  it("finds an unqualified retired column in a statement that names only the retired tables, and leaves other tables' columns, parameters, aliases and strings alone", () => {
+  it("finds an unqualified retired column in a statement that names only the retired tables, and leaves parameters, aliases and strings alone", () => {
     expect(
       kinds(
         "supabase/a.sql",
@@ -137,14 +137,169 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
       kinds(
         "supabase/a.sql",
         [
-          "SELECT m.id FROM public.missionaries m JOIN public.notification_queue q ON q.id = m.id WHERE profile_id = $1;",
-          "SELECT d.id FROM public.donors d, public.eve_ai_settings_grants g WHERE profile_id = $1;",
           "SELECT id FROM public.donors WHERE tenant_id = $1 AND party_id = p_profile_id;",
-          "SELECT p.id FROM public.profiles p JOIN public.donors d ON d.party_id = p.id WHERE tenant_id = $1;",
           "SELECT 'x' AS role FROM public.profiles WHERE display_name = 'role';",
         ].join("\n"),
       ),
     ).toEqual([]);
+  });
+
+  // Replaces a case that pinned a false negative as correct: a bare retired
+  // column in a statement naming any other table was never reported, so
+  // probe s10 (a hidden donors.profile_id read in private.login_party) passed
+  // every check (test-signal audit A, row A-4). A bare column now resolves
+  // the way Postgres resolves it: in the nearest query level whose tables
+  // carry it, using the catalog's column sets when the caller has them.
+  describe("resolves a bare retired column in a multi-table statement against the catalog's column sets", () => {
+    const catalog = {
+      donors: ["id", "tenant_id", "party_id", "profile_id", "email"],
+      missionaries: ["id", "tenant_id", "party_id", "profile_id"],
+      profiles: ["id", "email", "role", "tenant_id"],
+      parties: ["id", "tenant_id", "display_name"],
+      account_links: ["tenant_id", "user_id", "party_id"],
+      notification_queue: ["id", "tenant_id", "profile_id"],
+      eve_ai_settings_grants: ["id", "tenant_id", "party_id", "profile_id"],
+    };
+    const found = (text: string, columns: object | undefined = catalog) =>
+      scanText("function.sql", text, { columns }).map(
+        (finding: { kind: string; line: number; table: string }) =>
+          `${finding.kind}@${finding.line} ${finding.table}`,
+      );
+    const fn = (body: string[], header = "private.f(p_user_id uuid)") =>
+      [
+        `CREATE OR REPLACE FUNCTION ${header}`,
+        " RETURNS uuid",
+        " LANGUAGE plpgsql",
+        " STABLE SECURITY DEFINER",
+        " SET search_path TO ''",
+        "AS $function$",
+        ...body,
+        "$function$",
+      ].join("\n");
+
+    it("reports probe s10's exact statement, and probe A4-P8's, inside a plpgsql body, with or without a catalog", () => {
+      const s10 = fn([
+        "BEGIN",
+        "  PERFORM 1 FROM public.donors d JOIN public.parties pt ON pt.id = d.party_id WHERE profile_id = p_user_id;",
+        "  RETURN NULL;",
+        "END",
+      ]);
+      expect(found(s10)).toEqual(["sql-column@8 donors"]);
+      expect(found(s10, undefined)).toEqual(["sql-column@8 donors"]);
+      const p8 = fn([
+        "DECLARE",
+        "  v_party_id UUID;",
+        "BEGIN",
+        "  SELECT al.party_id",
+        "    INTO v_party_id",
+        "    FROM public.account_links AS al",
+        "   WHERE al.tenant_id = p_tenant_id",
+        "     AND al.user_id = p_user_id; PERFORM 1 FROM public.donors AS d JOIN public.parties AS pt ON pt.id = d.party_id WHERE profile_id = p_user_id;",
+        "  RETURN v_party_id;",
+        "END",
+      ]);
+      expect(found(p8)).toEqual(["sql-column@14 donors"]);
+    });
+
+    it("reports a bare retired column that only a retired table in its query level carries, from a correlated subquery, and when another table there also carries it", () => {
+      expect(
+        found(
+          "SELECT pt.id FROM public.missionaries m JOIN public.parties pt ON pt.id = m.party_id WHERE profile_id = $1;",
+        ),
+      ).toEqual(["sql-column@1 missionaries"]);
+      expect(
+        found(
+          "SELECT d.id FROM public.donors d WHERE EXISTS (SELECT 1 FROM public.parties pt WHERE pt.id = d.party_id AND profile_id = $1);",
+        ),
+      ).toEqual(["sql-column@1 donors"]);
+      expect(
+        found(
+          "SELECT m.id FROM public.missionaries m JOIN public.notification_queue q ON q.id = m.id WHERE profile_id = $1;",
+        ),
+      ).toEqual(["sql-column@1 missionaries"]);
+      expect(
+        found(
+          "SELECT p.id FROM public.profiles p JOIN public.parties pt ON pt.id = p.id WHERE role = 'staff';",
+        ),
+      ).toEqual(["sql-column@1 profiles"]);
+      expect(
+        found(
+          "SELECT p.id FROM public.profiles p JOIN public.parties pt ON pt.id = p.id WHERE tenant_id = $1;",
+        ),
+      ).toEqual(["sql-column@1 profiles"]);
+    });
+
+    it("leaves a bare profile_id that belongs only to a table which keeps it, a live tenant_id, and another table's insert list or update target alone", () => {
+      expect(
+        found(
+          [
+            "SELECT p.email FROM public.profiles p JOIN public.eve_ai_settings_grants g ON g.party_id = p.id WHERE profile_id = $1;",
+            "SELECT d.id FROM public.donors d WHERE d.party_id IN (SELECT g.party_id FROM public.eve_ai_settings_grants g WHERE profile_id = $1);",
+            "SELECT d.id FROM public.donors d JOIN public.parties pt ON pt.id = d.party_id WHERE tenant_id = $1;",
+            "INSERT INTO public.eve_ai_settings_grants (tenant_id, profile_id) SELECT d.tenant_id, $1 FROM public.donors d WHERE d.id = $2;",
+            "UPDATE public.notification_queue AS q SET profile_id = $1 FROM public.donors AS d WHERE q.id = d.id;",
+            "SELECT 'profile_id' AS label FROM public.donors d JOIN public.parties pt ON pt.id = d.party_id;",
+          ].join("\n"),
+        ),
+      ).toEqual([]);
+    });
+
+    it("reports a read of a retired column through a %ROWTYPE variable, a record selected from a retired table, or a row-typed parameter, and not another field of that row", () => {
+      expect(
+        found(
+          fn([
+            "DECLARE",
+            "  v_donor public.donors%ROWTYPE;",
+            "  v_party public.parties%ROWTYPE;",
+            "BEGIN",
+            "  SELECT * INTO v_donor FROM public.donors WHERE id = p_user_id;",
+            "  SELECT * INTO v_party FROM public.parties WHERE id = v_donor.party_id;",
+            "  RETURN v_donor.profile_id;",
+            "END",
+          ]),
+        ),
+      ).toEqual(["row-variable@13 donors"]);
+      expect(
+        found(
+          fn([
+            "DECLARE",
+            "  v_row record;",
+            "BEGIN",
+            "  SELECT m.* INTO STRICT v_row FROM public.missionaries AS m WHERE m.id = p_user_id;",
+            "  IF v_row.profile_id IS NULL THEN RETURN v_row.party_id; END IF;",
+            "  RETURN NULL;",
+            "END",
+          ]),
+        ),
+      ).toEqual(["row-variable@11 missionaries"]);
+      expect(
+        found(
+          [
+            "CREATE OR REPLACE FUNCTION public.g(p public.profiles)",
+            " RETURNS boolean",
+            " LANGUAGE sql",
+            "AS $function$ SELECT p.role = 'staff' AND p.email IS NOT NULL $function$",
+          ].join("\n"),
+        ),
+      ).toEqual(["row-variable@4 profiles"]);
+    });
+
+    it("reports a retired column read through EXECUTE, whether the statement is a literal or a format() template, and not a dynamic read of another table", () => {
+      expect(
+        found(
+          fn([
+            "DECLARE",
+            "  v_found uuid;",
+            "BEGIN",
+            "  EXECUTE format('SELECT id FROM public.donors WHERE %I = $1', 'profile_id') INTO v_found USING p_user_id;",
+            "  EXECUTE 'SELECT tenant_id FROM public.profiles WHERE id = $1' INTO v_found USING p_user_id;",
+            "  EXECUTE format('SELECT 1 FROM %I.%I WHERE id = $1', 'public', 'parties') USING p_user_id;",
+            "  RETURN v_found;",
+            "END",
+          ]),
+        ),
+      ).toEqual(["dynamic-sql@10 donors", "dynamic-sql@11 profiles"]);
+    });
   });
 
   it("ignores comments, other tables' columns and the replacement reads", () => {
