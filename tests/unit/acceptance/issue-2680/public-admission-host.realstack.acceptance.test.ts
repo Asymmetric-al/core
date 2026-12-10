@@ -78,6 +78,54 @@ describe.skipIf(!ADMIN_URL)(
       };
     }
 
+    it.each([
+      ["a", "/about-us", true],
+      ["a", "/w-restricted-link", false],
+      ["a", "/missing", null],
+      ["a", "/withdrawn", null],
+      ["a", "/w-dnp", null],
+      ["a", null, null],
+      ["ready", "/about-us", null],
+      ["inactive", "/", null],
+      ["suspended", "/", null],
+      ["account", "/", null],
+    ] as const)(
+      "one anonymous read agrees with both legacy answers for %s %s",
+      async (name, path, listed) => {
+        const host = id.hosts[name];
+        const standing =
+          name === "a"
+            ? [
+                {
+                  tenant_id: id.TA,
+                  release_id: null,
+                  listed: null,
+                  site_id: id.sites.a,
+                  generation: "1",
+                },
+              ]
+            : [];
+        const page =
+          path === null
+            ? standing
+            : listed === null
+              ? []
+              : [{ ...standing[0], release_id: seeded.releases[path], listed }];
+        const legacy = "select * from public.admit_public_request($1, $2)";
+        expect(await asAnon(legacy, [host, null])).toEqual(standing);
+        expect(await asAnon(legacy, [host, path])).toEqual(page);
+        const expected = page.length
+          ? page
+          : standing.map((row) => ({ ...row, tenant_id: null }));
+        expect(
+          await asAnon("select * from public.admit_public_request_v2($1, $2)", [
+            host,
+            path,
+          ]),
+        ).toEqual(expected);
+      },
+    );
+
     it("answers the Site's own name through all four (guard)", async () => {
       const own = await answers(id.hosts.a);
       expect(own.verified).toEqual([{ tenant_id: id.TA, site_id: id.sites.a }]);

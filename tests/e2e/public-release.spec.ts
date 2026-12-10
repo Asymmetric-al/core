@@ -392,6 +392,9 @@ test("a page load reads admission once, each prefetch that reaches the Site read
       message: `requests that reached the Site: ${JSON.stringify(passed)}`,
     })
     .toBe(passed.length);
+  const refusedBefore = await databaseReads(db);
+  expect((await rawGet(world.host, "/never-published")).status).toBe(404);
+  expect(await readsSince(refusedBefore)).toBe(1);
   const coldPath = "/cold-admission-check";
   await publishPlainPage(db, world, coldPath, "Cold Admission Check");
   const coldBefore = await databaseReads(db);
@@ -610,7 +613,7 @@ test("a path the Site does not hold answers 404 with the Site's own not-found pa
   expect(raw.body).not.toContain('rel="canonical"');
   const after = await databaseReads(db);
   expect(after.read_public_release).toBe(before.read_public_release);
-  expect(after.admit_public_request - before.admit_public_request).toBe(2);
+  expect(after.admit_public_request - before.admit_public_request).toBe(1);
   const response = await page.goto(at("/never-published"));
   expect(response?.status()).toBe(404);
   expect(new URL(page.url()).pathname).toBe("/never-published");
