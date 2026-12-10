@@ -4378,6 +4378,9 @@ describe("AL-2671 N5 part 2 PR 2 round 2: an earlier payment that may exist keep
     await waitFor(() => expect(guestLinks()).toEqual([]));
     expect(giveButton()).toHaveProperty("disabled", true);
     load.open();
+    await waitFor(() =>
+      expect(giveButton()).not.toHaveProperty("disabled", true),
+    );
     await pressAgainstAnotherTab();
   });
 
