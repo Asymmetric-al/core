@@ -2023,7 +2023,7 @@
       "mapping": {
         "kind": "gap",
         "expected": false,
-        "reason": "No Oxlint 1.94.0 rule matches (no Oxlint plugin ports \"oracle\"); design L5 does not expect this gap."
+        "reason": "No Oxlint 1.96.0 rule matches (no Oxlint plugin ports \"oracle\"); design L5 does not expect this gap."
       }
     },
     {
@@ -2082,7 +2082,7 @@
       "mapping": {
         "kind": "gap",
         "expected": false,
-        "reason": "No Oxlint 1.94.0 rule matches (no Oxlint plugin ports \"oracle\"); design L5 does not expect this gap."
+        "reason": "No Oxlint 1.96.0 rule matches (no Oxlint plugin ports \"oracle\"); design L5 does not expect this gap."
       }
     },
     {
@@ -2141,7 +2141,7 @@
       "mapping": {
         "kind": "gap",
         "expected": false,
-        "reason": "No Oxlint 1.94.0 rule matches (no Oxlint plugin ports \"oracle\"); design L5 does not expect this gap."
+        "reason": "No Oxlint 1.96.0 rule matches (no Oxlint plugin ports \"oracle\"); design L5 does not expect this gap."
       }
     },
     {
@@ -2200,7 +2200,7 @@
       "mapping": {
         "kind": "gap",
         "expected": false,
-        "reason": "No Oxlint 1.94.0 rule matches (no Oxlint plugin ports \"oracle\"); design L5 does not expect this gap."
+        "reason": "No Oxlint 1.96.0 rule matches (no Oxlint plugin ports \"oracle\"); design L5 does not expect this gap."
       }
     },
     {
@@ -2259,7 +2259,7 @@
       "mapping": {
         "kind": "gap",
         "expected": false,
-        "reason": "No Oxlint 1.94.0 rule matches (no Oxlint plugin ports \"oracle\"); design L5 does not expect this gap."
+        "reason": "No Oxlint 1.96.0 rule matches (no Oxlint plugin ports \"oracle\"); design L5 does not expect this gap."
       }
     },
     {
@@ -2318,7 +2318,7 @@
       "mapping": {
         "kind": "gap",
         "expected": false,
-        "reason": "No Oxlint 1.94.0 rule matches (no Oxlint plugin ports \"oracle\"); design L5 does not expect this gap."
+        "reason": "No Oxlint 1.96.0 rule matches (no Oxlint plugin ports \"oracle\"); design L5 does not expect this gap."
       }
     },
     {
