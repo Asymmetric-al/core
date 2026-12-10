@@ -45,24 +45,58 @@ const DROP_LEGACY_COLUMNS = `ALTER TABLE public.profiles DROP COLUMN role, DROP 
 ALTER TABLE public.donors DROP COLUMN profile_id;
 ALTER TABLE public.missionaries DROP COLUMN profile_id;`;
 
+// D-18 (AL-2671 T-A4): the retired set is matched by schema, name and
+// argument types. It was matched by schema and name, so a new overload of a
+// retired name that read a dropped column escaped the live-reader scan.
 const RETIRED_FOR_CONTRACT_DROP = new Set([
-  "authz.workspace_assignment",
-  "authz.workspace_place_for_write",
-  "public.missionary_directory",
-  "public.missionary_own_record",
-  "public.missionary_own_record_write",
-  "public.missionary_workspace_activities",
-  "public.missionary_workspace_activity_create",
-  "public.missionary_workspace_donor_write",
-  "public.missionary_workspace_follower_request_write",
-  "public.missionary_workspace_follower_requests",
-  "public.missionary_workspace_post_delete",
-  "public.missionary_workspace_record",
-  "public.missionary_workspace_record_write",
-  "public.missionary_workspace_task_write",
-  "public.missionary_workspace_tasks",
-  "public.atomic_update_missionary_with_audit",
+  "authz.workspace_assignment(uuid, uuid)",
+  "authz.workspace_place_for_write(uuid, uuid)",
+  "public.atomic_update_missionary_with_audit(uuid, uuid, uuid, jsonb, text, text)",
+  "public.missionary_directory(uuid, uuid, uuid)",
+  "public.missionary_own_record(uuid, uuid, uuid)",
+  "public.missionary_own_record_write(uuid, uuid, uuid, jsonb)",
+  "public.missionary_workspace_activities(uuid, uuid, uuid[])",
+  "public.missionary_workspace_activity_create(uuid, uuid, uuid, text, text, text, timestamp with time zone)",
+  "public.missionary_workspace_donor_write(uuid, uuid, uuid, jsonb)",
+  "public.missionary_workspace_follower_request_write(uuid, uuid, text, uuid, text, text)",
+  "public.missionary_workspace_follower_requests(uuid, uuid)",
+  "public.missionary_workspace_post_delete(uuid, uuid, uuid, text, text)",
+  "public.missionary_workspace_record(uuid, uuid)",
+  "public.missionary_workspace_record_write(uuid, uuid, jsonb)",
+  "public.missionary_workspace_task_write(uuid, uuid, text, uuid, jsonb)",
+  "public.missionary_workspace_tasks(uuid, uuid)",
 ]);
+
+const SIGNATURE = `n.nspname || '.' || p.proname || '(' || pg_catalog.oidvectortypes(p.proargtypes) || ')'`;
+
+const LEGACY_COLUMN_KEYS = `(('public.profiles'::regclass::oid, 'role'::name), ('public.profiles'::regclass::oid, 'tenant_id'::name),
+                            ('public.donors'::regclass::oid, 'profile_id'::name), ('public.missionaries'::regclass::oid, 'profile_id'::name))`;
+
+// Every object the catalog records as depending on one of the four columns.
+// Each goes with its column in a drop without CASCADE; a view, policy,
+// trigger, routine or another table's key would refuse the drop instead.
+const COLUMN_DEPENDENTS = [
+  "donors.profile_id: constraint donors_profile_id_fkey on table donors",
+  "donors.profile_id: constraint donors_tenant_id_profile_id_key on table donors",
+  "donors.profile_id: index donors_profile_party_idx",
+  "missionaries.profile_id: constraint missionaries_profile_id_fkey on table missionaries",
+  "missionaries.profile_id: index missionaries_profile_party_idx",
+  "profiles.role: constraint profiles_role_check on table profiles",
+  "profiles.role: default value for column role of table profiles",
+  "profiles.tenant_id: constraint profiles_tenant_id_fkey on table profiles",
+];
+
+// PLAN:1013's foreign-key half ("no column named missionary_id points at
+// profiles") is not met yet: these five profile-keyed columns move to the
+// assignment in their own later expand and contract (B11, Release 13). The
+// list may only shrink.
+const PROFILE_KEYED_MISSIONARY_IDS = [
+  "public.donors.missionary_id donors_missionary_id_fkey",
+  "public.follower_requests.missionary_id follower_requests_missionary_id_fkey",
+  "public.follows.missionary_id follows_missionary_id_fkey",
+  "public.missionary_tasks.missionary_id missionary_tasks_missionary_id_fkey",
+  "public.posts.missionary_id posts_missionary_id_fkey",
+];
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5-Expand: nothing live reads or writes profiles.role, profiles.tenant_id, donors.profile_id or missionaries.profile_id, so Release 12 drops them without CASCADE (real stack)",
@@ -231,9 +265,9 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it("no live function or missionaries trigger outside the 16 retired for the contract drop names a dropped column (red: 31 functions and 3 triggers still do)", async () => {
+    it("no live function or missionaries trigger outside the 16 signatures retired for the contract drop names a dropped column, and each retired signature exists exactly (red: 31 functions and 3 triggers still do)", async () => {
       const { rows } = await db.query<{ name: string; def: string }>(
-        `SELECT n.nspname || '.' || p.proname AS name, pg_catalog.pg_get_functiondef(p.oid) AS def
+        `SELECT ${SIGNATURE} AS name, pg_catalog.pg_get_functiondef(p.oid) AS def
            FROM pg_catalog.pg_proc AS p
            JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
            JOIN pg_catalog.pg_language AS l ON l.oid = p.prolang
@@ -260,6 +294,105 @@ describe.skipIf(!ADMIN_URL)(
             AND pg_catalog.pg_get_triggerdef(t.oid) ~ '\\m(profile_id|role)\\M'`,
       );
       expect(triggers.rows).toEqual([]);
+    });
+
+    it("lists every object that depends on the four columns: only their own keys, constraints, indexes and default, which drop with them; no view, policy, trigger, routine or other table's foreign key (PLAN:1013, :1015)", async () => {
+      const { rows } = await db.query<{ dependent: string; kind: string }>(
+        `SELECT DISTINCT c.relname || '.' || a.attname || ': ' || pg_catalog.pg_describe_object(d.classid, d.objid, d.objsubid) AS dependent,
+                d.classid::regclass::text AS kind
+           FROM pg_catalog.pg_depend AS d
+           JOIN pg_catalog.pg_class AS c ON c.oid = d.refobjid
+           JOIN pg_catalog.pg_attribute AS a ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid
+          WHERE d.refclassid = 'pg_catalog.pg_class'::regclass
+            AND (d.refobjid, a.attname) IN ${LEGACY_COLUMN_KEYS}
+          ORDER BY 1`,
+      );
+      expect(rows.map((row) => row.dependent)).toEqual(COLUMN_DEPENDENTS);
+      expect([...new Set(rows.map((row) => row.kind))].sort()).toEqual([
+        "pg_attrdef",
+        "pg_class",
+        "pg_constraint",
+      ]);
+
+      const keys = await db.query<{ key: string }>(
+        `SELECT cn.nspname || '.' || cl.relname || ' ' || c.conname || ' ' || pg_catalog.pg_get_constraintdef(c.oid) AS key
+           FROM pg_catalog.pg_constraint AS c
+           JOIN pg_catalog.pg_class AS cl ON cl.oid = c.conrelid
+           JOIN pg_catalog.pg_namespace AS cn ON cn.oid = cl.relnamespace
+          WHERE c.contype = 'f'
+            AND (EXISTS (SELECT 1 FROM pg_catalog.pg_attribute AS a
+                          WHERE a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
+                            AND (a.attrelid, a.attname) IN ${LEGACY_COLUMN_KEYS})
+              OR EXISTS (SELECT 1 FROM pg_catalog.pg_attribute AS a
+                          WHERE a.attrelid = c.confrelid AND a.attnum = ANY (c.confkey)
+                            AND (a.attrelid, a.attname) IN ${LEGACY_COLUMN_KEYS}))
+          ORDER BY 1`,
+      );
+      expect(keys.rows.map((row) => row.key)).toEqual([
+        "public.donors donors_profile_id_fkey FOREIGN KEY (profile_id) REFERENCES profiles(id)",
+        "public.missionaries missionaries_profile_id_fkey FOREIGN KEY (profile_id) REFERENCES profiles(id) ON DELETE CASCADE",
+        "public.profiles profiles_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT",
+      ]);
+    });
+
+    it("PLAN:1013's foreign-key half: the only columns named missionary_id that still point at profiles are the five profile-keyed ones moved in Release 13 (B11), and no new one appears", async () => {
+      const { rows } = await db.query<{ key: string }>(
+        `SELECT n.nspname || '.' || cl.relname || '.' || a.attname || ' ' || c.conname AS key
+           FROM pg_catalog.pg_constraint AS c
+           JOIN pg_catalog.pg_class AS cl ON cl.oid = c.conrelid
+           JOIN pg_catalog.pg_namespace AS n ON n.oid = cl.relnamespace
+           JOIN pg_catalog.pg_attribute AS a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
+          WHERE c.contype = 'f'
+            AND c.confrelid = 'public.profiles'::regclass
+            AND a.attname = 'missionary_id'
+          ORDER BY 1`,
+      );
+      expect(rows.map((row) => row.key)).toEqual(PROFILE_KEYED_MISSIONARY_IDS);
+    });
+
+    it("nothing outside the retired signatures depends on or calls one of them: no policy, view, default or routine records a dependency, and no surviving routine body names one", async () => {
+      const { rows } = await db.query<{
+        sig: string;
+        oid: number;
+        name: string;
+      }>(
+        `SELECT ${SIGNATURE} AS sig, p.oid::int AS oid, p.proname AS name
+           FROM pg_catalog.pg_proc AS p
+           JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
+          WHERE n.nspname IN ('public', 'authz')`,
+      );
+      const retired = rows.filter((row) =>
+        RETIRED_FOR_CONTRACT_DROP.has(row.sig),
+      );
+      expect(retired.map((row) => row.sig).sort()).toEqual(
+        [...RETIRED_FOR_CONTRACT_DROP].sort(),
+      );
+
+      const dependents = await db.query<{ dependent: string }>(
+        `SELECT pg_catalog.pg_describe_object(d.classid, d.objid, d.objsubid) AS dependent
+           FROM pg_catalog.pg_depend AS d
+          WHERE d.refclassid = 'pg_catalog.pg_proc'::regclass
+            AND d.refobjid = ANY ($1::oid[])
+            AND d.deptype = 'n'`,
+        [retired.map((row) => row.oid)],
+      );
+      expect(dependents.rows).toEqual([]);
+
+      const names = [...new Set(retired.map((row) => row.name))];
+      const callers = await db.query<{ sig: string; body: string }>(
+        `SELECT ${SIGNATURE} AS sig, p.prosrc AS body
+           FROM pg_catalog.pg_proc AS p
+           JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
+          WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+            AND n.nspname !~ '^pg_(toast|temp)'
+            AND p.prosrc ~ ('\\m(' || array_to_string($1::text[], '|') || ')\\s*\\(')`,
+        [names],
+      );
+      expect(
+        callers.rows
+          .filter((row) => !RETIRED_FOR_CONTRACT_DROP.has(row.sig))
+          .map((row) => row.sig),
+      ).toEqual([]);
     });
 
     it("no trigger function on donors, missionaries or profiles reads a dropped column through NEW or OLD; the table is the one pg_trigger binds, since a trigger function's text never names it, and a planted trigger function that does is seen", () =>
