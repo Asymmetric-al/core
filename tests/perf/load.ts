@@ -89,8 +89,16 @@ export async function runLoad(
     countResponse(samples.counts, response.status, expected);
     return response;
   };
+  const beforeWarm = await databaseReads(db);
   const warm = await request(page, 200, {}, true);
   if (warm.status !== 200 || !warm.body) return makeReport(samples, budgets);
+  if (
+    (await databaseReads(db)).admit_public_request <=
+    beforeWarm.admit_public_request
+  )
+    return makeReport(samples, budgets, [
+      "warm page: no admission read observed",
+    ]);
   const links = directoryLinks(warm.body);
   const urls = links.images.map((src) => new URL(src, page));
   const media = urls.filter((url) => url.pathname.startsWith("/api/media/"));

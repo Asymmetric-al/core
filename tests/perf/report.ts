@@ -49,7 +49,11 @@ export type Samples = {
   prefetchReads: number;
 };
 
-export function makeReport(s: Samples, budgets: Budgets) {
+export function makeReport(
+  s: Samples,
+  budgets: Budgets,
+  breaches: string[] = [],
+) {
   const pageMs = p95(s.pageMs);
   const imageMs = p95(s.imageMs);
   const { requests, errors } = s.counts;
@@ -73,7 +77,9 @@ export function makeReport(s: Samples, budgets: Budgets) {
       admissionReads: s.prefetchReads,
       readsPerPrefetch: s.prefetches ? s.prefetchReads / s.prefetches : null,
     },
+    breaches,
     passed:
+      breaches.length === 0 &&
       errors === 0 &&
       requests > 0 &&
       s.pages > 0 &&

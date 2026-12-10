@@ -95,6 +95,7 @@ describe("public release load report", () => {
       },
       image: { revalidatedSamples: 1, p95TtfbMs: 299.9 },
       prefetch: { requests: 4, admissionReads: 4, readsPerPrefetch: 1 },
+      breaches: [],
       passed: true,
     });
   });
