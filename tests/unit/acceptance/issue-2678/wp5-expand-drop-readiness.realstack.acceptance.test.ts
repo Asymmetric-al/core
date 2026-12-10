@@ -608,7 +608,7 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
-    it("nothing outside the retired signatures depends on or calls one of them: no policy, view, default or routine records a dependency, and no surviving routine body calls one with a retired signature's argument count, so a caller of a safe overload of a retired name is left alone, also when the catalog already holds that overload and the review's caller (review of T-A4, the safe overload), and a planted caller is seen", () =>
+    it("nothing outside the retired signatures depends on or calls one of them: no policy, view, default or routine records a dependency, and no surviving routine body calls one with a retired signature's argument count, so a caller of a safe overload of a retired name is left alone, also when the catalog already holds that overload and the review's caller (review of T-A4, the safe overload), and planted callers are seen, also by a quoted schema or name, in upper case or with a comment and a line break before the bracket, while a quoted call of the safe overload is left alone (review of T-A4, thread 4879256206)", () =>
       inTx(db, async () => {
         for (const heldBefore of [false, true]) {
           await db.query("SAVEPOINT wp5_safe_overload");
@@ -625,6 +625,24 @@ describe.skipIf(!ADMIN_URL)(
           );
           await db.query(
             "CREATE FUNCTION private.wp5_planted_retired_caller(p uuid) RETURNS void LANGUAGE plpgsql AS $$BEGIN PERFORM public.missionary_directory(p, p, p); END$$",
+          );
+          await db.query(
+            `CREATE FUNCTION private.wp5_planted_quoted_caller(p uuid) RETURNS void LANGUAGE plpgsql AS $$BEGIN PERFORM public."missionary_directory"(p, p, p); END$$`,
+          );
+          await db.query(
+            `CREATE FUNCTION private.wp5_planted_quoted_schema_caller(p uuid) RETURNS void LANGUAGE plpgsql AS $$BEGIN PERFORM "public"."missionary_directory"(p, p, p); END$$`,
+          );
+          await db.query(
+            `CREATE FUNCTION private.wp5_planted_schema_quoted_caller(p uuid) RETURNS void LANGUAGE plpgsql AS $$BEGIN PERFORM "public".missionary_directory(p, p, p); END$$`,
+          );
+          await db.query(
+            `CREATE FUNCTION private.wp5_planted_upper_caller(p uuid) RETURNS void LANGUAGE plpgsql AS $$BEGIN PERFORM PUBLIC.MISSIONARY_DIRECTORY(p, p, p); END$$`,
+          );
+          await db.query(
+            `CREATE FUNCTION private.wp5_planted_spaced_caller(p uuid) RETURNS void LANGUAGE plpgsql AS $$BEGIN PERFORM public.missionary_directory /* x */\n            (p, p, p); END$$`,
+          );
+          await db.query(
+            `CREATE FUNCTION private.wp5_planted_quoted_safe_call() RETURNS void LANGUAGE plpgsql AS $$BEGIN PERFORM public."missionary_directory"(true); END$$`,
           );
           const { rows } = await db.query<{
             sig: string;
@@ -679,8 +697,16 @@ describe.skipIf(!ADMIN_URL)(
                   ),
                 ),
               )
-              .map((row) => row.sig),
-          ).toEqual(["private.wp5_planted_retired_caller(uuid)"]);
+              .map((row) => row.sig)
+              .sort(),
+          ).toEqual([
+            "private.wp5_planted_quoted_caller(uuid)",
+            "private.wp5_planted_quoted_schema_caller(uuid)",
+            "private.wp5_planted_retired_caller(uuid)",
+            "private.wp5_planted_schema_quoted_caller(uuid)",
+            "private.wp5_planted_spaced_caller(uuid)",
+            "private.wp5_planted_upper_caller(uuid)",
+          ]);
           await db.query("ROLLBACK TO SAVEPOINT wp5_safe_overload");
         }
       }));
