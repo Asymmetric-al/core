@@ -886,6 +886,26 @@ describe("#2773 and ruling 2b-uuid (WP6 rest, pull request 2): the media routes'
     expect(mocks.readMediaVariant).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["an unreadable provider response", "AuthUnknownError", undefined, 503],
+    ["a refused request", "AuthApiError", 400, 401],
+  ] as const)(
+    "classifies %s on the first media read",
+    async (_label, name, status, expected) => {
+      mocks.sessionGetUser.mockResolvedValueOnce({
+        data: { user: null },
+        error: Object.assign(new Error("session check failed"), {
+          name,
+          status,
+        }),
+      });
+      const response = await get();
+      expect(response.status).toBe(expected);
+      expect(mocks.sessionRpc).not.toHaveBeenCalled();
+      expect(mocks.readMediaVariant).not.toHaveBeenCalled();
+    },
+  );
+
   it("still answers 401 to a request with no session or an invalid one", async () => {
     mocks.sessionGetUser.mockResolvedValueOnce({
       data: { user: null },
