@@ -44,7 +44,7 @@ type History = {
 };
 
 type Answer = {
-  status: number;
+  status: number | null;
   reachedHandler: boolean;
   effects: string[];
 };
@@ -380,7 +380,7 @@ const recordedAnswer = (
   reachedHandler: boolean,
   effects: ReadonlyArray<string>,
 ): Answer => ({
-  status: (result as Response).status,
+  status: result instanceof Response ? result.status : null,
   reachedHandler,
   effects: [...effects],
 });
@@ -437,6 +437,18 @@ const checkOperatorOnly = (
       actual: trace,
       expected: owed,
     });
+  if (
+    answer.status === null ||
+    !Number.isInteger(answer.status) ||
+    answer.status < 100 ||
+    answer.status > 599
+  )
+    return violation(
+      "answer",
+      "the route's handler returned something that is not a response",
+      LAW,
+      { actual: answer, expected: "a Response" },
+    );
   if (owed === "acts or refused") return pass;
   if (answer.reachedHandler)
     return violation(

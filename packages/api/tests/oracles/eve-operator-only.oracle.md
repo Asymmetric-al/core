@@ -80,20 +80,26 @@ every caller but the one without a session. `authContextOf` supplies the signed-
 to `platform_operator_session` comes from `operatorAnswerOf`, which stands in
 for the SQL function as ADR-0228 and its migration define it: the caller's own
 login for a listed caller on aal2, 42501 for anyone else, or one of the three
-faults. The driver records the status, whether the audit logger was made (the
+faults. The driver records the status (none when the handler's result is not
+a `Response`), whether the audit logger was made (the
 gate makes it right before calling the handler, so it marks that the handler
 was reached) and every table, function, storage bucket and service client the
 route touched; a throw is recorded as a crash.
 
 Every caller must get an answer. A missing answer, including a verified operator’s
-crash, fails `checkOperatorOnly`. Where a refusal is owed, it also rejects a
+crash, fails `checkOperatorOnly`, and so does an answer with no HTTP status
+(a handler that returns `{}` or another value that is not a `Response`), for
+every caller. Where a refusal is owed, it also rejects a
 reached handler, any touched data and a
 status below 400. Its calibrations engage emergency off as a tenant
 administrator, read governance as an operator on aal1, read model policies
 before refusing a tenant administrator, answer a donor member with 200,
 change retention for an operator whose record is missing, read admin memory
 for an operator whose request carries no session, and drop the answer of a
-failed operator check or a verified operator’s directory read.
+failed operator check or a verified operator’s directory read. Three more
+record, through the driver's own step, an empty object returned to a tenant
+administrator and to a verified operator, and a plain object carrying status
+403 returned to tenant staff.
 
 Five hand-made wrong versions, taken from ADR-0241 and not from the
 calibrations, each fail the law: launch readiness's POST without the operator
