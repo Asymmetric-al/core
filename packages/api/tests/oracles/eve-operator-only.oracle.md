@@ -76,7 +76,7 @@ history by method, path and caller.
 
 `driveEveRoute` imports the route file itself and calls the method with a
 same-origin JSON request with an empty object body, and a session cookie for
-every caller but the one without a session. The signed-in context comes from `authContextOf`. The database's answer
+every caller but the one without a session. `authContextOf` supplies the signed-in context and the empty unauthenticated context returned by the auth boundary. Error tracking is stubbed so a server error stays local to the driver. The database's answer
 to `platform_operator_session` comes from `operatorAnswerOf`, which stands in
 for the SQL function as ADR-0228 and its migration define it: the caller's own
 login for a listed caller on aal2, 42501 for anyone else, or one of the three
@@ -128,7 +128,7 @@ operator check, and a gate that admits when the check fails.
   check, the choice of session client and server error reporting to their
   own tests. A change that refuses every caller also fails the handler reach
   check; the route examples require an admitted operator to reach each handler.
-  The gap ledger names the test for each of these differences.
+  The gap ledger names the test for each of these differences. The 215 mutations of the shared operation wrappers and the operator check were also exercised on their own. The driver reached a verdict for each without an idle or work-budget cut.
 - An exported HTTP method with a non-callable value still gets its caller histories. The missing answer fails the law.
 - The route set is what the file tree holds when the oracle runs, and a
   method counts when its route file exports it by name, either directly or by

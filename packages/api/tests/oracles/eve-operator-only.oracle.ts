@@ -107,6 +107,7 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/auth/context")>()),
   getAuthContext: async () => world.auth,
 }));
+vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: () => {} }));
 vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: () => {
     world.reachedHandler = true;
@@ -314,8 +315,20 @@ const owedOperatorOnly = (history: History): Owed =>
     ? "acts or refused"
     : "refused";
 
-const authContextOf = (caller: Caller): AuthContext | null => {
-  if (!caller.signedIn || caller.membership === null) return null;
+const authContextOf = (caller: Caller): AuthContext => {
+  if (!caller.signedIn || caller.membership === null) {
+    return {
+      isAuthenticated: false,
+      userId: null,
+      email: null,
+      tenantId: null,
+      role: null,
+      memberships: [],
+      assignment: null,
+      assignmentDenial: null,
+      profileId: null,
+    };
+  }
   const staffRole = caller.membership === "staff" ? "development" : null;
   return {
     isAuthenticated: true,
