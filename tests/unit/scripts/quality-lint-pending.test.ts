@@ -329,8 +329,9 @@ it("counts a typed lint audit larger than 64 MiB", { timeout }, () => {
     writeFileSync(
       join(directory, "tooling/quality/lint.mts"),
       [
-        'const item = JSON.stringify({ code: "eslint(no-debugger)", filename: "apps/admin/sample.ts", message: "x".repeat(300) });',
-        'process.stdout.write(`{"number_of_files":1,"diagnostics":[${Array(250_000).fill(item).join(",")}]}`);',
+        'const diagnostic = { code: "eslint(no-debugger)", filename: "apps/admin/sample.ts", message: "x".repeat(300) };',
+        "const diagnostics = Array.from({ length: 250_000 }, () => diagnostic);",
+        "process.stdout.write(JSON.stringify({ number_of_files: 1, diagnostics }));",
         "process.exitCode = 1;",
       ].join("\n"),
     );
@@ -354,8 +355,9 @@ it("counts a typed lint audit larger than 64 MiB", { timeout }, () => {
       ["scripts/verify/lint-pending.mts", "--counts"],
       { cwd: directory, encoding: "utf8", shell: false },
     );
-    expect(result.status, result.stderr).toBe(0);
-    expect(JSON.parse(result.stdout).counts).toEqual([
+    expect(result).toMatchObject({ status: 0 });
+    const parsed: unknown = JSON.parse(result.stdout);
+    expect(parsed).toHaveProperty("counts", [
       {
         rule: "eslint/no-debugger",
         workspace: "apps/admin",

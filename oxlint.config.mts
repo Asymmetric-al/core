@@ -36,6 +36,7 @@ const off = (names: Iterable<string>) =>
   );
 
 type Reasoned = { reason: string; override: OxlintOverride };
+
 const each = (
   reason: string,
   overrides: Iterable<OxlintOverride>,
@@ -146,9 +147,9 @@ const adaptationGroups: { reason: string; rules: DummyRuleMap }[] = [
     },
   },
 ];
-const adaptations: DummyRuleMap = Object.assign(
-  {},
-  ...adaptationGroups.map((group) => group.rules),
+
+const adaptations: DummyRuleMap = Object.fromEntries(
+  adaptationGroups.flatMap((group) => Object.entries(group.rules)),
 );
 
 const parityOptions: Record<string, DummyRule> = {

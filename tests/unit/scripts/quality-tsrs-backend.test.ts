@@ -151,15 +151,13 @@ it(
     } finally {
       vi.unstubAllEnvs();
     }
-    expect(result.status, result.output).toBe(1);
-    const findings: string[] = JSON.parse(result.stdout).diagnostics.map(
-      (item: { code: string; labels: { span: { line: number } }[] }) =>
-        `${item.labels[0]?.span.line} ${item.code}`,
-    );
-    expect(findings.sort()).toEqual([
-      "1 typescript(no-unsafe-type-assertion)",
-      "2 typescript(no-unsafe-type-assertion)",
-    ]);
+    expect(result).toMatchObject({ status: 1 });
+    const parsed: unknown = JSON.parse(result.stdout);
+    const cast = (line: number) => ({
+      code: "typescript(no-unsafe-type-assertion)",
+      labels: [{ span: { line } }],
+    });
+    expect(parsed).toMatchObject({ diagnostics: [cast(1), cast(2)] });
   },
 );
 it("does not report the typed rule without --typed", { timeout }, () => {

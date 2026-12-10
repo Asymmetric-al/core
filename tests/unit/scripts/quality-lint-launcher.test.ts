@@ -190,8 +190,9 @@ it("returns 2 with the config loader's error", { timeout }, () => {
 });
 it("classifies a JSON report larger than 64 MiB", { timeout }, () => {
   const statements = "debugger;\n".repeat(10_000);
-  for (let index = 0; index < 24; index += 1)
+  for (let index = 0; index < 24; index += 1) {
     writeFileSync(join(repo, `large-${index}.js`), statements);
+  }
   const report = join(repo, "report.json");
   const output = openSync(report, "w");
   try {
@@ -203,14 +204,13 @@ it("classifies a JSON report larger than 64 MiB", { timeout }, () => {
       stdio: ["ignore", output, "pipe"],
       timeout: timeout - 10_000,
     });
-    expect(result.status, result.stderr).toBe(1);
+    expect(result).toMatchObject({ status: 1 });
   } finally {
     closeSync(output);
   }
   expect(statSync(report).size).toBeGreaterThan(64 * 1024 * 1024);
-  expect(JSON.parse(readFileSync(report, "utf8")).diagnostics).toHaveLength(
-    240_000,
-  );
+  const parsed: unknown = JSON.parse(readFileSync(report, "utf8"));
+  expect(parsed).toHaveProperty("diagnostics.length", 240_000);
 });
 it("returns 2 when Oxlint cannot start", { timeout }, () => {
   unlinkSync(join(repo, "node_modules/.bin", bin("oxlint")));
