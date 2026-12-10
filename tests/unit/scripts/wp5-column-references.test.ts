@@ -600,6 +600,18 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
     ]);
   });
 
+  it("finds no legacy read in scripts/cms/verify-local.mjs, which reads only the seed profile's email, and keeps no retirement entry for it (ruling of 11 Dec on T-A4)", () => {
+    const file = "scripts/cms/verify-local.mjs";
+    const source = readFileSync(
+      fileURLToPath(new URL(`../../../${file}`, import.meta.url)),
+      "utf8",
+    );
+    expect(scanText(file, source)).toEqual([]);
+    expect(
+      RELEASE_12_RETIREMENT_LIST.map((entry: { path: string }) => entry.path),
+    ).not.toContain(file);
+  });
+
   it("gives every retirement entry a reason the contract release can act on", () => {
     for (const entry of RELEASE_12_RETIREMENT_LIST) {
       expect(entry.reason.length).toBeGreaterThan(40);
