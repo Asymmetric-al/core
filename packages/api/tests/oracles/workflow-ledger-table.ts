@@ -286,6 +286,7 @@ export class WorkflowLedgerTable {
   readonly rows: FixtureRow[] = [];
   readonly writes: object[] = [];
   readonly readTenants: string[] = [];
+  readonly failedReleaseTenants = new Set<string>();
   readonly claims = new Map<string, string>();
   held: string | null = null;
   now = "";
@@ -638,6 +639,8 @@ export class WorkflowLedgerTable {
         args.p_status !== "expired")
     )
       throw new Error("invalid release arguments");
+    if (this.failedReleaseTenants.has(tenant))
+      return { data: null, error: { message: "claim release unavailable" } };
     const entry = [...this.claims].find(
       ([key, id]) => key.startsWith(tenant + "/") && id === args.p_claim_id,
     );
