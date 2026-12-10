@@ -76,6 +76,7 @@ type Send = "accept" | "refuse" | "throw";
 type Under = "refuse" | "park";
 type Request = {
   kind: "request";
+  rivalDelivers?: boolean;
   preexisting?: boolean;
   storedOnly?: "disabled" | "future";
   fault?: "insert" | "read" | "update";
@@ -88,6 +89,7 @@ type Request = {
   rival?: { refusals: number; parks: boolean; under?: Under[] };
 };
 type Scan = {
+  rivalDeliveryTenant?: number;
   when: "current" | "due";
   fault?: "read" | "deadLetter";
   kind: "scan";
@@ -116,6 +118,7 @@ type Step = {
   thrown: string | null;
   validationRejected: boolean;
   scanAnswer: unknown;
+  rivalDelivery: string | null;
   movedElsewhere: boolean;
   movedBeforeWrites: Under[];
   returnedContext: unknown;
@@ -179,6 +182,11 @@ const rivals = fc.record(
 );
 const requests: fc.Arbitrary<Request> = fc.oneof(
   fc.record(requestFields),
+  fc.record({
+    ...requestFields,
+    send: fc.constant("refuse" as const),
+    rivalDelivers: fc.constant(true),
+  }),
   fc.record({ ...requestFields, fault: faults }),
   fc.record({ ...requestFields, rival: rivals }),
   fc.record({ ...requestFields, fault: faults, rival: rivals }),
@@ -219,6 +227,10 @@ const mainHistory = (base: History): History => {
     scan(1),
   ];
 };
+const RIVAL_RECEIPT = "rival-acceptance";
+const RIVAL_BEFORE_OUTCOME =
+  "a rival delivers before the refused outcome is recorded";
+const RIVAL_BEFORE_PARK = "a rival delivers after selection for dead letter";
 const EXECUTOR_REFUSAL = "executor refused";
 const MOVED_DURING_SEND = "row moved by another writer during a send";
 const SECOND_WRITER = "another writer moves the row during a send";
@@ -248,6 +260,7 @@ const dispatchHistories = {
   fixedSeeds: [20261204],
   states: [
     ...declared,
+    RIVAL_BEFORE_OUTCOME,
     "prohibited duplicate after delivery",
     "storage failure",
     MOVED_DURING_SEND,
@@ -305,6 +318,14 @@ const dispatchHistories = {
         request(0, 0, "refuse", "emailBody"),
         scan(),
         request(0, 0, "accept", "empty"),
+        ...base.slice(0, 2),
+      ],
+    },
+    {
+      name: RIVAL_BEFORE_OUTCOME,
+      enters: [RIVAL_BEFORE_OUTCOME],
+      build: (base: History): History => [
+        { ...request(0, 0, "refuse"), rivalDelivers: true },
         ...base.slice(0, 2),
       ],
     },
@@ -642,6 +663,7 @@ async function runDispatch(
         thrown,
         validationRejected,
         scanAnswer,
+        rivalDelivery: null,
         movedElsewhere,
         movedBeforeWrites,
         returnedContext,
@@ -689,6 +711,7 @@ function dispatchStates(plan: History, trace: Trace) {
   for (const [i, step] of steps.entries()) {
     const cmd = plan[i]!;
     if (step.storageFailed) states.add("storage failure");
+    if (step.rivalDelivery) states.add(RIVAL_BEFORE_OUTCOME);
     if (step.movedElsewhere) states.add(MOVED_DURING_SEND);
     if (step.movedBeforeWrites.length) states.add(MOVED_BEFORE_RECORD);
     if (rivalMoves(cmd, step).parked && step.calls[0]?.send === "refuse")
@@ -1161,6 +1184,23 @@ function checkReceipt(plan: History, trace: Trace, outcomes: Send[]) {
           );
         continue;
       }
+      if (step.rivalDelivery === row.id) {
+        const wrong = differs(
+          "history",
+          law,
+          [row.status, row.event_ids],
+          ["dispatched", [RIVAL_RECEIPT]],
+        );
+        if (wrong) return wrong;
+        if (step.answer?.outcome === "failed")
+          return violation(
+            "history",
+            "caller contradicted the rival's recorded delivery",
+            law,
+          );
+        receipts.set(row.id, [RIVAL_RECEIPT]);
+        continue;
+      }
       if (outcomes[i] !== "accept") {
         if (
           row.status === "dispatched" ||
@@ -1225,9 +1265,11 @@ function checkCounts(plan: History, trace: Trace, outcomes: Send[]) {
       const rise =
         row.dispatch_attempts -
         (before.get(row.id)?.dispatch_attempts ?? 0) -
-        rival.refusals;
+        rival.refusals -
+        Number(step.rivalDelivery === row.id);
       if (call) {
         const counted =
+          step.rivalDelivery !== row.id &&
           outcomes[i] === "refuse" &&
           step.failureOperation !== "update" &&
           (found === "pending" || found === "failed");
@@ -1313,7 +1355,7 @@ function checkDuplicates(
 type Recovery = {
   first: Send | "disabled";
   second: Send | "disabled";
-  scenario?: "neighbors" | "storage";
+  scenario?: "neighbors" | "storage" | "rivalDelivery";
   rival?: number;
   scans: Scan[];
 };
@@ -1322,7 +1364,7 @@ const recoveryCases: fc.Arbitrary<Recovery> = fc.record(
     first: fc.constantFrom("accept", "refuse", "throw", "disabled"),
     second: fc.constantFrom("accept", "refuse", "throw", "disabled"),
     scans: fc.array(scans, { minLength: 1, maxLength: 8 }),
-    scenario: fc.constantFrom("neighbors", "storage"),
+    scenario: fc.constantFrom("neighbors", "storage", "rivalDelivery"),
     rival: fc.integer({ min: 1, max: 3 }),
   },
   { requiredKeys: ["first", "second", "scans"] },
@@ -1348,13 +1390,27 @@ function resolveRecovery(history: Recovery): History {
         : [];
   return [
     {
-      ...initial(0, history.first),
+      ...initial(
+        0,
+        history.scenario === "rivalDelivery" ? "refuse" : history.first,
+      ),
       ...(history.rival !== undefined && {
         rival: { refusals: history.rival, parks: false },
       }),
     },
-    initial(1, history.second),
+    initial(
+      1,
+      history.scenario === "rivalDelivery" ? "refuse" : history.second,
+    ),
     ...extra,
+    ...(history.scenario === "rivalDelivery"
+      ? [
+          {
+            ...scan(1),
+            rivalDeliveryTenant: history.scans[0]!.held === 1 ? 1 : 0,
+          },
+        ]
+      : []),
     ...history.scans,
   ];
 }
@@ -1380,8 +1436,19 @@ const recoveryHistories = {
     "recovery threw",
     "storage failure",
     TWO_WRITERS_EXHAUST,
+    RIVAL_BEFORE_PARK,
   ],
   constructed: [
+    {
+      name: RIVAL_BEFORE_PARK,
+      enters: [RIVAL_BEFORE_PARK],
+      build: (base: Recovery): Recovery => ({
+        first: "refuse",
+        second: "refuse",
+        scenario: "rivalDelivery",
+        scans: base.scans,
+      }),
+    },
     {
       name: SECOND_WRITER_BUDGET,
       enters: [TWO_WRITERS_EXHAUST],
@@ -1446,6 +1513,7 @@ function recoveryStates(plan: History, trace: Trace) {
     const step = steps[i];
     if (cmd.kind !== "scan" || !step) continue;
     const prior = steps[i - 1]?.rows ?? [];
+    if (step.rivalDelivery) states.add(RIVAL_BEFORE_PARK);
     if (step.storageFailed) states.add("storage failure");
     if (
       step.calls.some((call) => call.send === "throw") &&
@@ -1536,6 +1604,14 @@ function recoveryObligations(plan: History, trace: Trace) {
         const row = prior.find((row) => rowKey(row) === key);
         if (row && Date.parse(row.next_attempt_at) > step.at) continue;
         const held = item.tenant === cmd.held && item.subject === 0;
+        if (
+          item.tenant === cmd.rivalDeliveryTenant &&
+          item.attempts >= cmd.budget
+        ) {
+          delivered.add(key);
+          outstanding.delete(key);
+          continue;
+        }
         if (item.attempts >= cmd.budget) {
           if (
             !step.storageFailed &&
@@ -1650,11 +1726,11 @@ function changeTrace(change: (steps: Step[]) => void) {
 const SIMULATION =
   " Sequential in-memory histories do not exercise Postgres atomicity, claim SQL, row security or Inngest's deduplication window.";
 const LEDGER =
-  "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger :: ";
+  "openspec/specs/workflow-orchestration/spec.md Â§ Durable Work Uses Product Claims And A Shared Dispatch Ledger :: ";
 const TENANT =
-  "openspec/specs/workflow-orchestration/spec.md § Tenants Are Product Boundaries In Shared Workflow Infrastructure :: ";
+  "openspec/specs/workflow-orchestration/spec.md Â§ Tenants Are Product Boundaries In Shared Workflow Infrastructure :: ";
 const ENVELOPE =
-  "openspec/specs/workflow-orchestration/spec.md § Workflow Events Are Identifier-Only Envelopes :: ";
+  "openspec/specs/workflow-orchestration/spec.md Â§ Workflow Events Are Identifier-Only Envelopes :: ";
 const RECORD =
   LEDGER +
   '"Every request to hand work to workflow orchestration MUST be recorded in the shared product-owned workflow dispatch ledger."';
@@ -1673,15 +1749,15 @@ const CLAIM =
   LEDGER +
   '"Each retryable business effect MUST be guarded by a product work claim so manual replay, recovery scans, and workflow retries cannot run the same effect concurrently."';
 const OUTCOME =
-  'openspec/specs/workflow-orchestration/spec.md § Workflow Orchestration Is Not The Source Of Truth :: "the workflow result is recorded back into product-owned records"';
+  'openspec/specs/workflow-orchestration/spec.md Â§ Workflow Orchestration Is Not The Source Of Truth :: "the workflow result is recorded back into product-owned records"';
 const RESUME =
-  'openspec/specs/workflow-orchestration/spec.md § Workflow Runtime Stays Rollback-Safe :: "re-enabling dispatch resumes recovery from the ledger without data loss"';
+  'openspec/specs/workflow-orchestration/spec.md Â§ Workflow Runtime Stays Rollback-Safe :: "re-enabling dispatch resumes recovery from the ledger without data loss"';
 const BOUNDED =
   'docs/adr/0233-money-effect-identities-lease-and-provider-retry-window.md :: "After a fixed number of attempts a row dead-letters and raises a Mission Control task."';
 const COUNTER =
   'docs/adr/0233-money-effect-identities-lease-and-provider-retry-window.md :: "Claims carry an expiry and an attempt counter"';
 const EXHAUSTION =
-  'openspec/specs/workflow-orchestration/spec.md § Workflow Problems Escalate By Tenant Notification Policy :: "exhausts retries and dead-letters"';
+  'openspec/specs/workflow-orchestration/spec.md Â§ Workflow Problems Escalate By Tenant Notification Policy :: "exhausts retries and dead-letters"';
 oracleProperty({
   id: "workflow.ledger.records-intent",
   law: {
