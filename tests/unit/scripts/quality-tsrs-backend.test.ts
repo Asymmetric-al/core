@@ -205,9 +205,10 @@ it(
       .parse(parsed);
     const lines = report.diagnostics
       .filter(({ code }) => code === meaninglessVoid)
-      .flatMap(({ labels }) => labels.map(({ span }) => span.line));
+      .map(({ labels }) => labels.map(({ span }) => span.line));
     expect(lines).toHaveLength(2);
-    expect(new Set(lines)).toEqual(new Set([2, 6]));
+    expect(lines).toContainEqual([2]);
+    expect(lines).toContainEqual([6]);
   },
 );
 it("does not report the typed rule without --typed", { timeout }, () => {
