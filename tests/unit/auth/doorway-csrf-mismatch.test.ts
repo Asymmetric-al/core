@@ -1,0 +1,179 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const store = vi.hoisted(() => ({
+  press: vi.fn(),
+  read: vi.fn(),
+  open: vi.fn(),
+  confirm: vi.fn(),
+  consume: vi.fn(),
+  origin: vi.fn(),
+}));
+
+vi.mock("../../../packages/api/src/identity/protected-links", () => ({
+  pressProtectedLink: store.press,
+  readProtectedLanding: store.read,
+  openProtectedLanding: store.open,
+  confirmProtectedLanding: store.confirm,
+  consumeProtectedLanding: store.consume,
+  readProtectedLinkOrigin: store.origin,
+}));
+
+import { GET, POST } from "../../../packages/api/src/auth/doorway";
+import {
+  newLandingId,
+  newLinkSecrets,
+} from "../../../packages/api/src/auth/link-seal";
+
+const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
+const HOST = "app.asymmetric.al";
+const ORIGIN = `https://${HOST}`;
+
+const route = (selector: string) => ({ params: Promise.resolve({ selector }) });
+
+function request(
+  selector: string,
+  init: { method?: string; headers?: Record<string, string>; body?: string },
+) {
+  return new Request(`${ORIGIN}/admin/auth/link/${selector}`, {
+    method: init.method ?? "GET",
+    headers: { host: HOST, "x-asym-role-class": "staff", ...init.headers },
+    body: init.body,
+  });
+}
+
+async function pageCsrf(selector: string): Promise<string> {
+  const page = await GET(request(selector, {}), route(selector));
+  const line = page.headers
+    .getSetCookie()
+    .find((cookie) => cookie.startsWith("asym_doorway_csrf="))!;
+  return line.slice("asym_doorway_csrf=".length).split(";")[0]!;
+}
+
+function press(
+  selector: string,
+  fields: Record<string, string>,
+  cookies: Record<string, string>,
+) {
+  return POST(
+    request(selector, {
+      method: "POST",
+      headers: {
+        origin: ORIGIN,
+        "sec-fetch-site": "same-origin",
+        "content-type": "application/x-www-form-urlencoded",
+        cookie: Object.entries(cookies)
+          .map(([name, value]) => `${name}=${value}`)
+          .join("; "),
+      },
+      body: new URLSearchParams(fields).toString(),
+    }),
+    route(selector),
+  );
+}
+
+function changedLastCharacter(value: string): string {
+  return value.slice(0, -1) + (value.endsWith("A") ? "B" : "A");
+}
+
+beforeEach(() => {
+  vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+  vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+  for (const fn of Object.values(store)) fn.mockReset();
+  store.origin.mockResolvedValue({
+    tenantId: TENANT,
+    host: HOST,
+    surface: "staff",
+  });
+  store.press.mockResolvedValue({ status: "refused" });
+  store.read.mockResolvedValue({ status: "gone" });
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+const mismatches: ReadonlyArray<
+  readonly [string, (cookie: string, other: string) => string]
+> = [
+  ["another doorway page's token", (_cookie, other) => other],
+  ["the cookie's token with its last character changed", changedLastCharacter],
+  ["the cookie's token with one character more", (cookie) => `${cookie}A`],
+  [
+    "the cookie's token cut short by one character",
+    (cookie) => cookie.slice(0, -1),
+  ],
+];
+
+describe("AL-2671 A-G9: the doorway's form CSRF value must equal its CSRF cookie, not merely be present beside it", () => {
+  it.each(mismatches)(
+    "refuses a redeem press whose form value is %s, with 403, before it reads the link or presses",
+    async (_label, sentFor) => {
+      const { selector, verifier } = newLinkSecrets();
+      const kept = await pageCsrf(selector);
+      const other = await pageCsrf(newLinkSecrets().selector);
+      const sent = sentFor(kept, other);
+      expect(sent).not.toBe(kept);
+
+      const response = await press(
+        selector,
+        { csrf: sent, step: "redeem", verifier },
+        { asym_doorway_csrf: kept },
+      );
+
+      expect(response.status).toBe(403);
+      expect(response.headers.get("cache-control")).toBe(
+        "private, no-store, no-transform, max-age=0",
+      );
+      expect(store.origin).not.toHaveBeenCalled();
+      expect(store.press).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(mismatches)(
+    "refuses a landing step whose form value is %s, with 403, before it reads the landing",
+    async (_label, sentFor) => {
+      const { selector } = newLinkSecrets();
+      const kept = await pageCsrf(selector);
+      const other = await pageCsrf(newLinkSecrets().selector);
+
+      const response = await press(
+        selector,
+        { csrf: sentFor(kept, other), step: "password", password: "a phrase" },
+        { asym_doorway_csrf: kept, asym_landing: newLandingId() },
+      );
+
+      expect(response.status).toBe(403);
+      expect(store.origin).not.toHaveBeenCalled();
+      expect(store.read).not.toHaveBeenCalled();
+    },
+  );
+
+  it("passes a press whose form value equals its cookie on to the link store", async () => {
+    const { selector, verifier } = newLinkSecrets();
+    const kept = await pageCsrf(selector);
+
+    const response = await press(
+      selector,
+      { csrf: kept, step: "redeem", verifier },
+      { asym_doorway_csrf: kept },
+    );
+
+    expect(response.status).toBe(410);
+    expect(store.origin).toHaveBeenCalledWith(selector);
+    expect(store.press).toHaveBeenCalledOnce();
+  });
+
+  it("passes a landing step whose form value equals its cookie on to the landing read", async () => {
+    const { selector } = newLinkSecrets();
+    const kept = await pageCsrf(selector);
+
+    const response = await press(
+      selector,
+      { csrf: kept, step: "password", password: "a phrase" },
+      { asym_doorway_csrf: kept, asym_landing: newLandingId() },
+    );
+
+    expect(response.status).toBe(410);
+    expect(store.read).toHaveBeenCalledOnce();
+  });
+});

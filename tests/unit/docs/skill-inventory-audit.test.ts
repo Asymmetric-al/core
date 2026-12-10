@@ -1102,6 +1102,15 @@ const expectedNames = [
   "unslop-ui",
   "wcag-audit-patterns",
   "web-quality-audit",
+  "claude-api",
+  "prompt-audit",
+  "harness-audit",
+  "cost-optimize",
+  "latency-optimize",
+  "build-eval",
+  "hillclimb",
+  "single-agent-loop",
+  "session-report",
 ].sort();
 
 describe("reviewed installed skill inventory", () => {
