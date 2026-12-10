@@ -29,12 +29,19 @@ describe.skipIf(!ADMIN_URL)(
     const id = admissionIds();
     let db: pg.Client;
     let seeded: Seeded;
+    let generation: string;
 
     beforeAll(async () => {
       db = new pg.Client({ connectionString: ADMIN_URL });
       await db.connect();
       await db.query("begin");
       seeded = await seedAdmission(db, id);
+      const name = await db.query<{ generation: string }>(
+        "select generation from public.site_domains where host = $1",
+        [id.hosts.a],
+      );
+      expect(name.rows).toHaveLength(1);
+      generation = name.rows[0]!.generation;
       await db.query(
         "insert into public.donor_portal_hosts (tenant_id, primary_domain) values ($1, $2)",
         [id.TA, id.hosts.account],
@@ -78,12 +85,39 @@ describe.skipIf(!ADMIN_URL)(
       };
     }
 
+    it("keeps the legacy and expanded admission functions under the same execution grants", async () => {
+      const functions = ["admit_public_request", "admit_public_request_v2"];
+      const { rows } = await db.query(
+        `select p.proname, p.proowner::regrole::text as owner, p.provolatile, p.proparallel,
+                p.prosecdef, p.proconfig,
+                array(select case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end
+                        from aclexplode(p.proacl) as a
+                       where a.privilege_type = 'EXECUTE' order by 1) as grantees
+           from pg_proc as p where p.oid = any($1::regprocedure[])
+          order by p.proname`,
+        [functions.map((name) => `public.${name}(text,text)`)],
+      );
+      expect(rows).toEqual(
+        functions.map((proname) => ({
+          proname,
+          owner: "postgres",
+          provolatile: "s",
+          proparallel: "u",
+          prosecdef: true,
+          proconfig: ['search_path=""'],
+          grantees: ["anon", "authenticated", "postgres", "service_role"],
+        })),
+      );
+    });
+
     it.each([
       ["a", "/about-us", true],
       ["a", "/w-restricted-link", false],
       ["a", "/missing", null],
       ["a", "/withdrawn", null],
       ["a", "/w-dnp", null],
+      ["a", "/b-only", null],
+      ["a", "/about-us/", null],
       ["a", null, null],
       ["ready", "/about-us", null],
       ["inactive", "/", null],
@@ -101,7 +135,7 @@ describe.skipIf(!ADMIN_URL)(
                   release_id: null,
                   listed: null,
                   site_id: id.sites.a,
-                  generation: "1",
+                  generation,
                 },
               ]
             : [];
