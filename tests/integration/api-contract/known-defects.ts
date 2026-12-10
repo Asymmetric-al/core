@@ -25,15 +25,4 @@ export type KnownSelectDefect = {
   defect: string;
 };
 
-export const KNOWN_SELECT_DEFECTS: readonly KnownSelectDefect[] = [
-  {
-    file: "packages/api/src/admin/comments/comment.ts",
-    table: "post_comments",
-    code: "PGRST200",
-    match: "author:profiles!user_id(",
-    message:
-      "Could not find a relationship between 'post_comments' and 'profiles'",
-    defect:
-      "the admin comment update returns the same profiles!user_id embed, so PostgREST refuses the PATCH before it runs and the route answers 500",
-  },
-];
+export const KNOWN_SELECT_DEFECTS: readonly KnownSelectDefect[] = [];

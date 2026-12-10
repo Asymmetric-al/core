@@ -13,7 +13,7 @@ import {
 } from "../issue-2678/identity-keys.postgrest-fixture";
 
 describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
-  "AL-2680 WP7 4b NA-06: signed-in donors, missionaries and staff read the five post tables as before, and none of them reads locations",
+  "AL-2680 WP7 4b NA-06: signed-in donors, missionaries and staff read the five post tables as before; since AL-2677 Wave 3 only staff read locations, and only their own tenant's",
   () => {
     const fx = identityKeysFixture();
     const seeded = {
@@ -85,19 +85,30 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       },
     );
 
-    it.each(["donor", "missionary", "admin", "staffB"] as const)(
-      "the %s is refused locations through the data API (42501), though published rows of both tenants stand",
+    const allLocations = () => [
+      seeded.locationA,
+      seeded.draftA,
+      seeded.locationB,
+    ];
+
+    it.each(["donor", "missionary"] as const)(
+      "the %s of tenant A reads no locations row through the data API, though rows of both tenants stand",
       async (who) => {
-        const response = await fx.as(
-          who,
-          `rest/v1/locations?select=id&id=in.(${[seeded.locationA, seeded.draftA, seeded.locationB].join(",")})`,
-        );
-        expect(response.status, `${who} reading locations`).toBe(403);
-        expect(((await fx.body(response)) as { code?: string }).code).toBe(
-          "42501",
-        );
+        expect(await visible(who, "locations", allLocations())).toEqual([]);
       },
     );
+
+    it("the admin of tenant A reads its tenant's locations, published and draft, and none of tenant B's", async () => {
+      expect(await visible("admin", "locations", allLocations())).toEqual(
+        sorted(seeded.locationA, seeded.draftA),
+      );
+    });
+
+    it("staff of tenant B read only tenant B's locations", async () => {
+      expect(await visible("staffB", "locations", allLocations())).toEqual([
+        seeded.locationB,
+      ]);
+    });
 
     it("staff of tenant B read none of tenant A's posts or their children", async () => {
       expect(
