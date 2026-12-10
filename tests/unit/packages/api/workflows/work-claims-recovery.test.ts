@@ -375,13 +375,11 @@ describe("dispatch recovery scan (#289)", () => {
         acquireResults: [],
         ...fault,
       });
-      const dispatcher = vi
-        .fn()
-        .mockResolvedValue({
-          dispatched: true,
-          eventIds: ["accepted"],
-          error: null,
-        });
+      const dispatcher = vi.fn().mockResolvedValue({
+        dispatched: true,
+        eventIds: ["accepted"],
+        error: null,
+      });
       await expect(
         runDispatchRecoveryScan({ client: mock.client, dispatcher }),
       ).rejects.toMatchObject({
@@ -455,6 +453,27 @@ describe("dispatch recovery scan (#289)", () => {
     } finally {
       log.mockRestore();
     }
+  });
+
+  it("attributes a thrown handoff and an unavailable inbox in the same scan", async () => {
+    const row = recoverableRow();
+    const mock = createScanClientMock({
+      rows: [row],
+      acquireResults: [],
+      inboxReadFails: true,
+    });
+    const dispatcher = vi
+      .fn()
+      .mockRejectedValue(new Error("handoff unavailable"));
+    await expect(
+      runDispatchRecoveryScan({ client: mock.client, dispatcher }),
+    ).rejects.toMatchObject({
+      name: "DispatchRecoveryRunError",
+      failures: [
+        { operation: "scan-inbox" },
+        { operation: "dispatch-request", requestId: row.id },
+      ],
+    });
   });
 
   it("hands over a due gift when the inbox read fails, then ends the run as failed", async () => {
@@ -658,15 +677,33 @@ describe("dispatch recovery scan (#289)", () => {
     const table = new WorkflowLedgerTable();
     table.now = "2026-06-12T00:00:00.000Z";
     const delivered = recoverableRow({ dispatch_attempts: 10 });
-    const exhausted = recoverableRow({ id: TENANT_B, tenant_id: TENANT_B, dispatch_attempts: 10 });
+    const exhausted = recoverableRow({
+      id: TENANT_B,
+      tenant_id: TENANT_B,
+      dispatch_attempts: 10,
+    });
     table.rows.push(delivered, exhausted);
     table.beforeWrite = () => {
-      Object.assign(delivered, { status: "dispatched", dispatched_at: table.now, event_ids: ["rival-receipt"] });
+      Object.assign(delivered, {
+        status: "dispatched",
+        dispatched_at: table.now,
+        event_ids: ["rival-receipt"],
+      });
     };
     const dispatcher = vi.fn();
-    await runDispatchRecoveryScan({ client: table.client(), dispatcher }, { now: new Date(table.now) });
-    expect(delivered).toMatchObject({ status: "dispatched", dead_letter_at: null, event_ids: ["rival-receipt"] });
-    expect(exhausted).toMatchObject({ status: "dead_letter", dead_letter_at: table.now });
+    await runDispatchRecoveryScan(
+      { client: table.client(), dispatcher },
+      { now: new Date(table.now) },
+    );
+    expect(delivered).toMatchObject({
+      status: "dispatched",
+      dead_letter_at: null,
+      event_ids: ["rival-receipt"],
+    });
+    expect(exhausted).toMatchObject({
+      status: "dead_letter",
+      dead_letter_at: table.now,
+    });
     expect(dispatcher).not.toHaveBeenCalled();
   });
 
