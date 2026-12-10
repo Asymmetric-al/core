@@ -1,14 +1,3 @@
-/**
- * #2269 acceptance (spec r1 = issue comment 6385584133, approved with all
- * defaults in 6385601889). Static C1 and C8 on the donations reads. The (R)
- * real-catalog check C3, and the spec 1.1 selects it resolved, retired with
- * the GraphQL handler that sent them (AL-2677 WP4b PR 9). REST GET
- * /api/donations reads the caller-token donor_own_donations RPC, which
- * issue-2269/donations-embed.postgrest (C7) and
- * issue-2678/own-donor-reads.postgrest drive on the real stack.
- *
- * Owned by Acceptance. Implementers must not edit this file to satisfy their PR.
- */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -22,8 +11,8 @@ const GQL = "packages/graphql/handler.ts";
 const SELECT_TS = "packages/api/src/donations/select.ts";
 const read = (f: string) => (existsSync(f) ? readFileSync(f, "utf8") : "");
 
-describe("#2269 static (C1, C2, C8)", () => {
-  it("C1: no profiles!donor_id hint under apps/ or packages/; donors!donor_id repo-wide only in allow-listed files", () => {
+describe("#2269 static (C1, C2, C8; spec r1, issue comment 6385584133, approved in 6385601889)", () => {
+  it("C1: no profiles!donor_id hint under apps/ or packages/; donors!donor_id repo-wide (#2370, widening the #2269 narrowing) only in allow-listed files, and every required read still hits", () => {
     const grep = (pattern: string, ...paths: string[]) =>
       spawnSync(
         "git",
@@ -36,15 +25,11 @@ describe("#2269 static (C1, C2, C8)", () => {
       expect(r.stdout).toBe("");
       expect(r.status).toBe(1);
     }
-    // donors!donor_id is scanned across the whole repository (#2370, widening
-    // the #2269 narrowing): only the allow-listed files may hit, namely the
-    // follower-requests reads that use it on purpose and this test. Both
-    // follower-requests reads must still hit so the allow-list can't go stale.
     const donors = checkDonorsEmbed();
     expect(donors.violations).toEqual([]);
     expect(donors.missing).toEqual([]);
   });
-  it("C1 and C3: D-18, AL-2677 WP4b PR 9: DONATION_WITH_PARTIES_SELECT (spec 1.1, site 3) and SUPPORTER_DONATION_SELECT (site 4) are deleted with the GraphQL handler, their one reader, so the pinned spec 1.1 case, the real-catalog C3 cases that resolved their embeds and the migrate-job guard for those cases retire; the select module now exports only the gift worker mapper", async () => {
+  it("C1 and C3: D-18, AL-2677 WP4b PR 9: DONATION_WITH_PARTIES_SELECT (spec 1.1, site 3) and SUPPORTER_DONATION_SELECT (site 4) are deleted with the GraphQL handler, their one reader, so the pinned spec 1.1 case, the real-catalog C3 cases that resolved their embeds and the migrate-job guard for those cases retire, so this file reads no database, takes the static name in place of its real-stack one and leaves the migrate job's tenant-isolation step; the select module now exports only the gift worker mapper", async () => {
     const mod = (await import(/* @vite-ignore */ resolve(SELECT_TS))) as Record<
       string,
       unknown
@@ -73,7 +58,7 @@ describe("#2269 static (C1, C2, C8)", () => {
       if (n === 0) expect(src).not.toContain("@asym/database/supabase/admin");
     },
   );
-  it("C1 (D-18, AL-2677 WP4b Wave 2A): REST GET /api/donations reads through caller-token donor_own_donations RPC with zero profiles!profile_id embeds", () => {
+  it("C1 (D-18, AL-2677 WP4b Wave 2A): REST GET /api/donations reads through caller-token donor_own_donations RPC with zero profiles!profile_id embeds; issue-2269/donations-embed.postgrest (C7) and issue-2678/own-donor-reads.postgrest drive that read on the real stack", () => {
     const src = read(REST);
     expect(src).toContain('"donor_own_donations"');
     expect(src).not.toContain("profiles!profile_id");

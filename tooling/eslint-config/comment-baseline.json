@@ -1404,7 +1404,6 @@
   "tests/unit/acceptance/issue-2260/donor-feed-preferences.static.acceptance.test.ts": 6,
   "tests/unit/acceptance/issue-2260/harness.ts": 6,
   "tests/unit/acceptance/issue-2269/donations-embed.postgrest.acceptance.test.ts": 3,
-  "tests/unit/acceptance/issue-2269/donations-embed.realstack.acceptance.test.ts": 5,
   "tests/unit/acceptance/issue-2270/authz-execute-grants.realstack.acceptance.test.ts": 17,
   "tests/unit/acceptance/issue-2270/harness.ts": 6,
   "tests/unit/acceptance/issue-2270/static.acceptance.test.ts": 9,
