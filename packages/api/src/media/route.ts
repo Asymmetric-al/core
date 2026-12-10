@@ -120,11 +120,7 @@ function isAuthServiceFailure(error: unknown): boolean {
   if (!providerDidNotAnswer(error)) return false;
   const { status } = error as { status?: number };
   return (
-    status === undefined ||
-    status < 400 ||
-    status >= 500 ||
-    status === 408 ||
-    status === 429
+    status === undefined || status < 400 || status >= 500 || status === 408
   );
 }
 

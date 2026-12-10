@@ -6,6 +6,7 @@ import { POST as startMediaPost } from "@asym/api/cms/media/start";
 import { GET as mediaGet } from "@asym/api/media/route";
 import { ApiHttpError } from "@asym/api/shared/http-errors";
 import { SessionUnavailableError } from "@asym/auth/provider-answer";
+import { AuthApiError, AuthUnknownError } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -887,20 +888,49 @@ describe("#2773 and ruling 2b-uuid (WP6 rest, pull request 2): the media routes'
   });
 
   it.each([
-    ["an unreadable provider response", "AuthUnknownError", undefined, 503],
-    ["a refused request", "AuthApiError", 400, 401],
+    [
+      "a provider timeout (408)",
+      new AuthApiError("timed out", 408, "request_timeout"),
+      503,
+    ],
+    [
+      "a provider rate limit (429)",
+      new AuthApiError("rate limited", 429, "over_request_rate_limit"),
+      503,
+    ],
+    [
+      "a provider failure (500)",
+      new AuthApiError("unavailable", 500, undefined),
+      503,
+    ],
+    [
+      "an unreadable provider body",
+      new AuthUnknownError("invalid response", new SyntaxError("invalid JSON")),
+      503,
+    ],
+    [
+      "a JSON 400 without a refusal code",
+      new AuthApiError("bad request", 400, undefined),
+      401,
+    ],
   ] as const)(
     "classifies %s on the first media read",
-    async (_label, name, status, expected) => {
+    async (_label, error, expected) => {
       mocks.sessionGetUser.mockResolvedValueOnce({
         data: { user: null },
-        error: Object.assign(new Error("session check failed"), {
-          name,
-          status,
-        }),
+        error,
       });
       const response = await get();
       expect(response.status).toBe(expected);
+      if (expected === 503) {
+        expect(
+          response.headers.get("cache-control")?.split(/\s*,\s*/),
+        ).toContain("no-store");
+        expect(await response.json()).toMatchObject({
+          code: "SESSION_UNAVAILABLE",
+        });
+      }
+      expect(mocks.getAuthContext).not.toHaveBeenCalled();
       expect(mocks.sessionRpc).not.toHaveBeenCalled();
       expect(mocks.readMediaVariant).not.toHaveBeenCalled();
     },
