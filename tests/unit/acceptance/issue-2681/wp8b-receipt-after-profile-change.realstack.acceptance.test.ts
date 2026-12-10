@@ -4,6 +4,7 @@ import { NextRequest } from "next/server";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { leftovers, removeTenantsAndLogins } from "./money-proofs-lane-harness";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -11,11 +12,12 @@ import {
   giftIntake,
   giftOf,
   pay,
-  removeTwoTenants,
   role,
   seedTwoTenants,
   staff,
+  type Contact,
   type Fixture,
+  type Side,
   type Staff,
 } from "./wp8a-rest1-harness";
 import { serviceClient } from "./wp8b-3-p3-harness";
@@ -137,6 +139,8 @@ describe.skipIf(!ADMIN_URL)(
     let fileId: string;
     let donorId: string;
     let partyId: string;
+    let otherFileId: string;
+    const users: string[] = [];
 
     const adminClient = () => ({
       ...serviceClient(ADMIN_URL),
@@ -200,69 +204,96 @@ describe.skipIf(!ADMIN_URL)(
       };
     }
 
+    async function postedReceipt(side: Side, contact: Contact) {
+      await role(db, null);
+      await db.query(
+        "UPDATE public.legal_entities SET tax_id='99-0011223' WHERE id=$1",
+        [side.entity],
+      );
+      const finance = await staff(db, side, "finance");
+      users.push(finance.user);
+      const intake = await giftIntake(db, side, {
+        lines: [{ amount: 2500 }],
+        contact,
+      });
+      await pay(db, intake);
+      const staged = (await giftOf(db, intake.donationId))!;
+      await role(db, null);
+      const revision = (
+        await db.query(
+          "SELECT updated_at::text AS rev FROM public.staged_gifts WHERE id=$1",
+          [staged.id],
+        )
+      ).rows[0].rev;
+      const approved = await asCaller(
+        db,
+        finance,
+        "SELECT public.approve_and_post_staged_gift($1,$2,$3::timestamptz,$4,$5) AS r",
+        [
+          side.tenant,
+          staged.id,
+          revision,
+          randomUUID(),
+          "Approve frozen receipt",
+        ],
+      );
+      expect(approved.message).toBeUndefined();
+      await role(db, null);
+      const posted = (
+        await db.query(
+          `SELECT g.id AS posted, r.id AS file, d.id AS donor, d.party_id AS party
+             FROM public.posted_gifts g
+             JOIN public.gift_receipt_facts f ON (f.tenant_id, f.posted_gift_id) = (g.tenant_id, g.id)
+             JOIN public.gift_receipt_files r ON (r.tenant_id, r.facts_id) = (f.tenant_id, f.id)
+             JOIN public.donors d ON (d.tenant_id, d.id) = (f.tenant_id, f.donor_id)
+            WHERE g.tenant_id = $1 AND g.staged_gift_id = $2`,
+          [side.tenant, staged.id],
+        )
+      ).rows;
+      expect(posted).toHaveLength(1);
+      return posted[0] as {
+        posted: string;
+        file: string;
+        donor: string;
+        party: string;
+      };
+    }
+
+    async function otherFile() {
+      await role(db, null);
+      return (
+        await db.query(
+          "SELECT status, attempts, claim_token FROM public.gift_receipt_files WHERE id = $1",
+          [otherFileId],
+        )
+      ).rows;
+    }
+
     beforeAll(async () => {
       await db.connect();
       await db.query("BEGIN");
       try {
         fx = await seedTwoTenants(db);
         const A = fx.A;
-        await role(db, null);
-        await db.query(
-          "UPDATE public.legal_entities SET tax_id='99-0011223' WHERE id=$1",
-          [A.entity],
-        );
-        const finance = await staff(db, A, "finance");
-        const intake = await giftIntake(db, A, {
-          lines: [{ amount: 2500 }],
-          contact: {
-            email: `frozen-${randomUUID()}@example.test`,
-            first: BEFORE.first,
-            last: BEFORE.last,
-            address: BEFORE.address,
-          },
+        const mine = await postedReceipt(A, {
+          email: `frozen-${randomUUID()}@example.test`,
+          first: BEFORE.first,
+          last: BEFORE.last,
+          address: BEFORE.address,
         });
-        await pay(db, intake);
-        const staged = (await giftOf(db, intake.donationId))!;
-        await role(db, null);
-        const revision = (
-          await db.query(
-            "SELECT updated_at::text AS rev FROM public.staged_gifts WHERE id=$1",
-            [staged.id],
-          )
-        ).rows[0].rev;
-        const approved = await asCaller(
-          db,
-          finance,
-          "SELECT public.approve_and_post_staged_gift($1,$2,$3::timestamptz,$4,$5) AS r",
-          [
-            A.tenant,
-            staged.id,
-            revision,
-            randomUUID(),
-            "Approve frozen receipt",
-          ],
-        );
-        expect(approved.message).toBeUndefined();
-        await role(db, null);
-        const posted = (
-          await db.query(
-            `SELECT g.id AS posted, r.id AS file, d.id AS donor, d.party_id AS party
-               FROM public.posted_gifts g
-               JOIN public.gift_receipt_facts f ON (f.tenant_id, f.posted_gift_id) = (g.tenant_id, g.id)
-               JOIN public.gift_receipt_files r ON (r.tenant_id, r.facts_id) = (f.tenant_id, f.id)
-               JOIN public.donors d ON (d.tenant_id, d.id) = (f.tenant_id, f.donor_id)
-              WHERE g.tenant_id = $1 AND g.staged_gift_id = $2`,
-            [A.tenant, staged.id],
-          )
-        ).rows;
-        expect(posted).toHaveLength(1);
-        postedGiftId = posted[0].posted;
-        fileId = posted[0].file;
-        donorId = posted[0].donor;
-        partyId = posted[0].party;
+        postedGiftId = mine.posted;
+        fileId = mine.file;
+        donorId = mine.donor;
+        partyId = mine.party;
         expect(partyId).toEqual(expect.any(String));
+        otherFileId = (
+          await postedReceipt(fx.B, {
+            email: `other-organization-${randomUUID()}@example.test`,
+          })
+        ).file;
 
         const user = randomUUID();
+        users.push(user);
         await db.query(
           "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
           [user, `frozen-login-${user}@example.test`],
@@ -284,6 +315,10 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.gift_receipt_files SET created_at = timestamptz '1990-01-01' WHERE id = $1",
           [fileId],
         );
+        await db.query(
+          "UPDATE public.gift_receipt_files SET created_at = timestamptz '1900-01-01' WHERE id = $1",
+          [otherFileId],
+        );
         await db.query("COMMIT");
       } catch (error) {
         await db.query("ROLLBACK");
@@ -293,13 +328,20 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(async () => {
       try {
-        if (fx) await removeTwoTenants(db, fx);
+        if (fx) {
+          const made = { tenants: [fx.A.tenant, fx.B.tenant], users };
+          await removeTenantsAndLogins(db, made);
+          expect(await leftovers(db, made)).toEqual({});
+        }
       } finally {
         await db.end();
       }
     });
 
-    it("stores the file once from the facts at posting, then serves the same bytes and hash after the donor renames themself, moves, and the Party is renamed", async () => {
+    it("stores the file once from the facts at posting, then serves the same bytes and hash after the donor renames themself, moves, and the Party is renamed; the job claims only this file, though another organization's older receipt waits in the queue", async () => {
+      expect(await otherFile()).toEqual([
+        { status: "pending", attempts: 0, claim_token: null },
+      ]);
       const claimed: string[] = [];
       const service = adminClient();
       const client: ReceiptFileJobClient = {
@@ -314,12 +356,31 @@ describe.skipIf(!ADMIN_URL)(
           return answer as Awaited<ReturnType<ReceiptFileJobClient["rpc"]>>;
         },
       };
-      const job = await runReceiptFileJob({
-        client,
-        resolveRenderer: async () => renderer,
-        limit: 1,
-      });
+      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      await holder.connect();
+      let job: Awaited<ReturnType<typeof runReceiptFileJob>>;
+      try {
+        await holder.query("BEGIN");
+        const held = (
+          await holder.query(
+            "SELECT id FROM public.gift_receipt_files WHERE status <> 'ready' AND id <> $1 FOR KEY SHARE",
+            [fileId],
+          )
+        ).rows.map((row: { id: string }) => row.id);
+        expect(held).toContain(otherFileId);
+        job = await runReceiptFileJob({
+          client,
+          resolveRenderer: async () => renderer,
+          limit: 1,
+        });
+      } finally {
+        await holder.query("ROLLBACK").catch(() => undefined);
+        await holder.end();
+      }
       expect(claimed).toEqual([fileId]);
+      expect(await otherFile()).toEqual([
+        { status: "pending", attempts: 0, claim_token: null },
+      ]);
       expect(job).toEqual({
         outcome: "ran",
         claimed: 1,
