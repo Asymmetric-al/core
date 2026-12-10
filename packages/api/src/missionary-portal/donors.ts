@@ -128,6 +128,7 @@ export interface MissionaryDonorSourceRow {
   has_active_pledge?: boolean | null;
   giving_preferences?: GivingPreferences | null;
   donor_is_restricted_party?: boolean | null;
+  named_to_worker?: boolean | null;
 }
 
 export interface DonorActivitySourceRow {
@@ -445,7 +446,7 @@ export function buildMissionaryDonorRows(input: {
     )
     .map((donor) => {
       const anonymous = isAnonymousToRecipient({
-        givingPreferences: donor.giving_preferences,
+        namedToWorker: donor.named_to_worker,
         restrictedParty: donor.donor_is_restricted_party,
       });
       const pledges = pledgesByDonor.get(donor.id) ?? [];
@@ -724,7 +725,7 @@ export async function getMissionaryDonorRows(input: {
       : { ...donor, ministry_assignment_id: workerId };
 
     const anonymous = isAnonymousToRecipient({
-      givingPreferences: merged.giving_preferences,
+      namedToWorker: merged.named_to_worker,
       restrictedParty: merged.donor_is_restricted_party,
     });
     const projected = projectPortalRow({
@@ -748,7 +749,7 @@ export async function getMissionaryDonorRows(input: {
       title: (projected.title as string | null | undefined) ?? null,
       notes: (projected.notes as string | null | undefined) ?? null,
       tags: Array.isArray(projected.tags) ? (projected.tags as string[]) : [],
-      giving_preferences: merged.giving_preferences,
+      named_to_worker: merged.named_to_worker ?? null,
       donor_is_restricted_party: merged.donor_is_restricted_party,
       name: (projected.name as string | null | undefined) ?? null,
       email: (projected.email as string | null | undefined) ?? null,

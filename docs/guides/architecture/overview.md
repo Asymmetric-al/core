@@ -220,9 +220,9 @@ slash, and other dashboard paths, keep today's destination under the base path.
 The mapping follows Vercel's mount of the service at the root of the staff
 deployment. A local `next dev` or `next start` of the staff app under the base
 path mounts the service at `/admin/eve/v1/*` instead, so the front's rule does
-not match a local server under the base path. The panel calls
-`<base path>/eve/v1/…` (`host: appBasePath()` in
-`apps/admin/app/eve/global-panel.tsx`).
+not match a local server under the base path. Since AL-2910 (ADR-0241)
+Mission Control mounts no client of the service: the staff shell's Eve panel
+is deleted.
 
 Behind the front the service sees the staff address as `host` and the front's
 name as `Origin`. For a cookie-carrying write, `adminEveRouteAuth`

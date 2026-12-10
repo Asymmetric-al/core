@@ -7,7 +7,7 @@ import {
   asHumanInTx,
   endSessions,
   humanContext,
-  laneAdminCaller,
+  laneOperatorCaller,
 } from "./eve-human-commands-harness";
 import {
   ADMIN_URL,
@@ -674,10 +674,10 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("item 8: expiry and a new hold cannot cross: a category hold that commits while an expiry waits on the hold's lock protects the record", async () => {
+    it("item 8: expiry and a new hold cannot cross: a category hold that commits while an expiry waits on the hold's lock protects the record (D-18, AL-2910 under ADR-0241:23: the administrator who sets the hold is a verified operator on an aal2 session)", async () => {
       const w = await org("Hold while expiring");
       const admin = await laneAdmin(db, w, "Hold");
-      const who = await laneAdminCaller(db, w.tenant, admin.profile);
+      const who = await laneOperatorCaller(db, w.tenant, admin.profile);
       const ctx = await humanContext(db, who);
       const holder = new pg.Client({ connectionString: ADMIN_URL });
       await holder.connect();

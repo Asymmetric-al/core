@@ -376,9 +376,12 @@ describe("getAuthContext: the one assignment of the surface's role class", () =>
   });
 
   it("does not read authorization data for an invalid bearer session", async () => {
+    const { AuthApiError } = await vi.importActual<
+      typeof import("@supabase/supabase-js")
+    >("@supabase/supabase-js");
     mocks.getUser.mockResolvedValue({
       data: { user: null },
-      error: { code: "bad_jwt" },
+      error: new AuthApiError("invalid JWT", 403, "bad_jwt"),
     });
 
     const context = await getAuthContext(

@@ -43,10 +43,18 @@ export const PERMS = [VIEW, PROPOSE, APPROVE];
 export const STAFF_CONTENT = words("web_studio.edit updates.review");
 export const TENANT_ADMINISTRATION = words(`people.manage_members people.erase
   sites.manage payments.manage_account web_studio.publish
-  safety.restrict_publication imports.commit eve.manage`);
+  safety.restrict_publication imports.commit`);
 export const NEW = [...STAFF_CONTENT, ...TENANT_ADMINISTRATION, "care.access"];
 export const MISSIONARY = ["partners.add"];
-export const ALL = [...CONTRIB, ...STAFF, ...PERMS, ...NEW, ...MISSIONARY];
+export const HELD_BY_NO_BUNDLE = ["eve.manage"];
+export const ALL = [
+  ...CONTRIB,
+  ...STAFF,
+  ...PERMS,
+  ...NEW,
+  ...MISSIONARY,
+  ...HELD_BY_NO_BUNDLE,
+];
 export const SUBROLES = words("finance mobilizer development hr member_care");
 export const CODES = words(`missing_context foreign_tenant inactive_source
   multiple_assignments unknown_subject tenant_overrides_dormant`);
