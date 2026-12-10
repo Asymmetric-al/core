@@ -19,6 +19,7 @@ export type FixtureInput = Omit<CreateDispatchRequestInput, "context"> & {
 };
 type Fields = Record<string, unknown>;
 type Result = {
+  count?: number;
   data: unknown;
   error: { message: string; code?: string } | null;
 };
@@ -44,7 +45,7 @@ type LedgerAdapter = {
   from(table: string):
     | {
         select(columns?: string): LedgerQuery;
-        update(fields: Fields): LedgerQuery;
+        update(fields: Fields, options?: { count: "exact" }): LedgerQuery;
         insert(input: Fields): LedgerQuery;
         upsert(input: Fields, options: UpsertOptions): LedgerQuery;
       }
@@ -175,6 +176,7 @@ class LedgerQuery {
     private readonly execute: (
       matches: (row: FixtureRow) => boolean,
     ) => FixtureRow[] | Result,
+    private readonly exactCount = false,
   ) {}
   eq(field: string, value: unknown) {
     if (field === "tenants.status") {
@@ -256,7 +258,8 @@ class LedgerQuery {
       this.filters.every((filter) => filter(row)),
     );
     if (!Array.isArray(response)) return response;
-    if (this.projection === null) return { data: null, error: null };
+    const count = this.exactCount ? { count: response.length } : {};
+    if (this.projection === null) return { data: null, error: null, ...count };
     const rows = response
       .sort((a, b) => {
         for (const { column, ascending, nullsFirst } of this.orders) {
@@ -272,7 +275,8 @@ class LedgerQuery {
       .slice(0, this.count)
       .map((row) => ({ ...structuredClone(row) }));
     const query = new StrictTableQuery(tableName, rows).select(this.projection);
-    return this.mode ? await query[this.mode]() : await query;
+    const projected = this.mode ? await query[this.mode]() : await query;
+    return { ...projected, ...count };
   }
   then<A = Result, B = never>(
     resolve?: ((value: Result) => A | PromiseLike<A>) | null,
@@ -303,6 +307,7 @@ export class WorkflowLedgerTable {
   private query(
     op: Operation,
     run: (rows: FixtureRow[]) => FixtureRow[] | Result,
+    exactCount = false,
   ) {
     return new LedgerQuery((matches) => {
       this.outstanding--;
@@ -315,9 +320,9 @@ export class WorkflowLedgerTable {
       if (op === "read")
         this.readTenants.push(...matched.map((row) => row.tenant_id));
       return run(matched);
-    });
+    }, exactCount);
   }
-  private update(fields: Fields) {
+  private update(fields: Fields, options?: { count: "exact" }) {
     const patch = present(fields);
     return this.query(
       patch.status === "dead_letter" && this.fault === "deadLetter"
@@ -336,6 +341,7 @@ export class WorkflowLedgerTable {
         }
         return updated;
       },
+      options?.count === "exact",
     );
   }
   private candidate(input: Fields) {

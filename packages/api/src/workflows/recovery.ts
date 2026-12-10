@@ -188,22 +188,22 @@ export async function runDispatchRecoveryScan(
     .map((row) => row.id);
 
   if (exhaustedIds.length > 0) {
-    const deadLettered = await deps.client
+    const { count, error } = await deps.client
       .from(LEDGER_TABLE)
-      .update({
-        status: "dead_letter",
-        dead_letter_at: now.toISOString(),
-      })
+      .update(
+        { status: "dead_letter", dead_letter_at: now.toISOString() },
+        { count: "exact" },
+      )
       .in("id", exhaustedIds)
       .in("status", ["pending", "failed"]);
 
-    if (deadLettered.error) {
+    if (error || count == null) {
       throw new Error(
-        `workflow_recovery_dead_letter_failed: ${deadLettered.error.message}`,
+        `workflow_recovery_dead_letter_failed: ${error?.message ?? "missing affected row count"}`,
       );
     }
 
-    summary.deadLettered = exhaustedIds.length;
+    summary.deadLettered = count;
   }
 
   for (const row of rows) {
