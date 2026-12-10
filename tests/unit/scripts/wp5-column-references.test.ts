@@ -649,5 +649,5 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
       ),
     ).toEqual([]);
     expect(stale).toEqual([]);
-  }, 60_000);
+  }, 180_000);
 });

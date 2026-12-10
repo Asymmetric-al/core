@@ -176,7 +176,7 @@ const ROUTINE_HEAD =
   /\bcreate\s+(?:or\s+replace\s+)?(?:function|procedure)\s+(?:"?[a-z_][a-z0-9_]*"?\.)?"?[a-z_][a-z0-9_]*"?\s*\(/gi;
 const ROUTINE_BODY_START =
   /\bas\s+(?:\$[a-z0-9_]*\$|')|\bbegin\s+atomic\b|\breturn\b/i;
-const DECLARE_SECTION = /\bdeclare\b([\s\S]*?)\bbegin\b/gi;
+const DECLARE_OR_BEGIN = /\b(declare|begin)\b/gi;
 const DECLARED_ROW = new RegExp(
   `\\b(${IDENT})\\s+(?:constant\\s+)?(?:${IDENT}\\.)?(${TABLES})(?:%rowtype)?\\s*(?=;|:=|=|\\bdefault\\b|\\bnot\\s+null\\b)`,
   "gi",
@@ -218,10 +218,21 @@ function columnPattern(table) {
   return new RegExp(`\\b(${LEGACY_COLUMNS[table].join("|")})\\b`);
 }
 
-function lineOf(text, index) {
-  let line = 1;
-  for (let i = 0; i < index; i += 1) if (text[i] === "\n") line += 1;
-  return line;
+function lineFinder(text) {
+  const starts = [0];
+  for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) {
+    starts.push(i + 1);
+  }
+  return (index) => {
+    let low = 0;
+    let high = starts.length - 1;
+    while (low < high) {
+      const middle = (low + high + 1) >> 1;
+      if (starts[middle] <= index) low = middle;
+      else high = middle - 1;
+    }
+    return low + 1;
+  };
 }
 
 export function dequoteIdentifiers(text) {
@@ -426,10 +437,14 @@ function sqlFindings(text, bareText, columns, sql) {
       }
     }
   }
+  let at = 0;
   for (const { offset, body } of sqlStatements(bareText)) {
+    while (at < writes.length - 1 && writes[at].end < offset) at += 1;
+    const write = writes[at];
     const written =
-      writes.find(({ start, end }) => offset >= start && offset <= end)
-        ?.written ?? new Set();
+      write && offset >= write.start && offset <= write.end
+        ? write.written
+        : new Set();
     findings.push(...bareFindings(offset, body, written, columns));
   }
   return findings;
@@ -484,11 +499,12 @@ function columnHintFindings(text) {
 
 export function triggerRowFindings(text, table) {
   const columns = LEGACY_COLUMNS[table] ?? [];
+  const lineOf = lineFinder(text);
   return [...dequoteIdentifiers(blankComments(text, true)).matchAll(ROW_COLUMN)]
     .filter((match) => columns.includes(match[3].toLowerCase()))
     .map((match) => ({
       kind: "trigger-row",
-      line: lineOf(text, match.index),
+      line: lineOf(match.index),
       table,
     }));
 }
@@ -501,8 +517,17 @@ function blankStrings(text) {
   return text.replace(/'(?:[^']|'')*'/g, blank);
 }
 
-function blankRange(text, start, end) {
-  return text.slice(0, start) + blank(text.slice(start, end)) + text.slice(end);
+function blankRanges(text, ranges) {
+  const parts = [];
+  let last = 0;
+  for (const [start, end] of [...ranges].sort((a, b) => a[0] - b[0])) {
+    if (end <= last) continue;
+    const from = Math.max(start, last);
+    parts.push(text.slice(last, from), blank(text.slice(from, end)));
+    last = end;
+  }
+  parts.push(text.slice(last));
+  return parts.join("");
 }
 
 function closingParen(text, open) {
@@ -602,26 +627,29 @@ function setClauseEnd(text, start) {
 }
 
 function blankWriteTargets(text) {
-  let out = text;
+  const ranges = [];
   for (const match of text.matchAll(INSERT_LIST)) {
     const open = match.index + match[0].length - 1;
-    out = blankRange(out, open + 1, closingParen(text, open));
+    ranges.push([open + 1, closingParen(text, open)]);
   }
   for (const match of text.matchAll(UPDATE_SET)) {
     const start = match.index + match[0].length;
     const clause = text.slice(start, setClauseEnd(text, start));
     for (const target of clause.matchAll(SET_TARGET)) {
       const at = start + target.index + target[1].length + target[2].length;
-      out = blankRange(out, at, at + target[3].length);
+      ranges.push([at, at + target[3].length]);
     }
   }
-  return out;
+  return blankRanges(text, ranges);
 }
 
 function sqlBareText(code, heads) {
-  let bare = blankStrings(code);
-  for (const head of heads) bare = blankRange(bare, head.start, head.end);
-  return blankWriteTargets(bare);
+  return blankWriteTargets(
+    blankRanges(
+      blankStrings(code),
+      heads.map((head) => [head.start, head.end]),
+    ),
+  );
 }
 
 function literalBareText(code) {
@@ -914,11 +942,30 @@ function bareFindings(offset, statement, written, columns) {
 }
 
 function statementAt(statements, index) {
-  return (
-    statements.find(
-      ({ offset, body }) => index >= offset && index <= offset + body.length,
-    )?.body ?? ""
-  );
+  let low = 0;
+  let high = statements.length - 1;
+  while (low <= high) {
+    const middle = (low + high) >> 1;
+    const { offset, body } = statements[middle];
+    if (index < offset) high = middle - 1;
+    else if (index > offset + body.length) low = middle + 1;
+    else return body;
+  }
+  return "";
+}
+
+function declareSections(bare) {
+  const sections = [];
+  let open = -1;
+  for (const match of bare.matchAll(DECLARE_OR_BEGIN)) {
+    const word = match[1].toLowerCase();
+    if (word === "declare" && open < 0) open = match.index + match[0].length;
+    if (word === "begin" && open >= 0) {
+      sections.push(bare.slice(open, match.index));
+      open = -1;
+    }
+  }
+  return sections;
 }
 
 function wholeRowTables(statement) {
@@ -950,8 +997,8 @@ function rowVariables(bare, heads, statements) {
   for (const head of heads) {
     for (const [name, table] of head.rows) add(name, table);
   }
-  for (const section of bare.matchAll(DECLARE_SECTION)) {
-    for (const declared of section[1].matchAll(DECLARED_ROW)) {
+  for (const section of declareSections(bare)) {
+    for (const declared of section.matchAll(DECLARED_ROW)) {
       add(declared[1], declared[2].toLowerCase());
     }
   }
@@ -1160,10 +1207,11 @@ export function scanText(relativePath, text, options = {}) {
   }
   const seen = new Set();
   const lines = text.split("\n");
+  const lineOf = lineFinder(text);
   return findings
     .sort((a, b) => a.index - b.index)
     .map(({ index, kind, table }) => {
-      const line = lineOf(text, index);
+      const line = lineOf(index);
       return {
         kind,
         line,
@@ -1228,11 +1276,12 @@ function isConstantSql(expression) {
 
 export function dynamicSqlSites(text) {
   const code = blankComments(text, true);
+  const lineOf = lineFinder(text);
   return [...blankStrings(code).matchAll(DYNAMIC_SQL)].map((match) => {
     const start = match.index + match[0].length;
     return {
       constant: isConstantSql(code.slice(start, expressionEnd(code, start))),
-      line: lineOf(text, match.index),
+      line: lineOf(match.index),
     };
   });
 }
@@ -1282,9 +1331,37 @@ function trackedFiles(root) {
   return result.stdout.split("\0").filter(Boolean);
 }
 
+function namingFiles(root) {
+  const result = spawnSync(
+    "git",
+    [
+      "grep",
+      "-l",
+      "-z",
+      "-i",
+      "-E",
+      BARE_COLUMNS.join("|"),
+      "--",
+      ...SCANNED_ROOTS,
+    ],
+    {
+      cwd: root,
+      encoding: "utf8",
+      maxBuffer: 256 * 1024 * 1024,
+      shell: false,
+    },
+  );
+  if (result.status !== 0 && result.status !== 1) {
+    throw new Error(`git grep failed: ${result.error ?? result.stderr}`);
+  }
+  return new Set(result.stdout.split("\0").filter(Boolean));
+}
+
 export function scanRepository(root = repoRoot) {
   const findings = [];
+  const naming = namingFiles(root);
   for (const relativePath of trackedFiles(root).filter(isScanned)) {
+    if (!relativePath.endsWith(".sql") && !naming.has(relativePath)) continue;
     const text = readFileSync(path.join(root, relativePath), "utf8");
     findings.push(...scanText(relativePath, text));
   }
