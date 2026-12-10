@@ -405,8 +405,9 @@ describe("dispatch recovery scan (#289)", () => {
   ] as const)(
     "requests a retry when %s fails after durable work",
     async (operation, fault) => {
+      const row = recoverableRow();
       const mock = createScanClientMock({
-        rows: [recoverableRow()],
+        rows: [row],
         acquireResults: [],
         ...fault,
       });
@@ -415,12 +416,16 @@ describe("dispatch recovery scan (#289)", () => {
         eventIds: ["accepted"],
         error: null,
       });
-      await expect(
-        runDispatchRecoveryScan({ client: mock.client, dispatcher }),
-      ).rejects.toMatchObject({
+      const scan = runDispatchRecoveryScan({ client: mock.client, dispatcher });
+      await expect(scan).rejects.toMatchObject({
         name: "DispatchRecoveryRunError",
         summary: { dispatched: 1 },
       });
+      await expect(scan).rejects.toHaveProperty("failures", [
+        operation === "release_workflow_work_claim"
+          ? { operation: "release-claim", requestId: row.id }
+          : { operation: "resume-inbound" },
+      ]);
       expect(mock.rpc).toHaveBeenCalledWith(operation, expect.any(Object));
       expect(dispatcher).toHaveBeenCalledOnce();
     },
