@@ -592,7 +592,7 @@ describe("confirming a staff session", () => {
   );
 
   it("accepts a live expiry check and schedules the returned deadline", async () => {
-    render(<StaffIdleLimit deadlines={due} appName="Mission Control" />);
+    render(<StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />);
     await advance(0);
     expect(calls("GET")).toHaveLength(1);
     expect(calls("POST")).toHaveLength(0);
@@ -610,7 +610,9 @@ describe("confirming a staff session", () => {
     h.requestDocumentReload.mockReturnValue(false);
     h.ownApiFetch.mockResolvedValue(expired());
     try {
-      render(<StaffIdleLimit deadlines={due} appName="Mission Control" />);
+      render(
+        <StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />,
+      );
       await advance(0);
       fireEvent(document, new Event("visibilitychange"));
       person("click");
@@ -630,7 +632,7 @@ describe("confirming a staff session", () => {
 
   it("locks the page on an unavailable check and recovers through a read without renewing", async () => {
     h.ownApiFetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
-    render(<StaffIdleLimit deadlines={due} appName="Mission Control" />);
+    render(<StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />);
     await advance(0);
     expect(screen.getByRole("alertdialog", { name: /session/i })).toBeTruthy();
     expect(screen.queryByText("Your session has ended")).toBeNull();
@@ -639,6 +641,42 @@ describe("confirming a staff session", () => {
     expect(calls("POST")).toHaveLength(0);
     expect(calls("GET")).toHaveLength(2);
     expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(h.reloadDocument).not.toHaveBeenCalled();
+  });
+
+  it("uses the renewed deadline instead of checking the former deadline", async () => {
+    render(
+      <StaffIdleLimit
+        deadlines={{ ...due, idleEndsAt: at(60) }}
+        appName="Mission Control"
+      />,
+    );
+    await advance(50 * MINUTE);
+    h.ownApiFetch.mockImplementation(async () => answer(at(110)));
+    person("click");
+    await advance(0);
+    await advance(11 * MINUTE);
+    expect(calls("POST")).toHaveLength(1);
+    expect(calls("GET")).toHaveLength(0);
+    expect(h.reloadDocument).not.toHaveBeenCalled();
+  });
+
+  it("keeps a restored page locked until the server answers even if the wall clock moves back", async () => {
+    h.ownApiFetch.mockResolvedValue(new Response(null, { status: 503 }));
+    render(
+      <StaffIdleLimit
+        deadlines={{ ...due, idleEndsAt: at(60) }}
+        appName="Mission Control"
+      />,
+    );
+    vi.setSystemTime(START + 480 * MINUTE);
+    fireEvent(window, new PageTransitionEvent("pageshow", { persisted: true }));
+    await advance(0);
+    vi.setSystemTime(START);
+    fireEvent(document, new Event("visibilitychange"));
+    await advance(0);
+    expect(screen.getByRole("alertdialog", { name: /session/i })).toBeTruthy();
+    expect(calls("POST")).toHaveLength(0);
     expect(h.reloadDocument).not.toHaveBeenCalled();
   });
 
@@ -964,12 +1002,16 @@ describe("round 2 of the reporter's notes", () => {
     render(
       <StaffIdleLimit
         appName="Mission Control"
-        deadlines={{ idleEndsAt: at(86), endsAt: at(30), checkedAt: at(26) }}
+        deadlines={{
+          idleEndsAt: at(86),
+          endsAt: at(30),
+          checkedAt: new Date().toISOString(),
+        }}
       />,
     );
     await advance(MINUTE);
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    await advance(3 * MINUTE);
+    await advance(4 * MINUTE);
     expect(h.reloadDocument).toHaveBeenCalledTimes(1);
   });
 

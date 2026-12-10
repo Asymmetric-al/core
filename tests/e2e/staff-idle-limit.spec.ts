@@ -155,8 +155,14 @@ for (const minutes of [61, 480]) {
       }).observe(document, { childList: true, subtree: true });
     }, minutes * MINUTE);
     let documents = 0;
-    page.on("framenavigated", (frame) => {
-      if (frame === page.mainFrame()) documents++;
+    page.on("response", (response) => {
+      const request = response.request();
+      if (
+        request.isNavigationRequest() &&
+        request.frame() === page.mainFrame() &&
+        response.ok()
+      )
+        documents++;
     });
     await page.goto(tenantPath(TENANTS.demo, "/"));
     await new Promise((resolve) => setTimeout(resolve, 10_000));
