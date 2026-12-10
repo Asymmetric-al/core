@@ -1580,8 +1580,8 @@ each now fixed:
 
   Against the TK-1 head config the new test fails. Eight mutations of the new config each fail the assertion meant
   for them: uncited reasons, an undefined section, a five-word reason, a reused reason, the narrowed block, the
-  extra rule, `func-style` turned back on, and the top-level rule. The commit that made reasons data had claimed the
-  test caught boilerplate. It did not until now.
+  extra rule, `func-style` turned back on, and the top-level rule. The description of #3139 had claimed the test
+  caught boilerplate. It did not until now.
 
 - **Untested re-bans.** Five of the six blocks that ban `fulfilSitePublish` again had no fixture that imports it:
   Payload's admin UI, the table boundary, the public-content contract, route handlers and the health probe. Each
