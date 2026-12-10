@@ -96,24 +96,28 @@ test("an unattended tab with timers and prefetched links is signed out at 60 min
   expect(signals).toEqual([]);
 });
 
-test("a person who keeps working is not signed out", async ({ page }) => {
-  await openHome(page);
+async function workForTenMoreMinutes(page: Page, minute: number) {
+  await passTime(page, 10 * MINUTE);
   const heading = page.getByRole("heading", {
     level: 1,
     name: "Mission Control",
   });
-  for (let minute = 10; minute <= 90; minute += 10) {
-    await passTime(page, 10 * MINUTE);
-    const signal = page.waitForResponse((response) =>
-      isActivitySignal(response.request()),
-    );
-    await heading.click();
-    expect((await signal).status(), `the signal at minute ${minute}`).toBe(200);
-    await expect(warning(page)).toHaveCount(0);
-  }
+  const signal = page.waitForResponse((response) =>
+    isActivitySignal(response.request()),
+  );
+  await heading.click();
+  expect((await signal).status(), `the signal at minute ${minute}`).toBe(200);
+  await expect(warning(page)).toHaveCount(0);
+}
+
+test("a person who keeps working is not signed out", async ({ page }) => {
+  await openHome(page);
+  for (let minute = 10; minute <= 90; minute += 10)
+    await workForTenMoreMinutes(page, minute);
   await page.reload();
   await expect(page).not.toHaveURL(/\/login(?:\?|$)/);
-  await expect(heading).toBeVisible();
+  await untilTheShellHasHydrated(page);
+  await workForTenMoreMinutes(page, 100);
 });
 
 test("the warning names Mission Control, counts down without announcing each minute, and has no accessibility violations", async ({
