@@ -94,14 +94,33 @@ function decodedPath(pathname: string): string {
   }
 }
 
+const SEGMENTS_MARKER = /\.segments\//gi;
+const RSC_SUFFIX = /\.rsc$/i;
+
+function transportTargets(pathname: string): string[] {
+  const targets = [pathname];
+  for (const marker of pathname.matchAll(SEGMENTS_MARKER)) {
+    targets.push(pathname.slice(0, marker.index));
+  }
+  let stripped = pathname;
+  while (RSC_SUFFIX.test(stripped)) {
+    stripped = stripped.replace(RSC_SUFFIX, "");
+    targets.push(stripped);
+  }
+  return targets;
+}
+
+function onceDecodedTargets(pathname: string): string[] {
+  return [pathname, decodedPath(pathname)].flatMap(transportTargets);
+}
+
 export function isOperatorAreaPath(pathname: string): boolean {
-  return isAreaForm(pathname) || isAreaForm(decodedPath(pathname));
+  return onceDecodedTargets(pathname).some(isAreaForm);
 }
 
 export function isOperatorApiPath(pathname: string): boolean {
-  return (
-    underRoot(pathname, OPERATOR_API_ROOT) ||
-    underRoot(decodedPath(pathname), OPERATOR_API_ROOT)
+  return onceDecodedTargets(pathname).some((form) =>
+    underRoot(form, OPERATOR_API_ROOT),
   );
 }
 
@@ -136,12 +155,14 @@ function innerForms(pathname: string): string[] {
 }
 
 export function isEvePath(pathname: string): boolean {
-  return decodedForms(pathname).some((form) =>
-    innerForms(form).some(
-      (inner) =>
-        underRoot(inner, EVE_API_ROOT) || underRoot(inner, EVE_PAGE_ROOT),
-    ),
-  );
+  return decodedForms(pathname)
+    .flatMap(transportTargets)
+    .some((form) =>
+      innerForms(form).some(
+        (inner) =>
+          underRoot(inner, EVE_API_ROOT) || underRoot(inner, EVE_PAGE_ROOT),
+      ),
+    );
 }
 
 export function refuseEveOffOperations(

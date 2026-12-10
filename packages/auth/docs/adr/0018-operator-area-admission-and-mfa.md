@@ -55,7 +55,13 @@ path of the tenant flow, and no application code called
    area when its raw form, or its form decoded once, is `/operator` or begins
    `/operator/` (case-sensitive). When `decodeURIComponent` refuses a bad
    escape, only the ASCII escapes are decoded, so a bad escape under
-   `/operator/` still counts as the area.
+   `/operator/` still counts as the area. Next.js's transport forms count by
+   their target page path (amended in AL-2910): a form with `.segments/` also
+   counts as the part before each `.segments/`, and a form ending in `.rsc`
+   also counts with each trailing `.rsc` removed, so
+   `/operator.segments/_full.segment.rsc` and `/operator.rsc` are the area,
+   and inside a tenant address they answer `404`. The Eve gate
+   (`isEvePath`) classifies its page and API roots the same way.
 
 4. **The order, refusals first, then the session (amended in N5 PR 1, AL-2676, for `/api/operator/*`).**
    - Before any cookie is read or any Supabase client is built: a tenant
