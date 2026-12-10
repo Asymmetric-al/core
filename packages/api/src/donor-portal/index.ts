@@ -31,6 +31,8 @@ const DONOR_PORTAL_REFRESH_ERROR =
   "Your changes were saved. Reload to see your latest giving history.";
 
 const AVATAR_CHOICE_ERROR = "Choose a profile photo from your uploads.";
+const PROFILE_NOT_FOUND_ERROR =
+  "Your account profile was not found. Nothing was saved.";
 
 const getDonorPortal = withOperation(
   async ({ sessionClient, auth, request }) => {
@@ -233,6 +235,14 @@ export const PATCH = withOperation(
           throw new ApiHttpError(
             409,
             "Multiple donor records for this account",
+          );
+        }
+        if (error.code === "P0002" && error.hint === "profile_not_found") {
+          throw new ApiHttpError(
+            404,
+            PROFILE_NOT_FOUND_ERROR,
+            undefined,
+            "profile_not_found",
           );
         }
         if (error.code === "P0002") {

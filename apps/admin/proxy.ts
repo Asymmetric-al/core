@@ -16,6 +16,7 @@ import { createAuthMiddleware } from "@asym/auth/middleware";
 import {
   admitOperationsSignIn,
   admitOperatorArea,
+  refuseEveOffOperations,
 } from "@asym/auth/operator-area";
 import {
   isCoreFrontOrigin,
@@ -146,6 +147,8 @@ export async function proxy(request: NextRequest) {
   }
   const operatorArea = await admitOperatorArea(request, process.env);
   if (operatorArea) return operatorArea;
+  const eveRefusal = refuseEveOffOperations(request, process.env);
+  if (eveRefusal) return eveRefusal;
   if (!isServeUnderPathsEnabled()) {
     return authProxy(withoutFrontHeaders(request));
   }

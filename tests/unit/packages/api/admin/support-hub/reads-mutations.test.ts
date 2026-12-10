@@ -115,6 +115,20 @@ describe("support-hub adapter — mutations", () => {
     expect(message.isPrivate).toBe(true);
   });
 
+  it("keeps writing a sent reply as queued until the release-12 contract set (AL-2671 lane A4 fix round, N4)", async () => {
+    const [conversation] = await inMemorySupportHubAdapter.conversations.list(
+      {},
+    );
+    if (!conversation) throw new Error("seed missing");
+    const reply = await inMemorySupportHubAdapter.messages.sendReply({
+      conversationId: conversation.id,
+      authorAgentId: "agent-emily-thompson",
+      mode: "send",
+      payload: { html: "<p>Hello</p>", text: "Hello" },
+    });
+    expect(reply.deliveryState).toBe("queued");
+  });
+
   it("creates a label and assigns an id", async () => {
     const label = await inMemorySupportHubAdapter.labels.save({
       name: "Phase 7 test",

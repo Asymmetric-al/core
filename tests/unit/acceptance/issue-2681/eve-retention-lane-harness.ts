@@ -350,6 +350,10 @@ export async function removeRetentionOrgs(
       );
     }
     await db.query(
+      "DELETE FROM authz.platform_operators WHERE user_id = ANY($1::uuid[])",
+      [profiles],
+    );
+    await db.query(
       "DELETE FROM authz.memberships WHERE user_id = ANY($1::uuid[])",
       [profiles],
     );

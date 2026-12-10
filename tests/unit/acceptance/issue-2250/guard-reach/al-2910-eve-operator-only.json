@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-2910 under ADR-0241:23-24: every Eve human command opens with tenant_guard.begin_eve_operator_command(uuid), a postgres-owned invoker only the guard may execute. It runs begin_human_command with no capability, then the operator check (operator list and aal2) through private.is_platform_operator, tenant_guard.caller_id and tenant_guard.request_claims, which the guard already holds, then requires the administrator flag; the guard gains no other reach."
+  ],
+  "entries": ["tenant_guard.begin_eve_operator_command(uuid) EXECUTE"]
+}
