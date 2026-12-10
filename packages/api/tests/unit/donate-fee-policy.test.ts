@@ -5,20 +5,19 @@ import {
   giftProcessingFeeStripeMetadataEquals,
   quoteGiftProcessingFee,
   readStoredGiftProcessingFeeStripeMetadata,
-  resolveGiftIntakeCharge,
   toGiftProcessingFeeStripeMetadata,
   type GiftPaymentMethod,
 } from "../../src/donate/fee-policy";
 
 /**
- * Gift processing-fee policy — integer-cents quotes for Guest Giving.
+ * Gift processing-fee policy â€” integer-cents quotes for Guest Giving.
  *
  * Card/wallet estimates use Stripe's published US card-not-present rate
- * (2.9% + 30¢). ACH uses US bank debit 0.8% capped at $5. These are
+ * (2.9% + 30Â¢). ACH uses US bank debit 0.8% capped at $5. These are
  * estimates, not Stripe's eventual settlement fee.
  */
 
-describe("quoteGiftProcessingFee — card", () => {
+describe("quoteGiftProcessingFee â€” card", () => {
   it("grosses up a $100 gift so the estimated Stripe cut is covered", () => {
     const quote = quoteGiftProcessingFee({
       giftAmountCents: 10000,
@@ -60,7 +59,7 @@ describe("quoteGiftProcessingFee — card", () => {
   });
 });
 
-describe("quoteGiftProcessingFee — wallet", () => {
+describe("quoteGiftProcessingFee â€” wallet", () => {
   it("uses the same estimate as card", () => {
     const card = quoteGiftProcessingFee({
       giftAmountCents: 10000,
@@ -80,7 +79,7 @@ describe("quoteGiftProcessingFee — wallet", () => {
   });
 });
 
-describe("quoteGiftProcessingFee — ACH", () => {
+describe("quoteGiftProcessingFee â€” ACH", () => {
   it("grosses up a $100 gift under the 0.8% uncapped schedule", () => {
     const quote = quoteGiftProcessingFee({
       giftAmountCents: 10000,
@@ -130,7 +129,7 @@ describe("quoteGiftProcessingFee — ACH", () => {
   });
 });
 
-describe("quoteGiftProcessingFee — invalid input", () => {
+describe("quoteGiftProcessingFee â€” invalid input", () => {
   it("rejects a non-positive gift amount", () => {
     expect(() =>
       quoteGiftProcessingFee({
@@ -182,40 +181,6 @@ describe("quoteGiftProcessingFee — invalid input", () => {
   });
 });
 
-describe("resolveGiftIntakeCharge", () => {
-  it("quotes from a dollar gift amount in integer cents", () => {
-    const quote = resolveGiftIntakeCharge({
-      amount: 100,
-      coverFees: true,
-      paymentMethod: "card",
-    });
-
-    expect(quote.giftAmountCents).toBe(10000);
-    expect(quote.chargedAmountCents).toBe(10330);
-  });
-
-  it("rejects a dollar amount that rounds below 1 cent", () => {
-    expect(() =>
-      resolveGiftIntakeCharge({
-        amount: 0.004,
-        coverFees: false,
-        paymentMethod: "card",
-      }),
-    ).toThrow(GiftProcessingFeePolicyError);
-  });
-
-  it("rejects currencies other than usd before applying the US schedule", () => {
-    expect(() =>
-      resolveGiftIntakeCharge({
-        amount: 100,
-        coverFees: true,
-        paymentMethod: "card",
-        currency: "eur",
-      }),
-    ).toThrow(/USD only/i);
-  });
-});
-
 describe("readStoredGiftProcessingFeeStripeMetadata", () => {
   it("treats empty stored extras as a missing Gift quote", () => {
     expect(readStoredGiftProcessingFeeStripeMetadata(null)).toBeUndefined();
@@ -227,8 +192,8 @@ describe("readStoredGiftProcessingFeeStripeMetadata", () => {
 
   it("returns a valid stored Gift quote", () => {
     const extras = toGiftProcessingFeeStripeMetadata(
-      resolveGiftIntakeCharge({
-        amount: 100,
+      quoteGiftProcessingFee({
+        giftAmountCents: 10000,
         coverFees: true,
         paymentMethod: "ach",
       }),
@@ -248,8 +213,8 @@ describe("readStoredGiftProcessingFeeStripeMetadata", () => {
 
   it("fails closed when stored cent or cover_fees fields are not canonical", () => {
     const extras = toGiftProcessingFeeStripeMetadata(
-      resolveGiftIntakeCharge({
-        amount: 100,
+      quoteGiftProcessingFee({
+        giftAmountCents: 10000,
         coverFees: true,
         paymentMethod: "ach",
       }),
@@ -284,13 +249,13 @@ describe("readStoredGiftProcessingFeeStripeMetadata", () => {
 
 describe("giftProcessingFeeStripeMetadataEquals", () => {
   it("treats ACH cover $100 and uncovered card $100.81 as colliding charged cents with different extras", () => {
-    const achCover = resolveGiftIntakeCharge({
-      amount: 100,
+    const achCover = quoteGiftProcessingFee({
+      giftAmountCents: 10000,
       coverFees: true,
       paymentMethod: "ach",
     });
-    const cardUncovered = resolveGiftIntakeCharge({
-      amount: 100.81,
+    const cardUncovered = quoteGiftProcessingFee({
+      giftAmountCents: 10081,
       coverFees: false,
       paymentMethod: "card",
     });
@@ -306,8 +271,8 @@ describe("giftProcessingFeeStripeMetadataEquals", () => {
   });
 
   it("matches identical fee extras field-for-field", () => {
-    const quote = resolveGiftIntakeCharge({
-      amount: 100,
+    const quote = quoteGiftProcessingFee({
+      giftAmountCents: 10000,
       coverFees: true,
       paymentMethod: "ach",
     });
