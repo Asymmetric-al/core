@@ -617,7 +617,8 @@ export default function DonorHistoryPage() {
     const loadedYears: number[] = [];
     for (const gift of transactions) {
       loadedYears.push(makeDisplayDate(gift.date).getFullYear());
-      if (gift.statementYear != null) loadedYears.push(gift.statementYear);
+      if (gift.statementYear !== undefined && gift.statementYear !== null)
+        loadedYears.push(gift.statementYear);
     }
     return mergeHistoryYearOptions({ loadedYears, statementYears });
   }, [transactions, statementYears]);

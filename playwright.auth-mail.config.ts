@@ -59,7 +59,12 @@ const surfaces = [
   },
 ] as const;
 
-const ADMIN_PORT = surfaces.find(({ app }) => app === "admin")!.port;
+const adminSurface = surfaces.find(({ app }) => app === "admin");
+if (adminSurface === undefined)
+  throw new Error(
+    "the auth-mail surfaces list no admin app to take its port from",
+  );
+const ADMIN_PORT = adminSurface.port;
 const TEE = "node scripts/e2e/tee-dev-server.mjs";
 
 const serverEnv: Record<string, string | undefined> = {

@@ -16,18 +16,24 @@ import { MCShell } from "../../../../apps/admin/app/mc-shell";
 import { useRef, type PropsWithChildren } from "react";
 import { useStudioFullscreen } from "../../../../apps/admin/components/studio/shell-navigation-guard";
 
-const shellState = vi.hoisted(() => ({
-  role: "admin" as string,
-  pathname: "/feed",
-  tenantName: "Give Hope",
-  user: null as null | { name: string; email: string; avatarUrl?: string },
-}));
+const shellState = vi.hoisted(() => {
+  const capabilities: string[] = [];
+
+  return {
+    role: "admin",
+    pathname: "/feed",
+    tenantName: "Give Hope",
+    user: null as null | { name: string; email: string; avatarUrl?: string },
+    capabilities,
+  };
+});
 vi.mock("@asym/lib/mission-control/context", () => ({
   MCProvider: ({ children }: PropsWithChildren) => children,
   useMC: () => ({
     user: shellState.user,
     role: shellState.role,
     tenant: { id: "t1", name: shellState.tenantName, slug: "give-hope" },
+    capabilities: shellState.capabilities,
     signOut: vi.fn(),
   }),
 }));
@@ -57,6 +63,7 @@ afterEach(() => {
   shellState.pathname = "/feed";
   shellState.user = null;
   shellState.tenantName = "Give Hope";
+  shellState.capabilities = [];
 });
 
 function FullscreenEditor({ active }: { active: boolean }) {
@@ -429,6 +436,31 @@ describe("Mission Control composed navigation names", () => {
     );
     expect(view.getByRole("link", { name: "Contributions" })).toBeTruthy();
     expect(view.queryByRole("link", { name: "CRM" })).toBeNull();
+  });
+
+  it("lists Member Care in the sidebar only when the signed-in context carries care.access", () => {
+    const withoutCare = render(
+      <MCShell>
+        <h1>Content</h1>
+      </MCShell>,
+    );
+
+    expect(
+      withoutCare.queryAllByRole("link", { name: "Member Care" }),
+    ).toHaveLength(0);
+    cleanup();
+
+    shellState.capabilities = ["care.access"];
+
+    const withCare = render(
+      <MCShell>
+        <h1>Content</h1>
+      </MCShell>,
+    );
+
+    expect(
+      withCare.getAllByRole("link", { name: "Member Care" }).length,
+    ).toBeGreaterThan(0);
   });
 
   it("names the organization from the tenant", () => {

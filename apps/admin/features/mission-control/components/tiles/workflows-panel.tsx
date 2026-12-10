@@ -17,7 +17,7 @@ import { useId } from "react";
 import { ChevronRight } from "../icons";
 
 export function WorkflowsPanel() {
-  const { role, capabilities = [] } = useMC();
+  const { role, capabilities } = useMC();
   const headingId = useId();
   const permittedTiles = new Set(
     TILES.filter(

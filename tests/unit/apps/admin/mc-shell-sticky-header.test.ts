@@ -9,7 +9,7 @@ import { MCShell } from "../../../../apps/admin/app/mc-shell";
 
 vi.mock("@asym/lib/mission-control/context", () => ({
   MCProvider: ({ children }: PropsWithChildren) => children,
-  useMC: () => ({ user: null, role: "admin", tenant: null }),
+  useMC: () => ({ user: null, role: "admin", tenant: null, capabilities: [] }),
 }));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/crm",

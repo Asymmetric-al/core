@@ -1,4 +1,5 @@
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createWriteStream, mkdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -193,9 +194,11 @@ export interface ProofSeed {
   personQ: string;
 }
 
-const SEED_LOOKUPS: ReadonlyArray<
-  [key: keyof ProofSeed, what: string, sql: string]
-> = [
+const SEED_LOOKUPS: readonly [
+  key: keyof ProofSeed,
+  what: string,
+  sql: string,
+][] = [
   [
     "tenantA",
     ORGANIZATION_A_SLUG,
@@ -235,9 +238,11 @@ export function readProofSeed(query: (statement: string) => string): ProofSeed {
 }
 
 export function scratchRowsSql(seed: ProofSeed): string {
-  const rows: ReadonlyArray<
-    [tenant: string, role: string, staffRole: string | null]
-  > = [
+  const rows: readonly [
+    tenant: string,
+    role: string,
+    staffRole: string | null,
+  ][] = [
     [seed.tenantA, "staff", "finance"],
     [seed.tenantB, "staff", "development"],
     [seed.tenantB, "missionary", null],
@@ -258,7 +263,7 @@ export interface ProofDatabase {
 
 export interface Restore {
   scratchRowIds: string[];
-  passwordHashes: Array<[id: string, hash: string]>;
+  passwordHashes: [id: string, hash: string][];
 }
 
 export function emptyRestore(): Restore {
@@ -342,11 +347,11 @@ function loadAverage(): number {
 
 export async function waitForQuietMachine(
   limit: number,
-  stopped: Promise<unknown> = new Promise(() => {}),
+  stopped?: Promise<unknown>,
   load: () => number = loadAverage,
   loadReadable: () => boolean = () => os.platform() === "linux",
 ): Promise<void> {
-  const ended = stopped.then(() => true);
+  const ended = stopped?.then(() => true);
   while (loadReadable() && load() >= limit) {
     process.stdout.write(
       `[n2-on] one-minute load is at or above ${limit}; waiting\n`,
@@ -355,7 +360,9 @@ export async function waitForQuietMachine(
     const paused = new Promise<boolean>((resolve) => {
       timer = setTimeout(resolve, 20_000, false);
     });
-    const stop = await Promise.race([paused, ended]);
+    const stop = await Promise.race(
+      ended === undefined ? [paused] : [paused, ended],
+    );
     clearTimeout(timer);
     if (stop) return;
   }
@@ -435,7 +442,9 @@ export async function assertPortsFree(
             : error,
         );
       });
-      probe.listen(port, host, () => probe.close(() => resolve()));
+      probe.listen(port, host, () => {
+        probe.close(() => resolve());
+      });
     });
   }
 }
@@ -449,7 +458,7 @@ interface WatchedProcess {
 }
 
 export function watchServers(
-  servers: ReadonlyArray<{ name: string; process: WatchedProcess }>,
+  servers: readonly { name: string; process: WatchedProcess }[],
 ): { failure(): string | null; failed(): Promise<string> } {
   let failure: string | null = null;
   let announce: (message: string) => void = () => {};
@@ -492,7 +501,7 @@ export function holdInterrupts(): {
   release(): void;
 } {
   let received: NodeJS.Signals | null = null;
-  const waiting: Array<(signal: NodeJS.Signals) => void> = [];
+  const waiting: ((signal: NodeJS.Signals) => void)[] = [];
   const handlers = HELD_SIGNALS.map((name) => {
     const handler = () => {
       received ??= name;
@@ -506,7 +515,9 @@ export function holdInterrupts(): {
     wait: () =>
       received
         ? Promise.resolve(received)
-        : new Promise((resolve) => waiting.push(resolve)),
+        : new Promise((resolve) => {
+            waiting.push(resolve);
+          }),
     release: () => {
       for (const [name, handler] of handlers) process.off(name, handler);
     },
@@ -592,7 +603,9 @@ export async function waitForServer(
       await fetch(`http://localhost:${port}/`, { redirect: "manual" });
       return;
     } catch {
-      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 1_000);
+      });
     }
   }
   throw new Error(`no server answered on localhost:${port}`);
@@ -644,7 +657,7 @@ export async function main(
     psqlBin: "psql",
   });
   const database = stackDatabase(stack);
-  const seed = readProofSeed(database.query);
+  const seed = readProofSeed((statement) => database.query(statement));
   const ports = proofPorts();
   const secrets = freshSecrets();
   const env = appEnvironment(stack, ports, secrets);
@@ -676,7 +689,7 @@ export async function main(
   ]);
   const interrupts = holdInterrupts();
   try {
-    const started: Array<{ name: string; process: ChildProcess }> = [];
+    const started: { name: string; process: ChildProcess }[] = [];
     for (const [app, port] of [
       ["donor", ports.front],
       ["admin", ports.admin],

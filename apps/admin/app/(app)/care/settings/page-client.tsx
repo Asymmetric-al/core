@@ -37,7 +37,7 @@ function RuleSection({
 }
 
 export default function CareSettingsPage() {
-  const { capabilities = [] } = useMC();
+  const { capabilities } = useMC();
 
   if (!capabilities.includes("care.access")) {
     return (

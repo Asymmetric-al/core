@@ -98,8 +98,8 @@ function stripSqlForBracketCheck(sql: string) {
         const end = sql.indexOf(tag, i + tag.length);
         if (end !== -1) {
           const body = sql.slice(i, end + tag.length);
-          for (let k = 0; k < body.length; k += 1) {
-            if (body[k] === "\n") out += "\n";
+          for (const char of body) {
+            if (char === "\n") out += "\n";
           }
           out += " ";
           i = end + tag.length;

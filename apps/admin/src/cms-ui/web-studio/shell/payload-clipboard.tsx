@@ -25,6 +25,7 @@ function takeClipboardResetMark(): boolean {
     .some((pair) => pair.trim() === `${CLIPBOARD_RESET_COOKIE}=1`);
   if (marked) {
     const secure = location.protocol === "https:" ? "; Secure" : "";
+    // oxlint-disable-next-line unicorn/no-document-cookie -- Next.js supports Safari 16.4 and Firefox 111, which have no Cookie Store API, and the reset mark must clear in the same task that reads it (AL-2728)
     document.cookie = `${CLIPBOARD_RESET_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax${secure}`;
   }
   return marked;

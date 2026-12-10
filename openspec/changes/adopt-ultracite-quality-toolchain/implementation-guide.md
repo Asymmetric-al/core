@@ -80,6 +80,11 @@ Each of these has cost a full gate run before.
    `node tooling/quality/lint.mts --typed <paths>` to see the findings (`bun run lint:fast` arrives with LC-1).
    `CORE_LINT_AUDIT_PENDING=1` shows every pending finding without editing the list.
 2. Repair each finding by the rules of design section 4.5. Write the test first where the emitted code changes.
+   A repair adds no finding. With `CORE_LINT_AUDIT_PENDING=1`, compare the counts per file and per rule of the
+   changed files at the base and after the repair. Only blank-line spacing, braces and `it` against `test` may
+   rise. Then read the findings on the added lines: one that the replaced line did not have is new, even when its
+   file's count fell. A type-predicate function is the parser that
+   `no-unknown-parameters` and `no-runtime-typeof` ask for, and those rules exempt it (E90).
 3. Run the suites for what you touched, and the TanStack suites of section 4.4 where they apply.
 4. Add one seeded violation per rule you enable to the config smoke test. State in the pull request: the rules and
    scope cleaned, the pending entries deleted, every behavior change with its test, and every disable added with

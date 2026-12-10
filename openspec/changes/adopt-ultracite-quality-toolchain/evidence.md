@@ -1546,3 +1546,79 @@ After TK-1, at `74f7c5b5e`:
 - **The `fulfilSitePublish` port.** The tiers carry develop's ban in eleven blocks (design 4.3). Three ban cases of
   `quality-lint-scopes.test.ts` failed before the port; after it, all 35 cases pass, and the tree has no
   `no-restricted-imports` finding in either mode.
+
+## E89. The explicit no-op (decision 6.14) [X]
+
+Ultracite's core preset turns on `unicorn/no-useless-undefined` with `checkArguments: false` and turns on
+`no-empty-function`. Together they reject both `() => undefined` and `() => {}`, so Core had no lawful way to write
+a deliberate no-op arrow. With every rule on, `lint-counts.json` records 899 `no-useless-undefined` findings at the
+TK-1 head. In the tree of the LC-0 repairs, 837 of 896 were the body of an arrow that returns `undefined`: 788 in
+tests, 39 in product code and 10 in scripts, such as `.catch(() => undefined)` and `placeholderData: () =>
+undefined`. Of the rest, 49 were `return undefined` and 10 were an `= undefined` initializer or default.
+`no-empty-function` had 103 findings, almost all of them `() => {}`.
+
+A fresh decider chose to set `checkArrowFunctionBody: false`. An arrow that returns `undefined` is Core's one
+explicit no-op, and `no-empty-function` stays fully on, because an empty block is what an unfinished function looks
+like. `no-useless-undefined` only enforces style, so relaxing its arrow option weakens no defect check. The decider
+rejected two other options. Allowing empty arrows would turn off part of the one check that finds unfinished code. A
+shared `noop`, or a directive at each site, would need about 940 rewrites or banned comments. The decider attached
+three conditions:
+
+- The repairs rewrite the remaining `() => {}` no-ops. The test exemption is not widened; the preset already turns
+  `no-empty-function` off in test files.
+- A `.catch(() => {})` rewritten as `.catch(() => undefined)` still swallows its error and stays open to a
+  silent-failure review.
+- Typecheck confirms `() => undefined` wherever a `void` callback is expected.
+
+A probe through the real root config showed the result:
+
+- `() => undefined` is clean; `() => {}` and `let last: number | undefined = undefined` are reported.
+- `return undefined` is reported only in a function without a declared return type. A bare `return;` is reported by
+  `no-useless-return` and by `typescript/consistent-return`. The repair for an unannotated `return undefined` is
+  therefore to declare the return type.
+- A promise executor is no exception. `new Promise(() => undefined)` is reported by `no-promise-executor-return`, so a
+  promise that never settles needs another form.
+
+Two cases in `quality-lint-scopes.test.ts` pin the decision. The clean twin, `() => undefined` and an annotated
+`return undefined`, failed before the change and passes after it. The failing twins report exactly two
+`no-useless-undefined` findings and one `no-empty-function` finding. With every rule on, `no-useless-undefined` now
+reports 59 findings, down from 899. Its Factory Console pending entry is clean and is deleted (806 to 805).
+
+## E90. The LC-0 repairs outside the React surfaces and packages [X]
+
+The rest of LC-0 is 88 findings in apps, scripts and tests outside the React surfaces and the shared packages. A
+builder of the same family repaired 82 in code and proposed directives for six. The coordinator then made these
+changes:
+
+- **The two `capabilities = []` defaults proposed for directives are removed**, like the builder's other twelve.
+  The Mission Control context types `capabilities` as a readonly array, and its reducer always sets one. The two
+  tests that faked a context without capabilities now grant an unrelated capability. That also proves each gate
+  checks the specific capability.
+- **Four directives remain.** Three lazy `require()` calls must stay lazy so that a missing reporter never fails a
+  test run (`node/global-require`). One `document.cookie` write clears a reset mark in the same task that reads it
+  (`unicorn/no-document-cookie`). Each directive's text states the invariant and AL-2728.
+- **The no-op arrows follow decision 6.14.** Three `() => undefined` arrows the builder had changed to `() => {}`
+  keep their form.
+
+The coordinator also measured each repair by finding counts per file and per rule, at the TK-1 head and after the
+repair, with every rule on:
+
+- **The first measure** found seven new non-mechanical findings: an empty error message in a new test, three
+  `pg.types` reads through the default import, an `unknown` parameter in the new media helper, one more `typeof` in
+  each proxy's request-meta reader, and an unnecessary assertion.
+- **Type predicates are exempt.** Oxlint's anti-slop rules exempt a type-predicate function from
+  `no-unknown-parameters` and `no-runtime-typeof`: in `packages/api/src/shared/json-coerce.ts`, `isRecord` is
+  reported by neither, and the functions around it are. A type guard is the parser those rules ask for.
+- **The repairs that followed:** the media helper became `isAnotherOrganizationRefusal(error): error is
+AnotherOrganizationRefusal`, an `Error` whose message contains the refusal. That guard is sound in both branches.
+  Each proxy reads Next's request meta through `carriesInitUrl(meta): meta is { initURL: string }`, with the same
+  checks as before. The harness imports `types` by name. The test with the empty message uses half the phrase, and
+  the assertion is gone.
+- **The second measure** found no new non-mechanical finding and 101 fewer findings. The only increases are
+  blank-line spacing, braces and `it` against `test`, which M1 and M2 fix mechanically.
+- **The added lines, read one by one:** each finding on an added line was already on the line it replaced, except
+  one. In `scripts/e2e/run-n2-on-proof.mts`, the default `stopped = new Promise(() => undefined)` is a promise
+  executor that returns a value (`no-promise-executor-return`). `waitForQuietMachine` now takes an optional `stopped`
+  and races only the pause when no stop signal is given. A new test drives that path with fake timers: the wait
+  holds for each 20-second pause and ends when the load falls below the limit. The test passed on the code before
+  the repair and passes after it. A variant that races a missing signal fails it.

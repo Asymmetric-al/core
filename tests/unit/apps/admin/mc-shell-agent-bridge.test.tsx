@@ -25,6 +25,7 @@ vi.mock("@asym/lib/mission-control/context", () => ({
     user: null,
     role: "admin",
     tenant: { id: "t1", name: "Give Hope", slug: "give-hope" },
+    capabilities: [],
     signOut: vi.fn(),
   }),
 }));
