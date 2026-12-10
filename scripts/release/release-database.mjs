@@ -56,7 +56,7 @@ import {
 } from "../verify/seed-counts.mjs";
 import { runCatalogGates } from "./catalog-gates.mjs";
 import { assertDatabaseTarget } from "./lib/database-target.mjs";
-import { readAppliedMigrations } from "./lib/ledgers.mjs";
+import { readAppliedMigrations, readSupabaseLedger } from "./lib/ledgers.mjs";
 import {
   argon2idVerifier,
   assertLoginPassword,
@@ -1121,10 +1121,7 @@ function stepsAfterFailedPush(unheld) {
 function describeStoppedPush({ settings, query, carried }) {
   let applied;
   try {
-    applied = readAppliedMigrations({
-      databaseUrl: settings.databaseUrl,
-      query,
-    }).supabase;
+    applied = readSupabaseLedger({ databaseUrl: settings.databaseUrl, query });
   } catch (error) {
     return {
       ledger: `The Supabase ledger could not be read after the push (${error instanceof Error ? error.message : String(error)}), so this run cannot say which migration of this release it does not hold: read supabase_migrations.schema_migrations first.`,
