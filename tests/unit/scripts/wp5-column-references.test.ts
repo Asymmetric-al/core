@@ -500,6 +500,39 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
         "sql-column@10 donors",
       ]);
     });
+
+    it("resolves an alias or a CTE name from the level where the reference stands, so a derived table or CTE bound inside a subquery hides nothing outside it (threads 4879256073 and 4879256110)", () => {
+      expect(
+        found(
+          fn([
+            "BEGIN",
+            "  PERFORM d.profile_id FROM public.donors d WHERE EXISTS (SELECT 1 FROM (SELECT 1 AS profile_id) d);",
+            "  PERFORM d.profile_id FROM donors d WHERE EXISTS (WITH donors AS (SELECT 1 AS profile_id) SELECT 1 FROM donors);",
+            "  PERFORM profile_id FROM donors WHERE EXISTS (WITH donors AS (SELECT 1 AS profile_id) SELECT 1 FROM donors);",
+            "  PERFORM x.profile_id FROM (SELECT * FROM donors) x WHERE EXISTS (WITH donors AS (SELECT 1 AS profile_id) SELECT 1 FROM donors);",
+            "  RETURN NULL;",
+            "END",
+          ]),
+        ),
+      ).toEqual([
+        "sql-column@8 donors",
+        "sql-column@9 donors",
+        "sql-column@10 donors",
+        "sql-column@11 donors",
+      ]);
+      expect(
+        found(
+          fn([
+            "BEGIN",
+            "  PERFORM d.profile_id FROM (SELECT 1 AS profile_id) d;",
+            "  PERFORM 1 FROM public.donors d WHERE EXISTS (SELECT d.profile_id FROM (SELECT 1 AS profile_id) d);",
+            "  PERFORM 1 FROM public.parties p WHERE EXISTS (WITH donors AS (SELECT 1 AS profile_id) SELECT donors.profile_id, profile_id FROM donors);",
+            "  RETURN NULL;",
+            "END",
+          ]),
+        ),
+      ).toEqual([]);
+    });
   });
 
   describe("classifies each EXECUTE as constant or built from values, since only a constant one can be scanned", () => {
