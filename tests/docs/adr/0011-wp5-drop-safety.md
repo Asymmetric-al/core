@@ -89,7 +89,9 @@ A4-P8 put the same read after the function's own query, on the same line.
    `public.missionary_directory(boolean)`. What stays ambiguous: an overload of
    a retired name with the same argument count and other types is still
    counted as a caller, and a call built in dynamic SQL is not seen (decision
-   12 lists those routines).
+   12 lists those routines). The case plants its safe overload only when the
+   catalog lacks it, and runs twice, the second time after the review's own
+   overload and caller, so a catalog that already holds them passes.
 7. **The column dependents are listed.** `COLUMN_DEPENDENTS` is every object
    `pg_depend` records against one of the four columns: their own keys,
    constraints, indexes and default, which go with the column in a drop
@@ -100,7 +102,9 @@ A4-P8 put the same read after the function's own query, on the same line.
    `follower_requests`, `follows`, `missionary_tasks` and `posts`); they move
    to the assignment in their own expand and contract (B11, Release 13).
    `PROFILE_KEYED_MISSIONARY_IDS` lists them, and the list may only shrink:
-   the case fails on a key outside it, not on one of the five that has gone.
+   the case fails on a key outside it, not on one of the five that has gone,
+   also when it went before the case ran: the case removes `posts`' key only
+   if it is there, and runs again after the review's removal.
 9. **The rehearsal drops what Release 12 drops, then runs what survives.** In
    one rolled-back transaction it plants a hidden SQL reader, drops the 16
    signatures and then the four columns with `RESTRICT`, and recompiles every

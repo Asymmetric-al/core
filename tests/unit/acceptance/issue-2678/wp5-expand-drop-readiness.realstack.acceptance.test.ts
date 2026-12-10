@@ -590,12 +590,12 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("SAVEPOINT wp5_removed_key");
           if (removedBefore) {
             await db.query(
-              "ALTER TABLE public.posts DROP CONSTRAINT posts_missionary_id_fkey",
+              "ALTER TABLE public.posts DROP CONSTRAINT IF EXISTS posts_missionary_id_fkey",
             );
           }
           expect(await unpinned()).toEqual([]);
           await db.query(
-            "ALTER TABLE public.posts DROP CONSTRAINT posts_missionary_id_fkey",
+            "ALTER TABLE public.posts DROP CONSTRAINT IF EXISTS posts_missionary_id_fkey",
           );
           expect(await unpinned()).toEqual([]);
           await db.query(
@@ -614,17 +614,14 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("SAVEPOINT wp5_safe_overload");
           if (heldBefore) {
             await db.query(
-              "CREATE FUNCTION public.missionary_directory(boolean) RETURNS boolean LANGUAGE sql AS $$SELECT $1$$",
-            );
-            await db.query(
-              "CREATE FUNCTION private.review_safe_call() RETURNS boolean LANGUAGE sql AS $$ SELECT public.missionary_directory(true) $$",
+              "DO $probe$ BEGIN IF to_regprocedure('public.missionary_directory(boolean)') IS NULL THEN CREATE FUNCTION public.missionary_directory(boolean) RETURNS boolean LANGUAGE sql AS 'SELECT $1'; END IF; IF to_regprocedure('private.review_safe_call()') IS NULL THEN CREATE FUNCTION private.review_safe_call() RETURNS boolean LANGUAGE sql AS ' SELECT public.missionary_directory(true) '; END IF; END $probe$",
             );
           }
           await db.query(
-            "CREATE FUNCTION public.missionary_directory(boolean) RETURNS boolean LANGUAGE sql AS $$SELECT $1$$",
+            "DO $plant$ BEGIN IF to_regprocedure('public.missionary_directory(boolean)') IS NULL THEN CREATE FUNCTION public.missionary_directory(boolean) RETURNS boolean LANGUAGE sql AS 'SELECT $1'; END IF; END $plant$",
           );
           await db.query(
-            "CREATE FUNCTION private.review_safe_call() RETURNS boolean LANGUAGE sql AS $$ SELECT public.missionary_directory(true) $$",
+            "CREATE FUNCTION private.wp5_planted_safe_call() RETURNS void LANGUAGE plpgsql AS $$BEGIN PERFORM public.missionary_directory(true); END$$",
           );
           await db.query(
             "CREATE FUNCTION private.wp5_planted_retired_caller(p uuid) RETURNS void LANGUAGE plpgsql AS $$BEGIN PERFORM public.missionary_directory(p, p, p); END$$",
