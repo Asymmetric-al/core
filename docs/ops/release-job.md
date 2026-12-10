@@ -12,13 +12,13 @@ The [2 December decision](../../openspec/changes/adopt-tenant-owned-domains/desi
 ## Release 11 domain preflight and read-back
 
 1. **Before release**, inventory the assigned domains on the donor, admin and missionary Vercel projects in each target environment. Compare them with the approved Core surface and operations names and the website names and states in `site_domains`. Account for reserved names and deployment aliases. Stop for an unknown assignment, unproved ownership or a DNS mismatch. Confirm inactive and unregistered organization names return 404. Keep onboarding closed for every organization, including operators.
-2. **Before starting the production release**, verify the presence and server-only scope of `SUPABASE_SECRET_KEY` on all three projects without reading its value into the log. Keep `CORE_SERVE_UNDER_PATHS` off and the provider's “Password changed” notification off. Compare the configured app origins with the approved environment inventory. The migration `20261212010100_n5_2_core_link_hosts.sql` creates an empty mapping table. On a production release, `.github/workflows/release.yml` starts `release-deploy` automatically when `release-database` succeeds. There is no built-in pause or surface-mapping check between them. If the table already exists in the target environment, the authorized operator must provision and verify the approved mappings before starting the release. If the release will create the table, hold the production push or dispatch until the candidate includes a reviewed database step that populates and verifies the environment-specific mappings before deployment. Use this read-only check in each target environment:
+2. **Before starting the production release**, verify the presence and server-only scope of `SUPABASE_SECRET_KEY` on all three projects without reading its value into the log. Keep `CORE_SERVE_UNDER_PATHS` off and the provider's “Password changed” notification off. Compare the configured app origins with the approved environment inventory. The migration `20261212010100_n5_2_core_link_hosts.sql` creates an empty mapping table, and the release fills it: `migrate` takes its release environment's three hosts from `scripts/release/core-surface-hosts.json`, refuses a missing or invalid entry before it migrates anything, writes the three rows right after `supabase db push` and reads them back. Unless the table then holds exactly those three pairs, `release-database` fails and `release-deploy`, which needs it, never starts ([The Core surface hosts](#the-core-surface-hosts)). The operator still checks two things. Before the push, compare the file's `production` entry with the production domains assigned to the donor, admin and missionary Vercel projects: the step can only check the form of a name, not that it is the right one. After the release, read the mapping back with this read-only check:
 
    ```sql
    SELECT surface, host FROM private.core_surface_hosts ORDER BY surface;
    ```
 
-   Require exactly one approved Core host mapping for each of `donor_account`, `staff` and `missionary` in that environment. A missing or mismatched pair fails the check.
+   Require exactly one row for each of `donor_account`, `staff` and `missionary`, each equal to the file's `production` entry. A missing or mismatched pair fails the check.
 
 3. **Immediately after the build containing #2927 has been promoted on all three apps**, the release owner performs the global sign-out. This revokes pre-release sessions, including those issued while the old cookie behavior was still serving traffic.
 4. **After Release 11 succeeds**, record the Release run ID and time, migration head, deployed commit from each app, and redacted surface-to-host comparison. Count active organization names from the hosted inventory. Check a public page and its handoff, confirm any return stays on a public page of the same organization, and verify organization names refuse callbacks and session issuance or refresh. Inspect response headers for absence of session `Set-Cookie`. Check protected doorway headers and Core-only link destinations, the staff/missionary tenant and assignment scope, and the donor portal’s ambiguous-membership refusal.
@@ -68,7 +68,10 @@ file applied and not recorded, and the next run applies it again (see
    required check, and it compares with that image, not with hosted: a
    change of the defaults on hosted is caught by step 4's gates.
 2. **Preflight** (`scripts/release/release-database.mjs`, first part of
-   `migrate`). The connection must address the configured Supabase project as
+   `migrate`). Before it reads the database, `migrate` refuses a release
+   environment without a complete, valid entry in
+   `scripts/release/core-surface-hosts.json` (see
+   [The Core surface hosts](#the-core-surface-hosts)). The connection must address the configured Supabase project as
    `postgres`, over TLS, and never a project its environment refuses: the
    production environment refuses the preview project
    (`btewedpsxwsjczvmegby`, the production-named project, until WP11), and
@@ -87,7 +90,9 @@ file applied and not recorded, and the next run applies it again (see
    presentation with no Site in `public.sites`, or under another tenant than
    its Site's, naming each, before anything is migrated (see
    [Site presentations](#site-presentations-wp6-rest-pull-request-1)).
-3. **Migrate.** `supabase db push` (pinned CLI), then the two CMS role
+3. **Migrate.** `supabase db push` (pinned CLI), then the Core surface
+   hosts are written and read back (see
+   [The Core surface hosts](#the-core-surface-hosts)), then the two CMS role
    passwords are made those of the job's secrets (plan 7.5: after the role
    migration; see [The CMS role passwords](#the-cms-role-passwords)), then
    the Payload migrations run as `cms_owner` through
@@ -1840,6 +1845,75 @@ which runs that run's commit and workflow again.
 **Rollback.** Revert the apps; the presentations stay, since pages key on
 them. Admin never goes below WP6 part 2b's release.
 
+### The Core surface hosts
+
+`private.core_surface_hosts` (`20261212010100`, release 11) maps each
+signed-in surface, `donor_account`, `staff` and `missionary`, to the one Core
+name that serves it. Recovery, sign-up, invitation and change-of-e-mail links
+open only on that name, and the doorway refuses a link on any other. The
+migration creates the table empty; with no row recovery and sign-up send
+nothing, an invitation reports "not mailed" and a change of e-mail answers
+`403`.
+
+**Where the names come from.** `scripts/release/core-surface-hosts.json`,
+keyed by the release environment (`RELEASE_ENVIRONMENT`), not by the
+database's marker: both hosted databases are marked `disposable` until WP11,
+and only the release environment says which deployment, and so which names,
+serves the database. A host changes only through a reviewed commit to that
+file. Each value is a bare, lower-case host name as the table stores it: no
+scheme, port, path or trailing dot, not a loopback name, and fully qualified.
+
+| Release environment | `donor_account`       | `staff`               | `missionary`               |
+| ------------------- | --------------------- | --------------------- | -------------------------- |
+| `production`        | `donor.asymmetric.al` | `admin.asymmetric.al` | `missionary.asymmetric.al` |
+| `preview`           | no entry              | no entry              | no entry                   |
+
+The `production` names are the domains the release promotes for each
+surface's app (`PRODUCTION_HOSTS` in `scripts/release/vercel-release.mjs`; a
+unit test keeps the two equal). No deployment serves the `preview` project,
+so the file gives it no entry and a dispatched `release` on `preview` stops
+before it migrates anything, until a reviewed entry exists. The `core-development`
+deployments read production's database until WP11, so the links they mail
+open on the production names.
+
+**What the release does.**
+
+1. Before it reads the database, `migrate` refuses an environment whose entry
+   is missing, lacks a surface, names another surface or holds a host of the
+   wrong form, naming each problem. Nothing is migrated or deployed.
+2. Preflight does not read the table: the release writes it, so a release
+   that stopped between `db push` and the write can run again.
+3. Right after `supabase db push`, before the CMS role passwords, one
+   transaction (`lock_timeout` 5 seconds) inserts the three rows or updates
+   each row whose host differs; then a separate read requires the table to
+   exist and hold exactly the file's three pairs. An absent table or any
+   other row, missing row or host stops the step: `release-database` fails
+   and `release-deploy`, which needs it, does not start. The write is
+   idempotent: after fixing the cause, dispatch **Release** anew from branch
+   `production` (operation `release`), never **Re-run**.
+
+**Moving a host.** The step logs each row it changes, `Core surface host
+<surface> moves from <old> to <new>`. From that commit on, every protected
+link and landing issued on the old name stops working (the guards of
+`20261212010100`, item 7), and a pending invitation issued under the old name
+can no longer be accepted: `private.check_member_invitation_accept_host`
+(`20270127010000`) refuses its acceptance with `42501` "Invitation is invalid
+or no longer available", and an invitation whose mail was not yet sent is not
+sent: its dispatch records `invitation_reissue_required`
+(`packages/api/src/workflows/functions/member-invitation.ts`). Staff issue
+each such invitation again, and people ask again for a recovery or sign-up
+link. Move a host only with that in the release notes.
+
+**Rebuilds.** The first rebuild and the preview rebuild seed the local names
+of `supabase/seed.sql` (`localhost` ports) and write no host; the next
+`release` on that database replaces them.
+
+**What the operator still checks.** Before the push, compare the file's entry
+for the target environment with the domains assigned to the donor, admin and
+missionary Vercel projects: the step checks a name's form, not that it is the
+right name. After the release, read the table back with the read-only check
+of [Release 11 domain preflight and read-back](#release-11-domain-preflight-and-read-back).
+
 ### The review's locks (WP7 pull request 1: `20261127070000`)
 
 The file's own note on locks (its header, "Locks.", lines 62-73) says
@@ -2295,9 +2369,9 @@ below follow those decisions.
    5. In the release window, Vercel shows no other deployment of the candidate. Distinguish any earlier development checkpoint of the same SHA.
    6. Run `bun run verify:vercel-production -- --commit <sha>`. Keep its actual exit status. At switch-on it returned BLOCKED (1): CLI 66.6.0 wrote `[SENSITIVE]` for values it could not read and the verifier checked that literal as a value. Since #2758 the verifier accepts the marker, in either letter case, for a variable whose type is sensitive, and reports it only where the type is not sensitive or cannot be confirmed; it returned READY (0) at the release of 24 November 2026 (`aac2b6c0f`). Still require matching READY deployments, normal and detailed health and protected runtime validation, and check both Inngest names separately. Never waive a failure or report the verifier as READY when it is not.
    7. In Web Studio choose the organization and read its pages and media lists; an empty list can be a successful scoped read. Production checks that write demonstration rows (such as uploading/deleting a Web Studio image or creating a Site or page draft) require owner leave when avoiding production writes.
-   8. When registration is enabled, check the production Inngest app, sync, functions and schedules from Inngest itself. Since release 9 (#2891, #2892), `packages/api/src/workflows/serve.ts` declares four functions plus one SDK failure handler, with two half-hour schedules (`workflow-dispatch-recovery-scan` and `money-schedule`); previously at release 7 (`#2860`, `money-schedule`), it declared eight functions plus two SDK failure handlers with four half-hour schedules, and at switch-on seven declared plus two SDK failure handlers with three half-hour recovery schedules. An unsigned serve request answers 401, a sync (`PUT`) included, unless it carries the release's proof.
+   8. When registration is enabled, check the production Inngest app, sync, functions and schedules from Inngest itself. Since release 11, `packages/api/src/workflows/serve.ts` declares nine functions, one in each file of `packages/api/src/workflows/functions`: `workflow-smoke`, `inbound-email-processing`, `workflow-dispatch-recovery-scan`, `money-schedule`, `mail-schedule`, `member-invitation-dispatch`, `receipt-file-schedule`, `media-purge` and `website-recheck`, plus two SDK failure handlers (of `inbound-email-processing` and `member-invitation-dispatch`). Four run every half hour (`workflow-dispatch-recovery-scan`, `money-schedule`, `mail-schedule` and `receipt-file-schedule`), `website-recheck` on `0 */6 * * *` and `media-purge` on `0 4 * * *`; the other three run on events. Release 11 adds `mail-schedule`, `member-invitation-dispatch`, `receipt-file-schedule`, `media-purge` and `website-recheck` to the four functions plus one SDK failure handler of releases 9 and 10 (#2891, #2892), whose two half-hour schedules were `workflow-dispatch-recovery-scan` and `money-schedule`. Earlier, at release 7 (`#2860`, `money-schedule`), it declared eight functions plus two SDK failure handlers with four half-hour schedules, and at switch-on seven declared plus two SDK failure handlers with three half-hour recovery schedules. An unsigned serve request answers 401, a sync (`PUT`) included, unless it carries the release's proof.
    9. While Production reads disposable demo data, check Stripe’s **test** publishable mode in its delivered bundles. That does not reveal the secret key’s mode.
-   10. Signed in on the staff domain, drive one conversation through the assistant panel: open it, send one message and wait for the answer. The session's creation (`POST /eve/v1/session`) answers `202`, its stream (`GET /eve/v1/session/<id>/stream`) answers `200` and never `403`, and the answer appears in the panel. No other check drives the panel; issue #2796 was found only this way. The check writes one conversation on production's database (an Eve session and its row in `eve_session_ownership`) and spends paid model time, so it requires owner leave when avoiding production writes or paid model spend.
+   10. Since #3136 the staff app mounts no assistant panel and no screen opens an Eve conversation: Eve admits only a tenant administrator whom the database confirms as a platform operator whose session passed a second factor ([ADR-0241](../adr/0241-eve-is-strictly-internal-platform-operator-engineering-bot.md)). Signed in on the staff domain as a staff administrator who is not such an operator, check that the header shows no assistant, that `/settings/eve` leads to `/no-access`, and that `POST /eve/v1/session` answers `403` ("Eve requires a platform operator whose session passed a second factor."). The check writes nothing and spends no model time. Until a screen opens a conversation again, no release check drives one.
 
    **Then refresh the development site.** The custom environment `core-development` of admin, donor and missionary serves the `development-<app>.asymmetric.al` addresses and reads the same database as production (`pnmlrbgjiqzzsthsoikm` until WP11). Because it shares production's database, a `develop` commit that requires unreleased migrations cannot be proven directly on `core-development`: to prove an unreleased application change there, cherry-pick it onto the released `production` commit on a throwaway proof branch matching the live schema, deploy that branch and SHA to `core-development`, and delete the remote proof branch through the GitHub API rather than `git push --delete` (which invokes the pre-push preflight hook). The Release workflow never deploys it: `scripts/release/vercel-release.mjs` makes only production-target deployments. On 25 November 2026, after release 6, it was found serving a build of 22 November, five releases behind its database. After the ten checks, make one deployment of the released commit in `core-development` for each project, with the request of step 6's development checkpoint: ref `develop` and the released SHA (the release command pushes only a commit `develop` contains), `customEnvironmentSlugOrId: core-development`, `build.env.CORE_QA_FORCE_BUILD_SHA` equal to that SHA, and `gitMetadata` (omitting `buildMachine` so each deployment inherits its project-configured machine: Enhanced for admin, Standard for donor and missionary). Send no `target`: the release job's own deployments send `target: "production"`. Never call the promote endpoint (`/v10/projects/<project-id>/promote/<deployment-id>`), which moves the production domains. Change no variable. Wait for READY; read back target null, the custom environment, the ref, the SHA, the deployment ID, `selectionSource: project-setting` (not `deployment-override`), and `purchaseType` matching the project tier (`enhanced` for admin, `standard` for donor and missionary, not `turbo`); check that `development-<app>.asymmetric.al` serves that ID. Then read `<prefix>/api/health/migrations` with the project's `x-vercel-protection-bypass` header (require `ok`, the released commit, the deployment ID, development's project ref, the disposable marker and both heads) on each of the three addresses, and `<prefix>/api/health` (require `ok` and the released commit): on each address with the switch off, and with it on on donor's address alone, `https://development-donor.asymmetric.al<prefix>/api/health` for each dashboard, because a dashboard's own address answers an unstamped request for its ordinary health or a page with an empty `403` (only migration health and the webhooks pass there). `<prefix>` is `/admin` on admin and `/missionary` on missionary when `core-development` builds with `CORE_SERVE_UNDER_PATHS=1`, and empty on donor in either mode and on all three with the switch off ([Serving under paths](#serving-under-paths)). No script in the repository makes this deployment. `scripts/qa/deploy-hosted-preview.mjs`, whose request it copies, refuses `core-development` and runs only in GitHub Actions. Note also that `core-development`'s branch matcher claims ref `develop` on the Vercel projects: any ad hoc Vercel Preview deployment of a `develop` commit must use a different branch/ref (D-272).
 

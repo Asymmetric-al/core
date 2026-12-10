@@ -1,0 +1,7 @@
+{
+  "production": {
+    "donor_account": "donor.asymmetric.al",
+    "missionary": "missionary.asymmetric.al",
+    "staff": "admin.asymmetric.al"
+  }
+}
