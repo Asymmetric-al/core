@@ -1535,6 +1535,115 @@ describe("release database steps", () => {
     expect(calls[1]).toEqual(["bun", "run", "cms:migrate"]);
   });
 
+  it("names the migration db push stopped at, the ledger head and the earlier migrations that stay applied, when a late migration fails (ruling 2)", () => {
+    const batch = source.supabase.slice(-5);
+    const fake = fakeDatabase({
+      supabase: source.supabase.slice(0, -5),
+      heads: {
+        supabase: source.supabase.at(-6)!,
+        payload: source.payload.at(-1)!,
+      },
+    });
+    const runCommand = vi.fn((_command: string, args: string[]) => {
+      if (args.includes("push")) {
+        fake.db.supabase = [...fake.db.supabase, ...batch.slice(0, 2)];
+        return { status: 1 };
+      }
+      return { status: 0 };
+    });
+    let stopped: unknown = null;
+    try {
+      migrate({
+        settings: settings(),
+        env: passwords,
+        query: fake.query,
+        run: fake.run,
+        runCommand,
+        log: silent,
+      });
+    } catch (error) {
+      stopped = error;
+    }
+    expect(runCommand).toHaveBeenCalledTimes(1);
+    expect(fake.run).not.toHaveBeenCalled();
+    expect(stopped).toBeInstanceOf(ReleaseStop);
+    const message = (stopped as Error).message;
+    expect(message).toContain(
+      `Supabase migrations failed (exit 1). db push stopped at ${batch[2]}, the first migration of this release it did not apply.`,
+    );
+    expect(message).toContain(
+      `2 of the 5 Supabase migrations this release carries were applied before it and stay applied: db push does not roll back a release's earlier migrations. The 2 after it did not run, and the Supabase ledger's head is now ${batch[1]}.`,
+    );
+    expect(message).toMatch(
+      /Nothing after the push ran: not the Core surface hosts, the CMS role passwords, Payload's migrations, the gates, the heads or the deployment, so nothing was deployed\./,
+    );
+    expect(message).toMatch(
+      /fresh dispatch of the release workflow from branch production \(operation release\) rather than GitHub's Re-run/,
+    );
+    expect(message).not.toMatch(
+      /postgres(ql)?:\/\/|pw@|owner-password-fixture/,
+    );
+  });
+
+  it("says the ledger holds every migration of the release when db push fails after applying them all (ruling 2)", () => {
+    const fake = fakeDatabase({
+      supabase: source.supabase.slice(0, -1),
+      heads: {
+        supabase: source.supabase.at(-2)!,
+        payload: source.payload.at(-1)!,
+      },
+    });
+    const runCommand = vi.fn((_command: string, _args: string[]) => {
+      fake.db.supabase = [...source.supabase];
+      return { status: 1 };
+    });
+    expect(() =>
+      migrate({
+        settings: settings(),
+        env: passwords,
+        query: fake.query,
+        run: fake.run,
+        runCommand,
+        log: silent,
+      }),
+    ).toThrow(
+      `Supabase migrations failed (exit 1). The Supabase ledger holds every migration this release carries and its head is ${source.supabase.at(-1)}, so db push failed after applying them. Nothing after the push ran`,
+    );
+    expect(fake.run).not.toHaveBeenCalled();
+  });
+
+  it("says when the ledger cannot be read after a failed db push, rather than guess where it stopped (ruling 2)", () => {
+    const fake = fakeDatabase({ cmsLogins: ["cms_owner", "cms_runtime"] });
+    fake.db.supabase = source.supabase.slice(0, -1);
+    let pushed = false;
+    const query = vi.fn((call: { sql: string; databaseUrl: string }) => {
+      if (
+        pushed &&
+        call.sql.includes("FROM supabase_migrations.schema_migrations")
+      )
+        throw new Error(
+          "read the Supabase ledger: psql exited 2. connection refused",
+        );
+      return fake.query(call);
+    });
+    const runCommand = vi.fn((_command: string, _args: string[]) => {
+      pushed = true;
+      return { status: 1 };
+    });
+    expect(() =>
+      migrate({
+        settings: settings(),
+        env: passwords,
+        query,
+        run: fake.run,
+        runCommand,
+        log: silent,
+      }),
+    ).toThrow(
+      /Supabase migrations failed \(exit 1\)\. The Supabase ledger could not be read after the push \(read the Supabase ledger: psql exited 2\. connection refused\), so this run cannot say where db push stopped: read supabase_migrations\.schema_migrations before dispatching again\./,
+    );
+  });
+
   // WP1.6: only the two rebuild operations put the platform's defaults
   // back; a release that migrates in place keeps the chain's own.
   it("leaves default privileges alone when it migrates", () => {
