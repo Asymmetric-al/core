@@ -259,7 +259,7 @@ export async function setEveRetentionHold(input: {
   holdType: EveRetentionHoldType;
   reason: string;
   scopeType: EveRetentionScopeType;
-  sessionClient: RequestSessionClient;
+  sessionClient: Pick<RequestSessionClient, "rpc">;
   targetId: string;
 }) {
   const { data, error } = await commandClient(input.sessionClient).rpc(

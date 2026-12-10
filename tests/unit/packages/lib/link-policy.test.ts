@@ -3,11 +3,19 @@ import { describe, expect, it } from "vitest";
 import {
   isAllowedPostLinkHref,
   legacyPostText,
+  mapPostImages,
   normalizePostLinkHref,
   normalizeStoredPostContent,
 } from "../../../../packages/lib/posts/link-policy";
 
 describe("posts/link-policy", () => {
+  it.each([null, undefined, { type: "doc" }])(
+    "returns %j unchanged when there are no images to map",
+    (input) => {
+      expect(mapPostImages(input, (path) => path)).toBe(input);
+    },
+  );
+
   it("normalizes full https URLs and rejects non-http(s) schemes", () => {
     expect(normalizePostLinkHref("https://example.com/path")).toBe(
       "https://example.com/path",

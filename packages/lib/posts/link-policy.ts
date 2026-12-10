@@ -49,7 +49,7 @@ export function isAllowedPostLinkHref(value: string): boolean {
 
 type RichTextRecord = Record<string, unknown>;
 
-function isRichTextRecord(value: unknown): value is RichTextRecord {
+function isRichTextRecord<T>(value: T): value is T & RichTextRecord {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
@@ -117,11 +117,11 @@ function sanitizeRichTextNode(node: RichTextRecord): RichTextRecord {
   return sanitizedNode;
 }
 
-export function mapPostImages(
-  node: RichTextRecord,
+export function mapPostImages<T>(
+  node: T,
   source: (path: string) => string,
-): RichTextRecord {
-  if (!isRichTextList(node.content)) return node;
+): T | RichTextRecord {
+  if (!isRichTextRecord(node) || !isRichTextList(node.content)) return node;
   return {
     ...node,
     content: node.content.flatMap((child) => {

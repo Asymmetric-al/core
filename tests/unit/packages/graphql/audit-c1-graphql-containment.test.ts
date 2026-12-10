@@ -512,6 +512,39 @@ describe("Audit 2 H-1 & L-4: GraphQL worker publication containment and profile 
     expect(workerReads[0]!.inFilters).toEqual([["id", giftWorkers]]);
   });
 
+  it.each([
+    { embedding: "record", donor: { id: "donor-1" } },
+    { embedding: "list", donor: [{ id: "donor-1" }] },
+  ])(
+    "hydrates the donor profile from a $embedding relation",
+    async ({ donor }) => {
+      tables.set("account_links", [
+        {
+          tenant_id: TENANT,
+          user_id: "user-donor-1",
+          party_id: "party-donor-1",
+        },
+      ]);
+      tables.set("donors", [
+        { tenant_id: TENANT, id: "donor-1", party_id: "party-donor-1" },
+      ]);
+      tables.set("profiles", [
+        { id: "profile-donor-1", user_id: "user-donor-1" },
+      ]);
+      tables.set("donations", [
+        { id: "gift-1", tenant_id: TENANT, donor_id: "donor-1", donor },
+      ]);
+
+      const body = await runGraphQL("{ myDonations { id donor { id } } }");
+
+      expect(body).toEqual({
+        data: {
+          myDonations: [{ id: "gift-1", donor: { id: "profile-donor-1" } }],
+        },
+      });
+    },
+  );
+
   it("Audit C1 G8: myDonations returns a gift with no worker with a null missionary and the gift to a worker unchanged", async () => {
     tables.set("account_links", [
       {
