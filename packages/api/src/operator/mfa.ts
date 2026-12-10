@@ -13,6 +13,7 @@ import {
   type OperatorMfaClient,
   type OperatorMfaFailure,
 } from "@asym/auth/operator-mfa";
+import { providerDidNotAnswer } from "@asym/auth/provider-answer";
 import { createClient } from "@asym/database/supabase/server";
 
 import { visitorForwardingFetch } from "../auth/auth-links";
@@ -88,7 +89,12 @@ export async function operatorSession(
     });
     const {
       data: { user },
+      error: userError,
     } = await supabase.auth.getUser();
+    if (!user && providerDidNotAnswer(userError)) {
+      console.error("[operator] the operator's session read failed.");
+      return noStoreJson({ error: "Unavailable" }, 503);
+    }
     if (!user) return noStoreJson({ error: "Unauthorized" }, 401);
     const { data, error } = await supabase.rpc("caller_is_platform_operator");
     if (error || typeof data !== "boolean") {
