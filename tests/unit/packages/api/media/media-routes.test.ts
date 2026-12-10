@@ -1554,15 +1554,21 @@ describe("AL-2680 WP7 4f part 1: /api/media/[assetId] on an organization's name 
 
 type HeaderCondition = { type: string; key?: string; value?: string };
 
+const CACHE_HEADERS = new Set([
+  "cache-control",
+  "cdn-cache-control",
+  "vercel-cdn-cache-control",
+]);
+
 const keptByASharedCache = (value: string) =>
-  /\bpublic\b|immutable|\bs-maxage=(?!0\b)\d|\bmax-age=(?!0\b)\d/.test(value);
+  /\bpublic\b|immutable|\bs-maxage=(?!0\b)\d|\bmax-age=(?!0\b)\d/i.test(value);
 
 const letsACacheKeepACopy = (rule: {
   headers: { key: string; value: string }[];
 }) =>
   rule.headers.some(
     (header) =>
-      header.key.toLowerCase() === "cache-control" &&
+      CACHE_HEADERS.has(header.key.toLowerCase()) &&
       keptByASharedCache(header.value),
   );
 
