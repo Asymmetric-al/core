@@ -1,6 +1,6 @@
 {
   "command": "CORE_LINT_AUDIT_PENDING=1 node tooling/quality/lint.mts --typed --format json",
-  "revision": "4dde848fd8ff2fbfee6bd82c7648345745fc8542",
+  "revision": "d240214d0be445a6d14ecbb10b5e1e0eb3df7190",
   "counts": [
     {
       "rule": "anti-slop/no-array-filter-map",
@@ -336,7 +336,7 @@
       "rule": "anti-slop/no-known-value-widening",
       "workspace": "packages/lib",
       "scope": "product",
-      "count": 17
+      "count": 16
     },
     {
       "rule": "anti-slop/no-known-value-widening",
@@ -948,7 +948,7 @@
       "rule": "anti-slop/require-readable-spacing",
       "workspace": "packages/graphql",
       "scope": "product",
-      "count": 113
+      "count": 115
     },
     {
       "rule": "anti-slop/require-readable-spacing",
@@ -978,7 +978,7 @@
       "rule": "anti-slop/require-readable-spacing",
       "workspace": "tests",
       "scope": "tests",
-      "count": 58942
+      "count": 58943
     },
     {
       "rule": "anti-slop/require-readable-spacing",
@@ -1140,7 +1140,7 @@
       "rule": "eslint/curly",
       "workspace": "packages/graphql",
       "scope": "product",
-      "count": 34
+      "count": 36
     },
     {
       "rule": "eslint/curly",
@@ -5394,7 +5394,7 @@
       "rule": "typescript/no-unsafe-type-assertion",
       "workspace": "tests",
       "scope": "tests",
-      "count": 5868
+      "count": 5867
     },
     {
       "rule": "typescript/no-useless-default-assignment",
