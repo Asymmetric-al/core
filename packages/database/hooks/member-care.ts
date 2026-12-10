@@ -1,17 +1,14 @@
 "use client";
 
-import {
-  useMutation,
-  useQuery,
-  useQueryClient,
-  type QueryClient,
-} from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
 import { parseJsonResponse } from "../http/parse-json-response";
 import { getAdminSurfaceQueryKey } from "../query-keys";
+
+import type { QueryClient, UseQueryResult } from "@tanstack/react-query";
 
 export type MemberCarePriority =
   "Healthy" | "Needs Attention" | "At Risk" | "Crisis";
@@ -213,54 +210,241 @@ export function useMemberCareDetailQuery(
   });
 }
 
-export function useCarePersonnel(options?: { enabled?: boolean }) {
-  const query = useMemberCareDashboardQuery(options);
+type CareQuery<T> = UseQueryResult<T>;
 
+type CareField = Exclude<keyof CareQuery<unknown>, "isInitialLoading">;
+
+type CareView<Q extends CareQuery<unknown>, D> = {
+  readonly [K in CareField]: K extends "data" ? D : Q[K];
+};
+
+type DirectoryExtras = {
+  readonly personnelTotal: number;
+  readonly activities: MemberCareActivity[];
+  readonly requirements: MemberCareRequirement[];
+  readonly lastContacts: MemberCareLastContacts | undefined;
+};
+
+function careView<Q extends CareQuery<unknown>, D>(
+  query: Q,
+  data: () => D,
+): CareView<Q, D> {
   return {
-    ...query,
-    data: query.data?.personnel ?? [],
-    personnelTotal: query.data?.personnelTotal ?? 0,
-    activities: query.data?.activities ?? [],
-    requirements: query.data?.requirements ?? [],
-    lastContacts: query.data?.lastContacts,
+    get status() {
+      return query.status;
+    },
+    get fetchStatus() {
+      return query.fetchStatus;
+    },
+    get isPending() {
+      return query.isPending;
+    },
+    get isSuccess() {
+      return query.isSuccess;
+    },
+    get isError() {
+      return query.isError;
+    },
+    get isLoading() {
+      return query.isLoading;
+    },
+    get data() {
+      return data();
+    },
+    get dataUpdatedAt() {
+      return query.dataUpdatedAt;
+    },
+    get error() {
+      return query.error;
+    },
+    get errorUpdatedAt() {
+      return query.errorUpdatedAt;
+    },
+    get failureCount() {
+      return query.failureCount;
+    },
+    get failureReason() {
+      return query.failureReason;
+    },
+    get errorUpdateCount() {
+      return query.errorUpdateCount;
+    },
+    get isFetched() {
+      return query.isFetched;
+    },
+    get isFetchedAfterMount() {
+      return query.isFetchedAfterMount;
+    },
+    get isFetching() {
+      return query.isFetching;
+    },
+    get isRefetching() {
+      return query.isRefetching;
+    },
+    get isLoadingError() {
+      return query.isLoadingError;
+    },
+    get isPaused() {
+      return query.isPaused;
+    },
+    get isPlaceholderData() {
+      return query.isPlaceholderData;
+    },
+    get isRefetchError() {
+      return query.isRefetchError;
+    },
+    get isStale() {
+      return query.isStale;
+    },
+    get refetch() {
+      return query.refetch;
+    },
+    get isEnabled() {
+      return query.isEnabled;
+    },
   };
+}
+
+function careResult<T, D>(query: CareQuery<T>, data: () => D) {
+  if (query.status === "pending") return careView(query, data);
+  if (query.status === "success") return careView(query, data);
+  if (query.isLoadingError) return careView(query, data);
+  return careView(query, data);
+}
+
+function directoryView<Q extends CareQuery<MemberCareDashboardResponse>>(
+  query: Q,
+): CareView<Q, MemberCarePersonnel[]> & DirectoryExtras {
+  return {
+    get status() {
+      return query.status;
+    },
+    get fetchStatus() {
+      return query.fetchStatus;
+    },
+    get isPending() {
+      return query.isPending;
+    },
+    get isSuccess() {
+      return query.isSuccess;
+    },
+    get isError() {
+      return query.isError;
+    },
+    get isLoading() {
+      return query.isLoading;
+    },
+    get data() {
+      return query.data?.personnel ?? [];
+    },
+    get dataUpdatedAt() {
+      return query.dataUpdatedAt;
+    },
+    get error() {
+      return query.error;
+    },
+    get errorUpdatedAt() {
+      return query.errorUpdatedAt;
+    },
+    get failureCount() {
+      return query.failureCount;
+    },
+    get failureReason() {
+      return query.failureReason;
+    },
+    get errorUpdateCount() {
+      return query.errorUpdateCount;
+    },
+    get isFetched() {
+      return query.isFetched;
+    },
+    get isFetchedAfterMount() {
+      return query.isFetchedAfterMount;
+    },
+    get isFetching() {
+      return query.isFetching;
+    },
+    get isRefetching() {
+      return query.isRefetching;
+    },
+    get isLoadingError() {
+      return query.isLoadingError;
+    },
+    get isPaused() {
+      return query.isPaused;
+    },
+    get isPlaceholderData() {
+      return query.isPlaceholderData;
+    },
+    get isRefetchError() {
+      return query.isRefetchError;
+    },
+    get isStale() {
+      return query.isStale;
+    },
+    get refetch() {
+      return query.refetch;
+    },
+    get isEnabled() {
+      return query.isEnabled;
+    },
+    get personnelTotal() {
+      return query.data?.personnelTotal ?? 0;
+    },
+    get activities() {
+      return query.data?.activities ?? [];
+    },
+    get requirements() {
+      return query.data?.requirements ?? [];
+    },
+    get lastContacts() {
+      return query.data?.lastContacts;
+    },
+  };
+}
+
+function directoryResult(query: CareQuery<MemberCareDashboardResponse>) {
+  if (query.status === "pending") return directoryView(query);
+  if (query.status === "success") return directoryView(query);
+  if (query.isLoadingError) return directoryView(query);
+  return directoryView(query);
+}
+
+function activitiesFor(personnelId: string | undefined) {
+  const none: MemberCareActivity[] = [];
+  const filtered = new WeakMap<MemberCareActivity[], MemberCareActivity[]>();
+  return (activities: MemberCareActivity[] | undefined) => {
+    if (!activities) return none;
+    if (!personnelId) return activities;
+    const known = filtered.get(activities);
+    if (known) return known;
+    const own = activities.filter((entry) => entry.personnelId === personnelId);
+    filtered.set(activities, own);
+    return own;
+  };
+}
+
+export function useCarePersonnel(options?: { enabled?: boolean }) {
+  return directoryResult(useMemberCareDashboardQuery(options));
 }
 
 export function useCareActivity(personnelId?: string) {
   const query = useMemberCareDashboardQuery();
+  const pick = React.useMemo(() => activitiesFor(personnelId), [personnelId]);
 
-  const data = React.useMemo(() => {
-    if (!personnelId) {
-      return query.data?.activities ?? [];
-    }
-
-    return (query.data?.activities ?? []).filter(
-      (entry) => entry.personnelId === personnelId,
-    );
-  }, [personnelId, query.data?.activities]);
-
-  return {
-    ...query,
-    data,
-  };
+  return careResult(query, () => pick(query.data?.activities));
 }
 
 export function useCareProfile(id: string) {
   const query = useMemberCareDetailQuery(id);
 
-  return {
-    ...query,
-    data: query.data?.personnel ?? null,
-  };
+  return careResult(query, () => query.data?.personnel ?? null);
 }
 
 export function useCarePrivateNotes(personnelId: string) {
   const query = useMemberCareDetailQuery(personnelId);
 
-  return {
-    ...query,
-    data: query.data?.privateNotes ?? [],
-  };
+  return careResult(query, () => query.data?.privateNotes ?? []);
 }
 
 export function useCreateCareThreadPost() {

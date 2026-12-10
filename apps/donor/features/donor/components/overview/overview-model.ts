@@ -59,11 +59,11 @@ function recipientName(gift: {
 export function overviewAlerts({
   snapshot,
   wallet,
-  now = new Date(),
+  now,
 }: {
   snapshot: DonorPortalSnapshot | undefined;
   wallet: DonorWallet | undefined;
-  now?: Date;
+  now: Date;
 }): OverviewAlert[] {
   if (!snapshot) return [];
   const alerts: OverviewAlert[] = [];
@@ -123,7 +123,7 @@ export function overviewAlerts({
 /** The soonest upcoming gift among active recurring gifts. */
 export function nextScheduledGift(
   snapshot: DonorPortalSnapshot | undefined,
-  now = new Date(),
+  now: Date,
 ) {
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   const upcoming = (snapshot?.recurringGifts ?? [])
@@ -163,7 +163,7 @@ export function noNextGiftNote(snapshot: DonorPortalSnapshot | undefined) {
  */
 export function givenThisYear(
   snapshot: DonorPortalSnapshot | undefined,
-  now = new Date(),
+  now: Date,
 ) {
   const year = now.getFullYear();
   const donations = snapshot?.donations ?? [];
@@ -184,14 +184,14 @@ export function givenThisYear(
   };
 }
 
-export function statementSeasonYear(now = new Date()): number | null {
+export function statementSeasonYear(now: Date): number | null {
   return now.getMonth() <= 3 ? now.getFullYear() - 1 : null;
 }
 
 /** Last year's statement, offered January to April (tax season). */
 export function statementPromptYear(
   snapshot: DonorPortalSnapshot | undefined,
-  now = new Date(),
+  now: Date,
 ): number | null {
   const year = statementSeasonYear(now);
   return year !== null && snapshot?.summary.statementYears.includes(year)
@@ -217,7 +217,7 @@ export function lastSupported(
 /** The missionaries a donor gives to now (recurring) or gave to this year. */
 export function supportedMissionaries(
   snapshot: DonorPortalSnapshot | undefined,
-  now = new Date(),
+  now: Date,
 ) {
   const seen = new Map<
     string,

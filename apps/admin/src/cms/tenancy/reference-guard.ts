@@ -1,7 +1,10 @@
+import { idOf } from "./reference-id";
 import { isServicePortRequest, serviceFind } from "../ports/service-port";
 
 import type { FieldRefusal } from "./refusal";
 import type { CollectionSlug, Field, PayloadRequest, Where } from "payload";
+
+export { idOf } from "./reference-id";
 
 export const CANONICAL_UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -32,18 +35,6 @@ type BlockLike = { slug: string; fields: Field[] };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-export function idOf(value: unknown): string | null {
-  if (typeof value === "string") return value;
-  if (typeof value === "number") return String(value);
-  if (
-    isRecord(value) &&
-    (typeof value.id === "string" || typeof value.id === "number")
-  ) {
-    return String(value.id);
-  }
-  return null;
 }
 
 function pushRelation(
