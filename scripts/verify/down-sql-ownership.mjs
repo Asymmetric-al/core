@@ -2,6 +2,15 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import {
+  IDENTIFIER_SOURCE,
+  QUALIFIED_NAME_SOURCE,
+  extractBalancedParens,
+  normalizeArgList,
+  normalizeQualifiedName,
+  splitTopLevelCommas,
+} from "../lib/sql-signature.mjs";
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const defaultMigrationsDir = path.resolve(
   __dirname,
@@ -19,187 +28,16 @@ const DOWN_HEADER_RE = /^--\s*(?:--\s*)?(?:Down|Rollback)\b/i;
 const SECTION_BREAK_RE =
   /^--\s*(?:Read-only\s+check|Recovery\b|Post-release\b|Verify\b|Verification\b)/i;
 
-const MULTI_WORD_SQL_TYPES = new Set([
-  "double precision",
-  "character varying",
-  "bit varying",
-  "timestamp with time zone",
-  "timestamp without time zone",
-  "time with time zone",
-  "time without time zone",
-]);
+const TENANT_GUARD_FUNCTION_NAME_SOURCE =
+  '(?:"tenant_guard"|tenant_guard)\\s*\\.\\s*(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*)';
+const ROLE_NAME_SOURCE = IDENTIFIER_SOURCE;
+const SAVEPOINT_OPERATION = new RegExp(
+  `^(SAVEPOINT|RELEASE(?:\\s+SAVEPOINT)?|ROLLBACK(?:\\s+(?:WORK|TRANSACTION))?\\s+TO(?:\\s+SAVEPOINT)?)\\s+(${IDENTIFIER_SOURCE})$`,
+  "i",
+);
 
-const SQL_TYPE_ALIASES = new Map([
-  ["int", "integer"],
-  ["int4", "integer"],
-  ["int2", "smallint"],
-  ["int8", "bigint"],
-  ["bool", "boolean"],
-  ["float4", "real"],
-  ["float8", "double precision"],
-  ["decimal", "numeric"],
-  ["varchar", "character varying"],
-  ["char", "character"],
-  ["varbit", "bit varying"],
-  ["timestamptz", "timestamp with time zone"],
-  ["timestamp", "timestamp without time zone"],
-  ["timetz", "time with time zone"],
-  ["time", "time without time zone"],
-  ["serial", "integer"],
-  ["serial4", "integer"],
-  ["bigserial", "bigint"],
-  ["serial8", "bigint"],
-  ["smallserial", "smallint"],
-  ["serial2", "smallint"],
-]);
-
-function normalizeIdent(raw) {
-  return raw.replace(/"/g, "").replace(/\s+/g, "").toLowerCase();
-}
-
-function extractBalancedParens(text, openIndex) {
-  if (text[openIndex] !== "(") return null;
-  let depth = 0;
-  for (let i = openIndex; i < text.length; i += 1) {
-    const ch = text[i];
-    if (ch === "(") depth += 1;
-    else if (ch === ")") {
-      depth -= 1;
-      if (depth === 0) {
-        return { inner: text.slice(openIndex + 1, i), endIndex: i + 1 };
-      }
-    }
-  }
-  return null;
-}
-
-function splitTopLevelCommas(text) {
-  const parts = [];
-  let depth = 0;
-  let start = 0;
-  for (let i = 0; i < text.length; i += 1) {
-    const ch = text[i];
-    if (ch === "(") depth += 1;
-    else if (ch === ")") depth = Math.max(0, depth - 1);
-    else if (ch === "," && depth === 0) {
-      parts.push(text.slice(start, i));
-      start = i + 1;
-    }
-  }
-  parts.push(text.slice(start));
-  return parts;
-}
-
-function stripTopLevelDefault(rawParam) {
-  let depth = 0;
-  for (let i = 0; i < rawParam.length; i += 1) {
-    const ch = rawParam[i];
-    if (ch === "(") depth += 1;
-    else if (ch === ")") depth = Math.max(0, depth - 1);
-    else if (depth === 0) {
-      if (ch === "=") {
-        return rawParam.slice(0, i);
-      }
-      if (
-        (ch === "d" || ch === "D") &&
-        !/[A-Za-z0-9_$]/.test(rawParam[i - 1] ?? "") &&
-        /^DEFAULT\b/i.test(rawParam.slice(i))
-      ) {
-        return rawParam.slice(0, i);
-      }
-    }
-  }
-  return rawParam;
-}
-
-function normalizeSqlType(rawType) {
-  let cleaned = rawType
-    .replace(/\([^)]*\)/g, "")
-    .replace(/\s+ARRAY(?:\s*\[\s*\d*\s*\])?/gi, "[]")
-    .replace(/\s*\[\s*\d*\s*\]/g, "[]")
-    .replace(/"/g, "")
-    .replace(/\s*\.\s*/g, ".")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase();
-
-  let arraySuffix = "";
-  while (cleaned.endsWith("[]")) {
-    arraySuffix += "[]";
-    cleaned = cleaned.slice(0, -2).trim();
-  }
-
-  cleaned = cleaned.replace(/^pg_catalog\./, "");
-  const canonical = SQL_TYPE_ALIASES.get(cleaned) ?? cleaned;
-  return `${canonical}${arraySuffix}`;
-}
-
-function normalizeParameterType(rawParam) {
-  let text = stripTopLevelDefault(rawParam).trim();
-  if (!text) return null;
-
-  const modeMatch = /^(INOUT|IN|OUT|VARIADIC)\b\s*/i.exec(text);
-  if (modeMatch) {
-    if (modeMatch[1].toUpperCase() === "OUT") {
-      return null;
-    }
-    text = text.slice(modeMatch[0].length).trim();
-  }
-
-  let cleaned = text
-    .replace(/\([^)]*\)/g, "")
-    .replace(/\s+ARRAY(?:\s*\[\s*\d*\s*\])?/gi, "[]")
-    .replace(/\s*\[\s*\d*\s*\]/g, "[]")
-    .replace(/"/g, "")
-    .replace(/\s*\.\s*/g, ".")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase();
-
-  if (!cleaned) return null;
-
-  let arraySuffix = "";
-  while (cleaned.endsWith("[]")) {
-    arraySuffix += "[]";
-    cleaned = cleaned.slice(0, -2).trim();
-  }
-
-  const tokens = cleaned.split(" ");
-  let typeText;
-  if (
-    tokens.length === 1 ||
-    MULTI_WORD_SQL_TYPES.has(cleaned) ||
-    cleaned.startsWith("interval ")
-  ) {
-    typeText = cleaned;
-  } else if (
-    tokens.length >= 3 &&
-    (tokens[1] === "in" ||
-      tokens[1] === "out" ||
-      tokens[1] === "inout" ||
-      tokens[1] === "variadic")
-  ) {
-    if (tokens[1] === "out") {
-      return null;
-    }
-    typeText = tokens.slice(2).join(" ");
-  } else {
-    typeText = tokens.slice(1).join(" ");
-  }
-
-  return normalizeSqlType(`${typeText}${arraySuffix}`);
-}
-
-function normalizeArgList(argsText) {
-  if (!argsText.trim()) return "";
-  const types = [];
-  for (const part of splitTopLevelCommas(argsText)) {
-    const normalized = normalizeParameterType(part);
-    if (normalized) {
-      types.push(normalized);
-    }
-  }
-  return types.join(",");
+function isTenantGuardName(name) {
+  return name.startsWith("tenant_guard.");
 }
 
 function stripNonCodeFromSql(
@@ -382,7 +220,9 @@ function extractInlineDownSegments(sql) {
         const line = lines[i];
         const t = line.trimStart();
         if (t === "") {
-          break;
+          body.push("");
+          i += 1;
+          continue;
         }
         if (!t.startsWith("--")) {
           break;
@@ -418,15 +258,14 @@ function extractInlineDownSegments(sql) {
 
 function extractTenantGuardFunctionsFromList(listText) {
   const results = [];
-  const fnRe =
-    /^((?:"?[A-Za-z_][A-Za-z0-9_]*"?\s*\.\s*)?"?[A-Za-z_][A-Za-z0-9_]*"?)\s*(\()?/i;
+  const fnRe = new RegExp(`^(${QUALIFIED_NAME_SOURCE})\\s*(\\()?`, "i");
   for (const rawPart of splitTopLevelCommas(listText)) {
     const part = rawPart.trim();
     if (!part) continue;
     const match = fnRe.exec(part);
     if (!match) continue;
-    const name = normalizeIdent(match[1]);
-    if (!name.startsWith("tenant_guard.")) continue;
+    const name = normalizeQualifiedName(match[1]);
+    if (!isTenantGuardName(name)) continue;
     if (match[2] === "(") {
       const openParenIndex = match.index + match[0].length - 1;
       const parens = extractBalancedParens(part, openParenIndex);
@@ -440,96 +279,91 @@ function extractTenantGuardFunctionsFromList(listText) {
   return results;
 }
 
-export function collectPostgresOwnedTenantGuardFunctions(
-  migrationsDir = defaultMigrationsDir,
-) {
-  const files = readdirSync(migrationsDir)
-    .filter((file) => FORWARD_MIGRATION_RE.test(file))
-    .sort();
+const CREATE_TENANT_GUARD_FUNCTION_RE = new RegExp(
+  `\\bCREATE\\s+(?:(OR\\s+REPLACE)\\s+)?FUNCTION\\s+(${TENANT_GUARD_FUNCTION_NAME_SOURCE})\\s*\\(`,
+  "i",
+);
+const ALTER_TENANT_GUARD_FUNCTION_RE = new RegExp(
+  `\\bALTER\\s+FUNCTION\\s+(${TENANT_GUARD_FUNCTION_NAME_SOURCE})\\s*(\\()?`,
+  "i",
+);
+const ALTER_TENANT_GUARD_FUNCTION_GLOBAL_RE = new RegExp(
+  ALTER_TENANT_GUARD_FUNCTION_RE.source,
+  "gi",
+);
+const OWNER_TO_RE = new RegExp(`\\bOWNER\\s+TO\\s+(${ROLE_NAME_SOURCE})`, "i");
+const FORWARD_DROP_FUNCTION_RE =
+  /^DROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?([\s\S]*?)(?:\s+(?:CASCADE|RESTRICT))?$/i;
 
-  const ownerByFn = new Map();
+function signaturesNamed(ownerByFn, name) {
+  return [...ownerByFn.keys()].filter(
+    (key) => key === name || key.startsWith(`${name}(`),
+  );
+}
 
-  for (const file of files) {
-    const raw = readFileSync(path.join(migrationsDir, file), "utf8");
-    const stripped = stripNonCodeFromSql(raw, { stripLineComments: true });
-    let inTenantGuardRole = false;
-
-    for (const { text } of splitStatementsWithLines(stripped, 1)) {
-      const trimmed = text.trim();
-      if (/^SET\s+(?:LOCAL\s+)?ROLE\s+"?tenant_guard"?$/i.test(trimmed)) {
-        inTenantGuardRole = true;
-        continue;
+function applyForwardStatement(ownerByFn, trimmed, inTenantGuardRole) {
+  const dropMatch = FORWARD_DROP_FUNCTION_RE.exec(trimmed);
+  if (dropMatch) {
+    for (const fn of extractTenantGuardFunctionsFromList(dropMatch[1])) {
+      const dropped = fn.includes("(") ? [fn] : signaturesNamed(ownerByFn, fn);
+      for (const key of dropped) {
+        ownerByFn.delete(key);
       }
-      if (
-        /^RESET\s+ROLE$/i.test(trimmed) ||
-        /^SET\s+(?:LOCAL\s+)?ROLE\s+/i.test(trimmed) ||
-        /^COMMIT$/i.test(trimmed)
-      ) {
-        inTenantGuardRole = false;
-        continue;
-      }
+    }
+    return;
+  }
 
-      const createMatch =
-        /\bCREATE\s+(?:(OR\s+REPLACE)\s+)?FUNCTION\s+("?tenant_guard"?\s*\.\s*"?[A-Za-z_][A-Za-z0-9_]*"?)\s*\(/i.exec(
-          trimmed,
+  const createMatch = CREATE_TENANT_GUARD_FUNCTION_RE.exec(trimmed);
+  if (createMatch) {
+    const isReplace = Boolean(createMatch[1]);
+    const name = normalizeQualifiedName(createMatch[2]);
+    const openParenIndex = createMatch.index + createMatch[0].length - 1;
+    const parens = extractBalancedParens(trimmed, openParenIndex);
+    if (parens && isTenantGuardName(name)) {
+      const signature = `${name}(${normalizeArgList(parens.inner)})`;
+      if (!isReplace || !ownerByFn.has(signature)) {
+        ownerByFn.set(
+          signature,
+          inTenantGuardRole ? "tenant_guard" : "postgres",
         );
-      if (createMatch) {
-        const isReplace = Boolean(createMatch[1]);
-        const name = normalizeIdent(createMatch[2]);
-        const openParenIndex = createMatch.index + createMatch[0].length - 1;
-        const parens = extractBalancedParens(trimmed, openParenIndex);
-        if (parens) {
-          const signature = `${name}(${normalizeArgList(parens.inner)})`;
-          if (!isReplace || !ownerByFn.has(signature)) {
-            ownerByFn.set(
-              signature,
-              inTenantGuardRole ? "tenant_guard" : "postgres",
-            );
-          }
-        }
-      }
-
-      const alterOwnerMatch =
-        /\bALTER\s+FUNCTION\s+("?tenant_guard"?\s*\.\s*"?[A-Za-z_][A-Za-z0-9_]*"?)\s*(\()?/i.exec(
-          trimmed,
-        );
-      if (alterOwnerMatch) {
-        const name = normalizeIdent(alterOwnerMatch[1]);
-        let restStart = alterOwnerMatch.index + alterOwnerMatch[0].length;
-        let signature = name;
-        let hasArgs = false;
-        if (alterOwnerMatch[2] === "(") {
-          const parens = extractBalancedParens(trimmed, restStart - 1);
-          if (parens) {
-            signature = `${name}(${normalizeArgList(parens.inner)})`;
-            restStart = parens.endIndex;
-            hasArgs = true;
-          }
-        }
-        const ownerMatch = /\bOWNER\s+TO\s+("?[A-Za-z_][A-Za-z0-9_]*"?)/i.exec(
-          trimmed.slice(restStart),
-        );
-        if (ownerMatch) {
-          const owner = normalizeIdent(ownerMatch[1]);
-          if (hasArgs) {
-            ownerByFn.set(signature, owner);
-          } else {
-            let matchedAny = false;
-            for (const key of ownerByFn.keys()) {
-              if (key === name || key.startsWith(`${name}(`)) {
-                ownerByFn.set(key, owner);
-                matchedAny = true;
-              }
-            }
-            if (!matchedAny) {
-              ownerByFn.set(name, owner);
-            }
-          }
-        }
       }
     }
   }
 
+  const alterOwnerMatch = ALTER_TENANT_GUARD_FUNCTION_RE.exec(trimmed);
+  if (alterOwnerMatch) {
+    const name = normalizeQualifiedName(alterOwnerMatch[1]);
+    if (!isTenantGuardName(name)) return;
+    let restStart = alterOwnerMatch.index + alterOwnerMatch[0].length;
+    let signature = name;
+    let hasArgs = false;
+    if (alterOwnerMatch[2] === "(") {
+      const parens = extractBalancedParens(trimmed, restStart - 1);
+      if (parens) {
+        signature = `${name}(${normalizeArgList(parens.inner)})`;
+        restStart = parens.endIndex;
+        hasArgs = true;
+      }
+    }
+    const ownerMatch = OWNER_TO_RE.exec(trimmed.slice(restStart));
+    if (ownerMatch) {
+      const owner = normalizeQualifiedName(ownerMatch[1]);
+      if (hasArgs) {
+        ownerByFn.set(signature, owner);
+      } else {
+        const named = signaturesNamed(ownerByFn, name);
+        for (const key of named) {
+          ownerByFn.set(key, owner);
+        }
+        if (named.length === 0) {
+          ownerByFn.set(name, owner);
+        }
+      }
+    }
+  }
+}
+
+function postgresOwnedSet(ownerByFn) {
   const postgresOwned = new Set();
   for (const [fn, owner] of ownerByFn.entries()) {
     if (owner === "postgres") {
@@ -537,6 +371,95 @@ export function collectPostgresOwnedTenantGuardFunctions(
     }
   }
   return postgresOwned;
+}
+
+export function collectTenantGuardOwnershipTimeline(
+  migrationsDir = defaultMigrationsDir,
+) {
+  const files = readdirSync(migrationsDir)
+    .filter((file) => FORWARD_MIGRATION_RE.test(file))
+    .sort();
+
+  let ownerByFn = new Map();
+  const afterFile = new Map();
+
+  for (const file of files) {
+    const raw = readFileSync(path.join(migrationsDir, file), "utf8");
+    const stripped = stripNonCodeFromSql(raw, { stripLineComments: true });
+    let inTenantGuardRole = false;
+    let sessionGuardRole = false;
+    const snapshot = () => ({
+      owners: new Map(ownerByFn),
+      inTenantGuardRole,
+      sessionGuardRole,
+    });
+    const restore = (state) => {
+      ownerByFn = new Map(state.owners);
+      inTenantGuardRole = state.inTenantGuardRole;
+      sessionGuardRole = state.sessionGuardRole;
+    };
+    let transactionStart = null;
+    const savepoints = [];
+
+    for (const { text } of splitStatementsWithLines(stripped, 1)) {
+      const trimmed = text.trim();
+      if (/^(?:BEGIN|START\s+TRANSACTION)\b/i.test(trimmed)) {
+        transactionStart ??= snapshot();
+        continue;
+      }
+      const savepoint = SAVEPOINT_OPERATION.exec(trimmed);
+      if (savepoint) {
+        const name = normalizeQualifiedName(savepoint[2]);
+        if (/^SAVEPOINT$/i.test(savepoint[1])) {
+          savepoints.push({ name, state: snapshot() });
+        } else {
+          const index = savepoints.findLastIndex(
+            (entry) => entry.name === name,
+          );
+          if (index >= 0 && /^ROLLBACK/i.test(savepoint[1])) {
+            restore(savepoints[index].state);
+            savepoints.length = index + 1;
+          } else if (index >= 0) {
+            savepoints.length = index;
+          }
+        }
+        continue;
+      }
+      if (
+        /^(?:COMMIT|END|ROLLBACK|ABORT)(?:\s+(?:WORK|TRANSACTION))?(?:\s+AND\s+(?:NO\s+)?CHAIN)?$/i.test(
+          trimmed,
+        )
+      ) {
+        if (transactionStart && /^(?:ROLLBACK|ABORT)/i.test(trimmed))
+          restore(transactionStart);
+        inTenantGuardRole = sessionGuardRole;
+        transactionStart = /\bAND\s+CHAIN$/i.test(trimmed) ? snapshot() : null;
+        savepoints.length = 0;
+        continue;
+      }
+      const setRole = /^SET\s+(?:(LOCAL|SESSION)\s+)?ROLE\s+(.+)$/i.exec(
+        trimmed,
+      );
+      if (setRole || /^RESET\s+ROLE$/i.test(trimmed)) {
+        inTenantGuardRole =
+          !!setRole && normalizeQualifiedName(setRole[2]) === "tenant_guard";
+        if (setRole?.[1]?.toUpperCase() !== "LOCAL")
+          sessionGuardRole = inTenantGuardRole;
+        continue;
+      }
+      applyForwardStatement(ownerByFn, trimmed, inTenantGuardRole);
+    }
+
+    afterFile.set(file, postgresOwnedSet(ownerByFn));
+  }
+
+  return { afterFile, final: postgresOwnedSet(ownerByFn) };
+}
+
+export function collectPostgresOwnedTenantGuardFunctions(
+  migrationsDir = defaultMigrationsDir,
+) {
+  return collectTenantGuardOwnershipTimeline(migrationsDir).final;
 }
 
 export function findDownOwnershipViolations(
@@ -652,10 +575,11 @@ export function findDownOwnershipViolations(
         }
       }
 
-      const alterRe =
-        /\bALTER\s+FUNCTION\s+("?tenant_guard"?\s*\.\s*"?[A-Za-z_][A-Za-z0-9_]*"?)\s*(\()?/gi;
-      for (const match of trimmed.matchAll(alterRe)) {
-        const name = normalizeIdent(match[1]);
+      for (const match of trimmed.matchAll(
+        ALTER_TENANT_GUARD_FUNCTION_GLOBAL_RE,
+      )) {
+        const name = normalizeQualifiedName(match[1]);
+        if (!isTenantGuardName(name)) continue;
         let fn = name;
         if (match[2] === "(") {
           const openParenIndex = (match.index ?? 0) + match[0].length - 1;
@@ -695,8 +619,8 @@ export function verifyDownSqlOwnership({
   log = console.log,
   error = console.error,
 } = {}) {
-  const postgresOwnedFunctions =
-    collectPostgresOwnedTenantGuardFunctions(migrationsDir);
+  const { afterFile, final: postgresOwnedFunctions } =
+    collectTenantGuardOwnershipTimeline(migrationsDir);
   const files = readdirSync(migrationsDir)
     .filter(
       (file) => FORWARD_MIGRATION_RE.test(file) || ROLLBACK_FILE_RE.test(file),
@@ -711,7 +635,9 @@ export function verifyDownSqlOwnership({
       ...findDownOwnershipViolations(sql, {
         file,
         isRollbackFile,
-        postgresOwnedFunctions,
+        postgresOwnedFunctions: isRollbackFile
+          ? postgresOwnedFunctions
+          : (afterFile.get(file) ?? postgresOwnedFunctions),
       }),
     );
   }
