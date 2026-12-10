@@ -32,10 +32,48 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
           insert into public.donors(id,tenant_id,party_id,profile_id) select '${id.TA}','${id.TA}',public.donor_party_for_insert('${id.TA}',id,null,null),id from public.profiles where user_id='${id.UDON}';
           insert into public.account_links(tenant_id,user_id,party_id,linked_via) select tenant_id,profile_id,party_id,'profile_backfill' from public.donors where id='${id.TA}';
           insert into public.donations(id,tenant_id,donor_id,amount) values ('${id.TA}','${id.TA}','${id.TA}',10)`);
+        await db.query(`grant usage on schema storage to authenticated;
+          grant select, insert, delete on storage.objects to authenticated;
+          insert into storage.objects(bucket_id,name,owner) values
+            ('profiles','avatars/${id.TA}/${id.UDON}/kept.png','${id.UDON}'),
+            ('profiles','avatars/${id.TB}/${id.UDON}/kept.png','${id.UDON}')`);
         await db.query("update public.tenants set status=$1 where id=$2", [
           status,
           id.TA,
         ]);
+        for (const [label, tenant, live] of [
+          ["TA", id.TA!, status === "active"],
+          ["TB", id.TB!, true],
+        ] as const) {
+          const folder = `avatars/${tenant}/${id.UDON}`;
+          const storageCaller = { sub: "UDON" };
+          const read = await queryAs(
+            "authenticated",
+            storageCaller,
+            `select name from storage.objects where bucket_id='profiles' and name='${folder}/kept.png'`,
+          );
+          expect(read.code, read.message).toBeNull();
+          expect(read.rows, `Storage read in ${label}`).toEqual(
+            live ? [{ name: `${folder}/kept.png` }] : [],
+          );
+          const upload = await queryAs(
+            "authenticated",
+            storageCaller,
+            `insert into storage.objects(bucket_id,name,owner) values ('profiles','${folder}/new.png','${id.UDON}')`,
+          );
+          expect(upload.code, `Storage upload in ${label}`).toBe(
+            live ? null : "42501",
+          );
+          const removal = await queryAs(
+            "authenticated",
+            storageCaller,
+            `delete from storage.objects where bucket_id='profiles' and name='${folder}/kept.png' returning name`,
+          );
+          expect(removal.code, removal.message).toBeNull();
+          expect(removal.rows, `Storage delete in ${label}`).toEqual(
+            live ? [{ name: `${folder}/kept.png` }] : [],
+          );
+        }
         const caller = {
           sub: "UDON",
           headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mDonA! },
