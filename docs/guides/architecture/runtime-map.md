@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This project runs API routes with a Node.js runtime policy, and Next.js 16 Cache Components enabled (`cacheComponents: true`). In this mode, route segment config exports are disabled across App Router segment files, and route-level runtime exports can trigger build failures. Several handlers and shared implementations depend on Node-only behavior, including admin access paths that rely on `SUPABASE_SERVICE_ROLE_KEY`, request/session flows that use `next/headers` `cookies()`, payment flows that use the Stripe SDK, and GraphQL endpoints that use `graphql-yoga`.
+This project runs API routes with a Node.js runtime policy, and Next.js 16 Cache Components enabled (`cacheComponents: true`). In this mode, route segment config exports are disabled across App Router segment files, and route-level runtime exports can trigger build failures. Several handlers and shared implementations depend on Node-only behavior, including admin access paths that rely on `SUPABASE_SERVICE_ROLE_KEY`, request/session flows that use `next/headers` `cookies()`, and payment flows that use the Stripe SDK.
 
 ## Triggers
 
@@ -360,7 +360,6 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | donor      | `/api/donor/portal`                                            | Node.js (no `runtime` segment export) | Donor self-service BFF, admin client                                    |
 | donor      | `/api/donor/receipt-files/[postedGiftId]`                      | Node.js (no `runtime` segment export) | Owned donor stored receipt file, admin client                           |
 | donor      | `/api/donor/statements/[year]`                                 | Node.js (no `runtime` segment export) | Owned donor statement download                                          |
-| donor      | `/api/graphql`                                                 | Node.js (no `runtime` segment export) | graphql-yoga, `next/headers` cookies()                                  |
 | donor      | `/api/health`                                                  | Node.js (no `runtime` segment export) | Shared release-health probe                                             |
 | donor      | `/api/health/migrations`                                       | Node.js (no `runtime` segment export) | Migration-head check for the release job                                |
 | donor      | `/api/media/[assetId]`                                         | Node.js (no `runtime` segment export) | Signed-in staff bounded media variant delivery                          |

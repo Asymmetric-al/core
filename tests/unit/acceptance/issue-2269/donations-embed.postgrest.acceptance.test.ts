@@ -28,6 +28,7 @@
  * Owned by Acceptance. Implementers must not edit this file to satisfy their PR.
  */
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
@@ -43,7 +44,6 @@ import {
 } from "vitest";
 
 import { GET } from "../../../../packages/api/src/donations";
-import { createGraphQLHandler } from "../../../../packages/graphql/handler";
 
 import type { AuthContext } from "../../../../packages/auth/context";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
@@ -118,26 +118,6 @@ const as = (profileId: string, role: string): AuthContext =>
     profileId,
     isAuthenticated: true,
   }) as AuthContext;
-type Gql = {
-  data?: Record<
-    string,
-    Array<Record<string, unknown>> | Record<string, unknown> | null
-  > | null;
-  errors?: Array<{ message: string; extensions?: Record<string, unknown> }>;
-};
-async function gql(query: string): Promise<Gql> {
-  const res = await createGraphQLHandler().POST(
-    new Request("http://localhost/api/graphql", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "idempotency-key": randomUUID(),
-      },
-      body: JSON.stringify({ query }),
-    }),
-  );
-  return (await res.json()) as Gql;
-}
 const rest = (method: "GET", body?: object) =>
   new NextRequest("http://localhost/api/donations", {
     method,
@@ -149,7 +129,6 @@ const rest = (method: "GET", body?: object) =>
   });
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- TODO(#2269): REST returns raw PostgREST rows with no declared contract (OQ2)
 type Row = Record<string, any>;
-const FIELDS = "id donor { id } missionary { id profile { id } }";
 
 describe.skipIf(!LIVE)("#2269 live PostgREST (P)", () => {
   beforeAll(async () => {
@@ -203,58 +182,6 @@ describe.skipIf(!LIVE)("#2269 live PostgREST (P)", () => {
     expect(body.donations![0]!.missionary.profile.id).toBe(PM);
   });
 
-  it("C4 (P): GraphQL myDonations → the donor's rows with donor.id = profile, no errors", async () => {
-    s.auth = as(PD, "donor");
-    const r = await gql(`{ myDonations { ${FIELDS} } }`);
-    expect(r.errors, JSON.stringify(r.errors)).toBeUndefined();
-    expect(r.data!.myDonations).toEqual([
-      {
-        id: G1,
-        donor: { id: PD },
-        missionary: { id: MI, profile: { id: PM } },
-      },
-    ]);
-  });
-
-  it("C4/C2 (P): GraphQL mySupporters → 2 rows, the guest's donor is null, no errors (D-18, AL-2678 WP5 part 2-r2s: mySupporters names only a donor who chose to be named, so the profiled donor's fixture says so)", async () => {
-    s.auth = as(PM, "missionary");
-    const r = await gql(`{ mySupporters { ${FIELDS} } }`);
-    expect(r.errors, JSON.stringify(r.errors)).toBeUndefined();
-    const m = { id: MI, profile: { id: PM } };
-    expect(r.data!.mySupporters).toEqual(
-      expect.arrayContaining([
-        { id: G1, donor: { id: PD }, missionary: m },
-        { id: G2, donor: null, missionary: m },
-      ]),
-    );
-    expect(r.data!.mySupporters).toHaveLength(2);
-  });
-
-  it("C4 (P), AL-2678 WP5 part 2-r2s: mySupporters gives no donor for a profiled donor who chose to give anonymously", async () => {
-    s.auth = as(PM, "missionary");
-    await s.db.query(
-      "update public.donors set giving_preferences = '{}' where id = $1",
-      [DN1],
-    );
-    try {
-      const r = await gql(`{ mySupporters { ${FIELDS} } }`);
-      expect(r.errors, JSON.stringify(r.errors)).toBeUndefined();
-      const m = { id: MI, profile: { id: PM } };
-      expect(r.data!.mySupporters).toEqual(
-        expect.arrayContaining([
-          { id: G1, donor: null, missionary: m },
-          { id: G2, donor: null, missionary: m },
-        ]),
-      );
-      expect(JSON.stringify(r)).not.toContain(PD);
-    } finally {
-      await s.db.query(
-        `update public.donors set giving_preferences = '{"defaultAnonymousToRecipient": false}' where id = $1`,
-        [DN1],
-      );
-    }
-  });
-
   it.each([
     ["donations query", /\/donations\?/],
     ["donor lookup", /\/donors\?/],
@@ -272,41 +199,12 @@ describe.skipIf(!LIVE)("#2269 live PostgREST (P)", () => {
         });
     },
   );
+});
 
-  it.each([
-    [
-      "myDonations",
-      "donations query",
-      PD,
-      "donor",
-      /\/donations\?/,
-      "DONATIONS_QUERY_FAILED",
-    ],
-    [
-      "mySupporters",
-      "donations query",
-      PM,
-      "missionary",
-      /\/donations\?/,
-      "DONATIONS_QUERY_FAILED",
-    ],
-    ["myDonations", "donor lookup", PD, "donor", /\/donors\?/, undefined],
-    [
-      "mySupporters",
-      "missionary lookup",
-      PM,
-      "missionary",
-      /\/missionaries\?/,
-      undefined,
-    ],
-  ] as const)(
-    "C4 (P, injected): GraphQL %s with a failing %s request → error, not []",
-    async (field, _what, who, role, re, code) => {
-      [s.auth, s.fail] = [as(who, role), re];
-      const r = await gql(`{ ${field} { id } }`);
-      expect(r.data?.[field] ?? null).toBeNull();
-      expect(r.errors, JSON.stringify(r)).toHaveLength(1);
-      if (code) expect(r.errors![0]!.extensions?.code).toBe(code);
-    },
-  );
+it("C4: D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, and with it the C4 cases that drove its myDonations and mySupporters fields", () => {
+  expect(
+    existsSync(
+      new URL("../../../../packages/graphql/handler.ts", import.meta.url),
+    ),
+  ).toBe(false);
 });

@@ -24,6 +24,7 @@ const DATED_RECORDS = [
   /^docs\/features\//,
   /^docs\/prds\//,
   /^docs\/ai\/working-set\.md$/,
+  /^docs\/ai\/repo-groundtruth\.md$/,
   /^docs\/ai\/audits\//,
   /^docs\/maintenance\/modernization\//,
   /^docs\/ops\/deployment-reports\//,

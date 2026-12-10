@@ -97,7 +97,7 @@ graph TD
 
     apps[Apps: admin, donor, missionary]
     pkgs_ready[Packages ready:\nemail]
-    pkgs_transitional[Packages transitional:\napi, auth, config, database,\nenv, graphql, lib, missionary,\nui]
+    pkgs_transitional[Packages transitional:\napi, auth, config, database,\nenv, lib, missionary, ui]
 
     nextjs --> apps
     library --> pkgs_ready

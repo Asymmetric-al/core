@@ -170,15 +170,14 @@ ban by accident, moderation as audience membership
 The Core command module that applies or removes a Ministry Update reaction
 (like, prayer, or fire) through one atomic write and revalidates post cache
 tags when the change applied.
-_Avoid_: GraphQL or HTTP adapters calling `atomic_like_post` (and siblings)
-directly
+_Avoid_: HTTP adapters calling `atomic_like_post` (and siblings) directly
 
 **Ministry Update Comment Command**:
 The Core command module that persists a Ministry Update comment through
-`atomic_add_post_comment`. GraphQL selects and maps the comment after it
-returns; HTTP comments POST remains a read-only demo no-op.
-_Avoid_: folding GraphQL comments onto the HTTP demo no-op; GraphQL calling
-`atomic_add_post_comment` directly
+`atomic_add_post_comment`. Its one caller, the donor GraphQL endpoint, was
+retired in WP4b PR 9 (AL-2677, D-07); HTTP comments POST remains a read-only
+demo no-op.
+_Avoid_: an adapter calling `atomic_add_post_comment` directly
 
 **Assistant** / **AI Agent** (`ADR-0238`, `ADR-0240` — amended 2026-11-30):
 An in-app AI assistant (backed by Tenant BYOK API keys or officially sanctioned

@@ -267,10 +267,4 @@ order by updated_at desc;
 
 ## Verification
 
-Confirm GraphQL Gift begin stays enqueue-only while HTTP donate and donations still process the outbox:
-
-```sh
-bunx vitest run tests/unit/graphql-gift-engagement-adapters.test.ts packages/api/tests/unit/begin-gift-intake.test.ts
-```
-
-Those tests lock `packages/graphql/handler.ts` to `amountCents: args.input.amount` with no `processDonationSagaOutboxEvent`, and they lock HTTP donate/donations to keep `processDonationSagaOutboxEvent` after `beginGiftIntake`. Donations must not convert dollars with `Math.round(amount * 100)`.
+The tests this section named retired with the flow: AL-2681 deleted the HTTP donate and donations routes, and AL-2677 (WP4b PR 9) deleted the donor GraphQL endpoint with `tests/unit/graphql-gift-engagement-adapters.test.ts`.

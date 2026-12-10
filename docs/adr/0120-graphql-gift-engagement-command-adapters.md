@@ -70,3 +70,25 @@ client. Yoga wraps `rpc` once with `as never` at that seam instead of leaking
 - [Data access boundary](../guides/architecture/data-access-boundary.md)
 - Donation saga outbox runbook:
   [donation-saga-outbox.md](../guides/operations/donation-saga-outbox.md)
+
+## Amendments
+
+### 2026-12-11: the donor GraphQL endpoint is retired (D-07)
+
+- **The endpoint is retired.** Under the implementation record's default
+  D-07 ("Retire"), AL-2677 (WP4b PR 9) deleted
+  `apps/donor/app/api/graphql/route.ts` and the `packages/graphql` workspace,
+  after a read of production logs found no request to any GraphQL path.
+  `/api/graphql` now falls through to the donor `api/[...slug]` catch-all,
+  which answers 404 to every method.
+- **The engagement command modules stay, uncalled.** `beginGiftIntake` no
+  longer exists: GraphQL `createDonation` and the HTTP donation routes were
+  retired under AL-2681 (WP8a part 2). `applyMinistryUpdateReaction` and
+  `addMinistryUpdateComment` lost their only callers with the handler; the
+  HTTP reaction routes call `react_to_ministry_update`. Removing the two
+  uncalled modules is left to a follow-up.
+- **The boundary exception is gone.** The data access boundary no longer lists
+  `packages/graphql/handler.ts`, and its service-role allowlist entry and
+  ceiling row are removed, taking the allowlist to 51 entries and 70 sites.
+- The Context, Decision and Consequences above are dated history from when
+  the endpoint was live.

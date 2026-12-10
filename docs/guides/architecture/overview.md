@@ -270,7 +270,6 @@ TypeScript checking stays on with no build-time switch to bypass it.
 | `packages/ui`                                 | Shared UI components and the exact base-maia/Base UI design system                                                     |
 | `packages/env`                                | Typed environment configuration and environment-target helpers                                                         |
 | `packages/lib`, `packages/email`              | Shared supporting utilities and email adapters; no independent domain authority                                        |
-| `packages/graphql`                            | GraphQL Yoga handler over shared records (see the data-access boundary exceptions)                                     |
 | `packages/missionary`                         | Missionary dashboard components and types used by `apps/missionary` (`apps/admin` only declares the dependency)        |
 | `packages/config`                             | Shared configuration                                                                                                   |
 | `packages/eve-runtime`                        | Product Eve runtime integration, constrained by its own governance                                                     |
@@ -287,7 +286,7 @@ cannot override either source.
 Application routes compose shared modules and adapt request/response shapes.
 Business database logic and sensitive or multi-table effects belong in
 `packages/api`; app route handlers stay thin. Do not duplicate commands across
-Mission Control, donor, missionary or GraphQL surfaces.
+Mission Control, donor or missionary surfaces.
 
 Page code reaches data only through its own app's API, by the
 `packages/database` hooks and route-backed collections over `ownApiFetch`. No

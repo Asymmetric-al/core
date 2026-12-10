@@ -21,7 +21,6 @@ import {
 import { GET as annualExport } from "../../../../packages/api/src/donor-portal/statements";
 import { GET as getFeedPreferences } from "../../../../packages/api/src/feed-preferences";
 import { findOwnDonor } from "../../../../packages/api/src/shared/queries";
-import { createGraphQLHandler } from "../../../../packages/graphql/handler";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
 import type { RequestSessionClient } from "../../../../packages/api/src/shared/request-session-client";
@@ -67,7 +66,7 @@ const PEOPLE = [
 type Person = (typeof PEOPLE)[number];
 
 describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
-  "AL-2678 WP5 rest (brief invariant 7, ruling Q1 (b)): a signed-in person's own donor through account link and Party, never donors.profile_id, by every reader that found it by profile (donor portal, donations route, donor history, feed preferences, GraphQL myDonations and their shared resolver), on real tokens and a real stack",
+  "AL-2678 WP5 rest (brief invariant 7, ruling Q1 (b)): a signed-in person's own donor through account link and Party, never donors.profile_id, by every reader that found it by profile (donor portal, donations route, donor history, feed preferences and their shared resolver), on real tokens and a real stack (D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, so GraphQL myDonations leaves every reader row)",
   () => {
     const TA = randomUUID();
     const TB = randomUUID();
@@ -385,20 +384,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             ? "stored"
             : "default"
           : feed.status;
-      const graph = await createGraphQLHandler().POST(
-        new Request("http://localhost/api/graphql", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ query: "{ myDonations(limit: 50) { id } }" }),
-        }),
-      );
-      const graphBody = (await graph.json()) as {
-        data?: { myDonations: { id: string }[] | null };
-        errors?: { message: string }[];
-      };
-      out.graphql = graphBody.errors?.length
-        ? graphBody.errors.map((e) => e.message)
-        : (graphBody.data?.myDonations ?? []).map((g) => g.id).sort();
       return out;
     }
 
@@ -410,7 +395,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         portal: 200,
         donations: [k.gC],
         feed: "stored",
-        graphql: [k.gC],
       });
     });
 
@@ -420,13 +404,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         snapshot: { gifts: [k.gLA], pledges: [] },
         portal: 200,
         donations: [k.gLA],
-        graphql: [k.gLA],
       });
       expect(await readAll("linked", TB)).toMatchObject({
         resolver: { status: "found", donor: { id: k.dLB } },
         snapshot: { gifts: [k.gLB], pledges: [] },
         donations: [k.gLB],
-        graphql: [k.gLB],
       });
     });
 
@@ -434,11 +416,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       expect(await readAll("staff")).toMatchObject({
         resolver: { status: "none" },
         feed: 403,
-        graphql: [],
       });
       expect(await readAll("staffOwn")).toMatchObject({
         resolver: { status: "found", donor: { id: k.dS } },
-        graphql: [k.gS],
       });
     });
 
@@ -452,19 +432,17 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             portal: 404,
             donations: [],
             feed: "default",
-            graphql: [],
           },
         ]);
     });
 
-    it("two donors on one (organization, Party) refuse cleanly: the portal and the donations route 409, feed preferences its existing 409, GraphQL an error, and no reader names either (red: the old readers find none by profile)", async () => {
+    it("two donors on one (organization, Party) refuse cleanly: the portal and the donations route 409, feed preferences its existing 409, and no reader names either (red: the old readers find none by profile)", async () => {
       expect(await readAll("twin")).toEqual({
         resolver: { status: "multiple" },
         snapshot: 409,
         portal: 409,
         donations: 409,
         feed: 409,
-        graphql: ["Multiple donor records for this account"],
       });
     });
     it("a settlement and two refunds committed after the first financial read cannot change the rest of the annual download", async () => {

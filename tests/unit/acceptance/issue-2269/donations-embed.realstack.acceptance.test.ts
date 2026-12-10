@@ -32,48 +32,12 @@ const SPEC_SELECT =
 const read = (f: string) => (existsSync(f) ? readFileSync(f, "utf8") : "");
 
 const SUPPORTER = "SUPPORTER_DONATION_SELECT";
-type Site = {
-  name: string;
-  file: string;
-  start: RegExp;
-  filter: Filter;
-  select?: string;
-};
+type Site = { name: string; filter: Filter; select: string };
 type Filter = "donor" | "missionary" | "id";
 const SITES: Site[] = [
-  {
-    name: "3 GraphQL myDonations",
-    file: GQL,
-    start: /^ {4}myDonations: async \(/m,
-    filter: "donor",
-  },
-  {
-    name: "4 GraphQL mySupporters",
-    file: GQL,
-    start: /^ {4}mySupporters: async \(/m,
-    filter: "missionary",
-    select: SUPPORTER,
-  },
+  { name: "3 myDonations", filter: "donor", select: NAME },
+  { name: "4 mySupporters", filter: "missionary", select: SUPPORTER },
 ];
-/** The site's source block: from its declaration to the next resolver/export. */
-function block(site: Site) {
-  const src = read(site.file);
-  const at = src.search(site.start);
-  expect(at, `${site.name} not found in ${site.file}`).toBeGreaterThan(-1);
-  const rest = src.slice(at + 1);
-  const end = rest.search(/^(export async function |\s{4}\w+: async \()/m);
-  return end < 0 ? rest : rest.slice(0, end);
-}
-/** The `.from("donations").select(<arg>)` argument at a site (identifier or string literal). */
-function selectArg(site: Site) {
-  const all = [
-    ...block(site).matchAll(
-      /\.from\("donations"\)\s*\.select\(\s*(\w+|"[^"]*"|`[^`]*`)\s*,?\s*\)/g,
-    ),
-  ].map((m) => m[1]!);
-  expect(all, `${site.name}: one donations select`).toHaveLength(1);
-  return all[0]!;
-}
 async function constant(name = NAME): Promise<string> {
   expect(existsSync(SELECT_TS), `${SELECT_TS} must exist (In 1)`).toBe(true);
   const mod = (await import(/* @vite-ignore */ resolve(SELECT_TS))) as Record<
@@ -83,13 +47,7 @@ async function constant(name = NAME): Promise<string> {
   expect(typeof mod[name], `${SELECT_TS} exports ${name}`).toBe("string");
   return mod[name] as string;
 }
-/** The select string a site actually sends. */
-async function selectOf(site: Site) {
-  const arg = selectArg(site);
-  if (arg === NAME || arg === SUPPORTER) return constant(arg);
-  expect(arg, `${site.name}: select is ${NAME} or a literal`).toMatch(/^["`]/);
-  return arg.slice(1, -1);
-}
+const selectOf = (site: Site) => constant(site.select);
 
 type Embed = { alias: string; table: string; hint?: string; kids: Embed[] };
 /** PostgREST select grammar, embeds only: `alias:table!hint(children)`. */
@@ -139,40 +97,16 @@ describe("#2269 static (C1, C2, C8)", () => {
     expect((await constant()).replace(/\s+/g, "")).toBe(
       SPEC_SELECT.replace(/\s+/g, ""),
     ));
-  it.each(SITES.map((s) => [s.name, s] as const))(
-    "C1: site %s selects DONATION_WITH_PARTIES_SELECT, imported from ./donations/select (D-18, AL-2678 WP5 part 2-r2s: site 4, mySupporters, selects SUPPORTER_DONATION_SELECT from the same file, which adds the donor's preferences and restriction fact)",
-    (_n, site) => {
-      const name = site.select ?? NAME;
-      expect(selectArg(site)).toBe(name);
-      expect(read(site.file)).toMatch(
-        new RegExp(
-          `import\\s*\\{[^}]*\\b${name}\\b[^}]*\\}\\s*from\\s*"(\\./select|@asym/api/donations/select)"`,
-        ),
-      );
-    },
-  );
+  it("C1, C2, C3/C7 and C8: D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, whose myDonations and mySupporters resolvers were sites 3 and 4, with its SDL, its tenant filters and its two admin-client calls; the real catalog check below still resolves the two selects those sites sent", () =>
+    expect(existsSync(GQL)).toBe(false));
   it("C1/In 5: package.json exports ./donations/select", () => {
     const pkg = JSON.parse(read("packages/api/package.json")) as {
       exports: Record<string, string>;
     };
     expect(pkg.exports["./donations/select"]).toBe("./src/donations/select.ts");
   });
-  it("C2: the SDL declares Donation.donor as nullable Profile", () => {
-    const sdl = /type Donation \{([^}]*)\}/.exec(read(GQL))?.[1] ?? "";
-    expect(sdl).toMatch(/^\s*donor: Profile$/m);
-  });
-  it.each(
-    SITES.filter((s) => s.filter !== "id").map((s) => [s.name, s] as const),
-  )(
-    'C3/C7 security: %s keeps .eq("tenant_id", …) on the donations query',
-    (_n, site) =>
-      expect(/\.from\("donations"\)[^;]*/.exec(block(site))?.[0]).toMatch(
-        /\.eq\("tenant_id",/,
-      ),
-  );
   it.each([
     [REST, 0],
-    [GQL, 2],
     [SELECT_TS, 0],
   ] as const)(
     "C8: %s has %i getAdminClient(/createAdminClient( call(s)",
