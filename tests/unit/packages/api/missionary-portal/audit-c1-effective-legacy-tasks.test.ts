@@ -70,8 +70,8 @@ function createFakeClient(tables: Record<string, Row[]>) {
                 adjustment.donation_id === row.id,
             )
             .map(mapContributionAdjustmentRow);
-        return this.fromData(
-          "donations",
+        return answer(
+          name,
           (tables.donations ?? [])
             .filter(
               (row) =>
