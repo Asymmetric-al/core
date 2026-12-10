@@ -1,9 +1,11 @@
 /**
  * #2269 (P) live-PostgREST acceptance, spec r1 criteria C4-C7 (comment
  * 6385584133, approved 6385601889; OQ3: no CI step, Acceptance runs this
- * before sign-off and pastes the output into the PR). The real handlers run
- * with a real supabase-js admin client against a live PostgREST; mocked only:
- * getAuthContext. Skips unless all three env vars are set (every CI job).
+ * before sign-off and pastes the output into the PR). The real GET handler
+ * runs on the request's own session, a donor JWT signed with the PostgREST
+ * jwt-secret, and reads through donor_own_donations against a live PostgREST;
+ * mocked only: getAuthContext, which selects the fixture donor's membership.
+ * Skips unless the four required env vars are set (every CI job).
  * AL-2681 part C-2a retires POST /api/donations and GraphQL createDonation,
  * and with them the cases that drove them.
  *
@@ -21,13 +23,16 @@
  * throwaway jwt-secret and a locally minted HS256 {"role":"service_role"} JWT:
  *   DONATIONS_EMBED_IT_POSTGREST_URL=http://127.0.0.1:3000 \
  *   DONATIONS_EMBED_IT_SERVICE_JWT=<jwt> \
+ *   DONATIONS_EMBED_IT_JWT_SECRET=<the same throwaway jwt-secret> \
  *   DONATIONS_EMBED_IT_ADMIN_DATABASE_URL=postgresql://postgres@127.0.0.1/<db> \
  *     bun x vitest run donations-embed.postgrest
+ * Behind a gateway that checks apikey (a local Supabase stack's
+ * <api>/rest/v1), also set DONATIONS_EMBED_IT_ANON_KEY to its anon key.
  * Fixture rows use random ids and are deleted afterwards.
  *
  * Owned by Acceptance. Implementers must not edit this file to satisfy their PR.
  */
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 
 import { createClient } from "@supabase/supabase-js";
@@ -53,9 +58,14 @@ import type * as AuthModule from "../../../../packages/auth/context";
 const URL_ = process.env.DONATIONS_EMBED_IT_POSTGREST_URL ?? "";
 const JWT = process.env.DONATIONS_EMBED_IT_SERVICE_JWT ?? "";
 const DB_URL = process.env.DONATIONS_EMBED_IT_ADMIN_DATABASE_URL ?? "";
-const LIVE = Boolean(URL_ && JWT && DB_URL);
+const SECRET = process.env.DONATIONS_EMBED_IT_JWT_SECRET ?? "";
+const ANON =
+  process.env.DONATIONS_EMBED_IT_ANON_KEY || "bare-postgrest-reads-no-apikey";
+const LIVE = Boolean(URL_ && JWT && DB_URL && SECRET);
+const BASE = "http://postgrest.invalid";
 const u = (): string => randomUUID();
-const [TA, PD, PM, PM2, MI, MI2, DN1, DN2, G1, G2] = [
+const [TA, PD, PM, PM2, MI, MI2, DN1, DN2, G1, G2, MD] = [
+  u(),
   u(),
   u(),
   u(),
@@ -76,11 +86,17 @@ const PGRST200 = {
   message:
     "Could not find a relationship between 'donations' and 'profiles' in the schema cache",
 };
+const FORBIDDEN_42501 = {
+  code: "42501",
+  details: null,
+  hint: null,
+  message: "active donor assignment required",
+};
 const s = vi.hoisted(() => ({
   auth: null as unknown,
   db: null as unknown as pg.Client,
-  /** Fault injection: a request whose URL matches gets develop's real PGRST200 body. */
-  fail: null as RegExp | null,
+  /** Fault injection: a request whose URL matches gets the given PostgREST error body. */
+  fail: null as { url: RegExp; status: number; body: object } | null,
   asked: [] as string[],
 }));
 const realFetch = globalThis.fetch;
@@ -89,20 +105,11 @@ vi.mock("@asym/auth/context", async (orig) => ({
   getAuthContext: async () => s.auth,
 }));
 vi.mock("@asym/database/supabase/admin", () => {
-  const base = "http://postgrest.invalid";
   let client: ReturnType<typeof createClient> | undefined;
   const getAdminClient = () => {
-    client ??= createClient(base, JWT || "no-db", {
+    client ??= createClient("http://postgrest.invalid", JWT || "no-db", {
       auth: { persistSession: false, autoRefreshToken: false },
-      global: {
-        fetch: async (input, init) =>
-          s.fail?.test(String(input))
-            ? new Response(JSON.stringify(PGRST200), {
-                status: 400,
-                headers: { "content-type": "application/json" },
-              })
-            : fetch(String(input).replace(`${base}/rest/v1`, URL_), init),
-      },
+      global: { fetch: (...args) => globalThis.fetch(...args) },
     });
     return { client, error: null };
   };
@@ -110,6 +117,19 @@ vi.mock("@asym/database/supabase/admin", () => {
 });
 vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
 
+const sessionToken = (sub: string) => {
+  const part = (value: object) =>
+    Buffer.from(JSON.stringify(value)).toString("base64url");
+  const now = Math.floor(Date.now() / 1000);
+  const unsigned = `${part({ alg: "HS256", typ: "JWT" })}.${part({
+    sub,
+    role: "authenticated",
+    aud: "authenticated",
+    iat: now,
+    exp: now + 600,
+  })}`;
+  return `${unsigned}.${createHmac("sha256", SECRET).update(unsigned).digest("base64url")}`;
+};
 const as = (profileId: string, role: string): AuthContext =>
   ({
     userId: profileId,
@@ -120,11 +140,21 @@ const as = (profileId: string, role: string): AuthContext =>
     memberships: membershipsForRole(role, TA),
     profileId,
     isAuthenticated: true,
+    assignment: {
+      assignmentId: MD,
+      userId: profileId,
+      tenantId: TA,
+      revision: "1",
+      membershipRole: role,
+      staffRole: null,
+      isTenantAdmin: false,
+    },
   }) as AuthContext;
 const rest = (method: "GET", body?: object) =>
   new NextRequest("http://localhost/api/donations", {
     method,
     headers: {
+      authorization: `Bearer ${sessionToken(PD)}`,
       "content-type": "application/json",
       "idempotency-key": randomUUID(),
     },
@@ -137,12 +167,14 @@ describe.skipIf(!LIVE)("#2269 live PostgREST (P)", () => {
   beforeAll(async () => {
     s.db = new pg.Client({ connectionString: DB_URL });
     await s.db.connect();
-    const v = [TA, PD, PM, PM2, MI, MI2, DN1, DN2, G1, G2];
+    const v = [TA, PD, PM, PM2, MI, MI2, DN1, DN2, G1, G2, MD];
     await s.db.query(
       `insert into public.tenants (id, name, slug) values ($1, 'acc2269 P', 'acc2269-p-' || $1);
        insert into auth.users (id) values ($2), ($3), ($4);
        insert into public.profiles (id, tenant_id, role) values ($2, $1, 'donor'), ($3, $1, 'missionary'), ($4, $1, 'missionary')
          on conflict (id) do update set tenant_id = excluded.tenant_id, role = excluded.role;
+       -- D-18, AL-2677 WP4b PR 9: the donor acts under a live donor membership, the assignment the handler selects.
+       insert into authz.memberships (id, user_id, tenant_id, role) values ($11, $2, $1, 'donor');
        -- D-18: the giving targets name their own tenant's entity.
        insert into public.legal_entities(id,tenant_id,name,country_code,currency,legal_name) values ($1,$1,'A','US','usd','A');
        insert into public.parties (id, tenant_id, display_name) values ($5, $1, 'Fixture'), ($6, $1, 'Fixture');
@@ -159,7 +191,7 @@ describe.skipIf(!LIVE)("#2269 live PostgREST (P)", () => {
   afterAll(async () => {
     await s.db.query(
       `delete from public.donations where tenant_id = $1; delete from public.giving_target_entity_locks where tenant_id = $1; delete from public.account_links where tenant_id = $1; delete from public.donors where tenant_id = $1;
-       delete from public.missionaries where tenant_id = $1; delete from public.parties where tenant_id = $1; delete from auth.users where id in ($2, $3, $4);
+       delete from public.missionaries where tenant_id = $1; delete from public.parties where tenant_id = $1; delete from authz.memberships where tenant_id = $1; delete from auth.users where id in ($2, $3, $4);
        delete from public.profiles where id in ($2, $3, $4); delete from public.legal_entities where tenant_id=$1; delete from public.tenants where id = $1;`.replace(
         /\$(\d+)/g,
         (_m, i: string) => `'${[TA, PD, PM, PM2][Number(i) - 1]}'`,
@@ -170,18 +202,29 @@ describe.skipIf(!LIVE)("#2269 live PostgREST (P)", () => {
 
   beforeEach(() => {
     s.asked = [];
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", BASE);
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", ANON);
     vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
-      s.asked.push(String(input));
-      return realFetch(input, init);
+      const url = String(input);
+      s.asked.push(url);
+      return s.fail?.url.test(url)
+        ? Promise.resolve(
+            new Response(JSON.stringify(s.fail.body), {
+              status: s.fail.status,
+              headers: { "content-type": "application/json" },
+            }),
+          )
+        : realFetch(url.replace(`${BASE}/rest/v1`, URL_), init);
     });
   });
 
   afterEach(() => {
     s.fail = null;
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
   });
 
-  it("C7 (P): REST GET /api/donations → 200, non-empty, nested donor.profile (D-18, AL-2678: each fixture missionary names a Party, the donor and missionaries that name a profile are linked to their Parties as the migration backfills, and the cleanup removes links and Parties before the tenant; D-18, AL-2677 WP4b PR 9: the handler reads through donor_own_donations on the request's own session, so the case first asserts that RPC was asked)", async () => {
+  it("C7 (P): REST GET /api/donations → 200, non-empty, nested donor.profile (D-18, AL-2678: each fixture missionary names a Party, the donor and missionaries that name a profile are linked to their Parties as the migration backfills, and the cleanup removes links and Parties before the tenant; D-18, AL-2677 WP4b PR 9: the handler reads through donor_own_donations on the request's own session, so the case first asserts that RPC was asked, and the donor's request names the donor membership it acts under and carries the donor's session)", async () => {
     s.auth = as(PD, "donor");
     const res = await GET(rest("GET"));
     const body = (await res.json()) as { donations?: Row[] };
@@ -199,20 +242,35 @@ describe.skipIf(!LIVE)("#2269 live PostgREST (P)", () => {
   });
 
   it.each([
-    ["donations query", /\/donations\?/],
-    ["donor lookup", /\/donors\?/],
-  ])(
-    "C7 (P, injected): REST GET with a failing %s → 500, no PostgREST text",
-    async (what, re) => {
-      [s.auth, s.fail] = [as(PD, "donor"), re];
+    [
+      "donations query",
+      { url: /\/rpc\/donor_own_donations/, status: 400, body: PGRST200 },
+      500,
+      { error: "Failed to load donations" },
+    ],
+    [
+      "donor scope check",
+      { url: /\/rpc\/donor_own_donations/, status: 403, body: FORBIDDEN_42501 },
+      403,
+      { error: "Forbidden" },
+    ],
+  ] as const)(
+    "C7 (P, injected): REST GET with a failing %s → its status, no PostgREST text (D-18, AL-2677 WP4b PR 9: the donations and the donor are read by the one donor_own_donations call, so the separate donor lookup case retires and the donor scope refusal, 42501 → 403, takes its place)",
+    async (_what, fault, status, error) => {
+      [s.auth, s.fail] = [as(PD, "donor"), fault];
       const res = await GET(rest("GET"));
       const text = await res.text();
-      expect(res.status, text).toBe(500);
-      expect(text).not.toMatch(/PGRST|relationship|schema cache/i);
-      if (what === "donations query")
-        expect(JSON.parse(text)).toEqual({
-          error: "Failed to load donations",
-        });
+      expect(
+        s.asked.filter((url) => url.includes("/rpc/donor_own_donations")),
+      ).toHaveLength(1);
+      expect(res.status, text).toBe(status);
+      expect(text).not.toMatch(
+        /PGRST|relationship|schema cache|assignment required/i,
+      );
+      expect(JSON.parse(text)).toEqual({
+        ...error,
+        requestId: expect.any(String),
+      });
     },
   );
 });
