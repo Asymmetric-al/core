@@ -452,6 +452,9 @@ const CORE_SURFACE_HOSTS_ROWS_SQL = `SELECT json_build_object(
 const CORE_SURFACE_HOSTS_STEP =
   'docs/ops/release-job.md, "The Core surface hosts"';
 
+const CORE_SURFACE_HOSTS_READ_SQL =
+  "SELECT surface, host FROM private.core_surface_hosts ORDER BY surface;";
+
 const CORE_SURFACE_HOSTS_NEXT = `This release stopped after the Supabase migrations, before the CMS role passwords, Payload's migrations, the gates, the heads and the deployment, so nothing was deployed. Fix the cause, then start a fresh dispatch of the release workflow from branch production (operation release) rather than GitHub's Re-run; the write is idempotent (${CORE_SURFACE_HOSTS_STEP}).`;
 
 export function readCoreSurfaceHostsFile(root = repoRoot) {
@@ -648,13 +651,20 @@ export function writeCoreSurfaceHosts({
   });
   if (before === null) absentAfterMigrations();
   const current = new Map(before.map((row) => [row?.surface, row?.host]));
-  for (const { surface, host } of hosts) {
+  const moves = hosts.flatMap(({ surface, host }) => {
     const old = current.get(surface);
-    if (typeof old === "string" && old !== host)
-      log(
-        `Core surface host ${surface} moves from ${old} to ${host}: every link, landing and pending invitation issued on ${old} stops working (${CORE_SURFACE_HOSTS_STEP}).`,
-      );
-  }
+    return typeof old === "string" && old !== host
+      ? [{ surface, old, host }]
+      : [];
+  });
+  for (const { surface, old, host } of moves)
+    log(
+      `Core surface host ${surface}: a move from ${old} to ${host} is planned; nothing is written yet.`,
+    );
+  const readTheMapping =
+    moves.length === 0
+      ? ""
+      : `The planned ${moves.length === 1 ? "move" : "moves"} (${moves.map(({ surface, old, host }) => `${surface} from ${old} to ${host}`).join("; ")}) may or may not be live: read the mapping with "${CORE_SURFACE_HOSTS_READ_SQL}" before acting on ${moves.length === 1 ? "it" : "them"}. `;
   try {
     run({
       databaseUrl: settings.databaseUrl,
@@ -676,16 +686,29 @@ COMMIT;`,
     });
   } catch (error) {
     stop(
-      `Could not write the Core surface hosts: ${error instanceof Error ? error.message : String(error)} ${CORE_SURFACE_HOSTS_NEXT}`,
+      `Could not write the Core surface hosts: ${error instanceof Error ? error.message : String(error)} ${moves.length === 0 ? "" : `Whether the write committed is not known here. ${readTheMapping}`}${CORE_SURFACE_HOSTS_NEXT}`,
     );
   }
-  return checkCoreSurfaceHosts({
-    databaseUrl: settings.databaseUrl,
-    expected: hosts,
-    environment: settings.environment,
-    query,
-    log,
-  });
+  let rows;
+  try {
+    rows = checkCoreSurfaceHosts({
+      databaseUrl: settings.databaseUrl,
+      expected: hosts,
+      environment: settings.environment,
+      query,
+      log,
+    });
+  } catch (error) {
+    if (error instanceof ReleaseStop) throw error;
+    stop(
+      `The Core surface hosts write finished, but its read-back failed: ${error instanceof Error ? error.message : String(error)} The write may already be live and is unverified. ${readTheMapping}${CORE_SURFACE_HOSTS_NEXT}`,
+    );
+  }
+  for (const { surface, old, host } of moves)
+    log(
+      `Core surface host ${surface} moved from ${old} to ${host}: every link, landing and pending invitation issued on ${old} stops working; issue each invitation pending on ${old} again, whatever its delivery status (${CORE_SURFACE_HOSTS_STEP}).`,
+    );
+  return rows;
 }
 
 export const SITE_PRESENTATION_REPAIR =

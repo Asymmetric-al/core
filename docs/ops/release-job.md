@@ -1898,16 +1898,28 @@ database, so links they mail open on the production names.
    idempotent: after fixing the cause, dispatch **Release** anew from branch
    `production` (operation `release`), never **Re-run**.
 
-**Moving a host.** The step logs each row it changes, `Core surface host
-<surface> moves from <old> to <new>`. From that commit on, every protected
-link and landing issued on the old name stops working (the guards of
-`20261212010100`, item 7), and a pending invitation issued under the old name
-can no longer be accepted: `private.check_member_invitation_accept_host`
-(`20270127010000`) refuses its acceptance with `42501` "Invitation is invalid
-or no longer available", and an invitation whose mail was not yet sent is not
-sent: its dispatch records `invitation_reissue_required`
-(`packages/api/src/workflows/functions/member-invitation.ts`). Staff issue
-each such invitation again, and people ask again for a recovery or sign-up
+**Moving a host.** Before the write, the step logs each row it will change
+as planned: `Core surface host <surface>: a move from <old> to <new> is
+planned`. Only after the transaction commits and the read-back confirms it
+does it log `Core surface host <surface> moved from <old> to <new>`. If the
+write fails, the step cannot tell whether it committed; if the read-back
+cannot run, the write may already be live and is unverified. Either stop
+names the planned moves: read the mapping with the read-only check of
+[Release 11 domain preflight and read-back](#release-11-domain-preflight-and-read-back)
+before acting on them. From the commit on, every protected link and landing
+issued on the old name stops working (the guards of `20261212010100`,
+item 7), and a pending invitation issued under the old name can no longer be
+accepted: `private.check_member_invitation_accept_host` (`20270127010000`)
+refuses its acceptance with `42501` "Invitation is invalid or no longer
+available". Only a dispatch that sees the remap holds its mail back: one that
+mints the invitation or issues its link after the commit finds the new name,
+sends nothing and records `invitation_reissue_required`
+(`packages/api/src/workflows/functions/member-invitation.ts`). A dispatch
+that issued its link before the commit may already have handed the mail to
+the provider, so mail with an old-name link can still arrive after the move
+and be recorded as sent (`packages/api/src/auth/invitation-link.ts`). Staff
+therefore issue again every invitation that was pending on the old name,
+whatever its delivery status, and people ask again for a recovery or sign-up
 link. Move a host only with that in the release notes.
 
 **Rebuilds.** The first rebuild and the preview rebuild seed the local names
@@ -2377,7 +2389,18 @@ below follow those decisions.
    7. In Web Studio choose the organization and read its pages and media lists; an empty list can be a successful scoped read. Production checks that write demonstration rows (such as uploading/deleting a Web Studio image or creating a Site or page draft) require owner leave when avoiding production writes.
    8. When registration is enabled, check the production Inngest app, sync, functions and schedules from Inngest itself. Since release 11, `packages/api/src/workflows/serve.ts` declares nine functions, one in each file of `packages/api/src/workflows/functions`: `workflow-smoke`, `inbound-email-processing`, `workflow-dispatch-recovery-scan`, `money-schedule`, `mail-schedule`, `member-invitation-dispatch`, `receipt-file-schedule`, `media-purge` and `website-recheck`, plus two SDK failure handlers (of `inbound-email-processing` and `member-invitation-dispatch`). Four run every half hour (`workflow-dispatch-recovery-scan`, `money-schedule`, `mail-schedule` and `receipt-file-schedule`), `website-recheck` on `0 */6 * * *` and `media-purge` on `0 4 * * *`; the other three run on events. Release 11 adds `mail-schedule`, `member-invitation-dispatch`, `receipt-file-schedule`, `media-purge` and `website-recheck` to the four functions plus one SDK failure handler of releases 9 and 10 (#2891, #2892), whose two half-hour schedules were `workflow-dispatch-recovery-scan` and `money-schedule`. Earlier, at release 7 (`#2860`, `money-schedule`), it declared eight functions plus two SDK failure handlers with four half-hour schedules, and at switch-on seven declared plus two SDK failure handlers with three half-hour recovery schedules. An unsigned serve request answers 401, a sync (`PUT`) included, unless it carries the release's proof.
    9. While Production reads disposable demo data, check Stripe’s **test** publishable mode in its delivered bundles. That does not reveal the secret key’s mode.
-   10. Since #3136 the staff app mounts no assistant panel and no screen opens an Eve conversation: Eve admits only a tenant administrator whom the database confirms as a platform operator whose session passed a second factor ([ADR-0241](../adr/0241-eve-is-strictly-internal-platform-operator-engineering-bot.md)). Signed in on the staff domain as a staff administrator who is not such an operator, check that the header shows no assistant, that `/settings/eve` leads to `/no-access`, and that `POST /eve/v1/session` answers `403` ("Eve requires a platform operator whose session passed a second factor."). The check writes nothing and spends no model time. Until a screen opens a conversation again, no release check drives one.
+   10. Since #3136 the staff app mounts no assistant panel and no screen opens an Eve conversation: Eve admits only a tenant administrator whom the database confirms as a platform operator whose session passed a second factor ([ADR-0241](../adr/0241-eve-is-strictly-internal-platform-operator-engineering-bot.md)). Signed in on the staff domain as a staff administrator who is not such an operator, check that the header shows no assistant, that `/settings/eve` leads to `/no-access`, and that `POST /eve/v1/session` is refused by the operator check. Send it from the browser console of that signed-in staff tab, so it goes same-origin, as JSON, with the session cookie:
+
+       ```js
+       const r = await fetch("/eve/v1/session", {
+         method: "POST",
+         headers: { "content-type": "application/json" },
+         body: "{}",
+       });
+       console.log(r.status, (await r.json()).error);
+       ```
+
+       Require both the status `403` and exactly the text `Eve requires a platform operator whose session passed a second factor.` (`packages/eve-runtime/src/admin-session-auth.ts`). A `403` with any other text fails the check: `Eve session writes require same-origin JSON.` means the request guard refused the request before the operator check ran, and `Eve session authorization is unavailable.` means the operator check could not run. The check writes nothing and spends no model time. Until a screen opens a conversation again, no release check drives one.
 
    **Then refresh the development site.** The custom environment `core-development` of admin, donor and missionary serves the `development-<app>.asymmetric.al` addresses and reads the same database as production (`pnmlrbgjiqzzsthsoikm` until WP11). Because it shares production's database, a `develop` commit that requires unreleased migrations cannot be proven directly on `core-development`: to prove an unreleased application change there, cherry-pick it onto the released `production` commit on a throwaway proof branch matching the live schema, deploy that branch and SHA to `core-development`, and delete the remote proof branch through the GitHub API rather than `git push --delete` (which invokes the pre-push preflight hook). The Release workflow never deploys it: `scripts/release/vercel-release.mjs` makes only production-target deployments. On 25 November 2026, after release 6, it was found serving a build of 22 November, five releases behind its database. After the ten checks, make one deployment of the released commit in `core-development` for each project, with the request of step 6's development checkpoint: ref `develop` and the released SHA (the release command pushes only a commit `develop` contains), `customEnvironmentSlugOrId: core-development`, `build.env.CORE_QA_FORCE_BUILD_SHA` equal to that SHA, and `gitMetadata` (omitting `buildMachine` so each deployment inherits its project-configured machine: Enhanced for admin, Standard for donor and missionary). Send no `target`: the release job's own deployments send `target: "production"`. Never call the promote endpoint (`/v10/projects/<project-id>/promote/<deployment-id>`), which moves the production domains. Change no variable. Wait for READY; read back target null, the custom environment, the ref, the SHA, the deployment ID, `selectionSource: project-setting` (not `deployment-override`), and `purchaseType` matching the project tier (`enhanced` for admin, `standard` for donor and missionary, not `turbo`); check that `development-<app>.asymmetric.al` serves that ID. Then read `<prefix>/api/health/migrations` with the project's `x-vercel-protection-bypass` header (require `ok`, the released commit, the deployment ID, development's project ref, the disposable marker and both heads) on each of the three addresses, and `<prefix>/api/health` (require `ok` and the released commit): on each address with the switch off, and with it on on donor's address alone, `https://development-donor.asymmetric.al<prefix>/api/health` for each dashboard, because a dashboard's own address answers an unstamped request for its ordinary health or a page with an empty `403` (only migration health and the webhooks pass there). `<prefix>` is `/admin` on admin and `/missionary` on missionary when `core-development` builds with `CORE_SERVE_UNDER_PATHS=1`, and empty on donor in either mode and on all three with the switch off ([Serving under paths](#serving-under-paths)). No script in the repository makes this deployment. `scripts/qa/deploy-hosted-preview.mjs`, whose request it copies, refuses `core-development` and runs only in GitHub Actions. Note also that `core-development`'s branch matcher claims ref `develop` on the Vercel projects: any ad hoc Vercel Preview deployment of a `develop` commit must use a different branch/ref (D-272).
 
