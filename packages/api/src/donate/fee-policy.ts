@@ -1,5 +1,3 @@
-import { MoneyError, parseMoneyToMinorUnits } from "../money";
-
 /**
  * Gift processing-fee policy for Guest Giving.
  *
@@ -8,7 +6,7 @@ import { MoneyError, parseMoneyToMinorUnits } from "../money";
  * never owns rates, rounding, or gross-up.
  *
  * These figures are estimates of Stripe's published US rates, not the fee
- * Stripe eventually settles. Card and wallet use 2.9% + 30¢ (card-not-present).
+ * Stripe eventually settles. Card and wallet use 2.9% + 30Â¢ (card-not-present).
  * ACH uses 0.8% capped at $5. International card rates are not estimated here.
  *
  * Tenant processor-cost attribution (ADR-0060) is a different concern. This
@@ -197,38 +195,6 @@ export function quoteGiftProcessingFee(input: {
     coverFees: input.coverFees,
     paymentMethod: input.paymentMethod,
   };
-}
-
-export function resolveGiftIntakeCharge(input: {
-  amount: string | number;
-  coverFees: boolean;
-  paymentMethod: GiftPaymentMethod;
-  currency?: string;
-}): GiftProcessingFeeQuote {
-  if (typeof input.amount === "number" && !Number.isFinite(input.amount)) {
-    throw new GiftProcessingFeePolicyError(
-      "Gift amount must be a finite number.",
-    );
-  }
-  assertUsdGiftCurrency(input.currency);
-
-  let giftAmountCents: number;
-  try {
-    giftAmountCents = parseMoneyToMinorUnits(
-      input.amount,
-      normalizeGiftCurrency(input.currency),
-    );
-  } catch (error) {
-    if (error instanceof MoneyError)
-      throw new GiftProcessingFeePolicyError(error.message);
-    throw error;
-  }
-
-  return quoteGiftProcessingFee({
-    giftAmountCents,
-    coverFees: input.coverFees,
-    paymentMethod: input.paymentMethod,
-  });
 }
 
 export function toGiftProcessingFeeStripeMetadata(
