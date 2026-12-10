@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 
+import { NextRequest } from "next/server";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { mapContributionAdjustmentRow } from "../../../../packages/api/src/admin/contribution-shared/effective-values";
 import {
   projectMetricsMoney,
-  readMissionaryGiftHistory,
+  GET,
 } from "../../../../packages/api/src/missionaries/metrics";
 import {
   splitCents,
@@ -14,6 +15,21 @@ import {
 } from "../../../../packages/api/src/shared/effective-legacy-gifts";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { fixtureSessionId } from "../shared/provider-session";
+
+const staffSession = vi.hoisted(() => ({ auth: vi.fn(), client: vi.fn() }));
+vi.mock("@asym/auth/context", async (load) => ({
+  ...(await load<typeof import("@asym/auth/context")>()),
+  getAuthContext: staffSession.auth,
+}));
+vi.mock(
+  "../../../../packages/api/src/shared/request-session-client",
+  async (load) => ({
+    ...(await load<
+      typeof import("../../../../packages/api/src/shared/request-session-client")
+    >()),
+    createRequestSessionClient: staffSession.client,
+  }),
+);
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
@@ -93,6 +109,8 @@ describe.skipIf(!ADMIN_URL)(
       ownB: randomUUID(),
       movedToA: randomUUID(),
       anonGift: randomUUID(),
+      staffUser: randomUUID(),
+      staffMembership: randomUUID(),
       tenantBGift: randomUUID(),
       adjMoved: randomUUID(),
       adjPending: randomUUID(),
@@ -118,6 +136,11 @@ describe.skipIf(!ADMIN_URL)(
       tenantId: id.tenantA,
       assignmentId: id.memDonor,
     };
+    const staffCtx = {
+      userId: id.staffUser,
+      tenantId: id.tenantA,
+      assignmentId: id.staffMembership,
+    };
     const allGifts = [
       id.moved,
       id.movedPending,
@@ -142,6 +165,7 @@ describe.skipIf(!ADMIN_URL)(
           db,
           "authenticated",
           ctx.userId,
+          ctx === staffCtx ? ctx.tenantId : undefined,
         );
         await db.query("SET LOCAL ROLE authenticated");
         await db.query(
@@ -333,6 +357,13 @@ describe.skipIf(!ADMIN_URL)(
             window = [from, to];
             return query;
           },
+          async maybeSingle() {
+            const rows = source.filter((row) =>
+              filters.every((filter) => filter(row)),
+            );
+            expect(rows.length).toBeLessThanOrEqual(1);
+            return { data: rows[0] ?? null, error: null };
+          },
           then(resolve: (value: unknown) => unknown) {
             let rows = source.filter((row) => filters.every((f) => f(row)));
             rows = [...rows].sort((left, right) => {
@@ -352,7 +383,14 @@ describe.skipIf(!ADMIN_URL)(
       };
       return {
         from: (table: string) => builder(tables[table] ?? []),
-        rpc: (name: string) => {
+        rpc: (name: string, args: { p_donor_ids?: string[] }) => {
+          if (name === "staff_donor_recipient_anonymity") {
+            return asCaller(
+              staffCtx,
+              "SELECT * FROM public.staff_donor_recipient_anonymity($1::uuid[])",
+              [args.p_donor_ids],
+            ).then((outcome) => ({ data: rowsOf(outcome), error: null }));
+          }
           expect(name).toBe("posted_gift_effective_lines_for_staff");
           return builder([]);
         },
@@ -377,6 +415,10 @@ describe.skipIf(!ADMIN_URL)(
         [id.tenantA],
       );
       return {
+        missionaries: [id.workerA, id.workerB].map((workerId) => ({
+          id: workerId,
+          tenant_id: id.tenantA,
+        })),
         donations: donations.rows,
         contribution_adjustments: adjustments.rows,
       };
@@ -411,7 +453,7 @@ describe.skipIf(!ADMIN_URL)(
                 ($2, $4, 'LE B', 'US', 'usd', 'LE B')`,
         [id.entityA, id.entityB, id.tenantA, id.tenantB],
       );
-      const users = [id.userA, id.userB, id.userDonor];
+      const users = [id.userA, id.userB, id.userDonor, id.staffUser];
       await db.query(
         "INSERT INTO auth.users (id, email) SELECT u, u::text || '@a4-moved.test' FROM unnest($1::uuid[]) AS u",
         [users],
@@ -437,6 +479,11 @@ describe.skipIf(!ADMIN_URL)(
           id.userDonor,
           id.tenantA,
         ],
+      );
+      await db.query(
+        `INSERT INTO authz.memberships (id, user_id, tenant_id, role, staff_role)
+         VALUES ($1, $2, $3, 'staff', 'development')`,
+        [id.staffMembership, id.staffUser, id.tenantA],
       );
       await db.query(
         `INSERT INTO public.parties (id, tenant_id, display_name)
@@ -736,54 +783,65 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("N3: staff metrics for each worker apply the effective designation and count what that worker's Home reader counts, and name the donor only on a gift stored on that worker", async () => {
+    it("N3: staff metrics match each worker's Home amounts and donor visibility for every gift", async () => {
       const tables = await staffTenantTables();
-      const stored = new Map(
-        tables.donations.map((row) => [String(row.id), row]),
-      );
-      const money = (
-        rows: Array<{
-          id: string;
-          amount: number;
-          refund_amount?: number | null;
-          status?: string | null;
-          currency?: string | null;
-        }>,
-      ) =>
-        projectMetricsMoney(rows)
-          .donations.map((gift) => [gift.id, gift.amount, gift.status])
-          .sort((left, right) =>
-            String(left[0]).localeCompare(String(right[0])),
-          );
+      staffSession.client.mockReturnValue(staffReaderOver(tables));
+      staffSession.auth.mockResolvedValue({
+        isAuthenticated: true,
+        role: "admin",
+        ...staffCtx,
+        assignment: staffCtx,
+        memberships: [
+          {
+            tenantId: id.tenantA,
+            role: "staff",
+            staffRole: "development",
+            isActive: true,
+          },
+        ],
+      });
       for (const [ctx, workerId] of [
-        [ctxA, id.workerA],
         [ctxB, id.workerB],
+        [ctxA, id.workerA],
       ] as const) {
-        const staff = await readMissionaryGiftHistory(
-          staffReaderOver(tables) as never,
-          workerId,
-          "2000-01-01T00:00:00.000Z",
-          { tenantId: id.tenantA, useStaffReader: true },
+        const response = await GET(
+          new NextRequest(
+            `http://localhost/api/missionaries/${workerId}/metrics`,
+            { headers: { authorization: "Bearer fixture" } },
+          ),
+          { params: Promise.resolve({ id: workerId }) },
         );
-        expect(staff.error, workerId).toBeNull();
-        const home = (await giftsFor(ctx)).map((gift) => ({
-          ...gift,
-          amount: Number(gift.amount),
-          refund_amount: Number(gift.refund_amount),
-        }));
-        expect(money(staff.data ?? []), workerId).toEqual(money(home));
-        expect(
-          (staff.data ?? []).map((gift) => [gift.id, gift.donor_id]),
-          workerId,
-        ).toEqual(
-          (staff.data ?? []).map((gift) => {
-            const row = stored.get(gift.id)!;
-            return [
-              gift.id,
-              row.missionary_id === workerId ? row.donor_id : null,
-            ];
-          }),
+        expect(response.status).toBe(200);
+        const staff: {
+          donations: Array<{
+            id: string;
+            amount: number;
+            status: string;
+            donor_id: string | null;
+          }>;
+        } = await response.json();
+        const home = projectMetricsMoney(
+          (await giftsFor(ctx)).map((gift) => ({
+            ...gift,
+            amount: Number(gift.amount),
+            refund_amount: Number(gift.refund_amount),
+          })),
+        ).donations;
+        expect(staff.donations.map((gift) => gift.id).sort()).toEqual(
+          home.map((gift) => gift.id).sort(),
         );
+        for (const gift of home) {
+          const { id: giftId, amount, status, donor_id } = gift;
+          const fixture = Object.entries(id).find(
+            ([, value]) => value === giftId,
+          )?.[0];
+          expect
+            .soft(
+              staff.donations.find((row) => row.id === giftId),
+              fixture,
+            )
+            .toMatchObject({ amount, status, donor_id });
+        }
       }
     });
 
