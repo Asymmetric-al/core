@@ -1046,7 +1046,7 @@
       "owners": ["combobox", "command", "input-group"],
       "localSha256": "da29a691092c1b973a468eade0b3ae1826ff4661938c5e6a454c61efbddf144f",
       "diffSha256": "09f9416cce31cf01608e4a50cef2bef5176d39633f7997ba2c87649c017694ad",
-      "reason": "Preserve typed Base UI input composition, shared inputStyles and button wrappers; upstream changes group/addon/action presentation and composition. Core preserves functional className state callbacks through mergeBaseUIClassName. Upstream's nested [popover] exclusions on the group focus and invalid-state rings stay out: Core composes no native popover element inside an input group, and its Base UI popups, the combobox list included, mount through portals outside the group.",
+      "reason": "Preserve typed Base UI input composition, shared inputStyles and button wrappers; upstream changes group/addon/action presentation and composition. Core preserves functional className state callbacks through mergeBaseUIClassName. Core keeps its focus and invalid-state ring selectors without upstream's nested [popover] exclusions: no Core input group contains a native popover element, and Core's popup content mounts through Base UI portals.",
       "proofs": [
         "packages/ui/components/shadcn/input-group.tsx",
         "packages/ui/components/shadcn/combobox-component.tsx",
