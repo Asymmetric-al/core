@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 
 import * as mailProvider from "@asym/email";
@@ -49,17 +50,67 @@ const ROOT = path.resolve(__dirname, "../../../..");
 const BOUNDARY_MESSAGE =
   "No corrected receipt is issued for legacy corrections; corrected receipts are issued only with posted corrections";
 
+function adminRequestResolver() {
+  const require = createRequire(path.join(ROOT, "apps/admin/package.json"));
+  const util = (name: string) =>
+    require(`next/dist/shared/lib/router/utils/${name}.js`) as Record<
+      string,
+      unknown
+    >;
+  const { normalizeAppPath } = util("app-paths") as {
+    normalizeAppPath: (route: string) => string;
+  };
+  const { getSortedRoutes } = util("sorted-routes") as {
+    getSortedRoutes: (routes: readonly string[]) => string[];
+  };
+  const { getRouteRegex } = util("route-regex") as {
+    getRouteRegex: (route: string) => {
+      re: RegExp;
+      groups: Record<string, unknown>;
+    };
+  };
+  const { getRouteMatcher } = util("route-matcher") as {
+    getRouteMatcher: (regex: {
+      re: RegExp;
+      groups: Record<string, unknown>;
+    }) => (pathname: string) => false | Record<string, unknown>;
+  };
+  const entries: string[] = [];
+  const walk = (dir: string, rel: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        if (!entry.name.startsWith("_"))
+          walk(path.join(dir, entry.name), `${rel}/${entry.name}`);
+      } else if (/^(page|route)\.(tsx?|jsx?|mdx)$/.test(entry.name)) {
+        entries.push(`${rel}/${entry.name.replace(/\.[^.]+$/, "")}`);
+      }
+    }
+  };
+  walk(path.join(ROOT, "apps/admin/app"), "");
+  const routes = getSortedRoutes([...new Set(entries.map(normalizeAppPath))]);
+  const matchers = routes.map((route) => ({
+    route,
+    match: getRouteMatcher(getRouteRegex(route)),
+  }));
+  return (pathname: string) =>
+    matchers.find(({ match }) => match(pathname) !== false)?.route ?? null;
+}
+
 describe("AL-2681 WP8b-3 P8a: retired snapshot route and live TS surface", () => {
-  it("removes the retired receipt-snapshots PDF route file and handler export", () => {
+  it("removes the retired receipt-snapshots PDF route and handler export: the retired URL reaches no admin page or route handler, so Next answers 404 and nothing runs to read a snapshot (D-18, AL-2681 lane T-B1/T-B2: a request resolved through Next's own route sorting and matching over the whole admin tree, not only one file path being absent; tests/docs/adr/0010)", () => {
     expect(CORRECTED_RECEIPT_BOUNDARY_MESSAGE).toBe(BOUNDARY_MESSAGE);
+    const resolve = adminRequestResolver();
     expect(
-      existsSync(
-        path.join(
-          ROOT,
-          "apps/admin/app/api/admin/contribution-operations/receipt-snapshots/[snapshotId]/pdf/route.ts",
-        ),
+      resolve(
+        `/api/admin/contribution-operations/receipt-snapshots/${randomUUID()}/pdf`,
       ),
-    ).toBe(false);
+    ).toBeNull();
+    expect(resolve(`/api/admin/contribution-operations/${randomUUID()}`)).toBe(
+      "/api/admin/contribution-operations/[contributionId]",
+    );
+    expect(resolve("/web-studio/api/globals/site")).toBe(
+      "/web-studio/api/[...slug]",
+    );
     expect("GET_RECEIPT_SNAPSHOT_PDF" in contributionOperationsRoute).toBe(
       false,
     );
