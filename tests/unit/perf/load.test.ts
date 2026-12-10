@@ -57,3 +57,15 @@ it.each([
     }
   },
 );
+
+it("separates media admission from page admission and detects both missing and excess reads", async () => {
+  for (const reads of [0, 1, 2]) {
+    local.fixture.imageReads = reads;
+    local.fixture.pages = 0;
+    const report = await local.run();
+    expect(report.image.readsPerRequest).toBe(reads);
+    expect(report.passed).toBe(reads === 1);
+    expect(report.image.admissionReads).toBe(report.image.requests * reads);
+    expect(report.page.admitted.readsPerRequest).toBe(1);
+  }
+});
