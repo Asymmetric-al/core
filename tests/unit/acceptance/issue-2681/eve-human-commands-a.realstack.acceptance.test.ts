@@ -780,7 +780,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("the capability mapping", () => {
-      it("answers as before for every subject and every capability that existed, and adds eve.manage for the administrator alone", () =>
+      it("answers as before for every subject and every capability that existed, and grants eve.manage to no subject (D-18, AL-2910 under ADR-0241:24, `tenantAdministrator` grants zero read or write access to Eve governance state: the administrator's eve.manage that this migration added is gone since 20270145010000)", () =>
         inTx(db, async () => {
           const tenant = await eveOrg(db, "capabilities");
           await db.query(
@@ -833,11 +833,8 @@ describe.skipIf(!ADMIN_URL)(
             const now = rows[0].now as string[];
             const before = rows[0].before as string[];
             const label = `${roleName}:${staffRole ?? "-"}${flag ? "+admin" : ""}${live ? "" : " revoked"}`;
-            expect(
-              now.filter((c) => c !== "eve.manage"),
-              label,
-            ).toEqual(before);
-            expect(now.includes("eve.manage"), label).toBe(flag && live);
+            expect(now, label).toEqual(before);
+            expect(now.includes("eve.manage"), label).toBe(false);
             compared += 1;
           }
           expect(compared).toBe(shapes.length);

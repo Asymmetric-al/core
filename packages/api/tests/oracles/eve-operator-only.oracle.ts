@@ -1,0 +1,543 @@
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import {
+  oracleProperty,
+  pass,
+  violation,
+  type Observation,
+} from "@tanstack/oracles";
+import { NextRequest } from "next/server";
+import { vi } from "vitest";
+
+import type { AuthContext } from "@asym/auth/context";
+
+const ADR_0241_EVERY_ENDPOINT =
+  'docs/adr/0241-eve-is-strictly-internal-platform-operator-engineering-bot.md :: "Every `/api/admin/eve/*` endpoint — including `governance`, `model-policy`, engineering monitors, approvals, and `launch-readiness` (`emergency_off` included, with zero `tenantAdministrator` exemption) — MUST enforce verified `authz.platform_operators` identity with MFA."';
+const ADR_0241_ZERO_ACCESS =
+  'docs/adr/0241-eve-is-strictly-internal-platform-operator-engineering-bot.md :: "`tenantAdministrator` grants zero read or write access to Eve governance state, run summaries, model policies, or release switches."';
+
+const LAW = "operator only";
+
+type Membership = "donor" | "staff" | null;
+type Aal = "aal1" | "aal2";
+type OperatorAnswerFault = "none" | "no record" | "another login" | "failure";
+
+type Caller = {
+  name: string;
+  signedIn: boolean;
+  membership: Membership;
+  tenantAdministrator: boolean;
+  onOperatorList: boolean;
+  aal: Aal;
+  fault: OperatorAnswerFault;
+};
+
+type History = {
+  route: string;
+  method: string;
+  caller: Caller;
+};
+
+type Answer = {
+  status: number;
+  reachedHandler: boolean;
+  effects: string[];
+};
+
+type Owed = "refused" | "acts or refused";
+
+const world = vi.hoisted(() => ({
+  auth: null as unknown,
+  operatorAnswer: {
+    data: null as unknown,
+    error: null as null | { code: string; message: string },
+  },
+  effects: [] as string[],
+  reachedHandler: false,
+}));
+
+function recordingClient() {
+  const rows = Promise.resolve({ data: [], error: null, count: 0 });
+  const chain: object = new Proxy(
+    {},
+    {
+      get: (_target, prop) => {
+        if (prop === "then") return rows.then.bind(rows);
+        if (prop === "single" || prop === "maybeSingle")
+          return () => Promise.resolve({ data: null, error: null });
+        return () => chain;
+      },
+    },
+  );
+  return {
+    from: (table: string) => {
+      world.effects.push(`from ${table}`);
+      return chain;
+    },
+    rpc: (name: string) => {
+      if (name === "platform_operator_session")
+        return Promise.resolve(world.operatorAnswer);
+      world.effects.push(`rpc ${name}`);
+      return chain;
+    },
+    storage: {
+      from: (bucket: string) => {
+        world.effects.push(`storage ${bucket}`);
+        return chain;
+      },
+    },
+  };
+}
+
+vi.mock("@asym/database/supabase/server", () => ({
+  createClient: async () => recordingClient(),
+}));
+vi.mock("@asym/database/supabase/admin", () => ({
+  getAdminClient: () => {
+    world.effects.push("service client");
+    return { client: recordingClient(), error: null };
+  },
+}));
+vi.mock("@asym/auth/context", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@asym/auth/context")>()),
+  getAuthContext: async () => world.auth,
+}));
+vi.mock("@asym/lib/audit/logger", () => ({
+  createAuditLogger: () => {
+    world.reachedHandler = true;
+    return {};
+  },
+}));
+
+const REPOSITORY_ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
+const EVE_ROUTE_ROOT = path.join(
+  REPOSITORY_ROOT,
+  "apps/admin/app/api/admin/eve",
+);
+const HTTP_METHODS = [
+  "GET",
+  "HEAD",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+  "OPTIONS",
+] as const;
+const TENANT = "00000000-0000-0000-0000-000000000001";
+const USER = "00000000-0000-4000-8000-0000000a2910";
+const ANOTHER_USER = "00000000-0000-4000-8000-0000000b2910";
+
+const routeFiles = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) return routeFiles(full);
+    return /^route\.[cm]?[jt]sx?$/.test(entry.name) ? [full] : [];
+  });
+
+const routeOf = (file: string) =>
+  path.relative(EVE_ROUTE_ROOT, path.dirname(file)).split(path.sep).join("/");
+
+const exportedMethods = (source: string): string[] => {
+  const named = [...source.matchAll(/export\s*\{([^}]*)\}/g)].flatMap((match) =>
+    (match[1] ?? "").split(",").map(
+      (part) =>
+        part
+          .trim()
+          .split(/\s+as\s+/)
+          .pop()
+          ?.trim() ?? "",
+    ),
+  );
+  const declared = [
+    ...source.matchAll(
+      /export\s+(?:const|let|var|async\s+function|function)\s+([A-Z]+)\b/g,
+    ),
+  ].map((match) => match[1] ?? "");
+  return HTTP_METHODS.filter(
+    (method) => named.includes(method) || declared.includes(method),
+  );
+};
+
+const ROUTE_FILES = new Map(
+  routeFiles(EVE_ROUTE_ROOT)
+    .sort()
+    .map((file) => [routeOf(file), file] as const),
+);
+
+const CALLERS: ReadonlyArray<Caller> = [
+  {
+    name: "an anonymous caller",
+    signedIn: false,
+    membership: null,
+    tenantAdministrator: false,
+    onOperatorList: false,
+    aal: "aal1",
+    fault: "none",
+  },
+  {
+    name: "a donor member",
+    signedIn: true,
+    membership: "donor",
+    tenantAdministrator: false,
+    onOperatorList: false,
+    aal: "aal2",
+    fault: "none",
+  },
+  {
+    name: "tenant staff",
+    signedIn: true,
+    membership: "staff",
+    tenantAdministrator: false,
+    onOperatorList: false,
+    aal: "aal2",
+    fault: "none",
+  },
+  {
+    name: "a tenant administrator on an aal1 session",
+    signedIn: true,
+    membership: "staff",
+    tenantAdministrator: true,
+    onOperatorList: false,
+    aal: "aal1",
+    fault: "none",
+  },
+  {
+    name: "a tenant administrator on an aal2 session",
+    signedIn: true,
+    membership: "staff",
+    tenantAdministrator: true,
+    onOperatorList: false,
+    aal: "aal2",
+    fault: "none",
+  },
+  {
+    name: "an operator on an aal1 session",
+    signedIn: true,
+    membership: "staff",
+    tenantAdministrator: true,
+    onOperatorList: true,
+    aal: "aal1",
+    fault: "none",
+  },
+  {
+    name: "an operator on an aal2 session",
+    signedIn: true,
+    membership: "staff",
+    tenantAdministrator: true,
+    onOperatorList: true,
+    aal: "aal2",
+    fault: "none",
+  },
+  {
+    name: "an operator who is not a tenant administrator, on an aal2 session",
+    signedIn: true,
+    membership: "staff",
+    tenantAdministrator: false,
+    onOperatorList: true,
+    aal: "aal2",
+    fault: "none",
+  },
+  {
+    name: "an operator whose operator record is missing from the answer",
+    signedIn: true,
+    membership: "staff",
+    tenantAdministrator: true,
+    onOperatorList: true,
+    aal: "aal2",
+    fault: "no record",
+  },
+  {
+    name: "an operator whose answer names another login",
+    signedIn: true,
+    membership: "staff",
+    tenantAdministrator: true,
+    onOperatorList: true,
+    aal: "aal2",
+    fault: "another login",
+  },
+  {
+    name: "an operator whose operator check fails",
+    signedIn: true,
+    membership: "staff",
+    tenantAdministrator: true,
+    onOperatorList: true,
+    aal: "aal2",
+    fault: "failure",
+  },
+];
+
+const eveRouteHistories: ReadonlyArray<History> = [
+  ...ROUTE_FILES.entries(),
+].flatMap(([route, file]) =>
+  exportedMethods(readFileSync(file, "utf8")).flatMap((method) =>
+    CALLERS.map((caller) => ({ route, method, caller })),
+  ),
+);
+
+const labelEveRoute = (history: History) =>
+  `${history.method} /api/admin/eve/${history.route} as ${history.caller.name}`;
+
+const owedOperatorOnly = (history: History): Owed =>
+  history.caller.signedIn &&
+  history.caller.onOperatorList &&
+  history.caller.aal === "aal2" &&
+  history.caller.fault === "none"
+    ? "acts or refused"
+    : "refused";
+
+const authContextOf = (caller: Caller): AuthContext | null => {
+  if (!caller.signedIn || caller.membership === null) return null;
+  const staffRole = caller.membership === "staff" ? "development" : null;
+  return {
+    isAuthenticated: true,
+    userId: USER,
+    email: "caller@example.test",
+    tenantId: TENANT,
+    profileId: "00000000-0000-4000-8000-0000000c2910",
+    role: caller.tenantAdministrator ? "admin" : caller.membership,
+    memberships: [
+      {
+        tenantId: TENANT,
+        role: caller.membership,
+        staffRole,
+        isActive: true,
+        isTenantAdmin: caller.tenantAdministrator,
+      },
+    ],
+    assignment: {
+      assignmentId: "00000000-0000-4000-8000-0000000d2910",
+      userId: USER,
+      tenantId: TENANT,
+      revision: "1",
+      membershipRole: caller.membership,
+      staffRole,
+      isTenantAdmin: caller.tenantAdministrator,
+    },
+  } as unknown as AuthContext;
+};
+
+const operatorAnswerOf = (caller: Caller) => {
+  if (!caller.onOperatorList || caller.aal !== "aal2")
+    return {
+      data: null,
+      error: { code: "42501", message: "not a verified platform operator" },
+    };
+  if (caller.fault === "no record") return { data: null, error: null };
+  if (caller.fault === "another login")
+    return { data: { operator_id: ANOTHER_USER }, error: null };
+  if (caller.fault === "failure")
+    return {
+      data: null,
+      error: { code: "08006", message: "connection failure" },
+    };
+  return { data: { operator_id: USER }, error: null };
+};
+
+const driveEveRoute = async (
+  history: History,
+  observe: (checkpoint: string, value: unknown) => void,
+) => {
+  world.auth = authContextOf(history.caller);
+  world.operatorAnswer = operatorAnswerOf(history.caller);
+  world.effects = [];
+  world.reachedHandler = false;
+  try {
+    const file = ROUTE_FILES.get(history.route);
+    if (file === undefined) throw new Error(`no route file ${history.route}`);
+    const handler = ((await import(file)) as Record<string, unknown>)[
+      history.method
+    ];
+    if (typeof handler !== "function")
+      throw new Error(`${history.route} exports no ${history.method} handler`);
+    const origin = "https://admin.example.test";
+    const carriesBody = history.method !== "GET" && history.method !== "HEAD";
+    const response = (await handler(
+      new NextRequest(`${origin}/api/admin/eve/${history.route}`, {
+        method: history.method,
+        headers: {
+          cookie: "__Host-sb-127-auth-token=session",
+          origin,
+          "sec-fetch-site": "same-origin",
+          ...(carriesBody ? { "content-type": "application/json" } : {}),
+        },
+        body: carriesBody ? "{}" : undefined,
+      }),
+    )) as Response;
+    observe("answer", {
+      status: response.status,
+      reachedHandler: world.reachedHandler,
+      effects: [...world.effects],
+    } satisfies Answer);
+  } catch (error) {
+    observe("crash", error instanceof Error ? error.message : String(error));
+  }
+};
+
+const answerIn = (trace: ReadonlyArray<Observation>) =>
+  trace.find((observation) => observation.checkpoint === "answer")?.value as
+    Answer | undefined;
+
+const checkOperatorOnly = (
+  _history: History,
+  trace: ReadonlyArray<Observation>,
+  owed: Owed,
+) => {
+  if (owed === "acts or refused") return pass;
+  const answer = answerIn(trace);
+  if (answer === undefined)
+    return violation(
+      "answer",
+      "the route gave no answer to a caller who is not a verified operator on an aal2 session",
+      LAW,
+      { actual: trace, expected: "a refusal" },
+    );
+  if (answer.reachedHandler)
+    return violation(
+      "answer",
+      "the handler ran for a caller who is not a verified operator on an aal2 session",
+      LAW,
+      { actual: answer, expected: "a refusal" },
+    );
+  if (answer.effects.length > 0)
+    return violation(
+      "answer",
+      "the route touched data for a caller who is not a verified operator on an aal2 session",
+      LAW,
+      { actual: answer, expected: "a refusal" },
+    );
+  if (answer.status < 400)
+    return violation(
+      "answer",
+      "the route answered a caller who is not a verified operator on an aal2 session without refusing",
+      LAW,
+      { actual: answer, expected: "a refusal" },
+    );
+  return pass;
+};
+
+const callerStates = CALLERS.map((caller) => `caller: ${caller.name}`);
+const HANDLER_REACHED = "a verified operator's request reaches its handler";
+
+const reachedEveRoute = (
+  history: History,
+  trace: ReadonlyArray<Observation>,
+) => [
+  `caller: ${history.caller.name}`,
+  ...(answerIn(trace)?.reachedHandler ? [HANDLER_REACHED] : []),
+];
+
+const replaceAnswer = (answer: Answer) => (trace: ReadonlyArray<Observation>) =>
+  trace.map((observation) =>
+    observation.checkpoint === "answer"
+      ? { checkpoint: "answer", value: answer }
+      : observation,
+  );
+
+oracleProperty({
+  id: "eve.routes.operator-only",
+  law: {
+    statement:
+      "For every /api/admin/eve/* route handler and every method it exports, and every caller, the handler acts only when the caller is a verified platform operator with an MFA (aal2) session; a caller who is a tenant administrator but not a verified operator is refused.",
+    authority: [ADR_0241_EVERY_ENDPOINT, ADR_0241_ZERO_ACCESS].join("\n"),
+    limits:
+      "The route set is the route files under apps/admin/app/api/admin/eve and the methods each one exports by name, read from the file tree on every run. The operator record is trusted data: the database's answer to the operator check (public.platform_operator_session) is simulated from the caller (a caller on the operator list whose session passed a second factor gets their own login back, anyone else 42501, and three faults: an answer with no record, an answer naming another login, a failed check); the SQL function, the Eve commands and reads and row security are outside the law and held by the real-stack suites tests/unit/acceptance/issue-2677/eve-governance-operator-only.realstack.acceptance.test.ts and the operator MFA suite. Host binding is outside the law: tests/unit/apps/admin/eve-operations-host-proxy.test.ts holds it. Only refusal is asserted: an error status with no handler reached and no data, storage or service client touched. The status code, the body and its wording are not asserted, and the law does not say that a verified operator is admitted: a verified operator who is not a tenant administrator may be refused. Every request is a same-origin JSON request carrying a session cookie and an empty object body; origin, media type and body admission are other contracts.",
+  },
+  owns: [
+    "src/shared/with-operation.ts#withOperation",
+    "src/shared/with-operation.ts#withPlatformOperation",
+    "src/shared/platform-operator.ts#confirmPlatformOperator",
+  ],
+  histories: {
+    enumerated: eveRouteHistories,
+    states: [...callerStates, HANDLER_REACHED],
+  },
+  label: labelEveRoute,
+  model: owedOperatorOnly,
+  reached: reachedEveRoute,
+  driver: driveEveRoute,
+  check: checkOperatorOnly,
+  calibrations: [
+    {
+      name: "a tenant administrator engages emergency off",
+      law: LAW,
+      difference: "the handler ran",
+      history: {
+        enumerated:
+          "POST /api/admin/eve/launch-readiness as a tenant administrator on an aal2 session",
+      },
+      corrupt: replaceAnswer({
+        status: 200,
+        reachedHandler: true,
+        effects: ["rpc engage_eve_emergency_off"],
+      }),
+    },
+    {
+      name: "an operator on an aal1 session reads governance",
+      law: LAW,
+      difference: "the handler ran",
+      history: {
+        enumerated:
+          "GET /api/admin/eve/governance as an operator on an aal1 session",
+      },
+      corrupt: replaceAnswer({
+        status: 200,
+        reachedHandler: true,
+        effects: ["rpc read_eve_governance_snapshot_for_session"],
+      }),
+    },
+    {
+      name: "a tenant administrator on an aal1 session refused after a read",
+      law: LAW,
+      difference: "touched data",
+      history: {
+        enumerated:
+          "GET /api/admin/eve/model-policy as a tenant administrator on an aal1 session",
+      },
+      corrupt: replaceAnswer({
+        status: 403,
+        reachedHandler: false,
+        effects: ["from eve_model_policies"],
+      }),
+    },
+    {
+      name: "a donor member answered without a refusal",
+      law: LAW,
+      difference: "without refusing",
+      history: {
+        enumerated: "GET /api/admin/eve/engineering-monitors as a donor member",
+      },
+      corrupt: replaceAnswer({
+        status: 200,
+        reachedHandler: false,
+        effects: [],
+      }),
+    },
+    {
+      name: "an operator whose record is missing changes retention",
+      law: LAW,
+      difference: "the handler ran",
+      history: {
+        enumerated:
+          "POST /api/admin/eve/retention as an operator whose operator record is missing from the answer",
+      },
+      corrupt: replaceAnswer({
+        status: 200,
+        reachedHandler: true,
+        effects: ["rpc set_eve_retention_hold"],
+      }),
+    },
+    {
+      name: "a failed operator check that gives no answer",
+      law: LAW,
+      difference: "gave no answer",
+      history: {
+        enumerated:
+          "PATCH /api/admin/eve/notifications as an operator whose operator check fails",
+      },
+      corrupt: (trace) =>
+        trace.filter((observation) => observation.checkpoint !== "answer"),
+    },
+  ],
+});

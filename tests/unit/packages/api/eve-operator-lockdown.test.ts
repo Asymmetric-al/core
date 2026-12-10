@@ -1,3 +1,7 @@
+import { readdirSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -64,16 +68,6 @@ vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: () => ({}),
 }));
 
-import * as adminMemory from "../../../../apps/admin/app/api/admin/eve/admin-memory/route";
-import * as approvalBudget from "../../../../apps/admin/app/api/admin/eve/approval-budget/route";
-import * as engineeringMonitors from "../../../../apps/admin/app/api/admin/eve/engineering-monitors/route";
-import * as governance from "../../../../apps/admin/app/api/admin/eve/governance/route";
-import * as launchOperators from "../../../../apps/admin/app/api/admin/eve/launch-readiness/operators/route";
-import * as launchReadiness from "../../../../apps/admin/app/api/admin/eve/launch-readiness/route";
-import * as modelPolicy from "../../../../apps/admin/app/api/admin/eve/model-policy/route";
-import * as notifications from "../../../../apps/admin/app/api/admin/eve/notifications/route";
-import * as retention from "../../../../apps/admin/app/api/admin/eve/retention/route";
-
 const TENANT = "00000000-0000-0000-0000-000000000001";
 const USER = "00000000-0000-4000-8000-0000000a2910";
 const NOT_AN_OPERATOR =
@@ -81,19 +75,44 @@ const NOT_AN_OPERATOR =
 
 type Handler = (request: NextRequest) => Promise<Response>;
 
-const ROUTES: Record<string, Record<string, unknown>> = {
-  "admin-memory": adminMemory,
-  "approval-budget": approvalBudget,
-  "engineering-monitors": engineeringMonitors,
-  governance,
-  "launch-readiness/operators": launchOperators,
-  "launch-readiness": launchReadiness,
-  "model-policy": modelPolicy,
-  notifications,
-  retention,
-};
+const EVE_ROUTE_ROOT = fileURLToPath(
+  new URL("../../../../apps/admin/app/api/admin/eve", import.meta.url),
+);
 
-const METHODS = ["GET", "POST", "PATCH", "DELETE"] as const;
+function routeFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) return routeFiles(full);
+    return /^route\.[cm]?[jt]sx?$/.test(entry.name) ? [full] : [];
+  });
+}
+
+const ROUTE_FILES = routeFiles(EVE_ROUTE_ROOT).sort();
+
+const ROUTES: Record<string, Record<string, unknown>> = Object.fromEntries(
+  await Promise.all(
+    ROUTE_FILES.map(
+      async (file) =>
+        [
+          path
+            .relative(EVE_ROUTE_ROOT, path.dirname(file))
+            .split(path.sep)
+            .join("/"),
+          (await import(file)) as Record<string, unknown>,
+        ] as const,
+    ),
+  ),
+);
+
+const METHODS = [
+  "GET",
+  "HEAD",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+  "OPTIONS",
+] as const;
 
 const CASES = Object.entries(ROUTES).flatMap(([path, route]) =>
   METHODS.filter((method) => typeof route[method] === "function").map(
@@ -276,29 +295,20 @@ beforeEach(() => {
 });
 
 describe("ADR-0241 / AL-2910: every /api/admin/eve route is a verified platform operator's", () => {
-  it("covers every mounted Eve route method", () => {
-    expect(CASES.map(([name]) => name)).toEqual([
-      "GET /api/admin/eve/admin-memory",
-      "POST /api/admin/eve/admin-memory",
-      "PATCH /api/admin/eve/admin-memory",
-      "DELETE /api/admin/eve/admin-memory",
-      "GET /api/admin/eve/approval-budget",
-      "POST /api/admin/eve/approval-budget",
-      "GET /api/admin/eve/engineering-monitors",
-      "GET /api/admin/eve/governance",
-      "POST /api/admin/eve/governance",
-      "PATCH /api/admin/eve/governance",
-      "GET /api/admin/eve/launch-readiness/operators",
-      "GET /api/admin/eve/launch-readiness",
-      "POST /api/admin/eve/launch-readiness",
-      "GET /api/admin/eve/model-policy",
-      "POST /api/admin/eve/model-policy",
-      "PATCH /api/admin/eve/model-policy",
-      "GET /api/admin/eve/notifications",
-      "PATCH /api/admin/eve/notifications",
-      "GET /api/admin/eve/retention",
-      "POST /api/admin/eve/retention",
-    ]);
+  it("reads the Eve routes from the file tree, and probes every function each route file exports", () => {
+    expect(ROUTE_FILES.length).toBeGreaterThan(0);
+    expect(Object.keys(ROUTES)).toHaveLength(ROUTE_FILES.length);
+    for (const [route, exports] of Object.entries(ROUTES)) {
+      const handlers = Object.entries(exports)
+        .filter(([, value]) => typeof value === "function")
+        .map(([name]) => name);
+      expect(handlers.length, `${route} exports no handler`).toBeGreaterThan(0);
+      for (const name of handlers)
+        expect(
+          METHODS as readonly string[],
+          `${route} exports ${name}`,
+        ).toContain(name);
+    }
   });
 
   it.each(CASES)(

@@ -265,12 +265,11 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     const emergencyOff = async (who: Caller, options: Options = {}) =>
-      asCaller(
-        db,
+      asOperator(
         who,
         "SELECT public.engage_eve_emergency_off($1::bigint, 'Incident drill') AS r",
         [(await governance()).version],
-        options.headers ?? null,
+        options,
       );
 
     const releaseControl = async (
@@ -605,12 +604,25 @@ describe.skipIf(!ADMIN_URL)(
           expect(await launchState(B)).toEqual(beforeB);
         }));
 
-      it("A's administrator engages emergency off, which rolls back the one active launch though it was recorded under B, and an operator of A disables release and clears emergency off", () =>
+      it("D-18, AL-2910 under ADR-0241:23 (emergency off included, with zero tenantAdministrator exemption): A's administrator who is not a verified operator is refused emergency off on an aal1 and an aal2 session with governance and both launches unchanged; A's operator on an aal2 session engages it, which rolls back the one active launch though it was recorded under B, and disables release and clears emergency off", () =>
         inTx(db, async () => {
           const { A, B, adminA, opA, opB } = await world();
           const { manifest, launch } = await storedLaunch(B, opB.user, "open");
+          const before = await governance();
+          const beforeA = await launchState(A);
+          const beforeB = await launchState(B);
 
-          expect(answer(await emergencyOff(adminA))).toEqual({
+          for (const aal of ["aal1", "aal2"])
+            expect(await emergencyOff(adminA, { aal })).toMatchObject({
+              ok: false,
+              code: "42501",
+              message: expect.stringMatching(/^platform: /),
+            });
+          expect(await governance()).toEqual(before);
+          expect(await launchState(A)).toEqual(beforeA);
+          expect(await launchState(B)).toEqual(beforeB);
+
+          expect(answer(await emergencyOff(opA))).toEqual({
             stateVersion: expect.any(Number),
           });
           const stopped = await governance();
@@ -638,7 +650,7 @@ describe.skipIf(!ADMIN_URL)(
             expect.objectContaining({
               tenant_id: A,
               action: "launch.safety_control",
-              actor_profile_id: adminA.user,
+              actor_profile_id: opA.user,
               actor_role: "admin",
               target: "eve:global",
               evidence_summary:
@@ -666,7 +678,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
           ).toEqual(
             unordered([
-              [adminA.user, "admin"],
+              [opA.user, "admin"],
               [opA.user, "super_admin"],
               [opA.user, "super_admin"],
             ]),
