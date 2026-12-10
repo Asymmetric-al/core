@@ -46,6 +46,7 @@ import { createRpcAssignmentReader } from "./principal/reader";
 import {
   cannotBeAToken,
   providerDidNotAnswer,
+  rejectedUserRead,
   SessionUnavailableError,
 } from "./provider-answer";
 import {
@@ -479,10 +480,7 @@ export async function getAuthContext(
     error: userError,
   } = await supabase.auth
     .getUser(bearerToken ?? undefined)
-    .catch((error: unknown) => ({
-      data: { user: null },
-      error: error ?? new SessionUnavailableError(),
-    }));
+    .catch(rejectedUserRead);
 
   if (userError || !user) {
     if (providerDidNotAnswer(userError) && !cannotBeAToken(bearerToken))

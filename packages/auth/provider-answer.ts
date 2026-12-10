@@ -16,6 +16,13 @@ export class SessionUnavailableError extends Error {
 
 const COMPACT_JWS = /^[\w-]+\.[\w-]+\.[\w-]+$/;
 
+export function rejectedUserRead(error: unknown) {
+  return {
+    data: { user: null },
+    error: error || new SessionUnavailableError(),
+  };
+}
+
 export function cannotBeAToken(bearerToken: string | null): boolean {
   return bearerToken !== null && !COMPACT_JWS.test(bearerToken);
 }
