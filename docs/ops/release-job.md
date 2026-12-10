@@ -2099,11 +2099,24 @@ the worker commands of the notification lane and the retention run execute
 under `service_role`.
 
 `20270147010000_al2910_eve_operator_assignment_lock.sql` replaces that
-opening, `tenant_guard.begin_eve_operator_command`, alone: it reads the
-operator's administrator row `FOR SHARE`, so a demotion or removal of that row
-waits until an Eve command in flight ends, and a command that starts after the
-demotion commits is refused. It touches no table, and `lock_timeout` (5s)
-bounds its wait.
+opening, `tenant_guard.begin_eve_operator_command`, and the 19 platform Eve
+commands that write. The opening reads the operator's administrator row
+`FOR SHARE`, and the opening and those commands read the operator's row on the
+platform operator list `FOR KEY SHARE` through the new
+`private.lock_platform_operator_row(uuid)`. A demotion, or a removal by
+`scripts/platform/operators.mjs`, waits until an Eve command in flight ends,
+and a command that starts after the demotion or removal commits is refused and
+writes nothing. It touches no table. Three settings bound three different
+waits:
+
+- the migration's own `SET LOCAL lock_timeout = '5s'` bounds only its DDL
+  while it applies;
+- the `SET lock_timeout TO '5s'` mark on the opening and on the helper bounds
+  each Eve command's wait behind a demotion or removal that has not committed,
+  for every calling role and whatever the session sets: after five seconds the
+  command stops with `55P03`, refused, having written nothing;
+- the operator script's `lock_timeout` (30s) bounds a removal's wait for the
+  commands in flight.
 
 Release 11 requires both the Core surface-host repair (AL-2671) and AL-2910.
 The admin rollback floor is the first build containing #3136 (develop merge
@@ -2114,9 +2127,22 @@ migration commits, the compatibility RPC refuses the old admin-role stop,
 even for an operator using that old route. The service-key branch used by
 the checked operator path remains available for M-6.
 
-- Before dispatch, engage Eve's emergency off in Mission Control's Eve
-  settings on the serving build, or confirm that it is already on, and leave
-  it on until the release's `apps/admin` is promoted. From the moment this
+- Before dispatch, record Eve's global state, connected
+  [as the job does](#connecting-as-the-job-does), and keep the output with the
+  release record:
+
+  ```sh
+  psql "$DB" -X -c "select release_enabled, emergency_off, kill_switch_state, policy_status, state_version, now() as recorded_at from public.eve_governance_state where id = 'global'"
+  psql "$DB" -X -c "select r.id as launch_id, r.activated_at, m.id as manifest_id, m.revision, m.deployment_id, m.policy_version from public.eve_launch_records r join public.eve_launch_manifests m on m.id = r.manifest_id where r.status = 'active'"
+  ```
+
+  If `emergency_off` is already `t`, a stop is on: leave it on, do not engage
+  another, and note in the release record that it predates the release. The
+  steps after promotion then restore nothing.
+
+- Then engage Eve's emergency off in Mission Control's Eve settings on the
+  serving build, note the time, and leave it on until the release's
+  `apps/admin` is promoted. From the moment this
   migration commits until that promotion nothing else stops Eve's delivery:
   the serving build's emergency off sends the actor role `admin`, and
   `set_eve_release_safety_control` now refuses every role but `super_admin`
@@ -2126,6 +2152,87 @@ the checked operator path remains available for M-6.
   works, and delivery reads it before each notice, so a stop engaged then
   holds through the window. After promotion, only a verified platform
   operator on an aal2 session, on the operations address, clears it.
+- After the release's `apps/admin` is promoted, restore what the record
+  shows. If the stop predates the release, restore nothing and leave it on.
+  Otherwise a verified platform operator on an aal2 session, on the
+  operations address, opens **Eve Operations → Launch readiness** and selects
+  **Clear emergency (keep release off)**, step 2 of
+  [Return to a launchable state](../guides/operations/eve-emergency.md#return-to-a-launchable-state).
+  Release stays off, and `all_automation` and `active_runs` stay engaged.
+  - If the record shows `release_enabled` `f`, nothing more is restored: Eve
+    was not released before the window, and the two switches the stop engaged
+    are cleared only by a later launch review (step 3 there).
+  - If it shows `release_enabled` `t`, the stop rolled back the active launch
+    record and its manifest, and no earlier manifest, review or activation
+    resumes Eve. Enable it again through the launch runbook. Clear only the
+    kill switches that were clear in the recorded `kill_switch_state`.
+    Generate a new manifest for the promoted build and follow
+    [the Eve launch runbook](../guides/operations/eve-launch.md) from section 1
+    through **Activate exact target**, the canary and section 5. Then, in each
+    organization whose notification channels were on, a verified operator
+    holding its administrator row saves the channel settings again: delivery
+    refuses a channel saved under an earlier governance state version
+    (`policy_version_mismatch`, `packages/api/src/eve/notifications/control.ts`).
+  - Check "Eve release restored" with the two queries below. Eve's release is
+    restored only when the first shows `release_enabled` `t` and
+    `emergency_off` `f` and the second returns a row; until then, record it as
+    not restored.
+
+    ```sh
+    psql "$DB" -X -c "select release_enabled, emergency_off from public.eve_governance_state where id = 'global'"
+    psql "$DB" -X -c "select id, tenant_id, channel, updated_at from public.eve_notification_records where status = 'delivered' and updated_at > '<activation time>' order by updated_at limit 1"
+    ```
+
+- Notices are not held during the stop and are not sent later. A notice Eve
+  raises while the stop is on is refused when it would be queued and leaves
+  only an audit event, `notification.enqueue_suppressed`. A queued notice that
+  comes due is closed as `suppressed` (`cancelled` if it had expired), with
+  `provider_response_class` `policy_suppressed` and an audit event
+  `notification.delivery_suppressed`. Both builds do this
+  (`packages/api/src/eve/notifications/delivery.ts`). Neither clearing the
+  stop nor a new activation sends any of them. List them from the time the
+  stop was engaged:
+
+  ```sh
+  psql "$DB" -X -c "select created_at, tenant_id, action, target, evidence_summary from public.eve_audit_events where action in ('notification.enqueue_suppressed', 'notification.delivery_suppressed') and created_at >= '<stop time>' order by created_at"
+  psql "$DB" -X -c "select id, tenant_id, channel, status, updated_at from public.eve_notification_records where provider_response_class = 'policy_suppressed' and updated_at >= '<stop time>' order by updated_at"
+  ```
+
+- Between this migration's commit and the admin's promotion, the serving
+  build (`992a0536e`) still serves Eve to every tenant administrator, as
+  production does today. Its Eve routes act through the service client, so
+  these migrations' operator checks do not reach them; the app checks the
+  administrator flag, and the operator list only for the governance change.
+  The difference between the release-10 database and the migrated one, for
+  every function and table that build's Eve code uses, is this:
+  - **Eve settings** (`/settings/eve`) opens, and its panels read what they
+    read today. That is the governance state with the 20 latest run summaries
+    across organizations, launch readiness, notification settings and
+    records, retention, engineering monitors, admin memory, model policy and
+    the approval budget. Every table it reads keeps `service_role`'s
+    `SELECT`, and it names its columns, so no added column shows.
+  - These writes still succeed. Each runs the same function body as today,
+    with an empty search path, and the helpers it calls answer a
+    service-client call as they do today:
+    - admin memory: create, edit, delete and auto-save;
+    - model policy: draft, evaluate, activate, roll back and budget override;
+    - approval requests and decisions, and the audit tracer check;
+    - the engineering monitor worker's runs and findings.
+  - Everything else it writes fails, and the panel shows that route's error:
+    - launch manifests, reviews, permission grants, activation and canary
+      close, retention holds and replay artifacts: their functions now take
+      other arguments or are gone;
+    - notification settings and records: `service_role` lost `INSERT`,
+      `UPDATE` and `DELETE` on those tables, and
+      `claim_due_eve_notification_records` is gone;
+    - its emergency off and clear: `set_eve_release_safety_control` takes
+      `super_admin` only and has no clear.
+
+  Nothing in that window goes beyond today's production, and some of it is
+  refused. To close Eve to tenant administrators for the window anyway, the
+  operator may block `/settings/eve` and `/api/admin/eve/` on the admin
+  domain at the edge from dispatch until promotion, then lift the block.
+
 - If promotion stops after migration, keep the database protection in place.
   Record the deployment ID actually serving each app and check the migration
   health response on each promoted domain. Follow [partial-promotion
