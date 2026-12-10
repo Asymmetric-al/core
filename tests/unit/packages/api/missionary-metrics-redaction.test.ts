@@ -9,23 +9,27 @@ const gift = (id: string, donorId: string | null) => ({
 });
 
 describe("missionary metrics gift redaction", () => {
-  // Same rule as the missionary portal (spec §7.2): a gift from a donor who
-  // hasn't chosen to be named carries no donor id the missionary could use to
-  // link it to other gifts.
-  it("keeps the donor id only for donors who chose to be named", () => {
+  it("keeps the donor id only when the partner reader names the donor to the worker (AL-2671 lane A4 fix round, N2)", () => {
     const rows = redactAnonymousGiftDonors(
       [gift("g1", "named"), gift("g2", "anonymous"), gift("g3", "unset")],
       [
         {
           id: "named",
-          giving_preferences: { defaultAnonymousToRecipient: false },
+          named_to_worker: true,
+          giving_preferences: null,
           donor_is_restricted_party: false,
         },
         {
           id: "anonymous",
-          giving_preferences: { defaultAnonymousToRecipient: true },
+          named_to_worker: false,
+          giving_preferences: { defaultAnonymousToRecipient: false },
+          donor_is_restricted_party: false,
         },
-        { id: "unset", giving_preferences: null },
+        {
+          id: "unset",
+          giving_preferences: { defaultAnonymousToRecipient: false },
+          donor_is_restricted_party: false,
+        },
       ],
     );
     expect(rows.map((row) => row.donor_id)).toEqual(["named", null, null]);

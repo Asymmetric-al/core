@@ -122,6 +122,7 @@ function recordingClient(selects: Map<string, string[]>) {
         name === "posted_gift_effective_lines_for_tenant"
       )
         return this.from("posted_gift_effective_lines");
+      if (name === "missionary_own_legacy_gifts") return this.from("donations");
       throw Error(`Unexpected RPC ${name}`);
     },
     from(table: string) {

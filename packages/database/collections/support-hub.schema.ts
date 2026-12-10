@@ -43,6 +43,7 @@ export const SUPPORT_MESSAGE_DIRECTIONS = ["inbound", "outbound"] as const;
 export const SUPPORT_MESSAGE_DELIVERY_STATES = [
   "draft",
   "queued",
+  "stored",
   "sending",
   "sent",
   "delivered",

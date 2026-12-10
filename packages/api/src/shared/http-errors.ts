@@ -20,6 +20,8 @@ import {
 } from "./api-http-error";
 
 export const WORKER_RECORD_NOT_SET_UP_HINT = "worker_record_not_set_up";
+const SESSION_UNAVAILABLE = "SESSION_UNAVAILABLE";
+const SESSION_UNAVAILABLE_MESSAGE = "Session verification is unavailable.";
 export const WORKER_RECORD_CHANGED_HINT = "worker_record_changed";
 
 // Browser-safe modules import the class from "./api-http-error" directly;
@@ -192,6 +194,15 @@ export function toApiHttpError(
     });
   }
 
+  if (error instanceof Error && error.name === "SessionUnavailableError") {
+    return new ApiHttpError(
+      503,
+      SESSION_UNAVAILABLE_MESSAGE,
+      SESSION_CACHE_HEADERS,
+      SESSION_UNAVAILABLE,
+    );
+  }
+
   const workspace = workspaceRefusal(error);
   if (workspace) return workspace;
 
@@ -249,8 +260,10 @@ export function toErrorResponse(
   requestId?: string,
 ) {
   const normalized = toApiHttpError(error, fallbackMessage);
+  const sessionUnavailable = normalized.code === SESSION_UNAVAILABLE;
   const message =
     normalized.status >= 500 &&
+    !sessionUnavailable &&
     !(error instanceof ApiResponseContractError) &&
     !(error instanceof ApiOperatorRefusal)
       ? "Internal error"
@@ -259,7 +272,7 @@ export function toErrorResponse(
     {
       error: message,
       ...(requestId ? { requestId } : {}),
-      ...(normalized.code && normalized.status < 500
+      ...(normalized.code && (normalized.status < 500 || sessionUnavailable)
         ? { code: normalized.code }
         : {}),
     },

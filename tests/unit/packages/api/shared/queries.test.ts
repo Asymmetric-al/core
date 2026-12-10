@@ -95,88 +95,131 @@ describe("api/shared/queries", () => {
     expect(mock.eq.mock.calls).toEqual([["id", "profile-404"]]);
   });
 
-  function linkThenDonors(
-    link: { party_id: string } | null,
-    donors: { id: string }[] | null,
-    errors: { link?: { message: string }; donors?: { message: string } } = {},
-  ) {
-    const calls: [string, string, unknown[]][] = [];
-    const from = vi.fn((table: string) => {
-      const chain: Record<string, unknown> = {};
-      for (const method of ["select", "eq", "limit"])
-        chain[method] = vi.fn((...args: unknown[]) => {
-          calls.push([table, method, args]);
-          return chain;
-        });
-      chain.maybeSingle = vi.fn(async () => ({
-        data: link,
-        error: errors.link ?? null,
-      }));
-      chain.then = (resolve: (value: unknown) => unknown) =>
-        resolve({ data: donors, error: errors.donors ?? null });
-      return chain;
-    });
-    return { supabase: { from } as never, calls };
-  }
   const person = { userId: "user-1", tenantId: "tenant-1" };
+  const link = (tenant_id: string, user_id: string, party_id: string) => ({
+    tenant_id,
+    user_id,
+    party_id,
+  });
+  const donorRow = (
+    id: string,
+    tenant_id: string,
+    party_id: string | null,
+    extra: Record<string, unknown> = {},
+  ) => ({ id, tenant_id, party_id, name: `name of ${id}`, ...extra });
+  const elsewhere = {
+    links: [link("tenant-2", "user-1", "party-elsewhere")],
+    donors: [donorRow("donor-elsewhere", "tenant-2", "party-elsewhere")],
+  };
+  const world = (
+    links: ReturnType<typeof link>[],
+    donors: ReturnType<typeof donorRow>[],
+  ) =>
+    strictTableClient({
+      account_links: [...elsewhere.links, ...links],
+      donors: [...elsewhere.donors, ...donors],
+    });
 
-  it("finds the signed-in person's donor through their account link and its Party in the tenant, never by profile_id", async () => {
-    const mock = linkThenDonors({ party_id: "party-1" }, [{ id: "donor-1" }]);
+  it("finds the signed-in person's own donor through their own account link and its Party in the tenant: another login's donor there, a donor naming the login by the retired profile_id, and the login's link in another organization never answer", async () => {
+    const client = world(
+      [
+        link("tenant-1", "user-1", "party-1"),
+        link("tenant-1", "user-2", "party-2"),
+      ],
+      [
+        donorRow("donor-1", "tenant-1", "party-1"),
+        donorRow("donor-2", "tenant-1", "party-2"),
+        donorRow("donor-legacy", "tenant-1", null, { profile_id: "user-1" }),
+      ],
+    );
 
-    const lookup = await findOwnDonor(mock.supabase, person, "id, name");
-
-    expect(lookup).toEqual({ status: "found", donor: { id: "donor-1" } });
-    expect(mock.calls).toEqual([
-      ["account_links", "select", ["party_id"]],
-      ["account_links", "eq", ["tenant_id", "tenant-1"]],
-      ["account_links", "eq", ["user_id", "user-1"]],
-      ["donors", "select", ["id, name"]],
-      ["donors", "eq", ["tenant_id", "tenant-1"]],
-      ["donors", "eq", ["party_id", "party-1"]],
-      ["donors", "limit", [2]],
-    ]);
-    expect(JSON.stringify(mock.calls)).not.toContain("profile_id");
+    expect(await findOwnDonor(client as never, person, "id, name")).toEqual({
+      status: "found",
+      donor: { id: "donor-1", name: "name of donor-1" },
+    });
+    expect(
+      await findOwnDonor(client as never, { ...person, userId: "user-2" }),
+    ).toEqual({ status: "found", donor: { id: "donor-2" } });
   });
 
-  it("answers none without reading donors when the person has no account link in the tenant", async () => {
-    const mock = linkThenDonors(null, [{ id: "donor-1" }]);
+  it("answers none, reading no donor, for a login with no account link in the tenant, although another login's lone link there names a donor and the login's own link in another organization names one", async () => {
+    const client = world(
+      [link("tenant-1", "user-2", "party-2")],
+      [donorRow("donor-2", "tenant-1", "party-2")],
+    );
 
-    expect(await findOwnDonor(mock.supabase, person)).toEqual({
+    expect(await findOwnDonor(client as never, person)).toEqual({
       status: "none",
     });
-    expect(mock.calls.some(([table]) => table === "donors")).toBe(false);
+    expect(client.calls).toEqual(["from:account_links"]);
   });
 
-  it("answers none for a link whose Party has no donor in the tenant, and multiple, naming neither, for two donors on one Party", async () => {
+  it("answers none for a link whose Party has a donor only in another organization, and multiple, naming neither, for two donors on one Party, while another login is linked in the tenant", async () => {
+    const otherLogin = link("tenant-1", "user-2", "party-2");
+    const otherDonor = donorRow("donor-2", "tenant-1", "party-2");
     expect(
       await findOwnDonor(
-        linkThenDonors({ party_id: "party-1" }, []).supabase,
+        world(
+          [link("tenant-1", "user-1", "party-elsewhere"), otherLogin],
+          [otherDonor],
+        ) as never,
         person,
       ),
     ).toEqual({ status: "none" });
     expect(
       await findOwnDonor(
-        linkThenDonors({ party_id: "party-1" }, [
-          { id: "donor-1" },
-          { id: "donor-2" },
-        ]).supabase,
+        world(
+          [link("tenant-1", "user-1", "party-1"), otherLogin],
+          [
+            donorRow("donor-1", "tenant-1", "party-1"),
+            donorRow("donor-1b", "tenant-1", "party-1"),
+            otherDonor,
+          ],
+        ) as never,
         person,
       ),
     ).toEqual({ status: "multiple" });
   });
 
+  it("answers none for a relinked login whose new Party has no donor, although the old Party's donor still names the login by its legacy profile reference and another login now owns it", async () => {
+    const client = world(
+      [
+        link("tenant-1", "user-1", "party-new"),
+        link("tenant-1", "user-2", "party-old"),
+      ],
+      [
+        donorRow("donor-old", "tenant-1", "party-old", {
+          profile_id: "user-1",
+        }),
+      ],
+    );
+
+    expect(await findOwnDonor(client as never, person)).toEqual({
+      status: "none",
+    });
+    expect(
+      await findOwnDonor(client as never, { ...person, userId: "user-2" }),
+    ).toEqual({ status: "found", donor: { id: "donor-old" } });
+  });
+
   it("throws when the link or the donor read fails", async () => {
+    const tables = {
+      account_links: [link("tenant-1", "user-1", "party-1")],
+      donors: [donorRow("donor-1", "tenant-1", "party-1")],
+    };
     await expect(
       findOwnDonor(
-        linkThenDonors(null, null, { link: { message: "link down" } }).supabase,
+        strictTableClient(tables, {
+          failures: { account_links: { message: "link down" } },
+        }) as never,
         person,
       ),
     ).rejects.toThrow("link down");
     await expect(
       findOwnDonor(
-        linkThenDonors({ party_id: "party-1" }, null, {
-          donors: { message: "donors down" },
-        }).supabase,
+        strictTableClient(tables, {
+          failures: { donors: { message: "donors down" } },
+        }) as never,
         person,
       ),
     ).rejects.toThrow("donors down");

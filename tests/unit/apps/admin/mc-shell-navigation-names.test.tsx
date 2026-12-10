@@ -35,9 +35,6 @@ vi.mock("next/navigation", () => ({
   usePathname: () => shellState.pathname,
   useRouter: () => ({ push: vi.fn() }),
 }));
-vi.mock("../../../../apps/admin/app/eve/global-panel", () => ({
-  EveGlobalPanel: () => null,
-}));
 beforeEach(() => {
   vi.stubGlobal("matchMedia", (media: string) => ({
     media,

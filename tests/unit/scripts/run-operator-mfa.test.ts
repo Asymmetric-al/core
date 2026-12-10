@@ -1,7 +1,6 @@
 // AL-2675 (WP2c, part 1): the runner of the operators' second-factor proof
 // reads the stack's values from `supabase status`, refuses a stack that is
 // not on this machine, and makes the suite fail rather than skip.
-import { loadWorkflowJobs } from "../helpers/workflow-yaml";
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it, vi } from "vitest";
@@ -12,6 +11,8 @@ import {
   runOperatorMfa,
   statusArguments,
 } from "../../../scripts/e2e/run-operator-mfa.mjs";
+import { localSupabaseStarts } from "../helpers/local-supabase-trigger";
+import { loadWorkflowJobs } from "../helpers/workflow-yaml";
 
 const STATUS = [
   'API_URL="http://127.0.0.1:26321"',
@@ -109,11 +110,7 @@ describe("run-operator-mfa", () => {
     expect(suite).toMatch(/it\.runIf\(REQUIRED && !READY\)/);
   });
 
-  it("is run by the Local Supabase Stack workflow after the stack starts", () => {
-    const workflow = readFileSync(
-      ".github/workflows/local-supabase.yml",
-      "utf8",
-    );
+  it("is run by the Local Supabase Stack workflow after the stack starts, and the stack starts when the runner, the platform scripts, the operator check or the suite changes (D-18, AL-2671 lane A3: read through the pull request trigger, which now starts on every change)", () => {
     const steps = loadWorkflowJobs(".github/workflows/local-supabase.yml")[
       "local-supabase"
     ]!.steps!;
@@ -131,6 +128,6 @@ describe("run-operator-mfa", () => {
       "packages/api/src/shared/platform-operator.ts",
       "tests/unit/acceptance/issue-2675/operator-mfa.localstack.test.ts",
     ])
-      expect(workflow).toContain(`- ${path}`);
+      expect(localSupabaseStarts(path), path).toBe(true);
   });
 });

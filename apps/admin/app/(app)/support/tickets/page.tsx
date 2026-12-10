@@ -1,5 +1,6 @@
 import { loadSupportTicketList } from "@asym/api/admin/support/loaders";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
+import { supportHubReadModel } from "@asym/database/collections/support-workspace";
 import {
   MetricCard,
   MetricGrid,
@@ -45,12 +46,6 @@ interface SupportTicketsPageProps {
 }
 
 const ticketStatuses = ["open", "waiting", "resolved", "escalated"];
-
-const FALLBACK_SUPPORT_QUEUES = [
-  { id: "donor_care", label: "Donor Care" },
-  { id: "mobilization", label: "Mobilization / Interested in Joining" },
-  { id: "missionary_support", label: "Existing Missionary Support" },
-] as const;
 
 function SupportTicketFilterForm({
   params,
@@ -196,7 +191,7 @@ export default async function SupportTicketsPage({
             </div>
             <SupportTicketFilterForm
               params={params}
-              queues={FALLBACK_SUPPORT_QUEUES}
+              queues={supportHubReadModel.queues}
             />
             <Alert variant="destructive" role="alert">
               <AlertTitle>Invalid ticket filters</AlertTitle>

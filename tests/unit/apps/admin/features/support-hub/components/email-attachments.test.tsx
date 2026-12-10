@@ -177,6 +177,23 @@ it("labels stored-only queued replies honestly instead of Queued", () => {
     screen.getByRole("article", { name: "Stored reply (not sent by email)" }),
   ).toBeTruthy();
 });
+it("reads the stored delivery state a stored-only reply now carries as Stored only", () => {
+  render(
+    <EmailMessage
+      message={message({
+        direction: "outbound",
+        deliveryState: "stored",
+      })}
+    />,
+  );
+  const badge = screen.getByText("Stored only");
+  expect(badge.getAttribute("title")).toBe(
+    "Stored in Support Hub only (not sent by email).",
+  );
+  expect(
+    screen.getByRole("article", { name: "Stored reply (not sent by email)" }),
+  ).toBeTruthy();
+});
 it("preserves sent, delivered, and failed delivery badges", () => {
   const { rerender } = render(
     <EmailMessage
