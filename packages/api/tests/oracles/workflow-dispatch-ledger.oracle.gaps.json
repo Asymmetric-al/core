@@ -42,7 +42,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "allowed-alternative",
-      "reason": "This changes a caller projection of timing or diagnostic metadata. Durable identity, recovery eligibility and the actual envelope are checked directly.",
+      "reason": "This changes a caller projection of timing or diagnostic metadata. Durable identity, recovery eligibility and the actual envelope are checked directly. Dropping nextAttemptAt removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
@@ -53,7 +53,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.records-intent",
       "class": "allowed-alternative",
-      "reason": "This changes a caller projection of timing or diagnostic metadata. Durable identity, recovery eligibility and the actual envelope are checked directly.",
+      "reason": "This changes a caller projection of timing or diagnostic metadata. Durable identity, recovery eligibility and the actual envelope are checked directly. Dropping lastErrorCode removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
@@ -64,7 +64,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.records-intent",
       "class": "allowed-alternative",
-      "reason": "This changes a caller projection of timing or diagnostic metadata. Durable identity, recovery eligibility and the actual envelope are checked directly.",
+      "reason": "This changes a caller projection of timing or diagnostic metadata. Durable identity, recovery eligibility and the actual envelope are checked directly. Dropping lastErrorMessage removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
@@ -86,7 +86,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "allowed-alternative",
-      "reason": "This changes a caller projection of timing or diagnostic metadata. Durable identity, recovery eligibility and the actual envelope are checked directly.",
+      "reason": "This changes a caller projection of timing or diagnostic metadata. Durable identity, recovery eligibility and the actual envelope are checked directly. Dropping dispatchedAt removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
@@ -97,7 +97,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "allowed-alternative",
-      "reason": "This changes a caller projection of timing or diagnostic metadata. Durable identity, recovery eligibility and the actual envelope are checked directly.",
+      "reason": "This changes a caller projection of timing or diagnostic metadata. Durable identity, recovery eligibility and the actual envelope are checked directly. Dropping deadLetterAt removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
@@ -108,7 +108,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "allowed-alternative",
-      "reason": "This changes a caller projection of timing or diagnostic metadata. Durable identity, recovery eligibility and the actual envelope are checked directly.",
+      "reason": "This changes a caller projection of timing or diagnostic metadata. Durable identity, recovery eligibility and the actual envelope are checked directly. Dropping createdAt removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
@@ -119,7 +119,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "allowed-alternative",
-      "reason": "This changes a caller projection of timing or diagnostic metadata. Durable identity, recovery eligibility and the actual envelope are checked directly.",
+      "reason": "This changes a caller projection of timing or diagnostic metadata. Durable identity, recovery eligibility and the actual envelope are checked directly. Dropping updatedAt removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
@@ -130,7 +130,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "allowed-alternative",
-      "reason": "The table defaults schema_version to 1 and status to pending. Omitting the matching explicit value creates the same row.",
+      "reason": "The table defaults schema_version to 1 and status to pending. Omitting the matching explicit value creates the same row. Dropping schema_version removes the field at this call site.",
       "reference": "supabase/migrations/20260611134500_workflow_dispatch_ledger.sql: workflow_dispatch_requests column defaults"
     },
     {
@@ -141,7 +141,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "allowed-alternative",
-      "reason": "The table defaults schema_version to 1 and status to pending. Omitting the matching explicit value creates the same row.",
+      "reason": "The table defaults schema_version to 1 and status to pending. Omitting the matching explicit value creates the same row. Dropping status removes the field at this call site.",
       "reference": "supabase/migrations/20260611134500_workflow_dispatch_ledger.sql: workflow_dispatch_requests column defaults"
     },
     {
@@ -163,7 +163,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "allowed-alternative",
-      "reason": "The reuse flag describes the insert path. The contract requires one durable request per tenant and key, and leaves the representation of reuse on the return value open.",
+      "reason": "Fresh insert. The reuse flag describes the insert path. The contract requires one durable request per tenant and key, and leaves the representation of reuse on the return value open. Dropping reused removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
@@ -174,7 +174,7 @@
       "outcome": "not-observed",
       "law": "workflow.ledger.records-intent",
       "class": "allowed-alternative",
-      "reason": "The reuse flag describes the insert path. The contract requires one durable request per tenant and key, and leaves the representation of reuse on the return value open.",
+      "reason": "Fresh insert. The reuse flag describes the insert path. The contract requires one durable request per tenant and key, and leaves the representation of reuse on the return value open. The probe changes `false` to `true`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
@@ -229,7 +229,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "allowed-alternative",
-      "reason": "The reuse flag describes the insert path. The contract requires one durable request per tenant and key, and leaves the representation of reuse on the return value open.",
+      "reason": "Existing key. The reuse flag describes the insert path. The contract requires one durable request per tenant and key, and leaves the representation of reuse on the return value open. Dropping reused removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
@@ -240,7 +240,7 @@
       "outcome": "not-observed",
       "law": "workflow.ledger.records-intent",
       "class": "allowed-alternative",
-      "reason": "The reuse flag describes the insert path. The contract requires one durable request per tenant and key, and leaves the representation of reuse on the return value open.",
+      "reason": "Existing key. The reuse flag describes the insert path. The contract requires one durable request per tenant and key, and leaves the representation of reuse on the return value open. The probe changes `true` to `false`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
@@ -306,7 +306,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.records-acceptance",
       "class": "allowed-alternative",
-      "reason": "Transport refusals cannot record delivery. The caller projection of a transport error is unspecified when the store is healthy; envelope rejections and storage faults have separate observable-error checks.",
+      "reason": "Transport refusals cannot record delivery. The caller projection of a transport error is unspecified when the store is healthy; envelope rejections and storage faults have separate observable-error checks. Dropping error removes the field at this call site. The inner ledger return carries the executor diagnostic.",
       "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
@@ -317,7 +317,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.records-acceptance",
       "class": "allowed-alternative",
-      "reason": "Transport refusals cannot record delivery. The caller projection of a transport error is unspecified when the store is healthy; envelope rejections and storage faults have separate observable-error checks.",
+      "reason": "Transport refusals cannot record delivery. The caller projection of a transport error is unspecified when the store is healthy; envelope rejections and storage faults have separate observable-error checks. The probe changes `===` to `!==`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
@@ -361,7 +361,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "allowed-alternative",
-      "reason": "The reuse flag describes the insert path. The contract requires one durable request per tenant and key, and leaves the representation of reuse on the return value open.",
+      "reason": "Prior delivery. The reuse flag describes the insert path. The contract requires one durable request per tenant and key, and leaves the representation of reuse on the return value open. Dropping reused removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
@@ -427,7 +427,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "allowed-alternative",
-      "reason": "The reuse flag describes the insert path. The contract requires one durable request per tenant and key, and leaves the representation of reuse on the return value open.",
+      "reason": "Rejected envelope. The reuse flag describes the insert path. The contract requires one durable request per tenant and key, and leaves the representation of reuse on the return value open. Dropping reused removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
@@ -460,7 +460,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "allowed-alternative",
-      "reason": "The reuse flag describes the insert path. The contract requires one durable request per tenant and key, and leaves the representation of reuse on the return value open.",
+      "reason": "Previously delivered key. The reuse flag describes the insert path. The contract requires one durable request per tenant and key, and leaves the representation of reuse on the return value open. Dropping reused removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
@@ -504,7 +504,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "allowed-alternative",
-      "reason": "The reuse flag describes the insert path. The contract requires one durable request per tenant and key, and leaves the representation of reuse on the return value open.",
+      "reason": "Completed handoff. The reuse flag describes the insert path. The contract requires one durable request per tenant and key, and leaves the representation of reuse on the return value open. Dropping reused removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
@@ -515,7 +515,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.records-acceptance",
       "class": "allowed-alternative",
-      "reason": "Transport refusals cannot record delivery. The caller projection of a transport error is unspecified when the store is healthy; envelope rejections and storage faults have separate observable-error checks.",
+      "reason": "Transport refusals cannot record delivery. The caller projection of a transport error is unspecified when the store is healthy; envelope rejections and storage faults have separate observable-error checks. Dropping error removes the field at this call site. The outer request projects the ledger result to its caller.",
       "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
@@ -526,7 +526,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "allowed-alternative",
-      "reason": "An empty exhausted-ID set matches no row. Issuing or skipping its filtered update changes work only, and the contract specifies no query-count bound.",
+      "reason": "An empty exhausted-ID set matches no row. Issuing or skipping its filtered update changes work only, and the contract specifies no query-count bound. The probe makes this branch unconditional.",
       "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
@@ -537,7 +537,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "allowed-alternative",
-      "reason": "An empty exhausted-ID set matches no row. Issuing or skipping its filtered update changes work only, and the contract specifies no query-count bound.",
+      "reason": "An empty exhausted-ID set matches no row. Issuing or skipping its filtered update changes work only, and the contract specifies no query-count bound. The probe changes `>` to `>=`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
@@ -548,7 +548,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "allowed-alternative",
-      "reason": "The exhausted row must stop being sent. The accepted scenario does not specify a dead-letter timestamp.",
+      "reason": "The exhausted row must stop being sent. The accepted scenario does not specify a dead-letter timestamp. Dropping dead_letter_at removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
@@ -559,7 +559,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "allowed-alternative",
-      "reason": "The exhausted row must stop being sent. The accepted scenario does not specify a dead-letter timestamp.",
+      "reason": "The exhausted row must stop being sent. The accepted scenario does not specify a dead-letter timestamp. The probe changes `now.toISOString()` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
@@ -768,7 +768,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.rejects-prohibited-payload",
       "class": "outside-limits",
-      "reason": "Forwarding the pre-counted inbound-resume flag only affects inbound-email resume requests that passed the start fence, which are outside the generic workflow-dispatch-ledger oracle histories and covered by dispatch-ledger.test.ts.",
+      "reason": "Envelope rejection. Forwarding the pre-counted inbound-resume flag only affects inbound-email resume requests that passed the start fence, which are outside the generic workflow-dispatch-ledger oracle histories and covered by dispatch-ledger.test.ts. Dropping attemptCounted removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts"
     },
     {
@@ -779,7 +779,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.counts-attempts",
       "class": "outside-limits",
-      "reason": "Forwarding the pre-counted inbound-resume flag only affects inbound-email resume requests that passed the start fence, which are outside the generic workflow-dispatch-ledger oracle histories and covered by dispatch-ledger.test.ts.",
+      "reason": "Executor answer. Forwarding the pre-counted inbound-resume flag only affects inbound-email resume requests that passed the start fence, which are outside the generic workflow-dispatch-ledger oracle histories and covered by dispatch-ledger.test.ts. Dropping attemptCounted removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts"
     },
     {
@@ -790,7 +790,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The inbound route requires the email area, process event and message subject together. The generated email requests use outbox subjects and generic workflow names. The probe changes `( request.productArea === \"email\" && request.workflowName ===\u2026` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -801,7 +801,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The inbound route requires the email area, process event and message subject together. The generated email requests use outbox subjects and generic workflow names. The probe changes `&&` to `||`. This connective combines area with the event name.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -812,7 +812,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The inbound route requires the email area, process event and message subject together. The generated email requests use outbox subjects and generic workflow names. The probe changes `&&` to `||`. This connective joins the preceding conditions to the subject type.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -823,7 +823,7 @@
       "outcome": "not-observed",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The inbound route requires the email area, process event and message subject together. The generated email requests use outbox subjects and generic workflow names. The probe changes `===` to `!==`. The product area is the distinguishing input.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -834,7 +834,7 @@
       "outcome": "not-observed",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The inbound route requires the email area, process event and message subject together. The generated email requests use outbox subjects and generic workflow names. The probe changes `===` to `!==`. The process-event name is the distinguishing input.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -845,7 +845,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The inbound route requires the email area, process event and message subject together. The generated email requests use outbox subjects and generic workflow names. The probe changes `===` to `!==`. The inbound subject type is the distinguishing input.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -856,7 +856,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Initial mail can key on the provider ID or on the stored message ID. The generated request keys use neither form. The probe changes `( key.startsWith(\"inbound-email/\") || key ===\u2026` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -867,7 +867,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Initial mail can key on the provider ID or on the stored message ID. The generated request keys use neither form. The probe changes `||` to `&&`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -878,7 +878,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Initial mail can key on the provider ID or on the stored message ID. The generated request keys use neither form. The probe changes `key.startsWith(\"inbound-email/\")` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -889,7 +889,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Initial mail can key on the provider ID or on the stored message ID. The generated request keys use neither form. The probe changes `===` to `!==`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -900,7 +900,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Identifying the first inbound handoff requires both an inbound envelope and an initial mail key. Histories use generic keys even when the area is email. The probe changes `( isInboundRequest(request) &&\u2026` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -911,7 +911,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Identifying the first inbound handoff requires both an inbound envelope and an initial mail key. Histories use generic keys even when the area is email. The probe changes `&&` to `||`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -922,7 +922,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Identifying the first inbound handoff requires both an inbound envelope and an initial mail key. Histories use generic keys even when the area is email. The probe changes `isInboundRequest(request)` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -933,7 +933,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Identifying the first inbound handoff requires both an inbound envelope and an initial mail key. Histories use generic keys even when the area is email. The probe changes `isInitialInboundKey(request.subject.id, request.idempotencyKey)` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -944,7 +944,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The per-message resume prefix distinguishes a resumed delivery from the first handoff. No generated key contains a resume prefix. The probe changes `key.startsWith(`inbound-email-resume/${rowId}/`)` to `undefined`. The helper loses its return value.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -955,7 +955,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The per-message resume prefix distinguishes a resumed delivery from the first handoff. No generated key contains a resume prefix. The probe changes `key.startsWith(`inbound-email-resume/${rowId}/`)` to `undefined`. The prefix check loses its result.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -966,7 +966,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The extra ledger read belongs to initial mail, resumed mail and member invitations. Generic workflows in these histories do not depend on a refreshed mail or invitation row. The probe changes `( isInitialInbound(request) || request.workflowName ===\u2026` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -977,7 +977,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The extra ledger read belongs to initial mail, resumed mail and member invitations. Generic workflows in these histories do not depend on a refreshed mail or invitation row. The probe changes `||` to `&&`. Initial inbound and invitation are alternative reasons to reread.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -988,7 +988,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The extra ledger read belongs to initial mail, resumed mail and member invitations. Generic workflows in these histories do not depend on a refreshed mail or invitation row. The probe changes `||` to `&&`. The final alternative enables rereads for resumed mail.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -999,7 +999,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The extra ledger read belongs to initial mail, resumed mail and member invitations. Generic workflows in these histories do not depend on a refreshed mail or invitation row. The probe changes `isInitialInbound(request)` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1010,7 +1010,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The extra ledger read belongs to initial mail, resumed mail and member invitations. Generic workflows in these histories do not depend on a refreshed mail or invitation row. The probe changes `===` to `!==`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1021,7 +1021,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The extra ledger read belongs to initial mail, resumed mail and member invitations. Generic workflows in these histories do not depend on a refreshed mail or invitation row. The probe changes `&&` to `||`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1032,7 +1032,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The extra ledger read belongs to initial mail, resumed mail and member invitations. Generic workflows in these histories do not depend on a refreshed mail or invitation row. The probe changes `isInboundRequest(request)` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1043,7 +1043,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The extra ledger read belongs to initial mail, resumed mail and member invitations. Generic workflows in these histories do not depend on a refreshed mail or invitation row. The probe changes `isInboundResumeKey(request.subject.id, request.idempotencyKey)` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1054,7 +1054,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Only a process-inbound event with the matching message resume key can enter the resume path. The generator emits no such pair. The probe changes `( isInboundRequest(request) &&\u2026` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1065,7 +1065,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Only a process-inbound event with the matching message resume key can enter the resume path. The generator emits no such pair. The probe changes `&&` to `||`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1076,7 +1076,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Only a process-inbound event with the matching message resume key can enter the resume path. The generator emits no such pair. The probe changes `isInboundRequest(request)` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1087,7 +1087,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Only a process-inbound event with the matching message resume key can enter the resume path. The generator emits no such pair. The probe changes `isInboundResumeKey(request.subject.id, request.idempotencyKey)` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1098,7 +1098,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Only an unattempted pending resume may link itself to a stored inbound message. Histories create dispatch rows without an unlinked inbound message. The probe makes this branch unconditional.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1109,7 +1109,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Only an unattempted pending resume may link itself to a stored inbound message. Histories create dispatch rows without an unlinked inbound message. The probe makes this branch unreachable.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1120,7 +1120,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Only an unattempted pending resume may link itself to a stored inbound message. Histories create dispatch rows without an unlinked inbound message. The probe changes `&&` to `||`. This connective includes the pending status.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1131,7 +1131,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Only an unattempted pending resume may link itself to a stored inbound message. Histories create dispatch rows without an unlinked inbound message. The probe changes `&&` to `||`. This connective includes the zero-attempt fence.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1142,7 +1142,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Only an unattempted pending resume may link itself to a stored inbound message. Histories create dispatch rows without an unlinked inbound message. The probe changes `isInboundResume(request)` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1153,7 +1153,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Only an unattempted pending resume may link itself to a stored inbound message. Histories create dispatch rows without an unlinked inbound message. The probe changes `===` to `!==`. The pending status comparison is inverted.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1164,7 +1164,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Only an unattempted pending resume may link itself to a stored inbound message. Histories create dispatch rows without an unlinked inbound message. The probe changes `===` to `!==`. The zero-attempt comparison is inverted.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1175,7 +1175,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Attaching the initial request ID changes the inbox row that owns the handoff. The generic ledger history has no inbox owner to observe. The probe changes `client .from(\"email_inbound_messages\") .update({\u2026` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1186,7 +1186,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Attaching the initial request ID changes the inbox row that owns the handoff. The generic ledger history has no inbox owner to observe. Dropping initial_dispatch_request_id removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1197,7 +1197,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "This branch reports a database error while installing the inbox link. Storage failures in these histories target the dispatch ledger. The probe makes this branch unconditional.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1208,7 +1208,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "This branch reports a database error while installing the inbox link. Storage failures in these histories target the dispatch ledger. The probe makes this branch unreachable.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1219,7 +1219,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A positive count of linked rows grants the first resume ownership without a fallback read. No generated command competes for an unlinked message. The probe makes this branch unconditional.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1230,7 +1230,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A positive count of linked rows grants the first resume ownership without a fallback read. No generated command competes for an unlinked message. The probe makes this branch unreachable.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1241,7 +1241,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A positive count of linked rows grants the first resume ownership without a fallback read. No generated command competes for an unlinked message. The probe changes `>` to `>=`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1252,7 +1252,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A positive count of linked rows grants the first resume ownership without a fallback read. No generated command competes for an unlinked message. The probe changes `??` to `&&`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1263,7 +1263,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A positive count of linked rows grants the first resume ownership without a fallback read. No generated command competes for an unlinked message. The probe changes `true` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1274,7 +1274,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A positive count of linked rows grants the first resume ownership without a fallback read. No generated command competes for an unlinked message. The probe changes `true` to `false`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1285,7 +1285,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "When the link already exists, the message's stored initial request ID decides which handoff owns it. No message with an existing link is seeded. The probe changes `client .from(\"email_inbound_messages\")\u2026` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1296,7 +1296,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "When the link already exists, the message's stored initial request ID decides which handoff owns it. No message with an existing link is seeded. The probe makes this branch unconditional.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1307,7 +1307,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "When the link already exists, the message's stored initial request ID decides which handoff owns it. No message with an existing link is seeded. The probe makes this branch unreachable.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1318,7 +1318,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "When the link already exists, the message's stored initial request ID decides which handoff owns it. No message with an existing link is seeded. The probe changes `( (current.data as { initial_dispatch_request_id?: string | null } |\u2026` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1329,7 +1329,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "When the link already exists, the message's stored initial request ID decides which handoff owns it. No message with an existing link is seeded. The probe changes `===` to `!==`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1340,7 +1340,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "When the link already exists, the message's stored initial request ID decides which handoff owns it. No message with an existing link is seeded. The probe changes `?.` to `.`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1351,7 +1351,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A superseded mail handoff is retired with delivery status and diagnostic metadata. Neither rival writer replaces an inbound message's owner. The probe changes `client .from(LEDGER_TABLE) .update({ status: \"dispatched\",\u2026` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1362,7 +1362,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A superseded mail handoff is retired with delivery status and diagnostic metadata. Neither rival writer replaces an inbound message's owner. Dropping status removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1373,7 +1373,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A superseded mail handoff is retired with delivery status and diagnostic metadata. Neither rival writer replaces an inbound message's owner. Dropping dispatched_at removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1384,7 +1384,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A superseded mail handoff is retired with delivery status and diagnostic metadata. Neither rival writer replaces an inbound message's owner. The probe changes `new Date().toISOString()` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1395,7 +1395,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A superseded mail handoff is retired with delivery status and diagnostic metadata. Neither rival writer replaces an inbound message's owner. Dropping last_error_code removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1406,7 +1406,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A superseded mail handoff is retired with delivery status and diagnostic metadata. Neither rival writer replaces an inbound message's owner. The probe changes `isInboundResume(request)` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1417,7 +1417,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A superseded mail handoff is retired with delivery status and diagnostic metadata. Neither rival writer replaces an inbound message's owner. Dropping last_error_message removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1428,7 +1428,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "An error writing the superseded inbound row must reach the caller. The injected write faults concern ordinary outcome recording. The probe makes this branch unconditional.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1439,7 +1439,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "An error writing the superseded inbound row must reach the caller. The injected write faults concern ordinary outcome recording. The probe makes this branch unreachable.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1450,7 +1450,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Retirement returns the row that superseded mail left behind. The law compares delivery receipts for ordinary executor handoffs. The probe changes `{ outcome: \"already_dispatched\", request: retired.data ?\u2026` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1461,7 +1461,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Retirement returns the row that superseded mail left behind. The law compares delivery receipts for ordinary executor handoffs. Dropping outcome removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1472,7 +1472,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Retirement returns the row that superseded mail left behind. The law compares delivery receipts for ordinary executor handoffs. Dropping request removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1483,7 +1483,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Retirement returns the row that superseded mail left behind. The law compares delivery receipts for ordinary executor handoffs. The probe changes `mapWorkflowDispatchRequestRow( retired.data as\u2026` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1494,7 +1494,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Retirement returns the row that superseded mail left behind. The law compares delivery receipts for ordinary executor handoffs. Dropping error removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1505,7 +1505,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Claimed mail and invitations refresh the current request before dispatch. Ordinary requests use the scanned row and no generated invitation or inbound receipt needs this read. The probe makes this branch unconditional.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1516,7 +1516,7 @@
       "outcome": "branch-never-taken",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Claimed mail and invitations refresh the current request before dispatch. Ordinary requests use the scanned row and no generated invitation or inbound receipt needs this read. The probe makes this branch unreachable.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1527,7 +1527,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Claimed mail and invitations refresh the current request before dispatch. Ordinary requests use the scanned row and no generated invitation or inbound receipt needs this read. The probe changes `rereadsBeforeDispatch(request)` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1538,7 +1538,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Claimed mail and invitations refresh the current request before dispatch. Ordinary requests use the scanned row and no generated invitation or inbound receipt needs this read. The probe changes `deps.client .from(LEDGER_TABLE) .select(\"*\") .eq(\"tenant_id\",\u2026` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1549,7 +1549,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A missing or unreadable current row blocks the claimed inbound or invitation handoff. Histories do not invalidate that specialized lookup. The probe makes this branch unconditional.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1560,7 +1560,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A missing or unreadable current row blocks the claimed inbound or invitation handoff. Histories do not invalidate that specialized lookup. The probe makes this branch unreachable.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1571,7 +1571,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A missing or unreadable current row blocks the claimed inbound or invitation handoff. Histories do not invalidate that specialized lookup. The probe changes `||` to `&&`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1582,7 +1582,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A missing or unreadable current row blocks the claimed inbound or invitation handoff. Histories do not invalidate that specialized lookup. The probe changes `!` to ``.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1593,7 +1593,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A missing or unreadable current row blocks the claimed inbound or invitation handoff. Histories do not invalidate that specialized lookup. The probe changes `??` to `&&`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1604,7 +1604,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A missing or unreadable current row blocks the claimed inbound or invitation handoff. Histories do not invalidate that specialized lookup. The probe changes `?.` to `.`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1615,7 +1615,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A missing or unreadable current row blocks the claimed inbound or invitation handoff. Histories do not invalidate that specialized lookup. The probe changes `mapWorkflowDispatchRequestRow( data as WorkflowDispatchRequestRow, )` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1626,7 +1626,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The refresh can find a delivery that already happened while waiting for the claim. The rival histories deliver at outcome recording or at parking, after the claim path is chosen. The probe makes this branch unconditional.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1637,7 +1637,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The refresh can find a delivery that already happened while waiting for the claim. The rival histories deliver at outcome recording or at parking, after the claim path is chosen. The probe makes this branch unreachable.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1648,7 +1648,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The refresh can find a delivery that already happened while waiting for the claim. The rival histories deliver at outcome recording or at parking, after the claim path is chosen. The probe changes `===` to `!==`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1659,7 +1659,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The refresh can find a delivery that already happened while waiting for the claim. The rival histories deliver at outcome recording or at parking, after the claim path is chosen. The probe changes `{ outcome: \"already_dispatched\", request: current, error: null }` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1670,7 +1670,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The refresh can find a delivery that already happened while waiting for the claim. The rival histories deliver at outcome recording or at parking, after the claim path is chosen. Dropping outcome removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1681,7 +1681,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The refresh can find a delivery that already happened while waiting for the claim. The rival histories deliver at outcome recording or at parking, after the claim path is chosen. Dropping request removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1692,7 +1692,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The refresh can find a delivery that already happened while waiting for the claim. The rival histories deliver at outcome recording or at parking, after the claim path is chosen. Dropping error removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1703,7 +1703,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A different attempt count or ineligible refreshed status retires the stale worker's turn. The constructed races occur after selection and do not change this special reread. The probe makes this branch unconditional.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1714,7 +1714,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A different attempt count or ineligible refreshed status retires the stale worker's turn. The constructed races occur after selection and do not change this special reread. The probe makes this branch unreachable.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1725,7 +1725,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A different attempt count or ineligible refreshed status retires the stale worker's turn. The constructed races occur after selection and do not change this special reread. The probe changes `||` to `&&`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1736,7 +1736,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A different attempt count or ineligible refreshed status retires the stale worker's turn. The constructed races occur after selection and do not change this special reread. The probe changes `&&` to `||`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1747,7 +1747,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A different attempt count or ineligible refreshed status retires the stale worker's turn. The constructed races occur after selection and do not change this special reread. The probe changes `!==` to `===`. The pending status comparison is inverted.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1758,7 +1758,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A different attempt count or ineligible refreshed status retires the stale worker's turn. The constructed races occur after selection and do not change this special reread. The probe changes `!==` to `===`. The failed status comparison is inverted.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1769,7 +1769,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A different attempt count or ineligible refreshed status retires the stale worker's turn. The constructed races occur after selection and do not change this special reread. The probe changes `!==` to `===`. The saved attempt count is compared with the refreshed count.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1780,7 +1780,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A different attempt count or ineligible refreshed status retires the stale worker's turn. The constructed races occur after selection and do not change this special reread. The probe changes `{ outcome: \"failed\", request: current, error:\u2026` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1791,7 +1791,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A different attempt count or ineligible refreshed status retires the stale worker's turn. The constructed races occur after selection and do not change this special reread. Dropping outcome removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1802,7 +1802,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A different attempt count or ineligible refreshed status retires the stale worker's turn. The constructed races occur after selection and do not change this special reread. Dropping request removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1813,7 +1813,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A different attempt count or ineligible refreshed status retires the stale worker's turn. The constructed races occur after selection and do not change this special reread. Dropping error removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1824,7 +1824,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Resumed mail waits while its tenant is inactive. No history changes an inbound tenant's activation status. The probe changes `isInboundResume(current)` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1835,7 +1835,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Resumed mail waits while its tenant is inactive. No history changes an inbound tenant's activation status. The probe makes this branch unconditional.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1846,7 +1846,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Resumed mail waits while its tenant is inactive. No history changes an inbound tenant's activation status. The probe makes this branch unreachable.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1857,7 +1857,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Resumed mail waits while its tenant is inactive. No history changes an inbound tenant's activation status. The probe changes `&&` to `||`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1868,7 +1868,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Resumed mail waits while its tenant is inactive. No history changes an inbound tenant's activation status. The probe changes `!` to ``.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1879,7 +1879,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Resumed mail waits while its tenant is inactive. No history changes an inbound tenant's activation status. The probe changes `isInboundTenantActive(deps.client, current.tenantId)` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1890,7 +1890,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Resumed mail waits while its tenant is inactive. No history changes an inbound tenant's activation status. The probe changes `{ outcome: \"pending\", request: current, error: null }` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1901,7 +1901,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Resumed mail waits while its tenant is inactive. No history changes an inbound tenant's activation status. Dropping outcome removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1912,7 +1912,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Resumed mail waits while its tenant is inactive. No history changes an inbound tenant's activation status. Dropping request removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1923,7 +1923,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Resumed mail waits while its tenant is inactive. No history changes an inbound tenant's activation status. Dropping error removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1934,7 +1934,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A claimed mail handoff that lost ownership retires without sending. The two-writer histories move a ledger row, without relinking a stored message. The probe makes this branch unconditional.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1945,7 +1945,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A claimed mail handoff that lost ownership retires without sending. The two-writer histories move a ledger row, without relinking a stored message. The probe makes this branch unreachable.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1956,7 +1956,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A claimed mail handoff that lost ownership retires without sending. The two-writer histories move a ledger row, without relinking a stored message. The probe changes `&&` to `||`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1967,7 +1967,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A claimed mail handoff that lost ownership retires without sending. The two-writer histories move a ledger row, without relinking a stored message. The probe changes `isInboundRequest(current)` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1978,7 +1978,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A claimed mail handoff that lost ownership retires without sending. The two-writer histories move a ledger row, without relinking a stored message. The probe changes `!` to ``.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -1989,7 +1989,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A claimed mail handoff that lost ownership retires without sending. The two-writer histories move a ledger row, without relinking a stored message. The probe changes `ownsInboundHandoff(deps.client, current)` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2000,7 +2000,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A claimed mail handoff that lost ownership retires without sending. The two-writer histories move a ledger row, without relinking a stored message. The probe changes `retireSupersededInbound(deps.client, current)` to `undefined`. The caller loses the retirement result.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2011,7 +2011,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A claimed mail handoff that lost ownership retires without sending. The two-writer histories move a ledger row, without relinking a stored message. The probe changes `retireSupersededInbound(deps.client, current)` to `undefined`. The awaited retirement operation loses its value.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2022,7 +2022,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Resumed mail conditionally increments its attempt before sending. Generic requests record after the executor returns and never enter that start write. The probe makes this branch unconditional. Every specialized handoff enters the resume start path.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2033,7 +2033,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Resumed mail conditionally increments its attempt before sending. Generic requests record after the executor returns and never enter that start write. The probe makes this branch unreachable. Even resumed mail skips its start write.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2044,7 +2044,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Resumed mail conditionally increments its attempt before sending. Generic requests record after the executor returns and never enter that start write. The probe changes `deps.client .from(LEDGER_TABLE) .update({ dispatch_attempts:\u2026` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2055,7 +2055,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Resumed mail conditionally increments its attempt before sending. Generic requests record after the executor returns and never enter that start write. Dropping dispatch_attempts removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2066,7 +2066,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Resumed mail conditionally increments its attempt before sending. Generic requests record after the executor returns and never enter that start write. The probe changes `+` to `-`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2077,7 +2077,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Resumed mail conditionally increments its attempt before sending. Generic requests record after the executor returns and never enter that start write. The probe makes this branch unconditional. Every start write is reported as an error.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2088,7 +2088,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Resumed mail conditionally increments its attempt before sending. Generic requests record after the executor returns and never enter that start write. The probe makes this branch unreachable. An actual start-write error is ignored.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2099,7 +2099,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A resume whose conditional start updated zero rows must yield. No generated command races the conditional start of a mail resume. The probe makes this branch unconditional.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2110,7 +2110,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A resume whose conditional start updated zero rows must yield. No generated command races the conditional start of a mail resume. The probe makes this branch unreachable.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2121,7 +2121,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A resume whose conditional start updated zero rows must yield. No generated command races the conditional start of a mail resume. The probe changes `!` to ``.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2132,7 +2132,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A resume whose conditional start updated zero rows must yield. No generated command races the conditional start of a mail resume. The probe changes `{ outcome: \"pending\", request: current, error: null }` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2143,7 +2143,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A resume whose conditional start updated zero rows must yield. No generated command races the conditional start of a mail resume. Dropping outcome removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2154,7 +2154,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A resume whose conditional start updated zero rows must yield. No generated command races the conditional start of a mail resume. Dropping request removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2165,7 +2165,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A resume whose conditional start updated zero rows must yield. No generated command races the conditional start of a mail resume. Dropping error removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2176,7 +2176,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A started resume forwards its incremented attempt and the already-counted flag to avoid double counting. These histories send ordinary requests without a pre-count. The probe changes `await dispatchLedgerRequest( deps, { ...current, dispatchAttempts:\u2026` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2187,7 +2187,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A started resume forwards its incremented attempt and the already-counted flag to avoid double counting. These histories send ordinary requests without a pre-count. The probe changes `dispatchLedgerRequest( deps, { ...current, dispatchAttempts:\u2026` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2198,7 +2198,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A started resume forwards its incremented attempt and the already-counted flag to avoid double counting. These histories send ordinary requests without a pre-count. Dropping dispatchAttempts removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2209,7 +2209,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A started resume forwards its incremented attempt and the already-counted flag to avoid double counting. These histories send ordinary requests without a pre-count. The probe changes `+` to `-`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2220,7 +2220,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A started resume forwards its incremented attempt and the already-counted flag to avoid double counting. These histories send ordinary requests without a pre-count. Dropping attemptCounted removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2231,7 +2231,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A started resume forwards its incremented attempt and the already-counted flag to avoid double counting. These histories send ordinary requests without a pre-count. The probe changes `true` to `false`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2242,7 +2242,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The refreshed non-resume handoff sends the current row. The generic workflow names omit the specialized mail and invitation reread. The probe changes `await dispatchLedgerRequest(deps, current)` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2253,7 +2253,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The refreshed non-resume handoff sends the current row. The generic workflow names omit the specialized mail and invitation reread. The probe changes `dispatchLedgerRequest(deps, current)` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2264,7 +2264,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Ordinary claimed requests call the ledger with the scanned row. The recovery law judges the send and durable row, and its examples hold the scan summary. The probe changes `await dispatchLedgerRequest(deps, request)` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2275,7 +2275,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The fake pairs a successful acquire with an ID and an unsuccessful acquire with no ID. A malformed acquired answer without an ID is held in the claim examples. The probe changes `||` to `&&`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2286,7 +2286,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "When another worker holds the subject the law requires no send. Scan examples hold the caller's skipped-claim result. Dropping outcome removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2297,7 +2297,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "When another worker holds the subject the law requires no send. Scan examples hold the caller's skipped-claim result. Dropping request removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2308,7 +2308,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "When another worker holds the subject the law requires no send. Scan examples hold the caller's skipped-claim result. Dropping reused removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2319,7 +2319,7 @@
       "outcome": "not-observed",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "When another worker holds the subject the law requires no send. Scan examples hold the caller's skipped-claim result. The probe changes `true` to `false`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2330,7 +2330,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "When another worker holds the subject the law requires no send. Scan examples hold the caller's skipped-claim result. Dropping error removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2341,7 +2341,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A new resume key creates a successor carrying the original tenant, area, workflow and subject. The generator supplies no next resume key. The probe changes `createOrReuseDispatchRequest(deps.client, { tenantId:\u2026` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2352,7 +2352,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A new resume key creates a successor carrying the original tenant, area, workflow and subject. The generator supplies no next resume key. Dropping tenantId removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2363,7 +2363,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A new resume key creates a successor carrying the original tenant, area, workflow and subject. The generator supplies no next resume key. Dropping productArea removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2374,7 +2374,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A new resume key creates a successor carrying the original tenant, area, workflow and subject. The generator supplies no next resume key. Dropping workflowName removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2385,7 +2385,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A new resume key creates a successor carrying the original tenant, area, workflow and subject. The generator supplies no next resume key. Dropping subject removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2396,7 +2396,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "A new resume key creates a successor carrying the original tenant, area, workflow and subject. The generator supplies no next resume key. Dropping idempotencyKey removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2407,7 +2407,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The reuse flag describes which preparation path supplied the row. The law checks durable identity and sends across repeated keys. Dropping reused removes the field at this call site. Reusing the supplied request sets this flag during preparation.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2418,7 +2418,7 @@
       "outcome": "not-observed",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The reuse flag describes which preparation path supplied the row. The law checks durable identity and sends across repeated keys. The probe changes `true` to `false`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2429,7 +2429,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The reuse flag describes which preparation path supplied the row. The law checks durable identity and sends across repeated keys. Dropping reused removes the field at this call site. The final claimed result forwards the preparation flag.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2440,7 +2440,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The claim fake normally confirms release. The scan examples and the scheduled inbound database suite exercise an unavailable release RPC. The probe changes `false` to `true`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2451,7 +2451,7 @@
       "outcome": "not-observed",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The claim fake normally confirms release. The scan examples and the scheduled inbound database suite exercise an unavailable release RPC. The probe makes this branch unconditional.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2462,7 +2462,7 @@
       "outcome": "branch-never-taken",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The claim fake normally confirms release. The scan examples and the scheduled inbound database suite exercise an unavailable release RPC. The probe makes this branch unreachable.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2473,7 +2473,7 @@
       "outcome": "not-observed",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The claim fake normally confirms release. The scan examples and the scheduled inbound database suite exercise an unavailable release RPC. The probe changes `!` to ``.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2484,7 +2484,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The claim fake normally confirms release. The scan examples and the scheduled inbound database suite exercise an unavailable release RPC. The probe removes the diagnostic call.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2495,7 +2495,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "The claim fake normally confirms release. The scan examples and the scheduled inbound database suite exercise an unavailable release RPC. Dropping requestId removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2506,7 +2506,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Initial inbound requests dispatch under the inbound claim. The generator supplies neither the initial mail key nor its corresponding inbound subject. The probe changes `isInitialInbound(request)` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2517,7 +2517,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
+      "reason": "Initial inbound requests dispatch under the inbound claim. The generator supplies neither the initial mail key nor its corresponding inbound subject. The probe changes `dispatchWithWorkClaim(deps, request, \"inbound-email-dispatch\")` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2528,7 +2528,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "Sub-millisecond ordering decides which of two close instants occupies the final batch slot. The oracle clock uses milliseconds and gives the scan room for all due rows. The probe changes `Number((/\\.\\d{3}(\\d{1,3})/.exec(time)?.[1] ?? \"\").padEnd(3, \"0\"))` to `undefined`. The timestamp helper loses its whole return value.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2539,7 +2539,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "Sub-millisecond ordering decides which of two close instants occupies the final batch slot. The oracle clock uses milliseconds and gives the scan room for all due rows. The probe changes `Number((/\\.\\d{3}(\\d{1,3})/.exec(time)?.[1] ?? \"\").padEnd(3, \"0\"))` to `undefined`. The numeric conversion loses its result.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2550,7 +2550,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "Sub-millisecond ordering decides which of two close instants occupies the final batch slot. The oracle clock uses milliseconds and gives the scan room for all due rows. The probe changes `(/\\.\\d{3}(\\d{1,3})/.exec(time)?.[1] ?? \"\").padEnd(3, \"0\")` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2561,7 +2561,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "Sub-millisecond ordering decides which of two close instants occupies the final batch slot. The oracle clock uses milliseconds and gives the scan room for all due rows. The probe changes `??` to `&&`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2572,7 +2572,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "The cron returns these counters to its caller. The law compares eligible work with actual sends and terminal rows independently of summary totals. Dropping scanned removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2583,7 +2583,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "The cron returns these counters to its caller. The law compares eligible work with actual sends and terminal rows independently of summary totals. Dropping dispatched removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2594,7 +2594,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "The cron returns these counters to its caller. The law compares eligible work with actual sends and terminal rows independently of summary totals. Dropping failed removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2605,7 +2605,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "The cron returns these counters to its caller. The law compares eligible work with actual sends and terminal rows independently of summary totals. Dropping skippedClaimed removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2616,7 +2616,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "The cron returns these counters to its caller. The law compares eligible work with actual sends and terminal rows independently of summary totals. Dropping deadLettered removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2627,7 +2627,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "This diagnostic identifies an unavailable deferred settings scan. No deferred settings row or settings query failure is seeded. The probe removes the diagnostic call.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2638,7 +2638,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "When the inbox query fails the scan continues with due ledger rows and records an infrastructure failure. The oracle inbox query normally returns an empty list. The probe removes the diagnostic call.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2649,7 +2649,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "When the inbox query fails the scan continues with due ledger rows and records an infrastructure failure. The oracle inbox query normally returns an empty list. The probe changes `[]` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2660,7 +2660,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "Stored inbound mail without a dispatch link can enter recovery ahead of the ledger queue. Histories seed dispatch requests directly. The probe changes `dispatchInboundMessage( deps.client, row.tenant_id, row.id,\u2026` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2671,7 +2671,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "The pending branch counters classify a handoff for mail discovered without a ledger link. Histories contain no unlinked inbox messages. The probe makes this branch unconditional.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2682,7 +2682,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "The pending branch counters classify a handoff for mail discovered without a ledger link. Histories contain no unlinked inbox messages. The probe makes this branch unreachable.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2693,7 +2693,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "The pending branch counters classify a handoff for mail discovered without a ledger link. Histories contain no unlinked inbox messages. The probe changes `===` to `!==`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2704,7 +2704,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "The dispatched branch counters classify a handoff for mail discovered without a ledger link. Histories contain no unlinked inbox messages. The probe makes this branch unconditional.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2715,7 +2715,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "The dispatched branch counters classify a handoff for mail discovered without a ledger link. Histories contain no unlinked inbox messages. The probe makes this branch unreachable.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2726,7 +2726,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "The dispatched branch counters classify a handoff for mail discovered without a ledger link. Histories contain no unlinked inbox messages. The probe changes `===` to `!==`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2737,7 +2737,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "The failed branch counters classify a handoff for mail discovered without a ledger link. Histories contain no unlinked inbox messages. The probe makes this branch unconditional.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2748,7 +2748,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "The failed branch counters classify a handoff for mail discovered without a ledger link. Histories contain no unlinked inbox messages. The probe makes this branch unreachable.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2759,7 +2759,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "The failed branch counters classify a handoff for mail discovered without a ledger link. Histories contain no unlinked inbox messages. The probe changes `===` to `!==`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2770,7 +2770,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "Due-time order in the ordinary queue matters at a truncated batch. All due requests fit the oracle limit. Dropping ascending removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2781,7 +2781,7 @@
       "outcome": "not-observed",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "Due-time order in the ordinary queue matters at a truncated batch. All due requests fit the oracle limit. The probe changes `true` to `false`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2792,7 +2792,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "ID order breaks ties in the ordinary queue when a batch fills. The law leaves order free and checks the set of eligible sends. Dropping ascending removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2803,7 +2803,7 @@
       "outcome": "not-observed",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "ID order breaks ties in the ordinary queue when a batch fills. The law leaves order free and checks the set of eligible sends. The probe changes `true` to `false`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2814,7 +2814,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "An active tenant's inbound due queue orders by next attempt before applying its limit. Histories use generic workflow names. Dropping ascending removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2825,7 +2825,7 @@
       "outcome": "not-observed",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "An active tenant's inbound due queue orders by next attempt before applying its limit. Histories use generic workflow names. The probe changes `true` to `false`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2836,7 +2836,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "Ordering equally due inbound requests by ID decides which one a limited scan takes. No full inbound batch is generated. Dropping ascending removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2847,7 +2847,7 @@
       "outcome": "not-observed",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "Ordering equally due inbound requests by ID decides which one a limited scan takes. No full inbound batch is generated. The probe changes `true` to `false`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2858,7 +2858,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "Both due reads receive the same injected read fault. A fault confined to the inbound queue would distinguish the error combination. The probe changes `??` to `&&`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2869,7 +2869,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "The merged due queues are sorted before slicing to capacity. With room for all due rows, reordering them preserves the required send set. The probe changes `??` to `&&`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2880,7 +2880,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "The merged due queues are sorted before slicing to capacity. With room for all due rows, reordering them preserves the required send set. The probe changes `||` to `&&`. The millisecond difference controls the first comparison.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2891,7 +2891,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "The merged due queues are sorted before slicing to capacity. With room for all due rows, reordering them preserves the required send set. The probe changes `||` to `&&`. The fractional difference controls the ID tie break.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2902,7 +2902,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "The merged due queues are sorted before slicing to capacity. With room for all due rows, reordering them preserves the required send set. The probe changes `Date.parse(a.next_attempt_at)` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2913,7 +2913,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "The merged due queues are sorted before slicing to capacity. With room for all due rows, reordering them preserves the required send set. The probe changes `Date.parse(b.next_attempt_at)` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2924,7 +2924,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "The merged due queues are sorted before slicing to capacity. With room for all due rows, reordering them preserves the required send set. The probe changes `subMillisecondMicros(a.next_attempt_at)` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2935,7 +2935,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "The merged due queues are sorted before slicing to capacity. With room for all due rows, reordering them preserves the required send set. The probe changes `subMillisecondMicros(b.next_attempt_at)` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2946,7 +2946,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "The merged due queues are sorted before slicing to capacity. With room for all due rows, reordering them preserves the required send set. The probe changes `a.id.localeCompare(b.id)` to `undefined`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2957,7 +2957,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "The cron summary classifies a pending result of a claimed ledger handoff. The law checks durable status, eligibility and actual sends independently of the summary counters. The probe makes this branch unconditional.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2968,7 +2968,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "The cron summary classifies a pending result of a claimed ledger handoff. The law checks durable status, eligibility and actual sends independently of the summary counters. The probe makes this branch unreachable.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2979,7 +2979,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "The cron summary classifies a pending result of a claimed ledger handoff. The law checks durable status, eligibility and actual sends independently of the summary counters. The probe changes `===` to `!==`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -2990,7 +2990,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "The cron summary classifies a dispatched result of a claimed ledger handoff. The law checks durable status, eligibility and actual sends independently of the summary counters. The probe makes this branch unconditional.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -3001,7 +3001,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "The cron summary classifies a dispatched result of a claimed ledger handoff. The law checks durable status, eligibility and actual sends independently of the summary counters. The probe makes this branch unreachable.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -3012,7 +3012,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "The cron summary classifies a dispatched result of a claimed ledger handoff. The law checks durable status, eligibility and actual sends independently of the summary counters. The probe changes `===` to `!==`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -3023,7 +3023,7 @@
       "outcome": "branch-never-taken",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "The cron summary classifies a failed result of a claimed ledger handoff. The law checks durable status, eligibility and actual sends independently of the summary counters. The probe makes this branch unconditional.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -3034,7 +3034,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "The cron summary classifies a failed result of a claimed ledger handoff. The law checks durable status, eligibility and actual sends independently of the summary counters. The probe makes this branch unreachable.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -3045,7 +3045,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "The cron summary classifies a failed result of a claimed ledger handoff. The law checks durable status, eligibility and actual sends independently of the summary counters. The probe changes `===` to `!==`.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -3056,7 +3056,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "The log identifies the request that threw. Retry attribution is checked through the scan error and does not prescribe console fields. The probe removes the diagnostic call.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -3067,7 +3067,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
+      "reason": "The log identifies the request that threw. Retry attribution is checked through the scan error and does not prescribe console fields. Dropping requestId removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -3089,7 +3089,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan's log line for a failed inbound message dispatch is an operator diagnostic, not a ledger observation; it is outside the dispatch-ledger oracle histories.",
+      "reason": "runDispatchRecoveryScan's log line for a failed inbound message dispatch is an operator diagnostic, not a ledger observation; it is outside the dispatch-ledger oracle histories. The probe removes the diagnostic call.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -3100,7 +3100,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan's log line for a failed inbound message dispatch is an operator diagnostic, not a ledger observation; it is outside the dispatch-ledger oracle histories.",
+      "reason": "runDispatchRecoveryScan's log line for a failed inbound message dispatch is an operator diagnostic, not a ledger observation; it is outside the dispatch-ledger oracle histories. Dropping messageId removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
