@@ -58,6 +58,7 @@ integrated or blocked (with the blocker). Each numbered group is one pull reques
 
 - [ ] 7.0 **MK-1** (planned) Sort the module-mock findings into external-boundary and internal mocks; add the evasion checks (the stock deny list and one small JS-plugin rule) with their fixtures; add the payment secret key to the keys the unit setup deletes
 - [ ] 7.1 **RS-\*** (planned) Size the repairs from the pending list and open one pull request per workspace or rule group. Each follows design section 4.5, is reviewed by a model other than its author, deletes the pending entries it cleans and adds their seeded violations. (One line is added here per pull request when it is opened.)
+- [ ] 7.2 **RS-db-types** (#3142, decision 6.1) Type every Supabase client that has no `Database` type, starting with `AdminSupabaseClient`, or parse its rows at the read. Count the casts of untyped rows outside `packages/api` first. Done when a typed lint run reports none of the casts that hid `any` columns (51 in 24 files of `packages/api/src`, E87), each repair has a test that still fails for the wrong row shape, and the work is timed with the database rebuild.
 
 ## 8. Close-out
 
