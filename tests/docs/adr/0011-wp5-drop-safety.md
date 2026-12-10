@@ -216,7 +216,17 @@ built from a variable, each on the `profile_backfill` branch of
     no finding is stale, so a removed read, or a kind the file no longer has
     (the GraphQL handler's `fk-hint`), fails until the entry is trimmed. An
     entry held a path and kinds, and allowed any finding of those kinds in its
-    file.
+    file. A `chain` or `sql-write` finding stands for a whole multi-line
+    chain or insert, so its line alone let a new legacy operation on another
+    line ride the old pin, such as a pinned GraphQL chain gaining
+    `.order("profile_id")` (review thread 4879256150). Each such finding now
+    carries `uses`, the legacy operations it covers in order: `method:column`
+    for each call of a chain that names a retired column, and each retired
+    column an insert's column list or an update's `SET` writes. A reference
+    pins its `uses` too, so one more operation fails while the same chain
+    moved or re-wrapped stays allowed. The 12 references were re-pinned in
+    this form and their count did not change. Other kinds report each read
+    where it stands, so a new read is a new finding.
 
 15. **A name resolves in its own query first.** Before the catalog, a name
     resolves to the statement's own CTE (an unqualified reference to a CTE

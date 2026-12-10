@@ -685,7 +685,7 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
       {
         path: "packages/x.ts",
         references: [
-          { kind: "chain", table: "donors", text },
+          { kind: "chain", table: "donors", text, uses: ["select:profile_id"] },
           { kind: "fk-hint", table: "donors_profile_id_fkey", text },
         ],
         reason: "test",
@@ -763,7 +763,7 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
     ).not.toContain(file);
   });
 
-  it("gives every retirement entry a reason the contract release can act on", () => {
+  it("gives every retirement entry a reason the contract release can act on, and every pinned reference the legacy operations it carries (thread 4879256150)", () => {
     for (const entry of RELEASE_12_RETIREMENT_LIST) {
       expect(entry.reason.length).toBeGreaterThan(40);
       expect(entry.references.length).toBeGreaterThan(0);
@@ -772,8 +772,10 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
           "kind",
           "table",
           "text",
+          "uses",
         ]);
         expect(reference.text.length).toBeGreaterThan(10);
+        expect(reference.uses.length).toBeGreaterThan(0);
       }
     }
   });

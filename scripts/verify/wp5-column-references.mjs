@@ -35,7 +35,8 @@ const EXCLUDED_PATHS = [
   /^scripts\/verify\/wp5-column-references\.mjs$/,
 ];
 
-const pinned = (kind, table, text) => Object.freeze({ kind, table, text });
+const pinned = (kind, table, text, uses) =>
+  Object.freeze({ kind, table, text, uses: Object.freeze(uses) });
 
 export const RELEASE_12_RETIREMENT_LIST = Object.freeze([
   {
@@ -45,16 +46,19 @@ export const RELEASE_12_RETIREMENT_LIST = Object.freeze([
         "chain",
         "missionaries",
         'supabase.from("missionaries").select("id").eq("profile_id", userId),',
+        ["eq:profile_id"],
       ),
       pinned(
         "chain",
         "donors",
         'supabase.from("donors").select("id").eq("profile_id", userId),',
+        ["eq:profile_id"],
       ),
       pinned(
         "chain",
         "profiles",
         'supabase.from("profiles").select("tenant_id").eq("id", userId),',
+        ["select:tenant_id"],
       ),
     ],
     reason:
@@ -63,20 +67,34 @@ export const RELEASE_12_RETIREMENT_LIST = Object.freeze([
   {
     path: "supabase/seed.sql",
     references: [
-      pinned("sql-write", "profiles", "INSERT INTO public.profiles ("),
-      pinned("sql-write", "profiles", "INSERT INTO public.profiles ("),
-      pinned("sql-write", "missionaries", "INSERT INTO public.missionaries ("),
-      pinned("sql-write", "missionaries", "INSERT INTO public.missionaries ("),
+      pinned("sql-write", "profiles", "INSERT INTO public.profiles (", [
+        "role",
+        "tenant_id",
+      ]),
+      pinned("sql-write", "profiles", "INSERT INTO public.profiles (", [
+        "role",
+        "tenant_id",
+      ]),
+      pinned("sql-write", "missionaries", "INSERT INTO public.missionaries (", [
+        "profile_id",
+      ]),
+      pinned("sql-write", "missionaries", "INSERT INTO public.missionaries (", [
+        "profile_id",
+      ]),
       pinned(
         "sql-write",
         "missionaries",
         "INSERT INTO public.missionaries (id, tenant_id, party_id, legal_entity_id, profile_id, mission_field, location, tagline, created_at, updated_at)",
+        ["profile_id"],
       ),
-      pinned("sql-write", "donors", "INSERT INTO public.donors ("),
+      pinned("sql-write", "donors", "INSERT INTO public.donors (", [
+        "profile_id",
+      ]),
       pinned(
         "sql-write",
         "donors",
         "INSERT INTO public.donors (id, tenant_id, party_id, profile_id, missionary_id, name, email, type, status, created_at, updated_at)",
+        ["profile_id"],
       ),
     ],
     reason:
@@ -85,8 +103,12 @@ export const RELEASE_12_RETIREMENT_LIST = Object.freeze([
   {
     path: "packages/graphql/handler.ts",
     references: [
-      pinned("chain", "missionaries", '.from("missionaries")'),
-      pinned("chain", "missionaries", '.from("missionaries")'),
+      pinned("chain", "missionaries", '.from("missionaries")', [
+        "eq:profile_id",
+      ]),
+      pinned("chain", "missionaries", '.from("missionaries")', [
+        "eq:profile_id",
+      ]),
     ],
     reason:
       "The GraphQL handler still finds the worker by missionaries.profile_id in mySupporters and updateMissionary, which no application calls; the contract release removes or repoints both operations, and until then they answer empty or not found for a worker invited after WP5-Expand.",
@@ -102,6 +124,8 @@ const ROW_COLUMN =
   /(?:\b(new|old)|\(\s*(new|old)\s*\))\s*\.\s*(profile_id|role|tenant_id)\b/gi;
 const QUOTED_NAME = /"([a-z_][a-z0-9_$]*)"/g;
 const CHAIN_REST = /[\w$.]*/y;
+const CHAIN_LITERAL = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`[^`]*`/g;
+const CHAIN_METHOD = /^\s*\??\.\s*([A-Za-z_$][\w$]*)/;
 const IDENT = "[a-z_][a-z0-9_]*";
 const NOT_ALIAS =
   "(?!(?:on|where|join|left|right|inner|outer|full|cross|natural|using|group|order|limit|offset|having|window|union|intersect|except|set|values|select|returning|for|lateral|and|or|when|then|into|from|loop)\\b)";
@@ -335,12 +359,54 @@ function chainFrom(text, start) {
 
 function legacyInChain(chain, table) {
   const column = columnPattern(table);
-  const literals =
-    chain.match(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`[^`]*`/g) ?? [];
+  const literals = chain.match(CHAIN_LITERAL) ?? [];
   const keyed = new RegExp(
     `[{,]\\s*["']?(${LEGACY_COLUMNS[table].join("|")})["']?\\s*:`,
   );
   return literals.some((literal) => column.test(literal)) || keyed.test(chain);
+}
+
+function chainCalls(chain) {
+  const calls = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < chain.length; i += 1) {
+    const char = chain[i];
+    if (char === "'" || char === '"' || char === "`") {
+      let j = i + 1;
+      while (j < chain.length && chain[j] !== char) {
+        if (chain[j] === "\\") j += 1;
+        j += 1;
+      }
+      i = j;
+      continue;
+    }
+    if ("([{".includes(char)) depth += 1;
+    if (")]}".includes(char)) depth -= 1;
+    if (depth === 0 && char === "." && i > start) {
+      calls.push(chain.slice(start, i));
+      start = i;
+    }
+  }
+  calls.push(chain.slice(start));
+  return calls;
+}
+
+function chainUses(chain, table) {
+  const names = LEGACY_COLUMNS[table].join("|");
+  const column = new RegExp(`\\b(${names})\\b`, "g");
+  const keyed = new RegExp(`[{,]\\s*["']?(${names})["']?\\s*:`, "g");
+  const uses = [];
+  for (const call of chainCalls(chain)) {
+    const method = CHAIN_METHOD.exec(call)?.[1] ?? "";
+    const found = new Set();
+    for (const literal of call.match(CHAIN_LITERAL) ?? []) {
+      for (const match of literal.matchAll(column)) found.add(match[1]);
+    }
+    for (const match of call.matchAll(keyed)) found.add(match[1]);
+    for (const name of found) uses.push(`${method}:${name}`);
+  }
+  return uses;
 }
 
 function helperRoots(text) {
@@ -360,7 +426,12 @@ function chainFindings(text) {
   for (const match of text.matchAll(FROM_TABLE)) {
     const chain = chainFrom(text, match.index + match[0].length);
     if (legacyInChain(chain, match[1])) {
-      findings.push({ index: match.index, kind: "chain", table: match[1] });
+      findings.push({
+        index: match.index,
+        kind: "chain",
+        table: match[1],
+        uses: chainUses(chain, match[1]),
+      });
     }
   }
   for (const root of helperRoots(text)) {
@@ -371,7 +442,12 @@ function chainFindings(text) {
     for (const match of text.matchAll(call)) {
       const chain = chainFrom(text, match.index + match[0].length);
       if (legacyInChain(chain, root.table)) {
-        findings.push({ index: match.index, kind: "chain", table: root.table });
+        findings.push({
+          index: match.index,
+          kind: "chain",
+          table: root.table,
+          uses: chainUses(chain, root.table),
+        });
       }
     }
   }
@@ -401,12 +477,16 @@ function sqlFindings(text, bareText, columns, sql) {
       const scope = /^update$/i.test(match[1])
         ? rest.split(/\b(where|from|returning)\b/i)[0]
         : rest.split(/\b(select|values|on\s+conflict)\b/i)[0];
-      if (columnPattern(table).test(scope)) {
+      const uses = [
+        ...scope.matchAll(new RegExp(columnPattern(table).source, "g")),
+      ].map((column) => column[1]);
+      if (uses.length > 0) {
         written.add(table);
         findings.push({
           index: offset + match.index,
           kind: "sql-write",
           table,
+          uses,
         });
       }
       const conflict = /^update$/i.test(match[1])
@@ -1451,7 +1531,7 @@ export function scanText(relativePath, text, options = {}) {
   const lineOf = lineFinder(text);
   return findings
     .sort((a, b) => a.index - b.index)
-    .map(({ index, kind, table }) => {
+    .map(({ index, kind, table, uses = [] }) => {
       const line = lineOf(index);
       return {
         kind,
@@ -1459,10 +1539,11 @@ export function scanText(relativePath, text, options = {}) {
         path: relativePath,
         table,
         text: lines[line - 1].trim(),
+        uses,
       };
     })
     .filter((finding) => {
-      const key = `${finding.line}:${finding.kind}:${finding.table}`;
+      const key = `${finding.line}:${finding.kind}:${finding.table}:${finding.uses.join(",")}`;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
@@ -1527,6 +1608,7 @@ export function evaluate(
     entry.references.map((reference) => ({ ...reference, path: entry.path })),
   );
   const used = new Set();
+  const usesOf = (item) => (item.uses ?? []).join("\n");
   const unallowed = findings.filter((finding) => {
     const reference = open.find(
       (candidate) =>
@@ -1534,7 +1616,8 @@ export function evaluate(
         candidate.path === finding.path &&
         candidate.kind === finding.kind &&
         candidate.table === finding.table &&
-        candidate.text === finding.text,
+        candidate.text === finding.text &&
+        usesOf(candidate) === usesOf(finding),
     );
     if (reference) used.add(reference);
     return !reference;
@@ -1593,16 +1676,21 @@ export function scanRepository(root = repoRoot) {
   return findings;
 }
 
+function usesLabel(item) {
+  const uses = item.uses ?? [];
+  return uses.length > 0 ? ` (${uses.join(", ")})` : "";
+}
+
 function main() {
   const { stale, unallowed } = evaluate(scanRepository());
   for (const finding of unallowed) {
     console.error(
-      `${finding.path}:${finding.line} ${finding.kind}: a live reference to a legacy ${finding.table} column`,
+      `${finding.path}:${finding.line} ${finding.kind}: a live reference to a legacy ${finding.table} column${usesLabel(finding)}`,
     );
   }
   for (const reference of stale) {
     console.error(
-      `${reference.path}: the Release 12 retirement list pins a ${reference.kind} reference to ${reference.table} that is no longer there; remove it from the entry: ${reference.text}`,
+      `${reference.path}: the Release 12 retirement list pins a ${reference.kind} reference to ${reference.table} that is no longer there; remove it from the entry: ${reference.text}${usesLabel(reference)}`,
     );
   }
   if (unallowed.length > 0 || stale.length > 0) {
