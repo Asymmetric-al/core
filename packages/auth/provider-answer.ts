@@ -14,6 +14,12 @@ export class SessionUnavailableError extends Error {
   }
 }
 
+const COMPACT_JWS = /^[\w-]+\.[\w-]+\.[\w-]+$/;
+
+export function cannotBeAToken(bearerToken: string | null): boolean {
+  return bearerToken !== null && !COMPACT_JWS.test(bearerToken);
+}
+
 export function providerDidNotAnswer(error: unknown): boolean {
   if (!error) return false;
   const { name, status, code } = error as Record<string, unknown>;

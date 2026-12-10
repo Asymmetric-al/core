@@ -44,6 +44,7 @@ import {
 import { listE2EAuthAssignments } from "./principal/e2e-assignments";
 import { createRpcAssignmentReader } from "./principal/reader";
 import {
+  cannotBeAToken,
   providerDidNotAnswer,
   SessionUnavailableError,
 } from "./provider-answer";
@@ -484,7 +485,11 @@ export async function getAuthContext(
       request,
       narrowing,
     );
-    if (!signedOut.isAuthenticated && providerDidNotAnswer(userError))
+    if (
+      !signedOut.isAuthenticated &&
+      providerDidNotAnswer(userError) &&
+      !cannotBeAToken(bearerToken)
+    )
       throw new SessionUnavailableError();
     return signedOut;
   }
