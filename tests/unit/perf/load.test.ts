@@ -164,3 +164,19 @@ it("rejects a directory containing an eager thumbnail", async () => {
   expect(report.breaches).toContain("thumbnail is not lazy");
   expect(report.passed).toBe(false);
 });
+
+it("reports achieved page and image rates over the elapsed batched load", async () => {
+  local.fixture.refusedReads = 1;
+  const report = await local.run(async () => {
+    local.fixture.withdrawn = true;
+  });
+  const actual = report.load;
+  expect(actual.mode).toBe("batched");
+  expect(actual.elapsedSeconds).toBeGreaterThan(report.durationSeconds);
+  expect(actual.pageRequestsPerSecond * actual.elapsedSeconds).toBeCloseTo(
+    report.page.admitted.requests + report.page.refused.requests,
+  );
+  expect(actual.imageRequestsPerSecond * actual.elapsedSeconds).toBeCloseTo(
+    report.image.requests,
+  );
+});
