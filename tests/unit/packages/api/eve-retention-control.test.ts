@@ -228,26 +228,70 @@ describe("Eve retention controls", () => {
     expect(upload).not.toHaveBeenCalled();
   });
 
-  it("uploads nothing when the database's answer to prepare lacks the artifact's id or path", async () => {
-    const rpc = callerRpc({ data: { expiresAt: EXPIRES }, error: null });
-    const upload = vi.fn();
-    const { storeEveReplayArtifact } =
-      await import("../../../../packages/api/src/eve/retention/control");
+  it.each([
+    ["without the artifact's id or path", { expiresAt: EXPIRES }],
+    ["missing", null],
+    ["a list instead of the artifact", [prepared().data]],
+    ["an empty storage path", prepared("").data],
+    [
+      "a numeric artifact id",
+      { artifactId: 7, storagePath: PENDING_PATH, expiresAt: EXPIRES },
+    ],
+    [
+      "an empty expiry",
+      { artifactId: ARTIFACT, storagePath: PENDING_PATH, expiresAt: "" },
+    ],
+  ])(
+    "uploads nothing when the database's answer to prepare is %s",
+    async (_answer, data) => {
+      const rpc = callerRpc({ data, error: null });
+      const upload = vi.fn();
+      const { storeEveReplayArtifact } =
+        await import("../../../../packages/api/src/eve/retention/control");
 
-    await expect(
-      storeEveReplayArtifact({
-        artifactKind: "replay",
-        content: JSON.stringify({ status: "failed" }),
-        redactedSummary: "Replay artifact",
-        sessionClient: { rpc } as never,
-        supabaseAdmin: {
-          storage: { from: () => ({ upload }) },
-        } as unknown as AdminSupabaseClient,
-      }),
-    ).rejects.toThrow("eve_retention_mutation_failed");
-    expect(upload).not.toHaveBeenCalled();
-    expect(rpc).toHaveBeenCalledOnce();
-  });
+      await expect(
+        storeEveReplayArtifact({
+          artifactKind: "replay",
+          content: JSON.stringify({ status: "failed" }),
+          redactedSummary: "Replay artifact",
+          sessionClient: { rpc } as never,
+          supabaseAdmin: {
+            storage: { from: () => ({ upload }) },
+          } as unknown as AdminSupabaseClient,
+        }),
+      ).rejects.toThrow("eve_retention_mutation_failed");
+      expect(upload).not.toHaveBeenCalled();
+      expect(rpc).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each([
+    ["missing", null],
+    ["an empty hold id", { holdId: "" }],
+    ["a numeric hold id", { holdId: 42 }],
+    [
+      "the hold id under another name",
+      { id: "00000000-0000-4000-8000-0000000000b1" },
+    ],
+  ])(
+    "names no hold when the database's answer to setting one is %s",
+    async (_answer, data) => {
+      const rpc = callerRpc({ data, error: null });
+      const { setEveRetentionHold } =
+        await import("../../../../packages/api/src/eve/retention/control");
+
+      await expect(
+        setEveRetentionHold({
+          holdType: "legal",
+          reason: "Kept for review",
+          scopeType: "run_summary",
+          sessionClient: { rpc } as never,
+          targetId: "00000000-0000-4000-8000-0000000000c1",
+        }),
+      ).rejects.toThrow("eve_retention_mutation_failed");
+      expect(rpc).toHaveBeenCalledOnce();
+    },
+  );
 
   it("abandons the pending artifact through the caller's own command when the upload fails, and says the upload failed", async () => {
     const rpc = callerRpc(prepared(), abandoned);

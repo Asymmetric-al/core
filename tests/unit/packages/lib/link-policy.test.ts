@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   isAllowedPostLinkHref,
+  legacyPostText,
   normalizePostLinkHref,
+  normalizeStoredPostContent,
 } from "../../../../packages/lib/posts/link-policy";
 
 describe("posts/link-policy", () => {
@@ -56,5 +58,20 @@ describe("posts/link-policy", () => {
   it("isAllowedPostLinkHref mirrors normalizePostLinkHref truthiness", () => {
     expect(isAllowedPostLinkHref("https://ok.test")).toBe(true);
     expect(isAllowedPostLinkHref("not a url")).toBe(false);
+  });
+});
+
+describe("a legacy post whose sanitized markup changes when parsed again", () => {
+  it.each([
+    [
+      "<pre>\n\n<b>a&amp;b</b> &lt; c\u00A0d</pre><p>after</p>",
+      "\na&amp;b &lt; c&nbsp;dafter",
+      "\na&b < c\u00A0dafter",
+    ],
+    ["<p>x</p><pre>\n\ny</pre>", "x\ny", "x\ny"],
+    ["<pre>\n\n</pre>", "\n", "\n"],
+  ])("keeps only its text, escaped: %j", (content, stored, text) => {
+    expect(normalizeStoredPostContent(content)).toBe(stored);
+    expect(legacyPostText(content)).toBe(text);
   });
 });

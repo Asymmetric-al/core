@@ -723,7 +723,7 @@ function injectWebpXmpChunk(webp: Buffer): Buffer {
   const out = Buffer.concat([webp, xmpChunk]);
   out.writeUInt32LE(out.byteLength - 8, 4);
   if (out.toString("ascii", 12, 16) === "VP8X") {
-    out[20] = out[20]! | 0x04;
+    out[20]! |= 0x04;
   }
   return out;
 }
@@ -1078,13 +1078,13 @@ describe("media-store custody and Sharp sanitization", () => {
     for (const [name, info] of Object.entries(first.variants)) {
       const storedVariant = fakeState.objects.get(info.key)!;
       const vMeta = await sharp(storedVariant.bytes).metadata();
-      expect(vMeta.orientation, name).toBeUndefined();
-      expect(vMeta.exif, name).toBeUndefined();
-      expect(vMeta.icc, name).toBeUndefined();
-      expect(vMeta.xmp, name).toBeUndefined();
-      expect(vMeta.iptc, name).toBeUndefined();
-      expect(vMeta.width, name).toBeLessThanOrEqual(1200);
-      expect(storedVariant.bytes.byteLength, name).toBeLessThan(
+      expect(vMeta.orientation, `variant ${name}`).toBeUndefined();
+      expect(vMeta.exif, `variant ${name}`).toBeUndefined();
+      expect(vMeta.icc, `variant ${name}`).toBeUndefined();
+      expect(vMeta.xmp, `variant ${name}`).toBeUndefined();
+      expect(vMeta.iptc, `variant ${name}`).toBeUndefined();
+      expect(vMeta.width, `variant ${name}`).toBeLessThanOrEqual(1200);
+      expect(storedVariant.bytes.byteLength, `variant ${name}`).toBeLessThan(
         MEDIA_MAX_VARIANT_BYTES,
       );
     }
@@ -1144,11 +1144,11 @@ describe("media-store custody and Sharp sanitization", () => {
       ],
     ] as const) {
       const inMeta = await sharp(bytes).metadata();
-      expect(inMeta.orientation, label).toBe(6);
-      expect(inMeta.exif, label).toBeDefined();
-      expect(inMeta.icc, label).toBeDefined();
+      expect(inMeta.orientation, `${label} input`).toBe(6);
+      expect(inMeta.exif, `${label} input`).toBeDefined();
+      expect(inMeta.icc, `${label} input`).toBeDefined();
       if (expectInputXmp) {
-        expect(inMeta.xmp, label).toBeDefined();
+        expect(inMeta.xmp, `${label} input`).toBeDefined();
       }
       const id = randomUUID();
       fakeState.rows.set(
@@ -1161,9 +1161,9 @@ describe("media-store custody and Sharp sanitization", () => {
         version: 1,
       });
       const ready = await finalizeMediaUpload(authA, { assetId: id });
-      expect(ready.width, label).toBe(1700);
-      expect(ready.height, label).toBe(2000);
-      expect(Object.keys(ready.variants).sort(), label).toEqual([
+      expect(ready.width, `${label} result`).toBe(1700);
+      expect(ready.height, `${label} result`).toBe(2000);
+      expect(Object.keys(ready.variants).sort(), `${label} result`).toEqual([
         "w1600",
         "w320",
         "w960",
@@ -1349,12 +1349,14 @@ describe("media-store custody and Sharp sanitization", () => {
 
       await expect(
         finalizeMediaUpload(authA, { assetId }),
-        label,
+        `${label} refusal`,
       ).rejects.toMatchObject({ status: 415 });
-      expect(fakeState.rows.get(assetId)!.status, label).toBe("failed");
+      expect(fakeState.rows.get(assetId)!.status, `${label} refusal`).toBe(
+        "failed",
+      );
       expect(
         fakeState.objects.has(buildMediaStagingKey(tenantA, assetId)),
-        label,
+        `${label} refusal`,
       ).toBe(false);
     }
 
@@ -1398,7 +1400,7 @@ describe("media-store custody and Sharp sanitization", () => {
         version: 1,
       });
       const ready = await finalizeMediaUpload(authA, { assetId });
-      expect(ready.status, label).toBe("ready");
+      expect(ready.status, `${label} result`).toBe("ready");
     }
   });
 
@@ -2081,7 +2083,7 @@ describe("#2773 (WP6 rest, pull request 2): media-store before any screen calls 
         assetId,
         ifNoneMatch: header,
       });
-      expect(read.notModified, header).toBe(false);
+      expect(read.notModified, `If-None-Match: ${header}`).toBe(false);
       if (!read.notModified) await read.stream.cancel();
     }
     for (const header of [
@@ -2096,7 +2098,7 @@ describe("#2773 (WP6 rest, pull request 2): media-store before any screen calls 
         assetId,
         ifNoneMatch: header,
       });
-      expect(read.notModified, header).toBe(true);
+      expect(read.notModified, `If-None-Match: ${header}`).toBe(true);
     }
   });
 

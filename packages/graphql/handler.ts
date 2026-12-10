@@ -32,6 +32,7 @@ import {
   addGraphQLMinistryUpdateComment,
   applyGraphQLMinistryUpdateReaction,
 } from "./ministry-update-engagement";
+import { isRow, isText } from "./rows";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -123,7 +124,7 @@ const GIFT_WORKER_SELECT =
 
 function giftWorkerId(gift: Record<string, unknown>): string | null {
   const workerId = unwrapRelation(gift.missionary)?.id;
-  return typeof workerId === "string" ? workerId : null;
+  return isText(workerId) ? workerId : null;
 }
 
 async function giftWorkersById(
@@ -344,10 +345,9 @@ async function resolveGraphQLDonorAvatarState(
   if (error) {
     throw new Error(error.message);
   }
-  const row = Array.isArray(data) ? (data[0] ?? null) : data;
-  const assetId =
-    row && typeof row === "object" && "asset_id" in row ? row.asset_id : null;
-  if (typeof assetId === "string") {
+  const row: unknown = Array.isArray(data) ? data[0] : data;
+  const assetId = isRow(row) ? row.asset_id : null;
+  if (isText(assetId)) {
     return { cleared: false, url: `/api/media/${assetId}` };
   }
   const { data: clearData, error: clearError } = await supabaseAdmin
@@ -368,8 +368,7 @@ async function resolveGraphQLDonorAvatarState(
   return {
     cleared: false,
     url:
-      typeof profileAvatarUrl === "string" &&
-      !custodyImagePath(profileAvatarUrl)
+      isText(profileAvatarUrl) && !custodyImagePath(profileAvatarUrl)
         ? profileAvatarUrl
         : null,
   };
@@ -589,9 +588,9 @@ const resolvers = {
         lineBasedIds,
       );
 
-      const visibleRows = data.filter(
-        (row) => !heldIds.has(String((row as { id: unknown }).id)),
-      ) as unknown as Record<string, unknown>[];
+      const visibleRows = data
+        .filter(isRow)
+        .filter((row) => !(isText(row.id) && heldIds.has(row.id)));
       const hydrated = await hydrateDonationParties(
         ctx.supabaseAdmin,
         auth.tenantId,
@@ -642,7 +641,7 @@ const resolvers = {
       const hydrated = await hydrateDonationParties(
         ctx.supabaseAdmin,
         auth.tenantId,
-        data as unknown as Record<string, unknown>[],
+        data.filter(isRow),
         "supporter",
       );
 
@@ -698,14 +697,13 @@ const resolvers = {
 
       if (args.input.avatarUrl !== undefined) {
         const isDonor = hasContextRoleClass(auth, "donor");
-        const storedRow =
-          typeof args.input.avatarUrl === "string"
-            ? await ctx.supabaseAdmin
-                .from("profiles")
-                .select("avatar_url")
-                .eq("id", auth.profileId)
-                .maybeSingle()
-            : null;
+        const storedRow = isText(args.input.avatarUrl)
+          ? await ctx.supabaseAdmin
+              .from("profiles")
+              .select("avatar_url")
+              .eq("id", auth.profileId)
+              .maybeSingle()
+          : null;
         if (storedRow?.error) {
           throw new Error(storedRow.error.message);
         }
@@ -714,14 +712,13 @@ const resolvers = {
             ?.avatar_url ?? null;
 
         if (isDonor) {
-          const currentDonorAvatarState =
-            typeof args.input.avatarUrl === "string"
-              ? await resolveGraphQLDonorAvatarState(
-                  ctx.supabaseAdmin,
-                  auth,
-                  storedAvatar,
-                )
-              : null;
+          const currentDonorAvatarState = isText(args.input.avatarUrl)
+            ? await resolveGraphQLDonorAvatarState(
+                ctx.supabaseAdmin,
+                auth,
+                storedAvatar,
+              )
+            : null;
           let assetIdToSet: string | null | undefined;
           if (args.input.avatarUrl === null || args.input.avatarUrl === "") {
             assetIdToSet = null;
@@ -1125,10 +1122,8 @@ const HYDRATED_PROFILE_SELECT =
   "id, user_id, first_name, last_name, email, avatar_url, created_at, updated_at";
 
 function unwrapRelation(value: unknown): Record<string, unknown> | null {
-  const resolved = Array.isArray(value) ? value[0] : value;
-  return resolved && typeof resolved === "object"
-    ? (resolved as Record<string, unknown>)
-    : null;
+  const resolved: unknown = Array.isArray(value) ? value[0] : value;
+  return isRow(resolved) ? resolved : null;
 }
 
 async function hydrateDonationParties(
@@ -1146,7 +1141,7 @@ async function hydrateDonationParties(
     if (
       donor &&
       !Object.hasOwn(donor, "profile") &&
-      typeof donor.id === "string" &&
+      isText(donor.id) &&
       (mode === "donor" ||
         !isAnonymousToRecipient({
           givingPreferences: donor.giving_preferences,
@@ -1178,7 +1173,7 @@ async function hydrateDonationParties(
     id?: unknown;
     party_id?: unknown;
   }>) {
-    if (typeof row.id === "string" && typeof row.party_id === "string") {
+    if (isText(row.id) && isText(row.party_id)) {
       donorPartyById.set(row.id, row.party_id);
       partyIds.add(row.party_id);
     }
@@ -1201,8 +1196,8 @@ async function hydrateDonationParties(
       user_id?: unknown;
     }>) {
       if (
-        typeof link.party_id === "string" &&
-        typeof link.user_id === "string" &&
+        isText(link.party_id) &&
+        isText(link.user_id) &&
         !userIdByParty.has(link.party_id)
       ) {
         userIdByParty.set(link.party_id, link.user_id);
@@ -1229,13 +1224,13 @@ async function hydrateDonationParties(
     if (byIdRes.error) {
       throw donationsQueryFailed("Profile hydration", byIdRes.error);
     }
-    for (const row of (byIdRes.data ?? []) as Record<string, unknown>[]) {
-      if (typeof row.id === "string") {
+    for (const row of (byIdRes.data ?? []).filter(isRow)) {
+      if (isText(row.id)) {
         profileByUserId.set(row.id, row);
       }
     }
-    for (const row of (byUserIdRes.data ?? []) as Record<string, unknown>[]) {
-      if (typeof row.user_id === "string") {
+    for (const row of (byUserIdRes.data ?? []).filter(isRow)) {
+      if (isText(row.user_id)) {
         profileByUserId.set(row.user_id, row);
       }
     }
@@ -1246,7 +1241,7 @@ async function hydrateDonationParties(
 
     let nextDonor = row.donor;
     if (donor && !Object.hasOwn(donor, "profile")) {
-      const donorId = typeof donor.id === "string" ? donor.id : null;
+      const donorId = isText(donor.id) ? donor.id : null;
       const eligible = donorId !== null && donorIds.has(donorId);
       const partyId = eligible ? donorPartyById.get(donorId) : undefined;
       const userId = partyId ? userIdByParty.get(partyId) : undefined;

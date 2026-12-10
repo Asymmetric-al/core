@@ -277,9 +277,9 @@ export interface DonorPortalGiftPageArgs {
   p_limit: number;
 }
 
-export interface DonorPortalGiftPageRow<Donation, PostedLine> {
+export interface DonorPortalGiftPageRow<GiftDonation, PostedLine> {
   gift_key: string;
-  donation: Donation | null;
+  donation: GiftDonation | null;
   posted_lines: PostedLine[];
   intakes_complete: boolean;
 }

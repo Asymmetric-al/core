@@ -204,6 +204,56 @@ describe("InvitationDoorway", () => {
     await waitFor(() => expect(navigateSpy).toHaveBeenCalledWith(`/${TENANT}`));
   });
 
+  it("a request that cannot reach the server or a navigation that throws shows the server sentence, re-enables Accept, and the next click posts again (guard)", async () => {
+    window.history.replaceState(null, "", `/invite/${SELECTOR}#${VERIFIER}`);
+    const navigateSpy = vi
+      .fn<(path: string) => void>()
+      .mockImplementationOnce(() => {
+        throw new Error("navigation refused");
+      });
+    const accepted = () =>
+      Response.json({ tenant_id: TENANT, redirectPath: `/${TENANT}` });
+    fetchSpy
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(accepted())
+      .mockResolvedValueOnce(accepted());
+    render(
+      <InvitationDoorway
+        selector={SELECTOR}
+        surfaceName="Mission Control"
+        onNavigate={navigateSpy}
+      />,
+    );
+    const button = screen.getByRole("button", { name: "Accept invitation" });
+    await waitFor(() => expect(button).toHaveProperty("disabled", false));
+
+    fireEvent.click(button);
+    await expect(
+      screen.findByText("Could not reach the server. Try again."),
+    ).resolves.toBeTruthy();
+    await waitFor(() => expect(button).toHaveProperty("disabled", false));
+    expect(fetchSpy).toHaveBeenCalledOnce();
+    expect(navigateSpy).not.toHaveBeenCalled();
+
+    fireEvent.click(button);
+    await waitFor(() => expect(navigateSpy).toHaveBeenCalledOnce());
+    await waitFor(() => expect(button).toHaveProperty("disabled", false));
+    expect(
+      screen.getByText("Could not reach the server. Try again."),
+    ).toBeTruthy();
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(button);
+    await waitFor(() => expect(navigateSpy).toHaveBeenCalledTimes(2));
+    expect(navigateSpy).toHaveBeenLastCalledWith(`/${TENANT}`);
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+    await waitFor(() =>
+      expect(
+        screen.queryByText("Could not reach the server. Try again."),
+      ).toBeNull(),
+    );
+  });
+
   it("preserves the stripped verifier under React.StrictMode and accepts a verifier added via hashchange", async () => {
     window.history.replaceState(null, "", "/invite/sel-strict#ver-strict");
     const first = render(

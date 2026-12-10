@@ -75,7 +75,7 @@ function isIpv6Loopback(host: string): boolean {
     if (!right) return false;
     const missing = 8 - (left.length + right.length);
     if (missing < 1) return false;
-    full = [...left, ...Array<number>(missing).fill(0), ...right];
+    full = [...left, ...Array.from({ length: missing }, () => 0), ...right];
   }
   return full.slice(0, 7).every((group) => group === 0) && full[7] === 1;
 }

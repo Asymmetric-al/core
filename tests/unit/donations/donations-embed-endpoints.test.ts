@@ -509,6 +509,88 @@ describe("#2269 GraphQL donations reads (U)", () => {
     ]);
   });
 
+  it("myDonations reads a donor's Party through its first account link with a person, keeps the first Party answered for the donor, and prefers the profile found by user id", async () => {
+    s.auth = as("profile-d", "donor");
+    s.tables.set("account_links", [
+      { party_id: "party-d", user_id: null, created_at: date },
+      { party_id: "party-d", user_id: "profile-d", created_at: date },
+      { party_id: "party-d", user_id: "profile-later", created_at: date },
+    ]);
+    s.tables.set("donors", [
+      { id: "donor-1", party_id: "party-d" },
+      { id: "donor-1", party_id: null },
+    ]);
+    s.tables.set("profiles", [
+      {
+        ...profile("profile-d", "donor"),
+        user_id: "someone-else",
+        email: "found-by-id@example.invalid",
+      },
+      {
+        ...profile("profile-by-user", "donor"),
+        user_id: "profile-d",
+        email: "found-by-user@example.invalid",
+      },
+      profile("profile-later", "donor"),
+    ]);
+    s.tables.set("donations", [
+      {
+        id: "g-linked",
+        tenant_id: T,
+        donor_id: "donor-1",
+        missionary_id: null,
+        amount: 4200,
+        currency: "usd",
+        status: "completed",
+        created_at: date,
+        donor: { id: "donor-1" },
+        missionary: null,
+      },
+    ]);
+
+    const r = await gql(`{ myDonations { id donor { id email } } }`);
+
+    expect(r.errors).toBeUndefined();
+    expect(r.data).toEqual({
+      myDonations: [
+        {
+          id: "g-linked",
+          donor: {
+            id: "profile-by-user",
+            email: "found-by-user@example.invalid",
+          },
+        },
+      ],
+    });
+  });
+
+  it("myDonations leaves out a line-based gift held for attribution review and keeps the other gifts", async () => {
+    s.auth = as("profile-d", "donor");
+    s.tables.set("account_links", [{ party_id: "party-d" }]);
+    s.tables.set("donors", [{ id: profiled.id }]);
+    s.tables.set("missionaries", [{ id: missionary.id }]);
+    s.tables.set("donations", [
+      { ...donation("g-held", guest), intake_format: "line_based" },
+      { ...donation("g-line", guest), intake_format: "line_based" },
+      donation("g-card", guest),
+    ]);
+    s.tables.set("staged_gift_holds", [
+      {
+        donation_id: "g-held",
+        tenant_id: T,
+        reason: "name_mismatch",
+        resolved_at: null,
+      },
+    ]);
+
+    const r = await gql(`{ myDonations { id } }`);
+
+    expect(r.errors).toBeUndefined();
+    expect(r.data).toEqual({
+      myDonations: [{ id: "g-line" }, { id: "g-card" }],
+    });
+  });
+
   it("mySupporters hydrates named unrestricted donor profiles and strips custody donor avatars while keeping anonymous/restricted donors null (A7)", async () => {
     const workerPhoto = "/api/media/708d64c0-6203-4d4f-8e51-3e26c6410604";
     const donorCustodyAvatar =

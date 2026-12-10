@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { normalizesToNothing } from "../../../../packages/api/src/admin/workers/safety-text";
 import {
   createInitialPartnerFormValues,
   partnerIntent,
@@ -64,5 +65,22 @@ describe("packages/missionary/components/add-partner-form-model", () => {
         changed,
         intent,
       ]);
+  });
+
+  it("leaves a name blank exactly when the database's safety normalization leaves nothing, for every code point alone", () => {
+    const wrong: string[] = [];
+    for (let c = 0x00_01; c <= 0x10_ff_ff; c++) {
+      if (c >= 0xd8_00 && c <= 0xdf_ff) {
+        continue;
+      }
+
+      const text = String.fromCodePoint(c);
+      const blank = partnerIntent({ ...VALUES, name: text }).startsWith('["",');
+
+      if (blank !== normalizesToNothing(text)) {
+        wrong.push(c.toString(16));
+      }
+    }
+    expect(wrong).toEqual([]);
   });
 });

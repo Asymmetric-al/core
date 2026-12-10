@@ -81,7 +81,7 @@ export interface PasswordLanding {
     client: VerifiedClient | Supabase,
     credential: string,
   ): Promise<Response | null>;
-  home?(surface: string): string;
+  home?: (surface: string) => string;
 }
 
 const stashSchema = z.object({
