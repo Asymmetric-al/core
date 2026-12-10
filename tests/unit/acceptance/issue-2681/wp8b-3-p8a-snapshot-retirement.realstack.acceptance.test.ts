@@ -1,8 +1,18 @@
+import "next/dist/server/node-environment-baseline";
+
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 
 import * as mailProvider from "@asym/email";
+import {
+  getRedirectUrl,
+  getRewrittenUrl,
+  unstable_doesMiddlewareMatch,
+  unstable_getResponseFromNextConfig,
+} from "next/experimental/testing/server";
+import { NextRequest } from "next/server";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -24,8 +34,8 @@ import {
 import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "../../../../packages/api/src/admin/contribution-operations/catalog";
 import { decideContributionCorrectionRequest } from "../../../../packages/api/src/admin/contribution-operations/correction-requests";
 import { createContributionActionDependencies } from "../../../../packages/api/src/admin/contribution-operations/dependencies";
-import { applyContributionCorrection } from "../../../../packages/api/src/admin/contribution-operations/operations";
 import * as contributionOperationsIndex from "../../../../packages/api/src/admin/contribution-operations/index";
+import { applyContributionCorrection } from "../../../../packages/api/src/admin/contribution-operations/operations";
 import * as receiptDeliveryModule from "../../../../packages/api/src/admin/contribution-operations/receipt-delivery";
 import * as contributionOperationsRoute from "../../../../packages/api/src/admin/contribution-operations/route";
 import * as viewerProjectionModule from "../../../../packages/api/src/admin/contribution-operations/viewer-projection";
@@ -38,19 +48,159 @@ import {
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 import * as emailSettingsStore from "../../../../packages/api/src/email/settings-store";
 import * as givingReceipts from "../../../../packages/api/src/giving/receipts";
+import { sessionCookiePolicy } from "../../../../packages/database/session-cookie";
+
 import type { PlatformOperationContext } from "../../../../packages/api/src/shared/with-operation";
+import type { NextConfig } from "next";
 
 vi.mock("../../../../packages/api/src/shared/with-operation", () => ({
   withOperation: (handler: unknown) => handler,
   withPlatformOperation: (handler: unknown) => handler,
 }));
 
+const signIn = vi.hoisted(() => ({
+  as: null as null | { userId: string; sessionId: string },
+  calls: [] as string[],
+}));
+
+vi.mock("@supabase/ssr", async (importOriginal) => {
+  const actual = await importOriginal<{
+    createServerClient: (...args: unknown[]) => unknown;
+  }>();
+  const createServerClient = (...args: unknown[]) => {
+    const who = signIn.as;
+    if (!who) return actual.createServerClient(...args);
+    return {
+      auth: {
+        getUser: async () => {
+          signIn.calls.push("getUser");
+          return { data: { user: { id: who.userId } }, error: null };
+        },
+        signOut: async () => ({ error: null }),
+      },
+      rpc: async (name: string) => {
+        signIn.calls.push(name);
+        return name === "check_staff_session"
+          ? {
+              data: {
+                state: "active",
+                user_id: who.userId,
+                session_id: who.sessionId,
+              },
+              error: null,
+            }
+          : { data: null, error: { message: `unexpected ${name}` } };
+      },
+    };
+  };
+  return { ...actual, createServerClient };
+});
+
+vi.mock("../../../../scripts/load-workspace-env.mjs", () => ({
+  loadWorkspaceEnvironment: () => ({}),
+}));
+
 const ROOT = path.resolve(__dirname, "../../../..");
 const BOUNDARY_MESSAGE =
   "No corrected receipt is issued for legacy corrections; corrected receipts are issued only with posted corrections";
 
+function adminRequestResolver() {
+  const require = createRequire(path.join(ROOT, "apps/admin/package.json"));
+  const util = (name: string) =>
+    require(`next/dist/shared/lib/router/utils/${name}.js`) as Record<
+      string,
+      unknown
+    >;
+  const { normalizeAppPath } = util("app-paths") as {
+    normalizeAppPath: (route: string) => string;
+  };
+  const { getSortedRoutes } = util("sorted-routes") as {
+    getSortedRoutes: (routes: readonly string[]) => string[];
+  };
+  const { getRouteRegex } = util("route-regex") as {
+    getRouteRegex: (route: string) => {
+      re: RegExp;
+      groups: Record<string, unknown>;
+    };
+  };
+  const { getRouteMatcher } = util("route-matcher") as {
+    getRouteMatcher: (regex: {
+      re: RegExp;
+      groups: Record<string, unknown>;
+    }) => (pathname: string) => false | Record<string, unknown>;
+  };
+  const entries: string[] = [];
+  const walk = (dir: string, rel: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        if (!entry.name.startsWith("_"))
+          walk(path.join(dir, entry.name), `${rel}/${entry.name}`);
+      } else if (/^(page|route)\.(tsx?|jsx?|mdx)$/.test(entry.name)) {
+        entries.push(`${rel}/${entry.name.replace(/\.[^.]+$/, "")}`);
+      }
+    }
+  };
+  walk(path.join(ROOT, "apps/admin/app"), "");
+  const routes = getSortedRoutes([...new Set(entries.map(normalizeAppPath))]);
+  const matchers = routes.map((route) => ({
+    route,
+    match: getRouteMatcher(getRouteRegex(route)),
+  }));
+  return (pathname: string) =>
+    matchers.find(({ match }) => match(pathname) !== false)?.route ?? null;
+}
+
+type AdminAnswer =
+  { status: number; location?: string | null } | { handler: string };
+
+async function adminRouter() {
+  vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
+  const exported: unknown = (await import("../../../../apps/admin/next.config"))
+    .default;
+  const nextConfig = (
+    typeof exported === "function"
+      ? await exported("phase-production-build", { defaultConfig: {} })
+      : exported
+  ) as NextConfig;
+  const afterProxy: NextConfig = { ...nextConfig, redirects: async () => [] };
+  const { config, proxy } = await import("../../../../apps/admin/proxy");
+  const resolve = adminRequestResolver();
+  return async (url: string, cookie: string): Promise<AdminAnswer> => {
+    const headers = { host: new URL(url).host, cookie };
+    const configured = await unstable_getResponseFromNextConfig({
+      url,
+      nextConfig,
+      headers,
+    });
+    const redirect = getRedirectUrl(configured);
+    if (redirect) return { status: configured.status, location: redirect };
+    let target = new URL(url);
+    if (unstable_doesMiddlewareMatch({ config, url, headers, nextConfig })) {
+      const answer = await proxy(new NextRequest(url, { headers }));
+      const rewritten = answer.headers.get("x-middleware-rewrite");
+      if (rewritten) target = new URL(rewritten, url);
+      else if (answer.headers.get("x-middleware-next") !== "1")
+        return {
+          status: answer.status,
+          location: answer.headers.get("location"),
+        };
+    }
+    const rewrite = getRewrittenUrl(
+      await unstable_getResponseFromNextConfig({
+        url: target.href,
+        nextConfig: afterProxy,
+        headers,
+      }),
+    );
+    const handler = resolve(
+      rewrite ? new URL(rewrite, target).pathname : target.pathname,
+    );
+    return handler ? { handler } : { status: 404 };
+  };
+}
+
 describe("AL-2681 WP8b-3 P8a: retired snapshot route and live TS surface", () => {
-  it("removes the retired receipt-snapshots PDF route file and handler export", () => {
+  it("removes the retired receipt-snapshots PDF route file and handler export: a signed-in staff request for the retired URL, sent through the admin proxy, the admin next.config's redirects and rewrites, and Next's own route matching over the whole admin tree, is answered 404, while the live receipt handlers beside it are reached (D-18, AL-2681 lane T-B1/T-B2 fix round: the route file's absence stays pinned and the HTTP answer is shown beside it; tests/docs/adr/0010)", async () => {
     expect(CORRECTED_RECEIPT_BOUNDARY_MESSAGE).toBe(BOUNDARY_MESSAGE);
     expect(
       existsSync(
@@ -60,6 +210,49 @@ describe("AL-2681 WP8b-3 P8a: retired snapshot route and live TS surface", () =>
         ),
       ),
     ).toBe(false);
+    const origin = "https://admin.asymmetric.al";
+    const supabaseUrl = "https://example.supabase.co";
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", supabaseUrl);
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
+    const policy = sessionCookiePolicy(
+      { protocol: "https:", host: new URL(origin).host },
+      { url: supabaseUrl, env: {} },
+    );
+    const cookie = `${policy!.name}=signed-in`;
+    signIn.as = { userId: randomUUID(), sessionId: randomUUID() };
+    signIn.calls.length = 0;
+    try {
+      const send = await adminRouter();
+      expect(
+        await send(
+          `${origin}/api/admin/contribution-operations/receipt-snapshots/${randomUUID()}/pdf`,
+          cookie,
+        ),
+      ).toEqual({ status: 404 });
+      expect(signIn.calls).toEqual(["getUser", "check_staff_session"]);
+      expect(
+        await send(
+          `${origin}/api/admin/contributions/${randomUUID()}/receipt-file/pdf`,
+          cookie,
+        ),
+      ).toEqual({
+        handler: "/api/admin/contributions/[contributionId]/receipt-file/pdf",
+      });
+      expect(
+        await send(
+          `${origin}/api/admin/contribution-operations/${randomUUID()}`,
+          cookie,
+        ),
+      ).toEqual({
+        handler: "/api/admin/contribution-operations/[contributionId]",
+      });
+    } finally {
+      signIn.as = null;
+      vi.unstubAllEnvs();
+    }
+    expect(adminRequestResolver()("/web-studio/api/globals/site")).toBe(
+      "/web-studio/api/[...slug]",
+    );
     expect("GET_RECEIPT_SNAPSHOT_PDF" in contributionOperationsRoute).toBe(
       false,
     );

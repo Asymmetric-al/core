@@ -846,6 +846,8 @@ select jsonb_build_object(
       'policy', p.polname,
       'cmd', case p.polcmd when 'r' then 'SELECT' when 'a' then 'INSERT'
                            when 'w' then 'UPDATE' when 'd' then 'DELETE' else 'ALL' end,
+      'roles', (select jsonb_agg(case r when 0 then 'public' else r::regrole::text end order by 1)
+                  from unnest(p.polroles) r),
       'using', pg_get_expr(p.polqual, p.polrelid),
       'check', pg_get_expr(p.polwithcheck, p.polrelid),
       'functions', coalesce((
@@ -1313,6 +1315,97 @@ export function splitTopLevel(text, op) {
   });
   parts.push(s.slice(start));
   return parts.map((p) => p.trim());
+}
+
+const TRUE_LITERAL = /^(?:true|'(?:t|true|y|yes|on|1)'(?:::boolean)?)$/i;
+const FALSE_LITERAL = /^(?:false|'(?:f|false|n|no|off|0)'(?:::boolean)?)$/i;
+const TEXT_LITERAL = /^'((?:[^']|'')*)'(?:::text)?$/i;
+const DECIMAL_LITERAL = /^(-?)(\d+)(?:\.(\d+))?$/;
+
+const TYPED_LITERAL =
+  /^'((?:[^']|'')*)'::(uuid|date|interval|time(?:stamp)?(?: with(?:out)? time zone)?|smallint|integer|bigint|numeric|real|double precision|bytea|character(?: varying)?|jsonb|inet|cidr|oid)$/i;
+
+function booleanLiteral(text) {
+  if (TRUE_LITERAL.test(text) || /^true::boolean$/i.test(text)) return true;
+  if (FALSE_LITERAL.test(text) || /^false::boolean$/i.test(text)) return false;
+  return null;
+}
+
+function decimalValue(match) {
+  const whole = match[2].replace(/^0+(?=\d)/, "");
+  const fraction = (match[3] ?? "").replace(/0+$/, "");
+  return (whole === "0" && !fraction ? "" : match[1]) + whole + "." + fraction;
+}
+
+function literalEquality(left, right) {
+  const leftText = TEXT_LITERAL.exec(left);
+  const rightText = TEXT_LITERAL.exec(right);
+  if (leftText && rightText) return leftText[1] === rightText[1];
+  const leftNumber = DECIMAL_LITERAL.exec(left);
+  const rightNumber = DECIMAL_LITERAL.exec(right);
+  if (leftNumber && rightNumber)
+    return decimalValue(leftNumber) === decimalValue(rightNumber);
+  const leftBool = booleanLiteral(left);
+  const rightBool = booleanLiteral(right);
+  if (leftBool !== null && rightBool !== null) return leftBool === rightBool;
+  const leftTyped = TYPED_LITERAL.exec(left);
+  const rightTyped = TYPED_LITERAL.exec(right);
+  if (
+    leftTyped &&
+    rightTyped &&
+    leftTyped[2].toLowerCase() === rightTyped[2].toLowerCase() &&
+    leftTyped[1] === rightTyped[1]
+  )
+    return true;
+  return null;
+}
+
+export function constantBoolean(expr) {
+  const s = stripParens(
+    String(expr ?? "").replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"|\s+/g, (token) =>
+      /^\s/.test(token) ? " " : token,
+    ),
+  );
+  const literal = booleanLiteral(s);
+  if (literal !== null) return literal;
+
+  const ors = splitTopLevel(s, "OR");
+  if (ors.length > 1) {
+    const values = ors.map(constantBoolean);
+    if (values.includes(true)) return true;
+    return values.every((v) => v === false) ? false : null;
+  }
+  const ands = splitTopLevel(s, "AND");
+  if (ands.length > 1) {
+    const values = ands.map(constantBoolean);
+    if (values.includes(false)) return false;
+    return values.every((v) => v === true) ? true : null;
+  }
+  const negated = /^NOT ([\s\S]+)$/i.exec(s);
+  if (negated) {
+    const value = constantBoolean(negated[1]);
+    return value === null ? null : !value;
+  }
+  const sides = splitTopLevel(s, "=").map((side) => stripParens(side));
+  if (sides.length === 2) return literalEquality(sides[0], sides[1]);
+  const coalesce = /^COALESCE\s*(\([\s\S]*\))$/i.exec(s);
+  if (coalesce && stripParens(coalesce[1]) !== coalesce[1]) {
+    const args = coalesce[1].slice(1, -1);
+    let start = 0;
+    const operands = [];
+    walkExpression(args, (index, depth) => {
+      if (depth === 0 && args[index] === ",") {
+        operands.push(args.slice(start, index));
+        start = index + 1;
+      }
+    });
+    operands.push(args.slice(start));
+    for (const operand of operands) {
+      if (/^NULL(?:::boolean)?$/i.test(stripParens(operand))) continue;
+      return constantBoolean(operand);
+    }
+  }
+  return null;
 }
 
 export function tenantBound(expr) {
@@ -2596,9 +2689,26 @@ export function evaluateTenantRlsCatalog(
         `no signed-in SELECT policy "${policy}" on this table: update STAFF_NARROWED_READS or OWN_ROW_READS in ${CATALOG_GATE_PATH}`,
       );
     }
+  const tenantKeyTables = new Set(
+    (snapshot.tenant_keys ?? []).map((item) => item.table),
+  );
+  const coveredTable = (e) =>
+    (e.schema === "public" && tables.has(e.table)) ||
+    tenantKeyTables.has(`${e.schema}.${e.table}`);
+  const guardOrIsolation = (e) =>
+    (Array.isArray(e.roles) && e.roles.includes(COMMAND_OWNER)) ||
+    /^tenant_guard_|isolation/i.test(e.policy ?? "");
   for (const e of everyList) {
     const where = e.schema === "public" ? e.table : `${e.schema}.${e.table}`;
     const text = [e.using, e.check].filter((x) => x != null).join("\n");
+    if (coveredTable(e) && guardOrIsolation(e)) {
+      if (effectivePredicates(e).some((expr) => constantBoolean(expr) === true))
+        fail(
+          "GUARD_POLICY_CONSTANT_TRUE",
+          where,
+          `policy "${e.policy}" (${e.cmd}) has a constant-true effective guard predicate: bind it to tenant_guard.current_tenant_id()`,
+        );
+    }
     const { reached, unresolved } = reachDetailsFrom(e.functions);
     const seenUnresolved = new Set();
     for (const u of unresolved) {

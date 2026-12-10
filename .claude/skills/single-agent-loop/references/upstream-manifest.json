@@ -1,0 +1,32 @@
+{
+  "source": "anthropics/single-agent-loop-kit",
+  "sourceUrl": "https://github.com/anthropics/single-agent-loop-kit/tree/c43796287b83bec847db923f07131d1cc8de750d/skill/",
+  "reviewedCommit": "c43796287b83bec847db923f07131d1cc8de750d",
+  "sourcePath": "skill/",
+  "hashAlgorithm": "SHA-256 of the upstream file bytes (LF)",
+  "files": {
+    "scripts/coupling_map.py": "bf5c9af20ef3f3d12f547e0005987d60eb7308600ba68ad68539af28a08526bb",
+    "scripts/estimate.py": "843152549906f72c386742197aa0a0c59f76a30e2d907213f5f5bee01a815dde",
+    "steps/00-audit.md": "51c462eed5b135fb3323c37e661c6aeeb5777374217cff24ec4937e898cce275",
+    "steps/01-baseline.md": "6633c4b96805a544ee78f355470e318b32b0b393a5b35a80115c8b85ed12825e",
+    "steps/02-merge.md": "25813a6b73a353d4b7e447e266480f0692edde7dbbdff4a65bc086e4cc6452c4",
+    "steps/03-fold.md": "e75eec5404855492acc485bea2275e0687bc05fb82d1e121ee5877245fe98a01",
+    "steps/04-as-tool.md": "39b41ddfe7c3b966346cfa497ebb008f60e5604f464c68aadb901087a485ac55",
+    "steps/05-upkeep.md": "56c23a5bad1b4e10e598a461ca6be30fe5a97629b9bbf01b196d2b20477a0082",
+    "templates/CONTRIBUTING-skills.md": "3a8362c8e40b22480e8fcfb4306d0684b4dace78bb111cac309bd5c137b11b56",
+    "templates/PLAN.md": "5189bc64e6533411c1ac04b1387f405fd57fbaf9c60bf807365bd7c9886bd68b",
+    "templates/inventory.tsv": "2d4c2b6c6e82d29599c261baeffb630ff401281667016aefcc482929fd2a5bc0",
+    "templates/skill-template.md": "e39c2a4309748f560e382dd0033bcce20fba38f637237306388ce8d7a7cd8801",
+    "templates/skill_loader.py": "7b6faa3ef9305c612ed875e01537c41735b6c13e298723e1cb4c02883a365326",
+    "templates/subagent_response.schema.json": "7421644ff5d411488bca364ed8a4a61273ee40e26522c48dd14783115a0a54df",
+    "templates/tool_spec.md": "2b181bde646f7dd2ad6bf47619901d3dfec90ff5065134b7d1a2a2ade95c92f4",
+    "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+  },
+  "modifiedFiles": {
+    "SKILL.md": "51626cf4f3b6b1890581634792ad5ada4315dc70fe9d5746314a0ccf3ff4f038"
+  },
+  "patchedFiles": {
+    "scripts/compare.py": "05019a71002db4791c7448a5627d4f8cf05b22fbdd626ad56c115e3df4137af7",
+    "scripts/chain_coverage.py": "64cae7904cc8a2088e06afeb512544d52ac288f06a3c7f8d6e6abdbb58dc2826"
+  }
+}

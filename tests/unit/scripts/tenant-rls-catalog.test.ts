@@ -4383,3 +4383,16 @@ END;
     expect(run([opening(), human(name)])).toEqual([]);
   });
 });
+
+describe("every-policy snapshot (AL-2671 lane A3, B1-S4)", () => {
+  it("reads each policy's roles, so the gate knows a guard policy by its role", () => {
+    const start = TENANT_RLS_CATALOG_SQL.indexOf("'every_policy', coalesce((");
+    const end = TENANT_RLS_CATALOG_SQL.indexOf(
+      "'policy_functions', coalesce((",
+    );
+    expect(start).toBeGreaterThan(-1);
+    expect(TENANT_RLS_CATALOG_SQL.slice(start, end)).toMatch(
+      /'roles', \(select jsonb_agg\(case r when 0 then 'public' else r::regrole::text end order by 1\)\s+from unnest\(p\.polroles\) r\)/,
+    );
+  });
+});
