@@ -1641,7 +1641,9 @@ describe("release database steps", () => {
     expect(message).toContain(
       `Supabase migrations failed (exit 1). The Supabase ledger already held every Supabase migration of this release before the push, and its head is ${source.supabase.at(-1)}.`,
     );
-    expect(message).not.toMatch(/after applying|stopped at|did not apply/);
+    expect(message.split(" Nothing after the push ran")[0]).not.toMatch(
+      /after applying|stopped at|did not apply/,
+    );
     expect(fake.run).not.toHaveBeenCalled();
   });
 

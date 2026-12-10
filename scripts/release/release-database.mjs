@@ -1118,6 +1118,9 @@ function describeStoppedPush({ settings, query, carried }) {
   const appliedSet = new Set(applied);
   const left = carried.filter((version) => !appliedSet.has(version));
   const head = [...applied].sort().at(-1) ?? "none";
+  if (carried.length === 0) {
+    return `The Supabase ledger already held every Supabase migration of this release before the push, and its head is ${head}.`;
+  }
   if (left.length === 0) {
     return `The Supabase ledger holds every migration this release carries and its head is ${head}, so db push failed after applying them.`;
   }
