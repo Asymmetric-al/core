@@ -122,7 +122,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist", () => {
-  it("retires the twelve settings and ops caller entries and leaves 52 entries with 72 sites (D-18, develop merge at 8b030ddd5: AL-2910's audit 2 finding M-2, ruling D-2910, counts the seven identity-module files one by one and the four visitor_forwarding_fetch callers as their own kind, 11 entries with 13 sites, so Wave 3's 41 and 59 became 52 and 72)", () => {
+  it("retires the twelve settings and ops caller entries and leaves 51 entries with 70 sites (D-18, develop merge at 8b030ddd5: AL-2910's audit 2 finding M-2, ruling D-2910, counts the seven identity-module files one by one and the four visitor_forwarding_fetch callers as their own kind, 11 entries with 13 sites, so Wave 3's 41 and 59 became 52 and 72; D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, whose packages/graphql/handler.ts entry held 2 admin_client sites, so 52 and 72 became 51 and 70)", () => {
     const entries = readAllowlist().entries;
     const files = new Set(entries.map((entry) => entry.file));
     for (const file of RETIRED_CALLERS) {
@@ -132,8 +132,8 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
         /\b(?:getAdminClient|createAdminClient)\b/,
       );
     }
-    expect(entries).toHaveLength(52);
-    expect(entries.reduce((sum, entry) => sum + entry.count, 0)).toBe(72);
+    expect(entries).toHaveLength(51);
+    expect(entries.reduce((sum, entry) => sum + entry.count, 0)).toBe(70);
   });
 
   it("admits the mail hub as one ruled admin_client site", () => {

@@ -1,0 +1,236 @@
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+
+import { describe, expect, it } from "vitest";
+
+import {
+  ALLOWLIST_PATH,
+  CEILING,
+} from "../../../../scripts/verify/service-role-client-gate.mjs";
+
+const PACKAGE_DIR = "packages/graphql";
+const PACKAGE_NAME = "@asym/graphql";
+const HANDLER = "packages/graphql/handler.ts";
+const NAMES_PACKAGE = /packages\/graphql\b|@asym\/graphql\b/;
+const NAMES_ROUTE = /(?<!web-studio)\/api\/graphql\b/;
+const SAYS_RETIRED =
+  /\b(?:retired|retires|retire|deleted|deletes|removed|removes)\b/i;
+
+const DATED_RECORDS = [
+  /^docs\/adr\//,
+  /^packages\/[^/]+\/docs\/adr\//,
+  /^tests\/docs\/adr\//,
+  /^docs\/audits\//,
+  /^docs\/features\//,
+  /^docs\/prds\//,
+  /^docs\/ai\/working-set\.md$/,
+  /^docs\/ai\/audits\//,
+  /^docs\/maintenance\/modernization\//,
+  /^docs\/ops\/deployment-reports\//,
+  /^docs\/guides\/features\/[^/]+\/proofs\//,
+  /^docs\/security\/function-execute-grants\//,
+  /^openspec\/changes\/archive\//,
+  /^openspec\/changes\/[^/]+\/records\//,
+  /^\.claude\//,
+  /^\.cursor\//,
+  /^\.next-docs\//,
+  /^tests\/fixtures\//,
+];
+
+function tracked(...specs: string[]): string[] {
+  const result = spawnSync("git", ["ls-files", "-z", "--", ...specs], {
+    encoding: "utf8",
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  expect(result.status, result.stderr).toBe(0);
+  return result.stdout.split("\0").filter(Boolean);
+}
+
+const NAMES_EITHER = String.raw`packages/graphql\b|@asym/graphql\b|(?<!web-studio)/api/graphql\b`;
+
+function grepLines(...specs: string[]): { file: string; line: string }[] {
+  const result = spawnSync(
+    "git",
+    ["grep", "-n", "-I", "-P", "-e", NAMES_EITHER, "--", ...specs],
+    { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
+  );
+  expect([0, 1], result.stderr).toContain(result.status);
+  return result.stdout
+    .split("\n")
+    .filter(Boolean)
+    .map((row) => {
+      const [file, number, ...rest] = row.split(":");
+      return { file: `${file}:${number}`, line: rest.join(":") };
+    });
+}
+
+function routePath(file: string): string | null {
+  const match = /^apps\/[^/]+\/(?:src\/)?app\/(.+)\/route\.[cm]?[jt]sx?$/.exec(
+    file,
+  );
+  if (!match) return null;
+  return match[1]!
+    .split("/")
+    .filter((segment) => !/^\(.*\)$/.test(segment) && !segment.startsWith("@"))
+    .join("/");
+}
+
+describe("AL-2677 WP4b PR 9: the donor GraphQL endpoint is retired on D-07's default (plan 954, 964)", () => {
+  it("no app has a route file or a pages API file that answers /api/graphql", () => {
+    const appFiles = tracked("apps");
+    const routes = appFiles.filter(
+      (file) => routePath(file)?.toLowerCase() === "api/graphql",
+    );
+    const pages = appFiles.filter((file) =>
+      /^apps\/[^/]+\/(?:src\/)?pages\/api\/graphql(?:\/index)?\.[cm]?[jt]sx?$/.test(
+        file,
+      ),
+    );
+    expect([...routes, ...pages]).toEqual([]);
+  });
+
+  it("the donor app's /api catch-all, where /api/graphql now falls, answers not found for every method", () => {
+    const source = readFileSync(
+      "apps/donor/app/api/[...slug]/route.ts",
+      "utf8",
+    );
+    expect(source).toContain(
+      'import { frontNotFound } from "@asym/auth/front";',
+    );
+    const exported = [
+      ...source.matchAll(/^export const (\w+) = (\w+);$/gm),
+    ].map((match) => [match[1], match[2]]);
+    expect(exported.map(([method]) => method)).toEqual([
+      "GET",
+      "HEAD",
+      "POST",
+      "PUT",
+      "PATCH",
+      "DELETE",
+      "OPTIONS",
+    ]);
+    expect(new Set(exported.map(([, handler]) => handler))).toEqual(
+      new Set(["frontNotFound"]),
+    );
+    expect(source.replace(/^export const \w+ = \w+;$/gm, "")).not.toMatch(
+      /\bexport\b/,
+    );
+  });
+
+  it("no proxy, Next configuration or deployment file rewrites a request to /api/graphql", () => {
+    const configs = tracked(
+      "vercel.json",
+      "apps/*/vercel.json",
+      "apps/*/next.config.*",
+      "apps/*/proxy.ts",
+      "apps/*/middleware.ts",
+    );
+    expect(configs.length).toBeGreaterThan(2);
+    for (const file of configs)
+      expect(readFileSync(file, "utf8"), file).not.toMatch(NAMES_ROUTE);
+  });
+
+  it("the service-role ceiling is at or below 51 entries and 70 sites, with no row or allowlist entry for the GraphQL handler", () => {
+    const sites = [...CEILING.values()].reduce((sum, count) => sum + count, 0);
+    expect(
+      CEILING.size <= 51 && sites <= 70,
+      `${CEILING.size} entries / ${sites} sites`,
+    ).toBe(true);
+    expect(
+      [...CEILING.keys()].filter((key) => key.startsWith(HANDLER)),
+    ).toEqual([]);
+    const allowlist = JSON.parse(readFileSync(ALLOWLIST_PATH, "utf8")) as {
+      entries: { file: string }[];
+    };
+    expect(allowlist.entries.filter((entry) => entry.file === HANDLER)).toEqual(
+      [],
+    );
+  });
+
+  it("the workspace package is gone and no workspace manifest, nor the lockfile, names it", () => {
+    expect(tracked(PACKAGE_DIR)).toEqual([]);
+    const manifests = tracked(
+      "package.json",
+      "apps/*/package.json",
+      "packages/*/package.json",
+      "tooling/*/package.json",
+    );
+    expect(manifests.length).toBeGreaterThan(10);
+    for (const file of manifests) {
+      const manifest = JSON.parse(readFileSync(file, "utf8")) as Record<
+        string,
+        unknown
+      >;
+      expect(manifest.name, file).not.toBe(PACKAGE_NAME);
+      for (const field of [
+        "dependencies",
+        "devDependencies",
+        "peerDependencies",
+        "optionalDependencies",
+      ]) {
+        const deps = (manifest[field] ?? {}) as Record<string, unknown>;
+        expect(Object.keys(deps), `${file} ${field}`).not.toContain(
+          PACKAGE_NAME,
+        );
+      }
+    }
+    const lock = readFileSync("bun.lock", "utf8");
+    expect(lock).not.toContain(`"${PACKAGE_NAME}"`);
+    expect(lock).not.toContain(`"${PACKAGE_DIR}"`);
+  });
+
+  it("no source, configuration, workflow or gate data outside the tests names the package or the route", () => {
+    expect(
+      tracked("apps", "packages", "scripts", "tooling", ".github").length,
+    ).toBeGreaterThan(1000);
+    const naming = grepLines(
+      "apps",
+      "packages",
+      "scripts",
+      "tooling",
+      ".github",
+      "supabase",
+      "docs/security/service-role-client-allowlist.json",
+      "package.json",
+      "turbo.json",
+      "tsconfig.json",
+      "tsconfig.*.json",
+      "eslint.config.mjs",
+      "vitest.config.*",
+      ":!*.md",
+      ":!*.mdx",
+      ":!**/README*",
+      ":!supabase/migrations/**",
+    ).map(({ file }) => file);
+    expect(naming).toEqual([]);
+  });
+
+  it("no doc, skill or spec outside dated records and ADR history names the route or the package except to say it is retired", () => {
+    const docs = tracked("*.md", "*.mdx").filter(
+      (file) => !DATED_RECORDS.some((pattern) => pattern.test(file)),
+    );
+    expect(docs.length).toBeGreaterThan(500);
+    const live = grepLines("*.md", "*.mdx")
+      .filter(
+        ({ file }) =>
+          !DATED_RECORDS.some((pattern) => pattern.test(file.split(":")[0]!)),
+      )
+      .filter(
+        ({ line }) =>
+          (NAMES_PACKAGE.test(line) || NAMES_ROUTE.test(line)) &&
+          !SAYS_RETIRED.test(line),
+      )
+      .map(({ file }) => file);
+    expect(live).toEqual([]);
+  });
+
+  it("ADR-0120 stays Accepted as history and carries the retirement amendment", () => {
+    const adr = readFileSync(
+      "docs/adr/0120-graphql-gift-engagement-command-adapters.md",
+      "utf8",
+    );
+    expect(adr).toContain("**Status:** Accepted");
+    expect(adr).toMatch(/## Amendment[^\n]*\n[\s\S]*retired[\s\S]*D-07/i);
+    expect(adr).toMatch(/AL-2677/);
+  });
+});
