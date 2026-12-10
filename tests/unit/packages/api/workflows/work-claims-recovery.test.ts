@@ -799,10 +799,11 @@ describe("dispatch recovery scan (#289)", () => {
       });
     };
     const dispatcher = vi.fn();
-    await runDispatchRecoveryScan(
+    const summary = await runDispatchRecoveryScan(
       { client: table.client(), dispatcher },
       { now: new Date(table.now) },
     );
+    expect(summary.deadLettered).toBe(1);
     expect(delivered).toMatchObject({
       status: "dispatched",
       dead_letter_at: null,
