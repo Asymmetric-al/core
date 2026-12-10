@@ -8,7 +8,10 @@ import {
   projectMetricsMoney,
   readMissionaryGiftHistory,
 } from "../../../../packages/api/src/missionaries/metrics";
-import { toWorkerLegacyGift } from "../../../../packages/api/src/shared/effective-legacy-gifts";
+import {
+  splitCents,
+  toWorkerLegacyGift,
+} from "../../../../packages/api/src/shared/effective-legacy-gifts";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { fixtureSessionId } from "../shared/provider-session";
 
@@ -635,6 +638,52 @@ describe.skipIf(!ADMIN_URL)(
       expect(JSON.stringify(giftsB)).not.toContain(id.workerA);
       expect(JSON.stringify(giftsA)).not.toContain(id.fundB);
       expect(JSON.stringify(giftsA)).not.toContain(id.workerB);
+    });
+
+    it("B1: the SQL split share is the app's splitCents share, line by line and for several lines together, over seeded totals and weights with zeros and ties", async () => {
+      let seed = 2671;
+      const next = (bound: number) => {
+        seed = (seed * 1103515245 + 12345) % 2147483648;
+        return seed % bound;
+      };
+      const mismatches: unknown[] = [];
+      for (let round = 0; round < 300; round += 1) {
+        const lines = 1 + next(5);
+        const weights = Array.from({ length: lines }, () => {
+          const pick = next(6);
+          if (pick === 0) return 0;
+          if (pick === 1) return 2500;
+          return next(20_000);
+        });
+        const total = next(4) === 0 ? next(10) : next(1_000_000);
+        const expected = splitCents(total, weights);
+        const masks = weights.map((_, index) =>
+          weights.map((__, other) => other === index),
+        );
+        masks.push(weights.map((_, index) => index % 2 === 0));
+        const shares = await db.query<{ share: string }>(
+          `SELECT private.legacy_split_share($1::bigint, $2::numeric[], m.mask) AS share
+             FROM pg_catalog.jsonb_array_elements($3::jsonb) WITH ORDINALITY AS e(value, ord)
+             CROSS JOIN LATERAL (
+               SELECT ARRAY(SELECT (x #>> '{}')::boolean
+                              FROM pg_catalog.jsonb_array_elements(e.value) WITH ORDINALITY AS b(x, i)
+                             ORDER BY b.i) AS mask
+             ) AS m
+            ORDER BY e.ord`,
+          [total, weights, JSON.stringify(masks)],
+        );
+        const want = masks.map((mask) =>
+          mask.reduce(
+            (sum, mine, index) => sum + (mine ? expected[index]! : 0),
+            0,
+          ),
+        );
+        const got = shares.rows.map((row) => Number(row.share));
+        if (JSON.stringify(got) !== JSON.stringify(want)) {
+          mismatches.push({ total, weights, want, got });
+        }
+      }
+      expect(mismatches).toEqual([]);
     });
 
     it("B1: the adjustment reader returns only the caller's own designation line, never the other line's id, amount or fund", async () => {
