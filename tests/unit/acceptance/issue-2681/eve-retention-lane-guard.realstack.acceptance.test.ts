@@ -8,7 +8,7 @@ import {
   asHumanInTx,
   endSessions,
   humanContext,
-  laneAdminCaller,
+  laneOperatorCaller,
 } from "./eve-human-commands-harness";
 import {
   ADMIN_URL,
@@ -556,7 +556,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(await rowOf(db, "eve_run_summaries", held)).toBeDefined();
     });
 
-    it("N4: a hold on a run summary is set through the summary's own organization: a summary whose initiator's login is deleted can still be held, and a summary of B named by A's administrator is refused as missing", async () => {
+    it("N4: a hold on a run summary is set through the summary's own organization: a summary whose initiator's login is deleted can still be held, and a summary of B named by A's administrator is refused as missing (D-18, AL-2910 under ADR-0241:23: the administrator who sets the hold is a verified operator on an aal2 session)", async () => {
       const admin = await laneAdmin(db, a, "SummaryHold");
       const leaver = randomUUID();
       await db.query("INSERT INTO auth.users (id) VALUES ($1)", [leaver]);
@@ -573,7 +573,7 @@ describe.skipIf(!ADMIN_URL)(
       straySummaries.push(orphaned);
       await db.query("DELETE FROM auth.users WHERE id = $1", [leaver]);
       const ofB = await runSummary(db, b.profile);
-      const who = await laneAdminCaller(db, a.tenant, admin.profile);
+      const who = await laneOperatorCaller(db, a.tenant, admin.profile);
       const ctx = await humanContext(db, who);
       const setHold = (target: string) =>
         asHumanCommitted(
@@ -1269,9 +1269,9 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("an expiry and a new hold cannot cross: a category hold that commits while an expiry waits on the hold's lock protects the record", async () => {
+    it("an expiry and a new hold cannot cross: a category hold that commits while an expiry waits on the hold's lock protects the record (D-18, AL-2910 under ADR-0241:23: the administrator who sets the hold is a verified operator on an aal2 session)", async () => {
       const admin = await laneAdmin(db, a, "RetentionHold");
-      const who = await laneAdminCaller(db, a.tenant, admin.profile);
+      const who = await laneOperatorCaller(db, a.tenant, admin.profile);
       const ctx = await humanContext(db, who);
       const event = await auditEvent(db, a.tenant);
       const holder = new pg.Client({ connectionString: ADMIN_URL });

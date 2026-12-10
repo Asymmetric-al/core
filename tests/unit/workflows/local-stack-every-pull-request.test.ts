@@ -1,0 +1,160 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+import {
+  LOCAL_SUPABASE_WORKFLOW,
+  localSupabaseStarts,
+  matchesPathPattern,
+  pullRequestStarts,
+  workflowTriggers,
+} from "../helpers/local-supabase-trigger";
+import {
+  loadWorkflowDocument,
+  loadWorkflowJobs,
+} from "../helpers/workflow-yaml";
+
+const API_CONTRACT_WORKFLOW = ".github/workflows/api-contract.yml";
+const LOCAL_STACK_CHECKS = [
+  "local-supabase",
+  "local-supabase-auth-mail-a",
+  "local-supabase-auth-mail-b",
+];
+const PULL_REQUEST_FILTERS = [
+  "paths",
+  "paths-ignore",
+  "branches",
+  "branches-ignore",
+  "types",
+];
+
+function expectEveryPullRequestPushAndQueue(workflow: string) {
+  const triggers = workflowTriggers(workflow);
+  expect(Object.keys(triggers).sort(), workflow).toEqual([
+    "merge_group",
+    "pull_request",
+    "push",
+    "workflow_dispatch",
+  ]);
+  const pullRequest = (triggers.pull_request ?? {}) as Record<string, unknown>;
+  for (const filter of PULL_REQUEST_FILTERS)
+    expect(
+      pullRequest,
+      `${workflow} pull_request.${filter}`,
+    ).not.toHaveProperty(filter);
+  expect(triggers.push, workflow).toEqual({ branches: ["develop"] });
+  expect(triggers.merge_group, workflow).toEqual({
+    types: ["checks_requested"],
+  });
+}
+
+describe("AL-2671 lane A3: the local-stack suites run and report on every pull request, every push to develop and the merge queue", () => {
+  it("starts the Local Supabase Stack workflow on every pull request with no path or branch filter, on a push to develop and in the merge group", () => {
+    expectEveryPullRequestPushAndQueue(LOCAL_SUPABASE_WORKFLOW);
+  });
+
+  it("starts the API contract workflow the same way", () => {
+    expectEveryPullRequestPushAndQueue(API_CONTRACT_WORKFLOW);
+  });
+
+  it.each([
+    "README.md",
+    "apps/donor/app/(public)/page.tsx",
+    "packages/ui/src/button.tsx",
+    "supabase/migrations/20270201010000_any.sql",
+  ])("starts the local stack when %s alone changes", (file) => {
+    expect(localSupabaseStarts(file)).toBe(true);
+  });
+
+  it("cancels an older run only on a pull request, so a push to develop and each merge group run to the end", () => {
+    for (const workflow of [LOCAL_SUPABASE_WORKFLOW, API_CONTRACT_WORKFLOW]) {
+      const document = loadWorkflowDocument(workflow) as {
+        concurrency?: Record<string, unknown>;
+      };
+      expect(document.concurrency?.["cancel-in-progress"], workflow).toBe(
+        "${{ github.event_name == 'pull_request' }}",
+      );
+    }
+  });
+
+  it("gives non-PR local-stack runs a unique group and keeps PR supersession", () => {
+    const { concurrency } = loadWorkflowDocument(LOCAL_SUPABASE_WORKFLOW) as {
+      concurrency: { group: string };
+    };
+    expect(concurrency.group).toBe(
+      "local-supabase-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}",
+    );
+  });
+
+  it("keeps the three local-stack jobs and the API contract job as unconditional checks named by their job ids, which the required-check list will name", () => {
+    const localJobs = loadWorkflowJobs(LOCAL_SUPABASE_WORKFLOW);
+    expect(Object.keys(localJobs).sort()).toEqual(LOCAL_STACK_CHECKS);
+    const apiJobs = loadWorkflowJobs(API_CONTRACT_WORKFLOW);
+    for (const [id, job] of [
+      ...Object.entries(localJobs),
+      ["api-contract", apiJobs["api-contract"]] as const,
+    ]) {
+      expect(job, id).toBeDefined();
+      for (const key of ["if", "needs", "continue-on-error", "name"])
+        expect(job, `${id}.${key}`).not.toHaveProperty(key);
+    }
+  });
+
+  it("matches a path pattern the way GitHub's filter does", () => {
+    expect(
+      matchesPathPattern("packages/auth/**", "packages/auth/constants.ts"),
+    ).toBe(true);
+    expect(matchesPathPattern("apps/*/proxy.ts", "apps/admin/proxy.ts")).toBe(
+      true,
+    );
+    expect(matchesPathPattern("apps/*/proxy.ts", "apps/admin/x/proxy.ts")).toBe(
+      false,
+    );
+    expect(
+      matchesPathPattern(
+        "tests/e2e/helpers/totp.ts",
+        "tests/e2e/helpers/totp.tsx",
+      ),
+    ).toBe(false);
+  });
+
+  it("reads a pull request trigger the way GitHub does: a listed path starts it, a later negation or a paths-ignore entry stops it, no filter starts it for every file, and no pull_request trigger never starts it", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "pull-request-trigger-"));
+    const write = (name: string, trigger: string) => {
+      const file = path.join(dir, name);
+      writeFileSync(
+        file,
+        `on:\n${trigger}jobs:\n  j:\n    runs-on: ubuntu-latest\n    steps:\n      - run: "true"\n`,
+      );
+      return file;
+    };
+    try {
+      const filtered = write(
+        "filtered.yml",
+        '  pull_request:\n    paths:\n      - packages/api/**\n      - "!packages/api/src/generated/**"\n',
+      );
+      expect(pullRequestStarts(filtered, "packages/api/src/a.ts")).toBe(true);
+      expect(
+        pullRequestStarts(filtered, "packages/api/src/generated/b.ts"),
+      ).toBe(false);
+      expect(pullRequestStarts(filtered, "README.md")).toBe(false);
+      const ignored = write(
+        "ignored.yml",
+        "  pull_request:\n    paths-ignore:\n      - docs/**\n",
+      );
+      expect(pullRequestStarts(ignored, "docs/ci.md")).toBe(false);
+      expect(pullRequestStarts(ignored, "README.md")).toBe(true);
+      const open = write("open.yml", "  pull_request:\n");
+      expect(pullRequestStarts(open, "anything/at/all.ts")).toBe(true);
+      const pushOnly = write(
+        "push-only.yml",
+        "  push:\n    branches: [develop]\n",
+      );
+      expect(pullRequestStarts(pushOnly, "README.md")).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

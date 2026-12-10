@@ -145,11 +145,11 @@ describe("one stamp implementation that imports nothing from Next.js", () => {
     }
   });
 
-  it("has the assistant's service import the stamp from @asym/auth/front-stamp", () => {
+  it("has the assistant's human service share the direct operations address check", () => {
     const imported = specifiers(
       readRepo("packages/eve-runtime/src/admin-session-auth.ts"),
     );
-    expect(imported).toContain("@asym/auth/front-stamp");
+    expect(imported).toContain("@asym/auth/operations-address");
     expect(imported).not.toContain("@asym/auth/front");
   });
 });

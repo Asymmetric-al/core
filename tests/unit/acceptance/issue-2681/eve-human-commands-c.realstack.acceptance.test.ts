@@ -19,6 +19,7 @@ import {
   suspend,
   type Answer,
   type Caller,
+  verifiedOperator,
 } from "./eve-human-commands-harness";
 import { evaluateEveLaunchReadiness } from "../../../../packages/api/src/eve/launch-readiness/evaluator";
 import { hashEveLaunchManifest } from "../../../../packages/api/src/eve/launch-readiness/manifest-hash";
@@ -64,7 +65,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 describe.skipIf(!ADMIN_URL)(
-  "AL-2681 Eve human commands, C: the launch family under the guard and the platform commands, and the budget emergency grant on the caller's session (real stack, every test rolled back)",
+  "AL-2681 Eve human commands, C: the launch family under the guard and the platform commands, and the budget emergency grant on the caller's session (real stack, every test rolled back; D-18, AL-2910 under ADR-0241:23, every Eve endpoint enforces a verified operator identity with MFA: A's and B's acting administrators are on the operator list with an aal2 session, and A's outsider is an administrator who is not)",
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
@@ -73,15 +74,16 @@ describe.skipIf(!ADMIN_URL)(
     async function world() {
       const A = await eveOrg(db, "A");
       const B = await eveOrg(db, "B");
-      const adminA = await caller(db, A, "admin");
+      const adminA = await verifiedOperator(db, A);
+      const outsiderA = await caller(db, A, "admin");
       const opA = await caller(db, A, "admin");
       await onOperatorList(db, opA);
       const opA2 = await caller(db, A, "admin");
       await onOperatorList(db, opA2);
-      const adminB = await caller(db, B, "admin");
+      const adminB = await verifiedOperator(db, B);
       const opB = await caller(db, B, "admin");
       await onOperatorList(db, opB);
-      return { A, B, adminA, opA, opA2, adminB, opB };
+      return { A, B, adminA, outsiderA, opA, opA2, adminB, opB };
     }
 
     async function asOperator(
@@ -265,12 +267,11 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     const emergencyOff = async (who: Caller, options: Options = {}) =>
-      asCaller(
-        db,
+      asOperator(
         who,
         "SELECT public.engage_eve_emergency_off($1::bigint, 'Incident drill') AS r",
         [(await governance()).version],
-        options.headers ?? null,
+        options,
       );
 
     const releaseControl = async (
@@ -605,12 +606,25 @@ describe.skipIf(!ADMIN_URL)(
           expect(await launchState(B)).toEqual(beforeB);
         }));
 
-      it("A's administrator engages emergency off, which rolls back the one active launch though it was recorded under B, and an operator of A disables release and clears emergency off", () =>
+      it("D-18, AL-2910 under ADR-0241:23 (emergency off included, with zero tenantAdministrator exemption): A's administrator who is not a verified operator is refused emergency off on an aal1 and an aal2 session with governance and both launches unchanged; A's operator on an aal2 session engages it, which rolls back the one active launch though it was recorded under B, and disables release and clears emergency off", () =>
         inTx(db, async () => {
-          const { A, B, adminA, opA, opB } = await world();
+          const { A, B, outsiderA, opA, opB } = await world();
           const { manifest, launch } = await storedLaunch(B, opB.user, "open");
+          const before = await governance();
+          const beforeA = await launchState(A);
+          const beforeB = await launchState(B);
 
-          expect(answer(await emergencyOff(adminA))).toEqual({
+          for (const aal of ["aal1", "aal2"])
+            expect(await emergencyOff(outsiderA, { aal })).toMatchObject({
+              ok: false,
+              code: "42501",
+              message: expect.stringMatching(/^platform: /),
+            });
+          expect(await governance()).toEqual(before);
+          expect(await launchState(A)).toEqual(beforeA);
+          expect(await launchState(B)).toEqual(beforeB);
+
+          expect(answer(await emergencyOff(opA))).toEqual({
             stateVersion: expect.any(Number),
           });
           const stopped = await governance();
@@ -638,7 +652,7 @@ describe.skipIf(!ADMIN_URL)(
             expect.objectContaining({
               tenant_id: A,
               action: "launch.safety_control",
-              actor_profile_id: adminA.user,
+              actor_profile_id: opA.user,
               actor_role: "admin",
               target: "eve:global",
               evidence_summary:
@@ -666,7 +680,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
           ).toEqual(
             unordered([
-              [adminA.user, "admin"],
+              [opA.user, "admin"],
               [opA.user, "super_admin"],
               [opA.user, "super_admin"],
             ]),
@@ -816,12 +830,12 @@ describe.skipIf(!ADMIN_URL)(
         ["an operator with no launch grant", "no_grant"],
       ] as const)("the platform commands refuse %s", (_label, kind) =>
         inTx(db, async () => {
-          const { A, adminA, opA, opB } = await world();
+          const { A, adminA, outsiderA, opA, opB } = await world();
           const target = await readyGovernance();
           const manifest = answer(await createManifest(adminA, target));
           let who: Caller = opA;
           let options: Options = {};
-          if (kind === "not_operator") who = adminA;
+          if (kind === "not_operator") who = outsiderA;
           if (kind === "aal1") options = { aal: "aal1" };
           if (kind === "elsewhere") {
             who = opB;
@@ -1722,18 +1736,31 @@ describe.skipIf(!ADMIN_URL)(
           [tenant, mode, version, who.user, role],
         );
 
-      it("still engages emergency off through the service key, rolling back the active launch through the same helper", () =>
+      it("refuses the old administrator emergency off without changing governance, and preserves the M-6 operator stop", () =>
         inTx(db, async () => {
           const { A, B, adminA, opB } = await world();
           const { launch } = await storedLaunch(B, opB.user, "open");
           const before = await governance();
 
+          const launchBefore = await launchState(B);
+          expect(
+            await oldSafety(
+              A,
+              adminA,
+              "admin",
+              "emergency_off",
+              before.version,
+            ),
+          ).toMatchObject({ ok: false, code: "42501" });
+          expect(await governance()).toEqual(before);
+          expect(await launchState(B)).toEqual(launchBefore);
+          expect((await launchState(A)).audit).toEqual([]);
           expect(
             answer(
               await oldSafety(
-                A,
-                adminA,
-                "admin",
+                B,
+                opB,
+                "super_admin",
                 "emergency_off",
                 before.version,
               ),
@@ -1746,12 +1773,14 @@ describe.skipIf(!ADMIN_URL)(
           expect((await launchState(B)).records).toEqual([
             expect.objectContaining({ id: launch, status: "rolled_back" }),
           ]);
-          expect((await launchState(A)).audit).toEqual([
-            expect.objectContaining({
-              action: "launch.safety_control",
-              actor_profile_id: adminA.user,
-            }),
-          ]);
+          expect((await launchState(B)).audit).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({
+                action: "launch.safety_control",
+                actor_profile_id: opB.user,
+              }),
+            ]),
+          );
         }));
 
       it("still disables release through the service key, but no longer clears emergency off", () =>
@@ -2030,7 +2059,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it("serializes concurrent budget override grants on the same identity before validating scope or writing", async () => {
         const A = await eveOrg(db, "Budget concurrent");
-        const adminA = await caller(db, A, "admin");
+        const adminA = await verifiedOperator(db, A);
         await permit(A, adminA);
         await humanContext(db, adminA);
         const first = new pg.Client({ connectionString: ADMIN_URL });
@@ -2146,6 +2175,10 @@ describe.skipIf(!ADMIN_URL)(
             await db.query(
               "DELETE FROM authz.memberships WHERE tenant_id = $1",
               [A],
+            );
+            await db.query(
+              "DELETE FROM authz.platform_operators WHERE user_id = $1",
+              [adminA.user],
             );
             await db.query("DELETE FROM auth.sessions WHERE user_id = $1", [
               adminA.user,

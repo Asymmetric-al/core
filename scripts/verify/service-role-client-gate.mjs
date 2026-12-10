@@ -788,6 +788,36 @@ export const CALLER_PRIVILEGED_ALLOWED_EXPORTS = Object.freeze({
   [MAIL_HUB]: CALLER_MAIL_HUB_ALLOWED_EXPORTS,
 });
 
+const WITH_OPERATION = "packages/api/src/shared/with-operation";
+
+export const CALLER_REVIEWED_FORWARDING_EDGES = Object.freeze([
+  Object.freeze({
+    from: "packages/api/src/auth/auth-mail",
+    to: MAIL_HUB,
+    names: Object.freeze(["readSystemTenantSender"]),
+    reason:
+      "AL-2671 lane A3 (N9): the one forwarder on the base. Auth mail reads the system tenant's sender to send sign-in and invitation mail; any other name, or any new forwarder, is refused.",
+  }),
+]);
+
+const sameModule = (module, target) =>
+  module === target || module === `${target}/index`;
+
+const edgeCarriesReach = (from, { target, names }) => {
+  if (!Array.isArray(names) || names.length === 0) return true;
+  if (
+    sameModule(WITH_OPERATION, target) &&
+    names.every((name) => name === "withOperation")
+  )
+    return false;
+  return !CALLER_REVIEWED_FORWARDING_EDGES.some(
+    (edge) =>
+      edge.from === from &&
+      sameModule(edge.to, target) &&
+      names.every((name) => edge.names.includes(name)),
+  );
+};
+
 /** Scans `root` and evaluates it against its allowlist. */
 export function runServiceRoleClientGate({ root = repoRoot } = {}) {
   const found = { sites: [], reexports: [] };
@@ -802,7 +832,7 @@ export function runServiceRoleClientGate({ root = repoRoot } = {}) {
     for (const entry of callerImports) imports.push({ file, ...entry });
     moduleEdges.set(
       file.replace(SOURCE_RE, ""),
-      fileImports.map((entry) => entry.target),
+      fileImports.map(({ target, names }) => ({ target, names })),
     );
     reexportEdges.set(file.replace(SOURCE_RE, ""), reexportTargets);
   }
@@ -842,26 +872,26 @@ export function runServiceRoleClientGate({ root = repoRoot } = {}) {
     }
   }
   const callerImportExceptions = new Set(CALLER_PRIVILEGED_IMPORT_EXCEPTIONS);
-  const reachesMediaStore = new Set([MEDIA_STORE]);
+  const reachesPrivileged = new Set([...privileged, MEDIA_STORE, MAIL_HUB]);
+  const reaches = (target) =>
+    reachesPrivileged.has(target) || reachesPrivileged.has(`${target}/index`);
   let grew = true;
   while (grew) {
     grew = false;
-    for (const [mod, targets] of moduleEdges) {
-      if (reachesMediaStore.has(mod)) continue;
+    for (const [mod, edges] of moduleEdges) {
+      if (reachesPrivileged.has(mod) || guards.has(mod)) continue;
       if (
-        targets.some(
-          (target) =>
-            reachesMediaStore.has(target) ||
-            reachesMediaStore.has(`${target}/index`),
+        edges.some(
+          (edge) => edgeCarriesReach(mod, edge) && reaches(edge.target),
         )
       ) {
-        reachesMediaStore.add(mod);
+        reachesPrivileged.add(mod);
         grew = true;
       }
     }
   }
-  const mediaStoreForwarders = new Set(
-    [...reachesMediaStore].filter((mod) => !callerImportExceptions.has(mod)),
+  const privilegedForwarders = new Set(
+    [...reachesPrivileged].filter((mod) => !callerImportExceptions.has(mod)),
   );
   for (const { file, target, line, names, unresolvedDynamic } of imports) {
     if (unresolvedDynamic) {
@@ -886,8 +916,8 @@ export function runServiceRoleClientGate({ root = repoRoot } = {}) {
     if (
       privileged.has(target) ||
       privileged.has(`${target}/index`) ||
-      mediaStoreForwarders.has(target) ||
-      mediaStoreForwarders.has(`${target}/index`) ||
+      privilegedForwarders.has(target) ||
+      privilegedForwarders.has(`${target}/index`) ||
       forwardsPrivileged.has(target) ||
       forwardsPrivileged.has(`${target}/index`)
     ) {

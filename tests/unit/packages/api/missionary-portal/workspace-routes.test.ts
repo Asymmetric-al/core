@@ -136,6 +136,7 @@ const COMMANDS = [
 ];
 const WORKER_RPCS = new Set([
   "missionary_own_workspace_record",
+  "missionary_own_legacy_gifts",
   "missionary_own_partners",
   "missionary_own_donor_activities",
   "missionary_own_tasks",
@@ -481,7 +482,7 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     },
   );
 
-  it("the dashboard reads partners through missionary_own_partners and updates/gifts/pledges by the worker row, never by the caller's profile id (never-1)", async () => {
+  it("the dashboard reads partners through missionary_own_partners, legacy gifts through missionary_own_legacy_gifts with no id from the caller, and updates/pledges by the worker row, never by the caller's profile id (never-1)", async () => {
     expect((await portal.GET(request("GET"))).status).toBe(200);
     const by = (table: string) =>
       fake.filters
@@ -491,7 +492,13 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
       "missionary_own_partners",
     );
     expect(by("posts")).toContainEqual(["ministry_assignment_id", WORKER]);
-    expect(by("donations")).toContainEqual(["missionary_id", WORKER]);
+    expect(
+      fake.rpc.mock.calls.filter(
+        ([fn]) => fn === "missionary_own_legacy_gifts",
+      ),
+    ).toEqual([["missionary_own_legacy_gifts"]]);
+    expect(by("missionary_own_legacy_gifts")).toEqual([["tenant_id", TENANT]]);
+    expect(by("donations")).toEqual([]);
     expect(by("donor_pledges")).toContainEqual(["missionary_id", WORKER]);
     for (const table of ["donors", "posts"])
       expect(by(table)).not.toContainEqual(["missionary_id", PROFILE]);
@@ -624,19 +631,17 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     [PROFILE, 200],
     [OTHER, 404],
   ] as const)(
-    "the gift history of a missionary asked by %s reads the resolved worker's gifts or nothing: an id never chooses whose (ruling 2, never-2)",
+    "the gift history of a missionary asked by %s reads the caller's own legacy gifts through missionary_own_legacy_gifts, with no id, or nothing: an id never chooses whose (ruling 2, never-2)",
     async (asked, status) => {
       const response = await metricsFor(asked);
       expect(response.status).toBe(status);
-      const gifts = fake.filters.filter(([t]) => t === "donations");
-      if (status === 200)
-        expect(gifts).toContainEqual([
-          "donations",
-          "eq",
-          "missionary_id",
-          WORKER,
-        ]);
-      else expect(gifts).toEqual([]);
+      const legacy = fake.rpc.mock.calls.filter(
+        ([fn]) => fn === "missionary_own_legacy_gifts",
+      );
+      expect(legacy).toEqual(
+        status === 200 ? [["missionary_own_legacy_gifts"]] : [],
+      );
+      expect(fake.filters.filter(([t]) => t === "donations")).toEqual([]);
       expect(fake.filters.filter(([t]) => t === "missionaries")).toEqual([]);
     },
   );
