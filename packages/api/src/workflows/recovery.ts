@@ -49,15 +49,26 @@ export interface DispatchRecoveryScanSummary {
   deadLettered: number;
 }
 
+type RecoveryFailure =
+  | { operation: "resume-inbound" | "scan-inbox" }
+  | { operation: "dispatch-message"; messageId: string }
+  | { operation: "dispatch-request" | "release-claim"; requestId: string };
+
 export class DispatchRecoveryRunError extends Error {
   readonly summary: DispatchRecoveryScanSummary;
 
-  constructor(summary: DispatchRecoveryScanSummary, unanswered: number) {
+  readonly failures: readonly RecoveryFailure[];
+
+  constructor(
+    summary: DispatchRecoveryScanSummary,
+    failures: RecoveryFailure[],
+  ) {
     super(
-      `workflow_recovery_run_failed: ${unanswered} step(s) failed for a cause that is not a row's own`,
+      `workflow_recovery_run_failed: ${failures.length} step(s) failed for a cause that is not a row's own`,
     );
     this.name = "DispatchRecoveryRunError";
     this.summary = summary;
+    this.failures = failures;
   }
 }
 
@@ -88,10 +99,10 @@ export async function runDispatchRecoveryScan(
     skippedClaimed: 0,
     deadLettered: 0,
   };
-  let unanswered = 0;
+  const failures: RecoveryFailure[] = [];
 
   await resumeDeferredInboundRecovery(deps.client, now, limit).catch(() => {
-    unanswered++;
+    failures.push({ operation: "resume-inbound" });
     console.error("[workflows] inbound_recovery_resume_failed");
   });
 
@@ -100,7 +111,7 @@ export async function runDispatchRecoveryScan(
     limit,
   ).catch(() => {
     summary.failed++;
-    unanswered++;
+    failures.push({ operation: "scan-inbox" });
     console.error("[workflows] inbound_dispatch_scan_failed");
     return [];
   });
@@ -115,13 +126,16 @@ export async function runDispatchRecoveryScan(
         dispatcher,
       );
       if ("claimReleaseFailed" in result && result.claimReleaseFailed)
-        unanswered++;
+        failures.push({
+          operation: "release-claim",
+          requestId: result.request.id,
+        });
       if (result.outcome === "pending") summary.skippedClaimed++;
       else if (result.outcome === "dispatched") summary.dispatched++;
       else if (result.outcome === "failed") summary.failed++;
     } catch {
       summary.failed++;
-      unanswered++;
+      failures.push({ operation: "dispatch-message", messageId: row.id });
       console.error("[workflows] inbound_message_dispatch_failed", {
         messageId: row.id,
       });
@@ -205,21 +219,22 @@ export async function runDispatchRecoveryScan(
         request,
         RECOVERY_CLAIMED_BY,
       );
-      if ("claimReleaseFailed" in result && result.claimReleaseFailed)
-        unanswered++;
+      if (result.claimReleaseFailed)
+        failures.push({ operation: "release-claim", requestId: row.id });
       if (result.outcome === "pending") summary.skippedClaimed++;
       else if (result.outcome === "dispatched") summary.dispatched++;
       else if (result.outcome === "failed") summary.failed++;
     } catch {
       summary.failed++;
-      unanswered++;
+      failures.push({ operation: "dispatch-request", requestId: row.id });
       console.error("[workflows] recovery_request_failed", {
         requestId: row.id,
       });
     }
   }
 
-  if (unanswered > 0) throw new DispatchRecoveryRunError(summary, unanswered);
+  if (failures.length > 0)
+    throw new DispatchRecoveryRunError(summary, failures);
 
   return summary;
 }
