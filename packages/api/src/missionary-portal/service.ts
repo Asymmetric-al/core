@@ -17,10 +17,7 @@ import {
   projectPortalRow,
   type PortalAssignment,
 } from "../projection/portal";
-import {
-  loadOwnLegacyAdjustments,
-  toWorkerLegacyGift,
-} from "../shared/effective-legacy-gifts";
+import { ownLegacyGiftNet } from "../shared/effective-legacy-gifts";
 import { ApiHttpError, toApiHttpError } from "../shared/http-errors";
 import { loadPostedEffectiveLinesForMissionary } from "../shared/line-based-gifts";
 import { readAllPages } from "../shared/read-all-pages";
@@ -355,31 +352,10 @@ export async function getMissionaryPortalSnapshot(
     };
   }
 
-  const rawLegacyDonations = assertArrayResult(
+  const legacyDonations = assertArrayResult(
     donationsResult,
     "Unable to load missionary gifts",
-  );
-  const legacyAdjustments =
-    rawLegacyDonations.length > 0
-      ? await loadOwnLegacyAdjustments(
-          input.sessionClient,
-          rawLegacyDonations.map((donation) => donation.id),
-          (error) => {
-            throw toApiHttpError(
-              error,
-              error.message || "Unable to load gift corrections",
-            );
-          },
-        )
-      : new Map();
-  const legacyDonations = rawLegacyDonations.flatMap((donation) => {
-    const worker = toWorkerLegacyGift(
-      donation,
-      legacyAdjustments.get(donation.id) ?? [],
-      rawMissionary.id,
-    );
-    return worker ? [worker] : [];
-  });
+  ).map(ownLegacyGiftNet);
   const postedByGift = new Map<string, MissionaryPortalDonationRow>();
   for (const line of postedLines) {
     const lineDonorId = line.is_anonymous ? null : line.donor_id || null;
@@ -461,7 +437,7 @@ export async function getMissionaryPortalSnapshot(
     }
 
     const anonymous = isAnonymousToRecipient({
-      givingPreferences: mergedDonor.giving_preferences,
+      namedToWorker: mergedDonor.named_to_worker,
       restrictedParty: mergedDonor.donor_is_restricted_party,
     });
     const projected = projectPortalRow({
@@ -480,7 +456,7 @@ export async function getMissionaryPortalSnapshot(
       id: mergedDonor.id,
       status: null,
       tags: Array.isArray(projected.tags) ? (projected.tags as string[]) : [],
-      giving_preferences: mergedDonor.giving_preferences,
+      named_to_worker: mergedDonor.named_to_worker ?? null,
       donor_is_restricted_party: mergedDonor.donor_is_restricted_party,
       name: (projected.name as string | null | undefined) ?? null,
       email: (projected.email as string | null | undefined) ?? null,
@@ -598,14 +574,14 @@ export async function writeMissionaryTask(
       const partnerRes = (await input.sessionClient
         .rpc("missionary_own_partners", { p_donor_ids: [row.donor_id] })
         .select(
-          "id, name, email, avatar_url, giving_preferences, donor_is_restricted_party",
+          "id, name, email, avatar_url, named_to_worker, donor_is_restricted_party",
         )
         .maybeSingle()) as unknown as SupabaseResult<{
         id: string;
         name: string | null;
         email: string | null;
         avatar_url: string | null;
-        giving_preferences?: MissionaryPortalDonorRow["giving_preferences"];
+        named_to_worker?: boolean | null;
         donor_is_restricted_party?: boolean | null;
       }>;
       if (partnerRes.error && partnerRes.error.code !== "PGRST116") {
@@ -614,7 +590,12 @@ export async function writeMissionaryTask(
           partnerRes.error,
         );
       } else {
-        donor = partnerRes.data ?? null;
+        donor = partnerRes.data
+          ? {
+              ...partnerRes.data,
+              named_to_worker: partnerRes.data.named_to_worker ?? null,
+            }
+          : null;
       }
     } catch (enrichError) {
       console.error(

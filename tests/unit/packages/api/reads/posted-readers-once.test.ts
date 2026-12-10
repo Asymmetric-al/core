@@ -33,6 +33,37 @@ const MANIFEST_FIELD_POLICIES = expectedFieldPolicyRows(
 
 type Row = Record<string, unknown>;
 
+function jsonAt(row: Row, column: string): unknown {
+  const [head, ...path] = column.split(/->>?/);
+  let value: unknown = row[head!];
+  for (const key of path) {
+    value =
+      value && typeof value === "object"
+        ? (value as Record<string, unknown>)[key]
+        : undefined;
+  }
+  return value;
+}
+
+function containsAll(haystack: unknown, needle: unknown): boolean {
+  if (Array.isArray(needle)) {
+    return (
+      Array.isArray(haystack) &&
+      needle.every((want) => haystack.some((have) => containsAll(have, want)))
+    );
+  }
+  if (needle && typeof needle === "object") {
+    return (
+      !!haystack &&
+      typeof haystack === "object" &&
+      Object.entries(needle).every(([key, want]) =>
+        containsAll((haystack as Record<string, unknown>)[key], want),
+      )
+    );
+  }
+  return haystack === needle;
+}
+
 class FakeQuery implements PromiseLike<{
   data: Row[];
   count: number;
@@ -52,7 +83,13 @@ class FakeQuery implements PromiseLike<{
   }
 
   eq(column: string, value: unknown) {
-    this.filters.push((row) => row[column] === value);
+    this.filters.push((row) => jsonAt(row, column) === value);
+    return this;
+  }
+
+  contains(column: string, value: unknown) {
+    const needle = typeof value === "string" ? JSON.parse(value) : value;
+    this.filters.push((row) => containsAll(jsonAt(row, column), needle));
     return this;
   }
 
@@ -579,6 +616,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
             name: "Ada",
             status: "active",
             giving_preferences: { defaultAnonymousToRecipient: false },
+            named_to_worker: true,
             donor_is_restricted_party: false,
           },
         ],
@@ -1183,6 +1221,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         total_given: 2500,
         created_at: "2026-01-01T00:00:00.000Z",
         giving_preferences: { defaultAnonymousToRecipient: false },
+        named_to_worker: true,
         donor_is_restricted_party: false,
       },
       {
@@ -1197,6 +1236,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         total_given: 0,
         created_at: "2026-01-01T00:00:00.000Z",
         giving_preferences: { defaultAnonymousToRecipient: false },
+        named_to_worker: true,
         donor_is_restricted_party: false,
       },
     ];
@@ -1347,6 +1387,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
             ministry_assignment_id: WORKER_1,
             name: "Ada",
             giving_preferences: { defaultAnonymousToRecipient: false },
+            named_to_worker: true,
             donor_is_restricted_party: false,
           },
         ],
@@ -1425,6 +1466,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
             ministry_assignment_id: WORKER_1,
             name: "Ada",
             giving_preferences: { defaultAnonymousToRecipient: false },
+            named_to_worker: true,
             donor_is_restricted_party: false,
           },
         ],

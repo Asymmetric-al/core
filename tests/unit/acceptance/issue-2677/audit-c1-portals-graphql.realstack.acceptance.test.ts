@@ -1514,9 +1514,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           gifts.map((giftId) => {
             const row = ownGifts.rows.find((gift) => gift.id === giftId);
-            return row
-              ? Number(row.amount) - Number(row.refund_amount)
-              : null;
+            return row ? Number(row.amount) - Number(row.refund_amount) : null;
           }),
         ).toEqual(shares(stored.rows));
       } finally {

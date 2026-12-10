@@ -79,6 +79,7 @@ export type MissionaryPortalDonorRow = {
   has_active_pledge: boolean | null;
   giving_preferences?: GivingPreferences | null;
   donor_is_restricted_party?: boolean | null;
+  named_to_worker?: boolean | null;
 };
 
 export type MissionaryPortalTaskRow = {
@@ -102,6 +103,7 @@ export type MissionaryPortalTaskRow = {
     avatar_url: string | null;
     giving_preferences?: GivingPreferences | null;
     donor_is_restricted_party?: boolean | null;
+    named_to_worker?: boolean | null;
   } | null;
 };
 
@@ -353,6 +355,9 @@ export function mapMissionaryTask(
           isAnonymousToRecipient({
             givingPreferences: row.donor.giving_preferences,
             restrictedParty: row.donor.donor_is_restricted_party,
+            ...("named_to_worker" in row.donor
+              ? { namedToWorker: row.donor.named_to_worker }
+              : {}),
           }),
         )
       : null,
@@ -425,7 +430,7 @@ export function buildMissionaryPortalSnapshot(input: {
       .filter(
         (donor) =>
           !isAnonymousToRecipient({
-            givingPreferences: donor.giving_preferences,
+            namedToWorker: donor.named_to_worker,
             restrictedParty: donor.donor_is_restricted_party,
           }),
       )

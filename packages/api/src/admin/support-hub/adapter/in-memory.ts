@@ -392,7 +392,7 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
         type: "email",
         direction: "outbound",
         isPrivate: false,
-        deliveryState: isDraft ? "draft" : "stored",
+        deliveryState: isDraft ? "draft" : "queued",
         author: agentParticipant(agent),
         body: {
           json: input.payload.json ?? null,

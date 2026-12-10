@@ -284,7 +284,9 @@ describe.skipIf(!ADMIN_URL)(
     it("refuses to close under SERIALIZABLE as well, before it reads or writes anything", async () => {
       const world = worlds[3]!;
       await beginAsOperator("serializable");
-      const outcome = await settle(closer.query(CLOSE_SQL, [world.side.tenant]));
+      const outcome = await settle(
+        closer.query(CLOSE_SQL, [world.side.tenant]),
+      );
       await closer.query("rollback");
       expect([outcome.code, outcome.message]).toEqual([
         "25001",

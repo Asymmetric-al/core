@@ -251,6 +251,18 @@
         "public": "---",
         "export": "---"
       }
+    },
+    "missionary_partner_naming": {
+      "named_to_worker": {
+        "type": "boolean",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "v--",
+        "public": "---",
+        "export": "---"
+      }
     }
   },
   "record_types": {

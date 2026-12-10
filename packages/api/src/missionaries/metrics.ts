@@ -8,8 +8,9 @@ import {
 import { isAnonymousToRecipient } from "../missionary-portal/redaction";
 import { SETTLED_DONATION_STATUS_SET } from "../reads/settled-donation-statuses";
 import {
+  holdsLegacyGift,
   loadAppliedLegacyAdjustments,
-  loadOwnLegacyAdjustments,
+  ownLegacyGiftNet,
   toWorkerLegacyGift,
 } from "../shared/effective-legacy-gifts";
 import { ApiHttpError, toApiHttpError } from "../shared/http-errors";
@@ -20,6 +21,7 @@ import {
   loadPostedGiftAnonymityForStaff,
 } from "../shared/line-based-gifts";
 import { resolveWorkspaceWorker } from "../shared/missionary-authority";
+import { readAllPages } from "../shared/read-all-pages";
 import { withOperation } from "../shared/with-operation";
 
 import type { RequestSessionClient } from "../shared/request-session-client";
@@ -84,7 +86,7 @@ export function redactAnonymousGiftDonors<
     const named =
       donor !== undefined &&
       !isAnonymousToRecipient({
-        givingPreferences: donor.giving_preferences,
+        namedToWorker: donor.named_to_worker,
         restrictedParty: donor.donor_is_restricted_party,
       });
     return named ? gift : { ...gift, donor_id: null };
@@ -93,9 +95,9 @@ export function redactAnonymousGiftDonors<
 
 type GiftDonorRow = {
   id: string;
-  giving_preferences: unknown;
+  named_to_worker?: unknown;
   donor_is_restricted_party?: unknown;
-};
+} & Record<string, unknown>;
 
 export function historyMonthsParam(request: { url: string }): number {
   const raw = new URL(request.url).searchParams.get("months");
@@ -183,6 +185,75 @@ async function staffWorkerFor(
 
 const GIFT_HISTORY_PAGE_SIZE = 1000;
 const POSTED_TIMESTAMP_CHUNK_SIZE = 150;
+const MOVED_GIFT_CHUNK_SIZE = 500;
+
+async function readMovedInLegacyGifts(
+  reader: Pick<RequestSessionClient, "from">,
+  missionaryId: string,
+  windowStartIso: string,
+  columns: string,
+  storedIds: Set<string>,
+  tenantId?: string,
+): Promise<unknown[]> {
+  const naming = [
+    (query: AdjustmentQuery) =>
+      query.eq("effective_values->>missionaryId", missionaryId),
+    (query: AdjustmentQuery) =>
+      query.contains(
+        "effective_values->designationLines",
+        JSON.stringify([{ missionaryId }]),
+      ),
+  ];
+  const ids = new Set<string>();
+  for (const names of naming) {
+    const rows = await readAllPages<{ donation_id?: unknown }>(
+      async (from, to) => {
+        let query = names(
+          reader
+            .from("contribution_adjustments")
+            .select("id, donation_id")
+            .eq("status", "applied") as AdjustmentQuery,
+        );
+        if (tenantId) query = query.eq("tenant_id", tenantId);
+        const { data, error } = await query
+          .order("id", { ascending: true })
+          .range(from, to);
+        return {
+          data: Array.isArray(data)
+            ? (data as Array<{ donation_id?: unknown }>)
+            : [],
+          error: error ? { message: error.message } : null,
+        };
+      },
+    );
+    for (const row of rows) {
+      if (
+        typeof row.donation_id === "string" &&
+        !storedIds.has(row.donation_id)
+      )
+        ids.add(row.donation_id);
+    }
+  }
+  const unique = [...ids];
+  const gifts: unknown[] = [];
+  for (let start = 0; start < unique.length; start += MOVED_GIFT_CHUNK_SIZE) {
+    let query = reader
+      .from("donations")
+      .select(columns)
+      .in("id", unique.slice(start, start + MOVED_GIFT_CHUNK_SIZE))
+      .neq("intake_format", "line_based")
+      .gte("created_at", windowStartIso);
+    if (tenantId) query = query.eq("tenant_id", tenantId);
+    const { data, error } = await query;
+    if (error) throw error;
+    gifts.push(...(Array.isArray(data) ? data : []));
+  }
+  return gifts;
+}
+
+type AdjustmentQuery = ReturnType<
+  ReturnType<Pick<RequestSessionClient, "from">["from"]>["select"]
+>;
 
 async function loadPostedGiftTimestampsForStaff(
   reader: Pick<RequestSessionClient, "from" | "rpc">,
@@ -265,36 +336,58 @@ export async function readMissionaryGiftHistory(
     from += page.length;
   }
 
-  if (gifts.length > 0) {
+  if (options?.useMissionaryReader) {
+    gifts.splice(0, gifts.length, ...gifts.map(ownLegacyGiftNet));
+  } else {
     const raise = (error: { code?: string; message: string }): never => {
       throw error;
     };
-    const giftIds = gifts.map((gift) => gift.id);
-    let adjustments: Awaited<ReturnType<typeof loadOwnLegacyAdjustments>>;
     try {
-      adjustments = options?.useMissionaryReader
-        ? await loadOwnLegacyAdjustments(reader, giftIds, raise)
-        : await loadAppliedLegacyAdjustments(
-            reader,
-            giftIds,
-            options?.tenantId,
-            raise,
-          );
+      gifts.push(
+        ...((await readMovedInLegacyGifts(
+          reader,
+          missionaryId,
+          windowStartIso,
+          columns,
+          new Set(gifts.map((gift) => gift.id)),
+          options?.tenantId,
+        )) as typeof gifts),
+      );
+      gifts.sort((left, right) => {
+        const byDate = String(left.created_at ?? "").localeCompare(
+          String(right.created_at ?? ""),
+        );
+        return byDate !== 0
+          ? byDate
+          : String(left.id).localeCompare(String(right.id));
+      });
+      const adjustments =
+        gifts.length > 0
+          ? await loadAppliedLegacyAdjustments(
+              reader,
+              gifts.map((gift) => gift.id),
+              options?.tenantId,
+              raise,
+            )
+          : new Map();
+      const effectiveGifts = gifts.flatMap((gift) => {
+        const corrections = adjustments.get(gift.id) ?? [];
+        if (!holdsLegacyGift(gift, corrections, missionaryId)) return [];
+        const worker = toWorkerLegacyGift(gift, corrections, missionaryId);
+        if (!worker) return [];
+        return [
+          gift.missionary_id === missionaryId
+            ? worker
+            : { ...worker, donor_id: null },
+        ];
+      });
+      gifts.splice(0, gifts.length, ...effectiveGifts);
     } catch (adjustmentError) {
       return {
         data: null,
         error: adjustmentError as PermissionErrorLike,
       };
     }
-    const effectiveGifts = gifts.flatMap((gift) => {
-      const worker = toWorkerLegacyGift(
-        gift,
-        adjustments.get(gift.id) ?? [],
-        missionaryId,
-      );
-      return worker ? [worker] : [];
-    });
-    gifts.splice(0, gifts.length, ...effectiveGifts);
   }
 
   let tenantId = options?.tenantId;
@@ -480,10 +573,7 @@ async function giftHistoryAnswer(
           ? [
               {
                 id: row.id,
-                giving_preferences: {
-                  defaultAnonymousToRecipient:
-                    row.is_anonymous_to_recipient !== false,
-                },
+                named_to_worker: row.is_anonymous_to_recipient === false,
                 donor_is_restricted_party: false,
               },
             ]
@@ -492,7 +582,7 @@ async function giftHistoryAnswer(
     } else {
       const donorRead = await sessionClient
         .rpc("missionary_own_partners", { p_donor_ids: donorIds })
-        .select("id, giving_preferences, donor_is_restricted_party");
+        .select("id, named_to_worker, donor_is_restricted_party");
       if (donorRead.error && isPermissionError(donorRead.error)) {
         throw new ApiHttpError(403, "Forbidden");
       }

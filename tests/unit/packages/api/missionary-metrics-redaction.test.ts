@@ -13,7 +13,12 @@ describe("missionary metrics gift redaction", () => {
     const rows = redactAnonymousGiftDonors(
       [gift("g1", "named"), gift("g2", "anonymous"), gift("g3", "unset")],
       [
-        { id: "named", named_to_worker: true, giving_preferences: null },
+        {
+          id: "named",
+          named_to_worker: true,
+          giving_preferences: null,
+          donor_is_restricted_party: false,
+        },
         {
           id: "anonymous",
           named_to_worker: false,
