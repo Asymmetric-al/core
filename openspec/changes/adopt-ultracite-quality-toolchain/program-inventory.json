@@ -15,13 +15,13 @@
     "vendored": "Unpacked third-party distributions.",
     "fixture": "Base UI browser fixtures outside that program's fixed include list (L9 keeps the program as it is). workspace-main.tsx needs Missionary's @/, which conflicts with the directory's @/ for the UI package (E40)."
   },
-  "trackedFiles": 5696,
+  "trackedFiles": 5697,
   "counts": {
     "compiled": 2751,
     "compiled-elsewhere": 31,
     "negative-fixture": 4,
     "evidence": 3,
-    "lint-context": 2800,
+    "lint-context": 2801,
     "none": 107
   },
   "programs": [
@@ -213,8 +213,8 @@
       "config": "tests/unit/apps/donor/tsconfig.json",
       "role": "lint-context",
       "gate": "typed lint",
-      "trackedMembers": 602,
-      "importedOnly": 532,
+      "trackedMembers": 605,
+      "importedOnly": 534,
       "reason": "Donor tests: Donor's options and @/ (E40). Lint context only (L9): typed lint checks it strictly; it is not compiled as a gate until #2732 (Central test compiler coverage)."
     },
     {
@@ -844,7 +844,7 @@
     },
     {
       "path": "tests/unit/apps/donor/**",
-      "files": 70,
+      "files": 71,
       "class": "lint-context",
       "roots": "tests/unit/apps/donor/tsconfig.json",
       "kind": ""
