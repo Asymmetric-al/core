@@ -162,6 +162,7 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
                 status: "active",
                 tags: ["secret-crm-tag"],
                 giving_preferences: { defaultAnonymousToRecipient: false },
+                named_to_worker: true,
                 donor_is_restricted_party: false,
                 total_given: 0,
                 gift_count: 0,
