@@ -16,8 +16,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import manifest from "../../../package.json";
 
 const root = resolve(import.meta.dirname, "../../..");
-const cohort = "ultracite@8.3.0";
-const patchPath = "tooling/quality/patches/ultracite@8.3.0.patch";
+const cohort = "ultracite@8.3.2";
+const patchPath = "tooling/quality/patches/ultracite@8.3.2.patch";
 const pluginPath = "config/oxlint/anti-slop/plugin.mjs";
 const installed = join(root, "node_modules/ultracite", pluginPath);
 const oxlint = join(root, "node_modules/oxlint/bin/oxlint");
@@ -183,7 +183,7 @@ describe("Ultracite anti-slop alias scopes", () => {
   it.skipIf(!hasPatchEntry)(
     hasPatchEntry
       ? "matches the bytes installed by Bun"
-      : "PENDING: Bun byte equality (manifest has no ultracite@8.3.0 patch entry)",
+      : "PENDING: Bun byte equality (manifest has no ultracite@8.3.2 patch entry)",
     () => {
       expect(manifest.patchedDependencies).toHaveProperty([cohort], patchPath);
       expect(readFileSync(installed).equals(readFileSync(patched))).toBe(true);

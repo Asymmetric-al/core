@@ -287,6 +287,7 @@ function readBoolean(value: unknown, fallback: boolean): boolean {
 
 function readPositiveInteger(value: unknown, fallback: number): number {
   const numberValue =
+    // oxlint-disable-next-line unicorn/prefer-math-trunc -- a value that is not a number is read as text, where parseInt takes the leading integer of "12px" and Math.trunc would give NaN, so this is a parse and not a truncation (AL-2728)
     typeof value === "number" ? value : Number.parseInt(String(value), 10);
 
   if (Number.isInteger(numberValue) && numberValue > 0) {

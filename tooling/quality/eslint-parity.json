@@ -1,7 +1,7 @@
 {
   "generatedBy": "node scripts/verify/eslint-parity.mts --write",
   "eslint": "10.13.0",
-  "oxlint": "1.94.0",
+  "oxlint": "1.96.0",
   "counts": {
     "rules": 75,
     "oxlint": 60,
@@ -1636,7 +1636,7 @@
       "mapping": {
         "kind": "gap",
         "expected": false,
-        "reason": "No Oxlint 1.94.0 rule matches (no Oxlint plugin ports \"core\"); design L5 does not expect this gap."
+        "reason": "No Oxlint 1.96.0 rule matches (no Oxlint plugin ports \"core\"); design L5 does not expect this gap."
       }
     },
     {
@@ -1859,7 +1859,7 @@
       "mapping": {
         "kind": "gap",
         "expected": false,
-        "reason": "No Oxlint 1.94.0 rule matches (no Oxlint plugin ports \"own-api\"); design L5 does not expect this gap."
+        "reason": "No Oxlint 1.96.0 rule matches (no Oxlint plugin ports \"own-api\"); design L5 does not expect this gap."
       }
     },
     {
@@ -2821,7 +2821,7 @@
       "mapping": {
         "kind": "gap",
         "expected": false,
-        "reason": "No Oxlint 1.94.0 rule matches; design L5 does not expect this gap."
+        "reason": "No Oxlint 1.96.0 rule matches; design L5 does not expect this gap."
       }
     },
     {
@@ -3233,7 +3233,7 @@
       "mapping": {
         "kind": "gap",
         "expected": false,
-        "reason": "No Oxlint 1.94.0 rule matches (no Oxlint plugin ports \"tenant-navigation\"); design L5 does not expect this gap."
+        "reason": "No Oxlint 1.96.0 rule matches (no Oxlint plugin ports \"tenant-navigation\"); design L5 does not expect this gap."
       }
     },
     {
@@ -3258,7 +3258,7 @@
       "mapping": {
         "kind": "gap",
         "expected": false,
-        "reason": "No Oxlint 1.94.0 rule matches (no Oxlint plugin ports \"tenant-navigation\"); design L5 does not expect this gap."
+        "reason": "No Oxlint 1.96.0 rule matches (no Oxlint plugin ports \"tenant-navigation\"); design L5 does not expect this gap."
       }
     }
   ]

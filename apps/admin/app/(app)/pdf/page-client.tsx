@@ -1826,6 +1826,7 @@ export function usePDFStudioController() {
           setNativePreview((prev) => ({
             ...prev,
             error:
+              // oxlint-disable-next-line react/invariant -- Oxlint's React Compiler port stops on this catch binding read inside the state updater, which the React Compiler rules of eslint-plugin-react-hooks 7.1.1 compile without error (AL-2728)
               error instanceof Error
                 ? error.message
                 : "Failed to preview native template",

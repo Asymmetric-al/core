@@ -157,6 +157,15 @@ const adaptationGroups: { reason: string; rules: DummyRuleMap }[] = [
       "object-shorthand": ["error", "always", { ignoreConstructors: true }],
     },
   },
+  {
+    reason:
+      "Decision 6.15: the UP-1 cohort brings these rules into the policy, the first two from Ultracite 8.3.2's preset and the third from TSRS 7.1.0-beta.tsrs7, which reports every void of a value that is not a call, so each stays off until task 7.3 repairs its findings and turns it on.",
+    rules: off([
+      "unicorn/prefer-export-from",
+      "typescript/no-unsafe-class-instance-assignment",
+      "typescript/no-meaningless-void-operator",
+    ]),
+  },
 ];
 
 const adaptations: DummyRuleMap = Object.fromEntries(
@@ -583,6 +592,7 @@ const typedRules = [
   "no-unsafe-argument",
   "no-unsafe-assignment",
   "no-unsafe-call",
+  "no-unsafe-class-instance-assignment",
   "no-unsafe-enum-assignment",
   "no-unsafe-enum-comparison",
   "no-unsafe-member-access",

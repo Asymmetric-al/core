@@ -146,8 +146,8 @@ function checkFixScope(paths: string[]) {
   }
 }
 
-const toolFailure =
-  /^[ \t]*(?:[x×!⚠][ \t]+)?(?:Error running JS plugin|Failed to (?:parse oxlint configuration file|load config|find tsgolint executable|write file|open file)|Error running tsgolint|typescript\(tsconfig-error\))/im;
+export const toolFailure =
+  /^[ \t]*(?:[x×!⚠][ \t]+)?(?:Error running (?:JS plugin|type-aware linter)|Failed to (?:parse oxlint configuration file|load config|write file|open file|initialize type-aware linting|(?:find|spawn|write to|read from|parse) type-aware linter)|typescript\(tsconfig-error\))/im;
 
 function classifyOutput(stdout: string, json: boolean) {
   const plain = stripVTControlCharacters(stdout);
