@@ -5,6 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chooseWebStudioOrganization } from "../../../../apps/admin/app/(auth)/web-studio/organization/actions";
 import WebStudioOrganizationPage from "../../../../apps/admin/app/(auth)/web-studio/organization/page";
 import { requireWebStudioAccess } from "../../../../apps/admin/src/cms/web-studio-access";
+import {
+  runForWebStudioDocument,
+  WebStudioServerFunctionUnavailable,
+} from "../../../../apps/admin/src/cms/web-studio-server-function";
 import { loadOrganizationChoices } from "../../../../packages/api/src/auth/organization-choices";
 
 import type { ReactElement } from "react";
@@ -126,5 +130,14 @@ describe("assignment callers during a persistent provider outage", () => {
 
   it("ends a gated render at the reload alert on the next request", async () => {
     await followOutageRedirect(requireWebStudioAccess(nextPage));
+  });
+
+  it("reports the server function as unavailable before running its Payload handler", async () => {
+    const handler = vi.fn(async () => "saved");
+    await expect(runForWebStudioDocument(handler)).rejects.toBeInstanceOf(
+      WebStudioServerFunctionUnavailable,
+    );
+    expect(provider.getUser).toHaveBeenCalledTimes(1);
+    expect(handler).not.toHaveBeenCalled();
   });
 });

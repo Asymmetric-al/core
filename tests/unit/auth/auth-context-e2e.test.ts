@@ -7,8 +7,12 @@ import {
 } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type * as SupabaseSsr from "@supabase/ssr";
+
+const mockCreateServerClient = vi.hoisted(() => vi.fn());
 const mockGetUser = vi.fn();
 const mockCookieGet = vi.fn();
+const mockCookieGetAll = vi.fn<() => { name: string; value: string }[]>();
 const mockCookieSet = vi.fn();
 const mockSignOut = vi.fn();
 
@@ -17,7 +21,7 @@ vi.mock("next/headers", () => ({
   cookies: () =>
     Promise.resolve({
       get: mockCookieGet,
-      getAll: () => [],
+      getAll: mockCookieGetAll,
       set: mockCookieSet,
     }),
   headers: () =>
@@ -35,12 +39,7 @@ vi.mock("@asym/database/supabase/config", () => ({
 }));
 
 vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => ({
-    auth: {
-      getUser: mockGetUser,
-      signOut: mockSignOut,
-    },
-  }),
+  createServerClient: mockCreateServerClient,
 }));
 
 vi.mock("@asym/database/supabase/admin", () => ({
@@ -70,6 +69,10 @@ describe("getAuthContext E2E cookie", () => {
   beforeEach(() => {
     mockGetUser.mockReset();
     mockCookieGet.mockReset();
+    mockCookieGetAll.mockReturnValue([]);
+    mockCreateServerClient.mockReturnValue({
+      auth: { getUser: mockGetUser, signOut: mockSignOut },
+    });
     process.env.E2E_AUTH_BYPASS = originalBypass;
     process.env.NODE_ENV = originalNodeEnv;
     process.env.E2E_AUTH_SECRET = "auth-context-test-secret";
@@ -214,12 +217,72 @@ describe("getAuthContext E2E cookie", () => {
               E2E_AUTH_COOKIE_NAMES.donor,
             );
           }
-          expect(mockCookieSet).not.toHaveBeenCalled();
           expect(mockSignOut).not.toHaveBeenCalled();
         },
       );
     },
   );
+
+  describe("assignment reads through the SSR cookie adapter", () => {
+    const cookieName = "sb-example-auth-token";
+    beforeEach(async () => {
+      vi.stubEnv("VERCEL_ENV", "");
+      vi.stubEnv("E2E_AUTH_BYPASS", "0");
+      const session = {
+        access_token: "fixture-access",
+        refresh_token: "fixture-refresh",
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
+      };
+      mockCookieGetAll.mockReturnValue([
+        {
+          name: cookieName,
+          value: `base64-${Buffer.from(JSON.stringify(session)).toString("base64url")}`,
+        },
+      ]);
+      const { createServerClient } =
+        await vi.importActual<typeof SupabaseSsr>("@supabase/ssr");
+      mockCreateServerClient.mockImplementationOnce(createServerClient);
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    });
+
+    it.each([
+      [
+        "preserves the session cookie on an outage",
+        503,
+        "unavailable",
+        "unavailable",
+      ],
+      [
+        "clears the session cookie on a confirmed missing session",
+        403,
+        "session_not_found",
+        "signed_out",
+      ],
+    ] as const)("%s", async (_label, status, errorCode, kind) => {
+      const fetchUser = vi.fn(async () =>
+        Response.json(
+          { error_code: errorCode, message: errorCode },
+          { status },
+        ),
+      );
+      vi.stubGlobal("fetch", fetchUser);
+      await expect(getSignedInAssignments()).resolves.toEqual({ kind });
+      expect(fetchUser).toHaveBeenCalledWith(
+        "https://example.supabase.co/auth/v1/user",
+        expect.objectContaining({ method: "GET" }),
+      );
+      if (kind === "unavailable") expect(mockCookieSet).not.toHaveBeenCalled();
+      else
+        expect(mockCookieSet).toHaveBeenCalledWith(
+          cookieName,
+          "",
+          expect.objectContaining({ maxAge: 0 }),
+        );
+    });
+  });
 
   it("stops before checking the test identity when the session provider is unreachable", async () => {
     process.env.E2E_AUTH_BYPASS = "1";
