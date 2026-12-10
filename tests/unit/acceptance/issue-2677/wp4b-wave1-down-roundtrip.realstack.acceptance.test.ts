@@ -1,9 +1,16 @@
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  fixtureIds,
+  fixtureSql,
+} from "../issue-2675/harness";
+import { fixtureSessionId } from "../shared/provider-session";
 
 const PR1_MIGRATION =
   "supabase/migrations/20270134010000_wp4b_pr1_mc_reads.sql";
@@ -66,35 +73,144 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
   expect(ADMIN_URL).not.toBe(""),
 );
 
+function withoutDollarBodies(sql: string) {
+  return sql.replace(/\$([A-Za-z_]\w*)?\$[\s\S]*?\$\1\$/g, " ");
+}
+
+function dropBracketProblems(downSql: string) {
+  const code = withoutDollarBodies(downSql);
+  const problems: string[] = [];
+  let inRole = false;
+  let sawSet = false;
+  for (const stmt of code.split(";")) {
+    if (/\bSET\s+LOCAL\s+ROLE\s+tenant_guard\b/i.test(stmt)) {
+      if (inRole)
+        problems.push("SET LOCAL ROLE tenant_guard again before RESET ROLE");
+      inRole = true;
+      sawSet = true;
+      continue;
+    }
+    if (/\bRESET\s+ROLE\b/i.test(stmt)) {
+      if (!inRole)
+        problems.push("RESET ROLE with no SET LOCAL ROLE tenant_guard open");
+      inRole = false;
+      continue;
+    }
+    const match =
+      /\bDROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?(tenant_guard\.\w+)/i.exec(stmt);
+    if (match && !inRole) problems.push(`unbracketed DROP ${match[1]!}`);
+  }
+  if (!sawSet) problems.push("no SET LOCAL ROLE tenant_guard");
+  if (inRole) problems.push("SET LOCAL ROLE tenant_guard is never reset");
+  return problems;
+}
+
+const CREATE_BRACKET_ORDER: Array<[string, RegExp]> = [
+  [
+    "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard",
+    /\bGRANT\s+CREATE\s+ON\s+SCHEMA\s+tenant_guard\s+TO\s+tenant_guard\s*;/gi,
+  ],
+  ["SET LOCAL ROLE tenant_guard", /\bSET\s+LOCAL\s+ROLE\s+tenant_guard\s*;/gi],
+  [
+    "CREATE OR REPLACE FUNCTION tenant_guard.create_crm_note",
+    /\bCREATE\s+OR\s+REPLACE\s+FUNCTION\s+tenant_guard\.create_crm_note\s*\(/gi,
+  ],
+  ["RESET ROLE", /\bRESET\s+ROLE\s*;/gi],
+  [
+    "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard",
+    /\bREVOKE\s+CREATE\s+ON\s+SCHEMA\s+tenant_guard\s+FROM\s+tenant_guard\s*;/gi,
+  ],
+];
+
+function createBracketProblems(downSql: string) {
+  const code = withoutDollarBodies(downSql);
+  const problems: string[] = [];
+  const positions: number[] = [];
+  for (const [label, pattern] of CREATE_BRACKET_ORDER) {
+    const found = [...code.matchAll(pattern)].map((match) => match.index!);
+    if (found.length !== 1) {
+      problems.push(`${label} occurs ${found.length} times, not once`);
+    }
+    positions.push(found[0] ?? -1);
+  }
+  if (problems.length > 0) return problems;
+  for (let i = 1; i < positions.length; i += 1) {
+    if (positions[i]! < positions[i - 1]!) {
+      problems.push(
+        `${CREATE_BRACKET_ORDER[i]![0]} comes before ${CREATE_BRACKET_ORDER[i - 1]![0]}`,
+      );
+    }
+  }
+  return problems;
+}
+
 describe("WP4b Wave 1 (#3128 and #3129) Down ownership brackets", () => {
   it("20270135010000 (#3129) Down wraps every tenant_guard.* DROP inside SET LOCAL ROLE tenant_guard ... RESET ROLE", () => {
-    const downSql = extractDownSql(PR2_MIGRATION);
-    let inRole = false;
-    const unbracketed: string[] = [];
-    for (const stmt of downSql.split(";")) {
-      if (/\bSET\s+LOCAL\s+ROLE\s+tenant_guard\b/i.test(stmt)) inRole = true;
-      if (/\bRESET\s+ROLE\b/i.test(stmt)) inRole = false;
-      const match =
-        /\bDROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?(tenant_guard\.\w+)/i.exec(
-          stmt,
-        );
-      if (match && !inRole) unbracketed.push(match[1]!);
-    }
-    expect(unbracketed).toEqual([]);
-    expect(downSql).toContain("SET LOCAL ROLE tenant_guard;");
-    expect(downSql).toContain("RESET ROLE;");
+    expect(dropBracketProblems(extractDownSql(PR2_MIGRATION))).toEqual([]);
   });
 
   it("20270134010000 (#3128) Down replaces tenant_guard.create_crm_note inside SET LOCAL ROLE tenant_guard ... RESET ROLE", () => {
-    const downSql = extractDownSql(PR1_MIGRATION);
-    expect(downSql).toContain(
-      "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
-    );
-    expect(downSql).toContain("SET LOCAL ROLE tenant_guard;");
-    expect(downSql).toContain("RESET ROLE;");
-    expect(downSql).toContain(
-      "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
-    );
+    expect(createBracketProblems(extractDownSql(PR1_MIGRATION))).toEqual([]);
+  });
+
+  it("D-18 (AL-2671 lane A3, item 15): the two bracket checks read the statements' order, not only that each is present", () => {
+    const drop =
+      "DROP FUNCTION IF EXISTS tenant_guard.support_send_reply(uuid);";
+    expect(
+      dropBracketProblems(
+        ["RESET ROLE;", "SET LOCAL ROLE tenant_guard;", drop].join("\n"),
+      ),
+    ).not.toEqual([]);
+    expect(
+      dropBracketProblems(
+        [
+          "SET LOCAL ROLE tenant_guard;",
+          drop,
+          "RESET ROLE;",
+          "SET LOCAL ROLE tenant_guard;",
+        ].join("\n"),
+      ),
+    ).not.toEqual([]);
+    expect(
+      dropBracketProblems(
+        ["SET LOCAL ROLE tenant_guard;", drop, "RESET ROLE;"].join("\n"),
+      ),
+    ).toEqual([]);
+    const replace =
+      "CREATE OR REPLACE FUNCTION tenant_guard.create_crm_note(p uuid) RETURNS void LANGUAGE sql AS $$ SELECT 1; $$;";
+    expect(
+      createBracketProblems(
+        [
+          "SET LOCAL ROLE tenant_guard;",
+          replace,
+          "RESET ROLE;",
+          "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+        ].join("\n"),
+      ),
+    ).not.toEqual([]);
+    expect(
+      createBracketProblems(
+        [
+          "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "SET LOCAL ROLE tenant_guard;",
+          "RESET ROLE;",
+          replace,
+          "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+        ].join("\n"),
+      ),
+    ).not.toEqual([]);
+    expect(
+      createBracketProblems(
+        [
+          "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "SET LOCAL ROLE tenant_guard;",
+          replace,
+          "RESET ROLE;",
+          "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+        ].join("\n"),
+      ),
+    ).toEqual([]);
   });
 });
 
@@ -221,6 +337,80 @@ describe.skipIf(!ADMIN_URL)(
         insert_policy_removed: true,
         note_owner: "tenant_guard",
       });
+    });
+
+    it("D-18 (AL-2671 lane A3, item 16): a staff caller writes a CRM note through public.create_crm_note after #3128's Down and after its Up, and may insert into public.crm_notes directly only after the Down", async () => {
+      const id = fixtureIds();
+      await db.query(fixtureSql(id));
+      const asStaff = async (sql: string, params: unknown[]) => {
+        await db.query("savepoint act");
+        try {
+          const sessionId = await fixtureSessionId(
+            db,
+            "authenticated",
+            id.UDEV,
+          );
+          await db.query("set local role authenticated");
+          await db.query(
+            "select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', '', true), set_config('request.headers', $2, true)",
+            [
+              JSON.stringify({
+                session_id: sessionId,
+                sub: id.UDEV,
+                role: "authenticated",
+              }),
+              JSON.stringify({
+                "x-asym-tenant": id.TA,
+                "x-asym-assignment": id.mDev,
+              }),
+            ],
+          );
+          await db.query(sql, params);
+          await db.query("reset role");
+          await db.query(
+            "select set_config('request.jwt.claims', '', true), set_config('request.headers', '', true)",
+          );
+          await db.query("release savepoint act");
+          return null;
+        } catch (error) {
+          await db.query("rollback to savepoint act");
+          return (error as { code?: string }).code ?? "?";
+        }
+      };
+      const command = (key: string) =>
+        asStaff(
+          "select public.create_crm_note($1, $2, 'Meeting', 'Summary', 'standard', null, null, null, $3)",
+          [id.TA, key, randomUUID()],
+        );
+      const direct = (title: string) =>
+        asStaff(
+          "insert into public.crm_notes (tenant_id, title, body, visibility, author_profile_id) values ($1, $2, 'Body', 'standard', $3)",
+          [id.TA, title, id.UDEV],
+        );
+      const notes = async (column: string, value: string) =>
+        (
+          await db.query(
+            `select tenant_id, author_profile_id from public.crm_notes where ${column} = $1`,
+            [value],
+          )
+        ).rows;
+      const written = [{ tenant_id: id.TA, author_profile_id: id.UDEV }];
+
+      await db.query(extractDownSql(PR1_MIGRATION));
+      const afterDownKey = randomUUID();
+      expect(await command(afterDownKey)).toBeNull();
+      expect(await notes("idempotency_key", afterDownKey)).toEqual(written);
+      const afterDownTitle = `Direct ${randomUUID()}`;
+      expect(await direct(afterDownTitle)).toBeNull();
+      expect(await notes("title", afterDownTitle)).toEqual(written);
+
+      await db.query(extractUpBodySql(PR1_MIGRATION));
+      const afterUpKey = randomUUID();
+      expect(await command(afterUpKey)).toBeNull();
+      expect(await notes("idempotency_key", afterUpKey)).toEqual(written);
+      const afterUpTitle = `Direct ${randomUUID()}`;
+      expect(await direct(afterUpTitle)).toBe("42501");
+      expect(await notes("title", afterUpTitle)).toEqual([]);
     });
 
     it("executes stacked Wave 3 Down -> #3129 Down -> #3128 Down -> #3128 Up -> #3129 Up -> Wave 3 Up round-trip cleanly inside one rolled-back transaction", async () => {

@@ -3,15 +3,15 @@
   "reviewedAt": "2026-12-01",
   "baselineCommit": "c4d36cb029121641b8882237632d0d6da434049e",
   "counts": {
-    "canonical": 193,
-    "runtimePerClient": 272,
+    "canonical": 202,
+    "runtimePerClient": 281,
     "lockEntries": 231,
     "outcomes": {
-      "current": 68,
+      "current": 74,
       "excluded": 1,
       "retained-snapshot": 5,
       "unresolved": 7,
-      "updated": 191
+      "updated": 194
     }
   },
   "treeHashAlgorithm": "SHA-256 of sorted POSIX relative path, NUL, file bytes, NUL; symlinks rejected.",
@@ -1579,6 +1579,41 @@
       ]
     },
     {
+      "name": "build-eval",
+      "status": "current",
+      "ownership": "canonical",
+      "authorship": "Core-authored adapter or router",
+      "source": "Asymmetric-al/core",
+      "importedRef": null,
+      "examinedRef": null,
+      "sourcePath": "docs/ai/skills/build-eval/SKILL.md",
+      "rawSkillHash": null,
+      "lockHash": null,
+      "entrypointHash": "e4a45aab9c99f049273dacd5d97fcceff1c953a4a0dfa2aa92937c327bc1f7ef",
+      "treeHash": "c5b61449f6e44920a03ca391cfd298a885c7f21b2f28e77a434c8611cb54b635",
+      "license": {
+        "identifier": null,
+        "status": "not-established-in-this-review",
+        "noticeFiles": []
+      },
+      "adaptations": [
+        "Core-authored explicit-only launcher for the claude-api build-eval subcommand; it reads ../claude-api/shared/evals/build-eval.md and adds only Core scope, ownership and spend rules."
+      ],
+      "evidence": "docs/ai/skills/build-eval/SKILL.md",
+      "reviewEvidence": [
+        {
+          "kind": "Core-source-owned-contract",
+          "path": "docs/ai/skills/build-eval/SKILL.md",
+          "authority": [
+            "AGENTS.md",
+            "docs/ai/rules/agent-skill-routing.md",
+            "docs/ai/skills/claude-api/shared/evals/build-eval.md"
+          ],
+          "claim": "Source ownership and installed-contract retention; the procedure is the vendored upstream guide; no external freshness claim."
+        }
+      ]
+    },
+    {
       "name": "cache-components",
       "status": "current",
       "ownership": "canonical",
@@ -1722,6 +1757,43 @@
             "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
           ],
           "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
+        }
+      ]
+    },
+    {
+      "name": "claude-api",
+      "status": "updated",
+      "ownership": "canonical",
+      "authorship": "upstream with Core adaptations",
+      "source": "anthropics/skills",
+      "importedRef": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+      "examinedRef": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+      "sourcePath": "skills/claude-api/SKILL.md",
+      "rawSkillHash": "d5907e45353aa67e513b800cc7c68a7f869e254f3a3bbd94e295b459e4fd9118",
+      "lockHash": null,
+      "entrypointHash": "d5907e45353aa67e513b800cc7c68a7f869e254f3a3bbd94e295b459e4fd9118",
+      "treeHash": "1846a71ba431f7c5735248a66ca4aaa05c9b4122ae23196b2f0125968f4bcb05",
+      "license": {
+        "identifier": "Apache-2.0",
+        "status": "notice-preserved",
+        "noticeFiles": [
+          {
+            "path": "LICENSE.txt",
+            "sha256": "bc6b3af2f331cbc7fb0da1344efb2cbe5877a31498b4d70dbc7000f3405a1362"
+          }
+        ]
+      },
+      "adaptations": [
+        "Complete official skill vendored with SKILL.md unchanged, so its name and triggers match Claude Code's bundled /claude-api; four files carry only skills:sync secret-scanner comments and an Apache-2.0 modification notice; provenance and a byte manifest were added under references/."
+      ],
+      "evidence": "docs/ai/skills/claude-api/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-pinned-import",
+          "url": "https://github.com/anthropics/skills/tree/c82f95bc9d46711013adb11f692bcd915f559ce0/skills/claude-api/",
+          "rawSkillSha256": "d5907e45353aa67e513b800cc7c68a7f869e254f3a3bbd94e295b459e4fd9118",
+          "licenseSha256": "bc6b3af2f331cbc7fb0da1344efb2cbe5877a31498b4d70dbc7000f3405a1362",
+          "claim": "Complete reviewed skill tree with its Apache-2.0 LICENSE.txt; every file matches the manifest's upstream hash, or does after removing the scanner comments and notice; imported scripts were not executed."
         }
       ]
     },
@@ -2355,6 +2427,41 @@
           "rawSkillSha256": "bf482bacc972b3f124a4af8bf9364b4b3e280cb5845e44c326ea4f4565e5c904",
           "licenseSha256": "84195d1f9f76cc9ad7c1290981473fc725d9d255dfccc9bbe40d5639928158e2",
           "claim": "Complete reviewed source, root MIT notice, documented path and base-branch adaptations, and marked Core overlay; imported code was not executed by the import."
+        }
+      ]
+    },
+    {
+      "name": "cost-optimize",
+      "status": "current",
+      "ownership": "canonical",
+      "authorship": "Core-authored adapter or router",
+      "source": "Asymmetric-al/core",
+      "importedRef": null,
+      "examinedRef": null,
+      "sourcePath": "docs/ai/skills/cost-optimize/SKILL.md",
+      "rawSkillHash": null,
+      "lockHash": null,
+      "entrypointHash": "0e2c307115d9eb784d6a755eaad46974b8ce447e2abdf3b56522083d10527bd0",
+      "treeHash": "c224d114a3579ef24cb374da68897ff72f85c75c94a8ef0a01f7fb03c9f4a7c3",
+      "license": {
+        "identifier": null,
+        "status": "not-established-in-this-review",
+        "noticeFiles": []
+      },
+      "adaptations": [
+        "Core-authored explicit-only launcher for the claude-api cost-optimize subcommand; it reads ../claude-api/shared/cost-optimization.md and adds only Core scope, ownership and spend rules."
+      ],
+      "evidence": "docs/ai/skills/cost-optimize/SKILL.md",
+      "reviewEvidence": [
+        {
+          "kind": "Core-source-owned-contract",
+          "path": "docs/ai/skills/cost-optimize/SKILL.md",
+          "authority": [
+            "AGENTS.md",
+            "docs/ai/rules/agent-skill-routing.md",
+            "docs/ai/skills/claude-api/shared/cost-optimization.md"
+          ],
+          "claim": "Source ownership and installed-contract retention; the procedure is the vendored upstream guide; no external freshness claim."
         }
       ]
     },
@@ -3989,6 +4096,41 @@
       ]
     },
     {
+      "name": "harness-audit",
+      "status": "current",
+      "ownership": "canonical",
+      "authorship": "Core-authored adapter or router",
+      "source": "Asymmetric-al/core",
+      "importedRef": null,
+      "examinedRef": null,
+      "sourcePath": "docs/ai/skills/harness-audit/SKILL.md",
+      "rawSkillHash": null,
+      "lockHash": null,
+      "entrypointHash": "544eb3012045dc35813f10e9d05250f3c5d8b67987f1ec123f670e331eab0ac4",
+      "treeHash": "68d8e2f8d2f6fd70e431b30e56571bd4126bcbbeaffa3d70a81bdff93f129f10",
+      "license": {
+        "identifier": null,
+        "status": "not-established-in-this-review",
+        "noticeFiles": []
+      },
+      "adaptations": [
+        "Core-authored explicit-only launcher for the claude-api harness-audit subcommand; it reads ../claude-api/shared/harness-audit.md and adds only Core scope, ownership and spend rules."
+      ],
+      "evidence": "docs/ai/skills/harness-audit/SKILL.md",
+      "reviewEvidence": [
+        {
+          "kind": "Core-source-owned-contract",
+          "path": "docs/ai/skills/harness-audit/SKILL.md",
+          "authority": [
+            "AGENTS.md",
+            "docs/ai/rules/agent-skill-routing.md",
+            "docs/ai/skills/claude-api/shared/harness-audit.md"
+          ],
+          "claim": "Source ownership and installed-contract retention; the procedure is the vendored upstream guide; no external freshness claim."
+        }
+      ]
+    },
+    {
       "name": "heydamir-unslop",
       "status": "updated",
       "ownership": "ecosystem",
@@ -4022,6 +4164,41 @@
             "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
           ],
           "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
+        }
+      ]
+    },
+    {
+      "name": "hillclimb",
+      "status": "current",
+      "ownership": "canonical",
+      "authorship": "Core-authored adapter or router",
+      "source": "Asymmetric-al/core",
+      "importedRef": null,
+      "examinedRef": null,
+      "sourcePath": "docs/ai/skills/hillclimb/SKILL.md",
+      "rawSkillHash": null,
+      "lockHash": null,
+      "entrypointHash": "a35ec290583cbe48d11ff356fb879d2ff31e1c6531355dde881f949e2ceb2456",
+      "treeHash": "02b5b2a39cdfda60bc44610f37ef20b084d7bf1abe3a15b2d9178530fa264d94",
+      "license": {
+        "identifier": null,
+        "status": "not-established-in-this-review",
+        "noticeFiles": []
+      },
+      "adaptations": [
+        "Core-authored explicit-only launcher for the claude-api hillclimb subcommand; it reads ../claude-api/shared/evals/eval-hillclimb.md and adds only Core scope, ownership and spend rules."
+      ],
+      "evidence": "docs/ai/skills/hillclimb/SKILL.md",
+      "reviewEvidence": [
+        {
+          "kind": "Core-source-owned-contract",
+          "path": "docs/ai/skills/hillclimb/SKILL.md",
+          "authority": [
+            "AGENTS.md",
+            "docs/ai/rules/agent-skill-routing.md",
+            "docs/ai/skills/claude-api/shared/evals/eval-hillclimb.md"
+          ],
+          "claim": "Source ownership and installed-contract retention; the procedure is the vendored upstream guide; no external freshness claim."
         }
       ]
     },
@@ -5212,6 +5389,41 @@
           "rawSkillSha256": "70fe8a2262d367da33a6384c18c52335c07e1e32f466ffb077cc7d46bd5fa681",
           "licenseSha256": "84195d1f9f76cc9ad7c1290981473fc725d9d255dfccc9bbe40d5639928158e2",
           "claim": "Complete reviewed source, root MIT notice, documented path and base-branch adaptations, and marked Core overlay; imported code was not executed by the import."
+        }
+      ]
+    },
+    {
+      "name": "latency-optimize",
+      "status": "current",
+      "ownership": "canonical",
+      "authorship": "Core-authored adapter or router",
+      "source": "Asymmetric-al/core",
+      "importedRef": null,
+      "examinedRef": null,
+      "sourcePath": "docs/ai/skills/latency-optimize/SKILL.md",
+      "rawSkillHash": null,
+      "lockHash": null,
+      "entrypointHash": "ad9b99b1d9f220e3ecb7463ef567f4bcba9423d1e8a8cae8ed2273511376234f",
+      "treeHash": "494e6369748ecd7f77dfce412b8a3985a50cd479488f4134b2e6a70cf9b65f7f",
+      "license": {
+        "identifier": null,
+        "status": "not-established-in-this-review",
+        "noticeFiles": []
+      },
+      "adaptations": [
+        "Core-authored explicit-only launcher for the claude-api latency-optimize subcommand; it reads ../claude-api/shared/latency-optimization.md and adds only Core scope, ownership and spend rules."
+      ],
+      "evidence": "docs/ai/skills/latency-optimize/SKILL.md",
+      "reviewEvidence": [
+        {
+          "kind": "Core-source-owned-contract",
+          "path": "docs/ai/skills/latency-optimize/SKILL.md",
+          "authority": [
+            "AGENTS.md",
+            "docs/ai/rules/agent-skill-routing.md",
+            "docs/ai/skills/claude-api/shared/latency-optimization.md"
+          ],
+          "claim": "Source ownership and installed-contract retention; the procedure is the vendored upstream guide; no external freshness claim."
         }
       ]
     },
@@ -8871,6 +9083,41 @@
       ]
     },
     {
+      "name": "prompt-audit",
+      "status": "current",
+      "ownership": "canonical",
+      "authorship": "Core-authored adapter or router",
+      "source": "Asymmetric-al/core",
+      "importedRef": null,
+      "examinedRef": null,
+      "sourcePath": "docs/ai/skills/prompt-audit/SKILL.md",
+      "rawSkillHash": null,
+      "lockHash": null,
+      "entrypointHash": "fd0c8e039dc18f101ad262487152a256c81b4876ef7e30e475fc8ed9fd931cc9",
+      "treeHash": "c6c7ba4f45637156f9cb41292c232ea8bbcee3594b209fcc4f9cbf48e525559d",
+      "license": {
+        "identifier": null,
+        "status": "not-established-in-this-review",
+        "noticeFiles": []
+      },
+      "adaptations": [
+        "Core-authored explicit-only launcher for the claude-api prompt-audit subcommand; it reads ../claude-api/shared/prompt-audit.md and adds only Core scope, ownership and spend rules."
+      ],
+      "evidence": "docs/ai/skills/prompt-audit/SKILL.md",
+      "reviewEvidence": [
+        {
+          "kind": "Core-source-owned-contract",
+          "path": "docs/ai/skills/prompt-audit/SKILL.md",
+          "authority": [
+            "AGENTS.md",
+            "docs/ai/rules/agent-skill-routing.md",
+            "docs/ai/skills/claude-api/shared/prompt-audit.md"
+          ],
+          "claim": "Source ownership and installed-contract retention; the procedure is the vendored upstream guide; no external freshness claim."
+        }
+      ]
+    },
+    {
       "name": "prompt-engineering-patterns",
       "status": "updated",
       "ownership": "ecosystem",
@@ -10158,6 +10405,43 @@
       ]
     },
     {
+      "name": "session-report",
+      "status": "updated",
+      "ownership": "canonical",
+      "authorship": "upstream with Core adaptations",
+      "source": "anthropics/claude-plugins-official",
+      "importedRef": "4e594c24ccc40b701c7e2966896132f353cb8503",
+      "examinedRef": "4e594c24ccc40b701c7e2966896132f353cb8503",
+      "sourcePath": "plugins/session-report/skills/session-report/SKILL.md",
+      "rawSkillHash": "ef0fbc4259a41b7fd61b517fb1c9a95f02b83ea3c79ba0b3afbeee4942570397",
+      "lockHash": null,
+      "entrypointHash": "3b607a7e4746b15ebc01e3bbee8cc1fd25de406fffada0fe9d79b5f20687ad54",
+      "treeHash": "6078fb6e8ab74b40c7cc949b8271e8786d4c984824a10d8c7472a258ffd1286a",
+      "license": {
+        "identifier": "Apache-2.0",
+        "status": "notice-preserved",
+        "noticeFiles": [
+          {
+            "path": "LICENSE",
+            "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+          }
+        ]
+      },
+      "adaptations": [
+        "Plugin skill vendored explicit-only with a marked Core overlay for CLAUDE_CONFIG_DIR transcripts, scratch-directory output, report privacy and Claude-Code-only coverage; analyzer and template are byte-identical."
+      ],
+      "evidence": "docs/ai/skills/session-report/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-pinned-import",
+          "url": "https://github.com/anthropics/claude-plugins-official/tree/4e594c24ccc40b701c7e2966896132f353cb8503/plugins/session-report/skills/session-report/",
+          "rawSkillSha256": "ef0fbc4259a41b7fd61b517fb1c9a95f02b83ea3c79ba0b3afbeee4942570397",
+          "licenseSha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "claim": "Complete reviewed plugin skill and its Apache-2.0 LICENSE; analyzer reviewed as read-only with no network or process use; nothing executed."
+        }
+      ]
+    },
+    {
       "name": "setup-matt-pocock-skills",
       "status": "updated",
       "ownership": "canonical",
@@ -10438,6 +10722,43 @@
             "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
           ],
           "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
+        }
+      ]
+    },
+    {
+      "name": "single-agent-loop",
+      "status": "updated",
+      "ownership": "canonical",
+      "authorship": "upstream with Core adaptations",
+      "source": "anthropics/single-agent-loop-kit",
+      "importedRef": "c43796287b83bec847db923f07131d1cc8de750d",
+      "examinedRef": "c43796287b83bec847db923f07131d1cc8de750d",
+      "sourcePath": "skill/SKILL.md",
+      "rawSkillHash": "51626cf4f3b6b1890581634792ad5ada4315dc70fe9d5746314a0ccf3ff4f038",
+      "lockHash": null,
+      "entrypointHash": "6ff0af817c2ce4b6ae9b588f9d712e133597b8a23fbd5388369c19dc1ab19fc8",
+      "treeHash": "5a26e4ddbce32ce82dbdd7546cee56a056f907514e361821a65bba7160f926db",
+      "license": {
+        "identifier": "Apache-2.0",
+        "status": "notice-preserved",
+        "noticeFiles": [
+          {
+            "path": "LICENSE",
+            "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+          }
+        ]
+      },
+      "adaptations": [
+        "Kit skill folder vendored explicit-only (disable-model-invocation plus Codex agents/openai.yaml) with a marked Core overlay for Eve and factory boundaries, git hygiene, paid-run approval and Python-free packages; other files are byte-identical."
+      ],
+      "evidence": "docs/ai/skills/single-agent-loop/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-pinned-import",
+          "url": "https://github.com/anthropics/single-agent-loop-kit/tree/c43796287b83bec847db923f07131d1cc8de750d/skill/",
+          "rawSkillSha256": "51626cf4f3b6b1890581634792ad5ada4315dc70fe9d5746314a0ccf3ff4f038",
+          "licenseSha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "claim": "Complete reviewed skill folder and repository-root Apache-2.0 LICENSE; standard-library Python helpers reviewed for network, process and write use; nothing executed."
         }
       ]
     },

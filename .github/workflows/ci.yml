@@ -106,6 +106,7 @@ jobs:
       - name: Check new migrations are expand-only
         env:
           MIGRATION_EXPAND_ONLY_BASE: ${{ github.event_name == 'pull_request' && (github.base_ref == 'production' && 'origin/develop' || format('origin/{0}', github.base_ref)) || github.event.merge_group.base_sha || '' }}
+          MIGRATION_EXPAND_ONLY_PUSHED_FROM: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' && (github.event.before || 'missing-before') || '' }}
         run: bun run verify:migration-expand-only -- --require-base
       - name: Check out the Phase 24 proof candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
