@@ -1103,7 +1103,7 @@ SELECT json_build_object(
 }
 
 const AFTER_FAILED_PUSH =
-  "Nothing after the push ran: not the Core surface hosts, the CMS role passwords, Payload's migrations, the gates, the heads or the deployment, so nothing was deployed. Fix what the error above names (the migration, or the data it refuses), then start a fresh dispatch of the release workflow from branch production (operation release) rather than GitHub's Re-run; db push resumes at the first migration it did not apply.";
+  "Nothing after the push ran: not the Core surface hosts, the CMS role passwords, Payload's migrations, the gates, the heads or the deployment, so nothing was deployed. Fix what the error above names (the migration, or the data it refuses), then start a fresh dispatch of the release workflow from branch production (operation release) rather than GitHub's Re-run; db push resumes at the first migration the Supabase ledger does not hold.";
 
 function describeStoppedPush({ settings, query, carried }) {
   let applied;
@@ -1121,10 +1121,14 @@ function describeStoppedPush({ settings, query, carried }) {
   if (carried.length === 0) {
     return `The Supabase ledger already held every Supabase migration of this release before the push, and its head is ${head}.`;
   }
+  const held = carried.length - left.length;
   if (left.length === 0) {
-    return `The Supabase ledger holds every migration this release carries and its head is ${head}, so db push failed after applying them.`;
+    return `The Supabase ledger holds ${carried.length === 1 ? "the one Supabase migration" : `all ${carried.length} Supabase migrations`} this release carries, and its head is ${head}.`;
   }
-  return `db push stopped at ${left[0]}, the first migration of this release it did not apply. ${carried.length - left.length} of the ${carried.length} Supabase migrations this release carries were applied before it and stay applied: db push does not roll back a release's earlier migrations. The ${left.length - 1} after it did not run, and the Supabase ledger's head is now ${head}.`;
+  if (held === 0) {
+    return `The Supabase ledger holds none of the ${carried.length} Supabase migrations this release carries, and its head is ${head}: the first of them it does not hold is ${left[0]}.`;
+  }
+  return `The Supabase ledger holds ${held} of the ${carried.length} Supabase migrations this release carries, and its head is ${head}: the first of them it does not hold is ${left[0]}, and it does not hold ${left.length - 1} more after it. The ${held} it holds stay applied: db push does not roll back a migration the ledger records.`;
 }
 
 export function migrate({

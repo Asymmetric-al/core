@@ -127,17 +127,20 @@ file applied and not recorded, and the next run applies it again (see
    in its own transaction, so a migration that fails rolls back alone: the
    release's migrations before it stay applied, and those after it do not
    run. The step then reads the Supabase ledger and stops. After
-   `Supabase migrations failed (exit N).` its message names the first
-   migration of the release that `db push` did not apply (the one that
-   failed), how many of the release's migrations stay applied, the ledger's
-   head, and that nothing after the push ran: not the Core surface hosts,
-   the CMS role passwords, Payload's migrations, the gates, the heads or the
-   deployment. Fix what the error names (the migration, or the data it
-   refuses), then start a fresh dispatch from branch `production`
-   (operation `release`), not GitHub's Re-run; `db push` resumes at the
-   migration that failed. If the ledger cannot be read after the failed
-   push, the step says so instead; read
-   `supabase_migrations.schema_migrations` before dispatching again.
+   `Supabase migrations failed (exit N).` its message says only what the
+   ledger holds: how many of the release's Supabase migrations it holds
+   (none, some, all, or all already before the push), its head, and the
+   first migration of the release it does not hold. The ledger cannot show
+   that `db push` attempted that file, or why the push failed; the error
+   above the message says that. The message then says that nothing after
+   the push ran: not the Core surface hosts, the CMS role passwords,
+   Payload's migrations, the gates, the heads or the deployment. Fix what
+   the error names (the migration, or the data it refuses), then start a
+   fresh dispatch from branch `production` (operation `release`), not
+   GitHub's Re-run; `db push` resumes at the first migration the ledger
+   does not hold. If the ledger cannot be read after the failed push, the
+   step says so instead; read `supabase_migrations.schema_migrations`
+   before dispatching again.
    Rehearsed on a release-10 shaped database (AL-2671): a refusal in
    `20270143010000`, the 108th of 109 migrations, left 107 applied and the
    head at `20270142010000`; after the row was repaired the next dispatch
