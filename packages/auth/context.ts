@@ -44,6 +44,10 @@ import {
 import { listE2EAuthAssignments } from "./principal/e2e-assignments";
 import { createRpcAssignmentReader } from "./principal/reader";
 import {
+  providerDidNotAnswer,
+  SessionUnavailableError,
+} from "./provider-answer";
+import {
   ASSIGNMENT_HEADER,
   isNameGenerationRefused,
   isNameTenantRefused,
@@ -475,7 +479,14 @@ export async function getAuthContext(
   } = await supabase.auth.getUser(bearerToken ?? undefined);
 
   if (userError || !user) {
-    return resolveUnauthenticatedOrE2EContext(bearerToken, request, narrowing);
+    const signedOut = await resolveUnauthenticatedOrE2EContext(
+      bearerToken,
+      request,
+      narrowing,
+    );
+    if (!signedOut.isAuthenticated && providerDidNotAnswer(userError))
+      throw new SessionUnavailableError();
+    return signedOut;
   }
 
   const email = typeof user.email === "string" ? user.email : null;
