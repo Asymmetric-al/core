@@ -20,7 +20,7 @@ import {
   untilLockWait,
   type LaneOrg,
 } from "./eve-retention-lane-harness";
-import { asCaller, caller, inTx } from "./eve-human-commands-harness";
+import { asCaller, inTx, verifiedOperator } from "./eve-human-commands-harness";
 import { expireEveReplayArtifacts } from "../../../../packages/api/src/eve/retention/expiry";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
@@ -197,7 +197,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const legalHold = (scope: "artifact" | "category", target: string) =>
       inTx(db, async () => {
-        const admin = await caller(db, store.tenant, "admin");
+        const admin = await verifiedOperator(db, store.tenant);
         return asCaller(
           db,
           admin,
@@ -222,7 +222,7 @@ describe.skipIf(!ADMIN_URL)(
       };
     };
 
-    it("review blocking 1: after a Storage call whose outcome is unknown (the client's connection failed while Storage went on deleting), no legal hold is acknowledged on the artifact or its category, at once or after fifteen minutes, nor after a later definite refusal, until a later run removes it again and finalizes it", async () => {
+    it("review blocking 1: after a Storage call whose outcome is unknown (the client's connection failed while Storage went on deleting), no legal hold is acknowledged on the artifact or its category, at once or after fifteen minutes, nor after a later definite refusal, until a later run removes it again and finalizes it (D-18, AL-2910 under ADR-0241:23: the legal hold is set by a verified operator on an aal2 session)", async () => {
       const artifact = await replayArtifact(db, store);
       const { category, key } = await objectOf(artifact);
       const storage = storageDouble();
@@ -294,7 +294,7 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("review blocking 1: Storage's definite refusal (403) of a first attempt releases the artifact at once, and a legal hold on it is then acknowledged", async () => {
+    it("review blocking 1: Storage's definite refusal (403) of a first attempt releases the artifact at once, and a legal hold on it is then acknowledged (D-18, AL-2910 under ADR-0241:23: the legal hold is set by a verified operator on an aal2 session)", async () => {
       const artifact = await replayArtifact(db, store);
       const { key } = await objectOf(artifact);
       const storage = storageDouble();

@@ -6,14 +6,13 @@ import {
   identityFromEveSessionAuthSnapshot,
   toEveSessionAuthSnapshot,
 } from "@asym/api/eve/session-ownership";
-import { isCoreName } from "@asym/auth/core-names";
-import { verifiedStampedOriginForRequest } from "@asym/auth/front-stamp";
+import { isOperationsAddress } from "@asym/auth/operations-address";
 import {
   API_SCOPE_CLAIM_HEADERS,
   mutationMediaType,
   trustedMutationSource,
 } from "@asym/auth/request-headers";
-import { isServeUnderPathsEnabled } from "@asym/database/app-base-path";
+import { parseOperationsNames } from "@asym/env/operations-names";
 import {
   ForbiddenError,
   UnauthenticatedError,
@@ -34,14 +33,6 @@ import type {
 } from "eve/channels";
 import type { EveChannel, EveChannelEvents } from "eve/channels/eve";
 
-function isCoreFrontOrigin(origin: string): boolean {
-  try {
-    return isCoreName(new URL(origin).host, process.env);
-  } catch {
-    return false;
-  }
-}
-
 function isLoopbackVerificationRequest(request: Request): boolean {
   if (process.argv[2] !== "eval") {
     return false;
@@ -61,16 +52,6 @@ function isLoopbackVerificationRequest(request: Request): boolean {
 // included, so a cookie-carrying write needs no empty-write exception.
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
-function sameOriginSubject(
-  request: Request,
-  stampedOrigin: string | null,
-): Request {
-  if (!stampedOrigin) return request;
-  const headers = new Headers(request.headers);
-  headers.set("host", new URL(stampedOrigin).host);
-  return new Request(request.url, { method: request.method, headers });
-}
-
 function sanitizeEveAuthRequest(request: Request): Request {
   const headers = new Headers(request.headers);
   for (const name of [...headers.keys()]) {
@@ -86,30 +67,21 @@ function sanitizeEveAuthRequest(request: Request): Request {
 }
 
 export const adminEveRouteAuth: AuthFn<Request> = async (request) => {
-  const stampedOrigin = await verifiedStampedOriginForRequest(
-    request,
-    "/admin",
-    {
-      key: process.env.FRONT_STAMP_KEY,
-      previousKey: process.env.FRONT_STAMP_KEY_PREVIOUS,
-    },
-  );
   const loopbackEval = isLoopbackVerificationRequest(request);
-
   if (
-    isServeUnderPathsEnabled() &&
     !loopbackEval &&
-    (!stampedOrigin || !isCoreFrontOrigin(stampedOrigin))
+    !isOperationsAddress(
+      request.headers,
+      parseOperationsNames(process.env.OPERATIONS_NAMES).names,
+    )
   ) {
-    throw new ForbiddenError({
-      message: "Eve admin routes require a verified front stamp.",
-    });
+    throw new ForbiddenError({ message: "Eve requires the operations host." });
   }
 
   if (
     WRITE_METHODS.has(request.method) &&
     request.headers.has("cookie") &&
-    (!trustedMutationSource(sameOriginSubject(request, stampedOrigin)) ||
+    (!trustedMutationSource(request) ||
       mutationMediaType(request) !== "application/json")
   ) {
     throw new ForbiddenError({

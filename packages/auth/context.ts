@@ -44,6 +44,12 @@ import {
 import { listE2EAuthAssignments } from "./principal/e2e-assignments";
 import { createRpcAssignmentReader } from "./principal/reader";
 import {
+  cannotBeAToken,
+  providerDidNotAnswer,
+  rejectedUserRead,
+  SessionUnavailableError,
+} from "./provider-answer";
+import {
   ASSIGNMENT_HEADER,
   isNameGenerationRefused,
   isNameTenantRefused,
@@ -469,12 +475,26 @@ export async function getAuthContext(
     return resolveUnauthenticatedOrE2EContext(bearerToken, request, narrowing);
   }
 
+  const answer = await supabase.auth
+    .getUser(bearerToken ?? undefined)
+    .catch(rejectedUserRead);
   const {
     data: { user },
     error: userError,
-  } = await supabase.auth.getUser(bearerToken ?? undefined);
+  } = answer;
 
   if (userError || !user) {
+    if (providerDidNotAnswer(userError) && !cannotBeAToken(bearerToken))
+      throw new SessionUnavailableError();
+    if (
+      "rejected" in answer ||
+      (userError &&
+        !(
+          userError instanceof Error &&
+          userError.name === "AuthSessionMissingError"
+        ))
+    )
+      return createUnauthenticatedContext();
     return resolveUnauthenticatedOrE2EContext(bearerToken, request, narrowing);
   }
 

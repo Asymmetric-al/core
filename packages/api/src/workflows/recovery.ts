@@ -49,6 +49,18 @@ export interface DispatchRecoveryScanSummary {
   deadLettered: number;
 }
 
+export class DispatchRecoveryRunError extends Error {
+  readonly summary: DispatchRecoveryScanSummary;
+
+  constructor(summary: DispatchRecoveryScanSummary, unanswered: number) {
+    super(
+      `workflow_recovery_run_failed: ${unanswered} step(s) failed for a cause that is not a row's own`,
+    );
+    this.name = "DispatchRecoveryRunError";
+    this.summary = summary;
+  }
+}
+
 function subMillisecondMicros(time: string) {
   return Number((/\.\d{3}(\d{1,3})/.exec(time)?.[1] ?? "").padEnd(3, "0"));
 }
@@ -76,8 +88,10 @@ export async function runDispatchRecoveryScan(
     skippedClaimed: 0,
     deadLettered: 0,
   };
+  let unanswered = 0;
 
   await resumeDeferredInboundRecovery(deps.client, now, limit).catch(() => {
+    unanswered++;
     console.error("[workflows] inbound_recovery_resume_failed");
   });
 
@@ -86,6 +100,7 @@ export async function runDispatchRecoveryScan(
     limit,
   ).catch(() => {
     summary.failed++;
+    unanswered++;
     console.error("[workflows] inbound_dispatch_scan_failed");
     return [];
   });
@@ -104,6 +119,10 @@ export async function runDispatchRecoveryScan(
       else if (result.outcome === "failed") summary.failed++;
     } catch {
       summary.failed++;
+      unanswered++;
+      console.error("[workflows] inbound_message_dispatch_failed", {
+        messageId: row.id,
+      });
     }
   }
 
@@ -189,11 +208,14 @@ export async function runDispatchRecoveryScan(
       else if (result.outcome === "failed") summary.failed++;
     } catch {
       summary.failed++;
+      unanswered++;
       console.error("[workflows] recovery_request_failed", {
         requestId: row.id,
       });
     }
   }
+
+  if (unanswered > 0) throw new DispatchRecoveryRunError(summary, unanswered);
 
   return summary;
 }

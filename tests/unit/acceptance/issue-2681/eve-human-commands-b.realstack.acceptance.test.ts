@@ -6,7 +6,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
-  asCaller,
   asRoleInTx,
   attempt,
   caller,
@@ -720,21 +719,19 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("an abandoned replay artifact is left to the retention run, replacing the abandon of 20261224010000", () => {
       const prepare = (who: Caller) =>
-        asCaller(
-          db,
+        asOperator(
           who,
           "SELECT public.prepare_eve_replay_artifact(NULL, 'replay', 'Replay of a failed run.') AS r",
+          [],
         );
       const complete = (who: Caller, id: string) =>
-        asCaller(
-          db,
+        asOperator(
           who,
           "SELECT public.complete_eve_replay_artifact($1::uuid, 'application/json', 42, $2) AS r",
           [id, "ab".repeat(32)],
         );
       const abandon = (who: Caller, id: string) =>
-        asCaller(
-          db,
+        asOperator(
           who,
           "SELECT public.abandon_eve_replay_artifact($1::uuid) AS r",
           [id],
@@ -742,9 +739,9 @@ describe.skipIf(!ADMIN_URL)(
       const asService = async (sql: string, params: unknown[]) =>
         answer(await asRoleInTx(db, "service_role", sql, params));
 
-      it("another organization's administrator finds no such artifact; its own administrator's abandon keeps the row, due now, with its record; it can then be neither completed nor downloaded; the next retention run is handed its file and marks it expired", () =>
+      it("another organization's administrator finds no such artifact; its own administrator's abandon keeps the row, due now, with its record; it can then be neither completed nor downloaded; the next retention run is handed its file and marks it expired (D-18, AL-2910 under ADR-0241:23: both administrators are verified operators on an aal2 session)", () =>
         inTx(db, async () => {
-          const { A, adminA, opB } = await world();
+          const { A, opA: adminA, opB } = await world();
           const prepared = answer(await prepare(adminA));
           const id = prepared.artifactId as string;
           const path = prepared.storagePath as string;

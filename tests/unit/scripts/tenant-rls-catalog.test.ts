@@ -36,6 +36,7 @@ it("allows the reviewed CMS tenant-key debt to shrink, never to grow", () => {
   );
 });
 
+import * as entryBoundaries from "../../../scripts/verify/command-entry-boundaries.mjs";
 import * as tenantRlsCatalog from "../../../scripts/verify/tenant-rls-catalog.mjs";
 import {
   PARENT_SCOPED_TABLES,
@@ -4250,6 +4251,136 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
       "pg_get_function_identity_arguments(tf.oid)",
     );
     expect(TENANT_RLS_CATALOG_SQL).toMatch(/join pg_namespace\s+tfn\b/i);
+  });
+});
+
+describe("AL-2910 under ADR-0241:23-24: an Eve human command opens with tenant_guard.begin_eve_operator_command(<tenant>), and only the reviewed opening admits it", () => {
+  const OPENING = "tenant_guard.begin_eve_operator_command(p_tenant_id uuid)";
+  const migration = readFileSync(
+    new URL(
+      "../../../supabase/migrations/20270145010000_al2910_eve_operator_only.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const OPENING_BODY =
+    /CREATE FUNCTION tenant_guard\.begin_eve_operator_command\(p_tenant_id uuid\)[\s\S]*?AS \$\$([\s\S]*?)\$\$;/.exec(
+      migration,
+    )?.[1] ?? "";
+  const reviewed = (
+    entryBoundaries as {
+      reviewedEveOperatorOpening?: Record<
+        string,
+        { reason: string; digest: string }
+      >;
+    }
+  ).reviewedEveOperatorOpening;
+  const opening = (over: Record<string, unknown> = {}) =>
+    command(OPENING, {
+      owner: "postgres",
+      definer: false,
+      authenticated: false,
+      service_role: false,
+      body: OPENING_BODY,
+      ...over,
+    });
+  const EVE_BODY = `
+DECLARE
+  v_ctx tenant_guard.command_context;
+BEGIN
+  v_ctx := tenant_guard.begin_eve_operator_command(p_tenant_id);
+  RETURN NULL;
+END;
+`;
+  const name = "tenant_guard.read_eve_example(p_tenant_id uuid)";
+  const run = (rows: object[]) => codes(evaluate([], listed(), [], rows));
+
+  it("pins the opening to the text of 20270145010000, with a reason that names the operator check and the administrator flag", () => {
+    expect(OPENING_BODY).toContain("private.is_platform_operator");
+    const pin = reviewed?.[OPENING];
+    expect(pin?.digest).toBe(
+      createHash("sha256").update(OPENING_BODY.trim()).digest("hex"),
+    );
+    expect(pin?.reason).toMatch(/ADR-0241/);
+    expect(pin?.reason).toMatch(/aal2/);
+    expect(pin?.reason).toMatch(/administrator flag/);
+    expect(Object.keys(reviewed ?? {})).toEqual([OPENING]);
+  });
+
+  it("admits an Eve command whose first statement is the reviewed opening for its tenant argument", () => {
+    expect(run([opening(), human(name, { body: EVE_BODY })])).toEqual([]);
+  });
+
+  it("fails an Eve command when no opening stands beside it", () => {
+    expect(run([human(name, { body: EVE_BODY })])).toContain(
+      `COMMAND_EXCEPTION_UNREVIEWED ${OPENING}`,
+    );
+  });
+
+  it.each([
+    ["its body changed", { body: OPENING_BODY.replace("'aal2'", "'aal1'") }],
+    ["it is SECURITY DEFINER", { definer: true }],
+    ["the guard owns it", { owner: "tenant_guard" }],
+    ["authenticated may execute it", { authenticated: true }],
+    ["service_role may execute it", { service_role: true }],
+    ["anon may execute it", { anon: true }],
+    ["PUBLIC may execute it", { public_execute: true }],
+    ["it is SQL", { language: "sql" }],
+  ])("fails the opening when %s", (_label, over) => {
+    expect(run([opening(over), human(name, { body: EVE_BODY })])).toContain(
+      `COMMAND_EXCEPTION_UNREVIEWED ${OPENING}`,
+    );
+  });
+
+  it.each([
+    [
+      "a capability argument",
+      EVE_BODY.replace(
+        "begin_eve_operator_command(p_tenant_id)",
+        "begin_eve_operator_command(p_tenant_id, 'eve.manage')",
+      ),
+      "COMMAND_CAPABILITY",
+    ],
+    [
+      "a declaration initialiser first",
+      EVE_BODY.replace(
+        "v_ctx tenant_guard.command_context;",
+        "v_ctx tenant_guard.command_context;\n  v_x int := 1;",
+      ),
+      "COMMAND_CAPABILITY",
+    ],
+    [
+      "another statement first",
+      EVE_BODY.replace(
+        "  v_ctx := tenant_guard",
+        "  PERFORM pg_catalog.pg_sleep(0);\n  v_ctx := tenant_guard",
+      ),
+      "COMMAND_HUMAN_NO_PREAMBLE",
+    ],
+    [
+      "the call inside a larger expression",
+      EVE_BODY.replace(
+        "v_ctx := tenant_guard.begin_eve_operator_command(p_tenant_id);",
+        "v_ctx := COALESCE(tenant_guard.begin_eve_operator_command(p_tenant_id), NULL);",
+      ),
+      "COMMAND_HUMAN_NO_PREAMBLE",
+    ],
+    [
+      "an EXCEPTION section around it",
+      EVE_BODY.replace(
+        "  RETURN NULL;\nEND;",
+        "  RETURN NULL;\nEXCEPTION WHEN OTHERS THEN RETURN NULL;\nEND;",
+      ),
+      "COMMAND_HUMAN_NO_PREAMBLE",
+    ],
+  ])("fails an Eve command that opens with %s", (_label, body, code) => {
+    expect(run([opening(), human(name, { body })])).toContain(
+      `${code} ${name}`,
+    );
+  });
+
+  it("keeps the gate's lane check for the opening: a body that names it but opens with begin_human_command and a capability is judged as before", () => {
+    expect(run([opening(), human(name)])).toEqual([]);
   });
 });
 
