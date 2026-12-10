@@ -45,8 +45,6 @@ export type GiftProcessingFeeStripeMetadata = {
   estimated_fee_cents: string;
 };
 
-const USD_CURRENCY = "usd";
-
 type PercentPlusFixedSchedule = {
   kind: "percent_plus_fixed";
   percent: number;
@@ -102,21 +100,6 @@ function assertPositiveIntegerCents(value: number): void {
 function assertSafeIntegerCents(value: number, message: string): void {
   if (!Number.isSafeInteger(value) || value < 1) {
     throw new GiftProcessingFeePolicyError(message);
-  }
-}
-
-function normalizeGiftCurrency(currency: string | undefined): string {
-  if (currency == null || currency.trim().length === 0) {
-    return USD_CURRENCY;
-  }
-  return currency.trim().toLowerCase();
-}
-
-export function assertUsdGiftCurrency(currency: string | undefined): void {
-  if (normalizeGiftCurrency(currency) !== USD_CURRENCY) {
-    throw new GiftProcessingFeePolicyError(
-      "Gift processing-fee policy currently supports USD only.",
-    );
   }
 }
 
