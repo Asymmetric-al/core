@@ -76,10 +76,6 @@ function underRoot(pathname: string, root: string): boolean {
   return pathname === root || pathname.startsWith(`${root}/`);
 }
 
-function isAreaForm(pathname: string): boolean {
-  return underRoot(pathname, OPERATOR_AREA_ROOT);
-}
-
 function decodeAsciiEscapes(pathname: string): string {
   return pathname.replace(/%([0-7][0-9A-Fa-f])/g, (_escape, hex: string) =>
     String.fromCharCode(Number.parseInt(hex, 16)),
@@ -96,9 +92,28 @@ function decodedPath(pathname: string): string {
 
 const SEGMENTS_MARKER = /\.segments\//gi;
 const RSC_SUFFIX = /\.rsc$/i;
+const DATA_ROUTE = /^\/_next\/data\/[^/]+(\/.+)\.json$/;
+const REPEATED_SLASHES = /\/{2,}/g;
+const SEGMENT_PARAMETERS = /;[^/]*/g;
+const NORMALIZE_ROUNDS = 4;
+
+export const EVE_API_ROOT = "/api/admin/eve";
+export const EVE_PAGE_ROOT = "/settings/eve";
+
+function asciiLower(value: string): string {
+  return value.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+}
+
+function canonicalPath(pathname: string): string {
+  return asciiLower(
+    pathname.replace(SEGMENT_PARAMETERS, "").replace(REPEATED_SLASHES, "/"),
+  );
+}
 
 function transportTargets(pathname: string): string[] {
   const targets = [pathname];
+  const data = DATA_ROUTE.exec(pathname);
+  if (data) targets.push(data[1]!);
   for (const marker of pathname.matchAll(SEGMENTS_MARKER)) {
     targets.push(pathname.slice(0, marker.index));
   }
@@ -110,32 +125,10 @@ function transportTargets(pathname: string): string[] {
   return targets;
 }
 
-function onceDecodedTargets(pathname: string): string[] {
-  return [pathname, decodedPath(pathname)].flatMap(transportTargets);
-}
-
-export function isOperatorAreaPath(pathname: string): boolean {
-  return onceDecodedTargets(pathname).some(isAreaForm);
-}
-
-export function isOperatorApiPath(pathname: string): boolean {
-  return onceDecodedTargets(pathname).some((form) =>
-    underRoot(form, OPERATOR_API_ROOT),
-  );
-}
-
-function isOperatorPath(pathname: string): boolean {
-  return isOperatorAreaPath(pathname) || isOperatorApiPath(pathname);
-}
-
-export const EVE_API_ROOT = "/api/admin/eve";
-export const EVE_PAGE_ROOT = "/settings/eve";
-const EVE_DECODE_ROUNDS = 4;
-
 function decodedForms(pathname: string): string[] {
   const forms = [pathname];
   let current = pathname;
-  for (let round = 0; round < EVE_DECODE_ROUNDS; round += 1) {
+  for (let round = 0; round < NORMALIZE_ROUNDS; round += 1) {
     const next = decodedPath(current);
     if (next === current) break;
     forms.push(next);
@@ -154,15 +147,33 @@ function innerForms(pathname: string): string[] {
   ];
 }
 
-export function isEvePath(pathname: string): boolean {
+function protectedForms(pathname: string): string[] {
   return decodedForms(pathname)
+    .map(canonicalPath)
     .flatMap(transportTargets)
-    .some((form) =>
-      innerForms(form).some(
-        (inner) =>
-          underRoot(inner, EVE_API_ROOT) || underRoot(inner, EVE_PAGE_ROOT),
-      ),
-    );
+    .flatMap(innerForms);
+}
+
+function isUnderAny(pathname: string, roots: readonly string[]): boolean {
+  return protectedForms(pathname).some((form) =>
+    roots.some((root) => underRoot(form, root)),
+  );
+}
+
+export function isOperatorAreaPath(pathname: string): boolean {
+  return isUnderAny(pathname, [OPERATOR_AREA_ROOT]);
+}
+
+export function isOperatorApiPath(pathname: string): boolean {
+  return isUnderAny(pathname, [OPERATOR_API_ROOT]);
+}
+
+function isOperatorPath(pathname: string): boolean {
+  return isOperatorAreaPath(pathname) || isOperatorApiPath(pathname);
+}
+
+export function isEvePath(pathname: string): boolean {
+  return isUnderAny(pathname, [EVE_API_ROOT, EVE_PAGE_ROOT]);
 }
 
 export function refuseEveOffOperations(
@@ -298,10 +309,7 @@ function withoutSharedCaching<T extends NextResponse>(response: T): T {
 }
 
 function apiUnauthorized(pathname: string, refresh: Refresh): NextResponse {
-  const cacheControl = underRoot(
-    decodedPath(pathname),
-    `${OPERATOR_API_ROOT}/domains`,
-  )
+  const cacheControl = isUnderAny(pathname, [`${OPERATOR_API_ROOT}/domains`])
     ? AREA_CACHE_CONTROL
     : SESSION_CACHE_CONTROL;
   return withoutSharedCaching(

@@ -51,17 +51,29 @@ path of the tenant flow, and no application code called
 ### The admission in the proxy
 
 3. **`admitOperatorArea` runs first in the admin proxy, before the switch
-   test,** and answers `null` for any path that is not the area. A path is the
-   area when its raw form, or its form decoded once, is `/operator` or begins
-   `/operator/` (case-sensitive). When `decodeURIComponent` refuses a bad
-   escape, only the ASCII escapes are decoded, so a bad escape under
-   `/operator/` still counts as the area. Next.js's transport forms count by
-   their target page path (amended in AL-2910): a form with `.segments/` also
-   counts as the part before each `.segments/`, and a form ending in `.rsc`
-   also counts with each trailing `.rsc` removed, so
-   `/operator.segments/_full.segment.rsc` and `/operator.rsc` are the area,
-   and inside a tenant address they answer `404`. The Eve gate
-   (`isEvePath`) classifies its page and API roots the same way.
+   test,** and answers `null` for any path that is not the area. A path is
+   the area when one of its normalized forms is `/operator` or begins
+   `/operator/`, and `/api/operator/*` the same way. The normalization is
+   bounded and is the one the Eve gate (`isEvePath`) uses for its page and
+   API roots (amended in AL-2910's fix round, which replaced "its raw form,
+   or its form decoded once, case-sensitive"):
+   - the raw path and each of up to four rounds of decoding; when
+     `decodeURIComponent` refuses a bad escape, only the ASCII escapes are
+     decoded, so a bad escape under `/operator/` still counts as the area;
+   - each with `;` parameters removed from every segment, repeated slashes
+     collapsed to one, and ASCII letters folded to lower case;
+   - each also counted by its Next.js transport target (amended in
+     AL-2910): a form with `.segments/` also counts as the part before each
+     `.segments/`, a form ending in `.rsc` also counts with each trailing
+     `.rsc` removed, and `/_next/data/<build>/<page>.json` also counts as
+     `/<page>`, so `/operator.segments/_full.segment.rsc` and
+     `/operator.rsc` are the area;
+   - each also counted by the inner path of a tenant or sub-role address;
+     inside a tenant address the area answers `404`.
+
+   A form encoded five deep is not recognized: Next.js decodes a path once
+   to route it, so such a form names no page. Every refusal above is made
+   before any cookie is read or any Supabase client is built.
 
 4. **The order, refusals first, then the session (amended in N5 PR 1, AL-2676, for `/api/operator/*`).**
    - Before any cookie is read or any Supabase client is built: a tenant
