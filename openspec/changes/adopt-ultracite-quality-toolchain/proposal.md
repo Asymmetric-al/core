@@ -26,17 +26,17 @@ baselined pass, and for the simplest setup that does it.
 
 ## What Changes
 
-- **One root quality policy.** Ultracite 8.3.0 presets on Oxlint 1.94.0, in one
+- **One root quality policy.** Ultracite 8.3.2 presets on Oxlint 1.96.0, in one
   root configuration file used by every command, hook and editor. A lint run
   fails on warnings, and a crashing rule is a tool failure, never a pass.
-- **Typed lint on TSRS.** TSRS `7.1.0-beta.tsrs2` is the only installed
+- **Typed lint on TSRS.** TSRS `7.1.0-beta.tsrs7` is the only installed
   typed-lint backend, selected by a small launcher. A check shows that it is
   the program that executes, on Windows and Ubuntu.
 - **Compiler on TypeScript 7.1 beta.** The native compiler checks all 16
   workspaces and, for the first time, root configuration, scripts and tooling.
   Classic `typescript@6.0.3` stays for the API, parser and editor consumers.
 - **BREAKING (workflow): Core retires its direct use of Prettier and the general ESLint rules.**
-  Oxfmt 0.79.0 formats Core with Prettier's current style kept. ESLint keeps
+  Oxfmt 0.81.0 formats Core with Prettier's current style kept. ESLint keeps
   two narrow jobs: two TanStack Query rules that need type information Oxlint's
   plugin bridge cannot give, and the six shadcn rules on their existing bridge.
 - **A reviewed patch for a crashing rule pair.** Two bundled anti-slop rules

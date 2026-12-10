@@ -10,7 +10,8 @@ This file says where the work stands, what changed during the pause, what is lef
 amendment of 10 December, so `design.md`, `tasks.md` and `implementation-guide.md` now win wherever this file
 disagrees. Section 6 marks the decisions taken. The order of section 7 changed in one place: the cohort upgrade
 (UP-1) now comes before the formatter, so that Oxfmt's output changes once (E86). Evidence E85 to E88 records the
-state of develop at `5ad471c58`.
+state of develop at `5ad471c58`. UP-1 moves the cohort to Ultracite 8.3.2, Oxlint 1.96.0, Oxfmt 0.81.0 and TSRS
+7.1.0-beta.tsrs7, not to the newest releases, because of two upstream regressions (decision 6.15, E91).
 
 The 20 November version of this file is in the git history at `ac61fe5bd`. Delete this file at close-out; the final
 handoff of task CL-1 replaces it.
@@ -57,13 +58,15 @@ runs typed lint on TSRS, and moved the native compiler to TypeScript 7.1.0-beta.
 | #2921 | Merged 3 December as `70e6c81b1`: this file, `records/`, `lint-counts.json` re-measured, evidence E83 and E84, `tasks.md` state. It changed no code, config or test |
 | TK-1 | Branch `chore/AL-2728-takeover-records`, from develop `5ad471c58` (10 December): step 0 of section 7, evidence E85 to E88 |
 | Follow-up issue | #2732, open: compile the central tests (not part of this change). The owner added two comments on 25 November |
-| Plan and records | This directory: `design.md` (plan v11), `tasks.md`, `implementation-guide.md`, `evidence.md` (E1 to E90), `council-record.md`, `requirement-map.md`, `program-inventory.json`, `lint-counts.json`, and `records/` (delegate briefs, reports and the LC-0 patch; its `README.md` is the index) |
+| Plan and records | This directory: `design.md` (plan v11), `tasks.md`, `implementation-guide.md`, `evidence.md` (E1 to E91), `council-record.md`, `requirement-map.md`, `program-inventory.json`, `lint-counts.json`, and `records/` (delegate briefs, reports and the LC-0 patch; its `README.md` is the index) |
 
 **Pinned versions (design L1), unchanged on develop:** Ultracite 8.3.0 with one local patch
 (`tooling/quality/patches/ultracite@8.3.0.patch`), Oxlint 1.94.0, Oxfmt 0.79.0, TSRS 7.1.0-beta.tsrs2,
 `@typescript/native` as `typescript@7.1.0-beta` (root alias and 16 workspace pins), classic TypeScript 6.0.3 for the
 compiler API, the parser and the editor. ESLint 10.13.0 and Prettier 3.9.10 still run the gates. `oxlint-tsgolint` is
-not installed. Newer releases exist; section 5.7 says why to stay pinned for now.
+not installed. UP-1 moves the first four to Ultracite 8.3.2 (the patch re-keyed as
+`tooling/quality/patches/ultracite@8.3.2.patch`), Oxlint 1.96.0, Oxfmt 0.81.0 and TSRS 7.1.0-beta.tsrs7 (decision
+6.15, E91); the compiler pins do not move.
 
 **Commits of #2731, oldest first** (merge commits left out):
 
@@ -344,6 +347,16 @@ Checked on npm and GitHub on 1 December 2026 (evidence E84):
   still alpha and cannot run typed rules, so the Query bridge stays.
 - **Ultracite 8.3.2's Landmines preset adds `SAFETY` to its comment allow-list.** That changes the reason design
   section 10 gives for deferring Landmines, and bears on decision 6.1.
+- **Two regressions in the newest releases (10 December, E91).** Every TSRS release from 7.1.0-beta.tsrs8 to
+  7.1.0-rc.3 grows without bound on 38 files of `tests/fixtures/base-ui-compliance` until the system kills it;
+  tsrs2 to tsrs7 lint them in 5 seconds. Oxlint 1.97.0 crashes the anti-slop `require-readable-spacing` rule through
+  `sourceCode.getNodeByRangeIndex` on eight files; 1.95.0 and 1.96.0 do not. UP-1 therefore pins Oxlint 1.96.0,
+  Oxfmt 0.81.0 and TSRS 7.1.0-beta.tsrs7 (decision 6.15).
+- **UP-1 adds no pending entry.** The three rules the cohort brings into the policy,
+  `unicorn/prefer-export-from`, `typescript/no-unsafe-class-instance-assignment` and
+  `typescript/no-meaningless-void-operator` (672 findings), stay off in the adaptation block until task 7.3 repairs
+  them. Two false positives outside every pending scope, one `unicorn/prefer-math-trunc` and one `react/invariant`,
+  take one-line directives, each with a seeded violation that shows the rule still fires (E91).
 
 ## 6. Decisions to make before the next steps
 
@@ -363,6 +376,8 @@ decision.
   - 6.2: reasons are data, with a test (design L2).
   - 6.8: the rule is off as a convention.
 - **Taken in LC-0:** 6.14, by a fresh decider (E89). An arrow that returns `undefined` is Core's one explicit no-op.
+- **Taken in UP-1:** 6.15. The cohort is Ultracite 8.3.2, Oxlint 1.96.0, Oxfmt 0.81.0 and TSRS 7.1.0-beta.tsrs7
+  (E91).
 - **Taken, with work still to do:**
   - 6.3 is recorded in design L10 and is tried at LC-1.
   - 6.4: option (a), by the same decider; the repair is part of LC-0.
@@ -389,6 +404,7 @@ decision.
 | 6.12 | **Owner.** Whether `ban-source-comments` (AL-2751; every task checked) is synced or archived before FC-1 amends its design D5, which names Prettier as the formatter | FC-1 | Let FC-1 amend D5 to "the repository formatter" and record it in both changes; ask only if the owner wants that change archived first |
 | 6.13 | Whether to adopt Ultracite's Landmines preset, whole or rule by rule (design section 10) | LC-1 | Decision 6.1 removed the comment conflict that deferred it. Count its findings with the cohort of UP-1, then let a fresh decider rule per rule: adopt a rule that finds real hazards and fits Core's conventions, and record a reason for each rule left out |
 | 6.14 | How a deliberate no-op is written, when the preset's `unicorn/no-useless-undefined` flags `() => undefined` and its `no-empty-function` flags `() => {}` | The LC-0 repairs | Taken: set `checkArrowFunctionBody: false`, so an arrow returning `undefined` is the no-op, and keep `no-empty-function` on to catch unfinished functions. A redundant `return undefined` or `= undefined` stays an error. Rewrite the remaining `() => {}` no-ops during the repairs (E89) |
+| 6.15 | Which releases UP-1 installs, when the newest TSRS and Oxlint regress on Core | UP-1 | Taken: Ultracite 8.3.2, Oxlint 1.96.0, Oxfmt 0.81.0 and TSRS 7.1.0-beta.tsrs7. TSRS 7.1.0-beta.tsrs8 to 7.1.0-rc.3 grow without bound on the root files of `tests/fixtures/base-ui-compliance` until killed; Oxlint 1.97.0 crashes `anti-slop/require-readable-spacing` through `getNodeByRangeIndex`. Oxfmt 0.81.0 writes the same bytes as 0.82.0. Each pin is at least a week old. The rules the cohort brings into the policy (`unicorn/prefer-export-from`, `typescript/no-unsafe-class-instance-assignment`, `typescript/no-meaningless-void-operator`) stay off in the adaptation block until task 7.3 repairs their findings, so the pending list only shrinks. A later upgrade first reruns E91's two reproducers |
 
 Decisions taken earlier that still stand (old section 8): four import restrictions stricter than ESLint's; root
 `tests/**` and `scripts/**` outside the import tiers; `tsconfig.root.json` rather than a root `tsconfig.json`; the local

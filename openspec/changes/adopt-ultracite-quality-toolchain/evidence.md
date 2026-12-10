@@ -1673,3 +1673,144 @@ AnotherOrganizationRefusal`, an `Error` whose message contains the refusal. That
   and races only the pause when no stop signal is given. A new test drives that path with fake timers: the wait
   holds for each 20-second pause and ends when the load falls below the limit. The test passed on the code before
   the repair and passes after it. A variant that races a missing signal fails it.
+
+## E91. The cohort upgrade (UP-1): two regressions, the chosen cohort, and what it changes [X]
+
+On Ubuntu, at `a3e5f028a` (develop `5ad471c58` with TK-1 and the LC-0 repairs outside the React surfaces and
+packages). A run means the launcher's typed JSON run with every rule on,
+`CORE_LINT_AUDIT_PENDING=1 node tooling/quality/lint.mts --typed --format json [paths]`, with the backend of the
+release under test. The measuring script sampled the resident memory of the run's process group every five seconds
+and stopped the run at a cap, so a time of 5 seconds means "finished before the first sample".
+
+**The TSRS regression.** The first attempt installed the newest releases, Oxlint 1.97.0 and TSRS 7.1.0-rc.2. A
+whole-tree run ended after about six minutes with `Error running type-aware linter: "exit status: signal: 9
+(SIGKILL)"`; the coordinator watched it pass 27 GiB. With Oxlint 1.94.0 and rc.2 the whole tree passed the 12 GiB cap
+in 90 seconds. Narrowed one directory at a time on rc.2, only `tests/` passed the cap; within it only
+`tests/fixtures`; within that only `tests/fixtures/base-ui-compliance`, and of that directory only its 38 root files
+(its `public/` and `specs/` subdirectories finish in 5 seconds). Every other area finished in 5 to 11 seconds. Each
+release of TSRS on those 38 files, with Oxlint 1.94.0 and a 6 GiB cap:
+
+<!-- prettier-ignore -->
+| TSRS | Published | Result |
+|---|---|---|
+| 7.1.0-beta.tsrs2 | 16 November | 228 findings, 5 s |
+| 7.1.0-beta.tsrs3 | 18 November | 228 findings, 5 s |
+| 7.1.0-beta.tsrs4 | 20 November | did not install |
+| 7.1.0-beta.tsrs5 | 23 November | 228 findings, 5 s |
+| 7.1.0-beta.tsrs6 | 29 November | 228 findings, 5 s |
+| 7.1.0-beta.tsrs7 | 1 December | 228 findings, 5 s |
+| 7.1.0-beta.tsrs8 | 2 December | past 6 GiB (6,157 MiB) at 41 s, no output |
+| 7.1.0-beta.tsrs9 | 3 December | past 6 GiB (6,525 MiB) at 60 s, no output |
+| 7.1.0-rc.1 | 6 December | past 6 GiB (6,700 MiB) at 41 s, no output |
+| 7.1.0-rc.2 | 8 December | past 6 GiB (6,736 MiB) at 35 s, no output |
+| 7.1.0-rc.3 | 10 December | past 6 GiB (6,871 MiB) at 36 s, no output |
+
+The regression entered between tsrs7 and tsrs8 and is not fixed in any later release. Narrowed further on rc.3 with
+every rule on and a 2.5 GiB cap: of the 38 files only `ui-utilities-main.tsx` grows, and of the 62 typed rules only
+`typescript/await-thenable` is needed. With the pending list applied, which turns that rule off under `tests/`, the
+files finish. Outside Core it reproduces with `maplibre-gl` 6.15.0 and one expression,
+`String(map.getPaintProperty("points", "circle-color"))`, whose argument is maplibre's recursive paint-property
+union, and rc.3 passes the cap in 8 seconds; returning the property without `String()` finishes. A form with four
+map reads, that call among them, takes 3 seconds on tsrs7 and passes the cap on tsrs8 and rc.3.
+
+**The Oxlint regression.** In the same runs on Oxlint 1.97.0, eight files reported `Error running JS plugin.` instead
+of their findings, each with the same stack: `TypeError: Cannot read properties of undefined (reading 'start')` in
+`traverse` (`oxlint/dist/lint.js:486`), called from `sourceCode.getNodeByRangeIndex`, called from the anti-slop
+plugin's `isBlockLikeStatement`, `match` and `getPaddingType`, the helpers of `anti-slop/require-readable-spacing`.
+The files are `apps/donor/app/(public)/(solid)/checkout/checkout-turnstile.tsx`,
+`packages/ui/components/shadcn/data-table/types.ts`, `tests/unit/packages/ui/components/primitives/ui-sdk-strict.ts`
+and five files under `tests/e2e/fixtures/` (`ui-sdk-web-studio-column-order.tsx`, `ui-sdk-pattern-conformance.tsx`,
+`ui-sdk-shortcut-help.tsx`, `ui-sdk-sortable-list.tsx`, `ui-sdk-rating.tsx`). The launcher counts that message as a
+tool failure, so those runs exited 2. An untyped run of the first three files with the UP-1 config on each Oxlint
+release: 1.94.0 cannot load the config (Ultracite 8.3.2 needs 1.95 or later), 1.95.0 and 1.96.0 report findings and
+no crash, 1.97.0 crashes on all three. The cause is in Oxlint 1.97.0: it adds `attributes` to the visitor keys of
+`TSModuleDeclaration`, but its deserializer sets that property only when the declaration has a `with` clause, and
+`getNodeByRangeIndex` skips only `null` children, so it reads `start` of `undefined`. A JS plugin that calls
+`getNodeByRangeIndex` at each offset of a file holding a namespace, a `declare module` or a `declare global` crashes on
+1.97.0 and not on 1.96.0.
+
+**The chosen cohort.** Ultracite 8.3.2 (30 November), Oxlint 1.96.0 (30 November), Oxfmt 0.81.0 (30 November) and
+TSRS 7.1.0-beta.tsrs7 (1 December): each is at least a week old, Ultracite's peer range (`oxlint ^1.95.0`,
+`oxfmt >=0.71.0 <1`) holds, and Oxlint 1.96.0's peer range for the fallback is `oxlint-tsgolint >=7.0.2008`. On it:
+
+- The 38 base-ui files finish in 6 seconds with the pending list applied, three of the crash files report their
+  findings, and the whole-tree run below has no tool failure.
+- The whole tree takes 62 seconds with a peak of 3,318 MiB and reports 192,101 findings, against 191,794 on the old
+  cohort at the same revision.
+- `oxfmt --no-error-on-unmatched-pattern --disable-nested-config --list-different .` lists 287 files with 0.81.0 and
+  the same 287 with 0.82.0 (290 with 0.79.0). In a copy of the tree written by 0.81.0, 0.82.0 lists nothing, and in a
+  copy then written by 0.82.0, 0.81.0 lists nothing: the two write the same bytes on Core.
+- `tsrs --version` prints `Version 7.1.0-beta (tsrs 7.1.0-beta.tsrs7, microsoft/TypeScript@3e9236361fa9)`.
+
+**What the cohort changes, rule by rule** (whole tree, every rule on, old cohort against new):
+
+<!-- prettier-ignore -->
+| Rule | Old | New | Cause |
+|---|---|---|---|
+| `unicorn/prefer-export-from` | 0 | 533 | turned on by Ultracite 8.3.2's preset; 349 in `packages/ui/components/shadcn/icons/index.tsx`; off in UP-1 (decision 6.15) |
+| `eslint/no-negated-condition` | 290 | 0 | turned off by the preset; its 13 pending entries are removed |
+| `typescript/consistent-type-imports` | 230 | 2 | the preset now sets `disallowTypeAnnotations: false`, so the 228 reports of "`import()` type annotations are forbidden" are gone; a value import used only as a type is still reported |
+| `typescript/no-unsafe-class-instance-assignment` | 0 | 95 | a new typed rule of the preset, added to `typedRules`; all in tests; off in UP-1 |
+| `typescript/no-meaningless-void-operator` | 0 | 44 | TSRS tsrs7 reports every `void` of a value that is not a call ("it should only discard a call's return value"); tsrs2 reports nothing on `void value;` for a number; off in UP-1 |
+| `vitest/padding-around-test-blocks` | 1,408 | 1,506 | the rule reports more blocks |
+| `vitest/padding-around-after-all-blocks` | 223 | 261 | the rule reports more blocks |
+| `unicorn/no-unreadable-array-destructuring` | 19 | 31 | the rule reports more patterns |
+| `unicorn/prefer-import-meta-properties` | 146 | 142 | four files fewer |
+| `unicorn/prefer-math-trunc` | 0 | 1 | a false positive, now under a directive |
+| `react/invariant` | 0 | 1 | a false positive, now under a directive |
+| six other rules | | ±1 or 2 each | |
+
+Four of those last findings are not the cohort's. The +2 of `typescript/no-unsafe-assignment` and of
+`typescript/no-unsafe-member-access` are in `apps/admin/app/(auth)/login/layout.tsx`, whose two `.webp` imports have
+an error type until `next typegen` has written `apps/admin/.next/types`; the old cohort's tree had run it and the new
+one had not. After `bun run typecheck` both rules are back at the old count, so the cohort itself reports 192,097.
+
+**How UP-1 meets the pending-list contract** (design L5: the list only shrinks, a parity rule is never pending):
+
+- **Rules the cohort brings into the policy stay off.** `unicorn/prefer-export-from`,
+  `typescript/no-unsafe-class-instance-assignment` and `typescript/no-meaningless-void-operator` are off in Core's
+  adaptation block, in one group whose reason cites decision 6.15. Task 7.3 repairs their 672 findings and turns them
+  on. No parity rule is among them.
+- **Rises inside existing scopes are inventory.** The rises of the vitest padding rules and
+  `no-unreadable-array-destructuring` fall inside existing pending entries.
+- **Two findings outside every pending scope are false positives**, each under a one-line
+  `oxlint-disable-next-line` directive whose reason states the invariant and AL-2728, with a seeded violation in
+  `quality-lint-scopes.test.ts` that shows the rule still fires:
+  - `unicorn/prefer-math-trunc` reports `Number.parseInt(String(value), 10)` on a value that is not a number, in
+    `packages/config/pdf-studio-native.ts`. That is a parse: `parseInt` takes the leading integer of "12px", where
+    `Math.trunc` gives `NaN` and does not accept an `unknown`. The seeded case is `value | 0` in `packages/config`.
+  - `react/invariant` is Oxlint's React Compiler port stopping with "Expected all references to a variable to be
+    consistently local or context references" on the `catch` binding read inside a state updater, in
+    `apps/admin/app/(app)/pdf/page-client.tsx`. ESLint with `eslint-plugin-react-hooks` 7.1.1, whose React Compiler
+    rules gate the apps today, reports nothing on the file; reading the message before the updater clears the
+    report. The seeded case is the same shape in a synthetic hook in `apps/admin`, and its clean twin reads the
+    message first.
+
+**The launcher.** Oxlint 1.96.0 renamed the backend's messages (oxc#30198). From the strings in its native binding:
+`Error running type-aware linter: `, `Failed to find type-aware linter executable: `, `Failed to initialize
+type-aware linting: `, `Failed to spawn type-aware linter from path `, `Failed to write to type-aware linter stdin: `,
+`Failed to read from type-aware linter stdout: ` and `Failed to parse type-aware linter {diagnostic,error,timing}
+payload: `; no message names tsgolint. A missing backend path and a directory as the backend each print the matching
+message and exit 1. Oxlint 1.96.0 prints no findings when its backend fails, so the old launcher still exited 2,
+through its fallback `Oxlint failed (exit 1)`, and the existing integration cases passed. Those cases now also assert
+that the fallback is not reached, and new cases test the exported `toolFailure` pattern with each message, bare and
+as a diagnostic, and beside a finding. With the old pattern 24 of the 38 cases in `quality-tsrs-backend.test.ts`
+failed; all pass with the widened pattern. A message quoted inside a code frame still does not match. The tsgolint
+names are dropped, since no pinned Oxlint prints them. The launcher's change is that pattern and its export only.
+
+**What UP-1 changes in the records.**
+
+- **The pending list** goes from 792 to 789 entries and gains none. The 13 `eslint/no-negated-condition` entries
+  went with the preset that turned the rule off. Three more no longer fire and are removed, each with a seeded
+  violation in `quality-lint-scopes.test.ts`: `typescript/consistent-type-imports` in `packages/api` and in `tests`,
+  and `unicorn/prefer-import-meta-properties` at the root. `node scripts/verify/lint-pending.mts --base origin/develop`
+  passes and verifies 789 scopes; against develop's 833 entries, none is added or widened.
+- **The scope fixtures.** Under 1.96.0 with `unicorn/prefer-export-from` on, 34 fixtures of
+  `tests/fixtures/quality/lint-scopes` that keep an import in use with `export const X = imported;` report that rule.
+  With the rule off they pass unchanged; task 7.3 rewrites them when it turns the rule on.
+- **With the pending list applied**, the whole tree reports 122 findings, the same rule, file, position and message
+  as `a3e5f028a` on the old cohort (none only in one of the two).
+- **The parity record** changes only its Oxlint version (1.94.0 to 1.96.0, in six places); its 75 rules map as
+  before. The program inventory is unchanged. `lint-counts.json`, regenerated with `--counts` at `a3e5f028a` with
+  UP-1 uncommitted and after `next typegen`, totals 191,438 findings: the cohort's 192,097, less the 672 of the three
+  rules left off and the two under directives, plus 15 spacing and `it` findings in the edited test files.
