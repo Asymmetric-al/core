@@ -107,6 +107,9 @@ function createCappedClient(tables: Record<string, Row[]>) {
       if (name === "missionary_own_legacy_adjustments") {
         return answer(name, tables.contribution_adjustments ?? []);
       }
+      if (name === "missionary_own_legacy_gifts") {
+        return this.from("donations");
+      }
       throw new Error(`Unexpected RPC ${name}`);
     },
     from: (table: string) => strict.from(table),
@@ -149,6 +152,7 @@ describe("Audit 2 H-2: missionary partner projection and CSV export respect mani
         defaultAnonymousToRecipient: false,
         internalFlag: "SECRET_PREF",
       },
+      named_to_worker: true,
       donor_is_restricted_party: false,
       has_active_pledge: false,
     };
@@ -360,6 +364,7 @@ describe("Audit 3 M6: per-partner active pledge accuracy without cross-partner s
           ministry_assignment_id: WORKER,
           name: "Busy Partner",
           giving_preferences: { defaultAnonymousToRecipient: false },
+          named_to_worker: true,
           donor_is_restricted_party: false,
           has_active_pledge: false,
         },
@@ -369,6 +374,7 @@ describe("Audit 3 M6: per-partner active pledge accuracy without cross-partner s
           ministry_assignment_id: WORKER,
           name: "Quiet Loyal Partner",
           giving_preferences: { defaultAnonymousToRecipient: false },
+          named_to_worker: true,
           donor_is_restricted_party: false,
           has_active_pledge: true,
         },

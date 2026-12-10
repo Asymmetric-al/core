@@ -416,6 +416,10 @@ describe.skipIf(!ADMIN_URL)(
         const afterSuspend = await tenantState(id.TA!);
         expect(afterSuspend.status).toBe("suspended");
 
+        await db.query(
+          "update public.tenants set updated_at = '2001-02-03T04:05:06Z' where id = $1",
+          [id.TA],
+        );
         const noopSuspend = await callStatus(
           OPERATOR,
           id.TA!,
@@ -423,15 +427,18 @@ describe.skipIf(!ADMIN_URL)(
           "Repeated suspend call",
         );
         expect(noopSuspend.code, noopSuspend.message).toBeNull();
-        expect(noopSuspend.rows[0]!.r).toEqual({
+        expect(
+          noopSuspend.rows[0]!.r,
+          "AL-2671 lane A4 (wp3a #2): a now() write inside this one transaction equals the suspension's own time, so the repeated call is compared with a time no write in it could produce",
+        ).toEqual({
           tenantId: id.TA,
           previousStatus: "suspended",
           status: "suspended",
           changed: false,
-          updatedAt: expect.any(String),
+          updatedAt: "2001-02-03T04:05:06+00:00",
         });
         expect((await tenantState(id.TA!)).updated_at.toISOString()).toBe(
-          afterSuspend.updated_at.toISOString(),
+          "2001-02-03T04:05:06.000Z",
         );
         expect(await statusAuditRows(id.TA!)).toEqual([
           {
