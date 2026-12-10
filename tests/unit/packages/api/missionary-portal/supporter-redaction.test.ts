@@ -129,6 +129,7 @@ const rookDonor = {
   score: 7,
   has_active_pledge: true,
   giving_preferences: { defaultAnonymousToRecipient: false },
+  named_to_worker: true,
   donor_is_restricted_party: true as unknown,
 };
 const sageDonor = {
@@ -431,12 +432,12 @@ describe("AL-2678 WP5 part 2-r2s, D7: a metrics gift keeps its donor id only for
     const donors = [
       {
         id: ROOK,
-        giving_preferences: { defaultAnonymousToRecipient: false },
+        named_to_worker: true,
         donor_is_restricted_party: true,
       },
       {
         id: SAGE,
-        giving_preferences: { defaultAnonymousToRecipient: false },
+        named_to_worker: true,
         donor_is_restricted_party: false,
       },
     ];
@@ -451,7 +452,7 @@ describe("AL-2678 WP5 part 2-r2s, D7: a metrics gift keeps its donor id only for
       redactAnonymousGiftDonors([{ id: "g1", donor_id: SAGE }], [
         {
           id: SAGE,
-          giving_preferences: { defaultAnonymousToRecipient: false },
+          named_to_worker: true,
         },
       ] as never),
     ).toEqual([{ id: "g1", donor_id: null }]);

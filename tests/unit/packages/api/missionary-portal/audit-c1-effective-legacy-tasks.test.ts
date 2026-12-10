@@ -7,7 +7,10 @@ import {
   readMissionaryGiftHistory,
 } from "../../../../../packages/api/src/missionaries/metrics";
 import { getMissionaryPortalSnapshot } from "../../../../../packages/api/src/missionary-portal/service";
-import { toWorkerLegacyGift } from "../../../../../packages/api/src/shared/effective-legacy-gifts";
+import {
+  holdsLegacyGift,
+  toWorkerLegacyGift,
+} from "../../../../../packages/api/src/shared/effective-legacy-gifts";
 import {
   StrictTableQuery,
   strictTableClient,
@@ -56,6 +59,29 @@ function createFakeClient(tables: Record<string, Row[]>) {
             (row) =>
               row.status === "applied" && ids.includes(String(row.donation_id)),
           ),
+        );
+      }
+      if (name === "missionary_own_legacy_gifts") {
+        const correctionsOf = (row: Row) =>
+          (tables.contribution_adjustments ?? [])
+            .filter(
+              (adjustment) =>
+                adjustment.status === "applied" &&
+                adjustment.donation_id === row.id,
+            )
+            .map(mapContributionAdjustmentRow);
+        return answer(
+          name,
+          (tables.donations ?? [])
+            .filter(
+              (row) =>
+                row.intake_format === "legacy_header" &&
+                holdsLegacyGift(row as never, correctionsOf(row), WORKER),
+            )
+            .map((row) =>
+              toWorkerLegacyGift(row as never, correctionsOf(row), WORKER),
+            )
+            .filter((row): row is Row => row !== null),
         );
       }
       throw new Error(`Unexpected RPC ${name}`);
@@ -167,6 +193,7 @@ describe("Audit 3 H5: Missionary Home, Analytics, and Staff Reports agree on cor
           email: "ada@example.test",
           status: "active",
           giving_preferences: { defaultAnonymousToRecipient: false },
+          named_to_worker: true,
           donor_is_restricted_party: false,
         },
         {
@@ -177,6 +204,7 @@ describe("Audit 3 H5: Missionary Home, Analytics, and Staff Reports agree on cor
           email: "hidden@example.test",
           status: "active",
           giving_preferences: { defaultAnonymousToRecipient: true },
+          named_to_worker: false,
           donor_is_restricted_party: false,
         },
       ],
@@ -263,6 +291,7 @@ describe("Audit C1 F2: a corrected currency reaches Missionary Home and Analytic
       email: `${id}@example.test`,
       status: "active",
       giving_preferences: { defaultAnonymousToRecipient: false },
+      named_to_worker: true,
       donor_is_restricted_party: false,
     });
 

@@ -83,6 +83,7 @@ describe("missionary portal model", () => {
           tags: ["church"],
           has_active_pledge: true,
           giving_preferences: { defaultAnonymousToRecipient: false },
+          named_to_worker: true,
           donor_is_restricted_party: false,
         },
         {
@@ -103,6 +104,7 @@ describe("missionary portal model", () => {
           tags: [],
           has_active_pledge: true,
           giving_preferences: { defaultAnonymousToRecipient: false },
+          named_to_worker: true,
           donor_is_restricted_party: false,
         },
       ],
