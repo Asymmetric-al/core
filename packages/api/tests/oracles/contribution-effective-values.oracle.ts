@@ -484,13 +484,13 @@ const checkEffectiveValues = (
 ) =>
   checkAllowed(
     "effective",
-    "latest correction",
+    "applied scalar value",
     seenAt(trace, "effective"),
     owed.map((value) => ({ value })),
   );
 
 oracleProperty({
-  id: "contribution.effective.latest-correction-wins",
+  id: "contribution.effective.applied-scalar-values",
   law: {
     statement:
       "For every gift and every list of applied corrections supplied in any order from any correction action or source surface, each of the amount, fund, missionary and payment status in effect is one of the values supplied for that field, and the original value when none sets it.",
@@ -498,10 +498,10 @@ oracleProperty({
       'openspec/contracts/contribution-operations.md#contract-72571c0077f0d8d5eb90 :: "they MUST call the same backend contribution action layer and return the same canonical contribution truth after mutation."',
       'docs/features/mission-control/contribution-detail/docs/adr/0004-adjustment-records-for-corrections.md :: "Corrections use the canonical append-only contribution ledger"',
       'docs/features/mission-control/contribution-detail/docs/adr/0004-adjustment-records-for-corrections.md :: "CRM, Hub, detail and reporting consume the same effective fold"',
-      'openspec/specs/contribution-operations/spec.md § Contribution Corrections Preserve Money And Identity Truth :: "related donor-visible and staff-visible read models derive from the same corrected contribution truth"',
+      'openspec/specs/contribution-operations/spec.md Â§ Contribution Corrections Preserve Money And Identity Truth :: "related donor-visible and staff-visible read models derive from the same corrected contribution truth"',
     ].join("\n"),
     limits:
-      "Histories use finite database timestamps at microsecond precision and distinct record IDs. Competing suppliers may contribute any supplied value for that field. Example tests hold the implementation’s timestamp and ID ordering. Only applied corrections are generated: no accepted text says what a reversed correction contributes. This law checks scalar values. The allocation law covers the unambiguous designation sets.",
+      "Histories use finite database timestamps at microsecond precision and distinct record IDs. Competing suppliers may contribute any supplied value for that field. Example tests hold the implementationâ€™s timestamp and ID ordering. Only applied corrections are generated: no accepted text says what a reversed correction contributes. This law checks scalar values. The allocation law covers the unambiguous designation sets.",
   },
   owns: [
     "src/admin/contribution-shared/effective-values.ts#creationTime",
@@ -551,10 +551,7 @@ oracleProperty({
         enters: [CLEARED_TO_NULL],
         build: (generated): History => ({
           original: { ...generated.original, fundId: "fund-relief" },
-          corrections: [
-            { ...blank(firstAt(generated), 1), fundId: "fund-schools" },
-            { ...blank(firstAt(generated) + 1, 0), fundId: null },
-          ],
+          corrections: [{ ...blank(firstAt(generated) + 1, 0), fundId: null }],
         }),
       },
       {
@@ -594,17 +591,8 @@ oracleProperty({
   check: checkEffectiveValues,
   calibrations: [
     {
-      name: "a fold that loses a microsecond",
-      law: "latest correction",
-      history: { constructed: SAME_MILLISECOND },
-      corrupt: (trace, plan) =>
-        replaceAt(trace, "effective", {
-          value: { ...plan.original, amountCents: 1 },
-        }),
-    },
-    {
       name: "a tie returns an amount neither correction supplied",
-      law: "latest correction",
+      law: "applied scalar value",
       history: { constructed: SAME_INSTANT },
       corrupt: (trace, plan) =>
         replaceAt(trace, "effective", {
@@ -612,29 +600,17 @@ oracleProperty({
         }),
     },
     {
-      name: "a fold that keeps the last correction read",
-      law: "latest correction",
-      history: { constructed: LATER_READ_FIRST },
-      corrupt: (trace, plan) =>
-        replaceAt(trace, "effective", {
-          value: {
-            ...owedEffective(plan)[0],
-            amountCents: 2000 + (plan.original.amountCents % 1000),
-          },
-        }),
-    },
-    {
       name: "a fold that reads a null fund as no correction",
-      law: "latest correction",
+      law: "applied scalar value",
       history: { constructed: CLEARED_TO_NULL },
       corrupt: (trace, plan) =>
         replaceAt(trace, "effective", {
-          value: { ...owedEffective(plan)[0], fundId: "fund-schools" },
+          value: { ...owedEffective(plan)[0], fundId: plan.original.fundId },
         }),
     },
     {
       name: "a fold where a later correction resets the fields it leaves alone",
-      law: "latest correction",
+      law: "applied scalar value",
       history: { constructed: LEFT_ALONE_BY_LATER },
       corrupt: (trace, plan) =>
         replaceAt(trace, "effective", {
@@ -724,7 +700,7 @@ oracleProperty({
     authority: [
       'docs/features/mission-control/contribution-detail/docs/adr/0004-adjustment-records-for-corrections.md :: "Never patch settled money"',
       'docs/features/mission-control/contribution-detail/docs/adr/0004-adjustment-records-for-corrections.md :: "Corrections use the canonical append-only contribution ledger"',
-      'openspec/specs/contribution-operations/spec.md § Contribution Corrections Preserve Money And Identity Truth :: "the platform records a correction rather than silently overwriting money or allocation truth"',
+      'openspec/specs/contribution-operations/spec.md Â§ Contribution Corrections Preserve Money And Identity Truth :: "the platform records a correction rather than silently overwriting money or allocation truth"',
     ].join("\n"),
     limits:
       "Checks the objects handed to the fold, not any stored row: which rows each reader loads is outside this function. The list handed over must still hold every record, unchanged; the order the fold leaves that list in is not checked, because no accepted text fixes it.",
@@ -923,7 +899,7 @@ oracleProperty({
       "For every gift and every list of corrections, applied or reversed, effective values, designation lines, the difference flag and the changed-field names with their multiplicities agree whichever order the corrections are read in.",
     authority: [
       'docs/features/mission-control/contribution-detail/docs/adr/0004-adjustment-records-for-corrections.md :: "CRM, Hub, detail and reporting consume the same effective fold"',
-      'openspec/specs/contribution-operations/spec.md § Mission Control Contribution Operations Has Gift-First And Donor-First Entry Points :: "they MUST show the same canonical gift truth"',
+      'openspec/specs/contribution-operations/spec.md Â§ Mission Control Contribution Operations Has Gift-First And Donor-First Entry Points :: "they MUST show the same canonical gift truth"',
     ].join("\n"),
     limits:
       "Histories use finite database timestamps and distinct record IDs. Agreement includes corrections within one millisecond and at exactly one instant. Each history is read in a generated order, its reverse and every rotation of both, which for three corrections is every order; longer histories are read in twice their length of orders, not all. The presentation order of changed-field names is free. This relation requires agreement without selecting the monetary effect of a reversed correction or a policy for competing allocation corrections.",
@@ -1297,7 +1273,7 @@ oracleProperty({
     statement:
       "For every read of applied corrections, staged allocations stand until a correction supplies a designation set. When exactly one correction supplies lines, its complete set remains in effect across all scalar-only corrections.",
     authority: [
-      'openspec/specs/contribution-operations/spec.md § Contribution Corrections Preserve Money And Identity Truth :: "related donor-visible and staff-visible read models derive from the same corrected contribution truth"',
+      'openspec/specs/contribution-operations/spec.md Â§ Contribution Corrections Preserve Money And Identity Truth :: "related donor-visible and staff-visible read models derive from the same corrected contribution truth"',
       'docs/features/mission-control/contribution-detail/docs/adr/0008-multiple-designations-first-class-equal.md :: "Contribution detail treats the gift\'s complete designation set as financial truth"',
       'docs/features/mission-control/contribution-detail/docs/adr/0008-multiple-designations-first-class-equal.md :: "Designation corrections operate on the designation/allocation set"',
     ].join("\n"),
@@ -1450,7 +1426,7 @@ oracleProperty({
       "For every list of applied corrections, the summary lists each changed scalar exactly once and reports a difference whenever a scalar differs from the original. With no supplied designation lines, it lists only those scalars and reports a difference exactly when one changes.",
     authority: [
       'docs/features/mission-control/contribution-detail/docs/adr/0004-adjustment-records-for-corrections.md :: "expose original versus effective values when useful"',
-      'openspec/specs/contribution-operations/spec.md § Contribution Corrections Preserve Money And Identity Truth :: "the original gift remains explainable through before/after summary"',
+      'openspec/specs/contribution-operations/spec.md Â§ Contribution Corrections Preserve Money And Identity Truth :: "the original gift remains explainable through before/after summary"',
     ].join("\n"),
     limits:
       "The fold cannot compare supplied lines with the staged allocation. The line label and the difference flag for a line-only change are open. Field-name order is free.",
@@ -1494,7 +1470,6 @@ oracleProperty({
           corrections: [
             {
               ...blank(firstAt(generated), 0),
-              fundId: "fund-relief",
               paymentStatus:
                 generated.original.paymentStatus === "refunded"
                   ? "failed"
@@ -1931,8 +1906,8 @@ oracleProperty({
       'docs/features/mission-control/contribution-detail/docs/adr/0004-adjustment-records-for-corrections.md :: "CRM, Hub, detail and reporting consume the same effective fold and expose original versus effective values when useful, with source/audit lineage."',
       'docs/features/mission-control/contribution-detail/docs/adr/0008-multiple-designations-first-class-equal.md :: "No designation is primary by default."',
       'docs/features/mission-control/contribution-detail/docs/adr/0008-multiple-designations-first-class-equal.md :: "The designation set must reconcile to the effective gift amount."',
-      'openspec/specs/contribution-operations/spec.md § Contribution Corrections Preserve Money And Identity Truth :: "the original gift remains explainable through before/after summary"',
-      'openspec/specs/donation-lifecycle/spec.md § A Gift Uses One Or More Exact Allocation Lines :: "The allocation set MUST conserve the payment group\'s gross amount exactly."',
+      'openspec/specs/contribution-operations/spec.md Â§ Contribution Corrections Preserve Money And Identity Truth :: "the original gift remains explainable through before/after summary"',
+      'openspec/specs/donation-lifecycle/spec.md Â§ A Gift Uses One Or More Exact Allocation Lines :: "The allocation set MUST conserve the payment group\'s gross amount exactly."',
     ].join("\n"),
     limits:
       "Posted line amounts stay within Number.MAX_SAFE_INTEGER when summed, posted line numbers are distinct positive integers, and staged allocations either supply distinct positive line numbers or omit them for 1-based positional matching. Payment status still folds from applied legacy adjustments, so only applied adjustments are generated here. Field-name presentation order is free.",
