@@ -9,7 +9,15 @@ compiler upgrade, the Prettier-compatible formatter with its protected content, 
 bridge, the per-rule policy, and a zero-debt end state. **What it drops** is the control layer built around them:
 section 11 lists every removal and what stands in its place.
 
-**Evidence.** `evidence.md` (E1 to E80). Classes: **[X]** executed, **[I]** inspected, **[Inf]** inferred, **[U]** unverified. Facts were
+**Amendment of 10 December 2026.** On resuming after the pause, the decisions of `pause-handoff.md` section 6 were
+made and are recorded here: reasons in the config are data (L2, L5, 4.2); the `SAFETY:` cast rule is off (4.1); Core's
+own rules and the oracles plugin are carried by name (L10); the edit hook is adapted in two halves (L11); the stack
+hold and pin comments are gone (L12); the backend fallback and the patch follow the cohort (L1, L4); E64 is superseded
+(section 5). New tasks TK-1, UP-1 and LC-0 are defined in section 6, and Landmines is open as decision 6.13
+(section 10). Where this change and `ban-source-comments` disagree about comments, the ban wins unless the owner rules
+otherwise. Evidence E85 to E88 records what the resumption found.
+
+**Evidence.** `evidence.md` (E1 to E88). Classes: **[X]** executed, **[I]** inspected, **[Inf]** inferred, **[U]** unverified. Facts were
 taken at Core `develop` `e6a5ce81a` unless an entry says otherwise; implementation started from `d2402280c`.
 
 **Companions.** `tasks.md` (the tracker), `implementation-guide.md` (how to work on this machine and in this
@@ -108,9 +116,12 @@ command, revision, environment and result, and marked as run locally, run in CI 
 | `eslint-plugin-playwright` | 2.12.2 | Playwright rules, as an Oxlint JS plugin |
 
 The cohort is pinned by hand at exact versions, and the lockfile changes in the same commit as the manifest. Neither
-`ultracite init` nor `ultracite upgrade` is run against Core. `oxlint-tsgolint` is never installed. A cohort upgrade
-is its own change: qualify the four tools together, rerun VR-1 to VR-5 and VR-8, and drop the patch only when an
-upstream release passes VR-1.
+`ultracite init` nor `ultracite upgrade` is run against Core. `oxlint-tsgolint` is never installed. Every cohort
+upgrade qualifies the four tools together, reruns VR-1 to VR-5 and VR-8, and drops the patch only when an upstream
+release passes VR-1. Until then the patch is permanent: each Ultracite bump re-keys it in `patchedDependencies` and
+in its test (E84). Within this change the cohort moves once (UP-1), before the formatter cutover, so that Oxfmt's
+output changes land in one formatting commit rather than two (E86); after this change an upgrade is its own change.
+The compiler moves to 7.1 stable on its own (L8).
 
 ### L2. One lint config
 
@@ -121,7 +132,11 @@ upstream release passes VR-1.
   ESLint bridges keep theirs.
 - Core's adaptations (section 4.2) sit in one final override block, after every preset block (E26). Narrow scoped
   overrides come last.
-- Ignores, each with a one-line reason in the file: generated files; local outputs; the managed and mirrored trees
+- **Reasons are data.** Every ignore, adaptation and scoped override carries its reason in the config as a value the
+  config reads (`{ patterns, reason }`, `{ reason, rules }`, `{ reason, override }` records mapped into
+  `ignorePatterns`, the adaptations and `overrides`), never as a source comment: the comment ban (AL-2751) forbids new
+  comments in this file, and a value can be checked where a comment cannot.
+- Ignores, each with its reason: generated files; local outputs; the managed and mirrored trees
   (`.agents/**`, `.claude/**`, `.cursor/**`, `.next-docs/**`, `docs/**`, `tests/fixtures/skills/**`); negative
   fixtures; evidence trees; the nine vendored ReUI files for new-policy rules; `scripts/archon-factory/pack/**`
   (a changed pack is a new release under its own review).
@@ -179,8 +194,9 @@ so that there are findings to compare: TSRS against a scratch-installed tsgolint
 input order, one worker against many, semantic reporting on and off, the safe-fix patches, and the list of files
 checked. About eight short runs. This completes what E7 and E12 left open.
 **Fallback:** if a reproducible TSRS defect still blocks a gate after remedies are tried, record the cause, the
-reproducer, the coverage affected and the remedies, replace `tsrs` with the pinned `oxlint-tsgolint@7.0.2007` in one separately reviewed
-commit, and name the unmet goal in the final handoff. The compiler is not involved.
+reproducer, the coverage affected and the remedies, replace `tsrs` with the `oxlint-tsgolint` release that matches
+the pinned Oxlint (7.0.2008 or later from Oxlint 1.95, E84) in one separately reviewed commit, and name the unmet goal
+in the final handoff. The compiler is not involved.
 
 ### L5. Existing violations: staged enablement, no ledger
 
@@ -206,7 +222,7 @@ the list is empty and the file is deleted.
   off would stay off unnoticed (E26).
 - There is no transition config, no legacy-directive list, no ratchet file and no suppression file.
 - A rule that cannot reach zero for a stated semantic reason gets a narrow override in the config with that reason
-  beside it, which is a permanent exception and is listed in the final handoff.
+  as data (L2), which is a permanent exception and is listed in the final handoff.
 - The pending list is this change's only temporary baseline. Its owner is the coordinator, its no-growth rule is
   the check above, and its retirement is close-out.
 
@@ -297,13 +313,21 @@ Arbiter ruling of 2026-11-20 (E79). TS-3 inventories every authored TypeScript s
   change introduces is fixed here. The 1,703 legacy findings and the ledger's retirement stay with
   `integrate-design-system-lint` (tasks 5.4 to 5.10). The final handoff reports the actual raw count, the owner and
   the open tasks: enforcement preserved, legacy cleanup not done here.
-- **Core's own rules** (E82). `own-api/no-direct-call`, `tenant-navigation/no-prefixless-navigation` and
-  `tenant-navigation/no-tenantless-cache` arrived from develop after PL-0. They guard tenant correctness and stay
-  enforced at `error`, in their scopes, through the linter cutover. LC-1 first tries them through Oxlint's JS
-  plugin loader, as the five Query rules run, and keeps that only if a seeded violation of each fires and a valid
-  twin passes in every scope; otherwise they stay on ESLint as a third bridge with one config, like the Query
-  bridge. The choice is open until both are tested, and this paragraph gets a focused review when work resumes.
-  Any rule of Core's own added later is handled the same way.
+- **Core's own rules** (E82, E85). Four rules of Core's own are enforced at `error` and stay enforced, in their
+  scopes, through the linter cutover: `own-api/no-direct-call`, `tenant-navigation/no-prefixless-navigation` and
+  `tenant-navigation/no-tenantless-cache`, which guard tenant correctness, and `core/no-comments` (AL-2751), the
+  comment ban. LC-1 first tries them through Oxlint's JS plugin loader, as the five Query rules run: all four are
+  untyped, and Oxlint 1.94 has the comment API. It keeps that only if, in every scope, a seeded violation of each
+  fires and a valid twin passes, including the organization-ID behaviour of AL-2671 and the comment ban's
+  allowances; otherwise the four stay on ESLint as one more bridge with one config, like the Query bridge. Either
+  way `verify:comments` stays the comment gate, and LC-1 keeps `no-comments.mjs`, `comment-baseline.json` and
+  `@typescript-eslint/parser` or moves them with their importers. Any rule of Core's own added later is handled the
+  same way.
+- **The oracles plugin** (E85). Develop added `@tanstack/eslint-plugin-oracles` on `**/tests/oracles/**/*.oracle.ts`,
+  where a disable directive has no effect (`docs/ai/rules/oracles.md`). The parity list cannot see it, because its
+  probes never name an oracle file, so LC-1 carries it by name, under the same test as Core's own rules, with the
+  directive-free property kept. Develop's `fulfilPublish` import group is an import-tier ban; TK-1 moved it with the
+  tiers (4.3, E88).
 
 ### L11. Staging, hooks and editors
 
@@ -315,11 +339,10 @@ Arbiter ruling of 2026-11-20 (E79). TS-3 inventories every authored TypeScript s
   partially staged eligible file is refused by name and that an editor save between patch capture and checking is
   neither lost nor staged. It also exercises a rename, a deletion, an empty stage and a failing tool.
 - **Agent edit hook.** One edit hook per harness: the one pull request #2726 adds. This change swaps its two tool
-  calls to Oxfmt and the untyped launcher, corrects its message about pre-commit applying fixes, and keeps its
-  rules: layout only, never blocking, bounded in time. It calls only installed binaries; it never installs or fetches. #2726 registers the hook for Cursor twice over (Cursor also
+  calls to Oxfmt and the untyped launcher, in two halves: the formatter call with the formatter cutover, which removes
+  Prettier, and the lint call with the linter cutover, which removes the ESLint configs it calls. It corrects its
+  message about pre-commit applying fixes, and keeps its rules: layout only, never blocking, bounded in time. It calls only installed binaries; it never installs or fetches. #2726 registers the hook for Cursor twice over (Cursor also
   runs the Claude registration), so observe Cursor in each context in use and keep exactly one registration that fires per edit.
-  If #2726 has not merged when the linter cutover lands, the rulebook documents the explicit commands and the hook
-  is adapted when it merges.
 - **Editors.** `.vscode/extensions.json` recommends the Oxc extension; `.vscode/settings.json` makes it the default
   formatter, turns the ESLint and Prettier extensions off, applies no fix on save, and points the TypeScript SDK at
   the root classic 6.0.3. The settings land with the formatter cutover. The six shadcn rules and the two Query
@@ -328,15 +351,14 @@ Arbiter ruling of 2026-11-20 (E79). TS-3 inventories every authored TypeScript s
 ### L12. Hash-bound records and work in flight
 
 - When a commit changes a file that a live record hashes, the committer re-checks that the record's claim still
-  holds and refreshes the hash in the same commit, with the record's own verifier or generator: the Shadscan ledger
-  while it exists, the shadcn upstream baseline (through the two refresh modes of SD-1), the skill audit (through
-  `skills:sync` and `update-skill-audit-hashes.mjs`), and pinned acceptance tests (the check kept, with a comment
-  naming this change, as Core does today). No hash is updated to hide an unexplained change.
-- The React Doctor ledger is never edited by this change (owner ruling of 2026-11-18).
-- The formatter and linter cutovers edit files the open stack also edits (`ci.yml`, `.husky/pre-commit`, hook
-  registrations, three contract tests). They wait for that stack for up to two working days, then proceed; a later
-  conflict keeps the applicable edits from develop, each lower pull request and this change.
-- This change never re-creates what develop retired.
+  holds and refreshes the hash in the same commit, with the record's own verifier or generator: the shadcn upstream
+  baseline (through the two refresh modes of SD-1) and the skill audit (through `skills:sync` and
+  `update-skill-audit-hashes.mjs`). No hash is updated to hide an unexplained change. The comment baseline of
+  `ban-source-comments` is refreshed with `verify:comments -- --write` when a count drops, never to cover growth.
+- The Shadscan and React Doctor ledgers and the acceptance suites' byte pins were retired on develop (#2725, #2723,
+  #2716). This change never re-creates what develop retired, and reasons for a changed pinned check go in the commit
+  message, not in a comment.
+- The stack this change once waited for merged on 21 November 2026; the hold that this section set is over.
 
 ### L13. Delivery and ownership
 
@@ -345,9 +367,11 @@ Arbiter ruling of 2026-11-20 (E79). TS-3 inventories every authored TypeScript s
 - **The coordinator** alone edits the lockfile, manifests, root configs, `turbo.json`, workflows, hooks and
   `.prettierignore`, makes the mechanical commits, integrates and pushes. **Delegates** work in their own worktrees on
   disjoint paths with a brief that names their base, their paths, their checks and what to return; they never push.
-- Delegates are a mix of GPT 6.2 Astra at xhigh, Gemini 4 Neon at xhigh through Antigravity and Claude Opus 5.5 at
-  xhigh or high. A review uses a different model from the work's author. The coordinator reruns the checks on the
-  integrated tree before a task is marked verified.
+- Delegates are a mix of Codex GPT 6.2 (Sol for straightforward work, Astra for complex work), Gemini 4 Neon through
+  Antigravity, Claude Opus 5.5, and Claude Fable 5.2 for the hardest problems, at medium, high or xhigh effort, never
+  low. Builder and reviewer come from different model families; when no other family is reachable, product code
+  waits for one or for the owner's review. The coordinator reruns the checks on the integrated tree before a task is
+  marked verified.
 - Before deleting or renaming a path, script or command, search every tracked file for references to it.
 
 ---
@@ -362,7 +386,7 @@ Counts are raw findings in tests and in product code at the plan's base (E6); PL
 | Rule | Tests / product | Scope | Repair |
 |---|---|---|---|
 | `require-readable-spacing` | 42,963 in all | everywhere | the mechanical fix (M1) |
-| `require-safety-comment-for-type-assertion` | 2,971 / 1,328 | product | remove the cast where the type can be fixed; otherwise a `SAFETY:` comment that states why the cast is sound |
+| `require-safety-comment-for-type-assertion` | 2,971 / 1,328 | off (decision 6.1, E87) | the rule only demands a `SAFETY:` comment, which the comment ban forbids. Unsafe casts stay errors under `typescript/no-unsafe-type-assertion`, `typescript/no-unnecessary-type-assertion`, `no-chained-type-assertions` and `no-widen-then-assert`; a cast that cannot be removed carries `oxlint-disable-next-line typescript/no-unsafe-type-assertion -- <invariant> AL-###` |
 | `no-runtime-typeof` | 317 / 893 | product, TypeScript only | parse at the boundary, or remove with type evidence; never remove a check on `unknown`, `any` or I/O data |
 | `no-unsafe-dictionary-type` | 884 / 509 | product | an owned value type, a recursive `Json` type for validated JSON, or `Map` |
 | `no-unknown-parameters` | 559 / 438 | product | a precise type; parse at decode |
@@ -382,13 +406,13 @@ same pull request.
 
 ### 4.2 Adaptations to the Ultracite preset
 
-Each adaptation is in the final override block with its reason.
+Each adaptation is in the final override block with its reason as data (L2).
 
 <!-- prettier-ignore -->
 | Why | Rules turned off or configured |
 |---|---|
 | The repair changes behavior with no defect to show for it | `require-await`, `typescript/promise-function-async`, `no-await-in-loop`, `require-unicode-regexp`, `unicorn/no-array-sort`, `unicorn/no-array-reverse`, `unicorn/prefer-dom-node-dataset`, `jsx-a11y/prefer-tag-over-role`, `unicorn/prefer-number-coercion` |
-| It contradicts a Core convention or another rule | `func-style`, `unicorn/filename-case`, `no-inline-comments`, `no-warning-comments`, `prefer-named-capture-group`, `oxc/no-barrel-file`, `typescript/consistent-type-definitions`, `typescript/non-nullable-type-assertion-style`; `no-use-before-define` for classes only; `eqeqeq` with `null` ignored |
+| It contradicts a Core convention or another rule | `func-style`, `unicorn/filename-case`, `no-inline-comments`, `no-warning-comments`, `prefer-named-capture-group`, `oxc/no-barrel-file`, `typescript/consistent-type-definitions`, `typescript/non-nullable-type-assertion-style`, `anti-slop/require-safety-comment-for-type-assertion` (the comment ban, decision 6.1), `react/hook-use-state` (Core's `useState` naming, decision 6.8); `no-use-before-define` for classes only; `eqeqeq` with `null` ignored |
 | It is an arbitrary metric or style | `complexity`, `class-methods-use-this`, `prefer-destructuring`, `no-plusplus`, `no-bitwise`, `unicorn/no-await-expression-member`, `unicorn/consistent-function-scoping`, `promise/avoid-new`, `unicorn/no-array-for-each`, `react/jsx-handler-names`, `react/todo`, `vitest/require-mock-type-parameters` |
 | It weakens tests | `vitest/prefer-to-be-truthy`, `vitest/prefer-to-be-falsy`, `vitest/prefer-strict-equal`, `vitest/max-expects`, `vitest/require-top-level-describe`, `vitest/prefer-import-in-mock`, `vitest/prefer-describe-function-title` |
 | Configured | `strict-boolean-expressions` allows nullable strings and booleans, never numbers; `prefer-nullish-coalescing` ignores primitives; `no-confusing-void-expression` allows arrow shorthand; `no-floating-promises` with `ignoreVoid: false`; `return-await` always; `object-shorthand` ignores constructors; `ban-ts-comment` allows only a described `@ts-expect-error` |
@@ -412,10 +436,15 @@ an earlier one, so each path's block carries the full list):
 2. UI layer (`components`, `features`, `packages/ui`): no `@supabase/*` and no admin or server database clients;
 3. route handlers: no Supabase clients, except the health route's probe.
 
+Across tiers 0 and 1, `fulfilSitePublish` is imported only by `apps/admin/src/cms/publish-endpoints.ts` and by unit
+tests outside the UI layer, Payload's admin UI, the table boundary, the public-content contract and route handlers
+(AL-2680, E88).
+
 PL-2 ports every incumbent ban with its message and file-specific exceptions (the motion modules, Payload's
-admin UI, the table boundary and the vendored grid files, the health route, the public-content contract) into nine
-ordered blocks, each pattern also in an explicit `/**` form (E81). Root `tests/**` and `scripts/**` stay outside the
-tiers, as before; `require()` is not covered by either engine's rule.
+admin UI, the table boundary and the vendored grid files, the health route, the public-content contract) into
+ordered blocks, each pattern also in an explicit `/**` form (E81); the `fulfilSitePublish` port made them eleven.
+Root `tests/**` and `scripts/**` stay outside the tiers, as before; `require()` is not covered by either engine's
+rule.
 
 `verify:data-boundary`, `verify:service-role-clients` and `verify:cms-public-sole-entry` stay as independent gates.
 
@@ -440,8 +469,8 @@ always-true guard; an empty or boilerplate safety comment; a way around mock det
 negative test; removing a runtime check. Every repair brief carries this list, and every review checks the diff
 against it. A reviewer reliably sees `any`, a chained assertion and a deleted test; an always-true guard, an
 overloaded cast helper and a boilerplate safety reason are easier to miss, so the reviewer reads every new type
-guard, helper and `SAFETY:` comment in the diff. A lint rule is added only if a review finds one of these actually
-being done; Oxlint 1.94.0 has no `no-restricted-syntax`, so such a rule would be `no-restricted-properties`,
+guard, helper and disable directive's stated invariant in the diff. No repair adds a comment (AL-2751). A lint rule
+is added only if a review finds one of these actually being done; Oxlint 1.94.0 has no `no-restricted-syntax`, so such a rule would be `no-restricted-properties`,
 `vitest/no-restricted-vi-methods` or a small JS-plugin rule.
 
 **Behavior-relevant repairs are made test-first.** When emitted JavaScript changes but behavior must not, write a
@@ -486,13 +515,13 @@ touched, and states which pending lines it removes.
 
 1. **Tools, inactive** (done for the pins and the patch). Nothing calls the new tools.
 2. **Compiler.** Independent of lint and format.
-3. **Formatter cutover.** Oxfmt replaces Prettier in `format`, `format:check`, `lint-staged`, CI and the editors;
-   consumers move to the adapter or the Python CLI calls of L7; the direct Prettier dependency is removed; then the
+3. **Formatter cutover**, after the cohort upgrade (UP-1). Oxfmt replaces Prettier in `format`, `format:check`,
+   `lint-staged`, CI and the editors; consumers move to the adapter or the Python CLI calls of L7; the direct Prettier dependency is removed; then the
    one mechanical commit.
 4. **Linter cutover.** Oxlint replaces the general ESLint configs and plugins at parity, with the pending list for
    everything else; the two bridges stay; non-shadcn `eslint-disable` and `eslint-enable` directives in authored
-   sources become `oxlint-*`; the one ESLint inline configuration comment (the checkout file's `react-hooks/refs`)
-   becomes a root-config override for that file (E64).
+   sources become `oxlint-*`. The one ESLint inline configuration comment of E64 is gone (#2868 rewrote the checkout),
+   so the override E64 planned is superseded.
 5. **Mechanical fixes.** The spacing fix with formatting, to a fixed point (M1). Then safe autofix rules, each in its
    own commit gated by typecheck and tests, with failing files reverted and left to manual repair (M2; E27).
 6. **Repairs**, by area, each deleting pending lines.
@@ -500,7 +529,7 @@ touched, and states which pending lines it removes.
    OpenSpec specs are updated; the final verification and review run.
 
 **Temporary measures and when each ends:** the pending list (close-out); the lint and format ignores for the factory
-pack (until the factory reviews and releases a new pack); the Shadscan hash refreshes (when #2725 merges). **Permanent after completion:** one lint
+pack (until the factory reviews and releases a new pack). **Permanent after completion:** one lint
 config, one formatter config, the launcher, the format adapter, the patch until upstream fixes the defect, the Query
 bridge, the shadcn bridge until its owning change retires it.
 
@@ -520,6 +549,8 @@ command, revision and result in `tasks.md`.
 | TC-3 | The first root `oxlint.config.mts` and the launcher `tooling/quality/lint.mts` (L2, L3) | tools | VR-4 (first config, launcher exit codes and suppression-file refusal) |
 | TC-4 | The TSRS proof on Windows and Ubuntu (L4), and checks 4 and 5 in `typescript-toolchain.mjs` | tools | VR-2 |
 | TF-1 | Repair the two test files Vitest cannot collect (E67): delete the one-line duplicate, wrap the other in a `describe` | tools | `vitest list` exits 0 for both |
+| TK-1 | The takeover after the pause: the records refreshed on current develop, the 64 MiB report limit lifted (E87), decisions 6.1 and 6.8 in the config, develop's `fulfilSitePublish` ban ported to the tiers, reasons as data with their test, this amendment | takeover | the records' `--check`; `lint-pending.mts --base`; the scope fixtures; the resolved config identical before and after the reason conversion |
+| UP-1 | The one cohort upgrade of L1: Ultracite, Oxlint, Oxfmt and TSRS together, the patch re-keyed, the launcher's tool-failure patterns and the version-pinned tests updated, new typed rules classified | tools | VR-1 to VR-5, VR-8; the counts re-measured |
 | TS-1 | The compiler cohort: the alias, 16 pins and the lockfile; the two Admin repairs; `ES2023.Intl` in every `lib`; `.next/types/**/*.ts` in the three product apps' `tsconfig.json` and `next typegen` before `tsc`; the version verifier and its tests; the compiler-family fixtures; the Windows fix in the Principal harness; the TypeScript rulebook and readiness guide | compiler | VR-7 |
 | GEN-1a | Payload types present and absent; the import-map producer equals the committed file | compiler | VR-7 |
 | RB-1 | The compiler rollback, rehearsed once in a scratch copy | compiler | VR-7 |
@@ -535,6 +566,7 @@ command, revision and result in `tasks.md`.
 | PL-1 | The per-rule policy from fresh counts: section 4 in the config, the test and script profile with a reason per rule, `tooling/quality/pending.json` with a task per entry, and `verify:lint-pending` | linter | VR-4 |
 | PL-2 | Framework scoping, Playwright scope and the four import tiers, with a failing and a clean fixture each | linter | VR-3, VR-4 |
 | QB-1 | The Query bridge config and the uncached per-workspace `lint:query` task | linter | VR-5 |
+| LC-0 | Repair, before the cutover, every finding that can never be pending: rules ESLint enforces today, the Query bridge, and rule and workspace pairs with no pending entry | linter | typed lint with the pending list applied reports nothing; `lint:query` passes |
 | BC-1 | The one backend comparison of L4, in a scratch copy at the cutover revision | linter | its record |
 | LC-1 | Linter cutover: `lint` and workspace scripts, `lint-staged`, CI, directive conversion, the reduced shadcn bridge config, general ESLint removed, contract tests and a first `docs/ai/rules/code-quality.md` | linter | VR-4, VR-6, VR-9 |
 | WF-2 | The edit hook of #2726 adapted (L11) | linter, or after #2726 | VR-10 |
@@ -616,7 +648,9 @@ owner's documents into the repository; optional presets that Core has no source 
 **Deferred, each with a follow-up issue:** compiling the central tests (Central test compiler coverage); the legacy
 shadcn repair and any port of those rules to Oxlint (with `integrate-design-system-lint`); import and class sorting;
 `prefer-query-options`; a process-wide network guard for unit tests.
-The optional Landmines preset is deferred because its comment ban conflicts with the required `SAFETY:` comments.
+The optional Landmines preset was deferred because its comment ban conflicted with the `SAFETY:` comments this plan
+required. Decision 6.1 removed that requirement, so whether to adopt Landmines, whole or rule by rule, is decision
+6.13, settled before the linter cutover (E87).
 
 ---
 
@@ -686,8 +720,8 @@ The optional Landmines preset is deferred because its comment ban conflicts with
   the cutover, and a gap that matters keeps the cutover from retiring that rule's plugin.
 - **Reviews carry the weight** that tooling carried in v10. A repair that passes its tests and reads well can still
   be wrong; the sensitive cases of section 4.5 are the ones to read hardest.
-- **Develop keeps moving.** Several sessions merge into develop daily; stacked pull requests and the bounded wait of
-  L12 are how this change follows it.
+- **Develop keeps moving.** Several sessions merge into develop daily; stacked pull requests, re-measurement after
+  each develop merge, and a short merge window for each formatting commit are how this change follows it.
 - **Open for the owner**, none blocking: the unratified `enforce-jsx-a11y-lint` proposal targets the ESLint config
   this change retires, while the Oxlint policy already carries the native `jsx-a11y` rules; and whether the research
   handoff and the assignment are added to this public repository.

@@ -1468,3 +1468,81 @@ Read from the npm registry, the published tarballs and the projects' GitHub rele
     matches today.
 - **No change:** Oxlint still has no `react/no-deprecated`; oxc#1022 names `typescript/no-deprecated` as its
   equivalent. Its import patterns still match one depth (E81). JS plugins remain alpha and run no typed rules.
+
+## E85. Develop between the re-measurement and the takeover [X]
+
+From `6cf20a1ea` (E83) to `5ad471c58` (10 December 2026) develop gained 4,548 commits, 764 of them merges, of which
+120 merged pull requests into develop itself; most belong to the CRM and CMS database program. Apart from #2921, which merged this change's pickup
+records on 3 December, none worked on AL-2728. What they changed for this change:
+
+- **An import ban.** `edfe6f8f9` (AL-2680, 1 December) added a `fulfilPublish` group to
+  `tooling/eslint-config/restricted-imports.mjs`: only `apps/admin/src/cms/publish-endpoints.ts` imports
+  `fulfilSitePublish`, tests are exempt, and the root config's later UI-layer, Payload admin, table, contract and route
+  blocks ban it again. `tests/unit/cms/r5-publish-boundaries.test.ts` proves the ban through ESLint: R5e reads the
+  ESLint configs and N7 lints sample text with the root config.
+- **The oracles plugin.** `7240dd649` (AL-2973, 5 December) added `tooling/eslint-config/oracles.mjs`, which applies
+  the recommended rules of `@tanstack/eslint-plugin-oracles` 0.0.1 to `**/tests/oracles/**/*.oracle.ts`.
+- **A fourth rule of Core's own.** `core/no-comments` (AL-2751, `7f4027abf`, 22 November) predates E83, which found
+  the parity record stale without naming the new rule. Regenerated, the record lists it as a fifth unexpected gap, with
+  E82's three rules and `react/no-deprecated`. `verify:comments` enforces the same ban across every tree, ESLint's or
+  not.
+- **A package removed.** `2b0bd0a6f` (AL-2680, 3 December) deleted `packages/mock-data` and its pending entries.
+- **Two checks no gate runs.** `lint:query` is declared only in the six Query workspaces, the root `package.json` and
+  `turbo.json`; no workflow, hook or preflight stage runs it, and it fails on develop with the four findings of E83.
+  `scripts/verify/lint-pending.mts` has no package script and no caller outside its tests and the config.
+
+## E86. Upstream on 10 December 2026, and what the formatter upgrade changes [X]
+
+Read from the npm registry:
+
+- **Releases since the pins.** Oxlint 1.95.0 (23 November), 1.96.0 (30 November) and 1.97.0 (7 December); Oxfmt
+  0.80.0, 0.81.0 and 0.82.0 on the same days; Ultracite 8.3.2 (30 November) is still the latest. TSRS published betas
+  up to 7.1.0-beta.tsrs9 (3 December), then 7.1.0-rc.1 (6 December) and 7.1.0-rc.2 (8 December, tagged `latest`).
+  `oxlint-tsgolint` is at 7.0.2009. TypeScript's tags are `latest` 7.0.2, `beta` 7.1.0-beta, `rc` 7.1.1-rc and `next`
+  7.2.0-dev.20261209.1.
+- **The coupling of E84 holds.** Ultracite 8.3.2 needs Oxlint 1.95 or later, and Oxlint 1.96 renamed the backend
+  messages the launcher matches, so the four tools move together.
+
+On Ubuntu at `f818d4735`, with the repository's config, Oxfmt 0.79.0 lists 293 of 9,289 files to change and 0.82.0
+lists 289. The four that only 0.79.0 lists (`apps/admin/src/cms/media-endpoints.ts`,
+`packages/api/src/stripe/refunds.ts`, `scripts/lib/managed-skill-compatibility.mjs` and
+`tests/unit/scripts/quality-lint-launcher.test.ts`) are files 0.82.0 accepts as they stand. In a copy of the tree
+written by 0.79.0, 0.82.0 lists exactly those four again. A formatter cutover at 0.79.0 followed by the upgrade would
+therefore rewrite them twice; upgrading first leaves one formatting commit.
+
+## E87. The 64 MiB report limit, and the measurement behind decision 6.1 [X]
+
+With every policy rule on at `5ad471c58`, the launcher's JSON report is 74,688,683 bytes, with 202,576 diagnostics.
+The launcher and `lint-pending.mts` read their child's output with `spawnSync` and Node's default `maxBuffer` of
+64 MiB, so `lint-pending.mts --counts` and `--base` failed with `ENOBUFS`. Both now size the buffer to
+`buffer.constants.MAX_STRING_LENGTH`. Two regression tests build reports over 64 MiB, 240,000 `no-debugger`
+findings through the real launcher and 250,000 generated diagnostics through the verifier; both failed with
+`ENOBUFS` before the fix and pass after it.
+
+For decision 6.1, the deciding agent ran typed lint over `packages/api/src`: `require-safety-comment-for-type-assertion`
+reported 893 casts. Another enabled cast rule also reports 680 of them, `typescript/no-unnecessary-type-assertion`
+reports 53 more, and the other 160 are widening casts that are type-safe. The rule adds no check of its own. It
+demands a `SAFETY:` comment, which `core/no-comments` forbids, so every fix it asks for is a banned comment. The
+decider found no `any` hidden behind a third-party index signature that only this rule would catch. With the rule
+off, the comment conflict that deferred the Landmines preset is gone, so adopting Landmines is decision 6.13.
+
+## E88. Re-measurement at the takeover [X]
+
+On Ubuntu at `5ad471c58`, after a frozen install: typed lint with the pending list applied reports 213 findings (136
+at E83); `bun run lint:query` reports the four findings of E83; Prettier's `format:check` passes; Oxfmt 0.79.0 lists
+293 files (261 at E83); `verify:comments` passes; the parity record and the program inventory are stale. The
+all-rules count crashed (E87).
+
+After TK-1, at `72d13cafa`:
+
+- **Counts.** With every rule on, typed lint reports 192,760 findings: 42,213 in product code, 138,137 in tests and
+  12,410 in scripts and tooling (146,691 at E83).
+- **Pending list.** Decisions 6.1 and 6.8 removed 27 entries whose rules are now off (833 to 806), and
+  `node scripts/verify/lint-pending.mts --base origin/develop` verifies all 806 scopes.
+- **Records.** The parity record lists 75 rules at `error` (E85). The program inventory, the parity record and
+  `lint-counts.json` pass their `--check` modes.
+- **Reasons as data.** The resolved config is byte-identical before and after the reasons became data, both with the
+  pending list applied and with `CORE_LINT_AUDIT_PENDING=1`.
+- **The `fulfilSitePublish` port.** The tiers carry develop's ban in eleven blocks (design 4.3). Three ban cases of
+  `quality-lint-scopes.test.ts` failed before the port; after it, all 35 cases pass, and the tree has no
+  `no-restricted-imports` finding in either mode.
