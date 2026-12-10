@@ -157,3 +157,10 @@ it("records a hanging image as a timeout", async () => {
   expect(report.timeouts).toBe(1);
   expect(report.passed).toBe(false);
 }, 30000);
+
+it("rejects a directory containing an eager thumbnail", async () => {
+  local.fixture.eager = true;
+  const report = await local.run();
+  expect(report.breaches).toContain("thumbnail is not lazy");
+  expect(report.passed).toBe(false);
+});

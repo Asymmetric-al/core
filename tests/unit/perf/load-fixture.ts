@@ -22,6 +22,7 @@ export async function loadFixture() {
     refusedStatus: 404,
     imageStatus: 304,
     eager: false,
+    thumbnails: 24,
     withdrawn: false,
     pages: 0,
     images: 0,
@@ -85,7 +86,7 @@ export async function loadFixture() {
         const html =
           '<a href="/privacy">Privacy</a>' +
           Array.from(
-            { length: 24 },
+            { length: fixture.thumbnails },
             (_, i) =>
               `<img src="/api/media/${i}" loading="${fixture.eager && i === 0 ? "eager" : "lazy"}">`,
           ).join("");

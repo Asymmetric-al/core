@@ -76,3 +76,17 @@ it("exits nonzero on a measured latency breach", async () => {
   expect(r.report.breaches).toContain("page TTFB");
   expect(r.code).toBe(1);
 }, 120000);
+
+it("uses the requested thumbnail ceiling", async () => {
+  local.fixture.thumbnails = 25;
+  const low = await command("postgres://127.0.0.1/test");
+  expect(low.report.breaches).toContain("thumbnail limit");
+  expect(low.code).toBe(1);
+  local.fixture.pages = 0;
+  const raised = await command("postgres://127.0.0.1/test", [
+    "--max-thumbnails",
+    "25",
+  ]);
+  expect(raised.report.thumbnails).toBe(25);
+  expect(raised.code).toBe(0);
+}, 120000);
