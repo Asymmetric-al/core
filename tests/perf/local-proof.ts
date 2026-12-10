@@ -44,6 +44,18 @@ async function prove() {
       live.stdout,
     );
     assert.equal(admitted.page.admitted.readsPerRequest, 1);
+    const browser = spawnSync(
+      "node",
+      [
+        "tests/perf/browser-prefetch.mjs",
+        options.origin,
+        directoryPath,
+        String(admitted.prefetch.readsPerRequest),
+      ],
+      { encoding: "utf8", timeout: 60000 },
+    );
+    assert.equal(browser.status, 0, browser.stderr);
+    process.stdout.write(browser.stdout);
     const refused = await runLoad(db, options, () =>
       withdrawPath(db, world, directoryPath),
     );
