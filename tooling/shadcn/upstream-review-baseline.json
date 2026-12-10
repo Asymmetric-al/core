@@ -1045,10 +1045,11 @@
       "diffComponent": "input-group",
       "owners": ["combobox", "command", "input-group"],
       "localSha256": "da29a691092c1b973a468eade0b3ae1826ff4661938c5e6a454c61efbddf144f",
-      "diffSha256": "95487e0805b8b046c4b1b0ec94f8e228f5794832f55366382cdcf7a29682e4c9",
-      "reason": "Preserve typed Base UI input composition, shared inputStyles and button wrappers; upstream changes group/addon/action presentation and composition. Core preserves functional className state callbacks through mergeBaseUIClassName.",
+      "diffSha256": "09f9416cce31cf01608e4a50cef2bef5176d39633f7997ba2c87649c017694ad",
+      "reason": "Preserve typed Base UI input composition, shared inputStyles and button wrappers; upstream changes group/addon/action presentation and composition. Core preserves functional className state callbacks through mergeBaseUIClassName. Upstream's nested [popover] exclusions on the group focus and invalid-state rings stay out: Core composes no native popover element inside an input group, and its Base UI popups, the combobox list included, mount through portals outside the group.",
       "proofs": [
         "packages/ui/components/shadcn/input-group.tsx",
+        "packages/ui/components/shadcn/combobox-component.tsx",
         "docs/ai/rules/frontend.md"
       ],
       "localPath": "components/shadcn/input-group.tsx"
@@ -1086,7 +1087,7 @@
       "diffComponent": "item",
       "owners": ["item"],
       "localSha256": "59c89c79fcb119038b16c729e82d6c52482b5c6bdfb09f2ad423363a1396f0e6",
-      "diffSha256": "d63f95a35ab1f9e982b1b9120a3a40c2737dd8c04039a502c3df9936e45f7e11",
+      "diffSha256": "2a3fe05f190ee8dff9454c5881477f91bea7099260d46639513420f9e0d70112",
       "reason": "Preserve shared Item compound layout and separator ownership; upstream changes sizes, radii and import/presentation details. Core preserves functional className state callbacks through mergeBaseUIClassName.",
       "proofs": [
         "packages/ui/components/shadcn/item.tsx",
@@ -1160,8 +1161,7 @@
       "reason": "Preserve native anchor navigation with buttonVariants, current-page semantics and accessible previous/next labels; stock Base UI Button render would reintroduce button roles on links.",
       "proofs": [
         "packages/ui/components/shadcn/pagination.tsx",
-        "docs/ai/rules/frontend.md",
-        "tests/unit/packages/ui/base-ui-navigation.test.tsx"
+        "docs/ai/rules/frontend.md"
       ],
       "localPath": "components/shadcn/pagination.tsx"
     },
@@ -1284,7 +1284,6 @@
       "proofs": [
         "packages/ui/components/shadcn/sidebar.tsx",
         "docs/ai/rules/frontend.md",
-        "tests/unit/packages/ui/base-ui-navigation.test.tsx",
         "tests/unit/packages/ui/ui-improvement-sidebar-shortcuts.test.tsx"
       ],
       "localPath": "components/shadcn/sidebar.tsx"
@@ -1871,7 +1870,7 @@
     },
     {
       "path": "packages/ui/components/primitives/filter-bar.tsx",
-      "localSha256": "36ed1a957fb411c3dd24f64700b7d6494ee4b9d573e28c7803713333a08ea040",
+      "localSha256": "998419edbca840e2defbabdd7d2ee79daeb1aacc64d4175880d2cf79901fcc14",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/filter-bar.tsx",
@@ -1907,7 +1906,7 @@
     },
     {
       "path": "packages/ui/components/primitives/image-upload.tsx",
-      "localSha256": "f37f499bd17844927441976d564c6d8ca778013fdbc04d82fdd316af74c7d70d",
+      "localSha256": "f798e693d3735393e6134d5d681cd99ee2296b6c26153a196959bd6b8511f9c6",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/image-upload.tsx",
@@ -1916,7 +1915,7 @@
     },
     {
       "path": "packages/ui/components/primitives/map.tsx",
-      "localSha256": "47820a8122425dd777bbd0ba244c79133ea59d77603831e0970cc542302f261f",
+      "localSha256": "e8a99edff200801b81f7b8d7d69a862e5d7feb038e6fd5e9d8a9bf3285524814",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/map.tsx",
@@ -2169,7 +2168,7 @@
   "proofSources": [
     {
       "path": "docs/ai/rules/frontend.md",
-      "sha256": "6ca827419ec478fa6bb44b299ad9f72ad0be85fbba44b28cc577208bb7924730"
+      "sha256": "52656bd5127f740d6da96ebfed6126773c100693b631fbeb7a0f859430b2b0c8"
     },
     {
       "path": "packages/lib/hooks/use-mobile.ts",
@@ -2189,7 +2188,7 @@
     },
     {
       "path": "packages/ui/components/primitives/filter-bar.tsx",
-      "sha256": "36ed1a957fb411c3dd24f64700b7d6494ee4b9d573e28c7803713333a08ea040"
+      "sha256": "998419edbca840e2defbabdd7d2ee79daeb1aacc64d4175880d2cf79901fcc14"
     },
     {
       "path": "packages/ui/components/primitives/image-cropper-helpers.ts",
@@ -2205,11 +2204,11 @@
     },
     {
       "path": "packages/ui/components/primitives/image-upload.tsx",
-      "sha256": "f37f499bd17844927441976d564c6d8ca778013fdbc04d82fdd316af74c7d70d"
+      "sha256": "f798e693d3735393e6134d5d681cd99ee2296b6c26153a196959bd6b8511f9c6"
     },
     {
       "path": "packages/ui/components/primitives/map.tsx",
-      "sha256": "47820a8122425dd777bbd0ba244c79133ea59d77603831e0970cc542302f261f"
+      "sha256": "e8a99edff200801b81f7b8d7d69a862e5d7feb038e6fd5e9d8a9bf3285524814"
     },
     {
       "path": "packages/ui/components/primitives/motion-preset.tsx",
@@ -2321,7 +2320,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/data-table/index.ts",
-      "sha256": "11faf9f7075ce54223ee9e338f99a014dee511f2a6af4c10a8a3aaa1ada94d6e"
+      "sha256": "3a44e0b616f6d3834a1cf1d775f06d7d21e6bf7e5279b8fa6fc0d7c2c0db09cc"
     },
     {
       "path": "packages/ui/components/shadcn/dialog.tsx",
@@ -2573,7 +2572,7 @@
     },
     {
       "path": "tests/e2e/ui-sdk-pattern-conformance.spec.ts",
-      "sha256": "f5daa8fa3be2bbe29fd74f7535d2df4a7bf3f9398dffa88612bcc97e3d7b5516"
+      "sha256": "6d597b06cedc14a6e226b600d412822a22c6087415452a2112e82971d8264811"
     },
     {
       "path": "tests/fixtures/base-ui-compliance/specs/admin-shadscan.spec.ts",
@@ -2589,15 +2588,15 @@
     },
     {
       "path": "tests/fixtures/base-ui-compliance/specs/shadscan-readiness.spec.ts",
-      "sha256": "1aecdf81b54568c18c0ad72983a325e07e931f05ac3f1826e31eabf4ae6c636f"
+      "sha256": "6445a5253dd88886a8ae87f1f9e07549319837c8fd0cae02a87f713baa280b31"
     },
     {
       "path": "tests/fixtures/base-ui-compliance/specs/workspace-navigation.spec.ts",
-      "sha256": "30d3bb2458056097a89ff3ae214fe26f334482dfa0d23d1d01b5e6421461608e"
+      "sha256": "9148ca1b3d03628dac3ab11398588c9c1e6167e8a2b4e13ecc1d15de34b02130"
     },
     {
       "path": "tests/unit/cms/web-studio-nav-rail-semantics.test.tsx",
-      "sha256": "d15c3cfef42dd00c1bd0878eeb4e50cadef087367b174c9323bd7fef2c00b8c2"
+      "sha256": "ddff4ca437c0c2d4c862ed03edd24c661e6d29b3d391870eee194990768a08c4"
     },
     {
       "path": "tests/unit/packages/ui/base-ui-class-name.test.tsx",
@@ -2616,10 +2615,6 @@
       "sha256": "2c50d423f3a945cae9d6084c1c6e7571f0b547be8abfbb53e2284f19f09b9f2e"
     },
     {
-      "path": "tests/unit/packages/ui/base-ui-navigation.test.tsx",
-      "sha256": "2f0ce3e922951670d80efd77c0e23aeeedf66fc4b423cde060dfe8af12ed0eff"
-    },
-    {
       "path": "tests/unit/packages/ui/base-ui-otp.test.tsx",
       "sha256": "bd72f891356acdbc6fa3095a8418321a3c24da6c590af177202966b8ef075762"
     },
@@ -2629,7 +2624,7 @@
     },
     {
       "path": "tests/unit/packages/ui/base-ui-select-nullability.test.tsx",
-      "sha256": "c176806930de59a70e889a99dc64b2e22789841fd1bbd462d3c25c7f6e77202a"
+      "sha256": "2d7f46cba86f547fa367054088b2a2d7cfacfd422fa472dbbbaa770fdee1b3f8"
     },
     {
       "path": "tests/unit/packages/ui/components/shadcn/data-table-behavior.test.tsx",
@@ -2665,7 +2660,7 @@
     },
     {
       "path": "tests/unit/packages/ui/navigation-command-palette.test.tsx",
-      "sha256": "824a21b4435496c3609c931873f1954de997d815cf1e1e1e757af8980579f30f"
+      "sha256": "bb1d7d9d4d3eb52543b60ea887f296e4be7ee95780f1c5993c8ebfc46ecf9976"
     },
     {
       "path": "tests/unit/packages/ui/selection-bar-toolbars.test.tsx",
