@@ -121,8 +121,10 @@ function recordingClient(
   const objectReads: Array<[string, string, string]> = [];
   const tableRows: Record<string, unknown> = {
     tenant_email_settings: {
+      id: "settings",
       tenant_id: TENANT,
       is_connected: true,
+      domain_authenticated: true,
       resend_api_key_encrypted: "fixture-sealed",
       default_from_email: "receipts@example.test",
       default_from_name: "Receipts",
@@ -253,6 +255,10 @@ function recordingClient(
       rpcs.push([fn, args]);
       if (fn === "mail_suppression_key")
         return { data: String(args.raw).trim().toLowerCase(), error: null };
+      if (fn === "mail_read_tenant_sender")
+        return { data: tableRows.tenant_email_settings ?? null, error: null };
+      if (fn === "record_mail_suppression_audit")
+        return { data: "audit", error: null };
       const data = answers[fn];
       return data
         ? { data, error: null }
@@ -292,7 +298,6 @@ const READ_TABLES = [
   "email_suppressions",
   "profiles",
   "staged_gifts",
-  "tenant_email_settings",
 ];
 
 type Recording = ReturnType<typeof recordingClient>;
@@ -423,7 +428,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     expect(result).toMatchObject({ expired: 0, listed: 0, failures: 0 });
   });
 
-  it("W8-R42a pin: with its default dependencies the run calls only the mail_delivery functions sweep, open, claim and settle and the address key public.mail_suppression_key, writes nothing, and rebuilds an older attachment-free delivery under the swept record's organization; a notice, an updated receipt, a wrong purpose and a wrong source kind each reach nothing (D-18, AL-2678 WP5-Expand: the rebuild finds the donor's login through the account link on the donor's Party, never donors.profile_id, so it also reads account_links)", async () => {
+  it("W8-R42a pin: with its default dependencies the run calls only the mail_delivery functions sweep, open, claim and settle, the sender reader public.mail_read_tenant_sender and the address key public.mail_suppression_key, writes nothing, and rebuilds an older attachment-free delivery under the swept record's organization; a notice, an updated receipt, a wrong purpose and a wrong source kind each reach nothing (D-18: AL-2677 WP4b Wave 3: the sender is read through the mail hub's service_role reader, not a tenant_email_settings select; D-18, AL-2678 WP5-Expand: the rebuild finds the donor's login through the account link on the donor's Party, never donors.profile_id, so it also reads account_links)", async () => {
     const { client, result } = await allowedRun();
 
     expect(client.objectReads).toEqual([]);
@@ -446,6 +451,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     ]);
     expect(client.rpcs.map(([fn]) => fn)).toEqual([
       "mail_delivery_sweep",
+      "mail_read_tenant_sender",
       "mail_suppression_key",
       "mail_delivery_open_anchored",
       "mail_delivery_claim_anchored",
@@ -457,9 +463,14 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       "mail_delivery_open_anchored",
       "mail_delivery_settle_anchored",
       "mail_delivery_sweep",
+      "mail_read_tenant_sender",
       "mail_suppression_key",
     ]);
     expect(client.rpcs[1]).toEqual([
+      "mail_read_tenant_sender",
+      { p_tenant_id: TENANT },
+    ]);
+    expect(client.rpcs[2]).toEqual([
       "mail_suppression_key",
       { raw: "giver@example.test" },
     ]);
@@ -494,11 +505,16 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       unique(
         client.rpcs
           .slice(1)
-          .filter(([fn]) => fn !== "mail_suppression_key")
+          .filter(
+            ([fn]) =>
+              fn !== "mail_suppression_key" &&
+              fn !== "mail_read_tenant_sender" &&
+              fn !== "record_mail_suppression_audit",
+          )
           .map(([, args]) => args.p_expected_tenant_id),
       ),
     ).toEqual([TENANT]);
-    expect(client.rpcs[5]).toEqual([
+    expect(client.rpcs[6]).toEqual([
       "mail_delivery_claim_anchored",
       {
         p_expected_tenant_id: TENANT,
@@ -734,31 +750,32 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     },
   );
 
-  it("W8-R42a pin: a refusal at take-up makes no call and writes one audit_logs row through the system audit logger, under the swept record's organization; it reads only what an allowed run reads", async () => {
+  it("W8-R42a pin: a refusal at take-up makes no call and writes one audit_logs row through public.record_mail_suppression_audit, anchored on the suppressed record; it reads only what an allowed run reads (D-18: AL-2677 WP4b Wave 3 ruling 2: the suppression audit is a service_role command, not a system audit logger insert)", async () => {
     const { client, result } = await refusedRun();
 
     expect(client.rpcs.map(([fn]) => fn)).toEqual([
       "mail_delivery_sweep",
+      "mail_read_tenant_sender",
       "mail_suppression_key",
       "mail_delivery_open_anchored",
       "mail_delivery_claim_anchored",
+      "record_mail_suppression_audit",
     ]);
     expect(sendEmailMock).not.toHaveBeenCalled();
-    expect(writesOf(client)).toEqual([
-      {
-        table: "audit_logs",
-        method: "insert",
-        row: expect.objectContaining({
-          tenant_id: TENANT,
-          user_id: null,
-          action: "email_send_suppressed",
-          resource_type: "email_send",
-          resource_id: RECORD,
-        }),
-      },
-    ]);
-    expect(JSON.stringify(writesOf(client))).not.toMatch(/@/);
-    const read = client.reads.filter((r) => r.table !== "audit_logs");
+    expect(writesOf(client)).toEqual([]);
+    const audit = client.rpcs.find(
+      ([fn]) => fn === "record_mail_suppression_audit",
+    );
+    expect(audit?.[1]).toEqual({
+      p_email_send_log_id: RECORD,
+      p_details: expect.objectContaining({
+        source: "receipt",
+        channel: "email",
+        reason: "do_not_contact",
+      }),
+    });
+    expect(JSON.stringify(audit)).not.toMatch(/@/);
+    const read = client.reads;
     expect(read.every((r) => READ_TABLES.includes(r.table))).toBe(true);
     expect(read.every((r) => r.calls[0]?.[0] === "select")).toBe(true);
     for (const r of read.filter((r) => r.table !== "profiles")) {
@@ -768,7 +785,12 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       unique(
         client.rpcs
           .slice(1)
-          .filter(([fn]) => fn !== "mail_suppression_key")
+          .filter(
+            ([fn]) =>
+              fn !== "mail_suppression_key" &&
+              fn !== "mail_read_tenant_sender" &&
+              fn !== "record_mail_suppression_audit",
+          )
           .map(([, args]) => args.p_expected_tenant_id),
       ),
     ).toEqual([TENANT]);
@@ -798,8 +820,8 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       (entry) =>
         entry.file === "packages/api/src/workflows/functions/mail-schedule.ts",
     )?.reason;
-    expect(names).toContain("audit_logs");
-    expect(names).toContain("tenant_email_settings");
+    expect(names).toContain("public.record_mail_suppression_audit");
+    expect(names).toContain("public.mail_read_tenant_sender");
     for (const name of names) {
       expect(reason).toContain(String(name));
     }

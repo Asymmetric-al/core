@@ -1,7 +1,6 @@
 import type { NextRequest } from "next/server";
 import { beforeEach, expect, it, vi } from "vitest";
 
-import { memberPages, memberRow } from "../../../fixtures/fake-service-client";
 const mocks = vi.hoisted(() => ({
   admin: vi.fn(),
   auth: vi.fn(),
@@ -34,7 +33,6 @@ import {
 } from "../../../../packages/api/src/admin/posts/index";
 import { GET as onePost } from "../../../../packages/api/src/admin/posts/post";
 import { GET as comments } from "../../../../packages/api/src/admin/comments/index";
-import { TENANT_MEMBER_PAGE_SIZE } from "../../../../packages/api/src/shared/tenant-members";
 function query(result: object) {
   const q = {
     select: vi.fn(),
@@ -51,14 +49,9 @@ function query(result: object) {
 beforeEach(() => {
   mocks.auth.mockResolvedValue({ tenantId: "tenant-a", role: "admin" });
 });
-/**
- * AL-2675 (WP2a sweep; NR-68): a comment's author is found through their
- * login's membership in the tenant (`tenant_member_profiles`); profiles are
- * then read by id alone, never filtered on the profile's tenant column.
- */
-const membersOf = (...people: string[]) =>
-  vi.fn(memberPages(people.map((p) => memberRow({ profileId: p, userId: p }))));
-it("looks up comment authors by profile id within the authenticated tenant", async () => {
+const authorsOf = (...rows: Array<Record<string, unknown>>) =>
+  vi.fn(async () => ({ data: rows, error: null }));
+it("looks up comment authors by login within the authenticated tenant (D-18: AL-2677 WP4b Wave 3: authors come from admin_comment_authors on the reviewer's session)", async () => {
   const rows = query({
     data: [
       {
@@ -71,56 +64,43 @@ it("looks up comment authors by profile id within the authenticated tenant", asy
     error: null,
     count: 1,
   });
-  const profiles = query({
-    data: [
-      { id: "person", first_name: "Ada", last_name: "Lee", avatar_url: null },
-    ],
-    error: null,
+  const rpc = authorsOf({
+    user_id: "person",
+    profile_id: "person-profile",
+    first_name: "Ada",
+    last_name: "Lee",
+    full_name: null,
+    avatar_url: null,
   });
-  const from = vi.fn((table: string) =>
-    table === "profiles" ? profiles : rows,
-  );
-  const rpc = membersOf("person");
-  mocks.admin.mockReturnValue({ client: { from, rpc } });
+  mocks.session.mockResolvedValue({ from: vi.fn(() => rows), rpc });
   const response = await comments(
     new Request("https://core.test/api/admin/comments?limit=20") as NextRequest,
   );
   expect(response.status).toBe(200);
-  expect(rpc).toHaveBeenCalledWith("tenant_member_profiles", {
-    p_tenant_id: "tenant-a",
-    p_profile_ids: null,
+  expect(rpc).toHaveBeenCalledWith("admin_comment_authors", {
     p_user_ids: ["person"],
-    p_include_revoked: true,
-    p_role: null,
-    p_tenant_admin: null,
-    p_after_membership_id: null,
-    p_limit: TENANT_MEMBER_PAGE_SIZE,
   });
-  expect(profiles.eq).not.toHaveBeenCalled();
-  expect(profiles.in).toHaveBeenCalledWith("id", ["person"]);
   expect(rows.eq).toHaveBeenCalledWith("post.tenant_id", "tenant-a");
   expect(rows.select.mock.calls[0][0]).not.toContain("profiles!user_id");
   expect((await response.json()).comments[0].author).toMatchObject({
+    id: "person-profile",
     first_name: "Ada",
     last_name: "Lee",
     full_name: "Ada Lee",
     avatar_url: null,
   });
 });
-it("reports author lookup errors explicitly", async () => {
+it("reports author lookup errors explicitly (D-18: AL-2677 WP4b Wave 3: authors come from admin_comment_authors on the reviewer's session)", async () => {
   const rows = query({
     data: [{ id: "comment", user_id: "person" }],
     error: null,
   });
-  const profiles = query({
-    data: null,
-    error: { message: "Profile lookup failed" },
-  });
-  mocks.admin.mockReturnValue({
-    client: {
-      from: (table: string) => (table === "profiles" ? profiles : rows),
-      rpc: membersOf("person"),
-    },
+  mocks.session.mockResolvedValue({
+    from: () => rows,
+    rpc: vi.fn(async () => ({
+      data: null,
+      error: { message: "Profile lookup failed" },
+    })),
   });
   const response = await comments(
     new Request("https://core.test/api/admin/comments") as NextRequest,
@@ -128,20 +108,12 @@ it("reports author lookup errors explicitly", async () => {
   expect(response.status).toBe(500);
   expect((await response.json()).error).toBe("Profile lookup failed");
 });
-it("keeps a missing tenant author anonymous", async () => {
+it("keeps a missing tenant author anonymous (D-18: AL-2677 WP4b Wave 3: authors come from admin_comment_authors on the reviewer's session)", async () => {
   const rows = query({
     data: [{ id: "comment", user_id: "outside" }],
     error: null,
   });
-  const profiles = query({ data: [], error: null });
-  // No membership in this tenant: the author stays anonymous and no profile
-  // is read at all.
-  mocks.admin.mockReturnValue({
-    client: {
-      from: (table: string) => (table === "profiles" ? profiles : rows),
-      rpc: membersOf(),
-    },
-  });
+  mocks.session.mockResolvedValue({ from: () => rows, rpc: authorsOf() });
   const response = await comments(
     new Request("https://core.test/api/admin/comments") as NextRequest,
   );

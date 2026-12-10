@@ -171,7 +171,7 @@ describe("the real packages/api inventory", () => {
   it("includes explicit FK-disambiguated selects in packages/api/src", () => {
     const disambiguated = sites.filter(
       (s) =>
-        s.file === "packages/api/src/admin/comments/comment.ts" &&
+        s.file === "packages/api/src/admin/comments/index.ts" &&
         s.table === "post_comments" &&
         s.select?.includes("posts!post_comments_same_tenant_post_fkey"),
     );

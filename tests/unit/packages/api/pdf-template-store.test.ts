@@ -1,12 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const { getAdminClientMock } = vi.hoisted(() => ({
-  getAdminClientMock: vi.fn(),
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
-}));
+import { describe, expect, it } from "vitest";
 
 import {
   archivePdfTemplate,
@@ -43,18 +35,6 @@ class FakeQuery {
     private readonly records: QueryRecord[],
   ) {
     this.records.push(this);
-  }
-
-  insert(payload: unknown) {
-    this.action = "insert";
-    this.payload = payload;
-    return this;
-  }
-
-  update(payload: unknown) {
-    this.action = "update";
-    this.payload = payload;
-    return this;
   }
 
   select(columns: string) {
@@ -96,14 +76,25 @@ class FakeQuery {
   }
 }
 
-function createFakeSupabase(responses: QueryResponse[]) {
+function createFakeSupabase(
+  responses: QueryResponse[],
+  commandResponse: QueryResponse = {},
+) {
   const records: QueryRecord[] = [];
+  const commands: Array<[string, Record<string, unknown>]> = [];
   const client = {
     from(table: string) {
       return new FakeQuery(table, responses, records);
     },
+    rpc(name: string, args: Record<string, unknown>) {
+      commands.push([name, args]);
+      return Promise.resolve({
+        data: commandResponse.data ?? null,
+        error: commandResponse.error ?? null,
+      });
+    },
   };
-  return { client, records };
+  return { client: client as never, records, commands };
 }
 
 function templateRow(overrides: Partial<PdfTemplateRow> = {}): PdfTemplateRow {
@@ -138,30 +129,37 @@ function templateRow(overrides: Partial<PdfTemplateRow> = {}): PdfTemplateRow {
 
 describe("pdf template store", () => {
   it.each(["unlayer", "asym_pdf_document_builder"] as const)(
-    "can read and resave a legacy category for %s without inventing a receipt category",
+    "can read and resave a legacy category for %s without inventing a receipt category (D-18: AL-2677 WP4b Wave 3: template writes are tenant_guard commands on the caller's session)",
     async (engine) => {
       const legacy = { ...templateRow({ engine }), category: "receipt" };
-      const { client, records } = createFakeSupabase([
-        { data: legacy },
-        { data: legacy },
-        { data: templateRow({ engine, category: "custom" }) },
-      ]);
-      getAdminClientMock.mockReturnValue({ client });
-      const opened = await readPdfTemplate("tenant_1", legacy.id);
+      const { client, commands } = createFakeSupabase([{ data: legacy }], {
+        data: templateRow({ engine, category: "custom" }),
+      });
+      const opened = await readPdfTemplate(client, "tenant_1", legacy.id);
       expect(opened?.category).toBe("custom");
       const saved = await updatePdfTemplate({
+        client,
         tenantId: "tenant_1",
         templateId: legacy.id,
         patch: { category: opened!.category },
       });
       expect(saved.category).toBe("custom");
-      expect(records[2]?.payload).toMatchObject({ category: "custom" });
+      expect(commands).toEqual([
+        [
+          "update_pdf_template",
+          {
+            p_tenant_id: "tenant_1",
+            p_template_id: legacy.id,
+            p_patch: { category: "custom" },
+          },
+        ],
+      ]);
       expect(legacy.category).toBe("receipt");
     },
   );
 
   it.each(["unlayer", "asym_pdf_document_builder"] as const)(
-    "normalizes legacy categories for %s list/detail and preserves valid categories",
+    "normalizes legacy categories for %s list/detail and preserves valid categories (D-18: AL-2677 WP4b Wave 3: template writes are tenant_guard commands on the caller's session)",
     async (engine) => {
       const legacyRows = [
         "receipt",
@@ -174,8 +172,7 @@ describe("pdf template store", () => {
         { data: [...legacyRows, valid] },
         ...legacyRows.map((row) => ({ data: row })),
       ]);
-      getAdminClientMock.mockReturnValue({ client });
-      const listed = await listPdfTemplates("tenant_1");
+      const listed = await listPdfTemplates(client, "tenant_1");
       expect(listed.map((row) => row.category)).toEqual([
         "custom",
         "custom",
@@ -184,24 +181,22 @@ describe("pdf template store", () => {
         "tax_receipt",
       ]);
       for (const row of legacyRows) {
-        expect(await readPdfTemplate("tenant_1", row.id)).toMatchObject({
-          category: "custom",
-          engine,
-        });
+        expect(await readPdfTemplate(client, "tenant_1", row.id)).toMatchObject(
+          {
+            category: "custom",
+            engine,
+          },
+        );
       }
       expect(legacyRows[0]?.category).toBe("receipt");
     },
   );
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
 
-  it("lists tenant templates while excluding archived rows by default", async () => {
+  it("lists tenant templates while excluding archived rows by default (D-18: AL-2677 WP4b Wave 3: template writes are tenant_guard commands on the caller's session)", async () => {
     const row = templateRow();
     const { client, records } = createFakeSupabase([{ data: [row] }]);
-    getAdminClientMock.mockReturnValue({ client });
 
-    const result = await listPdfTemplates("tenant_1");
+    const result = await listPdfTemplates(client, "tenant_1");
 
     expect(result).toEqual([row]);
     expect(records[0]).toMatchObject({
@@ -213,14 +208,13 @@ describe("pdf template store", () => {
     });
   });
 
-  it("creates tenant-scoped templates with safe document defaults", async () => {
+  it("creates tenant-scoped templates with safe document defaults and no actor or tenant of the caller's choosing (D-18: AL-2677 WP4b Wave 3: template writes are tenant_guard commands on the caller's session)", async () => {
     const row = templateRow({ category: "tax_receipt" });
-    const { client, records } = createFakeSupabase([{ data: row }]);
-    getAdminClientMock.mockReturnValue({ client });
+    const { client, records, commands } = createFakeSupabase([], { data: row });
 
     const result = await createPdfTemplate({
+      client,
       tenantId: "tenant_1",
-      profileId: "profile_1",
       template: {
         name: "Tax receipt",
         design: { body: { rows: [] } },
@@ -229,25 +223,25 @@ describe("pdf template store", () => {
     });
 
     expect(result).toEqual(row);
-    expect(records[0]).toMatchObject({
-      table: "pdf_templates",
-      action: "insert",
-      payload: expect.objectContaining({
-        tenant_id: "tenant_1",
-        name: "Tax receipt",
-        design: { body: { rows: [] } },
-        category: "tax_receipt",
-        page_size: "Letter",
-        orientation: "portrait",
-        status: "draft",
-        engine: "unlayer",
-        migration_status: "not_started",
-        created_by: "profile_1",
-      }),
+    expect(records).toEqual([]);
+    const [name, args] = commands[0]!;
+    expect(name).toBe("create_pdf_template");
+    expect(args.p_tenant_id).toBe("tenant_1");
+    expect(args.p_payload).toMatchObject({
+      name: "Tax receipt",
+      design: { body: { rows: [] } },
+      category: "tax_receipt",
+      page_size: "Letter",
+      orientation: "portrait",
+      status: "draft",
+      engine: "unlayer",
+      migration_status: "not_started",
     });
+    expect(args.p_payload).not.toHaveProperty("created_by");
+    expect(args.p_payload).not.toHaveProperty("tenant_id");
   });
 
-  it("creates native missionary report templates without generated HTML as source", async () => {
+  it("creates native missionary report templates without generated HTML as source (D-18: AL-2677 WP4b Wave 3: template writes are tenant_guard commands on the caller's session)", async () => {
     const row = templateRow({
       category: "missionary_report",
       engine: "asym_pdf_document_builder",
@@ -255,12 +249,11 @@ describe("pdf template store", () => {
       migration_status: "rebuilt",
       native_schema_version: 1,
     });
-    const { client, records } = createFakeSupabase([{ data: row }]);
-    getAdminClientMock.mockReturnValue({ client });
+    const { client, commands } = createFakeSupabase([], { data: row });
 
     const result = await createPdfTemplate({
+      client,
       tenantId: "tenant_1",
-      profileId: "profile_1",
       template: {
         name: "Missionary report",
         design: { version: 1, content: { type: "doc", content: [] } },
@@ -276,71 +269,72 @@ describe("pdf template store", () => {
     });
 
     expect(result).toEqual(row);
-    expect(records[0]).toMatchObject({
-      table: "pdf_templates",
-      action: "insert",
-      payload: expect.objectContaining({
-        category: "missionary_report",
-        engine: "asym_pdf_document_builder",
-        html: null,
-        migration_report: {
-          unsupportedFeatures: [],
-        },
-        migration_status: "rebuilt",
-        native_schema_version: 1,
-      }),
+    expect(commands[0]?.[1].p_payload).toMatchObject({
+      category: "missionary_report",
+      engine: "asym_pdf_document_builder",
+      html: null,
+      migration_report: {
+        unsupportedFeatures: [],
+      },
+      migration_status: "rebuilt",
+      native_schema_version: 1,
     });
   });
 
-  it("requires the current tenant row before updating templates", async () => {
+  it("updates through update_pdf_template with only the patched fields (D-18: AL-2677 WP4b Wave 3: template writes are tenant_guard commands on the caller's session)", async () => {
     const current = templateRow();
-    const updated = templateRow({ name: "Updated" });
-    const { client, records } = createFakeSupabase([
-      { data: current },
-      { data: updated },
-    ]);
-    getAdminClientMock.mockReturnValue({ client });
+    const { client, records, commands } = createFakeSupabase([], {
+      data: templateRow({ name: "Updated" }),
+    });
 
     const result = await updatePdfTemplate({
+      client,
       tenantId: "tenant_1",
       templateId: current.id,
       patch: { name: "Updated" },
     });
 
     expect(result.name).toBe("Updated");
-    expect(records[0]).toMatchObject({
-      table: "pdf_templates",
-      filters: [
-        ["tenant_id", "tenant_1"],
-        ["id", current.id],
+    expect(records).toEqual([]);
+    expect(commands).toEqual([
+      [
+        "update_pdf_template",
+        {
+          p_tenant_id: "tenant_1",
+          p_template_id: current.id,
+          p_patch: { name: "Updated" },
+        },
       ],
-    });
-    expect(records[1]).toMatchObject({
-      table: "pdf_templates",
-      action: "update",
-      payload: expect.objectContaining({ name: "Updated" }),
-    });
+    ]);
   });
 
-  it("archives templates as the rollback-friendly delete path", async () => {
-    const current = templateRow();
-    const { client, records } = createFakeSupabase([
-      { data: current },
-      { data: null },
-    ]);
-    getAdminClientMock.mockReturnValue({ client });
-
-    await archivePdfTemplate("tenant_1", current.id);
-
-    expect(records[1]).toMatchObject({
-      table: "pdf_templates",
-      action: "update",
-      payload: expect.objectContaining({ status: "archived" }),
-      filters: [
-        ["tenant_id", "tenant_1"],
-        ["id", current.id],
-      ],
+  it("answers 404 when the command finds no live template (D-18: AL-2677 WP4b Wave 3: template writes are tenant_guard commands on the caller's session)", async () => {
+    const { client } = createFakeSupabase([], {
+      error: { code: "P0002", message: "pdf_template_not_found" },
     });
+
+    await expect(
+      updatePdfTemplate({
+        client,
+        tenantId: "tenant_1",
+        templateId: templateRow().id,
+        patch: { name: "Gone" },
+      }),
+    ).rejects.toMatchObject({ status: 404, message: "PDF template not found" });
+  });
+
+  it("archives templates as the rollback-friendly delete path (D-18: AL-2677 WP4b Wave 3: template writes are tenant_guard commands on the caller's session)", async () => {
+    const current = templateRow();
+    const { client, commands } = createFakeSupabase([]);
+
+    await archivePdfTemplate(client, "tenant_1", current.id);
+
+    expect(commands).toEqual([
+      [
+        "archive_pdf_template",
+        { p_tenant_id: "tenant_1", p_template_id: current.id },
+      ],
+    ]);
   });
 
   it("normalizes missing storage into an operator-safe setup error", async () => {
@@ -352,9 +346,8 @@ describe("pdf template store", () => {
         },
       },
     ]);
-    getAdminClientMock.mockReturnValue({ client });
 
-    await expect(listPdfTemplates("tenant_1")).rejects.toBeInstanceOf(
+    await expect(listPdfTemplates(client, "tenant_1")).rejects.toBeInstanceOf(
       PdfTemplateStorageUnavailableError,
     );
   });

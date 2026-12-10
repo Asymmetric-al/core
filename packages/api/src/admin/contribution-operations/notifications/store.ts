@@ -6,7 +6,7 @@ import { resolveContributionCorrectionTemplateVariant } from "./templates";
 import { evaluateEmailConsentRecord } from "../../../email/consent";
 import { decryptResendApiKey } from "../../../email/crypto";
 import { mailClient } from "../../../email/gateway";
-import { readTenantEmailSettings } from "../../../email/settings-store";
+import { readSystemTenantSender } from "../../../email/sender-secrets";
 import {
   listEmailTemplateVersions,
   readEmailTemplate,
@@ -378,13 +378,17 @@ export async function sendContributionCorrectionNotificationFromSupabase(input: 
     : null;
   const templateId = asString(binding?.template_id);
   const template = templateId
-    ? await readEmailTemplate(input.tenantId, templateId)
+    ? await readEmailTemplate(input.supabaseAdmin, input.tenantId, templateId)
     : null;
   const versions = templateId
-    ? await listEmailTemplateVersions(input.tenantId, templateId)
+    ? await listEmailTemplateVersions(
+        input.supabaseAdmin,
+        input.tenantId,
+        templateId,
+      )
     : [];
   const version = versions.find((row) => row.version === template?.version);
-  const settings = await readTenantEmailSettings(input.tenantId);
+  const settings = await readSystemTenantSender(input.tenantId);
   const encryptedApiKey = settings?.resend_api_key_encrypted ?? null;
   const defaultFromEmail = settings?.default_from_email ?? null;
   const defaultFromName = settings?.default_from_name ?? null;

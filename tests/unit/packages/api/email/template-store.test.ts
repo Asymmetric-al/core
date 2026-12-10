@@ -1,12 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const { getAdminClientMock } = vi.hoisted(() => ({
-  getAdminClientMock: vi.fn(),
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
-}));
+import { describe, expect, it } from "vitest";
 
 import {
   createEmailTemplate,
@@ -44,24 +36,6 @@ class FakeQuery {
     this.records.push(this);
   }
 
-  insert(payload: unknown) {
-    this.action = "insert";
-    this.payload = payload;
-    return this;
-  }
-
-  update(payload: unknown) {
-    this.action = "update";
-    this.payload = payload;
-    return this;
-  }
-
-  upsert(payload: unknown) {
-    this.action = "upsert";
-    this.payload = payload;
-    return this;
-  }
-
   select(columns: string) {
     this.selected = columns;
     return this;
@@ -96,14 +70,25 @@ class FakeQuery {
   }
 }
 
-function createFakeSupabase(responses: QueryResponse[]) {
+function createFakeSupabase(
+  responses: QueryResponse[],
+  commandResponse: QueryResponse = {},
+) {
   const records: QueryRecord[] = [];
+  const commands: Array<[string, Record<string, unknown>]> = [];
   const client = {
     from(table: string) {
       return new FakeQuery(table, responses, records);
     },
+    rpc(name: string, args: Record<string, unknown>) {
+      commands.push([name, args]);
+      return Promise.resolve({
+        data: commandResponse.data ?? null,
+        error: commandResponse.error ?? null,
+      });
+    },
   };
-  return { client, records };
+  return { client: client as never, records, commands };
 }
 
 const LEGACY_PROJECT_FIELD = ["legacy", "un" + "layer", "project", "id"].join(
@@ -163,22 +148,15 @@ function versionRow(
 }
 
 describe("email template store", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it("creates provider-neutral template rows and immutable version rows", async () => {
-    const insertedTemplate = templateRow();
-    const insertedVersion = versionRow();
-    const { client, records } = createFakeSupabase([
-      { data: insertedTemplate },
-      { data: insertedVersion },
-    ]);
-    getAdminClientMock.mockReturnValue({ client });
+  it("creates a template through create_email_template with the provider-neutral payload and no actor of its own (D-18: AL-2677 WP4b Wave 3: template writes are tenant_guard commands)", async () => {
+    const saved = { template: templateRow(), version: versionRow() };
+    const { client, records, commands } = createFakeSupabase([], {
+      data: saved,
+    });
 
     const result = await createEmailTemplate({
+      client,
       tenantId: "tenant_1",
-      profileId: "profile_1",
       template: {
         name: "May Update",
         category: "campaign",
@@ -193,16 +171,15 @@ describe("email template store", () => {
       },
     });
 
-    expect(result).toEqual({
-      template: insertedTemplate,
-      version: insertedVersion,
-    });
-
-    expect(records[0]).toMatchObject({
-      table: "email_templates",
-      action: "insert",
-      payload: expect.objectContaining({
-        tenant_id: "tenant_1",
+    expect(result).toEqual(saved);
+    expect(records).toEqual([]);
+    expect(commands).toHaveLength(1);
+    const [name, args] = commands[0]!;
+    expect(name).toBe("create_email_template");
+    expect(args).toMatchObject({
+      p_tenant_id: "tenant_1",
+      p_binding: null,
+      p_payload: expect.objectContaining({
         builder: "react_email",
         builder_version: "1.3.8",
         design_json: { type: "doc", content: [] },
@@ -210,49 +187,26 @@ describe("email template store", () => {
         text_content: "Hello",
         default_subject: "May update",
         default_preheader: "A note",
-        created_by: "profile_1",
       }),
     });
-    expect(records[1]).toMatchObject({
-      table: "email_template_versions",
-      action: "insert",
-      payload: expect.objectContaining({
-        template_id: "template_1",
-        tenant_id: "tenant_1",
-        version: 1,
-        builder: "react_email",
-        html_content: "<p>Hello</p>",
-        text_content: "Hello",
-        subject: "May update",
-        preheader: "A note",
-        created_by: "profile_1",
-      }),
-    });
+    expect(args.p_payload).not.toHaveProperty("created_by");
+    expect(args.p_payload).not.toHaveProperty("tenant_id");
+    expect(args.p_payload).not.toHaveProperty("version");
   });
 
-  it("increments template version on update and stores the updated export", async () => {
-    const currentTemplate = templateRow({ version: 1 });
-    const updatedTemplate = templateRow({
-      version: 2,
-      html_content: "<p>Updated</p>",
-      text_content: "Updated",
-    });
-    const insertedVersion = versionRow({
-      id: "version_2",
-      version: 2,
-      html_content: "<p>Updated</p>",
-      text_content: "Updated",
-    });
-    const { client, records } = createFakeSupabase([
-      { data: currentTemplate },
-      { data: updatedTemplate },
-      { data: insertedVersion },
-    ]);
-    getAdminClientMock.mockReturnValue({ client });
+  it("updates through update_email_template against the version it read (D-18: AL-2677 WP4b Wave 3: template writes are tenant_guard commands)", async () => {
+    const saved = {
+      template: templateRow({ version: 2, html_content: "<p>Updated</p>" }),
+      version: versionRow({ id: "version_2", version: 2 }),
+    };
+    const { client, records, commands } = createFakeSupabase(
+      [{ data: templateRow({ version: 1 }) }],
+      { data: saved },
+    );
 
     const result = await updateEmailTemplate({
+      client,
       tenantId: "tenant_1",
-      profileId: "profile_1",
       templateId: "template_1",
       patch: {
         htmlContent: "<p>Updated</p>",
@@ -261,87 +215,61 @@ describe("email template store", () => {
     });
 
     expect(result.template.version).toBe(2);
-    expect(records[1]).toMatchObject({
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({
       table: "email_templates",
-      action: "update",
-      payload: expect.objectContaining({
-        html_content: "<p>Updated</p>",
-        text_content: "Updated",
-        version: 2,
-      }),
       filters: [
         ["tenant_id", "tenant_1"],
         ["id", "template_1"],
       ],
     });
-    expect(records[2]).toMatchObject({
-      table: "email_template_versions",
-      action: "insert",
-      payload: expect.objectContaining({
-        version: 2,
-        html_content: "<p>Updated</p>",
-        text_content: "Updated",
-      }),
-    });
+    expect(commands).toEqual([
+      [
+        "update_email_template",
+        {
+          p_tenant_id: "tenant_1",
+          p_template_id: "template_1",
+          p_expected_version: 1,
+          p_patch: { html_content: "<p>Updated</p>", text_content: "Updated" },
+          p_binding: null,
+          p_sync_bindings: false,
+        },
+      ],
+    ]);
   });
 
-  it("upserts contribution correction system bindings when activating templates", async () => {
+  it("sends the contribution correction binding when a bound template is activated (D-18: AL-2677 WP4b Wave 3: template writes are tenant_guard commands)", async () => {
     const correctionMetadata = {
       contributionCorrection: {
         family: "refund_notification",
         variant: "refund_completed",
       },
     };
-    const currentTemplate = templateRow({
-      is_active: false,
-      version: 1,
-      editor_metadata: correctionMetadata,
-    });
-    const updatedTemplate = templateRow({
-      is_active: true,
-      version: 2,
-      editor_metadata: correctionMetadata,
-    });
-    const insertedVersion = versionRow({
-      id: "version_2",
-      version: 2,
-      editor_metadata: correctionMetadata,
-    });
-    const { client, records } = createFakeSupabase([
-      { data: currentTemplate },
-      { data: updatedTemplate },
-      { data: insertedVersion },
-      { data: null },
-      { data: null },
-    ]);
-    getAdminClientMock.mockReturnValue({ client });
+    const { client, commands } = createFakeSupabase(
+      [
+        {
+          data: templateRow({
+            is_active: false,
+            version: 1,
+            editor_metadata: correctionMetadata,
+          }),
+        },
+      ],
+      { data: { template: templateRow(), version: versionRow() } },
+    );
 
     await updateEmailTemplate({
+      client,
       tenantId: "tenant_1",
-      profileId: "profile_1",
       templateId: "template_1",
-      patch: {
-        isActive: true,
-      },
+      patch: { isActive: true },
     });
 
-    expect(records[3]).toMatchObject({
-      table: "email_template_system_bindings",
-      action: "update",
-      payload: expect.objectContaining({
-        is_active: false,
-      }),
-      filters: [
-        ["tenant_id", "tenant_1"],
-        ["template_id", "template_1"],
-      ],
-    });
-    expect(records[4]).toMatchObject({
-      table: "email_template_system_bindings",
-      action: "upsert",
-      payload: expect.objectContaining({
-        tenant_id: "tenant_1",
-        template_id: "template_1",
+    expect(commands[0]?.[0]).toBe("update_email_template");
+    expect(commands[0]?.[1]).toMatchObject({
+      p_patch: { is_active: true },
+      p_sync_bindings: true,
+      p_binding: {
         family_key: "refund_notification",
         variant_key: "refund_completed",
         required_merge_tags: expect.arrayContaining([
@@ -349,68 +277,77 @@ describe("email template store", () => {
           "refund_amount",
           "donor_portal_link",
         ]),
-        is_active: true,
-      }),
+      },
     });
   });
 
-  it("restores a stored version and writes a new version snapshot", async () => {
-    const currentTemplate = templateRow({ version: 2 });
+  it("restores a stored version through restore_email_template_version (D-18: AL-2677 WP4b Wave 3: template writes are tenant_guard commands)", async () => {
     const restoredVersion = versionRow({
       id: "version_1",
       version: 1,
       html_content: "<p>Original</p>",
-      text_content: "Original",
       editor_metadata: { source: "original" },
     });
-    const restoredTemplate = templateRow({
-      version: 3,
-      html_content: "<p>Original</p>",
-      text_content: "Original",
-      editor_metadata: { source: "original", restoredFromVersion: 1 },
-    });
-    const insertedVersion = versionRow({
-      id: "version_3",
-      version: 3,
-      html_content: "<p>Original</p>",
-      text_content: "Original",
-      editor_metadata: { source: "original", restoredFromVersion: 1 },
-    });
-    const { client, records } = createFakeSupabase([
-      { data: currentTemplate },
-      { data: restoredVersion },
-      { data: restoredTemplate },
-      { data: insertedVersion },
-    ]);
-    getAdminClientMock.mockReturnValue({ client });
+    const saved = {
+      template: templateRow({ version: 3, html_content: "<p>Original</p>" }),
+      version: versionRow({ id: "version_3", version: 3 }),
+    };
+    const { client, records, commands } = createFakeSupabase(
+      [{ data: templateRow({ version: 2 }) }, { data: restoredVersion }],
+      { data: saved },
+    );
 
     const result = await restoreEmailTemplateVersion({
+      client,
       tenantId: "tenant_1",
-      profileId: "profile_1",
       templateId: "template_1",
       version: 1,
     });
 
     expect(result.template.version).toBe(3);
-    expect(records[2]).toMatchObject({
-      table: "email_templates",
-      action: "update",
-      payload: expect.objectContaining({
-        html_content: "<p>Original</p>",
-        text_content: "Original",
-        editor_metadata: { source: "original", restoredFromVersion: 1 },
-        version: 3,
-      }),
-    });
-    expect(records[3]).toMatchObject({
+    expect(records[1]).toMatchObject({
       table: "email_template_versions",
-      action: "insert",
-      payload: expect.objectContaining({
-        version: 3,
-        html_content: "<p>Original</p>",
-        text_content: "Original",
-      }),
+      filters: [
+        ["tenant_id", "tenant_1"],
+        ["template_id", "template_1"],
+        ["version", 1],
+      ],
     });
+    expect(commands).toEqual([
+      [
+        "restore_email_template_version",
+        {
+          p_tenant_id: "tenant_1",
+          p_template_id: "template_1",
+          p_version: 1,
+          p_expected_version: 2,
+          p_binding: null,
+          p_sync_bindings: false,
+        },
+      ],
+    ]);
+  });
+
+  it("answers 404 when the command reports the version is gone (D-18: AL-2677 WP4b Wave 3: template writes are tenant_guard commands)", async () => {
+    const { client } = createFakeSupabase(
+      [{ data: templateRow({ version: 2 }) }, { data: versionRow() }],
+      {
+        error: {
+          code: "P0002",
+          message: "missing",
+          details: "version_not_found",
+        } as never,
+      },
+    );
+
+    await expect(
+      restoreEmailTemplateVersion({
+        client,
+        tenantId: "tenant_1",
+        templateId: "template_1",
+        version: 1,
+      }),
+    ).rejects.toMatchObject({ status: 404 });
   });
 
   it("maps missing migration/table errors to storage-unavailable failures", async () => {
@@ -422,12 +359,11 @@ describe("email template store", () => {
         },
       },
     ]);
-    getAdminClientMock.mockReturnValue({ client });
 
     await expect(
       updateEmailTemplate({
+        client,
         tenantId: "tenant_1",
-        profileId: "profile_1",
         templateId: "template_1",
         patch: { name: "No table" },
       }),

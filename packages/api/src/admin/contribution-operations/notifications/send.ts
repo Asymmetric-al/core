@@ -3,7 +3,6 @@ import {
   renderMergeTags,
   renderTemplateForRecipient,
 } from "@asym/email/merge-tag-render";
-import { logSystemAuditEvent } from "@asym/lib/audit/logger";
 
 import {
   getContributionNotificationPolicy,
@@ -13,6 +12,7 @@ import {
 import { validateContributionCorrectionTemplate } from "./templates";
 import {
   deliverMail,
+  suppressionAudit,
   withoutAddress,
   type MailDependencies,
   type MailOutcome,
@@ -665,7 +665,7 @@ export async function sendContributionCorrectionNotification(
           replyToEmail: settings.replyToEmail ?? null,
         }),
         evaluateConsent: mail.evaluateConsent,
-        audit: logSystemAuditEvent,
+        audit: suppressionAudit(mail.client),
       },
     );
   } catch (error) {

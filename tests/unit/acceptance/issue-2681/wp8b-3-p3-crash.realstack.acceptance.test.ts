@@ -19,6 +19,7 @@ import {
   serviceClient,
 } from "./wp8b-3-p3-harness";
 import { sendEmail } from "../../../../packages/email/resend";
+import { suppressionAudit } from "../../../../packages/api/src/email/gateway";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -589,7 +590,7 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("W8-R42 (item 1): a do-not-contact set after open and before the take-up is decided afresh: no call, the record becomes suppressed by the road a refusal at open takes, and the gift reads as a refused first send leaves it; an unchanged recipient beside it is sent once under its stored key", async () => {
+    it("W8-R42 (item 1): a do-not-contact set after open and before the take-up is decided afresh: no call, the record becomes suppressed by the road a refusal at open takes, and the gift reads as a refused first send leaves it; an unchanged recipient beside it is sent once under its stored key (D-18: AL-2677 WP4b Wave 3: the suppression audit entry is now the send log id and its details, written through record_mail_suppression_audit, so the check reads recordId)", async () => {
       const s = await side("RefusedLater");
       const record = await ended(s, 5);
       await age(record.id, "pending", null);
@@ -629,12 +630,8 @@ describe.skipIf(!ADMIN_URL)(
         receipt_send_log_id: null,
         last_error_code: "do_not_contact",
       });
-      expect(audits.filter((a) => a.resourceId === record.id)).toMatchObject([
-        {
-          tenantId: s.tenant,
-          action: "email_send_suppressed",
-          details: { reason: "do_not_contact", recordId: record.id },
-        },
+      expect(audits.filter((a) => a.recordId === record.id)).toMatchObject([
+        { details: { reason: "do_not_contact", recordId: record.id } },
       ]);
       expect(JSON.stringify(audits)).not.toMatch(/@/);
       const keptCalls = callsFor(p, kept);
@@ -653,7 +650,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(callsFor(again, kept)).toHaveLength(0);
     });
 
-    it("W8-R42 (item 1): a refusal decided afresh for a send that may already have reached the provider (submitting, left for ten minutes) makes no call; the record becomes unknown, not suppressed, the gift stays pending, and a staff send calls nothing", async () => {
+    it("W8-R42 (item 1): a refusal decided afresh for a send that may already have reached the provider (submitting, left for ten minutes) makes no call; the record becomes unknown, not suppressed, the gift stays pending, and a staff send calls nothing (D-18: AL-2677 WP4b Wave 3 fix W5: the refusal is audited as a suppressed send through record_mail_suppression_audit, as every skipped send is)", async () => {
       const s = await side("RefusedAfterCall");
       const record = await ended(s, 60);
       await age(record.id, "submitting", 30);
@@ -662,8 +659,28 @@ describe.skipIf(!ADMIN_URL)(
         [s.donor],
       );
       const p = provider();
-      await mailPart(mailDeps(replay.url, p.send));
+      await mailPart({
+        ...mailDeps(replay.url, p.send),
+        audit: suppressionAudit(serviceClient(replay.url)),
+      });
       expect(callsFor(p, s)).toHaveLength(0);
+      expect(
+        (
+          await db.query(
+            `SELECT tenant_id, user_id, action, details->>'reason' AS reason
+               FROM public.audit_logs
+              WHERE resource_type = 'email_send' AND resource_id = $1`,
+            [record.id],
+          )
+        ).rows,
+      ).toEqual([
+        {
+          tenant_id: s.tenant,
+          user_id: null,
+          action: "email_send_suppressed",
+          reason: "do_not_contact",
+        },
+      ]);
       const [after] = await recordsOf(db, s.tenant);
       expect(after).toMatchObject({
         id: record.id,

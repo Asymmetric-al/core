@@ -28,15 +28,14 @@ import { createRequestSessionClient } from "../../../../packages/api/src/shared/
 vi.mock("@asym/database/supabase/admin", () => ({
   createAdminClient: () => ({
     from(table: string) {
-      if (table !== "audit_logs")
-        throw new Error("Unexpected privileged table");
-      const audit = createClient(url!, process.env.CRM_READ_IT_AUDIT_KEY!, {
+      throw new Error(`Unexpected privileged table ${table}`);
+    },
+    rpc(fn: string, args: Record<string, unknown>) {
+      if (fn !== "record_export_audit")
+        throw new Error(`Unexpected privileged call ${fn}`);
+      return createClient(url!, process.env.CRM_READ_IT_AUDIT_KEY!, {
         auth: { persistSession: false, autoRefreshToken: false },
-      });
-      return {
-        insert: (row: Record<string, unknown>) =>
-          audit.from("audit_logs").insert(row),
-      };
+      }).rpc(fn, args);
     },
   }),
   getAdminClient: vi.fn(() => {

@@ -1,5 +1,3 @@
-import { getAdminClient } from "@asym/database/supabase/admin";
-
 import {
   PDF_TEMPLATE_CATEGORIES,
   type PDF_TEMPLATE_ENGINES,
@@ -10,7 +8,10 @@ import {
   type PdfTemplateMargins,
   type PdfTemplateRowAnswer,
 } from "./answers";
+import { commandHttpError, type CommandRpcError } from "../shared/command-rpc";
 import { ApiHttpError } from "../shared/http-errors";
+
+import type { RequestSessionClient } from "../shared/request-session-client";
 
 const PDF_TEMPLATES_TABLE = "pdf_templates";
 
@@ -41,9 +42,7 @@ const PDF_TEMPLATE_COLUMNS = [
   "updated_at",
 ].join(", ");
 
-type AdminSupabaseClient = NonNullable<
-  ReturnType<typeof getAdminClient>["client"]
->;
+type PdfTemplateClient = RequestSessionClient;
 
 export type PdfTemplateCategory = (typeof PDF_TEMPLATE_CATEGORIES)[number];
 
@@ -109,14 +108,6 @@ export class PdfTemplateStorageUnavailableError extends ApiHttpError {
   }
 }
 
-function getAdminSupabaseClient(): AdminSupabaseClient {
-  const { client, error } = getAdminClient();
-  if (!client) {
-    throw new ApiHttpError(503, error || "Admin client unavailable");
-  }
-  return client;
-}
-
 function isStorageMissing(error: { code?: string; message?: string }): boolean {
   const message = error.message?.toLowerCase() ?? "";
   return (
@@ -136,15 +127,23 @@ function throwSupabaseError(error: { code?: string; message?: string }): never {
   throw new ApiHttpError(500, error.message ?? "PDF template storage error");
 }
 
-function toTemplatePayload(
-  tenantId: string,
-  profileId: string | null,
-  input: PdfTemplateMutationInput,
-) {
-  const now = new Date().toISOString();
+function throwCommandError(error: CommandRpcError): never {
+  if (
+    isStorageMissing({
+      code: error.code ?? undefined,
+      message: error.message ?? undefined,
+    })
+  )
+    throw new PdfTemplateStorageUnavailableError();
+  throw commandHttpError(error, {
+    notFound: "PDF template not found",
+    fallback: "PDF template storage error",
+  });
+}
+
+function toTemplatePayload(input: PdfTemplateMutationInput) {
   return {
     ...(input.id ? { id: input.id } : {}),
-    tenant_id: tenantId,
     name: input.name,
     description: input.description ?? null,
     thumbnail: input.thumbnail ?? null,
@@ -167,15 +166,11 @@ function toTemplatePayload(
     legacy_unlayer_project_id: input.legacy_unlayer_project_id ?? null,
     migration_status: input.migration_status ?? "not_started",
     migration_report: input.migration_report ?? {},
-    created_by: profileId,
-    updated_at: now,
   };
 }
 
 function toPatchPayload(input: PdfTemplatePatchInput) {
-  const payload: Record<string, unknown> = {
-    updated_at: new Date().toISOString(),
-  };
+  const payload: Record<string, unknown> = {};
 
   if (input.name !== undefined) payload.name = input.name;
   if (input.description !== undefined) payload.description = input.description;
@@ -215,11 +210,11 @@ function toPatchPayload(input: PdfTemplatePatchInput) {
 }
 
 export async function listPdfTemplates(
+  client: PdfTemplateClient,
   tenantId: string,
   filters: PdfTemplateListFilters = {},
 ): Promise<PdfTemplateRow[]> {
-  const supabaseAdmin = getAdminSupabaseClient();
-  let query = supabaseAdmin
+  let query = client
     .from(PDF_TEMPLATES_TABLE)
     .select(PDF_TEMPLATE_COLUMNS)
     .eq("tenant_id", tenantId);
@@ -245,11 +240,11 @@ export async function listPdfTemplates(
 }
 
 export async function readPdfTemplate(
+  client: PdfTemplateClient,
   tenantId: string,
   templateId: string,
 ): Promise<PdfTemplateRow | null> {
-  const supabaseAdmin = getAdminSupabaseClient();
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await client
     .from(PDF_TEMPLATES_TABLE)
     .select(PDF_TEMPLATE_COLUMNS)
     .eq("tenant_id", tenantId)
@@ -263,10 +258,11 @@ export async function readPdfTemplate(
 }
 
 export async function requirePdfTemplate(
+  client: PdfTemplateClient,
   tenantId: string,
   templateId: string,
 ): Promise<PdfTemplateRow> {
-  const template = await readPdfTemplate(tenantId, templateId);
+  const template = await readPdfTemplate(client, tenantId, templateId);
   if (!template || template.status === "archived") {
     throw new ApiHttpError(404, "PDF template not found");
   }
@@ -274,51 +270,44 @@ export async function requirePdfTemplate(
 }
 
 export async function createPdfTemplate(input: {
+  client: PdfTemplateClient;
   tenantId: string;
-  profileId: string | null;
   template: PdfTemplateMutationInput;
 }): Promise<PdfTemplateRow> {
-  const supabaseAdmin = getAdminSupabaseClient();
-  const { data, error } = await supabaseAdmin
-    .from(PDF_TEMPLATES_TABLE)
-    .insert(toTemplatePayload(input.tenantId, input.profileId, input.template))
-    .select(PDF_TEMPLATE_COLUMNS)
-    .single();
+  const { data, error } = await input.client.rpc("create_pdf_template", {
+    p_tenant_id: input.tenantId,
+    p_payload: toTemplatePayload(input.template),
+  });
 
-  if (error) throwSupabaseError(error);
-  return data as unknown as PdfTemplateRow;
+  if (error) throwCommandError(error);
+  return normalizeTemplateCategory(data as PdfTemplateRow);
 }
 
 export async function updatePdfTemplate(input: {
+  client: PdfTemplateClient;
   tenantId: string;
   templateId: string;
   patch: PdfTemplatePatchInput;
 }): Promise<PdfTemplateRow> {
-  await requirePdfTemplate(input.tenantId, input.templateId);
-  const supabaseAdmin = getAdminSupabaseClient();
-  const { data, error } = await supabaseAdmin
-    .from(PDF_TEMPLATES_TABLE)
-    .update(toPatchPayload(input.patch))
-    .eq("tenant_id", input.tenantId)
-    .eq("id", input.templateId)
-    .select(PDF_TEMPLATE_COLUMNS)
-    .single();
+  const { data, error } = await input.client.rpc("update_pdf_template", {
+    p_tenant_id: input.tenantId,
+    p_template_id: input.templateId,
+    p_patch: toPatchPayload(input.patch),
+  });
 
-  if (error) throwSupabaseError(error);
-  return data as unknown as PdfTemplateRow;
+  if (error) throwCommandError(error);
+  return normalizeTemplateCategory(data as PdfTemplateRow);
 }
 
 export async function archivePdfTemplate(
+  client: PdfTemplateClient,
   tenantId: string,
   templateId: string,
 ): Promise<void> {
-  await requirePdfTemplate(tenantId, templateId);
-  const supabaseAdmin = getAdminSupabaseClient();
-  const { error } = await supabaseAdmin
-    .from(PDF_TEMPLATES_TABLE)
-    .update({ status: "archived", updated_at: new Date().toISOString() })
-    .eq("tenant_id", tenantId)
-    .eq("id", templateId);
+  const { error } = await client.rpc("archive_pdf_template", {
+    p_tenant_id: tenantId,
+    p_template_id: templateId,
+  });
 
-  if (error) throwSupabaseError(error);
+  if (error) throwCommandError(error);
 }

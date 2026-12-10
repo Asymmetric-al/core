@@ -13,6 +13,7 @@ import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
 import {
+  CALLER_MAIL_HUB_ALLOWED_EXPORTS,
   CALLER_MEDIA_STORE_ALLOWED_EXPORTS,
   CALLER_PRIVILEGED_IMPORT_EXCEPTIONS,
   CEILING,
@@ -29,7 +30,7 @@ const FACTORY = "@asym/database/supabase/admin";
 const OP = 'import { withOperation } from "../shared/with-operation";\n';
 const PLATFORM =
   'import { withPlatformOperation } from "../shared/with-operation";\n';
-const FILE = "packages/api/src/admin/comments/comment.ts";
+const FILE = "packages/graphql/handler.ts";
 const lines = (text: string, file = "packages/api/src/admin/x.ts") =>
   scanSource(file, text).sites.map((s: { kind: string; line: number }) =>
     [s.kind, s.line].join(":"),
@@ -320,10 +321,16 @@ describe("frozen ceiling", () => {
     }
   });
 
-  it("pins CALLER_PRIVILEGED_IMPORT_EXCEPTIONS and CALLER_MEDIA_STORE_ALLOWED_EXPORTS", () => {
+  it("pins CALLER_PRIVILEGED_IMPORT_EXCEPTIONS and CALLER_MEDIA_STORE_ALLOWED_EXPORTS (D-18: AL-2677 WP4b Wave 3: the mail hub and uploadEmailAsset join, ruling W4b-R26; the connect route records the provider's facts through recordVerifiedProviderFacts, review B1)", () => {
     expect(CALLER_PRIVILEGED_IMPORT_EXCEPTIONS).toEqual([
       "packages/api/src/storage/media-store",
+      "packages/api/src/email/sender-secrets",
     ]);
+    expect(CALLER_MAIL_HUB_ALLOWED_EXPORTS).toEqual([
+      "deliverAuthorizedTestSend",
+      "recordVerifiedProviderFacts",
+    ]);
+    expect(Object.isFrozen(CALLER_MAIL_HUB_ALLOWED_EXPORTS)).toBe(true);
     expect(Object.isFrozen(CALLER_PRIVILEGED_IMPORT_EXCEPTIONS)).toBe(true);
     expect(CALLER_MEDIA_STORE_ALLOWED_EXPORTS).toEqual([
       "issueSignedUpload",
@@ -333,6 +340,7 @@ describe("frozen ceiling", () => {
       "removeEveReplayArtifactObject",
       "createEveReplayArtifactSignedUrl",
       "removeExpiredEveReplayArtifactObject",
+      "uploadEmailAsset",
     ]);
     expect(Object.isFrozen(CALLER_MEDIA_STORE_ALLOWED_EXPORTS)).toBe(true);
   });
@@ -782,7 +790,7 @@ describe("evaluateServiceRoleClientGate", () => {
     );
     expect(result.failures).toEqual([
       expect.stringMatching(
-        /^REEXPORT admin_client .*comments\/comment\.ts:1: .*never allowlisted/,
+        /^REEXPORT admin_client .*graphql\/handler\.ts:1: .*never allowlisted/,
       ),
     ]);
   });

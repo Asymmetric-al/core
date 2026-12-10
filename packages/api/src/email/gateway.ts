@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 
 import { sendEmail } from "@asym/email";
 import { RESEND_ERROR_CODES } from "@asym/email/constants";
-import { logSystemAuditEvent } from "@asym/lib/audit/logger";
 
 import { isBareMailbox, withoutAddress } from "./address";
 import {
@@ -11,12 +10,11 @@ import {
   type EmailConsentRecord,
 } from "./consent";
 import { decryptResendApiKey } from "./crypto";
-import { readTenantEmailSettings } from "./settings-store";
+import { readSystemTenantSender } from "./sender-secrets";
 import { asString, isRecord } from "../shared/json-coerce";
 
 import type { SendEmailOptions } from "@asym/email";
 import type { EmailSendResult } from "@asym/email/types";
-import type { SystemAuditLogEntry } from "@asym/lib/audit/logger";
 
 export { withoutAddress };
 
@@ -182,7 +180,7 @@ export interface MailDependencies {
     donorId: string | null;
     everyDonorAtAddress?: boolean;
   }) => Promise<EmailConsentRecord>;
-  audit?: (entry: SystemAuditLogEntry) => Promise<void>;
+  audit?: (entry: SuppressionAuditEntry) => Promise<void>;
   now?: () => Date;
 }
 
@@ -205,13 +203,30 @@ export function mailClient(client: unknown): MailRpcClient {
   return client as MailRpcClient;
 }
 
+export interface SuppressionAuditEntry {
+  recordId: string;
+  details: Record<string, unknown>;
+}
+
+export function suppressionAudit(
+  client: unknown,
+): (entry: SuppressionAuditEntry) => Promise<void> {
+  return async (entry) => {
+    const { error } = await mailClient(client).rpc(
+      "record_mail_suppression_audit",
+      { p_email_send_log_id: entry.recordId, p_details: entry.details },
+    );
+    if (error) console.warn("[audit] Audit write failed");
+  };
+}
+
 export function defaultMailDependencies(
   supabaseAdmin: unknown,
 ): MailDependencies {
   return {
     sendEmail,
     readSender: async (tenantId) => {
-      const settings = await readTenantEmailSettings(tenantId);
+      const settings = await readSystemTenantSender(tenantId);
       if (
         !settings?.is_connected ||
         !settings.resend_api_key_encrypted ||
@@ -238,7 +253,7 @@ export function defaultMailDependencies(
         everyDonorAtAddress: input.everyDonorAtAddress === true,
         messageType: "transactional",
       }),
-    audit: logSystemAuditEvent,
+    audit: suppressionAudit(supabaseAdmin),
   };
 }
 
@@ -400,13 +415,12 @@ async function auditSuppressed(
   deps: MailDependencies,
   submission: MailRefusal,
   consent: EmailConsentRecord,
-  recordId: string | null,
+  record: unknown,
 ) {
+  const recordId = asString(record);
+  if (!recordId) throw new Error("The suppressed send returned no record id.");
   await deps.audit?.({
-    tenantId: submission.tenantId,
-    action: "email_send_suppressed",
-    resourceType: "email_send",
-    resourceId: recordId ?? undefined,
+    recordId,
     details: {
       source: submission.purpose,
       channel: "email",
@@ -482,7 +496,7 @@ export async function refuseMail(
   });
   const created = opened.created === true;
   if (created && asString(opened.status) === "suppressed") {
-    await auditSuppressed(deps, refusal, consent, asString(opened.id));
+    await auditSuppressed(deps, refusal, consent, opened.id);
   }
   return outcomeOf(opened, consent, { created, called: false });
 }
@@ -599,7 +613,7 @@ export async function deliverMail(
   const status = asString(opened.status);
 
   if (created && status === "suppressed") {
-    await auditSuppressed(deps, submission, consent, asString(opened.id));
+    await auditSuppressed(deps, submission, consent, opened.id);
   }
 
   if (status !== "pending" && status !== "submitting") {
@@ -668,7 +682,7 @@ export async function deliverMail(
     p_take_up: submission.takeUp === true,
   });
   if (claim.refused === true) {
-    await auditSuppressed(deps, submission, consent, asString(claim.id));
+    await auditSuppressed(deps, submission, consent, claim.id);
   }
   if (claim.claimed !== true || sender === null || !consent.allowed) {
     return outcomeOf(claim, consent, { created, called: false });

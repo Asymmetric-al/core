@@ -1,13 +1,8 @@
 import {
-  getAuthContext,
-  requireTenantAdministrator,
-  type AuthenticatedContext,
-} from "@asym/auth/context";
-import {
   DocumentTemplateV1Schema,
   UnlayerUnsupportedFeatureSchema,
 } from "@asym/pdf-template-schema";
-import { type NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { type NativePreviewAnswer, type NativeRenderAnswer } from "./answers";
@@ -17,7 +12,8 @@ import {
   createNativePdfStudioMigrationReport,
 } from "./native-adapter";
 import { readPdfTemplate } from "./store";
-import { ensureJsonBody, toErrorResponse } from "../shared/http-errors";
+import { ensureJsonBody } from "../shared/http-errors";
+import { withOperation } from "../shared/with-operation";
 
 const jsonRecordSchema = z.record(z.string(), z.unknown());
 
@@ -40,20 +36,14 @@ const migrationReportRequestSchema = z.object({
 const unsupportedFeaturesSchema =
   UnlayerUnsupportedFeatureSchema.array().optional();
 
-async function requireAdminContext(
-  request?: Request,
-): Promise<AuthenticatedContext> {
-  const auth = await getAuthContext(request);
-  requireTenantAdministrator(auth);
-  return auth as AuthenticatedContext;
-}
-
-export async function POST_NATIVE_PREVIEW(request: NextRequest) {
-  try {
-    const auth = await requireAdminContext(request);
+export const POST_NATIVE_PREVIEW = withOperation(
+  async ({ auth, request, sessionClient }) => {
     const body = previewRequestSchema.parse(await ensureJsonBody(request));
     const template = DocumentTemplateV1Schema.parse(body.template);
-    const adapter = createCorePdfStudioAdapter({ auth });
+    const adapter = createCorePdfStudioAdapter({
+      auth,
+      client: sessionClient,
+    });
     const result = await adapter.previewTemplate({
       context: createCorePdfSecurityContext(auth),
       dataContext: body.dataContext,
@@ -65,17 +55,18 @@ export async function POST_NATIVE_PREVIEW(request: NextRequest) {
       { success: true, ...result } satisfies NativePreviewAnswer,
       { status: 200 },
     );
-  } catch (error) {
-    return toErrorResponse(error);
-  }
-}
+  },
+  { tenantAdministrator: true },
+);
 
-export async function POST_NATIVE_RENDER(request: NextRequest) {
-  try {
-    const auth = await requireAdminContext(request);
+export const POST_NATIVE_RENDER = withOperation(
+  async ({ auth, request, sessionClient }) => {
     const body = renderRequestSchema.parse(await ensureJsonBody(request));
     const template = DocumentTemplateV1Schema.parse(body.template);
-    const adapter = createCorePdfStudioAdapter({ auth });
+    const adapter = createCorePdfStudioAdapter({
+      auth,
+      client: sessionClient,
+    });
     const result = await adapter.renderTemplate({
       context: createCorePdfSecurityContext(auth),
       dataContext: body.dataContext,
@@ -87,21 +78,23 @@ export async function POST_NATIVE_RENDER(request: NextRequest) {
       { success: true, ...result } satisfies NativeRenderAnswer,
       { status: 200 },
     );
-  } catch (error) {
-    return toErrorResponse(error);
-  }
-}
+  },
+  { tenantAdministrator: true },
+);
 
-export async function POST_NATIVE_MIGRATION_REPORT(request: NextRequest) {
-  try {
-    const auth = await requireAdminContext(request);
+export const POST_NATIVE_MIGRATION_REPORT = withOperation(
+  async ({ auth, request, sessionClient }) => {
     const body = migrationReportRequestSchema.parse(
       await ensureJsonBody(request),
     );
     const unsupportedFeatures = unsupportedFeaturesSchema.parse(
       body.unsupportedFeatures,
     );
-    const row = await readPdfTemplate(auth.tenantId, body.templateId);
+    const row = await readPdfTemplate(
+      sessionClient,
+      auth.tenantId,
+      body.templateId,
+    );
 
     if (!row) {
       return NextResponse.json(
@@ -118,7 +111,6 @@ export async function POST_NATIVE_MIGRATION_REPORT(request: NextRequest) {
     });
 
     return NextResponse.json({ success: true, report }, { status: 200 });
-  } catch (error) {
-    return toErrorResponse(error);
-  }
-}
+  },
+  { tenantAdministrator: true },
+);

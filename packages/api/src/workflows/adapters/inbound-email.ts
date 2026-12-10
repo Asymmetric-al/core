@@ -1,25 +1,16 @@
 import {
+  ensureRoutingReview,
+  resolveInboundRouteDecision,
+  type InboundRouteDecision,
+} from "./inbound-routing";
+import {
   routeInboundToSupportHub,
   runWithInboundWorkerClient,
   type InboundRouterResult,
 } from "../../admin/support-hub/inbound-router";
 import { isInboundTenantActive } from "../../email/inbound-tenant";
 import { getHeaderValue } from "../../email/webhooks/resend";
-import { acquireWorkClaim, releaseWorkClaim } from "../claims";
-import { EMAIL_INBOUND_PROCESS_EVENT } from "../events";
-import {
-  ensureRoutingReview,
-  resolveInboundRouteDecision,
-  type InboundRouteDecision,
-} from "./inbound-routing";
-import {
-  isInboundResumeKey,
-  isInitialInboundKey,
-  requestWorkflowDispatch,
-  type CreateDispatchRequestInput,
-  type RequestWorkflowDispatchDeps,
-  type RequestWorkflowDispatchResult,
-} from "../ledger";
+import { isInboundResumeKey, isInitialInboundKey } from "../ledger";
 
 import type { getAdminClient } from "@asym/database/supabase/admin";
 
@@ -685,110 +676,4 @@ export async function recordInboundProcessingFailure(
     tenantId: input.tenantId,
     inboundEmailRowId: input.inboundEmailRowId,
   });
-}
-
-export type InboundRetryKind = "body" | "attachments";
-
-export interface InboundRetryDispatchResult {
-  status: "retry_dispatched" | "active_retry_in_progress" | "not_needed";
-  dispatch: RequestWorkflowDispatchResult["outcome"] | null;
-}
-
-export interface InboundRetryDeps {
-  client: InboundWorkflowClient;
-  requestDispatch?: (
-    deps: RequestWorkflowDispatchDeps,
-    input: CreateDispatchRequestInput,
-  ) => Promise<RequestWorkflowDispatchResult>;
-}
-
-/**
- * Staff-requested retry for inbound body or attachment retrieval. The retry
- * runs through product authorization (caller), a product work claim (one
- * active retry per item), and workflow dispatch. Staff never reach the
- * provider directly and never receive provider internals back.
- */
-export async function requestInboundEmailRetryDispatch(
-  deps: InboundRetryDeps,
-  input: {
-    tenantId: string;
-    inboundEmailRowId: string;
-    kind: InboundRetryKind;
-    requestedBy: string;
-  },
-): Promise<InboundRetryDispatchResult> {
-  const row = await loadInboundEmailForWorkflow(deps.client, {
-    tenantId: input.tenantId,
-    inboundEmailRowId: input.inboundEmailRowId,
-  });
-
-  if (input.kind === "body" && row.body_retrieval_status === "available") {
-    return { status: "not_needed", dispatch: null };
-  }
-
-  if (
-    input.kind === "attachments" &&
-    row.attachment_retrieval_status === "available"
-  ) {
-    return { status: "not_needed", dispatch: null };
-  }
-
-  const claim = await acquireWorkClaim(deps.client, {
-    tenantId: input.tenantId,
-    subject: {
-      type: `inbound_email_${input.kind}_retry`,
-      id: row.id,
-    },
-    claimedBy: `staff-retry:${input.requestedBy}`,
-  });
-
-  if (!claim.acquired || !claim.claimId) {
-    // Active retry reuse: repeated clicks see the in-progress attempt
-    // instead of creating duplicate provider work.
-    return { status: "active_retry_in_progress", dispatch: null };
-  }
-
-  try {
-    const attempts =
-      input.kind === "body"
-        ? row.body_retrieval_attempts
-        : row.attachment_retrieval_attempts;
-
-    const requestDispatch = deps.requestDispatch ?? requestWorkflowDispatch;
-    const dispatch = await requestDispatch(
-      { client: deps.client },
-      {
-        tenantId: input.tenantId,
-        productArea: "email",
-        workflowName: EMAIL_INBOUND_PROCESS_EVENT,
-        subject: { type: "email_inbound_message", id: row.id },
-        idempotencyKey: `inbound-email-retry/${row.id}/${input.kind}/attempt-${attempts}`,
-        context: { retryKind: input.kind, requestedBy: input.requestedBy },
-      },
-    );
-
-    // Flip the visible status only after the handoff is durably recorded:
-    // if the ledger write throws, the row stays 'failed' so the staff retry
-    // affordance remains available (a stuck 'retrying' badge has none).
-    const statusPatch =
-      input.kind === "body"
-        ? { body_retrieval_status: "pending", body_retrieval_error: null }
-        : {
-            attachment_retrieval_status: "retrying",
-            attachment_retrieval_error: null,
-          };
-
-    await deps.client
-      .from(INBOUND_TABLE)
-      .update(statusPatch)
-      .eq("id", row.id)
-      .eq("tenant_id", row.tenant_id);
-
-    return { status: "retry_dispatched", dispatch: dispatch.outcome };
-  } finally {
-    await releaseWorkClaim(deps.client, {
-      tenantId: input.tenantId,
-      claimId: claim.claimId,
-    });
-  }
 }

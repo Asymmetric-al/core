@@ -31,7 +31,7 @@ vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
 
 vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: vi.fn(() => ({
-    logRequired: vi.fn(),
+    logExport: vi.fn(),
     log: vi.fn(),
   })),
 }));

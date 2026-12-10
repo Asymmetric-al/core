@@ -1,17 +1,11 @@
-import {
-  getAuthContext,
-  requireCapability,
-  type AuthenticatedContext,
-} from "@asym/auth/context";
-import { getAdminClient } from "@asym/database/supabase/admin";
-import { type NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import {
-  ApiHttpError,
-  ensureJsonBody,
-  toErrorResponse,
-} from "../../shared/http-errors";
+import { runCommand } from "../../shared/command-rpc";
+import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
+import { withOperation } from "../../shared/with-operation";
+
+import type { RequestSessionClient } from "../../shared/request-session-client";
 
 const locationSelect = `
   id,
@@ -28,6 +22,9 @@ const locationSelect = `
   created_at,
   updated_at
 `;
+
+const DIRECTORY_PAGE = 200;
+const DIRECTORY_MAX_PAGES = 50;
 
 const locationMutationSchema = z.object({
   id: z.uuid().optional(),
@@ -52,172 +49,93 @@ const deleteLocationSchema = z.object({
   id: z.uuid(),
 });
 
-function getMissionaryFullName(
-  profile: { full_name?: string } | { full_name?: string }[] | null,
-) {
-  if (Array.isArray(profile)) {
-    return profile[0]?.full_name?.trim() || "Unnamed missionary";
+const directoryRowSchema = z.object({
+  id: z.string(),
+  full_name: z.string().nullable(),
+  display_name: z.string().nullable(),
+});
+
+async function readMissionaryNames(sessionClient: RequestSessionClient) {
+  const names: { id: string; full_name: string }[] = [];
+  for (let page = 0; page < DIRECTORY_MAX_PAGES; page += 1) {
+    const { data, error } = await sessionClient.rpc(
+      "admin_missionary_directory_rows",
+      { p_limit: DIRECTORY_PAGE, p_offset: page * DIRECTORY_PAGE },
+    );
+    if (error) throw new ApiHttpError(500, error.message);
+    const rows = z.array(directoryRowSchema).parse(data ?? []);
+    for (const row of rows)
+      names.push({
+        id: row.id,
+        full_name:
+          row.full_name?.trim() ||
+          row.display_name?.trim() ||
+          "Unnamed missionary",
+      });
+    if (rows.length < DIRECTORY_PAGE) break;
   }
-
-  return profile?.full_name?.trim() || "Unnamed missionary";
+  return names.sort((left, right) =>
+    left.full_name.localeCompare(right.full_name),
+  );
 }
 
-async function requireStaffContext(
-  request?: Request,
-): Promise<AuthenticatedContext> {
-  const auth = await getAuthContext(request);
-  requireCapability(auth, "admin.dashboard.access");
-  return auth as AuthenticatedContext;
-}
+export const GET = withOperation(
+  async ({ sessionClient, auth }) => {
+    const { data: locations, error } = await sessionClient
+      .from("locations")
+      .select(locationSelect)
+      .eq("tenant_id", auth.tenantId)
+      .order("sort_key", { ascending: true })
+      .order("title", { ascending: true });
 
-function requireAdminSupabase() {
-  const { client, error } = getAdminClient();
-
-  if (!client) {
-    throw new ApiHttpError(503, error || "Admin client unavailable");
-  }
-
-  return client;
-}
-
-function normalizeLocationMutation(
-  input: z.infer<typeof locationMutationSchema>,
-  tenantId: string,
-) {
-  return {
-    tenant_id: tenantId,
-    title: input.title,
-    lat: input.lat,
-    lng: input.lng,
-    type: input.type,
-    linked_id: ["missionary", "project"].includes(input.type)
-      ? (input.linked_id ?? null)
-      : null,
-    summary: input.summary?.trim() ? input.summary.trim() : null,
-    status: input.status,
-  };
-}
-
-export async function GET(request: NextRequest) {
-  try {
-    const supabaseAdmin = requireAdminSupabase();
-    const ctx = await requireStaffContext(request);
-
-    const [
-      { data: locations, error: locationsError },
-      { data: missionaries, error: missionariesError },
-    ] = await Promise.all([
-      supabaseAdmin
-        .from("locations")
-        .select(locationSelect)
-        .eq("tenant_id", ctx.tenantId)
-        .order("sort_key", { ascending: true })
-        .order("title", { ascending: true }),
-      supabaseAdmin
-        .from("missionaries")
-        .select("id, profile:profiles!missionaries_profile_id_fkey(full_name)")
-        .eq("tenant_id", ctx.tenantId),
-    ]);
-
-    if (locationsError) {
-      throw new ApiHttpError(500, locationsError.message);
-    }
-
-    if (missionariesError) {
-      throw new ApiHttpError(500, missionariesError.message);
-    }
+    if (error) throw new ApiHttpError(500, error.message);
 
     return NextResponse.json({
       locations: locations ?? [],
       linkedEntities: {
-        missionaries: (missionaries ?? [])
-          .map((missionary) => ({
-            id: missionary.id,
-            full_name: getMissionaryFullName(missionary.profile),
-          }))
-          .sort((left, right) => left.full_name.localeCompare(right.full_name)),
+        missionaries: await readMissionaryNames(sessionClient),
         projects: [],
       },
     });
-  } catch (error) {
-    return toErrorResponse(error);
-  }
-}
+  },
+  { capability: "admin.dashboard.access" },
+);
 
-export async function POST(request: NextRequest) {
-  try {
-    const supabaseAdmin = requireAdminSupabase();
-    const auth = await getAuthContext(request);
-    requireCapability(auth, "admin.dashboard.access");
-    const ctx = auth as AuthenticatedContext;
+export const POST = withOperation(
+  async ({ sessionClient, auth, request }) => {
     const body = locationMutationSchema.parse(await ensureJsonBody(request));
-    const payload = normalizeLocationMutation(body, ctx.tenantId);
-
-    if (body.id) {
-      const { data: location, error } = await supabaseAdmin
-        .from("locations")
-        .update({
-          ...payload,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", body.id)
-        .eq("tenant_id", ctx.tenantId)
-        .select(locationSelect)
-        .maybeSingle();
-
-      if (error) {
-        throw new ApiHttpError(500, error.message);
-      }
-
-      if (!location) {
-        throw new ApiHttpError(404, "Location not found");
-      }
-
-      return NextResponse.json({ location });
-    }
-
-    const { data: location, error } = await supabaseAdmin
-      .from("locations")
-      .insert(payload)
-      .select(locationSelect)
-      .single();
-
-    if (error) {
-      throw new ApiHttpError(500, error.message);
-    }
+    const location = await runCommand<Record<string, unknown>>(
+      sessionClient.rpc("upsert_admin_location", {
+        p_tenant_id: auth.tenantId,
+        p_location_id: body.id ?? null,
+        p_title: body.title,
+        p_lat: body.lat,
+        p_lng: body.lng,
+        p_type: body.type,
+        p_linked_id: body.linked_id ?? null,
+        p_summary: body.summary ?? null,
+        p_status: body.status,
+      }),
+      { notFound: "Location not found", fallback: "Location save failed" },
+    );
 
     return NextResponse.json({ location });
-  } catch (error) {
-    return toErrorResponse(error);
-  }
-}
+  },
+  { capability: "admin.dashboard.access" },
+);
 
-export async function DELETE(request: NextRequest) {
-  try {
-    const supabaseAdmin = requireAdminSupabase();
-    const auth = await getAuthContext(request);
-    requireCapability(auth, "admin.dashboard.access");
-    const ctx = auth as AuthenticatedContext;
+export const DELETE = withOperation(
+  async ({ sessionClient, auth, request }) => {
     const body = deleteLocationSchema.parse(await ensureJsonBody(request));
-
-    const { data: deletedLocation, error } = await supabaseAdmin
-      .from("locations")
-      .delete()
-      .eq("id", body.id)
-      .eq("tenant_id", ctx.tenantId)
-      .select("id")
-      .maybeSingle();
-
-    if (error) {
-      throw new ApiHttpError(500, error.message);
-    }
-
-    if (!deletedLocation) {
-      throw new ApiHttpError(404, "Location not found");
-    }
+    await runCommand(
+      sessionClient.rpc("delete_admin_location", {
+        p_tenant_id: auth.tenantId,
+        p_location_id: body.id,
+      }),
+      { notFound: "Location not found", fallback: "Location delete failed" },
+    );
 
     return NextResponse.json({ success: true });
-  } catch (error) {
-    return toErrorResponse(error);
-  }
-}
+  },
+  { capability: "admin.dashboard.access" },
+);

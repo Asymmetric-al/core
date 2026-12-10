@@ -140,7 +140,7 @@ async function reencrypt(options: {
     ) => Promise<ReencryptionReport>;
   };
   return rotation.reencryptStoredTenantEmailKeys(async () => {
-    const settings = (await import(`${EMAIL_SOURCE}/settings-store.ts`)) as {
+    const settings = (await import(`${EMAIL_SOURCE}/sender-secrets.ts`)) as {
       storedTenantEmailKeys: unknown;
     };
     return settings.storedTenantEmailKeys;

@@ -484,6 +484,11 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
         "SELECT prosrc FROM pg_proc WHERE oid='public.admin_missionary_directory_rows(integer,integer)'::regprocedure",
       );
       expect(profilesTenantIdReads(String(adminDirSrc))).toEqual([]);
+      const commentAuthorsSrc = await one(
+        "SELECT prosrc FROM pg_proc WHERE oid='public.admin_comment_authors(uuid[])'::regprocedure",
+      );
+      expect(String(commentAuthorsSrc)).toMatch(/\bm\.tenant_id\b/);
+      expect(profilesTenantIdReads(String(commentAuthorsSrc))).toEqual([]);
       const careDirSrc = await one(
         "SELECT prosrc FROM pg_proc WHERE oid='public.member_care_directory_rows(uuid,uuid,integer)'::regprocedure",
       );

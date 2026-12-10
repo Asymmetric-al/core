@@ -75,7 +75,7 @@ const ROWS: [
 /**
  * The tables the activation review marks staff-only (its section 5): a donor
  * or missionary assignment reads no row of them. The deny-all finance tables
- * admit no one; pdf_templates has no grant for signed-in users at all.
+ * admit no one; of pdf_templates only a tenant admin reads a row.
  */
 const EXTERNAL_TARGET = {
   target_type: "'party'",
@@ -133,7 +133,7 @@ const NOBODY = [
   "staged_gift_audit_events",
   "stripe_raw_events",
 ];
-const NO_GRANT = ["pdf_templates"];
+const ADMIN_ONLY = ["pdf_templates"];
 
 /** Values a generated row needs where a column's check constraint asks for one. */
 const OVERRIDES: Record<string, Record<string, string>> = {
@@ -149,7 +149,9 @@ const OVERRIDES: Record<string, Record<string, string>> = {
   },
   donor_merge_candidates: { confidence: "'possible'", status: "'open'" },
   donations: { intake_format: "'legacy_header'" },
+  email_template_versions: { builder: "'unlayer'" },
   funds: { fund_kind: "'other'" },
+  mission_control_automation_rules: { mode: "'simple'" },
   staged_gifts: { intake_format: "'legacy_header'" },
   staged_gift_allocations: { intake_format: "'legacy_header'" },
   crm_command_logs: { status: "'queued'" },
@@ -923,10 +925,15 @@ describe.skipIf(!ADMIN_URL)(
             }
         }));
 
-      it("a donor-class or missionary-class member reads no row of a staff-only table, which a staff member of the tenant does read; care-only tables admit member_care only (AL-2677 WP4b part 1, D-18) (D-18, AL-2678: external_identifiers joins the staff-only tables with a typed target)", () =>
+      it("a donor-class or missionary-class member reads no row of a staff-only table, which a staff member of the tenant does read; care-only tables admit member_care only (AL-2677 WP4b part 1, D-18) (D-18, AL-2678: external_identifiers joins the staff-only tables with a typed target) (D-18, AL-2677 WP4b Wave 3: pdf_templates moves from no grant to a tenant-admin read, so a non-admin staff member reads no row of it)", () =>
         tx(async () => {
           await db.query("set local session_replication_role = replica");
-          for (const t of [...STAFF_ONLY, ...CARE_ONLY, ...NOBODY, ...NO_GRANT])
+          for (const t of [
+            ...STAFF_ONLY,
+            ...CARE_ONLY,
+            ...NOBODY,
+            ...ADMIN_ONLY,
+          ])
             await insertRow(t, {
               tenant_id: q("TA"),
               ...(t === "member_care_private_notes"
@@ -939,7 +946,7 @@ describe.skipIf(!ADMIN_URL)(
             ...STAFF_ONLY,
             ...CARE_ONLY,
             ...NOBODY,
-            ...NO_GRANT,
+            ...ADMIN_ONLY,
           ]) {
             for (const [u, m] of [
               ["UDON", "mDon"],
@@ -952,20 +959,25 @@ describe.skipIf(!ADMIN_URL)(
                 { sub: u, headers: under(m) },
                 `select count(*)::int n from public.${t}`,
               );
-              if (NO_GRANT.includes(t))
-                expect(r.code, `${t} ${m}`).toBe("42501");
-              else {
-                expect(r.code, `${t} ${m}: ${r.message}`).toBeNull();
-                expect(r.rows[0]!.n, `${t} ${m}`).toBe(0);
-              }
+              expect(r.code, `${t} ${m}: ${r.message}`).toBeNull();
+              expect(r.rows[0]!.n, `${t} ${m}`).toBe(0);
             }
             const staff = await as(
               "authenticated",
               { sub: "UADM", headers: under("mAdm") },
               `select count(*)::int n from public.${t}`,
             );
-            if (NO_GRANT.includes(t)) expect(staff.code, t).toBe("42501");
-            else if (CARE_ONLY.includes(t)) {
+            if (ADMIN_ONLY.includes(t)) {
+              expect(staff.code, `${t}: ${staff.message}`).toBeNull();
+              expect(staff.rows[0]!.n, `${t} UADM`).toBe(1);
+              const finance = await as(
+                "authenticated",
+                { sub: "UFC", headers: under("mFin") },
+                `select count(*)::int n from public.${t}`,
+              );
+              expect(finance.code, `${t} mFin`).toBeNull();
+              expect(finance.rows[0]!.n, `${t} mFin`).toBe(0);
+            } else if (CARE_ONLY.includes(t)) {
               expect(staff.code, `${t}: ${staff.message}`).toBeNull();
               expect(staff.rows[0]!.n, `${t} UADM`).toBe(0);
               const finance = await as(
@@ -1879,7 +1891,7 @@ describe.skipIf(!ADMIN_URL)(
       // Callers include a donor and a missionary whose own rows the sweep
       // holds, with a positive control each, so a table whose rows only their
       // subject reads can fail the sweep (fixcheck F3).
-      it("R7: no row of any tenant table without the headers, nor with the assignment header alone, outside the reviewed exceptions (D-18, AL-2678: the requester's own read of account_claim_requests is gone, so its row is swept and its requester reads none of it with no header; persons is gone and external_identifiers is staff-only; the fixture donors and missionaries are linked to their Parties as the migration backfills; AL-2680: posts and the four post tables keep anonymous exceptions only, so their signed-in reads are swept like any tenant table's)", () =>
+      it("R7: no row of any tenant table without the headers, nor with the assignment header alone, outside the reviewed exceptions (D-18, AL-2678: the requester's own read of account_claim_requests is gone, so its row is swept and its requester reads none of it with no header; persons is gone and external_identifiers is staff-only; the fixture donors and missionaries are linked to their Parties as the migration backfills; AL-2680: posts and the four post tables keep anonymous exceptions only, so their signed-in reads are swept like any tenant table's; AL-2677 WP4b Wave 3: the settings, template, automation and notification-policy tables gain signed-in reads, so they are swept too, with the two values their check constraints need)", () =>
         tx(async () => {
           const pinned = new Set(
             (
@@ -2697,7 +2709,7 @@ describe.skipIf(!ADMIN_URL)(
           }
         }));
 
-      it("no location for a caller with no resolved row, since WP7 part 4b (AL-2680) closed locations to every signed-in reader (42501), and, since WP7 pull request 1 (AL-2680) made the post tables' signed-in reads tenant-bound, no comment of a public post for that caller", () =>
+      it("no location for a caller with no resolved row, since WP7 part 4b (AL-2680) closed locations to every signed-in reader (42501), and, since WP7 pull request 1 (AL-2680) made the post tables' signed-in reads tenant-bound, no comment of a public post for that caller (D-18, AL-2677 WP4b Wave 3: locations reopen to a staff read of the request's tenant, so that caller now reads no row instead of 42501, while a staff member of the tenant reads it and one of another tenant does not)", () =>
         tx(async () => {
           const loc = randomUUID();
           const post = randomUUID();
@@ -2725,7 +2737,22 @@ describe.skipIf(!ADMIN_URL)(
             { sub: "UX" },
             `select id from public.locations where id = '${loc}'`,
           );
-          expect(locations.code, locations.message).toBe("42501");
+          expect(locations.code, locations.message).toBeNull();
+          expect(locations.rows).toEqual([]);
+          const staff = await as(
+            "authenticated",
+            { sub: "UADM", headers: under("mAdm") },
+            `select id from public.locations where id = '${loc}'`,
+          );
+          expect(staff.code, staff.message).toBeNull();
+          expect(staff.rows).toEqual([{ id: loc }]);
+          const foreign = await as(
+            "authenticated",
+            { sub: "UB", headers: under("mB") },
+            `select id from public.locations where id = '${loc}'`,
+          );
+          expect(foreign.code, foreign.message).toBeNull();
+          expect(foreign.rows).toEqual([]);
           const comments = await as(
             "authenticated",
             { sub: "UX" },

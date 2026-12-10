@@ -1,34 +1,74 @@
 import { describe, expect, it, vi } from "vitest";
 
-const { summarizeMock } = vi.hoisted(() => ({ summarizeMock: vi.fn() }));
 vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
-  withPlatformOperation: (handler: unknown) => handler,
-}));
-vi.mock("../../../../../packages/api/src/workflows/summaries", () => ({
-  summarizeWorkflowRuns: summarizeMock,
+  withOperation: (handler: unknown) => handler,
 }));
 
 import { GET } from "../../../../../packages/api/src/admin/workflows/summaries";
 
 describe("workflow summary notification overrides", () => {
-  it("rejects failed policy reads without disclosing database details", async () => {
+  it("rejects failed policy reads without disclosing database details (D-18: AL-2677 WP4b Wave 3: summaries are read on the caller's session)", async () => {
+    const eq = vi.fn(() => query);
     const query = {
       select: () => query,
-      eq: () => query,
+      eq,
       maybeSingle: async () => ({
         data: null,
         error: { message: "private database details" },
       }),
     };
+    const rpc = vi.fn();
     const handler = GET as unknown as (context: unknown) => Promise<unknown>;
     await expect(
       handler({
-        supabaseAdmin: { from: () => query },
+        sessionClient: { from: () => query, rpc },
         auth: { tenantId: "tenant-1" },
       }),
     ).rejects.toThrow(
       "workflow_summaries_failed: workflow_notification_policies",
     );
-    expect(summarizeMock).not.toHaveBeenCalled();
+    expect(eq).toHaveBeenCalledWith("tenant_id", "tenant-1");
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("maps admin_workflow_run_summaries rows to run summaries with notification levels", async () => {
+    const query = {
+      select: () => query,
+      eq: () => query,
+      maybeSingle: async () => ({ data: null, error: null }),
+    };
+    const rpc = vi.fn(async () => ({
+      data: [
+        {
+          dispatch_request_id: "dispatch-1",
+          product_area: "giving",
+          workflow_name: "receipt",
+          subject_type: "donation",
+          subject_id: "donation-1",
+          state: "failed",
+          attempts: 3,
+          last_error_code: "provider_down",
+          created_at: "2026-12-01T00:00:00.000Z",
+          dispatched_at: null,
+        },
+      ],
+      error: null,
+    }));
+    const handler = GET as unknown as (context: unknown) => Promise<Response>;
+    const response = await handler({
+      sessionClient: { from: () => query, rpc },
+      auth: { tenantId: "tenant-1" },
+    });
+
+    expect(rpc).toHaveBeenCalledWith("admin_workflow_run_summaries");
+    const body = (await response.json()) as {
+      summaries: Array<Record<string, unknown>>;
+    };
+    expect(body.summaries[0]).toMatchObject({
+      dispatchRequestId: "dispatch-1",
+      workflowName: "receipt",
+      state: "failed",
+      lastErrorCode: "provider_down",
+    });
   });
 });

@@ -1,40 +1,20 @@
-import {
-  getAuthContext,
-  requireTenantAdministrator,
-  type AuthenticatedContext,
-} from "@asym/auth/context";
-import { getAdminClient } from "@asym/database/supabase/admin";
-import {
-  getFirstBlockingDeliverabilityWarning,
-  toTestSendBlockingErrorCode,
-  validateResendApiKey,
-} from "@asym/email";
 import { renderTemplateForRecipient } from "@asym/email/merge-tag-render";
 import {
   getMergeTagSamples,
   organizationWebsiteMergeTagSamples,
 } from "@asym/email/merge-tags";
-import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
-import { decryptResendApiKey } from "./crypto";
-import { type ResendTestSendAnswer } from "./resend-answers";
-import {
-  isTenantEmailSettingsStorageUnavailable,
-  readTenantEmailSettings,
-} from "./settings-store";
+import { deliverAuthorizedTestSend } from "./sender-secrets";
 import {
   listEmailTemplateVersions,
   requireEmailTemplate,
 } from "./template-store";
-import { deliverTestSend, statusFromErrorCode } from "./test-send-mail";
 import { readOrganizationWebsiteHost } from "../cms/public/site";
-import {
-  ApiHttpError,
-  ensureJsonBody,
-  toErrorResponse,
-} from "../shared/http-errors";
+import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
+import { withOperation } from "../shared/with-operation";
 
+import type { AuthenticatedContext } from "@asym/auth/context";
 import type { EmailBuilderKind } from "@asym/email/email-builder-types";
 import type { EmailMessageType } from "@asym/email/types";
 
@@ -63,58 +43,6 @@ const templateTestSendSchema = z.object({
   messageType: z.enum(["transactional", "marketing"]).optional(),
 });
 
-async function requireAdminContext(
-  request?: Request,
-): Promise<AuthenticatedContext> {
-  const auth = await getAuthContext(request);
-  requireTenantAdministrator(auth);
-  return auth as AuthenticatedContext;
-}
-
-async function resolveTenantResendSettings(input: {
-  tenantId: string;
-  fromEmail?: string;
-  fromName?: string;
-  replyToEmail?: string;
-}) {
-  let storedSettings = null;
-
-  try {
-    storedSettings = await readTenantEmailSettings(input.tenantId);
-  } catch (error) {
-    if (!isTenantEmailSettingsStorageUnavailable(error)) {
-      throw error;
-    }
-  }
-
-  const apiKey = storedSettings?.resend_api_key_encrypted
-    ? decryptResendApiKey(storedSettings.resend_api_key_encrypted)
-    : null;
-  if (!apiKey) {
-    throw new ApiHttpError(
-      400,
-      "Connect Resend before sending template tests.",
-    );
-  }
-
-  const fromEmail = input.fromEmail ?? storedSettings?.default_from_email;
-  if (!fromEmail) {
-    throw new ApiHttpError(400, "From email is required.");
-  }
-
-  const fromName = input.fromName ?? storedSettings?.default_from_name;
-  if (!fromName) {
-    throw new ApiHttpError(400, "From name is required.");
-  }
-
-  return {
-    apiKey,
-    fromEmail,
-    fromName,
-    replyToEmail: input.replyToEmail ?? storedSettings?.reply_to_email ?? null,
-  };
-}
-
 async function sendTemplateTestEmail(input: {
   request: Request;
   ctx: AuthenticatedContext;
@@ -135,92 +63,61 @@ async function sendTemplateTestEmail(input: {
   replyToEmail?: string | null;
   sampleMergeTags?: Record<string, string>;
 }) {
-  const settings = await resolveTenantResendSettings({
+  return deliverAuthorizedTestSend({
     tenantId: input.ctx.tenantId,
+    membershipId: input.ctx.assignment?.assignmentId,
+    actorUserId: input.ctx.userId,
+    askerId: input.ctx.profileId,
+    toEmail: input.toEmail,
     fromEmail: input.fromEmail,
     fromName: input.fromName,
     replyToEmail: input.replyToEmail ?? undefined,
-  });
-
-  const validation = await validateResendApiKey(settings.apiKey, {
-    defaultFromEmail: settings.fromEmail,
-  });
-
-  if (!validation.valid) {
-    return NextResponse.json(
-      {
-        success: false,
-        error: validation.error ?? "Failed to validate Resend API key",
-        code: validation.errorCode,
-      } satisfies ResendTestSendAnswer,
-      { status: statusFromErrorCode(validation.errorCode) },
-    );
-  }
-
-  const blockingWarning = getFirstBlockingDeliverabilityWarning(
-    validation.warnings,
-  );
-  if (blockingWarning) {
-    return NextResponse.json(
-      {
-        success: false,
-        error: blockingWarning.message,
-        code: toTestSendBlockingErrorCode(blockingWarning),
-      } satisfies ResendTestSendAnswer,
-      { status: 422 },
-    );
-  }
-
-  const organizationWebsiteHost = await readOrganizationWebsiteHost(
-    input.request,
-    input.ctx,
-  );
-  const sampleValues = {
-    ...getMergeTagSamples(),
-    ...input.sampleMergeTags,
-    ...organizationWebsiteMergeTagSamples(organizationWebsiteHost),
-  };
-  const rendered = renderTemplateForRecipient(
-    {
-      html: input.html,
-      text: input.text,
+    replyToFromSettings: true,
+    refusals: {
+      apiKey: "Connect Resend before sending template tests.",
+      fromEmail: "From email is required.",
+      fromName: "From name is required.",
     },
-    sampleValues,
-    {},
-    {
-      messageType: input.messageType,
-    },
-  );
-  const { client: supabaseAdmin } = getAdminClient();
-  return deliverTestSend({
-    supabaseAdmin,
-    tenantId: input.ctx.tenantId,
-    askerId: input.ctx.profileId,
-    toEmail: input.toEmail,
-    sender: settings,
     keyPrefix: `template-test-send/${input.ctx.tenantId}/${
       input.templateId ?? "draft"
     }`,
     templateId: input.templateId ?? null,
     templateVersionId: input.templateVersionId ?? null,
-    metadata: {
-      source: "email_studio_template_test_send",
-      builder: input.builder,
-      templateVersion: input.templateVersion ?? null,
-      mergeTags: rendered.validation.tags,
+    compose: async () => {
+      const organizationWebsiteHost = await readOrganizationWebsiteHost(
+        input.request,
+        input.ctx,
+      );
+      const rendered = renderTemplateForRecipient(
+        { html: input.html, text: input.text },
+        {
+          ...getMergeTagSamples(),
+          ...input.sampleMergeTags,
+          ...organizationWebsiteMergeTagSamples(organizationWebsiteHost),
+        },
+        {},
+        { messageType: input.messageType },
+      );
+      return {
+        content: {
+          subject: input.subject,
+          html: rendered.html,
+          text: rendered.text,
+        },
+        metadata: {
+          source: "email_studio_template_test_send",
+          builder: input.builder,
+          templateVersion: input.templateVersion ?? null,
+          mergeTags: rendered.validation.tags,
+        },
+      };
     },
-    content: {
-      subject: input.subject,
-      html: rendered.html,
-      text: rendered.text,
-    },
-    warnings: validation.warnings,
+    includeWarnings: true,
   });
 }
 
-export async function POST(request: NextRequest) {
-  try {
-    const ctx = await requireAdminContext(request);
+export const POST = withOperation(
+  async ({ auth, request }) => {
     const body = templateTestSendSchema.parse(await ensureJsonBody(request));
 
     if (!body.html || !body.text || !body.subject) {
@@ -230,9 +127,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    return await sendTemplateTestEmail({
+    return sendTemplateTestEmail({
       request,
-      ctx,
+      ctx: auth,
       templateId: null,
       templateVersionId: null,
       templateVersion: null,
@@ -250,21 +147,26 @@ export async function POST(request: NextRequest) {
       replyToEmail: body.replyToEmail,
       sampleMergeTags: body.sampleMergeTags,
     });
-  } catch (error) {
-    return toErrorResponse(error);
-  }
-}
+  },
+  { tenantAdministrator: true },
+);
 
-export async function POST_STORED_TEMPLATE(
-  request: NextRequest,
-  context: { params: Promise<{ templateId: string }> },
-) {
-  try {
-    const ctx = await requireAdminContext(request);
-    const { templateId } = await context.params;
+export const POST_STORED_TEMPLATE = withOperation<{
+  params: Promise<{ templateId: string }>;
+}>(
+  async ({ auth, request, sessionClient }, context) => {
+    const { templateId } = await context!.params;
     const body = templateTestSendSchema.parse(await ensureJsonBody(request));
-    const template = await requireEmailTemplate(ctx.tenantId, templateId);
-    const versions = await listEmailTemplateVersions(ctx.tenantId, template.id);
+    const template = await requireEmailTemplate(
+      sessionClient,
+      auth.tenantId,
+      templateId,
+    );
+    const versions = await listEmailTemplateVersions(
+      sessionClient,
+      auth.tenantId,
+      template.id,
+    );
     const currentVersion = versions.find(
       (version) => version.version === template.version,
     );
@@ -277,9 +179,9 @@ export async function POST_STORED_TEMPLATE(
       );
     }
 
-    return await sendTemplateTestEmail({
+    return sendTemplateTestEmail({
       request,
-      ctx,
+      ctx: auth,
       templateId: template.id,
       templateVersionId: currentVersion?.id ?? null,
       templateVersion: template.version,
@@ -299,7 +201,6 @@ export async function POST_STORED_TEMPLATE(
       replyToEmail: body.replyToEmail,
       sampleMergeTags: body.sampleMergeTags,
     });
-  } catch (error) {
-    return toErrorResponse(error);
-  }
-}
+  },
+  { tenantAdministrator: true },
+);

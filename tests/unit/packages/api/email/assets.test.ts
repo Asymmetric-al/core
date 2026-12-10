@@ -42,7 +42,19 @@ vi.mock("@asym/auth/context", () => ({
   requireTenantAdministrator: requireRoleMock,
   requireRoleClass: requireRoleMock,
   requireAuth: () => undefined,
+  requestScopeOf: () => ({
+    tenantId: "tenant_1",
+    assignmentId: "assignment_1",
+  }),
 }));
+
+vi.mock(
+  "../../../../../packages/api/src/shared/request-session-client",
+  async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    createRequestSessionClient: async () => ({}),
+  }),
+);
 
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: getAdminClientMock,
@@ -127,6 +139,7 @@ function createUploadRequest(
 
   return new Request("https://example.com/api/email/assets/upload", {
     method: "POST",
+    headers: { authorization: "Bearer fixture" },
     body: formData,
   }) as NextRequest;
 }
@@ -144,6 +157,7 @@ describe("api/email/assets/upload", () => {
     resetEnv();
     vi.spyOn(globalThis.crypto, "randomUUID").mockReturnValue("uuid-1234");
     getAuthContextMock.mockResolvedValue({
+      isAuthenticated: true,
       tenantId: "tenant_1",
       profileId: "profile_1",
       role: "admin",
@@ -167,23 +181,27 @@ describe("api/email/assets/upload", () => {
   it.each([
     [4_000_000, 201],
     [4_000_001, 413],
-  ])("a multipart image of %i bytes gets %i", async (size, status) => {
-    const req = createUploadRequest(
-      new File([pngBytesOfLength(size)], "test.png", { type: "image/png" }),
-    );
-    expect((await req.clone().arrayBuffer()).byteLength).toBeLessThan(
-      4_500_000,
-    );
-    const response = await POST(req);
-    expect(response.status).toBe(status);
-    if (status === 413)
-      expect(await response.json()).toEqual({
-        error: "Image file must be 4 MB or smaller.",
-      });
-  });
+  ])(
+    "a multipart image of %i bytes gets %i (D-18: AL-2677 WP4b Wave 3: refusals carry withOperation's request id)",
+    async (size, status) => {
+      const req = createUploadRequest(
+        new File([pngBytesOfLength(size)], "test.png", { type: "image/png" }),
+      );
+      expect((await req.clone().arrayBuffer()).byteLength).toBeLessThan(
+        4_500_000,
+      );
+      const response = await POST(req);
+      expect(response.status).toBe(status);
+      if (status === 413)
+        expect(await response.json()).toEqual({
+          error: "Image file must be 4 MB or smaller.",
+          requestId: "uuid-1234",
+        });
+    },
+  );
 
   it.each(["declared", "streamed"])(
-    "refuses a %s oversized multipart envelope before parsing",
+    "refuses a %s oversized multipart envelope before parsing (D-18: AL-2677 WP4b Wave 3: refusals carry withOperation's request id)",
     async (kind) => {
       const req = createUploadRequest(
         new File(["x"], "a.png", { type: "image/png" }),
@@ -196,6 +214,7 @@ describe("api/email/assets/upload", () => {
       expect(response.status).toBe(413);
       expect(await response.json()).toEqual({
         error: "Image file must be 4 MB or smaller.",
+        requestId: "uuid-1234",
       });
       expect(parse).not.toHaveBeenCalled();
       expect(originalParse).not.toHaveBeenCalled();

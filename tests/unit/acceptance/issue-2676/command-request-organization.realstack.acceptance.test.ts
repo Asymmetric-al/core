@@ -31,6 +31,7 @@ type Fixture = {
   mDualB: string;
   uTargetB: string;
   mTargetB: string;
+  mTargetBVersion: string;
   invB: string;
   assetB: string;
   entityB: string;
@@ -62,7 +63,15 @@ const ENTRY_POINTS: readonly EntrySpec[] = [
     build: (f) => ({
       argsSql:
         "$1::uuid, $2::uuid, $3::text, $4::text, $5::boolean, $6::text, $7::timestamptz",
-      params: [f.tenantB, f.mTargetB, "staff", "hr", false, "Role shift", null],
+      params: [
+        f.tenantB,
+        f.mTargetB,
+        "staff",
+        "hr",
+        false,
+        "Role shift",
+        f.mTargetBVersion,
+      ],
     }),
   },
   {
@@ -181,6 +190,7 @@ describe.skipIf(!ADMIN_URL)(
         mDualB: randomUUID(),
         uTargetB: randomUUID(),
         mTargetB: randomUUID(),
+        mTargetBVersion: "",
         invB: randomUUID(),
         assetB: randomUUID(),
         entityB: randomUUID(),
@@ -233,6 +243,14 @@ describe.skipIf(!ADMIN_URL)(
             f.mTargetB,
             f.uTargetB,
           ],
+        );
+        f.mTargetBVersion = String(
+          (
+            await db.query(
+              "select updated_at::text as at from authz.memberships where id = $1",
+              [f.mTargetB],
+            )
+          ).rows[0]!.at,
         );
 
         await db.query(

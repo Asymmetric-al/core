@@ -157,6 +157,15 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
     return r.rows[0]?.id as string | undefined;
   }
 
+  async function tokenOf(row: string | undefined) {
+    if (!row) return "null";
+    const r = await db.query(
+      "select updated_at::text as at from authz.memberships where id = $1",
+      [row],
+    );
+    return r.rows[0] ? `'${r.rows[0].at}'::timestamptz` : "null";
+  }
+
   /**
    * Runs one command on the caller's own token, as PostgREST does, under the
    * caller's staff row in the tenant (or donor row when it has none), and keeps
@@ -253,7 +262,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
     return asCaller(
       input.actor,
       input.tenant,
-      `select public.change_membership_role('${input.tenant}', '${row}', ${lit(m.role)}, ${lit(m.staff)}, ${m.admin}, 'WP0 case') as result`,
+      `select public.change_membership_role('${input.tenant}', '${row}', ${lit(m.role)}, ${lit(m.staff)}, ${m.admin}, 'WP0 case', ${await tokenOf(row)}) as result`,
     );
   }
 
@@ -332,7 +341,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       const outcome = await asCaller(
         "staffA",
         tenantA,
-        `select public.change_membership_role('${tenantA}', '${await rowOf("staffA", "staff")}', 'super_admin', null, false, 'x') as result`,
+        `select public.change_membership_role('${tenantA}', '${await rowOf("staffA", "staff")}', 'super_admin', null, false, 'x', ${await tokenOf(await rowOf("staffA", "staff"))}) as result`,
       );
       expect(outcome.code).toBe("42501");
       expect(await rolesOf("staffA")).toEqual(["donor", "staff"]);
@@ -343,7 +352,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       const outcome = await asCaller(
         "adminB",
         tenantA,
-        `select public.change_membership_role('${tenantA}', '${await rowOf("staffA", "staff")}', 'staff', 'development', true, 'x') as result`,
+        `select public.change_membership_role('${tenantA}', '${await rowOf("staffA", "staff")}', 'staff', 'development', true, 'x', ${await tokenOf(await rowOf("staffA", "staff"))}) as result`,
       );
       expect([outcome.code, outcome.message]).toEqual([
         "42501",
@@ -395,7 +404,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
         const outcome = await asCaller(
           "adminA",
           tenantA,
-          `select public.change_membership_role('${tenantA}', '${await rowOf("staffA", "staff")}', ${lit(role)}, null, false, 'x') as result`,
+          `select public.change_membership_role('${tenantA}', '${await rowOf("staffA", "staff")}', ${lit(role)}, null, false, 'x', ${await tokenOf(await rowOf("staffA", "staff"))}) as result`,
         );
         expect(outcome.code).toBe("42501");
         expect(await rolesOf("staffA")).toEqual(["donor", "staff"]);
@@ -422,7 +431,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       const outcome = await asCaller(
         "adminA",
         tenantA,
-        `select public.change_membership_role('${tenantA}', '${await rowOf("adminB", "staff", tenantB)}', 'staff', 'finance', false, 'x') as result`,
+        `select public.change_membership_role('${tenantA}', '${await rowOf("adminB", "staff", tenantB)}', 'staff', 'finance', false, 'x', ${await tokenOf(await rowOf("adminB", "staff", tenantB))}) as result`,
       );
       expect(outcome.code).toBe("P0002");
       expect(await rolesOf("adminB", tenantB)).toEqual(["admin", "donor"]);

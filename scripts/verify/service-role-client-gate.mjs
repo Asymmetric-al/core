@@ -81,18 +81,12 @@ export const isExempt = (file) =>
   file === "packages/database/supabase/admin.ts";
 
 export const CEILING_ROWS = `
-packages/api/src/admin/comments/comment.ts admin_client 2
-packages/api/src/admin/comments/index.ts admin_client 1
 packages/api/src/admin/contribution-batches/route.ts operation_admin_context 2
 packages/api/src/admin/contribution-operations/route.ts operation_admin_context 3
 packages/api/src/admin/contributions/index.ts admin_client 1
 packages/api/src/admin/contributions/offline-route.ts operation_admin_context 1
 packages/api/src/admin/contributions/replay.ts operation_admin_context 1
 packages/api/src/admin/contributions/summary.ts admin_client 1
-packages/api/src/admin/locations/index.ts admin_client 1
-packages/api/src/admin/mission-control-automations/route.ts operation_admin_context 2
-packages/api/src/admin/workflows/notification-policy.ts operation_admin_context 2
-packages/api/src/admin/workflows/summaries.ts operation_admin_context 1
 packages/api/src/auth/auth-links.ts service_role_key 1 ruling:D-266-Q2
 packages/api/src/auth/cleanup-demo-users.ts admin_client 1
 packages/api/src/auth/doorway-password.ts visitor_forwarding_fetch 2 ruling:D-2910
@@ -100,11 +94,7 @@ packages/api/src/auth/password.ts visitor_forwarding_fetch 2 ruling:D-2910
 packages/api/src/auth/sign-in.ts visitor_forwarding_fetch 1 ruling:D-2910
 packages/api/src/cms/publish/fulfil.ts admin_client 1 ruling:W7-R1
 packages/api/src/donate/guest/intake-route.ts admin_client 1 ruling:W8-R17
-packages/api/src/email/assets.ts admin_client 1
-packages/api/src/email/settings-store.ts admin_client 1
-packages/api/src/email/template-store.ts admin_client 1
-packages/api/src/email/template-test-send.ts admin_client 1
-packages/api/src/email/test-send.ts admin_client 1
+packages/api/src/email/sender-secrets.ts admin_client 1 ruling:W4b-R26
 packages/api/src/email/webhooks/resend.ts admin_client 1
 packages/api/src/eve/launch-readiness/route.ts operation_admin_context 1
 packages/api/src/health/db.ts admin_client 1
@@ -116,7 +106,6 @@ packages/api/src/identity/record-staff-proof.ts admin_client 1 ruling:D-2910
 packages/api/src/identity/sign-in-limits.ts admin_client 1 ruling:D-2910
 packages/api/src/identity/tenant-guard.ts admin_client 1 ruling:D-2910
 packages/api/src/operator/mfa.ts visitor_forwarding_fetch 1 ruling:D-2910
-packages/api/src/pdf-templates/store.ts admin_client 1
 packages/api/src/receipt-files/donor-route.ts admin_client 1 ruling:W8-R45
 packages/api/src/receipt-files/staff-route.ts operation_admin_context 2 ruling:W8-R44
 packages/api/src/shared/with-operation.ts admin_client 1
@@ -758,8 +747,12 @@ export function evaluateServiceRoleClientGate(
   };
 }
 
+const MEDIA_STORE = "packages/api/src/storage/media-store";
+const MAIL_HUB = "packages/api/src/email/sender-secrets";
+
 export const CALLER_PRIVILEGED_IMPORT_EXCEPTIONS = Object.freeze([
-  "packages/api/src/storage/media-store",
+  MEDIA_STORE,
+  MAIL_HUB,
 ]);
 
 export const CALLER_GUARD_MODULES = Object.freeze(
@@ -782,7 +775,18 @@ export const CALLER_MEDIA_STORE_ALLOWED_EXPORTS = Object.freeze([
   "removeEveReplayArtifactObject",
   "createEveReplayArtifactSignedUrl",
   "removeExpiredEveReplayArtifactObject",
+  "uploadEmailAsset",
 ]);
+
+export const CALLER_MAIL_HUB_ALLOWED_EXPORTS = Object.freeze([
+  "deliverAuthorizedTestSend",
+  "recordVerifiedProviderFacts",
+]);
+
+export const CALLER_PRIVILEGED_ALLOWED_EXPORTS = Object.freeze({
+  [MEDIA_STORE]: CALLER_MEDIA_STORE_ALLOWED_EXPORTS,
+  [MAIL_HUB]: CALLER_MAIL_HUB_ALLOWED_EXPORTS,
+});
 
 /** Scans `root` and evaluates it against its allowlist. */
 export function runServiceRoleClientGate({ root = repoRoot } = {}) {
@@ -838,8 +842,7 @@ export function runServiceRoleClientGate({ root = repoRoot } = {}) {
     }
   }
   const callerImportExceptions = new Set(CALLER_PRIVILEGED_IMPORT_EXCEPTIONS);
-  const allowedMediaStoreExports = new Set(CALLER_MEDIA_STORE_ALLOWED_EXPORTS);
-  const reachesMediaStore = new Set(CALLER_PRIVILEGED_IMPORT_EXCEPTIONS);
+  const reachesMediaStore = new Set([MEDIA_STORE]);
   let grew = true;
   while (grew) {
     grew = false;
@@ -868,13 +871,14 @@ export function runServiceRoleClientGate({ root = repoRoot } = {}) {
       continue;
     }
     if (callerImportExceptions.has(target)) {
+      const allowed = CALLER_PRIVILEGED_ALLOWED_EXPORTS[target];
       const validNamedOnly =
         Array.isArray(names) &&
         names.length > 0 &&
-        names.every((name) => allowedMediaStoreExports.has(name));
+        names.every((name) => allowed.includes(name));
       if (!validNamedOnly) {
         result.failures.push(
-          `CALLER_PRIVILEGED_IMPORT ${file}:${line}: caller operation imports disallowed binding from ${target} (allowed named exports: ${CALLER_MEDIA_STORE_ALLOWED_EXPORTS.join(", ")})`,
+          `CALLER_PRIVILEGED_IMPORT ${file}:${line}: caller operation imports disallowed binding from ${target} (allowed named exports: ${allowed.join(", ")})`,
         );
       }
       continue;

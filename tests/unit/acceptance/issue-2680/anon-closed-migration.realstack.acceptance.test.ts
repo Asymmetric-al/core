@@ -26,6 +26,16 @@ function headerBetween(first: string, last: string) {
 const CHECK = headerBetween("-- Check begins", "-- Check ends");
 const DOWN = headerBetween("--   BEGIN;", "--   COMMIT;");
 const BODY = lines.filter((line) => !/^(BEGIN|COMMIT);$/.test(line)).join("\n");
+const WAVE3_LOCATIONS_DOWN = readFileSync(
+  "supabase/migrations/20270144010000_wp4b_wave3_settings_ops.sql",
+  "utf8",
+)
+  .split("\n")
+  .filter((line) =>
+    /^-- (DROP POLICY|REVOKE) .* ON (TABLE )?public\.locations\b/.test(line),
+  )
+  .map((line) => line.slice(3))
+  .join("\n");
 
 const CLOSED = [
   "locations",
@@ -50,7 +60,7 @@ describe.skipIf(!ADMIN_URL)(
       await db?.end();
     });
 
-    async function rolledBack(work: () => Promise<void>) {
+    async function rolledBackAtHead(work: () => Promise<void>) {
       await db.query("begin");
       try {
         await work();
@@ -58,6 +68,12 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("rollback");
       }
     }
+
+    const rolledBack = (work: () => Promise<void>) =>
+      rolledBackAtHead(async () => {
+        await db.query(WAVE3_LOCATIONS_DOWN);
+        await work();
+      });
 
     const committed = async () =>
       (await db.query<{ committed: boolean }>(CHECK)).rows[0]!.committed;
@@ -122,6 +138,38 @@ describe.skipIf(!ADMIN_URL)(
                   ) as policies`,
         )
       ).rows[0]!;
+
+    it('the check answers false on the migrated database only because Wave 3 reopens locations to staff, and true once Wave 3\'s locations Down runs (D-18, AL-2677 WP4b Wave 3: Override H1.1 grants SELECT on locations to authenticated under "locations staff tenant select", so every other case here first runs that Down inside its rolled-back transaction)', async () => {
+      await rolledBackAtHead(async () => {
+        expect(WAVE3_LOCATIONS_DOWN.split("\n")).toEqual([
+          'DROP POLICY IF EXISTS "locations staff tenant select" ON public.locations;',
+          "DROP POLICY IF EXISTS tenant_guard_isolation ON public.locations;",
+          "REVOKE SELECT ON TABLE public.locations FROM authenticated;",
+          "REVOKE SELECT, INSERT, UPDATE, DELETE ON TABLE public.locations FROM tenant_guard;",
+        ]);
+        expect(await committed()).toBe(false);
+        expect(await anonReads()).toEqual([
+          { relation: "currency_metadata", columns: 6 },
+        ]);
+        expect(await anonPolicies()).toEqual([]);
+        expect(await currencyRows()).toBe(30);
+        expect(await signedInOnLocations()).toEqual({
+          privileges: ["SELECT"],
+          columns: true,
+          policies: [
+            "locations staff tenant select authenticated",
+            "tenant_guard_isolation tenant_guard",
+          ],
+        });
+        await db.query(WAVE3_LOCATIONS_DOWN);
+        expect(await committed()).toBe(true);
+        expect(await signedInOnLocations()).toEqual({
+          privileges: [],
+          columns: false,
+          policies: [],
+        });
+      });
+    });
 
     it("the Down and the file each run twice, and the check answers false under the Down and true after the file", async () => {
       await rolledBack(async () => {

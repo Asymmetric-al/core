@@ -73,7 +73,7 @@ vi.mock("../../../../apps/admin/src/cms/ports/service-port", () => ({
 
 vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: () => ({
-    logRequired: async () => undefined,
+    logExport: async () => undefined,
     log: async () => undefined,
   }),
 }));

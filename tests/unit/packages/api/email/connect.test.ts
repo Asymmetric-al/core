@@ -9,9 +9,12 @@ const {
   decryptResendApiKeyMock,
   readTenantEmailSettingsMock,
   upsertTenantEmailSettingsMock,
+  recordVerifiedProviderFactsMock,
   disconnectTenantEmailSettingsMock,
   tenantEmailSettingsStorageUnavailableError,
+  sessionClient,
 } = vi.hoisted(() => ({
+  sessionClient: { kind: "session" },
   getAuthContextMock: vi.fn(),
   requireRoleMock: vi.fn(),
   validateResendApiKeyMock: vi.fn(),
@@ -19,6 +22,7 @@ const {
   decryptResendApiKeyMock: vi.fn(),
   readTenantEmailSettingsMock: vi.fn(),
   upsertTenantEmailSettingsMock: vi.fn(),
+  recordVerifiedProviderFactsMock: vi.fn(),
   disconnectTenantEmailSettingsMock: vi.fn(),
   tenantEmailSettingsStorageUnavailableError: Object.assign(
     new Error("storage unavailable"),
@@ -37,7 +41,19 @@ vi.mock("@asym/auth/context", () => ({
   requireTenantAdministrator: requireRoleMock,
   requireRoleClass: requireRoleMock,
   requireAuth: () => undefined,
+  requestScopeOf: () => ({
+    tenantId: "tenant_1",
+    assignmentId: "assignment_1",
+  }),
 }));
+
+vi.mock(
+  "../../../../../packages/api/src/shared/request-session-client",
+  async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    createRequestSessionClient: async () => sessionClient,
+  }),
+);
 
 vi.mock("@asym/email", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@asym/email")>();
@@ -61,6 +77,10 @@ vi.mock("../../../../../packages/api/src/email/settings-store", () => ({
     error === tenantEmailSettingsStorageUnavailableError,
 }));
 
+vi.mock("../../../../../packages/api/src/email/sender-secrets", () => ({
+  recordVerifiedProviderFacts: recordVerifiedProviderFactsMock,
+}));
+
 import {
   DELETE,
   GET,
@@ -74,8 +94,18 @@ import {
 function createPostRequest(body: unknown): NextRequest {
   return new Request("https://example.com/api/email/connect", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      authorization: "Bearer fixture",
+    },
     body: JSON.stringify(body),
+  }) as NextRequest;
+}
+
+function sessionRequest(method = "GET"): NextRequest {
+  return new Request("https://example.com/api/email/connect", {
+    method,
+    headers: { authorization: "Bearer fixture" },
   }) as NextRequest;
 }
 
@@ -85,7 +115,9 @@ describe("api/email/connect", () => {
     vi.useRealTimers();
     getAuthContextMock.mockResolvedValue({
       tenantId: "tenant_1",
+      userId: "user_1",
       role: "admin",
+      assignment: { assignmentId: "assignment_1" },
     });
     requireRoleMock.mockReturnValue(undefined);
   });
@@ -94,7 +126,7 @@ describe("api/email/connect", () => {
     vi.useRealTimers();
   });
 
-  it("persists validated Resend connection settings", async () => {
+  it("persists validated Resend connection settings (D-18: AL-2677 WP4b Wave 3 fix W1: the session saves the connection and only the mail hub records the provider facts)", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(FIXED_RESEND_VALIDATED_AT));
 
@@ -102,7 +134,10 @@ describe("api/email/connect", () => {
       verifiedResendValidationResult(),
     );
     encryptResendApiKeyMock.mockReturnValueOnce("encrypted-key");
-    upsertTenantEmailSettingsMock.mockResolvedValueOnce({});
+    upsertTenantEmailSettingsMock.mockResolvedValueOnce({
+      connection_verified_at: FIXED_RESEND_VALIDATED_AT,
+    });
+    recordVerifiedProviderFactsMock.mockResolvedValueOnce({});
 
     const response = await POST(
       createPostRequest({
@@ -117,14 +152,24 @@ describe("api/email/connect", () => {
     expect(body.success).toBe(true);
     expect(body.sendReady).toBe(true);
     expect(body.validatedAt).toBe(FIXED_RESEND_VALIDATED_AT);
-    expect(upsertTenantEmailSettingsMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        tenantId: "tenant_1",
-        encryptedApiKey: "encrypted-key",
-        defaultFromEmail: "from@example.com",
+    expect(upsertTenantEmailSettingsMock).toHaveBeenCalledWith({
+      client: sessionClient,
+      tenantId: "tenant_1",
+      encryptedApiKey: "encrypted-key",
+      apiKeyHint: expect.any(String),
+      defaultFromEmail: "from@example.com",
+      defaultFromName: "From Team",
+      replyToEmail: undefined,
+    });
+    expect(recordVerifiedProviderFactsMock).toHaveBeenCalledWith({
+      membershipId: "assignment_1",
+      actorUserId: "user_1",
+      connectionVerifiedAt: FIXED_RESEND_VALIDATED_AT,
+      facts: expect.objectContaining({
         domainAuthenticated: true,
         dkimVerified: true,
         spfVerified: true,
+        deliverabilityScore: 100,
         validationSnapshot: expect.objectContaining({
           validatedAt: expect.any(String),
           domainAuthenticated: true,
@@ -133,7 +178,7 @@ describe("api/email/connect", () => {
           deliverabilityScore: 100,
         }),
       }),
-    );
+    });
   });
 
   it.each([
@@ -180,11 +225,14 @@ describe("api/email/connect", () => {
       null,
     ],
   ])(
-    "AL-2681 P3b-2b fix 4: connecting stores the inbound proof only when %s",
+    "AL-2681 P3b-2b fix 4: connecting stores the inbound proof only when %s (D-18: AL-2677 WP4b Wave 3 fix W1: the proof goes to the mail hub, not the session)",
     async (_case, defaultFromEmail, validation, proven) => {
       validateResendApiKeyMock.mockResolvedValueOnce(validation);
       encryptResendApiKeyMock.mockReturnValueOnce("encrypted-key");
-      upsertTenantEmailSettingsMock.mockResolvedValueOnce({});
+      upsertTenantEmailSettingsMock.mockResolvedValueOnce({
+        connection_verified_at: FIXED_RESEND_VALIDATED_AT,
+      });
+      recordVerifiedProviderFactsMock.mockResolvedValueOnce(null);
 
       const response = await POST(
         createPostRequest({
@@ -196,7 +244,13 @@ describe("api/email/connect", () => {
 
       expect(upsertTenantEmailSettingsMock).toHaveBeenCalledTimes(1);
       expect(upsertTenantEmailSettingsMock).toHaveBeenCalledWith(
-        expect.objectContaining({ inboundDomainProven: proven }),
+        expect.not.objectContaining({ inboundDomainProven: expect.anything() }),
+      );
+      expect(recordVerifiedProviderFactsMock).toHaveBeenCalledTimes(1);
+      expect(recordVerifiedProviderFactsMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          facts: expect.objectContaining({ inboundDomainProven: proven }),
+        }),
       );
       expect(response.status).toBeLessThan(500);
     },
@@ -205,7 +259,7 @@ describe("api/email/connect", () => {
   it("hydrates disconnected state when settings do not exist", async () => {
     readTenantEmailSettingsMock.mockResolvedValueOnce(null);
 
-    const response = await GET();
+    const response = await GET(sessionRequest());
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -226,7 +280,7 @@ describe("api/email/connect", () => {
       validation_snapshot: null,
     });
 
-    const response = await GET();
+    const response = await GET(sessionRequest());
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -285,7 +339,7 @@ describe("api/email/connect", () => {
       },
     });
 
-    const response = await GET();
+    const response = await GET(sessionRequest());
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -328,7 +382,7 @@ describe("api/email/connect", () => {
       validation_snapshot: null,
     });
 
-    const response = await GET();
+    const response = await GET(sessionRequest());
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -348,16 +402,19 @@ describe("api/email/connect", () => {
     expect(validateResendApiKeyMock).not.toHaveBeenCalled();
   });
 
-  it("disconnects tenant integration and clears persisted key", async () => {
+  it("disconnects tenant integration and clears persisted key (D-18: AL-2677 WP4b Wave 3: the caller's session client disconnects)", async () => {
     disconnectTenantEmailSettingsMock.mockResolvedValueOnce({});
 
-    const response = await DELETE();
+    const response = await DELETE(sessionRequest("DELETE"));
     const body = await response.json();
 
     expect(response.status).toBe(200);
     expect(body.connected).toBe(false);
     expect(body.sendReady).toBe(false);
-    expect(disconnectTenantEmailSettingsMock).toHaveBeenCalledWith("tenant_1");
+    expect(disconnectTenantEmailSettingsMock).toHaveBeenCalledWith(
+      sessionClient,
+      "tenant_1",
+    );
   });
 
   it("returns disconnected session-only state when persistence storage is unavailable", async () => {
@@ -365,7 +422,7 @@ describe("api/email/connect", () => {
       tenantEmailSettingsStorageUnavailableError,
     );
 
-    const response = await GET();
+    const response = await GET(sessionRequest());
     const body = await response.json();
 
     expect(response.status).toBe(200);

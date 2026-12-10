@@ -947,6 +947,8 @@ SQL files in total) give their own three in their headers under "Recovery." too.
 and `20261126190000` give none: work the three out from the file, as the
 worked example does, before any repair.
 
+WP7 4b's committed-check (`20261208010000`, in its header) answers `false` once WP4b Wave 3 (`20270144010000`) has committed, because Wave 3 grants `authenticated` `SELECT` on `public.locations` under "locations staff tenant select": during a ledger recovery at or after Wave 3, a `false` from that check does not mean 4b is missing, so do not run 4b again on it (`tests/unit/acceptance/issue-2680/anon-closed-migration.realstack.acceptance.test.ts`, the check's case).
+
 `20261119135300` sets `lock_timeout` to 5s. If a long reader holds one of the
 fifty tables it alters, it fails fast with `55P03` and nothing is applied;
 dispatch the release again when the database is quiet. If its SQL committed

@@ -60,7 +60,7 @@ export const GET = withOperation(
       });
       const exportedAt = new Date().toISOString();
       const exported = serializeAdminCrmReportCsv(report, assignment, policies);
-      await audit.logRequired(
+      await audit.logExport(
         "crm_export_created",
         "crm_report",
         params.slice,

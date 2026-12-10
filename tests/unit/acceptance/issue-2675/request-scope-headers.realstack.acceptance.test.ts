@@ -139,13 +139,6 @@ const posts = (role: Role): Read => ({
   rule: `select id from public.posts where ${POSTS_BY_CLASS[role]}`,
   tenant: true,
 });
-const postComments = (role: Role): Read => ({
-  sql: "select id from public.post_comments order by id",
-  rule: `select c.id from public.post_comments c
-          where c.tenant_id = $1
-            and c.post_id in (select id from public.posts where ${POSTS_BY_CLASS[role]})`,
-  tenant: true,
-});
 
 /** A tenant table every row of which the class reads in the tenant. */
 const wholeTenant = (table: string): Read => ({
@@ -187,7 +180,7 @@ const READS: Record<Role, Read[]> = {
       rule: "select id from public.funds where tenant_id = $1 and system_purpose is null",
     },
     posts("staff"),
-    postComments("staff"),
+    wholeTenant("post_comments"),
     read.fieldPolicies,
     read.assignments,
     read.organizations,
@@ -224,7 +217,7 @@ const READS: Record<Role, Read[]> = {
 /** Each surface: its person, the tenant and class of the row it acts under. */
 const SURFACES = [
   [
-    "Mission Control, the demo owner's staff row",
+    "Mission Control, the demo owner's staff row (D-18, AL-2677 WP4b Wave 3: staff read every comment of the tenant, as Mission Control's moderation list does)",
     "OWNER",
     OWNER,
     DEMO,
@@ -245,7 +238,7 @@ const SURFACES = [
     "donor",
   ],
   [
-    "Mission Control, the second organization's administrator",
+    "Mission Control, the second organization's administrator (D-18, AL-2677 WP4b Wave 3: staff read every comment of the tenant, as Mission Control's moderation list does)",
     "MORGAN",
     MORGAN,
     SECOND,

@@ -5,6 +5,7 @@ import {
   type AutomationActivationReadiness,
 } from "./preview";
 import { automationRuleSchema } from "./schemas";
+import { commandHttpError } from "../../shared/command-rpc";
 import { ApiHttpError } from "../../shared/http-errors";
 import { asString, isRecord } from "../../shared/json-coerce";
 
@@ -15,9 +16,9 @@ import type {
   MissionControlAutomationDashboard,
   MissionControlAutomationSummary,
 } from "./types";
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type { RequestSessionClient } from "../../shared/request-session-client";
 
-type SupabaseAdmin = AdminSupabaseClient;
+type AutomationClient = RequestSessionClient;
 type JsonRecord = Record<string, unknown>;
 
 const ACTIVITY_LOG_LOOKBACK_MS = 24 * 60 * 60 * 1000;
@@ -193,10 +194,10 @@ const AUTOMATION_RULE_COLUMNS =
 const AUTOMATION_RULE_PAGE_LIMIT = 100;
 
 export async function listMissionControlAutomationRules(input: {
-  supabaseAdmin: SupabaseAdmin;
+  client: AutomationClient;
   tenantId: string;
 }) {
-  const { data, error } = await input.supabaseAdmin
+  const { data, error } = await input.client
     .from("mission_control_automation_rules")
     .select(AUTOMATION_RULE_COLUMNS)
     .eq("tenant_id", input.tenantId)
@@ -216,13 +217,13 @@ export async function listMissionControlAutomationRules(input: {
  * listed rule instead of reading as a deleted rule's.
  */
 async function listMissionControlAutomationRulesById(input: {
-  supabaseAdmin: SupabaseAdmin;
+  client: AutomationClient;
   tenantId: string;
   ruleIds: string[];
 }): Promise<AutomationRule[]> {
   if (input.ruleIds.length === 0) return [];
 
-  const { data, error } = await input.supabaseAdmin
+  const { data, error } = await input.client
     .from("mission_control_automation_rules")
     .select(AUTOMATION_RULE_COLUMNS)
     .eq("tenant_id", input.tenantId)
@@ -274,7 +275,7 @@ function summarizeActivityByRule(
 }
 
 async function loadMissionControlAutomationActivitySummary(input: {
-  supabaseAdmin: SupabaseAdmin;
+  client: AutomationClient;
   tenantId: string;
 }): Promise<{
   summary: Pick<
@@ -290,7 +291,7 @@ async function loadMissionControlAutomationActivitySummary(input: {
   // read as "No runs", and the totals must count every run.
   const rows: JsonRecord[] = [];
   for (let from = 0; ;) {
-    const { data, error } = await input.supabaseAdmin
+    const { data, error } = await input.client
       .from("mission_control_automation_activity_logs")
       .select("rule_id, failures, created_at")
       .eq("tenant_id", input.tenantId)
@@ -323,7 +324,7 @@ async function loadMissionControlAutomationActivitySummary(input: {
 }
 
 export async function loadMissionControlAutomationDashboard(input: {
-  supabaseAdmin: SupabaseAdmin;
+  client: AutomationClient;
   tenantId: string;
 }): Promise<MissionControlAutomationDashboard> {
   const pageRules = await listMissionControlAutomationRules(input);
@@ -374,9 +375,8 @@ export async function loadMissionControlAutomationDashboard(input: {
 }
 
 export async function saveMissionControlAutomationRule(input: {
-  supabaseAdmin: SupabaseAdmin;
+  client: AutomationClient;
   tenantId: string;
-  actorProfileId: string | null;
   rule: AutomationRule;
   activationReady?: AutomationActivationReadiness;
 }) {
@@ -387,40 +387,27 @@ export async function saveMissionControlAutomationRule(input: {
     activationStatus,
     activationReady: input.activationReady,
   });
-  const payload = {
-    tenant_id: input.tenantId,
-    name: rule.name,
-    mode: rule.mode,
-    trigger: rule.trigger,
-    conditions: rule.conditions,
-    actions: rule.actions,
-    run_mode: rule.runMode,
-    enabled: rule.enabled,
-    updated_by: input.actorProfileId,
-    updated_at: new Date().toISOString(),
-    ...(activationStatus ? { activation_status: activationStatus } : {}),
-  };
+  const { data, error } = await input.client.rpc(
+    "save_mission_control_automation_rule",
+    {
+      p_tenant_id: input.tenantId,
+      p_rule_id: rule.id ?? null,
+      p_name: rule.name,
+      p_mode: rule.mode,
+      p_trigger: rule.trigger,
+      p_conditions: rule.conditions,
+      p_actions: rule.actions,
+      p_run_mode: rule.runMode,
+      p_enabled: rule.enabled,
+      p_activation_status: activationStatus ?? null,
+    },
+  );
 
-  const query = rule.id
-    ? input.supabaseAdmin
-        .from("mission_control_automation_rules")
-        .update(payload)
-        .eq("tenant_id", input.tenantId)
-        .eq("id", rule.id)
-    : input.supabaseAdmin.from("mission_control_automation_rules").insert({
-        ...payload,
-        created_by: input.actorProfileId,
-      });
-
-  const { data, error } = await query
-    .select(
-      "id, name, mode, trigger, conditions, actions, run_mode, enabled, activation_status",
-    )
-    .single();
-
-  if (error || !isRecord(data)) {
-    throw new Error(error?.message ?? "Failed to save automation rule.");
-  }
+  if (error)
+    throw commandHttpError(error, {
+      fallback: "Failed to save automation rule.",
+    });
+  if (!isRecord(data)) throw new Error("Failed to save automation rule.");
 
   return toAutomationRule(data);
 }

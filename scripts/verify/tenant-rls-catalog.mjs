@@ -133,7 +133,9 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "authz.post_comment_author_names(p_post_id uuid)",
   "authz.request_assignment(OUT membership_id uuid, OUT tenant_id uuid, OUT role authz.membership_role, OUT staff_role authz.staff_role, OUT is_tenant_admin boolean)",
   "public.account_claim_status(p_tenant_id uuid)",
+  "public.admin_comment_authors(p_user_ids uuid[])",
   "public.admin_missionary_directory_rows(p_limit integer, p_offset integer)",
+  "public.admin_workflow_run_summaries()",
   "public.admit_care_media_finalize(p_asset_id uuid)",
   "public.admit_donor_avatar_finalize(p_tenant_id uuid, p_asset_id uuid)",
   "public.caller_has_donor_history()",
@@ -277,6 +279,22 @@ export const RETIRED_RLS_EXCEPTIONS = Object.freeze([
       closedByMigration: "20270137010000_wp4b_wave2b_eve.sql",
       closedMarkerSql:
         "to_regprocedure('tenant_guard.create_eve_admin_memory_entry(uuid,text,text,text,text,text,uuid)') is not null",
+    }),
+  ),
+  ...[
+    "email_template_system_bindings",
+    "email_template_versions",
+    "email_templates",
+    "locations",
+    "mission_control_automation_activity_logs",
+    "mission_control_automation_rules",
+    "workflow_notification_policies",
+  ].map((table) =>
+    Object.freeze({
+      table,
+      closedByMigration: "20270144010000_wp4b_wave3_settings_ops.sql",
+      closedMarkerSql:
+        "to_regprocedure('tenant_guard.upsert_admin_location(uuid,uuid,text,double precision,double precision,text,text,text,text)') is not null",
     }),
   ),
 ]);

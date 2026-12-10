@@ -8,7 +8,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: getAdminClientMock,
 }));
 
-import { storedTenantEmailKeys } from "../../../../../packages/api/src/email/settings-store";
+import { storedTenantEmailKeys } from "../../../../../packages/api/src/email/sender-secrets";
 
 type Call = [string, ...unknown[]];
 

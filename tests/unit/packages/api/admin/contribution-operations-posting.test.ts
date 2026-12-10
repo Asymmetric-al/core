@@ -232,6 +232,11 @@ function makeAdminStub(options: {
       }
       return makeTableChain({ data: [], error: null });
     }),
+    rpc: vi.fn(async (fn: string) =>
+      fn === "mail_read_tenant_sender"
+        ? { data: null, error: null }
+        : { data: null, error: { code: "42883", message: fn } },
+    ),
   } as unknown as AdminSupabaseClient;
 
   return { client, auditInserts, correctionInserts };

@@ -12,6 +12,7 @@ const requireRoleMock = vi.fn();
 const createAuditLoggerMock = vi.fn();
 const loadMissionControlAutomationDashboardMock = vi.fn();
 const saveMissionControlAutomationRuleMock = vi.fn();
+const sessionClient = { kind: "session" };
 
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: getAdminClientMock,
@@ -26,7 +27,19 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   requireCapability: requireRoleMock,
   requireTenantAdministrator: requireRoleMock,
   requireRoleClass: requireRoleMock,
+  requestScopeOf: () => ({
+    tenantId: "tenant_1",
+    assignmentId: "assignment_1",
+  }),
 }));
+
+vi.mock(
+  "../../../../../packages/api/src/shared/request-session-client",
+  async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    createRequestSessionClient: async () => sessionClient,
+  }),
+);
 
 vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: createAuditLoggerMock,
@@ -56,7 +69,10 @@ function createJsonRequest(body: unknown): NextRequest {
     "https://admin.example.test/api/admin/mission-control/automations",
     {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer fixture",
+      },
       body: JSON.stringify(body),
     },
   ) as NextRequest;
@@ -67,7 +83,10 @@ function createRawRequest(body: string): NextRequest {
     "https://admin.example.test/api/admin/mission-control/automations",
     {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer fixture",
+      },
       body,
     },
   ) as NextRequest;
@@ -104,7 +123,7 @@ describe("mission control automation POST route", () => {
     });
   });
 
-  it("accepts wrapped rule payloads after route-level validation", async () => {
+  it("accepts wrapped rule payloads after route-level validation (D-18: AL-2677 WP4b Wave 3: the store runs on the caller's session client)", async () => {
     const POST = await loadPostRoute();
 
     const response = await POST(
@@ -113,9 +132,8 @@ describe("mission control automation POST route", () => {
 
     expect(response.status).toBe(201);
     expect(saveMissionControlAutomationRuleMock).toHaveBeenCalledWith({
-      supabaseAdmin: { from: expect.any(Function) },
+      client: sessionClient,
       tenantId: "tenant_1",
-      actorProfileId: "profile_1",
       rule: validAutomationRule,
     });
   });

@@ -4,13 +4,17 @@ import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
 import { starterPdfTemplateFixtureByCategory } from "@asym/pdf-template-schema";
 
-const { getAuthContextMock, readPdfTemplateMock, requireRoleMock } = vi.hoisted(
-  () => ({
-    getAuthContextMock: vi.fn(),
-    readPdfTemplateMock: vi.fn(),
-    requireRoleMock: vi.fn(),
-  }),
-);
+const {
+  getAuthContextMock,
+  readPdfTemplateMock,
+  requireRoleMock,
+  sessionClient,
+} = vi.hoisted(() => ({
+  getAuthContextMock: vi.fn(),
+  readPdfTemplateMock: vi.fn(),
+  requireRoleMock: vi.fn(),
+  sessionClient: { kind: "session" },
+}));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/auth/context")>()),
@@ -21,7 +25,19 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   requireTenantAdministrator: requireRoleMock,
   requireRoleClass: requireRoleMock,
   requireAuth: () => undefined,
+  requestScopeOf: () => ({
+    tenantId: "tenant_1",
+    assignmentId: "assignment_1",
+  }),
 }));
+
+vi.mock(
+  "../../../../packages/api/src/shared/request-session-client",
+  async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    createRequestSessionClient: async () => sessionClient,
+  }),
+);
 
 vi.mock("../../../../packages/api/src/pdf-templates/store", () => ({
   createPdfTemplate: vi.fn(),
@@ -50,7 +66,10 @@ const TEMPLATE_ID = "6ff7cd0e-ad92-455f-9bfc-6da56ce7ff6d";
 function jsonRequest(path: string, body: unknown) {
   return new NextRequest(`https://admin.example.test${path}`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      authorization: "Bearer fixture",
+    },
     body: JSON.stringify(body),
   });
 }
@@ -106,7 +125,7 @@ describe("native PDF Studio routes", () => {
     expect(JSON.stringify(body)).not.toContain("DOCRAPTOR_API_KEY");
   });
 
-  it("creates unsupported-feature reports for manual Unlayer rebuilds", async () => {
+  it("creates unsupported-feature reports for manual Unlayer rebuilds (D-18: AL-2677 WP4b Wave 3: the template is read on the caller's session client)", async () => {
     readPdfTemplateMock.mockResolvedValueOnce({
       category: "letter",
       design: { body: { rows: [] } },
@@ -135,7 +154,11 @@ describe("native PDF Studio routes", () => {
     expect(body.report.strategy).toBe("manual_rebuild_with_report");
     expect(body.report.status).toBe("needs_manual_rebuild");
     expect(body.report.legacyTemplate.category).toBe("donor_letter");
-    expect(readPdfTemplateMock).toHaveBeenCalledWith("tenant_1", TEMPLATE_ID);
+    expect(readPdfTemplateMock).toHaveBeenCalledWith(
+      sessionClient,
+      "tenant_1",
+      TEMPLATE_ID,
+    );
   });
 
   it.each([

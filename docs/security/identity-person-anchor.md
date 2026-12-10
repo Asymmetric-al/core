@@ -267,6 +267,16 @@ below record the set as #2256 froze it, not current authorization:
     lexical scan matches `profiles` beside `missionaries.tenant_id` and
     `account_links.tenant_id`, proven by `profilesTenantIdReads(...)` in
     `issue-2256`.
+  - `admin_comment_authors` (AL-2677, WP4b Wave 3,
+    `20270144010000_wp4b_wave3_settings_ops.sql`): the moderation list's
+    commenter names and avatars (an avatar that is a private `/api/media/`
+    custody path comes back `NULL`, as the route strips it), a caller-token
+    `STABLE SECURITY DEFINER` reader gated on `authz.current_tenant_id()` and
+    `authz.staff_read()`. It takes at most 150 user ids, joins
+    `public.profiles` to `authz.memberships` on `user_id` and filters only
+    `m.tenant_id`, never `profiles.tenant_id`; the lexical scan keeps it, and
+    `profilesTenantIdReads(...)` in `issue-2256` proves it reads no profile's
+    tenant.
 - App code that uses `profile.tenant_id` to pick or check the tenant: none.
   AL-2675 moved `packages/auth/context.ts`, `packages/auth/resolve-user-role.ts`
   and `apps/admin/src/cms/auth/supabase-strategy.ts` to the caller's
@@ -431,19 +441,49 @@ What each leftover row means, and the two honest ways out:
 - **A donor row whose `profile_id` login has no link to its Party.** The login
   either belongs to that donor and was never linked (an unconfirmed email at
   the catch-up, or a login that also named another Party), or the column is
-  stale (the person later claimed or was linked to another Party). A staff
-  decision links the login to the donor's Party
-  (`linked_via = 'profile_backfill'`), which is possible only when the login
-  holds no other link in that organization and no other login links that
-  Party; otherwise, or when the login must not reach the record, the legacy
-  column is cleared on purpose.
+  stale (the person later claimed or was linked to another Party). Staff
+  decide which, and an operator carries the decision out through the
+  `service_role` path: no staff screen makes an account link, and
+  `service_role` is the only role a connection can write `account_links` as
+  (`20261125050100_parties_account_links_and_own_rows.sql`; the claim and the
+  invitation acceptance write their own links through the `NOLOGIN`
+  `tenant_guard` owner). Linking the login to the donor's Party
+  (`linked_via = 'profile_backfill'`) is possible only when the login holds no
+  other link in that organization and no other login links that Party. The
+  schema refuses only the first (one link per login in an organization); it
+  accepts several logins on one Party, so the second is a check the operator
+  runs by hand. Both link writers lock the Party row before they look, so the
+  operator does the same, in the transaction that inserts the link:
+
+  ```sql
+  BEGIN;
+  SELECT 1 FROM public.parties
+   WHERE tenant_id = '<tenant_id>' AND id = '<party_id>'
+     FOR UPDATE;
+  -- Both counts must be zero; otherwise ROLLBACK and clear the column instead.
+  SELECT
+    (SELECT count(*) FROM public.account_links
+      WHERE tenant_id = '<tenant_id>' AND user_id = '<profile_id>') AS login_links,
+    (SELECT count(*) FROM public.account_links
+      WHERE tenant_id = '<tenant_id>' AND party_id = '<party_id>') AS party_links;
+  INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via)
+  VALUES ('<tenant_id>', '<profile_id>', '<party_id>', 'profile_backfill');
+  COMMIT;
+  ```
+
+  When either count is above zero, or when the login must not reach the
+  record, the operator clears the legacy column on purpose instead.
+
 - **A worker row whose `profile_id` login has no link to its Party.** The same
-  two choices: link the login to the worker's Party, or clear the column.
-  Clearing removes only the legacy association: an account link the worker's
-  Party already has stays, and the worker has no login unless its Party has
-  exactly one account link. A Party with no link gains one when a worker
-  invitation to it is accepted, or when a donor on the same Party completes an
-  account claim.
+  two choices, carried out the same way: an operator links the login to the
+  worker's Party through the `service_role` path, in a transaction that locks
+  the Party row and inserts only when both counts above are zero; when either
+  count is above zero, or the login must not reach the worker, the operator
+  clears the column instead. Clearing removes only the legacy association: an
+  account link the worker's Party already has stays, and the worker has no
+  login unless its Party has exactly one account link. A Party with no link
+  gains one when a worker invitation to it is accepted, or when a donor on the
+  same Party completes an account claim.
 - **A worker row whose Party more than one login links.** This state cannot be
   made through the product: neither link writer adds a second login to a Party
   that already has one (the claim refuses a Party with any link; the invitation

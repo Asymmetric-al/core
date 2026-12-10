@@ -8,12 +8,11 @@ const {
   validateResendApiKeyMock,
   getFirstBlockingDeliverabilityWarningMock,
   toTestSendBlockingErrorCodeMock,
-  readTenantEmailSettingsMock,
+  testSenderMock,
   decryptResendApiKeyMock,
   getAdminClientMock,
   fromMock,
   consentState,
-  tenantEmailSettingsStorageUnavailableError,
 } = vi.hoisted(() => {
   const state: {
     donor: Record<string, unknown> | null;
@@ -80,18 +79,11 @@ const {
         ? "default_from_email_domain_not_verified"
         : "domain_not_authenticated",
     ),
-    readTenantEmailSettingsMock: vi.fn(),
+    testSenderMock: vi.fn(),
     decryptResendApiKeyMock: vi.fn(),
     getAdminClientMock: vi.fn(),
     fromMock: from,
     consentState: state,
-    tenantEmailSettingsStorageUnavailableError: Object.assign(
-      new Error("storage unavailable"),
-      {
-        name: "TenantEmailSettingsStorageUnavailableError",
-        status: 503,
-      },
-    ),
   };
 });
 
@@ -102,7 +94,19 @@ vi.mock("@asym/auth/context", () => ({
   requireTenantAdministrator: requireRoleMock,
   requireRoleClass: requireRoleMock,
   requireAuth: () => undefined,
+  requestScopeOf: () => ({
+    tenantId: "tenant_1",
+    assignmentId: "assignment_1",
+  }),
 }));
+
+vi.mock(
+  "../../../../../packages/api/src/shared/request-session-client",
+  async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    createRequestSessionClient: async () => ({}),
+  }),
+);
 
 vi.mock("@asym/email", async () => {
   const actual = (await vi.importActual("@asym/email")) as Record<
@@ -123,12 +127,6 @@ vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: getAdminClientMock,
 }));
 
-vi.mock("../../../../../packages/api/src/email/settings-store", () => ({
-  readTenantEmailSettings: readTenantEmailSettingsMock,
-  isTenantEmailSettingsStorageUnavailable: (error: unknown) =>
-    error === tenantEmailSettingsStorageUnavailableError,
-}));
-
 vi.mock("../../../../../packages/api/src/email/crypto", () => ({
   decryptResendApiKey: decryptResendApiKeyMock,
 }));
@@ -139,9 +137,31 @@ import { POST } from "../../../../../packages/api/src/email/test-send";
 function createPostRequest(body: unknown): NextRequest {
   return new Request("https://example.com/api/email/test-send", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      authorization: "Bearer fixture",
+    },
     body: JSON.stringify(body),
   }) as NextRequest;
+}
+
+const STORED_SENDER = {
+  id: "saved-settings",
+  is_connected: true,
+  default_from_email: null,
+  default_from_name: null,
+  reply_to_email: null,
+  resend_api_key_encrypted: null,
+};
+
+async function senderAnswer(name: string, args: Record<string, unknown>) {
+  if (name !== "mail_read_test_sender") return undefined;
+  const row = await testSenderMock(args);
+  return { data: row ? { ...STORED_SENDER, ...row } : null, error: null };
+}
+
+function rpcNames(rpc: ReturnType<typeof vi.fn>): unknown[] {
+  return rpc.mock.calls.map(([name]) => name);
 }
 
 const accepted = {
@@ -166,7 +186,9 @@ describe("api/email/test-send", () => {
     getAuthContextMock.mockResolvedValue({
       tenantId: "tenant_1",
       profileId: "profile_1",
+      userId: "user_1",
       role: "admin",
+      assignment: { assignmentId: "assignment_1" },
     });
     requireRoleMock.mockReturnValue(undefined);
     validateResendApiKeyMock.mockResolvedValue({
@@ -176,7 +198,8 @@ describe("api/email/test-send", () => {
     logs = [];
     const world = { logs, gift: () => undefined };
     rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
-      const answer = await mailRpc(world, name, args);
+      const answer =
+        (await senderAnswer(name, args)) ?? (await mailRpc(world, name, args));
       return answer ?? { data: null, error: { code: "42883", message: name } };
     });
     getAdminClientMock.mockReturnValue({
@@ -185,8 +208,8 @@ describe("api/email/test-send", () => {
     });
   });
 
-  it("opens a delivery record for the asker before the call, with the stored key and sender defaults", async () => {
-    readTenantEmailSettingsMock.mockResolvedValueOnce({
+  it("opens a delivery record for the asker before the call, with the stored key and sender defaults (D-18: AL-2677 WP4b Wave 3: the mail hub reads the sender through mail_read_test_sender)", async () => {
+    testSenderMock.mockResolvedValueOnce({
       resend_api_key_encrypted: "encrypted",
       default_from_email: "stored-from@example.com",
       default_from_name: "Stored Sender",
@@ -206,6 +229,10 @@ describe("api/email/test-send", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({ success: true, messageId: "msg_1" });
+    expect(rpc).toHaveBeenCalledWith("mail_read_test_sender", {
+      p_membership_id: "assignment_1",
+      p_actor_user_id: "user_1",
+    });
     const key = "test-send/tenant_1/00000000-0000-4000-8000-000000001234";
     expect(sendEmailMock).toHaveBeenCalledWith(
       "re_stored_key",
@@ -231,7 +258,7 @@ describe("api/email/test-send", () => {
   it.each([null, "saved-settings"])(
     "prepares the administrator's request with settings %s before sending",
     async (settingsId) => {
-      readTenantEmailSettingsMock.mockResolvedValueOnce(
+      testSenderMock.mockResolvedValueOnce(
         settingsId ? { id: settingsId } : null,
       );
       sendEmailMock.mockResolvedValueOnce(accepted);
@@ -254,10 +281,8 @@ describe("api/email/test-send", () => {
     },
   );
 
-  it("keeps the typed address out of the delivery record", async () => {
-    readTenantEmailSettingsMock.mockRejectedValueOnce(
-      tenantEmailSettingsStorageUnavailableError,
-    );
+  it("keeps the typed address out of the delivery record (D-18: AL-2677 WP4b Wave 3: the mail hub reads the sender through mail_read_test_sender)", async () => {
+    testSenderMock.mockResolvedValueOnce(null);
     sendEmailMock.mockResolvedValueOnce(accepted);
 
     await POST(
@@ -285,7 +310,7 @@ describe("api/email/test-send", () => {
   });
 
   it("refuses an address whose donor asked for no contact: no call, a suppressed record, and the reason for staff", async () => {
-    readTenantEmailSettingsMock.mockResolvedValueOnce({
+    testSenderMock.mockResolvedValueOnce({
       resend_api_key_encrypted: "encrypted",
       default_from_email: "stored-from@example.com",
       default_from_name: "Stored Sender",
@@ -315,7 +340,7 @@ describe("api/email/test-send", () => {
   });
 
   it("an unanswered test send says it may still arrive, and its record stays open with no later call", async () => {
-    readTenantEmailSettingsMock.mockResolvedValueOnce({
+    testSenderMock.mockResolvedValueOnce({
       resend_api_key_encrypted: "encrypted",
       default_from_email: "stored-from@example.com",
       default_from_name: "Stored Sender",
@@ -346,7 +371,7 @@ describe("api/email/test-send", () => {
   });
 
   it("a delivery record that cannot be opened answers 503 and sends nothing", async () => {
-    readTenantEmailSettingsMock.mockResolvedValueOnce({
+    testSenderMock.mockResolvedValueOnce({
       resend_api_key_encrypted: "encrypted",
       default_from_email: "stored-from@example.com",
       default_from_name: "Stored Sender",
@@ -355,7 +380,8 @@ describe("api/email/test-send", () => {
     const world = { logs, gift: () => undefined };
     rpc.mockImplementation(
       async (name: string, args: Record<string, unknown>) =>
-        name === "mail_delivery_open_anchored"
+        (await senderAnswer(name, args)) ??
+        (name === "mail_delivery_open_anchored"
           ? {
               data: null,
               error: { code: "57014", message: "statement timeout" },
@@ -363,7 +389,7 @@ describe("api/email/test-send", () => {
           : ((await mailRpc(world, name, args)) ?? {
               data: null,
               error: { code: "42883", message: name },
-            }),
+            })),
     );
 
     const response = await POST(
@@ -381,7 +407,7 @@ describe("api/email/test-send", () => {
   });
 
   it("a consent read that fails answers 503, opens no record and sends nothing", async () => {
-    readTenantEmailSettingsMock.mockResolvedValueOnce({
+    testSenderMock.mockResolvedValueOnce({
       resend_api_key_encrypted: "encrypted",
       default_from_email: "stored-from@example.com",
       default_from_name: "Stored Sender",
@@ -404,7 +430,7 @@ describe("api/email/test-send", () => {
   });
 
   it("a settle that fails after the provider accepted the test send says the email may still arrive", async () => {
-    readTenantEmailSettingsMock.mockResolvedValueOnce({
+    testSenderMock.mockResolvedValueOnce({
       resend_api_key_encrypted: "encrypted",
       default_from_email: "stored-from@example.com",
       default_from_name: "Stored Sender",
@@ -414,9 +440,10 @@ describe("api/email/test-send", () => {
     const world = { logs, gift: () => undefined };
     rpc.mockImplementation(
       async (name: string, args: Record<string, unknown>) =>
-        name === "mail_delivery_settle_anchored"
+        (await senderAnswer(name, args)) ??
+        (name === "mail_delivery_settle_anchored"
           ? { data: null, error: { code: "08006", message: "connection lost" } }
-          : await mailRpc(world, name, args),
+          : await mailRpc(world, name, args)),
     );
 
     const response = await POST(
@@ -434,7 +461,7 @@ describe("api/email/test-send", () => {
   });
 
   it("a test send the provider refused shows the provider's reason, with the address taken out", async () => {
-    readTenantEmailSettingsMock.mockResolvedValueOnce({
+    testSenderMock.mockResolvedValueOnce({
       resend_api_key_encrypted: "encrypted",
       default_from_email: "stored-from@example.com",
       default_from_name: "Stored Sender",
@@ -469,8 +496,8 @@ describe("api/email/test-send", () => {
     ]);
   });
 
-  it("returns 400 when no API key is available", async () => {
-    readTenantEmailSettingsMock.mockResolvedValueOnce(null);
+  it("returns 400 when no API key is available (D-18: AL-2677 WP4b Wave 3: the mail hub reads the sender through mail_read_test_sender)", async () => {
+    testSenderMock.mockResolvedValueOnce(null);
 
     const response = await POST(
       createPostRequest({
@@ -481,13 +508,11 @@ describe("api/email/test-send", () => {
 
     expect(response.status).toBe(400);
     expect(body.error).toContain("Resend API key is required");
-    expect(rpc).not.toHaveBeenCalled();
+    expect(rpcNames(rpc)).toEqual(["mail_read_test_sender"]);
   });
 
-  it("blocks test sends when the from address is not on a verified Resend domain", async () => {
-    readTenantEmailSettingsMock.mockRejectedValueOnce(
-      tenantEmailSettingsStorageUnavailableError,
-    );
+  it("blocks test sends when the from address is not on a verified Resend domain (D-18: AL-2677 WP4b Wave 3: the mail hub reads the sender through mail_read_test_sender)", async () => {
+    testSenderMock.mockResolvedValueOnce(null);
     validateResendApiKeyMock.mockResolvedValueOnce({
       valid: true,
       warnings: [
@@ -514,13 +539,11 @@ describe("api/email/test-send", () => {
     expect(body.code).toBe("default_from_email_domain_not_verified");
     expect(body.error).toContain("exact verified Resend domains");
     expect(sendEmailMock).not.toHaveBeenCalled();
-    expect(rpc).not.toHaveBeenCalled();
+    expect(rpcNames(rpc)).toEqual(["mail_read_test_sender"]);
   });
 
-  it("falls back to a generic validation code for unknown blocking warnings", async () => {
-    readTenantEmailSettingsMock.mockRejectedValueOnce(
-      tenantEmailSettingsStorageUnavailableError,
-    );
+  it("falls back to a generic validation code for unknown blocking warnings (D-18: AL-2677 WP4b Wave 3: the mail hub reads the sender through mail_read_test_sender)", async () => {
+    testSenderMock.mockResolvedValueOnce(null);
     validateResendApiKeyMock.mockResolvedValueOnce({
       valid: true,
       warnings: [

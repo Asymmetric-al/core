@@ -162,7 +162,17 @@ describe.skipIf(!ADMIN_URL)(
     const lit = (v: string | null) =>
       v === null ? "null" : `'${v.replace(/'/g, "''")}'`;
 
-    function change(
+    async function tokenOf(row: string) {
+      const r = await db.query(
+        "select updated_at::text as at from authz.memberships where id::text = $1",
+        [row],
+      );
+      return r.rows[0]
+        ? `'${r.rows[0].at}'::timestamptz`
+        : "'-infinity'::timestamptz";
+    }
+
+    async function change(
       who: string,
       row: string,
       to: { role: string; staff?: string | null; admin?: boolean },
@@ -171,9 +181,10 @@ describe.skipIf(!ADMIN_URL)(
       const reason =
         opts.reason === undefined ? "Organization change" : opts.reason;
       const tenant = id[opts.tenant ?? "TA"]!;
+      const target = id[row] ?? row;
       return call(
         who,
-        `select public.change_membership_role('${tenant}', '${id[row] ?? row}', ${lit(to.role)}, ${lit(to.staff ?? null)}, ${to.admin ?? false}, ${lit(reason)}) as r`,
+        `select public.change_membership_role('${tenant}', '${target}', ${lit(to.role)}, ${lit(to.staff ?? null)}, ${to.admin ?? false}, ${lit(reason)}, ${await tokenOf(target)}) as r`,
         { "x-asym-tenant": tenant },
       );
     }
@@ -728,7 +739,7 @@ describe.skipIf(!ADMIN_URL)(
           await unchanged();
         }));
 
-      it("refuses a revoked or unknown row as not found", () =>
+      it("refuses a revoked or unknown row as not found (D-18, AL-2677 WP4b Wave 3: the concurrency token is now required, so an unknown row is sent one that matches no row and still answers not found)", () =>
         tx(async () => {
           for (const row of ["mRev", randomUUID()]) {
             const a = await change("UADM", row, { role: "donor" });
@@ -1117,17 +1128,25 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     it("leaves the organization one administrator: the second command waits, then finds its caller no longer one", async () => {
+      const tokens = (
+        await admin.query(
+          "select id::text as id, updated_at::text as at from authz.memberships where id = any($1::uuid[])",
+          [[m1, m2]],
+        )
+      ).rows as { id: string; at: string }[];
+      const tokenOf = (row: string) =>
+        `'${tokens.find((r) => r.id === row)!.at}'::timestamptz`;
       await begin(one, u1);
       await begin(two, u2);
       const first = await one.query(
-        `select public.change_membership_role('${t}', '${m2}', 'staff', 'development', false, 'race') as r`,
+        `select public.change_membership_role('${t}', '${m2}', 'staff', 'development', false, 'race', ${tokenOf(m2)}) as r`,
       );
       expect(first.rows[0]?.r).toMatchObject({ changed: true });
       const pid = (await two.query("select pg_backend_pid() as p")).rows[0]!
         .p as number;
       const second = two
         .query(
-          `select public.change_membership_role('${t}', '${m1}', 'staff', 'development', false, 'race') as r`,
+          `select public.change_membership_role('${t}', '${m1}', 'staff', 'development', false, 'race', ${tokenOf(m1)}) as r`,
         )
         .then(
           () => ({ code: null as string | null, message: "" }),

@@ -4,29 +4,6 @@
   "frozen_at": "c541b84b",
   "entries": [
     {
-      "file": "packages/api/src/admin/comments/comment.ts",
-      "kind": "admin_client",
-      "count": 2,
-      "lines": [
-        16,
-        85
-      ],
-      "path_ref": "U staff",
-      "reason": "Staff server path uses the service-role client with app-level tenant checks. Frozen by Q4; follow-up #2263.",
-      "follow_up": "#2263"
-    },
-    {
-      "file": "packages/api/src/admin/comments/index.ts",
-      "kind": "admin_client",
-      "count": 1,
-      "lines": [
-        14
-      ],
-      "path_ref": "U staff",
-      "reason": "Staff server path uses the service-role client with app-level tenant checks. Frozen by Q4; follow-up #2263.",
-      "follow_up": "#2263"
-    },
-    {
       "file": "packages/api/src/admin/contribution-batches/route.ts",
       "kind": "operation_admin_context",
       "count": 2,
@@ -93,52 +70,6 @@
       ],
       "path_ref": "U staff",
       "reason": "Staff server path uses the service-role client with app-level tenant checks. Frozen by Q4; follow-up #2263.",
-      "follow_up": "#2263"
-    },
-    {
-      "file": "packages/api/src/admin/locations/index.ts",
-      "kind": "admin_client",
-      "count": 1,
-      "lines": [
-        74
-      ],
-      "path_ref": "U staff",
-      "reason": "Staff server path uses the service-role client with app-level tenant checks. Frozen by Q4; follow-up #2263.",
-      "follow_up": "#2263"
-    },
-    {
-      "file": "packages/api/src/admin/mission-control-automations/route.ts",
-      "kind": "operation_admin_context",
-      "count": 2,
-      "lines": [
-        23,
-        40
-      ],
-      "path_ref": "U staff",
-      "reason": "withPlatformOperation handler uses the supabaseAdmin client it is handed. Frozen by Q4; follow-up #2263.",
-      "follow_up": "#2263"
-    },
-    {
-      "file": "packages/api/src/admin/workflows/notification-policy.ts",
-      "kind": "operation_admin_context",
-      "count": 2,
-      "lines": [
-        15,
-        35
-      ],
-      "path_ref": "U staff",
-      "reason": "withPlatformOperation handler uses the supabaseAdmin client it is handed. Frozen by Q4; follow-up #2263.",
-      "follow_up": "#2263"
-    },
-    {
-      "file": "packages/api/src/admin/workflows/summaries.ts",
-      "kind": "operation_admin_context",
-      "count": 1,
-      "lines": [
-        36
-      ],
-      "path_ref": "U staff",
-      "reason": "withPlatformOperation handler uses the supabaseAdmin client it is handed. Frozen by Q4; follow-up #2263.",
       "follow_up": "#2263"
     },
     {
@@ -221,59 +152,15 @@
       "follow_up": "WP8a Part 2b"
     },
     {
-      "file": "packages/api/src/email/assets.ts",
+      "file": "packages/api/src/email/sender-secrets.ts",
       "kind": "admin_client",
       "count": 1,
       "lines": [
-        141
+        21
       ],
-      "path_ref": "U member/portal",
-      "reason": "Member/portal server path uses the service-role client with app-level tenant checks. Frozen by Q4; follow-up #2265.",
-      "follow_up": "#2265"
-    },
-    {
-      "file": "packages/api/src/email/settings-store.ts",
-      "kind": "admin_client",
-      "count": 1,
-      "lines": [
-        53
-      ],
-      "path_ref": "U member/portal",
-      "reason": "Member/portal server path uses the service-role client with app-level tenant checks. Frozen by Q4; follow-up #2265.",
-      "follow_up": "#2265"
-    },
-    {
-      "file": "packages/api/src/email/template-store.ts",
-      "kind": "admin_client",
-      "count": 1,
-      "lines": [
-        152
-      ],
-      "path_ref": "U member/portal",
-      "reason": "Member/portal server path uses the service-role client with app-level tenant checks. Frozen by Q4; follow-up #2265.",
-      "follow_up": "#2265"
-    },
-    {
-      "file": "packages/api/src/email/template-test-send.ts",
-      "kind": "admin_client",
-      "count": 1,
-      "lines": [
-        183
-      ],
-      "path_ref": "U member/portal",
-      "reason": "Member/portal server path uses the service-role client with app-level tenant checks. Frozen by Q4; follow-up #2265.",
-      "follow_up": "#2265"
-    },
-    {
-      "file": "packages/api/src/email/test-send.ts",
-      "kind": "admin_client",
-      "count": 1,
-      "lines": [
-        117
-      ],
-      "path_ref": "U member/portal",
-      "reason": "Member/portal server path uses the service-role client with app-level tenant checks. Frozen by Q4; follow-up #2265.",
-      "follow_up": "#2265"
+      "path_ref": "P-email-sender-secrets",
+      "reason": "The mail-secret hub admitted under coordinator ruling W4b-R26 (AL-2677 WP4b Wave 3): the only module that reads a tenant's encrypted Resend key. It calls the service-role readers public.mail_read_tenant_sender and public.mail_read_test_sender (the latter re-checks the caller's live tenant-administrator membership), the service-role writer public.record_tenant_email_provider_facts (anchored on the caller's membership, which it re-checks under a lock, and on the connection's connection_verified_at; the only writer of the provider's domain facts and the inbound proof, review B1), and the stored-key rotation store; caller operations may import only deliverAuthorizedTestSend and recordVerifiedProviderFacts.",
+      "follow_up": "#2677"
     },
     {
       "file": "packages/api/src/email/webhooks/resend.ts",
@@ -397,17 +284,6 @@
       "follow_up": "none: a new site needs a ruling"
     },
     {
-      "file": "packages/api/src/pdf-templates/store.ts",
-      "kind": "admin_client",
-      "count": 1,
-      "lines": [
-        151
-      ],
-      "path_ref": "U member/portal",
-      "reason": "Member/portal server path uses the service-role client with app-level tenant checks. Frozen by Q4; follow-up #2265.",
-      "follow_up": "#2265"
-    },
-    {
       "file": "packages/api/src/receipt-files/donor-route.ts",
       "kind": "admin_client",
       "count": 1,
@@ -515,7 +391,7 @@
         7
       ],
       "path_ref": "P3-mail-schedule",
-      "reason": "The mail schedule admitted under coordinator ruling W8-R42 (4 December 2026) as amended by W8-R42a the same day: one step-free */30 function, with no retries and one run at a time, that takes up delivery records of purpose receipt and source kind staged_gift only. It writes only through public.mail_delivery_sweep, public.mail_delivery_open_anchored, public.mail_delivery_claim_anchored and public.mail_delivery_settle_anchored, and one audit_logs row per refusal through the system audit logger, under the record's organization. The claim reads, under the record's organization, email_send_logs, staged_gifts, contribution_receipt_snapshots and contribution_adjustments; it is also the way a record whose recipient changed is abandoned, and the way a first receipt is withheld when its gift was refunded after the rebuild's check or when an applied correction of the gift has a corrected receipt. The settle ends a record failed or unknown only for the claim that made the call; a success, including a late one, marks a submitting or unknown record sent. Only the gift's current receipt attempt may update its receipt pointer. The receipt rebuild reads staged_gifts, contribution_adjustments and donors in the swept organization, account_links by the donor row's party_id in that organization, and profiles by the Party's sole linked login. Consent reads donors and email_suppressions using public.mail_suppression_key. Sender settings come from tenant_email_settings. For ordinary receipt recovery, the same site may read email_send_logs by the swept tenant, gift, source, purpose and key. Only an active PDF attempt reads posted_gifts by that tenant, donation and staged gift, the current gift_receipt_facts and gift_receipt_files by their parents, and publication evidence from funds, missionaries and parties in that tenant by the frozen references. It may read metadata and bytes only for the gift-files object whose key is the swept tenant ID and stored file ID. A missing delivery, file or publication proof prevents the provider call. Older attachment-free attempts require no storage access. Pinned by tests/unit/packages/api/workflows/mail-schedule.test.ts. P6 consumes bounded reissue intents supplied by mail_delivery_sweep. Each ready file is matched to its tenant, donor and current facts before opening its version key; existing claim and settle commands own all writes. When live names differ, the same tenant and checked storage key may read receipt_file_frozen_projection on that ready file to compare its permitted frozen labels with the printed digest.",
+      "reason": "The mail schedule admitted under coordinator ruling W8-R42 (4 December 2026) as amended by W8-R42a the same day: one step-free */30 function, with no retries and one run at a time, that takes up delivery records of purpose receipt and source kind staged_gift only. It writes only through public.mail_delivery_sweep, public.mail_delivery_open_anchored, public.mail_delivery_claim_anchored and public.mail_delivery_settle_anchored, and one audit_logs row per refusal through public.record_mail_suppression_audit, which takes the record's organization from the suppressed send. The claim reads, under the record's organization, email_send_logs, staged_gifts, contribution_receipt_snapshots and contribution_adjustments; it is also the way a record whose recipient changed is abandoned, and the way a first receipt is withheld when its gift was refunded after the rebuild's check or when an applied correction of the gift has a corrected receipt. The settle ends a record failed or unknown only for the claim that made the call; a success, including a late one, marks a submitting or unknown record sent. Only the gift's current receipt attempt may update its receipt pointer. The receipt rebuild reads staged_gifts, contribution_adjustments and donors in the swept organization, account_links by the donor row's party_id in that organization, and profiles by the Party's sole linked login. Consent reads donors and email_suppressions using public.mail_suppression_key. Sender settings come from tenant_email_settings through public.mail_read_tenant_sender, read by the mail hub (ruling W4b-R26). For ordinary receipt recovery, the same site may read email_send_logs by the swept tenant, gift, source, purpose and key. Only an active PDF attempt reads posted_gifts by that tenant, donation and staged gift, the current gift_receipt_facts and gift_receipt_files by their parents, and publication evidence from funds, missionaries and parties in that tenant by the frozen references. It may read metadata and bytes only for the gift-files object whose key is the swept tenant ID and stored file ID. A missing delivery, file or publication proof prevents the provider call. Older attachment-free attempts require no storage access. Pinned by tests/unit/packages/api/workflows/mail-schedule.test.ts. P6 consumes bounded reissue intents supplied by mail_delivery_sweep. Each ready file is matched to its tenant, donor and current facts before opening its version key; existing claim and settle commands own all writes. When live names differ, the same tenant and checked storage key may read receipt_file_frozen_projection on that ready file to compare its permitted frozen labels with the printed digest.",
       "follow_up": "#2261"
     },
     {
@@ -638,10 +514,10 @@
       "kind": "admin_client",
       "count": 1,
       "lines": [
-        78
+        59
       ],
       "path_ref": "U audit",
-      "reason": "Server-side audit writer uses the service-role client. Frozen by Q4; follow-up #2264.",
+      "reason": "The export and system audit writer (AL-2677 WP4b Wave 3, Ruling 2): it makes no raw audit_logs insert; its one service-role client calls only public.record_export_audit, a service-role-only wrapper with no tenant argument that takes the tenant from the caller's membership and checks the action's capability in tenant_guard.record_export_audit. Frozen by Q4; follow-up #2264.",
       "follow_up": "#2264"
     },
     {

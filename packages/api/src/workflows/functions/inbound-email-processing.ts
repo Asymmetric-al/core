@@ -3,7 +3,7 @@ import { serverEnv } from "@asym/env";
 import { NonRetriableError } from "inngest";
 
 import { decryptResendApiKey } from "../../email/crypto";
-import { readTenantEmailSettings } from "../../email/settings-store";
+import { readSystemTenantSender } from "../../email/sender-secrets";
 import {
   claimInboundRun,
   holdInboundForInactiveTenant,
@@ -36,7 +36,7 @@ function getProviderClient(
     throw new NonRetriableError("inbound_email_provider_unconfigured");
   return {
     tenantKey: async (tenantId) => {
-      const connection = await readTenantEmailSettings(tenantId);
+      const connection = await readSystemTenantSender(tenantId);
       if (!connection?.is_connected || !connection.resend_api_key_encrypted)
         throw new Error("inbound_email_connection_unavailable");
       return decryptResendApiKey(connection.resend_api_key_encrypted);

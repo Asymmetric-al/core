@@ -13,7 +13,9 @@ const {
   duplicateEmailTemplateMock,
   listEmailTemplateVersionsMock,
   restoreEmailTemplateVersionMock,
+  sessionClient,
 } = vi.hoisted(() => ({
+  sessionClient: { kind: "session" },
   getAuthContextMock: vi.fn(),
   requireRoleMock: vi.fn(),
   createEmailTemplateMock: vi.fn(),
@@ -39,7 +41,19 @@ vi.mock("@asym/auth/context", () => ({
   requireTenantAdministrator: requireRoleMock,
   requireRoleClass: requireRoleMock,
   requireAuth: () => undefined,
+  requestScopeOf: () => ({
+    tenantId: "tenant_1",
+    assignmentId: "assignment_1",
+  }),
 }));
+
+vi.mock(
+  "../../../../../packages/api/src/shared/request-session-client",
+  async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    createRequestSessionClient: async () => sessionClient,
+  }),
+);
 
 vi.mock("../../../../../packages/api/src/email/template-store", () => ({
   createEmailTemplate: createEmailTemplateMock,
@@ -68,9 +82,19 @@ import {
 function createJsonRequest(body: unknown, method = "POST"): NextRequest {
   return new Request("https://example.com/api/email/templates", {
     method,
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      authorization: "Bearer fixture",
+    },
     body: JSON.stringify(body),
   }) as NextRequest;
+}
+
+function sessionRequest(url: string, init: RequestInit = {}): Request {
+  return new Request(url, {
+    ...init,
+    headers: { authorization: "Bearer fixture" },
+  });
 }
 
 function templateContext(templateId = "template_1") {
@@ -96,7 +120,7 @@ describe("api/email/templates", () => {
     requireRoleMock.mockReturnValue(undefined);
   });
 
-  it("creates provider-neutral React Email templates", async () => {
+  it("creates provider-neutral React Email templates (D-18: AL-2677 WP4b Wave 3: the store runs on the caller's session client)", async () => {
     createEmailTemplateMock.mockResolvedValueOnce({
       template: {
         id: "template_1",
@@ -125,8 +149,8 @@ describe("api/email/templates", () => {
     expect(response.status).toBe(201);
     expect(body.success).toBe(true);
     expect(createEmailTemplateMock).toHaveBeenCalledWith({
+      client: sessionClient,
       tenantId: "tenant_1",
-      profileId: "profile_1",
       template: expect.objectContaining({
         builder: "react_email",
         designJson: { type: "doc", content: [] },
@@ -136,19 +160,22 @@ describe("api/email/templates", () => {
     });
   });
 
-  it("lists tenant-scoped templates", async () => {
+  it("lists tenant-scoped templates (D-18: AL-2677 WP4b Wave 3: the store runs on the caller's session client)", async () => {
     listEmailTemplatesMock.mockResolvedValueOnce([
       { id: "template_1", tenant_id: "tenant_1", builder: "react_email" },
     ]);
 
     const response = await GET(
-      new Request("https://example.com/api/email/templates") as NextRequest,
+      sessionRequest("https://example.com/api/email/templates") as NextRequest,
     );
     const body = await response.json();
 
     expect(response.status).toBe(200);
     expect(body.templates).toHaveLength(1);
-    expect(listEmailTemplatesMock).toHaveBeenCalledWith("tenant_1");
+    expect(listEmailTemplatesMock).toHaveBeenCalledWith(
+      sessionClient,
+      "tenant_1",
+    );
   });
 
   it("rejects unknown merge tags before creating templates", async () => {
@@ -168,7 +195,7 @@ describe("api/email/templates", () => {
     expect(createEmailTemplateMock).not.toHaveBeenCalled();
   });
 
-  it("reads one tenant-scoped template", async () => {
+  it("reads one tenant-scoped template (D-18: AL-2677 WP4b Wave 3: the store runs on the caller's session client)", async () => {
     readEmailTemplateMock.mockResolvedValueOnce({
       id: "template_1",
       tenant_id: "tenant_1",
@@ -176,7 +203,7 @@ describe("api/email/templates", () => {
     });
 
     const response = await GET_TEMPLATE(
-      new Request(
+      sessionRequest(
         "https://example.com/api/email/templates/template_1",
       ) as NextRequest,
       templateContext(),
@@ -186,6 +213,7 @@ describe("api/email/templates", () => {
     expect(response.status).toBe(200);
     expect(body.template.id).toBe("template_1");
     expect(readEmailTemplateMock).toHaveBeenCalledWith(
+      sessionClient,
       "tenant_1",
       "template_1",
     );
@@ -195,7 +223,7 @@ describe("api/email/templates", () => {
     readEmailTemplateMock.mockResolvedValueOnce(null);
 
     const response = await GET_TEMPLATE(
-      new Request(
+      sessionRequest(
         "https://example.com/api/email/templates/template_404",
       ) as NextRequest,
       templateContext("template_404"),
@@ -206,7 +234,7 @@ describe("api/email/templates", () => {
     expect(body.error).toBe("Email template not found");
   });
 
-  it("patches templates and creates a new version through the store", async () => {
+  it("patches templates and creates a new version through the store (D-18: AL-2677 WP4b Wave 3: the store runs on the caller's session client)", async () => {
     readEmailTemplateMock.mockResolvedValueOnce({
       id: "template_1",
       html_content: null,
@@ -241,8 +269,8 @@ describe("api/email/templates", () => {
     expect(response.status).toBe(200);
     expect(body.template.version).toBe(2);
     expect(updateEmailTemplateMock).toHaveBeenCalledWith({
+      client: sessionClient,
       tenantId: "tenant_1",
-      profileId: "profile_1",
       templateId: "template_1",
       patch: expect.objectContaining({ name: "Updated" }),
     });
@@ -275,11 +303,11 @@ describe("api/email/templates", () => {
     expect(updateEmailTemplateMock).not.toHaveBeenCalled();
   });
 
-  it("deletes templates through the tenant-scoped store", async () => {
+  it("deletes templates through the tenant-scoped store (D-18: AL-2677 WP4b Wave 3: the store runs on the caller's session client)", async () => {
     deleteEmailTemplateMock.mockResolvedValueOnce(undefined);
 
     const response = await DELETE_TEMPLATE(
-      new Request("https://example.com/api/email/templates/template_1", {
+      sessionRequest("https://example.com/api/email/templates/template_1", {
         method: "DELETE",
       }) as NextRequest,
       templateContext(),
@@ -287,19 +315,20 @@ describe("api/email/templates", () => {
 
     expect(response.status).toBe(204);
     expect(deleteEmailTemplateMock).toHaveBeenCalledWith(
+      sessionClient,
       "tenant_1",
       "template_1",
     );
   });
 
-  it("duplicates templates into a new versioned template", async () => {
+  it("duplicates templates into a new versioned template (D-18: AL-2677 WP4b Wave 3: the store runs on the caller's session client)", async () => {
     duplicateEmailTemplateMock.mockResolvedValueOnce({
       template: { id: "template_copy", name: "May Update Copy", version: 1 },
       version: { id: "version_copy", version: 1 },
     });
 
     const response = await POST_DUPLICATE(
-      new Request(
+      sessionRequest(
         "https://example.com/api/email/templates/template_1/duplicate",
         {
           method: "POST",
@@ -312,8 +341,8 @@ describe("api/email/templates", () => {
     expect(response.status).toBe(201);
     expect(body.template.id).toBe("template_copy");
     expect(duplicateEmailTemplateMock).toHaveBeenCalledWith({
+      client: sessionClient,
       tenantId: "tenant_1",
-      profileId: "profile_1",
       templateId: "template_1",
     });
   });
@@ -332,9 +361,12 @@ describe("api/email/templates", () => {
     });
 
     const response = await POST_EXPORT(
-      new Request("https://example.com/api/email/templates/template_1/export", {
-        method: "POST",
-      }) as NextRequest,
+      sessionRequest(
+        "https://example.com/api/email/templates/template_1/export",
+        {
+          method: "POST",
+        },
+      ) as NextRequest,
       templateContext(),
     );
     const body = await response.json();
@@ -356,9 +388,12 @@ describe("api/email/templates", () => {
     });
 
     const response = await POST_EXPORT(
-      new Request("https://example.com/api/email/templates/template_1/export", {
-        method: "POST",
-      }) as NextRequest,
+      sessionRequest(
+        "https://example.com/api/email/templates/template_1/export",
+        {
+          method: "POST",
+        },
+      ) as NextRequest,
       templateContext(),
     );
     const body = await response.json();
@@ -367,14 +402,14 @@ describe("api/email/templates", () => {
     expect(body.error).toContain("Template must be exported");
   });
 
-  it("lists template versions after confirming the template belongs to tenant", async () => {
+  it("lists template versions after confirming the template belongs to tenant (D-18: AL-2677 WP4b Wave 3: the store runs on the caller's session client)", async () => {
     requireEmailTemplateMock.mockResolvedValueOnce({ id: "template_1" });
     listEmailTemplateVersionsMock.mockResolvedValueOnce([
       { id: "version_2", template_id: "template_1", version: 2 },
     ]);
 
     const response = await GET_VERSIONS(
-      new Request(
+      sessionRequest(
         "https://example.com/api/email/templates/template_1/versions",
       ) as NextRequest,
       templateContext(),
@@ -384,23 +419,25 @@ describe("api/email/templates", () => {
     expect(response.status).toBe(200);
     expect(body.versions).toHaveLength(1);
     expect(requireEmailTemplateMock).toHaveBeenCalledWith(
+      sessionClient,
       "tenant_1",
       "template_1",
     );
     expect(listEmailTemplateVersionsMock).toHaveBeenCalledWith(
+      sessionClient,
       "tenant_1",
       "template_1",
     );
   });
 
-  it("restores a numbered template version", async () => {
+  it("restores a numbered template version (D-18: AL-2677 WP4b Wave 3: the store runs on the caller's session client)", async () => {
     restoreEmailTemplateVersionMock.mockResolvedValueOnce({
       template: { id: "template_1", version: 3 },
       version: { id: "version_3", version: 3 },
     });
 
     const response = await POST_RESTORE(
-      new Request(
+      sessionRequest(
         "https://example.com/api/email/templates/template_1/versions/2/restore",
         { method: "POST" },
       ) as NextRequest,
@@ -411,8 +448,8 @@ describe("api/email/templates", () => {
     expect(response.status).toBe(200);
     expect(body.template.version).toBe(3);
     expect(restoreEmailTemplateVersionMock).toHaveBeenCalledWith({
+      client: sessionClient,
       tenantId: "tenant_1",
-      profileId: "profile_1",
       templateId: "template_1",
       version: 2,
     });
@@ -420,7 +457,7 @@ describe("api/email/templates", () => {
 
   it("rejects invalid restore versions", async () => {
     const response = await POST_RESTORE(
-      new Request(
+      sessionRequest(
         "https://example.com/api/email/templates/template_1/versions/nope/restore",
         { method: "POST" },
       ) as NextRequest,
