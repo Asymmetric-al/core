@@ -1612,6 +1612,39 @@ describe("release database steps", () => {
     expect(fake.run).not.toHaveBeenCalled();
   });
 
+  it("says the ledger already held every migration of the release before the push, and claims nothing about the push, when nothing was pending (ruling 2)", () => {
+    const fake = fakeDatabase({
+      supabase: [...source.supabase],
+      heads: {
+        supabase: source.supabase.at(-1)!,
+        payload: source.payload.at(-1)!,
+      },
+    });
+    const runCommand = vi.fn((_command: string, _args: string[]) => ({
+      status: 1,
+    }));
+    let stopped: unknown = null;
+    try {
+      migrate({
+        settings: settings(),
+        env: passwords,
+        query: fake.query,
+        run: fake.run,
+        runCommand,
+        log: silent,
+      });
+    } catch (error) {
+      stopped = error;
+    }
+    expect(stopped).toBeInstanceOf(ReleaseStop);
+    const message = (stopped as Error).message;
+    expect(message).toContain(
+      `Supabase migrations failed (exit 1). The Supabase ledger already held every Supabase migration of this release before the push, and its head is ${source.supabase.at(-1)}.`,
+    );
+    expect(message).not.toMatch(/after applying|stopped at|did not apply/);
+    expect(fake.run).not.toHaveBeenCalled();
+  });
+
   it("says when the ledger cannot be read after a failed db push, rather than guess where it stopped (ruling 2)", () => {
     const fake = fakeDatabase({ cmsLogins: ["cms_owner", "cms_runtime"] });
     fake.db.supabase = source.supabase.slice(0, -1);
