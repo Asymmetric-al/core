@@ -807,10 +807,12 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
         ") VALUES ($1, $2, $3, $4);",
       ].join("\n");
     const pinToday = scanText(seed, insert(["role"])).map(
-      (finding: Record<string, unknown>) => {
-        const { line, path, ...reference } = finding;
-        return reference;
-      },
+      ({ kind, table, text, uses }: Record<string, unknown>) => ({
+        kind,
+        table,
+        text,
+        uses,
+      }),
     );
     const written = evaluate(scanText(seed, insert(["role", "tenant_id"])), [
       { path: seed, reason: "test", references: pinToday },
