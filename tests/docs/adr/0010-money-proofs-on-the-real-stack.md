@@ -14,8 +14,9 @@ The audit applied one wrong version at a time to the money commands and found
 guards that no test saw: removing them left every suite green, or only one
 test failed. The SQL was correct; the signal was missing. Each new case below
 was shown to fail under the wrong version it names and to pass on the real
-code, and the replaced frozen assertions were shown to stay green under those
-wrong versions. The pull request text holds the probe table.
+code, and the frozen assertions it sits beside or replaces were shown to stay
+green under those wrong versions. The pull request text holds the probe
+table.
 
 ## Decisions
 
@@ -30,8 +31,14 @@ wrong versions. The pull request text holds the probe table.
    `separation_of_duties` gets `approval_required` with nothing reserved; an
    open dispute refuses both commands. Each case has a positive control on
    the same gift. The local reconciliation check reports its findings while
-   a digest of every money row of the organization, with each row's `xmin`,
-   stays the same inside the check's own transaction.
+   a digest of every row of the organization, with each row's `xmin`, stays
+   the same inside the check's own transaction. The digest covers every table
+   with a `tenant_id` column in the `public`, `private`, `authz`, `platform`
+   and `tenant_guard` schemas, read from the catalog, and the test asserts
+   that this list contains every table a posting function writes (also read
+   from the catalog), `private.posted_item_commands` and the refund
+   reservation tables among them. The check is signed in once, before the
+   first digest, so its own session rows are not counted as a change.
 2. **A stored receipt does not change after a profile change (plan 1140).**
    `tests/unit/acceptance/issue-2681/wp8b-receipt-after-profile-change.realstack.acceptance.test.ts`
    runs the real receipt render job, the donor's own
@@ -41,8 +48,15 @@ wrong versions. The pull request text holds the probe table.
    from, and Storage is an in-memory bucket that writes the
    `storage.objects` row Storage writes, which `gift_receipt_file_finish`
    reads. The route and the job read through their own connections, so the
-   fixture is committed; the file is aged so the claim takes it before any
-   file another suite left pending.
+   fixture is committed. A second organization's posted gift leaves an older
+   receipt file pending in the queue. While the job runs, another connection
+   holds a key-share lock on every open file except this test's, so the
+   claim (`FOR UPDATE … SKIP LOCKED`) takes this file only; the test asserts
+   it claimed exactly this file and that the other organization's file is
+   still pending and unclaimed. Each of the three new files removes what it
+   made (organizations with every row that carries their `tenant_id`, the
+   stored object, and the sign-in users) through
+   `money-proofs-lane-harness.ts`, and asserts that nothing is left.
 3. **A payment is recorded whatever state the organization or its account is
    in (plan 1137, 1156, 1157, 1161, 1169).**
    `tests/unit/acceptance/issue-2681/wp8a-recording-states.realstack.acceptance.test.ts`
@@ -66,30 +80,45 @@ wrong versions. The pull request text holds the probe table.
 5. **The retired snapshot route is checked as a request (D-18).** In
    `tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts`
    the assertion that one route file is absent stayed true when the route
-   came back under another folder name, a route group or a catch-all. The
-   test now resolves the retired URL against every page and route handler
-   under `apps/admin/app` with Next's own route normalization, sorting and
-   matching, and expects no match, so Next answers 404 and no handler runs;
-   a live sibling URL and a catch-all resolve, so the resolver sees the real
-   tree. The export and file-absence checks in the same test, and the test
-   after it, are unchanged.
-6. **Clear's 24-hour bound is shown with two sessions (D-18).** The tests
-   "last list C4" and "bot round B6" in
+   came back under another folder name, a route group, a catch-all, or a
+   rewrite in `apps/admin/next.config.ts`. The assertion stays, and beside it
+   a signed-in staff request for the retired URL goes the way the admin app
+   handles it: the redirects of the built admin config, the real admin proxy
+   (`apps/admin/proxy.ts`, only Supabase's answer to the session check
+   doubled), the config's rewrites, and Next's own route normalization,
+   sorting and matching over every page and route handler under
+   `apps/admin/app`. It must be answered 404. The live receipt PDF handler
+   and the contribution detail handler beside it are reached the same way,
+   so the router sees the real tree and the real session path. No Next
+   server is started: Next's testing helpers
+   (`next/experimental/testing/server`) evaluate the config's redirects and
+   rewrites. The export and file-absence checks in the same test, and the
+   test after it, are unchanged.
+6. **The sweep's seven days and Clear's 24 hours are shown on the real stack
+   (D-18).** The tests "last list C4" and "bot round B6" in
    `tests/unit/acceptance/issue-2681/repeat-gift.static.acceptance.test.ts`
-   read migration text, so a wrong definition in the database left them
-   green. They are deleted and replaced by the second describe block of
-   `wp8a-recording-states`: the real sweep holds its locks on this login's
-   unpaid gift begun seven days and an hour ago while Continue begins a gift
-   without waiting; a matching gift begun 25 hours ago and paid a minute ago,
-   with its request and intake rows held by another writer, neither makes
-   Continue wait nor answers `repeat_check_stale`; and the same gift begun 23
-   hours ago does both. Before, only `repeat-gift.realstack` "addendum B1"
-   saw a lock query lose its bound, and no test saw the stale-payment read
-   lose it or the bound widen to reach the sweep's rows. The new cases run in
-   the `migrate-program-2680-2689` job of
+   read migration text, so a wrong definition in the database leaves them
+   green. They stay unchanged, and `wp8a-recording-states` adds two describe
+   blocks beside them. The first uses two sessions: the real sweep holds its
+   locks on this login's unpaid gift begun seven days and an hour ago while
+   Continue begins a gift without waiting; a matching gift begun 25 hours, or
+   24 hours and a minute, ago and paid a minute ago, with its request and
+   intake rows held by another writer, neither makes Continue wait nor
+   answers `repeat_check_stale`; and the same gift begun 23 hours, or 24
+   hours less a minute, ago does both. The second puts each cutoff a minute
+   either side, with the database's own clock: the sweep answers `not_due`
+   at seven days less a minute and `abandoned` at seven days and a minute;
+   the repeat check finds the paid match at 24 hours less a minute and is
+   clear at 24 hours and a minute; Continue answers `repeat_check_stale` and
+   `created` at the same two points. A sweep cutoff of six days and twelve
+   hours, or a repeat window of 24 hours and thirty minutes in the check or
+   in any of Continue's three reads, fails at least one of these cases.
+   Before, only `repeat-gift.realstack` "addendum B1" saw a lock query lose
+   its bound, and no test saw the stale-payment read lose it or the bound
+   move. The new cases run in the `migrate-program-2680-2689` job of
    `.github/workflows/ci-integration.yml`.
 
 ## What stays
 
-The SQL, the route code and the other frozen tests are unchanged. The other
-static pins of `repeat-gift.static` (R1, R5, R10, R11) stay.
+The SQL, the route code and the other frozen tests are unchanged. Every
+static pin of `repeat-gift.static` (R1, R5, R10, R11, C4 and B6) stays.
