@@ -88,7 +88,7 @@ export const collectionRegistry = [
     rls: "not-applicable",
     mutationPolicy: "server-command",
     notes:
-      "Reads `/api/admin/locations`, which reads with the admin client inside the staff member's tenant. Signed-in roles hold no privilege on `locations` (AL-2680, WP7 part 4b), so no browser collection reads it.",
+      "Reads `/api/admin/locations`, which reads through the staff member's session: the `locations staff tenant select` policy admits only staff of the request's own organization, and writes go through the `upsert_admin_location` and `delete_admin_location` commands (AL-2677). No browser collection reads the table directly.",
   },
   {
     name: "donorHistoryTransactionsCollection",
