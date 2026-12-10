@@ -99,6 +99,94 @@
       "class": "redundant-code",
       "reason": "single is defined if and only if designated.length === 1, so swapping && to || is semantically equivalent for every input.",
       "reference": "#2671; tests/unit/packages/api/admin/contribution-effective-values.test.ts: projects a header target only for a single designation"
+    },
+    {
+      "key": "src/admin/contribution-shared/effective-values.ts#creationTime:binary-swap:const fraction = / \\ . \\ d + / . exec ( createdAt ) ?. [ 0 ] ?? \"\" ;",
+      "operator": "binary-swap",
+      "original": "??",
+      "replacement": "&&",
+      "outcome": "not-judged",
+      "law": "contribution.effective.applied-scalar-values",
+      "class": "outside-limits",
+      "reason": "Changing the fractional timestamp fallback can choose another applied supplier. Timestamp precedence is held by the microsecond examples.",
+      "reference": "tests/unit/packages/api/admin/contribution-effective-values.test.ts; ADR-CD-0035 (implementation decision)"
+    },
+    {
+      "key": "src/admin/contribution-shared/effective-values.ts#creationTime:value-undefined:const wholeSecond = Date . parse ( createdAt . replace ( fraction , \"\" ) ) ;",
+      "operator": "value-undefined",
+      "original": "Date.parse(createdAt.replace(fraction, \"\"))",
+      "replacement": "undefined",
+      "outcome": "not-judged",
+      "law": "contribution.effective.applied-scalar-values",
+      "class": "outside-limits",
+      "reason": "Removing the parsed whole-second value lets later comparisons select another recorded correction. The scalar law admits either supplied value.",
+      "reference": "tests/unit/packages/api/admin/contribution-effective-values.test.ts; ADR-CD-0035 (implementation decision)"
+    },
+    {
+      "key": "src/admin/contribution-shared/effective-values.ts#creationTime:value-undefined:const wholeSecond = Date . parse ( createdAt . replace ( fraction , \"\" ) ) ;~2",
+      "operator": "value-undefined",
+      "original": "createdAt.replace(fraction, \"\")",
+      "replacement": "undefined",
+      "outcome": "not-judged",
+      "law": "contribution.effective.applied-scalar-values",
+      "class": "outside-limits",
+      "reason": "An absent timestamp string can collapse distinct instants onto the unreadable fallback. Chronological precedence belongs to the ordering examples.",
+      "reference": "tests/unit/packages/api/admin/contribution-effective-values.test.ts; ADR-CD-0035 (implementation decision)"
+    },
+    {
+      "key": "src/admin/contribution-shared/effective-values.ts#creationTime:if-true:if ( Number . isNaN ( wholeSecond ) ) { return { wholeSecond : - Infinity , fraction : 0 } ; }",
+      "operator": "if-true",
+      "original": "Number.isNaN(wholeSecond)",
+      "replacement": "true",
+      "outcome": "not-judged",
+      "law": "contribution.effective.applied-scalar-values",
+      "class": "outside-limits",
+      "reason": "Forcing every timestamp through the unreadable branch can turn a time comparison into an ID comparison. The accepted fold requires agreement across reads without choosing the latest supplier.",
+      "reference": "tests/unit/packages/api/admin/contribution-effective-values.test.ts; ADR-CD-0035 (implementation decision)"
+    },
+    {
+      "key": "src/admin/contribution-shared/effective-values.ts#creationTime:field-drop:return { wholeSecond , fraction : Number ( fraction ) } ;",
+      "operator": "field-drop",
+      "original": "wholeSecond",
+      "replacement": "",
+      "outcome": "not-judged",
+      "law": "contribution.effective.applied-scalar-values",
+      "class": "outside-limits",
+      "reason": "Without whole seconds a comparator can base a stable choice on a fraction or ID. The ordering examples require the implementation to compare the full instant.",
+      "reference": "tests/unit/packages/api/admin/contribution-effective-values.test.ts; ADR-CD-0035 (implementation decision)"
+    },
+    {
+      "key": "src/admin/contribution-shared/effective-values.ts#creationTime:field-drop:return { wholeSecond , fraction : Number ( fraction ) } ;~2",
+      "operator": "field-drop",
+      "original": "fraction: Number(fraction)",
+      "replacement": "",
+      "outcome": "not-judged",
+      "law": "contribution.effective.applied-scalar-values",
+      "class": "outside-limits",
+      "reason": "Dropping the parsed fraction can make the ID determine the order of records within one second. The microsecond-apart example holds the finer ordering.",
+      "reference": "tests/unit/packages/api/admin/contribution-effective-values.test.ts; ADR-CD-0035 (implementation decision)"
+    },
+    {
+      "key": "src/admin/contribution-shared/effective-values.ts#creationTime:value-undefined:return { wholeSecond , fraction : Number ( fraction ) } ;",
+      "operator": "value-undefined",
+      "original": "Number(fraction)",
+      "replacement": "undefined",
+      "outcome": "not-judged",
+      "law": "contribution.effective.applied-scalar-values",
+      "class": "outside-limits",
+      "reason": "An undefined numeric fraction can defer the decision to the ID. Competing values remain supplied, and the implementation's microsecond precedence is held by example.",
+      "reference": "tests/unit/packages/api/admin/contribution-effective-values.test.ts; ADR-CD-0035 (implementation decision)"
+    },
+    {
+      "key": "src/admin/contribution-shared/effective-values.ts#orderContributionAdjustments:binary-swap:return adjustments . map ( ( adjustment ) => ( { adjustment , time : creationTime ( adjustment . createdAt ) , } ) ) . sort ( ( left , right ) => left . time . wholeSecond - right . time . wholeSecond || left . time . fraction - right . time . fraction || ( left . adjustment . id < right . adjustment . id ? - 1 : left . adjustment . id > right . adjustment . id ? 1 : 0 ) , ) . map ( ( { adjustment } ) => adjustment ) ;~2",
+      "operator": "binary-swap",
+      "original": "||",
+      "replacement": "&&",
+      "outcome": "not-judged",
+      "law": "contribution.effective.applied-scalar-values",
+      "class": "outside-limits",
+      "reason": "Changing the fallback between comparator terms can select a different supplied value while preserving a consistent read. The scalar law leaves that precedence to the ordering examples.",
+      "reference": "tests/unit/packages/api/admin/contribution-effective-values.test.ts; ADR-CD-0035 (implementation decision)"
     }
   ]
 }

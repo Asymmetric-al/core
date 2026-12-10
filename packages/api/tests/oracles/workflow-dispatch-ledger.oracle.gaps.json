@@ -310,17 +310,6 @@
       "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
-      "key": "src/workflows/ledger.ts#dispatchLedgerRequest:binary-swap:return { outcome , request : updated , error : outcome === \"dispatched\" ? null : result . error , } ;",
-      "operator": "binary-swap",
-      "original": "===",
-      "replacement": "!==",
-      "outcome": "not-judged",
-      "law": "workflow.ledger.records-acceptance",
-      "class": "allowed-alternative",
-      "reason": "Transport refusals cannot record delivery. The caller projection of a transport error is unspecified when the store is healthy; envelope rejections and storage faults have separate observable-error checks. The probe changes `===` to `!==`.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
-    },
-    {
       "key": "src/workflows/ledger.ts#requestWorkflowDispatch:if-false:if ( request . status === \"dispatched\" ) { return { outcome : \"already_dispatched\" , request , reused , error : null } ; }",
       "operator": "if-false",
       "original": "request.status === \"dispatched\"",
@@ -472,50 +461,6 @@
       "law": "workflow.ledger.deduplicates-handoffs",
       "class": "allowed-alternative",
       "reason": "A duplicate causes no send. The null error property on its return value is an unspecified representation detail.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
-    },
-    {
-      "key": "src/workflows/ledger.ts#requestWorkflowDispatch:field-drop:return { outcome : result . outcome , request : result . request , reused , error : result . error , } ;",
-      "operator": "field-drop",
-      "original": "outcome: result.outcome",
-      "replacement": "",
-      "law": "workflow.ledger.records-acceptance",
-      "reason": "The inbound Resend webhook is the caller of requestWorkflowDispatch and copies the returned outcome into its HTTP 200 response as dispatch. Without this tag that field is missing after every send. The receipt law checks the durable handoff and that supplied results agree with it. The webhook's response is outside its limits. The ledger unit tests hold the tag.",
-      "reference": "tests/unit/packages/api/workflows/dispatch-ledger.test.ts, packages/api/tests/unit/workflow-ledger.test.ts and tests/unit/packages/api/email/webhooks-resend.test.ts",
-      "class": "outside-limits",
-      "outcome": "not-judged"
-    },
-    {
-      "key": "src/workflows/ledger.ts#requestWorkflowDispatch:field-drop:return { outcome : result . outcome , request : result . request , reused , error : result . error , } ;~2",
-      "operator": "field-drop",
-      "original": "request: result.request",
-      "replacement": "",
-      "law": "workflow.ledger.records-acceptance",
-      "reason": "The forwarded caller row is optional. The durable row and any receipt actually returned must match the accepted send.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Workflow Orchestration Is Not The Source Of Truth",
-      "class": "allowed-alternative",
-      "outcome": "not-judged"
-    },
-    {
-      "key": "src/workflows/ledger.ts#requestWorkflowDispatch:field-drop:return { outcome : result . outcome , request : result . request , reused , error : result . error , } ;~3",
-      "operator": "field-drop",
-      "original": "reused",
-      "replacement": "",
-      "outcome": "not-distinguished",
-      "law": "workflow.ledger.records-intent",
-      "class": "allowed-alternative",
-      "reason": "Completed handoff. The reuse flag describes the insert path. The contract requires one durable request per tenant and key, and leaves the representation of reuse on the return value open. Dropping reused removes the field at this call site.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
-    },
-    {
-      "key": "src/workflows/ledger.ts#requestWorkflowDispatch:field-drop:return { outcome : result . outcome , request : result . request , reused , error : result . error , } ;~4",
-      "operator": "field-drop",
-      "original": "error: result.error",
-      "replacement": "",
-      "outcome": "not-judged",
-      "law": "workflow.ledger.records-acceptance",
-      "class": "allowed-alternative",
-      "reason": "Transport refusals cannot record delivery. The caller projection of a transport error is unspecified when the store is healthy; envelope rejections and storage faults have separate observable-error checks. Dropping error removes the field at this call site. The outer request projects the ledger result to its caller.",
       "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
@@ -2422,28 +2367,6 @@
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
-      "key": "src/workflows/ledger.ts#dispatchWithWorkClaim:field-drop:return { ... result , reused : prepared . reused } ;",
-      "operator": "field-drop",
-      "original": "reused: prepared.reused",
-      "replacement": "",
-      "outcome": "not-distinguished",
-      "law": "workflow.ledger.records-intent",
-      "class": "outside-limits",
-      "reason": "The reuse flag describes which preparation path supplied the row. The law checks durable identity and sends across repeated keys. Dropping reused removes the field at this call site. The final claimed result forwards the preparation flag.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
-    },
-    {
-      "key": "src/workflows/ledger.ts#dispatchWithWorkClaim:bool-flip:const released = await releaseWorkClaim ( deps . client , { tenantId : request . tenantId , claimId : claim . claimId , } ) . catch ( ( ) => false ) ;",
-      "operator": "bool-flip",
-      "original": "false",
-      "replacement": "true",
-      "outcome": "unreached",
-      "law": "workflow.ledger.records-intent",
-      "class": "outside-limits",
-      "reason": "The claim fake normally confirms release. The scan examples and the scheduled inbound database suite exercise an unavailable release RPC. The probe changes `false` to `true`.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
-    },
-    {
       "key": "src/workflows/ledger.ts#dispatchWithWorkClaim:if-true:if ( ! released ) { console . warn ( \"[workflows] dispatch_claim_release_failed\" , { requestId : request . id , } ) ; }",
       "operator": "if-true",
       "original": "!released",
@@ -2877,7 +2800,7 @@
       "operator": "binary-swap",
       "original": "||",
       "replacement": "&&",
-      "outcome": "not-judged",
+      "outcome": "not-distinguished",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
       "reason": "The merged due queues are sorted before slicing to capacity. With room for all due rows, reordering them preserves the required send set. The probe changes `||` to `&&`. The millisecond difference controls the first comparison.",
@@ -2888,7 +2811,7 @@
       "operator": "binary-swap",
       "original": "||",
       "replacement": "&&",
-      "outcome": "not-judged",
+      "outcome": "not-distinguished",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
       "reason": "The merged due queues are sorted before slicing to capacity. With room for all due rows, reordering them preserves the required send set. The probe changes `||` to `&&`. The fractional difference controls the ID tie break.",
@@ -2899,7 +2822,7 @@
       "operator": "value-undefined",
       "original": "Date.parse(a.next_attempt_at)",
       "replacement": "undefined",
-      "outcome": "not-judged",
+      "outcome": "not-distinguished",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
       "reason": "The merged due queues are sorted before slicing to capacity. With room for all due rows, reordering them preserves the required send set. The probe changes `Date.parse(a.next_attempt_at)` to `undefined`.",
@@ -2910,7 +2833,7 @@
       "operator": "value-undefined",
       "original": "Date.parse(b.next_attempt_at)",
       "replacement": "undefined",
-      "outcome": "not-judged",
+      "outcome": "not-distinguished",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
       "reason": "The merged due queues are sorted before slicing to capacity. With room for all due rows, reordering them preserves the required send set. The probe changes `Date.parse(b.next_attempt_at)` to `undefined`.",
@@ -3071,17 +2994,6 @@
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
-      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:value-undefined:await resumeDeferredInboundRecovery ( deps . client , now , limit ) . catch ( ( ) => { unanswered ++ ; console . error ( \"[workflows] inbound_recovery_resume_failed\" ) ; } ) ;",
-      "operator": "value-undefined",
-      "original": "resumeDeferredInboundRecovery(deps.client, now, limit).catch(() => {\n    unanswered++;\n    console.error(\"[workflows] inbound_recovery_resume_failed\");\n  })",
-      "replacement": "undefined",
-      "outcome": "not-distinguished",
-      "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan counts a failed deferred inbound resume as unanswered, so the run ends as failed; run completion sits above the due-selection law and outside the dispatch-ledger oracle histories. work-claims-recovery.test.ts pins the failed run.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
-    },
-    {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:delete-call:console . error ( \"[workflows] inbound_message_dispatch_failed\" , { messageId : row . id , } ) ;",
       "operator": "delete-call",
       "original": "console.error(\"[workflows] inbound_message_dispatch_failed\", {\n        messageId: row.id,\n      });",
@@ -3104,15 +3016,312 @@
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
-      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:if-false:if ( unanswered > 0 ) throw new DispatchRecoveryRunError ( summary , unanswered ) ;",
+      "key": "src/workflows/ledger.ts#createOrReuseDispatchRequest:if-false:if ( inserted . error ) { throw new Error ( `workflow_dispatch_request_create_failed: ${ inserted . error . message } `,\n    );\n  }",
       "operator": "if-false",
-      "original": "unanswered > 0",
+      "original": "inserted.error",
+      "replacement": "false",
+      "outcome": "not-judged",
+      "law": "workflow.ledger.records-intent",
+      "class": "outside-limits",
+      "reason": "Ignoring an upsert error can lead to the existing-key lookup. A missing row still signals failure, and an existing tenant-key row already records the intent. The law leaves the lookup sequence and failure wording free.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts"
+    },
+    {
+      "key": "src/workflows/ledger.ts#dispatchWithWorkClaim:field-drop:result = { ... ( await dispatchClaimedRequest ( deps , prepared . request ) ) , reused : prepared . reused , } ;",
+      "operator": "field-drop",
+      "original": "reused: prepared.reused",
+      "replacement": "",
+      "outcome": "not-distinguished",
+      "law": "workflow.ledger.records-intent",
+      "class": "allowed-alternative",
+      "reason": "The claimed result can omit its reuse flag while retaining its request ID, recorded outcome and event IDs. The law checks those durable facts.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts"
+    },
+    {
+      "key": "src/workflows/ledger.ts#dispatchWithWorkClaim:bool-flip:releaseFailed = true ;",
+      "operator": "bool-flip",
+      "original": "true",
+      "replacement": "false",
+      "outcome": "unreached",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "outside-limits",
+      "reason": "The simulated release RPC succeeds; only its rejection sets the flag that carries cleanup failure past a completed dispatch.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts; tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts"
+    },
+    {
+      "key": "src/workflows/ledger.ts#dispatchWithWorkClaim:return-undefined:return false ;",
+      "operator": "return-undefined",
+      "original": "false",
+      "replacement": "undefined",
+      "outcome": "unreached",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "outside-limits",
+      "reason": "The release exception handler normally returns false for the warning check. Undefined is also falsy, and this handler is outside the successful-release histories.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts; tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts"
+    },
+    {
+      "key": "src/workflows/ledger.ts#dispatchWithWorkClaim:bool-flip:return false ;",
+      "operator": "bool-flip",
+      "original": "false",
+      "replacement": "true",
+      "outcome": "unreached",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "outside-limits",
+      "reason": "Returning true after the release RPC rejects suppresses the release warning. The inbound database example checks that warning separately from delivery and retry.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts; tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts"
+    },
+    {
+      "key": "src/workflows/ledger.ts#dispatchWithWorkClaim:field-drop:return releaseFailed ? { ... result , claimReleaseFailed : true } : result ;",
+      "operator": "field-drop",
+      "original": "claimReleaseFailed: true",
+      "replacement": "",
+      "outcome": "unreached",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "outside-limits",
+      "reason": "Omitting the cleanup-failure marker would hide a release RPC error from the scan. The claim fake in the oracle always completes release; the RPC-failure example holds the retry.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts; tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts"
+    },
+    {
+      "key": "src/workflows/ledger.ts#dispatchWithWorkClaim:bool-flip:return releaseFailed ? { ... result , claimReleaseFailed : true } : result ;",
+      "operator": "bool-flip",
+      "original": "true",
+      "replacement": "false",
+      "outcome": "unreached",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "outside-limits",
+      "reason": "Changing the returned cleanup marker to false would classify an unavailable release as successful cleanup. The scheduled scan example injects that release error.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts; tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts"
+    },
+    {
+      "key": "src/workflows/ledger.ts#requestWorkflowDispatch:field-drop:return { ... result , reused } ;",
+      "operator": "field-drop",
+      "original": "reused",
+      "replacement": "",
+      "outcome": "not-distinguished",
+      "law": "workflow.ledger.records-intent",
+      "class": "allowed-alternative",
+      "reason": "The outer request may omit the reuse projection while retaining its durable key and recorded result. The law does not prescribe that flag.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:value-undefined:await resumeDeferredInboundRecovery ( deps . client , now , limit ) . catch ( ( ) => { failures . push ( { operation : \"resume-inbound\" } ) ; console . error ( \"[workflows] inbound_recovery_resume_failed\" ) ; } ) ;",
+      "operator": "value-undefined",
+      "original": "resumeDeferredInboundRecovery(deps.client, now, limit).catch(() => {\n    failures.push({ operation: \"resume-inbound\" });\n    console.error(\"[workflows] inbound_recovery_resume_failed\");\n  })",
+      "replacement": "undefined",
+      "outcome": "not-distinguished",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "outside-limits",
+      "reason": "The auxiliary settings query returns no deferred inbox work in the oracle. The deferred-outcome example separately requires a retry when its recording RPC fails.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:delete-call:failures . push ( { operation : \"resume-inbound\" } ) ;",
+      "operator": "delete-call",
+      "original": "failures.push({ operation: \"resume-inbound\" });",
+      "replacement": ";",
+      "outcome": "unreached",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "outside-limits",
+      "reason": "Removing the deferred-resume failure leaves no reason to retry a scan whose only infrastructure failure came from recording that outcome. The oracle has no deferred settings fixture.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:field-drop:failures . push ( { operation : \"resume-inbound\" } ) ;",
+      "operator": "field-drop",
+      "original": "operation: \"resume-inbound\"",
+      "replacement": "",
+      "outcome": "unreached",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "outside-limits",
+      "reason": "The operation field identifies deferred resume as the source of a scan failure. Only ledger sends throw in the generated aggregate histories.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:delete-call:failures . push ( { operation : \"scan-inbox\" } ) ;",
+      "operator": "delete-call",
+      "original": "failures.push({ operation: \"scan-inbox\" });",
+      "replacement": ";",
+      "outcome": "unreached",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "outside-limits",
+      "reason": "Suppressing the inbox-scan failure can let the scheduler see success when inbox discovery failed. The oracle returns an empty successful inbox read.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:field-drop:failures . push ( { operation : \"scan-inbox\" } ) ;",
+      "operator": "field-drop",
+      "original": "operation: \"scan-inbox\"",
+      "replacement": "",
+      "outcome": "unreached",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "outside-limits",
+      "reason": "Removing the inbox-scan tag loses the operation identity of an inbox read failure. The mixed scan example includes both that failure and a throwing handoff.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:if-true:if ( \"claimReleaseFailed\" in result && result . claimReleaseFailed ) failures . push ( { operation : \"release-claim\" , requestId : result . request . id , } ) ;",
+      "operator": "if-true",
+      "original": "\"claimReleaseFailed\" in result && result.claimReleaseFailed",
+      "replacement": "true",
+      "outcome": "unreached",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "outside-limits",
+      "reason": "Forcing the release branch for an unlinked inbox message can request a retry after successful cleanup. The oracle starts from ledger requests rather than unlinked inbox messages.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts; tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:if-false:if ( \"claimReleaseFailed\" in result && result . claimReleaseFailed ) failures . push ( { operation : \"release-claim\" , requestId : result . request . id , } ) ;",
+      "operator": "if-false",
+      "original": "\"claimReleaseFailed\" in result && result.claimReleaseFailed",
+      "replacement": "false",
+      "outcome": "unreached",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "outside-limits",
+      "reason": "Skipping the release branch for discovered mail loses a failed release after its durable handoff. The scheduled inbound acceptance suite holds that path.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts; tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:binary-swap:if ( \"claimReleaseFailed\" in result && result . claimReleaseFailed ) failures . push ( { operation : \"release-claim\" , requestId : result . request . id , } ) ;",
+      "operator": "binary-swap",
+      "original": "&&",
+      "replacement": "||",
+      "outcome": "unreached",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "outside-limits",
+      "reason": "The returned cleanup marker is either absent or true. Changing the conjunct would also accept a present false marker; the inbox path is outside the generated histories.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts; tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:delete-call:failures . push ( { operation : \"release-claim\" , requestId : result . request . id , } ) ;",
+      "operator": "delete-call",
+      "original": "failures.push({\n          operation: \"release-claim\",\n          requestId: result.request.id,\n        });",
+      "replacement": ";",
+      "outcome": "unreached",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "outside-limits",
+      "reason": "Without this recorded release failure the scan may acknowledge a message whose release RPC failed. No unlinked message is discovered by the oracle inbox query.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts; tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:field-drop:failures . push ( { operation : \"release-claim\" , requestId : result . request . id , } ) ;",
+      "operator": "field-drop",
+      "original": "operation: \"release-claim\"",
+      "replacement": "",
+      "outcome": "unreached",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "outside-limits",
+      "reason": "An inbound cleanup failure would lose its release operation tag. The simulated inbox is empty, so no such failure is reported by this driver.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts; tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:field-drop:failures . push ( { operation : \"release-claim\" , requestId : result . request . id , } ) ;~2",
+      "operator": "field-drop",
+      "original": "requestId: result.request.id",
+      "replacement": "",
+      "outcome": "unreached",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "outside-limits",
+      "reason": "Dropping this request ID would leave an inbound cleanup failure unattributed to its ledger request. The oracle does not discover unlinked inbound messages.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts; tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:delete-call:failures . push ( { operation : \"dispatch-message\" , messageId : row . id } ) ;",
+      "operator": "delete-call",
+      "original": "failures.push({ operation: \"dispatch-message\", messageId: row.id });",
+      "replacement": ";",
+      "outcome": "unreached",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "outside-limits",
+      "reason": "Removing this entry makes a failed handoff for discovered inbox mail disappear from the aggregate. The unit scan seeds such mail and a failed tenant lookup.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:field-drop:failures . push ( { operation : \"dispatch-message\" , messageId : row . id } ) ;",
+      "operator": "field-drop",
+      "original": "operation: \"dispatch-message\"",
+      "replacement": "",
+      "outcome": "unreached",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "outside-limits",
+      "reason": "An unavailable handoff discovered through the inbox would lose its dispatch-message tag. The generated sends originate in the ledger queue.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:field-drop:failures . push ( { operation : \"dispatch-message\" , messageId : row . id } ) ;~2",
+      "operator": "field-drop",
+      "original": "messageId: row.id",
+      "replacement": "",
+      "outcome": "unreached",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "outside-limits",
+      "reason": "The scan could report a message dispatch failure without its message ID. The oracle does not seed messages missing ledger links.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:if-false:if ( result . claimReleaseFailed ) failures . push ( { operation : \"release-claim\" , requestId : row . id } ) ;",
+      "operator": "if-false",
+      "original": "result.claimReleaseFailed",
+      "replacement": "false",
+      "outcome": "branch-never-taken",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "outside-limits",
+      "reason": "Skipping this check loses a failed claim release after a due ledger handoff. The claim adapter models successful releases; the recovery RPC-failure example holds the retry.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts; tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:delete-call:failures . push ( { operation : \"release-claim\" , requestId : row . id } ) ;",
+      "operator": "delete-call",
+      "original": "failures.push({ operation: \"release-claim\", requestId: row.id });",
+      "replacement": ";",
+      "outcome": "unreached",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "outside-limits",
+      "reason": "Removing the release failure from the aggregate can turn a completed delivery with failed cleanup into a successful scan. The release-failure example requires rejection.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts; tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:field-drop:failures . push ( { operation : \"release-claim\" , requestId : row . id } ) ;",
+      "operator": "field-drop",
+      "original": "operation: \"release-claim\"",
+      "replacement": "",
+      "outcome": "unreached",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "outside-limits",
+      "reason": "The ledger cleanup would still be reported without identifying the failed release operation. The oracle claim adapter has no release fault.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts; tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:field-drop:failures . push ( { operation : \"release-claim\" , requestId : row . id } ) ;~2",
+      "operator": "field-drop",
+      "original": "requestId: row.id",
+      "replacement": "",
+      "outcome": "unreached",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "outside-limits",
+      "reason": "The cleanup operation could lose the ID of the delivered ledger request. Generated claim releases succeed and therefore carry no such error.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts; tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:delete-call:failures . push ( { operation : \"dispatch-request\" , requestId : row . id } ) ;",
+      "operator": "delete-call",
+      "original": "failures.push({ operation: \"dispatch-request\", requestId: row.id });",
+      "replacement": ";",
+      "outcome": "not-judged",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "class": "outside-limits",
+      "reason": "When a thrown send is the only failure, dropping its entry can suppress the entire aggregate. The oracle validates the causes of an aggregate it receives; scheduler retry after a row throws is held by the mixed-failure example.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:if-false:if ( failures . length > 0 ) throw new DispatchRecoveryRunError ( summary , failures ) ;",
+      "operator": "if-false",
+      "original": "failures.length > 0",
       "replacement": "false",
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan ends a run as failed when a step outside a row fails; run completion sits above the due-selection law and outside the dispatch-ledger oracle histories. work-claims-recovery.test.ts pins it: a claim, inbox, tenant or settings failure each rejects the run.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+      "reason": "Suppressing the whole aggregate changes the scheduled step's success result. The recovery law leaves that result open while checking sends, claims and durable rows. Recovery examples separately require the step to reject.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     }
   ]
 }
