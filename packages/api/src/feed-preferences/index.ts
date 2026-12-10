@@ -8,7 +8,11 @@ import {
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { ApiHttpError, readJsonBodyOrNull } from "../shared/http-errors";
+import {
+  ApiHttpError,
+  readJsonBodyOrNull,
+  respondToSessionOutage,
+} from "../shared/http-errors";
 import {
   createRequestSessionClient,
   type RequestSessionClient,
@@ -65,7 +69,8 @@ type AuthenticatedDonorLookup =
   | { status: "found"; donor: DonorIdentity; tenantId: string };
 
 async function openDonorSession(request: Request) {
-  const auth = await getAuthContext(request);
+  const auth = await getAuthContext(request).catch(respondToSessionOutage);
+  if (auth instanceof Response) return { refusal: auth } as const;
   if (!auth.isAuthenticated) {
     return {
       refusal: NextResponse.json(
