@@ -141,6 +141,36 @@ const SESSION_ROLE_QUERY_TIMEOUT: PayloadDatabaseConfigIssue = {
   message: `Payload's database session did not answer its role check within ${PAYLOAD_SESSION_ROLE_CHECK_TIMEOUT_MS / 1_000} seconds, so Web Studio does not serve on it. ${SESSION_ROLE_REMEDY}`,
 };
 
+const SESSION_ROLE_REFUSAL_TAIL = `, not ${PAYLOAD_RUNTIME_DATABASE_ROLE}, so Web Studio does not serve on it. Set PAYLOAD_DATABASE_URI to the ${PAYLOAD_RUNTIME_DATABASE_ROLE} Supavisor session pooler URL, with no option that changes the session role.`;
+
+export type PayloadSessionRoleIssueCode =
+  | "non-runtime-session-role"
+  | "session-role-query-failed"
+  | "session-role-query-timeout";
+
+const SESSION_ROLE_ISSUE_TEXT: ReadonlyArray<
+  [PayloadSessionRoleIssueCode, string]
+> = [
+  ["non-runtime-session-role", SESSION_ROLE_REFUSAL_TAIL],
+  ["session-role-query-failed", SESSION_ROLE_QUERY_FAILED.message],
+  ["session-role-query-timeout", SESSION_ROLE_QUERY_TIMEOUT.message],
+];
+
+export function payloadSessionRoleIssueCodeOf(
+  error: unknown,
+): PayloadSessionRoleIssueCode | null {
+  let current = error;
+  for (let depth = 0; depth < 5 && current instanceof Error; depth += 1) {
+    const { message } = current;
+    const found = SESSION_ROLE_ISSUE_TEXT.find(([, text]) =>
+      message.includes(text),
+    );
+    if (found) return found[0];
+    current = current.cause;
+  }
+  return null;
+}
+
 function namedSessionRole(value: unknown) {
   return typeof value === "string" && NAMED_SESSION_ROLES.has(value)
     ? value
@@ -191,7 +221,7 @@ export async function requirePayloadRuntimeSession(
 
   throw new PayloadDatabaseConfigurationError({
     code: "non-runtime-session-role",
-    message: `Payload's database session runs as ${namedSessionRole(currentUser)} (login ${namedSessionRole(sessionUser)}), not ${PAYLOAD_RUNTIME_DATABASE_ROLE}, so Web Studio does not serve on it. Set PAYLOAD_DATABASE_URI to the ${PAYLOAD_RUNTIME_DATABASE_ROLE} Supavisor session pooler URL, with no option that changes the session role.`,
+    message: `Payload's database session runs as ${namedSessionRole(currentUser)} (login ${namedSessionRole(sessionUser)})${SESSION_ROLE_REFUSAL_TAIL}`,
   });
 }
 

@@ -15,6 +15,7 @@ import { appendFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { CMS_POOL_VERDICTS } from "../../packages/api/src/health/release-contract.mjs";
 import { APPS, resolveBuildDecision } from "../vercel/should-ignore-build.mjs";
 import { EXPECTED_PROJECTS } from "../verify/vercel-build-controls.mjs";
 import {
@@ -339,6 +340,12 @@ export async function stageDeployment({
  * route, built from this commit, on the expected Supabase project. A database
  * behind the build answers 503 and stops the release.
  */
+const CMS_POOL_NOT_READY = Object.freeze({
+  unchecked: "its role check failed or did not answer",
+  unavailable:
+    "Payload could not start on its database or check out a connection",
+});
+
 export async function checkDeploymentHealth({
   url,
   bypassSecret,
@@ -348,6 +355,7 @@ export async function checkDeploymentHealth({
   phase = "staged",
   pathPrefix = "",
   serveUnderPaths = false,
+  requireCmsPool = false,
   request = fetch,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   attempts = 6,
@@ -451,6 +459,30 @@ export async function checkDeploymentHealth({
           `The deployment did not report the release's serveUnderPaths=${serveUnderPaths}${suffix}`,
           { fatal: true, seenId },
         );
+      }
+      if (requireCmsPool && body.cmsPool !== "runtime") {
+        const verdict = body.cmsPool;
+        if (verdict === undefined || verdict === null) {
+          stop(
+            `The staged deployment's health answer carries no verdict on Payload's database pool, so this release holds no evidence that a live connection of that pool runs as cms_runtime${suffix}`,
+            { fatal: true, seenId },
+          );
+        }
+        if (!CMS_POOL_VERDICTS.includes(verdict)) {
+          stop(
+            `The staged deployment's health answer carries an unknown verdict on Payload's database pool${suffix}`,
+            { fatal: true, seenId },
+          );
+        }
+        if (verdict === "refused") {
+          stop(
+            `The staged deployment's Payload pool refused its database session: a live connection ran the role check and did not run as cms_runtime. Set PAYLOAD_DATABASE_URI to the cms_runtime Supavisor session pooler URL${suffix}`,
+            { fatal: true, seenId },
+          );
+        }
+        last = `Payload's pool answered ${verdict} (${CMS_POOL_NOT_READY[verdict]})`;
+        if (attempt < attempts) await sleep(5_000);
+        continue;
       }
       return body;
     }
@@ -665,10 +697,16 @@ export async function deployRelease({
       deploymentId: deployment.id,
       pathPrefix: pathPrefixes[deployment.app],
       serveUnderPaths,
+      requireCmsPool: deployment.app === "admin",
       request,
       sleep,
     });
     log(`${deployment.app}: migration health check passed.`);
+    if (deployment.app === "admin") {
+      log(
+        "admin: Payload's pool ran its role check on a live connection, as cms_runtime.",
+      );
+    }
     const started = Date.now();
     const probed = await probeRoutes({
       url: deployment.url,

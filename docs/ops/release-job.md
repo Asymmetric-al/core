@@ -213,6 +213,21 @@ file applied and not recorded, and the next run applies it again (see
    `<prefix>/api/health/migrations`. Every staged deployment must answer
    `ok` for this commit, the expected Supabase project and the exact release
    switch state before the first promotion. A missing state stops promotion.
+   The staged admin must also carry `cmsPool: runtime` in that answer: to
+   the bypass header alone, the admin's route checks out a connection from
+   the Payload client's own pool and runs the role check on it
+   (`apps/admin/src/cms/payload-pool-verdict.ts`, bounded at 15 seconds),
+   and answers one fixed word: `runtime`, `refused`, `unchecked` or
+   `unavailable`. An anonymous request never runs it. A missing verdict, an
+   unknown one or `refused` stops promotion at once; `unchecked` and
+   `unavailable` are asked again within the check's six attempts, then stop
+   it. Then the job logs
+   `admin: Payload's pool ran its role check on a live connection, as cms_runtime.`
+   This holds with the switch on, where the front answers the route probe
+   `403` before Payload opens its pool. On `refused`, set the admin
+   project's `PAYLOAD_DATABASE_URI` to the `cms_runtime` Supavisor session
+   pooler URL; on the others, read the staged deployment's log, which names
+   the role check's fixed diagnostic.
    After its health check passes, each staged deployment is asked on every
    route handler of its app, once and without a session (the route probe,
    `scripts/release/route-probe.mjs`); any answer the probe counts as a

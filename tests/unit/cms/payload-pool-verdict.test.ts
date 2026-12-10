@@ -87,7 +87,9 @@ describe("the verdict on Payload's database pool, from a live connection (832)",
 });
 
 describe("the admin's verdict on Payload's own pool (832)", () => {
-  beforeEach(() => getPayloadClient.mockReset());
+  beforeEach(() => {
+    getPayloadClient.mockReset();
+  });
 
   it("checks out a connection from the pool of the Payload client the admin serves with", async () => {
     const live = session(answering(RUNTIME));
