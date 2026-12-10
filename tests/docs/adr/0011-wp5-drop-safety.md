@@ -204,6 +204,20 @@ built from a variable, each on the `profile_backfill` branch of
     took 63.1 s and 2.7 s. The repository case's limit is 180 s, about three
     times the measured first scan.
 
+17. **The rehearsal locks the three tables, so these files run one at a
+    time.** `DROP_LEGACY_COLUMNS` takes an `ACCESS EXCLUSIVE` lock on
+    `profiles`, `donors` and `missionaries` and holds it until the rehearsal
+    rolls back, seconds later; the foreign-key case's `DROP CONSTRAINT` holds
+    the same lock on `posts` and on `profiles`, the table that key references.
+    While they are held, any other session that touches those tables waits
+    on them, and can deadlock against the rehearsal's own `DELETE` passes.
+    The file is safe only because `.github/workflows/ci-integration.yml:270`
+    runs the program suites one file at a time:
+    `run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-267[5-9]/*.realstack.acceptance.test.ts`.
+    Before that job runs files in parallel, or before another suite runs
+    beside this file against the same database, this file needs a database
+    of its own.
+
 ## What the gate proves, and what it cannot
 
 On the catalog it runs against, the gate proves that:
