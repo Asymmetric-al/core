@@ -7,6 +7,9 @@ import { DonorDashboardMainBody } from "../../../../apps/donor/features/donor/co
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../packages/database/providers/query-provider";
 
+const machineZone =
+  process.env.TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 const missionary = { id: "m-ana", name: "Ana Diaz", avatarUrl: null };
 
 function gift(id: string, date: string, amountCents: number, status = "Paid") {
@@ -85,6 +88,7 @@ afterEach(() => {
   cleanup();
   getQueryClient().clear();
   vi.unstubAllGlobals();
+  vi.stubEnv("TZ", machineZone);
   vi.unstubAllEnvs();
   vi.useRealTimers();
 });

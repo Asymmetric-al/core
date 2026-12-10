@@ -16,6 +16,9 @@ function CalendarProbe({ grain }: { grain: CalendarGrain }) {
   return <output aria-label={grain}>{key ?? "unknown"}</output>;
 }
 
+const machineZone =
+  process.env.TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 const shown = (grain: CalendarGrain) =>
   screen.getByLabelText(grain).textContent;
 
@@ -28,6 +31,7 @@ async function advance(ms: number) {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.stubEnv("TZ", machineZone);
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
