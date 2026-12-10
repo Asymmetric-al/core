@@ -17,3 +17,43 @@ it("refuses missing admission evidence on the warm page before applying load", a
   expect(local.fixture.pages).toBe(1);
   expect(local.fixture.images).toBe(0);
 });
+
+it.each([
+  ["pageReads", "admitted page"],
+  ["prefetchReads", "prefetch request"],
+  ["refusedReads", "refused page"],
+] as const)(
+  "judges %s without averaging it with other phases",
+  async (key, label) => {
+    for (const reads of [0, 1, 2]) {
+      local.fixture[key] = reads;
+      local.fixture.withdrawn = false;
+      local.fixture.pages = 0;
+      const report = await local.run(
+        key === "refusedReads"
+          ? async () => {
+              local.fixture.withdrawn = true;
+            }
+          : undefined,
+      );
+      expect(report.breaches).toEqual(
+        reads === 1
+          ? []
+          : [
+              label +
+                (reads === 0
+                  ? ": no admission read observed"
+                  : ": more than one admission read per request"),
+            ],
+      );
+      expect(report.passed).toBe(reads === 1);
+      const metric =
+        key === "prefetchReads"
+          ? report.prefetch
+          : key === "refusedReads"
+            ? report.page.refused
+            : report.page.admitted;
+      expect(metric.readsPerRequest).toBe(reads);
+    }
+  },
+);
