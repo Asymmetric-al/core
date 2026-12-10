@@ -238,6 +238,7 @@ let resolveAddress: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   const probeKey = randomBytes(32).toString("hex").slice(0, 32);
   vi.stubEnv("FRONT_STAMP_KEY", probeKey);
+  vi.stubEnv("FRONT_STAMP_KEY_ADMIN", probeKey);
   vi.stubEnv("OPERATIONS_NAMES", OPS_HOST);
   h.auth.mockReset().mockResolvedValue(tenantAdmin);
   h.session.mockReset();

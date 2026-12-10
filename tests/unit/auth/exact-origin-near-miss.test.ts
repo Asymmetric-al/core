@@ -68,7 +68,10 @@ describe("AL-2671 A-G8: a write's Origin must be the page's exact address, schem
     ["the same host on another port", `https://${HOST}:8443`],
     ["a host under this one", `https://evil.${HOST}`],
     ["a host whose name ends with this one", `https://not${HOST}`],
-    ["a foreign host beginning with this one and a dot", `https://${HOST}.example`],
+    [
+      "a foreign host beginning with this one and a dot",
+      `https://${HOST}.example`,
+    ],
   ])("refuses an Origin of %s", async (_label, origin) => {
     await expectRefused("/api/profile", {
       origin,
