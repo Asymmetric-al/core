@@ -118,18 +118,58 @@ function stripSqlForBracketCheck(sql: string) {
 function missingTenantGuardCreateBrackets(text: string): string[] {
   const cleaned = stripSqlForBracketCheck(text);
   const findings: string[] = [];
-  let hasCreate = false;
+  let grantees = new Set<string>();
   let inTenantGuardRole = false;
   let grantLine = 1;
+  let transactionStart: { grantees: Set<string>; grantLine: number } | null =
+    null;
   const savepoints: Array<{
     name: string;
-    hasCreate: boolean;
+    grantees: Set<string>;
     inTenantGuardRole: boolean;
     grantLine: number;
   }> = [];
 
-  const normalizeSavepointName = (raw: string) =>
-    raw.replace(/"/g, "").trim().toLowerCase();
+  const normalizeSavepointName = (raw: string) => {
+    const name = raw.trim();
+    return name.startsWith('"')
+      ? name.slice(1, -1).replace(/""/g, '"')
+      : name.toLowerCase();
+  };
+  const normalizeIdentifierList = (raw: string) =>
+    raw.split(",").map((part) => normalizeSavepointName(part));
+  const schemaCreateChange = (text: string) => {
+    const match =
+      /^(GRANT|REVOKE)\s+(GRANT\s+OPTION\s+FOR\s+)?([\s\S]+?)\s+ON\s+SCHEMA\s+([\s\S]+?)\s+(?:TO|FROM)\s+([\s\S]+)$/i.exec(
+        text,
+      );
+    if (!match) return null;
+    const privileges = match[3]!
+      .split(",")
+      .map((privilege) => privilege.trim().replace(/\s+/g, " ").toLowerCase());
+    const touchesCreate = privileges.some(
+      (privilege) =>
+        privilege === "create" ||
+        privilege === "all" ||
+        privilege === "all privileges",
+    );
+    const schemas = normalizeIdentifierList(match[4]!);
+    const roles = normalizeIdentifierList(
+      match[5]!.replace(
+        /\s+(?:WITH\s+GRANT\s+OPTION|GRANTED\s+BY\s+\S+|CASCADE|RESTRICT)\b/gi,
+        "",
+      ),
+    );
+    if (!touchesCreate || !schemas.includes("tenant_guard")) return null;
+    const isGrant = match[1]!.toUpperCase() === "GRANT";
+    if (!isGrant && match[2]) return null;
+    return {
+      isGrant,
+      roles: roles.filter(
+        (role) => role === "public" || role === "tenant_guard",
+      ),
+    };
+  };
 
   let start = 0;
   let line = 1;
@@ -158,21 +198,13 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
   }
 
   for (const stmt of statements) {
-    if (
-      /^GRANT\s+CREATE\s+ON\s+SCHEMA\s+"?tenant_guard"?\s+TO\s+"?tenant_guard"?$/i.test(
-        stmt.text,
-      )
-    ) {
-      hasCreate = true;
-      grantLine = stmt.line;
-      continue;
-    }
-    if (
-      /^REVOKE\s+CREATE\s+ON\s+SCHEMA\s+"?tenant_guard"?\s+FROM\s+"?tenant_guard"?$/i.test(
-        stmt.text,
-      )
-    ) {
-      hasCreate = false;
+    const createChange = schemaCreateChange(stmt.text);
+    if (createChange) {
+      if (grantees.size === 0) grantLine = stmt.line;
+      for (const role of createChange.roles) {
+        if (createChange.isGrant) grantees.add(role);
+        else grantees.delete(role);
+      }
       continue;
     }
     if (/^SET\s+(?:LOCAL\s+)?ROLE\s+"?tenant_guard"?$/i.test(stmt.text)) {
@@ -186,20 +218,21 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
       inTenantGuardRole = false;
       continue;
     }
-    const savepointMatch = /^SAVEPOINT\s+("?[A-Za-z_][A-Za-z0-9_]*"?)$/i.exec(
-      stmt.text,
-    );
+    const savepointMatch =
+      /^SAVEPOINT\s+((?:"(?:[^"]|"")+")|[A-Za-z_][A-Za-z0-9_$]*)$/i.exec(
+        stmt.text,
+      );
     if (savepointMatch) {
       savepoints.push({
         name: normalizeSavepointName(savepointMatch[1]!),
-        hasCreate,
+        grantees: new Set(grantees),
         inTenantGuardRole,
         grantLine,
       });
       continue;
     }
     const releaseMatch =
-      /^RELEASE(?:\s+SAVEPOINT)?\s+("?[A-Za-z_][A-Za-z0-9_]*"?)$/i.exec(
+      /^RELEASE(?:\s+SAVEPOINT)?\s+((?:"(?:[^"]|"")+")|[A-Za-z_][A-Za-z0-9_$]*)$/i.exec(
         stmt.text,
       );
     if (releaseMatch) {
@@ -213,7 +246,7 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
       continue;
     }
     const rollbackToMatch =
-      /^ROLLBACK(?:\s+(?:WORK|TRANSACTION))?\s+TO(?:\s+SAVEPOINT)?\s+("?[A-Za-z_][A-Za-z0-9_]*"?)$/i.exec(
+      /^ROLLBACK(?:\s+(?:WORK|TRANSACTION))?\s+TO(?:\s+SAVEPOINT)?\s+((?:"(?:[^"]|"")+")|[A-Za-z_][A-Za-z0-9_$]*)$/i.exec(
         stmt.text,
       );
     if (rollbackToMatch) {
@@ -221,7 +254,7 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
       for (let idx = savepoints.length - 1; idx >= 0; idx -= 1) {
         const snapshot = savepoints[idx]!;
         if (snapshot.name === target) {
-          hasCreate = snapshot.hasCreate;
+          grantees = new Set(snapshot.grantees);
           inTenantGuardRole = snapshot.inTenantGuardRole;
           grantLine = snapshot.grantLine;
           savepoints.length = idx + 1;
@@ -230,14 +263,24 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
       }
       continue;
     }
-    if (/^(?:ROLLBACK|ABORT)(?:\s+(?:WORK|TRANSACTION))?$/i.test(stmt.text)) {
-      hasCreate = false;
-      inTenantGuardRole = false;
+    if (
+      /^(?:ROLLBACK|ABORT)(?:\s+(?:WORK|TRANSACTION))?(?:\s+AND\s+(?:NO\s+)?CHAIN)?$/i.test(
+        stmt.text,
+      )
+    ) {
+      if (transactionStart) {
+        grantees = new Set(transactionStart.grantees);
+        grantLine = transactionStart.grantLine;
+        inTenantGuardRole = false;
+      }
+      transactionStart = /\bAND\s+CHAIN$/i.test(stmt.text)
+        ? { grantees: new Set(grantees), grantLine }
+        : null;
       savepoints.length = 0;
       continue;
     }
     if (/^(?:BEGIN|START\s+TRANSACTION)\b/i.test(stmt.text)) {
-      savepoints.length = 0;
+      transactionStart ??= { grantees: new Set(grantees), grantLine };
       continue;
     }
     if (
@@ -245,13 +288,16 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
         stmt.text,
       )
     ) {
-      if (hasCreate) {
+      if (grantees.size > 0) {
         findings.push(
           `line ${grantLine}: dangling CREATE privilege on schema tenant_guard at COMMIT`,
         );
-        hasCreate = false;
+        grantees.clear();
       }
       inTenantGuardRole = false;
+      transactionStart = /\bAND\s+CHAIN$/i.test(stmt.text)
+        ? { grantees: new Set(grantees), grantLine }
+        : null;
       savepoints.length = 0;
       continue;
     }
@@ -260,7 +306,7 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
       /^ALTER\s+FUNCTION\s+((?:"?[A-Za-z_][A-Za-z0-9_]*"?\s*\.\s*)?"?[A-Za-z_][A-Za-z0-9_]*"?\s*\([^)]*\))\s+OWNER\s+TO\s+"?tenant_guard"?$/i.exec(
         stmt.text,
       );
-    if (alterOwner && !hasCreate) {
+    if (alterOwner && grantees.size === 0) {
       findings.push(
         `line ${stmt.line}: unbracketed ALTER FUNCTION ${alterOwner[1]} OWNER TO tenant_guard`,
       );
@@ -271,14 +317,14 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
       /^CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+("?tenant_guard"?\s*\.\s*"?[A-Za-z_][A-Za-z0-9_]*"?)/i.exec(
         stmt.text,
       );
-    if (roleCreate && inTenantGuardRole && !hasCreate) {
+    if (roleCreate && inTenantGuardRole && grantees.size === 0) {
       findings.push(
         `line ${stmt.line}: unbracketed role-owned CREATE FUNCTION ${roleCreate[1]}`,
       );
     }
   }
 
-  if (hasCreate) {
+  if (grantees.size > 0) {
     findings.push(
       `line ${grantLine}: dangling CREATE privilege on schema tenant_guard at EOF`,
     );
@@ -543,5 +589,164 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;`),
         ].join("\n"),
       ),
     ).toEqual([]);
+  });
+
+  it.each([
+    ["PUBLIC", "tenant_guard"],
+    ["tenant_guard", "PUBLIC"],
+  ])(
+    "revoking CREATE from %s leaves the grant to %s in place",
+    (revoked, retained) => {
+      const sql = [
+        "BEGIN;",
+        "GRANT CREATE ON SCHEMA tenant_guard TO PUBLIC, tenant_guard;",
+        `REVOKE CREATE ON SCHEMA tenant_guard FROM ${revoked};`,
+        "COMMIT;",
+      ].join("\n");
+      expect(missingTenantGuardCreateBrackets(sql), retained).toEqual([
+        expect.stringContaining("dangling CREATE"),
+      ]);
+      expect(
+        missingTenantGuardCreateBrackets(
+          sql.replace(
+            "COMMIT;",
+            `REVOKE CREATE ON SCHEMA tenant_guard FROM ${retained}; COMMIT;`,
+          ),
+        ),
+      ).toEqual([]);
+    },
+  );
+
+  it("starts a fresh rollback snapshot after AND CHAIN", () => {
+    const grant = "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;";
+    expect(
+      missingTenantGuardCreateBrackets(
+        ["BEGIN;", grant, "ROLLBACK AND CHAIN;", grant, "ROLLBACK;"].join("\n"),
+      ),
+    ).toEqual([]);
+  });
+
+  it("hosted tenant_guard CREATE bracket (AL-2671 lane A3, item 4): a ROLLBACK undoes only what its own open transaction did, so a grant committed before it still dangles", () => {
+    expect(
+      missingTenantGuardCreateBrackets(
+        [
+          "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "ROLLBACK;",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      expect.stringContaining(
+        "dangling CREATE privilege on schema tenant_guard at EOF",
+      ),
+    ]);
+    expect(
+      missingTenantGuardCreateBrackets(
+        [
+          "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "BEGIN;",
+          "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+          "ROLLBACK;",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      expect.stringContaining(
+        "dangling CREATE privilege on schema tenant_guard at EOF",
+      ),
+    ]);
+    expect(
+      missingTenantGuardCreateBrackets(
+        [
+          "BEGIN;",
+          "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "ROLLBACK;",
+        ].join("\n"),
+      ),
+    ).toEqual([]);
+  });
+
+  it('hosted tenant_guard CREATE bracket (AL-2671 lane A3, item 17): a quoted savepoint name keeps its case, so ROLLBACK TO a does not stop at SAVEPOINT "A"', () => {
+    expect(
+      missingTenantGuardCreateBrackets(
+        [
+          "BEGIN;",
+          "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "SAVEPOINT a;",
+          "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+          'SAVEPOINT "A";',
+          "ROLLBACK TO a;",
+          "COMMIT;",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      expect.stringContaining(
+        "dangling CREATE privilege on schema tenant_guard at COMMIT",
+      ),
+    ]);
+    expect(
+      missingTenantGuardCreateBrackets(
+        [
+          "BEGIN;",
+          'SAVEPOINT "Sp";',
+          "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "SAVEPOINT sp;",
+          'ROLLBACK TO "Sp";',
+          "COMMIT;",
+        ].join("\n"),
+      ),
+    ).toEqual([]);
+  });
+
+  it("hosted tenant_guard CREATE bracket (AL-2671 lane A3, item 18): GRANT and REVOKE of ALL PRIVILEGES, or of a list holding CREATE, move the CREATE bit; REVOKE GRANT OPTION FOR does not", () => {
+    expect(
+      missingTenantGuardCreateBrackets(
+        [
+          "BEGIN;",
+          "GRANT ALL PRIVILEGES ON SCHEMA tenant_guard TO tenant_guard;",
+          "ALTER FUNCTION tenant_guard.foo() OWNER TO tenant_guard;",
+          "COMMIT;",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      expect.stringContaining(
+        "dangling CREATE privilege on schema tenant_guard at COMMIT",
+      ),
+    ]);
+    expect(
+      missingTenantGuardCreateBrackets(
+        [
+          "BEGIN;",
+          "GRANT USAGE, CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "ALTER FUNCTION tenant_guard.foo() OWNER TO tenant_guard;",
+          "REVOKE ALL PRIVILEGES ON SCHEMA tenant_guard FROM tenant_guard;",
+          "COMMIT;",
+        ].join("\n"),
+      ),
+    ).toEqual([]);
+    expect(
+      missingTenantGuardCreateBrackets(
+        [
+          "BEGIN;",
+          "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "ALTER FUNCTION tenant_guard.foo() OWNER TO tenant_guard;",
+          "REVOKE ALL ON SCHEMA tenant_guard FROM tenant_guard;",
+          "COMMIT;",
+        ].join("\n"),
+      ),
+    ).toEqual([]);
+    expect(
+      missingTenantGuardCreateBrackets(
+        [
+          "BEGIN;",
+          "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+          "ALTER FUNCTION tenant_guard.foo() OWNER TO tenant_guard;",
+          "REVOKE GRANT OPTION FOR CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+          "COMMIT;",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      expect.stringContaining(
+        "dangling CREATE privilege on schema tenant_guard at COMMIT",
+      ),
+    ]);
   });
 });

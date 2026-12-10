@@ -153,6 +153,68 @@ export const reviewedOwnMinistryHelpers = Object.freeze({
   }),
 });
 
+const eveOperatorOpening =
+  "tenant_guard.begin_eve_operator_command(p_tenant_id uuid)";
+export const reviewedEveOperatorOpening = Object.freeze({
+  [eveOperatorOpening]: Object.freeze({
+    reason:
+      "AL-2910 under ADR-0241:23-24 (every Eve endpoint enforces a verified authz.platform_operators identity with MFA; tenantAdministrator grants zero access to Eve governance state): the opening of every Eve human command. It runs tenant_guard.begin_human_command(<tenant>) with no capability, then refuses (42501, 'platform: ...') a caller who is not signed in, is not on the operator list (private.is_platform_operator) or whose session is not aal2, as platform.require_operator() does, then refuses (42501) unless the selected assignment is a staff row carrying the administrator flag. It names no capability, so no tenant bundle can admit a caller",
+    digest: "8fc089fcab396494990a78eee2e3bda8e82fe92f781e9745979d7e8140cdffcc",
+  }),
+});
+
+const EVE_OPERATOR_OPENING =
+  /^\s*(?:PERFORM\s+|[a-z_][\w$]*\s*:=\s*)tenant_guard\.begin_eve_operator_command\s*\(\s*(?:[a-z_][\w$]*|\$[1-9]\d*)\s*\)\s*;/i;
+const CALLS_EVE_OPERATOR_OPENING =
+  /tenant_guard\s*\.\s*"?begin_eve_operator_command"?\s*\(/i;
+
+export function eveOperatorOpeningExceptions(
+  commands,
+  reviewed = reviewedEveOperatorOpening,
+  stripComments = (body) => body,
+) {
+  const failures = [];
+  for (const [signature, pinned] of Object.entries(reviewed)) {
+    const name = signature.slice(0, signature.indexOf("("));
+    const target = commands.find(
+      (command) =>
+        command.function === signature && command.schema === "tenant_guard",
+    );
+    const used = commands.some(
+      (command) =>
+        command.function !== signature &&
+        CALLS_EVE_OPERATOR_OPENING.test(
+          stripComments(String(command.body ?? "")),
+        ),
+    );
+    const sameName = commands.filter(
+      (command) =>
+        command.function.slice(0, command.function.indexOf("(")) === name,
+    );
+    if (!target && !used && !sameName.length) continue;
+    if (
+      !target ||
+      sameName.length !== 1 ||
+      target.owner !== "postgres" ||
+      target.definer ||
+      target.language !== "plpgsql" ||
+      target.authenticated ||
+      target.service_role ||
+      target.anon ||
+      target.public_execute ||
+      !pinned?.reason?.trim() ||
+      pinned.digest !== digest(target.body)
+    )
+      failures.push({
+        code: "COMMAND_EXCEPTION_UNREVIEWED",
+        function: signature,
+        detail:
+          "Missing or changed Eve operator opening: the one postgres-owned SECURITY INVOKER plpgsql function of its name, which no API role may execute, with its reviewed body",
+      });
+  }
+  return { failures };
+}
+
 const OWN_MINISTRY_OPENING =
   /^\s*(?:PERFORM\s+|[a-z_][\w$]*\s*:=\s*)tenant_guard\.begin_human_command\s*\(\s*(?:[a-z_][\w$]*|\$[1-9]\d*)\s*,\s*NULL\s*\)\s*;/i;
 
@@ -285,7 +347,7 @@ export function protectedEntry(command, frame, outerBlockHasHandler) {
     /^\s*(?:PERFORM\s+|[a-z_][\w$]*\s*:=\s*)tenant_guard\.begin_human_command\s*\(\s*(?:[a-z_][\w$]*|\$[1-9]\d*)\s*,\s*'([a-z][a-z0-9_.]+)'\s*\)\s*;/i.exec(
       frame.raw,
     )?.[1];
-  return capabilities.has(capability);
+  return capabilities.has(capability) || EVE_OPERATOR_OPENING.test(frame.raw);
 }
 
 export const WORKER_WRAPPER_ANCHOR_LOOKUPS = Object.freeze([

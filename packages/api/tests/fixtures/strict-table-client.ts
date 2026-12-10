@@ -5,8 +5,10 @@
  * or `in`. Throws, naming the syntax, on an unknown table, an embed, alias,
  * cast or JSON path, select options but count exact (with optional head), a dotted column (embed),
  * null given to `eq`, `neq` or `in` (use `is`) and `is` with anything but
- * null, true or false; embeds and `or()` belong to query-shape tests and the
- * real stack. Missing methods (`gte`, `or`) are TypeErrors.
+ * null, true or false. `gt`, `gte`, `lt` and `lte` compare a number, a date or
+ * an instant with an offset with a cell of the same kind, and refuse anything
+ * else. Embeds and `or()` belong to query-shape tests and the real stack.
+ * Missing methods (`or`) are TypeErrors.
  */
 type Row = Record<string, unknown>;
 type Failure = { code?: string; message: string };
@@ -20,6 +22,23 @@ const ELSEWHERE =
 
 function refuse(table: string, what: string): never {
   throw new Error(`strict table fake: ${what} on "${table}" ${ELSEWHERE}`);
+}
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const INSTANT =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+function rank(value: unknown) {
+  if (typeof value === "number" && Number.isFinite(value))
+    return { kind: "number", at: value };
+  if (typeof value !== "string") return null;
+  const kind = DATE.test(value)
+    ? "date"
+    : INSTANT.test(value)
+      ? "instant"
+      : null;
+  const at = Date.parse(value);
+  return kind && Number.isFinite(at) ? { kind, at } : null;
 }
 
 const compareValues = (a: unknown, b: unknown) =>
@@ -63,6 +82,23 @@ export class StrictTableQuery implements PromiseLike<Result> {
     return this.where(method, column, (cell) => cell !== null && keep(cell));
   }
 
+  private bound(
+    method: string,
+    column: string,
+    value: unknown,
+    keep: (order: number) => boolean,
+  ) {
+    const what = `${method}("${column}", ${JSON.stringify(value)})`;
+    const limit = rank(value);
+    if (!limit) refuse(this.table, what);
+    return this.where(method, column, (cell) => {
+      if (cell === null) return false;
+      const at = rank(cell);
+      if (!at || at.kind !== limit.kind) refuse(this.table, what);
+      return keep(at.at - limit.at);
+    });
+  }
+
   select(columns = "*", options?: Record<string, unknown>) {
     if (options) {
       const allowedKeys = Object.keys(options).every(
@@ -93,6 +129,18 @@ export class StrictTableQuery implements PromiseLike<Result> {
   }
   in(column: string, values: readonly unknown[]) {
     return this.compare("in", column, values, (cell) => values.includes(cell));
+  }
+  gt(column: string, value: unknown) {
+    return this.bound("gt", column, value, (order) => order > 0);
+  }
+  gte(column: string, value: unknown) {
+    return this.bound("gte", column, value, (order) => order >= 0);
+  }
+  lt(column: string, value: unknown) {
+    return this.bound("lt", column, value, (order) => order < 0);
+  }
+  lte(column: string, value: unknown) {
+    return this.bound("lte", column, value, (order) => order <= 0);
   }
   is(column: string, value: unknown) {
     if (value !== null && typeof value !== "boolean")

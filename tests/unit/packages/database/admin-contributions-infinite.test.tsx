@@ -315,6 +315,23 @@ describe("useAdminContributionsInfiniteGrid", () => {
     };
     expect(statusLabel(loaded.status)).toBe("Processing");
 
+    const knownStatus = makeContributionRow({
+      id: "gift-bad",
+      donorName: "Bad",
+    });
+    const unknownStatus = { ...knownStatus, status: "unknown_state" };
+    const page = (row: unknown) => ({
+      rows: [row],
+      hasMore: false,
+      nextCursor: null,
+    });
+    expect(parseAdminContributionsListResponse(page(knownStatus)).rows).toEqual(
+      [knownStatus],
+    );
+    expect(() =>
+      parseAdminContributionsListResponse(page(unknownStatus)),
+    ).toThrow();
+
     getQueryClient().clear();
     vi.stubGlobal(
       "fetch",
@@ -335,13 +352,7 @@ describe("useAdminContributionsInfiniteGrid", () => {
         }
         return {
           ok: true,
-          json: async () => ({
-            rows: [
-              { id: "gift-bad", donorName: "Bad", status: "unknown_state" },
-            ],
-            hasMore: false,
-            nextCursor: null,
-          }),
+          json: async () => page(unknownStatus),
         };
       }),
     );

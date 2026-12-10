@@ -46,6 +46,8 @@ const IDENTITY_KEYS_MIGRATION =
 const IDENTITY_KEYS_DEFINERS: Record<string, string> = {
   caller_missionary_ids: "",
 };
+const EVE_OPERATOR_MIGRATION = /^\d{14}_al2910_eve_operator_only\.sql$/;
+const EVE_OPERATOR_DEFINER = "authz.caller_is_verified_operator()";
 
 const POLICIES = [
   ["select", "crm_command_logs"],
@@ -117,6 +119,7 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
         ...Object.keys(AUTHZ_DEFINER_GRANTS),
         ...Object.keys(REQUEST_TENANT_DEFINERS),
         ...Object.keys(IDENTITY_KEYS_DEFINERS),
+        "caller_is_verified_operator",
         "approved_profile_photo_uses",
         "media_asset_candidates",
         "post_comment_author_names",
@@ -204,6 +207,24 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
         all.filter((s) => s.startsWith("GRANT") && s.includes(`${fn} `)),
       ).toHaveLength(1);
     }
+  });
+
+  it("grants the Eve operator predicate to the signed-in user role only, revoked from every role by name first (AL-2910)", () => {
+    const migration = forwardMigrations().find(({ filename }) =>
+      EVE_OPERATOR_MIGRATION.test(filename),
+    );
+    expect(migration).toBeDefined();
+    const all = statements(migration!.sql);
+    expect(all).toContain(
+      `REVOKE ALL ON FUNCTION ${EVE_OPERATOR_DEFINER} FROM PUBLIC, anon, authenticated, service_role`,
+    );
+    expect(
+      all.filter(
+        (s) => /^GRANT\b/i.test(s) && s.includes(EVE_OPERATOR_DEFINER),
+      ),
+    ).toEqual([
+      `GRANT EXECUTE ON FUNCTION ${EVE_OPERATOR_DEFINER} TO authenticated`,
+    ]);
   });
 
   it("grants the request-tenant definers to authenticated and service_role only, revoked by name first (AL-2675)", () => {

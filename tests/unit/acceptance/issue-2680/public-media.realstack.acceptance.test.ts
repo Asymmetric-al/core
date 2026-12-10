@@ -10,6 +10,7 @@ import {
   insertRelease,
   seedAdmission,
 } from "./public-admission-fixture";
+import { insertSameDocumentRelease } from "./same-document-release";
 
 import type { Seeded } from "./public-admission-fixture";
 
@@ -308,7 +309,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(await admit("x".repeat(400), assets.about)).toEqual([]);
       });
 
-      it("a withdrawn page's image, and the image of a page whose head now holds another release", async () => {
+      it("a withdrawn page's image, and the image of a page whose head now holds another release, of another page or of the same page (D-18, AL-2680: every earlier assertion is kept; the head had moved only to another page's release, so a read admitting a use from any release of the head's page passed, and a newer release of the same page that drops the image must now refuse it while another live page's use admits it)", async () => {
         expect(await admitted(id.hosts.a, assets.withdrawn)).toEqual([]);
         expect(await admitted(id.hosts.a, assets.superseded)).toEqual([id.TA]);
         await within(async () => {
@@ -317,6 +318,14 @@ describe.skipIf(!ADMIN_URL)(
             [id.sites.a, "/superseded", pages["/replacement"]],
           );
           expect(await admitted(id.hosts.a, assets.superseded)).toEqual([]);
+        });
+        await within(async () => {
+          await insertSameDocumentRelease(db, pages["/superseded"]!);
+          expect(await admitted(id.hosts.a, assets.superseded)).toEqual([]);
+          await releaseUse(id.TA, assets.superseded, pages["/about-us"]!);
+          expect(await admitted(id.hosts.a, assets.superseded)).toEqual([
+            id.TA,
+          ]);
         });
         await within(async () => {
           await withdrawHead(id.sites.a, "/about-us");
