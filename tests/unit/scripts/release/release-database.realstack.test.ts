@@ -614,9 +614,12 @@ describe.skipIf(!adminDatabaseUrl)(
         log,
       });
       expect(rows(db.url)).toBe(WRITTEN);
-      expect(lines.filter((line) => /moves from/.test(line))).toEqual([
+      expect(lines.filter((line) => /planned|moved from/.test(line))).toEqual([
         expect.stringMatching(
-          /staff moves from old-admin\.asymmetric\.al to admin\.asymmetric\.al/,
+          /staff: a move from old-admin\.asymmetric\.al to admin\.asymmetric\.al is planned/,
+        ),
+        expect.stringMatching(
+          /staff moved from old-admin\.asymmetric\.al to admin\.asymmetric\.al/,
         ),
       ]);
     });
