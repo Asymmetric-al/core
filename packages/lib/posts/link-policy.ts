@@ -94,7 +94,7 @@ function sanitizeRichTextNode(node: RichTextRecord): RichTextRecord {
   if (isRichTextList(node.marks)) {
     const sanitizedMarks = node.marks.flatMap((mark) => {
       if (!isRichTextRecord(mark)) {
-        return [mark];
+        return mark === null ? [] : [mark];
       }
 
       const sanitizedMark = sanitizeLinkMark(mark);

@@ -70,8 +70,46 @@ describe("a legacy post whose sanitized markup changes when parsed again", () =>
     ],
     ["<p>x</p><pre>\n\ny</pre>", "x\ny", "x\ny"],
     ["<pre>\n\n</pre>", "\n", "\n"],
+    [
+      "<pre>\n\n&lt;b&gt;x&lt;/b&gt;</pre>",
+      "\n&lt;b&gt;x&lt;/b&gt;",
+      "\n<b>x</b>",
+    ],
   ])("keeps only its text, escaped: %j", (content, stored, text) => {
     expect(normalizeStoredPostContent(content)).toBe(stored);
     expect(legacyPostText(content)).toBe(text);
+  });
+});
+
+describe("a stored text node's null mark", () => {
+  const doc = (marks: unknown[]) =>
+    JSON.stringify({
+      type: "doc",
+      content: [
+        { type: "paragraph", content: [{ type: "text", text: "a", marks }] },
+      ],
+    });
+
+  it("is dropped, and the other marks are kept in order", () => {
+    const alone: unknown = JSON.parse(normalizeStoredPostContent(doc([null])));
+    const mixed: unknown = JSON.parse(
+      normalizeStoredPostContent(doc([null, { type: "bold" }, "x", 7])),
+    );
+
+    expect(alone).toEqual({
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "text", text: "a" }] }],
+    });
+    expect(mixed).toEqual({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "a", marks: [{ type: "bold" }, "x", 7] },
+          ],
+        },
+      ],
+    });
   });
 });
