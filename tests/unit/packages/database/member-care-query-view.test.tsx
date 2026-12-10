@@ -99,6 +99,7 @@ const QUERY_FIELDS_BESIDE_DATA = [
   "isPending",
   "isSuccess",
   "isError",
+  "isInitialLoading",
   "isLoading",
   "dataUpdatedAt",
   "error",
@@ -242,7 +243,7 @@ afterEach(() => {
 });
 
 describe.each(CASES)("$name", (hook) => {
-  it("forwards every query field but the deprecated isInitialLoading through each result variant, in the query's order", async () => {
+  it("forwards every query field through each result variant, in the query's order", async () => {
     const server = heldAnswers(hook.url);
     const { result } = renderHook(
       () => ({ view: hook.useView(), raw: hook.useRaw() }),
@@ -312,18 +313,16 @@ describe.each(CASES)("$name", (hook) => {
 
     const rawKeys = Object.keys(result.current.raw);
     expect(rawKeys).toContain("isInitialLoading");
-    expect(result.current.view).not.toHaveProperty("isInitialLoading");
-    const forwardedKeys = rawKeys.filter((key) => key !== "isInitialLoading");
     expect(Object.keys(result.current.view)).toEqual(
       hook.name === "useCarePersonnel"
         ? [
-            ...forwardedKeys,
+            ...rawKeys,
             "personnelTotal",
             "activities",
             "requirements",
             "lastContacts",
           ]
-        : forwardedKeys,
+        : rawKeys,
     );
   });
 

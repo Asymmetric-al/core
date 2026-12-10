@@ -212,7 +212,7 @@ export function useMemberCareDetailQuery(
 
 type CareQuery<T> = UseQueryResult<T>;
 
-type CareField = Exclude<keyof CareQuery<unknown>, "isInitialLoading">;
+type CareField = keyof CareQuery<unknown>;
 
 type CareView<Q extends CareQuery<unknown>, D> = {
   readonly [K in CareField]: K extends "data" ? D : Q[K];
@@ -244,6 +244,9 @@ function careView<Q extends CareQuery<unknown>, D>(
     },
     get isError() {
       return query.isError;
+    },
+    get isInitialLoading() {
+      return query.isLoading;
     },
     get isLoading() {
       return query.isLoading;
@@ -330,6 +333,9 @@ function directoryView<Q extends CareQuery<MemberCareDashboardResponse>>(
     },
     get isError() {
       return query.isError;
+    },
+    get isInitialLoading() {
+      return query.isLoading;
     },
     get isLoading() {
       return query.isLoading;

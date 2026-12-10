@@ -116,7 +116,7 @@ function controlProbe(hookCase: (typeof HOOK_CASES)[number]): string {
 }
 
 function deprecatedFieldProbe(hookCase: (typeof HOOK_CASES)[number]): string {
-  return `export function reads${hookCase.hook}InitialLoading(): unknown {
+  return `export function reads${hookCase.hook}InitialLoading(): boolean {
   const result = ${hookCase.call};
   return result.isInitialLoading;
 }
@@ -211,11 +211,7 @@ describe("each public care hook keeps every variant of the query result, so its 
     }
   });
 
-  it("leaves out the deprecated isInitialLoading at every hook, so no caller can read it", () => {
-    const refused = diagnostics.get(DEPRECATED) ?? [];
-    expect(refused).toHaveLength(HOOK_CASES.length);
-    for (const message of refused) {
-      expect(message).toMatch(/Property 'isInitialLoading' does not exist/);
-    }
+  it("exposes isInitialLoading as a boolean at every hook", () => {
+    expect(diagnostics.get(DEPRECATED)).toEqual([]);
   });
 });

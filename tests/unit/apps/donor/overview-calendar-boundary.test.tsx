@@ -85,6 +85,7 @@ afterEach(() => {
   cleanup();
   getQueryClient().clear();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.useRealTimers();
 });
 
@@ -113,12 +114,32 @@ it("answers for 2027 after an overview mounted on 31 December crosses midnight",
   ).toBeTruthy();
 });
 
-it("raises a failed gift through the 45th calendar day after it and clears it at the next local midnight", async () => {
-  stubApi([gift("failed", "2026-11-16T15:00:00", 3000, "Failed")]);
-  await mountAt(new Date(2026, 11, 31, 23, 59));
-  expect(screen.getByText("A gift didn’t go through")).toBeTruthy();
+it.each([
+  {
+    boundary: "an ordinary month",
+    date: "2026-11-16T15:00:00",
+    lastEvening: "2026-12-31T23:59:00-05:00",
+  },
+  {
+    boundary: "the autumn clock change",
+    date: "2026-10-01",
+    lastEvening: "2026-11-15T23:59:00-05:00",
+  },
+  {
+    boundary: "the spring clock change",
+    date: "2026-02-01T23:30:00-05:00",
+    lastEvening: "2026-03-18T23:59:00-04:00",
+  },
+])(
+  "keeps the failed gift through day 45 and clears it at local midnight across $boundary",
+  async ({ date, lastEvening }) => {
+    vi.stubEnv("TZ", "America/New_York");
+    stubApi([gift("failed", date, 3000, "Failed")]);
+    await mountAt(new Date(lastEvening));
+    expect(screen.getByText("A gift didn’t go through")).toBeTruthy();
 
-  await settle(60_000);
+    await settle(60_000);
 
-  expect(screen.queryByText("A gift didn’t go through")).toBeNull();
-});
+    expect(screen.queryByText("A gift didn’t go through")).toBeNull();
+  },
+);

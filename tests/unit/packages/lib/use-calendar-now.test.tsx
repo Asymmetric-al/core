@@ -28,6 +28,8 @@ async function advance(ms: number) {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
 
 describe("useCalendarNow", () => {
@@ -64,6 +66,16 @@ describe("useCalendarNow", () => {
       expect(shown(grain)).toBe(newKey);
     },
   );
+
+  it("uses the New York day while UTC is already tomorrow", async () => {
+    vi.stubEnv("TZ", "America/New_York");
+    vi.useFakeTimers({ now: new Date("2026-11-02T04:59:59.999Z") });
+    render(<CalendarProbe grain="day" />);
+    expect(shown("day")).toBe("2026-11-01");
+
+    await advance(1);
+    expect(shown("day")).toBe("2026-11-02");
+  });
 
   it("waits out a boundary more than a timer can hold at once and keeps one timer", async () => {
     vi.useFakeTimers({ now: new Date(2026, 0, 1, 0, 0, 0, 1) });
@@ -113,20 +125,30 @@ describe("useCalendarNow", () => {
 
   it("stops listening for the tab's return once the last view unmounts", () => {
     vi.useFakeTimers({ now: new Date(2026, 6, 4, 12) });
+    const addToDocument = vi.spyOn(document, "addEventListener");
+    const addToWindow = vi.spyOn(globalThis, "addEventListener");
     const removeFromDocument = vi.spyOn(document, "removeEventListener");
     const removeFromWindow = vi.spyOn(globalThis, "removeEventListener");
     const view = render(<CalendarProbe grain="month" />);
 
     view.unmount();
 
-    expect(removeFromDocument).toHaveBeenCalledWith(
-      "visibilitychange",
-      expect.any(Function),
+    const documentCalls = addToDocument.mock.calls.filter(
+      ([event]) => event === "visibilitychange",
     );
-    expect(removeFromWindow).toHaveBeenCalledWith(
-      "focus",
-      expect.any(Function),
+    const windowCalls = addToWindow.mock.calls.filter(
+      ([event]) => event === "focus",
     );
+    expect(documentCalls).toHaveLength(1);
+    expect(windowCalls).toHaveLength(1);
+    expect(
+      removeFromDocument.mock.calls.filter(
+        ([event]) => event === "visibilitychange",
+      ),
+    ).toEqual(documentCalls);
+    expect(
+      removeFromWindow.mock.calls.filter(([event]) => event === "focus"),
+    ).toEqual(windowCalls);
   });
 
   it("renders no key on the server, so the server never reads its own clock into the page", () => {

@@ -25,7 +25,6 @@ export type OverviewAlert = {
 const ACTIVE = new Set(["active", "processing", "trialing"]);
 /** A failed gift older than this is history, not a problem to raise. */
 const FAILED_WINDOW_DAYS = 45;
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 const SHORT_DAY = new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -67,7 +66,11 @@ export function overviewAlerts({
 }): OverviewAlert[] {
   if (!snapshot) return [];
   const alerts: OverviewAlert[] = [];
-  const since = now.getTime() - FAILED_WINDOW_DAYS * DAY_MS;
+  const since = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() - FAILED_WINDOW_DAYS,
+  ).getTime();
   const donations = [...snapshot.donations].sort((a, b) =>
     b.date.localeCompare(a.date),
   );

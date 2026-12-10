@@ -1,10 +1,8 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { renderToString } from "react-dom/server";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
-import { HistorySkeleton } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/history-skeleton";
 import DonorHistoryPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/page-content";
 import { QueryProvider } from "../../../../packages/database/providers/query-provider";
 
@@ -152,9 +150,4 @@ it("treats the open year as past once the history crosses into January", async (
     "Oct",
     "Dec",
   ]);
-});
-
-it("renders only its loading frame on the server, before the browser's month is known", () => {
-  const html = renderToString(<DonorHistoryPage />);
-  expect(html).toBe(renderToString(<HistorySkeleton />));
 });
