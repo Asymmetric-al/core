@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { quoteGiftProcessingFee } from "../../../../../packages/api/src/donate/fee-policy";
 import {
   createGuestIntakeHandler,
   type GuestIntakeDeps,
@@ -203,7 +202,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
     expect(s.calls[0]!.args).toMatchObject({ p_address: "203.0.113.9" });
   });
 
-  it("ignores a browser total: the command gets the lines and the fee the policy computes, the host from the request, and no total", async () => {
+  it("ignores a browser total and a browser fee: the command gets the lines, the fee ADR-0118 states for a $100 card gift (330 cents: $103.30 charged), the host from the request, and no total (D-18, AL-2681 lane T-B2: a fixed figure, no longer read back from the fee policy under test; tests/docs/adr/0010)", async () => {
     const s = setup();
     const res = await s.handler(
       request(
@@ -213,16 +212,13 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
           amountCents: 1,
           tenantId: "x",
           bindingId: "y",
+          feeCoverCents: 1,
+          coverAmountCents: 1,
         }),
       ),
     );
     expect(res.status).toBe(200);
     const begin = s.calls.find((c) => c.fn === "begin_line_gift")!;
-    const fee = quoteGiftProcessingFee({
-      giftAmountCents: 10000,
-      coverFees: true,
-      paymentMethod: "card",
-    });
     expect(begin.args).toEqual({
       p_host: "give.example.org",
       p_entry_surface: "website",
@@ -231,7 +227,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
         { fund_id: FUND, amount: 6000 },
         { missionary_id: WORKER, amount: 4000 },
       ],
-      p_fee_cover: fee.coverAmountCents,
+      p_fee_cover: 330,
       p_payment_method: "card",
       p_is_anonymous: false,
       p_source_code: "spring-appeal",
@@ -245,7 +241,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
       p_site_id: null,
     });
     expect(JSON.stringify(begin.args)).not.toMatch(
-      /"total"|tenantId|bindingId/,
+      /"total"|tenantId|bindingId|feeCoverCents|coverAmountCents/,
     );
   });
 
