@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 
 import {
   bin,
@@ -40,6 +40,10 @@ beforeAll(() => {
     '/* eslint-disable no-debugger */\ndebugger;\nPromise.resolve(42);\nReflect.get({}, "field");\n',
   );
   writeFileSync(
+    join(directory, "casts.ts"),
+    'export const narrowed = (value: string | undefined): string => value as string;\nexport const parsed = JSON.parse("1") as number;\n',
+  );
+  writeFileSync(
     join(directory, "tsconfig.json"),
     JSON.stringify({
       compilerOptions: {
@@ -50,7 +54,7 @@ beforeAll(() => {
         allowJs: true,
         checkJs: true,
       },
-      files: ["promise.ts", "plain.js"],
+      files: ["promise.ts", "plain.js", "casts.ts"],
     }),
   );
   record = join(directory, "backend-calls.jsonl");
@@ -129,6 +133,33 @@ it.each(locations)(
       args: expect.arrayContaining(["headless"]),
       fast: "0",
     });
+  },
+);
+it(
+  "reports a narrowing cast and a cast from any without asking for a comment",
+  { timeout },
+  () => {
+    vi.stubEnv("CORE_LINT_AUDIT_PENDING", "1");
+    let result: ReturnType<typeof invoke>;
+    try {
+      result = invoke([
+        "--typed",
+        "--format",
+        "json",
+        join(directory, "casts.ts"),
+      ]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(result.status, result.output).toBe(1);
+    const findings: string[] = JSON.parse(result.stdout).diagnostics.map(
+      (item: { code: string; labels: { span: { line: number } }[] }) =>
+        `${item.labels[0]?.span.line} ${item.code}`,
+    );
+    expect(findings.sort()).toEqual([
+      "1 typescript(no-unsafe-type-assertion)",
+      "2 typescript(no-unsafe-type-assertion)",
+    ]);
   },
 );
 it("does not report the typed rule without --typed", { timeout }, () => {

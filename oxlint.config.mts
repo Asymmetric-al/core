@@ -56,6 +56,8 @@ const adaptations: DummyRuleMap = {
     "oxc/no-barrel-file",
     "typescript/consistent-type-definitions",
     "typescript/non-nullable-type-assertion-style",
+    "anti-slop/require-safety-comment-for-type-assertion",
+    "react/hook-use-state",
     // Numeric limits and stylistic rewrites are not defect checks.
     "complexity",
     "class-methods-use-this",
@@ -513,7 +515,6 @@ for (const rule of [
   "no-unknown-type-aliases",
   "no-unsafe-dictionary-type",
   "no-widen-then-assert",
-  "require-safety-comment-for-type-assertion",
 ])
   jsRules[`anti-slop/${rule}`] = "off";
 
