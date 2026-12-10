@@ -29,6 +29,7 @@ const table = (name: string, over: Record<string, unknown> = {}) => ({
 const TABLES = [
   table("donors"),
   table("donations"),
+  table("stripe_connect_events"),
   table("funds"),
   table("crm_notes"),
   table("member_care_goals"),
@@ -905,5 +906,138 @@ describe("evaluateTenantRlsCatalog: unqualified calls in policy-reached function
         }),
       ),
     ).toEqual(["POLICY_SUPER_ADMIN_BRANCH donors"]);
+  });
+});
+
+describe("evaluateTenantRlsCatalog: a guard or isolation policy's predicate is never constant true (AL-2671 lane A3, B1-S4)", () => {
+  const GUARD =
+    "(tenant_id = ( SELECT tenant_guard.current_tenant_id() AS current_tenant_id))";
+  const guardRow = (
+    tableName: string,
+    using: string | null,
+    over: Record<string, unknown> = {},
+  ): Record<string, unknown> => ({
+    schema: "public",
+    table: tableName,
+    policy: "tenant_guard_isolation",
+    cmd: "ALL",
+    roles: ["tenant_guard"],
+    using,
+    check: null,
+    functions: [],
+    ...over,
+  });
+
+  it.each(["true", "(true)", "(1 = 1)", "(NOT false)", `(true OR ${GUARD})`])(
+    "fails the guard isolation policy opened to USING %s, which reported ok until this change",
+    (predicate) => {
+      expect(
+        codes(run([], { every: [guardRow("donations", predicate)] })),
+      ).toEqual(["GUARD_POLICY_CONSTANT_TRUE donations"]);
+    },
+  );
+
+  it.each([
+    "('Active'::text = 'active'::text)",
+    "('a  b'::text = 'a b'::text)",
+  ])(
+    "admits the restrictive SELECT policy with unequal literal values in %s",
+    (predicate) => {
+      expect(
+        codes(
+          run([], {
+            every: [
+              guardRow("stripe_connect_events", predicate, {
+                cmd: "SELECT",
+                permissive: false,
+              }),
+            ],
+          }),
+        ),
+      ).toEqual([]);
+    },
+  );
+
+  it.each([
+    "coalesce(true, false)",
+    "COALESCE(true, false)",
+    "COALESCE(NULL::boolean, true, false)",
+  ])("rejects the constant true guard expression %s", (predicate) => {
+    expect(
+      codes(run([], { every: [guardRow("donations", predicate)] })),
+    ).toEqual(["GUARD_POLICY_CONSTANT_TRUE donations"]);
+  });
+
+  it.each([
+    "('2000-01-01'::date = '2000-01-01'::date)",
+    "('yes'::boolean = 't'::boolean)",
+  ])(
+    "keeps constant equality for built-in typed literals in %s",
+    (predicate) => {
+      expect(
+        codes(run([], { every: [guardRow("donations", predicate)] })),
+      ).toEqual(["GUARD_POLICY_CONSTANT_TRUE donations"]);
+    },
+  );
+
+  it("preserves the rest of a predicate after a COALESCE call", () => {
+    expect(
+      codes(
+        run([], {
+          every: [
+            guardRow(
+              "donations",
+              "COALESCE(true, false) IS NOT DISTINCT FROM (false)",
+            ),
+          ],
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  it("checks an omitted ALL predicate and inherits a tenant-bound USING", () => {
+    expect(
+      codes(
+        run([], {
+          every: [guardRow("donors", null), guardRow("donations", GUARD)],
+        }),
+      ),
+    ).toEqual(["GUARD_POLICY_CONSTANT_TRUE donors"]);
+  });
+
+  it("fails a constant-true WITH CHECK on a guard policy known by its role whatever its name, and an isolation policy known by its name when the snapshot carries no roles", () => {
+    expect(
+      codes(
+        run([], {
+          every: [
+            guardRow("donors", null, {
+              policy: "guard_item_identity",
+              cmd: "INSERT",
+              check: "true",
+            }),
+            guardRow("funds", "(1 = 1)", { roles: undefined }),
+          ],
+        }),
+      ),
+    ).toEqual([
+      "GUARD_POLICY_CONSTANT_TRUE donors",
+      "GUARD_POLICY_CONSTANT_TRUE funds",
+    ]);
+  });
+
+  it("passes the guard isolation policy bound to the guard's tenant, and a constant-true policy that is neither a guard nor an isolation policy", () => {
+    expect(
+      codes(
+        run([], {
+          every: [
+            guardRow("donations", GUARD, { check: GUARD }),
+            guardRow("currency_metadata", "true", {
+              policy: "currency metadata read",
+              roles: ["anon"],
+            }),
+          ],
+        }),
+      ),
+    ).toEqual([]);
   });
 });

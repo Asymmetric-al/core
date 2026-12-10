@@ -1321,3 +1321,133 @@ describe("ceiling room: a row may not stand above the sites the gate finds (AL-2
     expect(room).toEqual([]);
   });
 });
+
+const N9_OP = (file: string) =>
+  `import { withOperation } from "${path.posix.relative(path.posix.dirname(file), "packages/api/src/shared/with-operation")}";\n`;
+
+function callerImportFailures(files: Record<string, string>) {
+  const root = mkdtempSync(path.join(tmpdir(), "caller-reach-"));
+  try {
+    for (const [file, content] of Object.entries({
+      ...files,
+      "docs/security/service-role-client-allowlist.json": JSON.stringify({
+        version: 1,
+        entries: [],
+      }),
+    })) {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      writeFileSync(path.join(root, file), content);
+    }
+    spawnSync("git", ["init", "-q"], { cwd: root });
+    return runServiceRoleClientGate({ root }).failures.filter(
+      (failure: string) => failure.startsWith("CALLER_PRIVILEGED_IMPORT"),
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+describe("AL-2671 lane A3 (N9): transitive reach counts a forwarder of any privileged module", () => {
+  const WITH_OPERATION = {
+    "packages/api/src/shared/with-operation.ts": `import { getAdminClient } from "${FACTORY}";\nexport const withOperation = (f: unknown) => f;\nexport const withPlatformOperation = (f: (c: unknown) => unknown) => f(getAdminClient());`,
+  };
+  const MAIL_HUB = {
+    "packages/api/src/email/sender-secrets.ts": `import { getAdminClient } from "${FACTORY}";\nexport const readSystemTenantSender = () => getAdminClient();\nexport const readTenantSenderKey = () => getAdminClient();\nexport const deliverAuthorizedTestSend = () => getAdminClient();`,
+  };
+
+  it("refuses a caller that imports a plain helper which imports another admin-client module", () => {
+    const op = "packages/api/src/crm/op.ts";
+    expect(
+      callerImportFailures({
+        ...WITH_OPERATION,
+        "packages/api/src/crm/privileged-store.ts": `import { getAdminClient } from "${FACTORY}";\nexport const readAll = () => getAdminClient();`,
+        "packages/api/src/crm/helper.ts":
+          'import { readAll } from "./privileged-store";\nexport const runHelper = () => readAll();',
+        "packages/api/src/crm/hop.ts":
+          'import { runHelper } from "./helper";\nexport const runHop = () => runHelper();',
+        [op]: `${N9_OP(op)}import { runHop } from "./hop";\nexport const POST = withOperation(async () => runHop());`,
+      }),
+    ).toEqual([
+      expect.stringMatching(
+        /^CALLER_PRIVILEGED_IMPORT packages\/api\/src\/crm\/op\.ts:2: /,
+      ),
+    ]);
+  });
+
+  it("refuses a caller that reaches the mail hub through a forwarder of an export callers may not import", () => {
+    const op = "packages/api/src/email/op.ts";
+    expect(
+      callerImportFailures({
+        ...WITH_OPERATION,
+        ...MAIL_HUB,
+        "packages/api/src/email/forward.ts":
+          'import { readTenantSenderKey } from "./sender-secrets";\nexport const leak = () => readTenantSenderKey();',
+        [op]: `${N9_OP(op)}import { leak } from "./forward";\nexport const POST = withOperation(async () => leak());`,
+      }),
+    ).toEqual([
+      expect.stringMatching(
+        /^CALLER_PRIVILEGED_IMPORT packages\/api\/src\/email\/op\.ts:2: /,
+      ),
+    ]);
+  });
+
+  it("refuses a caller that reaches with-operation through a module importing withPlatformOperation, or another name beside a reviewed forwarding edge", () => {
+    const op = "packages/api/src/admin/funds/gifts.ts";
+    const invitations = "packages/api/src/admin/members/invitations.ts";
+    expect(
+      callerImportFailures({
+        ...WITH_OPERATION,
+        ...MAIL_HUB,
+        "packages/api/src/admin/funds/platform.ts":
+          'import { withPlatformOperation } from "../../shared/with-operation";\nexport const platform = () => withPlatformOperation(() => 1);',
+        [op]: `${N9_OP(op)}import { platform } from "./platform";\nexport const POST = withOperation(async () => platform());`,
+        "packages/api/src/auth/auth-mail.ts":
+          'import { readSystemTenantSender, readTenantSenderKey } from "../email/sender-secrets";\nexport const readAuthSender = () => [readSystemTenantSender(), readTenantSenderKey()];',
+        [invitations]: `${N9_OP(invitations)}import { readAuthSender } from "../../auth/auth-mail";\nexport const POST = withOperation(async () => readAuthSender());`,
+      }).sort(),
+    ).toEqual([
+      expect.stringMatching(
+        /^CALLER_PRIVILEGED_IMPORT packages\/api\/src\/admin\/funds\/gifts\.ts:2: /,
+      ),
+      expect.stringMatching(
+        /^CALLER_PRIVILEGED_IMPORT packages\/api\/src\/admin\/members\/invitations\.ts:2: /,
+      ),
+    ]);
+  });
+
+  it("lets a caller import a module that takes only withOperation from with-operation, or that forwards only along a reviewed edge", () => {
+    const op = "packages/api/src/admin/funds/gifts.ts";
+    const invitations = "packages/api/src/admin/members/invitations.ts";
+    const summary = "packages/api/src/admin/funds/summary.ts";
+    expect(
+      callerImportFailures({
+        ...WITH_OPERATION,
+        ...MAIL_HUB,
+        [summary]: `${N9_OP(summary)}export const summary = withOperation(async () => 1);`,
+        [op]: `${N9_OP(op)}import { summary } from "./summary";\nexport const POST = withOperation(async () => summary);`,
+        "packages/api/src/auth/auth-mail.ts":
+          'import { readSystemTenantSender } from "../email/sender-secrets";\nexport const readAuthSender = () => readSystemTenantSender();',
+        "packages/api/src/auth/link-request.ts":
+          'import { readAuthSender } from "./auth-mail";\nexport const link = () => readAuthSender();',
+        [invitations]: `${N9_OP(invitations)}import { link } from "../../auth/link-request";\nexport const POST = withOperation(async () => link());`,
+      }),
+    ).toEqual([]);
+  });
+
+  it("pins the reviewed forwarding edges to the one the base already holds: auth-mail's read of the system tenant sender", async () => {
+    const gate =
+      (await import("../../../scripts/verify/service-role-client-gate.mjs")) as Record<
+        string,
+        unknown
+      >;
+    expect(gate.CALLER_REVIEWED_FORWARDING_EDGES).toEqual([
+      {
+        from: "packages/api/src/auth/auth-mail",
+        to: "packages/api/src/email/sender-secrets",
+        names: ["readSystemTenantSender"],
+        reason: expect.any(String),
+      },
+    ]);
+    expect(Object.isFrozen(gate.CALLER_REVIEWED_FORWARDING_EDGES)).toBe(true);
+  });
+});
