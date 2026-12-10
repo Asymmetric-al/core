@@ -246,7 +246,9 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
       (_who, person) =>
         tx(async () => {
           expect(await emergencyIsOff()).toBe(false);
-          expect(await emergencyOff(person, TA)).toMatch(/eve_launch_safety_permission_required/);
+          expect(await emergencyOff(person, TA)).toMatch(
+            /eve_launch_safety_permission_required/,
+          );
           expect(await emergencyIsOff()).toBe(false);
         }),
     );
@@ -299,8 +301,12 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
           }
         };
         await onList("staffProfileFlagged");
-        expect(await emergencyOff("superAdminFlagged", TA)).toMatch(/eve_launch_safety_permission_required/);
-        expect(await emergencyOff("staffProfileFlagged", TA, "super_admin")).toBeNull();
+        expect(await emergencyOff("superAdminFlagged", TA)).toMatch(
+          /eve_launch_safety_permission_required/,
+        );
+        expect(
+          await emergencyOff("staffProfileFlagged", TA, "super_admin"),
+        ).toBeNull();
         for (const mode of ["disable"] as const) {
           const before = await state();
           await expect(

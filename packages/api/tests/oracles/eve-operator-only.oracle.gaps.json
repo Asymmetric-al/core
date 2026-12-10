@@ -792,6 +792,72 @@
       "class": "outside-limits",
       "reason": "The service client is asked for only after the operator check admitted a verified operator, for whom the law owes nothing (law limits); its absence answers 503.",
       "reference": "packages/api/tests/unit/with-operation.test.ts :: returns 503 with requestId when the platform client is unavailable"
+    },
+    {
+      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:value-undefined:if ( ! requestCarriesSupabaseSession ( input . request ) ) return false ;",
+      "operator": "value-undefined",
+      "original": "requestCarriesSupabaseSession(input.request)",
+      "replacement": "undefined",
+      "outcome": "framework-error",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "This version refuses every session, including a listed operator on aal2. That fails the handler reach check. This law permits a refusal for that caller; the separate route examples require an answer from each admitted handler.",
+      "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
+    },
+    {
+      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:return-undefined:return false ;",
+      "operator": "return-undefined",
+      "original": "false",
+      "replacement": "undefined",
+      "outcome": "not-distinguished",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "The helper returns undefined instead of false for an absent session. Its caller refuses in both cases. The helper tests require the exact boolean and no database call.",
+      "reference": "packages/api/tests/unit/platform-operator.test.ts"
+    },
+    {
+      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:binary-swap:const client = input . client ?? ( ( await createRequestSessionClient ( input . request , input . scope , ) ) as unknown as OperatorCheckClient ) ;",
+      "operator": "binary-swap",
+      "original": "??",
+      "replacement": "&&",
+      "outcome": "framework-error",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "This version changes how the helper chooses its database client and loses the verified operator response. It fails the handler reach check. The helper tests exercise both an injected client and a request-scoped client.",
+      "reference": "packages/api/tests/unit/platform-operator.test.ts"
+    },
+    {
+      "key": "src/shared/with-operation.ts#authenticatedOperation:if-false:if ( normalized . status >= 500 ) { await reportOperationFailure ( \"withOperation\" , error , requestId , normalized . status , ) ; }",
+      "operator": "if-false",
+      "original": "normalized.status >= 500",
+      "replacement": "false",
+      "outcome": "not-observed",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Skipping failure reporting does not change the refusal or touch Eve data. The operation error tests check the logged and captured server failure.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts"
+    },
+    {
+      "key": "src/shared/with-operation.ts#authenticatedOperation:binary-swap:if ( normalized . status >= 500 ) { await reportOperationFailure ( \"withOperation\" , error , requestId , normalized . status , ) ; }",
+      "operator": "binary-swap",
+      "original": ">=",
+      "replacement": ">",
+      "outcome": "not-observed",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "This threshold omits reporting for status 500. The refusal is still returned. The operation error tests require reporting of a 500.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts"
+    },
+    {
+      "key": "src/shared/with-operation.ts#authenticatedOperation:value-undefined:await reportOperationFailure ( \"withOperation\" , error , requestId , normalized . status , ) ;",
+      "operator": "value-undefined",
+      "original": "reportOperationFailure(\n          \"withOperation\",\n          error,\n          requestId,\n          normalized.status,\n        )",
+      "replacement": "undefined",
+      "outcome": "not-distinguished",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Removing the failure reporter changes diagnostics while preserving the refusal. The operation error tests assert both the log and the captured error.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts"
     }
   ]
 }

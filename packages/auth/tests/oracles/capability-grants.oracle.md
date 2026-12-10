@@ -288,8 +288,7 @@ staff tenant administrator, and letting the flag make a donor an administrator.
   that, so the reading was put to an independent ruling on 2026-12-05. It held
   that the lists are complete. The amendment answers who holds each capability
   by default; it names both holders where two are meant
-  (`web_studio.publish`); each later capability has been recorded as an
-  amendment with its holder; and the bundle table agrees with the lists hat for
+  (`web_studio.publish`), and the bundle table agrees with those eleven lists hat for
   hat. A new default holder therefore needs an amendment to ADR-0210 and a
   change to `DEFAULT_HOLDERS` together. The ruling leaves a staff row with no
   sub-role outside the law.

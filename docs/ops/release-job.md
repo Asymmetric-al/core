@@ -1981,7 +1981,7 @@ For a release that carries it:
   one row `global` (`packages/api/src/eve/governance/store.ts:66-74`), so it
   stops every organization's notices, not only those of the organization
   whose administrator turns it on. Since AL-2910 (`20270145010000`, below)
-  only a verified platform operator on an aal2 session may turn it on, and
+  the human command requires a verified platform operator on an aal2 session, and
   only a platform operator may clear it.
 - Its committed-check, its observed locks and its Down are in the file's
   header.
@@ -1992,14 +1992,28 @@ For a release that carries it:
 answer only a verified platform operator on an aal2 session who holds the
 administrator flag in the organization (ADR-0241), takes `eve.manage` out of
 the tenant administration bundle, and narrows the 29 `eve_admin_select` read
-policies the same way. The routes of the build it ships with, and of the build
-before it, already refuse every other caller, so no order between the
-migration and the promotion of `apps/admin` changes what a caller can do; an
-organization's administrator who is not an operator loses only the direct
-database reads the routes already refused.
+policies the same way.
 
-For a release that carries it:
+Release 11 requires both the Core surface-host repair (AL-2671) and AL-2910.
+The admin rollback floor is the first build containing #3136 (develop merge
+`53d8facd85`). Release 10 (`992a0536e`) exempts emergency-off from the
+operator check and sends it through the service client. While that admin
+still serves, its HTTP exposure matches today's production. Once this
+migration commits, the compatibility RPC refuses the old admin-role stop,
+even for an operator using that old route. The service-key branch used by
+the checked operator path remains available for M-6.
 
+- If promotion stops after migration, keep the database protection in place.
+  Record the deployment ID actually serving each app and check the migration
+  health response on each promoted domain. Follow [partial-promotion
+  recovery](#if-a-promotion-fails-part-way) to dispatch Release from the
+  current release branch with the original app selection. Confirm the admin
+  domain serves the candidate, an aal2 operator can use the operations host,
+  and ordinary staff access is refused before declaring the release complete.
+- For app recovery, select a compatible admin deployment at or above the
+  floor, or fix forward. Rolling admin below the floor reopens the HTTP
+  exemption and is prohibited. The migration Down restores the predecessor's
+  privileges and is reserved for an intentional database reversal.
 - `ALTER POLICY` takes each of the 29 Eve tables in `ACCESS EXCLUSIVE` mode
   until the migration commits. `lock_timeout` (5s) bounds each wait: a long
   reader makes it stop with `55P03` before anything is applied; dispatch the
@@ -2321,7 +2335,7 @@ below follow those decisions.
 
    **Then refresh the development site.** The custom environment `core-development` of admin, donor and missionary serves the `development-<app>.asymmetric.al` addresses and reads the same database as production (`pnmlrbgjiqzzsthsoikm` until WP11). Because it shares production's database, a `develop` commit that requires unreleased migrations cannot be proven directly on `core-development`: to prove an unreleased application change there, cherry-pick it onto the released `production` commit on a throwaway proof branch matching the live schema, deploy that branch and SHA to `core-development`, and delete the remote proof branch through the GitHub API rather than `git push --delete` (which invokes the pre-push preflight hook). The Release workflow never deploys it: `scripts/release/vercel-release.mjs` makes only production-target deployments. On 25 November 2026, after release 6, it was found serving a build of 22 November, five releases behind its database. After the ten checks, make one deployment of the released commit in `core-development` for each project, with the request of step 6's development checkpoint: ref `develop` and the released SHA (the release command pushes only a commit `develop` contains), `customEnvironmentSlugOrId: core-development`, `build.env.CORE_QA_FORCE_BUILD_SHA` equal to that SHA, and `gitMetadata` (omitting `buildMachine` so each deployment inherits its project-configured machine: Enhanced for admin, Standard for donor and missionary). Send no `target`: the release job's own deployments send `target: "production"`. Never call the promote endpoint (`/v10/projects/<project-id>/promote/<deployment-id>`), which moves the production domains. Change no variable. Wait for READY; read back target null, the custom environment, the ref, the SHA, the deployment ID, `selectionSource: project-setting` (not `deployment-override`), and `purchaseType` matching the project tier (`enhanced` for admin, `standard` for donor and missionary, not `turbo`); check that `development-<app>.asymmetric.al` serves that ID. Then read `<prefix>/api/health/migrations` with the project's `x-vercel-protection-bypass` header (require `ok`, the released commit, the deployment ID, development's project ref, the disposable marker and both heads) on each of the three addresses, and `<prefix>/api/health` (require `ok` and the released commit): on each address with the switch off, and with it on on donor's address alone, `https://development-donor.asymmetric.al<prefix>/api/health` for each dashboard, because a dashboard's own address answers an unstamped request for its ordinary health or a page with an empty `403` (only migration health and the webhooks pass there). `<prefix>` is `/admin` on admin and `/missionary` on missionary when `core-development` builds with `CORE_SERVE_UNDER_PATHS=1`, and empty on donor in either mode and on all three with the switch off ([Serving under paths](#serving-under-paths)). No script in the repository makes this deployment. `scripts/qa/deploy-hosted-preview.mjs`, whose request it copies, refuses `core-development` and runs only in GitHub Actions. Note also that `core-development`'s branch matcher claims ref `develop` on the Vercel projects: any ad hoc Vercel Preview deployment of a `develop` commit must use a different branch/ref (D-272).
 
-   Undo: there is no safe return to the pre-rebuild June build for this first release. Fix forward. For later releases, the Release workflow cannot return an app to an earlier deployment: it always builds the head of `production`. Return each app to the deployment ID you noted before the release with Vercel _Instant Rollback_ on that deployment, following the [partial-promotion recovery procedure](#if-a-promotion-fails-part-way), only when that build is compatible with the current database (plan 7.4) and never below the first release named under the request-tenant policies above; otherwise fix forward. Instant Rollback has not yet been exercised on these projects under the release job. Do not undo a rollback from the dashboard’s _Manage_ or with `vercel promote`: Vercel documents that both promote a deployment and re-enable auto-assignment of production domains, which the release job requires off. Leave the rollback in place and release the fix through the Release workflow. That release’s promotion may re-enable auto-assignment as well, so run `bun run verify:deployment-discipline` after it and turn auto-assignment off again if the check reports it on; the next release’s preflight stops while it is on.
+   Undo: there is no safe return to the pre-rebuild June build for this first release. Fix forward. For later releases, the Release workflow cannot return an app to an earlier deployment: it always builds the head of `production`. Return each app to the deployment ID you noted before the release with Vercel _Instant Rollback_ on that deployment, following the [partial-promotion recovery procedure](#if-a-promotion-fails-part-way), only when that build is compatible with the current database (plan 7.4) and never below the first release named under the request-tenant policies above. Also observe the Eve admin floor in [AL-2910](#eve-answers-only-a-verified-operator-al-2910-20270145010000). Otherwise fix forward. Instant Rollback has not yet been exercised on these projects under the release job. Do not undo a rollback from the dashboard’s _Manage_ or with `vercel promote`: Vercel documents that both promote a deployment and re-enable auto-assignment of production domains, which the release job requires off. Leave the rollback in place and release the fix through the Release workflow. That release’s promotion may re-enable auto-assignment as well, so run `bun run verify:deployment-discipline` after it and turn auto-assignment off again if the check reports it on; the next release’s preflight stops while it is on.
 
 8. **The `preview` Supabase project and release rehearsal.** No third Supabase
    project is created: a third project would raise the Supabase bill. The

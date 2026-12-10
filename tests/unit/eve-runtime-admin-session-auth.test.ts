@@ -127,10 +127,11 @@ describe("Eve runtime admin session auth", () => {
   ])("checks cookie writes before session ownership: %j", async (headers) => {
     const request = new Request("https://admin.example.test/eve/v1/session", {
       method: "POST",
-      headers: { host: "admin.example.test", ...headers, cookie: "session=fixture" } as Record<
-        string,
-        string
-      >,
+      headers: {
+        host: "admin.example.test",
+        ...headers,
+        cookie: "session=fixture",
+      } as Record<string, string>,
     });
     await expect(adminEveRouteAuth(request)).rejects.toMatchObject({
       name: "ForbiddenError",
@@ -153,7 +154,14 @@ describe("Eve runtime admin session auth", () => {
       ]) {
         const request = new Request(
           "https://admin.example.test/eve/v1/session/s-1",
-          { method, headers: { host: "admin.example.test", ...headers, cookie: "session=fixture" } },
+          {
+            method,
+            headers: {
+              host: "admin.example.test",
+              ...headers,
+              cookie: "session=fixture",
+            },
+          },
         );
         await expect(adminEveRouteAuth(request)).rejects.toMatchObject({
           name: "ForbiddenError",
@@ -201,7 +209,9 @@ describe("Eve runtime admin session auth", () => {
       name: "ForbiddenError",
       response: expect.objectContaining({ status: 403 }),
     });
-    expect(sessionOwnership.authorizeEveAdminRouteRequest).not.toHaveBeenCalled();
+    expect(
+      sessionOwnership.authorizeEveAdminRouteRequest,
+    ).not.toHaveBeenCalled();
   });
 
   it("keeps the deterministic local eval path isolated to loopback", async () => {
@@ -252,7 +262,7 @@ describe("Eve runtime admin session auth", () => {
     await expect(
       adminEveRouteAuth(
         new Request("https://admin.example.test/eve/v1/session", {
-          headers: {host: "admin.example.test"},
+          headers: { host: "admin.example.test" },
           method: "POST",
         }),
       ),
@@ -270,8 +280,12 @@ describe("Eve session writes through the front's /admin stamp", () => {
       const key = stampKey();
       vi.stubEnv("FRONT_STAMP_KEY", key);
       const request = await frontWrite({ key, headers });
-      await expect(adminEveRouteAuth(request)).rejects.toMatchObject({name: "ForbiddenError"});
-      expect(sessionOwnership.authorizeEveAdminRouteRequest).not.toHaveBeenCalled();
+      await expect(adminEveRouteAuth(request)).rejects.toMatchObject({
+        name: "ForbiddenError",
+      });
+      expect(
+        sessionOwnership.authorizeEveAdminRouteRequest,
+      ).not.toHaveBeenCalled();
       expect(await request.text()).toBe(WRITE_BODY);
     },
   );
@@ -374,11 +388,9 @@ describe("Eve session writes through the front's /admin stamp", () => {
       ).not.toHaveBeenCalled();
     },
   );
-
-
 });
 
-describe("Eve admin route auth enforces front stamp when routing is on and strips untrusted x-asym-* headers (AL-2671 N6 part 3e)", () => {
+describe("Human Eve sessions require the direct operations host and retain only trusted scope claims", () => {
   it.each(["GET", "POST"] as const)(
     "with CORE_SERVE_UNDER_PATHS=1, refuses an unstamped %s request before session ownership",
     async (method) => {
@@ -427,9 +439,17 @@ describe("Eve admin route auth enforces front stamp when routing is on and strip
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     const key = stampKey();
     vi.stubEnv("FRONT_STAMP_KEY", key);
-    const request = await frontWrite({ key, stampOrigin: "https://app.asymmetric.al", origin: "https://app.asymmetric.al" });
-    await expect(adminEveRouteAuth(request)).rejects.toMatchObject({ name: "ForbiddenError" });
-    expect(sessionOwnership.authorizeEveAdminRouteRequest).not.toHaveBeenCalled();
+    const request = await frontWrite({
+      key,
+      stampOrigin: "https://app.asymmetric.al",
+      origin: "https://app.asymmetric.al",
+    });
+    await expect(adminEveRouteAuth(request)).rejects.toMatchObject({
+      name: "ForbiddenError",
+    });
+    expect(
+      sessionOwnership.authorizeEveAdminRouteRequest,
+    ).not.toHaveBeenCalled();
   });
 
   it("strips untrusted x-asym-* headers and preserves scope claims on the direct operations host (D-209)", async () => {

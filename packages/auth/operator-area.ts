@@ -5,10 +5,7 @@ import {
   sessionCookiePolicyForRequest,
 } from "@asym/database/session-cookie";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
-import {
-  normalizeHostText,
-  parseOperationsNames,
-} from "@asym/env/operations-names";
+import { parseOperationsNames } from "@asym/env/operations-names";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
@@ -25,6 +22,7 @@ import {
   admitPolicyReport,
   isPolicyReportAddress,
 } from "./mutation-admission";
+import { isOperationsAddress } from "./operations-address";
 import { anonymousRequest } from "./organization-name";
 import { PAGE_SCOPE_HEADERS, PATHNAME_HEADER } from "./request-headers";
 import {
@@ -32,6 +30,8 @@ import {
   parseTenantAddress,
   subRoleStartsAnotherAuthority,
 } from "./tenant-address";
+
+export { isOperationsAddress };
 
 export const OPERATOR_AREA_ROOT = "/operator";
 export const OPERATOR_API_ROOT = "/api/operator";
@@ -168,26 +168,6 @@ export function operationsNamesFromEnv(
   const { names, problem } = parseOperationsNames(env.OPERATIONS_NAMES);
   if (problem) logOnce(problem, `[operator] OPERATIONS_NAMES is ${problem}`);
   return names;
-}
-
-export function isOperationsAddress(
-  headers: HeaderReader,
-  names: readonly string[],
-): boolean {
-  if (names.length === 0) return false;
-  if (
-    headers.get(FRONT_STAMP_HEADER) !== null ||
-    headers.get(FRONT_ORIGIN_HEADER) !== null ||
-    headers.get(FRONT_VISITOR_HEADER) !== null
-  ) {
-    return false;
-  }
-  const host = headers.get("host");
-  if (host === null) return false;
-  const normalized = normalizeHostText(host);
-  if (!names.includes(normalized)) return false;
-  const forwarded = headers.get("x-forwarded-host");
-  return forwarded === null || normalizeHostText(forwarded) === normalized;
 }
 
 export function carriesScopeOrFrontHeader(

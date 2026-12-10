@@ -58,7 +58,7 @@ tenant administrator may be refused today and still meets the law.
 
 `eveRouteHistories` is enumerated: every route file under
 `apps/admin/app/api/admin/eve` (read from the file tree, so a new route joins
-on the next run), every HTTP method its source exports by name, and every
+on the next run), every HTTP method the imported module exposes at runtime, and every
 caller in `CALLERS`. The callers are an anonymous caller, a donor member,
 tenant staff, a tenant administrator on aal1 and on aal2, an operator on aal1
 and on aal2, an operator who is not a tenant administrator, and three faults
@@ -85,14 +85,15 @@ gate makes it right before calling the handler, so it marks that the handler
 was reached) and every table, function, storage bucket and service client the
 route touched; a throw is recorded as a crash.
 
-`checkOperatorOnly` accepts anything for the allowed set and, where a refusal
-is owed, rejects a missing answer, a reached handler, any touched data and a
+Every caller must get an answer. A missing answer, including a verified operator’s
+crash, fails `checkOperatorOnly`. Where a refusal is owed, it also rejects a
+reached handler, any touched data and a
 status below 400. Its calibrations engage emergency off as a tenant
 administrator, read governance as an operator on aal1, read model policies
 before refusing a tenant administrator, answer a donor member with 200,
 change retention for an operator whose record is missing, read admin memory
 for an operator whose request carries no session, and drop the answer of a
-failed operator check.
+failed operator check or a verified operator’s directory read.
 
 Five hand-made wrong versions, taken from ADR-0241 and not from the
 calibrations, each fail the law: launch readiness's POST without the operator
@@ -121,8 +122,15 @@ operator check, and a gate that admits when the check fails.
   assignment and session checks of `withOperation`, a fresh proof, the
   service client of `withPlatformOperation`, the request ID added to a
   handler's error, a Next.js prerender signal) runs only for a verified
-  operator, for whom the law owes nothing; those changes are listed in the
+  operator, for whom the law requires an answer; those changes are listed in the
   same ledger and held by `packages/api/tests/unit/with-operation.test.ts`.
+- The refusal contract leaves the exact boolean returned inside the operator
+  check, the choice of session client and server error reporting to their
+  own tests. A change that refuses every caller also fails the handler reach
+  check; the route examples require an admitted operator to reach each handler.
+  The gap ledger names the test for each of these differences.
+- An exported HTTP method with a non-callable value still gets its caller histories. The missing answer fails the law.
 - The route set is what the file tree holds when the oracle runs, and a
   method counts when its route file exports it by name, either directly or by
-  re-export.
+  re-export, including `export *`. A file with no HTTP method fails discovery.
+  Discovery also fails if any method with a reviewed route lockdown example loses its histories.

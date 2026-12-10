@@ -29,6 +29,7 @@
 --     launch commands (each already behind platform.require_operator()) call
 --     for the operator's organization profile: it asked for eve.manage and
 --     now asks for the administrator flag eve.manage stood for.
+--   public.set_eve_release_safety_control, retaining only the M-6 operator path.
 -- It changes the 29 eve_admin_select read policies to admit the request's
 -- organization administrator only when that caller is a verified operator
 -- on an aal2 session; the five owner-scoped tables keep their owner check.
@@ -55,8 +56,8 @@
 -- BEGIN;
 -- SET LOCAL lock_timeout = '5s';
 --
--- The 34 commands open with begin_human_command(p_tenant_id, 'eve.manage')
--- again; each body is otherwise the one this migration wrote.
+-- -- The 34 commands open with begin_human_command(p_tenant_id, 'eve.manage')
+-- -- again; each body is otherwise the one this migration wrote.
 -- GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 -- SET LOCAL ROLE tenant_guard;
 -- DO $down$
@@ -83,13 +84,241 @@
 -- RESET ROLE;
 -- REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 --
--- Each eve_admin_select policy admits eve.manage holders again (the five
--- owner-scoped tables keep their owner check), and the mapping gives
--- tenant_administration eve.manage again: run the policy and the
--- authz.assignment_capabilities(uuid) text of
--- 20270137010000_wp4b_wave2b_eve.sql and 20261224010000_eve_retention_human_commands.sql
--- for those objects, and private.eve_launch_operator_profile(uuid, uuid) from
--- 20270122010000_eve_launch_commands.sql.
+-- CREATE OR REPLACE FUNCTION authz.assignment_capabilities(p_assignment_id uuid)
+--  RETURNS text[]
+--  LANGUAGE sql
+--  STABLE PARALLEL SAFE
+--  SECURITY INVOKER
+--  SET search_path TO ''
+-- AS $function$
+--   WITH assignment AS (
+--     SELECT m.role, m.staff_role, m.is_tenant_admin
+--       FROM authz.memberships AS m
+--      WHERE m.id = p_assignment_id
+--        AND m.is_active
+--        AND m.revoked_at IS NULL
+--   ),
+--   subject (key) AS (
+--     SELECT CASE a.role
+--              WHEN 'staff' THEN 'staff:' || a.staff_role::TEXT
+--              ELSE 'member:' || a.role::TEXT
+--            END
+--       FROM assignment AS a
+--     UNION ALL
+--     SELECT 'tenant_admin'
+--       FROM assignment AS a
+--      WHERE a.is_tenant_admin
+--   ),
+--   -- ROLE_DEFAULT_BUNDLES. member:donor holds no bundle; member:missionary holds missionary_partners.
+--   subject_bundle (subject, bundle) AS (
+--     VALUES
+--       ('staff:finance', 'staff_base'),
+--       ('staff:finance', 'staff_finance'),
+--       ('staff:mobilizer', 'staff_base'),
+--       ('staff:mobilizer', 'staff_mobilizer'),
+--       ('staff:development', 'staff_base'),
+--       ('staff:development', 'staff_development'),
+--       ('staff:hr', 'staff_base'),
+--       ('staff:hr', 'staff_hr'),
+--       ('staff:member_care', 'staff_base'),
+--       ('staff:member_care', 'staff_member_care'),
+--       ('tenant_admin', 'staff_base'),
+--       ('tenant_admin', 'contribution_admin'),
+--       ('tenant_admin', 'permissions_proposer'),
+--       ('tenant_admin', 'tenant_administration'),
+--       ('member:missionary', 'missionary_partners')
+--   ),
+--   -- CAPABILITY_BUNDLES, for the bundles a subject holds.
+--   bundle_capability (bundle, capability) AS (
+--     VALUES
+--       ('staff_base', 'admin.dashboard.access'),
+--       ('staff_base', 'admin.crm.manage'),
+--       ('staff_base', 'admin.gifts.manage'),
+--       ('staff_base', 'admin.reports.view'),
+--
+--       ('staff_finance', 'web_studio.edit'),
+--       ('staff_finance', 'updates.review'),
+--       ('staff_finance', 'contributions.view_detail'),
+--       ('staff_finance', 'contributions.request_corrections'),
+--       ('staff_finance', 'contributions.manage_table_preferences'),
+--       ('staff_finance', 'contributions.apply_corrections'),
+--       ('staff_finance', 'contributions.manage_receipts'),
+--       ('staff_finance', 'contributions.retry_crm_post'),
+--
+--       ('staff_mobilizer', 'web_studio.edit'),
+--       ('staff_mobilizer', 'updates.review'),
+--       ('staff_mobilizer', 'contributions.view_detail'),
+--       ('staff_mobilizer', 'contributions.request_corrections'),
+--       ('staff_mobilizer', 'contributions.manage_table_preferences'),
+--
+--       ('staff_development', 'web_studio.edit'),
+--       ('staff_development', 'updates.review'),
+--       ('staff_development', 'contributions.view_detail'),
+--       ('staff_development', 'contributions.request_corrections'),
+--       ('staff_development', 'contributions.manage_table_preferences'),
+--       ('staff_development', 'web_studio.publish'),
+--
+--       ('staff_hr', 'web_studio.edit'),
+--       ('staff_hr', 'updates.review'),
+--       ('staff_hr', 'contributions.view_detail'),
+--       ('staff_hr', 'contributions.request_corrections'),
+--       ('staff_hr', 'contributions.manage_table_preferences'),
+--
+--       ('staff_member_care', 'web_studio.edit'),
+--       ('staff_member_care', 'updates.review'),
+--       ('staff_member_care', 'contributions.view_detail'),
+--       ('staff_member_care', 'contributions.request_corrections'),
+--       ('staff_member_care', 'contributions.manage_table_preferences'),
+--       ('staff_member_care', 'care.access'),
+--
+--       ('contribution_admin', 'contributions.view_detail'),
+--       ('contribution_admin', 'contributions.request_corrections'),
+--       ('contribution_admin', 'contributions.manage_table_preferences'),
+--       ('contribution_admin', 'contributions.apply_corrections'),
+--       ('contribution_admin', 'contributions.manage_receipts'),
+--       ('contribution_admin', 'contributions.retry_crm_post'),
+--       ('contribution_admin', 'contributions.approve_corrections'),
+--       ('contribution_admin', 'contributions.run_refunds'),
+--       ('contribution_admin', 'contributions.use_provider_actions'),
+--       ('contribution_admin', 'contributions.manage_settings'),
+--       ('contribution_admin', 'crm.gift_history.manage_view_defaults'),
+--
+--       ('permissions_proposer', 'permissions.view'),
+--       ('permissions_proposer', 'permissions.propose_widening'),
+--
+--       ('tenant_administration', 'people.manage_members'),
+--       ('tenant_administration', 'people.erase'),
+--       ('tenant_administration', 'sites.manage'),
+--       ('tenant_administration', 'payments.manage_account'),
+--       ('tenant_administration', 'web_studio.publish'),
+--       ('tenant_administration', 'safety.restrict_publication'),
+--       ('tenant_administration', 'imports.commit'),
+--       ('tenant_administration', 'eve.manage'),
+--
+--       ('missionary_partners', 'partners.add')
+--   )
+--   SELECT COALESCE(
+--            pg_catalog.array_agg(DISTINCT bc.capability COLLATE "C" ORDER BY bc.capability COLLATE "C"),
+--            ARRAY[]::TEXT[]
+--          )
+--     FROM subject AS s
+--     JOIN subject_bundle AS sb ON sb.subject = s.key
+--     JOIN bundle_capability AS bc ON bc.bundle = sb.bundle;
+-- $function$;
+--
+-- CREATE OR REPLACE FUNCTION private.eve_launch_operator_profile(p_tenant_id uuid, p_operator uuid)
+--  RETURNS uuid
+--  LANGUAGE plpgsql
+--  STABLE SECURITY DEFINER
+--  SET search_path TO ''
+-- AS $function$
+-- DECLARE
+--   v_assignment UUID;
+--   v_profile UUID;
+-- BEGIN
+--   IF p_tenant_id IS NULL OR p_operator IS NULL THEN
+--     RAISE EXCEPTION 'eve: the organization asked for must be the request''s own organization'
+--       USING ERRCODE = '42501';
+--   END IF;
+--
+--   BEGIN
+--     v_assignment := authz.caller_assignment(p_tenant_id, 'staff');
+--   EXCEPTION WHEN invalid_text_representation THEN
+--     v_assignment := NULL;
+--   END;
+--
+--   IF v_assignment IS NULL
+--      AND EXISTS (
+--        SELECT 1
+--          FROM authz.memberships AS m
+--          JOIN public.tenants AS t ON t.id = m.tenant_id AND t.status = 'active'
+--         WHERE m.user_id = p_operator
+--           AND m.tenant_id = p_tenant_id
+--           AND m.role = 'staff'
+--           AND m.is_active
+--           AND m.revoked_at IS NULL
+--      )
+--      AND NOT EXISTS (
+--        SELECT 1 FROM authz.caller_tenant_ids() AS live(id) WHERE live.id = p_tenant_id
+--      ) THEN
+--     RAISE EXCEPTION 'Staff verification required.' USING ERRCODE = '42501', HINT = 'SESSION_EXPIRED';
+--   END IF;
+--
+--   IF v_assignment IS NULL
+--      OR NOT EXISTS (
+--        SELECT 1
+--          FROM authz.memberships AS m
+--         WHERE m.id = v_assignment
+--           AND m.user_id = p_operator
+--      )
+--      OR NOT ('eve.manage' = ANY (authz.assignment_capabilities(v_assignment))) THEN
+--     RAISE EXCEPTION 'eve: the request has no live staff assignment of the caller in its own organization that holds eve.manage under a current session'
+--       USING ERRCODE = '42501';
+--   END IF;
+--
+--   v_profile := private.caller_profile_id();
+--   IF v_profile IS NULL THEN
+--     RAISE EXCEPTION 'eve: the caller has no profile' USING ERRCODE = '42501';
+--   END IF;
+--   RETURN v_profile;
+-- END;
+-- $function$;
+--
+-- CREATE OR REPLACE FUNCTION public.set_eve_release_safety_control(p_tenant_id uuid, p_mode text, p_expected_state_version bigint, p_reason text, p_audit_id uuid, p_actor_id text, p_actor_profile_id uuid, p_actor_role text, p_initiator_type text, p_initiator_id text)
+--  RETURNS jsonb
+--  LANGUAGE plpgsql
+--  VOLATILE
+--  PARALLEL UNSAFE
+--  SECURITY DEFINER
+--  SET search_path TO ''
+-- AS $function$
+-- BEGIN
+--   IF auth.role() <> 'service_role' THEN RAISE EXCEPTION 'eve_launch_service_role_required'; END IF;
+--   IF p_mode NOT IN ('disable', 'emergency_off')
+--     OR NOT public.is_eve_launch_safe_text(p_reason)
+--   THEN RAISE EXCEPTION 'invalid_eve_release_safety_control'; END IF;
+--   PERFORM public.assert_eve_launch_profile(p_tenant_id, p_actor_profile_id, p_actor_role);
+--   IF p_mode = 'emergency_off' THEN
+--     IF p_actor_role NOT IN ('admin', 'super_admin') THEN RAISE EXCEPTION 'eve_launch_safety_permission_required'; END IF;
+--   ELSIF p_actor_role <> 'super_admin' THEN
+--     RAISE EXCEPTION 'eve_launch_safety_permission_required';
+--   END IF;
+--   RETURN private.eve_release_stop(
+--     p_tenant_id, p_mode, p_expected_state_version, p_reason, p_actor_id,
+--     p_actor_profile_id, p_actor_role, NULL
+--   );
+-- END;
+-- $function$;
+--
+-- ALTER POLICY eve_admin_select ON public.eve_action_approvals USING (((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.assignment_holds('eve.manage'::text) AS assignment_holds)));
+-- ALTER POLICY eve_admin_select ON public.eve_admin_memory_entries USING (((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.assignment_holds('eve.manage'::text) AS assignment_holds) AND (owner_profile_id IN ( SELECT authz.caller_profile_ids() AS caller_profile_ids))));
+-- ALTER POLICY eve_admin_select ON public.eve_admin_memory_history USING (((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.assignment_holds('eve.manage'::text) AS assignment_holds) AND (owner_profile_id IN ( SELECT authz.caller_profile_ids() AS caller_profile_ids))));
+-- ALTER POLICY eve_admin_select ON public.eve_admin_memory_settings USING (((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.assignment_holds('eve.manage'::text) AS assignment_holds) AND (owner_profile_id IN ( SELECT authz.caller_profile_ids() AS caller_profile_ids))));
+-- ALTER POLICY eve_admin_select ON public.eve_ai_settings_grants USING (((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.assignment_holds('eve.manage'::text) AS assignment_holds)));
+-- ALTER POLICY eve_admin_select ON public.eve_audit_events USING (((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.assignment_holds('eve.manage'::text) AS assignment_holds)));
+-- ALTER POLICY eve_admin_select ON public.eve_budget_emergency_overrides USING (((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.assignment_holds('eve.manage'::text) AS assignment_holds)));
+-- ALTER POLICY eve_admin_select ON public.eve_budget_usage_windows USING (((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.assignment_holds('eve.manage'::text) AS assignment_holds)));
+-- ALTER POLICY eve_admin_select ON public.eve_engineering_findings USING (((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.assignment_holds('eve.manage'::text) AS assignment_holds)));
+-- ALTER POLICY eve_admin_select ON public.eve_engineering_monitor_configs USING (((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.assignment_holds('eve.manage'::text) AS assignment_holds)));
+-- ALTER POLICY eve_admin_select ON public.eve_engineering_monitor_runs USING (((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.assignment_holds('eve.manage'::text) AS assignment_holds)));
+-- ALTER POLICY eve_admin_select ON public.eve_launch_manifests USING (((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.assignment_holds('eve.manage'::text) AS assignment_holds)));
+-- ALTER POLICY eve_admin_select ON public.eve_launch_permission_grants USING (((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.assignment_holds('eve.manage'::text) AS assignment_holds)));
+-- ALTER POLICY eve_admin_select ON public.eve_launch_records USING (((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.assignment_holds('eve.manage'::text) AS assignment_holds)));
+-- ALTER POLICY eve_admin_select ON public.eve_launch_reviews USING (((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.assignment_holds('eve.manage'::text) AS assignment_holds)));
+-- ALTER POLICY eve_admin_select ON public.eve_model_policies USING (((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.assignment_holds('eve.manage'::text) AS assignment_holds)));
+-- ALTER POLICY eve_admin_select ON public.eve_notification_attempts USING (((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.assignment_holds('eve.manage'::text) AS assignment_holds)));
+-- ALTER POLICY eve_admin_select ON public.eve_notification_channel_configs USING (((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.assignment_holds('eve.manage'::text) AS assignment_holds)));
+-- ALTER POLICY eve_admin_select ON public.eve_notification_recipient_configs USING (((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.assignment_holds('eve.manage'::text) AS assignment_holds)));
+-- ALTER POLICY eve_admin_select ON public.eve_notification_records USING (((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.assignment_holds('eve.manage'::text) AS assignment_holds)));
+-- ALTER POLICY eve_admin_select ON public.eve_policy_decisions USING (((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.assignment_holds('eve.manage'::text) AS assignment_holds)));
+-- ALTER POLICY eve_admin_select ON public.eve_replay_artifacts USING (((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.assignment_holds('eve.manage'::text) AS assignment_holds) AND (owner_profile_id IN ( SELECT authz.caller_profile_ids() AS caller_profile_ids))));
+-- ALTER POLICY eve_admin_select ON public.eve_retention_holds USING (((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.assignment_holds('eve.manage'::text) AS assignment_holds)));
+-- ALTER POLICY eve_admin_select ON public.eve_retention_lifecycle_events USING (((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.assignment_holds('eve.manage'::text) AS assignment_holds)));
+-- ALTER POLICY eve_admin_select ON public.eve_run_summaries USING (((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.assignment_holds('eve.manage'::text) AS assignment_holds)));
+-- ALTER POLICY eve_admin_select ON public.eve_session_ownership USING (((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.assignment_holds('eve.manage'::text) AS assignment_holds) AND (owner_profile_id IN ( SELECT authz.caller_profile_ids() AS caller_profile_ids))));
+-- ALTER POLICY eve_admin_select ON public.eve_shared_context_claims USING (((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.assignment_holds('eve.manage'::text) AS assignment_holds)));
+-- ALTER POLICY eve_admin_select ON public.eve_shared_context_conflicts USING (((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.assignment_holds('eve.manage'::text) AS assignment_holds)));
+-- ALTER POLICY eve_admin_select ON public.eve_shared_context_resolutions USING (((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.assignment_holds('eve.manage'::text) AS assignment_holds)));
 --
 -- DROP FUNCTION IF EXISTS authz.caller_is_verified_operator();
 -- DROP FUNCTION IF EXISTS tenant_guard.begin_eve_operator_command(uuid);
@@ -351,6 +580,32 @@ BEGIN
     RAISE EXCEPTION 'eve: the caller has no profile' USING ERRCODE = '42501';
   END IF;
   RETURN v_profile;
+END;
+$function$;
+
+-- Release 10 sends admin for its emergency-off exemption. Only its checked
+-- operator path passes super_admin to the retained M-6 service branch.
+CREATE OR REPLACE FUNCTION public.set_eve_release_safety_control(p_tenant_id uuid, p_mode text, p_expected_state_version bigint, p_reason text, p_audit_id uuid, p_actor_id text, p_actor_profile_id uuid, p_actor_role text, p_initiator_type text, p_initiator_id text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ VOLATILE
+ PARALLEL UNSAFE
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+BEGIN
+  IF auth.role() <> 'service_role' THEN RAISE EXCEPTION 'eve_launch_service_role_required'; END IF;
+  IF p_mode NOT IN ('disable', 'emergency_off')
+    OR NOT public.is_eve_launch_safe_text(p_reason)
+  THEN RAISE EXCEPTION 'invalid_eve_release_safety_control'; END IF;
+  PERFORM public.assert_eve_launch_profile(p_tenant_id, p_actor_profile_id, p_actor_role);
+  IF p_actor_role IS DISTINCT FROM 'super_admin' THEN
+    RAISE EXCEPTION 'eve_launch_safety_permission_required' USING ERRCODE = '42501';
+  END IF;
+  RETURN private.eve_release_stop(
+    p_tenant_id, p_mode, p_expected_state_version, p_reason, p_actor_id,
+    p_actor_profile_id, p_actor_role, NULL
+  );
 END;
 $function$;
 

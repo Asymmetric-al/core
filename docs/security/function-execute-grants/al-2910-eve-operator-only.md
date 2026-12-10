@@ -6,6 +6,7 @@
 | `authz.caller_is_verified_operator()`                                                                                                                          | DEFINER  | `postgres` (owner), `authenticated`     |
 | `authz.assignment_capabilities(uuid)`                                                                                                                          | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.eve_launch_operator_profile(uuid, uuid)`                                                                                                              | DEFINER  | `postgres` (owner)                      |
+| `public.set_eve_release_safety_control(uuid, text, bigint, text, uuid, text, uuid, text, text, text)`                                                          | DEFINER  | `postgres` (owner), `service_role`      |
 | `tenant_guard.abandon_eve_replay_artifact(uuid, uuid)`                                                                                                         | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.activate_eve_model_policy_for_session(uuid, uuid, uuid, uuid)`                                                                                   | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.append_eve_audit_event_for_session(uuid, jsonb)`                                                                                                 | DEFINER  | `tenant_guard` (owner), `authenticated` |

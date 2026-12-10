@@ -1743,11 +1743,29 @@ describe.skipIf(!ADMIN_URL)(
           const before = await governance();
 
           const launchBefore = await launchState(B);
-          expect(await oldSafety(A, adminA, "admin", "emergency_off", before.version)).toMatchObject({ ok: false, code: "42501" });
+          expect(
+            await oldSafety(
+              A,
+              adminA,
+              "admin",
+              "emergency_off",
+              before.version,
+            ),
+          ).toMatchObject({ ok: false, code: "42501" });
           expect(await governance()).toEqual(before);
           expect(await launchState(B)).toEqual(launchBefore);
           expect((await launchState(A)).audit).toEqual([]);
-          expect(answer(await oldSafety(B, opB, "super_admin", "emergency_off", before.version))).toEqual({ stateVersion: before.version + 1 });
+          expect(
+            answer(
+              await oldSafety(
+                B,
+                opB,
+                "super_admin",
+                "emergency_off",
+                before.version,
+              ),
+            ),
+          ).toEqual({ stateVersion: before.version + 1 });
           expect(await governance()).toMatchObject({
             release_enabled: false,
             emergency_off: true,
@@ -1755,12 +1773,14 @@ describe.skipIf(!ADMIN_URL)(
           expect((await launchState(B)).records).toEqual([
             expect.objectContaining({ id: launch, status: "rolled_back" }),
           ]);
-          expect((await launchState(B)).audit).toEqual(expect.arrayContaining([
-            expect.objectContaining({
-              action: "launch.safety_control",
-              actor_profile_id: opB.user,
-            }),
-          ]));
+          expect((await launchState(B)).audit).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({
+                action: "launch.safety_control",
+                actor_profile_id: opB.user,
+              }),
+            ]),
+          );
         }));
 
       it("still disables release through the service key, but no longer clears emergency off", () =>

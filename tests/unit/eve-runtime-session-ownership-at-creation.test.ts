@@ -661,24 +661,31 @@ describe("Eve session ownership at creation (AL-2796)", () => {
     "/eve/v1/session/:sessionId/stream",
   );
 
-  it.each(["0", "1"])("binds human session creation to the operations host with the path switch %s", async (mode) => {
-    vi.stubEnv("CORE_SERVE_UNDER_PATHS", mode);
-    for (const host of ["staff.example.test", "admin.example.test"]) {
-      const req = createSessionRequest(TOKEN_P, { tenant: TENANT_A, assignment: ROW_P_ADMIN_A }, `https://${host}/eve/v1/session`);
-      req.headers.set("host", host);
-      const fake = createFakeArgs({});
-      const response = await createRoute.handler(req, fake.args);
-      if (host === "staff.example.test") {
-        expect(response.status).toBe(403);
-        expect(storeState.operatorChecks).toEqual([]);
-        expect(fake.sendCalls).toHaveLength(0);
-      } else {
-        expect(response.status).toBe(202);
-        expect(storeState.operatorChecks).toEqual([USER_P]);
-        expect(fake.sendCalls).toHaveLength(1);
+  it.each(["0", "1"])(
+    "binds human session creation to the operations host with the path switch %s",
+    async (mode) => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", mode);
+      for (const host of ["staff.example.test", "admin.example.test"]) {
+        const req = createSessionRequest(
+          TOKEN_P,
+          { tenant: TENANT_A, assignment: ROW_P_ADMIN_A },
+          `https://${host}/eve/v1/session`,
+        );
+        req.headers.set("host", host);
+        const fake = createFakeArgs({});
+        const response = await createRoute.handler(req, fake.args);
+        if (host === "staff.example.test") {
+          expect(response.status).toBe(403);
+          expect(storeState.operatorChecks).toEqual([]);
+          expect(fake.sendCalls).toHaveLength(0);
+        } else {
+          expect(response.status).toBe(202);
+          expect(storeState.operatorChecks).toEqual([USER_P]);
+          expect(fake.sendCalls).toHaveLength(1);
+        }
       }
-    }
-  });
+    },
+  );
 
   it("Test 1: serves the creator on the stream before turn.started runs, then accepts repeat turn.started idempotently", async () => {
     const createFake = createFakeArgs({});
@@ -1057,7 +1064,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
         async onSend(_input, sendOptions) {
           storeState.adminClientAvailable = false;
           vi.stubEnv("OPERATIONS_NAMES", "admin.example.test");
-  clearBoundAdminSessionClientsForTest();
+          clearBoundAdminSessionClientsForTest();
           if (sendOptions.auth) {
             clearAdminSnapshotClientForTest(
               sendOptions.auth as EveSessionAuthSnapshot,
@@ -1448,7 +1455,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
         async onSend(_input, sendOptions) {
           storeState.adminClientAvailable = false;
           vi.stubEnv("OPERATIONS_NAMES", "admin.example.test");
-  clearBoundAdminSessionClientsForTest();
+          clearBoundAdminSessionClientsForTest();
           if (sendOptions.auth) {
             clearAdminSnapshotClientForTest(
               sendOptions.auth as EveSessionAuthSnapshot,

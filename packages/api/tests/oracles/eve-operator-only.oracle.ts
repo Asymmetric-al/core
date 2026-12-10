@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -10,6 +10,8 @@ import {
 } from "@tanstack/oracles";
 import { NextRequest } from "next/server";
 import { vi } from "vitest";
+
+import { admittedEveRouteExamples } from "../fixtures/eve-operator-route-examples";
 
 import type { AuthContext } from "@asym/auth/context";
 
@@ -140,31 +142,18 @@ const routeFiles = (dir: string): string[] =>
 const routeOf = (file: string) =>
   path.relative(EVE_ROUTE_ROOT, path.dirname(file)).split(path.sep).join("/");
 
-const exportedMethods = (source: string): string[] => {
-  const named = [...source.matchAll(/export\s*\{([^}]*)\}/g)].flatMap((match) =>
-    (match[1] ?? "").split(",").map(
-      (part) =>
-        part
-          .trim()
-          .split(/\s+as\s+/)
-          .pop()
-          ?.trim() ?? "",
-    ),
-  );
-  const declared = [
-    ...source.matchAll(
-      /export\s+(?:const|let|var|async\s+function|function)\s+([A-Z]+)\b/g,
-    ),
-  ].map((match) => match[1] ?? "");
-  return HTTP_METHODS.filter(
-    (method) => named.includes(method) || declared.includes(method),
-  );
-};
-
-const ROUTE_FILES = new Map(
-  routeFiles(EVE_ROUTE_ROOT)
-    .sort()
-    .map((file) => [routeOf(file), file] as const),
+const ROUTES = new Map(
+  await Promise.all(
+    routeFiles(EVE_ROUTE_ROOT)
+      .sort()
+      .map(
+        async (file) =>
+          [
+            routeOf(file),
+            (await import(file)) as Record<string, unknown>,
+          ] as const,
+      ),
+  ),
 );
 
 const CALLERS: ReadonlyArray<Caller> = [
@@ -290,13 +279,28 @@ const CALLERS: ReadonlyArray<Caller> = [
   },
 ];
 
-const eveRouteHistories: ReadonlyArray<History> = [
-  ...ROUTE_FILES.entries(),
-].flatMap(([route, file]) =>
-  exportedMethods(readFileSync(file, "utf8")).flatMap((method) =>
-    CALLERS.map((caller) => ({ route, method, caller })),
+const eveRouteHistories: ReadonlyArray<History> = [...ROUTES].flatMap(
+  ([route, exports]) => {
+    const methods = HTTP_METHODS.filter((method) =>
+      Object.hasOwn(exports, method),
+    );
+    if (methods.length === 0)
+      throw new Error(`Eve route ${route} exports no HTTP method`);
+    return methods.flatMap((method) =>
+      CALLERS.map((caller) => ({ route, method, caller })),
+    );
+  },
+);
+
+const coveredMethods = new Set(
+  eveRouteHistories.map(
+    ({ route, method }) => `${method} /api/admin/eve/${route}`,
   ),
 );
+for (const reviewed of Object.keys(admittedEveRouteExamples)) {
+  if (!coveredMethods.has(reviewed))
+    throw new Error(`Missing Eve oracle histories for ${reviewed}`);
+}
 
 const labelEveRoute = (history: History) =>
   `${history.method} /api/admin/eve/${history.route} as ${history.caller.name}`;
@@ -367,11 +371,7 @@ const driveEveRoute = async (
   world.effects = [];
   world.reachedHandler = false;
   try {
-    const file = ROUTE_FILES.get(history.route);
-    if (file === undefined) throw new Error(`no route file ${history.route}`);
-    const handler = ((await import(file)) as Record<string, unknown>)[
-      history.method
-    ];
+    const handler = ROUTES.get(history.route)?.[history.method];
     if (typeof handler !== "function")
       throw new Error(`${history.route} exports no ${history.method} handler`);
     const origin = "https://admin.example.test";
@@ -409,15 +409,13 @@ const checkOperatorOnly = (
   trace: ReadonlyArray<Observation>,
   owed: Owed,
 ) => {
-  if (owed === "acts or refused") return pass;
   const answer = answerIn(trace);
   if (answer === undefined)
-    return violation(
-      "answer",
-      "the route gave no answer to a caller who is not a verified operator on an aal2 session",
-      LAW,
-      { actual: trace, expected: "a refusal" },
-    );
+    return violation("answer", "the route gave no answer", LAW, {
+      actual: trace,
+      expected: owed,
+    });
+  if (owed === "acts or refused") return pass;
   if (answer.reachedHandler)
     return violation(
       "answer",
@@ -489,9 +487,11 @@ oracleProperty({
       law: LAW,
       difference: "gave no answer",
       history: {
-        enumerated: "GET /api/admin/eve/launch-readiness/operators as an operator on an aal2 session",
+        enumerated:
+          "GET /api/admin/eve/launch-readiness/operators as an operator on an aal2 session",
       },
-      corrupt: (trace) => trace.filter((observation) => observation.checkpoint !== "answer"),
+      corrupt: (trace) =>
+        trace.filter((observation) => observation.checkpoint !== "answer"),
     },
     {
       name: "a tenant administrator engages emergency off",
