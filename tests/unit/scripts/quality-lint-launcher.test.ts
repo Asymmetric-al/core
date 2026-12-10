@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   closeSync,
@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   openSync,
   readFileSync,
+  statSync,
   symlinkSync,
   unlinkSync,
   writeFileSync,
@@ -186,6 +187,30 @@ it("returns 2 with the config loader's error", { timeout }, () => {
   const result = run("sample.js");
   expect(result.status, result.output).toBe(2);
   expect(result.output).toContain("fixture config failure");
+});
+it("classifies a JSON report larger than 64 MiB", { timeout }, () => {
+  const statements = "debugger;\n".repeat(10_000);
+  for (let index = 0; index < 24; index += 1)
+    writeFileSync(join(repo, `large-${index}.js`), statements);
+  const report = join(repo, "report.json");
+  const output = openSync(report, "w");
+  try {
+    const result = spawnSync(process.execPath, [script, "--format", "json"], {
+      cwd: repo,
+      encoding: "utf8",
+      env: { ...process.env, CORE_LINT_PARALLEL: "1" },
+      shell: false,
+      stdio: ["ignore", output, "pipe"],
+      timeout: timeout - 10_000,
+    });
+    expect(result.status, result.stderr).toBe(1);
+  } finally {
+    closeSync(output);
+  }
+  expect(statSync(report).size).toBeGreaterThan(64 * 1024 * 1024);
+  expect(JSON.parse(readFileSync(report, "utf8")).diagnostics).toHaveLength(
+    240_000,
+  );
 });
 it("returns 2 when Oxlint cannot start", { timeout }, () => {
   unlinkSync(join(repo, "node_modules/.bin", bin("oxlint")));

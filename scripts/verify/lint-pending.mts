@@ -1,10 +1,11 @@
+import { constants } from "node:buffer";
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const pendingPath = "tooling/quality/pending.json";
-const maxBuffer = 64 * 1024 * 1024;
+const maxBuffer = constants.MAX_STRING_LENGTH;
 
 type Pending = {
   rule: string;

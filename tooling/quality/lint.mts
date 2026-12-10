@@ -1,3 +1,4 @@
+import { constants } from "node:buffer";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -241,7 +242,7 @@ export function run(argv: string[], { backendPath = bin("tsrs-lint") } = {}) {
       cwd: root,
       env,
       shell: false,
-      maxBuffer: 64 * 1024 * 1024,
+      maxBuffer: constants.MAX_STRING_LENGTH,
     });
     if (result.stdout) process.stdout.write(result.stdout);
     if (result.stderr) process.stderr.write(result.stderr);

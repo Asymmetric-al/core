@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   copyFileSync,
   mkdirSync,
@@ -308,3 +308,62 @@ it(
     }
   },
 );
+
+it("counts a typed lint audit larger than 64 MiB", { timeout }, () => {
+  const directory = mkdtempSync(join(tmpdir(), "quality-pending-large-"));
+  try {
+    for (const file of [
+      "oxlint.config.mts",
+      "scripts/verify/lint-pending.mts",
+      "tooling/quality/eslint-parity.json",
+      "tests/fixtures/base-ui-compliance/tsconfig.json",
+    ]) {
+      mkdirSync(dirname(join(directory, file)), { recursive: true });
+      copyFileSync(join(root, file), join(directory, file));
+    }
+    symlinkSync(
+      join(root, "node_modules"),
+      join(directory, "node_modules"),
+      "junction",
+    );
+    writeFileSync(
+      join(directory, "tooling/quality/lint.mts"),
+      [
+        'const item = JSON.stringify({ code: "eslint(no-debugger)", filename: "apps/admin/sample.ts", message: "x".repeat(300) });',
+        'process.stdout.write(`{"number_of_files":1,"diagnostics":[${Array(250_000).fill(item).join(",")}]}`);',
+        "process.exitCode = 1;",
+      ].join("\n"),
+    );
+    execFileSync("git", ["init", "--quiet"], { cwd: directory });
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "user.name=fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "--quiet",
+        "--allow-empty",
+        "--message=fixture",
+      ],
+      { cwd: directory },
+    );
+    const result = spawnSync(
+      process.execPath,
+      ["scripts/verify/lint-pending.mts", "--counts"],
+      { cwd: directory, encoding: "utf8", shell: false },
+    );
+    expect(result.status, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout).counts).toEqual([
+      {
+        rule: "eslint/no-debugger",
+        workspace: "apps/admin",
+        scope: "product",
+        count: 250_000,
+      },
+    ]);
+  } finally {
+    removeFixture(tmpdir(), directory);
+  }
+});
