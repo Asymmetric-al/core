@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   ADMIN_URL,
+  IN_MIGRATE_JOB,
   fixtureIds,
   fixtureSql,
   keepAs,
@@ -23,6 +24,12 @@ import {
   person,
   seedTwoTenants,
 } from "../issue-2681/wp8a-rest1-harness";
+
+// D-18 (AL-2671 T-A4, G7): added, nothing removed. Without it a migrate job
+// that lost its database variable skipped this whole file and passed green.
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+  expect(ADMIN_URL).toBeTruthy(),
+);
 
 const EXPAND = migration("_wp5_expand_repoint_legacy_columns");
 const LEGACY_LOGINS = preflight(EXPAND, "wp5-expand legacy logins");
