@@ -119,10 +119,27 @@ const NOT_ALIAS =
   "(?!(?:on|where|join|left|right|inner|outer|full|cross|natural|using|group|order|limit|offset|having|window|union|intersect|except|set|values|select|returning|for|lateral|and|or|when|then|into|from|loop)\\b)";
 const ALIAS = `(?:\\s+(?:as\\s+)?${NOT_ALIAS}${IDENT})?`;
 const NAMED_ITEM = new RegExp(
-  `\\b(from|join|update|into|using)\\s+(?:only\\s+)?(?:${IDENT}\\.)?(${IDENT})\\b(\\s*\\()?${ALIAS}((?:\\s*,\\s*${NOT_ALIAS}(?:${IDENT}\\.)?${IDENT}${ALIAS})*)`,
+  `\\b(from|join|update|into|using)\\s+(?:only\\s+)?(?:(${IDENT})\\.)?(${IDENT})\\b(\\s*\\()?${ALIAS}((?:\\s*,\\s*${NOT_ALIAS}(?:${IDENT}\\.)?${IDENT}${ALIAS})*)`,
   "gi",
 );
-const LISTED_ITEM = new RegExp(`,\\s*(?:${IDENT}\\.)?(${IDENT})`, "gi");
+const LISTED_ITEM = new RegExp(`,\\s*(?:(${IDENT})\\.)?(${IDENT})`, "gi");
+const WITH_WORD = /\bwith\s+(?:recursive\s+)?/gi;
+const CTE_HEAD = new RegExp(
+  `\\s*(${IDENT})\\s*(?:\\([^()]*\\))?\\s*as\\s+(?:not\\s+)?(?:materialized\\s+)?\\(`,
+  "iy",
+);
+const LIST_COMMA = /\s*,/y;
+const DERIVED_BEFORE = /(?:\b(?:from|join|lateral)|,)\s*$/i;
+const DERIVED_ALIAS = new RegExp(
+  `^\\s*(?:as\\s+)?${NOT_ALIAS}(${IDENT})\\b`,
+  "i",
+);
+const CLAUSE_WORD =
+  /(from|join|select|where|on|group|order|having|values|set|returning|using|union|intersect|except|limit|window|into)\b/iy;
+const SELECT_WORD = /\bselect\b/gi;
+const LIST_END =
+  /\b(?:from|into|where|group|having|order|limit|offset|window|union|intersect|except|for)\b/gi;
+const SELECT_MODIFIER = /^\s*(?:all\b|distinct\b(?:\s*on\s*\([^()]*\))?)/i;
 const NOT_A_RELATION = new Set([
   "cascade",
   "column",
@@ -193,7 +210,7 @@ const SQL_WRITE = new RegExp(
   "gi",
 );
 const SQL_ALIAS = new RegExp(
-  `\\b(?:from|join|update|into)\\s+(?:public\\.)?(${TABLES})\\b(?:\\s+(?:as\\s+)?(?!on\\b|where\\b|set\\b|using\\b|join\\b|left\\b|inner\\b|group\\b|order\\b|limit\\b|values\\b|select\\b)([a-z_][a-z0-9_]*))?`,
+  `\\b(?:from|join|update|into)\\s+(public\\.)?(${TABLES})\\b(?:\\s+(?:as\\s+)?(?!on\\b|where\\b|set\\b|using\\b|join\\b|left\\b|inner\\b|group\\b|order\\b|limit\\b|values\\b|select\\b)([a-z_][a-z0-9_]*))?`,
   "gi",
 );
 
@@ -376,23 +393,36 @@ function sqlFindings(text, bareText, columns, sql) {
     }
     writes.push({ start: offset, end: offset + body.length, written });
     if (sql) findings.push(...dynamicFindings(offset, body, columns));
-    const aliases = new Map();
+    const parsed = blankStrings(body);
+    const ctes = cteRelations(parsed, columns);
+    const qualifiers = new Map();
     for (const match of body.matchAll(SQL_ALIAS)) {
-      const table = match[1].toLowerCase();
-      aliases.set(table, table);
-      if (match[2]) aliases.set(match[2].toLowerCase(), table);
+      const table = match[2].toLowerCase();
+      const relation =
+        (!match[1] && ctes.get(table)) || tableRelation(table, columns);
+      qualifiers.set(table, relation);
+      if (match[3]) qualifiers.set(match[3].toLowerCase(), relation);
     }
-    for (const [alias, table] of aliases) {
+    for (const derived of derivedTables(parsed, queryScopes(parsed))) {
+      qualifiers.set(
+        derived.alias,
+        projectionRelation(parsed, derived, columns, ctes, 0),
+      );
+    }
+    for (const [name, relation] of qualifiers) {
       const qualified = new RegExp(
-        `\\b${alias}\\.(${LEGACY_COLUMNS[table].join("|")})\\b`,
+        `\\b${name}\\.(${BARE_COLUMNS.join("|")})\\b`,
         "gi",
       );
       for (const match of body.matchAll(qualified)) {
-        findings.push({
-          index: offset + match.index,
-          kind: "sql-column",
-          table,
-        });
+        const table = relation.legacy(match[1].toLowerCase());
+        if (table) {
+          findings.push({
+            index: offset + match.index,
+            kind: "sql-column",
+            table,
+          });
+        }
       }
     }
   }
@@ -635,18 +665,23 @@ function namedItems(statement) {
   const items = [];
   for (const match of statement.matchAll(NAMED_ITEM)) {
     const keyword = match[1].toLowerCase();
-    const name = match[2].toLowerCase();
+    const qualified = match[2] !== undefined;
+    const name = match[3].toLowerCase();
     const before = statement.slice(Math.max(0, match.index - 12), match.index);
     if (keyword === "into" && !/\b(?:insert|merge)\s+$/i.test(before)) continue;
     if (keyword === "from" && /\bdistinct\s+$/i.test(before)) continue;
     if (NOT_A_RELATION.has(name)) continue;
-    if (match[3] && keyword !== "into") {
-      items.push({ index: match.index, name: `${name}()` });
+    if (match[4] && keyword !== "into") {
+      items.push({ index: match.index, name: `${name}()`, qualified });
       continue;
     }
-    items.push({ index: match.index, name });
-    for (const listed of (match[4] ?? "").matchAll(LISTED_ITEM)) {
-      items.push({ index: match.index, name: listed[1].toLowerCase() });
+    items.push({ index: match.index, name, qualified });
+    for (const listed of (match[5] ?? "").matchAll(LISTED_ITEM)) {
+      items.push({
+        index: match.index,
+        name: listed[2].toLowerCase(),
+        qualified: listed[1] !== undefined,
+      });
     }
   }
   return items;
@@ -689,27 +724,178 @@ function owns(columns, name, column) {
   return undefined;
 }
 
+function tableRelation(name, columns) {
+  return {
+    legacy: (column) =>
+      isLegacyTable(name) && LEGACY_COLUMNS[name].includes(column)
+        ? name
+        : null,
+    owns: (column) => owns(columns, name, column),
+  };
+}
+
+function cteRelations(statement, columns) {
+  const bodies = new Map();
+  for (const head of statement.matchAll(WITH_WORD)) {
+    let at = head.index + head[0].length;
+    for (;;) {
+      CTE_HEAD.lastIndex = at;
+      const cte = CTE_HEAD.exec(statement);
+      if (!cte) break;
+      const start = cte.index + cte[0].length - 1;
+      const end = closingParen(statement, start);
+      bodies.set(cte[1].toLowerCase(), { end, start });
+      LIST_COMMA.lastIndex = end + 1;
+      if (!LIST_COMMA.test(statement)) break;
+      at = LIST_COMMA.lastIndex;
+    }
+  }
+  const relations = new Map();
+  for (const [name, body] of bodies) {
+    relations.set(
+      name,
+      projectionRelation(statement, body, columns, relations, 0),
+    );
+  }
+  return relations;
+}
+
+function inFromList(statement, index) {
+  let depth = 0;
+  for (let i = index - 1; i >= 0; i -= 1) {
+    const char = statement[i];
+    if (char === ")") depth += 1;
+    else if (char === "(") {
+      if (depth === 0) return false;
+      depth -= 1;
+    } else if (
+      depth === 0 &&
+      /[a-z]/i.test(char) &&
+      !/[\w$]/.test(statement[i - 1] ?? "")
+    ) {
+      CLAUSE_WORD.lastIndex = i;
+      const word = CLAUSE_WORD.exec(statement)?.[1].toLowerCase();
+      if (word) return word === "from" || word === "join";
+    }
+  }
+  return false;
+}
+
+function derivedTables(statement, scopes) {
+  const derived = [];
+  for (const scope of scopes) {
+    const before = statement.slice(Math.max(0, scope.start - 16), scope.start);
+    if (!DERIVED_BEFORE.test(before)) continue;
+    if (before.trimEnd().endsWith(",") && !inFromList(statement, scope.start)) {
+      continue;
+    }
+    const alias = DERIVED_ALIAS.exec(
+      statement.slice(scope.end + 1, scope.end + 80),
+    )?.[1];
+    if (alias) derived.push({ ...scope, alias: alias.toLowerCase() });
+  }
+  return derived;
+}
+
+function topLevel(text, pattern) {
+  const depths = [];
+  let depth = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === "(") depth += 1;
+    depths.push(depth);
+    if (text[i] === ")") depth -= 1;
+  }
+  return [...text.matchAll(pattern)].filter(
+    (match) => depths[match.index] === 0,
+  );
+}
+
+function selectBranches(body) {
+  const starts = topLevel(body, SELECT_WORD).map((match) => match.index);
+  return starts.map((start, position) => {
+    const branch = body.slice(start + 6, starts[position + 1] ?? body.length);
+    const end = topLevel(branch, LIST_END)[0]?.index ?? branch.length;
+    const list = branch.slice(0, end).replace(SELECT_MODIFIER, "");
+    return { from: branch.slice(end), items: splitTopLevel(list) };
+  });
+}
+
+function projectionRelation(statement, body, columns, ctes, depth) {
+  const branches = selectBranches(statement.slice(body.start + 1, body.end));
+  const resolve = (name, qualified, column) => {
+    const cte = !qualified && depth < 3 ? ctes.get(name) : undefined;
+    const relation = cte ?? tableRelation(name, columns);
+    return { legacy: relation.legacy(column), owned: relation.owns(column) };
+  };
+  const lookup = (column) => {
+    if (branches.length === 0) return { legacy: null, owned: undefined };
+    let unknown = false;
+    for (const { from, items } of branches) {
+      const sources = namedItems(from);
+      for (const raw of items) {
+        const item = raw.trim().toLowerCase();
+        const star = new RegExp(`^(?:(${IDENT})\\.)?\\*$`).exec(item);
+        if (!star) {
+          const name =
+            new RegExp(`\\bas\\s+(${IDENT})$`).exec(item)?.[1] ??
+            new RegExp(`^(?:${IDENT}\\.)*(${IDENT})$`).exec(item)?.[1];
+          if (name === column) return { legacy: null, owned: true };
+          continue;
+        }
+        const bound = star[1]
+          ? (boundTables(star[1], from) ?? []).map((name) => ({
+              name,
+              qualified: true,
+            }))
+          : sources;
+        for (const source of bound) {
+          const found = resolve(source.name, source.qualified, column);
+          if (found.owned === true) return found;
+          if (found.owned === undefined) unknown = true;
+        }
+        if (bound.length === 0) unknown = true;
+      }
+    }
+    return { legacy: null, owned: unknown ? undefined : false };
+  };
+  return {
+    legacy: (column) => lookup(column).legacy,
+    owns: (column) => lookup(column).owned,
+  };
+}
+
 function bareFindings(offset, statement, written, columns) {
   const scopes = queryScopes(statement);
+  const ctes = cteRelations(statement, columns);
   const relations = new Map();
+  const add = (scope, relation) =>
+    relations.set(scope, [...(relations.get(scope) ?? []), relation]);
   for (const item of namedItems(statement)) {
-    const scope = scopeChain(scopes, item.index)[0];
-    relations.set(scope, [...(relations.get(scope) ?? []), item.name]);
+    add(
+      scopeChain(scopes, item.index)[0],
+      (!item.qualified && ctes.get(item.name)) ||
+        tableRelation(item.name, columns),
+    );
+  }
+  for (const derived of derivedTables(statement, scopes)) {
+    add(
+      scopeChain(scopes, derived.start)[0],
+      projectionRelation(statement, derived, columns, ctes, 0),
+    );
   }
   if (relations.size === 0) return [];
   const findings = [];
   for (const match of statement.matchAll(BARE_COLUMN)) {
     const column = match[1].toLowerCase();
     for (const scope of scopeChain(scopes, match.index)) {
-      const names = relations.get(scope) ?? [];
-      const owners = names.filter((name) => owns(columns, name, column));
+      const present = relations.get(scope) ?? [];
+      const owners = present.filter(
+        (relation) => relation.owns(column) === true,
+      );
       if (owners.length > 0) {
-        for (const table of new Set(owners)) {
-          if (
-            isLegacyTable(table) &&
-            LEGACY_COLUMNS[table].includes(column) &&
-            !written.has(table)
-          ) {
+        const tables = owners.map((relation) => relation.legacy(column));
+        for (const table of new Set(tables)) {
+          if (table && !written.has(table)) {
             findings.push({
               index: offset + match.index,
               kind: "sql-column",
@@ -719,7 +905,7 @@ function bareFindings(offset, statement, written, columns) {
         }
         break;
       }
-      if (names.some((name) => owns(columns, name, column) === undefined)) {
+      if (present.some((relation) => relation.owns(column) === undefined)) {
         break;
       }
     }
@@ -737,7 +923,9 @@ function statementAt(statements, index) {
 
 function wholeRowTables(statement) {
   const tables = new Set();
+  const ctes = cteRelations(statement, null);
   const legacy = namedItems(statement)
+    .filter((item) => item.qualified || !ctes.has(item.name))
     .map((item) => item.name)
     .filter(isLegacyTable);
   if (WHOLE_ROW.test(statement)) for (const table of legacy) tables.add(table);

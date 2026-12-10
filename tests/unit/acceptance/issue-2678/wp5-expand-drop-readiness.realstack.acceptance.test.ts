@@ -169,6 +169,35 @@ const PROFILE_KEYED_MISSIONARY_IDS = [
   "public.posts.missionary_id posts_missionary_id_fkey",
 ];
 
+function callArities(body: string, schema: string, name: string) {
+  const arities: number[] = [];
+  const call = new RegExp(
+    `(?:\\b${schema}\\s*\\.\\s*|(?<![\\w.$]))${name}\\s*\\(`,
+    "gi",
+  );
+  for (const match of body.matchAll(call)) {
+    let depth = 0;
+    let commas = 0;
+    let empty = true;
+    for (let i = match.index + match[0].length; i < body.length; i += 1) {
+      const char = body[i]!;
+      if (char === "'") {
+        i = body.indexOf("'", i + 1);
+        if (i < 0) break;
+        empty = false;
+        continue;
+      }
+      if (char === ")" && depth === 0) break;
+      if (char === "(") depth += 1;
+      if (char === ")") depth -= 1;
+      if (char === "," && depth === 0) commas += 1;
+      if (!/\s/.test(char)) empty = false;
+    }
+    arities.push(empty ? 0 : commas + 1);
+  }
+  return arities;
+}
+
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5-Expand: nothing live reads or writes profiles.role, profiles.tenant_id, donors.profile_id or missionaries.profile_id, so Release 12 drops them without CASCADE (real stack)",
   () => {
@@ -539,13 +568,11 @@ describe.skipIf(!ADMIN_URL)(
       ]);
     });
 
-    it("PLAN:1013's foreign-key half: the only columns named missionary_id that still point at profiles are the five profile-keyed ones moved in Release 13 (B11), and one of them may go early (review of T-A4, the removed key)", () =>
+    it("PLAN:1013's foreign-key half: no column named missionary_id points at profiles outside the five profile-keyed ones moved in Release 13 (B11); one of them may go early (review of T-A4, the removed key), and a new one is seen", () =>
       inTx(db, async () => {
-        await db.query(
-          "ALTER TABLE public.posts DROP CONSTRAINT posts_missionary_id_fkey",
-        );
-        const { rows } = await db.query<{ key: string }>(
-          `SELECT n.nspname || '.' || cl.relname || '.' || a.attname || ' ' || c.conname AS key
+        const unpinned = async () => {
+          const { rows } = await db.query<{ key: string }>(
+            `SELECT n.nspname || '.' || cl.relname || '.' || a.attname || ' ' || c.conname AS key
            FROM pg_catalog.pg_constraint AS c
            JOIN pg_catalog.pg_class AS cl ON cl.oid = c.conrelid
            JOIN pg_catalog.pg_namespace AS n ON n.oid = cl.relnamespace
@@ -554,13 +581,25 @@ describe.skipIf(!ADMIN_URL)(
             AND c.confrelid = 'public.profiles'::regclass
             AND a.attname = 'missionary_id'
           ORDER BY 1`,
+          );
+          return rows
+            .map((row) => row.key)
+            .filter((key) => !PROFILE_KEYED_MISSIONARY_IDS.includes(key));
+        };
+        expect(await unpinned()).toEqual([]);
+        await db.query(
+          "ALTER TABLE public.posts DROP CONSTRAINT posts_missionary_id_fkey",
         );
-        expect(rows.map((row) => row.key)).toEqual(
-          PROFILE_KEYED_MISSIONARY_IDS,
+        expect(await unpinned()).toEqual([]);
+        await db.query(
+          "CREATE TABLE private.wp5_planted_keyed (id uuid PRIMARY KEY, missionary_id uuid REFERENCES public.profiles (id))",
         );
+        expect(await unpinned()).toEqual([
+          "private.wp5_planted_keyed.missionary_id wp5_planted_keyed_missionary_id_fkey",
+        ]);
       }));
 
-    it("nothing outside the retired signatures depends on or calls one of them: no policy, view, default or routine records a dependency, and no surviving routine body calls one, while a caller of a safe overload of a retired name is left alone (review of T-A4, the safe overload)", () =>
+    it("nothing outside the retired signatures depends on or calls one of them: no policy, view, default or routine records a dependency, and no surviving routine body calls one with a retired signature's argument count, so a caller of a safe overload of a retired name is left alone (review of T-A4, the safe overload) and a planted caller is seen", () =>
       inTx(db, async () => {
         await db.query(
           "CREATE FUNCTION public.missionary_directory(boolean) RETURNS boolean LANGUAGE sql AS $$SELECT $1$$",
@@ -568,12 +607,19 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           "CREATE FUNCTION private.review_safe_call() RETURNS boolean LANGUAGE sql AS $$ SELECT public.missionary_directory(true) $$",
         );
+        await db.query(
+          "CREATE FUNCTION private.wp5_planted_retired_caller(p uuid) RETURNS void LANGUAGE plpgsql AS $$BEGIN PERFORM public.missionary_directory(p, p, p); END$$",
+        );
         const { rows } = await db.query<{
           sig: string;
           oid: number;
+          schema: string;
           name: string;
+          nargs: number;
+          defaults: number;
         }>(
-          `SELECT ${SIGNATURE} AS sig, p.oid::int AS oid, p.proname AS name
+          `SELECT ${SIGNATURE} AS sig, p.oid::int AS oid, n.nspname AS schema, p.proname AS name,
+                  p.pronargs::int AS nargs, p.pronargdefaults::int AS defaults
            FROM pg_catalog.pg_proc AS p
            JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
           WHERE n.nspname IN ('public', 'authz')`,
@@ -608,8 +654,17 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           callers.rows
             .filter((row) => !RETIRED_FOR_CONTRACT_DROP.has(row.sig))
+            .filter((row) =>
+              retired.some((target) =>
+                callArities(row.body, target.schema, target.name).some(
+                  (arity) =>
+                    arity >= target.nargs - target.defaults &&
+                    arity <= target.nargs,
+                ),
+              ),
+            )
             .map((row) => row.sig),
-        ).toEqual([]);
+        ).toEqual(["private.wp5_planted_retired_caller(uuid)"]);
       }));
 
     it("no trigger function on donors, missionaries or profiles reads a dropped column through NEW or OLD, quoted or not; the table is the one pg_trigger binds, since a trigger function's text never names it, and planted trigger functions that do are seen (review of T-A4, probe 4)", () =>

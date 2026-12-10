@@ -79,6 +79,14 @@ A4-P8 put the same read after the function's own query, on the same line.
    the signature, would miss it. The suite also asserts that each of the 16
    signatures exists, so a changed signature fails it while the new one is
    scanned as live, and that nothing outside them depends on or calls one.
+   A caller is a surviving routine body that names a retired routine,
+   schema-qualified or bare, with an argument count the retired signature
+   accepts (its arguments, less those with defaults, up to all of them); a
+   name match rejected a caller of a safe overload such as
+   `public.missionary_directory(boolean)`. What stays ambiguous: an overload of
+   a retired name with the same argument count and other types is still
+   counted as a caller, and a call built in dynamic SQL is not seen (decision
+   12 lists those routines).
 7. **The column dependents are listed.** `COLUMN_DEPENDENTS` is every object
    `pg_depend` records against one of the four columns: their own keys,
    constraints, indexes and default, which go with the column in a drop
@@ -88,7 +96,8 @@ A4-P8 put the same read after the function's own query, on the same line.
    column named `missionary_id` point at `profiles`. Five still do (`donors`,
    `follower_requests`, `follows`, `missionary_tasks` and `posts`); they move
    to the assignment in their own expand and contract (B11, Release 13).
-   `PROFILE_KEYED_MISSIONARY_IDS` lists them, and the list may only shrink.
+   `PROFILE_KEYED_MISSIONARY_IDS` lists them, and the list may only shrink:
+   the case fails on a key outside it, not on one of the five that has gone.
 9. **The rehearsal drops what Release 12 drops, then runs what survives.** In
    one rolled-back transaction it plants a hidden SQL reader, drops the 16
    signatures and then the four columns with `RESTRICT`, and recompiles every
@@ -161,6 +170,17 @@ built from a variable, each on the `profile_backfill` branch of
     (the GraphQL handler's `fk-hint`), fails until the entry is trimmed. An
     entry held a path and kinds, and allowed any finding of those kinds in its
     file.
+
+15. **A name resolves in its own query first.** Before the catalog, a name
+    resolves to the statement's own CTE (an unqualified reference to a CTE
+    name) or derived table (a subquery in FROM or JOIN with an alias). Such a
+    relation carries the names its select list gives; through `*` or
+    `alias.*` it carries a retired column of the table it selects from, and
+    a read of that column through it is reported against that table. A CTE
+    named `donors` that projects `account_links.user_id AS profile_id` is
+    therefore not a read of `donors.profile_id`, while
+    `WITH donors AS (SELECT * FROM public.donors) SELECT d.profile_id FROM donors AS d`
+    is. A schema-qualified name is never a CTE.
 
 ## What the gate proves, and what it cannot
 
