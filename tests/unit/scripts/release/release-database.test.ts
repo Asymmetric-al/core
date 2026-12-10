@@ -1,5 +1,6 @@
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -10,7 +11,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { resolveCmsMigrationDatabaseUrl } from "../../../../scripts/cms/lib/migration-connection.mjs";
 import { assertCmsMigrationTarget } from "../../../../scripts/cms/lib/migration-target.mjs";
@@ -41,6 +42,7 @@ import {
   withDatabaseCaFile,
   writeCoreSurfaceHosts,
 } from "../../../../scripts/release/release-database.mjs";
+import { buildFingerprint } from "../../../../scripts/release/schema-fingerprint.mjs";
 import { PRODUCTION_HOSTS } from "../../../../scripts/release/vercel-release.mjs";
 import { readSeedExpectations } from "../../../../scripts/verify/seed-counts.mjs";
 
@@ -2844,8 +2846,22 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
       key.startsWith("RELEASE_CORE_HOST_"),
     );
 
+  function temporaryRoot() {
+    const root = mkdtempSync(path.join(os.tmpdir(), "release-hosts-"));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    for (const directory of [
+      "scripts/release",
+      "supabase/migrations",
+      "apps/admin/src/migrations",
+    ])
+      mkdirSync(path.join(root, directory), { recursive: true });
+    writeFileSync(path.join(root, "supabase/seed.sql"), "");
+    return root;
+  }
+
   function migrateHosts(
     options: {
+      root?: string;
       surfaceHosts?: unknown;
       state?: Parameters<typeof fakeDatabase>[0];
       environment?: "production" | "preview";
@@ -2865,6 +2881,7 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
       migrate({
         settings: settings(options.environment ?? "production"),
         env: passwords,
+        root: options.root,
         query: fake.query,
         run: fake.run,
         runCommand,
@@ -2896,7 +2913,7 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
     expect(result.fake.run).not.toHaveBeenCalled();
   }
 
-  it("refuses before the push a release environment the file gives no entry, the repository's preview included", () => {
+  it("refuses before the push a missing environment entry or an invalid production entry", () => {
     expectRefusedBeforePush(
       migrateHosts({ surfaceHosts: {} }),
       /no Core surface hosts for the production release/,
@@ -2906,9 +2923,64 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
       /production/,
     );
     expectRefusedBeforePush(
-      migrateHosts({ environment: "preview" }),
+      migrateHosts({ surfaceHosts: { production: "no-core-surface-hosts" } }),
+      /production/,
+    );
+    expectRefusedBeforePush(
+      migrateHosts({ environment: "preview", surfaceHosts: HOSTS }),
       /no Core surface hosts for the preview release/,
     );
+  });
+
+  it("runs the database-only preview release through migrate, gates and record-heads without touching the host table", () => {
+    const result = migrateHosts({
+      environment: "preview",
+      state: { coreSurfaceHostsTable: false, cmsLogins: [] },
+    });
+    expect(result.stopped).toBeNull();
+    expect(result.lines).toContainEqual(
+      expect.stringMatching(/preview.*no Core surface hosts/i),
+    );
+    expect(
+      result.fake.query.mock.calls.some(([call]) =>
+        call.sql.includes("private.core_surface_hosts"),
+      ),
+    ).toBe(false);
+    expect(result.fake.events).toEqual([
+      "supabase",
+      "role password",
+      "role password",
+      "payload",
+      "re-screen tally",
+    ]);
+    const entries = [["schema:public", "public"]];
+    const replay = buildFingerprint(entries);
+    const replayFingerprintFile = path.join(
+      temporaryRoot(),
+      "fingerprint.json",
+    );
+    writeFileSync(replayFingerprintFile, JSON.stringify(replay));
+    const target = settings("preview");
+    expect(
+      gates({
+        settings: target,
+        replayFingerprintFile,
+        query: () => entries,
+        catalogGates: () => ({ ok: true, report: "passed" }),
+        log: silent,
+      }).digest,
+    ).toBe(replay.digest);
+    recordHeads({
+      settings: target,
+      query: result.fake.query,
+      run: result.fake.run,
+      log: silent,
+    });
+    expect(
+      result.fake.run.mock.calls.flatMap(
+        ([call]) => call.variables?.RELEASE_LEDGER ?? [],
+      ),
+    ).toEqual(["supabase", "payload"]);
   });
 
   it.each([
@@ -2938,6 +3010,11 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
     "https://admin.asymmetric.al",
     "Admin.asymmetric.al",
     "admin.asymmetric.al.",
+    "admin..example",
+    "admin.-x.example",
+    "admin.x-.example",
+    "a".repeat(64) + ".example",
+    ["a".repeat(63), "b".repeat(63), "c".repeat(63), "d".repeat(62)].join("."),
     "admin.asymmetric.al/",
     "admin.asymmetric.al:443",
     "admin",
@@ -3017,6 +3094,16 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
       "a write that changed no row",
       { hostWriteLost: true },
       /donor_account.*give\.asymmetric\.al/,
+    ],
+    [
+      "a lost write over two correct pairs",
+      { hostWriteLost: true, coreSurfaceHosts: PAIRS.slice(0, 2) },
+      /staff: expected .*found no row/,
+    ],
+    [
+      "a lost write over an empty table",
+      { hostWriteLost: true, coreSurfaceHosts: [] },
+      /donor_account: expected .*found no row.*missionary: expected .*found no row.*staff: expected .*found no row/,
     ],
     [
       "a row the file does not name",
@@ -3129,6 +3216,54 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
       ).toThrow(/must name each of donor_account, missionary, staff once/);
       expect(fake.query).not.toHaveBeenCalled();
       expect(fake.run).not.toHaveBeenCalled();
+    },
+  );
+
+  it("writes exactly the trio read from the release root", () => {
+    const root = temporaryRoot();
+    const longest = [
+      "a".repeat(63),
+      "b".repeat(63),
+      "c".repeat(63),
+      "d".repeat(61),
+    ].join(".");
+    const production = {
+      donor_account: "give.example",
+      missionary: "work.example",
+      staff: longest,
+    };
+    writeFileSync(
+      path.join(root, "scripts/release/core-surface-hosts.json"),
+      JSON.stringify({ production }),
+    );
+    const result = migrateHosts({ root });
+    expect(result.stopped).toBeNull();
+    expect(
+      result.fake.run.mock.calls
+        .filter(([call]) => isHostWrite(call))
+        .map(([call]) => call.variables),
+    ).toEqual([
+      {
+        RELEASE_CORE_HOST_DONOR_ACCOUNT: "give.example",
+        RELEASE_CORE_HOST_MISSIONARY: "work.example",
+        RELEASE_CORE_HOST_STAFF: longest,
+      },
+    ]);
+  });
+
+  it.each([
+    ["missing", null, /ENOENT/],
+    ["malformed", "{", /not JSON/],
+  ] as const)(
+    "refuses a %s host file at the release root",
+    (_label, content, pattern) => {
+      const root = temporaryRoot();
+      if (content !== null)
+        writeFileSync(
+          path.join(root, "scripts/release/core-surface-hosts.json"),
+          content,
+        );
+      expectRefusedBeforePush(migrateHosts({ root }), pattern);
     },
   );
 
