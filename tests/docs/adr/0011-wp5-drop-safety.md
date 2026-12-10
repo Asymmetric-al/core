@@ -237,7 +237,14 @@ built from a variable, each on the `profile_backfill` branch of
     named `donors` that projects `account_links.user_id AS profile_id` is
     therefore not a read of `donors.profile_id`, while
     `WITH donors AS (SELECT * FROM public.donors) SELECT d.profile_id FROM donors AS d`
-    is. A schema-qualified name is never a CTE.
+    is. A schema-qualified name is never a CTE. Each such relation answers a
+    column with one lookup that gives the retired table and ownership
+    together, and keeps the answer per column. It asked the relation below
+    it twice, once for each, so a chain of CTEs each `SELECT *` from the last
+    took lookups that doubled per level: 262,142 for 16 levels, now 17, one
+    per relation (review thread 4879256117; `countProjectionLookups` counts
+    them). A lookup that reaches itself again, a CTE that selects `*` from
+    itself, answers unknown instead of running out of stack.
 
 16. **The scan takes time linear in its text, and reads only files that name
     a retired column.** The review measured a repository scan of 62.5 s and

@@ -875,12 +875,13 @@ function owns(columns, name, column) {
 }
 
 function tableRelation(name, columns) {
+  const legacy = (column) =>
+    isLegacyTable(name) && LEGACY_COLUMNS[name].includes(column) ? name : null;
+  const owned = (column) => owns(columns, name, column);
   return {
-    legacy: (column) =>
-      isLegacyTable(name) && LEGACY_COLUMNS[name].includes(column)
-        ? name
-        : null,
-    owns: (column) => owns(columns, name, column),
+    legacy,
+    owns: owned,
+    resolve: (column) => ({ legacy: legacy(column), owned: owned(column) }),
   };
 }
 
@@ -1019,8 +1020,7 @@ function projectionRelation(statement, body, columns, ctes, depth) {
   const branches = selectBranches(statement.slice(body.start + 1, body.end));
   const resolve = (name, qualified, column, index) => {
     const cte = !qualified && depth < 3 ? ctes.get(name, index) : undefined;
-    const relation = cte ?? tableRelation(name, columns);
-    return { legacy: relation.legacy(column), owned: relation.owns(column) };
+    return (cte ?? tableRelation(name, columns)).resolve(column);
   };
   const lookup = (column) => {
     projectionLookups += 1;
@@ -1064,9 +1064,21 @@ function projectionRelation(statement, body, columns, ctes, depth) {
     }
     return { legacy: null, owned: unknown ? undefined : false };
   };
+  const answers = new Map();
+  const pending = new Set();
+  const answer = (column) => {
+    if (answers.has(column)) return answers.get(column);
+    if (pending.has(column)) return { legacy: null, owned: undefined };
+    pending.add(column);
+    const result = lookup(column);
+    pending.delete(column);
+    answers.set(column, result);
+    return result;
+  };
   return {
-    legacy: (column) => lookup(column).legacy,
-    owns: (column) => lookup(column).owned,
+    legacy: (column) => answer(column).legacy,
+    owns: (column) => answer(column).owned,
+    resolve: answer,
   };
 }
 
