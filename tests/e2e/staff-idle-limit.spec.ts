@@ -119,29 +119,64 @@ async function workForTenMoreMinutes(page: Page, minute: number) {
   await expect(warning(page)).toHaveCount(0);
 }
 
-test("a person who keeps working is not signed out", async ({
-  page,
-  browser,
-}) => {
+test("a person who keeps working is not signed out", async ({ page }) => {
   await openHome(page);
   for (let minute = 10; minute <= 90; minute += 10)
     await workForTenMoreMinutes(page, minute);
-  const continued = await browser.newPage({
-    storageState: await page.context().storageState(),
-  });
-  try {
-    await continued.clock.install({
-      time: await page.evaluate(() => Date.now()),
-    });
-    await continued.goto(page.url());
-    await continued.reload();
-    await expect(continued).toHaveURL(page.url());
-    await untilTheShellHasHydrated(continued);
-    await workForTenMoreMinutes(continued, 100);
-  } finally {
-    await continued.close();
-  }
+  const home = page.url();
+  await page.reload();
+  await expect(page).toHaveURL(home);
+  await untilTheShellHasHydrated(page);
+  await workForTenMoreMinutes(page, 100);
 });
+
+for (const minutes of [61, 480]) {
+  test(`a live session loads once after the browser time origin lags by ${minutes} minutes`, async ({
+    page,
+  }) => {
+    await stub("reset");
+    await signInAs(
+      page,
+      "admin",
+      "demoAdmin",
+      test.info().project.use.baseURL!,
+    );
+    await page.addInitScript((lag) => {
+      Object.defineProperty(performance, "timeOrigin", {
+        value: performance.timeOrigin - lag,
+      });
+      new MutationObserver(() => {
+        if (
+          Array.from(document.querySelectorAll('[role="alert"]')).some(
+            (alert) => alert.textContent?.includes("Your session has ended"),
+          )
+        )
+          sessionStorage.setItem("observed-session-end", "1");
+      }).observe(document, { childList: true, subtree: true });
+    }, minutes * MINUTE);
+    let documents = 0;
+    page.on("framenavigated", (frame) => {
+      if (frame === page.mainFrame()) documents++;
+    });
+    await page.goto(tenantPath(TENANTS.demo, "/"));
+    await new Promise((resolve) => setTimeout(resolve, 10_000));
+    expect(documents).toBe(1);
+    expect(
+      await page.evaluate(() => sessionStorage.getItem("observed-session-end")),
+    ).toBeNull();
+    const heading = page.getByRole("heading", {
+      level: 1,
+      name: "Mission Control",
+    });
+    const [signal] = await Promise.all([
+      page.waitForResponse((response) => isActivitySignal(response.request())),
+      heading.click(),
+    ]);
+    expect(signal.status()).toBe(200);
+    await expect(heading).toBeVisible();
+    expect(documents).toBe(1);
+  });
+}
 
 test("the warning names Mission Control, counts down without announcing each minute, and has no accessibility violations", async ({
   page,
