@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   CEILING,
   runServiceRoleClientGate,
+  scanSource,
 } from "../../../../scripts/verify/service-role-client-gate.mjs";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { fixtureSessionId } from "../shared/provider-session";
@@ -89,6 +90,17 @@ describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route
     expect(gate.failures).toEqual([]);
     expect(gate.ok).toBe(true);
   });
+
+  it.each(RETIRED_ALLOWLIST_FILES)(
+    "%s holds no service-role site of any kind (D-18, ADR 0012)",
+    (file) => {
+      const full = path.join(ROOT, file);
+      const sites = existsSync(full)
+        ? scanSource(file, readFileSync(full, "utf8")).sites
+        : [];
+      expect(sites).toEqual([]);
+    },
+  );
 
   it("removes profile_id and profiles.tenant_id reads from Wave 2A modules and cleanup-demo-users", () => {
     expect(readRepoFile("packages/api/src/missionaries/index.ts")).not.toMatch(
