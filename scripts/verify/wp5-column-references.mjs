@@ -67,7 +67,10 @@ const FK_HINT =
 const FK_COLUMN_HINT =
   /\b(profiles|donors|missionaries)!(profile_id|tenant_id)\b/g;
 const ANY_FROM = /\.from\(\s*["'`]([A-Za-z_]\w*)["'`]\s*\)/g;
-const ROW_COLUMN = /\b(new|old)\.(profile_id|role|tenant_id)\b/gi;
+const ROW_COLUMN =
+  /(?:\b(new|old)|\(\s*(new|old)\s*\))\s*\.\s*(profile_id|role|tenant_id)\b/gi;
+const QUOTED_NAME = /"([a-z_][a-z0-9_$]*)"/g;
+const CHAIN_REST = /[\w$.]*/y;
 const IDENT = "[a-z_][a-z0-9_]*";
 const NOT_ALIAS =
   "(?!(?:on|where|join|left|right|inner|outer|full|cross|natural|using|group|order|limit|offset|having|window|union|intersect|except|set|values|select|returning|for|lateral|and|or|when|then|into|from|loop)\\b)";
@@ -124,7 +127,19 @@ const RECORD_TARGET = new RegExp(
 );
 const WHOLE_ROW = /\b(?:select\s+(?:distinct\s+)?|returning\s+)\*/i;
 const ROW_STAR = new RegExp(`\\b(${IDENT})\\.\\*`, "gi");
-const DYNAMIC_SQL = /\bexecute\b(?!\s+(?:function|procedure)\b)/gi;
+const DYNAMIC_SQL = /\bexecute\b(?!\s+(?:function|procedure|on)\b)/gi;
+const COMPOSITE_FIELD = new RegExp(
+  `\\)\\s*\\.\\s*(${BARE_COLUMNS.join("|")})\\b`,
+  "gi",
+);
+const UNRESOLVED_COMPOSITE = Object.freeze({
+  profile_id: ["donors", "missionaries"],
+  role: ["profiles"],
+});
+const CONSTANT_TOKEN =
+  /\s+|[ex]?'(?:[^']|'')*'|\$([a-z_][a-z0-9_]*)?\$[\s\S]*?\$\1\$|\|\||[(),]|::\s*[a-z_][\w.]*(?:\s*\[\])?|\d+(?:\.\d+)?|(?:null|true|false)\b|(?:pg_catalog\.)?(?:format|quote_ident|quote_literal|quote_nullable|concat|concat_ws)\s*(?=\()/iy;
+const EXPRESSION_END = /;|\b(?:into|using|loop)\b/iy;
+const DOLLAR_QUOTE = /\$([a-z_][a-z0-9_]*)?\$/iy;
 const STRING_LITERAL = /'((?:[^']|'')*)'/g;
 const FROM_TABLE = new RegExp(
   `\\.from\\(\\s*["'\`](${TABLES})["'\`]\\s*\\)`,
@@ -147,6 +162,35 @@ function lineOf(text, index) {
   let line = 1;
   for (let i = 0; i < index; i += 1) if (text[i] === "\n") line += 1;
   return line;
+}
+
+export function dequoteIdentifiers(text) {
+  const parts = [];
+  let last = 0;
+  let pad = 0;
+  let chainFrom = 0;
+  const flush = () => {
+    CHAIN_REST.lastIndex = chainFrom;
+    const end = chainFrom + CHAIN_REST.exec(text)[0].length;
+    parts.push(text.slice(last, end), " ".repeat(pad));
+    last = end;
+    pad = 0;
+    return end;
+  };
+  for (const match of text.matchAll(QUOTED_NAME)) {
+    if (pad > 0) {
+      CHAIN_REST.lastIndex = chainFrom;
+      const reach = chainFrom + CHAIN_REST.exec(text)[0].length;
+      if (reach < match.index) flush();
+    }
+    parts.push(text.slice(last, match.index), match[1]);
+    last = match.index + match[0].length;
+    chainFrom = last;
+    pad += 2;
+  }
+  if (pad > 0) flush();
+  parts.push(text.slice(last));
+  return parts.join("");
 }
 
 function blank(segment) {
@@ -367,8 +411,8 @@ function columnHintFindings(text) {
 
 export function triggerRowFindings(text, table) {
   const columns = LEGACY_COLUMNS[table] ?? [];
-  return [...blankComments(text, true).matchAll(ROW_COLUMN)]
-    .filter((match) => columns.includes(match[2].toLowerCase()))
+  return [...dequoteIdentifiers(blankComments(text, true)).matchAll(ROW_COLUMN)]
+    .filter((match) => columns.includes(match[3].toLowerCase()))
     .map((match) => ({
       kind: "trigger-row",
       line: lineOf(text, match.index),
@@ -537,7 +581,7 @@ function literalBareText(code) {
         j += 1;
       }
     }
-    out += `;${blankStrings(content.slice(0, j - i - 1))}`;
+    out += `;${blankStrings(dequoteIdentifiers(content.slice(0, j - i - 1)))}`;
     if (j < code.length) out += ";";
     i = j + 1;
   }
@@ -666,7 +710,7 @@ function wholeRowTables(statement) {
   return [...tables];
 }
 
-function rowVariableFindings(bare, heads) {
+function rowVariables(bare, heads, statements) {
   const rows = new Map();
   const add = (name, table) => {
     const key = name.toLowerCase();
@@ -680,7 +724,6 @@ function rowVariableFindings(bare, heads) {
       add(declared[1], declared[2].toLowerCase());
     }
   }
-  const statements = sqlStatements(bare);
   for (const { body } of statements) {
     const legacy = wholeRowTables(body);
     if (legacy.length === 0) continue;
@@ -690,6 +733,10 @@ function rowVariableFindings(bare, heads) {
       for (const table of legacy) add(target[1] ?? target[2], table);
     }
   }
+  return rows;
+}
+
+function rowVariableFindings(bare, rows, statements) {
   const findings = [];
   for (const [name, tables] of rows) {
     const escaped = name.replace(/\$/g, "\\$");
@@ -708,6 +755,66 @@ function rowVariableFindings(bare, heads) {
         if (LEGACY_COLUMNS[table].includes(column)) {
           findings.push({ index: match.index, kind: "row-variable", table });
         }
+      }
+    }
+  }
+  return findings;
+}
+
+function openingParen(text, close) {
+  let depth = 0;
+  for (let i = close; i >= 0; i -= 1) {
+    if (text[i] === ")") depth += 1;
+    if (text[i] === "(" && --depth === 0) return i;
+  }
+  return -1;
+}
+
+function boundTables(name, statement) {
+  const escaped = name.replace(/\$/g, "\\$");
+  const bound = new RegExp(
+    `\\b(?:from|join)\\s+(?:only\\s+)?(?:${IDENT}\\.)?(${IDENT})\\s+(?:as\\s+)?${escaped}\\b`,
+    "i",
+  ).exec(statement);
+  if (bound) return [bound[1].toLowerCase()];
+  const named = new RegExp(
+    `\\b(?:from|join)\\s+(?:only\\s+)?(?:${IDENT}\\.)?${escaped}\\b`,
+    "i",
+  ).test(statement);
+  return named ? [name] : null;
+}
+
+function compositeSource(inner, statement, rows) {
+  if (new RegExp(`^${IDENT}$`).test(inner)) {
+    return rows.has(inner)
+      ? [...rows.get(inner)]
+      : boundTables(inner, statement);
+  }
+  const field = new RegExp(`^${IDENT}\\.(${IDENT})$`).exec(inner)?.[1];
+  if (!field) return null;
+  const source = new RegExp(`\\b(${IDENT})\\s+as\\s+${field}\\b`, "i").exec(
+    statement,
+  )?.[1];
+  return source ? boundTables(source.toLowerCase(), statement) : null;
+}
+
+function compositeFindings(bare, rows, statements) {
+  const findings = [];
+  for (const match of bare.matchAll(COMPOSITE_FIELD)) {
+    const column = match[1].toLowerCase();
+    const open = openingParen(bare, match.index);
+    const inner = bare
+      .slice(open + 1, match.index)
+      .trim()
+      .toLowerCase();
+    if (open < 0 || /^(?:new|old)$/.test(inner)) continue;
+    const tables =
+      compositeSource(inner, statementAt(statements, match.index), rows) ??
+      UNRESOLVED_COMPOSITE[column] ??
+      [];
+    for (const table of new Set(tables)) {
+      if (isLegacyTable(table) && LEGACY_COLUMNS[table].includes(column)) {
+        findings.push({ index: match.index, kind: "composite-field", table });
       }
     }
   }
@@ -800,22 +907,29 @@ function catalogColumns(input) {
 export function scanText(relativePath, text, options = {}) {
   const sql = relativePath.endsWith(".sql");
   const columns = catalogColumns(options.columns);
-  const code = blankComments(text, sql);
+  const comments = blankComments(text, sql);
+  const code = sql ? dequoteIdentifiers(comments) : comments;
   const heads = sql ? routineHeads(code) : [];
   const bare = sql ? sqlBareText(code, heads) : literalBareText(code);
+  const statements = sqlStatements(bare);
+  const rows = sql ? rowVariables(bare, heads, statements) : new Map();
   const findings = [];
   for (const match of code.matchAll(FK_HINT)) {
     findings.push({ index: match.index, kind: "fk-hint", table: match[1] });
   }
   if (!sql) findings.push(...columnHintFindings(code));
   if (!sql) findings.push(...chainFindings(code));
-  findings.push(...sqlFindings(code, bare, columns, sql));
+  findings.push(
+    ...sqlFindings(sql ? code : dequoteIdentifiers(code), bare, columns, sql),
+  );
+  findings.push(...compositeFindings(bare, rows, statements));
   if (sql) {
-    findings.push(...rowVariableFindings(bare, heads));
+    findings.push(...rowVariableFindings(bare, rows, statements));
     findings.push(...typeReferenceFindings(bare));
   }
   const seen = new Set();
   return findings
+    .sort((a, b) => a.index - b.index)
     .map(({ index, kind, table }) => ({
       kind,
       line: lineOf(text, index),
@@ -830,8 +944,61 @@ export function scanText(relativePath, text, options = {}) {
     });
 }
 
-export function dynamicSqlSites(_text) {
-  return [];
+function expressionEnd(code, start) {
+  let depth = 0;
+  let i = start;
+  while (i < code.length) {
+    const char = code[i];
+    if (char === "'") {
+      i += 1;
+      while (i < code.length && !(code[i] === "'" && code[i + 1] !== "'")) {
+        i += code[i] === "'" ? 2 : 1;
+      }
+      i += 1;
+      continue;
+    }
+    DOLLAR_QUOTE.lastIndex = i;
+    const dollar = char === "$" ? DOLLAR_QUOTE.exec(code) : null;
+    if (dollar) {
+      const close = code.indexOf(dollar[0], i + dollar[0].length);
+      i = close < 0 ? code.length : close + dollar[0].length;
+      continue;
+    }
+    if (char === "(") depth += 1;
+    if (char === ")") depth -= 1;
+    EXPRESSION_END.lastIndex = i;
+    if (
+      depth === 0 &&
+      !/[\w$]/.test(code[i - 1] ?? "") &&
+      EXPRESSION_END.test(code)
+    ) {
+      return i;
+    }
+    i += 1;
+  }
+  return code.length;
+}
+
+function isConstantSql(expression) {
+  let i = 0;
+  while (i < expression.length) {
+    CONSTANT_TOKEN.lastIndex = i;
+    const token = CONSTANT_TOKEN.exec(expression);
+    if (!token || token[0].length === 0) return false;
+    i += token[0].length;
+  }
+  return true;
+}
+
+export function dynamicSqlSites(text) {
+  const code = blankComments(text, true);
+  return [...blankStrings(code).matchAll(DYNAMIC_SQL)].map((match) => {
+    const start = match.index + match[0].length;
+    return {
+      constant: isConstantSql(code.slice(start, expressionEnd(code, start))),
+      line: lineOf(text, match.index),
+    };
+  });
 }
 
 export function isScanned(relativePath) {

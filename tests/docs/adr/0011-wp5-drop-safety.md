@@ -101,6 +101,85 @@ A4-P8 put the same read after the function's own query, on the same line.
     Without it, a migrate job whose `TENANT_GUARD_IT_ADMIN_DATABASE_URL` was
     missing skipped all ten cases and passed.
 
+The review of T-A4 (11 December) planted four readers that passed every case
+and raised 42703 after the drop: a quoted column, a composite field and SQL
+built from a variable, each on the `profile_backfill` branch of
+`private.login_party`, and a `DELETE` trigger on `donors` reading
+`OLD."profile_id"`. Decisions 11 to 13 answer it.
+
+11. **No static PL/pgSQL check runs in CI, so the gate reads every spelling.**
+    The `plpgsql_check` extension checks every PL/pgSQL statement in every
+    branch. CI's migrate database is
+    `ghcr.io/asymmetric-al/core-ci-postgres:17.11-alpine`, a mirror of the
+    official `postgres:17.11-alpine` image (`.github/ci-images.json`), and
+    none of that image's 59 extension control files is `plpgsql_check`. The
+    local Supabase image (`public.ecr.aws/supabase/postgres:17.11.0.004`)
+    carries version 2.8. Using it in CI would need another image, so the gate
+    does the next best. The scanner dequotes an all-lower-case quoted
+    identifier in place (`"profile_id"`, `"public"."donors"`); it reads a
+    field of a composite value (`(x.donor).profile_id`,
+    `(v_worker)."profile_id"`) through a row variable, a FROM binding or a
+    projection such as `d AS donor`, and counts one it cannot resolve against
+    every table that drops a column of that name, except `tenant_id`, which
+    every kept table has; and it reads `NEW` and `OLD` quoted or in
+    parentheses. A mixed-case quoted name is another column and is left alone.
+12. **SQL built from values is pinned, not proved.** `dynamicSqlSites` calls
+    an `EXECUTE` constant when its statement is only literals joined by
+    `||` or passed to `format`, `quote_ident`, `quote_literal` or
+    `concat`; the scanner reads such a statement. Any other is built from
+    values and no scan can read it. The realstack suite lists every surviving
+    routine with a built `EXECUTE` and compares the list with
+    `DYNAMIC_SQL_ROUTINES`, which gives a reason for each of the two today,
+    `document_cutover.table_census(text)` and
+    `public.crm_donor_text_page(uuid, text, boolean, integer)`. A new one fails
+    the suite until a person has read it and written its reason.
+13. **The rehearsal runs what survives, before and after the drop.** Inside
+    its one rolled-back transaction, before the drop and again after it, it
+    calls every surviving `sql` or `plpgsql` function that is not a trigger,
+    variadic or polymorphic, with typed NULL arguments, inside a
+    subtransaction that a sentinel error always rolls back; it calls
+    `private.login_party` for every account in `account_links` and
+    `authz.memberships`, inside that account's organization, so the
+    `profile_backfill` branch runs for every backfilled account (the fixture
+    alone has six); and it deletes a fixture row and a fresh row on each of
+    `donors`, `missionaries` and `profiles`, each inside a savepoint it
+    rolls back. Every answer must equal the one before the drop, except four
+    planted readers': a reader built from a value on the NULL path, the SQL
+    reader, a wrapper of `login_party` that reads on its `profile_backfill`
+    branch, and a `DELETE` trigger reading `OLD."profile_id"` on one planted
+    row. The profiles fixture row is the staff login, which no
+    `donors.profile_id` names: deleting a login one names fails with 23503
+    only while that column's key exists.
+
+## What the gate proves, and what it cannot
+
+On the catalog it runs against, the gate proves that:
+
+- no surviving routine body or trigger function names a dropped column in a
+  spelling the scanner reads, on any branch, and no surviving routine calls a
+  retired signature;
+- the drop succeeds without CASCADE, since nothing else depends on the four
+  columns or the 16 signatures;
+- every `LANGUAGE sql` routine still compiles; every callable routine answers
+  a NULL call as it did; `login_party` answers every account as it did; a
+  `DELETE` on each of the three tables behaves as it did; and the named flows
+  still work.
+
+It cannot prove that:
+
+- a PL/pgSQL statement it neither reads as a reader nor runs is safe. One in a
+  form the scanner does not read, on a branch that no NULL call, account or
+  `DELETE` reaches, fails only when it runs (`plpgsql_check` in CI would
+  close this);
+- SQL built from values is safe: the pinned list makes a person read each new
+  one;
+- nothing changes meaning silently: `to_jsonb(row) ->> 'profile_id'` returns
+  NULL after the drop instead of failing;
+- an `INSERT` or `UPDATE` trigger is safe beyond the scan and the paths the
+  rehearsal takes;
+- application code is safe outside `apps/`, `packages/`, `scripts/` and
+  `supabase/`, or where it assembles SQL from values.
+
 ## Frozen assertions kept and replaced (D-18)
 
 | Before                                                                                                                                                                                                                                                                                                                                                   | After                                                                                                                                                                                                                                                                                                                                                                                                                                          | CI job                                           |
@@ -110,7 +189,13 @@ A4-P8 put the same read after the function's own query, on the same line.
 | Realstack, "in one rolled-back transaction: … the four columns drop without CASCADE, and a new login, … and private.accept_worker_invitation all still work"                                                                                                                                                                                             | "… the 16 retired signatures and then the four columns drop without CASCADE, every SQL routine but a planted hidden reader still compiles, and … a claim redemption all still work" (decision 9). Every earlier assertion in the case is kept                                                                                                                                                                                                  | `ci-integration.yml` `migrate-program-2675-2679` |
 | None                                                                                                                                                                                                                                                                                                                                                     | Added: the column dependents (decision 7), PLAN:1013's foreign-key half (decision 8), the retired signatures' callers and dependents (decision 6) and the G7 guard (decision 10)                                                                                                                                                                                                                                                               | `ci-integration.yml` `migrate-program-2675-2679` |
 
-Kept unchanged: the preflight's place in the migration's transaction, the two
-review N2 refusal cases, and the trigger-function case (no trigger on
-`donors`, `missionaries` or `profiles` reads a dropped column through `NEW` or
-`OLD`).
+Kept unchanged: the preflight's place in the migration's transaction and the
+two review N2 refusal cases.
+
+The review of T-A4 kept every earlier assertion and extended three cases: the
+planted-reader case adds a quoted and a composite reader on a backfilled
+account's branch; the trigger-function case (no trigger on `donors`,
+`missionaries` or `profiles` reads a dropped column through `NEW` or
+`OLD`) reads them quoted or in parentheses and adds two planted trigger
+functions; and the rehearsal adds the three passes of decision 13. The
+pinned list of decision 12 is a new case.
