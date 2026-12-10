@@ -1102,6 +1102,28 @@ SELECT json_build_object(
   return result;
 }
 
+const AFTER_FAILED_PUSH =
+  "Nothing after the push ran: not the Core surface hosts, the CMS role passwords, Payload's migrations, the gates, the heads or the deployment, so nothing was deployed. Fix what the error above names (the migration, or the data it refuses), then start a fresh dispatch of the release workflow from branch production (operation release) rather than GitHub's Re-run; db push resumes at the first migration it did not apply.";
+
+function describeStoppedPush({ settings, query, carried }) {
+  let applied;
+  try {
+    applied = readAppliedMigrations({
+      databaseUrl: settings.databaseUrl,
+      query,
+    }).supabase;
+  } catch (error) {
+    return `The Supabase ledger could not be read after the push (${error instanceof Error ? error.message : String(error)}), so this run cannot say where db push stopped: read supabase_migrations.schema_migrations before dispatching again.`;
+  }
+  const appliedSet = new Set(applied);
+  const left = carried.filter((version) => !appliedSet.has(version));
+  const head = [...applied].sort().at(-1) ?? "none";
+  if (left.length === 0) {
+    return `The Supabase ledger holds every migration this release carries and its head is ${head}, so db push failed after applying them.`;
+  }
+  return `db push stopped at ${left[0]}, the first migration of this release it did not apply. ${carried.length - left.length} of the ${carried.length} Supabase migrations this release carries were applied before it and stay applied: db push does not roll back a release's earlier migrations. The ${left.length - 1} after it did not run, and the Supabase ledger's head is now ${head}.`;
+}
+
 export function migrate({
   settings,
   env = process.env,
@@ -1118,9 +1140,21 @@ export function migrate({
     environment: settings.environment,
     file: surfaceHosts,
   });
-  preflight({ settings, root, query, log });
+  const { checks: before } = preflight({ settings, root, query, log });
   requireSweepInputs(settings, env);
-  supabaseCli(runCommand, "Supabase migrations", ["db", "push"], settings);
+  try {
+    supabaseCli(runCommand, "Supabase migrations", ["db", "push"], settings);
+  } catch (error) {
+    if (!(error instanceof ReleaseStop)) throw error;
+    stop(
+      `${error.message} ${describeStoppedPush({
+        settings,
+        query,
+        carried:
+          before.find((check) => check.ledger === "supabase")?.pending ?? [],
+      })} ${AFTER_FAILED_PUSH}`,
+    );
+  }
   if (hosts === null) {
     log(
       "The preview release has no Core surface hosts. Skipping the host write and read-back.",
