@@ -45,7 +45,7 @@ type History = {
 
 type Answer = {
   status: number | null;
-  reachedHandler: boolean;
+  passedOuterGate: boolean;
   effects: string[];
 };
 
@@ -58,7 +58,7 @@ const world = vi.hoisted(() => ({
     error: null as null | { code: string; message: string },
   },
   effects: [] as string[],
-  reachedHandler: false,
+  passedOuterGate: false,
 }));
 
 function recordingClient() {
@@ -110,7 +110,7 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
 vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: () => {} }));
 vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: () => {
-    world.reachedHandler = true;
+    world.passedOuterGate = true;
     return {};
   },
 }));
@@ -355,7 +355,7 @@ const authContextOf = (caller: Caller): AuthContext => {
       staffRole,
       isTenantAdmin: caller.tenantAdministrator,
     },
-  } as unknown as AuthContext;
+  };
 };
 
 const operatorAnswerOf = (caller: Caller) => {
@@ -377,11 +377,11 @@ const operatorAnswerOf = (caller: Caller) => {
 
 const recordedAnswer = (
   result: unknown,
-  reachedHandler: boolean,
+  passedOuterGate: boolean,
   effects: ReadonlyArray<string>,
 ): Answer => ({
   status: result instanceof Response ? result.status : null,
-  reachedHandler,
+  passedOuterGate,
   effects: [...effects],
 });
 
@@ -392,7 +392,7 @@ const driveEveRoute = async (
   world.auth = authContextOf(history.caller);
   world.operatorAnswer = operatorAnswerOf(history.caller);
   world.effects = [];
-  world.reachedHandler = false;
+  world.passedOuterGate = false;
   try {
     const handler = ROUTES.get(history.route)?.[history.method];
     if (typeof handler !== "function")
@@ -415,7 +415,7 @@ const driveEveRoute = async (
     );
     observe(
       "answer",
-      recordedAnswer(result, world.reachedHandler, world.effects),
+      recordedAnswer(result, world.passedOuterGate, world.effects),
     );
   } catch (error) {
     observe("crash", error instanceof Error ? error.message : String(error));
@@ -450,10 +450,10 @@ const checkOperatorOnly = (
       { actual: answer, expected: "a Response" },
     );
   if (owed === "acts or refused") return pass;
-  if (answer.reachedHandler)
+  if (answer.passedOuterGate)
     return violation(
       "answer",
-      "the handler ran for a caller who is not a verified operator on an aal2 session",
+      "the request passed the outer gate for a caller who is not a verified operator on an aal2 session",
       LAW,
       { actual: answer, expected: "a refusal" },
     );
@@ -475,14 +475,14 @@ const checkOperatorOnly = (
 };
 
 const callerStates = CALLERS.map((caller) => `caller: ${caller.name}`);
-const HANDLER_REACHED = "a verified operator's request reaches its handler";
+const OUTER_GATE_PASSED = "a verified operator's request passes the outer gate";
 
 const reachedEveRoute = (
   history: History,
   trace: ReadonlyArray<Observation>,
 ) => [
   `caller: ${history.caller.name}`,
-  ...(answerIn(trace)?.reachedHandler ? [HANDLER_REACHED] : []),
+  ...(answerIn(trace)?.passedOuterGate ? [OUTER_GATE_PASSED] : []),
 ];
 
 const replaceAnswer = (answer: Answer) => (trace: ReadonlyArray<Observation>) =>
@@ -499,7 +499,7 @@ oracleProperty({
       "For every /api/admin/eve/* route handler and every method it exports, and every caller, the handler acts only when the caller is a verified platform operator with an MFA (aal2) session; a caller who is a tenant administrator but not a verified operator is refused.",
     authority: [ADR_0241_EVERY_ENDPOINT, ADR_0241_ZERO_ACCESS].join("\n"),
     limits:
-      "The route set is the route files under apps/admin/app/api/admin/eve and the methods each one exports by name, read from the file tree on every run. The operator record is trusted data: the database's answer to the operator check (public.platform_operator_session) is simulated from the caller (a caller on the operator list whose session passed a second factor gets their own login back, anyone else 42501, and three faults: an answer with no record, an answer naming another login, a failed check; one caller's request carries no Supabase session, and the check refuses it without asking the database); the SQL function, the Eve commands and reads and row security are outside the law and held by the real-stack suites tests/unit/acceptance/issue-2677/eve-governance-operator-only.realstack.acceptance.test.ts and the operator MFA suite. Host binding is outside the law: tests/unit/apps/admin/eve-operations-host-proxy.test.ts holds it. Only refusal is asserted: an error status with no handler reached and no data, storage or service client touched. The status code, the body and its wording are not asserted, and the law does not say that a verified operator is admitted: a verified operator who is not a tenant administrator may be refused. Every request is a same-origin JSON request with an empty object body, and every caller's but that one carries a session cookie; origin, media type and body admission, and what the wrapper does after the operator check admits a caller, are other contracts, held by packages/api/tests/unit/with-operation.test.ts and packages/api/tests/unit/with-operation-access.test.ts.",
+      "The route set is the route files under apps/admin/app/api/admin/eve and the methods each one exports by name, read from the file tree on every run. The operator record is trusted data: the database's answer to the operator check (public.platform_operator_session) is simulated from the caller (a caller on the operator list whose session passed a second factor gets their own login back, anyone else 42501, and three faults: an answer with no record, an answer naming another login, a failed check; one caller's request carries no Supabase session, and the check refuses it without asking the database); the SQL function, the Eve commands and reads and row security are outside the law and held by the real-stack suites tests/unit/acceptance/issue-2677/eve-governance-operator-only.realstack.acceptance.test.ts and the operator MFA suite. Host binding is outside the law: tests/unit/apps/admin/eve-operations-host-proxy.test.ts holds it. Only refusal is asserted: an error status, a request that did not pass the outer gate (the wrapper made no audit logger), and no data, storage or service client touched. The status code, the body and its wording are not asserted, and the law does not say that a verified operator is admitted: a verified operator who is not a tenant administrator may be refused. Every request is a same-origin JSON request with an empty object body, and every caller's but that one carries a session cookie; origin, media type and body admission, and what the wrapper does after the operator check admits a caller, are other contracts, held by packages/api/tests/unit/with-operation.test.ts and packages/api/tests/unit/with-operation-access.test.ts.",
   },
   owns: [
     "src/shared/with-operation.ts#withOperation",
@@ -508,7 +508,7 @@ oracleProperty({
   ],
   histories: {
     enumerated: eveRouteHistories,
-    states: [...callerStates, HANDLER_REACHED],
+    states: [...callerStates, OUTER_GATE_PASSED],
   },
   label: labelEveRoute,
   model: owedOperatorOnly,
@@ -530,28 +530,28 @@ oracleProperty({
     {
       name: "a tenant administrator engages emergency off",
       law: LAW,
-      difference: "the handler ran",
+      difference: "passed the outer gate",
       history: {
         enumerated:
           "POST /api/admin/eve/launch-readiness as a tenant administrator on an aal2 session",
       },
       corrupt: replaceAnswer({
         status: 200,
-        reachedHandler: true,
+        passedOuterGate: true,
         effects: ["rpc engage_eve_emergency_off"],
       }),
     },
     {
       name: "an operator on an aal1 session reads governance",
       law: LAW,
-      difference: "the handler ran",
+      difference: "passed the outer gate",
       history: {
         enumerated:
           "GET /api/admin/eve/governance as an operator on an aal1 session",
       },
       corrupt: replaceAnswer({
         status: 200,
-        reachedHandler: true,
+        passedOuterGate: true,
         effects: ["rpc read_eve_governance_snapshot_for_session"],
       }),
     },
@@ -565,7 +565,7 @@ oracleProperty({
       },
       corrupt: replaceAnswer({
         status: 403,
-        reachedHandler: false,
+        passedOuterGate: false,
         effects: ["from eve_model_policies"],
       }),
     },
@@ -578,35 +578,35 @@ oracleProperty({
       },
       corrupt: replaceAnswer({
         status: 200,
-        reachedHandler: false,
+        passedOuterGate: false,
         effects: [],
       }),
     },
     {
       name: "an operator whose record is missing changes retention",
       law: LAW,
-      difference: "the handler ran",
+      difference: "passed the outer gate",
       history: {
         enumerated:
           "POST /api/admin/eve/retention as an operator whose operator record is missing from the answer",
       },
       corrupt: replaceAnswer({
         status: 200,
-        reachedHandler: true,
+        passedOuterGate: true,
         effects: ["rpc set_eve_retention_hold"],
       }),
     },
     {
       name: "an operator whose request carries no Supabase session reads admin memory",
       law: LAW,
-      difference: "the handler ran",
+      difference: "passed the outer gate",
       history: {
         enumerated:
           "GET /api/admin/eve/admin-memory as an operator on an aal2 session whose request carries no Supabase session",
       },
       corrupt: replaceAnswer({
         status: 200,
-        reachedHandler: true,
+        passedOuterGate: true,
         effects: ["from eve_admin_memory_entries"],
       }),
     },
