@@ -2279,17 +2279,6 @@
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
-      "key": "src/workflows/ledger.ts#dispatchWithWorkClaim:return-undefined:return { outcome : \"pending\" , request , reused : true , error : null } ;",
-      "operator": "return-undefined",
-      "original": "{ outcome: \"pending\", request, reused: true, error: null }",
-      "replacement": "undefined",
-      "outcome": "not-judged",
-      "law": "workflow.ledger.records-intent",
-      "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
-    },
-    {
       "key": "src/workflows/ledger.ts#dispatchWithWorkClaim:field-drop:return { outcome : \"pending\" , request , reused : true , error : null } ;",
       "operator": "field-drop",
       "original": "outcome: \"pending\"",
@@ -2427,17 +2416,6 @@
       "original": "true",
       "replacement": "false",
       "outcome": "not-observed",
-      "law": "workflow.ledger.records-intent",
-      "class": "outside-limits",
-      "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
-    },
-    {
-      "key": "src/workflows/ledger.ts#dispatchWithWorkClaim:return-undefined:return { ... result , reused : prepared . reused } ;",
-      "operator": "return-undefined",
-      "original": "{ ...result, reused: prepared.reused }",
-      "replacement": "undefined",
-      "outcome": "not-judged",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
       "reason": "Inbound-email and member-invitation work-claim leasing, re-read checks, superseded-handoff retirement, and inbound-resume start-fence plumbing sit outside the generic workflow-dispatch-ledger oracle histories and are verified directly in dispatch-ledger.test.ts and work-claims-recovery.test.ts.",
@@ -2636,17 +2614,6 @@
       "original": "deadLettered: 0",
       "replacement": "",
       "outcome": "not-judged",
-      "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "outside-limits",
-      "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
-    },
-    {
-      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:value-undefined:await resumeDeferredInboundRecovery ( deps . client , now , limit ) . catch ( ( ) => { console . error ( \"[workflows] inbound_recovery_resume_failed\" ) ; } ) ;",
-      "operator": "value-undefined",
-      "original": "resumeDeferredInboundRecovery(deps.client, now, limit).catch(() => {\n    console.error(\"[workflows] inbound_recovery_resume_failed\");\n  })",
-      "replacement": "undefined",
-      "outcome": "not-distinguished",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
       "reason": "runDispatchRecoveryScan and its sub-millisecond timestamp helper orchestrate batch claim scanning and retry forwarding above the due-selection law; they are outside the dispatch-ledger oracle histories and covered by work-claims-recovery.test.ts.",
