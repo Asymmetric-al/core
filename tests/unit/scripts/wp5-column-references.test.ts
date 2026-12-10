@@ -705,7 +705,7 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
       [
         {
           path: "packages/x.ts",
-          references: [{ kind: "chain", table: "donors", text: "x" }],
+          references: [{ kind: "chain", table: "donors", text: "x", uses: [] }],
           reason: "test",
         },
       ],
@@ -753,7 +753,7 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
         path: "packages/x.ts",
         references: [
           { kind: "chain", table: "donors", text, uses: ["select:profile_id"] },
-          { kind: "fk-hint", table: "donors_profile_id_fkey", text },
+          { kind: "fk-hint", table: "donors_profile_id_fkey", text, uses: [] },
         ],
         reason: "test",
       },
