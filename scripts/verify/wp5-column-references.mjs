@@ -83,18 +83,6 @@ export const RELEASE_12_RETIREMENT_LIST = Object.freeze([
       "The local seed still fills the legacy columns beside the account links it seeds; it runs after the full migration chain, so the contract release removes these writes in the same change as the drop.",
   },
   {
-    path: "scripts/cms/verify-local.mjs",
-    references: [
-      pinned(
-        "sql-column",
-        "profiles",
-        "SELECT id, email, role FROM public.profiles",
-      ),
-    ],
-    reason:
-      "The local CMS check's seed query selects profiles.role in its profile CTE and then reads only the email; once a bare column resolved across statements that name other tables, the scan found it (AL-2671 T-A4). The contract release drops role from that select in the same change as the column, or cms:local:verify fails with 42703.",
-  },
-  {
     path: "packages/graphql/handler.ts",
     references: [
       pinned("chain", "missionaries", '.from("missionaries")'),

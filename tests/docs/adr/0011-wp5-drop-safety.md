@@ -61,11 +61,14 @@ A4-P8 put the same read after the function's own query, on the same line.
    literals spell it (a `format()` template with its literal arguments put in
    place of `%s`, `%I` and `%L`, or a plain or concatenated literal), is
    scanned as SQL and reported as `dynamic-sql`.
-4. **`scripts/cms/verify-local.mjs` joins the Release 12 retirement list.** Its
-   seed query's `profile` CTE (line 251) selects `profiles.role` and then
-   reads only the email. The bare-column rule found it. It runs only as
-   `cms:local:verify`, not in CI; the contract release drops `role` from that
-   select in the same change as the column, or the script fails with 42703.
+4. **`scripts/cms/verify-local.mjs` no longer reads `profiles.role`.** Its
+   seed query's `profile` CTE (line 251) selected `profiles.role` and then
+   read only the email. The bare-column rule found it, and the first fix put
+   the script on the Release 12 retirement list. By the ruling of 11 Dec the
+   select lost `role` and the script left the list in one commit, so no
+   change can drop the column while the script still names it. The `role`
+   at line 258 is `authz.memberships.role`, which stays. A unit case scans
+   the script and finds nothing.
 5. **The live-reader scan reads every schema and both languages.** It reads
    every `sql` and `plpgsql` function and procedure outside `pg_catalog`,
    `information_schema` and the toast and temporary schemas, except those an
@@ -194,9 +197,9 @@ built from a variable, each on the `profile_backfill` branch of
     twelve times or more. Before reading, `git grep -i` lists the files that name
     `profile_id`, `role` or `tenant_id`; a non-SQL file outside that list is
     not read, since every non-SQL rule needs one of those names, in any case,
-    in its text. Every `.sql` file is still read. On this tree the full scan
-    and the filtered scan give the same 13 findings from 2,920 files, of which
-    748 are read. Measured on the development machine, the old scanner took
+    in its text. Every `.sql` file is still read. The full scan and the filtered
+    scan gave the same 13 findings from 2,920 files, of which 748 were read,
+    and the same 12 once decision 4 took one away. Measured on the development machine, the old scanner took
     109.6 s on the first scan of a fresh worktree and 6.4 s warm; the new one
     took 63.1 s and 2.7 s. The repository case's limit is 180 s, about three
     times the measured first scan.
