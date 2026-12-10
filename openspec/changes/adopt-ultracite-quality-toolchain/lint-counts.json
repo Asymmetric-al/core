@@ -1,6 +1,6 @@
 {
   "command": "CORE_LINT_AUDIT_PENDING=1 node tooling/quality/lint.mts --typed --format json",
-  "revision": "d240214d0be445a6d14ecbb10b5e1e0eb3df7190",
+  "revision": "c60d6075bb39b68ba8ecb81f7a2261b92a4dc6c9",
   "counts": [
     {
       "rule": "anti-slop/no-array-filter-map",
@@ -2353,6 +2353,12 @@
       "workspace": "apps/missionary",
       "scope": "product",
       "count": 11
+    },
+    {
+      "rule": "eslint/no-void",
+      "workspace": "packages/ui",
+      "scope": "product",
+      "count": 1
     },
     {
       "rule": "eslint/no-void",
