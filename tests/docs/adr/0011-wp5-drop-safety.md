@@ -151,6 +151,17 @@ built from a variable, each on the `profile_backfill` branch of
     `donors.profile_id` names: deleting a login one names fails with 23503
     only while that column's key exists.
 
+14. **A retirement entry pins each reference it allows.** An entry of
+    `RELEASE_12_RETIREMENT_LIST` lists its references, each a kind, a table
+    and the trimmed text of the line the finding sits on, and `evaluate`
+    matches findings to them one for one. A finding that no reference matches
+    is unallowed, so a new read in an allowed file fails, also on a line that
+    already held one, since that line's text changes. A pinned reference with
+    no finding is stale, so a removed read, or a kind the file no longer has
+    (the GraphQL handler's `fk-hint`), fails until the entry is trimmed. An
+    entry held a path and kinds, and allowed any finding of those kinds in its
+    file.
+
 ## What the gate proves, and what it cannot
 
 On the catalog it runs against, the gate proves that:

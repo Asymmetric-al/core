@@ -35,28 +35,71 @@ const EXCLUDED_PATHS = [
   /^scripts\/verify\/wp5-column-references\.mjs$/,
 ];
 
+const pinned = (kind, table, text) => Object.freeze({ kind, table, text });
+
 export const RELEASE_12_RETIREMENT_LIST = Object.freeze([
   {
     path: "packages/api/src/auth/cleanup-demo-users.ts",
-    kinds: ["chain"],
+    references: [
+      pinned(
+        "chain",
+        "missionaries",
+        'supabase.from("missionaries").select("id").eq("profile_id", userId),',
+      ),
+      pinned(
+        "chain",
+        "donors",
+        'supabase.from("donors").select("id").eq("profile_id", userId),',
+      ),
+      pinned(
+        "chain",
+        "profiles",
+        'supabase.from("profiles").select("tenant_id").eq("id", userId),',
+      ),
+    ],
     reason:
       "Wave 2A's giving-history check keeps its legacy-column fallback so no login is deleted while any row still names it; the contract drop removes the columns and this fallback together.",
   },
   {
     path: "supabase/seed.sql",
-    kinds: ["sql-write"],
+    references: [
+      pinned("sql-write", "profiles", "INSERT INTO public.profiles ("),
+      pinned("sql-write", "profiles", "INSERT INTO public.profiles ("),
+      pinned("sql-write", "missionaries", "INSERT INTO public.missionaries ("),
+      pinned("sql-write", "missionaries", "INSERT INTO public.missionaries ("),
+      pinned(
+        "sql-write",
+        "missionaries",
+        "INSERT INTO public.missionaries (id, tenant_id, party_id, legal_entity_id, profile_id, mission_field, location, tagline, created_at, updated_at)",
+      ),
+      pinned("sql-write", "donors", "INSERT INTO public.donors ("),
+      pinned(
+        "sql-write",
+        "donors",
+        "INSERT INTO public.donors (id, tenant_id, party_id, profile_id, missionary_id, name, email, type, status, created_at, updated_at)",
+      ),
+    ],
     reason:
       "The local seed still fills the legacy columns beside the account links it seeds; it runs after the full migration chain, so the contract release removes these writes in the same change as the drop.",
   },
   {
     path: "scripts/cms/verify-local.mjs",
-    kinds: ["sql-column"],
+    references: [
+      pinned(
+        "sql-column",
+        "profiles",
+        "SELECT id, email, role FROM public.profiles",
+      ),
+    ],
     reason:
       "The local CMS check's seed query selects profiles.role in its profile CTE and then reads only the email; once a bare column resolved across statements that name other tables, the scan found it (AL-2671 T-A4). The contract release drops role from that select in the same change as the column, or cms:local:verify fails with 42703.",
   },
   {
     path: "packages/graphql/handler.ts",
-    kinds: ["chain", "fk-hint"],
+    references: [
+      pinned("chain", "missionaries", '.from("missionaries")'),
+      pinned("chain", "missionaries", '.from("missionaries")'),
+    ],
     reason:
       "The GraphQL handler still finds the worker by missionaries.profile_id in mySupporters and updateMissionary, which no application calls; the contract release removes or repoints both operations, and until then they answer empty or not found for a worker invited after WP5-Expand.",
   },
@@ -928,14 +971,19 @@ export function scanText(relativePath, text, options = {}) {
     findings.push(...typeReferenceFindings(bare));
   }
   const seen = new Set();
+  const lines = text.split("\n");
   return findings
     .sort((a, b) => a.index - b.index)
-    .map(({ index, kind, table }) => ({
-      kind,
-      line: lineOf(text, index),
-      path: relativePath,
-      table,
-    }))
+    .map(({ index, kind, table }) => {
+      const line = lineOf(text, index);
+      return {
+        kind,
+        line,
+        path: relativePath,
+        table,
+        text: lines[line - 1].trim(),
+      };
+    })
     .filter((finding) => {
       const key = `${finding.line}:${finding.kind}:${finding.table}`;
       if (seen.has(key)) return false;
@@ -1013,17 +1061,23 @@ export function evaluate(
   findings,
   retirementList = RELEASE_12_RETIREMENT_LIST,
 ) {
+  const open = retirementList.flatMap((entry) =>
+    entry.references.map((reference) => ({ ...reference, path: entry.path })),
+  );
   const used = new Set();
   const unallowed = findings.filter((finding) => {
-    const entry = retirementList.find(
+    const reference = open.find(
       (candidate) =>
+        !used.has(candidate) &&
         candidate.path === finding.path &&
-        candidate.kinds.includes(finding.kind),
+        candidate.kind === finding.kind &&
+        candidate.table === finding.table &&
+        candidate.text === finding.text,
     );
-    if (entry) used.add(entry.path);
-    return !entry;
+    if (reference) used.add(reference);
+    return !reference;
   });
-  const stale = retirementList.filter((entry) => !used.has(entry.path));
+  const stale = open.filter((reference) => !used.has(reference));
   return { stale, unallowed };
 }
 
@@ -1056,19 +1110,19 @@ function main() {
       `${finding.path}:${finding.line} ${finding.kind}: a live reference to a legacy ${finding.table} column`,
     );
   }
-  for (const entry of stale) {
+  for (const reference of stale) {
     console.error(
-      `${entry.path}: on the Release 12 retirement list but no longer references a legacy column; remove the entry`,
+      `${reference.path}: the Release 12 retirement list pins a ${reference.kind} reference to ${reference.table} that is no longer there; remove it from the entry: ${reference.text}`,
     );
   }
   if (unallowed.length > 0 || stale.length > 0) {
     console.error(
-      `wp5-column-references: ${unallowed.length} unallowed reference(s), ${stale.length} stale retirement entries`,
+      `wp5-column-references: ${unallowed.length} unallowed reference(s), ${stale.length} stale pinned reference(s)`,
     );
     process.exit(1);
   }
   console.log(
-    `wp5-column-references: no live reference outside migration history and the ${RELEASE_12_RETIREMENT_LIST.length}-entry Release 12 retirement list`,
+    `wp5-column-references: no live reference outside migration history and the ${RELEASE_12_RETIREMENT_LIST.flatMap((entry) => entry.references).length} references the Release 12 retirement list pins`,
   );
 }
 

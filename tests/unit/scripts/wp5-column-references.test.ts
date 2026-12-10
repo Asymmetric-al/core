@@ -482,7 +482,13 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
   it("fails a retirement entry that no longer matches anything", () => {
     const { stale, unallowed } = evaluate(
       [],
-      [{ path: "packages/x.ts", kinds: ["chain"], reason: "test" }],
+      [
+        {
+          path: "packages/x.ts",
+          references: [{ kind: "chain", table: "donors", text: "x" }],
+          reason: "test",
+        },
+      ],
     );
     expect(unallowed).toEqual([]);
     expect(stale.map((entry: { path: string }) => entry.path)).toEqual([
@@ -541,7 +547,15 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
   it("gives every retirement entry a reason the contract release can act on", () => {
     for (const entry of RELEASE_12_RETIREMENT_LIST) {
       expect(entry.reason.length).toBeGreaterThan(40);
-      expect(entry.kinds.length).toBeGreaterThan(0);
+      expect(entry.references.length).toBeGreaterThan(0);
+      for (const reference of entry.references) {
+        expect(Object.keys(reference).sort()).toEqual([
+          "kind",
+          "table",
+          "text",
+        ]);
+        expect(reference.text.length).toBeGreaterThan(10);
+      }
     }
   });
 
