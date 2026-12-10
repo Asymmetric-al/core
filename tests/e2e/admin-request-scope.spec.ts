@@ -337,6 +337,10 @@ test("two tabs: the second signs in as a person of the other organization, and n
     .not.toMatch(new RegExp(`^/${DEMO}`));
   await expect(page.getByText(/Demo Person|Harbor Person/)).toHaveCount(0);
 
+  // Include requests made while the other tab's sign-in was in progress.
+  for (const call of seen.slice(0, callsBefore)) {
+    expect(call).toMatchObject({ tenant: DEMO, assignment: first!.id });
+  }
   const after = seen.slice(callsBefore);
   if (signsInThroughStub) {
     expect(after).toEqual([]);
