@@ -153,15 +153,16 @@ function caller(isTenantAdmin: boolean): AuthContext {
 
 function requestFor(path: string, method: (typeof METHODS)[number]) {
   const origin = "https://admin.example.test";
+  const carriesBody = method !== "GET" && method !== "HEAD";
   return new NextRequest(`${origin}/api/admin/eve/${path}`, {
     method,
     headers: {
       cookie: "__Host-sb-127-auth-token=session",
       origin,
       "sec-fetch-site": "same-origin",
-      ...(method === "GET" ? {} : { "content-type": "application/json" }),
+      ...(carriesBody ? { "content-type": "application/json" } : {}),
     },
-    body: method === "GET" ? undefined : "{}",
+    body: carriesBody ? "{}" : undefined,
   });
 }
 
