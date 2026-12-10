@@ -25,6 +25,7 @@ export async function loadFixture() {
     withdrawn: false,
     pages: 0,
     images: 0,
+    conditional: 0,
     prefetches: 0,
     hangingImage: false,
     pageDelay: 0,
@@ -52,6 +53,7 @@ export async function loadFixture() {
       res.end("tree");
     } else if (path.startsWith("/api/media/")) {
       fixture.images++;
+      if (req.headers["if-none-match"] === '"fixture"') fixture.conditional++;
       read("admit_public_media", fixture.imageReads);
       if (fixture.hangingImage) return;
       res.writeHead(
@@ -115,6 +117,7 @@ export async function loadFixture() {
     options,
     run: (withdraw?: () => Promise<void>) => runLoad(db, options, withdraw),
     async close() {
+      if (!server.listening) return;
       const closed = once(server, "close");
       server.close();
       server.closeAllConnections();

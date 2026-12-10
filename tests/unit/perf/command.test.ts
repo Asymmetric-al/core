@@ -67,3 +67,12 @@ it("accepts a marked disposable remote counter or a loopback counter", async () 
   local.fixture.pages = 0;
   expect((await command("postgres://127.0.0.1/test")).code).toBe(0);
 }, 120000);
+
+it("exits nonzero on a measured latency breach", async () => {
+  const r = await command("postgres://127.0.0.1/test", [
+    "--page-ms",
+    "0.000001",
+  ]);
+  expect(r.report.breaches).toContain("page TTFB");
+  expect(r.code).toBe(1);
+}, 120000);
