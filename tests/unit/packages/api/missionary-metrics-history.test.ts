@@ -7,6 +7,37 @@ type Row = Record<string, unknown>;
 /** PostgREST answers at most `max_rows` rows per request (supabase/config.toml). */
 const SERVER_MAX_ROWS = 1000;
 
+function jsonAt(row: Row, column: string): unknown {
+  const [head, ...path] = column.split(/->>?/);
+  let value: unknown = row[head!];
+  for (const key of path) {
+    value =
+      value && typeof value === "object"
+        ? (value as Record<string, unknown>)[key]
+        : undefined;
+  }
+  return value;
+}
+
+function containsAll(haystack: unknown, needle: unknown): boolean {
+  if (Array.isArray(needle)) {
+    return (
+      Array.isArray(haystack) &&
+      needle.every((want) => haystack.some((have) => containsAll(have, want)))
+    );
+  }
+  if (needle && typeof needle === "object") {
+    return (
+      !!haystack &&
+      typeof haystack === "object" &&
+      Object.entries(needle).every(([key, want]) =>
+        containsAll((haystack as Record<string, unknown>)[key], want),
+      )
+    );
+  }
+  return haystack === needle;
+}
+
 /** A donations query that filters, orders and pages like PostgREST. */
 function donationsTable(rows: Row[], failAtFrom?: number) {
   const calls: Array<{ from: number; to: number }> = [];
@@ -22,7 +53,12 @@ function donationsTable(rows: Row[], failAtFrom?: number) {
           return query;
         },
         eq(column: string, value: unknown) {
-          filters.push((row) => row[column] === value);
+          filters.push((row) => jsonAt(row, column) === value);
+          return query;
+        },
+        contains(column: string, value: unknown) {
+          const needle = typeof value === "string" ? JSON.parse(value) : value;
+          filters.push((row) => containsAll(jsonAt(row, column), needle));
           return query;
         },
         neq(column: string, value: unknown) {

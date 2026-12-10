@@ -1970,7 +1970,6 @@
   "tests/unit/packages/api/health/db.test.ts": 2,
   "tests/unit/packages/api/health/migrations-health.test.ts": 3,
   "tests/unit/packages/api/missionary-metrics-history.test.ts": 2,
-  "tests/unit/packages/api/missionary-metrics-redaction.test.ts": 3,
   "tests/unit/packages/api/missionary-metrics-scope.test.ts": 2,
   "tests/unit/packages/api/missionary-metrics-tenant-lookup.test.ts": 2,
   "tests/unit/packages/api/missionary-portal/model.test.ts": 9,

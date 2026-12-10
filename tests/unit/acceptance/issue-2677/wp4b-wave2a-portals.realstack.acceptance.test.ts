@@ -1005,16 +1005,15 @@ describe.skipIf(!ADMIN_URL)(
             for (const col of maskedPartnerColumns) {
               expect(row?.[col], `${hiddenId}.${col} must be NULL`).toBeNull();
             }
-            expect(
-              Object.keys(
-                (row?.giving_preferences as Record<string, unknown>) ?? {},
-              ),
-            ).toEqual(["defaultAnonymousToRecipient"]);
+            expect(row?.giving_preferences).toBeNull();
+            expect(row?.named_to_worker).toBe(false);
           }
           expect(byId.get(restrictedDonor)?.donor_is_restricted_party).toBe(
             true,
           );
           expect(byId.get(ids.donorA)?.name).toBe("Named Donor A");
+          expect(byId.get(ids.donorA)?.giving_preferences).toBeNull();
+          expect(byId.get(ids.donorA)?.named_to_worker).toBe(true);
         }
 
         const pagedRes = await asCaller(
