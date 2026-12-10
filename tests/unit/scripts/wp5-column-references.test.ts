@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -484,6 +487,54 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
     expect(unallowed).toEqual([]);
     expect(stale.map((entry: { path: string }) => entry.path)).toEqual([
       "packages/x.ts",
+    ]);
+  });
+
+  it("allows only the references a retirement entry pins: a read added to an allowed file, a pinned reference that is gone and a pinned kind with no finding each fail (review of T-A4, the additional allowed-file read)", () => {
+    const file = "packages/api/src/auth/cleanup-demo-users.ts";
+    const source = readFileSync(
+      fileURLToPath(new URL(`../../../${file}`, import.meta.url)),
+      "utf8",
+    );
+    const entries = RELEASE_12_RETIREMENT_LIST.filter(
+      (entry: { path: string }) => entry.path === file,
+    );
+    const findings = scanText(file, source);
+    const described = (
+      list: { line?: number; kind: string; table: string }[],
+    ) => list.map((item) => `${item.line ?? "-"} ${item.kind} ${item.table}`);
+    expect(evaluate(findings, entries)).toEqual({ stale: [], unallowed: [] });
+
+    const added = evaluate(
+      scanText(file, `db.from("profiles").select("role")\n${source}`),
+      entries,
+    );
+    expect(described(added.unallowed)).toEqual(["1 chain profiles"]);
+    expect(added.stale).toEqual([]);
+
+    const gone = evaluate(
+      findings.filter(
+        (finding: { table: string }) => finding.table !== "donors",
+      ),
+      entries,
+    );
+    expect(gone.unallowed).toEqual([]);
+    expect(described(gone.stale)).toEqual(["- chain donors"]);
+
+    const text = `client.from("donors").select("profile_id");`;
+    const unused = evaluate(scanText("packages/x.ts", text), [
+      {
+        path: "packages/x.ts",
+        references: [
+          { kind: "chain", table: "donors", text },
+          { kind: "fk-hint", table: "donors_profile_id_fkey", text },
+        ],
+        reason: "test",
+      },
+    ]);
+    expect(unused.unallowed).toEqual([]);
+    expect(described(unused.stale)).toEqual([
+      "- fk-hint donors_profile_id_fkey",
     ]);
   });
 
