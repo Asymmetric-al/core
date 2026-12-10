@@ -308,3 +308,27 @@ describe("every reset and reseed script checks the marker first", () => {
     expect(src).toContain('adminClient.rpc("platform_health")');
   });
 });
+
+describe("this file runs every case on every OS (AL-2671)", () => {
+  it("holds no platform condition that could skip a case", () => {
+    const text = readFileSync(
+      "tests/unit/scripts/environment-marker.test.ts",
+      "utf8",
+    );
+    const conditions = [
+      ["process.", "platform"],
+      ["os.", "platform("],
+      ["os.", "type("],
+      ["win", "32"],
+      ["dar", "win"],
+      ["it", "Posix"],
+      ["skip", "If"],
+      ["run", "If"],
+      ["it.", "skip"],
+      ["describe.", "skip"],
+      ["test.", "skip"],
+    ].map((parts) => parts.join(""));
+    for (const condition of conditions)
+      expect(text, condition).not.toContain(condition);
+  });
+});
