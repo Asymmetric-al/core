@@ -364,12 +364,6 @@
     "count": 346
   },
   {
-    "rule": "anti-slop/no-runtime-typeof",
-    "workspace": "tooling/quality",
-    "task": "RS-tooling-quality",
-    "count": 1
-  },
-  {
     "rule": "anti-slop/no-shape-in-symbol-names",
     "workspace": "packages/api",
     "task": "RS-packages-api",
@@ -2677,12 +2671,6 @@
     "count": 313
   },
   {
-    "rule": "typescript/no-unsafe-argument",
-    "workspace": "tooling/quality",
-    "task": "RS-tooling-quality",
-    "count": 1
-  },
-  {
     "rule": "typescript/no-unsafe-assignment",
     "workspace": "(root)",
     "task": "RS-root",
@@ -2884,12 +2872,6 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 2319
-  },
-  {
-    "rule": "typescript/no-unsafe-member-access",
-    "workspace": "tooling/quality",
-    "task": "RS-tooling-quality",
-    "count": 2
   },
   {
     "rule": "typescript/no-unsafe-return",
