@@ -84,6 +84,16 @@ const adaptationGroups: { reason: string; rules: DummyRuleMap }[] = [
   },
   {
     reason:
+      "Decision 6.14: an arrow that returns undefined is Core's one explicit no-op, so it is allowed while no-empty-function stays fully on to catch empty, unfinished functions, and a redundant return undefined or = undefined is still an error.",
+    rules: {
+      "unicorn/no-useless-undefined": [
+        "error",
+        { checkArguments: false, checkArrowFunctionBody: false },
+      ],
+    },
+  },
+  {
+    reason:
       "Design 4.2: a function may name a module constant or class declared below it, because it runs after the module has loaded, while a use in the same scope stays an error; == null is Core's test for null or undefined.",
     rules: {
       "no-use-before-define": ["error", { variables: false, classes: false }],

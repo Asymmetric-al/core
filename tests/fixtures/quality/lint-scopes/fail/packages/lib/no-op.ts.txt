@@ -1,0 +1,17 @@
+export function pick(values: readonly number[], index: number) {
+  if (index < 0) {
+    return undefined;
+  }
+
+  return values[index];
+}
+
+export function latest(values: readonly number[]) {
+  let last: number | undefined = undefined;
+
+  for (const value of values) {
+    last = value;
+  }
+
+  return last;
+}

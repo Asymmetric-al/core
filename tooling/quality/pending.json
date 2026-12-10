@@ -3763,12 +3763,6 @@
   },
   {
     "rule": "unicorn/no-useless-undefined",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 2
-  },
-  {
-    "rule": "unicorn/no-useless-undefined",
     "workspace": "packages/api",
     "task": "RS-packages-api",
     "count": 19

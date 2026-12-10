@@ -204,6 +204,20 @@ const cases: Case[] = [
     count: 1,
     clean: "tests/integration/playwright-scope.spec.ts",
   })),
+  {
+    scope: "a redundant undefined (decision 6.14)",
+    rule: "unicorn/no-useless-undefined",
+    fail: "packages/lib/no-op.ts",
+    count: 2,
+    clean: "packages/lib/no-op.ts",
+  },
+  {
+    scope: "an empty arrow, never Core's no-op (decision 6.14)",
+    rule: "eslint/no-empty-function",
+    fail: "packages/lib/empty-arrow.ts",
+    count: 1,
+    clean: "packages/lib/no-op.ts",
+  },
 ];
 
 // Root tests and scripts are outside every tier: they import app code and motion/react directly.

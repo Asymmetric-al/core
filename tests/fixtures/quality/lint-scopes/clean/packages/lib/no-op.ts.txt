@@ -1,0 +1,12 @@
+export const ignore = () => undefined;
+
+export function pick(
+  values: readonly number[],
+  index: number,
+): number | undefined {
+  if (index < 0) {
+    return undefined;
+  }
+
+  return values[index];
+}
