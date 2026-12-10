@@ -194,6 +194,22 @@ describe.each(credentials)(
   (_credential, headers) => {
     const GET = withOperation(h.handler);
 
+    it.each([
+      ["a rejected network read", 503, new TypeError("fetch failed")],
+      ["a rejected bad JWT", 401, new AuthApiError("bad jwt", 403, "bad_jwt")],
+    ] as const)(
+      "maps %s to %i instead of 500",
+      async (_label, status, error) => {
+        h.read.mockRejectedValue(error);
+        const response = await GET(route(headers));
+        expect(response.status).toBe(status);
+        expect(response.headers.get("cache-control")).toBe(NO_STORE);
+        expect(response.headers.has("set-cookie")).toBe(false);
+        expect(h.handler).not.toHaveBeenCalled();
+        expect(h.rpc).not.toHaveBeenCalled();
+      },
+    );
+
     it.each(silences)(
       "answers 503 and reaches no handler when the provider is down: %s",
       async (_silence, read) => {

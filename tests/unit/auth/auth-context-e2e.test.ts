@@ -69,6 +69,16 @@ describe("getAuthContext E2E cookie", () => {
     process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS = originalAllowlist;
   });
 
+  it("stops before checking the test identity when the session provider is unreachable", async () => {
+    process.env.E2E_AUTH_BYPASS = "1";
+    process.env.NODE_ENV = "development";
+    mockGetUser.mockRejectedValue(new TypeError("fetch failed"));
+    await expect(getAuthContext()).rejects.toMatchObject({
+      name: "SessionUnavailableError",
+    });
+    expect(mockCookieGet).not.toHaveBeenCalledWith(E2E_AUTH_COOKIE_NAMES.donor);
+  });
+
   it("returns authenticated donor context when bypass is on and cookie is valid (AL-2676: the cookie names its tenant)", async () => {
     process.env.E2E_AUTH_BYPASS = "1";
     process.env.NODE_ENV = "development";
