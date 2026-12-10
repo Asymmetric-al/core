@@ -13,7 +13,10 @@ import {
   type OperatorMfaClient,
   type OperatorMfaFailure,
 } from "@asym/auth/operator-mfa";
-import { providerDidNotAnswer } from "@asym/auth/provider-answer";
+import {
+  providerDidNotAnswer,
+  rejectedUserRead,
+} from "@asym/auth/provider-answer";
 import { createClient } from "@asym/database/supabase/server";
 
 import { visitorForwardingFetch } from "../auth/auth-links";
@@ -90,7 +93,7 @@ export async function operatorSession(
     const {
       data: { user },
       error: userError,
-    } = await supabase.auth.getUser();
+    } = await supabase.auth.getUser().catch(rejectedUserRead);
     if (!user && providerDidNotAnswer(userError)) {
       console.error("[operator] the operator's session read failed.");
       return noStoreJson({ error: "Unavailable" }, 503);

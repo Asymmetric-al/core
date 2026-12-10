@@ -13,7 +13,11 @@ import { supportHubAdapter } from "./adapter";
 import { SupportCannedResponseError } from "./canned-response-error";
 import { matchSupportAgentId, SupportHubForbiddenError } from "./ownership";
 import { runWithSupportHubRequestContext } from "./request-context";
-import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
+import {
+  ApiHttpError,
+  ensureJsonBody,
+  respondToSessionOutage,
+} from "../../shared/http-errors";
 import {
   createRequestSessionClient,
   requestCarriesSupabaseSession,
@@ -50,7 +54,8 @@ type JsonResult<T = unknown> =
 export async function requireSupportHubAccess(
   request?: Request,
 ): Promise<AuthResult> {
-  const auth = await getAuthContext(request);
+  const auth = await getAuthContext(request).catch(respondToSessionOutage);
+  if (auth instanceof Response) return { ok: false, response: auth };
 
   if (!auth.isAuthenticated || !auth.userId || !auth.tenantId) {
     return {

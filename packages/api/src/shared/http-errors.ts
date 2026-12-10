@@ -171,6 +171,10 @@ function getZodErrorMessage(error: ZodError): string {
   return firstIssue.message;
 }
 
+function isSessionUnavailable(error: unknown) {
+  return error instanceof Error && error.name === "SessionUnavailableError";
+}
+
 export function toApiHttpError(
   error: unknown,
   fallbackMessage = "Internal error",
@@ -194,7 +198,7 @@ export function toApiHttpError(
     });
   }
 
-  if (error instanceof Error && error.name === "SessionUnavailableError") {
+  if (isSessionUnavailable(error)) {
     return new ApiHttpError(
       503,
       SESSION_UNAVAILABLE_MESSAGE,
@@ -281,6 +285,11 @@ export function toErrorResponse(
       headers: errorResponseHeaders(normalized.status, normalized.headers),
     },
   );
+}
+
+export function respondToSessionOutage(error: unknown) {
+  if (!isSessionUnavailable(error)) throw error;
+  return toErrorResponse(error);
 }
 
 export async function reportOperationFailure(
