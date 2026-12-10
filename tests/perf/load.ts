@@ -39,9 +39,9 @@ async function get(
   const start = performance.now();
   try {
     const response = await fetch(url, { headers, redirect: "manual", signal });
+    const ttfb = performance.now() - start;
     const body = html ? await response.text() : null;
     if (!html) await response.arrayBuffer();
-    const ttfb = performance.now() - start;
     return {
       status: response.status,
       ttfb,
@@ -132,12 +132,12 @@ export async function runLoad(
       await cohort(async () => {
         if (withdrawn) samples.refused++;
         else samples.pages++;
-        const response = await request(page, withdraw ? 404 : 200);
+        const response = await request(page, withdrawn ? 404 : 200);
         if (withdrawn || response.status !== 200) return;
         samples.pageMs.push(response.ttfb!);
         for (const image of images) {
           samples.images++;
-          const result = await request(image.url, 200);
+          const result = await request(image.url, 304, image.headers);
           if (result.status === 304) samples.imageMs.push(result.ttfb!);
         }
       });

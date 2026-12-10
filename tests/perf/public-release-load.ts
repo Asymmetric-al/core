@@ -78,7 +78,7 @@ async function main() {
     }
     const report = await runLoad(db, options);
     console.log(JSON.stringify(report));
-    process.exitCode = 0;
+    process.exitCode = report.passed ? 0 : 1;
   } finally {
     await db.end();
   }
