@@ -20,6 +20,7 @@ export function rejectedUserRead(error: unknown) {
   return {
     data: { user: null },
     error: error || new SessionUnavailableError(),
+    rejected: true,
   };
 }
 

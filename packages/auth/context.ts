@@ -475,16 +475,26 @@ export async function getAuthContext(
     return resolveUnauthenticatedOrE2EContext(bearerToken, request, narrowing);
   }
 
+  const answer = await supabase.auth
+    .getUser(bearerToken ?? undefined)
+    .catch(rejectedUserRead);
   const {
     data: { user },
     error: userError,
-  } = await supabase.auth
-    .getUser(bearerToken ?? undefined)
-    .catch(rejectedUserRead);
+  } = answer;
 
   if (userError || !user) {
     if (providerDidNotAnswer(userError) && !cannotBeAToken(bearerToken))
       throw new SessionUnavailableError();
+    if (
+      "rejected" in answer ||
+      (userError &&
+        !(
+          userError instanceof Error &&
+          userError.name === "AuthSessionMissingError"
+        ))
+    )
+      return createUnauthenticatedContext();
     return resolveUnauthenticatedOrE2EContext(bearerToken, request, narrowing);
   }
 
