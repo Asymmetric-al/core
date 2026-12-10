@@ -438,7 +438,7 @@
       "outcome": "branch-never-taken",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a route that passes roleClasses or capability exposes this change; no Eve route passes either. Every Eve route passes exactly { tenantAdministrator: true, platformOperator: true } (packages/api/src/eve/**/route.ts and launch-readiness/operators.ts).",
+      "reason": "Only a route that passes roleClasses or capability exposes this change; no Eve route passes either. Every Eve route passes { tenantAdministrator: true, platformOperator: true }, except the governance PATCH, which passes only { platformOperator: true } (packages/api/src/eve/governance/route.ts:128); neither names roleClasses or capability (packages/api/src/eve/**/route.ts and launch-readiness/operators.ts).",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: roleClasses: admits a live membership of a listed class; capability: admits a holder and refuses a row whose bundle lacks it"
     },
     {
@@ -449,7 +449,7 @@
       "outcome": "not-distinguished",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a route that passes no options at all exposes this optional-chain change; every Eve route passes { tenantAdministrator: true, platformOperator: true } (packages/api/src/eve/**/route.ts and launch-readiness/operators.ts), so options is never undefined.",
+      "reason": "Only a route that passes no options at all exposes this optional-chain change; every Eve route passes an options object, { tenantAdministrator: true, platformOperator: true }, or { platformOperator: true } for the governance PATCH (packages/api/src/eve/governance/route.ts:128), and none passes roleClasses or capability (packages/api/src/eve/**/route.ts and launch-readiness/operators.ts), so options is never undefined.",
       "reference": "packages/api/tests/unit/with-operation.test.ts :: runs the operator check at most once per request, and only when asked"
     },
     {
@@ -460,7 +460,7 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a route that passes roleClasses or capability exposes this change; no Eve route passes either. Every Eve route passes exactly { tenantAdministrator: true, platformOperator: true } (packages/api/src/eve/**/route.ts and launch-readiness/operators.ts).",
+      "reason": "Only a route that passes roleClasses or capability exposes this change; no Eve route passes either. Every Eve route passes { tenantAdministrator: true, platformOperator: true }, except the governance PATCH, which passes only { platformOperator: true } (packages/api/src/eve/governance/route.ts:128); neither names roleClasses or capability (packages/api/src/eve/**/route.ts and launch-readiness/operators.ts).",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: roleClasses: admits a live membership of a listed class; capability: admits a holder and refuses a row whose bundle lacks it"
     },
     {
@@ -471,7 +471,7 @@
       "outcome": "branch-never-taken",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a route that passes roleClasses or capability exposes this change; no Eve route passes either. Every Eve route passes exactly { tenantAdministrator: true, platformOperator: true } (packages/api/src/eve/**/route.ts and launch-readiness/operators.ts).",
+      "reason": "Only a route that passes roleClasses or capability exposes this change; no Eve route passes either. Every Eve route passes { tenantAdministrator: true, platformOperator: true }, except the governance PATCH, which passes only { platformOperator: true } (packages/api/src/eve/governance/route.ts:128); neither names roleClasses or capability (packages/api/src/eve/**/route.ts and launch-readiness/operators.ts).",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: roleClasses: admits a live membership of a listed class; capability: admits a holder and refuses a row whose bundle lacks it"
     },
     {
@@ -482,7 +482,7 @@
       "outcome": "not-distinguished",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a route that passes no options at all exposes this optional-chain change; every Eve route passes { tenantAdministrator: true, platformOperator: true } (packages/api/src/eve/**/route.ts and launch-readiness/operators.ts), so options is never undefined.",
+      "reason": "Only a route that passes no options at all exposes this optional-chain change; every Eve route passes an options object, { tenantAdministrator: true, platformOperator: true }, or { platformOperator: true } for the governance PATCH (packages/api/src/eve/governance/route.ts:128), and none passes roleClasses or capability (packages/api/src/eve/**/route.ts and launch-readiness/operators.ts), so options is never undefined.",
       "reference": "packages/api/tests/unit/with-operation.test.ts :: runs the operator check at most once per request, and only when asked"
     },
     {
@@ -493,7 +493,7 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a route that passes roleClasses or capability exposes this change; no Eve route passes either. Every Eve route passes exactly { tenantAdministrator: true, platformOperator: true } (packages/api/src/eve/**/route.ts and launch-readiness/operators.ts).",
+      "reason": "Only a route that passes roleClasses or capability exposes this change; no Eve route passes either. Every Eve route passes { tenantAdministrator: true, platformOperator: true }, except the governance PATCH, which passes only { platformOperator: true } (packages/api/src/eve/governance/route.ts:128); neither names roleClasses or capability (packages/api/src/eve/**/route.ts and launch-readiness/operators.ts).",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: roleClasses: admits a live membership of a listed class; capability: admits a holder and refuses a row whose bundle lacks it"
     },
     {
@@ -504,7 +504,7 @@
       "outcome": "not-distinguished",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a route that passes no options at all exposes this optional-chain change; every Eve route passes { tenantAdministrator: true, platformOperator: true } (packages/api/src/eve/**/route.ts and launch-readiness/operators.ts), so options is never undefined.",
+      "reason": "Only a route that passes no options at all exposes this optional-chain change; every Eve route passes an options object, { tenantAdministrator: true, platformOperator: true }, or { platformOperator: true } for the governance PATCH (packages/api/src/eve/governance/route.ts:128), and none passes roleClasses or capability (packages/api/src/eve/**/route.ts and launch-readiness/operators.ts), so options is never undefined.",
       "reference": "packages/api/tests/unit/with-operation.test.ts :: runs the operator check at most once per request, and only when asked"
     },
     {
@@ -515,7 +515,7 @@
       "outcome": "not-distinguished",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a route that passes no options at all exposes this optional-chain change; every Eve route passes { tenantAdministrator: true, platformOperator: true } (packages/api/src/eve/**/route.ts and launch-readiness/operators.ts), so options is never undefined.",
+      "reason": "Only a route that passes no options at all exposes this optional-chain change; every Eve route passes an options object, { tenantAdministrator: true, platformOperator: true }, or { platformOperator: true } for the governance PATCH (packages/api/src/eve/governance/route.ts:128), and none passes roleClasses or capability (packages/api/src/eve/**/route.ts and launch-readiness/operators.ts), so options is never undefined.",
       "reference": "packages/api/tests/unit/with-operation.test.ts :: runs the operator check at most once per request, and only when asked"
     },
     {
