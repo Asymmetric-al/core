@@ -26,14 +26,16 @@ export function countResponse(
   if (result === 404 && expected !== 404) counts.unexpected404++;
   if (result === "timeout") counts.timeouts++;
   if (result === "network") counts.networkErrors++;
-  if (result !== expected) counts.errors++;
+  if (
+    result !== expected &&
+    !(typeof result === "number" && result >= 300 && result < 400)
+  )
+    counts.errors++;
 }
 
 export function p95(values: number[]) {
   if (!values.length) return null;
-  return [...values].sort((a, b) => a - b)[
-    Math.ceil(values.length * 0.95) - 1
-  ]!;
+  return [...values].sort()[Math.round(values.length * 0.95) - 1]!;
 }
 
 export type Samples = {
