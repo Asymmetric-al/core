@@ -71,16 +71,34 @@ const RETIRED_FOR_CONTRACT_DROP = new Set([
   "public.missionary_workspace_tasks(uuid, uuid)",
 ]);
 
-const DYNAMIC_SQL_ROUTINES = new Map([
+const DYNAMIC_SQL_ROUTINES = new Map<
+  string,
+  { digest: string; reason: string }
+>([
   [
     "document_cutover.table_census(text)",
-    "It counts one table's rows and tenants with format('SELECT count(*), count(DISTINCT t.tenant_id) FROM public.%I AS t', p_table), and it refuses any p_table outside nine named document tables, none of them donors, missionaries or profiles, so no value it runs reads a dropped column.",
+    {
+      digest: "d12768532a9ac5854b9773e1a41a6562",
+      reason:
+        "It counts one table's rows and tenants with format('SELECT count(*), count(DISTINCT t.tenant_id) FROM public.%I AS t', p_table), and it refuses any p_table outside nine named document tables, none of them donors, missionaries or profiles, so no value it runs reads a dropped column.",
+    },
   ],
   [
     "public.crm_donor_text_page(uuid, text, boolean, integer)",
-    "Its constant $page$ template, which the scan reads as part of the body, orders the donor page by %1$I and %2$s; it refuses a column outside name, type and status and builds the direction as ASC or DESC, so no value it runs names a dropped column.",
+    {
+      digest: "b956c3b6b7cad1747bd50713d982f8f9",
+      reason:
+        "Its constant $page$ template, which the scan reads as part of the body, orders the donor page by %1$I and %2$s; it refuses a column outside name, type and status and builds the direction as ASC or DESC, so no value it runs names a dropped column.",
+    },
   ],
 ]);
+
+const PIN_DIGEST = `md5(concat_ws(E'\\n', p.prosrc, pg_catalog.oidvectortypes(p.proargtypes),
+  coalesce(array_to_string(p.proargnames, ','), ''), coalesce(array_to_string(p.proargmodes, ','), ''),
+  p.prosecdef::text, coalesce(array_to_string(p.proconfig, ','), '')))`;
+
+const PIN_CHANGED =
+  "A pinned dynamic-SQL routine changed, or one builds SQL from values without a pin: read each named routine again, then update its digest and reason in DYNAMIC_SQL_ROUTINES";
 
 const ROUTINES = `FROM pg_catalog.pg_proc AS p
            JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
@@ -403,9 +421,23 @@ describe.skipIf(!ADMIN_URL)(
 
     async function pinProblems() {
       const built = await builtDynamicSql();
+      const { rows } = await db.query<{ name: string; digest: string }>(
+        `SELECT ${SIGNATURE} AS name, ${PIN_DIGEST} AS digest
+           ${ROUTINES}
+            AND (${SIGNATURE}) = ANY ($1::text[])`,
+        [[...DYNAMIC_SQL_ROUTINES.keys()]],
+      );
+      const changed = rows
+        .filter(
+          (row) => DYNAMIC_SQL_ROUTINES.get(row.name)?.digest !== row.digest,
+        )
+        .map((row) => row.name);
       return [...new Set([...built, ...DYNAMIC_SQL_ROUTINES.keys()])]
         .filter(
-          (name) => !built.includes(name) || !DYNAMIC_SQL_ROUTINES.has(name),
+          (name) =>
+            !built.includes(name) ||
+            !DYNAMIC_SQL_ROUTINES.has(name) ||
+            changed.includes(name),
         )
         .sort();
     }
@@ -522,7 +554,9 @@ describe.skipIf(!ADMIN_URL)(
         expect(await builtDynamicSql()).toEqual(
           [...DYNAMIC_SQL_ROUTINES.keys()].sort(),
         );
-        for (const reason of DYNAMIC_SQL_ROUTINES.values()) {
+        expect(await pinProblems(), PIN_CHANGED).toEqual([]);
+        for (const { digest, reason } of DYNAMIC_SQL_ROUTINES.values()) {
+          expect(digest).toMatch(/^[0-9a-f]{32}$/);
           expect(reason.length).toBeGreaterThan(80);
         }
         const crm = "public.crm_donor_text_page(uuid, text, boolean, integer)";

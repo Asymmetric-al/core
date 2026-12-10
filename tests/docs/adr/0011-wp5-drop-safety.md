@@ -150,7 +150,13 @@ built from a variable, each on the `profile_backfill` branch of
     `DYNAMIC_SQL_ROUTINES`, which gives a reason for each of the two today,
     `document_cutover.table_census(text)` and
     `public.crm_donor_text_page(uuid, text, boolean, integer)`. A new one fails
-    the suite until a person has read it and written its reason.
+    the suite until a person has read it and written its reason. Each pin
+    also holds the `md5` of what was read: `prosrc`, the argument types,
+    names and modes, `prosecdef` and `proconfig`, text Postgres stores as
+    written, not `pg_get_functiondef`, whose layout is the server's. A pinned
+    routine that changes, such as `crm_donor_text_page` with its guard widened
+    to `profile_id`, fails until a person reads it again and updates the
+    digest and the reason; the message names the routine.
 13. **The rehearsal runs what survives, before and after the drop.** Inside
     its one rolled-back transaction, before the drop and again after it, it
     calls every surviving `sql` or `plpgsql` function that is not a trigger,
