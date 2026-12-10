@@ -1,6 +1,6 @@
 {
   "command": "CORE_LINT_AUDIT_PENDING=1 node tooling/quality/lint.mts --typed --format json",
-  "revision": "5a67cfe3ce1603be010b91982138a7106adca134",
+  "revision": "4dde848fd8ff2fbfee6bd82c7648345745fc8542",
   "counts": [
     {
       "rule": "anti-slop/no-array-filter-map",
@@ -127,12 +127,6 @@
       "workspace": "packages/database",
       "scope": "product",
       "count": 1
-    },
-    {
-      "rule": "anti-slop/no-chained-type-assertions",
-      "workspace": "packages/graphql",
-      "scope": "product",
-      "count": 2
     },
     {
       "rule": "anti-slop/no-chained-type-assertions",
@@ -430,12 +424,6 @@
     },
     {
       "rule": "anti-slop/no-reflect-get",
-      "workspace": "packages/api",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "anti-slop/no-reflect-get",
       "workspace": "tests",
       "scope": "tests",
       "count": 36
@@ -480,7 +468,7 @@
       "rule": "anti-slop/no-runtime-typeof",
       "workspace": "packages/api",
       "scope": "product",
-      "count": 598
+      "count": 596
     },
     {
       "rule": "anti-slop/no-runtime-typeof",
@@ -520,21 +508,9 @@
     },
     {
       "rule": "anti-slop/no-runtime-typeof",
-      "workspace": "packages/env",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "anti-slop/no-runtime-typeof",
       "workspace": "packages/eve-runtime",
       "scope": "product",
       "count": 54
-    },
-    {
-      "rule": "anti-slop/no-runtime-typeof",
-      "workspace": "packages/graphql",
-      "scope": "product",
-      "count": 15
     },
     {
       "rule": "anti-slop/no-runtime-typeof",
@@ -583,12 +559,6 @@
       "workspace": "packages/api",
       "scope": "tests",
       "count": 3
-    },
-    {
-      "rule": "anti-slop/no-shape-in-symbol-names",
-      "workspace": "packages/auth",
-      "scope": "tests",
-      "count": 17
     },
     {
       "rule": "anti-slop/no-shape-in-symbol-names",
@@ -642,7 +612,7 @@
       "rule": "anti-slop/no-unknown-parameters",
       "workspace": "packages/api",
       "scope": "product",
-      "count": 300
+      "count": 299
     },
     {
       "rule": "anti-slop/no-unknown-parameters",
@@ -684,7 +654,7 @@
       "rule": "anti-slop/no-unknown-parameters",
       "workspace": "packages/lib",
       "scope": "product",
-      "count": 18
+      "count": 15
     },
     {
       "rule": "anti-slop/no-unknown-parameters",
@@ -745,12 +715,6 @@
       "workspace": "packages/database",
       "scope": "product",
       "count": 4
-    },
-    {
-      "rule": "anti-slop/no-unknown-returns",
-      "workspace": "packages/lib",
-      "scope": "product",
-      "count": 5
     },
     {
       "rule": "anti-slop/no-unknown-returns",
@@ -852,7 +816,7 @@
       "rule": "anti-slop/no-unsafe-dictionary-type",
       "workspace": "packages/graphql",
       "scope": "product",
-      "count": 33
+      "count": 28
     },
     {
       "rule": "anti-slop/no-unsafe-dictionary-type",
@@ -984,13 +948,13 @@
       "rule": "anti-slop/require-readable-spacing",
       "workspace": "packages/graphql",
       "scope": "product",
-      "count": 114
+      "count": 113
     },
     {
       "rule": "anti-slop/require-readable-spacing",
       "workspace": "packages/lib",
       "scope": "product",
-      "count": 445
+      "count": 443
     },
     {
       "rule": "anti-slop/require-readable-spacing",
@@ -1014,7 +978,7 @@
       "rule": "anti-slop/require-readable-spacing",
       "workspace": "tests",
       "scope": "tests",
-      "count": 58926
+      "count": 58942
     },
     {
       "rule": "anti-slop/require-readable-spacing",
@@ -1128,7 +1092,7 @@
       "rule": "eslint/curly",
       "workspace": "packages/api",
       "scope": "product",
-      "count": 2220
+      "count": 2218
     },
     {
       "rule": "eslint/curly",
@@ -1182,7 +1146,7 @@
       "rule": "eslint/curly",
       "workspace": "packages/lib",
       "scope": "product",
-      "count": 120
+      "count": 119
     },
     {
       "rule": "eslint/curly",
@@ -1480,12 +1444,6 @@
     },
     {
       "rule": "eslint/no-else-return",
-      "workspace": "packages/api",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "eslint/no-else-return",
       "workspace": "packages/ui",
       "scope": "product",
       "count": 1
@@ -1683,12 +1641,6 @@
       "count": 1
     },
     {
-      "rule": "eslint/no-labels",
-      "workspace": "packages/api",
-      "scope": "product",
-      "count": 2
-    },
-    {
       "rule": "eslint/no-loop-func",
       "workspace": "packages/api",
       "scope": "product",
@@ -1713,18 +1665,6 @@
       "count": 49
     },
     {
-      "rule": "eslint/no-misleading-character-class",
-      "workspace": "packages/api",
-      "scope": "product",
-      "count": 4
-    },
-    {
-      "rule": "eslint/no-misleading-character-class",
-      "workspace": "packages/missionary",
-      "scope": "product",
-      "count": 3
-    },
-    {
       "rule": "eslint/no-multi-assign",
       "workspace": "apps/admin",
       "scope": "product",
@@ -1741,12 +1681,6 @@
       "workspace": "tests",
       "scope": "tests",
       "count": 12
-    },
-    {
-      "rule": "eslint/no-multi-str",
-      "workspace": "packages/api",
-      "scope": "tests",
-      "count": 1
     },
     {
       "rule": "eslint/no-negated-condition",
@@ -1972,12 +1906,6 @@
     },
     {
       "rule": "eslint/no-new-wrappers",
-      "workspace": "packages/auth",
-      "scope": "tests",
-      "count": 1
-    },
-    {
-      "rule": "eslint/no-new-wrappers",
       "workspace": "tests",
       "scope": "tests",
       "count": 2
@@ -2091,12 +2019,6 @@
       "count": 38
     },
     {
-      "rule": "eslint/no-self-assign",
-      "workspace": "packages/lib",
-      "scope": "product",
-      "count": 1
-    },
-    {
       "rule": "eslint/no-sequences",
       "workspace": "tests",
       "scope": "tests",
@@ -2155,12 +2077,6 @@
       "workspace": "packages/auth",
       "scope": "tests",
       "count": 4
-    },
-    {
-      "rule": "eslint/no-shadow",
-      "workspace": "packages/database",
-      "scope": "product",
-      "count": 1
     },
     {
       "rule": "eslint/no-shadow",
@@ -2440,12 +2356,6 @@
     },
     {
       "rule": "eslint/no-void",
-      "workspace": "packages/ui",
-      "scope": "product",
-      "count": 2
-    },
-    {
-      "rule": "eslint/no-void",
       "workspace": "scripts",
       "scope": "scripts",
       "count": 1
@@ -2497,12 +2407,6 @@
       "workspace": "tests",
       "scope": "tests",
       "count": 215
-    },
-    {
-      "rule": "eslint/operator-assignment",
-      "workspace": "packages/api",
-      "scope": "tests",
-      "count": 1
     },
     {
       "rule": "eslint/prefer-arrow-callback",
@@ -2587,12 +2491,6 @@
       "workspace": "packages/api",
       "scope": "tests",
       "count": 59
-    },
-    {
-      "rule": "eslint/prefer-template",
-      "workspace": "packages/auth",
-      "scope": "product",
-      "count": 2
     },
     {
       "rule": "eslint/prefer-template",
@@ -3393,12 +3291,6 @@
       "count": 7
     },
     {
-      "rule": "promise/no-callback-in-promise",
-      "workspace": "packages/lib",
-      "scope": "product",
-      "count": 1
-    },
-    {
       "rule": "promise/param-names",
       "workspace": "apps/admin",
       "scope": "product",
@@ -3522,7 +3414,7 @@
       "rule": "promise/prefer-catch",
       "workspace": "packages/lib",
       "scope": "product",
-      "count": 2
+      "count": 1
     },
     {
       "rule": "promise/prefer-catch",
@@ -3587,12 +3479,6 @@
     {
       "rule": "react/capitalized-calls",
       "workspace": "apps/admin",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "react/checked-requires-onchange-or-readonly",
-      "workspace": "packages/lib",
       "scope": "product",
       "count": 1
     },
@@ -4018,12 +3904,6 @@
     },
     {
       "rule": "typescript/consistent-type-imports",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 2
-    },
-    {
-      "rule": "typescript/consistent-type-imports",
       "workspace": "tests",
       "scope": "tests",
       "count": 225
@@ -4056,7 +3936,7 @@
       "rule": "typescript/method-signature-style",
       "workspace": "packages/api",
       "scope": "product",
-      "count": 269
+      "count": 268
     },
     {
       "rule": "typescript/method-signature-style",
@@ -4277,12 +4157,6 @@
     {
       "rule": "typescript/no-deprecated",
       "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "typescript/no-deprecated",
-      "workspace": "packages/lib",
       "scope": "product",
       "count": 1
     },
@@ -4648,12 +4522,6 @@
     },
     {
       "rule": "typescript/no-non-null-assertion",
-      "workspace": "packages/lib",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "typescript/no-non-null-assertion",
       "workspace": "packages/missionary",
       "scope": "product",
       "count": 3
@@ -4710,7 +4578,7 @@
       "rule": "typescript/no-redundant-type-constituents",
       "workspace": "packages/lib",
       "scope": "product",
-      "count": 4
+      "count": 3
     },
     {
       "rule": "typescript/no-redundant-type-constituents",
@@ -4890,7 +4758,7 @@
       "rule": "typescript/no-unnecessary-type-assertion",
       "workspace": "packages/graphql",
       "scope": "product",
-      "count": 19
+      "count": 18
     },
     {
       "rule": "typescript/no-unnecessary-type-assertion",
@@ -5154,7 +5022,7 @@
       "rule": "typescript/no-unsafe-assignment",
       "workspace": "packages/graphql",
       "scope": "product",
-      "count": 10
+      "count": 8
     },
     {
       "rule": "typescript/no-unsafe-assignment",
@@ -5496,7 +5364,7 @@
       "rule": "typescript/no-unsafe-type-assertion",
       "workspace": "packages/graphql",
       "scope": "product",
-      "count": 19
+      "count": 15
     },
     {
       "rule": "typescript/no-unsafe-type-assertion",
@@ -5526,7 +5394,7 @@
       "rule": "typescript/no-unsafe-type-assertion",
       "workspace": "tests",
       "scope": "tests",
-      "count": 5867
+      "count": 5868
     },
     {
       "rule": "typescript/no-useless-default-assignment",
@@ -5669,12 +5537,6 @@
     {
       "rule": "typescript/prefer-nullish-coalescing",
       "workspace": "packages/auth",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "typescript/prefer-nullish-coalescing",
-      "workspace": "packages/config",
       "scope": "product",
       "count": 1
     },
@@ -6028,12 +5890,6 @@
     },
     {
       "rule": "typescript/strict-boolean-expressions",
-      "workspace": "packages/config",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "typescript/strict-boolean-expressions",
       "workspace": "packages/database",
       "scope": "product",
       "count": 19
@@ -6054,7 +5910,7 @@
       "rule": "typescript/strict-boolean-expressions",
       "workspace": "packages/graphql",
       "scope": "product",
-      "count": 21
+      "count": 20
     },
     {
       "rule": "typescript/strict-boolean-expressions",
@@ -6235,12 +6091,6 @@
       "workspace": "apps/missionary",
       "scope": "product",
       "count": 5
-    },
-    {
-      "rule": "typescript/unbound-method",
-      "workspace": "packages/api",
-      "scope": "product",
-      "count": 1
     },
     {
       "rule": "typescript/unbound-method",
@@ -6598,24 +6448,6 @@
     },
     {
       "rule": "unicorn/new-for-builtins",
-      "workspace": "packages/api",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "unicorn/new-for-builtins",
-      "workspace": "packages/auth",
-      "scope": "product",
-      "count": 2
-    },
-    {
-      "rule": "unicorn/new-for-builtins",
-      "workspace": "packages/auth",
-      "scope": "tests",
-      "count": 1
-    },
-    {
-      "rule": "unicorn/new-for-builtins",
       "workspace": "tests",
       "scope": "tests",
       "count": 56
@@ -6679,12 +6511,6 @@
       "workspace": "tests",
       "scope": "tests",
       "count": 8
-    },
-    {
-      "rule": "unicorn/no-document-cookie",
-      "workspace": "packages/auth",
-      "scope": "product",
-      "count": 1
     },
     {
       "rule": "unicorn/no-document-cookie",
@@ -7267,12 +7093,6 @@
       "workspace": "packages/missionary",
       "scope": "product",
       "count": 2
-    },
-    {
-      "rule": "unicorn/numeric-separators-style",
-      "workspace": "packages/ui",
-      "scope": "product",
-      "count": 4
     },
     {
       "rule": "unicorn/numeric-separators-style",
@@ -8002,12 +7822,6 @@
     },
     {
       "rule": "unicorn/prefer-string-replace-all",
-      "workspace": "packages/missionary",
-      "scope": "product",
-      "count": 2
-    },
-    {
-      "rule": "unicorn/prefer-string-replace-all",
       "workspace": "packages/ui",
       "scope": "product",
       "count": 6
@@ -8326,12 +8140,6 @@
     },
     {
       "rule": "unicorn/text-encoding-identifier-case",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "unicorn/text-encoding-identifier-case",
       "workspace": "scripts",
       "scope": "scripts",
       "count": 366
@@ -8380,12 +8188,6 @@
     },
     {
       "rule": "vitest/expect-expect",
-      "workspace": "packages/auth",
-      "scope": "tests",
-      "count": 5
-    },
-    {
-      "rule": "vitest/expect-expect",
       "workspace": "tests",
       "scope": "tests",
       "count": 281
@@ -8422,21 +8224,9 @@
     },
     {
       "rule": "vitest/no-duplicate-hooks",
-      "workspace": "packages/auth",
-      "scope": "tests",
-      "count": 2
-    },
-    {
-      "rule": "vitest/no-duplicate-hooks",
       "workspace": "tests",
       "scope": "tests",
       "count": 11
-    },
-    {
-      "rule": "vitest/no-standalone-expect",
-      "workspace": "packages/auth",
-      "scope": "tests",
-      "count": 1
     },
     {
       "rule": "vitest/no-standalone-expect",
@@ -8556,7 +8346,7 @@
       "rule": "vitest/prefer-hooks-in-order",
       "workspace": "packages/auth",
       "scope": "tests",
-      "count": 2
+      "count": 1
     },
     {
       "rule": "vitest/prefer-hooks-in-order",
@@ -8662,12 +8452,6 @@
     },
     {
       "rule": "vitest/require-to-throw-message",
-      "workspace": "packages/auth",
-      "scope": "tests",
-      "count": 5
-    },
-    {
-      "rule": "vitest/require-to-throw-message",
       "workspace": "tests",
       "scope": "tests",
       "count": 152
@@ -8680,15 +8464,9 @@
     },
     {
       "rule": "vitest/valid-expect",
-      "workspace": "packages/api",
-      "scope": "tests",
-      "count": 20
-    },
-    {
-      "rule": "vitest/valid-expect",
       "workspace": "packages/auth",
       "scope": "tests",
-      "count": 10
+      "count": 3
     },
     {
       "rule": "vitest/valid-expect",
