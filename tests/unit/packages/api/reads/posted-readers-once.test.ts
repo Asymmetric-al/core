@@ -681,7 +681,14 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
     ]);
 
     const { client: staffReader } = createFakeClient(
-      { donations: MIXED_DONATIONS },
+      {
+        donations: MIXED_DONATIONS.map((row) => ({
+          ...row,
+          is_anonymous: null,
+          "naming_donor.ministry_assignment_id": WORKER_1,
+          naming_donor: { id: DONOR },
+        })),
+      },
       {
         posted_gift_effective_lines_for_staff: (args) =>
           filterPostedLines(POSTED_LINES_TENANT, args),

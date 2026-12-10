@@ -315,9 +315,18 @@ describe.skipIf(!ADMIN_URL)(
         const filters: Array<(row: Record<string, unknown>) => boolean> = [];
         const orders: string[] = [];
         let window: [number, number] | null = null;
+        let selection = "";
+        let donorWorker: unknown;
         const query = {
-          select: () => query,
+          select(columns: string) {
+            selection = columns;
+            return query;
+          },
           eq(column: string, value: unknown) {
+            if (column === "naming_donor.ministry_assignment_id") {
+              donorWorker = value;
+              return query;
+            }
             filters.push(
               (row) => String(jsonAt(row, column)) === String(value),
             );
@@ -376,6 +385,20 @@ describe.skipIf(!ADMIN_URL)(
               return 0;
             });
             if (window) rows = rows.slice(window[0], window[1] + 1);
+            if (source === tables.donations) {
+              rows = rows.map(({ is_anonymous, donor_worker_id, ...gift }) => ({
+                ...gift,
+                ...(selection.includes("is_anonymous") && { is_anonymous }),
+                ...(selection.includes(
+                  "naming_donor:donors!donations_donor_same_tenant_fk(id)",
+                ) && {
+                  naming_donor:
+                    donor_worker_id === donorWorker
+                      ? { id: gift.donor_id }
+                      : null,
+                }),
+              }));
+            }
             return Promise.resolve({ data: rows, error: null }).then(resolve);
           },
         };
@@ -398,16 +421,21 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function staffTenantTables() {
-      const donations = await db.query<Record<string, unknown>>(
-        `SELECT id::text AS id, tenant_id::text AS tenant_id, donor_id::text AS donor_id,
-                missionary_id::text AS missionary_id, fund_id::text AS fund_id,
-                amount::int AS amount, refund_amount::int AS refund_amount, currency, status,
+      const donations = await asCaller<Record<string, unknown>>(
+        staffCtx,
+        `SELECT gift.id::text AS id, gift.tenant_id::text AS tenant_id, gift.donor_id::text AS donor_id,
+                gift.is_anonymous, donor.ministry_assignment_id AS donor_worker_id,
+                gift.missionary_id::text AS missionary_id, fund_id::text AS fund_id,
+                amount::int AS amount, refund_amount::int AS refund_amount, currency, gift.status,
                 donation_type, intake_format, gift_date::text AS gift_date,
-                to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
-           FROM public.donations WHERE tenant_id = $1`,
+                to_char(gift.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
+           FROM public.donations gift
+           LEFT JOIN public.donors donor ON (donor.tenant_id, donor.id) = (gift.tenant_id, gift.donor_id)
+          WHERE gift.tenant_id = $1`,
         [id.tenantA],
       );
-      const adjustments = await db.query<Record<string, unknown>>(
+      const adjustments = await asCaller<Record<string, unknown>>(
+        staffCtx,
         `SELECT id::text AS id, tenant_id::text AS tenant_id, donation_id::text AS donation_id,
                 status, effective_values,
                 to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
@@ -419,8 +447,8 @@ describe.skipIf(!ADMIN_URL)(
           id: workerId,
           tenant_id: id.tenantA,
         })),
-        donations: donations.rows,
-        contribution_adjustments: adjustments.rows,
+        donations: rowsOf(donations),
+        contribution_adjustments: rowsOf(adjustments),
       };
     }
 
@@ -830,6 +858,10 @@ describe.skipIf(!ADMIN_URL)(
         expect(staff.donations.map((gift) => gift.id).sort()).toEqual(
           home.map((gift) => gift.id).sort(),
         );
+        for (const row of staff.donations) {
+          expect(row).not.toHaveProperty("is_anonymous");
+          expect(row).not.toHaveProperty("naming_donor");
+        }
         for (const gift of home) {
           const { id: giftId, amount, status, donor_id } = gift;
           const fixture = Object.entries(id).find(

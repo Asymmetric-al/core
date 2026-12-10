@@ -298,6 +298,19 @@ async function loadPostedGiftTimestampsForStaff(
   return timestamps;
 }
 
+function staffStoredGift<
+  T extends {
+    donor_id: string | null;
+    is_anonymous?: boolean | null;
+    naming_donor?: { id: string } | null;
+  },
+>({ is_anonymous, naming_donor, ...gift }: T) {
+  return {
+    ...gift,
+    donor_id: is_anonymous === true ? null : (naming_donor?.id ?? null),
+  };
+}
+
 export async function readMissionaryGiftHistory(
   reader: Pick<RequestSessionClient, "from" | "rpc">,
   missionaryId: string,
@@ -311,16 +324,24 @@ export async function readMissionaryGiftHistory(
   const gifts = [];
   const columns =
     "id, amount, refund_amount, currency, donation_type, created_at, gift_date, status, donor_id, fund_id, missionary_id";
+  const legacyGiftQuery = () => {
+    if (options?.useMissionaryReader) {
+      return reader.rpc("missionary_own_legacy_gifts").select(columns);
+    }
+    const donations = reader.from("donations");
+    const selected = options?.useStaffReader
+      ? donations
+          .select(
+            `${columns}, is_anonymous, naming_donor:donors!donations_donor_same_tenant_fk(id)`,
+          )
+          .eq("naming_donor.ministry_assignment_id", missionaryId)
+      : donations.select(columns);
+    return selected
+      .eq("missionary_id", missionaryId)
+      .neq("intake_format", "line_based");
+  };
   for (let from = 0; ;) {
-    let query = (
-      options?.useMissionaryReader
-        ? reader.rpc("missionary_own_legacy_gifts").select(columns)
-        : reader
-            .from("donations")
-            .select(columns)
-            .eq("missionary_id", missionaryId)
-            .neq("intake_format", "line_based")
-    )
+    let query = legacyGiftQuery()
       .gte("created_at", windowStartIso)
       .order("created_at", { ascending: true })
       .order("id", { ascending: true })
@@ -332,7 +353,11 @@ export async function readMissionaryGiftHistory(
     if (error) return { data: null, error };
     const page = Array.isArray(data) ? data : [];
     if (page.length === 0) break;
-    gifts.push(...page);
+    if (options?.useStaffReader) {
+      gifts.push(...page.map(staffStoredGift));
+    } else {
+      gifts.push(...page);
+    }
     from += page.length;
   }
 
