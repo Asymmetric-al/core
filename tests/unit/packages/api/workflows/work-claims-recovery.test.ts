@@ -448,48 +448,56 @@ describe("dispatch recovery scan (#289)", () => {
     ]);
   });
 
-  it("delivers the later due request after the first release fails, then rejects the scan", async () => {
-    const table = new WorkflowLedgerTable();
-    table.now = "2026-06-12T00:00:00.000Z";
-    const first = recoverableRow();
-    const second = recoverableRow({
-      id: TENANT_B,
-      tenant_id: TENANT_B,
-      subject_id: "outbox-2",
-    });
-    table.rows.push(first, second);
-    table.failedReleaseTenants.add(TENANT_A);
-    const dispatcher = vi
-      .fn()
-      .mockResolvedValueOnce({
-        dispatched: true,
-        eventIds: ["first"],
-        error: null,
-      })
-      .mockResolvedValueOnce({
-        dispatched: true,
-        eventIds: ["second"],
-        error: null,
+  it.each([false, true])(
+    "delivers the later due request after the first release fails (second release fails: %s)",
+    async (secondReleaseFails) => {
+      const table = new WorkflowLedgerTable();
+      table.now = "2026-06-12T00:00:00.000Z";
+      const first = recoverableRow();
+      const second = recoverableRow({
+        id: "66666666-6666-4666-8666-666666666666",
+        tenant_id: TENANT_B,
+        subject_id: "outbox-2",
       });
-    const scan = runDispatchRecoveryScan(
-      { client: table.client(), dispatcher },
-      { now: new Date(table.now) },
-    );
-    await expect(scan).rejects.toMatchObject({
-      name: "DispatchRecoveryRunError",
-    });
-    expect(second).toMatchObject({
-      status: "dispatched",
-      dispatch_attempts: 2,
-      event_ids: ["second"],
-    });
-    expect(first).toMatchObject({
-      status: "dispatched",
-      dispatch_attempts: 2,
-      event_ids: ["first"],
-    });
-    expect(dispatcher).toHaveBeenCalledTimes(2);
-  });
+      table.rows.push(first, second);
+      table.failedReleaseTenants.add(TENANT_A);
+      if (secondReleaseFails) table.failedReleaseTenants.add(TENANT_B);
+      const dispatcher = vi
+        .fn()
+        .mockResolvedValueOnce({
+          dispatched: true,
+          eventIds: ["first"],
+          error: null,
+        })
+        .mockResolvedValueOnce({
+          dispatched: true,
+          eventIds: ["second"],
+          error: null,
+        });
+      const scan = runDispatchRecoveryScan(
+        { client: table.client(), dispatcher },
+        { now: new Date(table.now) },
+      );
+      await expect(scan).rejects.toHaveProperty(
+        "failures",
+        (secondReleaseFails ? [first, second] : [first]).map((row) => ({
+          operation: "release-claim",
+          requestId: row.id,
+        })),
+      );
+      expect(second).toMatchObject({
+        status: "dispatched",
+        dispatch_attempts: 2,
+        event_ids: ["second"],
+      });
+      expect(first).toMatchObject({
+        status: "dispatched",
+        dispatch_attempts: 2,
+        event_ids: ["first"],
+      });
+      expect(dispatcher).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it("counts a refused redispatch as failed, and nothing else", async () => {
     const mock = createScanClientMock({
