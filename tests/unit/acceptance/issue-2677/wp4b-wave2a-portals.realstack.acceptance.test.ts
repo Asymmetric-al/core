@@ -7,7 +7,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   CEILING,
-  runServiceRoleClientGate,
   scanSource,
 } from "../../../../scripts/verify/service-role-client-gate.mjs";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
@@ -58,7 +57,7 @@ const readRepoFile = (rel: string) =>
   readFileSync(path.join(ROOT, rel), "utf8");
 
 describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route-helpers, WP5 unblockers, social_links manifest", () => {
-  it("retires all 18 Wave 2A allowlist entries and 22 sites with zero gate failures and deletes both route-helpers", () => {
+  it("retires all 18 Wave 2A allowlist entries and deletes both route-helpers (D-18, ADR 0012: the whole-gate re-run moved to the per-file case and the lint job)", () => {
     expect(
       existsSync(
         path.join(ROOT, "packages/api/src/missionary-portal/route-helpers.ts"),
@@ -85,10 +84,6 @@ describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route
         `${file} still in ceiling`,
       ).toEqual([]);
     }
-
-    const gate = runServiceRoleClientGate({ root: ROOT });
-    expect(gate.failures).toEqual([]);
-    expect(gate.ok).toBe(true);
   });
 
   it.each(RETIRED_ALLOWLIST_FILES)(
