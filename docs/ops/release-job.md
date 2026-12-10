@@ -123,6 +123,25 @@ file applied and not recorded, and the next run applies it again (see
    target check refuses, no CA); after both ledgers are checked, the sweep
    gives every Site without a presentation its one presentation (see
    [Site presentations](#site-presentations-wp6-rest-pull-request-1)).
+   **When `db push` stops part way.** The pinned CLI applies each migration
+   in its own transaction, so a migration that fails rolls back alone: the
+   release's migrations before it stay applied, and those after it do not
+   run. The step then reads the Supabase ledger and stops. After
+   `Supabase migrations failed (exit N).` its message names the first
+   migration of the release that `db push` did not apply (the one that
+   failed), how many of the release's migrations stay applied, the ledger's
+   head, and that nothing after the push ran: not the Core surface hosts,
+   the CMS role passwords, Payload's migrations, the gates, the heads or the
+   deployment. Fix what the error names (the migration, or the data it
+   refuses), then start a fresh dispatch from branch `production`
+   (operation `release`), not GitHub's Re-run; `db push` resumes at the
+   migration that failed. If the ledger cannot be read after the failed
+   push, the step says so instead; read
+   `supabase_migrations.schema_migrations` before dispatching again.
+   Rehearsed on a release-10 shaped database (AL-2671): a refusal in
+   `20270143010000`, the 108th of 109 migrations, left 107 applied and the
+   head at `20270142010000`; after the row was repaired the next dispatch
+   applied the last two and its fingerprint matched a fresh replay.
    **`supabase db push` does not print PostgreSQL `RAISE NOTICE` lines in
    release logs** (proved in release 7, issue #2874 item 5). Where a
    migration logs backfill or correction counts with `RAISE NOTICE` (for
