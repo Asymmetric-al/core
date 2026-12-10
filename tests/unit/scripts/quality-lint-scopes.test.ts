@@ -61,7 +61,7 @@ const cases: Case[] = [
     scope: "tier 1 Payload admin UI",
     rule: imports,
     fail: "apps/admin/src/cms-ui/boundary.ts",
-    count: 5,
+    count: 6,
     clean: "apps/admin/src/cms-ui/boundary.ts",
   },
   {
@@ -89,21 +89,21 @@ const cases: Case[] = [
     scope: "tier 2 table boundary",
     rule: imports,
     fail: "packages/ui/components/shadcn/data-table/tanstack.ts",
-    count: 4,
+    count: 5,
     clean: "packages/ui/components/shadcn/data-table/tanstack.ts",
   },
   {
     scope: "public-content contract",
     rule: imports,
     fail: "packages/api/src/cms/public/boundary.ts",
-    count: 4,
+    count: 5,
     clean: "packages/api/src/cms/public/boundary.ts",
   },
   {
     scope: "tier 3 (app route handlers)",
     rule: imports,
     fail: "apps/missionary/app/api/boundary/route.ts",
-    count: 7,
+    count: 8,
     clean: "apps/missionary/app/api/boundary/route.ts",
   },
   {
@@ -117,7 +117,7 @@ const cases: Case[] = [
     scope: "tier 3 health probe",
     rule: imports,
     fail: "apps/admin/app/api/health/route.ts",
-    count: 4,
+    count: 5,
     clean: "apps/admin/app/api/health/route.ts",
   },
   {
@@ -145,7 +145,7 @@ const cases: Case[] = [
     scope: "fulfilSitePublish (package unit test)",
     rule: imports,
     fail: "packages/api/src/cms/publish/fulfil.test.ts",
-    count: 4,
+    count: 6,
     clean: "packages/api/src/cms/publish/fulfil.test.ts",
   },
   {
@@ -154,6 +154,20 @@ const cases: Case[] = [
     fail: "apps/admin/lib/publish.test.ts",
     count: 5,
     clean: "apps/admin/lib/publish.test.ts",
+  },
+  {
+    scope: "fulfilSitePublish (tooling unit test)",
+    rule: imports,
+    fail: "tooling/quality/publish.test.ts",
+    count: 5,
+    clean: "tooling/quality/publish.test.ts",
+  },
+  {
+    scope: "fulfilSitePublish (a helper in a package's tests directory)",
+    rule: imports,
+    fail: "packages/api/tests/unit/helpers/publish.ts",
+    count: 4,
+    clean: "packages/api/tests/unit/helpers/publish.ts",
   },
   {
     scope: "fulfilSitePublish (UI-layer unit test)",
