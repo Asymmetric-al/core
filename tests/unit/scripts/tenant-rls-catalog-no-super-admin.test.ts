@@ -907,3 +907,68 @@ describe("evaluateTenantRlsCatalog: unqualified calls in policy-reached function
     ).toEqual(["POLICY_SUPER_ADMIN_BRANCH donors"]);
   });
 });
+
+describe("evaluateTenantRlsCatalog: a guard or isolation policy's predicate is never constant true (AL-2671 lane A3, B1-S4)", () => {
+  const GUARD =
+    "(tenant_id = ( SELECT tenant_guard.current_tenant_id() AS current_tenant_id))";
+  const guardRow = (
+    tableName: string,
+    using: string | null,
+    over: Record<string, unknown> = {},
+  ): Record<string, unknown> => ({
+    schema: "public",
+    table: tableName,
+    policy: "tenant_guard_isolation",
+    cmd: "ALL",
+    roles: ["tenant_guard"],
+    using,
+    check: null,
+    functions: [],
+    ...over,
+  });
+
+  it.each(["true", "(true)", "(1 = 1)", "(NOT false)", `(true OR ${GUARD})`])(
+    "fails the guard isolation policy opened to USING %s, which reported ok until this change",
+    (predicate) => {
+      expect(
+        codes(run([], { every: [guardRow("donations", predicate)] })),
+      ).toEqual(["GUARD_POLICY_CONSTANT_TRUE donations"]);
+    },
+  );
+
+  it("fails a constant-true WITH CHECK on a guard policy known by its role whatever its name, and an isolation policy known by its name when the snapshot carries no roles", () => {
+    expect(
+      codes(
+        run([], {
+          every: [
+            guardRow("donors", null, {
+              policy: "guard_item_identity",
+              cmd: "INSERT",
+              check: "true",
+            }),
+            guardRow("funds", "(1 = 1)", { roles: undefined }),
+          ],
+        }),
+      ),
+    ).toEqual([
+      "GUARD_POLICY_CONSTANT_TRUE donors",
+      "GUARD_POLICY_CONSTANT_TRUE funds",
+    ]);
+  });
+
+  it("passes the guard isolation policy bound to the guard's tenant, and a constant-true policy that is neither a guard nor an isolation policy", () => {
+    expect(
+      codes(
+        run([], {
+          every: [
+            guardRow("donations", GUARD, { check: GUARD }),
+            guardRow("currency_metadata", "true", {
+              policy: "currency metadata read",
+              roles: ["anon"],
+            }),
+          ],
+        }),
+      ),
+    ).toEqual([]);
+  });
+});
