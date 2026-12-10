@@ -171,8 +171,10 @@ const PROFILE_KEYED_MISSIONARY_IDS = [
 
 function callArities(body: string, schema: string, name: string) {
   const arities: number[] = [];
+  const gap = String.raw`(?:\s|/\*[\s\S]*?\*/|--[^\n]*\n)*`;
+  const word = (text: string) => `(?:"${text}"|\\b${text}\\b)`;
   const call = new RegExp(
-    `(?:\\b${schema}\\s*\\.\\s*|(?<![\\w.$]))${name}\\s*\\(`,
+    `(?:${word(schema)}${gap}\\.${gap}|(?<![\\w.$"]))${word(name)}${gap}\\(`,
     "gi",
   );
   for (const match of body.matchAll(call)) {
@@ -682,7 +684,7 @@ describe.skipIf(!ADMIN_URL)(
            JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
           WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
             AND n.nspname !~ '^pg_(toast|temp)'
-            AND p.prosrc ~ ('\\m(' || array_to_string($1::text[], '|') || ')\\s*\\(')`,
+            AND p.prosrc ~* ('\\m(' || array_to_string($1::text[], '|') || ')\\M')`,
             [names],
           );
           expect(

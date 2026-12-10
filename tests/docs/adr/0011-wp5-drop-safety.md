@@ -83,7 +83,8 @@ A4-P8 put the same read after the function's own query, on the same line.
    signatures exists, so a changed signature fails it while the new one is
    scanned as live, and that nothing outside them depends on or calls one.
    A caller is a surviving routine body that names a retired routine,
-   schema-qualified or bare, with an argument count the retired signature
+   schema-qualified or bare, quoted or not, in any case, with whitespace or
+   comments before the bracket, with an argument count the retired signature
    accepts (its arguments, less those with defaults, up to all of them); a
    name match rejected a caller of a safe overload such as
    `public.missionary_directory(boolean)`. What stays ambiguous: an overload of
