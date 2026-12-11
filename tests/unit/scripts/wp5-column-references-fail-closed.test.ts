@@ -1098,8 +1098,15 @@ describe("WP5 scanner decisions that require a complete expression or relation",
 });
 
 describe("WP5 scanner, fifth review: each shape the review named is read as Postgres reads it", () => {
-  it("reads a dollar quote whose tag holds a non-ASCII letter, which Postgres allows, and keeps its own source ASCII so no re-encoding can change a character class (review thread 4883899923)", () => {
-    for (const tag of ["q", "é", "漢", "a漢"]) {
+  it("reads a dollar quote whose tag holds a non-ASCII letter, which Postgres allows, up to the top of the Basic Multilingual Plane and beyond it, so a narrower range fails, and keeps its own source ASCII so no re-encoding can change a character class (review thread 4883899923)", () => {
+    for (const tag of [
+      "q",
+      "\u00e9",
+      "\u6f22",
+      "a\u6f22",
+      "\uffdc",
+      "\ud835\udc00",
+    ]) {
       const quoted = (content: string) => `$${tag}$${content}$${tag}$`;
       expect(
         findings(
