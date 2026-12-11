@@ -428,10 +428,23 @@ describe("pending lint policy", () => {
         ["typescript/no-explicit-any", "tests", "RS-tests", 185],
       ].map((row) => row.join(" ")),
     );
-    const unruled = (rows: typeof oneTimeAdditions) =>
-      rows.filter((row) => !ruled.has(rowOf(row)));
+    const deleted: string[] = [];
+    const pinnedWith = (gone: readonly string[]) =>
+      new Set([...ruled].filter((row) => !gone.includes(row)));
+    const unruled = (
+      rows: typeof oneTimeAdditions,
+      pinned: ReadonlySet<string>,
+    ) => rows.filter((row) => !pinned.has(rowOf(row)));
+    const unlisted = (listed: readonly string[], pinned: ReadonlySet<string>) =>
+      [...pinned].filter((row) => !listed.includes(row));
+    const sample = {
+      rule: "react/refs",
+      workspace: "packages/ui",
+      task: "RS-react",
+      count: 8,
+    };
 
-    it("lists only pairs the rulings of 11 December 2026 admit, each with its ruled owner and ceiling, and none twice (C22)", () => {
+    it("lists exactly the ruled rows not listed here as deleted: the 19 pairs the rulings of 11 December 2026 admit, each with its ruled owner and ceiling, and none twice (C22)", () => {
       const parityNames = new Set(
         eslintParity.rules.flatMap((item) =>
           item.mapping.kind === "oxlint" && item.mapping.name
@@ -439,8 +452,10 @@ describe("pending lint policy", () => {
             : [],
         ),
       );
+      const pinned = pinnedWith(deleted);
       expect(ruled.size).toBe(19);
-      expect(unruled(oneTimeAdditions)).toEqual([]);
+      expect(unruled(oneTimeAdditions, pinned)).toEqual([]);
+      expect(unlisted(oneTimeAdditions.map(rowOf), pinned)).toEqual([]);
       expect(new Set(oneTimeAdditions.map(pairOf)).size).toBe(
         oneTimeAdditions.length,
       );
@@ -450,19 +465,22 @@ describe("pending lint policy", () => {
     });
 
     it("would report a row outside the ruled pairs, another owner or a higher ceiling (C22)", () => {
-      const row = {
-        rule: "react/refs",
-        workspace: "packages/ui",
-        task: "RS-react",
-        count: 8,
-      };
       const outside = [
-        { ...row, workspace: "packages/api" },
-        { ...row, task: "RS-tests" },
-        { ...row, count: 9 },
-        { ...row, rule: "eslint/prefer-const", workspace: "tests" },
+        { ...sample, workspace: "packages/api" },
+        { ...sample, task: "RS-tests" },
+        { ...sample, count: 9 },
+        { ...sample, rule: "eslint/prefer-const", workspace: "tests" },
       ];
-      expect(unruled([row, ...outside])).toEqual(outside);
+      expect(unruled([sample, ...outside], ruled)).toEqual(outside);
+    });
+
+    it("names a ruled row the script no longer lists until that row is listed here as deleted, and from then on names it if the script lists it again, so deleting a row or putting one back means editing the script and this pin", () => {
+      const gone = rowOf(sample);
+      const rest = [...ruled].filter((row) => row !== gone);
+      expect(rest).toHaveLength(18);
+      expect(unlisted(rest, pinnedWith([]))).toEqual([gone]);
+      expect(unlisted(rest, pinnedWith([gone]))).toEqual([]);
+      expect(unruled([sample], pinnedWith([gone]))).toEqual([sample]);
     });
 
     it("has one row for each pending entry of a parity rule and one such entry for each row, so an unlisted parity-rule entry fails here (C7, C12, C20)", () => {
@@ -674,7 +692,7 @@ describe("the root config's own refusal of a pending entry (C1)", () => {
     return spawnSync(
       process.execPath,
       ["--input-type=module", "-e", 'await import("./oxlint.config.mts");'],
-      { cwd: directory, encoding: "utf8", shell: false },
+      { cwd: directory, encoding: "utf-8", shell: false },
     );
   };
   const everywhere = {
@@ -786,28 +804,30 @@ describe("lint count records", () => {
   });
   afterEach(() => removeFixture(tmpdir(), directory));
   it(
-    "admits a one-time entry only when the merge base's own parity record lists its rule (C7, C12)",
+    "admits a one-time entry only when the parity record at the merge base lists its rule, whatever the record says at HEAD, in the working tree or at the base branch's tip (C7, C12)",
     { timeout },
     () => {
       const parityFile = "tooling/quality/eslint-parity.json";
       const pendingFile = "tooling/quality/pending.json";
-      const unlisted = "eslint/no-unused-vars";
-      const commit = (message: string) => {
-        execFileSync("git", ["add", "--", parityFile, pendingFile], {
-          cwd: directory,
-        });
-        execFileSync(
-          "git",
-          [
-            "-c",
-            "user.name=fixture",
-            "-c",
-            "user.email=fixture@example.invalid",
-            "commit",
-            "--quiet",
-            `--message=${message}`,
-          ],
-          { cwd: directory },
+      const unlisted = oneTimeAdditions.at(0)?.rule;
+      const git = (...args: string[]) =>
+        execFileSync("git", args, { cwd: directory });
+      const commit = (
+        message: string,
+        parityRecord: string,
+        pending: readonly unknown[],
+      ) => {
+        writeFileSync(join(directory, parityFile), parityRecord);
+        writeFileSync(join(directory, pendingFile), JSON.stringify(pending));
+        git("add", "--", parityFile, pendingFile);
+        git(
+          "-c",
+          "user.name=fixture",
+          "-c",
+          "user.email=fixture@example.invalid",
+          "commit",
+          "--quiet",
+          `--message=${message}`,
         );
       };
       const full = readFileSync(join(directory, parityFile), "utf-8");
@@ -815,17 +835,19 @@ describe("lint count records", () => {
         (item) => item.mapping.name !== unlisted,
       );
       expect(rules.length).toBeLessThan(eslintParity.rules.length);
-      writeFileSync(
-        join(directory, parityFile),
+      commit(
+        "the merge base, whose parity record lacks one rule",
         JSON.stringify({ ...eslintParity, rules }),
+        [],
       );
-      writeFileSync(join(directory, pendingFile), "[]");
-      commit("a base whose parity record lacks one rule");
-      writeFileSync(join(directory, parityFile), full);
-      writeFileSync(
-        join(directory, pendingFile),
-        JSON.stringify(oneTimeAdditions),
-      );
+      git("branch", "base");
+      git("checkout", "--quiet", "-b", "change");
+      commit("a change with the full record and the entries", full, [
+        ...oneTimeAdditions,
+      ]);
+      git("checkout", "--quiet", "base");
+      commit("the base branch moves on and lists every rule", full, []);
+      git("checkout", "--quiet", "change");
       const rows = oneTimeAdditions.map((row) => ({
         ...row,
         workspace: row.workspace ?? "",
@@ -844,7 +866,7 @@ describe("lint count records", () => {
       const verify = () =>
         spawnSync(
           process.execPath,
-          ["scripts/verify/lint-pending.mts", "--base", "HEAD"],
+          ["scripts/verify/lint-pending.mts", "--base", "base"],
           { cwd: directory, encoding: "utf-8" },
         );
       const refused = verify();
@@ -856,12 +878,10 @@ describe("lint count records", () => {
         ),
       );
       expect(refused.status).toBe(1);
-      writeFileSync(join(directory, pendingFile), "[]");
-      commit("a base whose parity record lists every rule");
-      writeFileSync(
-        join(directory, pendingFile),
-        JSON.stringify(oneTimeAdditions),
-      );
+      git("checkout", "--quiet", "-b", "later", "base");
+      commit("a change made from the base that lists every rule", full, [
+        ...oneTimeAdditions,
+      ]);
       const admitted = verify();
       expect(admitted).toMatchObject({ status: 0, stderr: "" });
       expect(admitted.stdout).toContain(

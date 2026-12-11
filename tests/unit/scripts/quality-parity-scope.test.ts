@@ -169,7 +169,7 @@ function launch(
     ["tooling/quality/lint.mts", "--format", "json", ...files],
     {
       cwd: directory,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: { ...process.env, CORE_LINT_PARALLEL: "1", ...env },
       maxBuffer: 64 * 1024 * 1024,
       shell: false,
@@ -339,7 +339,7 @@ describe("parity rules with the pending list applied (C1)", () => {
     ).toEqual([]);
   });
 
-  it("keeps every parity rule an error in the nine vendored ReUI grid files, where every other policy rule is off, except the hook dependency lists the grid's own block names (Design L2)", () => {
+  it("keeps every parity rule ESLint enforces in the nine vendored ReUI grid files an error there, except the hook dependency lists the grid's own block names; every other policy rule is off there, the parity rules ESLint does not enforce there among them (Design L2)", () => {
     const grid =
       reasons.overrides.find((entry) =>
         entry.reason.startsWith(
@@ -366,6 +366,13 @@ describe("parity rules with the pending list applied (C1)", () => {
     expect(others.filter((rule) => level(state.get(rule)) !== "off")).toEqual(
       [],
     );
+    const unenforced = [...parityRules].filter(
+      (rule) => !matches(first, parityPaths.get(rule)),
+    );
+    expect(unenforced).toContain("typescript/no-explicit-any");
+    expect(
+      unenforced.filter((rule) => level(state.get(rule)) !== "off"),
+    ).toEqual([]);
   });
 });
 
@@ -462,8 +469,8 @@ describe("VR-4 seeded violations of the 25 rules through the real root config, w
         if (javascript && !inJavaScript(rule)) continue;
         const text = javascript
           ? (javascriptSeeds.get(rule) ??
-            readFileSync(path.join(seedRoot, rule, seedFile), "utf8"))
-          : readFileSync(path.join(seedRoot, rule, seedFile), "utf8");
+            readFileSync(path.join(seedRoot, rule, seedFile), "utf-8"))
+          : readFileSync(path.join(seedRoot, rule, seedFile), "utf-8");
         const file = `${place.dir}/${rule.replace("/", "-")}${declaration ? ".d" : ""}.${place.ext}`;
         mkdirSync(path.dirname(path.join(directory, file)), {
           recursive: true,
@@ -741,7 +748,7 @@ describe("VR-4 seeded violations of the 33 rules through the real root config an
     "tests/fixtures/quality/eslint-parity/seeds",
   );
   const silentSeed = "react/preserve-manual-memoization";
-  const documentOnly = "nextjs/no-head-import-in-document";
+  const documentRule = "nextjs/no-head-import-in-document";
   const reactPlaces = [
     { name: "a product file", dir: "packages/api/policy-scope" },
     { name: "a root test", dir: "tests/support/policy-scope" },
@@ -760,11 +767,13 @@ describe("VR-4 seeded violations of the 33 rules through the real root config an
         place: place.name,
         file: `${place.dir}/${name}.tsx`,
       }));
-    if (rule === documentOnly) return [];
     return [
       {
         place: configPlace,
-        file: `apps/admin/policy-scope-${name}.config.mjs`,
+        file:
+          rule === documentRule
+            ? "apps/admin/pages/_document.config.mjs"
+            : `apps/admin/policy-scope-${name}.config.mjs`,
       },
     ];
   };
@@ -779,7 +788,7 @@ describe("VR-4 seeded violations of the 33 rules through the real root config an
       .filter((entry) => entry.isFile())
       .map((entry) => path.join(entry.parentPath, entry.name))
       .sort();
-    return readFileSync(first, "utf8");
+    return readFileSync(first, "utf-8");
   };
 
   beforeAll(() => {
@@ -834,11 +843,9 @@ describe("VR-4 seeded violations of the 33 rules through the real root config an
   );
 
   it.each(nextShared)(
-    "%s is seeded in an app config file only, because the Next preset covers only the four apps; no-head-import-in-document has no seed, because it applies only to pages/_document, which no config file can be",
+    "%s is seeded in an app config file only, because the Next preset covers only the four apps; the config file for no-head-import-in-document is named _document, the name that rule looks for",
     (rule) => {
-      expect(seededPlaces(rule)).toEqual(
-        rule === documentOnly ? [] : [configPlace],
-      );
+      expect(seededPlaces(rule)).toEqual([configPlace]);
     },
   );
 
@@ -869,7 +876,7 @@ describe("VR-4 seeded violations of the 33 rules through the real root config an
     ).toEqual([]);
   });
 
-  it.each(scopedShared.filter((rule) => rule !== documentOnly))(
+  it.each(scopedShared)(
     "%s fails through the root config wherever it is seeded, unless a tests entry holds its root-test seed, or it is react/preserve-manual-memoization, whose PL-0 seed the pinned Oxlint reports nothing on (finding PL-0-F2)",
     (rule) => {
       const missed = seeded.flatMap((item) =>

@@ -670,7 +670,7 @@ it(
     }
   },
 );
-it(
+test(
   "treats an existing path the config ignores as a clean no-op",
   { timeout },
   () => {
@@ -685,7 +685,7 @@ it(
     }
   },
 );
-it.each([
+test.each([
   { args: ["--format", "xml", "sample.js"], named: "Refused --format xml." },
   {
     args: ["--format", "default", "sample.js"],
