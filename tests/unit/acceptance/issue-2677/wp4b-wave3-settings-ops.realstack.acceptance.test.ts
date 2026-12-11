@@ -1427,6 +1427,12 @@ describe.skipIf(!ADMIN_URL)(
         return (await db.query(sql, params)).rows;
       }
 
+      async function readsNothing(read: Promise<Answer>) {
+        const answer = await read;
+        expect(answer.ok, answer.message ?? answer.code ?? "").toBe(true);
+        expect(answer.rows).toEqual([]);
+      }
+
       it("admin/comments/comment.ts: the comment edit and thread delete refuse, and the comment and its audit trail stay as they were", () =>
         inTx(db, async () => {
           const T = await eveOrg(db, "Wave3 suspended comment");
@@ -1509,10 +1515,8 @@ describe.skipIf(!ADMIN_URL)(
           ).toEqual([{ user_id: staff.user }]);
 
           await suspend(db, T);
-          expect((await asCaller(db, staff, list, [post])).rows).toEqual([]);
-          expect(
-            (await asCaller(db, staff, authors, [[staff.user]])).rows,
-          ).toEqual([]);
+          await readsNothing(asCaller(db, staff, list, [post]));
+          await readsNothing(asCaller(db, staff, authors, [[staff.user]]));
         }));
 
       it("admin/locations/index.ts: the location list and worker picker return nothing, and the upsert and delete leave the location as it was", () =>
@@ -1555,8 +1559,8 @@ describe.skipIf(!ADMIN_URL)(
           const before = await state();
 
           await suspend(db, T);
-          expect((await asCaller(db, staff, list)).rows).toEqual([]);
-          expect((await asCaller(db, staff, picker)).rows).toEqual([]);
+          await readsNothing(asCaller(db, staff, list));
+          await readsNothing(asCaller(db, staff, picker));
           expectRefused(
             await asCaller(db, staff, upsert, [T, null, "New"]),
             "42501",
@@ -1613,8 +1617,8 @@ describe.skipIf(!ADMIN_URL)(
           const before = await state();
 
           await suspend(db, T);
-          expect((await asCaller(db, admin, rules)).rows).toEqual([]);
-          expect((await asCaller(db, admin, logs)).rows).toEqual([]);
+          await readsNothing(asCaller(db, admin, rules));
+          await readsNothing(asCaller(db, admin, logs));
           expectRefused(
             await asCaller(db, admin, save, [T, "Second"]),
             "42501",
@@ -1648,7 +1652,7 @@ describe.skipIf(!ADMIN_URL)(
 
           await suspend(db, T);
           for (const who of [staff, admin])
-            expect((await asCaller(db, who, read)).rows).toEqual([]);
+            await readsNothing(asCaller(db, who, read));
           expectRefused(
             await asCaller(db, admin, upsert, [
               T,
@@ -1690,8 +1694,8 @@ describe.skipIf(!ADMIN_URL)(
 
           await suspend(db, T);
           for (const who of [staff, admin]) {
-            expect((await asCaller(db, who, summaries)).rows).toEqual([]);
-            expect((await asCaller(db, who, policy)).rows).toEqual([]);
+            await readsNothing(asCaller(db, who, summaries));
+            await readsNothing(asCaller(db, who, policy));
           }
         }));
 
@@ -1704,7 +1708,7 @@ describe.skipIf(!ADMIN_URL)(
           ]);
 
           await suspend(db, T);
-          expect((await asCaller(db, admin, ASSIGNMENTS)).rows).toEqual([]);
+          await readsNothing(asCaller(db, admin, ASSIGNMENTS));
         }));
 
       it("email/settings-store.ts: the settings read returns nothing, and the upsert and disconnect leave the settings as they were", () =>
@@ -1726,7 +1730,7 @@ describe.skipIf(!ADMIN_URL)(
           const before = await rowsOf(SETTINGS_ROW, [T]);
 
           await suspend(db, T);
-          expect((await asCaller(db, admin, read)).rows).toEqual([]);
+          await readsNothing(asCaller(db, admin, read));
           expectRefused(
             await asCaller(db, admin, upsert, [
               T,
@@ -1784,8 +1788,8 @@ describe.skipIf(!ADMIN_URL)(
           const before = await state();
 
           await suspend(db, T);
-          expect((await asCaller(db, admin, templates)).rows).toEqual([]);
-          expect((await asCaller(db, admin, versions)).rows).toEqual([]);
+          await readsNothing(asCaller(db, admin, templates));
+          await readsNothing(asCaller(db, admin, versions));
           for (const [sql, params] of [
             [create, [T, payload]],
             [
@@ -1836,7 +1840,7 @@ describe.skipIf(!ADMIN_URL)(
             ]);
 
             await suspend(db, T);
-            expect((await asCaller(db, admin, ASSIGNMENTS)).rows).toEqual([]);
+            await readsNothing(asCaller(db, admin, ASSIGNMENTS));
             expectRefused(
               await asService(sender, [admin.assignment, admin.user]),
               "42501",
@@ -1870,7 +1874,7 @@ describe.skipIf(!ADMIN_URL)(
           const before = await state();
 
           await suspend(db, T);
-          expect((await asCaller(db, admin, read)).rows).toEqual([]);
+          await readsNothing(asCaller(db, admin, read));
           for (const [sql, params] of [
             [create, [T, payload]],
             [
