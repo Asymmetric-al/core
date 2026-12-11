@@ -287,13 +287,24 @@ built from a variable, each on the `profile_backfill` branch of
     is. A schema-qualified name is never a CTE. A star may carry a schema:
     `public.donors.*` is a star of `donors`. A star whose qualifier the
     projection's own FROM does not bind, such as `SELECT d.*` in a `LATERAL`
-    subquery whose `d` is an outer alias, takes the tables the statement
-    binds to that name, or, where it binds no table to it, every retired
-    table that carries the column read. A parenthesised join after FROM or
-    JOIN binds its tables and aliases as a plain join does, and a star over
-    a join of two retired tables answers both. A relation's query is read
-    branch by branch in text order, a parenthesised operand of `UNION`,
-    `INTERSECT` or `EXCEPT` read as the branches inside it, so
+    subquery whose `d` is an outer alias, takes the relation named by the
+    first FROM or JOIN item in the statement that binds that name, read as a
+    table and, where a CTE of that name is in scope, also through that CTE;
+    where no item binds the name, it takes every retired table that carries
+    the column read, except `tenant_id` (decision 11). A later item that
+    binds the same name is not read. A bracket is a query level when it
+    opens with `SELECT`, `WITH` or `VALUES`, or with a bracketed query that
+    the closing bracket, a set operator, `ORDER`, `LIMIT`, `OFFSET`, `FETCH`
+    or `FOR` follows. So a parenthesised join after FROM or JOIN, also one
+    that a subquery opens, is no level of its own: its tables and their
+    aliases bind at the level that holds it, as a plain join's do, and a
+    star over a join of two retired tables answers both. A subquery that
+    opens a parenthesised join is not bound as a derived table, so a column
+    only it carries is not seen, by its alias or bare, and neither is a
+    read through an alias given to a whole parenthesised join. A
+    relation's query is read branch by branch in text order, a
+    parenthesised operand of `UNION`, `INTERSECT` or `EXCEPT` read as the
+    branches inside it, so
     `FROM ((SELECT * FROM public.donors) UNION ALL (SELECT …)) x` carries
     `donors.profile_id`. The first branch names the columns; a star in any
     branch is looked up by name, since the scanner does not pair a later
@@ -365,6 +376,7 @@ built from a variable, each on the `profile_backfill` branch of
     | Preserve the source of a renamed column | An alias list on a retired base relation, a renamed star projection that can contain retired columns, or an alias list on a CTE reference whose projection can carry a retired column, raises a finding even when the subsequent read uses a new name.                                                                                                                                                                           |
     | Establish catalog ownership             | The live query separates schemas. Lookup uses the qualified relation where available. An unknown or renamed relation cannot claim its old column merely because another table carries it.                                                                                                                                                                                                                                        |
     | Resolve a row field in scope            | A relation alias can shadow a PL/pgSQL row variable only at an enclosing query level. A CTE body and a derived table cannot use their own output to explain away a correlated read.                                                                                                                                                                                                                                              |
+    | Read a body without a select list       | A CTE or derived body with no `SELECT` branch the scanner reads, such as `DELETE`, `UPDATE` or `INSERT … RETURNING`, or `TABLE t` in a CTE, answers as an unbound outer star: every retired table that carries the column read, except `tenant_id`, whatever its target, so `RETURNING *` from `donors` also reports `missionaries`; a bare `profile_id` or `role` stops there. A `VALUES` body carries no retired column.       |
 
     On `ae540ae844`, all three review routines together survived the full rehearsal (11 passed, one migrate-job guard skipped). The escaped command had zero findings and a constant site, the seven-argument call returned `[8]`, and the derived read had zero findings with or without catalog columns. The same derived read also had zero findings on `6eeb54cac`.
 
@@ -400,6 +412,10 @@ It cannot prove that:
   such as a scheduled job's command;
 - nothing changes meaning silently: `to_jsonb(row) ->> 'profile_id'` returns
   NULL after the drop instead of failing;
+- a read is seen through a subquery that opens a parenthesised join, through
+  an alias given to a whole parenthesised join, through a `(TABLE t)` item in
+  FROM, or through an outer star whose name an earlier FROM or JOIN item binds
+  to another relation (decision 15);
 - an `INSERT` or `UPDATE` trigger is safe beyond the scan and paths the rehearsal takes. A branch on a fixture value that never occurs produces no runtime result; only its static evidence is checked;
 - application code is safe outside `apps/`, `packages/`, `scripts/` and
   `supabase/`, or where it assembles SQL from values. An external reporting script is absent from the repository findings.
