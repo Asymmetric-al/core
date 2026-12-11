@@ -34,8 +34,9 @@ function fixture(ownCount: number) {
       ...Array.from({ length: ownCount }, (_, i) => ({
         id: staged(i + 1),
         tenant_id: OWN,
+        donation_id: gift(i + 1),
       })),
-      { id: FOREIGN_STAGED, tenant_id: OTHER },
+      { id: FOREIGN_STAGED, tenant_id: OTHER, donation_id: FOREIGN_GIFT },
     ],
     contribution_operation_batches: [],
     contribution_operation_batch_items: [],
@@ -165,6 +166,28 @@ describe("AL-2671: a bulk contribution action names only the caller's organizati
         expect(a.status).toBe(400);
         expect(b).toEqual(a);
         expect(foreign.writes).toEqual([]);
+        expect(nowhere.writes).toEqual([]);
+      }, 30_000);
+
+      it("refuses two of the caller's own donations named with each other's staged gifts exactly as it refuses a staged gift that exists nowhere, and writes nothing", async () => {
+        const swapped = fixture(size);
+        const nowhere = fixture(size);
+        const withSwapped = [
+          ...ownRecords(size - 2),
+          { id: gift(size - 1), stagedGiftId: staged(size) },
+          { id: gift(size), stagedGiftId: staged(size - 1) },
+        ];
+        const withNowhere = [
+          ...ownRecords(size - 1),
+          { id: gift(size), stagedGiftId: NOWHERE_STAGED },
+        ];
+
+        const a = await post(swapped.supabaseAdmin, withSwapped);
+        const b = await post(nowhere.supabaseAdmin, withNowhere);
+
+        expect(a.status, "a staged gift of another donation").toBe(400);
+        expect(a).toEqual(b);
+        expect(swapped.writes, "no batch, item or task row").toEqual([]);
         expect(nowhere.writes).toEqual([]);
       }, 30_000);
 
