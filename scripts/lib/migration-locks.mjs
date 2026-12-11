@@ -151,6 +151,7 @@ const DROP_CONSTRAINT_RE = new RegExp(
   "i",
 );
 const NOT_NULL_CHECK_RE = new RegExp(`^(${IDENT})\\s+IS\\s+NOT\\s+NULL$`, "i");
+const REFERENCES_RE = new RegExp(`\\bREFERENCES\\s+${NAME}`, "i");
 const USING_BUILT_INDEX_RE = new RegExp(
   `\\bUSING\\s+INDEX\\s+(?!TABLESPACE\\b)${IDENT}`,
   "i",
@@ -244,7 +245,15 @@ function isConstantDefault(expression) {
   return cast ? isConstantDefault(cast[1]) : false;
 }
 
-function columnHazards(definition) {
+function parentHazard(child, text) {
+  const target = REFERENCES_RE.exec(text);
+  const parent = target ? tableName(target[1]) : child;
+  return parent === child
+    ? []
+    : [{ kind: "CONSTRAINT_VALIDATES_IN_PLACE", table: parent, child }];
+}
+
+function columnHazards(table, definition) {
   const masked = maskNested(definition);
   const kinds = [];
   if (
@@ -271,16 +280,16 @@ function columnHazards(definition) {
       kinds.push("ADD_COLUMN_VOLATILE_DEFAULT");
     }
   }
-  if (
-    /\bCHECK\b/i.test(masked) ||
-    (defaultMatch && /\bREFERENCES\b/i.test(masked))
-  ) {
-    kinds.push("CONSTRAINT_VALIDATES_IN_PLACE");
+  const hazards = kinds.map((kind) => ({ kind, table }));
+  const key = Boolean(defaultMatch) && /\bREFERENCES\b/i.test(masked);
+  if (/\bCHECK\b/i.test(masked) || key) {
+    hazards.push({ kind: "CONSTRAINT_VALIDATES_IN_PLACE", table });
   }
+  if (key) hazards.push(...parentHazard(table, definition));
   if (/\b(?:UNIQUE|PRIMARY\s+KEY)\b/i.test(masked)) {
-    kinds.push("CONSTRAINT_BUILDS_INDEX");
+    hazards.push({ kind: "CONSTRAINT_BUILDS_INDEX", table });
   }
-  return kinds;
+  return hazards;
 }
 
 function constraintsOf(state, table) {
@@ -303,20 +312,27 @@ function constraintHazards(table, constraint, state) {
         valid: !notValid,
       });
     }
-    return notValid ? [] : ["CONSTRAINT_VALIDATES_IN_PLACE"];
+    return notValid ? [] : [{ kind: "CONSTRAINT_VALIDATES_IN_PLACE", table }];
   }
   if (kind === "FOREIGN KEY") {
-    return notValid ? [] : ["CONSTRAINT_VALIDATES_IN_PLACE"];
+    return notValid
+      ? []
+      : [
+          { kind: "CONSTRAINT_VALIDATES_IN_PLACE", table },
+          ...parentHazard(table, rest),
+        ];
   }
-  if (kind === "EXCLUDE") return ["CONSTRAINT_BUILDS_INDEX"];
-  return USING_BUILT_INDEX_RE.test(rest) ? [] : ["CONSTRAINT_BUILDS_INDEX"];
+  if (kind === "EXCLUDE") return [{ kind: "CONSTRAINT_BUILDS_INDEX", table }];
+  return USING_BUILT_INDEX_RE.test(rest)
+    ? []
+    : [{ kind: "CONSTRAINT_BUILDS_INDEX", table }];
 }
 
 function alterTableHazards(statement, state) {
   const match = ALTER_TABLE_RE.exec(statement);
-  if (!match) return { table: null, kinds: [] };
+  if (!match) return [];
   const table = tableName(match[1]);
-  const kinds = [];
+  const hazards = [];
   for (const rawAction of splitTopLevelCommas(match[2])) {
     const action = rawAction.trim();
     const constraint = ADD_CONSTRAINT_RE.exec(action);
@@ -325,15 +341,15 @@ function alterTableHazards(statement, state) {
     const validate = VALIDATE_RE.exec(action);
     const drop = DROP_CONSTRAINT_RE.exec(action);
     if (constraint) {
-      kinds.push(...constraintHazards(table, constraint, state));
+      hazards.push(...constraintHazards(table, constraint, state));
     } else if (column) {
-      kinds.push(...columnHazards(column[1]));
+      hazards.push(...columnHazards(table, column[1]));
     } else if (notNull) {
       const name = normalizeQualifiedName(notNull[1]);
       const proven = [...constraintsOf(state, table).values()].some(
         (check) => check.valid && check.column === name,
       );
-      if (!proven) kinds.push("SET_NOT_NULL_SCANS");
+      if (!proven) hazards.push({ kind: "SET_NOT_NULL_SCANS", table });
     } else if (validate) {
       const check = constraintsOf(state, table).get(
         normalizeQualifiedName(validate[1]),
@@ -343,7 +359,7 @@ function alterTableHazards(statement, state) {
       constraintsOf(state, table).delete(normalizeQualifiedName(drop[1]));
     }
   }
-  return { table, kinds };
+  return hazards;
 }
 
 function rowChangeHazards(text) {
@@ -394,8 +410,9 @@ export function findLockHazards(
       report("INDEX_NOT_CONCURRENT", line, tableName(index[4]));
       return;
     }
-    const { table, kinds } = alterTableHazards(text, state);
-    for (const kind of kinds) report(kind, line, table);
+    for (const { kind, table, child } of alterTableHazards(text, state)) {
+      if (!child || !created.has(child)) report(kind, line, table);
+    }
   };
 
   const rowChanges = (piece) => {

@@ -34,7 +34,7 @@ Use this doc when a task touches:
 The tables in `LARGE_TABLES` (`scripts/lib/migration-locks.mjs`, each with the reason it grows) hold enough rows that a migration which locks or rewrites one can stop giving, posting or receipting while it runs. `node scripts/verify/migration-expand-only.mjs` (CI's step "Check new migrations are expand-only", and the preflight) fails a new forward migration that does any of the following to a listed table the same file did not create, and names the file, the line, the kind, the table and both ways out:
 
 - builds an index without `CONCURRENTLY`, at top level or in a `DO` block;
-- adds a foreign key or a `CHECK` without `NOT VALID`, a column with an inline `CHECK`, or a column with a default and an inline `REFERENCES`;
+- adds a foreign key or a `CHECK` without `NOT VALID`, a column with an inline `CHECK`, or a column with a default and an inline `REFERENCES`; a foreign key is judged on the table it references as well, because validating it locks that table for the scan of the other, unless the same file created the table that holds the key;
 - adds a `UNIQUE` or `PRIMARY KEY` constraint that builds its own index, or an exclusion constraint;
 - runs `SET NOT NULL` without a validated `CHECK (column IS NOT NULL)` from this or an earlier migration;
 - adds a column with a default that is neither a constant nor `now()` or one of its stable equivalents, a serial or identity column, or a stored generated column;
