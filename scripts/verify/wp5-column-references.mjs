@@ -1429,6 +1429,19 @@ function selectBranches(body) {
   });
 }
 
+function outerStar(name, statement, columns) {
+  const tables = boundTables(name, statement);
+  if (tables) return tables.map((table) => tableRelation(table, columns));
+  return [
+    {
+      resolve: (column) => {
+        const legacy = UNRESOLVED_COMPOSITE[column] ?? [];
+        return { legacy, owned: legacy.length > 0 };
+      },
+    },
+  ];
+}
+
 let projectionLookups = 0;
 
 export function countProjectionLookups(run) {
@@ -1502,7 +1515,9 @@ function projectionRelation(statement, body, columns, ctes) {
     const legacy = new Set();
     for (const raw of items) {
       const item = raw.trim().toLowerCase();
-      const star = new RegExp(`^(?:(${IDENT})\\.)?\\*$`).exec(item);
+      const star = new RegExp(`^(?:${IDENT}\\.)??(?:(${IDENT})\\.)?\\*$`).exec(
+        item,
+      );
       if (!star) {
         const name =
           new RegExp(`\\bas\\s+(${IDENT})$`).exec(item)?.[1] ??
@@ -1510,7 +1525,11 @@ function projectionRelation(statement, body, columns, ctes) {
         if (name === column) owned = true;
         continue;
       }
-      const sources = star[1] ? [byAlias.get(star[1])].filter(Boolean) : tables;
+      const sources = !star[1]
+        ? tables
+        : byAlias.has(star[1])
+          ? [byAlias.get(star[1])]
+          : outerStar(star[1], statement, columns);
       for (const source of sources) {
         const found = source.resolve(column);
         for (const table of found.legacy) legacy.add(table);
