@@ -19,6 +19,7 @@ const STUB_URL = process.env.E2E_SUPABASE_STUB_URL ?? null;
 const MINUTE = 60_000;
 const ACTIVITY = "/api/auth/activity";
 const STUB_LIMIT_MS = 15_000;
+const FRAMES_FOR_FOCUS_MS = 500;
 
 test.beforeEach(({}, testInfo) => {
   test.skip(
@@ -189,7 +190,8 @@ test("protected content and an open draft disappear from screen and print until 
   await page.route(`**${ACTIVITY}`, (route) => pending.resolve(route), {
     times: 1,
   });
-  await page.clock.fastForward(61 * MINUTE);
+  const pageNow = await page.evaluate(() => Date.now());
+  await page.clock.pauseAt(pageNow + 61 * MINUTE);
   const check = await pending.promise;
   expect(check.request().method()).toBe("GET");
   expect(await heading.isVisible(), "shell when the deadline GET starts").toBe(
@@ -215,7 +217,9 @@ test("protected content and an open draft disappear from screen and print until 
       ).toBe(false);
     }
     await page.emulateMedia({ media: "screen" });
+    await page.clock.runFor(FRAMES_FOR_FOCUS_MS);
     await page.keyboard.press("Tab");
+    await page.clock.runFor(FRAMES_FOR_FOCUS_MS);
     await expect(reload).toBeFocused();
     if (state === "Checking your session") await check.fulfill({ status: 503 });
   }
