@@ -8,6 +8,7 @@ import {
   workflowEventEnvelopeSchema,
 } from "../../../../../packages/api/src/workflows/events";
 import {
+  HandoffAndReleaseError,
   createOrReuseDispatchRequest,
   dispatchLedgerRequest,
   dispatchWithWorkClaim,
@@ -1476,6 +1477,48 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
     });
     expect(acceptedDispatcher).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    {
+      step: "the prepared request's handoff",
+      fault: "update",
+      names: "prepared",
+    },
+    { step: "preparing the resume request", fault: "insert", names: "earlier" },
+  ] as const)(
+    "names the $names request when $step fails and the claim release fails too",
+    async ({ fault, names }) => {
+      const { table, client } = ledgerTable();
+      const earlier = table.seedStored({
+        tenantId: TENANT_ID,
+        productArea: "donations",
+        workflowName: "donations/saga.recovery.requested",
+        subject: { type: "donation_saga_outbox", id: "outbox-1" },
+        idempotencyKey: "donation-saga/outbox-1",
+        context: {},
+      });
+      table.failedReleaseTenants.add(TENANT_ID);
+      table.fault = fault;
+      const dispatcher = vi.fn(async () => ACCEPTED);
+
+      const handoff = dispatchWithWorkClaim(
+        { client, dispatcher },
+        mapWorkflowDispatchRequestRow(earlier as WorkflowDispatchRequestRow),
+        "dispatch-recovery-scan",
+        "donation-saga/outbox-1/resume",
+      );
+
+      await expect(handoff).rejects.toBeInstanceOf(HandoffAndReleaseError);
+      const prepared = table.rows.find(
+        (row) => row.idempotency_key === "donation-saga/outbox-1/resume",
+      );
+      expect(Boolean(prepared)).toBe(names === "prepared");
+      await expect(handoff).rejects.toHaveProperty(
+        "requestId",
+        (names === "prepared" ? prepared : earlier)?.id,
+      );
+    },
+  );
 });
 
 describe("workflow dispatch ledger migration", () => {
