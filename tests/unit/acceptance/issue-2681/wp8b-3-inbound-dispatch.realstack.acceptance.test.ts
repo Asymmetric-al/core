@@ -240,6 +240,36 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
       }),
     ]);
   });
+  it("a webhook still running when its case ends is finished before the next case starts", async () => {
+    const mail = await store(owners[0]!);
+    const ownDispatch = wire.dispatch.getMockImplementation();
+    const since = Date.now();
+    const atStore = Promise.withResolvers<void>();
+    wire.client = new Proxy(client, {
+      get: (target, key) =>
+        key === "rpc"
+          ? async (name: string, args: Record<string, unknown>) => {
+              if (name === "mail_inbound_store") {
+                wire.client = client;
+                atStore.resolve();
+                while (
+                  wire.dispatch.getMockImplementation() === ownDispatch &&
+                  Date.now() - since < 1000
+                )
+                  await new Promise((resolve) => setTimeout(resolve, 10));
+              }
+              return target.rpc(name, args);
+            }
+          : Reflect.get(target, key),
+    });
+    let settled = false;
+    const done = () => {
+      settled = true;
+    };
+    void webhook(mail).then(done, done);
+    await atStore.promise;
+    expect(settled).toBe(false);
+  });
   it("dispatches a stored message with no ledger request and a second scan sends nothing", async () => {
     const mail = await store(owners[0]!);
     expect(mail.stored).toBe(true);

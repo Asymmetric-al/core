@@ -329,6 +329,37 @@ describe.skipIf(!ADMIN_URL)(
       expect(await link(mail.id)).toBeNull();
     });
 
+    it("a webhook still running when its case ends is finished before the next case starts", async () => {
+      const mail = await store(held);
+      const ownDispatch = wire.dispatch.getMockImplementation();
+      const since = Date.now();
+      const atStore = Promise.withResolvers<void>();
+      wire.client = new Proxy(client, {
+        get: (target, key) =>
+          key === "rpc"
+            ? async (name: string, args: Record<string, unknown>) => {
+                if (name === "mail_inbound_store") {
+                  wire.client = client;
+                  atStore.resolve();
+                  while (
+                    wire.dispatch.getMockImplementation() === ownDispatch &&
+                    Date.now() - since < 1000
+                  )
+                    await new Promise((resolve) => setTimeout(resolve, 10));
+                }
+                return target.rpc(name, args);
+              }
+            : Reflect.get(target, key),
+      });
+      let settled = false;
+      const done = () => {
+        settled = true;
+      };
+      void webhook(mail).then(done, done);
+      await atStore.promise;
+      expect(settled).toBe(false);
+    });
+
     it("reactivation resumes held mail once, a repeated scan dispatches nothing more, and the resumed run routes it", async () => {
       const before = await store(held);
       await webhook(before);
