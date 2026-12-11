@@ -1,4 +1,4 @@
--- LOCK-REVIEWED: issue=AL-2671 unique indexes on staged_gifts and email_send_logs; both tables are empty until the production rebuild
+-- LOCK-REVIEWED: issue=AL-2671 unique indexes on staged_gifts and email_send_logs; this migration reaches a hosted database only through a rebuild, which drops what migrations made and applies every migration in order, so both tables exist with no rows when it runs (docs/ops/release-job.md, "Why the first rebuild alone may reset an unmarked database")
 -- AL-2671: contribution batches, their audit trail, follower requests and
 -- bulk-move retries can name a row only in their own organization.
 --
