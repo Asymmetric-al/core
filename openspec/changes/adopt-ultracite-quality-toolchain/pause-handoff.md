@@ -36,7 +36,8 @@ Heads and bases checked on 11 December 2026.
 | #3144 (draft) | LC-0, React surfaces | #3141 | `43d8857e0` |
 | #3145 (draft) | UP-1, the cohort upgrade (task 2.6) | #3141 | `36d042ffa` |
 | #3153 (draft) | The plan update of 11 December | #3145 | `248e49d7b` |
-| PS-1 (draft) | The scope of parity rules a preset also turns on (task 5.2a, decision 6.20) | #3153 | this pull request |
+| #3181 (draft) | PS-1, the scope of parity rules a preset also turns on (task 5.2a, decision 6.20) | #3153 | `02ba9187f` |
+| The review answers (draft) | The answers to the review threads left open on #3139 (E99) | #3181 | this pull request |
 | #3147 | The staff idle-limit sign-out retry (decision 6.17) | develop | `89ca6550c` |
 | #3158 (draft) | SD-2, the shadcn upstream-review baseline (task 4.5a) | develop | `097aa0f30` |
 
@@ -83,7 +84,8 @@ close-out.
 3. **UP-1** (#3145), with the Windows qualification of VR-2 and VR-1 to VR-5 and VR-8 (task 2.6). From here the
    cohort is frozen through M1, M2 and the manual repairs, and the compiler stays at 7.1.0-beta (decision 6.16).
    **PS-1** (task 5.2a, decision 6.20) follows on top of the plan update #3153: the parity rules a preset also turns
-   on get that preset's scope, and 19 pairs are listed once.
+   on get that preset's scope, and 19 pairs are listed once. The answers to the review threads left open on #3139
+   follow PS-1 (E99).
 4. **PF-1, the "before" record** (task 4.5b), recorded on develop at `bad6bc1e9` before any switchover (E94).
 5. **FC-1, FC-2 and WF-2's formatter half**, in one pull request and one owner-coordinated develop window (decision
    6.5; section 7 step 1). The shadcn upstream-review baseline is reconciled first (task 4.5a, #3158).
@@ -148,7 +150,7 @@ runs typed lint on TSRS, and moved the native compiler to TypeScript 7.1.0-beta.
 | #2921 | Merged 3 December as `70e6c81b1`: this file, `records/`, `lint-counts.json` re-measured, evidence E83 and E84, `tasks.md` state. It changed no code, config or test |
 | TK-1 | Branch `chore/AL-2728-takeover-records`, from develop `5ad471c58` (10 December): step 0 of section 7, evidence E85 to E88 |
 | Follow-up issue | #2732, open: compile the central tests (not part of this change). The owner added two comments on 25 November |
-| Plan and records | This directory: `design.md` (plan v11), `tasks.md`, `implementation-guide.md`, `evidence.md` (E1 to E95), `council-record.md`, `requirement-map.md`, `program-inventory.json`, `lint-counts.json`, and `records/` (delegate briefs, reports and the LC-0 patch; its `README.md` is the index) |
+| Plan and records | This directory: `design.md` (plan v11), `tasks.md`, `implementation-guide.md`, `evidence.md` (E1 to E99), `council-record.md`, `requirement-map.md`, `program-inventory.json`, `lint-counts.json`, and `records/` (delegate briefs, reports and the LC-0 patch; its `README.md` is the index) |
 
 **Pinned versions (design L1), unchanged on develop:** Ultracite 8.3.0 with one local patch
 (`tooling/quality/patches/ultracite@8.3.0.patch`), Oxlint 1.94.0, Oxfmt 0.79.0, TSRS 7.1.0-beta.tsrs2,
