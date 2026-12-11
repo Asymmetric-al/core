@@ -3374,12 +3374,6 @@
   },
   {
     "rule": "typescript/unbound-method",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 4
-  },
-  {
-    "rule": "typescript/unbound-method",
     "workspace": "apps/factory-console",
     "task": "RS-apps-factory-console",
     "count": 1
