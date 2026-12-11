@@ -14,12 +14,25 @@ const idleEndsAt = "2026-12-05T11:00:00+00:00";
 const endsAt = "2026-12-05T20:00:00+00:00";
 const checkedAt = "2026-12-05T10:00:00+00:00";
 
-function request(method: "GET" | "POST", headers: Record<string, string> = {}) {
+const SESSION_COOKIE = "__Host-sb-127-auth-token=base64-e30";
+
+function request(
+  method: "GET" | "POST",
+  headers: Record<string, string> = { cookie: SESSION_COOKIE },
+) {
   return new Request("https://admin.asymmetric.al/api/auth/activity", {
     method,
     headers: { host: "admin.asymmetric.al", ...headers },
   });
 }
+
+const notExecutable = {
+  data: null,
+  error: {
+    code: "42501",
+    message: "permission denied for function check_staff_session",
+  },
+};
 
 beforeEach(() => {
   h.rpc.mockReset().mockResolvedValue({
@@ -80,6 +93,58 @@ describe.each([
     h.rpc.mockResolvedValue({ data: null, error: { message: "down" } });
     const response = await handler(request(_method));
     expect(response.status).toBe(503);
+  });
+
+  it.each([
+    ["no cookie and no bearer", {}],
+    ["only cookies that are not a session's", { cookie: "theme=dark" }],
+  ])(
+    "answers a request with %s as signed out, without asking the provider",
+    async (_label, headers) => {
+      h.rpc.mockResolvedValue(notExecutable);
+      const response = await handler(request(_method, headers));
+      expect(response.status).toBe(401);
+      expect(response.headers.get("cache-control")).toContain("no-store");
+      await expect(response.json()).resolves.toEqual({
+        code: "SESSION_EXPIRED",
+        error: "Sign in again.",
+      });
+      expect(h.rpc).not.toHaveBeenCalled();
+      expect(h.bearer).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["the session cookie", SESSION_COOKIE],
+    ["a chunk of the session cookie", "__Host-sb-127-auth-token.0=%E0%A4"],
+    ["the session cookie under its earlier name", "sb-127-auth-token=x"],
+    ["the session cookie beside others", `theme=dark; ${SESSION_COOKIE}`],
+  ])("keeps 503 when the provider cannot check %s", async (_label, cookie) => {
+    h.rpc.mockResolvedValue(notExecutable);
+    const response = await handler(request(_method, { cookie }));
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toEqual({
+      code: "SESSION_UNAVAILABLE",
+    });
+    expect(h.rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps 503 when the provider cannot check a bearer", async () => {
+    h.bearer.mockResolvedValue({ state: "unavailable" });
+    const response = await handler(
+      request(_method, { authorization: "Bearer token" }),
+    );
+    expect(response.status).toBe(503);
+    expect(h.bearer).toHaveBeenCalledWith("token", null, false);
+  });
+
+  it("still refuses a bearer the provider rejects, as before", async () => {
+    h.bearer.mockResolvedValue({ state: "expired" });
+    const response = await handler(
+      request(_method, { authorization: "Bearer token" }),
+    );
+    expect(response.status).toBe(401);
+    expect(h.bearer).toHaveBeenCalledWith("token", null, false);
   });
 
   it("reads a bearer caller's own session, never renewing it", async () => {
