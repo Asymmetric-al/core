@@ -1432,9 +1432,6 @@ function selectBranches(body) {
   });
 }
 
-// Every SELECT branch of a query in text order, a parenthesised operand of
-// UNION, INTERSECT or EXCEPT read as the branches inside it. Postgres names a
-// set operation's columns from its first branch, which may be such an operand.
 function queryBranches(query) {
   const branches = selectBranches(query);
   let depth = 0;
@@ -1508,9 +1505,6 @@ function projectionRelation(statement, body, columns, ctes) {
         legacy: [],
         owned: Boolean(explicit && aliases.includes(column)),
       };
-    // The first branch names the columns. A star in any branch is read by
-    // name, since the scanner does not pair a later branch's columns with
-    // the first branch's by position.
     let owned = false;
     const legacy = new Set();
     branches.forEach((each, position) => {
