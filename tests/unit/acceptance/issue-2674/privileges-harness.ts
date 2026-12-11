@@ -120,6 +120,20 @@ export const KEPT_CRM_TABLES = [
   "donation_crm_links",
 ];
 export const RETIRED_CRM_TABLES = ["crm_merge_candidates"];
+/** Enum types of the retired Twenty-era tables, which nothing uses since those tables were dropped. */
+export const TWENTY_TYPES = [
+  "crm_duplicate_confidence",
+  "crm_merge_candidate_status",
+  "crm_outbound_job_type",
+  "crm_projection_sync_status",
+  "crm_projection_target_surface",
+  "crm_reconciliation_status",
+  "crm_sync_direction",
+  "crm_sync_domain",
+  "crm_sync_record_status",
+];
+/** Kept: `crm_record_links` uses them, and ADR-0001 keeps that table. */
+export const KEPT_CRM_TYPES = ["crm_link_entity_type", "crm_link_status"];
 export const IMAGE_TYPES = [
   "image/gif",
   "image/jpeg",

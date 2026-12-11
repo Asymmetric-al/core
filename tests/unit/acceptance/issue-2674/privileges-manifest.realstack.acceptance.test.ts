@@ -406,6 +406,33 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       it.each(KINDS)(
+        "%s replay: no enum type of the retired Twenty-era tables exists; the two crm_record_links uses do",
+        async (kind) => {
+          const r = replays()[kind];
+          const present = H.list(
+            await r.rows(
+              `select t.typname as g from pg_type t join pg_namespace n on n.oid = t.typnamespace
+           where n.nspname = 'public' and t.typname = any($1) order by 1`,
+              [[...H.TWENTY_TYPES, ...H.KEPT_CRM_TYPES]],
+            ),
+          );
+          expect(present).toEqual([...H.KEPT_CRM_TYPES].sort());
+          const used = H.list(
+            await r.rows(
+              `select distinct format_type(a.atttypid, null) as g from pg_attribute a
+           where a.attrelid = 'public.crm_record_links'::regclass and a.attnum > 0
+             and not a.attisdropped and format_type(a.atttypid, null) = any($1) order by 1`,
+              [H.KEPT_CRM_TYPES],
+            ),
+          );
+          expect(
+            used,
+            "crm_record_links still holds a column of each kept type",
+          ).toEqual([...H.KEPT_CRM_TYPES].sort());
+        },
+      );
+
+      it.each(KINDS)(
         "%s replay: crm_record_links is readable and not writable by signed-in users; the service role keeps its writes",
         async (kind) => {
           const rows = await replays()[kind].rows(
