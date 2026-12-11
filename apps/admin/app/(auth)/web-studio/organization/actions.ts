@@ -57,8 +57,11 @@ async function setChosenOrganization(formData: FormData): Promise<string> {
       `/login?next=${encodeURIComponent(webStudioChooserAddress(next))}`,
     );
   }
+  if (signedIn.kind === "unavailable") {
+    return redirectFromActionInTenant(webStudioChooserAddress(next));
+  }
   const name = await readServerNameTenantState();
-  if (signedIn.kind === "unavailable" || isNameTenantRefused(name)) {
+  if (isNameTenantRefused(name)) {
     return redirectFromActionInTenant("/no-access");
   }
 
