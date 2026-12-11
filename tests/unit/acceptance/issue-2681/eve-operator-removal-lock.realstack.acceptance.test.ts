@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import {
   ADMIN_URL,
@@ -45,41 +45,68 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const sessions: pg.Client[] = [];
+    const pending: Promise<unknown>[] = [];
     const fixtures: Fixture[] = [];
 
     beforeAll(() => db.connect());
 
-    afterAll(async () => {
-      for (const client of sessions) await client.end().catch(() => undefined);
-      for (const { tenant, who } of fixtures) {
-        await db.query("BEGIN");
-        try {
-          await db.query(
-            "DELETE FROM public.eve_notification_channel_configs WHERE tenant_id = $1",
-            [tenant],
-          );
-          await db.query("DELETE FROM authz.memberships WHERE tenant_id = $1", [
-            tenant,
-          ]);
-          await db.query(
-            "DELETE FROM authz.platform_operators WHERE user_id = $1",
-            [who.user],
-          );
-          await db.query("DELETE FROM auth.sessions WHERE user_id = $1", [
-            who.user,
-          ]);
-          await db.query("DELETE FROM public.profiles WHERE id = $1", [
-            who.user,
-          ]);
-          await db.query("DELETE FROM auth.users WHERE id = $1", [who.user]);
-          await db.query("DELETE FROM public.tenants WHERE id = $1", [tenant]);
-          await db.query("COMMIT");
-        } catch (error) {
-          await db.query("ROLLBACK");
-          throw error;
-        }
+    afterEach(async () => {
+      await Promise.all(
+        sessions.splice(0).map((client) => client.end().catch(() => undefined)),
+      );
+      await Promise.allSettled(pending.splice(0));
+    });
+
+    async function removeFixture({ tenant, who }: Fixture) {
+      await db.query("BEGIN");
+      try {
+        await db.query(
+          "DELETE FROM public.eve_audit_events WHERE tenant_id = $1",
+          [tenant],
+        );
+        await db.query(
+          "DELETE FROM public.eve_notification_channel_configs WHERE tenant_id = $1",
+          [tenant],
+        );
+        await db.query("DELETE FROM authz.memberships WHERE tenant_id = $1", [
+          tenant,
+        ]);
+        await db.query(
+          "DELETE FROM authz.platform_operators WHERE user_id = $1",
+          [who.user],
+        );
+        await db.query("DELETE FROM auth.sessions WHERE user_id = $1", [
+          who.user,
+        ]);
+        await db.query("DELETE FROM public.profiles WHERE id = $1", [who.user]);
+        await db.query("DELETE FROM auth.users WHERE id = $1", [who.user]);
+        await db.query("DELETE FROM public.tenants WHERE id = $1", [tenant]);
+        await db.query("COMMIT");
+      } catch (error) {
+        await db.query("ROLLBACK");
+        throw error;
       }
-      await db.end();
+    }
+
+    afterAll(async () => {
+      const failures: unknown[] = [];
+      try {
+        for (const fixture of fixtures) {
+          try {
+            await removeFixture(fixture);
+          } catch (error) {
+            failures.push(error);
+          }
+        }
+      } finally {
+        await db.end();
+      }
+      if (failures.length > 0) {
+        throw new AggregateError(
+          failures,
+          "a committed fixture was not removed",
+        );
+      }
     });
 
     async function session() {
@@ -87,6 +114,11 @@ describe.skipIf(!ADMIN_URL)(
       await client.connect();
       sessions.push(client);
       return { client, pid: await backendPid(client) };
+    }
+
+    function inFlight<T>(call: Promise<T>): Promise<T> {
+      pending.push(call.catch(() => undefined));
+      return call;
     }
 
     async function committedOperator(label: string): Promise<Fixture> {
@@ -176,13 +208,13 @@ describe.skipIf(!ADMIN_URL)(
 
         await a.client.query("BEGIN");
         await a.client.query("SET LOCAL lock_timeout = '15s'");
-        const command = settle(
-          asHumanInTx(a.client, ctx, SET_EMAIL, [randomUUID()]),
+        const command = inFlight(
+          settle(asHumanInTx(a.client, ctx, SET_EMAIL, [randomUUID()])),
         );
         const heldAtWrite = await waitsOrSettles(db, command, a.pid, c.pid);
 
         await b.client.query("BEGIN");
-        const removal = settle(remove(b.client, who));
+        const removal = inFlight(settle(remove(b.client, who)));
         const removalSeen = await waitsOrSettles(db, removal, b.pid, a.pid);
 
         await c.client.query("ROLLBACK");
@@ -217,9 +249,9 @@ describe.skipIf(!ADMIN_URL)(
         await b.client.query("BEGIN");
         await remove(b.client, who);
 
-        const command = committedAttempt(a.client, ctx, SET_EMAIL, [
-          randomUUID(),
-        ]);
+        const command = inFlight(
+          committedAttempt(a.client, ctx, SET_EMAIL, [randomUUID()]),
+        );
         const seen = await waitsOrSettles(db, command, a.pid, b.pid);
         await b.client.query("COMMIT");
         const outcome = await command;
@@ -251,18 +283,20 @@ describe.skipIf(!ADMIN_URL)(
 
         await a.client.query("BEGIN");
         await a.client.query("SET LOCAL lock_timeout = '15s'");
-        const command = settle(
-          asHumanInTx(a.client, ctx, SET_FORCE_APPROVAL, [
-            tenant,
-            before.force_approval,
-            before.version,
-            randomUUID(),
-          ]),
+        const command = inFlight(
+          settle(
+            asHumanInTx(a.client, ctx, SET_FORCE_APPROVAL, [
+              tenant,
+              before.force_approval,
+              before.version,
+              randomUUID(),
+            ]),
+          ),
         );
         const heldAtWrite = await waitsOrSettles(db, command, a.pid, c.pid);
 
         await b.client.query("BEGIN");
-        const removal = settle(remove(b.client, who));
+        const removal = inFlight(settle(remove(b.client, who)));
         const removalSeen = await waitsOrSettles(db, removal, b.pid, a.pid);
 
         await c.client.query("ROLLBACK");
@@ -304,12 +338,14 @@ describe.skipIf(!ADMIN_URL)(
         await remove(b.client, who);
 
         const audit = randomUUID();
-        const command = committedAttempt(a.client, ctx, SET_FORCE_APPROVAL, [
-          tenant,
-          before.force_approval,
-          before.version,
-          audit,
-        ]);
+        const command = inFlight(
+          committedAttempt(a.client, ctx, SET_FORCE_APPROVAL, [
+            tenant,
+            before.force_approval,
+            before.version,
+            audit,
+          ]),
+        );
         const seen = await waitsOrSettles(db, command, a.pid, b.pid);
         await b.client.query("COMMIT");
         const outcome = await command;
