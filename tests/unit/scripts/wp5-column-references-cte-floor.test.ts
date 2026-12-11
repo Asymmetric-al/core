@@ -20,6 +20,7 @@ type Wrapper = {
 type Body = {
   label: string;
   rejected?: string;
+  rejects?: (pair: Pair) => string | undefined;
   target: "read" | "every retired table";
   text: (table: Relation, p: string) => string;
 };
@@ -75,6 +76,11 @@ const CATALOG = {
   profiles: ["id", "email", "role", "tenant_id"],
 };
 
+const bothCarry = (pair: Pair) =>
+  CATALOG.parties.includes(pair.column)
+    ? "PostgreSQL rejects the read: public.parties and t both carry the column, so the CTE's column is ambiguous (42702)"
+    : undefined;
+
 const FUNCTION_LINES = [
   "CREATE OR REPLACE FUNCTION private.f(p uuid)",
   " RETURNS void",
@@ -128,6 +134,12 @@ const BODIES: readonly Body[] = [
     label: "SELECT x.* FROM t x",
     target: "read",
     text: (t) => `SELECT x.* FROM ${t.qualified} x`,
+  },
+  {
+    label: "a set operation with a comment before an operand",
+    target: "read",
+    text: (t) =>
+      `SELECT * FROM ${t.qualified} UNION ALL /* the rest */ SELECT * FROM ${t.qualified}`,
   },
   { label: "TABLE t", target: "read", text: (t) => `TABLE ${t.qualified}` },
   {
@@ -191,15 +203,29 @@ const BODIES: readonly Body[] = [
   },
   {
     label: "UPDATE t … FROM … RETURNING *",
-    target: "every retired table",
+    target: "read",
     text: (t, p) =>
       `UPDATE ${t.qualified} u SET id = u.id FROM (SELECT ${p} AS k) src WHERE u.id = src.k RETURNING *`,
+  },
+  {
+    label: "UPDATE a kept table … FROM t … RETURNING *",
+    rejects: bothCarry,
+    target: "read",
+    text: (t, p) =>
+      `UPDATE public.parties pa SET display_name = pa.display_name FROM ${t.qualified} src WHERE pa.id = src.id AND pa.id = ${p} RETURNING *`,
   },
   {
     label: "DELETE FROM t … USING … RETURNING *",
     target: "every retired table",
     text: (t, p) =>
       `DELETE FROM ${t.qualified} x USING (SELECT ${p} AS k) src WHERE x.id = src.k RETURNING *`,
+  },
+  {
+    label: "DELETE FROM a kept table … USING t … RETURNING *",
+    rejects: bothCarry,
+    target: "every retired table",
+    text: (t, p) =>
+      `DELETE FROM public.parties pa USING ${t.qualified} src WHERE pa.id = src.id AND pa.id = ${p} RETURNING *`,
   },
 ];
 
@@ -357,11 +383,24 @@ const pairLabel = (pair: Pair) =>
   `${pair.retired ? "retired" : "kept"} ${pair.table.qualified}.${pair.column}`;
 
 const BUILT_BODIES = BODIES.filter((body) => !body.rejected);
-const LEFT_OUT = BODIES.filter((body) => body.rejected);
+const bodyPairs = (body: Body) =>
+  [...RETIRED, ...(body.target === "read" ? KEPT : [])].filter(
+    (pair) => !body.rejects?.(pair),
+  );
+const LEFT_OUT = BODIES.flatMap((body) =>
+  body.rejected
+    ? [`${body.label} (${body.rejected})`]
+    : [...RETIRED, ...KEPT].flatMap((pair) => {
+        const reason = body.rejects?.(pair);
+        return reason
+          ? [`${body.label} with ${pairLabel(pair)} (${reason})`]
+          : [];
+      }),
+);
 
 const throughBody = (body: Body): Case[] =>
   expand(
-    [...RETIRED, ...(body.target === "read" ? KEPT : [])].flatMap((pair) =>
+    bodyPairs(body).flatMap((pair) =>
       READERS.map((reader) => ({
         label: `${body.label} / ${reader.label} / ${pairLabel(pair)}`,
         pair,
@@ -452,14 +491,14 @@ const verdicts = (cases: readonly Case[]) => {
   return wrong;
 };
 
-describe(`WP5 scanner, the CTE floor (${CASE_COUNT} cases, ${NEGATIVE_COUNT} negative): a read through a CTE whose rows are rows of t reports t, and one through a kept target of the same column name reports nothing; left out: ${LEFT_OUT.map((body) => `${body.label} (${body.rejected})`).join("; ")}`, () => {
+describe(`WP5 scanner, the CTE floor (${CASE_COUNT} cases, ${NEGATIVE_COUNT} negative): a read through a CTE whose rows are rows of t reports t, and one through a kept target of the same column name reports nothing; left out: ${LEFT_OUT.join("; ")}`, () => {
   it("names a kept table carrying each retired column's name, so every retired column has its negative", () => {
     const names = [...new Set(RETIRED.map((pair) => pair.column))].sort();
     expect(Object.keys(KEPT_WITH_COLUMN).sort()).toEqual(names);
   });
 
   for (const { body, cases } of BODY_CASES) {
-    it(`body ${body.label}: its target is ${body.target === "read" ? "read, so a kept target stays silent" : "not certain, so it answers every retired table that carries the column"} (${cases.length} cases)`, () => {
+    it(`body ${body.label}: the tables its rows come from are ${body.target === "read" ? "read, so a kept one stays silent" : "not certain, so it answers every retired table that carries the column"} (${cases.length} cases)`, () => {
       expect(verdicts(cases)).toEqual([]);
     });
   }

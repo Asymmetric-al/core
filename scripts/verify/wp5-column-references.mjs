@@ -186,10 +186,14 @@ const NOT_A_RELATION = new Set([
   "table",
 ]);
 const QUERY_OPEN = /\((?:\s*\()*\s*(?:select|with|values)\b/iy;
-const QUERY_HEAD = /\(\s*(?:select|with|values)\b/iy;
+const QUERY_HEAD = /\(\s*(?:select|with|values|insert|update|delete|merge)\b/iy;
 const NESTED_OPEN = /\(\s*\(/y;
 const QUERY_TAIL =
   /\s*(?:\)|(?:union|intersect|except|order|limit|offset|fetch|for)\b)/iy;
+const SQL_GAP = String.raw`(?:\s|--[^\n]*|/\*[\s\S]*?\*/)*`;
+const BODY_WITH = new RegExp(`${SQL_GAP}with\\s+(?:recursive\\s+)?`, "iy");
+const BODY_OPERAND = new RegExp(`${SQL_GAP}(?:(select|values)\\b|\\()`, "iy");
+const SET_OPERATOR = /\b(?:union|intersect|except)(?:\s+(?:all|distinct))?\b/gi;
 const SET_OPERAND_BEFORE =
   /(?:^|\b(?:union|intersect|except)(?:\s+(?:all|distinct))?)\s*$/i;
 const ROOT_SCOPE = Object.freeze({ start: -1, end: Number.POSITIVE_INFINITY });
@@ -272,6 +276,10 @@ const SET_TARGET = new RegExp(`^(\\s*)(${IDENT})(?=\\s*=(?![=>]))`, "i");
 const SQL_ALIAS = new RegExp(
   `\\b(?:from|join|update|into|using)\\s+${RELATION}(?:\\s+(?:as\\s+)?${NOT_ALIAS}(${IDENT}))?`,
   "gi",
+);
+const BODY_TARGET = new RegExp(
+  `${SQL_GAP}(table|insert\\s+into|update|delete\\s+from)\\s+${RELATION}`,
+  "iy",
 );
 
 function columnPattern(table) {
@@ -891,15 +899,24 @@ function writeFindings(parsed, writes) {
   return findings;
 }
 
-function sqlFindings(text, parsedText, writes, bareText, columns, sql) {
+function sqlFindings(
+  text,
+  parsedText,
+  writes,
+  bareText,
+  columns,
+  sql,
+  quotedText,
+) {
   const findings = writeFindings(parsedText, writes);
   for (const { offset, body } of sqlStatements(
     text,
     sql ? blankStrings(text) : text,
   )) {
     const parsed = blankStrings(body);
-    const scopes = queryScopes(parsed);
-    const ctes = cteRelations(parsed, columns, scopes);
+    const quoted = quotedText.slice(offset, offset + body.length);
+    const scopes = queryScopes(parsed, quoted);
+    const ctes = cteRelations(parsed, columns, scopes, quoted);
     const qualifiers = new Map();
     const bind = (name, index, relation) =>
       qualifiers.set(name, [
@@ -960,7 +977,14 @@ function sqlFindings(text, parsedText, writes, bareText, columns, sql) {
     }
   }
   for (const { offset, body } of sqlStatements(bareText)) {
-    findings.push(...bareFindings(offset, body, columns));
+    findings.push(
+      ...bareFindings(
+        offset,
+        body,
+        columns,
+        quotedText.slice(offset, offset + body.length),
+      ),
+    );
   }
   return findings;
 }
@@ -1242,7 +1266,7 @@ function namedItems(statement) {
   return items;
 }
 
-function queryScopes(statement) {
+function queryScopes(statement, quoted = statement) {
   const scopes = [];
   const open = [];
   for (let i = 0; i < statement.length; i += 1) {
@@ -1260,7 +1284,7 @@ function queryScopes(statement) {
       scopes.push({ start: scope.start, end: i });
       const parent = open.at(-1);
       QUERY_TAIL.lastIndex = i + 1;
-      if (parent?.first === scope.start && QUERY_TAIL.test(statement)) {
+      if (parent?.first === scope.start && QUERY_TAIL.test(quoted)) {
         parent.query = true;
       }
     }
@@ -1311,11 +1335,17 @@ function inScope(scope, index) {
   return scope.start < index && index < scope.end;
 }
 
-function cteRelations(statement, columns, scopes = queryScopes(statement)) {
+function cteRelations(
+  statement,
+  columns,
+  scopes = queryScopes(statement),
+  quoted = statement,
+) {
   const entries = [];
   const ctes = {
     declarations: [],
     bodies: [],
+    quoted,
     get(name, index) {
       let best;
       for (const entry of entries) {
@@ -1347,17 +1377,18 @@ function cteRelations(statement, columns, scopes = queryScopes(statement)) {
         const listStart = cte.index + cte[0].indexOf("(");
         ctes.declarations.push([listStart, listStart + cte[2].length]);
       }
-      ctes.bodies.push({ start, end, scope, aliases: cte[2] });
+      const relation = projectionRelation(
+        statement,
+        { end, start, aliases: cte[2] },
+        columns,
+        ctes,
+      );
+      ctes.bodies.push({ start, end, scope, aliases: cte[2], relation });
       entries.push({
         end,
         name: cte[1].toLowerCase(),
         recursive,
-        relation: projectionRelation(
-          statement,
-          { end, start, aliases: cte[2] },
-          columns,
-          ctes,
-        ),
+        relation,
         scope,
       });
       LIST_COMMA.lastIndex = end + 1;
@@ -1469,6 +1500,66 @@ function queryBranches(query) {
   return branches.sort((a, b) => a.start - b.start);
 }
 
+function mainStatement(query) {
+  BODY_WITH.lastIndex = 0;
+  if (!BODY_WITH.test(query)) return 0;
+  let at = BODY_WITH.lastIndex;
+  for (;;) {
+    CTE_HEAD.lastIndex = at;
+    const cte = CTE_HEAD.exec(query);
+    if (!cte) return -1;
+    const end = closingParen(query, cte.index + cte[0].length - 1);
+    LIST_COMMA.lastIndex = end + 1;
+    if (!LIST_COMMA.test(query)) return end + 1;
+    at = LIST_COMMA.lastIndex;
+  }
+}
+
+function readsEveryBranch(query) {
+  const from = mainStatement(query);
+  if (from < 0) return false;
+  const main = query.slice(from);
+  const operands = [0].concat(
+    topLevel(main, SET_OPERATOR).map((match) => match.index + match[0].length),
+  );
+  return operands.every((start) => {
+    BODY_OPERAND.lastIndex = start;
+    const operand = BODY_OPERAND.exec(main);
+    if (!operand) return false;
+    if (operand[1]) return true;
+    const open = BODY_OPERAND.lastIndex - 1;
+    return readsEveryBranch(main.slice(open + 1, closingParen(main, open)));
+  });
+}
+
+function everyRetired(column) {
+  const legacy = Object.keys(LEGACY_COLUMNS).filter((table) =>
+    LEGACY_COLUMNS[table].includes(column),
+  );
+  return { legacy, owned: legacy.length > 0 };
+}
+
+function unreadBody(query, columns, ctes, at, star) {
+  const from = mainStatement(query);
+  BODY_TARGET.lastIndex = Math.max(from, 0);
+  const head = from < 0 ? null : BODY_TARGET.exec(query);
+  if (!head) return everyRetired;
+  const keyword = head[1].toLowerCase().split(/\s/)[0];
+  if (keyword === "update") return star(head.index);
+  const rest = query.slice(BODY_TARGET.lastIndex);
+  if (
+    (keyword === "table" && topLevel(rest, SET_OPERATOR).length > 0) ||
+    (keyword === "delete" && topLevel(rest, /\busing\b/gi).length > 0)
+  ) {
+    return everyRetired;
+  }
+  const target = relationName(head[2]);
+  return (
+    (keyword === "table" && !target.schema && ctes.get(target.name, at)) ||
+    tableRelation(target.name, columns, target.schema)
+  ).resolve;
+}
+
 function unresolved(column) {
   const legacy = UNRESOLVED_COMPOSITE[column] ?? [];
   return { legacy, owned: legacy.length > 0 };
@@ -1494,6 +1585,19 @@ export function countProjectionLookups(run) {
 
 function projectionRelation(statement, body, columns, ctes) {
   const query = statement.slice(body.start + 1, body.end);
+  const unread = readsEveryBranch(query)
+    ? null
+    : unreadBody(
+        query,
+        columns,
+        ctes,
+        body.start + 1,
+        (start) => (column) =>
+          branchLookup(
+            { from: query.slice(start), fromAt: start, items: ["*"] },
+            column,
+          ),
+      );
   const branches = queryBranches(query);
   const [branch] = branches;
   const aliases = body.aliases
@@ -1517,7 +1621,7 @@ function projectionRelation(statement, body, columns, ctes) {
     !branch?.items.some((item) => /(?:^|\.)\*\s*$/.test(item.trim()));
   const lookup = (column) => {
     projectionLookups += 1;
-    if (branches.length === 0 && !values) return unresolved(column);
+    if (unread) return unread(column);
     if (aliases)
       return {
         legacy: [],
@@ -1534,7 +1638,7 @@ function projectionRelation(statement, body, columns, ctes) {
   };
   const branchLookup = ({ from, fromAt, items }, column) => {
     const at = body.start + 1 + fromAt;
-    const scopes = queryScopes(from);
+    const scopes = queryScopes(from, ctes.quoted.slice(at, at + from.length));
     const local = blankRanges(
       from,
       scopes.map((scope) => [scope.start + 1, scope.end]),
@@ -1605,12 +1709,13 @@ function projectionRelation(statement, body, columns, ctes) {
     legacy: (column) => answer(column).legacy,
     owns: (column) => answer(column).owned,
     resolve: answer,
+    unread: unread !== null,
   };
 }
 
-function bareFindings(offset, statement, columns) {
-  const scopes = queryScopes(statement);
-  const ctes = cteRelations(statement, columns, scopes);
+function bareFindings(offset, statement, columns, quoted) {
+  const scopes = queryScopes(statement, quoted);
+  const ctes = cteRelations(statement, columns, scopes, quoted);
   const relations = new Map();
   const add = (scope, relation, body) =>
     relations.set(scope, [...(relations.get(scope) ?? []), { relation, body }]);
@@ -1636,6 +1741,17 @@ function bareFindings(offset, statement, columns) {
   const findings = [];
   for (const body of [...ctes.bodies, ...derivedRelations]) {
     if (!body.aliases) continue;
+    if (body.relation?.unread) {
+      for (const column of BARE_COLUMNS) {
+        for (const table of body.relation.legacy(column)) {
+          findings.push({
+            index: offset + body.start,
+            kind: "sql-column",
+            table,
+          });
+        }
+      }
+    }
     const branches = queryBranches(statement.slice(body.start + 1, body.end));
     for (const branch of branches) {
       if (!branch.items.some((item) => /(?:^|\.)\*\s*$/.test(item.trim())))
@@ -2142,7 +2258,8 @@ function conformingStrings(text) {
 }
 
 function sqlScan(text, columns, conforming) {
-  const code = dequoteIdentifiers(blankComments(text, true), true);
+  const comments = blankComments(text, true);
+  const code = dequoteIdentifiers(comments, true);
   const parsed = sqlText(code, []);
   const writes = writeHeads(parsed);
   const bare = blankRanges(
@@ -2150,7 +2267,7 @@ function sqlScan(text, columns, conforming) {
     writes.flatMap((write) => write.targets),
   );
   return [
-    ...sqlFindings(code, parsed, writes, bare, columns, true),
+    ...sqlFindings(code, parsed, writes, bare, columns, true, comments),
     ...dynamicFindings(text, columns, conforming),
     ...typeReferenceFindings(bare),
   ];
@@ -2241,6 +2358,7 @@ export function scanText(relativePath, text, options = {}) {
       bare,
       columns,
       sql,
+      comments,
     ),
   );
   findings.push(...compositeFindings(bare, rows, statements));
