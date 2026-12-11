@@ -1014,8 +1014,17 @@ describe("closing the warning", () => {
 });
 
 describe("a re-read of the deadlines that never answers", () => {
-  it("still warns and blocks further work while the expiry check is pending", async () => {
-    h.ownApiFetch.mockImplementation(() => new Promise<Response>(() => {}));
+  it("still warns and blocks further work while the expiry check is pending, abandons the check at its time limit, and a new check restores the page", async () => {
+    let answering = false;
+    h.ownApiFetch.mockImplementation(
+      (_path: string, init?: RequestInit) =>
+        new Promise<Response>((resolve, reject) => {
+          if (answering) resolve(answer(at(120)));
+          init?.signal?.addEventListener("abort", () =>
+            reject(new DOMException("The check was abandoned.", "AbortError")),
+          );
+        }),
+    );
     render(
       <StaffIdleLimit
         appName="Mission Control"
@@ -1028,11 +1037,27 @@ describe("a re-read of the deadlines that never answers", () => {
     expect(screen.getByRole("alertdialog").textContent).toContain(
       "60 minutes without activity",
     );
-    await advance(5 * MINUTE);
+    await advance(4 * MINUTE + 30_000);
     expect(calls("GET")).toHaveLength(2);
     expect(
       screen.getByRole("alertdialog", { name: /checking your session/i }),
     ).toBeTruthy();
+    expect(concealed()).toBe(true);
+    expect(h.reloadDocument).not.toHaveBeenCalled();
+    await advance(10_000);
+    expect(calls("GET")).toHaveLength(2);
+    expect(
+      screen.getByRole("alertdialog", {
+        name: "Unable to verify your session",
+      }),
+    ).toBeTruthy();
+    expect(concealed()).toBe(true);
+    answering = true;
+    await advance(10_000);
+    expect(calls("GET")).toHaveLength(3);
+    expect(await closed()).toBeNull();
+    expect(concealed()).toBe(false);
+    expect(calls("POST")).toHaveLength(0);
     expect(h.reloadDocument).not.toHaveBeenCalled();
   });
 });
