@@ -21,7 +21,6 @@ import {
 import { GET as annualExport } from "../../../../packages/api/src/donor-portal/statements";
 import { GET as getFeedPreferences } from "../../../../packages/api/src/feed-preferences";
 import { findOwnDonor } from "../../../../packages/api/src/shared/queries";
-import { createGraphQLHandler } from "../../../../packages/graphql/handler";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
 import type { RequestSessionClient } from "../../../../packages/api/src/shared/request-session-client";
@@ -67,7 +66,7 @@ const PEOPLE = [
 type Person = (typeof PEOPLE)[number];
 
 describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
-  "AL-2678 WP5 rest (brief invariant 7, ruling Q1 (b)): a signed-in person's own donor through account link and Party, never donors.profile_id, by every reader that found it by profile (donor portal, donations route, donor history, feed preferences, GraphQL myDonations and their shared resolver), on real tokens and a real stack",
+  "AL-2678 WP5 rest (brief invariant 7, ruling Q1 (b)): a signed-in person's own donor through account link and Party, never donors.profile_id, by every reader that found it by profile (donor portal, donations route, donor history, feed preferences and their shared resolver), on real tokens and a real stack (D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, so GraphQL myDonations leaves every reader row)",
   () => {
     const TA = randomUUID();
     const TB = randomUUID();
@@ -385,20 +384,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             ? "stored"
             : "default"
           : feed.status;
-      const graph = await createGraphQLHandler().POST(
-        new Request("http://localhost/api/graphql", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ query: "{ myDonations(limit: 50) { id } }" }),
-        }),
-      );
-      const graphBody = (await graph.json()) as {
-        data?: { myDonations: { id: string }[] | null };
-        errors?: { message: string }[];
-      };
-      out.graphql = graphBody.errors?.length
-        ? graphBody.errors.map((e) => e.message)
-        : (graphBody.data?.myDonations ?? []).map((g) => g.id).sort();
       return out;
     }
 
@@ -410,7 +395,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         portal: 200,
         donations: [k.gC],
         feed: "stored",
-        graphql: [k.gC],
       });
     });
 
@@ -420,13 +404,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         snapshot: { gifts: [k.gLA], pledges: [] },
         portal: 200,
         donations: [k.gLA],
-        graphql: [k.gLA],
       });
       expect(await readAll("linked", TB)).toMatchObject({
         resolver: { status: "found", donor: { id: k.dLB } },
         snapshot: { gifts: [k.gLB], pledges: [] },
         donations: [k.gLB],
-        graphql: [k.gLB],
       });
     });
 
@@ -434,11 +416,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       expect(await readAll("staff")).toMatchObject({
         resolver: { status: "none" },
         feed: 403,
-        graphql: [],
       });
       expect(await readAll("staffOwn")).toMatchObject({
         resolver: { status: "found", donor: { id: k.dS } },
-        graphql: [k.gS],
       });
     });
 
@@ -452,19 +432,17 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             portal: 404,
             donations: [],
             feed: "default",
-            graphql: [],
           },
         ]);
     });
 
-    it("two donors on one (organization, Party) refuse cleanly: the portal and the donations route 409, feed preferences its existing 409, GraphQL an error, and no reader names either (red: the old readers find none by profile)", async () => {
+    it("two donors on one (organization, Party) refuse cleanly: the portal and the donations route 409, feed preferences its existing 409, and no reader names either (red: the old readers find none by profile)", async () => {
       expect(await readAll("twin")).toEqual({
         resolver: { status: "multiple" },
         snapshot: 409,
         portal: 409,
         donations: 409,
         feed: 409,
-        graphql: ["Multiple donor records for this account"],
       });
     });
     it("a settlement and two refunds committed after the first financial read cannot change the rest of the annual download", async () => {
@@ -546,6 +524,92 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           "DELETE FROM public.donations WHERE tenant_id=$1 AND id=ANY($2::uuid[])",
           [TA, [...sorted, late]],
         );
+      }
+    });
+
+    it("the donations route returns each gift's nested donor and gift worker on the real stack: the donor and the signed-in person's profile, the worker's public name and account, and no approved-profile JSON (D-18, AL-2677 WP4b PR 9: with the donor GraphQL endpoint retired, this REST read is the one that checks the nested shape)", async () => {
+      const [party, worker, missionary, gift] = [
+        randomUUID(),
+        randomUUID(),
+        randomUUID(),
+        randomUUID(),
+      ];
+      await db.query("insert into auth.users (id) values ($1)", [worker]);
+      try {
+        await db.query(
+          "insert into public.parties (id, tenant_id, display_name) values ($1, $2, 'Shape Worker')",
+          [party, TA],
+        );
+        await db.query(
+          "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'account_claim')",
+          [TA, worker, party],
+        );
+        await db.query(
+          "insert into public.missionaries (id, tenant_id, party_id, legal_entity_id, mission_field) values ($1, $2, $3, $2, 'Shape field')",
+          [missionary, TA, party],
+        );
+        await db.query(
+          "insert into public.donations (id, tenant_id, donor_id, missionary_id, amount, status, gift_date) values ($1, $2, $3, $4, 1000, 'completed', $5::date)",
+          [gift, TA, k.dC, missionary, `${new Date().getUTCFullYear()}-03-01`],
+        );
+        s.auth = auth("claimed");
+        const res = await getDonations(
+          request("/api/donations", "claimed") as never,
+        );
+        const body = (await res.json()) as {
+          donations: {
+            id: string;
+            missionary: Record<string, unknown> | null;
+            [field: string]: unknown;
+          }[];
+        };
+        expect(res.status, JSON.stringify(body)).toBe(200);
+        expect(body.donations.map((row) => row.id).sort()).toEqual(
+          [k.gC, gift].sort(),
+        );
+        const row = body.donations.find((entry) => entry.id === gift)!;
+        expect(row).toMatchObject({
+          donor_id: k.dC,
+          missionary_id: missionary,
+          donor: { id: k.dC, profile: { id: user.claimed } },
+          missionary: {
+            id: missionary,
+            tenant_id: TA,
+            worker_public_name: "Shape Worker",
+            mission_field: "Shape field",
+            bio: null,
+            profile: { id: worker, avatar_url: null },
+          },
+        });
+        expect(Object.keys(row.missionary!).sort()).toEqual([
+          "bio",
+          "created_at",
+          "current_funding",
+          "funding_goal",
+          "id",
+          "mission_field",
+          "profile",
+          "tenant_id",
+          "updated_at",
+          "worker_public_name",
+        ]);
+        expect(
+          body.donations.find((entry) => entry.id === k.gC)!.missionary,
+        ).toBeNull();
+      } finally {
+        for (const [sql, value] of [
+          ["delete from public.donations where id = $1", gift],
+          [
+            "delete from public.giving_target_entity_locks where missionary_id = $1",
+            missionary,
+          ],
+          ["delete from public.missionaries where id = $1", missionary],
+          ["delete from public.account_links where user_id = $1", worker],
+          ["delete from public.parties where id = $1", party],
+          ["delete from public.profiles where id = $1 or user_id = $1", worker],
+          ["delete from auth.users where id = $1", worker],
+        ] as const)
+          await db.query(sql, [value]);
       }
     });
   },

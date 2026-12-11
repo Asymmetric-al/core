@@ -11,7 +11,7 @@ import { releaseOrigin } from "../e2e/helpers/public-release";
 
 import type { runLoad } from "./load";
 
-test("the warm directory meets its budgets and only A7b exceeds the refused-page read budget after withdrawal", async ({
+test("the directory meets its budgets before and after withdrawal with one admission read per page", async ({
   page,
 }) => {
   expect(isLoopbackDatabaseUrl(process.env.PUBLIC_RELEASE_E2E_DB_URL)).toBe(

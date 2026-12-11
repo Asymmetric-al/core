@@ -2,7 +2,11 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
-import { admissionIds, seedAdmission } from "./public-admission-fixture";
+import {
+  admissionIds,
+  insertRelease,
+  seedAdmission,
+} from "./public-admission-fixture";
 
 import type { Seeded } from "./public-admission-fixture";
 
@@ -29,12 +33,31 @@ describe.skipIf(!ADMIN_URL)(
     const id = admissionIds();
     let db: pg.Client;
     let seeded: Seeded;
+    const generations = new Map<string, string>();
 
     beforeAll(async () => {
       db = new pg.Client({ connectionString: ADMIN_URL });
       await db.connect();
       await db.query("begin");
       seeded = await seedAdmission(db, id);
+      const frenchRelease = await insertRelease(db, id, {
+        tenant: id.TA,
+        site: id.sites.a,
+        path: "/fr-only",
+        kind: "page",
+        locale: "fr",
+      });
+      const heads = await db.query(
+        "select locale, status from public.site_release_heads where release_id = $1",
+        [frenchRelease],
+      );
+      expect(heads.rows).toEqual([{ locale: "fr", status: "live" }]);
+      const names = await db.query<{ host: string; generation: string }>(
+        "select host, generation from public.site_domains where host = any($1::text[])",
+        [[id.hosts.a, id.hosts.a3]],
+      );
+      expect(names.rows).toHaveLength(2);
+      for (const row of names.rows) generations.set(row.host, row.generation);
       await db.query(
         "insert into public.donor_portal_hosts (tenant_id, primary_domain) values ($1, $2)",
         [id.TA, id.hosts.account],
@@ -77,6 +100,83 @@ describe.skipIf(!ADMIN_URL)(
         ),
       };
     }
+
+    it("keeps the legacy and expanded admission functions under the same execution grants", async () => {
+      const functions = ["admit_public_request", "admit_public_request_v2"];
+      const { rows } = await db.query(
+        `select p.proname, p.proowner::regrole::text as owner, p.provolatile, p.proparallel,
+                p.prosecdef, p.proconfig,
+                array(select case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end
+                        from aclexplode(p.proacl) as a
+                       where a.privilege_type = 'EXECUTE' order by 1) as grantees
+           from pg_proc as p where p.oid = any($1::regprocedure[])
+          order by p.proname`,
+        [functions.map((name) => `public.${name}(text,text)`)],
+      );
+      expect(rows).toEqual(
+        functions.map((proname) => ({
+          proname,
+          owner: "postgres",
+          provolatile: "s",
+          proparallel: "u",
+          prosecdef: true,
+          proconfig: ['search_path=""'],
+          grantees: ["anon", "authenticated", "postgres", "service_role"],
+        })),
+      );
+    });
+
+    it.each([
+      ["a", "/about-us", true],
+      ["a3", "/about-us", null],
+      ["a", "/fr-only", null],
+      ["a", "/w-restricted-link", false],
+      ["a", "/missing", null],
+      ["a", "/withdrawn", null],
+      ["a", "/w-dnp", null],
+      ["a", "/b-only", null],
+      ["a", "/about-us/", null],
+      ["a", null, null],
+      ["ready", "/about-us", null],
+      ["inactive", "/", null],
+      ["suspended", "/", null],
+      ["account", "/", null],
+    ] as const)(
+      "one anonymous read agrees with both legacy answers for %s %s",
+      async (name, path, listed) => {
+        const host = id.hosts[name];
+        const standing =
+          name === "a" || name === "a3"
+            ? [
+                {
+                  tenant_id: id.TA,
+                  release_id: null,
+                  listed: null,
+                  site_id: id.sites[name],
+                  generation: generations.get(host),
+                },
+              ]
+            : [];
+        const page =
+          path === null
+            ? standing
+            : listed === null
+              ? []
+              : [{ ...standing[0], release_id: seeded.releases[path], listed }];
+        const legacy = "select * from public.admit_public_request($1, $2)";
+        expect(await asAnon(legacy, [host, null])).toEqual(standing);
+        expect(await asAnon(legacy, [host, path])).toEqual(page);
+        const expected = page.length
+          ? page
+          : standing.map((row) => ({ ...row, tenant_id: null }));
+        expect(
+          await asAnon("select * from public.admit_public_request_v2($1, $2)", [
+            host,
+            path,
+          ]),
+        ).toEqual(expected);
+      },
+    );
 
     it("answers the Site's own name through all four (guard)", async () => {
       const own = await answers(id.hosts.a);

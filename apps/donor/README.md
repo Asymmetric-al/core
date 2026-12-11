@@ -59,6 +59,5 @@ This app depends on the following shared packages:
 - `@asym/database` - Database access layer
 - `@asym/email` - Email integration
 - `@asym/env` - Environment validation
-- `@asym/graphql` - Handler for the `/api/graphql` route
 - `@asym/lib` - Shared utilities
 - `@asym/ui` - UI components and theme

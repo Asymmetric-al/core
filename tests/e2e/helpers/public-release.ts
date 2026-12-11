@@ -418,13 +418,13 @@ export async function publicReadCounts<F extends string>(
 
 export async function breakAdmission(db: pg.Client) {
   await db.query(
-    "REVOKE EXECUTE ON FUNCTION public.admit_public_request(text, text) FROM anon",
+    "REVOKE EXECUTE ON FUNCTION public.admit_public_request_v2(text, text) FROM anon",
   );
 }
 
 export async function mendAdmission(db: pg.Client) {
   await db.query(
-    "GRANT EXECUTE ON FUNCTION public.admit_public_request(text, text) TO anon",
+    "GRANT EXECUTE ON FUNCTION public.admit_public_request_v2(text, text) TO anon",
   );
 }
 

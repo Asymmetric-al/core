@@ -40,7 +40,7 @@ one-factor session.
   of the table below, the handler acts only when the caller is a verified
   platform operator on an aal2 session. Any other caller, a tenant
   administrator who is not a verified operator included, is refused: an error
-  status, the handler not reached, and no table, function, storage bucket or
+  status, a request that did not pass the outer gate, and no table, function, storage bucket or
   service client touched.
 
 ## Model
@@ -66,10 +66,10 @@ of the operator check for an aal2 operator: an answer with no operator record,
 an answer naming another login, and a failed check. A last caller is an aal2
 operator whose request carries no Supabase session, which the operator check
 refuses without asking the database. Every caller is a declared
-state, and so is `a verified operator's request reaches its handler`, so a gate
-that refuses everyone is visible as a reach failure rather than a quiet pass.
-`reachedEveRoute` names the caller's state for every history, and the handler
-state when the driver saw the handler reached. `labelEveRoute` names each
+state, and so is `a verified operator's request passes the outer gate`, so a
+gate that refuses everyone is visible as a reach failure rather than a quiet
+pass. `reachedEveRoute` names the caller's state for every history, and the
+outer-gate state when the driver saw the request pass the outer gate. `labelEveRoute` names each
 history by method, path and caller.
 
 ## Driver and check
@@ -80,20 +80,29 @@ every caller but the one without a session. `authContextOf` supplies the signed-
 to `platform_operator_session` comes from `operatorAnswerOf`, which stands in
 for the SQL function as ADR-0228 and its migration define it: the caller's own
 login for a listed caller on aal2, 42501 for anyone else, or one of the three
-faults. The driver records the status, whether the audit logger was made (the
-gate makes it right before calling the handler, so it marks that the handler
-was reached) and every table, function, storage bucket and service client the
+faults. The driver records the status (none when the handler's result is not
+a `Response`), whether the audit logger was made (the
+outer gate of `authenticatedOperation` makes it once every admission check,
+the operator check included, has passed, so it marks that the request passed
+the outer gate; it does not prove the endpoint ran, since the inner wrapper
+can still answer first, as `withPlatformOperation` does with 503 when it gets
+no service client) and every table, function, storage bucket and service client the
 route touched; a throw is recorded as a crash.
 
 Every caller must get an answer. A missing answer, including a verified operator’s
-crash, fails `checkOperatorOnly`. Where a refusal is owed, it also rejects a
-reached handler, any touched data and a
+crash, fails `checkOperatorOnly`, and so does an answer with no HTTP status
+(a handler that returns `{}` or another value that is not a `Response`), for
+every caller. Where a refusal is owed, it also rejects a
+request that passed the outer gate, any touched data and a
 status below 400. Its calibrations engage emergency off as a tenant
 administrator, read governance as an operator on aal1, read model policies
 before refusing a tenant administrator, answer a donor member with 200,
 change retention for an operator whose record is missing, read admin memory
 for an operator whose request carries no session, and drop the answer of a
-failed operator check or a verified operator’s directory read.
+failed operator check or a verified operator’s directory read. Three more
+record, through the driver's own step, an empty object returned to a tenant
+administrator and to a verified operator, and a plain object carrying status
+403 returned to tenant staff.
 
 Five hand-made wrong versions, taken from ADR-0241 and not from the
 calibrations, each fail the law: launch readiness's POST without the operator
@@ -126,7 +135,7 @@ operator check, and a gate that admits when the check fails.
   same ledger and held by `packages/api/tests/unit/with-operation.test.ts`.
 - The refusal contract leaves the exact boolean returned inside the operator
   check, the choice of session client and server error reporting to their
-  own tests. A change that refuses every caller also fails the handler reach
+  own tests. A change that refuses every caller also fails the outer-gate reach
   check; the route examples require an admitted operator to reach each handler.
   The gap ledger names the test for each of these differences. The 215 mutations of the shared operation wrappers and the operator check were also exercised on their own. The driver reached a verdict for each without an idle or work-budget cut.
 - An exported HTTP method with a non-callable value still gets its caller histories. The missing answer fails the law.

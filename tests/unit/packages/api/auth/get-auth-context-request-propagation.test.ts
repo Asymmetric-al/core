@@ -42,10 +42,7 @@ describe("getAuthContext request propagation", () => {
       "packages/api/src/admin/support/loaders.ts",
     ]);
 
-    const authGateFiles = [
-      ...sourceFilesUnder("packages/api/src"),
-      "packages/graphql/handler.ts",
-    ];
+    const authGateFiles = sourceFilesUnder("packages/api/src");
 
     const zeroArgumentCallers = authGateFiles.filter((filePath) => {
       if (allowedServerOnlyFiles.has(normalizeRepoPath(filePath))) {
@@ -55,9 +52,6 @@ describe("getAuthContext request propagation", () => {
     });
 
     expect(zeroArgumentCallers).toEqual([]);
-    expect(readSource("packages/graphql/handler.ts")).toContain(
-      "getAuthContext(request)",
-    );
   });
 
   it("threads the Request into shared admin route auth helpers", () => {
