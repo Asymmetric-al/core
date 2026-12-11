@@ -574,10 +574,7 @@ export async function dispatchWithWorkClaim(
       claim.claimId,
     );
     if (release) {
-      console.warn("[workflows] dispatch_claim_release_failed", {
-        requestId,
-        release,
-      });
+      console.warn("[workflows] dispatch_claim_release_failed", { requestId });
     }
   }
   if (!result) {
