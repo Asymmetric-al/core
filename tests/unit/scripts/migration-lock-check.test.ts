@@ -636,3 +636,29 @@ describe("a DO block that runs dynamic SQL", () => {
     expect(kinds(sql)).toEqual([]);
   });
 });
+
+describe("a temporary table of the same name", () => {
+  it.each([
+    "CREATE TEMP TABLE donors AS SELECT id FROM public.funds;",
+    "CREATE TEMPORARY TABLE donors (id uuid) ON COMMIT DROP;",
+    "CREATE LOCAL TEMP TABLE IF NOT EXISTS donors (id uuid);",
+    "CREATE GLOBAL TEMPORARY TABLE donors (id uuid);",
+  ])("does not hide public.donors after %s", (temp) => {
+    expect(
+      kinds(`${temp}\nUPDATE public.donors SET status = 'x' WHERE true;`),
+    ).toEqual([["UPDATE_IN_MIGRATION", DONORS]]);
+  });
+
+  it("passes work on the temporary table itself, and an unlogged table still counts as created", () => {
+    expect(
+      kinds(
+        "CREATE TEMP TABLE donors (id uuid);\nCREATE INDEX ON pg_temp.donors (id);\nUPDATE pg_temp.donors SET id = id;",
+      ),
+    ).toEqual([]);
+    expect(
+      kinds(
+        "CREATE UNLOGGED TABLE public.donors (id uuid, city text);\nCREATE INDEX donors_city_idx ON public.donors (city);",
+      ),
+    ).toEqual([]);
+  });
+});
