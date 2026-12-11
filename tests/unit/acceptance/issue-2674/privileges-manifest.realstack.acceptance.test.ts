@@ -432,6 +432,60 @@ describe.skipIf(!ADMIN_URL)(
         },
       );
 
+      it("plain replay: the drop's Down brings the nine back with their labels, a function body that names one stops the drop with 2BP01, and the drop then removes them", async () => {
+        const lines = readFileSync(
+          path.join(H.ROOT, H.TWENTY_TYPES_DROP),
+          "utf8",
+        ).split("\n");
+        const start = lines.indexOf("-- Down begins");
+        const end = lines.indexOf("-- Down ends");
+        expect(start, "the header holds a Down").toBeGreaterThan(-1);
+        const outsideTransaction = (line: string) =>
+          !/^(BEGIN|COMMIT);$/.test(line);
+        const down = lines
+          .slice(start + 1, end)
+          .map((line) => line.replace(/^-- ?/, ""))
+          .filter(outsideTransaction)
+          .join("\n");
+        const body = lines.filter(outsideTransaction).join("\n");
+        const labels = `select t.typname as name, array_agg(e.enumlabel::text order by e.enumsortorder) as labels
+          from pg_type t join pg_enum e on e.enumtypid = t.oid
+          where t.typnamespace = 'public'::regnamespace and t.typname = any($1)
+          group by t.typname order by 1`;
+        const db = await plain.db();
+        await db.query("begin");
+        try {
+          await db.query(down);
+          const back = (await db.query(labels, [H.TWENTY_TYPES])).rows;
+          expect(
+            Object.fromEntries(back.map((row) => [row.name, row.labels])),
+          ).toEqual(H.TWENTY_TYPE_LABELS);
+
+          await db.query("savepoint named_in_a_body");
+          await db.query(
+            `create function public.acc2671_names_a_retired_type() returns text
+             language plpgsql as $f$ begin return 'people'::public.crm_sync_domain::text; end $f$`,
+          );
+          await expect(db.query(body)).rejects.toMatchObject({
+            code: "2BP01",
+            message: expect.stringContaining(
+              "function public.acc2671_names_a_retired_type()",
+            ),
+          });
+          await db.query("rollback to savepoint named_in_a_body");
+
+          await db.query(body);
+          expect((await db.query(labels, [H.TWENTY_TYPES])).rows).toEqual([]);
+          expect(
+            (await db.query(labels, [H.KEPT_CRM_TYPES])).rows.map(
+              (row) => row.name,
+            ),
+          ).toEqual([...H.KEPT_CRM_TYPES].sort());
+        } finally {
+          await db.query("rollback");
+        }
+      });
+
       it.each(KINDS)(
         "%s replay: crm_record_links is readable and not writable by signed-in users; the service role keeps its writes",
         async (kind) => {
