@@ -47,6 +47,9 @@ export type PayloadDatabaseConfigIssueCode =
   | "invalid-protected-database-url"
   | "database-url-routing-override"
   | "non-runtime-database-role"
+  | "non-runtime-session-role"
+  | "session-role-query-failed"
+  | "session-role-query-timeout"
   | "direct-supabase-host"
   | "supavisor-ssl-mode";
 
@@ -86,6 +89,13 @@ export type PayloadDatabasePoolOptions = {
   connectionTimeoutMillis?: number;
   idleTimeoutMillis?: number;
   max?: number;
+  onConnect?: (client: PayloadDatabaseSessionClient) => Promise<void>;
+};
+
+export type PayloadDatabaseSessionClient = {
+  query: (
+    text: string,
+  ) => Promise<{ rows: ReadonlyArray<Record<string, unknown>> }>;
 };
 
 export class PayloadDatabaseConfigurationError extends Error {
@@ -100,6 +110,119 @@ export class PayloadDatabaseConfigurationError extends Error {
     this.name = "PayloadDatabaseConfigurationError";
     this.code = issue.code;
   }
+}
+
+const PAYLOAD_SESSION_ROLE_QUERY = "select current_user, session_user";
+
+export const PAYLOAD_SESSION_ROLE_CHECK_TIMEOUT_MS = 5_000;
+
+const NAMED_SESSION_ROLES: ReadonlySet<string> = new Set([
+  "anon",
+  "authenticated",
+  "authenticator",
+  "cms_owner",
+  "cms_runtime",
+  "document_cutover_reader",
+  "postgres",
+  "service_role",
+  "supabase_admin",
+  "tenant_guard",
+]);
+
+const SESSION_ROLE_REMEDY = `Check that PAYLOAD_DATABASE_URI is the ${PAYLOAD_RUNTIME_DATABASE_ROLE} Supavisor session pooler URL and that its database answers.`;
+
+const SESSION_ROLE_QUERY_FAILED: PayloadDatabaseConfigIssue = {
+  code: "session-role-query-failed",
+  message: `Payload could not read its database session's role, so Web Studio does not serve on it. ${SESSION_ROLE_REMEDY}`,
+};
+
+const SESSION_ROLE_QUERY_TIMEOUT: PayloadDatabaseConfigIssue = {
+  code: "session-role-query-timeout",
+  message: `Payload's database session did not answer its role check within ${PAYLOAD_SESSION_ROLE_CHECK_TIMEOUT_MS / 1_000} seconds, so Web Studio does not serve on it. ${SESSION_ROLE_REMEDY}`,
+};
+
+const SESSION_ROLE_REFUSAL_TAIL = `, not ${PAYLOAD_RUNTIME_DATABASE_ROLE}, so Web Studio does not serve on it. Set PAYLOAD_DATABASE_URI to the ${PAYLOAD_RUNTIME_DATABASE_ROLE} Supavisor session pooler URL, with no option that changes the session role.`;
+
+export type PayloadSessionRoleIssueCode =
+  | "non-runtime-session-role"
+  | "session-role-query-failed"
+  | "session-role-query-timeout";
+
+const SESSION_ROLE_ISSUE_TEXT: ReadonlyArray<
+  [PayloadSessionRoleIssueCode, string]
+> = [
+  ["non-runtime-session-role", SESSION_ROLE_REFUSAL_TAIL],
+  ["session-role-query-failed", SESSION_ROLE_QUERY_FAILED.message],
+  ["session-role-query-timeout", SESSION_ROLE_QUERY_TIMEOUT.message],
+];
+
+export function payloadSessionRoleIssueCodeOf(
+  error: unknown,
+): PayloadSessionRoleIssueCode | null {
+  let current = error;
+  for (let depth = 0; depth < 5 && current instanceof Error; depth += 1) {
+    const { message } = current;
+    const found = SESSION_ROLE_ISSUE_TEXT.find(([, text]) =>
+      message.includes(text),
+    );
+    if (found) return found[0];
+    current = current.cause;
+  }
+  return null;
+}
+
+function namedSessionRole(value: unknown) {
+  return typeof value === "string" && NAMED_SESSION_ROLES.has(value)
+    ? value
+    : "another role";
+}
+
+function readSessionRoles(
+  client: PayloadDatabaseSessionClient,
+): Promise<ReadonlyArray<Record<string, unknown>>> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(
+      () =>
+        reject(
+          new PayloadDatabaseConfigurationError(SESSION_ROLE_QUERY_TIMEOUT),
+        ),
+      PAYLOAD_SESSION_ROLE_CHECK_TIMEOUT_MS,
+    );
+    Promise.resolve()
+      .then(() => client.query(PAYLOAD_SESSION_ROLE_QUERY))
+      .then(
+        (result) => {
+          clearTimeout(timer);
+          resolve(Array.isArray(result?.rows) ? result.rows : []);
+        },
+        () => {
+          clearTimeout(timer);
+          reject(
+            new PayloadDatabaseConfigurationError(SESSION_ROLE_QUERY_FAILED),
+          );
+        },
+      );
+  });
+}
+
+export async function requirePayloadRuntimeSession(
+  client: PayloadDatabaseSessionClient,
+): Promise<void> {
+  const rows = await readSessionRoles(client);
+  const currentUser = rows[0]?.current_user;
+  const sessionUser = rows[0]?.session_user;
+
+  if (
+    currentUser === PAYLOAD_RUNTIME_DATABASE_ROLE &&
+    sessionUser === PAYLOAD_RUNTIME_DATABASE_ROLE
+  ) {
+    return;
+  }
+
+  throw new PayloadDatabaseConfigurationError({
+    code: "non-runtime-session-role",
+    message: `Payload's database session runs as ${namedSessionRole(currentUser)} (login ${namedSessionRole(sessionUser)})${SESSION_ROLE_REFUSAL_TAIL}`,
+  });
 }
 
 function firstNonEmptyEnv(env: PayloadDatabaseEnv) {
@@ -307,6 +430,9 @@ function resolvePayloadDatabasePoolOptions(input: {
       DEFAULT_HOSTED_PAYLOAD_DATABASE_POOL_CONNECTION_TIMEOUT_MS,
     idleTimeoutMillis: DEFAULT_HOSTED_PAYLOAD_DATABASE_POOL_IDLE_TIMEOUT_MS,
     max: configuredPoolMax ?? DEFAULT_HOSTED_PAYLOAD_DATABASE_POOL_MAX,
+    ...(input.isProtectedDeployment
+      ? { onConnect: requirePayloadRuntimeSession }
+      : {}),
   };
 }
 
