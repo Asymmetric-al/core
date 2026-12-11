@@ -180,6 +180,16 @@ export interface SiteFunctions {
       generation: number;
     }[];
   };
+  admit_public_request_v2: {
+    Args: { p_host: string; p_path: string | null };
+    Returns: {
+      tenant_id: string | null;
+      release_id: string | null;
+      listed: boolean | null;
+      site_id: string;
+      generation: number;
+    }[];
+  };
   read_public_release: {
     Args: { p_host: string; p_path: string; p_release_id: string };
     Returns: { body: unknown }[];

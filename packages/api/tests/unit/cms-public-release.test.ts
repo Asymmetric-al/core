@@ -12,7 +12,7 @@ const HOST = "site-a.localhost:3168";
 const state = vi.hoisted(() => ({
   admitAnswer: { data: [] as unknown, error: null as unknown },
   answer: { data: [] as unknown, error: null as unknown },
-  stalledRpc: null as "admit_public_request" | "read_public_release" | null,
+  stalledRpc: null as "admit_public_request_v2" | "read_public_release" | null,
   calls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
   signals: [] as Array<{ fn: string; signal: AbortSignal }>,
   lives: [] as unknown[],
@@ -32,7 +32,7 @@ vi.mock("@supabase/supabase-js", () => ({
     rpc: (fn: string, args: Record<string, unknown>) => {
       state.calls.push({ fn, args });
       const resolved =
-        fn === "admit_public_request" ? state.admitAnswer : state.answer;
+        fn === "admit_public_request_v2" ? state.admitAnswer : state.answer;
       const answer =
         state.stalledRpc === fn
           ? new Promise<never>(() => undefined)
@@ -113,7 +113,7 @@ describe("readPublicRelease", () => {
     });
     expect(state.calls).toEqual([
       {
-        fn: "admit_public_request",
+        fn: "admit_public_request_v2",
         args: { p_host: HOST, p_path: "/about-us" },
       },
       {
@@ -277,11 +277,11 @@ describe("readPublicRelease", () => {
       "public_release_unavailable",
     );
     expect(state.calls.map((call) => call.fn)).toEqual([
-      "admit_public_request",
+      "admit_public_request_v2",
       "read_public_release",
     ]);
     expect(state.signals).toHaveLength(2);
-    expect(state.signals[0]!.fn).toBe("admit_public_request");
+    expect(state.signals[0]!.fn).toBe("admit_public_request_v2");
     expect(state.signals[0]!.signal.aborted).toBe(false);
     expect(state.signals[1]!.fn).toBe("read_public_release");
     expect(state.signals[1]!.signal.aborted).toBe(true);
@@ -289,9 +289,9 @@ describe("readPublicRelease", () => {
     expect(state.tags).toEqual([]);
   });
 
-  it("throws when admit_public_request does not answer within admission's bound, aborts admission before read_public_release runs, and keeps nothing", async () => {
+  it("throws when admit_public_request_v2 does not answer within admission's bound, aborts admission before read_public_release runs, and keeps nothing", async () => {
     vi.useFakeTimers();
-    state.stalledRpc = "admit_public_request";
+    state.stalledRpc = "admit_public_request_v2";
     const outcome = readPublicRelease(HOST, "/about-us", R1, S1, GEN).then(
       () => "answered",
       (error: Error) => error.message,
@@ -305,10 +305,10 @@ describe("readPublicRelease", () => {
       "public_release_unavailable",
     );
     expect(state.calls.map((call) => call.fn)).toEqual([
-      "admit_public_request",
+      "admit_public_request_v2",
     ]);
     expect(state.signals).toHaveLength(1);
-    expect(state.signals[0]!.fn).toBe("admit_public_request");
+    expect(state.signals[0]!.fn).toBe("admit_public_request_v2");
     expect(state.signals[0]!.signal.aborted).toBe(true);
     expect(state.lives).toEqual([]);
     expect(state.tags).toEqual([]);

@@ -132,6 +132,7 @@ export async function insertRelease(
   page: Omit<Page, "path"> & {
     path: string | null;
     kind: "page" | "navigation";
+    locale?: string;
   },
 ) {
   const intent = randomUUID();
@@ -144,6 +145,7 @@ export async function insertRelease(
   const workers = [...(page.workers ?? []), ...(ministry ? [ministry] : [])];
   const funds = [...(page.funds ?? []), ...(fund ? [fund] : [])];
   const reach = page.reach ?? "listed";
+  const locale = page.locale ?? "en";
   await db.query(
     `insert into public.publish_intents
        (id, tenant_id, site_id, requested_by, assignment_id, resolved_reach, locale,
@@ -151,7 +153,7 @@ export async function insertRelease(
         subject_kind, ministry_assignment_id, fund_id,
         navigation_doc_id, navigation_updated_at, expected_nav_head_revision,
         status, expires_at, fulfilled_at, fulfil_digest)
-     values ($1, $2, $3, $4, $5, $6, 'en',
+     values ($1, $2, $3, $4, $5, $6, $18,
              $7, $8, $9, $10, $11, $12, $13,
              $14, $15, $16,
              'fulfilled', now() + interval '5 minutes', now(), $17)`,
@@ -173,6 +175,7 @@ export async function insertRelease(
       isPage ? null : new Date().toISOString(),
       isPage ? null : 0,
       digest(intent),
+      locale,
     ],
   );
   await db.query(
@@ -182,7 +185,7 @@ export async function insertRelease(
         referenced_worker_ids, referenced_fund_ids, reach, content_digest, body,
         published_by, published_by_assignment_id)
      select $1, i.tenant_id, i.site_id, i.id, $2, $3, i.page_version_id, i.navigation_updated_at,
-            'en', i.page_path, i.subject_kind, i.ministry_assignment_id, i.fund_id,
+            i.locale, i.page_path, i.subject_kind, i.ministry_assignment_id, i.fund_id,
             $4::uuid[], $5::uuid[], i.resolved_reach, $6, $8::jsonb,
             i.requested_by, i.assignment_id
        from public.publish_intents as i
@@ -201,7 +204,7 @@ export async function insertRelease(
   await db.query(
     `insert into public.site_release_heads
        (tenant_id, site_id, doc_kind, doc_id, locale, path, release_id, status, withdrawal_cause)
-     values ($1, $2, $3, $4, 'en', $5, $6, $7, $8)`,
+     values ($1, $2, $3, $4, $9, $5, $6, $7, $8)`,
     [
       page.tenant,
       page.site,
@@ -211,6 +214,7 @@ export async function insertRelease(
       page.status === "withdrawn" ? null : release,
       page.status ?? "live",
       page.status === "withdrawn" ? "manual" : null,
+      locale,
     ],
   );
   return release;

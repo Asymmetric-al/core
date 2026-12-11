@@ -703,9 +703,9 @@
       "path": "components/shadcn/alert-dialog.tsx",
       "diffComponent": "alert-dialog",
       "owners": ["alert-dialog"],
-      "localSha256": "7bb6b193bc67dfd3204b542fe15b78c297a17df2824c2ed83344e0a6f94637c5",
-      "diffSha256": "c1137001c7876b72ebd814f72c1d8fc331eef940c6a034b438584eb02c8f42fa",
-      "reason": "Preserve Core viewport-owned modal backdrop, close/action composition and duration tokens; upstream changes modal geometry and action wrappers. Core preserves functional className state callbacks through mergeBaseUIClassName.",
+      "localSha256": "da1c0b108c6ca4a783ca3a6682d04de20b2e670452ae7cb0a4150d52db3c958b",
+      "diffSha256": "8e96a4b8121305d781e5bc5f0858275a994c00e8ff1133ad0d01c7cfafb0981e",
+      "reason": "Preserve Core viewport-owned modal backdrop, close/action composition and duration tokens; upstream changes modal geometry and action wrappers. Core preserves functional className state callbacks through mergeBaseUIClassName. Its portal accepts a container and class so staff verification can conceal other portals and preserve mounted work.",
       "proofs": [
         "packages/ui/components/shadcn/alert-dialog.tsx",
         "docs/ai/rules/frontend.md"
@@ -2245,7 +2245,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/alert-dialog.tsx",
-      "sha256": "7bb6b193bc67dfd3204b542fe15b78c297a17df2824c2ed83344e0a6f94637c5"
+      "sha256": "da1c0b108c6ca4a783ca3a6682d04de20b2e670452ae7cb0a4150d52db3c958b"
     },
     {
       "path": "packages/ui/components/shadcn/alert.tsx",
