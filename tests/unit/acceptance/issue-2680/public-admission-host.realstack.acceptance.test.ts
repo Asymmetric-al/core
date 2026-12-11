@@ -2,7 +2,11 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
-import { admissionIds, seedAdmission } from "./public-admission-fixture";
+import {
+  admissionIds,
+  insertRelease,
+  seedAdmission,
+} from "./public-admission-fixture";
 
 import type { Seeded } from "./public-admission-fixture";
 
@@ -29,19 +33,31 @@ describe.skipIf(!ADMIN_URL)(
     const id = admissionIds();
     let db: pg.Client;
     let seeded: Seeded;
-    let generation: string;
+    const generations = new Map<string, string>();
 
     beforeAll(async () => {
       db = new pg.Client({ connectionString: ADMIN_URL });
       await db.connect();
       await db.query("begin");
       seeded = await seedAdmission(db, id);
-      const name = await db.query<{ generation: string }>(
-        "select generation from public.site_domains where host = $1",
-        [id.hosts.a],
+      const frenchRelease = await insertRelease(db, id, {
+        tenant: id.TA,
+        site: id.sites.a,
+        path: "/fr-only",
+        kind: "page",
+        locale: "fr",
+      });
+      const heads = await db.query(
+        "select locale, status from public.site_release_heads where release_id = $1",
+        [frenchRelease],
       );
-      expect(name.rows).toHaveLength(1);
-      generation = name.rows[0]!.generation;
+      expect(heads.rows).toEqual([{ locale: "fr", status: "live" }]);
+      const names = await db.query<{ host: string; generation: string }>(
+        "select host, generation from public.site_domains where host = any($1::text[])",
+        [[id.hosts.a, id.hosts.a3]],
+      );
+      expect(names.rows).toHaveLength(2);
+      for (const row of names.rows) generations.set(row.host, row.generation);
       await db.query(
         "insert into public.donor_portal_hosts (tenant_id, primary_domain) values ($1, $2)",
         [id.TA, id.hosts.account],
@@ -112,6 +128,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it.each([
       ["a", "/about-us", true],
+      ["a3", "/about-us", null],
+      ["a", "/fr-only", null],
       ["a", "/w-restricted-link", false],
       ["a", "/missing", null],
       ["a", "/withdrawn", null],
@@ -128,14 +146,14 @@ describe.skipIf(!ADMIN_URL)(
       async (name, path, listed) => {
         const host = id.hosts[name];
         const standing =
-          name === "a"
+          name === "a" || name === "a3"
             ? [
                 {
                   tenant_id: id.TA,
                   release_id: null,
                   listed: null,
-                  site_id: id.sites.a,
-                  generation,
+                  site_id: id.sites[name],
+                  generation: generations.get(host),
                 },
               ]
             : [];
