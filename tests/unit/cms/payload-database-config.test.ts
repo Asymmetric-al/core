@@ -178,7 +178,6 @@ describe("resolvePayloadDatabaseConfig", () => {
     });
 
     expect(config.pool.max).toBe(2);
-    // The real-stack pin of this reason: cms-tenancy, "the pool minimum".
     expect(config.warning).toContain(
       "[payload] PAYLOAD_DATABASE_POOL_MAX must be at least 2: a Payload update or delete holds one connection for its transaction and runs its document-lock check on a second. Using 2.",
     );

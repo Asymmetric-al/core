@@ -1772,15 +1772,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("the pool minimum: why PAYLOAD_DATABASE_POOL_MAX is at least 2", () => {
-      // A REST update runs Payload's document-lock check (overrideLock is
-      // false there) inside an operation whose transaction holds one pool
-      // connection, and the check reads the lock table without that
-      // transaction, so it needs a second connection. With one, the read
-      // waits for the save's own connection until the 5-second connect
-      // timeout and the save fails. If Payload ever reads the lock inside the
-      // transaction, this fails: the reason in payload-database-config.ts,
-      // the runbook and .env.example is then out of date.
-      it("a Web Studio save reads its document lock outside the transaction it holds open", async () => {
+      it("a Web Studio save holds its transaction's connection while Payload's document-lock check reads on a second", async () => {
         type Find = (args: {
           collection: string;
           req?: { transactionID?: unknown };
@@ -1814,7 +1806,10 @@ describe.skipIf(!ADMIN_URL)(
         } finally {
           spy.mockRestore();
         }
-        expect(lockReads).toContainEqual({
+        expect(
+          lockReads,
+          "Payload now reads the document lock inside the save's transaction: the reason payload-database-config.ts, the Web Studio runbook and .env.example give for a minimum of 2 is out of date",
+        ).toContainEqual({
           inTheTransaction: false,
           aTransactionIsOpen: true,
         });
