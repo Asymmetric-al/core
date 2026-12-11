@@ -69,6 +69,20 @@ export function connectionEnvironment(databaseUrl, base = process.env) {
   return env;
 }
 
+function queryFailureCode(result) {
+  if (result.status === 2) return "08006";
+  const diagnostic =
+    /^psql:<stdin>:\d+: (?:ERROR|FATAL|PANIC):\s+([A-Z0-9]{5}): ([^\r\n]*)/m.exec(
+      result.stderr ?? "",
+    );
+  if (
+    diagnostic?.[1] === "57014" &&
+    diagnostic[2] === "canceling statement due to statement timeout"
+  )
+    return "ETIMEDOUT";
+  return diagnostic?.[1] ?? result.error?.code;
+}
+
 /**
  * Runs SQL from stdin with ON_ERROR_STOP and returns stdout.
  * `variables` are exported to psql's environment and read in SQL with
@@ -81,6 +95,7 @@ export function runPsql({
   psqlBin = process.env.PSQL_BIN?.trim() || "psql",
   run = spawnSync,
   label = "psql",
+  sqlStateErrors = false,
 }) {
   const env = connectionEnvironment(databaseUrl);
   if (Object.keys(variables).some((key) => /^(PG|DATABASE_URL$)/i.test(key))) {
@@ -104,9 +119,24 @@ export function runPsql({
   for (const [key, value] of Object.entries(variables)) env[key] = value;
   const result = run(
     psqlBin,
-    ["-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-f", "-"],
+    [
+      "-X",
+      "-q",
+      "-A",
+      "-t",
+      "-v",
+      "ON_ERROR_STOP=1",
+      ...(sqlStateErrors ? ["-v", "VERBOSITY=verbose"] : []),
+      "-f",
+      "-",
+    ],
     { input: sql, env, encoding: "utf8", shell: false, maxBuffer: 64 << 20 },
   );
+  if (sqlStateErrors && (result.error || result.status !== 0)) {
+    throw Object.assign(new Error("Database query failed."), {
+      code: queryFailureCode(result),
+    });
+  }
   if (result.error) {
     throw new Error(
       `${label}: could not run psql (${result.error.code ?? "error"}).`,
