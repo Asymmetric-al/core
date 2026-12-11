@@ -3,10 +3,14 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  CMS_POOL_CHECK_TIMEOUT_MS,
   createMigrationHealthHandler,
   supabaseProjectRefOf,
 } from "../../../../../packages/api/src/health/migrations";
-import { BUILD_MIGRATION_HEADS_ENV } from "../../../../../packages/api/src/health/release-contract.mjs";
+import {
+  BUILD_MIGRATION_HEADS_ENV,
+  CMS_POOL_VERDICTS,
+} from "../../../../../packages/api/src/health/release-contract.mjs";
 
 const build = { supabase: "20261111164500", payload: "20261022_002412_x" };
 const BYPASS = "bypass-secret-fixture";
@@ -313,6 +317,91 @@ describe("migration health route", () => {
       if (prevEnv === undefined) delete process.env.VERCEL_ENV;
       else process.env.VERCEL_ENV = prevEnv;
     }
+  });
+
+  describe("the verdict on Payload's database pool (832)", () => {
+    const healthyData = { environment: "shared", expected_heads: build };
+    const anonymous = () =>
+      new Request("https://admin.asymmetric.al/api/health/migrations");
+
+    it("carries the admin's verdict only in the bypass-authenticated detail, and never runs the check for an anonymous request", async () => {
+      const readCmsPool = vi.fn(async () => "runtime" as const);
+      const { deps: d } = deps({ data: healthyData }, { readCmsPool });
+      const handler = createMigrationHealthHandler("admin", d);
+
+      const unauthed = await call(handler, anonymous());
+      expect(unauthed.body).toEqual({ status: "ok" });
+      expect(readCmsPool).not.toHaveBeenCalled();
+
+      const authed = await call(handler);
+      expect(authed.status).toBe(200);
+      expect(authed.body.cmsPool).toBe("runtime");
+      expect(readCmsPool).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(["runtime", "refused", "unchecked", "unavailable"] as const)(
+      "passes the closed verdict %s through unchanged",
+      async (verdict) => {
+        const { deps: d } = deps(
+          { data: healthyData },
+          { readCmsPool: async () => verdict },
+        );
+        expect(
+          (await call(createMigrationHealthHandler("admin", d))).body.cmsPool,
+        ).toBe(verdict);
+      },
+    );
+
+    it("answers unavailable, and no text, for a verdict outside the closed list or a check that throws", async () => {
+      for (const readCmsPool of [
+        async () => "cms_owner@db.internal.example",
+        async () => {
+          throw new Error(
+            "connect ECONNREFUSED postgresql://cms_runtime:hunter2@db.internal.example",
+          );
+        },
+      ]) {
+        const { deps: d } = deps(
+          { data: healthyData },
+          { readCmsPool: readCmsPool as never },
+        );
+        const { body } = await call(createMigrationHealthHandler("admin", d));
+        expect(body.cmsPool).toBe("unavailable");
+        expect(JSON.stringify(body)).not.toMatch(
+          /db\.internal\.example|hunter2|ECONNREFUSED/,
+        );
+      }
+    });
+
+    it(`answers unavailable when the check has not answered after ${CMS_POOL_CHECK_TIMEOUT_MS} ms`, async () => {
+      vi.useFakeTimers();
+      try {
+        const { deps: d } = deps(
+          { data: healthyData },
+          { readCmsPool: () => new Promise<never>(() => {}) },
+        );
+        const answered = call(createMigrationHealthHandler("admin", d));
+        await vi.advanceTimersByTimeAsync(CMS_POOL_CHECK_TIMEOUT_MS);
+        expect((await answered).body.cmsPool).toBe("unavailable");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("gives no verdict on a surface that has no Payload pool", async () => {
+      const { deps: d } = deps({ data: healthyData });
+      const { body } = await call(createMigrationHealthHandler("donor", d));
+      expect(body).not.toHaveProperty("cmsPool");
+    });
+
+    it("closes the verdict list the release reads", () => {
+      expect(CMS_POOL_VERDICTS).toEqual([
+        "runtime",
+        "refused",
+        "unchecked",
+        "unavailable",
+      ]);
+    });
   });
 
   it("derives the Supabase project ref from the public URL", () => {

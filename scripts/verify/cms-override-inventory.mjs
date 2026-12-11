@@ -22,6 +22,13 @@ export const INVENTORY_ALLOWLIST = Object.freeze([
       "The lock collection's access reads lock rows directly to find their documents, then filters every one through the person's own read access.",
   }),
   Object.freeze({
+    file: "apps/admin/src/cms/payload-pool-verdict.ts",
+    rule: "payload-db",
+    count: 1,
+    reason:
+      "The release's pool verdict checks out one connection from Payload's own pool and runs only the session-role check on it (select current_user, session_user); it reads and writes no CMS data.",
+  }),
+  Object.freeze({
     file: "scripts/cms/lib/payload-qualification-body.mjs",
     rule: "override-access-true",
     count: 2,
