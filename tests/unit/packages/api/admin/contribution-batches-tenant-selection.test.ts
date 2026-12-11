@@ -10,9 +10,9 @@ vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
 const OWN = "tenant_own";
 const OTHER = "tenant_other";
 const gift = (n: number) =>
-  `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
+  `da000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
 const staged = (n: number) =>
-  `51000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
+  `5a000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
 const FOREIGN_GIFT = "f0000000-0000-4000-8000-000000000001";
 const FOREIGN_STAGED = "f5000000-0000-4000-8000-000000000001";
 const NOWHERE_GIFT = "e0000000-0000-4000-8000-000000000001";
@@ -210,7 +210,28 @@ describe("AL-2671: a bulk contribution action names only the caller's organizati
             (own.writes[1]?.rows as Array<{ donation_id: string }>).map(
               (row) => row.donation_id,
             ),
-          ).toEqual(records.map((record) => record.id));
+          ).toEqual(records.map((record) => record.id.toLowerCase()));
+      }, 30_000);
+
+      it("treats two spellings of one id as one id: refused as the same id sent twice, writing nothing", async () => {
+        const spelled = fixture(size);
+        const repeated = fixture(size);
+        const records = ownRecords(size - 1);
+        const last = { id: gift(size), stagedGiftId: staged(size) };
+
+        const a = await post(spelled.supabaseAdmin, [
+          ...records,
+          last,
+          { ...last, id: last.id.toUpperCase() },
+        ]);
+        const b = await post(repeated.supabaseAdmin, [...records, last, last]);
+
+        expect(a.status, "the upper-case spelling is the same donation").toBe(
+          400,
+        );
+        expect(a).toEqual(b);
+        expect(spelled.writes, "no batch, item or task row").toEqual([]);
+        expect(repeated.writes).toEqual([]);
       }, 30_000);
     });
   }
