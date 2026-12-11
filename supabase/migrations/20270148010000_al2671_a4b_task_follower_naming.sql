@@ -7,9 +7,13 @@
 -- a donor the function withholds, the donor's own anonymity choice
 -- (donor_giving_preferences, a derived {"defaultAnonymousToRecipient": bool})
 -- and the restricted-party mark (donor_is_restricted_party). Each function
--- now returns one more column, donor_named_to_worker, true exactly in the rows
--- where it returns the donor's name and false in every other row, and returns
--- both old columns as NULL in every row. Who is named does not change:
+-- now returns one more column, donor_named_to_worker, and returns both old
+-- columns as NULL in every row. The flag means the donor is not withheld from
+-- this worker: it is true exactly in the rows where the function returns the
+-- donor's identifying columns, and false in every other row. A donor with no
+-- name on file can be named: the flag is true and the name column is NULL,
+-- and the product shows its fallback label, as before. Who is named does not
+-- change:
 --   * public.missionary_own_tasks(): the donor belongs to the task's own
 --     worker, is not a restricted party and has explicitly not chosen
 --     anonymity to recipients. That is exactly private.donor_named_to_worker
@@ -38,9 +42,12 @@
 -- (20270141010000) stored SQL NULL for "name": null. It now refuses, with
 -- 22023 and before any write, each name the HTTP edit contract
 -- (packages/api/src/missionary-portal/donor.ts) refuses: a value that is not
--- text, or one under 2 or over 240 UTF-16 units once trimmed as JavaScript
--- trims. A patch without the name key leaves the name alone, and the other
--- fields stay clearable. A donor who already has no name is not changed.
+-- text, or one under 2 or over 240 characters once trimmed as JavaScript
+-- trims. The contract counts Unicode code points, and so does char_length on
+-- this database, whose encoding is UTF8. The update stores the trimmed name,
+-- which is the name the HTTP route sends. A patch without the name key leaves
+-- the name alone, and the other fields stay clearable. A donor who already
+-- has no name is not changed.
 --
 -- Mixed builds: the previous build reads the two old columns; they are NULL
 -- now, so that build names no donor on a task or a follower request (fail
@@ -51,7 +58,8 @@
 -- answer an error and name nobody. Every build decides a partner's naming
 -- with the restricted-party mark tested against FALSE beside the naming
 -- flag, so a build of any age names exactly the partners it named before;
--- the partner update refuses only what every build's HTTP route refuses.
+-- the partner update refuses only what every build's HTTP route refuses, and
+-- stores the name every build's route sends, which is already trimmed.
 --
 -- Release 12 (contract): drop donor_giving_preferences and
 -- donor_is_restricted_party from the four results, once no live build reads
@@ -72,6 +80,8 @@
 --   (pg_catalog.pg_get_functiondef('public.missionary_own_partners(uuid[],integer,integer)'::regprocedure) LIKE '%CASE WHEN flags.visible THEN FALSE ELSE NULL END,%'
 --     AND pg_catalog.pg_get_functiondef('public.missionary_own_partners(uuid[],integer,integer)'::regprocedure) NOT LIKE '%flags.is_restricted%') AS partner_mark,
 --   (pg_catalog.pg_get_functiondef('tenant_guard.update_missionary_partner(uuid,uuid,jsonb)'::regprocedure) LIKE '%RAISE EXCEPTION ''a partner name must be text'' USING ERRCODE = ''22023''%'
+--     AND pg_catalog.pg_get_functiondef('tenant_guard.update_missionary_partner(uuid,uuid,jsonb)'::regprocedure) LIKE '%IF pg_catalog.char_length(v_name) < 2 OR pg_catalog.char_length(v_name) > 240 THEN%'
+--     AND pg_catalog.pg_get_functiondef('tenant_guard.update_missionary_partner(uuid,uuid,jsonb)'::regprocedure) LIKE '%SET name = CASE WHEN v_patch ? ''name'' THEN v_name ELSE donor.name END,%'
 --     AND (SELECT pg_catalog.pg_get_userbyid(p.proowner)
 --            FROM pg_catalog.pg_proc AS p
 --           WHERE p.oid = 'tenant_guard.update_missionary_partner(uuid,uuid,jsonb)'::regprocedure) = 'tenant_guard') AS partner_name_refusal;
@@ -1209,7 +1219,6 @@ DECLARE
   v_patch JSONB;
   v_donor UUID;
   v_name TEXT;
-  v_name_units INTEGER;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'partners.add');
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'partners.add');
@@ -1226,15 +1235,13 @@ BEGIN
       '',
       'g'
     );
-    v_name_units := pg_catalog.char_length(v_name)
-      + pg_catalog.char_length(pg_catalog.regexp_replace(v_name, '[^\U00010000-\U0010ffff]', '', 'g'));
-    IF v_name_units < 2 OR v_name_units > 240 THEN
+    IF pg_catalog.char_length(v_name) < 2 OR pg_catalog.char_length(v_name) > 240 THEN
       RAISE EXCEPTION 'a partner name must be 2 to 240 characters once trimmed' USING ERRCODE = '22023';
     END IF;
   END IF;
 
   UPDATE public.donors AS donor
-     SET name = CASE WHEN v_patch ? 'name' THEN v_patch->>'name' ELSE donor.name END,
+     SET name = CASE WHEN v_patch ? 'name' THEN v_name ELSE donor.name END,
          phone = CASE WHEN v_patch ? 'phone' THEN v_patch->>'phone' ELSE donor.phone END,
          mobile = CASE WHEN v_patch ? 'mobile' THEN v_patch->>'mobile' ELSE donor.mobile END,
          work_phone = CASE WHEN v_patch ? 'work_phone' THEN v_patch->>'work_phone' ELSE donor.work_phone END,
