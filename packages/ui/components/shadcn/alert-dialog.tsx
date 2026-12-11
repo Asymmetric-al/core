@@ -42,13 +42,18 @@ function AlertDialogOverlay({
 
 function AlertDialogContent({
   className,
+  portalProps,
   size = "default",
   ...props
 }: AlertDialogPrimitive.Popup.Props & {
+  portalProps?: Pick<
+    AlertDialogPrimitive.Portal.Props,
+    "container" | "className"
+  >;
   size?: "default" | "sm";
 }) {
   return (
-    <AlertDialogPortal>
+    <AlertDialogPortal {...portalProps}>
       <AlertDialogOverlay />
       <AlertDialogPrimitive.Popup
         data-slot="alert-dialog-content"
