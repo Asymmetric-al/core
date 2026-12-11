@@ -686,7 +686,8 @@ describe("dispatch recovery scan (#289)", () => {
       { operation: "dispatch-message", messageId: TENANT_A },
       { operation: "dispatch-message", messageId: TENANT_B },
     ]);
-    expect(dispatch).toHaveBeenCalledTimes(2);
+    for (const step of [decrypt, active, list, store, dispatch])
+      expect(step).toHaveBeenCalledTimes(2);
     expect(mock.recordedInboxOutcomes).toEqual([
       { settingsId: TENANT_A, outcome: "incomplete" },
       { settingsId: TENANT_B, outcome: "incomplete" },
