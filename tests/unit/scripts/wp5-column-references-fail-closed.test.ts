@@ -1328,4 +1328,25 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
       }
     }
   });
+
+  it("follows a star whose qualifier the projection's own FROM does not bind, such as a LATERAL star of an outer alias, to the statement's binding of that name, and reads a schema-qualified star (confirmation of the fourth piece, 5e, 5f, S4)", () => {
+    for (const columns of [CATALOG, null]) {
+      for (const q of [
+        "PERFORM x.profile_id FROM public.donors d CROSS JOIN LATERAL (SELECT d.*) x;",
+        "PERFORM x.profile_id FROM public.donors d CROSS JOIN LATERAL (SELECT d.* FROM public.parties pa WHERE pa.id = d.party_id) x;",
+        "PERFORM x.profile_id FROM (SELECT public.donors.* FROM public.donors) x;",
+        "PERFORM profile_id FROM (SELECT public.donors.* FROM public.donors) x;",
+      ]) {
+        expect(findings(fn(q), columns)).toEqual([
+          `sql-column@${STATEMENT_LINE} donors`,
+        ]);
+      }
+      for (const q of [
+        "PERFORM x.display_name FROM public.parties pa CROSS JOIN LATERAL (SELECT pa.*) x;",
+        "PERFORM x.profile_id FROM public.parties pa CROSS JOIN LATERAL (SELECT pa.*) x;",
+      ]) {
+        expect(findings(fn(q), columns)).toEqual([]);
+      }
+    }
+  });
 });
