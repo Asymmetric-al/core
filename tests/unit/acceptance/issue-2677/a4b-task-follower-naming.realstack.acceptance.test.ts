@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { isAnonymousToRecipient } from "../../../../packages/api/src/missionary-portal/redaction";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { fixtureSessionId } from "../shared/provider-session";
 
@@ -681,6 +682,30 @@ describe.skipIf(!ADMIN_URL)(
         donor_is_restricted_party: null,
       });
     });
+
+    it.each([
+      ["list", null],
+      ["by ID", "all"],
+    ] as const)(
+      "the product's partner rule names only the named donor over the partner reader's rows (%s), as it does on develop's database",
+      async (_mode, which) => {
+        const rows = await partners(
+          which === null
+            ? null
+            : [id.donorNamed, id.donorAnon, id.donorRestricted, id.donorOther],
+        );
+        const namedIds = [...rows.values()]
+          .filter(
+            (row) =>
+              !isAnonymousToRecipient({
+                namedToWorker: row.named_to_worker,
+                restrictedParty: row.donor_is_restricted_party,
+              }),
+          )
+          .map((row) => row.id);
+        expect(namedIds).toEqual([id.donorNamed]);
+      },
+    );
 
     it.each([
       ["null", null],
