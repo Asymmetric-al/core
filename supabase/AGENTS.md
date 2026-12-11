@@ -26,7 +26,32 @@ Use this doc when a task touches:
 4. Keep secrets out of SQL and docs (env vars only).
 5. Tenant tables keep RLS enabled and forced, with tenant-scoped policies; `anon` and `PUBLIC` get no reads. Making any read public needs a new owner ruling (`docs/security/tenant-read-floor.md`). Every policy for signed-in users on a tenant table requires `tenant_id = (SELECT authz.current_tenant_id())` plus its role-class or own-row condition, each helper call a whole sub-select, such as `(SELECT authz.assignment_is('staff'))`, and no helper given a column of the row. `authz.current_tenant_id()` returns the tenant the request's `x-asym-tenant` header names only when the request's one assignment resolves there; it reads no token claim. Write a policy that has no tenant condition only as a reviewed entry in `docs/security/tenant-policy-exceptions.json`; the catalog gate enforces both (`docs/security/tenant-guard.md`, CI gates). No-JWT server work that must stay inside one tenant uses `withTenant` (`docs/security/tenant-guard.md`). Tenant commands, worker entry points, platform commands and their `public` wrappers follow "Command lane" in the same document.
 6. New objects in `public` get no default grant: `postgres`'s default privileges there grant nothing to `anon` or `authenticated` (`20261117034926`). Each migration grants exactly what it needs, by name, and a table grant to either role needs a policy that admits it; the catalog gate fails one that none admits.
-7. Run migration + seed + count checks before finalizing. CI (`.github/workflows/ci-integration.yml`) also runs `node scripts/verify/supabase-migrations.mjs` (`bun run verify:supabase-migrations`; needs `DATABASE_URL` for a disposable Postgres), which applies the migrations and runs the tenant RLS catalog gate: every public tenant table needs RLS enabled and forced plus a policy or a reviewed entry in `docs/security/rls-deny-by-default-exceptions.json`.
+7. Run migration + seed + count checks before finalizing. CI (`.github/workflows/ci-integration.yml`) also runs `node scripts/verify/supabase-migrations.mjs` (`bun run verify:supabase-migrations`; needs `DATABASE_URL` for a disposable Postgres), which applies the migrations, refuses any index they leave invalid, and runs the tenant RLS catalog gate: every public tenant table needs RLS enabled and forced plus a policy or a reviewed entry in `docs/security/rls-deny-by-default-exceptions.json`.
+8. A new migration takes no long lock on a large table, or carries a reviewed header: see "Locks on large tables" below.
+
+## Locks on large tables
+
+The tables in `LARGE_TABLES` (`scripts/lib/migration-locks.mjs`, each with the reason it grows) hold enough rows that a migration which locks or rewrites one can stop giving, posting or receipting while it runs. `node scripts/verify/migration-expand-only.mjs` (CI's step "Check new migrations are expand-only", and the preflight) fails a new forward migration that does any of the following to a listed table the same file did not create, and names the file, the line, the kind, the table and both ways out:
+
+- builds an index without `CONCURRENTLY`, at top level or in a `DO` block;
+- adds a foreign key or a `CHECK` without `NOT VALID`, a column with an inline `CHECK`, or a column with a default and an inline `REFERENCES`;
+- adds a `UNIQUE` or `PRIMARY KEY` constraint that builds its own index, or an exclusion constraint;
+- runs `SET NOT NULL` without a validated `CHECK (column IS NOT NULL)` from this or an earlier migration;
+- adds a column with a default that is neither a constant nor `now()` or one of its stable equivalents, a serial or identity column, or a stored generated column;
+- runs `UPDATE`, `DELETE` or `MERGE` at top level or in a `DO` block (a function body runs when it is called, so it is not judged);
+- builds an index concurrently in a file that opens a transaction, that holds any other statement but a `DROP INDEX CONCURRENTLY IF EXISTS` of the same index before it, or with `IF NOT EXISTS` and no such drop.
+
+The safe forms:
+
+- An index: `CREATE INDEX CONCURRENTLY` in a file of its own with no `BEGIN`, preceded only by `DROP INDEX CONCURRENTLY IF EXISTS` of the same index. A concurrent build commits on its own, and one that fails leaves an invalid index, which `IF NOT EXISTS` would keep; the drop clears it when the file runs again (`docs/ops/release-job.md`, step **Migrate**). The pinned CLI treats both as statements it may not pipeline with the rest of a file.
+- A foreign key or check: add it `NOT VALID`, then `VALIDATE CONSTRAINT` in a later migration. A unique key or primary key: build its index as above, then `ADD CONSTRAINT ... UNIQUE USING INDEX` (or `PRIMARY KEY USING INDEX`) in a later migration.
+- `NOT NULL`: only behind a validated check. Add `CHECK (column IS NOT NULL) NOT VALID`, validate it in a later migration, then `SET NOT NULL`.
+- A new column: no default, or a constant one.
+- Changing rows: backfill or prune in keyed batches from a job, never in the migration.
+
+A reviewed exception starts the file with `-- LOCK-REVIEWED: issue=AL-#### <reason>` among the comment lines before the first statement. A header without the issue key or the reason does not count, and the check says why. Until the production rebuild the honest reason is that the table is empty until then; after the rebuild a reviewer refuses that reason. The header excuses this check only: `CONTRACT-MIGRATION` and `EXPAND-EXCEPTION` do not stand in for it, nor it for them. The check judges only new migrations, never the existing chain.
+
+After the migrations run, the replay (`scripts/verify/supabase-migrations.mjs`) and the release job's gates refuse any index left invalid (`scripts/lib/invalid-indexes.mjs`).
 
 ## Demo dataset
 
@@ -72,3 +97,4 @@ The migration writes `disposable` only on a database whose profiles, donors and 
 - [ ] No `anon`/`PUBLIC` reads on tenant tables; RLS enabled and forced, with a policy or a reviewed deny-by-default entry
 - [ ] Internal tables are not exposed
 - [ ] No secrets are committed in SQL/docs/scripts
+- [ ] A new migration takes no long lock on a listed large table, or carries a reviewed `LOCK-REVIEWED` header

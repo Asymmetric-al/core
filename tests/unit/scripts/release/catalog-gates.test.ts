@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  runCatalogGates,
-  runInvalidIndexGate,
-} from "../../../../scripts/release/catalog-gates.mjs";
-import {
   INVALID_INDEX_PROBE,
   INVALID_INDEX_SQL,
 } from "../../../../scripts/lib/invalid-indexes.mjs";
+import {
+  runCatalogGates,
+  runInvalidIndexGate,
+} from "../../../../scripts/release/catalog-gates.mjs";
 
 const rlsPass = () => ({
   ok: true,

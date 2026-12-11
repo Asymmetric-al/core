@@ -1,0 +1,515 @@
+import {
+  ALTER_TABLE_RE,
+  hasIssueAndReason,
+  hasIssueKey,
+  leadingCommentLines,
+  splitStatementsWithLines,
+  stripCommentsAndLiteralsFromSql,
+} from "./migration-sql.mjs";
+import {
+  IDENTIFIER_SOURCE,
+  QUALIFIED_NAME_SOURCE,
+  extractBalancedParens,
+  normalizeQualifiedName,
+  splitTopLevelCommas,
+} from "./sql-signature.mjs";
+
+export const LOCK_REVIEWED_HEADER = "-- LOCK-REVIEWED: issue=AL-#### <reason>";
+export const LOCK_RULE_LOCATION = 'supabase/AGENTS.md, "Locks on large tables"';
+
+export const LARGE_TABLES = Object.freeze({
+  "public.donors":
+    "one row per donor in every tenant, added by giving, imports and merges",
+  "public.parties":
+    "one row per person or organisation any record in a tenant names",
+  "public.posted_gifts":
+    "the posted ledger, one row per gift, kept for good and never deleted",
+  "public.posted_gift_lines":
+    "one or more rows per posted gift, kept for good with the ledger",
+  "public.posted_gift_entries":
+    "the ledger's entries, several rows per posted gift and per correction",
+  "public.posted_gift_successors":
+    "one row per correction or void of a posted gift, kept with the ledger",
+  "public.gift_receipt_facts":
+    "one row per receipted gift and per correction, kept for the tax record",
+  "public.staged_gifts":
+    "one row per gift waiting for finance review, from every channel",
+  "public.donations":
+    "one row per online donation and per recurring charge in every tenant",
+  "public.donation_saga_outbox":
+    "one row per donation the giving saga hands on, with its retries",
+  "public.stripe_raw_events":
+    "every signed Stripe webhook event, stored before it is processed",
+  "public.workflow_dispatch_requests":
+    "one row per request to hand work to workflow orchestration",
+  "public.notification_queue":
+    "one row per notification queued for a donor in every tenant",
+  "public.email_send_logs":
+    "one row per email the platform sends, with its delivery status",
+  "public.audit_logs":
+    "one row per audited action in every tenant, kept for the audit trail",
+});
+
+export const LOCK_KINDS = Object.freeze({
+  INDEX_NOT_CONCURRENT: {
+    detail:
+      "a plain CREATE INDEX blocks every write to the table while it builds",
+    safe: "CREATE INDEX CONCURRENTLY in a file of its own with no BEGIN, preceded only by DROP INDEX CONCURRENTLY IF EXISTS of the same index",
+  },
+  CONSTRAINT_VALIDATES_IN_PLACE: {
+    detail:
+      "the new constraint is checked against every row while the table is locked",
+    safe: "add it NOT VALID, then ALTER TABLE ... VALIDATE CONSTRAINT in a later migration",
+  },
+  CONSTRAINT_BUILDS_INDEX: {
+    detail: "the constraint builds its index while every write is blocked",
+    safe: "build the unique index with CREATE INDEX CONCURRENTLY in a file of its own, then ADD CONSTRAINT ... UNIQUE USING INDEX or PRIMARY KEY USING INDEX in a later migration",
+  },
+  SET_NOT_NULL_SCANS: {
+    detail:
+      "SET NOT NULL reads every row under an exclusive lock unless a validated CHECK (column IS NOT NULL) already proves it",
+    safe: "add CHECK (column IS NOT NULL) NOT VALID, VALIDATE CONSTRAINT it in a later migration, then SET NOT NULL",
+  },
+  ADD_COLUMN_VOLATILE_DEFAULT: {
+    detail:
+      "a volatile default, serial, identity or stored generated column rewrites the whole table under an exclusive lock",
+    safe: "add the column with no default or a constant one, then fill it in keyed batches from a job",
+  },
+  UPDATE_IN_MIGRATION: {
+    detail:
+      "the migration changes rows in one transaction, holding their locks until it commits",
+    safe: "backfill in keyed batches from a job, not in the migration",
+  },
+  DELETE_IN_MIGRATION: {
+    detail:
+      "the migration deletes rows in one transaction, holding their locks until it commits",
+    safe: "prune in keyed batches from a job, not in the migration",
+  },
+  MERGE_IN_MIGRATION: {
+    detail:
+      "the migration merges rows in one transaction, holding their locks until it commits",
+    safe: "backfill in keyed batches from a job, not in the migration",
+  },
+  CONCURRENT_INDEX_IN_TRANSACTION: {
+    detail:
+      "CREATE INDEX CONCURRENTLY cannot run inside a transaction block, and this file opens one",
+    safe: "remove BEGIN and COMMIT and give the build a file of its own",
+  },
+  CONCURRENT_INDEX_NOT_ALONE: {
+    detail:
+      "a concurrent build commits on its own, so a later failure leaves the file half applied, and a failed build leaves an invalid index",
+    safe: "move the build to a file of its own, preceded only by DROP INDEX CONCURRENTLY IF EXISTS of the same index",
+  },
+  CONCURRENT_INDEX_IF_NOT_EXISTS: {
+    detail:
+      "IF NOT EXISTS keeps the invalid index a failed build leaves, so a re-run succeeds without building it",
+    safe: "precede the build with DROP INDEX CONCURRENTLY IF EXISTS of the same index",
+  },
+});
+
+const IDENT = IDENTIFIER_SOURCE;
+const NAME = `(${QUALIFIED_NAME_SOURCE})`;
+const TABLE_KIND = `(?:(?:GLOBAL|LOCAL)\\s+)?(?:(?:TEMPORARY|TEMP|UNLOGGED)\\s+)?TABLE`;
+
+const CREATE_TABLE_RE = new RegExp(
+  `^CREATE\\s+${TABLE_KIND}\\s+(IF\\s+NOT\\s+EXISTS\\s+)?${NAME}`,
+  "i",
+);
+const CREATE_INDEX_RE = new RegExp(
+  `^CREATE\\s+(?:UNIQUE\\s+)?INDEX\\s+(CONCURRENTLY\\s+)?(IF\\s+NOT\\s+EXISTS\\s+)?(?:(${IDENT})\\s+)?ON\\s+(?:ONLY\\s+)?${NAME}`,
+  "i",
+);
+const DROP_INDEX_CONCURRENTLY_RE = new RegExp(
+  `^DROP\\s+INDEX\\s+CONCURRENTLY\\s+IF\\s+EXISTS\\s+${NAME}\\s*$`,
+  "i",
+);
+const BODY_COMMAND_RE = new RegExp(
+  `\\b(?:ALTER\\s+TABLE|CREATE\\s+(?:UNIQUE\\s+)?INDEX|CREATE\\s+${TABLE_KIND})\\b`,
+  "i",
+);
+const UPDATE_RE = new RegExp(
+  `\\bUPDATE\\s+(?:ONLY\\s+)?${NAME}(?:\\s*\\*)?(?:\\s+(?:AS\\s+)?${IDENT})?\\s+SET\\b`,
+  "gi",
+);
+const DELETE_RE = new RegExp(`\\bDELETE\\s+FROM\\s+(?:ONLY\\s+)?${NAME}`, "gi");
+const MERGE_RE = new RegExp(`\\bMERGE\\s+INTO\\s+(?:ONLY\\s+)?${NAME}`, "gi");
+const ADD_CONSTRAINT_RE = new RegExp(
+  `^ADD\\s+(?:CONSTRAINT\\s+(${IDENT})\\s+)?(CHECK|FOREIGN\\s+KEY|UNIQUE|PRIMARY\\s+KEY|EXCLUDE)\\b([\\s\\S]*)$`,
+  "i",
+);
+const ADD_COLUMN_RE = new RegExp(
+  `^ADD\\s+(?:COLUMN\\s+)?(?:IF\\s+NOT\\s+EXISTS\\s+)?${IDENT}\\s+([\\s\\S]+)$`,
+  "i",
+);
+const SET_NOT_NULL_RE = new RegExp(
+  `^ALTER\\s+(?:COLUMN\\s+)?(${IDENT})\\s+SET\\s+NOT\\s+NULL\\b`,
+  "i",
+);
+const VALIDATE_RE = new RegExp(`^VALIDATE\\s+CONSTRAINT\\s+(${IDENT})`, "i");
+const DROP_CONSTRAINT_RE = new RegExp(
+  `^DROP\\s+CONSTRAINT\\s+(?:IF\\s+EXISTS\\s+)?(${IDENT})`,
+  "i",
+);
+const NOT_NULL_CHECK_RE = new RegExp(`^(${IDENT})\\s+IS\\s+NOT\\s+NULL$`, "i");
+const USING_BUILT_INDEX_RE = new RegExp(
+  `\\bUSING\\s+INDEX\\s+(?!TABLESPACE\\b)${IDENT}`,
+  "i",
+);
+const OPENS_TRANSACTION_RE = /^(?:BEGIN|START\s+TRANSACTION)\b/i;
+const ENDS_TRANSACTION_RE = /^(?:COMMIT|END|ROLLBACK|ABORT)\b/i;
+const CHANGES_ROWS_RE = /^(?:UPDATE|DELETE|MERGE|WITH)\b/i;
+const SERIAL_TYPE_RE = /^(?:small|big)?serial[248]?\b/i;
+const DEFAULT_END_RE =
+  /\b(?:NOT\s+NULL|NULL|CHECK|UNIQUE|PRIMARY\s+KEY|REFERENCES|CONSTRAINT|GENERATED|COLLATE)\b/i;
+const TYPE_WORDS = "(?:\\s+(?:varying|precision|with|without|time|zone))*";
+const CAST_SUFFIX_RE = new RegExp(
+  `::\\s*${QUALIFIED_NAME_SOURCE}${TYPE_WORDS}(?:\\s*\\(\\s*\\d+(?:\\s*,\\s*\\d+)?\\s*\\))?(?:\\s*\\[\\s*\\d*\\s*\\])*\\s*$`,
+  "i",
+);
+const TYPED_LITERAL_RE = new RegExp(
+  `^[A-Za-z_][A-Za-z0-9_$]*${TYPE_WORDS}\\s*''$`,
+  "i",
+);
+const STABLE_DEFAULT_RE =
+  /^(?:(?:pg_catalog\s*\.\s*)?(?:now|transaction_timestamp|statement_timestamp)\s*\(\s*\)|(?:CURRENT_TIMESTAMP|CURRENT_DATE|CURRENT_TIME|LOCALTIMESTAMP|LOCALTIME)(?:\s*\(\s*\d+\s*\))?)$/i;
+
+function tableName(raw) {
+  const name = normalizeQualifiedName(raw);
+  return name.includes(".") ? name : `public.${name}`;
+}
+
+function countNewlines(text, from, to) {
+  let count = 0;
+  for (let k = from; k < to; k += 1) if (text[k] === "\n") count += 1;
+  return count;
+}
+
+function lineAt(piece, offset) {
+  const lead = piece.text.length - piece.text.trimStart().length;
+  return piece.line + countNewlines(piece.text, lead, Math.max(lead, offset));
+}
+
+function maskNested(text) {
+  let out = "";
+  let depth = 0;
+  let quoted = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === '"') {
+      quoted = !quoted;
+      out += ch;
+    } else if (quoted) {
+      out += " ";
+    } else if (ch === "(") {
+      depth += 1;
+      out += depth === 1 ? ch : " ";
+    } else if (ch === ")") {
+      out += depth === 1 ? ch : " ";
+      depth = Math.max(0, depth - 1);
+    } else {
+      out += depth > 0 ? " " : ch;
+    }
+  }
+  return out;
+}
+
+function enclosedByOneParen(text) {
+  const parens = extractBalancedParens(text, 0);
+  return parens && parens.endIndex === text.length ? parens.inner : null;
+}
+
+function isConstantDefault(expression) {
+  let text = expression.trim();
+  for (let cast = CAST_SUFFIX_RE.exec(text); cast;) {
+    text = text.slice(0, cast.index).trim();
+    cast = CAST_SUFFIX_RE.exec(text);
+  }
+  if (text === "") return false;
+  if (/^[+-]/.test(text)) return isConstantDefault(text.slice(1));
+  if (/^(?:NULL|TRUE|FALSE)$/i.test(text)) return true;
+  if (/^(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text)) return true;
+  if (/^(?:[EBXN]|U&)?''$/i.test(text) || /^\$\d+\$$/.test(text)) return true;
+  if (TYPED_LITERAL_RE.test(text) || STABLE_DEFAULT_RE.test(text)) return true;
+  const inner = text.startsWith("(") ? enclosedByOneParen(text) : null;
+  if (inner !== null) return isConstantDefault(inner);
+  const array = /^ARRAY\s*\[([\s\S]*)\]$/i.exec(text);
+  if (array) {
+    return splitTopLevelCommas(array[1]).every(
+      (element) => element.trim() === "" || isConstantDefault(element),
+    );
+  }
+  const cast = /^CAST\s*\(([\s\S]*)\s+AS\s+[^()]+(?:\([^()]*\))?\s*\)$/i.exec(
+    text,
+  );
+  return cast ? isConstantDefault(cast[1]) : false;
+}
+
+function columnHazards(definition) {
+  const masked = maskNested(definition);
+  const kinds = [];
+  if (
+    SERIAL_TYPE_RE.test(definition.trim()) ||
+    (/\bGENERATED\b/i.test(masked) && !/\bVIRTUAL\b/i.test(masked))
+  ) {
+    kinds.push("ADD_COLUMN_VOLATILE_DEFAULT");
+  }
+  const defaultMatch = /\bDEFAULT\b/i.exec(masked);
+  if (defaultMatch) {
+    const after = defaultMatch.index + defaultMatch[0].length;
+    const start =
+      after +
+      (masked.slice(after).length - masked.slice(after).trimStart().length);
+    const end = DEFAULT_END_RE.exec(masked.slice(start + 1));
+    const expression = definition.slice(
+      start,
+      end ? start + 1 + end.index : definition.length,
+    );
+    if (
+      !isConstantDefault(expression) &&
+      !kinds.includes("ADD_COLUMN_VOLATILE_DEFAULT")
+    ) {
+      kinds.push("ADD_COLUMN_VOLATILE_DEFAULT");
+    }
+  }
+  if (
+    /\bCHECK\b/i.test(masked) ||
+    (defaultMatch && /\bREFERENCES\b/i.test(masked))
+  ) {
+    kinds.push("CONSTRAINT_VALIDATES_IN_PLACE");
+  }
+  if (/\b(?:UNIQUE|PRIMARY\s+KEY)\b/i.test(masked)) {
+    kinds.push("CONSTRAINT_BUILDS_INDEX");
+  }
+  return kinds;
+}
+
+function constraintsOf(state, table) {
+  if (!state.notNullChecks.has(table))
+    state.notNullChecks.set(table, new Map());
+  return state.notNullChecks.get(table);
+}
+
+function constraintHazards(table, constraint, state) {
+  const [, rawName, rawKind, rest] = constraint;
+  const kind = rawKind.toUpperCase().replace(/\s+/g, " ");
+  const notValid = /\bNOT\s+VALID\b/i.test(maskNested(rest));
+  if (kind === "CHECK") {
+    const open = rest.indexOf("(");
+    const parens = open === -1 ? null : extractBalancedParens(rest, open);
+    const column = parens && NOT_NULL_CHECK_RE.exec(parens.inner.trim());
+    if (rawName && column) {
+      constraintsOf(state, table).set(normalizeQualifiedName(rawName), {
+        column: normalizeQualifiedName(column[1]),
+        valid: !notValid,
+      });
+    }
+    return notValid ? [] : ["CONSTRAINT_VALIDATES_IN_PLACE"];
+  }
+  if (kind === "FOREIGN KEY") {
+    return notValid ? [] : ["CONSTRAINT_VALIDATES_IN_PLACE"];
+  }
+  if (kind === "EXCLUDE") return ["CONSTRAINT_BUILDS_INDEX"];
+  return USING_BUILT_INDEX_RE.test(rest) ? [] : ["CONSTRAINT_BUILDS_INDEX"];
+}
+
+function alterTableHazards(statement, state) {
+  const match = ALTER_TABLE_RE.exec(statement);
+  if (!match) return { table: null, kinds: [] };
+  const table = tableName(match[1]);
+  const kinds = [];
+  for (const rawAction of splitTopLevelCommas(match[2])) {
+    const action = rawAction.trim();
+    const constraint = ADD_CONSTRAINT_RE.exec(action);
+    const column = constraint ? null : ADD_COLUMN_RE.exec(action);
+    const notNull = SET_NOT_NULL_RE.exec(action);
+    const validate = VALIDATE_RE.exec(action);
+    const drop = DROP_CONSTRAINT_RE.exec(action);
+    if (constraint) {
+      kinds.push(...constraintHazards(table, constraint, state));
+    } else if (column) {
+      kinds.push(...columnHazards(column[1]));
+    } else if (notNull) {
+      const name = normalizeQualifiedName(notNull[1]);
+      const proven = [...constraintsOf(state, table).values()].some(
+        (check) => check.valid && check.column === name,
+      );
+      if (!proven) kinds.push("SET_NOT_NULL_SCANS");
+    } else if (validate) {
+      const check = constraintsOf(state, table).get(
+        normalizeQualifiedName(validate[1]),
+      );
+      if (check) check.valid = true;
+    } else if (drop) {
+      constraintsOf(state, table).delete(normalizeQualifiedName(drop[1]));
+    }
+  }
+  return { table, kinds };
+}
+
+function rowChangeHazards(text) {
+  const merges = [...text.matchAll(MERGE_RE)].map((match) => ({
+    kind: "MERGE_IN_MIGRATION",
+    match,
+  }));
+  if (merges.length > 0) return merges;
+  return [
+    ...[...text.matchAll(UPDATE_RE)].map((match) => ({
+      kind: "UPDATE_IN_MIGRATION",
+      match,
+    })),
+    ...[...text.matchAll(DELETE_RE)].map((match) => ({
+      kind: "DELETE_IN_MIGRATION",
+      match,
+    })),
+  ].sort((a, b) => a.match.index - b.match.index);
+}
+
+export function createLockState() {
+  return { notNullChecks: new Map() };
+}
+
+export function findLockHazards(
+  sql,
+  { tables = LARGE_TABLES, state = createLockState() } = {},
+) {
+  const listed = new Set(Object.keys(tables));
+  const created = new Set();
+  const findings = [];
+  const judged = (table) => listed.has(table) && !created.has(table);
+  const report = (kind, line, table) => {
+    if (judged(table)) {
+      findings.push({ kind, line, table, detail: LOCK_KINDS[kind].detail });
+    }
+  };
+
+  const command = (text, line) => {
+    const createTable = CREATE_TABLE_RE.exec(text);
+    if (createTable) {
+      const table = tableName(createTable[2]);
+      if (!createTable[1] || !listed.has(table)) created.add(table);
+      return;
+    }
+    const index = CREATE_INDEX_RE.exec(text);
+    if (index && !index[1]) {
+      report("INDEX_NOT_CONCURRENT", line, tableName(index[4]));
+      return;
+    }
+    const { table, kinds } = alterTableHazards(text, state);
+    for (const kind of kinds) report(kind, line, table);
+  };
+
+  const rowChanges = (piece) => {
+    for (const { kind, match } of rowChangeHazards(piece.text)) {
+      report(kind, lineAt(piece, match.index), tableName(match[1]));
+    }
+  };
+
+  const bodies = [];
+  const statements = splitStatementsWithLines(
+    stripCommentsAndLiteralsFromSql(sql, bodies),
+  );
+  const builds = [];
+  const others = [];
+  let opensTransaction = false;
+
+  statements.forEach((piece, position) => {
+    const text = piece.text.trim();
+    if (OPENS_TRANSACTION_RE.test(text)) {
+      opensTransaction = true;
+      return;
+    }
+    if (ENDS_TRANSACTION_RE.test(text)) return;
+    const index = CREATE_INDEX_RE.exec(text);
+    if (index?.[1]) {
+      const table = tableName(index[4]);
+      const schema = table.slice(0, table.indexOf("."));
+      builds.push({
+        position,
+        line: piece.line,
+        table,
+        judged: judged(table),
+        ifNotExists: Boolean(index[2]),
+        name: index[3] ? `${schema}.${normalizeQualifiedName(index[3])}` : null,
+      });
+      return;
+    }
+    const drop = DROP_INDEX_CONCURRENTLY_RE.exec(text);
+    others.push({ position, dropped: drop ? tableName(drop[1]) : null });
+    if (CHANGES_ROWS_RE.test(text)) {
+      rowChanges(piece);
+      return;
+    }
+    const body = /^DO\b[^$]*\$(\d+)\$/i.exec(text);
+    if (!body) {
+      command(text, piece.line);
+      return;
+    }
+    const { text: bodySql, line: bodyLine } = bodies[Number(body[1])];
+    const inner = splitStatementsWithLines(
+      stripCommentsAndLiteralsFromSql(bodySql, []),
+    );
+    for (const part of inner) {
+      const local = { text: part.text, line: bodyLine + part.line - 1 };
+      rowChanges(local);
+      const found = BODY_COMMAND_RE.exec(part.text);
+      if (found)
+        command(part.text.slice(found.index), lineAt(local, found.index));
+    }
+  });
+
+  for (const build of builds) {
+    if (!build.judged) continue;
+    const ownDrop = (other) =>
+      other.dropped !== null &&
+      other.dropped === build.name &&
+      other.position < build.position;
+    if (opensTransaction) {
+      report("CONCURRENT_INDEX_IN_TRANSACTION", build.line, build.table);
+    }
+    if (
+      builds.some((other) => other.position < build.position) ||
+      others.some((other) => !ownDrop(other))
+    ) {
+      report("CONCURRENT_INDEX_NOT_ALONE", build.line, build.table);
+    }
+    if (build.ifNotExists && !others.some(ownDrop)) {
+      report("CONCURRENT_INDEX_IF_NOT_EXISTS", build.line, build.table);
+    }
+  }
+
+  return findings.sort((a, b) => a.line - b.line);
+}
+
+const LOCK_REVIEWED_RE = /^--\s*LOCK-REVIEWED:\s*(.*)$/;
+
+export function hasLockReviewedAnnotation(sql) {
+  return leadingCommentLines(sql).some((line) => {
+    const header = LOCK_REVIEWED_RE.exec(line);
+    return header !== null && hasIssueAndReason(header[1]);
+  });
+}
+
+export function lockReviewedHeaderProblems(sql) {
+  const problems = [];
+  let beforeFirstStatement = true;
+  sql.split(/\r?\n/).forEach((rawLine, index) => {
+    const line = rawLine.trim();
+    if (line !== "" && !line.startsWith("--")) beforeFirstStatement = false;
+    if (!/^--\s*LOCK-REVIEWED\b/i.test(line)) return;
+    const body = LOCK_REVIEWED_RE.exec(line)?.[1] ?? "";
+    const reasons = [];
+    if (!beforeFirstStatement)
+      reasons.push("it comes after the first statement");
+    if (!LOCK_REVIEWED_RE.test(line))
+      reasons.push("it is not spelt LOCK-REVIEWED:");
+    if (!hasIssueKey(body)) reasons.push("it has no issue=AL-#### key");
+    else if (!hasIssueAndReason(body)) reasons.push("it gives no reason");
+    if (reasons.length > 0) {
+      problems.push({
+        line: index + 1,
+        detail: `the LOCK-REVIEWED line does not count: ${reasons.join(", ")}. The header is ${LOCK_REVIEWED_HEADER}, among the comment lines before the first statement.`,
+      });
+    }
+  });
+  return problems;
+}

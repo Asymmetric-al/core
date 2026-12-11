@@ -25,8 +25,8 @@ import {
   psql,
   uniqueName,
 } from "./support/test-database";
-import { runCatalogGates } from "../../../../scripts/release/catalog-gates.mjs";
 import { INVALID_INDEX_PROBE } from "../../../../scripts/lib/invalid-indexes.mjs";
+import { runCatalogGates } from "../../../../scripts/release/catalog-gates.mjs";
 import {
   HOSTED_DEFAULT_PRIVILEGES,
   pinnedSupabaseCliVersion,
