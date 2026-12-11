@@ -42,6 +42,13 @@ const MEMBER_ROWS_HOLD_EXACTLY: Record<
   missionary: ["partners.add"],
 };
 
+const memberRows = () =>
+  Object.entries(MEMBER_ROWS_HOLD_EXACTLY) as Array<
+    [keyof typeof MEMBER_ROWS_HOLD_EXACTLY, string[]]
+  >;
+
+const memberRoles = () => memberRows().map(([role]) => role);
+
 const held = (
   membershipRole: MembershipRole,
   staffRole: StaffSubrole | null,
@@ -85,13 +92,11 @@ describe("capability holders, derived from the accepted text rather than the bun
         },
       );
 
-      it.each(Object.keys(MEMBER_ROWS_HOLD_EXACTLY))(
+      it.each(memberRoles())(
         "a %s row does not hold it, with the flag set or not",
         (role) => {
           for (const flag of [false, true])
-            expect(
-              held(role as MembershipRole, null, flag).has(capability),
-            ).toBe(false);
+            expect(held(role, null, flag).has(capability)).toBe(false);
         },
       );
     },
@@ -106,23 +111,19 @@ describe("capability holders, derived from the accepted text rather than the bun
       });
 
       it("no member row holds it, with the flag set or not", () => {
-        for (const role of Object.keys(MEMBER_ROWS_HOLD_EXACTLY))
+        for (const role of memberRoles())
           for (const flag of [false, true])
-            expect(
-              held(role as MembershipRole, null, flag).has(capability),
-            ).toBe(false);
+            expect(held(role, null, flag).has(capability)).toBe(false);
       });
     },
   );
 
   describe("a member row never holds a staff capability (ADR-0227 section 1; ADR-0210 2026-11-26; D-16 ruling item 9)", () => {
-    it.each(Object.entries(MEMBER_ROWS_HOLD_EXACTLY))(
+    it.each(memberRows())(
       "a %s row holds exactly %j, with the administrator flag set or not, since the flag counts only on a staff row",
       (role, capabilities) => {
         for (const flag of [false, true])
-          expect([...held(role as MembershipRole, null, flag)].sort()).toEqual(
-            capabilities,
-          );
+          expect([...held(role, null, flag)].sort()).toEqual(capabilities);
       },
     );
 
@@ -132,9 +133,9 @@ describe("capability holders, derived from the accepted text rather than the bun
           ...held("staff", subrole, flag),
         ]),
       );
-      const shared = Object.keys(MEMBER_ROWS_HOLD_EXACTLY).flatMap((role) =>
+      const shared = memberRoles().flatMap((role) =>
         [false, true].flatMap((flag) =>
-          [...held(role as MembershipRole, null, flag)].filter((capability) =>
+          [...held(role, null, flag)].filter((capability) =>
             staff.has(capability),
           ),
         ),
