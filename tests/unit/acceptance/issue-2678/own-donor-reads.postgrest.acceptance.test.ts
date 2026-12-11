@@ -557,7 +557,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           request("/api/donations", "claimed") as never,
         );
         const body = (await res.json()) as {
-          donations: Record<string, Record<string, unknown>>[];
+          donations: {
+            id: string;
+            missionary: Record<string, unknown> | null;
+            [field: string]: unknown;
+          }[];
         };
         expect(res.status, JSON.stringify(body)).toBe(200);
         expect(body.donations.map((row) => row.id).sort()).toEqual(
