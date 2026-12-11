@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "D-18, AL-2671: no function in public is executable by PUBLIC, so the guard executes public.normalize_email(text) by name: its commands call it, and the email_normalized generated columns of the rows it writes evaluate it as the writing role; until AL-2671 it held the call through PUBLIC"
+  ],
+  "entries": ["public.normalize_email(text) EXECUTE"]
+}
