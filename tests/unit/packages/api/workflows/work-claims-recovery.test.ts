@@ -460,13 +460,11 @@ describe("dispatch recovery scan (#289)", () => {
     table.rows.push(row);
     table.failedReleaseTenants.add(row.tenant_id);
     table.fault = "update";
-    const dispatcher = vi
-      .fn()
-      .mockResolvedValue({
-        dispatched: true,
-        eventIds: ["accepted"],
-        error: null,
-      });
+    const dispatcher = vi.fn().mockResolvedValue({
+      dispatched: true,
+      eventIds: ["accepted"],
+      error: null,
+    });
     await expect(
       runDispatchRecoveryScan(
         { client: table.client(), dispatcher },
@@ -492,23 +490,21 @@ describe("dispatch recovery scan (#289)", () => {
     using active = vi
       .spyOn(delivery, "isInboundTenantActive")
       .mockResolvedValue(true);
-    using list = vi
-      .spyOn(email, "listReceivedEmails")
-      .mockResolvedValue([
-        {
-          id: "mail",
-          created_at: new Date().toISOString(),
-          from: "from@example.invalid",
-          to: [],
-          subject: "test",
-          bcc: [],
-          cc: [],
-          reply_to: [],
-          received_for: [],
-          message_id: "mail",
-          attachments: [],
-        },
-      ]);
+    using list = vi.spyOn(email, "listReceivedEmails").mockResolvedValue([
+      {
+        id: "mail",
+        created_at: new Date().toISOString(),
+        from: "from@example.invalid",
+        to: [],
+        subject: "test",
+        bcc: [],
+        cc: [],
+        reply_to: [],
+        received_for: [],
+        message_id: "mail",
+        attachments: [],
+      },
+    ]);
     using store = vi.spyOn(delivery, "storeInboundMessage").mockImplementation(
       (_client, _mail, context) =>
         ({
