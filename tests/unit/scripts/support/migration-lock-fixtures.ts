@@ -1,0 +1,233 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { findLockHazards } from "../../../../scripts/lib/migration-locks.mjs";
+import { verifyMigrationExpandOnly } from "../../../../scripts/verify/migration-expand-only.mjs";
+
+export const repoRoot = fileURLToPath(new URL("../../../../", import.meta.url));
+export const tempDirs: string[] = [];
+
+export function removeTempDirs() {
+  for (const dir of tempDirs.splice(0))
+    rmSync(dir, { recursive: true, force: true });
+}
+
+export function migrationsRepo(files: Record<string, string>) {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "migration-lock-check-"));
+  tempDirs.push(dir);
+  mkdirSync(path.join(dir, "supabase", "migrations"), { recursive: true });
+  const paths: Record<string, string> = {};
+  for (const [name, sql] of Object.entries(files)) {
+    paths[name] = path.join(dir, "supabase", "migrations", name);
+    writeFileSync(paths[name], sql, "utf8");
+  }
+  return { dir, paths };
+}
+
+export function verifyNew(sql: string, earlier: Record<string, string> = {}) {
+  const name = "20270301010000_new.sql";
+  const { dir, paths } = migrationsRepo({ ...earlier, [name]: sql });
+  const errors: string[] = [];
+  const result = verifyMigrationExpandOnly({
+    files: [paths[name]!],
+    repoRoot: dir,
+    log: () => {},
+    error: (line: string) => errors.push(line),
+  });
+  return { result, output: errors.join("\n") };
+}
+
+export const kinds = (sql: string) =>
+  findLockHazards(sql).map((finding) => [finding.kind, finding.table]);
+
+export const DONORS = "public.donors";
+
+export const FAILING_FORMS: Array<[string, string, string]> = [
+  [
+    "a plain index",
+    "CREATE INDEX donors_city_idx ON public.donors (city);",
+    "INDEX_NOT_CONCURRENT",
+  ],
+  [
+    "a plain unique index",
+    "CREATE UNIQUE INDEX donors_code_key ON public.donors (code);",
+    "INDEX_NOT_CONCURRENT",
+  ],
+  [
+    "a foreign key validated in place",
+    "ALTER TABLE public.donors ADD CONSTRAINT donors_fund_fk FOREIGN KEY (fund_id) REFERENCES public.funds (id) ON DELETE SET NULL;",
+    "CONSTRAINT_VALIDATES_IN_PLACE",
+  ],
+  [
+    "a check validated in place",
+    "ALTER TABLE public.donors ADD CONSTRAINT donors_total_check CHECK (total_given >= 0);",
+    "CONSTRAINT_VALIDATES_IN_PLACE",
+  ],
+  [
+    "a nameless check validated in place",
+    "ALTER TABLE public.donors ADD CHECK (total_given >= 0);",
+    "CONSTRAINT_VALIDATES_IN_PLACE",
+  ],
+  [
+    "a unique constraint that builds its index",
+    "ALTER TABLE public.donors ADD CONSTRAINT donors_code_key UNIQUE (code);",
+    "CONSTRAINT_BUILDS_INDEX",
+  ],
+  [
+    "a primary key that builds its index",
+    "ALTER TABLE public.donors ADD PRIMARY KEY (id);",
+    "CONSTRAINT_BUILDS_INDEX",
+  ],
+  [
+    "a unique constraint whose index only names a tablespace",
+    "ALTER TABLE public.donors ADD CONSTRAINT donors_code_key UNIQUE (code) USING INDEX TABLESPACE fast;",
+    "CONSTRAINT_BUILDS_INDEX",
+  ],
+  [
+    "an exclusion constraint",
+    "ALTER TABLE public.donors ADD CONSTRAINT donors_no_overlap EXCLUDE USING gist (id WITH =);",
+    "CONSTRAINT_BUILDS_INDEX",
+  ],
+  [
+    "SET NOT NULL",
+    "ALTER TABLE public.donors ALTER COLUMN email SET NOT NULL;",
+    "SET_NOT_NULL_SCANS",
+  ],
+  [
+    "SET NOT NULL without the COLUMN keyword",
+    "ALTER TABLE public.donors ALTER email SET NOT NULL;",
+    "SET_NOT_NULL_SCANS",
+  ],
+  [
+    "a volatile default",
+    "ALTER TABLE public.donors ADD COLUMN token uuid DEFAULT gen_random_uuid();",
+    "ADD_COLUMN_VOLATILE_DEFAULT",
+  ],
+  [
+    "a volatile default before NOT NULL",
+    "ALTER TABLE public.donors ADD COLUMN seen_at timestamptz DEFAULT clock_timestamp() NOT NULL;",
+    "ADD_COLUMN_VOLATILE_DEFAULT",
+  ],
+  [
+    "a default computed from an expression",
+    "ALTER TABLE public.donors ADD COLUMN code text DEFAULT md5(random()::text);",
+    "ADD_COLUMN_VOLATILE_DEFAULT",
+  ],
+  [
+    "a serial column",
+    "ALTER TABLE public.donors ADD COLUMN position bigserial;",
+    "ADD_COLUMN_VOLATILE_DEFAULT",
+  ],
+  [
+    "an identity column",
+    "ALTER TABLE public.donors ADD COLUMN position bigint GENERATED ALWAYS AS IDENTITY;",
+    "ADD_COLUMN_VOLATILE_DEFAULT",
+  ],
+  [
+    "a stored generated column",
+    "ALTER TABLE public.donors ADD COLUMN email_lower text GENERATED ALWAYS AS (lower(email)) STORED;",
+    "ADD_COLUMN_VOLATILE_DEFAULT",
+  ],
+  [
+    "a new column with an inline check",
+    "ALTER TABLE public.donors ADD COLUMN score integer CHECK (score >= 0);",
+    "CONSTRAINT_VALIDATES_IN_PLACE",
+  ],
+  [
+    "a new column with a default and an inline foreign key",
+    "ALTER TABLE public.donors ADD COLUMN fund_id uuid DEFAULT '00000000-0000-0000-0000-000000000001' REFERENCES public.funds (id);",
+    "CONSTRAINT_VALIDATES_IN_PLACE",
+  ],
+  [
+    "a new column with an inline unique constraint",
+    "ALTER TABLE public.donors ADD COLUMN code text UNIQUE;",
+    "CONSTRAINT_BUILDS_INDEX",
+  ],
+  [
+    "a top-level UPDATE",
+    "UPDATE public.donors SET status = 'active' WHERE status IS NULL;",
+    "UPDATE_IN_MIGRATION",
+  ],
+  [
+    "a top-level UPDATE with an alias",
+    "UPDATE public.donors AS d SET status = 'active' FROM public.funds f WHERE f.id = d.fund_id;",
+    "UPDATE_IN_MIGRATION",
+  ],
+  [
+    "an UPDATE in a common table expression",
+    "WITH stale AS (SELECT id FROM public.funds) UPDATE public.donors SET status = 'x' WHERE fund_id IN (SELECT id FROM stale);",
+    "UPDATE_IN_MIGRATION",
+  ],
+  [
+    "a top-level DELETE",
+    "DELETE FROM public.donors WHERE archived;",
+    "DELETE_IN_MIGRATION",
+  ],
+  [
+    "a top-level MERGE",
+    "MERGE INTO public.donors d USING public.funds f ON f.id = d.fund_id WHEN MATCHED THEN UPDATE SET status = 'x';",
+    "MERGE_IN_MIGRATION",
+  ],
+  [
+    "an UPDATE in a DO block",
+    "DO $$\nBEGIN\n  UPDATE public.donors SET status = 'active';\nEND\n$$;",
+    "UPDATE_IN_MIGRATION",
+  ],
+  [
+    "a DELETE in a DO block under a condition",
+    "DO $migrate$\nBEGIN\n  IF true THEN\n    DELETE FROM public.donors WHERE archived;\n  END IF;\nEND\n$migrate$;",
+    "DELETE_IN_MIGRATION",
+  ],
+  [
+    "a foreign key added in a DO block",
+    "DO $$\nBEGIN\n  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'donors_fund_fk') THEN\n    ALTER TABLE public.donors ADD CONSTRAINT donors_fund_fk FOREIGN KEY (fund_id) REFERENCES public.funds (id);\n  END IF;\nEND\n$$;",
+    "CONSTRAINT_VALIDATES_IN_PLACE",
+  ],
+  [
+    "an index built in a DO block",
+    "DO $$ BEGIN CREATE INDEX donors_city_idx ON public.donors (city); END $$;",
+    "INDEX_NOT_CONCURRENT",
+  ],
+  [
+    "a concurrent index in a file that opens a transaction",
+    "BEGIN;\nCREATE INDEX CONCURRENTLY donors_city_idx ON public.donors (city);\nCOMMIT;",
+    "CONCURRENT_INDEX_IN_TRANSACTION",
+  ],
+  [
+    "a concurrent index in a file that starts a transaction",
+    "START TRANSACTION;\nCREATE INDEX CONCURRENTLY donors_city_idx ON public.donors (city);\nCOMMIT;",
+    "CONCURRENT_INDEX_IN_TRANSACTION",
+  ],
+  [
+    "a concurrent index after an unrelated statement",
+    "SET lock_timeout = '5s';\nCREATE INDEX CONCURRENTLY donors_city_idx ON public.donors (city);",
+    "CONCURRENT_INDEX_NOT_ALONE",
+  ],
+  [
+    "a concurrent index before an unrelated statement",
+    "CREATE INDEX CONCURRENTLY donors_city_idx ON public.donors (city);\nCOMMENT ON INDEX public.donors_city_idx IS 'city lookups';",
+    "CONCURRENT_INDEX_NOT_ALONE",
+  ],
+  [
+    "two concurrent indexes in one file",
+    "CREATE INDEX CONCURRENTLY donors_city_idx ON public.donors (city);\nCREATE INDEX CONCURRENTLY donors_state_idx ON public.donors (state);",
+    "CONCURRENT_INDEX_NOT_ALONE",
+  ],
+  [
+    "a concurrent index after the drop of another index",
+    "DROP INDEX CONCURRENTLY IF EXISTS public.donors_state_idx;\nCREATE INDEX CONCURRENTLY donors_city_idx ON public.donors (city);",
+    "CONCURRENT_INDEX_NOT_ALONE",
+  ],
+  [
+    "a concurrent index before its own drop",
+    "CREATE INDEX CONCURRENTLY donors_city_idx ON public.donors (city);\nDROP INDEX CONCURRENTLY IF EXISTS public.donors_city_idx;",
+    "CONCURRENT_INDEX_NOT_ALONE",
+  ],
+  [
+    "a concurrent index that would keep an invalid leftover",
+    "CREATE INDEX CONCURRENTLY IF NOT EXISTS donors_city_idx ON public.donors (city);",
+    "CONCURRENT_INDEX_IF_NOT_EXISTS",
+  ],
+];
