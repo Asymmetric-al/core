@@ -3,12 +3,15 @@ import { existsSync, readFileSync } from "node:fs";
 
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 import {
   asCaller,
+  attempt,
   existingDonor,
   feeFund,
+  giftIntake,
   inTx,
   seedTwoTenants,
   staff,
@@ -43,6 +46,43 @@ function transactionBody(text: string) {
     throw new Error("the Down block has no BEGIN; ... COMMIT; transaction");
   return text.slice(start + "BEGIN;".length, end);
 }
+
+const executionCount = z.number().nonnegative();
+const PlanNode = z.object({
+  "Actual Rows": executionCount,
+  "Actual Loops": executionCount,
+  "Rows Removed by Filter": executionCount.optional(),
+  "Rows Removed by Join Filter": executionCount.optional(),
+  get Plans() {
+    return z.array(PlanNode).optional();
+  },
+});
+type PlanNode = z.infer<typeof PlanNode>;
+const LoggedStatement = z.object({
+  "Query Text": z.string(),
+  Plan: z.unknown(),
+});
+
+function executedPlan(plan: unknown): PlanNode {
+  const parsed = PlanNode.safeParse(plan);
+  if (parsed.success) return parsed.data;
+  const [first, ...rest] = parsed.error.issues;
+  const at = first!.path
+    .map((key) => (typeof key === "number" ? `[${key}]` : `["${String(key)}"]`))
+    .join("");
+  throw new Error(
+    `auto_explain logged the statement's plan without its execution counts: Plan${at}: ${first!.message}` +
+      (rest.length > 0 ? ` (and ${rest.length} more)` : "") +
+      `. Every plan node must carry "Actual Rows" and "Actual Loops" (auto_explain.log_analyze on); a plan without them measures no work, and both scaling bounds would pass whatever the statement does.`,
+  );
+}
+
+const visits = (node: PlanNode): number =>
+  node["Actual Loops"] *
+    (node["Actual Rows"] +
+      (node["Rows Removed by Filter"] ?? 0) +
+      (node["Rows Removed by Join Filter"] ?? 0)) +
+  (node.Plans ?? []).reduce((sum, child) => sum + visits(child), 0);
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the annual statement database",
@@ -212,21 +252,6 @@ describe.skipIf(!ADMIN_URL)(
       };
     }
 
-    type PlanNode = {
-      "Actual Rows"?: number;
-      "Actual Loops"?: number;
-      "Rows Removed by Filter"?: number;
-      "Rows Removed by Join Filter"?: number;
-      Plans?: PlanNode[];
-    };
-
-    const visits = (node: PlanNode): number =>
-      (node["Actual Loops"] ?? 0) *
-        ((node["Actual Rows"] ?? 0) +
-          (node["Rows Removed by Filter"] ?? 0) +
-          (node["Rows Removed by Join Filter"] ?? 0)) +
-      (node.Plans ?? []).reduce((sum, child) => sum + visits(child), 0);
-
     async function nameCalls() {
       return Number(
         (
@@ -278,7 +303,7 @@ describe.skipIf(!ADMIN_URL)(
         await budget("sequential-scan plan");
       }));
 
-    it("does work that grows with the donor's own gifts, lines, refunds, funds and workers, never with gifts times names: doubling all of them at most doubles the rows the executed plan visits, and each publishable worker is named once (red before this fix: every legacy gift and posted line rescanned the whole materialized set of fund and worker names, so doubling made about four times the work)", () =>
+    it("does work that grows with the donor's own gifts, lines, refunds, funds and workers, never with gifts times names: doubling all of them at most multiplies the rows the executed plan visits by 2.5, and they stay at or below 40 per input, and each publishable worker is named once (red before this fix: every legacy gift and posted line rescanned the whole materialized set of fund and worker names, so doubling made about four times the work)", () =>
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
         const owner = await viewer(A);
@@ -314,19 +339,15 @@ describe.skipIf(!ADMIN_URL)(
           expect(Number(annual.rows[0]!.gift_count)).toBe(expected.gifts);
           const plans = notices
             .filter((m) => m.includes('"Query Text"'))
-            .map(
-              (m) =>
-                JSON.parse(m.slice(m.indexOf("{"))) as {
-                  "Query Text": string;
-                  Plan: PlanNode;
-                },
+            .map((m) =>
+              LoggedStatement.parse(JSON.parse(m.slice(m.indexOf("{")))),
             )
             .filter((p) => p["Query Text"].includes("WITH ws(chars)"));
           expect(
             plans,
             "auto_explain logged the statement's plan",
           ).toHaveLength(1);
-          const work = visits(plans[0]!.Plan);
+          const work = visits(executedPlan(plans[0]!.Plan));
           expect(
             calls,
             `public.worker_public_name ran ${calls} times for ${expected.published} publishable workers`,
@@ -374,7 +395,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toBeLessThanOrEqual(40 * large.inputs);
       }));
 
-    it("keeps develop's signature, result columns, owner, grants and marks, and its Check block is false on develop's definition and true on the new one", () =>
+    it("keeps develop's signature, result columns, owner, grants and marks, and its Check block is false on develop's definition and true on the new one, whatever white space separates worker_names, AS and MATERIALIZED", () =>
       inTx(db, async () => {
         const catalog = async () =>
           (
@@ -390,9 +411,125 @@ describe.skipIf(!ADMIN_URL)(
         const check = async () => (await db.query(block("Check"))).rows[0];
         const current = await catalog();
         expect(await check()).toEqual({ names_once: true });
+        const definition = z
+          .string()
+          .parse(
+            (
+              await db.query(
+                "SELECT pg_catalog.pg_get_functiondef($1::regprocedure) AS body",
+                [FUNCTION],
+              )
+            ).rows[0].body,
+          );
+        const written = "worker_names AS MATERIALIZED";
+        expect(
+          definition.split(written),
+          `the new definition writes "${written}" once`,
+        ).toHaveLength(2);
+        await db.query(
+          definition.replace(written, "worker_names\n    AS\tMATERIALIZED"),
+        );
+        expect(
+          await check(),
+          "the Check block reads the new definition the same with a line break and a tab between worker_names, AS and MATERIALIZED",
+        ).toEqual({ names_once: true });
         await db.query(transactionBody(block("Down")));
         expect(await check()).toEqual({ names_once: false });
         expect(await catalog()).toEqual(current);
+      }));
+
+    it("never shows a gift twice when a posted gift records it: the database refuses a posted gift that records a legacy gift (a legacy gift has no legal entity, and the posted gift's foreign key to its donation names one), a line-based gift of the year shows once, as the posted gift that records it, with that posted gift's date, refund, designation and source, and a line-based gift no posted gift records does not show (the download refuses a repeated id)", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const owner = await viewer(A);
+        const legacy = await legacyGift(
+          A,
+          owner.donor,
+          "2024-03-01",
+          {},
+          { amount: 1999 },
+        );
+        const lineBased = async (amount: number, date: string) => {
+          const { donationId } = await giftIntake(db, A, {
+            lines: [{ amount }],
+            status: "completed",
+          });
+          expect(
+            (
+              await db.query(
+                "UPDATE public.donations SET donor_id=$3, gift_date=$4::date WHERE tenant_id=$1 AND id=$2",
+                [A.tenant, donationId, owner.donor, date],
+              )
+            ).rowCount,
+          ).toBe(1);
+          return donationId;
+        };
+        const recorded = await lineBased(1250, "2024-06-01");
+        await lineBased(875, "2024-07-01");
+        const post = (id: string, donation: string, amount: number) =>
+          attempt(
+            db,
+            `INSERT INTO public.posted_gifts(id,tenant_id,donation_id,source_occurrence_key,posting_kind,donor_id,legal_entity_id,amount,fee_cover_amount_cents,currency,gift_date,recorded_outside_asym,receipt_eligibility,receipt_ineligibility_reason,posted_by_mode)
+             VALUES($1,$2,$3,$1::uuid::text,'manual',$4,$5,$6,0,'usd','2024-09-15',false,'issuer_tax_id_missing','issuer_tax_id_missing','human')`,
+            [id, A.tenant, donation, owner.donor, A.entity, amount],
+          );
+        const refused = await post(randomUUID(), legacy, 1999);
+        expect(
+          {
+            ok: refused.ok,
+            code: refused.code,
+            constraint: refused.constraint,
+          },
+          "no posted gift can record a legacy gift, so the statement's lookup of the posted gifts that record a legacy gift removes no row; a change that lets one record it gives that lookup a case of its own",
+        ).toEqual({
+          ok: false,
+          code: "23503",
+          constraint: "posted_gifts_donation_fk",
+        });
+        const posted = randomUUID();
+        await db.query("SET CONSTRAINTS ALL DEFERRED");
+        const accepted = await post(posted, recorded, 1250);
+        expect(accepted.ok, accepted.message).toBe(true);
+        await db.query(
+          "INSERT INTO public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,amount,is_fee_cover) VALUES($1,$2,$3,'usd',1,$4,1250,false)",
+          [A.tenant, posted, A.entity, A.fund],
+        );
+        await db.query(
+          "INSERT INTO public.posted_gift_entries(tenant_id,posted_gift_id,legal_entity_id,currency,entry_kind,amount_delta_cents,source_key) VALUES($1,$2,$3,'usd','refund_reversal',-300,'partial-refund')",
+          [A.tenant, posted, A.entity],
+        );
+        await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+
+        const annual = await asCaller(db, owner, sql, [2024]);
+        expect(annual.ok, annual.message).toBe(true);
+        expect(annual.rows).toHaveLength(1);
+        expect(
+          Number(annual.rows[0]!.gift_count),
+          "the legacy gift and the posted gift count; the line-based gifts do not count again",
+        ).toBe(2);
+        expect(
+          annual.rows[0]!.gifts,
+          "the recorded line-based gift's id appears once, as the posted gift (2024-09-15, 300 refunded, its line's fund, source posted), never as its intake dated 2024-06-01; the unposted line-based gift does not appear",
+        ).toEqual([
+          {
+            id: legacy,
+            date: "2024-03-01",
+            currency: "USD",
+            gross: 1999,
+            refunded: 0,
+            designation: "General fund",
+            source: "legacy",
+          },
+          {
+            id: recorded,
+            date: "2024-09-15",
+            currency: "USD",
+            gross: 1250,
+            refunded: 300,
+            designation: "R1a fund",
+            source: "posted",
+          },
+        ]);
       }));
 
     it("returns the same pages as develop's definition for a donor with no gift, legacy gifts only, posted gifts with refunds, successors and fee cover, gifts to a fund and to a worker, posted lines that name a worker directly or move to a fund, a donor with 80 gifts to 40 distinct funds and 20 workers, two accounts for one donor, two donors on one Party, and each year bound", () =>
