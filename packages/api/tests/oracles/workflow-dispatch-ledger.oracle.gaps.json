@@ -1252,8 +1252,8 @@
       "outcome": "branch-never-taken",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "A missing or unreadable current row blocks the claimed inbound or invitation handoff. The report histories now reread initial mail here, and the table answers every reread with the row. No history fails that lookup or removes the row. The ledger unit tests hold the failed lookup. The probe makes this branch unreachable.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts; packages/api/tests/unit/workflow-ledger.test.ts"
+      "reason": "A missing or unreadable current row blocks the claimed inbound or invitation handoff. The report histories now reread initial mail here, and the table answers every reread with the row. No history fails that lookup or finds no row. The dispatch-ledger examples hold both answers: neither sends, the error names its cause, and the claim is released. The probe makes this branch unreachable.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
       "key": "src/workflows/ledger.ts#dispatchClaimedRequest:binary-swap:if ( error || ! data ) throw new Error ( \"workflow_dispatch_request_lookup_failed: \" + ( error ?. message ?? \"missing row\" ) , ) ;",
@@ -1263,8 +1263,8 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "A missing or unreadable current row blocks the claimed inbound or invitation handoff. The report histories now reread initial mail here, and the table answers every reread with the row. No history fails that lookup or removes the row. The ledger unit tests hold the failed lookup. The probe changes `||` to `&&`.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts; packages/api/tests/unit/workflow-ledger.test.ts"
+      "reason": "A missing or unreadable current row blocks the claimed inbound or invitation handoff. The report histories now reread initial mail here, and the table answers every reread with the row. No history fails that lookup or finds no row. The dispatch-ledger examples hold both answers: neither sends, the error names its cause, and the claim is released. The probe changes `||` to `&&`.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
       "key": "src/workflows/ledger.ts#dispatchClaimedRequest:binary-swap:throw new Error ( \"workflow_dispatch_request_lookup_failed: \" + ( error ?. message ?? \"missing row\" ) , ) ;",
@@ -1274,8 +1274,8 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "A missing or unreadable current row blocks the claimed inbound or invitation handoff. The report histories now reread initial mail here, and the table answers every reread with the row. No history fails that lookup or removes the row. The ledger unit tests hold the failed lookup. The probe changes `??` to `&&`.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts; packages/api/tests/unit/workflow-ledger.test.ts"
+      "reason": "A missing or unreadable current row blocks the claimed inbound or invitation handoff. The report histories now reread initial mail here, and the table answers every reread with the row. No history fails that lookup or finds no row. The dispatch-ledger examples hold both answers: neither sends, the error names its cause, and the claim is released. The probe changes `??` to `&&`.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
       "key": "src/workflows/ledger.ts#dispatchClaimedRequest:optional-chain:throw new Error ( \"workflow_dispatch_request_lookup_failed: \" + ( error ?. message ?? \"missing row\" ) , ) ;",
@@ -1285,8 +1285,8 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "A missing or unreadable current row blocks the claimed inbound or invitation handoff. The report histories now reread initial mail here, and the table answers every reread with the row. No history fails that lookup or removes the row. The ledger unit tests hold the failed lookup. The probe changes `?.` to `.`.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts; packages/api/tests/unit/workflow-ledger.test.ts"
+      "reason": "A missing or unreadable current row blocks the claimed inbound or invitation handoff. The report histories now reread initial mail here, and the table answers every reread with the row. No history fails that lookup or finds no row. The dispatch-ledger examples hold both answers: neither sends, the error names its cause, and the claim is released. The probe changes `?.` to `.`.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
       "key": "src/workflows/ledger.ts#dispatchClaimedRequest:if-false:if ( current . status === \"dispatched\" ) return { outcome : \"already_dispatched\" , request : current , error : null } ;",

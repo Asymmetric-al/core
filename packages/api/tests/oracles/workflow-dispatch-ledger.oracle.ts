@@ -41,6 +41,7 @@ const tenants = [
   "11111111-1111-4111-8111-111111111111",
   "22222222-2222-4222-8222-222222222222",
 ] as const;
+type TenantIndex = 0 | 1;
 const payloads = [
   "empty",
   "routing",
@@ -100,7 +101,7 @@ type Scan = {
   held: number;
   delay: number;
   send: Send;
-  releaseRefused?: number[];
+  releaseRefused?: TenantIndex[];
   messages?: number;
   deferred?: number;
   inboxFault?: InboxFault;
@@ -515,6 +516,26 @@ function inboxAt(plan: History) {
   }));
 }
 
+function namesThrownHandoffs(
+  calls: Call[],
+  failures: DispatchRecoveryRunError["failures"],
+) {
+  const thrown = calls
+    .filter((call) => call.send === "throw")
+    .map((call) => call.input.envelope.dispatchRequestId)
+    .sort();
+  const named = failures
+    .flatMap((failure) =>
+      failure.operation === "dispatch-request" ? [failure.requestId] : [],
+    )
+    .sort();
+  return (
+    thrown.length > 0 &&
+    failures.length === thrown.length &&
+    thrown.every((id, index) => id === named[index])
+  );
+}
+
 async function runDispatch(
   plan: History,
   observe: (checkpoint: string, value: unknown) => void,
@@ -540,6 +561,14 @@ async function runDispatch(
   }
   vi.useFakeTimers({ toFake: ["Date"] });
   const inbox = inboxAt(plan);
+  const handoffsOnly = plan.every(
+    (cmd) =>
+      cmd.kind === "request" ||
+      (!cmd.releaseRefused?.length &&
+        !cmd.messages &&
+        !cmd.deferred &&
+        !cmd.inboxFault),
+  );
   try {
     for (const [index, command] of plan.entries()) {
       formatRejection.mockClear();
@@ -562,7 +591,7 @@ async function runDispatch(
       for (const tenant of command.kind === "scan"
         ? (command.releaseRefused ?? [])
         : [])
-        table.failedReleaseTenants.add(tenants[tenant]!);
+        table.failedReleaseTenants.add(tenants[tenant]);
       table.inbox.push(...inbox[index]!.messages);
       table.deferredInboxes.splice(0, Infinity, ...inbox[index]!.deferred);
       table.inboxFault =
@@ -698,6 +727,10 @@ async function runDispatch(
         if (aggregate) {
           failures = structuredClone([...error.failures]);
           scanAnswer = error.summary;
+          if (handoffsOnly && !namesThrownHandoffs(calls, error.failures))
+            throw new Error(
+              "unexplained recovery failure: " + JSON.stringify(error.failures),
+            );
         }
         const invalid =
           command.kind === "request" && forbidden(command.payload);
@@ -1809,7 +1842,7 @@ type Report = {
   rows: ("refuse" | "throw" | "disabled")[];
   scans: ReportScan[];
 };
-const releaseRefused: Record<Release, number[]> = {
+const releaseRefused: Record<Release, TenantIndex[]> = {
   none: [],
   first: [0],
   second: [1],
