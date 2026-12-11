@@ -781,6 +781,77 @@ describe("dispatch recovery scan (#289)", () => {
     expect(dispatcher).not.toHaveBeenCalled();
   });
 
+  describe("dead-letter update failures", () => {
+    function mixedBatch() {
+      const table = new WorkflowLedgerTable();
+      table.now = "2026-06-12T00:00:00.000Z";
+      const exhausted = recoverableRow({ dispatch_attempts: 10 });
+      const due = recoverableRow({
+        id: TENANT_B,
+        tenant_id: TENANT_B,
+        subject_id: "outbox-2",
+      });
+      table.rows.push(exhausted, due);
+      return { table, exhausted, due, options: { now: new Date(table.now) } };
+    }
+
+    it.each([
+      ["fails", "scripted storage failure", "failed"],
+      ["returns no count", "missing affected row count", "dead_letter"],
+    ] as const)(
+      "dispatches the in-budget row once and rejects when the update %s",
+      async (failure, message, exhaustedStatus) => {
+        const { table, exhausted, due, options } = mixedBatch();
+        if (failure === "fails") table.fault = "deadLetter";
+        else table.omitDeadLetterCount = true;
+        const dispatcher = vi.fn().mockResolvedValue({
+          dispatched: true,
+          eventIds: ["receipt"],
+          error: null,
+        });
+        await expect(
+          runDispatchRecoveryScan(
+            { client: table.client(), dispatcher },
+            options,
+          ),
+        ).rejects.toThrow(`workflow_recovery_dead_letter_failed: ${message}`);
+        expect(dispatcher).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            envelope: expect.objectContaining({ dispatchRequestId: due.id }),
+          }),
+        );
+        expect(due).toMatchObject({
+          status: "dispatched",
+          dispatch_attempts: 2,
+          event_ids: ["receipt"],
+        });
+        expect(exhausted.status).toBe(exhaustedStatus);
+      },
+    );
+
+    it("preserves the dead-letter error when the in-budget handoff also throws", async () => {
+      const { table, due, options } = mixedBatch();
+      table.fault = "deadLetter";
+      const dispatcher = vi
+        .fn()
+        .mockRejectedValue(new Error("handoff unavailable"));
+      await expect(
+        runDispatchRecoveryScan(
+          { client: table.client(), dispatcher },
+          options,
+        ),
+      ).rejects.toThrow(
+        "workflow_recovery_dead_letter_failed: scripted storage failure",
+      );
+      expect(dispatcher).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          envelope: expect.objectContaining({ dispatchRequestId: due.id }),
+        }),
+      );
+      expect(due).toMatchObject({ status: "failed", event_ids: [] });
+    });
+  });
+
   it("parks only still-recoverable exhausted rows when another writer delivers one after the scan", async () => {
     const table = new WorkflowLedgerTable();
     table.now = "2026-06-12T00:00:00.000Z";

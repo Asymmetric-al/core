@@ -19,7 +19,7 @@ export type FixtureInput = Omit<CreateDispatchRequestInput, "context"> & {
 };
 type Fields = Record<string, unknown>;
 type Result = {
-  count?: number;
+  count?: number | null;
   data: unknown;
   error: { message: string; code?: string } | null;
 };
@@ -295,6 +295,7 @@ export class WorkflowLedgerTable {
   held: string | null = null;
   now = "";
   fault?: Operation;
+  omitDeadLetterCount = false;
   failureOperation: Operation | null = null;
   beforeWrite: (() => void) | null = null;
   autoOwnInbound = false;
@@ -339,6 +340,8 @@ export class WorkflowLedgerTable {
           Object.assign(rows[i]!, row);
           this.writes.push(structuredClone(patch));
         }
+        if (patch.status === "dead_letter" && this.omitDeadLetterCount)
+          return { data: null, error: null, count: null };
         return updated;
       },
       options?.count === "exact",
