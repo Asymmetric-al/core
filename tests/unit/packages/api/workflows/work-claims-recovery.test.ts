@@ -660,6 +660,39 @@ describe("dispatch recovery scan (#289)", () => {
     ]);
   });
 
+  it("reports a recovered message whose handoff throws without a release failure, then works the next inbox", async () => {
+    const mock = createScanClientMock({
+      rows: [],
+      acquireResults: [],
+      deferredInboxes: true,
+    });
+    using decrypt = vi.spyOn(crypto, "decryptResendApiKey").mockReturnValue("");
+    using active = vi
+      .spyOn(delivery, "isInboundTenantActive")
+      .mockResolvedValue(true);
+    using list = vi
+      .spyOn(email, "listReceivedEmails")
+      .mockResolvedValue([recoveredMail]);
+    using store = vi
+      .spyOn(delivery, "storeInboundMessage")
+      .mockResolvedValueOnce(storedMessage(TENANT_A))
+      .mockResolvedValueOnce(storedMessage(TENANT_B));
+    using dispatch = vi
+      .spyOn(delivery, "dispatchInboundMessage")
+      .mockRejectedValue(new Error("inbound_dispatch_history_failed"));
+    await expect(
+      runDispatchRecoveryScan({ client: mock.client }),
+    ).rejects.toHaveProperty("failures", [
+      { operation: "dispatch-message", messageId: TENANT_A },
+      { operation: "dispatch-message", messageId: TENANT_B },
+    ]);
+    expect(dispatch).toHaveBeenCalledTimes(2);
+    expect(mock.recordedInboxOutcomes).toEqual([
+      { settingsId: TENANT_A, outcome: "incomplete" },
+      { settingsId: TENANT_B, outcome: "incomplete" },
+    ]);
+  });
+
   it.each([false, true])(
     "delivers the later due request after the first release fails (second release fails: %s)",
     async (secondReleaseFails) => {
