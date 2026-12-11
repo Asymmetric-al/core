@@ -168,14 +168,13 @@ ban by accident, moderation as audience membership
 
 **Ministry Update Reaction Command**:
 The one atomic write that applies or removes a Ministry Update reaction (like,
-prayer, or fire) for the signed-in caller. The reaction routes call it and
-revalidate post cache tags when the change applied.
-_Avoid_: HTTP adapters calling `atomic_like_post` (and siblings) directly
+prayer, or fire) for the signed-in caller.
+_Avoid_: a reaction applied or removed other than through this command
 
 **Ministry Update Comment Command**:
-The command that would persist a Ministry Update comment. None runs today: the
-comments POST is a read-only demo no-op.
-_Avoid_: an adapter calling `atomic_add_post_comment` directly
+The one command that may store a Ministry Update comment. None runs today, so
+no comment is stored.
+_Avoid_: a comment stored other than through this command
 
 **Assistant** / **AI Agent** (`ADR-0238`, `ADR-0240` — amended 2026-11-30):
 An in-app AI assistant (backed by Tenant BYOK API keys or officially sanctioned
