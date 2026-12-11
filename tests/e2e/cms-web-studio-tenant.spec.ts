@@ -2599,6 +2599,24 @@ async function storedIn(tab: Page) {
 
 const signInPage = (url: URL) => url.pathname === "/login";
 
+function abortedNavigationEndsDocument(page: Page, to: (url: URL) => boolean) {
+  return Promise.all([
+    page.waitForEvent(
+      "requestfailed",
+      (request) =>
+        request.frame() === page.mainFrame() &&
+        request.isNavigationRequest() &&
+        to(new URL(request.url())),
+    ),
+    page.waitForEvent(
+      "framenavigated",
+      (frame) =>
+        frame === page.mainFrame() &&
+        new URL(frame.url()).origin !== new URL(base).origin,
+    ),
+  ]);
+}
+
 test("@cms what one person copied is gone at a sign-out in Mission Control that never reaches the sign-in page, and when the next person arrives through the sign-in callback or the reset path and opens a page (WP6 rest, pull request 2, fix round F1)", async ({
   page,
 }) => {
@@ -2620,9 +2638,14 @@ test("@cms what one person copied is gone at a sign-out in Mission Control that 
     expect(await storedIn(watcher)).not.toBeNull();
     await page.goto(`${base}/${DEMO}`);
     await page.route(signInPage, (route) => route.abort());
+    const signedOutDocumentEnds = abortedNavigationEndsDocument(
+      page,
+      signInPage,
+    );
     await page.getByRole("button", { name: "Open profile menu" }).click();
     await page.getByRole("menuitem", { name: "Sign out" }).click();
     await expect.poll(() => storedIn(watcher)).toBeNull();
+    await signedOutDocumentEnds;
   } finally {
     await page.unroute(signInPage);
     await closeLoaded(watcher, "watcher");
@@ -2692,8 +2715,13 @@ test("@cms what was copied after the sign-in page opened is gone once the next p
     );
     await page.getByLabel("Email").fill(`${next.userId}@example.test`);
     await page.getByLabel("Password", { exact: true }).fill("e2e-password");
+    const signInDocumentEnds = abortedNavigationEndsDocument(
+      page,
+      isAdminServer,
+    );
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect.poll(() => storedIn(watcher)).toBeNull();
+    await signInDocumentEnds;
   } finally {
     await page.unrouteAll({ behavior: "ignoreErrors" });
     await closeLoaded(watcher, "watcher");
