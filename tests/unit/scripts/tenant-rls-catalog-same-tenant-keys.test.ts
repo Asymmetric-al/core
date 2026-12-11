@@ -28,11 +28,28 @@ const reference = (over: Record<string, unknown> = {}) => ({
   table: "public.gift_notes",
   constraint: "gift_notes_gift_id_fkey",
   columns: ["gift_id"],
+  pairs: [["gift_id", "id"]],
   parent: "public.gifts",
-  scoped: false,
-  covered: false,
   ...over,
 });
+const scopedReference = () =>
+  reference({
+    columns: ["tenant_id", "gift_id"],
+    pairs: [
+      ["tenant_id", "tenant_id"],
+      ["gift_id", "id"],
+    ],
+  });
+const coveringKey = (over: Record<string, unknown> = {}) =>
+  reference({
+    constraint: "gift_notes_tenant_gift_fkey",
+    columns: ["tenant_id", "gift_id"],
+    pairs: [
+      ["tenant_id", "tenant_id"],
+      ["gift_id", "id"],
+    ],
+    ...over,
+  });
 const entry = (over: Record<string, unknown> = {}) => ({
   child: "public.gift_notes",
   constraint: "gift_notes_gift_id_fkey",
@@ -66,6 +83,36 @@ const judge = (
       exceptions,
     ) as Failure[]
   ).map((f) => `${f.code} ${f.table}`);
+const failingKeys = (
+  references: unknown[],
+  exceptions: unknown = list([], {}),
+) =>
+  (
+    evaluateSameTenantKeys(
+      { tenant_references: references, set_null_keys: [] },
+      exceptions,
+    ) as Failure[]
+  ).map((f) => `${f.code} ${f.detail.split(" ")[0]}`);
+const sameTenantCounts = (references: unknown[]) =>
+  (
+    evaluateTenantRlsCatalog(
+      {
+        tables: [],
+        definers: [],
+        commands: [],
+        wrappers: [],
+        grants: [],
+        policies: [],
+        published: [],
+        tenant_delete_violations: [],
+        tenant_update_violations: [],
+        tenant_keys: [],
+        tenant_references: references,
+        set_null_keys: [],
+      },
+      { entries: [] },
+    ) as { counts: { sameTenantKeys?: unknown } }
+  ).counts.sameTenantKeys;
 
 describe("same-tenant keys: a foreign key between two tenant tables carries tenant_id on both sides", () => {
   it("fails an unscoped key that no entry lists, naming its constraint, columns and parent", () => {
@@ -89,15 +136,59 @@ describe("same-tenant keys: a foreign key between two tenant tables carries tena
   });
 
   it("passes a key that carries tenant_id on both sides without any entry", () => {
-    expect(judge({ tenant_references: [reference({ scoped: true })] })).toEqual(
+    expect(judge({ tenant_references: [scopedReference()] })).toEqual([]);
+  });
+
+  it("passes a key covered by another key of the same table to the same parent that maps tenant_id to tenant_id and its column to the same parent column", () => {
+    expect(judge({ tenant_references: [reference(), coveringKey()] })).toEqual(
+      [],
+    );
+    expect(sameTenantCounts([reference(), coveringKey()])).toEqual({
+      scoped: 1,
+      covered: 1,
+      excepted: 0,
+    });
+  });
+
+  it("does not count a key as covered when the covering key maps its column to another unique parent column, (tenant_id, alt)", () => {
+    const toAlt = coveringKey({
+      pairs: [
+        ["tenant_id", "tenant_id"],
+        ["gift_id", "alt"],
+      ],
+    });
+    expect(failingKeys([reference(), toAlt])).toEqual([
+      "SAME_TENANT_KEY_UNSCOPED gift_notes_gift_id_fkey",
+    ]);
+    expect(failingKeys([reference(), toAlt], list([entry()]))).toEqual([]);
+    expect(sameTenantCounts([reference(), toAlt])).toEqual({
+      scoped: 1,
+      covered: 0,
+      excepted: 1,
+    });
+  });
+
+  it("does not count a key as covered when the covering key references another parent table", () => {
+    const toOtherParent = coveringKey({ parent: "public.donations" });
+    expect(failingKeys([reference(), toOtherParent])).toEqual([
+      "SAME_TENANT_KEY_UNSCOPED gift_notes_gift_id_fkey",
+    ]);
+    expect(failingKeys([reference(), toOtherParent], list([entry()]))).toEqual(
       [],
     );
   });
 
-  it("passes a key covered by another scoped key of the same table on the same column", () => {
-    expect(
-      judge({ tenant_references: [reference({ covered: true })] }),
-    ).toEqual([]);
+  it("does not count a key as covered, or as scoped, when it maps tenant_id to another parent column", () => {
+    const toHomeTenant = coveringKey({
+      pairs: [
+        ["tenant_id", "home_tenant_id"],
+        ["gift_id", "id"],
+      ],
+    });
+    expect(failingKeys([reference(), toHomeTenant])).toEqual([
+      "SAME_TENANT_KEY_UNSCOPED gift_notes_gift_id_fkey",
+      "SAME_TENANT_KEY_UNSCOPED gift_notes_tenant_gift_fkey",
+    ]);
   });
 
   it("fails a stale entry whose key is gone, so the list only shrinks", () => {
@@ -108,14 +199,11 @@ describe("same-tenant keys: a foreign key between two tenant tables carries tena
 
   it("fails a stale entry whose key now carries tenant_id, or is now covered", () => {
     expect(
-      judge(
-        { tenant_references: [reference({ scoped: true })] },
-        list([entry()]),
-      ),
+      judge({ tenant_references: [scopedReference()] }, list([entry()])),
     ).toEqual(["SAME_TENANT_KEY_EXCEPTION_STALE public.gift_notes"]);
     expect(
       judge(
-        { tenant_references: [reference({ covered: true })] },
+        { tenant_references: [reference(), coveringKey()] },
         list([entry()]),
       ),
     ).toEqual(["SAME_TENANT_KEY_EXCEPTION_STALE public.gift_notes"]);
