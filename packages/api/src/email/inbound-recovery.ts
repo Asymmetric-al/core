@@ -84,16 +84,15 @@ export async function recoverInboundReplies(
             requestId: result.request.id,
           });
       } catch (error) {
-        if (error instanceof HandoffAndReleaseError) {
-          reportFailure?.({
-            operation: "dispatch-message",
-            messageId: data.id,
-          });
+        reportFailure?.({
+          operation: "dispatch-message",
+          messageId: data.id,
+        });
+        if (error instanceof HandoffAndReleaseError)
           reportFailure?.({
             operation: "release-claim",
             requestId: error.requestId,
           });
-        }
         throw error;
       }
     } catch {
