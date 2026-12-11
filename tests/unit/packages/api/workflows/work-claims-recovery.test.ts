@@ -6,10 +6,12 @@ import {
   acquireWorkClaim,
   releaseWorkClaim,
 } from "../../../../../packages/api/src/workflows/claims";
-import { WorkflowLedgerTable } from "../../../../../packages/api/tests/oracles/workflow-ledger-table";
 import { EMAIL_INBOUND_PROCESS_EVENT } from "../../../../../packages/api/src/workflows/events";
-import type { WorkflowDispatchRequestRow } from "../../../../../packages/api/src/workflows/ledger";
 import { runDispatchRecoveryScan } from "../../../../../packages/api/src/workflows/recovery";
+import { WorkflowLedgerTable } from "../../../../../packages/api/tests/oracles/workflow-ledger-table";
+
+import type { WorkflowDispatchInput } from "../../../../../packages/api/src/workflows/dispatch";
+import type { WorkflowDispatchRequestRow } from "../../../../../packages/api/src/workflows/ledger";
 
 const TENANT_A = "11111111-1111-4111-8111-111111111111";
 const TENANT_B = "44444444-4444-4444-8444-444444444444";
@@ -851,6 +853,63 @@ describe("dispatch recovery scan (#289)", () => {
       expect(due).toMatchObject({ status: "failed", event_ids: [] });
     });
   });
+
+  it.each([
+    ["fails", "scripted storage failure"],
+    ["returns no count", "missing affected row count"],
+    ["succeeds", null],
+  ] as const)(
+    "dispatches every due request once when the dead-letter update %s",
+    async (outcome, error) => {
+      const table = new WorkflowLedgerTable();
+      table.now = "2026-06-12T00:00:00.000Z";
+      const exhausted = recoverableRow({ dispatch_attempts: 10 });
+      const due = [2, 3, 4].map((n) =>
+        recoverableRow({
+          id: `22222222-2222-4222-8222-00000000000${n}`,
+          tenant_id: `11111111-1111-4111-8111-00000000000${n}`,
+          subject_id: `outbox-${n}`,
+          idempotency_key: `donation-saga/outbox-${n}`,
+        }),
+      );
+      table.rows.push(exhausted, ...due);
+      if (outcome === "fails") table.fault = "deadLetter";
+      if (outcome === "returns no count") table.omitDeadLetterCount = true;
+      const dispatcher = vi.fn(async ({ envelope }: WorkflowDispatchInput) => ({
+        dispatched: true,
+        eventIds: [`receipt-${envelope.subject.id}`],
+        error: null,
+      }));
+      const scan = runDispatchRecoveryScan(
+        { client: table.client(), dispatcher },
+        { now: new Date(table.now) },
+      );
+      if (error) {
+        await expect(scan).rejects.toThrow(
+          `workflow_recovery_dead_letter_failed: ${error}`,
+        );
+      } else {
+        await expect(scan).resolves.toMatchObject({
+          deadLettered: 1,
+          dispatched: 3,
+        });
+      }
+      expect(
+        dispatcher.mock.calls
+          .map(([{ envelope }]) => envelope.dispatchRequestId)
+          .sort(),
+      ).toEqual(due.map((row) => row.id).sort());
+      for (const row of due) {
+        expect(row).toMatchObject({
+          status: "dispatched",
+          event_ids: [`receipt-${row.subject_id}`],
+        });
+      }
+      expect(exhausted.status).toBe(
+        outcome === "fails" ? "failed" : "dead_letter",
+      );
+    },
+  );
 
   it("parks only still-recoverable exhausted rows when another writer delivers one after the scan", async () => {
     const table = new WorkflowLedgerTable();
