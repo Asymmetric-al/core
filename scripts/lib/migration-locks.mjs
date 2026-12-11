@@ -90,6 +90,16 @@ export const LOCK_KINDS = Object.freeze({
       "the migration merges rows in one transaction, holding their locks until it commits",
     safe: "backfill in keyed batches from a job, not in the migration",
   },
+  INSERT_IN_MIGRATION: {
+    detail:
+      "the migration inserts rows from a query, or updates rows on conflict, in one transaction, holding their locks until it commits",
+    safe: "backfill in keyed batches from a job, not in the migration; literal VALUES rows with no DO UPDATE are free",
+  },
+  DYNAMIC_SQL_NAMES_LARGE_TABLE: {
+    detail:
+      "dynamic statement names a large table: the block runs EXECUTE and its text names the table, so the check cannot read what it does to it",
+    safe: "write the statement out where the check can read it, or move the work to a job",
+  },
   LOCK_TABLE: {
     detail: "LOCK TABLE holds the lock it names until the file commits",
     safe: "take no explicit lock on a large table in a migration; each statement takes the lock it needs for as long as it runs",
@@ -181,6 +191,24 @@ const UPDATE_RE = new RegExp(
 );
 const DELETE_RE = new RegExp(`\\bDELETE\\s+FROM\\s+(?:ONLY\\s+)?${NAME}`, "gi");
 const MERGE_RE = new RegExp(`\\bMERGE\\s+INTO\\s+(?:ONLY\\s+)?${NAME}`, "gi");
+const INSERT_RE = new RegExp(
+  `\\bINSERT\\s+INTO\\s+${NAME}(?:\\s+AS\\s+${IDENT})?`,
+  "gi",
+);
+const ROUTINE_RE = new RegExp(
+  `^CREATE\\s+(?:OR\\s+REPLACE\\s+)?(?:FUNCTION|PROCEDURE)\\s+${NAME}\\s*\\(`,
+  "i",
+);
+const ROUTINE_BODY_RE = /\bAS\s+\$(\d+)\$/i;
+const ATOMIC_BODY_RE = /\bBEGIN\s+ATOMIC\b/i;
+const CALL_RE = new RegExp(
+  `(?<![\\w$."])(${QUALIFIED_NAME_SOURCE})\\s*\\(`,
+  "g",
+);
+const RUNS_CALLS_RE =
+  /^(?:SELECT|CALL|WITH|INSERT|UPDATE|DELETE|MERGE|VALUES)\b/i;
+const NAMES_ROUTINE_RE = /\b(?:FUNCTION|PROCEDURE|ROUTINE|TRIGGER)\b/i;
+const DYNAMIC_EXECUTE_RE = /\bEXECUTE\b(?!\s+(?:FUNCTION|PROCEDURE|ON)\b)/i;
 const ADD_CONSTRAINT_RE = new RegExp(
   `^ADD\\s+(?:CONSTRAINT\\s+(${IDENT})\\s+)?(CHECK|FOREIGN\\s+KEY|UNIQUE|PRIMARY\\s+KEY|EXCLUDE)\\b([\\s\\S]*)$`,
   "i",
@@ -206,7 +234,7 @@ const USING_BUILT_INDEX_RE = new RegExp(
 );
 const OPENS_TRANSACTION_RE = /^(?:BEGIN|START\s+TRANSACTION)\b/i;
 const ENDS_TRANSACTION_RE = /^(?:COMMIT|END|ROLLBACK|ABORT)\b/i;
-const CHANGES_ROWS_RE = /^(?:UPDATE|DELETE|MERGE|WITH)\b/i;
+const CHANGES_ROWS_RE = /^(?:UPDATE|DELETE|MERGE|WITH|INSERT)\b/i;
 const SERIAL_TYPE_RE = /^(?:small|big)?serial[248]?\b/i;
 const DEFAULT_END_RE =
   /\b(?:NOT\s+NULL|NULL|CHECK|UNIQUE|PRIMARY\s+KEY|REFERENCES|CONSTRAINT|GENERATED|COLLATE)\b/i;
@@ -495,13 +523,35 @@ function outrightHazards(text, indexTables, listed) {
   return null;
 }
 
+function insertTakesRowsFromQuery(text, match, next) {
+  let rest = text.slice(match.index + match[0].length, next).trimStart();
+  if (rest.startsWith("(")) {
+    const parens = extractBalancedParens(rest, 0);
+    if (!parens) return true;
+    const source = /^\s*(?:SELECT|WITH|TABLE|VALUES)\b/i.test(parens.inner);
+    rest = `${source ? parens.inner.trim() : ""} ${rest.slice(parens.endIndex)}`;
+    rest = rest.trimStart();
+  }
+  rest = rest.replace(/^OVERRIDING\s+(?:SYSTEM|USER)\s+VALUE\s*/i, "");
+  return (
+    !/^(?:DEFAULT\s+)?VALUES\b/i.test(rest) ||
+    /\bON\s+CONFLICT\b[\s\S]*?\bDO\s+UPDATE\b/i.test(rest)
+  );
+}
+
 function rowChangeHazards(text) {
   const merges = [...text.matchAll(MERGE_RE)].map((match) => ({
     kind: "MERGE_IN_MIGRATION",
     match,
   }));
   if (merges.length > 0) return merges;
+  const inserts = [...text.matchAll(INSERT_RE)];
   return [
+    ...inserts
+      .filter((match, i) =>
+        insertTakesRowsFromQuery(text, match, inserts[i + 1]?.index),
+      )
+      .map((match) => ({ kind: "INSERT_IN_MIGRATION", match })),
     ...[...text.matchAll(UPDATE_RE)].map((match) => ({
       kind: "UPDATE_IN_MIGRATION",
       match,
@@ -522,14 +572,33 @@ export function findLockHazards(
   { tables = LARGE_TABLES, state = createLockState() } = {},
 ) {
   const listed = new Set(Object.keys(tables));
+  const bareNames = [...listed].map((table) => ({
+    table,
+    named: new RegExp(
+      `(?<![\\w$])${table.slice(table.indexOf(".") + 1)}(?![\\w$])`,
+      "i",
+    ),
+  }));
   const created = new Set();
   const indexTables = new Map();
+  const routines = new Map();
   const findings = [];
   const judged = (table) => listed.has(table) && !created.has(table);
-  const report = (kind, line, table) => {
-    if (judged(table)) {
-      findings.push({ kind, line, table, detail: LOCK_KINDS[kind].detail });
-    }
+  const record = (kind, line, table, via) => {
+    const detail = LOCK_KINDS[kind].detail;
+    findings.push(
+      via
+        ? {
+            kind,
+            line: via.line,
+            table,
+            detail: `${detail} (in the body of ${via.fn}, which this file defines and calls here)`,
+          }
+        : { kind, line, table, detail },
+    );
+  };
+  const report = (kind, line, table, via = null) => {
+    if (judged(table)) record(kind, line, table, via);
   };
 
   const builtIndex = (index) => {
@@ -542,7 +611,7 @@ export function findLockHazards(
     return { table, name };
   };
 
-  const command = (text, line) => {
+  const command = (text, line, via = null) => {
     const createTable = CREATE_TABLE_RE.exec(text);
     if (createTable) {
       const table = tableName(createTable[2]);
@@ -551,33 +620,78 @@ export function findLockHazards(
     }
     const index = CREATE_INDEX_RE.exec(text);
     if (index && !index[1]) {
-      report("INDEX_NOT_CONCURRENT", line, builtIndex(index).table);
+      report("INDEX_NOT_CONCURRENT", line, builtIndex(index).table, via);
       return;
     }
     const outright = outrightHazards(text, indexTables, listed);
     if (outright) {
       for (const { kind, table, label } of outright) {
-        if (label) {
-          findings.push({
-            kind,
-            line,
-            table: label,
-            detail: LOCK_KINDS[kind].detail,
-          });
-        } else {
-          report(kind, line, table);
-        }
+        if (label) record(kind, line, label, via);
+        else report(kind, line, table, via);
       }
       return;
     }
     for (const { kind, table, child } of alterTableHazards(text, state)) {
-      if (!child || !created.has(child)) report(kind, line, table);
+      if (!child || !created.has(child)) report(kind, line, table, via);
     }
   };
 
-  const rowChanges = (piece) => {
+  const rowChanges = (piece, via = null) => {
     for (const { kind, match } of rowChangeHazards(piece.text)) {
-      report(kind, lineAt(piece, match.index), tableName(match[1]));
+      report(kind, lineAt(piece, match.index), tableName(match[1]), via);
+    }
+  };
+
+  const dynamicSql = (bodySql, line, via) => {
+    const stripped = stripCommentsAndLiteralsFromSql(bodySql, []);
+    if (!DYNAMIC_EXECUTE_RE.test(stripped)) return;
+    for (const { table, named } of bareNames) {
+      if (named.test(bodySql)) {
+        report("DYNAMIC_SQL_NAMES_LARGE_TABLE", line, table, via);
+      }
+    }
+  };
+
+  const judgeBody = (bodySql, bodyLine, via, visited) => {
+    const inner = splitStatementsWithLines(
+      stripCommentsAndLiteralsFromSql(bodySql, []),
+    );
+    for (const part of inner) {
+      const local = { text: part.text, line: bodyLine + part.line - 1 };
+      rowChanges(local, via);
+      const found = BODY_COMMAND_RE.exec(part.text);
+      if (found) {
+        command(part.text.slice(found.index), lineAt(local, found.index), via);
+      }
+      if (!NAMES_ROUTINE_RE.test(part.text)) calls(local, via, visited);
+    }
+    dynamicSql(bodySql, bodyLine, via);
+  };
+
+  const calls = (piece, via, visited) => {
+    for (const match of piece.text.matchAll(CALL_RE)) {
+      const fn = tableName(match[1]);
+      const routine = routines.get(fn);
+      if (!routine || visited.has(fn)) continue;
+      const at = via ?? { line: lineAt(piece, match.index), fn };
+      judgeBody(routine.text, routine.line, at, new Set([...visited, fn]));
+    }
+  };
+
+  const define = (routine, piece) => {
+    const fn = tableName(routine[1]);
+    const text = piece.text.trimStart();
+    const dollar = ROUTINE_BODY_RE.exec(text.slice(routine[0].length));
+    const atomic = dollar ? null : ATOMIC_BODY_RE.exec(text);
+    if (dollar) {
+      routines.set(fn, { ...bodies[Number(dollar[1])] });
+    } else if (atomic) {
+      routines.set(fn, {
+        text: text.slice(atomic.index + atomic[0].length),
+        line: piece.line,
+      });
+    } else {
+      routines.delete(fn);
     }
   };
 
@@ -611,6 +725,12 @@ export function findLockHazards(
     }
     const drop = DROP_INDEX_CONCURRENTLY_RE.exec(text);
     others.push({ position, dropped: drop ? tableName(drop[1]) : null });
+    const routine = ROUTINE_RE.exec(text);
+    if (routine) {
+      define(routine, piece);
+      return;
+    }
+    if (RUNS_CALLS_RE.test(text)) calls(piece, null, new Set());
     if (CHANGES_ROWS_RE.test(text)) {
       rowChanges(piece);
       return;
@@ -621,16 +741,7 @@ export function findLockHazards(
       return;
     }
     const { text: bodySql, line: bodyLine } = bodies[Number(body[1])];
-    const inner = splitStatementsWithLines(
-      stripCommentsAndLiteralsFromSql(bodySql, []),
-    );
-    for (const part of inner) {
-      const local = { text: part.text, line: bodyLine + part.line - 1 };
-      rowChanges(local);
-      const found = BODY_COMMAND_RE.exec(part.text);
-      if (found)
-        command(part.text.slice(found.index), lineAt(local, found.index));
-    }
+    judgeBody(bodySql, bodyLine, null, new Set());
   });
 
   for (const build of builds) {

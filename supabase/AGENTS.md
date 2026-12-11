@@ -38,7 +38,8 @@ The tables in `LARGE_TABLES` (`scripts/lib/migration-locks.mjs`, each with the r
 - adds a `UNIQUE` or `PRIMARY KEY` constraint that builds its own index, or an exclusion constraint;
 - runs `SET NOT NULL` without a validated `CHECK (column IS NOT NULL)` from this or an earlier migration;
 - adds a column with a default that is neither a constant nor `now()` or one of its stable equivalents, a serial or identity column, or a stored generated column;
-- runs `UPDATE`, `DELETE` or `MERGE` at top level or in a `DO` block (a function body runs when it is called, so it is not judged);
+- runs `UPDATE`, `DELETE` or `MERGE`, or an `INSERT` that takes its rows from a query or carries `ON CONFLICT ... DO UPDATE`, at top level or in a `DO` block (`INSERT ... VALUES` of literal rows with `DO NOTHING` or no conflict clause is free). A function body runs when it is called: where the same file defines a function and then calls it at top level (`SELECT`, `CALL`, or `PERFORM` in a `DO` block), its body is judged as if it ran there; a function an earlier migration defines is not judged;
+- runs dynamic SQL (`EXECUTE`) in a `DO` block whose text names a listed table anywhere ("dynamic statement names a large table"), coarse on purpose, because the check cannot read the statement;
 - takes `LOCK TABLE`, runs `REINDEX` without `CONCURRENTLY`, or rewrites the table with `CLUSTER`, `VACUUM FULL`, `SET LOGGED`, `SET UNLOGGED` or `ALTER COLUMN ... TYPE` (which also needs its expand-only exception); a `REINDEX INDEX` of an index the same file did not build, a `REINDEX SCHEMA` or `DATABASE` that covers a listed table, a bare `CLUSTER` and a `VACUUM FULL` with no table fail whatever their tables, because the file does not name them;
 - builds an index concurrently in a file that opens a transaction, that holds any other statement but a `DROP INDEX CONCURRENTLY IF EXISTS` of the same index before it, or with `IF NOT EXISTS` and no such drop.
 
