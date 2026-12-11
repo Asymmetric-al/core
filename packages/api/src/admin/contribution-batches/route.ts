@@ -18,6 +18,7 @@ import {
   processContributionBatch,
   processPersistedContributionBatch,
 } from "./process-batch";
+import { assertSelectionInTenant } from "./selection";
 import {
   ApiHttpError,
   ensureJsonBody,
@@ -263,6 +264,11 @@ export const POST = withPlatformOperation(
         const replayed = await replayContributionBatch(replayInput);
         if (replayed) return NextResponse.json({ ...replayed, requestId });
       }
+      await assertSelectionInTenant({
+        supabaseAdmin,
+        tenantId: auth.tenantId,
+        records: body.records,
+      });
 
       if (executionMode === "background") {
         const { data, error } = await supabaseAdmin
