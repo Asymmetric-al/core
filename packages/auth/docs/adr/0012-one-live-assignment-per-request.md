@@ -149,7 +149,7 @@ passing database error must not have that effect.
     organizations. Both reads run on the person's own token, so the names come
     only from organizations in which the person holds a live row. The two reads
     are not checked against each other, so a tenant can be missing from the
-    names, and the choosers then show a short form of its id. The result is `unavailable` when `readActiveAssignments`
+    names, and the choosers then show a short form of its id. The result is `unavailable` when the session provider cannot verify the person (see [ADR 0021](0021-staff-session-and-password-proof.md)), when `readActiveAssignments`
     reports a failed or malformed read, or when the organization read ends in
     an `OrganizationNamesReadError`: the RPC answered with an error, with
     something that is not an array, or with a malformed row. Any other error
