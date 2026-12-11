@@ -29,7 +29,7 @@ otherwise. Evidence E85 to E88 records what the resumption found.
 - Decision 6.19: the two upstream regressions behind decision 6.15 are reported, as oxc-project/tsrs#1359 and a
   comment on oxc-project/oxc#30960.
 
-**Evidence.** `evidence.md` (E1 to E92). Classes: **[X]** executed, **[I]** inspected, **[Inf]** inferred, **[U]** unverified. Facts were
+**Evidence.** `evidence.md` (E1 to E95). Classes: **[X]** executed, **[I]** inspected, **[Inf]** inferred, **[U]** unverified. Facts were
 taken at Core `develop` `e6a5ce81a` unless an entry says otherwise; implementation started from `d2402280c`.
 
 **Companions.** `tasks.md` (the tracker), `implementation-guide.md` (how to work on this machine and in this

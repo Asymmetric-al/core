@@ -7,7 +7,7 @@ This file says where the work stands, what changed during the pause, what is lef
 `design.md` remains the plan (v11), `tasks.md` the checklist and `implementation-guide.md` the working rules.
 
 **Read section 0 first.** It is the current state and the one current order of the remaining work, as of
-10 December 2026. Section 6 is the current decision list. Sections 1 to 5 and 7 to 11 are the body of 1 December
+11 December 2026. Section 6 is the current decision list. Sections 1 to 5 and 7 to 11 are the body of 1 December
 2026, kept as history: their figures, their order and their recommendations are superseded wherever section 0,
 section 6, `design.md`, `tasks.md` or `implementation-guide.md` say otherwise. The step-by-step lists of section 7
 still apply where section 0 does not contradict them.
@@ -21,40 +21,48 @@ regressions (decision 6.15, E91). The owner's decisions of the same day are 6.13
 The 20 November version of this file is in the git history at `ac61fe5bd`. Delete this file at close-out; the final
 handoff of task CL-1 replaces it.
 
-## 0. Current state and order (10 December 2026)
+## 0. Current state and order (11 December 2026)
 
 ### 0.1 Open pull requests
 
-All are stacked on #3139 except #3147. Heads as of 10 December 2026.
+Heads and bases checked on 11 December 2026.
 
 <!-- prettier-ignore -->
 | Pull request | What | Base | Head |
 |---|---|---|---|
-| #3139 (draft) | TK-1, the takeover (task 1.4) | develop | `7c5db55e6`; the WP-B fixes are in progress |
-| #3141 | LC-0, the repairs outside the React surfaces and packages; base of the next three | #3139 | `a3e5f028a` |
-| #3143 | LC-0, packages | #3141 | `5c2592028` |
-| #3144 | LC-0, React surfaces | #3141 | `d6dd5741c` |
-| #3145 (draft) | UP-1, the cohort upgrade (task 2.6) | #3141 | `2bb24e4c5` |
+| #3139 (draft) | TK-1 (task 1.4), including the WP-B fixes (`3ac39ed7c`) and the launcher's Unicode-theme fix (`b91c165e6`) | develop | `4d8f2ead4` |
+| #3141 (draft) | LC-0, the repairs outside the React surfaces and packages | #3139 | `72e8ed85b` |
+| #3143 (draft) | LC-0, packages | #3141 | `f4bcab34a` |
+| #3144 (draft) | LC-0, React surfaces | #3141 | `43d8857e0` |
+| #3145 (draft) | UP-1, the cohort upgrade (task 2.6) | #3141 | `36d042ffa` |
+| #3153 (draft) | This plan update | #3145 | this pull request |
 | #3147 | The staff idle-limit sign-out retry (decision 6.17) | develop | `89ca6550c` |
+| #3158 (draft) | SD-2, the shadcn upstream-review baseline (task 4.5a) | develop | `097aa0f30` |
+
+#3139 and #3147 branch from develop `5ad471c58`, and #3158 from `34f6a9d11` (#3154). Develop was at `236ddca17` on
+11 December 2026, so all three are behind. Bring each up to date at merge and regenerate TK-1's records then.
 
 ### 0.2 Current figures
 
-- **Pending list.** 805 entries on #3141 and 789 on #3145 (833 on develop). Against develop, neither adds or widens
-  an entry.
-- **All rules on** (`lint-counts.json`). 191,794 findings on #3141, measured at `5a67cfe3c`; 191,436 on #3145,
-  measured at `56c06878c`.
-- **With the pending list applied**, typed lint reports 122 findings on #3141. Joining each sibling's committed count
-  record to its pending scopes (a record calculation, not a lint run) leaves 10 outside pending on #3143 and 113 on
-  #3144. Since 10 + 113 − 122 = 1, the only finding neither repairs is one `eslint/no-void` in
-  `packages/ui/components/staff-idle-limit.tsx`, which #3147 removes. LC-0's completion therefore depends on #3147.
-  The zero reported earlier came from a scratch merge started at `d9e2e1a06`, before the sign-out change left the
-  packages branch; no run of the current heads has shown zero yet.
-- **The size of the repair work** (E92). Of the 191,794 findings on #3141, `anti-slop/require-readable-spacing` is
-  91,188 (47.5%), which M1 clears; about 100,606 others remain before M2. `eslint/curly` alone is 15,051. The
-  pending list's entry count counts scopes, not findings, and does not measure repair throughput. Measure progress
-  from `lint-counts.json` at a stated revision.
-- **The shadcn ESLint ledger** allows 1,098 findings in 84 files on #3141 and #3145 (E92). The shadcn upstream-review
-  baseline is already stale: 14 hashes do not match and one proof file is missing (task 4.5a).
+- **Pending list.** At the heads above, `lint-pending.mts --base origin/develop` verified 802 entries on #3141,
+  #3143 and #3144 and 786 on #3145. None adds or widens an entry against its merge base. Develop has 833 at
+  `236ddca17`.
+- **All rules on** (`lint-counts.json`). TK-1 records 192,916 findings measured at `b91c165e6`, #3141 records
+  191,975 at `1f9d6dd9f` and #3145 records 191,612 at `4b7ff231f`. Each of the four layers above TK-1 gained
+  181 findings when it took TK-1's configuration, which now lints the API-contract suite and one acceptance probe.
+- **With the pending list applied** (E95). On 10 December the coordinator combined packages at `f4bcab34a`
+  (including #3141 at `72e8ed85b`), React at `43d8857e0` merged without a commit, and the #3147 patch at
+  `89ca6550c`. Whole-repository typed lint reported zero findings. `bun run lint:query` passed all six tasks, the
+  pending list verified with 802 entries, and `eslint-parity.mts --check` passed. The program inventory of one
+  branch does not describe the combined tree; it is regenerated from the merged revision. With develop's change up
+  to `236ddca17` added on 11 December, typed lint reports four findings in test code develop added, and the parity
+  record gains one oracle path. Task 5.5a still requires all four pull requests to merge and the records to be
+  regenerated from the merged revision.
+- **The size of the repair work** (E92). At `1f9d6dd9f`, 91,308 of #3141's 191,975 findings (47.6%) are
+  `anti-slop/require-readable-spacing`, which M1 clears. That leaves 100,667 others before M2, including 15,086
+  `eslint/curly`. Measure progress from the count record at a stated revision. The pending list counts scopes.
+- **The shadcn ESLint ledger** allows 1,098 findings in 84 files on #3141 and #3145 (E92). #3158 reconciles the
+  shadcn upstream-review baseline (task 4.5a, E93).
 - **Root programs on pull requests** (E92). The unit matrix runs on every same-repository pull request with no
   changed-path filter, so `tests/unit/scripts/typescript-root-programs.test.ts` compiles the root, `scripts/` and
   `tooling/` programs on each of them. Fork pull requests are not covered; covering them is optional and not required
@@ -69,12 +77,12 @@ close-out.
    new merge base: `lint-pending.mts --base` reads the list at the merge base.
 2. **LC-0:** #3141, #3143, #3144 and #3147. Done when one revision that holds all four reports zero with the pending
    list applied, `bun run lint:query` passes, and the records are regenerated from that combined tree (task 5.5a).
+   When #3141 takes develop at or after `236ddca17`, it repairs the four findings E95 lists in develop's new test code.
 3. **UP-1** (#3145), with the Windows qualification of VR-2 and VR-1 to VR-5 and VR-8 (task 2.6). From here the
    cohort is frozen through M1, M2 and the manual repairs, and the compiler stays at 7.1.0-beta (decision 6.16).
-4. **PF-1, the "before" record** (task 4.5b): wall time and peak memory of the public `lint`, `format:check` and
-   `typecheck` on one reproducible machine, before any switchover.
+4. **PF-1, the "before" record** (task 4.5b), recorded on develop at `bad6bc1e9` before any switchover (E94).
 5. **FC-1, FC-2 and WF-2's formatter half**, in one pull request and one owner-coordinated develop window (decision
-   6.5; section 7 step 1). The shadcn upstream-review baseline is reconciled first (task 4.5a).
+   6.5; section 7 step 1). The shadcn upstream-review baseline is reconciled first (task 4.5a, #3158).
 6. **BC-1, then LC-1 and WF-2's lint half** (section 7 steps 4 and 5). LC-1 carries into CI all six oracle rules
    (design L10), Core's own rules (decision 6.3) and the Query bridge, checks the parity record on the cutover
    revision before any ESLint input changes, moves its rule list into config-owned data before the JSON goes, settles `react/no-deprecated` (decision 6.7), and decides each
@@ -135,7 +143,7 @@ runs typed lint on TSRS, and moved the native compiler to TypeScript 7.1.0-beta.
 | #2921 | Merged 3 December as `70e6c81b1`: this file, `records/`, `lint-counts.json` re-measured, evidence E83 and E84, `tasks.md` state. It changed no code, config or test |
 | TK-1 | Branch `chore/AL-2728-takeover-records`, from develop `5ad471c58` (10 December): step 0 of section 7, evidence E85 to E88 |
 | Follow-up issue | #2732, open: compile the central tests (not part of this change). The owner added two comments on 25 November |
-| Plan and records | This directory: `design.md` (plan v11), `tasks.md`, `implementation-guide.md`, `evidence.md` (E1 to E92), `council-record.md`, `requirement-map.md`, `program-inventory.json`, `lint-counts.json`, and `records/` (delegate briefs, reports and the LC-0 patch; its `README.md` is the index) |
+| Plan and records | This directory: `design.md` (plan v11), `tasks.md`, `implementation-guide.md`, `evidence.md` (E1 to E95), `council-record.md`, `requirement-map.md`, `program-inventory.json`, `lint-counts.json`, and `records/` (delegate briefs, reports and the LC-0 patch; its `README.md` is the index) |
 
 **Pinned versions (design L1), unchanged on develop:** Ultracite 8.3.0 with one local patch
 (`tooling/quality/patches/ultracite@8.3.0.patch`), Oxlint 1.94.0, Oxfmt 0.79.0, TSRS 7.1.0-beta.tsrs2,
