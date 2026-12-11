@@ -253,8 +253,6 @@ describe.skipIf(!ADMIN_URL)(
       wire.dispatch.mock.calls.map(
         ([call]: [WorkflowDispatchInput]) => call.envelope,
       );
-    const sentOf = (...mails: { id: string }[]) =>
-      sent().filter((e) => mails.some((mail) => mail.id === e.subject.id));
     const subjects = () => sent().map((e) => [e.tenantId, e.subject.id]);
     const work = tracked((envelope: WorkflowDispatchInput["envelope"]) =>
       new InngestTestEngine({ function: inboundEmailProcessing }).execute({
@@ -385,19 +383,17 @@ describe.skipIf(!ADMIN_URL)(
     it("reactivation resumes held mail once, a repeated scan dispatches nothing more, and the resumed run routes it", async () => {
       const before = await store(held);
       await webhook(before);
-      const [first] = sentOf(before);
+      const [first] = sent();
       await status(held, "suspended");
       await work(first!);
       const quiet = await store(held);
       await webhook(quiet);
-      expect(sentOf(before, quiet)).toHaveLength(1);
+      expect(sent()).toHaveLength(1);
 
       await status(held, "active");
       await scan();
       await scan();
-      expect(
-        sentOf(before, quiet).map((e) => [e.tenantId, e.subject.id]),
-      ).toEqual([
+      expect(subjects()).toEqual([
         [held, before.id],
         [held, before.id],
         [held, quiet.id],
@@ -412,7 +408,7 @@ describe.skipIf(!ADMIN_URL)(
         "inbound-email/" + quiet.email,
       ]);
 
-      const { result } = await work(sentOf(before)[1]!);
+      const { result } = await work(sent()[1]!);
       expect(result).toMatchObject({ routing: { status: "skipped" } });
       expect(wire.body).toHaveBeenCalledTimes(1);
       expect(wire.route).toHaveBeenCalledTimes(1);
