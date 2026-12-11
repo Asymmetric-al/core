@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -59,6 +60,16 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
     db: pg.Client,
     client: ReturnType<typeof serviceClient>;
   const owners = [randomUUID(), randomUUID()];
+  const running = new Set<Promise<unknown>>();
+  const tracked =
+    <A extends unknown[], R>(call: (...args: A) => Promise<R>) =>
+    (...args: A) => {
+      const inFlight = call(...args);
+      running.add(inFlight);
+      const settle = () => running.delete(inFlight);
+      void inFlight.then(settle, settle);
+      return inFlight;
+    };
   beforeAll(async () => {
     replay = await openMailReplay(ADMIN_URL);
     db = new pg.Client({ connectionString: replay.url });
@@ -78,6 +89,10 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
     }
   }, 240_000);
   beforeEach(async () => {
+    if (running.size > 0)
+      throw new Error(
+        `${running.size} store, webhook or scan call of an earlier case is still running`,
+      );
     await db.query(
       "TRUNCATE public.email_inbound_messages, public.workflow_dispatch_requests, public.workflow_work_claims, private.mail_event_holds CASCADE",
     );
@@ -88,6 +103,9 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
     });
     wire.verify.mockReset();
   });
+  afterEach(async () => {
+    while (running.size > 0) await Promise.allSettled([...running]);
+  });
   afterAll(async () => {
     try {
       await db?.end();
@@ -95,7 +113,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
       await replay?.close();
     }
   });
-  const store = async (owner: string, email: string = randomUUID()) => {
+  const store = tracked(async (owner: string, email: string = randomUUID()) => {
     const event = randomUUID(),
       recipient = "reply@" + owner + ".example";
     const result = await client.rpc("mail_inbound_store", {
@@ -114,8 +132,8 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
       tenant: owner,
       stored: result.data.stored,
     };
-  };
-  const webhook = (mail: Awaited<ReturnType<typeof store>>) => {
+  });
+  const webhook = tracked((mail: Awaited<ReturnType<typeof store>>) => {
     wire.verify.mockReturnValueOnce({
       success: true,
       event: {
@@ -135,8 +153,9 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
         body: "{}",
       }) as never,
     );
-  };
-  const scan = () => runDispatchRecoveryScan({ client: client as never });
+  });
+  const recoveryScan = tracked(runDispatchRecoveryScan);
+  const scan = () => recoveryScan({ client: client as never });
   const sent = () =>
     wire.dispatch.mock.calls.map(([call]: [WorkflowDispatchInput]) => [
       call.envelope.tenantId,
@@ -169,7 +188,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
         return client.rpc(name, args);
       },
     };
-    const stale = runDispatchRecoveryScan({ client: staleClient as never });
+    const stale = recoveryScan({ client: staleClient as never });
     try {
       await Promise.race([
         waiting.promise,
@@ -351,8 +370,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
         )
       ).rowCount,
     ).toBe(2);
-    const one = () =>
-      runDispatchRecoveryScan({ client: client as never }, { limit: 1 });
+    const one = () => recoveryScan({ client: client as never }, { limit: 1 });
     for (const [index, mail] of pair.entries()) {
       expect(await one()).toMatchObject({
         scanned: 1,
