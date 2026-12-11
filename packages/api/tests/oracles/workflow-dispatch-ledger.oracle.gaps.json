@@ -1938,61 +1938,6 @@
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
-      "key": "src/workflows/ledger.ts#dispatchWithWorkClaim:if-true:if ( ! released ) { console . warn ( \"[workflows] dispatch_claim_release_failed\" , { requestId : request . id , } ) ; }",
-      "operator": "if-true",
-      "original": "!released",
-      "replacement": "true",
-      "outcome": "not-observed",
-      "law": "workflow.ledger.reports-recovery-failures",
-      "class": "outside-limits",
-      "reason": "The report histories now refuse claim releases, and the report law judges the failure each refused release adds to the run's report. The warning is an operator diagnostic that no law observes; the report law leaves log lines open. The scheduled inbound database suite checks the warning. The probe makes this branch unconditional.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts; tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts"
-    },
-    {
-      "key": "src/workflows/ledger.ts#dispatchWithWorkClaim:if-false:if ( ! released ) { console . warn ( \"[workflows] dispatch_claim_release_failed\" , { requestId : request . id , } ) ; }",
-      "operator": "if-false",
-      "original": "!released",
-      "replacement": "false",
-      "outcome": "not-observed",
-      "law": "workflow.ledger.reports-recovery-failures",
-      "class": "outside-limits",
-      "reason": "The report histories now refuse claim releases, and the report law judges the failure each refused release adds to the run's report. The warning is an operator diagnostic that no law observes; the report law leaves log lines open. The scheduled inbound database suite checks the warning. The probe makes this branch unreachable.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts; tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts"
-    },
-    {
-      "key": "src/workflows/ledger.ts#dispatchWithWorkClaim:drop-not:if ( ! released ) { console . warn ( \"[workflows] dispatch_claim_release_failed\" , { requestId : request . id , } ) ; }",
-      "operator": "drop-not",
-      "original": "!",
-      "replacement": "",
-      "outcome": "not-observed",
-      "law": "workflow.ledger.reports-recovery-failures",
-      "class": "outside-limits",
-      "reason": "The report histories now refuse claim releases, and the report law judges the failure each refused release adds to the run's report. The warning is an operator diagnostic that no law observes; the report law leaves log lines open. The scheduled inbound database suite checks the warning. The probe changes `!` to ``.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts; tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts"
-    },
-    {
-      "key": "src/workflows/ledger.ts#dispatchWithWorkClaim:delete-call:console . warn ( \"[workflows] dispatch_claim_release_failed\" , { requestId : request . id , } ) ;",
-      "operator": "delete-call",
-      "original": "console.warn(\"[workflows] dispatch_claim_release_failed\", {\n        requestId: request.id,\n      });",
-      "replacement": ";",
-      "outcome": "not-distinguished",
-      "law": "workflow.ledger.reports-recovery-failures",
-      "class": "outside-limits",
-      "reason": "The report histories now refuse claim releases, and the report law judges the failure each refused release adds to the run's report. The warning is an operator diagnostic that no law observes; the report law leaves log lines open. The scheduled inbound database suite checks the warning. The probe removes the diagnostic call.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts; tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts"
-    },
-    {
-      "key": "src/workflows/ledger.ts#dispatchWithWorkClaim:field-drop:console . warn ( \"[workflows] dispatch_claim_release_failed\" , { requestId : request . id , } ) ;",
-      "operator": "field-drop",
-      "original": "requestId: request.id",
-      "replacement": "",
-      "outcome": "not-distinguished",
-      "law": "workflow.ledger.reports-recovery-failures",
-      "class": "outside-limits",
-      "reason": "The report histories now refuse claim releases, and the report law judges the failure each refused release adds to the run's report. The warning is an operator diagnostic that no law observes; the report law leaves log lines open. The scheduled inbound database suite checks the warning. Dropping requestId removes the field at this call site.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts; tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts"
-    },
-    {
       "key": "src/workflows/recovery.ts#subMillisecondMicros:return-undefined:return Number ( ( / \\ . \\ d { 3 } ( \\ d { 1 , 3 } ) / . exec ( time ) ?. [ 1 ] ?? \"\" ) . padEnd ( 3 , \"0\" ) ) ;",
       "operator": "return-undefined",
       "original": "Number((/\\.\\d{3}(\\d{1,3})/.exec(time)?.[1] ?? \"\").padEnd(3, \"0\"))",
@@ -2543,28 +2488,6 @@
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts"
     },
     {
-      "key": "src/workflows/ledger.ts#dispatchWithWorkClaim:return-undefined:return false ;",
-      "operator": "return-undefined",
-      "original": "false",
-      "replacement": "undefined",
-      "outcome": "not-distinguished",
-      "law": "workflow.ledger.reports-recovery-failures",
-      "class": "outside-limits",
-      "reason": "The release exception handler normally returns false for the warning check. The report histories now refuse releases, and `undefined` is falsy too, so the warning and the report stay the same.",
-      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts; tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts"
-    },
-    {
-      "key": "src/workflows/ledger.ts#dispatchWithWorkClaim:bool-flip:return false ;",
-      "operator": "bool-flip",
-      "original": "false",
-      "replacement": "true",
-      "outcome": "not-observed",
-      "law": "workflow.ledger.reports-recovery-failures",
-      "class": "outside-limits",
-      "reason": "Returning true after the release RPC rejects suppresses the release warning. The report histories now refuse releases; the failure flag still adds the report entry, so only the warning changes, and no law observes it. The inbound database example checks that warning separately from delivery and retry.",
-      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts; tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts"
-    },
-    {
       "key": "src/workflows/ledger.ts#requestWorkflowDispatch:field-drop:return { ... result , reused } ;",
       "operator": "field-drop",
       "original": "reused",
@@ -2574,17 +2497,6 @@
       "class": "allowed-alternative",
       "reason": "The outer request may omit the reuse projection while retaining its durable key and recorded result. The law does not prescribe that flag.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts"
-    },
-    {
-      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:binary-swap:if ( \"claimReleaseFailed\" in result && result . claimReleaseFailed ) failures . push ( { operation : \"release-claim\" , requestId : result . request . id , } ) ;",
-      "operator": "binary-swap",
-      "original": "&&",
-      "replacement": "||",
-      "outcome": "not-distinguished",
-      "law": "workflow.ledger.reports-recovery-failures",
-      "class": "outside-limits",
-      "reason": "The returned cleanup marker is either absent or true. Changing the conjunct would also accept a present false marker; dispatchWithWorkClaim never returns one, and the report histories reach this line with the marker absent and with it true.",
-      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts; tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts"
     },
     {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:if-true:if ( exhaustedIds . length > 0 ) { const { count , error } = await deps . client . from ( LEDGER_TABLE ) . update ( { status : \"dead_letter\" , dead_letter_at : now . toISOString ( ) } , { count : \"exact\" } , ) . in ( \"id\" , exhaustedIds ) . in ( \"status\" , [ \"pending\" , \"failed\" ] ) ; if ( error || count == null ) { throw new Error ( `workflow_recovery_dead_letter_failed: ${ error ?. message ?? \"missing affected row count\" } `,\n      );\n    }\n\n    summary.deadLettered = count;\n  }",
@@ -2662,6 +2574,204 @@
       "class": "outside-limits",
       "reason": "Reading the message directly can throw if a successful update omits its requested count. The fixture supplies that count on success and an error object on failure, so it never reaches that combination.",
       "reference": "packages/api/src/workflows/recovery.ts#runDispatchRecoveryScan; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#describeFailure:if-true:if ( record === null ) return failure . operation ;",
+      "operator": "if-true",
+      "original": "record === null",
+      "replacement": "true",
+      "outcome": "not-judged",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "outside-limits",
+      "reason": "The run error's message is how the failed steps reach the recovery cron's failed step, because the workflow SDK keeps only an error's name, message, stack, code and cause. No accepted text says how a scan's report is carried, so the report law reads the error's failure list and leaves the message open; operators reading the failed step depend on it. The examples in packages/api/tests/unit/workflow-recovery-run-error.test.ts pin the message through the SDK's serializeError. The probe names every step by its operation alone, dropping each record id.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; packages/api/tests/unit/workflow-recovery-run-error.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#describeFailure:return-undefined:return failure . operation ;",
+      "operator": "return-undefined",
+      "original": "failure.operation",
+      "replacement": "undefined",
+      "outcome": "not-judged",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "outside-limits",
+      "reason": "The run error's message is how the failed steps reach the recovery cron's failed step, because the workflow SDK keeps only an error's name, message, stack, code and cause. No accepted text says how a scan's report is carried, so the report law reads the error's failure list and leaves the message open; operators reading the failed step depend on it. The examples in packages/api/tests/unit/workflow-recovery-run-error.test.ts pin the message through the SDK's serializeError. The probe names a step that concerns a list as undefined.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; packages/api/tests/unit/workflow-recovery-run-error.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#describeFailure:binary-swap:const held = \"claimNoLongerHeld\" in failure && failure . claimNoLongerHeld ? \" (claim no longer held)\" : \"\" ;",
+      "operator": "binary-swap",
+      "original": "&&",
+      "replacement": "||",
+      "outcome": "not-distinguished",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "outside-limits",
+      "reason": "The run error's message is how the failed steps reach the recovery cron's failed step, because the workflow SDK keeps only an error's name, message, stack, code and cause. No accepted text says how a scan's report is carried, so the report law reads the error's failure list and leaves the message open; operators reading the failed step depend on it. The examples in packages/api/tests/unit/workflow-recovery-run-error.test.ts pin the message through the SDK's serializeError. An entry carries claimNoLongerHeld only when it is true, as releaseFailure in src/email/inbound-recovery.ts builds it, so `||` gives the same suffix as `&&` for every entry the scan builds; only an entry with the field present and false would differ.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; packages/api/tests/unit/workflow-recovery-run-error.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#describeFailure:return-undefined:return `${ failure . operation } $ { record . slice ( 0 , RECORD_ID_LENGTH ) } $ { held } `;",
+      "operator": "return-undefined",
+      "original": "`${failure.operation} ${record.slice(0, RECORD_ID_LENGTH)}${held}`",
+      "replacement": "undefined",
+      "outcome": "not-judged",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "outside-limits",
+      "reason": "The run error's message is how the failed steps reach the recovery cron's failed step, because the workflow SDK keeps only an error's name, message, stack, code and cause. No accepted text says how a scan's report is carried, so the report law reads the error's failure list and leaves the message open; operators reading the failed step depend on it. The examples in packages/api/tests/unit/workflow-recovery-run-error.test.ts pin the message through the SDK's serializeError. The probe names a step that concerns a record as undefined.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; packages/api/tests/unit/workflow-recovery-run-error.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#describeFailure:value-undefined:return `${ failure . operation } $ { record . slice ( 0 , RECORD_ID_LENGTH ) } $ { held } `;",
+      "operator": "value-undefined",
+      "original": "record.slice(0, RECORD_ID_LENGTH)",
+      "replacement": "undefined",
+      "outcome": "not-judged",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "outside-limits",
+      "reason": "The run error's message is how the failed steps reach the recovery cron's failed step, because the workflow SDK keeps only an error's name, message, stack, code and cause. No accepted text says how a scan's report is carried, so the report law reads the error's failure list and leaves the message open; operators reading the failed step depend on it. The examples in packages/api/tests/unit/workflow-recovery-run-error.test.ts pin the message through the SDK's serializeError. The probe drops the record id from each step that concerns a record.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; packages/api/tests/unit/workflow-recovery-run-error.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#describeFailures:if-true:if ( unlisted > 0 ) listed . push ( `and ${ unlisted } more `);",
+      "operator": "if-true",
+      "original": "unlisted > 0",
+      "replacement": "true",
+      "outcome": "not-judged",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "outside-limits",
+      "reason": "The run error's message is how the failed steps reach the recovery cron's failed step, because the workflow SDK keeps only an error's name, message, stack, code and cause. No accepted text says how a scan's report is carried, so the report law reads the error's failure list and leaves the message open; operators reading the failed step depend on it. The examples in packages/api/tests/unit/workflow-recovery-run-error.test.ts pin the message through the SDK's serializeError. The probe adds a count of unlisted steps even when every step is listed.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; packages/api/tests/unit/workflow-recovery-run-error.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#describeFailures:if-false:if ( unlisted > 0 ) listed . push ( `and ${ unlisted } more `);",
+      "operator": "if-false",
+      "original": "unlisted > 0",
+      "replacement": "false",
+      "outcome": "branch-never-taken",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "outside-limits",
+      "reason": "The run error's message is how the failed steps reach the recovery cron's failed step, because the workflow SDK keeps only an error's name, message, stack, code and cause. No accepted text says how a scan's report is carried, so the report law reads the error's failure list and leaves the message open; operators reading the failed step depend on it. The examples in packages/api/tests/unit/workflow-recovery-run-error.test.ts pin the message through the SDK's serializeError. Only a scan with more than ten failed steps takes this branch, and no report history has that many; the probe never adds the count of unlisted steps.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; packages/api/tests/unit/workflow-recovery-run-error.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#describeFailures:binary-swap:if ( unlisted > 0 ) listed . push ( `and ${ unlisted } more `);",
+      "operator": "binary-swap",
+      "original": ">",
+      "replacement": ">=",
+      "outcome": "not-judged",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "outside-limits",
+      "reason": "The run error's message is how the failed steps reach the recovery cron's failed step, because the workflow SDK keeps only an error's name, message, stack, code and cause. No accepted text says how a scan's report is carried, so the report law reads the error's failure list and leaves the message open; operators reading the failed step depend on it. The examples in packages/api/tests/unit/workflow-recovery-run-error.test.ts pin the message through the SDK's serializeError. The probe adds a count of zero unlisted steps when every step is listed.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; packages/api/tests/unit/workflow-recovery-run-error.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#describeFailures:delete-call:listed . push ( `and ${ unlisted } more `);",
+      "operator": "delete-call",
+      "original": "listed.push(`and ${unlisted} more`);",
+      "replacement": ";",
+      "outcome": "unreached",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "outside-limits",
+      "reason": "The run error's message is how the failed steps reach the recovery cron's failed step, because the workflow SDK keeps only an error's name, message, stack, code and cause. No accepted text says how a scan's report is carried, so the report law reads the error's failure list and leaves the message open; operators reading the failed step depend on it. The examples in packages/api/tests/unit/workflow-recovery-run-error.test.ts pin the message through the SDK's serializeError. Only a scan with more than ten failed steps reaches this call, and no report history has that many; the probe drops the count of unlisted steps.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; packages/api/tests/unit/workflow-recovery-run-error.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#describeFailures:return-undefined:return listed . join ( \"; \" ) ;",
+      "operator": "return-undefined",
+      "original": "listed.join(\"; \")",
+      "replacement": "undefined",
+      "outcome": "not-judged",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "outside-limits",
+      "reason": "The run error's message is how the failed steps reach the recovery cron's failed step, because the workflow SDK keeps only an error's name, message, stack, code and cause. No accepted text says how a scan's report is carried, so the report law reads the error's failure list and leaves the message open; operators reading the failed step depend on it. The examples in packages/api/tests/unit/workflow-recovery-run-error.test.ts pin the message through the SDK's serializeError. The probe replaces the list of steps in the message with undefined.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; packages/api/tests/unit/workflow-recovery-run-error.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#describeFailures:value-undefined:return listed . join ( \"; \" ) ;",
+      "operator": "value-undefined",
+      "original": "listed.join(\"; \")",
+      "replacement": "undefined",
+      "outcome": "not-judged",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "outside-limits",
+      "reason": "The run error's message is how the failed steps reach the recovery cron's failed step, because the workflow SDK keeps only an error's name, message, stack, code and cause. No accepted text says how a scan's report is carried, so the report law reads the error's failure list and leaves the message open; operators reading the failed step depend on it. The examples in packages/api/tests/unit/workflow-recovery-run-error.test.ts pin the message through the SDK's serializeError. The probe replaces the list of steps in the message with undefined.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; packages/api/tests/unit/workflow-recovery-run-error.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:binary-swap:if ( \"claimReleaseFailed\" in result && result . claimReleaseFailed ) failures . push ( releaseFailure ( result . request . id , result . claimReleaseFailed ) , ) ;",
+      "operator": "binary-swap",
+      "original": "&&",
+      "replacement": "||",
+      "outcome": "not-distinguished",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "outside-limits",
+      "reason": "The returned release marker is either absent or one of the truthy values refused and not-held: dispatchWithWorkClaim adds it only when the release did not succeed. Changing the conjunct would also accept a present falsy marker, which no caller builds, and the report histories reach this line with the marker absent, refused and not held.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:delete-call:console . error ( \"[workflows] recovery_scan_failed\" ) ;",
+      "operator": "delete-call",
+      "original": "console.error(\"[workflows] recovery_scan_failed\");",
+      "replacement": ";",
+      "outcome": "not-distinguished",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "outside-limits",
+      "reason": "This diagnostic identifies an unreadable due request queue. The report histories now fail that read, and the report law judges the entries the scan's error carries and leaves log lines open. The recovery example for an unreadable due request queue checks this line. The probe removes the diagnostic call.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:field-drop:throw new DispatchRecoveryRunError ( summary , failures , { cause : new Error ( `workflow_recovery_scan_failed: ${ failure . message } `),\n    });",
+      "operator": "field-drop",
+      "original": "cause: new Error(`workflow_recovery_scan_failed: ${failure.message}`)",
+      "replacement": "",
+      "outcome": "not-distinguished",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "outside-limits",
+      "reason": "The cause keeps the storage error's text for diagnosis. The report law judges the entries the scan's error carries and how the scan ends, and leaves the error's other fields open. The recovery example for an unreadable due request queue checks the cause. The probe drops the cause.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+    },
+    {
+      "key": "src/workflows/ledger.ts#dispatchWithWorkClaim:if-true:if ( release ) { console . warn ( \"[workflows] dispatch_claim_release_failed\" , { requestId } ) ; }",
+      "operator": "if-true",
+      "original": "release",
+      "replacement": "true",
+      "outcome": "not-observed",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "outside-limits",
+      "reason": "The report histories refuse claim releases and hand claims to another worker before their release, and the report law judges the release failure each one adds to the run's report. The warning is an operator diagnostic that no law observes; the report law leaves log lines open. The scheduled inbound database suite checks the warning. The probe makes this branch unconditional.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts; tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts"
+    },
+    {
+      "key": "src/workflows/ledger.ts#dispatchWithWorkClaim:if-false:if ( release ) { console . warn ( \"[workflows] dispatch_claim_release_failed\" , { requestId } ) ; }",
+      "operator": "if-false",
+      "original": "release",
+      "replacement": "false",
+      "outcome": "not-observed",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "outside-limits",
+      "reason": "The report histories refuse claim releases and hand claims to another worker before their release, and the report law judges the release failure each one adds to the run's report. The warning is an operator diagnostic that no law observes; the report law leaves log lines open. The scheduled inbound database suite checks the warning. The probe never logs the warning.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts; tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts"
+    },
+    {
+      "key": "src/workflows/ledger.ts#dispatchWithWorkClaim:delete-call:console . warn ( \"[workflows] dispatch_claim_release_failed\" , { requestId } ) ;",
+      "operator": "delete-call",
+      "original": "console.warn(\"[workflows] dispatch_claim_release_failed\", { requestId });",
+      "replacement": ";",
+      "outcome": "not-distinguished",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "outside-limits",
+      "reason": "The report histories refuse claim releases and hand claims to another worker before their release, and the report law judges the release failure each one adds to the run's report. The warning is an operator diagnostic that no law observes; the report law leaves log lines open. The scheduled inbound database suite checks the warning. The probe removes the diagnostic call.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts; tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts"
+    },
+    {
+      "key": "src/workflows/ledger.ts#dispatchWithWorkClaim:field-drop:console . warn ( \"[workflows] dispatch_claim_release_failed\" , { requestId } ) ;",
+      "operator": "field-drop",
+      "original": "requestId",
+      "replacement": "",
+      "outcome": "not-distinguished",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "outside-limits",
+      "reason": "The report histories refuse claim releases and hand claims to another worker before their release, and the report law judges the release failure each one adds to the run's report. The warning is an operator diagnostic that no law observes; the report law leaves log lines open. The scheduled inbound database suite checks the warning. Dropping requestId removes the field at this call site.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts; tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts"
     }
   ]
 }
