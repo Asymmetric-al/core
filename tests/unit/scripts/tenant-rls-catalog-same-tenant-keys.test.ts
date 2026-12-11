@@ -1,8 +1,9 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
 import {
+  CATALOG_RULES_SINCE,
   evaluateSameTenantKeys,
   evaluateTenantRlsCatalog,
 } from "../../../scripts/verify/tenant-rls-catalog.mjs";
@@ -249,6 +250,78 @@ describe("the reviewed same-tenant key exceptions", () => {
     expect(
       failures.filter((f) => f.code === "SAME_TENANT_KEY_EXCEPTION_STALE"),
     ).toHaveLength(entries.length);
+  });
+
+  it("hold from the migration that scopes the batch keys: a catalog applied through an earlier migration is not held to them, and one applied through it, or with no version, is", () => {
+    const since = CATALOG_RULES_SINCE.SAME_TENANT_KEYS;
+    expect(
+      readdirSync("supabase/migrations").filter((f) =>
+        f.startsWith(`${since}_`),
+      ),
+    ).toEqual(["20270150010000_batch_tenant_keys.sql"]);
+    const { entries } = readExceptions();
+    const through = (appliedThrough?: string) => {
+      const evaluated = evaluateTenantRlsCatalog(
+        {
+          tables: [],
+          definers: [],
+          commands: [],
+          wrappers: [],
+          grants: [],
+          policies: [],
+          published: [],
+          tenant_delete_violations: [],
+          tenant_update_violations: [],
+          tenant_keys: [],
+          tenant_references: [reference()],
+          set_null_keys: [
+            setNullKey(
+              [
+                ["tenant_id", true],
+                ["retry_of", false],
+              ],
+              null,
+            ),
+          ],
+        },
+        { entries: [] },
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        appliedThrough,
+      ) as {
+        failures: Failure[];
+        counts: { sameTenantKeys?: unknown };
+      };
+      const codes = evaluated.failures
+        .map((f) => f.code)
+        .filter((code) => /^(SAME_TENANT_KEY|SET_NULL_KEY)_/.test(code));
+      return { codes, counts: evaluated.counts };
+    };
+    const earlier = through("20270149010000");
+    expect(earlier.codes).toEqual([]);
+    expect(earlier.counts.sameTenantKeys).toBeUndefined();
+    for (const appliedThrough of [since, "20270199000000", undefined]) {
+      const held = through(appliedThrough);
+      expect(
+        held.codes.filter((c) => c === "SAME_TENANT_KEY_EXCEPTION_STALE"),
+        String(appliedThrough),
+      ).toHaveLength(entries.length);
+      expect(
+        held.codes.filter((c) => c !== "SAME_TENANT_KEY_EXCEPTION_STALE"),
+        String(appliedThrough),
+      ).toEqual(["SAME_TENANT_KEY_UNSCOPED", "SET_NULL_KEY_NULLS_REQUIRED"]);
+      expect(held.counts.sameTenantKeys, String(appliedThrough)).toEqual({
+        scoped: 0,
+        covered: 0,
+        excepted: 0,
+      });
+    }
   });
 
   it("shrink only: 200 entries after the batch keys, their audit trail, follower requests and bulk-move retries were scoped; remove entries as keys are scoped, never add one for a new key", () => {
