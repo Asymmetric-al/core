@@ -117,6 +117,11 @@ function isVerified(status: SessionStatus) {
 
 const concealsPage = (status: SessionStatus) => !isVerified(status);
 
+function focusedElement(): HTMLElement | null {
+  const active = document.activeElement;
+  return active instanceof HTMLElement ? active : null;
+}
+
 const CONCEALED = "data-staff-session-concealed";
 const ENDED = "data-staff-session-ended";
 
@@ -207,6 +212,7 @@ export function StaffIdleLimit({
   const session = useRef<SessionStatus>("live");
   const concealment = useRef<HTMLSpanElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
+  const focusBeforeWarning = useRef<HTMLElement | null>(null);
   const [verifiedReturns, setVerifiedReturns] = useState(0);
   const [shownAfterEnd, setShownAfterEnd] = useState(false);
   const signInAgain = useRef<HTMLButtonElement>(null);
@@ -220,10 +226,10 @@ export function StaffIdleLimit({
   const transition = useCallback((next: SessionStatus) => {
     const wasConcealed = concealsPage(session.current);
     const concealed = concealsPage(next);
-    if (concealed && !wasConcealed) {
-      const active = document.activeElement;
-      returnFocus.current = active instanceof HTMLElement ? active : null;
-    }
+    if (concealed && !wasConcealed)
+      returnFocus.current = warningOpen.current
+        ? focusBeforeWarning.current
+        : focusedElement();
     const marker = concealment.current;
     marker?.toggleAttribute(CONCEALED, concealed);
     marker?.toggleAttribute(ENDED, next === "ended");
@@ -236,7 +242,6 @@ export function StaffIdleLimit({
   useEffect(() => {
     if (!verifiedReturns || !isVerified(session.current)) return;
     const target = returnFocus.current;
-    returnFocus.current = null;
     if (target?.isConnected) target.focus({ preventScroll: true });
     if (concealment.current)
       concealment.current.textContent =
@@ -475,6 +480,7 @@ export function StaffIdleLimit({
         );
         return;
       }
+      if (!warningOpen.current) focusBeforeWarning.current = focusedElement();
       setWarning((earlier) =>
         earlier?.endsAt === deadline
           ? earlier
@@ -586,10 +592,12 @@ export function StaffIdleLimit({
         {marker}
         <AlertDialog open key="checking">
           <AlertDialogContent
-            finalFocus={() =>
-              session.current === "checking" ||
-              session.current === "unavailable"
-            }
+            finalFocus={() => {
+              if (!isVerified(session.current))
+                return session.current !== "ended";
+              const target = returnFocus.current;
+              return target?.isConnected ? target : false;
+            }}
             portalProps={{
               container: document.body,
               className: "staff-session-status-portal",
