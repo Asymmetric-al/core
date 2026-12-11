@@ -374,16 +374,67 @@ describe.skipIf(!ADMIN_URL)(
         await a.client.query("SET statement_timeout = 0");
         await b.client.query("BEGIN");
         await hold(b.client);
-        const command = attempt(a.client);
+        const command = inFlight(attempt(a.client));
+        let guard: ReturnType<typeof setTimeout> | undefined;
         const first = await Promise.race([
           command,
-          new Promise<null>((resolve) =>
-            setTimeout(() => resolve(null), GUARD_MS),
-          ),
+          new Promise<null>((resolve) => {
+            guard = setTimeout(() => resolve(null), GUARD_MS);
+          }),
         ]);
+        clearTimeout(guard);
+        if (first === null) {
+          await db.query("SELECT pg_cancel_backend($1)", [a.pid]);
+        }
+        const outcome = await command;
         await b.client.query("ROLLBACK");
-        return { endedBeforeTheHolder: first !== null, outcome: await command };
+        return { endedBeforeTheHolder: first !== null, outcome };
       }
+
+      async function rolledBackAttempt(
+        client: pg.Client,
+        ctx: HumanContext,
+        sql: string,
+        params: unknown[],
+      ): Promise<Outcome> {
+        await client.query("BEGIN");
+        try {
+          return await settle(asHumanInTx(client, ctx, sql, params));
+        } finally {
+          await client.query("ROLLBACK");
+        }
+      }
+
+      it("bounds the opening and the operator-row helper each by its own lock_timeout=5s in pg_proc.proconfig", async () => {
+        const { rows } = await db.query<{
+          fn: string;
+          config: string[] | null;
+        }>(
+          `SELECT p.oid::regprocedure::text AS fn, p.proconfig AS config
+             FROM pg_proc AS p
+            WHERE p.oid IN (
+              'tenant_guard.begin_eve_operator_command(uuid)'::regprocedure,
+              'private.lock_platform_operator_row(uuid)'::regprocedure)
+            ORDER BY 1`,
+        );
+        expect(
+          rows.map(({ fn, config }) => ({
+            fn,
+            lockTimeout: (config ?? []).filter((entry) =>
+              entry.startsWith("lock_timeout="),
+            ),
+          })),
+        ).toEqual([
+          {
+            fn: "private.lock_platform_operator_row(uuid)",
+            lockTimeout: ["lock_timeout=5s"],
+          },
+          {
+            fn: "tenant_guard.begin_eve_operator_command(uuid)",
+            lockTimeout: ["lock_timeout=5s"],
+          },
+        ]);
+      });
 
       it("refuses a tenant Eve command behind its operator's uncommitted demotion", async () => {
         const { tenant, who, ctx } = await committedOperator(
@@ -395,7 +446,7 @@ describe.skipIf(!ADMIN_URL)(
               "UPDATE authz.memberships SET is_tenant_admin = false WHERE id = $1",
               [who.assignment],
             ),
-          (client) => committedAttempt(client, ctx, SET_EMAIL, [randomUUID()]),
+          (client) => rolledBackAttempt(client, ctx, SET_EMAIL, [randomUUID()]),
         );
         expect(seen).toMatchObject({
           endedBeforeTheHolder: true,
@@ -410,7 +461,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         const seen = await behindUncommitted(
           (client) => remove(client, who),
-          (client) => committedAttempt(client, ctx, SET_EMAIL, [randomUUID()]),
+          (client) => rolledBackAttempt(client, ctx, SET_EMAIL, [randomUUID()]),
         );
         expect(seen).toMatchObject({
           endedBeforeTheHolder: true,
@@ -428,7 +479,7 @@ describe.skipIf(!ADMIN_URL)(
         const seen = await behindUncommitted(
           (client) => remove(client, who),
           (client) =>
-            committedAttempt(client, ctx, SET_FORCE_APPROVAL, [
+            rolledBackAttempt(client, ctx, SET_FORCE_APPROVAL, [
               tenant,
               before.force_approval,
               before.version,
