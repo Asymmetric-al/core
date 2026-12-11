@@ -55,6 +55,10 @@ export function isAnonymousToRecipient(
   );
 }
 
+export function isWithheldFromWorker(namedToWorker: unknown): boolean {
+  return namedToWorker !== true;
+}
+
 export function isAnonymousToPublic(signal: AnonymitySignal): boolean {
   if (signal.donorIdentityStatus === "unknown_offline") return true;
   if (typeof signal.giftAnonymousToPublic === "boolean") {

@@ -147,8 +147,7 @@ interface OwnTaskRpcRow {
   donor_name: string | null;
   donor_email: string | null;
   donor_avatar_url: string | null;
-  donor_giving_preferences: MissionaryPortalDonorRow["giving_preferences"];
-  donor_is_restricted_party: boolean | null;
+  donor_named_to_worker?: boolean | null;
 }
 
 interface WrittenTaskRow {
@@ -221,8 +220,7 @@ function toTaskRow(
           name: row.donor_name,
           email: row.donor_email,
           avatar_url: row.donor_avatar_url,
-          giving_preferences: row.donor_giving_preferences,
-          donor_is_restricted_party: row.donor_is_restricted_party,
+          named_to_worker: row.donor_named_to_worker ?? null,
         }
       : null,
   };
@@ -573,16 +571,13 @@ export async function writeMissionaryTask(
     try {
       const partnerRes = (await input.sessionClient
         .rpc("missionary_own_partners", { p_donor_ids: [row.donor_id] })
-        .select(
-          "id, name, email, avatar_url, named_to_worker, donor_is_restricted_party",
-        )
+        .select("id, name, email, avatar_url, named_to_worker")
         .maybeSingle()) as unknown as SupabaseResult<{
         id: string;
         name: string | null;
         email: string | null;
         avatar_url: string | null;
         named_to_worker?: boolean | null;
-        donor_is_restricted_party?: boolean | null;
       }>;
       if (partnerRes.error && partnerRes.error.code !== "PGRST116") {
         console.error(

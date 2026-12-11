@@ -20,7 +20,7 @@ export const GET = withOperation(
     const { data: requests, error } = await sessionClient
       .rpc("missionary_own_follower_requests")
       .select(
-        "id, donor_id, status, access_level, created_at, updated_at, donor_name, donor_avatar_url, donor_total_given, donor_giving_preferences, donor_is_restricted_party",
+        "id, donor_id, status, access_level, created_at, updated_at, donor_name, donor_avatar_url, donor_total_given, donor_named_to_worker",
       )
       .eq("status", status)
       .order("created_at", { ascending: false });
