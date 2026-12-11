@@ -9,6 +9,9 @@ SELECT json_build_object(
   'payload', to_regclass('cms.payload_migrations') IS NOT NULL
 )::text;`;
 
+const SUPABASE_EXISTS_SQL = `
+SELECT (to_regclass('supabase_migrations.schema_migrations') IS NOT NULL)::text;`;
+
 const SUPABASE_SQL = `
 SELECT coalesce(json_agg(version ORDER BY version), '[]'::json)::text
 FROM supabase_migrations.schema_migrations;`;
@@ -24,28 +27,40 @@ SELECT json_build_object(
     SELECT 1 FROM cms.payload_migrations WHERE batch = -1 AND name = 'dev')
 )::text;`;
 
-export function readSupabaseLedger({ databaseUrl, query = queryJson }) {
-  const exists = query({
-    databaseUrl,
-    sql: EXISTENCE_SQL,
-    label: "read migration ledgers",
-  });
-  return exists.supabase
-    ? query({ databaseUrl, sql: SUPABASE_SQL, label: "read Supabase ledger" })
+function ledgerQuery(query, databaseUrl, sql, label) {
+  try {
+    return query({ databaseUrl, sql, label });
+  } catch {
+    throw new Error(`Could not ${label}.`);
+  }
+}
+
+function supabaseVersions(query, databaseUrl, exists) {
+  return exists
+    ? ledgerQuery(query, databaseUrl, SUPABASE_SQL, "read Supabase ledger")
     : [];
 }
 
-export function readAppliedMigrations({ databaseUrl, query = queryJson }) {
-  const exists = query({
+export function readSupabaseLedger({ databaseUrl, query = queryJson }) {
+  const exists = ledgerQuery(
+    query,
     databaseUrl,
-    sql: EXISTENCE_SQL,
-    label: "read migration ledgers",
-  });
-  const supabase = exists.supabase
-    ? query({ databaseUrl, sql: SUPABASE_SQL, label: "read Supabase ledger" })
-    : [];
+    SUPABASE_EXISTS_SQL,
+    "find Supabase ledger",
+  );
+  return supabaseVersions(query, databaseUrl, exists);
+}
+
+export function readAppliedMigrations({ databaseUrl, query = queryJson }) {
+  const exists = ledgerQuery(
+    query,
+    databaseUrl,
+    EXISTENCE_SQL,
+    "read migration ledgers",
+  );
+  const supabase = supabaseVersions(query, databaseUrl, exists.supabase);
   const payload = exists.payload
-    ? query({ databaseUrl, sql: PAYLOAD_SQL, label: "read Payload ledger" })
+    ? ledgerQuery(query, databaseUrl, PAYLOAD_SQL, "read Payload ledger")
     : { names: [], devMarker: false };
   return {
     supabase,
