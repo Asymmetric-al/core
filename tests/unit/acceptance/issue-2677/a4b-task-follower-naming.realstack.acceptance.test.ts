@@ -1,13 +1,108 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 
+import { NextRequest } from "next/server";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { PATCH as patchPartner } from "../../../../packages/api/src/missionary-portal/donor";
 import { isAnonymousToRecipient } from "../../../../packages/api/src/missionary-portal/redaction";
+import { membershipsForRole } from "../../../fixtures/auth-memberships";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { fixtureSessionId } from "../shared/provider-session";
 
+import type * as SessionClient from "../../../../packages/api/src/shared/request-session-client";
+import type * as AuthContext from "@asym/auth/context";
+
+type RouteRpc = (
+  fn: string,
+  args: Record<string, unknown>,
+) => Promise<{ data: unknown; error: unknown }>;
+
+const route = vi.hoisted(() => ({
+  caller: null as null | {
+    userId: string;
+    tenantId: string;
+    assignmentId: string;
+  },
+  rpc: null as null | RouteRpc,
+}));
+
+vi.mock("@asym/auth/context", async (importOriginal) => ({
+  ...(await importOriginal<typeof AuthContext>()),
+  getAuthContext: async () => {
+    const caller = route.caller!;
+    return {
+      userId: caller.userId,
+      profileId: caller.userId,
+      email: null,
+      tenantId: caller.tenantId,
+      isAuthenticated: true,
+      role: "missionary",
+      memberships: membershipsForRole("missionary", caller.tenantId),
+      assignment: {
+        assignmentId: caller.assignmentId,
+        membershipRole: "missionary",
+        tenantId: caller.tenantId,
+        userId: caller.userId,
+        revision: "1",
+        staffRole: null,
+        isTenantAdmin: false,
+      },
+      assignmentDenial: null,
+    };
+  },
+}));
+
+vi.mock(
+  "../../../../packages/api/src/shared/request-session-client",
+  async (original) => ({
+    ...(await original<typeof SessionClient>()),
+    createRequestSessionClient: async () => ({
+      rpc: (fn: string, args: Record<string, unknown>) => route.rpc!(fn, args),
+    }),
+  }),
+);
+
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
+
+const BMP = "N";
+const SUPPLEMENTARY = "\u{20000}";
+const NOT_TRIMMED = [
+  0x001c, 0x0085, 0x180e, 0x200b, 0x200c, 0x200d, 0x2060, 0x3164,
+];
+
+function codePointsJavaScriptTrims() {
+  const trimmed: number[] = [];
+  for (let cp = 0; cp <= 0x10ffff; cp += 1) {
+    if (cp >= 0xd800 && cp <= 0xdfff) continue;
+    if (String.fromCodePoint(cp).trim() === "") trimmed.push(cp);
+  }
+  return trimmed;
+}
+
+function generatedNames(trimmed: number[]) {
+  const edges = [...trimmed, ...NOT_TRIMMED].map((cp) =>
+    String.fromCodePoint(cp),
+  );
+  const cores = new Set(["Ann Lee"]);
+  for (const n of [1, 2, 240, 241]) {
+    cores.add(BMP.repeat(n));
+    cores.add(SUPPLEMENTARY.repeat(n));
+    cores.add(BMP.repeat(n - 1) + SUPPLEMENTARY);
+    cores.add(SUPPLEMENTARY.repeat(Math.floor(n / 2)) + BMP.repeat(n % 2));
+  }
+  const names = new Set(["", ...cores]);
+  for (const edge of edges) {
+    names.add(edge);
+    names.add(edge + edge);
+    for (const core of cores) {
+      names.add(edge + core);
+      names.add(core + edge);
+    }
+  }
+  return [...names];
+}
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate job requires TENANT_GUARD_IT_ADMIN_DATABASE_URL",
@@ -230,6 +325,146 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
+    type Stored = { name: string | null; phone: string | null };
+    type Entry = { label: string; body: unknown; patch: unknown };
+
+    async function storedPartner(): Promise<Stored | undefined> {
+      const read = await db.query<Stored>(
+        "SELECT name, phone FROM public.donors WHERE id = $1",
+        [id.donorNamed],
+      );
+      return read.rows[0];
+    }
+
+    async function rolledBack<T>(work: () => Promise<T>): Promise<T> {
+      await db.query("SAVEPOINT sp_a4b_name_parity");
+      try {
+        return await work();
+      } finally {
+        await db.query("ROLLBACK TO SAVEPOINT sp_a4b_name_parity");
+        await db.query("RELEASE SAVEPOINT sp_a4b_name_parity");
+      }
+    }
+
+    function directEdit(patch: unknown) {
+      return rolledBack(async () => ({
+        outcome: await updatePartner(patch, true),
+        stored: await storedPartner(),
+      }));
+    }
+
+    function routeEdit(body: unknown) {
+      return rolledBack(async () => {
+        const sent: unknown[] = [];
+        route.rpc = async (fn, args) => {
+          if (fn !== "update_missionary_partner")
+            throw new Error(`unexpected RPC ${fn}`);
+          sent.push(args.p_patch);
+          const outcome = await asCaller<{ id: string | null }>(
+            ctxA,
+            "SELECT public.update_missionary_partner($1, $2, $3::jsonb) AS id",
+            [args.p_tenant_id, args.p_donor_id, JSON.stringify(args.p_patch)],
+          );
+          return outcome.ok
+            ? { data: outcome.rows[0]?.id ?? null, error: null }
+            : {
+                data: null,
+                error: {
+                  code: outcome.code,
+                  message: outcome.message,
+                  details: null,
+                  hint: null,
+                },
+              };
+        };
+        try {
+          const response = await patchPartner(
+            new NextRequest(
+              `https://app.test/api/missionary/donors/${id.donorNamed}`,
+              {
+                method: "PATCH",
+                headers: {
+                  authorization: "Bearer caller-token",
+                  "sec-fetch-site": "same-origin",
+                  "content-type": "application/json",
+                },
+                body: JSON.stringify(body),
+              },
+            ),
+            { params: Promise.resolve({ donorId: id.donorNamed }) },
+          );
+          return {
+            status: response.status,
+            sent,
+            stored: await storedPartner(),
+          };
+        } finally {
+          route.rpc = null;
+        }
+      });
+    }
+
+    function nameEntries(): Entry[] {
+      const names = generatedNames(codePointsJavaScriptTrims());
+      const entries: Entry[] = names.map((name) => ({
+        label: JSON.stringify(name),
+        body: { name },
+        patch: { name },
+      }));
+      for (const [label, name] of [
+        ["JSON null", null],
+        ["a number", 42],
+        ["a boolean", true],
+        ["an object", { first: "Ann" }],
+        ["an array", ["Ann"]],
+      ] as const)
+        entries.push({ label, body: { name }, patch: { name } });
+      entries.push(
+        {
+          label: "a patch without the name key",
+          body: { phone: "555-0100" },
+          patch: { phone: "555-0100" },
+        },
+        {
+          label: "a patch that clears another field",
+          body: { phone: "" },
+          patch: { phone: null },
+        },
+      );
+      return entries;
+    }
+
+    function expectedName(entry: Entry): string | null {
+      const body = entry.body as Record<string, unknown>;
+      if (!("name" in body)) return identity.named.name;
+      return typeof body.name === "string" ? body.name.trim() : null;
+    }
+
+    let parity:
+      | Promise<
+          {
+            entry: Entry;
+            route: Awaited<ReturnType<typeof routeEdit>>;
+            direct: Awaited<ReturnType<typeof directEdit>>;
+          }[]
+        >
+      | undefined;
+
+    function parityResults() {
+      parity ??= (async () => {
+        const results = [];
+        for (const entry of nameEntries()) {
+          results.push({
+            entry,
+            route: await routeEdit(entry.body),
+            direct: await directEdit(entry.patch),
+          });
+        }
+        return results;
+      })();
+      return parity;
+    }
+
     const withoutIds = (row: Row | undefined) => {
       expect(row).toBeDefined();
       const { id: _id, donor_id: _donorId, ...rest } = row!;
@@ -260,6 +495,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     beforeAll(async () => {
+      route.caller = ctxA;
       await db.connect();
       await db.query("BEGIN");
       await db.query(
@@ -707,52 +943,148 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
-    it.each([
-      ["null", null],
-      ["empty", ""],
-      ["whitespace only", " \t\n "],
-      ["no-break and ideographic spaces only", " 　﻿"],
-      ["one character once trimmed", "  A  "],
-      ["a number", 42],
-      ["an object", { first: "Ann" }],
-      ["241 characters", "N".repeat(241)],
-      [
-        "242 UTF-16 units of characters outside the basic plane",
-        "\u{1F600}".repeat(121),
-      ],
-    ])(
-      "the partner update refuses a name the HTTP edit contract refuses (%s), with an argument code, before any write",
-      async (_label, name) => {
-        for (const patch of [{ name }, { name, phone: "555-0100" }]) {
-          const outcome = await updatePartner(patch);
-          expect(outcome.ok, JSON.stringify(patch)).toBe(false);
-          expect(outcome.ok ? undefined : outcome.code).toBe("22023");
+    const unchanged = { name: identity.named.name, phone: null };
+
+    const described = (entry: Entry) => {
+      const name = (entry.body as Record<string, unknown>).name;
+      if (typeof name !== "string") return entry.label;
+      const cps = [...name].map((c) => c.codePointAt(0)!.toString(16));
+      return `${cps.length} code points, ${name.length} UTF-16 units, first U+${cps[0] ?? "-"}, last U+${cps.at(-1) ?? "-"}`;
+    };
+
+    it("the partner update refuses exactly the names the HTTP edit route refuses, with an argument code, and stores what the route stores (generated set)", async () => {
+      const results = await parityResults();
+      let bothAccept = 0;
+      let bothRefuse = 0;
+      let decisionsDiffer = 0;
+      let storedDiffers = 0;
+      const disagreements: string[] = [];
+      for (const { entry, route: viaRoute, direct } of results) {
+        const routeAccepts = viaRoute.status !== 400;
+        const directId = direct.outcome.ok
+          ? direct.outcome.rows[0]?.id
+          : undefined;
+        const agreed =
+          routeAccepts === direct.outcome.ok &&
+          (routeAccepts
+            ? viaRoute.status === 200 &&
+              viaRoute.sent.length === 1 &&
+              directId === id.donorNamed
+            : viaRoute.sent.length === 0 &&
+              !direct.outcome.ok &&
+              direct.outcome.code === "22023" &&
+              isDeepStrictEqual(direct.stored, unchanged));
+        const storedAlike =
+          !routeAccepts ||
+          (viaRoute.stored?.name === expectedName(entry) &&
+            isDeepStrictEqual(viaRoute.stored, direct.stored));
+        if (agreed && storedAlike) {
+          if (routeAccepts) bothAccept += 1;
+          else bothRefuse += 1;
+          continue;
         }
-        const stored = await db.query<{ name: string; phone: string | null }>(
-          "SELECT name, phone FROM public.donors WHERE id = $1",
-          [id.donorNamed],
+        if (agreed) storedDiffers += 1;
+        else decisionsDiffer += 1;
+        disagreements.push(
+          `${described(entry)}: route ${viaRoute.status}, partner update ${
+            direct.outcome.ok
+              ? `stored ${direct.stored?.name === expectedName(entry) ? "the trimmed name" : "another value"}`
+              : direct.outcome.code
+          }`,
         );
-        expect(stored.rows[0]).toEqual({
-          name: identity.named.name,
-          phone: null,
-        });
+      }
+      expect({
+        generated: results.length,
+        bothAccept,
+        bothRefuse,
+        decisionsDiffer,
+        storedDiffers,
+        firstDisagreements: disagreements.slice(0, 6),
+      }).toEqual({
+        generated: 1012,
+        bothAccept: 597,
+        bothRefuse: 415,
+        decisionsDiffer: 0,
+        storedDiffers: 0,
+        firstDisagreements: [],
+      });
+    }, 600_000);
+
+    it("every name the HTTP edit route accepts reaches the partner update and is stored exactly as the route sends it, trimmed, as on develop's database", async () => {
+      const results = await parityResults();
+      const accepted = results.filter(({ route: r }) => r.status !== 400);
+      expect(accepted.length).toBe(597);
+      const differing = accepted
+        .filter(({ entry, route: r }) => {
+          const body = entry.body as Record<string, unknown>;
+          const sent = r.sent[0] as Record<string, unknown> | undefined;
+          return !(
+            r.status === 200 &&
+            r.sent.length === 1 &&
+            r.stored?.name === expectedName(entry) &&
+            (!("name" in body) || sent?.name === expectedName(entry))
+          );
+        })
+        .map(({ entry, route: r }) => `${described(entry)}: ${r.status}`);
+      expect(differing.slice(0, 6)).toEqual([]);
+    }, 600_000);
+
+    it.each([
+      [
+        "239 BMP letters then U+20000 (240 code points, 241 UTF-16 units), which the route accepts",
+        BMP.repeat(239) + SUPPLEMENTARY,
+        200,
+      ],
+      [
+        "U+20000 alone (1 code point, 2 UTF-16 units), which the route refuses",
+        SUPPLEMENTARY,
+        400,
+      ],
+      ["one letter between spaces, which the route refuses", "  A  ", 400],
+    ] as const)(
+      "the partner update agrees with the HTTP edit route on %s",
+      async (_label, name, status) => {
+        const viaRoute = await routeEdit({ name });
+        const direct = await directEdit({ name });
+        expect(viaRoute.status).toBe(status);
+        if (status === 200) {
+          expect(rowsOf(direct.outcome)).toEqual([{ id: id.donorNamed }]);
+          expect(direct.stored).toEqual({ name: name.trim(), phone: null });
+          expect(viaRoute.stored).toEqual(direct.stored);
+        } else {
+          expect(direct.outcome.ok ? "stored" : direct.outcome.code).toBe(
+            "22023",
+          );
+          expect(direct.stored).toEqual(unchanged);
+        }
       },
     );
 
+    it("a direct call with surrounding whitespace stores the trimmed name, the name the route stores", async () => {
+      const name = "　 Renamed Partner \t﻿";
+      const direct = await directEdit({ name });
+      const viaRoute = await routeEdit({ name });
+      expect(rowsOf(direct.outcome)).toEqual([{ id: id.donorNamed }]);
+      expect(direct.stored).toEqual({ name: "Renamed Partner", phone: null });
+      expect(viaRoute.status).toBe(200);
+      expect(viaRoute.sent).toEqual([{ name: "Renamed Partner" }]);
+      expect(viaRoute.stored).toEqual(direct.stored);
+    });
+
     it.each([
-      ["two characters", "Al"],
-      ["240 characters", "N".repeat(240)],
-      ["padded, as the HTTP contract trims it", "  Renamed Partner  "],
-      [
-        "240 UTF-16 units of characters outside the basic plane",
-        "\u{1F600}".repeat(120),
-      ],
-    ])(
-      "the partner update accepts a name the HTTP edit contract accepts (%s)",
+      ["JSON null", null],
+      ["empty", ""],
+      ["U+20000 alone", SUPPLEMENTARY],
+    ] as const)(
+      "a name the route refuses (%s) writes nothing beside it through the partner update",
       async (_label, name) => {
-        const { outcomes, donor } = await updateThenRead([{ name }]);
-        expect(rowsOf(outcomes[0]!)).toEqual([{ id: id.donorNamed }]);
-        expect(donor?.name).toBe(name);
+        const body = { name, phone: "555-0100" };
+        expect((await routeEdit(body)).status).toBe(400);
+        const direct = await directEdit(body);
+        expect(direct.outcome.ok ? "stored" : direct.outcome.code).toBe(
+          "22023",
+        );
+        expect(direct.stored).toEqual(unchanged);
       },
     );
 
