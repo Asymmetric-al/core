@@ -1006,21 +1006,29 @@ describe("WP5 scanner decisions that require a complete expression or relation",
     for (const q of [
       "SELECT x.link FROM (SELECT * FROM public.donors) x(id, tenant, link);",
       "WITH x(id, tenant, link) AS (SELECT d.* FROM public.donors d) SELECT link FROM x;",
-    ]) expect(findings(fn(q))).toContain(`sql-column@${STATEMENT_LINE} donors`);
+    ])
+      expect(findings(fn(q))).toContain(`sql-column@${STATEMENT_LINE} donors`);
   });
 
   it("continues correlated lookup past a kept table whose column list renames its original columns", () => {
-    const q = "SELECT 1 FROM donors d WHERE EXISTS (SELECT profile_id FROM kept AS k(kept_id));";
-    expect(findings(fn(q), { ...CATALOG, kept: ["profile_id"] })).toEqual([`sql-column@${STATEMENT_LINE} donors`]);
+    const q =
+      "SELECT 1 FROM donors d WHERE EXISTS (SELECT profile_id FROM kept AS k(kept_id));";
+    expect(findings(fn(q), { ...CATALOG, kept: ["profile_id"] })).toEqual([
+      `sql-column@${STATEMENT_LINE} donors`,
+    ]);
   });
 
   it("does not borrow an alias from a subquery to dismiss a PL/pgSQL row field", () => {
-    const sql = "DECLARE r public.donors%ROWTYPE; BEGIN PERFORM r.profile_id WHERE EXISTS (SELECT 1 FROM public.parties AS r); END";
+    const sql =
+      "DECLARE r public.donors%ROWTYPE; BEGIN PERFORM r.profile_id WHERE EXISTS (SELECT 1 FROM public.parties AS r); END";
     expect(findings(sql)).toContain("row-variable@1 donors");
   });
 
   it("uses the routine's explicit conforming setting and accepts comments in a Unicode escape clause", () => {
-    const sql = fn("EXECUTE U&'SELECT profile!005fid FROM public.donors' /* gap */ UESCAPE /* gap */ '!';", " SET standard_conforming_strings TO 'on'");
+    const sql = fn(
+      "EXECUTE U&'SELECT profile!005fid FROM public.donors' /* gap */ UESCAPE /* gap */ '!';",
+      " SET standard_conforming_strings TO 'on'",
+    );
     expect(findings(sql)).toContain(`dynamic-sql@${STATEMENT_LINE} donors`);
     expect(siteClass(sql)).toEqual([`${STATEMENT_LINE} constant`]);
   });
@@ -1028,6 +1036,33 @@ describe("WP5 scanner decisions that require a complete expression or relation",
   it("requires a pin when a constant DO command contains a value-built EXECUTE", () => {
     const q = fn("EXECUTE 'DO $do$ BEGIN EXECUTE v_sql; END $do$';");
     expect(siteClass(q)).toEqual([`${STATEMENT_LINE} built from values`]);
+  });
+
+  it("uses a qualified catalog relation instead of pooling column names across schemas", () => {
+    const columns = { ...CATALOG, "a.kept": ["id"], "b.kept": ["profile_id"] };
+    for (const [schema, reads] of [
+      ["a", true],
+      ["b", false],
+    ] as const) {
+      const sql = fn(
+        `PERFORM 1 FROM public.donors d WHERE EXISTS (SELECT profile_id FROM ${schema}.kept);`,
+      );
+      expect(findings(sql, columns)).toEqual(
+        reads ? [`sql-column@${STATEMENT_LINE} donors`] : [],
+      );
+    }
+  });
+
+  it("refuses an uncertain string mode before counting call arguments", () => {
+    const sql = String.raw`SET standard_conforming_strings = off; SELECT public.missionary_directory('a\',b', p, p)`;
+    expect(callArities(sql, "public", "missionary_directory")).toContain(null);
+  });
+
+  it("leaves commas in array constructors out of a projection's width", () => {
+    const sql = fn(
+      "SELECT 1 FROM donors d WHERE EXISTS (SELECT profile_id FROM (SELECT ARRAY[1,2]) x(profile_id));",
+    );
+    expect(findings(sql)).toEqual([]);
   });
 
   it("requires a pin when a format argument is unread even if its placeholder is absent", () => {
