@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
+import { INVALID_INDEX_PROBE } from "../../../scripts/lib/invalid-indexes.mjs";
 import { psqlConnection } from "../../../scripts/lib/psql.mjs";
 import {
   HOSTED_ROLE,
@@ -460,6 +461,9 @@ if (mode === "hang" && !fs.existsSync(hangMarker)) {
   fs.writeFileSync(hangMarker, "");
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30000);
 }
+if (mode === "invalid-index" && stdinSql && stdinSql.includes("-- invalid-index-probe:v1")) {
+  console.error("ERROR:  invalid index after the migrations: public.donors_city_idx"); process.exit(3);
+}
 if (!args.includes("-c")) process.exit(0);
 const data = JSON.parse(fs.readFileSync(${JSON.stringify(snapshot)}, "utf8"));
 const sql = args[args.indexOf("-c") + 1];
@@ -608,6 +612,34 @@ describe("supabase migrations verifier", () => {
             args[1] === "-X",
         ),
       ).toBe(true);
+    },
+    VERIFIER_RUN_LIMIT.timeout,
+  );
+
+  itPosix(
+    "refuses an index left invalid after the last migration, before the census and the catalog gate run",
+    () => {
+      const clean = runVerifier("clean");
+      expect(clean.status).toBe(0);
+      const probe = clean.inputs.indexOf(INVALID_INDEX_PROBE);
+      const lastMigration = clean.calls
+        .map((args: string[]) => /\d{14}_[^/\\]+\.sql$/.test(args.at(-1) ?? ""))
+        .lastIndexOf(true);
+      const census = clean.calls.findIndex((args: string[]) =>
+        args.includes("-c"),
+      );
+      expect(lastMigration).toBeGreaterThan(0);
+      expect(probe).toBeGreaterThan(lastMigration);
+      expect(probe).toBeLessThan(census);
+      expect(clean.stdout).toContain("verify no index is left invalid");
+
+      const failed = runVerifier("invalid-index");
+      expect(failed.status).not.toBe(0);
+      expect(failed.stderr).toContain("public.donors_city_idx");
+      expect(failed.stdout).not.toContain("forward Supabase migrations");
+      expect(failed.calls.some((args: string[]) => args.includes("-c"))).toBe(
+        false,
+      );
     },
     VERIFIER_RUN_LIMIT.timeout,
   );
