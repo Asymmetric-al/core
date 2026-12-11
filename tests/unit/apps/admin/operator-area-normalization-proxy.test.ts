@@ -27,7 +27,7 @@ const { frontNotFound, frontRefusal } =
 
 installProxyHarness();
 
-const { isEvePath, isOperatorApiPath, isOperatorAreaPath } =
+const { admitOperatorArea, isEvePath, isOperatorApiPath, isOperatorAreaPath } =
   await import("../../../../packages/auth/operator-area");
 
 const SHARED_STAFF_HOST = "admin.asymmetric.al";
@@ -286,6 +286,132 @@ describe.each(MODES)(
           for (const host of [OPS, "unlisted.example"]) {
             await expectSameAs(
               await proxy(request(mode, path, { host })),
+              frontNotFound(),
+            );
+          }
+        }
+        expectNoSessionRead();
+      },
+    );
+
+    it("still holds a direct /operator request to the session and the operator list", async () => {
+      const signedOut = await proxy(request(mode, "/operator"));
+      expect(signedOut.status).toBe(307);
+      state.user = { id: USER };
+      const admitted = await proxy(request(mode, "/operator"));
+      expect(admitted.status).toBe(200);
+      expect(state.rpcCalls).toEqual(["caller_is_platform_operator"]);
+    });
+  },
+);
+
+const SUB_ROLE_FORMS = [
+  ["the plain form", "/~finance/operator", "/~finance/operator"],
+  ["an encoded tilde", "/%7Efinance/operator", "/~finance/operator"],
+  [
+    "an encoded tilde in lower case",
+    "/%7efinance/operator",
+    "/~finance/operator",
+  ],
+  ["the tilde encoded twice", "/%257Efinance/operator", "/~finance/operator"],
+  ["an upper-case sub-role", "/~FINANCE/operator", "/~finance/operator"],
+  ["a mixed-case sub-role", "/~Finance/operator", "/~finance/operator"],
+  [
+    "an encoded letter in the sub-role",
+    "/~%66inance/operator",
+    "/~finance/operator",
+  ],
+  [
+    "another sub-role in mixed case",
+    "/~Member_Care/operator",
+    "/~member_care/operator",
+  ],
+  [
+    "an encoded slash after the sub-role",
+    "/~finance%2Foperator",
+    "/~finance/operator",
+  ],
+  ["an upper-case area", "/%7Efinance/OPERATOR", "/~finance/operator"],
+  [
+    "the operator API",
+    "/%7Efinance/api/operator/domains",
+    "/~finance/api/operator/domains",
+  ],
+] as const;
+
+const SUB_ROLE_TRANSPORTS = [
+  ["as written", (path: string) => path],
+  [".rsc", (path: string) => `${path}.rsc`],
+  ["segment prefetch", (path: string) => `${path}.segments/_full.segment.rsc`],
+  ["the data route", (path: string) => `/_next/data/b${path}.json`],
+] as const;
+
+const SUB_ROLE_CONTAINED = SUB_ROLE_FORMS.flatMap(([shape, path, plain]) =>
+  SUB_ROLE_TRANSPORTS.map(
+    ([transport, carry]) =>
+      [`${shape}, ${transport}`, carry(path), carry(plain)] as const,
+  ),
+);
+
+async function answerOf(response: Response | null) {
+  if (response === null) return null;
+  return {
+    status: response.status,
+    headers: [...response.headers.entries()].sort(),
+    body: await response.text(),
+  };
+}
+
+describe.each(MODES)(
+  "AL-2910 lane A2d: a sub-role address for the operator area in any casing or encoding, switch $name",
+  (mode) => {
+    beforeEach(() => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", mode.name === "on" ? "1" : "0");
+      vi.stubEnv("CORE_APP_BASE_PATH", mode.base);
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+    });
+
+    it.each(SUB_ROLE_CONTAINED)(
+      "%s: the host gate answers %s as it answers %s, signed out and signed in, on the operations host and off it",
+      async (_shape, path, plain) => {
+        for (const user of [null, { id: USER }]) {
+          state.user = user;
+          for (const host of [OPS, "unlisted.example"]) {
+            expect(
+              await answerOf(
+                await admitOperatorArea(
+                  request(mode, path, { host }),
+                  process.env,
+                ),
+              ),
+              `${path} on ${host}`,
+            ).toEqual(
+              await answerOf(
+                await admitOperatorArea(
+                  request(mode, plain, { host }),
+                  process.env,
+                ),
+              ),
+            );
+          }
+        }
+      },
+    );
+
+    it.runIf(mode.name === "on").each(SUB_ROLE_CONTAINED)(
+      "%s: refuses %s with 404 before any session read, the host gate with frontNotFound()",
+      async (_shape, path) => {
+        for (const user of [null, { id: USER }]) {
+          state.user = user;
+          for (const host of [OPS, "unlisted.example"]) {
+            expect((await proxy(request(mode, path, { host }))).status).toBe(
+              404,
+            );
+            await expectSameAs(
+              (await admitOperatorArea(
+                request(mode, path, { host }),
+                process.env,
+              ))!,
               frontNotFound(),
             );
           }
