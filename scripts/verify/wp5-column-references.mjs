@@ -902,15 +902,16 @@ function sqlFindings(text, parsedText, writes, bareText, columns, sql) {
     for (const match of body.matchAll(SQL_ALIAS)) {
       const named = relationName(match[1]);
       const table = retiredTable(named);
-      if (!table) continue;
-      const relation =
-        (named.schema === null && ctes.get(table, match.index)) ||
-        tableRelation(table, columns);
+      const cte =
+        named.schema === null ? ctes.get(named.name, match.index) : undefined;
+      if (!table && !cte) continue;
+      const relation = cte || tableRelation(table, columns);
       if (
+        table &&
+        !cte &&
         /^(?:from|join|using)\b/i.test(match[0]) &&
         match[2] &&
-        /^\s*\(/.test(parsed.slice(match.index + match[0].length)) &&
-        (named.schema !== null || !ctes.has(table, match.index))
+        /^\s*\(/.test(parsed.slice(match.index + match[0].length))
       ) {
         findings.push({
           index: offset + match.index,
@@ -918,7 +919,7 @@ function sqlFindings(text, parsedText, writes, bareText, columns, sql) {
           table,
         });
       }
-      bind(table, match.index, relation);
+      bind(named.name, match.index, relation);
       if (match[2]) bind(match[2].toLowerCase(), match.index, relation);
     }
     for (const derived of derivedTables(parsed, scopes)) {
