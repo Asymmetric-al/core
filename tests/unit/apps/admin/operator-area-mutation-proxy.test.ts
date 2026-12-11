@@ -34,7 +34,6 @@ const UNRECOGNISED = [
   ["an API segment encoded twice", "/%2561pi/operator/domains"],
   ["an encoded upper-case API segment", "/%41PI/operator/domains"],
   ["a parameter on the API segment", "/api;x/operator/domains"],
-  ["the data route", "/_next/data/b/api/operator/domains.json"],
   ["an upper-case API segment on an MFA action", "/API/operator/mfa/verify"],
 ] as const;
 
@@ -44,6 +43,10 @@ const RECOGNISED = [
   ["an upper-case area segment", "/api/OPERATOR/domains"],
   ["the .rsc form", "/api/operator/domains.rsc"],
   ["a parameter on the area segment", "/api/operator;x/domains"],
+  [
+    "the data route, read as its page",
+    "/_next/data/b/api/operator/domains.json",
+  ],
 ] as const;
 
 const FOREIGN = {

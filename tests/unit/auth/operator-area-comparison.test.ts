@@ -24,6 +24,8 @@ const bounded = await import("../../../packages/auth/operator-area");
 const { operatorPathFacts } =
   await import("../../../packages/auth/operator-path");
 const unbounded = await import("./unbounded-operator-area");
+const { checksMutationAt } =
+  await import("../../../packages/auth/mutation-admission");
 
 const SEED = Number(process.env.OPERATOR_AREA_COMPARISON_SEED ?? 0x5eed2910);
 const CLASSIFIED_PATHS = 20_000;
@@ -277,13 +279,27 @@ async function answerOf(response: Response | null) {
 
 const INTENDED_DIFFERENCES: {
   reason: string;
-  applies: (mode: string, path: string, variant: Variant) => boolean;
+  applies: (
+    mode: string,
+    path: string,
+    variant: Variant,
+    before: string,
+  ) => boolean;
 }[] = [
   {
     reason:
       "with the switch on, a sub-role address for an operator path in any casing, encoding or transport is refused before the session",
     applies: (mode, path) =>
       mode === "on" && unbounded.isSubRoleContainedOperatorPath(path),
+  },
+  {
+    reason:
+      "a write the old gate sent to the session at an operator API address the mutation check does not read is refused before it",
+    applies: (_mode, path, variant, before) =>
+      variant.method === "POST" &&
+      unbounded.isOperatorApiPath(path) &&
+      !checksMutationAt(path) &&
+      before.startsWith('{"status":200'),
   },
 ];
 
@@ -322,8 +338,9 @@ async function compare(mode: (typeof MODES)[number], path: string) {
       ),
     );
     answers.push(before);
+    const seen = requestFor(mode.base, path, variant).nextUrl.pathname;
     const reason = INTENDED_DIFFERENCES.find((difference) =>
-      difference.applies(mode.name, path, variant),
+      difference.applies(mode.name, seen, variant, before),
     )?.reason;
     if (reason) {
       differences.add(reason);
@@ -417,12 +434,11 @@ describe("AL-2910 lane A2d: the bounded host gate answers as the unbounded gate 
       expect(refused).toBeGreaterThan(paths.length / 10);
       expect(passed).toBeGreaterThan(paths.length / 10);
       expect([...differences].sort()).toEqual(
-        INTENDED_DIFFERENCES.filter(({ applies }) =>
-          paths.some((path) =>
-            VARIANTS.some((variant) => applies(mode.name, path, variant)),
-          ),
-        )
-          .map(({ reason }) => reason)
+        INTENDED_DIFFERENCES.map(({ reason }) => reason)
+          .filter(
+            (reason) =>
+              mode.name === "on" || !reason.startsWith("with the switch on"),
+          )
           .sort(),
       );
     },

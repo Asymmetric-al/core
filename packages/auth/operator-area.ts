@@ -20,6 +20,7 @@ import {
 import {
   admitApiMutation,
   admitPolicyReport,
+  checksMutationAt,
   isPolicyReportAddress,
 } from "./mutation-admission";
 import { isOperationsAddress } from "./operations-address";
@@ -291,6 +292,7 @@ export async function admitOperatorArea(
     return frontNotFound();
   }
   if (!reads) {
+    if (!checksMutationAt(pathname)) return frontNotFound();
     const refusal = await admitApiMutation(request, pathname);
     if (refusal) return refusal;
   }
