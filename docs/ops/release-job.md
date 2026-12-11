@@ -184,8 +184,8 @@ file applied and not recorded, and the next run applies it again (see
    names and dispatch again, without repairing the ledger row. `true` with
    no ledger row is the case of
    [If the migration committed but its ledger row is missing](#if-the-migration-committed-but-its-ledger-row-is-missing).
-   The replay and the gates (step 4) refuse any invalid index, so a release
-   never records its heads over one.
+   The replay and the gates (step 4) refuse any invalid index in a schema
+   the migrations own, so a release never records its heads over one.
    **`supabase db push` does not print PostgreSQL `RAISE NOTICE` lines in
    release logs** (proved in release 7, issue #2874 item 5). Where a
    migration logs backfill or correction counts with `RAISE NOTICE` (for
@@ -218,7 +218,10 @@ file applied and not recorded, and the next run applies it again (see
    they can change and publish them again.
 4. **Gates.** The tenant RLS catalog gate, the cross-schema name-collision
    gate (no recorded exception since WP6 part 2b dropped `cms.tenants`), the
-   invalid-index gate (no index in any schema is invalid; see
+   invalid-index gate (no index is invalid in a schema the migrations own;
+   it leaves out the platform's own schemas, by the same
+   `EXCLUDED_SCHEMA_PATTERN` the name-collision gate uses, because the
+   release role could not run the repair there; see
    **A migration that builds an index concurrently** in step 3) and the schema
    fingerprint, which must equal the replay's exactly, access lists included.
 5. **Record heads.** The newest version of each ledger, read from the

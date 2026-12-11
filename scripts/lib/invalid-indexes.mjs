@@ -1,6 +1,11 @@
+import { EXCLUDED_SCHEMA_PATTERN } from "../release/schema-fingerprint.mjs";
+
 const INVALID_INDEXES = `SELECT (pg_catalog.pg_identify_object('pg_catalog.pg_class'::pg_catalog.regclass, i.indexrelid, 0)).identity AS name
   FROM pg_catalog.pg_index AS i
-  WHERE NOT i.indisvalid`;
+  JOIN pg_catalog.pg_class AS c ON c.oid = i.indexrelid
+  JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+  WHERE NOT i.indisvalid
+    AND n.nspname !~ '${EXCLUDED_SCHEMA_PATTERN}'`;
 
 export const INVALID_INDEX_REPAIR =
   "drop each with DROP INDEX CONCURRENTLY, then run the migration that builds it again (docs/ops/release-job.md, a migration that builds an index concurrently)";
