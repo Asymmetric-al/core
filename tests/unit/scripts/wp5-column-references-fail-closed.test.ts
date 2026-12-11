@@ -1382,3 +1382,101 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
     }
   });
 });
+
+describe("WP5 scanner, sixth piece: no shape that reported before the fifth piece is silent after it", () => {
+  it("reports each shape the confirmation of the fifth piece named, in a function body, as a statement and as application code, with the catalog and without: a parenthesised join that opens with a subquery binds its tables at the level that holds it, as a plain join does, while a parenthesised set operation stays a derived table's query (H12, H14, H15, K8, K9, K10; P1, S3 and H09 to H11 kept)", () => {
+    const shapes: ReadonlyArray<readonly [string, string, readonly string[]]> =
+      [
+        [
+          "H12",
+          "PERFORM profile_id FROM ((SELECT 1 AS k) s JOIN public.donors d ON true);",
+          ["donors"],
+        ],
+        [
+          "H14",
+          "PERFORM x.profile_id FROM (SELECT * FROM ((SELECT 1 AS k) s JOIN public.donors d ON true)) x;",
+          ["donors"],
+        ],
+        [
+          "H15",
+          "PERFORM 1 FROM ((SELECT 1 AS k) s JOIN public.donors d ON d.id = p) WHERE profile_id IS NOT NULL;",
+          ["donors"],
+        ],
+        [
+          "K8",
+          "PERFORM 1 FROM public.parties pa JOIN ((SELECT 1 AS k) s JOIN public.donors d ON true) ON true WHERE profile_id = p;",
+          ["donors"],
+        ],
+        [
+          "K9",
+          "PERFORM profile_id FROM ((SELECT id FROM public.parties WHERE id = p) pa JOIN public.donors d ON d.party_id = pa.id);",
+          ["donors"],
+        ],
+        [
+          "K10",
+          "PERFORM profile_id FROM ((SELECT id FROM public.parties) pa JOIN public.donors d ON d.party_id = pa.id);",
+          ["donors"],
+        ],
+        [
+          "P1",
+          "PERFORM x.profile_id FROM ((SELECT * FROM public.donors) UNION ALL (SELECT * FROM public.donors)) x;",
+          ["donors"],
+        ],
+        [
+          "S3",
+          "PERFORM x.profile_id FROM (SELECT * FROM public.parties pa JOIN (public.donors d JOIN public.missionaries m ON m.id = d.missionary_id) ON pa.id = d.party_id) x;",
+          ["donors", "missionaries"],
+        ],
+        [
+          "H09",
+          "PERFORM d.profile_id FROM (((public.donors d JOIN public.parties pa ON pa.id = d.party_id) JOIN public.parties pb ON true) JOIN public.parties pc ON true);",
+          ["donors"],
+        ],
+        [
+          "H10",
+          "PERFORM profile_id FROM (((public.donors d JOIN public.parties pa ON pa.id = d.party_id) JOIN public.parties pb ON true) JOIN public.parties pc ON true);",
+          ["donors"],
+        ],
+        [
+          "H11",
+          "PERFORM x.profile_id FROM (SELECT d.* FROM (((public.donors d JOIN public.parties pa ON true) JOIN public.parties pb ON true) JOIN public.parties pc ON true)) x;",
+          ["donors"],
+        ],
+      ];
+    const wrong: string[] = [];
+    for (const [label, statement, tables] of shapes) {
+      const plain = statement
+        .replace(/^PERFORM /, "SELECT ")
+        .replace(/ INTO v\b/, "");
+      const modes = [
+        ["function", "function.sql", fn(statement), STATEMENT_LINE],
+        ["statement", "statement.sql", `${plain}\n`, 1],
+        [
+          "code",
+          "packages/api/src/q.ts",
+          `export const q = sql\`${plain.replace(/;$/, "")}\`;\n`,
+          1,
+        ],
+      ] as const;
+      for (const [mode, file, text, line] of modes) {
+        for (const columns of [CATALOG, null]) {
+          const found = scanText(file, text, { columns }).map(
+            (finding: Finding) =>
+              `${finding.kind}@${finding.line} ${finding.table}`,
+          );
+          const wanted = tables.map((table) => `sql-column@${line} ${table}`);
+          const right =
+            tables.length === 0
+              ? found.length === 0
+              : wanted.every((each) => found.includes(each));
+          if (!right) {
+            wrong.push(
+              `${label} ${mode} ${columns ? "catalog" : "no catalog"}: ${found.join(", ") || "none"}`,
+            );
+          }
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+});
