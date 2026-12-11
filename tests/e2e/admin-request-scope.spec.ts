@@ -448,7 +448,7 @@ async function serveCareBySession(
   return calls;
 }
 
-test("two tabs, every run: after a second-tab sign-in, the first tab sends its original organization and assignment under the second person's session; after a simulated, marked refusal it shows nobody and leaves the organization's pages once (D-18: Member Care requires care.access)", async ({
+test("two tabs, every run: after a second-tab sign-in, the first tab sends its original organization and assignment under the second person's session; after a simulated, marked refusal it gives way to the reload notice, shows nobody, and leaves the organization's pages once (D-18: Member Care requires care.access)", async ({
   page,
 }) => {
   test.skip(
@@ -481,6 +481,7 @@ test("two tabs, every run: after a second-tab sign-in, the first tab sends its o
   await signInAs(page, "admin", "demoCare", baseURL());
   await page.goto(tenantPath(DEMO, "/care/directory"));
   await expect(careRegion(page).getByText("Demo Person 01")).toBeVisible();
+  const directory = new URL(page.url()).pathname;
   await expect
     .poll(() => heldSessionReads, "the first tab's session read is held")
     .toBeGreaterThan(0);
@@ -509,6 +510,44 @@ test("two tabs, every run: after a second-tab sign-in, the first tab sends its o
     answers.set(response.request(), response);
   });
   const later = () => calls.slice(callsBefore);
+  let releaseDocument!: () => void;
+  const documentHeld = new Promise<void>((resolve) => {
+    releaseDocument = resolve;
+  });
+  let heldDocuments = 0;
+  const viewsWhileHeld: Array<{ people: boolean; notice: boolean }> = [];
+  await page.exposeBinding(
+    "reportRequestScopeView",
+    (_source, view: { people: boolean; notice: boolean }) => {
+      if (heldDocuments > 0) viewsWhileHeld.push(view);
+    },
+  );
+  await page.evaluate(() => {
+    const report = (
+      window as unknown as {
+        reportRequestScopeView: (view: {
+          people: boolean;
+          notice: boolean;
+        }) => void;
+      }
+    ).reportRequestScopeView;
+    window.setInterval(
+      () =>
+        report({
+          people: /Demo Person|Harbor Person/.test(document.body.innerText),
+          notice: document.querySelector("[data-scope-reload-notice]") !== null,
+        }),
+      100,
+    );
+  });
+  const replacement = (url: URL) => url.pathname === directory;
+  const holdDocument = async (route: Route) => {
+    if (!route.request().isNavigationRequest()) return route.fallback();
+    heldDocuments += 1;
+    await documentHeld;
+    await route.fallback();
+  };
+  await page.route(replacement, holdDocument);
   await page.unroute(sessionRead, holdSessionRead);
   releaseSessionReads();
   await expect
@@ -535,10 +574,26 @@ test("two tabs, every run: after a second-tab sign-in, the first tab sends its o
     answer.headers()["x-asym-scope-refused"],
     "with the mark the resolver gives a refused assignment",
   ).toBe("not_owned_or_inactive");
-  await expect(
-    page.getByText(/Demo Person|Harbor Person/),
-    "no person of either organization shows",
-  ).toHaveCount(0);
+
+  await expect
+    .poll(() => heldDocuments, "the tab asks for a new document")
+    .toBeGreaterThan(0);
+  await expect
+    .poll(
+      () => viewsWhileHeld.length,
+      "the page reports what it shows while the new document is held",
+    )
+    .toBeGreaterThan(4);
+  expect(
+    viewsWhileHeld.filter((view) => view.people),
+    "while the new document is held, no person of either organization shows",
+  ).toEqual([]);
+  expect(
+    viewsWhileHeld.filter((view) => !view.notice),
+    "while the new document is held, the page shows the reload notice in place of its content",
+  ).toEqual([]);
+  await page.unroute(replacement, holdDocument);
+  releaseDocument();
 
   await expect.poll(() => loads.length, "the tab reloads").toBeGreaterThan(0);
   await expect
