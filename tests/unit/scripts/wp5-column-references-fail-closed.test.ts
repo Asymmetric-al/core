@@ -1384,7 +1384,7 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
 });
 
 describe("WP5 scanner, sixth piece: no shape that reported before the fifth piece is silent after it", () => {
-  it("reports each shape the confirmation of the fifth piece named, in a function body, as a statement and as application code, with the catalog and without: a parenthesised join that opens with a subquery binds its tables at the level that holds it, as a plain join does, while a parenthesised set operation stays a derived table's query (H12, H14, H15, K8, K9, K10; P1, S3 and H09 to H11 kept)", () => {
+  it("reports each shape the confirmation of the fifth piece named, in a function body, as a statement and as application code, with the catalog and without: a parenthesised join that opens with a subquery binds its tables at the level that holds it, as a plain join does, while a parenthesised set operation stays a derived table's query (H12, H14, H15, K8, K9, K10; P1, S3 and H09 to H11 kept); and a CTE whose body is a data-modifying statement with RETURNING or a TABLE command, whose columns the scanner does not read, can carry every retired column, while one whose target the read column does not name stays clean (H37, H38, K1, K3 to K7)", () => {
     const shapes: ReadonlyArray<readonly [string, string, readonly string[]]> =
       [
         [
@@ -1441,6 +1441,51 @@ describe("WP5 scanner, sixth piece: no shape that reported before the fifth piec
           "H11",
           "PERFORM x.profile_id FROM (SELECT d.* FROM (((public.donors d JOIN public.parties pa ON true) JOIN public.parties pb ON true) JOIN public.parties pc ON true)) x;",
           ["donors"],
+        ],
+        [
+          "H37",
+          "WITH m AS (TABLE public.donors) SELECT 1 INTO v FROM public.donors d WHERE EXISTS (SELECT 1 FROM m d WHERE d.profile_id = p);",
+          ["donors"],
+        ],
+        [
+          "H38",
+          "WITH m AS (DELETE FROM public.donors WHERE id = p RETURNING *) SELECT 1 INTO v FROM public.donors d WHERE EXISTS (SELECT 1 FROM m d WHERE d.profile_id = p);",
+          ["donors"],
+        ],
+        [
+          "K1",
+          "WITH m AS (DELETE FROM public.donors WHERE id = p RETURNING *) SELECT m.profile_id INTO v FROM m;",
+          ["donors"],
+        ],
+        [
+          "K3",
+          "WITH m AS (TABLE public.donors) SELECT m.profile_id INTO v FROM m;",
+          ["donors"],
+        ],
+        [
+          "K4",
+          "WITH moved AS (DELETE FROM public.donors WHERE id = p RETURNING *) SELECT (SELECT count(*) FROM public.donors d WHERE d.id = p), (SELECT d.profile_id FROM moved d LIMIT 1) INTO v;",
+          ["donors"],
+        ],
+        [
+          "K5",
+          "WITH m AS (UPDATE public.donors SET status = 'x' WHERE id = p RETURNING *) SELECT 1 INTO v FROM public.donors d WHERE EXISTS (SELECT 1 FROM m d WHERE d.profile_id = p);",
+          ["donors"],
+        ],
+        [
+          "K6",
+          "WITH m AS (INSERT INTO public.donors (id) VALUES (p) RETURNING *) SELECT 1 INTO v FROM public.donors d WHERE EXISTS (SELECT 1 FROM m d WHERE d.profile_id = p);",
+          ["donors"],
+        ],
+        [
+          "K7",
+          "WITH d AS (DELETE FROM public.donors WHERE id = p RETURNING *) SELECT 1 INTO v FROM public.donors d2 WHERE EXISTS (SELECT 1 FROM d WHERE d.profile_id = p);",
+          ["donors"],
+        ],
+        [
+          "a kept target",
+          "WITH m AS (DELETE FROM public.parties WHERE id = p RETURNING id) SELECT m.id INTO v FROM m;",
+          [],
         ],
       ];
     const wrong: string[] = [];
