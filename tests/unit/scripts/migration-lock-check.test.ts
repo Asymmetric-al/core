@@ -3,15 +3,15 @@ import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 
 import {
-  LARGE_TABLES,
-  findLockHazards,
-} from "../../../scripts/lib/migration-locks.mjs";
-import {
   DONORS,
   FAILING_FORMS,
   kinds,
   repoRoot,
 } from "./support/migration-lock-fixtures";
+import {
+  LARGE_TABLES,
+  findLockHazards,
+} from "../../../scripts/lib/migration-locks.mjs";
 
 describe("the large-table list", () => {
   it("gives every table a reason that says what makes it grow", () => {

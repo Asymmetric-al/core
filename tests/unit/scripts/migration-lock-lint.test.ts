@@ -6,11 +6,6 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
-  findLockHazards,
-  hasLockReviewedAnnotation,
-} from "../../../scripts/lib/migration-locks.mjs";
-import { verifyMigrationExpandOnly } from "../../../scripts/verify/migration-expand-only.mjs";
-import {
   DONORS,
   FAILING_FORMS,
   kinds,
@@ -20,6 +15,11 @@ import {
   tempDirs,
   verifyNew,
 } from "./support/migration-lock-fixtures";
+import {
+  findLockHazards,
+  hasLockReviewedAnnotation,
+} from "../../../scripts/lib/migration-locks.mjs";
+import { verifyMigrationExpandOnly } from "../../../scripts/verify/migration-expand-only.mjs";
 
 afterEach(removeTempDirs);
 
