@@ -4355,13 +4355,46 @@ describe("AL-2671 N5 part 2 PR 2 round 2: an earlier payment that may exist keep
     expect(donates()).toHaveLength(1);
   });
 
+  async function pressAgainstAnotherTab() {
+    fireEvent.click(giveButton());
+    expect(giveButton().getAttribute("aria-busy")).toBe("true");
+    await screen.findByText(CHECKOUT_WORDS.earlierUnconfirmed);
+    await waitFor(() =>
+      expect(giveButton().getAttribute("aria-busy")).toBe("false"),
+    );
+    expect(screen.getByText(CHECKOUT_WORDS.earlierUnconfirmed)).toBeTruthy();
+    expect(donates()).toEqual([]);
+    expect(stripe.confirms).toEqual([]);
+  }
+
   it("keeps a separate tab from starting another amount for the same designation", async () => {
+    withWayBack();
+    const load = gate();
+    stripe.loadGate = load.shut;
     render(<CheckoutPageClient {...core()} />);
     await screen.findByTestId("payment-element");
+    expect(guestLinks()).toHaveLength(1);
     fromAnotherTab(DANA_SCOPE);
-    fireEvent.click(giveButton());
-    await screen.findByText(CHECKOUT_WORDS.earlierUnconfirmed);
-    expect(donates()).toHaveLength(0);
+    await waitFor(() => expect(guestLinks()).toEqual([]));
+    expect(giveButton()).toHaveProperty("disabled", true);
+    load.open();
+    await waitFor(() =>
+      expect(giveButton()).not.toHaveProperty("disabled", true),
+    );
+    await pressAgainstAnotherTab();
+  });
+
+  it("keeps a separate tab from starting another amount for the same designation when the other tab hands out its payment after Give can be pressed", async () => {
+    withWayBack();
+    render(<CheckoutPageClient {...core()} />);
+    await screen.findByTestId("payment-element");
+    await waitFor(() =>
+      expect(giveButton()).not.toHaveProperty("disabled", true),
+    );
+    expect(guestLinks()).toHaveLength(1);
+    fromAnotherTab(DANA_SCOPE);
+    await waitFor(() => expect(guestLinks()).toEqual([]));
+    await pressAgainstAnotherTab();
   });
 
   it("checks the live server session before confirmation", async () => {
