@@ -35,7 +35,7 @@
     {
       "function": "public.admit_public_request_v2(p_host text, p_path text)",
       "reason": "AL-2671 A7b: the same anonymous website and page admission. A refused page on an admitted name returns only the Site ID and name generation already available from the legacy status read. An unadmitted name returns no row. No table grant changes.",
-      "reviewed_by": "AL-2671 A7b public admission boundary"
+      "reviewed_by": "AL-2671 A7b HIGH review of public admission (PR #3169), 2026-12-11"
     },
     {
       "function": "public.read_public_release(p_host text, p_path text, p_release_id uuid)",
