@@ -925,7 +925,7 @@ describe.skipIf(!ADMIN_URL)(
             }
         }));
 
-      it("a donor-class or missionary-class member reads no row of a staff-only table, which a staff member of the tenant does read; care-only tables admit member_care only (AL-2677 WP4b part 1, D-18) (D-18, AL-2678: external_identifiers joins the staff-only tables with a typed target) (D-18, AL-2677 WP4b Wave 3: pdf_templates moves from no grant to a tenant-admin read, so a non-admin staff member reads no row of it)", () =>
+      it("a donor-class or missionary-class member reads no row of a staff-only table, which a staff member of the tenant does read; care-only tables admit member_care only (AL-2677 WP4b part 1, D-18) (D-18, AL-2678: external_identifiers joins the staff-only tables with a typed target) (D-18, AL-2677 WP4b Wave 3: pdf_templates moves from no grant to a tenant-admin read, so a non-admin staff member reads no row of it) (AL-2671: the three tables no signed-in caller reads hold no grant for authenticated beside their restrictive deny, so every signed-in read of them is refused, not empty)", () =>
         tx(async () => {
           await db.query("set local session_replication_role = replica");
           for (const t of [
@@ -959,6 +959,10 @@ describe.skipIf(!ADMIN_URL)(
                 { sub: u, headers: under(m) },
                 `select count(*)::int n from public.${t}`,
               );
+              if (NOBODY.includes(t)) {
+                expect(r.code, `${t} ${m}`).toBe("42501");
+                continue;
+              }
               expect(r.code, `${t} ${m}: ${r.message}`).toBeNull();
               expect(r.rows[0]!.n, `${t} ${m}`).toBe(0);
             }
@@ -994,9 +998,11 @@ describe.skipIf(!ADMIN_URL)(
               );
               expect(care.code, `${t} mCare`).toBeNull();
               expect(care.rows[0]!.n, `${t} mCare`).toBe(1);
+            } else if (NOBODY.includes(t)) {
+              expect(staff.code, t).toBe("42501");
             } else {
               expect(staff.code, `${t}: ${staff.message}`).toBeNull();
-              expect(staff.rows[0]!.n, t).toBe(NOBODY.includes(t) ? 0 : 1);
+              expect(staff.rows[0]!.n, t).toBe(1);
             }
           }
         }));
