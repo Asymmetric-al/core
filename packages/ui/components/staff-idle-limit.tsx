@@ -39,6 +39,7 @@ export const STAFF_ACTIVITY_EVERY_MS = 5 * 60_000;
 export const STAFF_WARNING_BEFORE_MS = 5 * 60_000;
 export const STAFF_REREAD_WAIT_MS = 10_000;
 const SIGN_OUT_FAILED = "Unable to sign out. Please try again.";
+const UNVERIFIED = "Unable to verify your session. Trying again.";
 
 const PERSON_INPUTS = [
   "pointerdown",
@@ -214,6 +215,7 @@ export function StaffIdleLimit({
   const returnFocus = useRef<HTMLElement | null>(null);
   const focusBeforeWarning = useRef<HTMLElement | null>(null);
   const [verifiedReturns, setVerifiedReturns] = useState(0);
+  const [unverified, setUnverified] = useState(false);
   const [shownAfterEnd, setShownAfterEnd] = useState(false);
   const signInAgain = useRef<HTMLButtonElement>(null);
   const mounted = useRef(false);
@@ -236,6 +238,8 @@ export function StaffIdleLimit({
     if (marker && !isVerified(next)) marker.textContent = "";
     if (wasConcealed && isVerified(next))
       setVerifiedReturns((count) => count + 1);
+    if (next === "unavailable") setUnverified(true);
+    else if (next !== "checking") setUnverified(false);
     session.current = next;
     setStatus(next);
   }, []);
@@ -613,6 +617,9 @@ export function StaffIdleLimit({
                 Work can resume once {appName} confirms your session.
               </AlertDialogDescription>
             </AlertDialogHeader>
+            <p role="status" aria-live="polite" className="sr-only">
+              {unverified ? UNVERIFIED : ""}
+            </p>
             <AlertDialogFooter>
               <Button onClick={() => reloadDocument()}>Reload page</Button>
             </AlertDialogFooter>
