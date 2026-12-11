@@ -1,6 +1,6 @@
 {
   "command": "CORE_LINT_AUDIT_PENDING=1 node tooling/quality/lint.mts --typed --format json",
-  "revision": "f5e5a4efe5db77dc49bd7a725700810ccebb1025",
+  "revision": "ef36b10892eedc305288d033e75a9514b08e510c",
   "counts": [
     {
       "rule": "anti-slop/no-array-filter-map",
@@ -1008,7 +1008,7 @@
       "rule": "anti-slop/require-readable-spacing",
       "workspace": "tests",
       "scope": "tests",
-      "count": 59106
+      "count": 59111
     },
     {
       "rule": "anti-slop/require-readable-spacing",
@@ -1200,7 +1200,7 @@
       "rule": "eslint/curly",
       "workspace": "tests",
       "scope": "tests",
-      "count": 6301
+      "count": 6300
     },
     {
       "rule": "eslint/curly",
@@ -8334,7 +8334,7 @@
       "rule": "unicorn/text-encoding-identifier-case",
       "workspace": "tests",
       "scope": "tests",
-      "count": 2313
+      "count": 2308
     },
     {
       "rule": "unicorn/text-encoding-identifier-case",
@@ -8364,7 +8364,7 @@
       "rule": "vitest/consistent-test-it",
       "workspace": "tests",
       "scope": "tests",
-      "count": 1653
+      "count": 1651
     },
     {
       "rule": "vitest/expect-expect",
