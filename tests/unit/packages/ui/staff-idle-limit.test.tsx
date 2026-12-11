@@ -593,6 +593,73 @@ describe("confirming a staff session", () => {
     },
   );
 
+  it("conceals in the same task as the deadline GET and as scheduling the unavailable retry", async () => {
+    const marker = () =>
+      document.querySelector("[data-staff-session-concealed]") !== null;
+    const pending = Promise.withResolvers<Response>();
+    const observations: [string, boolean][] = [];
+    h.ownApiFetch.mockImplementationOnce(() => {
+      observations.push(["deadline GET", marker()]);
+      return pending.promise;
+    });
+    render(<StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />);
+    const schedule = window.setTimeout.bind(window);
+    vi.spyOn(window, "setTimeout").mockImplementation(
+      (callback, delay, ...args) => {
+        if (delay === 10_000)
+          observations.push(["unavailable retry", marker()]);
+        return schedule(callback, delay, ...args);
+      },
+    );
+    await act(async () => pending.resolve(new Response(null, { status: 503 })));
+    expect(observations).toEqual([
+      ["deadline GET", true],
+      ["unavailable retry", true],
+    ]);
+  });
+
+  it.each([
+    ["live", () => answer(at(60))],
+    ["unrestricted", () => Response.json({ idleEndsAt: null, endsAt: null })],
+  ] as const)(
+    "announces the %s return once, only after concealment lifts",
+    async (_state, reply) => {
+      h.ownApiFetch
+        .mockResolvedValueOnce(new Response(null, { status: 503 }))
+        .mockImplementationOnce(reply);
+      render(
+        <StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />,
+      );
+      await advance(0);
+      const region = document.querySelector(
+        '[role="status"][aria-live="polite"]',
+      );
+      expect(region).not.toBeNull();
+      expect(region!.textContent).toBe("");
+      const messages: string[] = [];
+      const observer = new MutationObserver(() => {
+        if (region!.textContent) messages.push(region!.textContent);
+      });
+      observer.observe(region!, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+      try {
+        await advance(10_000);
+        expect(
+          document.querySelector("[data-staff-session-concealed]"),
+        ).toBeNull();
+        await advance(10_000);
+        expect(messages).toEqual([
+          "Session verified. You can continue working.",
+        ]);
+      } finally {
+        observer.disconnect();
+      }
+    },
+  );
+
   it("accepts a live expiry check and schedules the returned deadline", async () => {
     render(<StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />);
     await advance(0);

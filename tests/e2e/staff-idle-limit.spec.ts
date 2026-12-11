@@ -160,6 +160,7 @@ test("protected content and an open draft disappear from screen and print until 
     )
     .toEqual(deadlines);
   await field.fill(draft);
+  await expect(field).toBeFocused();
   await expect(field).toHaveValue(draft);
   await expect(heading).toBeVisible();
   await expect(field).toBeVisible();
@@ -209,6 +210,7 @@ test("protected content and an open draft disappear from screen and print until 
   await expect(heading).toBeVisible();
   await expect(field).toBeVisible();
   await expect(field).toHaveValue(draft);
+  await expect(field).toBeFocused();
 });
 
 for (const minutes of [61, 480]) {
