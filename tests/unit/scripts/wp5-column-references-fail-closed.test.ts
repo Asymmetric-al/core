@@ -1065,6 +1065,15 @@ describe("WP5 scanner decisions that require a complete expression or relation",
     expect(findings(sql)).toEqual([]);
   });
 
+  it("only takes star sources from the projection's own query level", () => {
+    const sql = fn(
+      "PERFORM 1 FROM donors d WHERE EXISTS (SELECT profile_id FROM (SELECT * FROM public.parties WHERE EXISTS (SELECT 1 FROM public.kept)) x);",
+    );
+    expect(findings(sql, { ...CATALOG, kept: ["profile_id"] })).toEqual([
+      `sql-column@${STATEMENT_LINE} donors`,
+    ]);
+  });
+
   it("requires a pin when a format argument is unread even if its placeholder is absent", () => {
     expect(siteClass(fn("EXECUTE format('SELECT 1', E'\\ud800');"))).toEqual([
       `${STATEMENT_LINE} built from values`,
