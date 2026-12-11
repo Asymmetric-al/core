@@ -148,6 +148,8 @@ const NAMED_ITEM = new RegExp(
   "gi",
 );
 const LISTED_ITEM = new RegExp(`,\\s*${RELATION}`, "gi");
+const JOIN_PARENS =
+  /\b(?:from|join)((?:\s*\()+)(?=\s*[a-z_])(?!\s*(?:select|with|values|table|lateral)\b)/gi;
 const WITH_WORD = /\bwith\s+(?:recursive\s+)?/gi;
 const CTE_HEAD = new RegExp(
   `\\s*(${IDENT})\\s*(\\([^()]*\\))?\\s*as\\s+(?:not\\s+)?(?:materialized\\s+)?\\(`,
@@ -898,7 +900,7 @@ function sqlFindings(text, parsedText, writes, bareText, columns, sql) {
         ...(qualifiers.get(name) ?? []),
         { relation, scope: scopeChain(scopes, index)[0] },
       ]);
-    for (const match of body.matchAll(SQL_ALIAS)) {
+    for (const match of relationHeads(body).matchAll(SQL_ALIAS)) {
       const named = relationName(match[1]);
       const table = retiredTable(named);
       const cte =
@@ -911,16 +913,14 @@ function sqlFindings(text, parsedText, writes, bareText, columns, sql) {
         /^\s*\(/.test(parsed.slice(match.index + match[0].length))
       ) {
         const renamed = cte
-          ? BARE_COLUMNS.map((column) => cte.legacy(column))
+          ? BARE_COLUMNS.flatMap((column) => cte.legacy(column))
           : [table];
         for (const legacy of new Set(renamed)) {
-          if (legacy) {
-            findings.push({
-              index: offset + match.index,
-              kind: "sql-column",
-              table: legacy,
-            });
-          }
+          findings.push({
+            index: offset + match.index,
+            kind: "sql-column",
+            table: legacy,
+          });
         }
       }
       bind(named.name, match.index, relation);
@@ -940,17 +940,15 @@ function sqlFindings(text, parsedText, writes, bareText, columns, sql) {
       );
       for (const match of body.matchAll(qualified)) {
         const chain = scopeChain(scopes, match.index);
-        const tables = nearestBindings(bindings, chain).map(({ relation }) =>
-          relation.legacy(match[1].toLowerCase()),
+        const tables = nearestBindings(bindings, chain).flatMap(
+          ({ relation }) => relation.legacy(match[1].toLowerCase()),
         );
         for (const table of new Set(tables)) {
-          if (table) {
-            findings.push({
-              index: offset + match.index,
-              kind: "sql-column",
-              table,
-            });
-          }
+          findings.push({
+            index: offset + match.index,
+            kind: "sql-column",
+            table,
+          });
         }
       }
     }
@@ -1191,9 +1189,17 @@ function literalText(code) {
   return out.slice(0, code.length);
 }
 
+function relationHeads(text) {
+  return text.replace(
+    JOIN_PARENS,
+    (head, parens) =>
+      head.slice(0, head.length - parens.length) + parens.replace(/\(/g, " "),
+  );
+}
+
 function namedItems(statement) {
   const items = [];
-  for (const match of statement.matchAll(NAMED_ITEM)) {
+  for (const match of relationHeads(statement).matchAll(NAMED_ITEM)) {
     const keyword = match[1].toLowerCase();
     const relation = relationName(match[2]);
     const qualified = relation.schema !== null;
@@ -1273,10 +1279,10 @@ function tableRelation(name, columns, schema = null) {
     (!schema || schema === "public") &&
     isLegacyTable(name) &&
     LEGACY_COLUMNS[name].includes(column)
-      ? name
-      : null;
+      ? [name]
+      : [];
   const owned = (column) =>
-    Boolean(legacy(column)) || owns(columns, name, column, schema);
+    legacy(column).length > 0 || owns(columns, name, column, schema);
   return {
     legacy,
     owns: owned,
@@ -1457,10 +1463,10 @@ function projectionRelation(statement, body, columns, ctes) {
     projectionLookups += 1;
     if (aliases)
       return {
-        legacy: null,
+        legacy: [],
         owned: Boolean(explicit && aliases.includes(column)),
       };
-    if (!branch) return { legacy: null, owned: false };
+    if (!branch) return { legacy: [], owned: false };
     const { from, fromAt, items } = branch;
     const at = body.start + 1 + fromAt;
     const scopes = queryScopes(from);
@@ -1474,7 +1480,7 @@ function projectionRelation(statement, body, columns, ctes) {
         tableRelation(source.name, columns, source.schema),
     );
     const byAlias = new Map();
-    for (const match of local.matchAll(SQL_ALIAS)) {
+    for (const match of relationHeads(local).matchAll(SQL_ALIAS)) {
       const named = relationName(match[1]);
       const relation =
         (!named.schema && ctes.get(named.name, at + match.index)) ||
@@ -1493,6 +1499,7 @@ function projectionRelation(statement, body, columns, ctes) {
       byAlias.set(derived.alias, relation);
     }
     let owned = false;
+    const legacy = new Set();
     for (const raw of items) {
       const item = raw.trim().toLowerCase();
       const star = new RegExp(`^(?:(${IDENT})\\.)?\\*$`).exec(item);
@@ -1506,17 +1513,17 @@ function projectionRelation(statement, body, columns, ctes) {
       const sources = star[1] ? [byAlias.get(star[1])].filter(Boolean) : tables;
       for (const source of sources) {
         const found = source.resolve(column);
-        if (found.legacy) return found;
+        for (const table of found.legacy) legacy.add(table);
         if (found.owned) owned = true;
       }
     }
-    return { legacy: null, owned };
+    return { legacy: [...legacy], owned: owned || legacy.size > 0 };
   };
   const answers = new Map();
   const pending = new Set();
   const answer = (column) => {
     if (answers.has(column)) return answers.get(column);
-    if (pending.has(column)) return { legacy: null, owned: undefined };
+    if (pending.has(column)) return { legacy: [], owned: undefined };
     pending.add(column);
     const result = lookup(column);
     pending.delete(column);
@@ -1567,15 +1574,15 @@ function bareFindings(offset, statement, columns) {
           !source.qualified &&
           ctes.get(source.name, body.start + 1 + branch.fromAt + source.index);
         for (const column of BARE_COLUMNS) {
-          const table = (cte || tableRelation(source.name, columns)).legacy(
-            column,
-          );
-          if (table)
+          for (const table of (
+            cte || tableRelation(source.name, columns)
+          ).legacy(column)) {
             findings.push({
               index: offset + body.start,
               kind: "sql-column",
               table,
             });
+          }
         }
       }
     }
@@ -1602,15 +1609,13 @@ function bareFindings(offset, statement, columns) {
         (relation) => relation.owns(column) === true,
       );
       if (owners.length > 0) {
-        const tables = owners.map((relation) => relation.legacy(column));
+        const tables = owners.flatMap((relation) => relation.legacy(column));
         for (const table of new Set(tables)) {
-          if (table) {
-            findings.push({
-              index: offset + match.index,
-              kind: "sql-column",
-              table,
-            });
-          }
+          findings.push({
+            index: offset + match.index,
+            kind: "sql-column",
+            table,
+          });
         }
         break;
       }
