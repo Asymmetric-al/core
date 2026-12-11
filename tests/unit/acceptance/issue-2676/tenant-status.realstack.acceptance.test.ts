@@ -21,17 +21,29 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
   afterAll(() => db.end());
 
   it.each(["active", "suspended", "closed"])(
-    "applies %s across assignment, Storage, chooser, Web Studio and preamble (D-18, AL-2678: the donor is linked to its Party as the migration backfills a donor that names a profile; AL-2680: the fixture's post is approved, and post_comment_authors answers no row at all outside an active request organization)",
+    "%s: the Storage policies, under privileges this fixture grants (plain Postgres has no Storage API; tenant-status-storage.localstack.test.ts runs the migrated grants), admit the owner's folder only in an active organization, and the delete predicate alone does too (D-18, ADR 0012)",
     async (status) => {
       await db.query("begin");
       try {
         await db.query(fixtureSql(id));
-        await db.query(`insert into public.posts(id,tenant_id,content,status,visibility) values ('${id.TA}','${id.TA}','Fixture','published','public');
-          update public.posts set review_state='approved' where id='${id.TA}';
-          insert into public.post_comments(post_id,user_id,content) values ('${id.TA}','${id.UADM}','Fixture');
-          insert into public.donors(id,tenant_id,party_id,profile_id) select '${id.TA}','${id.TA}',public.donor_party_for_insert('${id.TA}',id,null,null),id from public.profiles where user_id='${id.UDON}';
-          insert into public.account_links(tenant_id,user_id,party_id,linked_via) select tenant_id,profile_id,party_id,'profile_backfill' from public.donors where id='${id.TA}';
-          insert into public.donations(id,tenant_id,donor_id,amount) values ('${id.TA}','${id.TA}','${id.TA}',10)`);
+        const policies = (
+          await db.query(
+            `select permissive, qual from pg_policies
+              where schemaname = 'storage' and tablename = 'objects'
+                and cmd in ('DELETE', 'ALL')
+                and roles && array['authenticated', 'public']::name[]`,
+          )
+        ).rows as Array<{ permissive: string; qual: string }>;
+        const permissive = policies
+          .filter((policy) => policy.permissive === "PERMISSIVE")
+          .map((policy) => `(${policy.qual})`);
+        expect(permissive.length).toBeGreaterThan(0);
+        const deletePredicate = [
+          `(${permissive.join(" or ")})`,
+          ...policies
+            .filter((policy) => policy.permissive === "RESTRICTIVE")
+            .map((policy) => `(${policy.qual})`),
+        ].join(" and ");
         await db.query(`grant usage on schema storage to authenticated;
           grant select, insert, delete on storage.objects to authenticated;
           insert into storage.objects(bucket_id,name,owner) values
@@ -47,6 +59,21 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
         ] as const) {
           const folder = `avatars/${tenant}/${id.UDON}`;
           const storageCaller = { sub: "UDON" };
+          const synthetic = JSON.stringify({
+            bucket_id: "profiles",
+            name: `${folder}/synthetic.png`,
+            owner: id.UDON,
+          });
+          const mayDelete = await queryAs(
+            "authenticated",
+            storageCaller,
+            `select (${deletePredicate}) as may_delete
+               from jsonb_populate_record(null::storage.objects, '${synthetic}'::jsonb) as objects`,
+          );
+          expect(mayDelete.code, mayDelete.message).toBeNull();
+          expect(mayDelete.rows, `delete predicate alone in ${label}`).toEqual([
+            { may_delete: live },
+          ]);
           const read = await queryAs(
             "authenticated",
             storageCaller,
@@ -74,6 +101,28 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
             live ? [{ name: `${folder}/kept.png` }] : [],
           );
         }
+      } finally {
+        await db.query("rollback");
+      }
+    },
+  );
+
+  it.each(["active", "suspended", "closed"])(
+    "applies %s across assignment, chooser, Web Studio and preamble (D-18, AL-2678: the donor is linked to its Party as the migration backfills a donor that names a profile; AL-2680: the fixture's post is approved, and post_comment_authors answers no row at all outside an active request organization)",
+    async (status) => {
+      await db.query("begin");
+      try {
+        await db.query(fixtureSql(id));
+        await db.query(`insert into public.posts(id,tenant_id,content,status,visibility) values ('${id.TA}','${id.TA}','Fixture','published','public');
+          update public.posts set review_state='approved' where id='${id.TA}';
+          insert into public.post_comments(post_id,user_id,content) values ('${id.TA}','${id.UADM}','Fixture');
+          insert into public.donors(id,tenant_id,party_id,profile_id) select '${id.TA}','${id.TA}',public.donor_party_for_insert('${id.TA}',id,null,null),id from public.profiles where user_id='${id.UDON}';
+          insert into public.account_links(tenant_id,user_id,party_id,linked_via) select tenant_id,profile_id,party_id,'profile_backfill' from public.donors where id='${id.TA}';
+          insert into public.donations(id,tenant_id,donor_id,amount) values ('${id.TA}','${id.TA}','${id.TA}',10)`);
+        await db.query("update public.tenants set status=$1 where id=$2", [
+          status,
+          id.TA,
+        ]);
         const caller = {
           sub: "UDON",
           headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mDonA! },
