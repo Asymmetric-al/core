@@ -7,7 +7,6 @@ import {
   GUARD_TEST_REVOKES,
   IN_MIGRATE_JOB,
   asCaller,
-  attempt,
   giftIntake,
   giftOf,
   holdsOf,
@@ -38,6 +37,11 @@ const DEADLINE_MS = 500;
 const LOCK_BOUND_MS = 3000;
 const STALL_MS = 8000;
 const WAIT_MS = 10_000;
+const STATEMENT_MS = 15_000;
+const SESSION = {
+  connectionString: ADMIN_URL,
+  statement_timeout: STATEMENT_MS,
+};
 
 const FAULT = [
   "DROP SCHEMA IF EXISTS p1_pause CASCADE",
@@ -67,6 +71,71 @@ const FAULT = [
   `CREATE TRIGGER p1_pause_fail_receipt_fact
      BEFORE INSERT ON public.gift_receipt_facts
      FOR EACH ROW EXECUTE FUNCTION p1_pause.fail_receipt_fact()`,
+  `CREATE FUNCTION p1_pause.waiting(
+     p_pid INTEGER,
+     p_holder INTEGER,
+     p_advisory BIGINT,
+     p_relation TEXT,
+     p_ms INTEGER
+   )
+   RETURNS BOOLEAN
+   LANGUAGE plpgsql
+   SET search_path = ''
+   AS $$
+   DECLARE
+     v_until TIMESTAMPTZ := pg_catalog.clock_timestamp() + p_ms * INTERVAL '1 millisecond';
+   BEGIN
+     LOOP
+       IF p_holder = ANY (pg_catalog.pg_blocking_pids(p_pid)) AND EXISTS (
+         SELECT 1
+           FROM pg_catalog.pg_locks AS l
+          WHERE l.pid = p_pid
+            AND NOT l.granted
+            AND CASE
+                  WHEN p_advisory IS NOT NULL
+                    THEN l.locktype = 'advisory' AND l.objid = p_advisory::OID
+                  WHEN p_relation IS NOT NULL
+                    THEN l.locktype = 'relation' AND l.relation = pg_catalog.to_regclass(p_relation)
+                  ELSE l.locktype IN ('transactionid', 'tuple')
+                END
+       ) THEN
+         RETURN true;
+       END IF;
+       IF pg_catalog.clock_timestamp() >= v_until THEN
+         RETURN false;
+       END IF;
+       PERFORM pg_catalog.pg_sleep(0.005);
+     END LOOP;
+   END;
+   $$`,
+  `CREATE FUNCTION p1_pause.wait_started(p_pid INTEGER, p_after DOUBLE PRECISION, p_ms INTEGER)
+   RETURNS DOUBLE PRECISION
+   LANGUAGE plpgsql
+   SET search_path = ''
+   AS $$
+   DECLARE
+     v_until TIMESTAMPTZ := pg_catalog.clock_timestamp() + p_ms * INTERVAL '1 millisecond';
+     v_started DOUBLE PRECISION;
+   BEGIN
+     LOOP
+       SELECT (EXTRACT(EPOCH FROM l.waitstart) * 1000)::DOUBLE PRECISION
+         INTO v_started
+         FROM pg_catalog.pg_locks AS l
+        WHERE l.pid = p_pid
+          AND NOT l.granted
+          AND l.waitstart IS NOT NULL
+        ORDER BY l.waitstart DESC
+        LIMIT 1;
+       IF v_started > p_after THEN
+         RETURN v_started;
+       END IF;
+       IF pg_catalog.clock_timestamp() >= v_until THEN
+         RETURN NULL;
+       END IF;
+       PERFORM pg_catalog.pg_sleep(0.005);
+     END LOOP;
+   END;
+   $$`,
   `CREATE FUNCTION p1_pause.ask_nowait(p_sql TEXT, p_id UUID)
    RETURNS TEXT
    LANGUAGE plpgsql
@@ -78,6 +147,15 @@ const FAULT = [
    EXCEPTION
      WHEN lock_not_available THEN
        RETURN SQLSTATE || ' ' || SQLERRM;
+   END;
+   $$`,
+  `CREATE FUNCTION p1_pause.take(p_relation TEXT, p_sql TEXT, p_id UUID)
+   RETURNS VOID
+   LANGUAGE plpgsql
+   AS $$
+   BEGIN
+     EXECUTE pg_catalog.format('LOCK TABLE %s IN EXCLUSIVE MODE', p_relation);
+     EXECUTE p_sql USING p_id;
    END;
    $$`,
 ];
@@ -94,7 +172,7 @@ type World = {
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b PR 3, P1 fixes F2 and F3: after a failed automatic post the worker takes approval's locks before it counts when the failure leads to a hold, respects an organization suspended meanwhile, bounds its own lock waits after a caught cancel, and never writes an auto_post_failed hold a second time (real stack, committed sessions)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new pg.Client(SESSION);
     let dbPid = 0;
 
     beforeAll(async () => {
@@ -145,38 +223,39 @@ describe.skipIf(!ADMIN_URL)(
       pid: number,
       holder: number,
       lock: Lock,
+      ms = WAIT_MS,
     ) {
-      const deadline = Date.now() + WAIT_MS;
-      while (Date.now() < deadline) {
-        const { waiting } = (
-          await db.query(
-            `SELECT $2::int = ANY (pg_blocking_pids($1)) AND EXISTS (
-               SELECT 1
-                 FROM pg_locks AS l
-                WHERE l.pid = $1
-                  AND NOT l.granted
-                  AND CASE
-                        WHEN $3::bigint IS NOT NULL
-                          THEN l.locktype = 'advisory' AND l.objid = $3::bigint::oid
-                        WHEN $4::text IS NOT NULL
-                          THEN l.locktype = 'relation' AND l.relation = to_regclass($4)
-                        ELSE l.locktype IN ('transactionid', 'tuple')
-                      END
-             ) AS waiting`,
-            [
-              pid,
-              holder,
-              "advisory" in lock ? lock.advisory : null,
-              "table" in lock ? lock.table : null,
-            ],
-          )
-        ).rows[0] as { waiting: boolean };
-        if (waiting) return;
-        await new Promise((r) => setTimeout(r, 15));
-      }
-      throw new Error(
-        `${wait}: pid ${pid} was not waiting on pid ${holder} within ${WAIT_MS} ms`,
-      );
+      const { waiting } = (
+        await db.query(
+          "SELECT p1_pause.waiting($1, $2, $3, $4, $5) AS waiting",
+          [
+            pid,
+            holder,
+            "advisory" in lock ? lock.advisory : null,
+            "table" in lock ? lock.table : null,
+            ms,
+          ],
+        )
+      ).rows[0] as { waiting: boolean };
+      if (!waiting)
+        throw new Error(
+          `${wait}: pid ${pid} was not waiting on pid ${holder} within ${ms} ms`,
+        );
+    }
+
+    async function settlesWithin(work: Promise<unknown>, ms: number) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const settled = await Promise.race([
+        work.then(
+          () => true,
+          () => true,
+        ),
+        new Promise<false>((resolve) => {
+          timer = setTimeout(() => resolve(false), ms);
+        }),
+      ]);
+      clearTimeout(timer);
+      return settled;
     }
 
     async function within<T>(
@@ -185,21 +264,11 @@ describe.skipIf(!ADMIN_URL)(
       ms = WAIT_MS,
     ): Promise<T> {
       const pending = typeof work === "function" ? work() : work;
-      pending.catch(() => undefined);
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      try {
-        return await Promise.race([
-          pending,
-          new Promise<never>((_, reject) => {
-            timer = setTimeout(
-              () => reject(new Error(`${wait}: no answer within ${ms} ms`)),
-              ms,
-            );
-          }),
-        ]);
-      } finally {
-        clearTimeout(timer);
+      if (!(await settlesWithin(pending, ms))) {
+        await pending.catch(() => undefined);
+        throw new Error(`${wait}: no answer within ${ms} ms`);
       }
+      return pending;
     }
 
     async function holdPause() {
@@ -224,35 +293,26 @@ describe.skipIf(!ADMIN_URL)(
 
     async function closeWorkers(workers: pg.Client[], pids: number[]) {
       const closing = Promise.allSettled(workers.map((c) => c.end()));
-      if (pids.length === 0) {
-        await closing;
-        return;
-      }
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const settled = await Promise.race([
-        closing.then(() => true),
-        new Promise<boolean>((resolve) => {
-          timer = setTimeout(() => resolve(false), 2000);
-        }),
-      ]);
-      if (timer) clearTimeout(timer);
-      if (!settled) {
+      if (await settlesWithin(closing, 2000)) return;
+      if (pids.length > 0)
         await db
           .query(
             "SELECT pg_terminate_backend(pid) FROM unnest($1::int[]) AS pid",
             [pids],
           )
           .catch(() => undefined);
-        await closing;
-      }
+      if (!(await settlesWithin(closing, 2000)))
+        throw new Error(
+          `the case's sessions ${pids.join(", ")} were still open 2000 ms after their termination`,
+        );
     }
 
     async function scenario(
       amount: number,
       fn: (world: World) => Promise<void>,
     ) {
-      const w = new pg.Client({ connectionString: ADMIN_URL });
-      const s = new pg.Client({ connectionString: ADMIN_URL });
+      const w = new pg.Client(SESSION);
+      const s = new pg.Client(SESSION);
       const pids: number[] = [];
       let fx: Fixture | undefined;
       try {
@@ -335,42 +395,31 @@ describe.skipIf(!ADMIN_URL)(
     async function cancelBlockedPost(
       w: pg.Client,
       id: string,
-      recoveryTimeoutMs = 10_000,
+      recoveryTimeoutMs = WAIT_MS,
     ) {
       const pid = await pidOf(w);
       await prepare(w, id, "40001", false);
       const run = launch(w, AUTO_POST, [id]);
-      const wait = async () =>
+      const waitStarted = async (after: number, ms: number) =>
         (
           await db.query(
-            "SELECT (extract(epoch FROM waitstart)*1000)::float8 AS waitstart FROM pg_locks WHERE pid = $1 AND NOT granted",
-            [pid],
+            "SELECT p1_pause.wait_started($1, $2, $3) AS started",
+            [pid, after, ms],
           )
-        ).rows[0]?.waitstart;
-      let first: number | undefined;
-      await vi.waitFor(
-        async () => {
-          first = await wait();
-          expect(first).toBeTruthy();
-        },
-        { timeout: 10_000, interval: 15 },
-      );
+        ).rows[0].started as number | null;
+      const blockedAt = await waitStarted(0, WAIT_MS);
+      if (blockedAt === null)
+        throw new Error(
+          `the post: pid ${pid} was not waiting on a lock within ${WAIT_MS} ms`,
+        );
       expect(
         (await db.query("SELECT pg_cancel_backend($1) AS cancelled", [pid]))
           .rows[0].cancelled,
       ).toBe(true);
-      let recoveredAt = 0;
-      await vi.waitFor(
-        async () => {
-          recoveredAt = await wait();
-          if (!(recoveredAt > first!))
-            throw new Error(
-              "No recovery lock wait observed after cancellation",
-            );
-        },
-        { timeout: recoveryTimeoutMs, interval: 15 },
-      );
-      return { run, pid, observedAt: performance.now() };
+      const recoveredAt = await waitStarted(blockedAt, recoveryTimeoutMs);
+      if (recoveredAt === null)
+        throw new Error("No recovery lock wait observed after cancellation");
+      return { run, pid, recoveredAt };
     }
 
     async function pausedRun(w: pg.Client, giftId: string) {
@@ -400,54 +449,58 @@ describe.skipIf(!ADMIN_URL)(
     type Take = {
       table: "tenants" | "donations";
       sql: string;
-      params: unknown[];
+      id: string;
     };
 
     async function takeWhilePaused(
       s: pg.Client,
       paused: Awaited<ReturnType<typeof pausedRun>>,
-      { table, sql, params }: Take,
+      { table, sql, id }: Take,
       {
         workerAhead = false,
         boundMs = WAIT_MS,
-      }: { workerAhead?: boolean; boundMs?: number } = {},
+        beforeGate,
+      }: {
+        workerAhead?: boolean;
+        boundMs?: number;
+        beforeGate?: () => Promise<unknown>;
+      } = {},
     ) {
       const other = await pidOf(s);
       const relation = `public.${table}`;
+      const taking = `s taking ${relation} as the failed post rolls back`;
       await within("s beginning", s.query("BEGIN"));
+      await s.query(`SET LOCAL lock_timeout = '${boundMs}ms'`);
+      if (beforeGate) await within("s's work before the hand-off", beforeGate);
       if (workerAhead) {
         await releasePause();
         await within("the worker's run with nothing in its way", paused.run);
       }
-      const gate = launch(s, `LOCK TABLE ${relation} IN EXCLUSIVE MODE`);
+      const gate = launch(s, "SELECT p1_pause.take($1, $2, $3)", [
+        relation,
+        sql,
+        id,
+      ]);
       await waitUntilWaiting(`s asking for ${relation}`, other, paused.worker, {
         table: relation,
       });
       if (!workerAhead) await releasePause();
-      expect(
-        said(
-          await within(
-            `s taking ${relation} as the failed post rolls back`,
-            gate,
-            boundMs,
-          ),
-        ),
-      ).toBe("committed");
+      const taken = await within(taking, gate);
+      if (!taken.ok && taken.code === "55P03")
+        throw new Error(`${taking}: not granted within ${boundMs} ms`);
+      expect(said(taken)).toBe("committed");
       await waitUntilWaiting(
         `the worker's recovery waiting on s for ${relation}`,
         paused.worker,
         other,
         { table: relation },
       );
-      expect(said(await within(`s: ${sql}`, launch(s, sql, params)))).toBe(
-        "committed",
-      );
     }
 
     const organizationRow = (fx: Fixture): Take => ({
       table: "tenants",
       sql: "SELECT 1 FROM public.tenants WHERE id = $1 FOR NO KEY UPDATE",
-      params: [fx.A.tenant],
+      id: fx.A.tenant,
     });
 
     it("refuses to report a recovery wait when only the donation is locked", () =>
@@ -574,7 +627,7 @@ describe.skipIf(!ADMIN_URL)(
         await takeWhilePaused(s, paused, {
           table: "donations",
           sql: "SELECT 1 FROM public.donations WHERE id = $1 FOR NO KEY UPDATE",
-          params: [donation],
+          id: donation,
         });
 
         const giftLock = await within(
@@ -676,7 +729,7 @@ describe.skipIf(!ADMIN_URL)(
         await takeWhilePaused(s, paused, {
           table: "tenants",
           sql: "UPDATE public.tenants SET status = 'suspended' WHERE id = $1",
-          params: [fx.A.tenant],
+          id: fx.A.tenant,
         });
         await within("s committing the suspension", s.query("COMMIT"));
 
@@ -904,43 +957,43 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT tenant_id FROM public.contribution_approval_policies WHERE tenant_id = $1 FOR UPDATE",
             [fx.A.tenant],
           );
-          const { run, pid, observedAt } = await cancelBlockedPost(w, id);
-          let finished:
-            { answer: Awaited<typeof run>; finishedAt: number } | undefined;
-          void run.then((answer) => {
-            finished = { answer, finishedAt: performance.now() };
-          });
-          const perLockDelayMs = Math.floor(budget * 0.65);
-          await s.query("SELECT pg_sleep($1)", [perLockDelayMs / 1000]);
-          await s.query("COMMIT");
+          const { run, pid, recoveredAt } = await cancelBlockedPost(w, id);
+          const onPolicy = waitUntilWaiting(
+            "the recovery waiting on the approval policy after the organization",
+            pid,
+            dbPid,
+            { row: true },
+          );
+          onPolicy.catch(() => undefined);
           try {
-            await vi.waitFor(
-              async () => {
-                expect(
-                  (
-                    await db.query(
-                      "SELECT pg_backend_pid() = ANY(pg_blocking_pids($1)) AS waiting",
-                      [pid],
-                    )
-                  ).rows[0].waiting,
-                ).toBe(true);
-              },
-              { interval: 10 },
+            const perLockDelayMs = Math.floor(budget * 0.65);
+            await s.query(
+              "SELECT pg_sleep(GREATEST(0, ($1::float8 + $2::float8) / 1000 - extract(epoch FROM clock_timestamp())::float8))",
+              [recoveredAt, perLockDelayMs],
             );
-            await vi.waitFor(() => expect(finished).toBeDefined(), {
-              timeout: budget + 600,
-              interval: 10,
+            await s.query("COMMIT");
+            await onPolicy;
+            const answer = await within(
+              "the worker's answer once its budget ran out",
+              run,
+            );
+            const ended = (
+              await s.query(
+                "SELECT (extract(epoch FROM state_change) * 1000)::float8 AS at, state FROM pg_stat_activity WHERE pid = $1",
+                [pid],
+              )
+            ).rows[0] as { at: number; state: string };
+            expect({ ok: answer.ok, state: ended.state }).toEqual({
+              ok: false,
+              state: "idle in transaction (aborted)",
             });
-            const { answer, finishedAt } = finished!;
-            expect(answer.ok).toBe(false);
             expect(await finish(w, run)).toEqual(
               expect.stringMatching(/^55P03 /),
             );
-            expect(finishedAt - observedAt).toBeGreaterThanOrEqual(
-              budget - 100,
-            );
-            expect(finishedAt - observedAt).toBeLessThan(budget + 400);
+            expect(ended.at - recoveredAt).toBeGreaterThanOrEqual(budget - 100);
+            expect(ended.at - recoveredAt).toBeLessThan(budget + 400);
           } finally {
+            await onPolicy.catch(() => undefined);
             await db.query("COMMIT");
           }
           expect(await giftOf(db, donation)).toEqual(before);
@@ -980,12 +1033,10 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           const paused = await pausedRun(w, id);
-          await takeWhilePaused(s, paused, organizationRow(fx));
-
-          const hold = await within(
-            "s writing and resolving the hold",
-            async () => {
-              const written = (
+          let hold = "";
+          await takeWhilePaused(s, paused, organizationRow(fx), {
+            beforeGate: async () => {
+              hold = (
                 await replica(
                   s,
                   `INSERT INTO public.staged_gift_holds (tenant_id, staged_gift_id, donation_id, legal_entity_id, reason, details)
@@ -1011,19 +1062,17 @@ describe.skipIf(!ADMIN_URL)(
                   }),
                 ],
               );
-              await role(s, "authenticated");
-              outcomeOf(
-                await attempt(
-                  s,
-                  "SELECT public.resolve_gift_hold($1, $2, $3) AS r",
-                  [fx.A.tenant, written, "Checked by a person"],
-                ),
-              );
-              await role(s, null);
-              await s.query("COMMIT");
-              return written;
             },
-          );
+          });
+          await within("s resolving the hold and committing", async () => {
+            await role(s, "authenticated");
+            await s.query("SELECT public.resolve_gift_hold($1, $2, $3) AS r", [
+              fx.A.tenant,
+              hold,
+              "Checked by a person",
+            ]);
+            await s.query("COMMIT");
+          });
 
           const answer = await within(
             "the worker's answer once s committed",
@@ -1059,7 +1108,7 @@ describe.skipIf(!ADMIN_URL)(
               boundMs: 1000,
             }),
           ).rejects.toThrow(
-            "s taking public.tenants as the failed post rolls back: no answer within 1000 ms",
+            "s taking public.tenants as the failed post rolls back: not granted within 1000 ms",
           );
         }),
       20_000,
