@@ -48,6 +48,18 @@ export const LARGE_TABLES = Object.freeze({
     "one row per email the platform sends, with its delivery status",
   "public.audit_logs":
     "one row per audited action in every tenant, kept for the audit trail",
+  "public.email_events":
+    "one row per delivery event the mail provider reports, several per email sent",
+  "public.stripe_connect_events":
+    "every Stripe Connect webhook event with its payload, stored before it is processed",
+  "public.staged_gift_audit_events":
+    "one row per action taken on a staged gift, kept for the audit trail",
+  "public.contribution_operation_audit_events":
+    "one row per operation on a contribution, kept for the audit trail",
+  "public.gift_receipt_records":
+    "one receipt record per online donation, with a frozen snapshot of the gift",
+  "public.account_links":
+    "one row per sign-in account linked to a person in a tenant, added at every account claim",
 });
 
 export const LOCK_KINDS = Object.freeze({
