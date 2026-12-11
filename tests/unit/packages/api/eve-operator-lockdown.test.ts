@@ -151,21 +151,24 @@ function caller(isTenantAdmin: boolean): AuthContext {
   } as unknown as AuthContext;
 }
 
-function call(path: string, method: (typeof METHODS)[number]) {
+function requestFor(path: string, method: (typeof METHODS)[number]) {
   const origin = "https://admin.example.test";
+  const carriesBody = method !== "GET" && method !== "HEAD";
+  return new NextRequest(`${origin}/api/admin/eve/${path}`, {
+    method,
+    headers: {
+      cookie: "__Host-sb-127-auth-token=session",
+      origin,
+      "sec-fetch-site": "same-origin",
+      ...(carriesBody ? { "content-type": "application/json" } : {}),
+    },
+    body: carriesBody ? "{}" : undefined,
+  });
+}
+
+function call(path: string, method: (typeof METHODS)[number]) {
   const handler = ROUTES[path]![method] as Handler;
-  return handler(
-    new NextRequest(`${origin}/api/admin/eve/${path}`, {
-      method,
-      headers: {
-        cookie: "__Host-sb-127-auth-token=session",
-        origin,
-        "sec-fetch-site": "same-origin",
-        ...(method === "GET" ? {} : { "content-type": "application/json" }),
-      },
-      body: method === "GET" ? undefined : "{}",
-    }),
-  );
+  return handler(requestFor(path, method));
 }
 
 async function errorOf(response: Response): Promise<unknown> {
@@ -201,6 +204,19 @@ describe("ADR-0241 / AL-2910: every /api/admin/eve route is a verified platform 
         ).toContain(name);
     }
   });
+
+  it.each(METHODS)(
+    "builds a %s request as a browser sends it: a JSON body only for a method that carries one (AL-2910 carry item 13)",
+    (method) => {
+      const carriesBody = method !== "GET" && method !== "HEAD";
+      const request = requestFor("governance", method);
+      expect(request.method).toBe(method);
+      expect(request.body !== null).toBe(carriesBody);
+      expect(request.headers.get("content-type")).toBe(
+        carriesBody ? "application/json" : null,
+      );
+    },
+  );
 
   it.each(CASES)(
     "%s refuses tenant staff with 403 before any data access",

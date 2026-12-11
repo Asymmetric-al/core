@@ -461,6 +461,24 @@ function toAuthMembership(assignment: ActiveAssignment): AuthMembership {
   };
 }
 
+function classifyMissingUser(
+  answer: { error: unknown },
+  bearerToken: string | null,
+) {
+  if (providerDidNotAnswer(answer.error) && !cannotBeAToken(bearerToken))
+    return "unavailable";
+  if (
+    "rejected" in answer ||
+    (answer.error &&
+      !(
+        answer.error instanceof Error &&
+        answer.error.name === "AuthSessionMissingError"
+      ))
+  )
+    return "signed_out";
+  return "absent";
+}
+
 export async function getAuthContext(
   request?: Request,
   options: AuthContextOptions = {},
@@ -484,17 +502,9 @@ export async function getAuthContext(
   } = answer;
 
   if (userError || !user) {
-    if (providerDidNotAnswer(userError) && !cannotBeAToken(bearerToken))
-      throw new SessionUnavailableError();
-    if (
-      "rejected" in answer ||
-      (userError &&
-        !(
-          userError instanceof Error &&
-          userError.name === "AuthSessionMissingError"
-        ))
-    )
-      return createUnauthenticatedContext();
+    const kind = classifyMissingUser(answer, bearerToken);
+    if (kind === "unavailable") throw new SessionUnavailableError();
+    if (kind === "signed_out") return createUnauthenticatedContext();
     return resolveUnauthenticatedOrE2EContext(bearerToken, request, narrowing);
   }
 
@@ -589,12 +599,13 @@ export type SignedInAssignments =
 
 export async function getSignedInAssignments(): Promise<SignedInAssignments> {
   const supabase = await createAuthContextClient();
+  const answer = supabase
+    ? await supabase.auth.getUser().catch(rejectedUserRead)
+    : { data: { user: null }, error: null };
   const {
     data: { user },
     error,
-  } = supabase
-    ? await supabase.auth.getUser()
-    : { data: { user: null }, error: null };
+  } = answer;
 
   if (supabase && user && !error) {
     const [read, organizationNames] = await Promise.all([
@@ -614,6 +625,8 @@ export async function getSignedInAssignments(): Promise<SignedInAssignments> {
       : { kind: "unavailable" };
   }
 
+  const kind = classifyMissingUser(answer, null);
+  if (kind !== "absent") return { kind };
   const e2eSession = await readE2EBypassSession(undefined);
   return e2eSession
     ? {
