@@ -243,6 +243,75 @@ describe("the lock check on a large table", () => {
   });
 });
 
+describe("a foreign key validated in place, judged on both tables", () => {
+  const CVIP = "CONSTRAINT_VALIDATES_IN_PLACE";
+
+  it("reports the child and the parent when both are listed", () => {
+    expect(
+      kinds(
+        "ALTER TABLE public.donations ADD CONSTRAINT donations_donor_fk FOREIGN KEY (donor_id) REFERENCES public.donors (id);",
+      ),
+    ).toEqual([
+      [CVIP, "public.donations"],
+      [CVIP, DONORS],
+    ]);
+  });
+
+  it("reports a key from a listed table to itself once", () => {
+    expect(
+      kinds(
+        "ALTER TABLE public.donors ADD CONSTRAINT donors_merged_into_fk FOREIGN KEY (merged_into) REFERENCES public.donors (id);",
+      ),
+    ).toEqual([[CVIP, DONORS]]);
+  });
+
+  it.each([
+    ["unqualified", "REFERENCES donors(id)"],
+    ["quoted", 'REFERENCES "public"."donors" (id)'],
+    ["with a match clause", "REFERENCES public.donors (id) MATCH FULL"],
+    ["with no column list", "REFERENCES public.donors ON DELETE CASCADE"],
+  ])("names the parent when it is written %s", (_case, references) => {
+    expect(
+      kinds(
+        `ALTER TABLE public.funds ADD CONSTRAINT funds_donor_fk FOREIGN KEY (donor_id) ${references};`,
+      ),
+    ).toEqual([[CVIP, DONORS]]);
+  });
+
+  it("reports the parent of a key added in a DO block", () => {
+    expect(
+      kinds(
+        "DO $$\nBEGIN\n  ALTER TABLE public.funds ADD CONSTRAINT funds_donor_fk FOREIGN KEY (donor_id) REFERENCES public.donors (id);\nEND\n$$;",
+      ),
+    ).toEqual([[CVIP, DONORS]]);
+  });
+
+  it.each([
+    [
+      "added NOT VALID",
+      "ALTER TABLE public.funds ADD CONSTRAINT funds_donor_fk FOREIGN KEY (donor_id) REFERENCES public.donors (id) NOT VALID;",
+    ],
+    [
+      "validated later, which does not block the parent's writes",
+      "ALTER TABLE public.funds VALIDATE CONSTRAINT funds_donor_fk;",
+    ],
+    [
+      "on a table the same file creates",
+      "CREATE TABLE public.donor_notes (id uuid, donor_id uuid);\nALTER TABLE public.donor_notes ADD CONSTRAINT donor_notes_donor_fk FOREIGN KEY (donor_id) REFERENCES public.donors (id);",
+    ],
+    [
+      "inline in a new column with no default, which PostgreSQL does not validate",
+      "ALTER TABLE public.funds ADD COLUMN donor_id uuid REFERENCES public.donors (id);",
+    ],
+    [
+      "inline in CREATE TABLE",
+      "CREATE TABLE public.donor_notes (id uuid, donor_id uuid REFERENCES public.donors (id));",
+    ],
+  ])("passes a key to a listed table %s", (_case, sql) => {
+    expect(kinds(sql)).toEqual([]);
+  });
+});
+
 describe("the safe forms the rule names", () => {
   it("passes a concurrent index alone in its file", () => {
     expect(

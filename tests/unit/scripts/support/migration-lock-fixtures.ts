@@ -141,6 +141,16 @@ export const FAILING_FORMS: Array<[string, string, string]> = [
     "CONSTRAINT_VALIDATES_IN_PLACE",
   ],
   [
+    "a foreign key from another table to it, validated in place",
+    "ALTER TABLE public.funds ADD CONSTRAINT funds_donor_fk FOREIGN KEY (donor_id) REFERENCES public.donors (id);",
+    "CONSTRAINT_VALIDATES_IN_PLACE",
+  ],
+  [
+    "a new column on another table with a default and an inline foreign key to it",
+    "ALTER TABLE public.funds ADD COLUMN donor_id uuid DEFAULT '00000000-0000-0000-0000-000000000001' REFERENCES public.donors (id);",
+    "CONSTRAINT_VALIDATES_IN_PLACE",
+  ],
+  [
     "a new column with an inline unique constraint",
     "ALTER TABLE public.donors ADD COLUMN code text UNIQUE;",
     "CONSTRAINT_BUILDS_INDEX",
