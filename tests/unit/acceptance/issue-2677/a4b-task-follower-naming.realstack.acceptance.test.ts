@@ -83,6 +83,7 @@ describe.skipIf(!ADMIN_URL)(
       requestAnon: randomUUID(),
       requestRestricted: randomUUID(),
       requestOther: randomUUID(),
+      pledgeOther: randomUUID(),
     };
     const ctxA: Ctx = {
       userId: id.userA,
@@ -187,9 +188,56 @@ describe.skipIf(!ADMIN_URL)(
       return rows[0]!;
     }
 
+    async function partners(donorIds: string[] | null) {
+      const rows = rowsOf(
+        await asCaller<Row>(
+          ctxA,
+          donorIds === null
+            ? "SELECT * FROM public.missionary_own_partners()"
+            : "SELECT * FROM public.missionary_own_partners($1::uuid[])",
+          donorIds === null ? [] : [donorIds],
+        ),
+      );
+      return new Map(rows.map((row) => [row.id as string, row]));
+    }
+
+    function updatePartner(patch: unknown, keep = false) {
+      return asCaller<{ id: string | null }>(
+        ctxA,
+        "SELECT public.update_missionary_partner($1, $2, $3::jsonb) AS id",
+        [id.tenant, id.donorNamed, JSON.stringify(patch)],
+        keep,
+      );
+    }
+
+    async function updateThenRead(patches: unknown[]) {
+      await db.query("SAVEPOINT sp_a4b_partner_write");
+      try {
+        const outcomes = [];
+        for (const patch of patches)
+          outcomes.push(await updatePartner(patch, true));
+        const read = await db.query<{
+          name: string | null;
+          phone: string | null;
+        }>("SELECT name, phone FROM public.donors WHERE id = $1", [
+          id.donorNamed,
+        ]);
+        return { outcomes, donor: read.rows[0] };
+      } finally {
+        await db.query("ROLLBACK TO SAVEPOINT sp_a4b_partner_write");
+        await db.query("RELEASE SAVEPOINT sp_a4b_partner_write");
+      }
+    }
+
     const withoutIds = (row: Row | undefined) => {
       expect(row).toBeDefined();
       const { id: _id, donor_id: _donorId, ...rest } = row!;
+      return rest;
+    };
+
+    const withoutId = (row: Row | undefined) => {
+      expect(row).toBeDefined();
+      const { id: _id, ...rest } = row!;
       return rest;
     };
 
@@ -349,6 +397,11 @@ describe.skipIf(!ADMIN_URL)(
           ],
           [id.donorNamed, id.donorAnon, id.donorRestricted, id.donorOther],
         ],
+      );
+      await db.query(
+        `INSERT INTO public.donor_pledges (id, tenant_id, donor_id, missionary_id, amount, frequency, status, currency)
+         VALUES ($1, $2, $3, $4, 2500, 'monthly', 'cancelled', 'usd')`,
+        [id.pledgeOther, id.tenant, id.donorOther, id.workerA],
       );
     });
 
@@ -574,6 +627,183 @@ describe.skipIf(!ADMIN_URL)(
           /donor_giving_preferences jsonb, donor_is_restricted_party boolean, donor_named_to_worker boolean\)$/,
         );
       }
+    });
+
+    it("the partner reader's list gives no restricted-party mark for a withheld own donor: the anonymous and the restricted donor's rows are equal in every column but the id, and the named donor's mark is false", async () => {
+      const rows = await partners(null);
+      expect([...rows.keys()].sort()).toEqual(
+        [id.donorNamed, id.donorAnon, id.donorRestricted].sort(),
+      );
+      expect(rows.get(id.donorRestricted)).toMatchObject({
+        name: null,
+        named_to_worker: false,
+        donor_is_restricted_party: null,
+      });
+      expect(withoutId(rows.get(id.donorRestricted))).toEqual(
+        withoutId(rows.get(id.donorAnon)),
+      );
+      expect(rows.get(id.donorNamed)).toMatchObject({
+        name: identity.named.name,
+        named_to_worker: true,
+        donor_is_restricted_party: false,
+      });
+    });
+
+    it("the partner reader by ID gives no restricted-party mark for a withheld donor, own or another worker's, and false for the named donor", async () => {
+      const rows = await partners([
+        id.donorNamed,
+        id.donorAnon,
+        id.donorRestricted,
+        id.donorOther,
+      ]);
+      expect([...rows.keys()].sort()).toEqual(
+        [id.donorNamed, id.donorAnon, id.donorRestricted, id.donorOther].sort(),
+      );
+      expect(rows.get(id.donorRestricted)).toMatchObject({
+        name: null,
+        named_to_worker: false,
+        donor_is_restricted_party: null,
+      });
+      expect(withoutId(rows.get(id.donorRestricted))).toEqual(
+        withoutId(rows.get(id.donorAnon)),
+      );
+      expect(rows.get(id.donorNamed)).toMatchObject({
+        name: identity.named.name,
+        named_to_worker: true,
+        donor_is_restricted_party: false,
+      });
+      expect(
+        rows.get(id.donorOther),
+        "a donor outside this worker's ministry",
+      ).toMatchObject({
+        name: null,
+        named_to_worker: false,
+        donor_is_restricted_party: null,
+      });
+    });
+
+    it.each([
+      ["null", null],
+      ["empty", ""],
+      ["whitespace only", " \t\n "],
+      ["no-break and ideographic spaces only", " 　﻿"],
+      ["one character once trimmed", "  A  "],
+      ["a number", 42],
+      ["an object", { first: "Ann" }],
+      ["241 characters", "N".repeat(241)],
+      [
+        "242 UTF-16 units of characters outside the basic plane",
+        "\u{1F600}".repeat(121),
+      ],
+    ])(
+      "the partner update refuses a name the HTTP edit contract refuses (%s), with an argument code, before any write",
+      async (_label, name) => {
+        for (const patch of [{ name }, { name, phone: "555-0100" }]) {
+          const outcome = await updatePartner(patch);
+          expect(outcome.ok, JSON.stringify(patch)).toBe(false);
+          expect(outcome.ok ? undefined : outcome.code).toBe("22023");
+        }
+        const stored = await db.query<{ name: string; phone: string | null }>(
+          "SELECT name, phone FROM public.donors WHERE id = $1",
+          [id.donorNamed],
+        );
+        expect(stored.rows[0]).toEqual({
+          name: identity.named.name,
+          phone: null,
+        });
+      },
+    );
+
+    it.each([
+      ["two characters", "Al"],
+      ["240 characters", "N".repeat(240)],
+      ["padded, as the HTTP contract trims it", "  Renamed Partner  "],
+      [
+        "240 UTF-16 units of characters outside the basic plane",
+        "\u{1F600}".repeat(120),
+      ],
+    ])(
+      "the partner update accepts a name the HTTP edit contract accepts (%s)",
+      async (_label, name) => {
+        const { outcomes, donor } = await updateThenRead([{ name }]);
+        expect(rowsOf(outcomes[0]!)).toEqual([{ id: id.donorNamed }]);
+        expect(donor?.name).toBe(name);
+      },
+    );
+
+    it("a partner patch without the name key leaves the name alone, and the other fields stay clearable", async () => {
+      const { outcomes, donor } = await updateThenRead([
+        { phone: "555-0100" },
+        { phone: null, location: "Lima" },
+      ]);
+      for (const outcome of outcomes) {
+        expect(rowsOf(outcome)).toEqual([{ id: id.donorNamed }]);
+      }
+      expect(donor).toEqual({ name: identity.named.name, phone: null });
+      const set = await updateThenRead([{ phone: "555-0100" }]);
+      expect(set.donor).toEqual({
+        name: identity.named.name,
+        phone: "555-0100",
+      });
+    });
+
+    it("keeps the partner reader's and the partner update's signature, owner, grants, security, volatility, parallel mark and search path", async () => {
+      const attrs = await db.query<{
+        fn: string;
+        owner: string;
+        definer: boolean;
+        volatility: string;
+        parallel: string;
+        config: string[] | null;
+        acl: string;
+        args: string;
+        result: string;
+      }>(
+        `SELECT p.oid::regprocedure::text AS fn,
+                pg_catalog.pg_get_userbyid(p.proowner) AS owner,
+                p.prosecdef AS definer,
+                p.provolatile::text AS volatility,
+                p.proparallel::text AS parallel,
+                p.proconfig AS config,
+                p.proacl::text AS acl,
+                pg_catalog.pg_get_function_arguments(p.oid) AS args,
+                pg_catalog.pg_get_function_result(p.oid) AS result
+           FROM pg_catalog.pg_proc AS p
+          WHERE p.oid = ANY ($1::regprocedure[])
+          ORDER BY 1`,
+        [
+          [
+            "public.missionary_own_partners(uuid[],integer,integer)",
+            "tenant_guard.update_missionary_partner(uuid,uuid,jsonb)",
+          ],
+        ],
+      );
+      expect(attrs.rows).toEqual([
+        {
+          fn: "missionary_own_partners(uuid[],integer,integer)",
+          owner: "postgres",
+          definer: true,
+          volatility: "s",
+          parallel: "u",
+          config: ['search_path=""'],
+          acl: "{postgres=X/postgres,authenticated=X/postgres}",
+          args: "p_donor_ids uuid[] DEFAULT NULL::uuid[], p_limit integer DEFAULT NULL::integer, p_offset integer DEFAULT 0",
+          result: expect.stringMatching(
+            /, donor_is_restricted_party boolean, named_to_worker boolean\)$/,
+          ),
+        },
+        {
+          fn: "tenant_guard.update_missionary_partner(uuid,uuid,jsonb)",
+          owner: "tenant_guard",
+          definer: true,
+          volatility: "v",
+          parallel: "u",
+          config: ['search_path=""'],
+          acl: "{tenant_guard=X/tenant_guard,authenticated=X/tenant_guard}",
+          args: "p_tenant_id uuid, p_donor_id uuid, p_patch jsonb",
+          result: "uuid",
+        },
+      ]);
     });
   },
 );
