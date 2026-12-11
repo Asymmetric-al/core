@@ -906,17 +906,22 @@ function sqlFindings(text, parsedText, writes, bareText, columns, sql) {
       if (!table && !cte) continue;
       const relation = cte || tableRelation(table, columns);
       if (
-        table &&
-        !cte &&
         /^(?:from|join|using)\b/i.test(match[0]) &&
         match[2] &&
         /^\s*\(/.test(parsed.slice(match.index + match[0].length))
       ) {
-        findings.push({
-          index: offset + match.index,
-          kind: "sql-column",
-          table,
-        });
+        const renamed = cte
+          ? BARE_COLUMNS.map((column) => cte.legacy(column))
+          : [table];
+        for (const legacy of new Set(renamed)) {
+          if (legacy) {
+            findings.push({
+              index: offset + match.index,
+              kind: "sql-column",
+              table: legacy,
+            });
+          }
+        }
       }
       bind(named.name, match.index, relation);
       if (match[2]) bind(match[2].toLowerCase(), match.index, relation);
