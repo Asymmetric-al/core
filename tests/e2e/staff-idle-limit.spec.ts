@@ -1,5 +1,11 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page, type Request } from "@playwright/test";
+import {
+  expect,
+  test,
+  type Page,
+  type Request,
+  type Route,
+} from "@playwright/test";
 
 import {
   signInAs,
@@ -128,6 +134,78 @@ test("a person who keeps working is not signed out", async ({ page }) => {
   await expect(page).toHaveURL(home);
   await untilTheShellHasHydrated(page);
   await workForTenMoreMinutes(page, 100);
+});
+
+test("protected content and an open draft disappear from screen and print until the session is verified", async ({
+  page,
+}) => {
+  await openHome(page);
+  const heading = page
+    .locator("main h1")
+    .filter({ hasText: "Mission Control" });
+  const field = page.getByPlaceholder("Search pages…");
+  const draft = "Unfinished staff search";
+  const [signal] = await Promise.all([
+    page.waitForResponse((response) => isActivitySignal(response.request())),
+    page.getByRole("button", { name: "Open Mission Control search" }).click(),
+  ]);
+  const deadlines = await signal.json();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          JSON.parse(localStorage.getItem("asym-staff-activity-sent") ?? "null")
+            ?.deadlines,
+      ),
+    )
+    .toEqual(deadlines);
+  await field.fill(draft);
+  await expect(field).toHaveValue(draft);
+  await expect(heading).toBeVisible();
+  await expect(field).toBeVisible();
+
+  const pending = Promise.withResolvers<Route>();
+  await page.route(`**${ACTIVITY}`, (route) => pending.resolve(route), {
+    times: 1,
+  });
+  await page.clock.fastForward(61 * MINUTE);
+  const check = await pending.promise;
+  expect(check.request().method()).toBe("GET");
+
+  for (const state of [
+    "Checking your session",
+    "Unable to verify your session",
+  ]) {
+    const dialog = page.getByRole("alertdialog", { name: state });
+    const reload = dialog.getByRole("button", { name: "Reload page" });
+    for (const media of ["screen", "print"] as const) {
+      await page.emulateMedia({ media });
+      await expect(dialog).toBeVisible();
+      await expect(reload).toBeVisible();
+      expect(await heading.isVisible(), `${state}: shell in ${media}`).toBe(
+        false,
+      );
+      expect(
+        await field.isVisible(),
+        `${state}: draft portal in ${media}`,
+      ).toBe(false);
+    }
+    await page.emulateMedia({ media: "screen" });
+    await page.keyboard.press("Tab");
+    await expect(reload).toBeFocused();
+    if (state === "Checking your session") await check.fulfill({ status: 503 });
+  }
+
+  const live = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === ACTIVITY &&
+      response.request().method() === "GET",
+  );
+  await page.clock.fastForward(10_000);
+  expect((await live).status()).toBe(200);
+  await expect(heading).toBeVisible();
+  await expect(field).toBeVisible();
+  await expect(field).toHaveValue(draft);
 });
 
 for (const minutes of [61, 480]) {

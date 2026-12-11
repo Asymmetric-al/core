@@ -256,7 +256,8 @@ describe("the staff idle limit on a page", () => {
     expect(h.reloadDocument).toHaveBeenCalledTimes(1);
   });
 
-  it("Sign out signs out on the server and reloads", async () => {
+  it("successful sign-out requests the bounded reload even when its claim is already taken", async () => {
+    h.requestDocumentReload.mockReturnValue(false);
     render(
       <StaffIdleLimit
         appName="Mission Control"
@@ -269,7 +270,8 @@ describe("the staff idle limit on a page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await advance(0);
     expect(h.signOutOnServer).toHaveBeenCalledTimes(1);
-    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+    expect(h.requestDocumentReload).toHaveBeenCalledExactlyOnceWith("refused");
+    expect(h.reloadDocument).not.toHaveBeenCalled();
   });
 
   it("a sign-out the server does not confirm is reported, can be tried again, and leaves the session kept", async () => {
@@ -642,6 +644,37 @@ describe("confirming a staff session", () => {
     expect(calls("GET")).toHaveLength(2);
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(h.reloadDocument).not.toHaveBeenCalled();
+  });
+
+  it("keeps checking when a 401 does not confirm session expiry", async () => {
+    h.ownApiFetch.mockResolvedValueOnce(Response.json({}, { status: 401 }));
+    render(<StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />);
+    await advance(0);
+    expect(
+      screen.getByRole("alertdialog", {
+        name: "Unable to verify your session",
+      }),
+    ).toBeTruthy();
+    expect(h.requestDocumentReload).not.toHaveBeenCalled();
+  });
+
+  it("requires both null deadlines to treat a session as unrestricted", async () => {
+    h.ownApiFetch
+      .mockResolvedValueOnce(
+        Response.json({ idleEndsAt: null, endsAt: at(600) }),
+      )
+      .mockResolvedValueOnce(answer(at(60), null));
+    render(<StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />);
+    await advance(0);
+    expect(
+      screen.getByRole("alertdialog", {
+        name: "Unable to verify your session",
+      }),
+    ).toBeTruthy();
+    await advance(10_000);
+    person("click");
+    await advance(0);
+    expect(calls("POST")).toHaveLength(1);
   });
 
   it("uses the renewed deadline instead of checking the former deadline", async () => {
