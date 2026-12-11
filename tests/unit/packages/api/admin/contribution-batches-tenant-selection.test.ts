@@ -146,6 +146,11 @@ describe("AL-2671: a bulk contribution action names only the caller's organizati
         );
         expect(foreign.writes, "no batch, item or task row").toEqual([]);
         expect(nowhere.writes, "no batch, item or task row").toEqual([]);
+        expect(foreign.reads.calls).toContain("from:donations");
+        expect(
+          foreign.reads.calls,
+          "the same reads of the same tables, in the same order",
+        ).toEqual(nowhere.reads.calls);
       }, 30_000);
 
       it("refuses another organization's staged gift exactly as it refuses a staged gift that exists nowhere, and writes nothing in either case", async () => {
@@ -167,6 +172,11 @@ describe("AL-2671: a bulk contribution action names only the caller's organizati
         expect(b).toEqual(a);
         expect(foreign.writes).toEqual([]);
         expect(nowhere.writes).toEqual([]);
+        expect(foreign.reads.calls).toContain("from:staged_gifts");
+        expect(
+          foreign.reads.calls,
+          "the same reads of the same tables, in the same order",
+        ).toEqual(nowhere.reads.calls);
       }, 30_000);
 
       it("refuses two of the caller's own donations named with each other's staged gifts exactly as it refuses a staged gift that exists nowhere, and writes nothing", async () => {
@@ -189,6 +199,11 @@ describe("AL-2671: a bulk contribution action names only the caller's organizati
         expect(a).toEqual(b);
         expect(swapped.writes, "no batch, item or task row").toEqual([]);
         expect(nowhere.writes).toEqual([]);
+        expect(swapped.reads.calls).toContain("from:staged_gifts");
+        expect(
+          swapped.reads.calls,
+          "the same reads of the same tables, in the same order",
+        ).toEqual(nowhere.reads.calls);
       }, 30_000);
 
       it("lets a selection of the caller's own gifts through to its first write, naming those gifts", async () => {
