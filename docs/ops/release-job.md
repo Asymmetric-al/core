@@ -2229,12 +2229,33 @@ the checked operator path remains available for M-6.
   ```
 
   If `emergency_off` is already `t`, a stop is on: leave it on, do not engage
-  another, and note in the release record that it predates the release. The
-  steps after promotion then restore nothing.
+  another, and note in the release record that it predates the release.
 
-- Then engage Eve's emergency off in Mission Control's Eve settings on the
-  serving build, note the time, and leave it on until the release's
-  `apps/admin` is promoted. From the moment this
+- Name Eve's starting state in the release record. The restore after
+  promotion and the check "Eve release restored" follow it. The blocking
+  switches are every switch but `force_approval`: activation and the canary's
+  close refuse while any of them is engaged (`eve_launch_blocked`).
+
+  | State                      | The record shows                                           |
+  | -------------------------- | ---------------------------------------------------------- |
+  | 1. Stopped                 | `emergency_off` `t`                                        |
+  | 2. Not released            | `release_enabled` `f` and `emergency_off` `f`              |
+  | 3. Released                | `release_enabled` `t` and every blocking switch `f`        |
+  | 4. Released under a switch | `release_enabled` `t` and at least one blocking switch `t` |
+
+  A switch the record shows engaged was set by a person: only an
+  authenticated administrator actuates a switch
+  (`packages/api/src/eve/governance/control.ts`). It stays engaged through the
+  restore, because a stop a person set stays a person's to clear. In state 4,
+  name who set each one and keep the output with the record:
+
+  ```sh
+  psql "$DB" -X -c "select distinct on (target) target, actor_profile_id, created_at, change_summary from public.eve_audit_events where action = 'kill_switch.set' and result = 'succeeded' order by target, created_at desc"
+  ```
+
+- Then, in states 2, 3 and 4, engage Eve's emergency off in Mission Control's
+  Eve settings on the serving build, note the time, and leave it on until the
+  release's `apps/admin` is promoted. From the moment this
   migration commits until that promotion nothing else stops Eve's delivery:
   the serving build's emergency off sends the actor role `admin`, and
   `set_eve_release_safety_control` now refuses every role but `super_admin`
@@ -2244,59 +2265,92 @@ the checked operator path remains available for M-6.
   works, and delivery reads it before each notice, so a stop engaged then
   holds through the window. After promotion, only a verified platform
   operator on an aal2 session, on the operations address, clears it.
-- After the release's `apps/admin` is promoted, restore what the record
-  shows. If the stop predates the release, restore nothing and leave it on.
-  Otherwise a verified platform operator on an aal2 session, on the
-  operations address, opens **Eve Operations → Launch readiness** and selects
-  **Clear emergency (keep release off)**, step 2 of
-  [Return to a launchable state](../guides/operations/eve-emergency.md#return-to-a-launchable-state).
-  Release stays off, and `all_automation` and `active_runs` stay engaged.
-  - If the record shows `release_enabled` `f`, nothing more is restored: Eve
-    was not released before the window, and the two switches the stop engaged
-    are cleared only by a later launch review (step 3 there).
-  - If it shows `release_enabled` `t`, the stop rolled back the active launch
+- After the release's `apps/admin` is promoted, restore the recorded state. A
+  verified platform operator on an aal2 session, on the operations address,
+  takes each step in **Eve Operations**, and leaves every switch the record
+  shows engaged as it is.
+  - **State 1.** Restore nothing and leave the stop on.
+  - **State 2.** Select **Clear emergency (keep release off)** under
+    **Launch readiness**, step 2 of
+    [Return to a launchable state](../guides/operations/eve-emergency.md#return-to-a-launchable-state).
+    Nothing more: release stays off, and `all_automation` and `active_runs`
+    stay engaged until a later launch review clears them (step 3 there). With
+    release off, Eve's governance refuses every action before it reads a
+    switch (`packages/api/src/eve/governance/kernel.ts`), so the two change
+    nothing until then.
+  - **State 3.** Select **Clear emergency (keep release off)**, then clear
+    `all_automation` and `active_runs`. The stop rolled back the active launch
     record and its manifest, and no earlier manifest, review or activation
-    resumes Eve. Enable it again through the launch runbook. Clear only the
-    kill switches that were clear in the recorded `kill_switch_state`.
-    Generate a new manifest for the promoted build and follow
+    resumes Eve. Generate a new manifest for the promoted build and follow
     [the Eve launch runbook](../guides/operations/eve-launch.md) from section 1
     through section 4,
     [Activate and complete the canary](../guides/operations/eve-launch.md#4-activate-and-complete-the-canary)
-    (the button reads **Activate this deployment**), and section 5. Then, for
-    each channel the recorded `eve-channels.sql` output shows `eligible` `t`,
-    a verified operator holding that organization's administrator row saves
-    the channel settings again, unchanged: delivery refuses a channel saved
-    under an earlier governance state version (`policy_version_mismatch`,
-    `packages/api/src/eve/notifications/control.ts`). Leave every other channel
-    as recorded.
-  - Check "Eve release restored" with the queries below, after the
-    activation.
+    (the button reads **Activate this deployment**), and section 5. Then save
+    the channels again, as below.
+  - **State 4.** Select **Clear emergency (keep release off)** and clear
+    nothing else yet. For each switch the record shows engaged, ask the person
+    the query above names (where it names no one, the owner of Eve operations)
+    whether to lift it for the launch.
+    - If they lift it: clear each switch the stop engaged that the record
+      shows clear, then, on their word, their switch, and follow state 3's
+      launch through section 5. Engage their switch again as soon as the
+      canary closes, then save the channels again, as below. Activation and
+      the canary's close both refuse while it is engaged, so it is off from
+      before the new manifest until the canary closes, at most 15 minutes
+      after activation.
+    - If they keep it, stop there. Eve stays unreleased, held by that switch,
+      and `all_automation` and `active_runs` stay engaged as in state 2. Eve
+      cannot be released while a blocking switch is engaged; it is released
+      again through the launch runbook once that person lifts the switch. Hand
+      it to them in the release record.
+  - **Save the channels again** (states 3 and 4, after a launch). Every
+    change to Eve's governance (the stop, the clear, each switch, the
+    activation) advances its state version, and delivery refuses a channel
+    saved under an earlier one (`policy_version_mismatch`,
+    `packages/api/src/eve/notifications/control.ts`). After the last such
+    change, for each channel the recorded `eve-channels.sql` output shows
+    `enabled` `t`, `paused` `f` and `version_current` `t`, eligible or not, a
+    verified operator holding that organization's administrator row saves its
+    settings again, unchanged. That includes a channel with no recipient or
+    sender at the record: unsaved, it would stay refused after one is added. A
+    disabled or paused channel needs no save, because the save that turns it
+    on stamps the current version. Leave a channel recorded `version_current`
+    `f` as it is: saving it would turn on delivery the record shows refused.
+- Check "Eve release restored" with the queries below. `<since>` is the
+  activation time after a launch, the time the stop was engaged in state 2 or
+  in state 4 with the switch kept, and the time of the record in state 1.
 
-    ```sh
-    psql "$DB" -X -c "select release_enabled, emergency_off from public.eve_governance_state where id = 'global'"
-    psql "$DB" -X -f eve-channels.sql
-    psql "$DB" -X -c "select tenant_id, channel, count(*) as delivered, min(updated_at) as first_delivered from public.eve_notification_records where status = 'delivered' and updated_at > '<activation time>' group by tenant_id, channel order by tenant_id, channel"
-    ```
+  ```sh
+  psql "$DB" -X -c "select release_enabled, emergency_off, kill_switch_state, policy_status from public.eve_governance_state where id = 'global'"
+  psql "$DB" -X -f eve-channels.sql
+  psql "$DB" -X -c "select tenant_id, channel, count(*) as delivered, min(updated_at) as first_delivered from public.eve_notification_records where status = 'delivered' and updated_at > '<since>' group by tenant_id, channel order by tenant_id, channel"
+  ```
 
-    The first query must show `release_enabled` `t` and `emergency_off` `f`
-    in every case. What else closes the check depends on the recorded
-    `eve-channels.sql` output:
-    - **Some channel was `eligible` `t`.** Delivery was on, and a new delivery
-      is required. Restored: the second query shows each of those channels
-      `eligible` `t` again, and the third shows at least one new `delivered`
-      notice on one of them. Every other channel must show the `enabled` and
-      `paused` it had in the record, and no row in the third query.
-    - **No channel was `eligible` `t`.** For example, every channel was off or
-      paused, or no email channel had a recipient or a sender. Delivery was
-      already off, and no delivery is expected. Restored: the second query
-      shows the same `enabled`, `paused` and `eligible` `f` as the record for
-      every channel, and the third query returns no rows. That shows delivery
-      is still off exactly as recorded.
+  What closes the check depends on the recorded state:
+  - **State 1.** The first query shows the four values of the record, the
+    second shows every channel as recorded, and the third returns no rows.
+  - **State 2, and state 4 with the switch kept.** The first query shows
+    `release_enabled` `f`, `emergency_off` `f`, `policy_status` as recorded,
+    and `kill_switch_state` as recorded except `all_automation` and
+    `active_runs`, which are `t`. The second shows every channel's `enabled`
+    and `paused` as recorded and `eligible` `f`, and the third returns no
+    rows. `version_current` is not compared: no channel delivers while
+    release is off, and the next activation advances the version again. In
+    state 4 the release record also names the switch kept, who set it, and
+    that Eve stays unreleased until they lift it.
+  - **State 3, and state 4 with the switch lifted.** The first query shows
+    `release_enabled` `t`, `emergency_off` `f`, and `kill_switch_state` and
+    `policy_status` as recorded, a lifted switch engaged again. The second
+    shows every channel's `enabled`, `paused` and `minimum_severity` as
+    recorded, `version_current` `t` on each channel saved again, and
+    `eligible` as recorded. If some channel was recorded `eligible` `t`, the
+    third shows at least one new `delivered` notice on one of them and no row
+    for any other channel; otherwise it returns no rows.
 
-    Until that evidence holds, record Eve's release as not restored. A
-    channel that is newly `eligible` `t`, or a delivery on a channel recorded
-    as off, also means not restored: something changed that the record does
-    not show, so find out why before signing off.
+  Until that evidence holds, record Eve's release as not restored. A channel
+  that is newly `eligible` `t`, or a delivery on a channel recorded as off,
+  also means not restored: something changed that the record does not show,
+  so find out why before signing off.
 
 - Notices are not held during the stop and are not sent later. A notice Eve
   raises while the stop is on is refused when it would be queued and leaves
@@ -2369,9 +2423,10 @@ the checked operator path remains available for M-6.
      domain. Confirm that the admin domain serves the recovered build, that an
      aal2 operator can use the operations host, and that ordinary staff access
      is refused.
-  3. Restore the recorded state with the steps after promotion above,
-     including the check "Eve release restored". Only then declare the release
-     complete.
+  3. Restore the recorded state with the steps after promotion above for the
+     state the record names, and close the check "Eve release restored" with
+     that state's evidence (in state 4 with the switch kept, the evidence that
+     Eve stays held by it). Only then declare the release complete.
 - The migration Down restores the predecessor's privileges and is reserved
   for an intentional database reversal.
 - `ALTER POLICY` takes each of the 29 Eve tables in `ACCESS EXCLUSIVE` mode
