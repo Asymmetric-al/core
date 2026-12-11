@@ -43,16 +43,17 @@ editor/{tenantId}/{userId}/{uuid}.{ext}
 Exactly four policies cover the bucket. All are `TO authenticated`; `anon`
 has none.
 
-As they stand since the second release of WP2b (below). "A live tenant" is
-one where the caller holds a live membership row, through
-`authz.caller_tenant_ids()`.
+As they stand since AL-2671 (below). "A live tenant" is one where the caller
+holds a live membership row, through `authz.caller_tenant_ids()`. "A Member
+Care tenant" is one where the caller holds a live `member_care` staff row under
+a current staff session, through `authz.caller_member_care_tenant_ids()`.
 
-| Policy                              | Command | Rule                                                                                                                                               |
-| ----------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `editor images owner folder insert` | INSERT  | WITH CHECK: the name is `editor/{a live tenant}/{auth.uid()}/{non-empty rest}`                                                                     |
-| `editor images owner folder update` | UPDATE  | USING and WITH CHECK: `owner = auth.uid()`, and the name is `editor/{a live tenant}/{auth.uid()}/{non-empty rest}`, before the update and after it |
-| `editor images owner select`        | SELECT  | USING: `owner = auth.uid()`, and the name is `editor/{a live tenant}/...`                                                                          |
-| `Owner delete document-uploads`     | DELETE  | USING: `owner = auth.uid()`, and the name is `editor/{a live tenant}/...`                                                                          |
+| Policy                              | Command | Rule                                                                                                                                                      |
+| ----------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `editor images owner folder insert` | INSERT  | WITH CHECK: the name is `editor/{a Member Care tenant}/{auth.uid()}/{non-empty rest}`                                                                     |
+| `editor images owner folder update` | UPDATE  | USING and WITH CHECK: `owner = auth.uid()`, and the name is `editor/{a Member Care tenant}/{auth.uid()}/{non-empty rest}`, before the update and after it |
+| `editor images owner select`        | SELECT  | USING: `owner = auth.uid()`, and the name is `editor/{a live tenant}/...`                                                                                 |
+| `Owner delete document-uploads`     | DELETE  | USING: `owner = auth.uid()`, and the name is `editor/{a live tenant}/...`                                                                                 |
 
 - The folder check splits the name with `string_to_array(name, '/')` and
   wraps `auth.uid()` as `(SELECT auth.uid())`; it never casts a segment.
@@ -101,6 +102,25 @@ policies stay intact; reads now require either authenticated owner-folder
 Storage access or the `/api/media/<id>` custody proxy. Earlier historical
 migration behavior (`public = true` at `#2407` PR a and WP2b) is preserved
 only when replaying up to those historical migrations.
+
+**Since AL-2671 (`20270158030000_al2671_editor_images_care_only.sql`).** The
+two write policies admit only the class that reaches the uploading editor.
+The editor is mounted on Mission Control's care screens, and its route admits
+only the `care.access` capability, which only the `member_care` staff role
+carries (a tenant administrator gets it only with that staff role). Since
+WP4b the route stores the image in `cms-media` through a signed upload the
+server issues with its own key, so no build writes `document-uploads/editor/`
+with a signed-in token; the policies match the route all the same. Their
+tenant segment now comes from `authz.caller_member_care_tenant_ids()`, which
+mirrors `authz.caller_tenant_ids()` and also requires a live `member_care`
+staff row and a current staff session. A donor, a missionary and staff of
+every other role are refused (`42501`); another organization's folder and
+another member's folder stay refused. The read and delete policies are
+unchanged, so an owner still reads and deletes their own earlier uploads.
+Rollback: `supabase/migrations/rollback_20270158030000_al2671_editor_images_care_only.sql`
+restores `authz.caller_tenant_ids()` in both write policies and drops the
+helper. The real-stack suite is
+`tests/unit/acceptance/issue-2671/editor-images-care-only.realstack.acceptance.test.ts`.
 
 ## Bucket limits
 

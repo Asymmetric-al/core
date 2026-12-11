@@ -1168,7 +1168,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(policies).toEqual([]);
         }));
 
-      it("avatar and editor-image uploads work for a person with two memberships and for a person with two rows in one tenant, with no headers, and only in a tenant where the person holds a live row", () =>
+      it("avatar and editor-image uploads work for a person with two memberships and for a person with two rows in one tenant, with no headers, and only in a tenant where the person holds a live row (AL-2671: an editor-image upload also needs a live member_care staff row there, so UFC's finance and member-care rows admit it and UP's and USG's rows without one are refused)", () =>
         tx(async () => {
           await storageGrants();
           const upload = (u: User, bucket: string, path: string) =>
@@ -1194,7 +1194,9 @@ describe.skipIf(!ADMIN_URL)(
               "document-uploads",
               `editor/${id[t]}/${id[u]}/e.png`,
             );
-            expect(editor.code, `${u} ${t}: ${editor.message}`).toBeNull();
+            expect(editor.code, `${u} ${t}: ${editor.message}`).toBe(
+              u === "UFC" ? null : "42501",
+            );
           }
           for (const [u, t] of [
             ["UB", "TA"],
@@ -2337,10 +2339,14 @@ describe.skipIf(!ADMIN_URL)(
       // policy's USING alone, which tested the bucket and the owner. The case
       // sends that statement, as the caller, and counts the moved objects as
       // the superuser before the savepoint is rolled back.
-      it("R5: a person revoked in one tenant and live in another cannot move an object under the first, however the statement is phrased", () =>
+      it("R5: a person revoked in one tenant and live in another cannot move an object under the first, however the statement is phrased (AL-2671: UP's two staff rows are made member_care here, since only Member Care staff write the editor folder)", () =>
         tx(async () => {
           await db.query(
             "grant usage on schema storage to authenticated; grant select, insert, update, delete on storage.objects to authenticated",
+          );
+          await db.query(
+            "update authz.memberships set staff_role = 'member_care' where id = any($1::uuid[])",
+            [[id.mPA, id.mPB]],
           );
           const objects = [
             ["profiles", "avatars"],
@@ -2406,7 +2412,11 @@ describe.skipIf(!ADMIN_URL)(
           );
           expect(using).toHaveLength(2);
           for (const p of using)
-            expect(p.q, p.n as string).toContain("authz.caller_tenant_ids()");
+            expect(p.q, p.n as string).toContain(
+              p.n === "editor images owner folder update"
+                ? "authz.caller_member_care_tenant_ids()"
+                : "authz.caller_tenant_ids()",
+            );
         }));
     });
 

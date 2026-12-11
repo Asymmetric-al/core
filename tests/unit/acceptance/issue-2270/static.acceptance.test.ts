@@ -40,7 +40,7 @@ describe("#2270 C9: the new migration is exactly spec §1.4", () => {
 });
 
 describe("#2270 C6/C7: authz grant-list guard across every forward migration", () => {
-  it("C6: the authz SECURITY DEFINER functions are exactly the three §1.2 helpers (D-18, AL-2678: and caller_missionary_ids, which the identity-key migration adds with the same owner, search path and grants as AL-2675's three; D-18, AL-2910 under ADR-0241:23-24: and caller_is_verified_operator, the Eve read policies' operator predicate, owned by postgres with an empty search path and executable by authenticated alone)", () => {
+  it("C6: the authz SECURITY DEFINER functions are exactly the three §1.2 helpers (D-18, AL-2678: and caller_missionary_ids, which the identity-key migration adds with the same owner, search path and grants as AL-2675's three; D-18, AL-2910 under ADR-0241:23-24: and caller_is_verified_operator, the Eve read policies' operator predicate, owned by postgres with an empty search path and executable by authenticated alone; AL-2671: and caller_member_care_tenant_ids, the editor-image folder's Member Care tenants, with the same owner, search path and marks as caller_tenant_ids and executable by authenticated alone)", () => {
     const definers = new Set<string>();
     for (const f of forward()) {
       // Dollar-quoted bodies are blanked so each CREATE FUNCTION is one statement.
@@ -68,6 +68,7 @@ describe("#2270 C6/C7: authz grant-list guard across every forward migration", (
           .map((k) => k.slice(6, k.indexOf("("))),
         "assignment_holds",
         "caller_is_verified_operator",
+        "caller_member_care_tenant_ids",
         "caller_missionary_ids",
         "caller_tenant_ids",
         "approved_profile_photo_uses",
