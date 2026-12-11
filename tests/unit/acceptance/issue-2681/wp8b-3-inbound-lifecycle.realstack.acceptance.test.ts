@@ -8,7 +8,7 @@ import {
   beforeEach,
   describe,
   expect,
-  it,
+  it as vitestIt,
   vi,
 } from "vitest";
 import { caller, humanContext } from "./eve-human-commands-harness";
@@ -109,6 +109,28 @@ vi.mock(
   }),
 );
 
+const running = new Set<Promise<unknown>>();
+const tracked =
+  <A extends unknown[], R>(call: (...args: A) => Promise<R>) =>
+  (...args: A) => {
+    const inFlight = call(...args);
+    running.add(inFlight);
+    const settle = () => running.delete(inFlight);
+    void inFlight.then(settle, settle);
+    return inFlight;
+  };
+const it = Object.assign(
+  (name: string, body: () => Promise<void>) => vitestIt(name, tracked(body)),
+  {
+    each:
+      <T>(cases: readonly T[]) =>
+      (name: string, body: (value: T) => Promise<void>) =>
+        vitestIt.each(cases)(name, tracked(body)),
+    runIf: (condition: unknown) => vitestIt.runIf(condition),
+  },
+);
+let caseEnded = Promise.withResolvers<void>();
+
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies its local database",
   () => expect(ADMIN_URL).toBeTruthy(),
@@ -120,16 +142,6 @@ describe.skipIf(!ADMIN_URL)(
       db: pg.Client,
       client: ReturnType<typeof serviceClient>;
     const [active, held] = [randomUUID(), randomUUID()];
-    const running = new Set<Promise<unknown>>();
-    const tracked =
-      <A extends unknown[], R>(call: (...args: A) => Promise<R>) =>
-      (...args: A) => {
-        const inFlight = call(...args);
-        running.add(inFlight);
-        const settle = () => running.delete(inFlight);
-        void inFlight.then(settle, settle);
-        return inFlight;
-      };
     beforeAll(async () => {
       replay = await openMailReplay(ADMIN_URL);
       db = new pg.Client({ connectionString: replay.url });
@@ -187,8 +199,11 @@ describe.skipIf(!ADMIN_URL)(
         source: "fixture",
       });
       wire.settings.mockReset().mockResolvedValue(connection);
+      caseEnded.resolve();
+      caseEnded = Promise.withResolvers<void>();
     });
     afterEach(async () => {
+      caseEnded.resolve();
       while (running.size > 0) await Promise.allSettled([...running]);
     });
     afterAll(async () => {
@@ -351,8 +366,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("a webhook still running when its case ends is finished before the next case starts", async () => {
       const mail = await store(held);
-      const ownDispatch = wire.dispatch.getMockImplementation();
-      const since = Date.now();
+      const ended = caseEnded.promise;
       const atStore = Promise.withResolvers<void>();
       wire.client = new Proxy(client, {
         get: (target, key) =>
@@ -361,11 +375,7 @@ describe.skipIf(!ADMIN_URL)(
                 if (name === "mail_inbound_store") {
                   wire.client = client;
                   atStore.resolve();
-                  while (
-                    wire.dispatch.getMockImplementation() === ownDispatch &&
-                    Date.now() - since < 1000
-                  )
-                    await new Promise((resolve) => setTimeout(resolve, 10));
+                  await ended;
                 }
                 return target.rpc(name, args);
               }
