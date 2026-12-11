@@ -186,6 +186,10 @@ const NOT_A_RELATION = new Set([
   "table",
 ]);
 const QUERY_OPEN = /\((?:\s*\()*\s*(?:select|with|values)\b/iy;
+const QUERY_HEAD = /\(\s*(?:select|with|values)\b/iy;
+const NESTED_OPEN = /\(\s*\(/y;
+const QUERY_TAIL =
+  /\s*(?:\)|(?:union|intersect|except|order|limit|offset|fetch|for)\b)/iy;
 const SET_OPERAND_BEFORE =
   /(?:^|\b(?:union|intersect|except)(?:\s+(?:all|distinct))?)\s*$/i;
 const ROOT_SCOPE = Object.freeze({ start: -1, end: Number.POSITIVE_INFINITY });
@@ -1243,11 +1247,22 @@ function queryScopes(statement) {
   const open = [];
   for (let i = 0; i < statement.length; i += 1) {
     if (statement[i] === "(") {
-      QUERY_OPEN.lastIndex = i;
-      open.push({ start: i, query: QUERY_OPEN.test(statement) });
+      QUERY_HEAD.lastIndex = i;
+      NESTED_OPEN.lastIndex = i;
+      open.push({
+        start: i,
+        query: QUERY_HEAD.test(statement),
+        first: NESTED_OPEN.test(statement) ? NESTED_OPEN.lastIndex - 1 : -1,
+      });
     } else if (statement[i] === ")") {
       const scope = open.pop();
-      if (scope?.query) scopes.push({ start: scope.start, end: i });
+      if (!scope?.query) continue;
+      scopes.push({ start: scope.start, end: i });
+      const parent = open.at(-1);
+      QUERY_TAIL.lastIndex = i + 1;
+      if (parent?.first === scope.start && QUERY_TAIL.test(statement)) {
+        parent.query = true;
+      }
     }
   }
   for (const scope of open) {
