@@ -311,6 +311,7 @@ export class WorkflowLedgerTable {
   readonly writes: object[] = [];
   readonly readTenants: string[] = [];
   readonly failedReleaseTenants = new Set<string>();
+  readonly claimsTakenOver = new Set<string>();
   readonly claims = new Map<string, string>();
   held: string | null = null;
   now = "";
@@ -718,6 +719,13 @@ export class WorkflowLedgerTable {
     const entry = [...this.claims].find(
       ([key, id]) => key.startsWith(tenant + "/") && id === args.p_claim_id,
     );
+    if (entry && this.claimsTakenOver.has(tenant)) {
+      this.claims.set(
+        entry[0],
+        `bbbbbbbb-bbbb-4bbb-8bbb-${String(++this.sequence).padStart(12, "0")}`,
+      );
+      return { data: { released: false, tenant_id: tenant }, error: null };
+    }
     return {
       data: {
         released: entry ? this.claims.delete(entry[0]) : false,

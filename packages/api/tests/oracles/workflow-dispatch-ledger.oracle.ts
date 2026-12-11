@@ -102,6 +102,7 @@ type Scan = {
   delay: number;
   send: Send;
   releaseRefused?: TenantIndex[];
+  claimsTakenOver?: TenantIndex[];
   messages?: number;
   deferred?: number;
   inboxFault?: InboxFault;
@@ -584,6 +585,7 @@ async function runDispatch(
     (cmd) =>
       cmd.kind === "request" ||
       (!cmd.releaseRefused?.length &&
+        !cmd.claimsTakenOver?.length &&
         !cmd.messages &&
         !cmd.deferred &&
         !cmd.inboxFault),
@@ -611,6 +613,11 @@ async function runDispatch(
         ? (command.releaseRefused ?? [])
         : [])
         table.failedReleaseTenants.add(tenants[tenant]);
+      table.claimsTakenOver.clear();
+      for (const tenant of command.kind === "scan"
+        ? (command.claimsTakenOver ?? [])
+        : [])
+        table.claimsTakenOver.add(tenants[tenant]);
       table.inbox.push(...inbox[index]!.messages);
       table.deferredInboxes.splice(0, Infinity, ...inbox[index]!.deferred);
       table.inboxFault =
@@ -1853,6 +1860,7 @@ type Release = "none" | "first" | "second" | "both";
 type ReportScan = {
   send: Send;
   release: Release;
+  takenOver?: Release;
   messages: number;
   deferred: number;
   inboxFault?: InboxFault;
@@ -1871,6 +1879,7 @@ const reportScans: fc.Arbitrary<ReportScan> = fc.record(
   {
     send: sendChoice,
     release: fc.constantFrom<Release>("none", "first", "second", "both"),
+    takenOver: fc.constantFrom<Release>("first", "second", "both"),
     messages: fc.integer({ min: 0, max: 2 }),
     deferred: fc.integer({ min: 0, max: 1 }),
     inboxFault: fc.constantFrom<InboxFault>("settings", "outcome", "messages"),
@@ -1894,6 +1903,9 @@ function resolveReport(history: Report): History {
     ...history.scans.map((item): Scan => ({
       ...scan(10, item.send),
       releaseRefused: releaseRefused[item.release],
+      ...(item.takenOver && {
+        claimsTakenOver: releaseRefused[item.takenOver],
+      }),
       messages: item.messages,
       deferred: item.deferred,
       ...(item.inboxFault && { inboxFault: item.inboxFault }),
@@ -1909,6 +1921,8 @@ const OUTCOME_UNRECORDED = "a deferred inbox outcome cannot be recorded";
 const INBOX_UNREADABLE = "the inbox cannot be read";
 const WORK_AFTER_FAILURE = "a send after a failed step of the same scan";
 const HELD_AFTER_REFUSAL = "a later scan meets a claim whose release failed";
+const TAKEN_OVER =
+  "a handoff whose claim another worker took over before its release";
 const reportHistories = {
   arbitrary: reportCases,
   runs: 20,
@@ -1923,6 +1937,7 @@ const reportHistories = {
     INBOX_UNREADABLE,
     WORK_AFTER_FAILURE,
     HELD_AFTER_REFUSAL,
+    TAKEN_OVER,
   ],
   constructed: [
     {
@@ -1995,6 +2010,24 @@ const reportHistories = {
       }),
     },
     {
+      name: "handoffs whose claim another worker took over before its release",
+      enters: [TAKEN_OVER, WORK_AFTER_FAILURE, HELD_AFTER_REFUSAL],
+      build: (base: Report): Report => ({
+        rows: ["throw", "refuse"],
+        scans: [
+          {
+            send: "refuse",
+            release: "none",
+            takenOver: "first",
+            messages: 1,
+            deferred: 0,
+          },
+          { send: "accept", release: "none", messages: 0, deferred: 0 },
+          ...base.scans.slice(0, 1),
+        ],
+      }),
+    },
+    {
       name: INBOX_UNREADABLE,
       enters: [INBOX_UNREADABLE, WORK_AFTER_FAILURE],
       build: (base: Report): Report => ({
@@ -2034,14 +2067,19 @@ function reportStates(plan: History, trace: Trace) {
     const refused = new Set<string>(
       (cmd.releaseRefused ?? []).map((tenant) => tenants[tenant]),
     );
+    const takenOver = new Set<string>(
+      (cmd.claimsTakenOver ?? []).map((tenant) => tenants[tenant]),
+    );
     const sent = sentAs(steps, i);
     let failed =
       cmd.inboxFault !== undefined &&
       (cmd.inboxFault !== "outcome" || Boolean(cmd.deferred));
     for (const [j, call] of step.calls.entries()) {
       const inbound = sent[j]!.startsWith("message:");
-      const release = refused.has(call.input.envelope.tenantId);
+      const tenant = call.input.envelope.tenantId;
+      const release = refused.has(tenant) || takenOver.has(tenant);
       const thrown = call.send === "throw";
+      if (takenOver.has(tenant) && !refused.has(tenant)) states.add(TAKEN_OVER);
       if (failed) states.add(WORK_AFTER_FAILURE);
       if (inbound && thrown) states.add(INBOUND_THROWN);
       if (inbound && release) states.add(INBOUND_RELEASE);
@@ -2075,8 +2113,10 @@ function reportObligations(plan: History, trace: Trace) {
     if (cmd.kind !== "scan" || !step)
       return { sends: [], failed: [], held: [...held].sort() };
     waiting.push(...inbox[i]!.messages);
-    const refused = new Set<string>(
-      (cmd.releaseRefused ?? []).map((tenant) => tenants[tenant]),
+    const unreleased = new Set<string>(
+      [...(cmd.releaseRefused ?? []), ...(cmd.claimsTakenOver ?? [])].map(
+        (tenant) => tenants[tenant],
+      ),
     );
     const sends: string[] = [];
     const failed = new Set<string>();
@@ -2087,7 +2127,7 @@ function reportObligations(plan: History, trace: Trace) {
       send: string,
     ) => {
       if (cmd.send === "throw") failed.add(send);
-      if (!refused.has(tenant)) return;
+      if (!unreleased.has(tenant)) return;
       failed.add(releaseOf(requestId));
       held.add(claim);
     };
@@ -2168,7 +2208,7 @@ function checkReport(
     if (owed.held.some((claim) => !step.remainingClaims.includes(claim)))
       return violation(
         "history",
-        "a claim whose release the storage refused is gone",
+        "a claim the scan could not release is gone",
         law,
       );
   }

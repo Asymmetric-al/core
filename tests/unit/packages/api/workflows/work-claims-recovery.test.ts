@@ -744,6 +744,52 @@ describe("dispatch recovery scan (#289)", () => {
     },
   );
 
+  it.each([
+    { send: "an accepted", throws: false },
+    { send: "a thrown", throws: true },
+  ])(
+    "reports $send handoff whose claim another worker took over before its release, and keeps that worker's claim",
+    async ({ throws }) => {
+      const table = new WorkflowLedgerTable();
+      table.now = "2026-06-12T00:00:00.000Z";
+      const row = recoverableRow();
+      table.rows.push(row);
+      table.claimsTakenOver.add(TENANT_A);
+      if (throws) table.fault = "update";
+      const dispatcher = vi.fn().mockResolvedValue({
+        dispatched: true,
+        eventIds: ["recovered"],
+        error: null,
+      });
+      await expect(
+        runDispatchRecoveryScan(
+          { client: table.client(), dispatcher },
+          { now: new Date(table.now) },
+        ),
+      ).rejects.toHaveProperty("failures", [
+        ...(throws
+          ? [{ operation: "dispatch-request", requestId: row.id }]
+          : []),
+        {
+          operation: "release-claim",
+          requestId: row.id,
+          claimNoLongerHeld: true,
+        },
+      ]);
+      expect(row).toMatchObject(
+        throws
+          ? { status: "failed", event_ids: [] }
+          : { status: "dispatched", event_ids: ["recovered"] },
+      );
+      expect([...table.claims]).toEqual([
+        [
+          [row.tenant_id, row.subject_type, row.subject_id].join("/"),
+          expect.stringMatching(/^bbbbbbbb-/),
+        ],
+      ]);
+    },
+  );
+
   it("counts a refused redispatch as failed, and nothing else", async () => {
     const mock = createScanClientMock({
       rows: [recoverableRow()],
