@@ -136,6 +136,7 @@ const NAMED_PATHS = [
   `/${UPPER}/%2f_next/data/b/operator/%zz.json.segments/y`,
   `/${UPPER}/_next/data/b/%6fperator/%e2%80%a8.json.segments/%zz`,
   `/${UPPER}/_next/data/b/%6fperator/%e2%80%a8.json.segments/x.json.segments/%zz`,
+  `/${UPPER}/_next/data/b/%25252525256fperator/%e2%80%a8.json.segments/%zz`,
   `/${UPPER}/~finance%3Bx.segments/operator.rsc.segments/w`,
   `/${UPPER}/%3Bz.segments/operator.segments/w`,
   `/${UPPER}/operator%3Bq.rsc.rsc`,
