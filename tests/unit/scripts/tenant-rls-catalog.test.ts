@@ -4295,7 +4295,7 @@ END;
   const name = "tenant_guard.read_eve_example(p_tenant_id uuid)";
   const run = (rows: object[]) => codes(evaluate([], listed(), [], rows));
 
-  it("pins the opening to the text of 20270147010000 (AL-2910 lane A2b, item 12: 20270145010000's opening, the assignment re-read FOR SHARE; fix round, item 2: the caller's operator row read FOR KEY SHARE), with a reason that names the operator check, the administrator flag and both locks", () => {
+  it("pins the opening to the text of 20270147010000, which replaces 20270145010000's check of the administrator flag held in the command context (AL-2910 lane A2b, item 12: the assignment re-read FOR SHARE; fix round, item 2: the caller's operator row read FOR KEY SHARE), with a reason that names the operator check, the administrator flag and both locks", () => {
     expect(OPENING_BODY).toContain(
       "PERFORM private.lock_platform_operator_row(tenant_guard.caller_id());",
     );
