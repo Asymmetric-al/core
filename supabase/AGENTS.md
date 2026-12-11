@@ -52,7 +52,7 @@ The safe forms:
 - A rebuilt index: `REINDEX ... CONCURRENTLY` in a file of its own with no `BEGIN`. `LOCK TABLE`, `CLUSTER`, `VACUUM FULL` and a change of persistence have no safe form in a migration: leave them out.
 - Changing rows: backfill or prune in keyed batches from a job, never in the migration.
 
-A reviewed exception starts the file with `-- LOCK-REVIEWED: issue=AL-#### <reason>` among the comment lines before the first statement. A header without the issue key or the reason does not count, and the check says why. Until the production rebuild the honest reason is that the table is empty until then; after the rebuild a reviewer refuses that reason. The header excuses this check only: `CONTRACT-MIGRATION` and `EXPAND-EXCEPTION` do not stand in for it, nor it for them. The check judges only new migrations, never the existing chain.
+A reviewed exception starts the file with `-- LOCK-REVIEWED: issue=AL-#### <reason>` among the comment lines before the first statement. A header without the issue key or the reason does not count, and the check says why. One header covers the whole file: the check prints every finding it excused, marked as reviewed, its reason must be true of each of them, and the reviewer reads that list. Until the production rebuild the honest reason is that the table is empty until then; after the rebuild a reviewer refuses that reason. The header excuses this check only: `CONTRACT-MIGRATION` and `EXPAND-EXCEPTION` do not stand in for it, nor it for them. The check judges only new migrations, never the existing chain.
 
 After the migrations run, the replay (`scripts/verify/supabase-migrations.mjs`) and the release job's gates refuse any index left invalid (`scripts/lib/invalid-indexes.mjs`).
 

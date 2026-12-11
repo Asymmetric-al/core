@@ -773,32 +773,63 @@ export function findLockHazards(
 
 const LOCK_REVIEWED_RE = /^--\s*LOCK-REVIEWED:\s*(.*)$/;
 
-export function hasLockReviewedAnnotation(sql) {
-  return leadingCommentLines(sql).some((line) => {
-    const header = LOCK_REVIEWED_RE.exec(line);
-    return header !== null && hasIssueAndReason(header[1]);
+export function lockReviewedHeader(sql) {
+  const header = leadingCommentLines(sql).find((line) => {
+    const match = LOCK_REVIEWED_RE.exec(line);
+    return match !== null && hasIssueAndReason(match[1]);
   });
+  return header ?? null;
+}
+
+export function hasLockReviewedAnnotation(sql) {
+  return lockReviewedHeader(sql) !== null;
+}
+
+function headerReasons(line, { inBlock, beforeFirstStatement, afterBlock }) {
+  if (inBlock) {
+    return /LOCK-REVIEWED\b/i.test(line)
+      ? ["it is inside a /* */ block comment"]
+      : [];
+  }
+  if (!/^--\s*LOCK-REVIEWED\b/i.test(line)) return [];
+  const body = LOCK_REVIEWED_RE.exec(line)?.[1] ?? "";
+  const reasons = [];
+  if (!beforeFirstStatement) reasons.push("it comes after the first statement");
+  else if (afterBlock) reasons.push("it comes after a /* */ block comment");
+  if (!LOCK_REVIEWED_RE.test(line)) {
+    reasons.push("it is not spelt LOCK-REVIEWED:");
+  }
+  if (!hasIssueKey(body)) reasons.push("it has no issue=AL-#### key");
+  else if (!hasIssueAndReason(body)) reasons.push("it gives no reason");
+  return reasons;
 }
 
 export function lockReviewedHeaderProblems(sql) {
   const problems = [];
   let beforeFirstStatement = true;
+  let afterBlock = false;
+  let depth = 0;
   sql.split(/\r?\n/).forEach((rawLine, index) => {
     const line = rawLine.trim();
-    if (line !== "" && !line.startsWith("--")) beforeFirstStatement = false;
-    if (!/^--\s*LOCK-REVIEWED\b/i.test(line)) return;
-    const body = LOCK_REVIEWED_RE.exec(line)?.[1] ?? "";
-    const reasons = [];
-    if (!beforeFirstStatement)
-      reasons.push("it comes after the first statement");
-    if (!LOCK_REVIEWED_RE.test(line))
-      reasons.push("it is not spelt LOCK-REVIEWED:");
-    if (!hasIssueKey(body)) reasons.push("it has no issue=AL-#### key");
-    else if (!hasIssueAndReason(body)) reasons.push("it gives no reason");
+    const inBlock =
+      beforeFirstStatement && (depth > 0 || line.startsWith("/*"));
+    if (inBlock) {
+      for (const mark of line.matchAll(/\/\*|\*\//g)) {
+        depth = Math.max(0, depth + (mark[0] === "/*" ? 1 : -1));
+      }
+    } else if (line !== "" && !line.startsWith("--")) {
+      beforeFirstStatement = false;
+    }
+    const reasons = headerReasons(line, {
+      inBlock,
+      beforeFirstStatement,
+      afterBlock,
+    });
+    if (inBlock) afterBlock = true;
     if (reasons.length > 0) {
       problems.push({
         line: index + 1,
-        detail: `the LOCK-REVIEWED line does not count: ${reasons.join(", ")}. The header is ${LOCK_REVIEWED_HEADER}, among the comment lines before the first statement.`,
+        detail: `the LOCK-REVIEWED line does not count: ${reasons.join(", ")}. The header is ${LOCK_REVIEWED_HEADER}, a -- line among the comment lines that open the file, before any statement or /* */ block comment.`,
       });
     }
   });

@@ -9,7 +9,7 @@ import {
   LOCK_RULE_LOCATION,
   createLockState,
   findLockHazards,
-  hasLockReviewedAnnotation,
+  lockReviewedHeader,
   lockReviewedHeaderProblems,
 } from "../lib/migration-locks.mjs";
 import {
@@ -580,6 +580,7 @@ export function verifyMigrationExpandOnly({
         checkedFiles: 0,
         violations: [],
         lockViolations: [],
+        reviewedLocks: [],
       };
     }
     if (!gitRefExists(repoRoot, resolved.ref)) {
@@ -593,6 +594,7 @@ export function verifyMigrationExpandOnly({
           checkedFiles: 0,
           violations: [],
           lockViolations: [],
+          reviewedLocks: [],
         };
       }
       log(
@@ -604,6 +606,7 @@ export function verifyMigrationExpandOnly({
         checkedFiles: 0,
         violations: [],
         lockViolations: [],
+        reviewedLocks: [],
       };
     }
 
@@ -632,6 +635,8 @@ export function verifyMigrationExpandOnly({
 
   const violations = [];
   const lockViolations = [];
+  const reviewedLocks = [];
+  const reviewedFiles = [];
   const headerProblems = [];
   for (const file of targetFiles) {
     const fullPath = path.isAbsolute(file) ? file : path.join(repoRoot, file);
@@ -653,11 +658,24 @@ export function verifyMigrationExpandOnly({
       priorFunctions.add(fnName);
     }
     const hazards = findLockHazards(sql, { state: lockState });
-    if (hazards.length > 0 && !hasLockReviewedAnnotation(sql)) {
+    const header = hazards.length > 0 ? lockReviewedHeader(sql) : null;
+    if (header) {
+      reviewedFiles.push({ file, header, count: hazards.length });
+      for (const hazard of hazards) reviewedLocks.push({ file, ...hazard });
+    } else if (hazards.length > 0) {
       for (const hazard of hazards) lockViolations.push({ file, ...hazard });
       for (const problem of lockReviewedHeaderProblems(sql)) {
         headerProblems.push({ file, ...problem });
       }
+    }
+  }
+
+  for (const { file, header, count } of reviewedFiles) {
+    log(
+      `migration-expand-only: ${file} carries '${header}'. Its reason must be true of each of the ${count} lock finding(s) it excuses:`,
+    );
+    for (const v of reviewedLocks.filter((locked) => locked.file === file)) {
+      log(`  ${file}:${v.line} [${v.kind}] ${v.table}: ${v.detail} (reviewed)`);
     }
   }
 
@@ -692,7 +710,7 @@ export function verifyMigrationExpandOnly({
   const ok = violations.length === 0 && lockViolations.length === 0;
   if (ok) {
     log(
-      `migration-expand-only: checked ${targetFiles.length} new forward migration(s); 0 violations; 0 lock findings.`,
+      `migration-expand-only: checked ${targetFiles.length} new forward migration(s); 0 violations; 0 lock findings; ${reviewedLocks.length} excused by a LOCK-REVIEWED header.`,
     );
   }
   return {
@@ -701,6 +719,7 @@ export function verifyMigrationExpandOnly({
     checkedFiles: targetFiles.length,
     violations,
     lockViolations,
+    reviewedLocks,
   };
 }
 
