@@ -549,6 +549,7 @@ export async function dispatchWithWorkClaim(
   let result: RequestWorkflowDispatchResult | undefined;
   let handoffError: unknown;
   let release: ClaimReleaseFailure | undefined;
+  let requestId = request.id;
   try {
     const prepared = nextResumeKey
       ? await createOrReuseDispatchRequest(deps.client, {
@@ -559,6 +560,7 @@ export async function dispatchWithWorkClaim(
           idempotencyKey: nextResumeKey,
         })
       : { request, reused: true };
+    requestId = prepared.request.id;
     result = {
       ...(await dispatchClaimedRequest(deps, prepared.request)),
       reused: prepared.reused,
@@ -573,14 +575,14 @@ export async function dispatchWithWorkClaim(
     );
     if (release) {
       console.warn("[workflows] dispatch_claim_release_failed", {
-        requestId: request.id,
+        requestId,
         release,
       });
     }
   }
   if (!result) {
     if (release)
-      throw new HandoffAndReleaseError(request.id, handoffError, release);
+      throw new HandoffAndReleaseError(requestId, handoffError, release);
     throw handoffError;
   }
   return release ? { ...result, claimReleaseFailed: release } : result;
