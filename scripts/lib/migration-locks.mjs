@@ -75,7 +75,7 @@ export const LOCK_KINDS = Object.freeze({
   },
   CONSTRAINT_BUILDS_INDEX: {
     detail: "the constraint builds its index while every write is blocked",
-    safe: "build the unique index with CREATE INDEX CONCURRENTLY in a file of its own, then ADD CONSTRAINT ... UNIQUE USING INDEX or PRIMARY KEY USING INDEX in a later migration",
+    safe: "build the unique index with CREATE INDEX CONCURRENTLY in a file of its own, then ADD CONSTRAINT ... UNIQUE USING INDEX in a later migration; PRIMARY KEY USING INDEX only on columns already NOT NULL or behind a validated CHECK (column IS NOT NULL), because otherwise it reads every row under lock, as SET NOT NULL does",
   },
   SET_NOT_NULL_SCANS: {
     detail:

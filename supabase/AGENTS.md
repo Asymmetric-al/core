@@ -46,7 +46,7 @@ The tables in `LARGE_TABLES` (`scripts/lib/migration-locks.mjs`, each with the r
 The safe forms:
 
 - An index: `CREATE INDEX CONCURRENTLY` in a file of its own with no `BEGIN`, preceded only by `DROP INDEX CONCURRENTLY IF EXISTS` of the same index. A concurrent build commits on its own, and one that fails leaves an invalid index, which `IF NOT EXISTS` would keep; the drop clears it when the file runs again (`docs/ops/release-job.md`, step **Migrate**). The pinned CLI treats both as statements it may not pipeline with the rest of a file.
-- A foreign key or check: add it `NOT VALID`, then `VALIDATE CONSTRAINT` in a later migration. A unique key or primary key: build its index as above, then `ADD CONSTRAINT ... UNIQUE USING INDEX` (or `PRIMARY KEY USING INDEX`) in a later migration.
+- A foreign key or check: add it `NOT VALID`, then `VALIDATE CONSTRAINT` in a later migration. A unique key or primary key: build its index as above, then `ADD CONSTRAINT ... UNIQUE USING INDEX` in a later migration; `PRIMARY KEY USING INDEX` only on columns already `NOT NULL` or behind a validated `CHECK (column IS NOT NULL)`, because otherwise it reads every row under lock, as `SET NOT NULL` does.
 - `NOT NULL`: only behind a validated check. Add `CHECK (column IS NOT NULL) NOT VALID`, validate it in a later migration, then `SET NOT NULL`.
 - A new column: no default, or a constant one. A new type for a column: add a column of the new type, fill it from a job, move readers to it, and drop the old one in a later contract migration.
 - A rebuilt index: `REINDEX ... CONCURRENTLY` in a file of its own with no `BEGIN`. `LOCK TABLE`, `CLUSTER`, `VACUUM FULL` and a change of persistence have no safe form in a migration: leave them out.
