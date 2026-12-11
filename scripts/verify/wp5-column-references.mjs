@@ -122,7 +122,15 @@ const FK_COLUMN_HINT =
 const ANY_FROM = /\.from\(\s*["'`]([A-Za-z_]\w*)["'`]\s*\)/g;
 const ROW_COLUMN =
   /(?:\b(new|old)|\(\s*(new|old)\s*\))\s*\.\s*(profile_id|role|tenant_id)\b/gi;
-const QUOTED_NAME = /"([a-z_][a-z0-9_$]*)"/g;
+const QUOTED_NAME =
+  /(?<![A-Za-z0-9_$\u0080-￿])[uU]&"((?:[^"]|"")*)"(?:\s*[uU][eE][sS][cC][aA][pP][eE]\s*'((?:[^']|'')*)')?|"([a-z_][a-z0-9_$]*)"/g;
+const LOWER_NAME = /^[a-z_][a-z0-9_$]*$/;
+const IDENT_CHAR = /[A-Za-z0-9_$\u0080-￿]/;
+const DOLLAR_TAG = /\$(?:[A-Za-z_\u0080-￿][A-Za-z0-9_\u0080-￿]*)?\$/y;
+const LEXEME_START = /--|\/\*|[$'"]|[eEbBxXnN]'|[uU]&['"]/;
+const ESCAPE_BYTE = /^(?:([0-7]{1,3})|x([0-9a-fA-F]{1,2}))/;
+const UESCAPE_WORD = /\s*uescape\b/iy;
+const UESCAPE = /\s*uescape\s*'((?:[^']|'')*)'/iy;
 const CHAIN_REST = /[\w$.]*/y;
 const CHAIN_LITERAL = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`[^`]*`/g;
 const CHAIN_METHOD = /^\s*\??\.\s*([A-Za-z_$][\w$]*)/;
@@ -142,7 +150,7 @@ const NAMED_ITEM = new RegExp(
 const LISTED_ITEM = new RegExp(`,\\s*${RELATION}`, "gi");
 const WITH_WORD = /\bwith\s+(?:recursive\s+)?/gi;
 const CTE_HEAD = new RegExp(
-  `\\s*(${IDENT})\\s*(?:\\([^()]*\\))?\\s*as\\s+(?:not\\s+)?(?:materialized\\s+)?\\(`,
+  `\\s*(${IDENT})\\s*(\\([^()]*\\))?\\s*as\\s+(?:not\\s+)?(?:materialized\\s+)?\\(`,
   "iy",
 );
 const LIST_COMMA = /\s*,/y;
@@ -215,14 +223,17 @@ const UNRESOLVED_COMPOSITE = Object.freeze({
 });
 const EXPRESSION_KEYWORD_END = /\b(?:into|using|loop)\b/iy;
 const SQL_SPACE = /\s*/y;
-const SQL_PLAIN_STRING = /'((?:[^']|'')*)'/y;
-const SQL_ESCAPE_STRING = /e'((?:[^'\\]|''|\\[\s\S])*)'/iy;
-const SQL_STRING_BREAK = /[^\S\n]*\n\s*(?=e?')/iy;
-const SQL_DOLLAR_STRING = /\$([a-z_][a-z0-9_]*)?\$([\s\S]*?)\$\1\$/iy;
+const SQL_CONTINUATION =
+  /(?:[ \t\f]|--[^\n\r]*)*[\n\r](?:[ \t\n\r\f\v]+|--[^\n\r]*[\n\r])*/y;
+const TEXT_CAST =
+  /^(?:pg_catalog\s*\.\s*)?(?:text|varchar|character\s+varying)$/i;
+const LEXEME_FIRST = /[-/$'"eEbBxXnNuU]/;
+const SAFE_IDENT = /^[a-z_][a-z0-9_]*$/;
+const SCS_SETTING = /standard_conforming_strings/i;
 const SQL_NUMBER = /\d+(?:\.\d+)?(?![\w.])/y;
-const SQL_WORD_CONSTANT = /(null|true|false)\b/iy;
+const SQL_NULL = /null\b/iy;
 const SQL_CAST =
-  /::\s*[a-z_][\w.]*(?:\s+varying)?(?:\s*\(\s*\d+(?:\s*,\s*\d+)?\s*\))?(?:\s*\[\s*\])*/iy;
+  /::\s*([a-z_][\w.]*(?:\s+varying)?(?:\s*\(\s*\d+(?:\s*,\s*\d+)?\s*\))?(?:\s*\[\s*\])*)/iy;
 const SQL_CALL =
   /(?:pg_catalog\s*\.\s*)?(format|quote_ident|quote_literal|quote_nullable|concat_ws|concat)\s*\(/iy;
 const SQL_CONCAT = /\|\|/y;
@@ -276,7 +287,23 @@ function lineFinder(text) {
   };
 }
 
-export function dequoteIdentifiers(text) {
+function identifierStarts(
+  text,
+  from = 0,
+  limit = text.length,
+  starts = new Set(),
+) {
+  for (const lexeme of sqlLexemes(text, from, limit)) {
+    if (lexeme.kind === "identifier") starts.add(lexeme.start);
+    if (lexeme.kind === "dollar") {
+      identifierStarts(text, lexeme.contentStart, lexeme.contentEnd, starts);
+    }
+  }
+  return starts;
+}
+
+export function dequoteIdentifiers(text, sql = false) {
+  const code = sql ? identifierStarts(text) : null;
   const parts = [];
   let last = 0;
   let pad = 0;
@@ -290,15 +317,18 @@ export function dequoteIdentifiers(text) {
     return end;
   };
   for (const match of text.matchAll(QUOTED_NAME)) {
+    if (code && !code.has(match.index)) continue;
+    const name = match[3] ?? unicodeName(match[1], match[2]);
+    if (name === null) continue;
     if (pad > 0) {
       CHAIN_REST.lastIndex = chainFrom;
       const reach = chainFrom + CHAIN_REST.exec(text)[0].length;
       if (reach < match.index) flush();
     }
-    parts.push(text.slice(last, match.index), match[1]);
+    parts.push(text.slice(last, match.index), name);
     last = match.index + match[0].length;
     chainFrom = last;
-    pad += 2;
+    pad += match[0].length - name.length;
   }
   if (pad > 0) flush();
   parts.push(text.slice(last));
@@ -309,7 +339,265 @@ function blank(segment) {
   return segment.replace(/[^\n]/g, " ");
 }
 
+function quotedEnd(text, from, quote, backslash, limit) {
+  let i = from;
+  while (i < limit) {
+    const char = text[i];
+    if (backslash && char === "\\") {
+      i += 2;
+    } else if (char !== quote) {
+      i += 1;
+    } else if (text[i + 1] === quote && i + 1 < limit) {
+      i += 2;
+    } else {
+      return { closed: true, end: i + 1 };
+    }
+  }
+  return { closed: false, end: limit };
+}
+
+function nestedCommentEnd(text, from, limit) {
+  let depth = 0;
+  for (let i = from; i < limit;) {
+    if (text.startsWith("/*", i)) {
+      depth += 1;
+      i += 2;
+    } else if (text.startsWith("*/", i)) {
+      depth -= 1;
+      i += 2;
+      if (depth === 0) return { closed: true, end: i };
+    } else {
+      i += 1;
+    }
+  }
+  return { closed: false, end: limit };
+}
+
+function stringPrefix(text, i) {
+  const char = text[i];
+  const next = text[i + 1];
+  if (/[eE]/.test(char) && next === "'") return { length: 1, mode: "escape" };
+  if (/[bBxX]/.test(char) && next === "'") return { length: 1, mode: "bit" };
+  if (/[nN]/.test(char) && next === "'") return { length: 1, mode: "plain" };
+  if (/[uU]/.test(char) && next === "&" && /['"]/.test(text[i + 2] ?? "")) {
+    return { length: 2, mode: "unicode" };
+  }
+  return null;
+}
+
+export function sqlLexemeAt(text, i, limit = text.length) {
+  if (text.startsWith("--", i)) {
+    let end = i;
+    while (end < limit && text[end] !== "\n" && text[end] !== "\r") end += 1;
+    return { closed: true, end, kind: "comment", start: i };
+  }
+  if (text.startsWith("/*", i)) {
+    return { ...nestedCommentEnd(text, i, limit), kind: "comment", start: i };
+  }
+  const after = i > 0 && IDENT_CHAR.test(text[i - 1]);
+  if (text[i] === "$") {
+    if (after) return null;
+    DOLLAR_TAG.lastIndex = i;
+    const tag = DOLLAR_TAG.exec(text)?.[0];
+    if (!tag) return null;
+    const contentStart = i + tag.length;
+    const close = text.indexOf(tag, contentStart);
+    const closed = close >= 0 && close + tag.length <= limit;
+    return {
+      closed,
+      contentEnd: closed ? close : limit,
+      contentStart,
+      end: closed ? close + tag.length : limit,
+      kind: "dollar",
+      start: i,
+      tag,
+    };
+  }
+  const prefix = after ? null : stringPrefix(text, i);
+  const at = i + (prefix?.length ?? 0);
+  const quote = text[at];
+  if (quote !== "'" && quote !== '"') return null;
+  const mode = prefix?.mode ?? "plain";
+  const { closed, end } = quotedEnd(
+    text,
+    at + 1,
+    quote,
+    mode === "escape",
+    limit,
+  );
+  return {
+    closed,
+    contentEnd: closed ? end - 1 : end,
+    contentStart: at + 1,
+    end,
+    kind: quote === '"' ? "identifier" : "string",
+    mode,
+    start: i,
+  };
+}
+
+export function sqlLexemes(text, from = 0, limit = text.length) {
+  const lexemes = [];
+  const starts = new RegExp(LEXEME_START.source, "g");
+  starts.lastIndex = from;
+  for (
+    let match = starts.exec(text);
+    match && match.index < limit;
+    match = starts.exec(text)
+  ) {
+    const lexeme = sqlLexemeAt(text, match.index, limit);
+    if (!lexeme) {
+      starts.lastIndex = match.index + 1;
+      continue;
+    }
+    lexemes.push(lexeme);
+    starts.lastIndex = lexeme.end;
+  }
+  return lexemes;
+}
+
+function rewriteSql(text, replace, from = 0, limit = text.length) {
+  const parts = [];
+  let last = from;
+  for (const lexeme of sqlLexemes(text, from, limit)) {
+    parts.push(text.slice(last, lexeme.start));
+    const replaced = replace(lexeme);
+    if (replaced !== undefined) {
+      parts.push(replaced);
+    } else if (lexeme.kind === "dollar") {
+      parts.push(
+        text.slice(lexeme.start, lexeme.contentStart),
+        rewriteSql(text, replace, lexeme.contentStart, lexeme.contentEnd),
+        text.slice(lexeme.contentEnd, lexeme.end),
+      );
+    } else {
+      parts.push(text.slice(lexeme.start, lexeme.end));
+    }
+    last = lexeme.end;
+  }
+  parts.push(text.slice(last, limit));
+  return parts.join("");
+}
+
+function codePoint(value, pending) {
+  if (value >= 0xd800 && value <= 0xdbff)
+    return pending === null ? { high: value } : null;
+  if (value >= 0xdc00 && value <= 0xdfff) {
+    if (pending === null) return null;
+    return {
+      text: String.fromCodePoint(
+        0x10000 + ((pending - 0xd800) << 10) + (value - 0xdc00),
+      ),
+    };
+  }
+  if (pending !== null || value === 0 || value > 0x10ffff) return null;
+  return { text: String.fromCodePoint(value) };
+}
+
+export function decodeEscapeString(raw) {
+  let out = "";
+  let high = null;
+  for (let i = 0; i < raw.length;) {
+    const char = raw[i];
+    if (char !== "\\") {
+      if (high !== null) return null;
+      out += char;
+      i += char === "'" ? 2 : 1;
+      continue;
+    }
+    const next = raw[i + 1];
+    if (next === undefined) return null;
+    const byte = ESCAPE_BYTE.exec(raw.slice(i + 1, i + 4));
+    const unicode =
+      next === "u" || next === "U"
+        ? new RegExp(`^[0-9a-f]{${next === "u" ? 4 : 8}}`, "i").exec(
+            raw.slice(i + 2, i + 10),
+          )
+        : null;
+    if (byte) {
+      const value = Number.parseInt(
+        byte[1] ?? byte[2],
+        byte[1] === undefined ? 16 : 8,
+      );
+      if (high !== null || value === 0 || value > 0x7f) return null;
+      out += String.fromCharCode(value);
+      i += 1 + byte[0].length;
+    } else if (next === "u" || next === "U") {
+      if (!unicode) return null;
+      const point = codePoint(Number.parseInt(unicode[0], 16), high);
+      if (!point) return null;
+      high = point.high ?? null;
+      out += point.text ?? "";
+      i += 2 + unicode[0].length;
+    } else {
+      if (high !== null) return null;
+      out += SQL_ESCAPES[next] ?? next;
+      i += 2;
+    }
+  }
+  return high === null ? out : null;
+}
+
+export function decodeUnicodeString(raw, escape = "\\", quote = "'") {
+  if (typeof escape !== "string" || escape.length !== 1) return null;
+  if (/[0-9a-f+'"\s]/i.test(escape)) return null;
+  let out = "";
+  let high = null;
+  for (let i = 0; i < raw.length;) {
+    const char = raw[i];
+    if (char !== escape) {
+      if (high !== null) return null;
+      out += char;
+      i += char === quote ? 2 : 1;
+      continue;
+    }
+    if (raw[i + 1] === escape) {
+      if (high !== null) return null;
+      out += escape;
+      i += 2;
+      continue;
+    }
+    const wide = raw[i + 1] === "+";
+    const digits = new RegExp(`^[0-9a-f]{${wide ? 6 : 4}}`, "i").exec(
+      raw.slice(i + (wide ? 2 : 1), i + 8),
+    );
+    if (!digits) return null;
+    const point = codePoint(Number.parseInt(digits[0], 16), high);
+    if (!point) return null;
+    high = point.high ?? null;
+    out += point.text ?? "";
+    i += (wide ? 2 : 1) + digits[0].length;
+  }
+  return high === null ? out : null;
+}
+
+function uescapeAt(text, at) {
+  UESCAPE_WORD.lastIndex = at;
+  if (!UESCAPE_WORD.test(text)) return { end: at, escape: "\\" };
+  UESCAPE.lastIndex = at;
+  const clause = UESCAPE.exec(text);
+  return clause
+    ? { end: UESCAPE.lastIndex, escape: clause[1].replace(/''/g, "'") }
+    : { end: at, escape: null };
+}
+
+function unicodeName(raw, escape) {
+  const name = decodeUnicodeString(
+    raw,
+    escape === undefined ? "\\" : escape.replace(/''/g, "'"),
+    '"',
+  );
+  return name !== null && LOWER_NAME.test(name) ? name : null;
+}
+
 export function blankComments(text, sql) {
+  if (sql) {
+    return rewriteSql(text, (lexeme) =>
+      lexeme.kind === "comment"
+        ? blank(text.slice(lexeme.start, lexeme.end))
+        : undefined,
+    );
+  }
   let out = "";
   let i = 0;
   while (i < text.length) {
@@ -598,7 +886,6 @@ function writeFindings(parsed, writes) {
 
 function sqlFindings(text, parsedText, writes, bareText, columns, sql) {
   const findings = writeFindings(parsedText, writes);
-  if (sql) findings.push(...dynamicFindings(text, columns));
   for (const { offset, body } of sqlStatements(
     text,
     sql ? blankStrings(text) : text,
@@ -619,6 +906,18 @@ function sqlFindings(text, parsedText, writes, bareText, columns, sql) {
       const relation =
         (named.schema === null && ctes.get(table, match.index)) ||
         tableRelation(table, columns);
+      if (
+        /^(?:from|join|using)\b/i.test(match[0]) &&
+        match[2] &&
+        /^\s*\(/.test(parsed.slice(match.index + match[0].length)) &&
+        (named.schema !== null || !ctes.has(table, match.index))
+      ) {
+        findings.push({
+          index: offset + match.index,
+          kind: "sql-column",
+          table,
+        });
+      }
       bind(table, match.index, relation);
       if (match[2]) bind(match[2].toLowerCase(), match.index, relation);
     }
@@ -717,7 +1016,9 @@ function columnHintFindings(text) {
 export function triggerRowFindings(text, table) {
   const columns = LEGACY_COLUMNS[table] ?? [];
   const lineOf = lineFinder(text);
-  return [...dequoteIdentifiers(blankComments(text, true)).matchAll(ROW_COLUMN)]
+  return [
+    ...dequoteIdentifiers(blankComments(text, true), true).matchAll(ROW_COLUMN),
+  ]
     .filter((match) => columns.includes(match[3].toLowerCase()))
     .map((match) => ({
       kind: "trigger-row",
@@ -731,7 +1032,19 @@ function isLegacyTable(name) {
 }
 
 function blankStrings(text) {
-  return text.replace(/'(?:[^']|'')*'/g, blank);
+  return rewriteSql(text, (lexeme) =>
+    lexeme.kind === "string"
+      ? blank(text.slice(lexeme.start, lexeme.end))
+      : undefined,
+  );
+}
+
+function quotedSkip(text, i) {
+  if (!/['"eEbBxXnNuU]/.test(text[i])) return i;
+  const lexeme = sqlLexemeAt(text, i);
+  return lexeme && (lexeme.kind === "string" || lexeme.kind === "identifier")
+    ? lexeme.end
+    : i;
 }
 
 function blankRanges(text, ranges) {
@@ -749,10 +1062,12 @@ function blankRanges(text, ranges) {
 
 function closingParen(text, open) {
   let depth = 0;
-  let quoted = false;
   for (let i = open; i < text.length; i += 1) {
-    if (text[i] === "'") quoted = !quoted;
-    if (quoted) continue;
+    const skipped = quotedSkip(text, i);
+    if (skipped > i) {
+      i = skipped - 1;
+      continue;
+    }
     if (text[i] === "(") depth += 1;
     if (text[i] === ")") {
       depth -= 1;
@@ -765,11 +1080,13 @@ function closingParen(text, open) {
 function splitTopLevel(text) {
   const parts = [];
   let depth = 0;
-  let quoted = false;
   let start = 0;
   for (let i = 0; i < text.length; i += 1) {
-    if (text[i] === "'") quoted = !quoted;
-    if (quoted) continue;
+    const skipped = quotedSkip(text, i);
+    if (skipped > i) {
+      i = skipped - 1;
+      continue;
+    }
     if (text[i] === "(") depth += 1;
     if (text[i] === ")") depth -= 1;
     if (text[i] === "," && depth === 0) {
@@ -870,7 +1187,7 @@ function literalText(code) {
         j += 1;
       }
     }
-    out += `;${blankStrings(dequoteIdentifiers(content.slice(0, j - i - 1)))}`;
+    out += `;${blankStrings(dequoteIdentifiers(content.slice(0, j - i - 1), true))}`;
     if (j < code.length) out += ";";
     i = j + 1;
   }
@@ -960,6 +1277,8 @@ function inScope(scope, index) {
 function cteRelations(statement, columns, scopes = queryScopes(statement)) {
   const entries = [];
   const ctes = {
+    declarations: [],
+    bodies: [],
     get(name, index) {
       let best;
       for (const entry of entries) {
@@ -985,11 +1304,16 @@ function cteRelations(statement, columns, scopes = queryScopes(statement)) {
       if (!cte) break;
       const start = cte.index + cte[0].length - 1;
       const end = closingParen(statement, start);
+      if (cte[2]) {
+        const listStart = cte.index + cte[0].indexOf("(");
+        ctes.declarations.push([listStart, listStart + cte[2].length]);
+      }
+      ctes.bodies.push({ start, end, scope });
       entries.push({
         name: cte[1].toLowerCase(),
         relation: projectionRelation(
           statement,
-          { end, start },
+          { end, start, aliases: cte[2] },
           columns,
           ctes,
           0,
@@ -1036,15 +1360,21 @@ function inFromList(statement, index) {
 function derivedTables(statement, scopes) {
   const derived = [];
   for (const scope of scopes) {
-    const before = statement.slice(Math.max(0, scope.start - 16), scope.start);
+    const before = statement.slice(0, scope.start).trimEnd();
     if (!DERIVED_BEFORE.test(before)) continue;
     if (before.trimEnd().endsWith(",") && !inFromList(statement, scope.start)) {
       continue;
     }
-    const alias = DERIVED_ALIAS.exec(
-      statement.slice(scope.end + 1, scope.end + 80),
-    )?.[1];
-    if (alias) derived.push({ ...scope, alias: alias.toLowerCase() });
+    const match = DERIVED_ALIAS.exec(statement.slice(scope.end + 1));
+    if (!match) continue;
+    const after = scope.end + 1 + match[0].length;
+    const list = /^\s*(\([^()]*\))/.exec(statement.slice(after));
+    derived.push({
+      ...scope,
+      alias: match[1].toLowerCase(),
+      aliases: list?.[1],
+      declaration: list && [after, after + list[0].length],
+    });
   }
   return derived;
 }
@@ -1085,16 +1415,42 @@ export function countProjectionLookups(run) {
 }
 
 function projectionRelation(statement, body, columns, ctes, depth) {
-  const branches = selectBranches(statement.slice(body.start + 1, body.end));
+  const query = statement.slice(body.start + 1, body.end);
+  const [branch] = selectBranches(query);
+  const aliases = body.aliases
+    ?.slice(1, -1)
+    .toLowerCase()
+    .split(",")
+    .map((name) => name.trim());
+  const values = /^\s*values\s*\(/i.exec(query);
+  const width = values
+    ? splitTopLevel(
+        query.slice(
+          values[0].length,
+          closingParen(query, values[0].length - 1),
+        ),
+      ).length
+    : branch?.items.length;
+  const explicit =
+    aliases &&
+    width === aliases.length &&
+    aliases.every((name) => SAFE_IDENT.test(name)) &&
+    !branch?.items.some((item) => /(?:^|\.)\*\s*$/.test(item.trim()));
   const resolve = (name, qualified, column, index) => {
     const cte = !qualified && depth < 3 ? ctes.get(name, index) : undefined;
     return (cte ?? tableRelation(name, columns)).resolve(column);
   };
   const lookup = (column) => {
     projectionLookups += 1;
-    if (branches.length === 0) return { legacy: null, owned: undefined };
+    if (aliases)
+      return {
+        legacy: null,
+        owned: Boolean(explicit && aliases.includes(column)),
+      };
+    if (!branch) return { legacy: null, owned: false };
     let unknown = false;
-    for (const { from, fromAt, items } of branches) {
+    {
+      const { from, fromAt, items } = branch;
       const at = body.start + 1 + fromAt;
       const sources = namedItems(from).map((source) => ({
         ...source,
@@ -1160,8 +1516,8 @@ function bareFindings(offset, statement, writes, columns) {
   const scopes = queryScopes(statement);
   const ctes = cteRelations(statement, columns, scopes);
   const relations = new Map();
-  const add = (scope, relation) =>
-    relations.set(scope, [...(relations.get(scope) ?? []), relation]);
+  const add = (scope, relation, body) =>
+    relations.set(scope, [...(relations.get(scope) ?? []), { relation, body }]);
   for (const item of namedItems(statement)) {
     add(
       scopeChain(scopes, item.index)[0],
@@ -1169,18 +1525,35 @@ function bareFindings(offset, statement, writes, columns) {
         tableRelation(item.name, columns),
     );
   }
+  const declarations = [...ctes.declarations];
   for (const derived of derivedTables(statement, scopes)) {
+    if (derived.declaration) declarations.push(derived.declaration);
     add(
       scopeChain(scopes, derived.start)[0],
       projectionRelation(statement, derived, columns, ctes, 0),
+      derived,
     );
   }
   if (relations.size === 0) return [];
   const findings = [];
   for (const match of statement.matchAll(BARE_COLUMN)) {
+    if (
+      declarations.some(
+        ([start, end]) => start <= match.index && match.index < end,
+      )
+    )
+      continue;
     const column = match[1].toLowerCase();
     for (const scope of scopeChain(scopes, match.index)) {
-      const present = relations.get(scope) ?? [];
+      if (
+        ctes.bodies.some(
+          (body) => body.scope === scope && inScope(body, match.index),
+        )
+      )
+        continue;
+      const present = (relations.get(scope) ?? [])
+        .filter(({ body }) => !body || !inScope(body, match.index))
+        .map(({ relation }) => relation);
       const owners = present.filter(
         (relation) => relation.owns(column) === true,
       );
@@ -1195,9 +1568,6 @@ function bareFindings(offset, statement, writes, columns) {
             });
           }
         }
-        break;
-      }
-      if (present.some((relation) => relation.owns(column) === undefined)) {
         break;
       }
     }
@@ -1377,7 +1747,14 @@ function typeReferenceFindings(bare) {
 }
 
 function quoteSqlLiteral(text) {
-  return `'${text.replace(/'/g, "''")}'`;
+  const quoted = text.replace(/'/g, "''");
+  return text.includes("\\")
+    ? `E'${quoted.replace(/\\/g, "\\\\")}'`
+    : `'${quoted}'`;
+}
+
+function quoteSqlIdent(text) {
+  return SAFE_IDENT.test(text) ? text : `"${text.replace(/"/g, '""')}"`;
 }
 
 function dynamicValue(parts) {
@@ -1393,7 +1770,7 @@ function formatCall(args) {
   if (!template || !template.constant || template.nulled) {
     return dynamicValue(args.map((arg) => arg.text));
   }
-  let constant = true;
+  let constant = args.every((arg) => arg.constant);
   let next = 0;
   const text = template.text.replace(
     FORMAT_SPEC,
@@ -1415,10 +1792,19 @@ function formatCall(args) {
         return DYNAMIC_PART;
       }
       if (!value.constant || (value.nulled && type === "I")) constant = false;
-      const quoted = type === "L" ? quoteSqlLiteral(value.text) : value.text;
+      const quoted =
+        type === "L"
+          ? quoteSqlLiteral(value.text)
+          : type === "I"
+            ? quoteSqlIdent(value.text)
+            : value.text;
       const unquoted = type === "L" ? "NULL" : "";
       const shown = value.nulled ? unquoted : quoted;
       const size = Number(width || 0);
+      if (size > 8192) {
+        constant = false;
+        return shown;
+      }
       return minus ? shown.padEnd(size) : shown.padStart(size);
     },
   );
@@ -1445,48 +1831,99 @@ function sqlCall(name, args) {
     };
   }
   if (args.length !== 1) return dynamicValue(args.map((arg) => arg.text));
-  if (name === "quote_ident") return first;
+  if (name === "quote_ident") {
+    return first.nulled ? first : { ...first, text: quoteSqlIdent(first.text) };
+  }
   if (!first.nulled) return { ...first, text: quoteSqlLiteral(first.text) };
   if (name === "quote_nullable")
     return { ...first, nulled: false, text: "NULL" };
   return first;
 }
 
-function sqlExpression(source) {
-  let at = 0;
-  const read = (pattern) => {
+function gapEnd(source, from) {
+  let at = from;
+  for (;;) {
     SQL_SPACE.lastIndex = at;
     SQL_SPACE.exec(source);
-    pattern.lastIndex = SQL_SPACE.lastIndex;
+    at = SQL_SPACE.lastIndex;
+    if (!source.startsWith("--", at) && !source.startsWith("/*", at)) {
+      return at;
+    }
+    at = sqlLexemeAt(source, at).end;
+  }
+}
+
+function readLiteral(text, from, conforming, limit = text.length) {
+  const first = sqlLexemeAt(text, from, limit);
+  if (!first || (first.kind !== "string" && first.kind !== "dollar")) {
+    return null;
+  }
+  if (first.kind === "dollar") {
+    return {
+      closed: first.closed,
+      end: first.end,
+      mode: "dollar",
+      raw: text.slice(first.contentStart, first.contentEnd),
+      value: first.closed
+        ? text.slice(first.contentStart, first.contentEnd)
+        : null,
+    };
+  }
+  const { mode } = first;
+  let raw = text.slice(first.contentStart, first.contentEnd);
+  let { closed, end } = first;
+  let refused = false;
+  while (closed) {
+    SQL_CONTINUATION.lastIndex = end;
+    if (!SQL_CONTINUATION.test(text)) break;
+    const next = SQL_CONTINUATION.lastIndex;
+    if (next >= limit) break;
+    if (text[next] !== "'") {
+      const prefixed = sqlLexemeAt(text, next, limit);
+      if (prefixed?.kind === "string") {
+        refused = true;
+        ({ closed, end } = prefixed);
+      }
+      break;
+    }
+    const piece = quotedEnd(text, next + 1, "'", mode === "escape", limit);
+    raw += text.slice(next + 1, piece.closed ? piece.end - 1 : piece.end);
+    ({ closed, end } = piece);
+  }
+  let escape = "\\";
+  if (mode === "unicode" && closed) {
+    const clause = uescapeAt(text, end);
+    ({ escape, end } = clause);
+  }
+  let value = null;
+  if (closed && !refused) {
+    if (mode === "escape") value = decodeEscapeString(raw);
+    if (mode === "unicode" && conforming) {
+      value = decodeUnicodeString(raw, escape, "'");
+    }
+    if (mode === "plain" && (conforming || !raw.includes("\\"))) {
+      value = raw.replace(/''/g, "'");
+    }
+  }
+  return { closed, end, mode, raw, value };
+}
+
+function sqlExpression(source, conforming) {
+  let at = 0;
+  const read = (pattern) => {
+    pattern.lastIndex = gapEnd(source, at);
     const match = pattern.exec(source);
     if (match) at = pattern.lastIndex;
     return match;
   };
   const known = (text) => ({ constant: true, nulled: false, text });
-  const stringValue = () => {
-    const plain = read(SQL_PLAIN_STRING);
-    if (plain) return plain[1].replace(/''/g, "'");
-    const escaped = read(SQL_ESCAPE_STRING);
-    if (!escaped) return null;
-    return escaped[1].replace(/''|\\([\s\S])/g, (pair, char) =>
-      pair === "''" ? "'" : (SQL_ESCAPES[char] ?? char),
-    );
-  };
   const literal = () => {
-    let text = stringValue();
-    while (text !== null) {
-      SQL_STRING_BREAK.lastIndex = at;
-      if (!SQL_STRING_BREAK.test(source)) return text;
-      at = SQL_STRING_BREAK.lastIndex;
-      const next = stringValue();
-      text = next === null ? null : text + next;
-    }
-    return null;
+    const found = readLiteral(source, gapEnd(source, at), conforming);
+    if (found) at = found.end;
+    return found;
   };
   const atBoundary = (nested) => {
-    SQL_SPACE.lastIndex = at;
-    SQL_SPACE.exec(source);
-    const next = SQL_SPACE.lastIndex;
+    const next = gapEnd(source, at);
     return (
       next >= source.length ||
       source.startsWith("||", next) ||
@@ -1500,13 +1937,14 @@ function sqlExpression(source) {
       const char = source[at];
       if (depth === 0 && source.startsWith("||", at)) break;
       if (depth === 0 && nested && (char === "," || char === ")")) break;
-      const start = at;
-      const text = literal() ?? read(SQL_DOLLAR_STRING)?.[2] ?? null;
-      if (text !== null) {
-        literals.push(text);
+      const lexeme = LEXEME_FIRST.test(char) ? sqlLexemeAt(source, at) : null;
+      if (lexeme) {
+        const found = readLiteral(source, at, conforming);
+        if (found && found.value !== null) literals.push(found.value);
+        at = found?.end ?? lexeme.end;
         continue;
       }
-      at = start + 1;
+      at += 1;
       if (char === "(") depth += 1;
       if (char === ")") depth = Math.max(0, depth - 1);
     }
@@ -1521,17 +1959,12 @@ function sqlExpression(source) {
     return read(SQL_CLOSE) ? sqlCall(name, args) : null;
   };
   const primary = () => {
-    const text = literal();
-    if (text !== null) return known(text);
-    const dollar = read(SQL_DOLLAR_STRING);
-    if (dollar) return known(dollar[2]);
+    const found = literal();
+    if (found)
+      return found.value === null ? dynamicValue([]) : known(found.value);
     const number = read(SQL_NUMBER);
-    if (number) return known(number[0]);
-    const word = read(SQL_WORD_CONSTANT);
-    if (word && word[1].toLowerCase() === "null") {
-      return { constant: true, nulled: true, text: "" };
-    }
-    if (word) return known(word[1].toLowerCase());
+    if (number) return known(number[0].replace(/^0+(?=\d)/, ""));
+    if (read(SQL_NULL)) return { constant: true, nulled: true, text: "" };
     const call = read(SQL_CALL);
     if (call) return callValue(call[1].toLowerCase());
     if (!read(SQL_OPEN)) return null;
@@ -1540,9 +1973,12 @@ function sqlExpression(source) {
   };
   const operand = (nested) => {
     const start = at;
-    const result = primary();
-    let cast = result && read(SQL_CAST);
-    while (cast) cast = read(SQL_CAST);
+    let result = primary();
+    for (let cast = result && read(SQL_CAST); cast; cast = read(SQL_CAST)) {
+      if (!TEXT_CAST.test(cast[1])) {
+        result = dynamicValue(result.nulled ? [] : [result.text]);
+      }
+    }
     if (result && atBoundary(nested)) return result;
     at = start;
     return skip(nested);
@@ -1560,12 +1996,14 @@ function sqlExpression(source) {
   return { constant: result.constant && !result.nulled, text: result.text };
 }
 
-function executedSql(code, start) {
-  return sqlExpression(code.slice(start, expressionEnd(code, start)));
+function conformingStrings(text) {
+  return (
+    !SCS_SETTING.test(text) || !SCS_SETTING.test(blankComments(text, true))
+  );
 }
 
-function sqlScan(text, columns) {
-  const code = dequoteIdentifiers(blankComments(text, true));
+function sqlScan(text, columns, conforming) {
+  const code = dequoteIdentifiers(blankComments(text, true), true);
   const parsed = sqlText(code, []);
   const writes = writeHeads(parsed);
   const bare = blankRanges(
@@ -1574,22 +2012,30 @@ function sqlScan(text, columns) {
   );
   return [
     ...sqlFindings(code, parsed, writes, bare, columns, true),
+    ...dynamicFindings(text, columns, conforming),
     ...typeReferenceFindings(bare),
   ];
 }
 
-function executeSites(code) {
-  return [...blankStrings(code).matchAll(DYNAMIC_SQL)].map((match) => ({
-    index: match.index,
-    ...executedSql(code, match.index + match[0].length),
-  }));
+function executeSites(text, conforming) {
+  const masked = blankStrings(blankComments(text, true));
+  return [...masked.matchAll(DYNAMIC_SQL)].map((match) => {
+    const start = match.index + match[0].length;
+    return {
+      index: match.index,
+      ...sqlExpression(
+        text.slice(start, expressionEnd(text, start)),
+        conforming,
+      ),
+    };
+  });
 }
 
-function dynamicFindings(code, columns) {
+function dynamicFindings(text, columns, conforming) {
   const findings = [];
-  for (const site of executeSites(code)) {
+  for (const site of executeSites(text, conforming)) {
     if (site.text.trim() === "") continue;
-    for (const finding of sqlScan(site.text, columns)) {
+    for (const finding of sqlScan(site.text, columns, conforming)) {
       findings.push({
         index: site.index,
         kind: "dynamic-sql",
@@ -1615,7 +2061,7 @@ export function scanText(relativePath, text, options = {}) {
   const sql = relativePath.endsWith(".sql");
   const columns = catalogColumns(options.columns);
   const comments = blankComments(text, sql);
-  const code = sql ? dequoteIdentifiers(comments) : comments;
+  const code = sql ? dequoteIdentifiers(comments, true) : comments;
   const heads = sql ? routineHeads(code) : [];
   const parsed = sql ? sqlText(code, heads) : literalText(code);
   const writes = writeHeads(parsed);
@@ -1643,6 +2089,7 @@ export function scanText(relativePath, text, options = {}) {
   );
   findings.push(...compositeFindings(bare, rows, statements));
   if (sql) {
+    findings.push(...dynamicFindings(text, columns, conformingStrings(text)));
     findings.push(...rowVariableFindings(bare, rows, statements));
     findings.push(...typeReferenceFindings(bare));
   }
@@ -1670,26 +2117,14 @@ export function scanText(relativePath, text, options = {}) {
     });
 }
 
-function stringEnd(code, i) {
-  for (const pattern of [
-    SQL_ESCAPE_STRING,
-    SQL_PLAIN_STRING,
-    SQL_DOLLAR_STRING,
-  ]) {
-    pattern.lastIndex = i;
-    if (pattern.test(code)) return pattern.lastIndex;
-  }
-  return i;
-}
-
 function expressionEnd(code, start) {
   let depth = 0;
   let i = start;
   while (i < code.length) {
     const char = code[i];
-    const after = stringEnd(code, i);
-    if (after > i) {
-      i = after;
+    const lexeme = LEXEME_FIRST.test(char) ? sqlLexemeAt(code, i) : null;
+    if (lexeme) {
+      i = lexeme.end;
       continue;
     }
     if (char === "(") depth += 1;
@@ -1705,10 +2140,113 @@ function expressionEnd(code, start) {
 
 export function dynamicSqlSites(text) {
   const lineOf = lineFinder(text);
-  return executeSites(blankComments(text, true)).map((site) => ({
+  return executeSites(text, conformingStrings(text)).map((site) => ({
     constant: site.constant,
     line: lineOf(site.index),
   }));
+}
+
+const CALL_VIEWS = new Map();
+const CALL_DEPTH = 16;
+const UNREAD_NAME = "\u0001";
+
+function callView(text, conforming) {
+  const key = `${conforming ? "1" : "0"}${text}`;
+  const cached = CALL_VIEWS.get(key);
+  if (cached) return cached;
+  const parts = [];
+  const nested = [];
+  let refused = 0;
+  let last = 0;
+  const starts = new RegExp(LEXEME_START.source, "g");
+  for (let match = starts.exec(text); match; match = starts.exec(text)) {
+    const lexeme = sqlLexemeAt(text, match.index);
+    if (!lexeme) {
+      starts.lastIndex = match.index + 1;
+      continue;
+    }
+    let { end } = lexeme;
+    let shown = "";
+    if (lexeme.kind === "identifier") {
+      let name = null;
+      const raw = text.slice(lexeme.contentStart, lexeme.contentEnd);
+      if (lexeme.mode === "unicode") {
+        const clause = lexeme.closed ? uescapeAt(text, end) : null;
+        end = clause?.end ?? end;
+        name = clause ? decodeUnicodeString(raw, clause.escape, '"') : null;
+      } else if (lexeme.closed) {
+        name = raw.replace(/""/g, '"');
+      }
+      shown = name === null ? UNREAD_NAME : LOWER_NAME.test(name) ? name : "x";
+    }
+    if (lexeme.kind === "string" || lexeme.kind === "dollar") {
+      const found = readLiteral(text, lexeme.start, conforming);
+      end = found.end;
+      shown = "0";
+      if (found.value !== null) nested.push(found.value);
+      else if (!found.closed) nested.push(found.raw);
+      else if (found.mode !== "bit") refused += 1;
+    }
+    parts.push(
+      text.slice(last, lexeme.start),
+      shown.padEnd(end - lexeme.start, " "),
+    );
+    last = end;
+    starts.lastIndex = end;
+  }
+  parts.push(text.slice(last));
+  if (/\bexecute\b/i.test(text)) {
+    for (const site of executeSites(text, conforming)) {
+      if (site.constant && !nested.includes(site.text)) nested.push(site.text);
+    }
+  }
+  const view = { code: parts.join(""), nested, refused };
+  if (CALL_VIEWS.size >= 64) CALL_VIEWS.clear();
+  CALL_VIEWS.set(key, view);
+  return view;
+}
+
+function argumentCount(code, open) {
+  const closes = [];
+  let commas = 0;
+  let empty = true;
+  for (let i = open + 1; i < code.length; i += 1) {
+    const char = code[i];
+    if (char === ")" && closes.length === 0)
+      return empty ? (commas ? null : 0) : commas + 1;
+    if (char === "(" || char === "[") closes.push(char === "(" ? ")" : "]");
+    if ((char === ")" || char === "]") && closes.pop() !== char) return null;
+    if (char === "," && closes.length === 0) {
+      if (empty) return null;
+      commas += 1;
+      empty = true;
+      continue;
+    }
+    if (!/\s/.test(char)) empty = false;
+  }
+  return null;
+}
+
+function callsIn(text, call, conforming, depth) {
+  if (depth > CALL_DEPTH) return [null];
+  const view = callView(text, conforming);
+  const arities = [...view.code.matchAll(call)].map((match) =>
+    argumentCount(view.code, match.index + match[0].length - 1),
+  );
+  for (const value of view.nested) {
+    arities.push(...callsIn(value, call, conforming, depth + 1));
+  }
+  for (let i = 0; i < view.refused; i += 1) arities.push(null);
+  return arities;
+}
+
+export function callArities(text, schema, name) {
+  const word = (value) => `(?:${value.toLowerCase()}|${UNREAD_NAME})`;
+  const call = new RegExp(
+    `(?<![\\w$".${UNREAD_NAME}])(?:(?:[a-z_][\\w$]*\\s*\\.\\s*)?${word(schema)}\\s*\\.\\s*)?${word(name)}\\s*\\(`,
+    "gi",
+  );
+  return callsIn(text, call, conformingStrings(text), 0);
 }
 
 export function isScanned(relativePath) {

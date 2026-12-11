@@ -1002,6 +1002,34 @@ describe("WP5 scanner decisions that require a complete expression or relation",
       ).toEqual([null]);
     });
   }
+  it("follows a retired star through a column list even when only the new name is read", () => {
+    for (const q of [
+      "SELECT x.link FROM (SELECT * FROM public.donors) x(id, tenant, link);",
+      "WITH x(id, tenant, link) AS (SELECT d.* FROM public.donors d) SELECT link FROM x;",
+    ]) expect(findings(fn(q))).toContain(`sql-column@${STATEMENT_LINE} donors`);
+  });
+
+  it("continues correlated lookup past a kept table whose column list renames its original columns", () => {
+    const q = "SELECT 1 FROM donors d WHERE EXISTS (SELECT profile_id FROM kept AS k(kept_id));";
+    expect(findings(fn(q), { ...CATALOG, kept: ["profile_id"] })).toEqual([`sql-column@${STATEMENT_LINE} donors`]);
+  });
+
+  it("does not borrow an alias from a subquery to dismiss a PL/pgSQL row field", () => {
+    const sql = "DECLARE r public.donors%ROWTYPE; BEGIN PERFORM r.profile_id WHERE EXISTS (SELECT 1 FROM public.parties AS r); END";
+    expect(findings(sql)).toContain("row-variable@1 donors");
+  });
+
+  it("uses the routine's explicit conforming setting and accepts comments in a Unicode escape clause", () => {
+    const sql = fn("EXECUTE U&'SELECT profile!005fid FROM public.donors' /* gap */ UESCAPE /* gap */ '!';", " SET standard_conforming_strings TO 'on'");
+    expect(findings(sql)).toContain(`dynamic-sql@${STATEMENT_LINE} donors`);
+    expect(siteClass(sql)).toEqual([`${STATEMENT_LINE} constant`]);
+  });
+
+  it("requires a pin when a constant DO command contains a value-built EXECUTE", () => {
+    const q = fn("EXECUTE 'DO $do$ BEGIN EXECUTE v_sql; END $do$';");
+    expect(siteClass(q)).toEqual([`${STATEMENT_LINE} built from values`]);
+  });
+
   it("requires a pin when a format argument is unread even if its placeholder is absent", () => {
     expect(siteClass(fn("EXECUTE format('SELECT 1', E'\\ud800');"))).toEqual([
       `${STATEMENT_LINE} built from values`,
