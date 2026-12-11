@@ -31,7 +31,18 @@ import {
 
 const hex64 = () => randomUUID().replaceAll("-", "").repeat(2);
 const STEP_REFUSAL = "receipt_sequence_must_advance_by_exactly_one";
-const UPDATERS = ["postgres", "tenant_guard"] as const;
+const UPDATERS = [
+  {
+    role: "postgres",
+    deleteCode: "23514",
+    deleteMessage: "receipt_sequence_immutable",
+  },
+  {
+    role: "tenant_guard",
+    deleteCode: "42501",
+    deleteMessage: "permission denied for table legal_entity_receipt_sequences",
+  },
+] as const;
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -388,12 +399,12 @@ describe.skipIf(!ADMIN_URL)(
           expect(
             holders,
             "every role that can move the counter is exercised below",
-          ).toEqual([...UPDATERS]);
+          ).toEqual(UPDATERS.map((u) => u.role));
         }));
 
       it.each(UPDATERS)(
-        "as %s, refuses next_number + 2 and + 1000 (23514), accepts + 1, and still refuses the same value, a lower value and a delete",
-        (who) =>
+        "as $role, refuses next_number + 2 and + 1000 (23514), accepts + 1, and still refuses the same value, a lower value and a delete ($deleteCode)",
+        ({ role: who, deleteCode, deleteMessage }) =>
           inTx(db, async () => {
             const side = await seedTenant(db, `receipts-${who}`);
             await sequence(side, 41);
@@ -422,8 +433,8 @@ describe.skipIf(!ADMIN_URL)(
                 "DELETE FROM public.legal_entity_receipt_sequences WHERE tenant_id = $1 AND legal_entity_id = $2",
                 key,
               ),
-              "23514",
-              "receipt_sequence_immutable",
+              deleteCode,
+              deleteMessage,
             );
             await role(db, null);
             expect(
