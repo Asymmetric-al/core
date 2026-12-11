@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -1078,5 +1081,38 @@ describe("WP5 scanner decisions that require a complete expression or relation",
     expect(siteClass(fn("EXECUTE format('SELECT 1', E'\\ud800');"))).toEqual([
       `${STATEMENT_LINE} built from values`,
     ]);
+  });
+});
+
+describe("WP5 scanner, fifth review: each shape the review named is read as Postgres reads it", () => {
+  it("reads a dollar quote whose tag holds a non-ASCII letter, which Postgres allows, and keeps its own source ASCII so no re-encoding can change a character class (review thread 4883899923)", () => {
+    for (const tag of ["q", "é", "漢", "a漢"]) {
+      const quoted = (content: string) => `$${tag}$${content}$${tag}$`;
+      expect(
+        findings(
+          fn(
+            `PERFORM ${quoted("it's")}; PERFORM 1 FROM public.donors WHERE profile_id = p;`,
+          ),
+        ),
+      ).toEqual([`sql-column@${STATEMENT_LINE} donors`]);
+      expect(siteClass(fn(`EXECUTE ${quoted("SELECT 1")};`))).toEqual([
+        `${STATEMENT_LINE} constant`,
+      ]);
+      expect(
+        findings(
+          fn(`EXECUTE ${quoted("SELECT profile_id FROM public.donors")};`),
+        ),
+      ).toContain(`dynamic-sql@${STATEMENT_LINE} donors`);
+    }
+    const source = readFileSync(
+      fileURLToPath(
+        new URL(
+          "../../../scripts/verify/wp5-column-references.mjs",
+          import.meta.url,
+        ),
+      ),
+      "utf8",
+    );
+    expect(source.match(/[^\t\n\r -~]/g) ?? []).toEqual([]);
   });
 });
