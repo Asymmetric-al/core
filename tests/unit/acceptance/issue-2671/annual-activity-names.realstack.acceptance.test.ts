@@ -51,6 +51,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2671 T-B10: a donor's annual giving statement does the work of that donor's own gifts, not of every worker and fund in the database",
+  { timeout: 300_000 },
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
@@ -136,10 +137,6 @@ describe.skipIf(!ADMIN_URL)(
 
     const range = (count: number) => Array.from({ length: count }, (_, i) => i);
 
-    // For one donor in 2024: `count` ordinary funds and `count` workers (every
-    // tenth marked do-not-publish), each worker with its own fund; one legacy
-    // gift to each fund, one naming each worker directly, and `count` posted
-    // gifts whose two lines go to an ordinary fund and a worker's fund.
     async function fundHeavy(
       side: Side,
       donor: string,
@@ -202,10 +199,15 @@ describe.skipIf(!ADMIN_URL)(
           [...ordinary, ...backed],
         ],
       );
+      await db.query(
+        `INSERT INTO public.posted_gift_entries(tenant_id,posted_gift_id,legal_entity_id,currency,entry_kind,amount_delta_cents,source_key)
+         SELECT $1,t.id,$2,'usd','refund_reversal',-100,'refund' FROM unnest($3::uuid[]) AS t(id)`,
+        [side.tenant, side.entity, gifts],
+      );
       await db.query("SET CONSTRAINTS ALL IMMEDIATE");
       return {
         gifts: 4 * count,
-        inputs: 4 * count + 2 * count + 2 * count + count,
+        inputs: 4 * count + 2 * count + count + 2 * count + count,
         published: count - Math.floor(count / 10),
       };
     }
@@ -218,8 +220,6 @@ describe.skipIf(!ADMIN_URL)(
       Plans?: PlanNode[];
     };
 
-    // Rows every node of the statement's executed plan produced or rejected,
-    // summed over all its loops: a rescanned name set counts once per scan.
     const visits = (node: PlanNode): number =>
       (node["Actual Loops"] ?? 0) *
         ((node["Actual Rows"] ?? 0) +
@@ -278,7 +278,7 @@ describe.skipIf(!ADMIN_URL)(
         await budget("sequential-scan plan");
       }));
 
-    it("does work that grows with the donor's own gifts, lines, funds and workers, never with gifts times names: doubling all of them at most doubles the rows the executed plan visits, and each publishable worker is named once (red before this fix: every legacy gift and posted line rescanned the whole materialized set of fund and worker names, so doubling made about four times the work)", () =>
+    it("does work that grows with the donor's own gifts, lines, refunds, funds and workers, never with gifts times names: doubling all of them at most doubles the rows the executed plan visits, and each publishable worker is named once (red before this fix: every legacy gift and posted line rescanned the whole materialized set of fund and worker names, so doubling made about four times the work)", () =>
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
         const owner = await viewer(A);
@@ -366,11 +366,11 @@ describe.skipIf(!ADMIN_URL)(
           ).toBe(true);
         expect(
           large.work,
-          `the plan visited ${small.work} rows for ${small.inputs} gifts, lines, funds and workers and ${large.work} rows for ${large.inputs}`,
+          `the plan visited ${small.work} rows for ${small.inputs} gifts, lines, refunds, funds and workers and ${large.work} rows for ${large.inputs}`,
         ).toBeLessThanOrEqual(2.5 * small.work);
         expect(
           large.work,
-          `the plan visited ${large.work} rows for ${large.inputs} gifts, lines, funds and workers`,
+          `the plan visited ${large.work} rows for ${large.inputs} gifts, lines, refunds, funds and workers`,
         ).toBeLessThanOrEqual(40 * large.inputs);
       }));
 
@@ -395,7 +395,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(await catalog()).toEqual(current);
       }));
 
-    it("returns the same pages as develop's definition for a donor with no gift, legacy gifts only, posted gifts with refunds, successors and fee cover, gifts to a fund and to a worker, two accounts for one donor, two donors on one Party, and each year bound", () =>
+    it("returns the same pages as develop's definition for a donor with no gift, legacy gifts only, posted gifts with refunds, successors and fee cover, gifts to a fund and to a worker, posted lines that name a worker directly or move to a fund, a donor with 80 gifts to 40 distinct funds and 20 workers, two accounts for one donor, two donors on one Party, and each year bound", () =>
       inTx(db, async () => {
         const { A, B } = await seedTwoTenants(db);
         const finance = await staff(db, A, "finance");
@@ -495,7 +495,10 @@ describe.skipIf(!ADMIN_URL)(
             outside?: boolean;
             fee?: number;
           },
-          lines: { fund: string; amount: number; fee?: boolean }[],
+          lines: (
+            | { fund: string; amount: number; fee?: boolean }
+            | { worker: string; amount: number; fee?: undefined }
+          )[],
         ) => {
           const id = randomUUID();
           const outside = values.outside ?? false;
@@ -523,13 +526,14 @@ describe.skipIf(!ADMIN_URL)(
             ids.push(
               (
                 await db.query(
-                  "INSERT INTO public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,amount,is_fee_cover) VALUES($1,$2,$3,'usd',$4,$5,$6,$7) RETURNING id",
+                  "INSERT INTO public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,missionary_id,amount,is_fee_cover) VALUES($1,$2,$3,'usd',$4,$5,$6,$7,$8) RETURNING id",
                   [
                     A.tenant,
                     id,
                     A.entity,
                     n + 1,
-                    line.fund,
+                    "fund" in line ? line.fund : null,
+                    "worker" in line ? line.worker : null,
                     line.amount,
                     line.fee ?? false,
                   ],
@@ -549,7 +553,12 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
         const imported = await gift(
-          { date: "2024-04-03", amount: 12000, kind: "import", outside: true },
+          {
+            date: "2024-04-03",
+            amount: 12000,
+            kind: "import",
+            outside: true,
+          },
           [
             { fund: standardFund, amount: 8000 },
             { fund: hiddenFund, amount: 4000 },
@@ -582,6 +591,13 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         await gift({ date: "2024-04-09", amount: 1000 }, [
           { fund: relief, amount: 1000 },
+        ]);
+        const direct = await gift({ date: "2024-04-11", amount: 500 }, [
+          { worker: standard, amount: 100 },
+          { worker: hidden, amount: 100 },
+          { worker: restricted, amount: 100 },
+          { worker: standard, amount: 100 },
+          { worker: hidden, amount: 100 },
         ]);
         await legacyGift(A, posted.donor, "2024-04-10", { fund: relief });
         await db.query("SET CONSTRAINTS ALL IMMEDIATE");
@@ -626,6 +642,14 @@ describe.skipIf(!ADMIN_URL)(
           lineId: plain.lines[0],
           designation: "Emergency relief",
         });
+        await apply(direct.id, 0, "designation_correction", {
+          lineId: direct.lines[3],
+          designation: "Direct label",
+        });
+        await apply(direct.id, 1, "fund_correction", {
+          lineId: direct.lines[4],
+          fundId: relief,
+        });
         expect(feeCovered.lines).toHaveLength(2);
 
         const shared = await viewer(A);
@@ -655,6 +679,9 @@ describe.skipIf(!ADMIN_URL)(
         const outsider = await viewer(B);
         await legacyGift(B, outsider.donor, "2024-05-04");
 
+        const heavy = await viewer(A);
+        await fundHeavy(A, heavy.donor, "Heavy", 20);
+
         const viewers = {
           none,
           legacy,
@@ -663,6 +690,7 @@ describe.skipIf(!ADMIN_URL)(
           second,
           twin,
           outsider,
+          heavy,
         };
         const years = [1999, 2000, 2023, 2024, 2025, nextYear, nextYear + 1];
         const read = async () => {
@@ -685,7 +713,7 @@ describe.skipIf(!ADMIN_URL)(
             .sort(),
           "every single donor reads a page for each year from 2000 to next year, and two donors on one Party read none",
         ).toEqual(
-          ["none", "legacy", "posted", "shared", "second", "outsider"]
+          ["none", "legacy", "posted", "shared", "second", "outsider", "heavy"]
             .flatMap((label) =>
               years
                 .filter((year) => year >= 2000 && year <= nextYear)
@@ -703,9 +731,11 @@ describe.skipIf(!ADMIN_URL)(
             "Field partner, Project",
             "Field team placement",
             "Designated fund",
+            "Field partner, Project, Field partner, Direct label, Relief fund",
           ]),
         );
         await db.query(transactionBody(block("Down")));
+        await db.query("SET LOCAL statement_timeout = 0");
         expect(await read()).toEqual(current);
       }));
   },
