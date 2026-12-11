@@ -151,7 +151,7 @@ const NAME = `(${QUALIFIED_NAME_SOURCE})`;
 const TABLE_KIND = `(?:(?:GLOBAL|LOCAL)\\s+)?(?:(?:TEMPORARY|TEMP|UNLOGGED)\\s+)?TABLE`;
 
 const CREATE_TABLE_RE = new RegExp(
-  `^CREATE\\s+${TABLE_KIND}\\s+(IF\\s+NOT\\s+EXISTS\\s+)?${NAME}`,
+  `^CREATE\\s+(?:(?:GLOBAL|LOCAL)\\s+)?(?:(TEMPORARY|TEMP)\\s+|UNLOGGED\\s+)?TABLE\\s+(IF\\s+NOT\\s+EXISTS\\s+)?${NAME}`,
   "i",
 );
 const CREATE_INDEX_RE = new RegExp(
@@ -614,8 +614,12 @@ export function findLockHazards(
   const command = (text, line, via = null) => {
     const createTable = CREATE_TABLE_RE.exec(text);
     if (createTable) {
-      const table = tableName(createTable[2]);
-      if (!createTable[1] || !listed.has(table)) created.add(table);
+      const [, temporary, ifNotExists, rawName] = createTable;
+      const named = tableName(rawName);
+      const table = temporary
+        ? `pg_temp.${named.slice(named.indexOf(".") + 1)}`
+        : named;
+      if (!ifNotExists || !listed.has(table)) created.add(table);
       return;
     }
     const index = CREATE_INDEX_RE.exec(text);
