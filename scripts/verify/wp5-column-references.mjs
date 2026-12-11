@@ -123,10 +123,10 @@ const ANY_FROM = /\.from\(\s*["'`]([A-Za-z_]\w*)["'`]\s*\)/g;
 const ROW_COLUMN =
   /(?:\b(new|old)|\(\s*(new|old)\s*\))\s*\.\s*(profile_id|role|tenant_id)\b/gi;
 const QUOTED_NAME =
-  /(?<![A-Za-z0-9_$\u0080-ï¿¿])[uU]&"((?:[^"]|"")*)"(?:\s*[uU][eE][sS][cC][aA][pP][eE]\s*'((?:[^']|'')*)')?|"([a-z_][a-z0-9_$]*)"/g;
+  /(?<![A-Za-z0-9_$\u0080-Ã¯Â¿Â¿])[uU]&"((?:[^"]|"")*)"(?:\s*[uU][eE][sS][cC][aA][pP][eE]\s*'((?:[^']|'')*)')?|"([a-z_][a-z0-9_$]*)"/g;
 const LOWER_NAME = /^[a-z_][a-z0-9_$]*$/;
-const IDENT_CHAR = /[A-Za-z0-9_$\u0080-ï¿¿]/;
-const DOLLAR_TAG = /\$(?:[A-Za-z_\u0080-ï¿¿][A-Za-z0-9_\u0080-ï¿¿]*)?\$/y;
+const IDENT_CHAR = /[A-Za-z0-9_$\u0080-Ã¯Â¿Â¿]/;
+const DOLLAR_TAG = /\$(?:[A-Za-z_\u0080-Ã¯Â¿Â¿][A-Za-z0-9_\u0080-Ã¯Â¿Â¿]*)?\$/y;
 const LEXEME_START = /--|\/\*|[$'"]|[eEbBxXnN]'|[uU]&['"]/;
 const ESCAPE_BYTE = /^(?:([0-7]{1,3})|x([0-9a-fA-F]{1,2}))/;
 const UESCAPE_WORD = /\s*uescape\b/iy;
@@ -385,7 +385,7 @@ function stringPrefix(text, i) {
   return null;
 }
 
-export function sqlLexemeAt(text, i, limit = text.length) {
+function sqlLexemeAt(text, i, limit = text.length) {
   if (text.startsWith("--", i)) {
     let end = i;
     while (end < limit && text[end] !== "\n" && text[end] !== "\r") end += 1;
@@ -436,7 +436,7 @@ export function sqlLexemeAt(text, i, limit = text.length) {
   };
 }
 
-export function sqlLexemes(text, from = 0, limit = text.length) {
+function sqlLexemes(text, from = 0, limit = text.length) {
   const lexemes = [];
   const starts = new RegExp(LEXEME_START.source, "g");
   starts.lastIndex = from;
@@ -494,7 +494,7 @@ function codePoint(value, pending) {
   return { text: String.fromCodePoint(value) };
 }
 
-export function decodeEscapeString(raw) {
+function decodeEscapeString(raw) {
   let out = "";
   let high = null;
   for (let i = 0; i < raw.length;) {
@@ -538,7 +538,7 @@ export function decodeEscapeString(raw) {
   return high === null ? out : null;
 }
 
-export function decodeUnicodeString(raw, escape = "\\", quote = "'") {
+function decodeUnicodeString(raw, escape = "\\", quote = "'") {
   if (typeof escape !== "string" || escape.length !== 1) return null;
   if (/[0-9a-f+'"\s]/i.test(escape)) return null;
   let out = "";
@@ -1082,13 +1082,15 @@ function splitTopLevel(text) {
   let depth = 0;
   let start = 0;
   for (let i = 0; i < text.length; i += 1) {
-    const skipped = quotedSkip(text, i);
+    const skipped = LEXEME_FIRST.test(text[i])
+      ? (sqlLexemeAt(text, i)?.end ?? i)
+      : i;
     if (skipped > i) {
       i = skipped - 1;
       continue;
     }
-    if (text[i] === "(") depth += 1;
-    if (text[i] === ")") depth -= 1;
+    if (text[i] === "(" || text[i] === "[") depth += 1;
+    if (text[i] === ")" || text[i] === "]") depth -= 1;
     if (text[i] === "," && depth === 0) {
       parts.push(text.slice(start, i));
       start = i + 1;
@@ -1213,12 +1215,19 @@ function namedItems(statement) {
       /^(?:from|join|using)$/.test(keyword) &&
       !match[4] &&
       /^\s*\(/.test(statement.slice(match.index + match[0].length));
-    items.push({ index: match.index, name, qualified, renamed });
+    items.push({
+      index: match.index,
+      name,
+      schema: relation.schema,
+      qualified,
+      renamed,
+    });
     for (const listed of (match[4] ?? "").matchAll(LISTED_ITEM)) {
       const item = relationName(listed[1]);
       items.push({
         index: match.index,
         name: item.name,
+        schema: item.schema,
         qualified: item.schema !== null,
       });
     }
@@ -1251,8 +1260,9 @@ function scopeChain(scopes, index) {
     .concat(ROOT_SCOPE);
 }
 
-function owns(columns, name, column) {
-  const known = columns?.get(name);
+function owns(columns, name, column, schema) {
+  const known =
+    (schema && columns?.get(schema + "." + name)) || columns?.get(name);
   if (known) return known.has(column);
   if (isLegacyTable(name)) {
     return (
@@ -1263,10 +1273,15 @@ function owns(columns, name, column) {
   return undefined;
 }
 
-function tableRelation(name, columns) {
+function tableRelation(name, columns, schema = null) {
   const legacy = (column) =>
-    isLegacyTable(name) && LEGACY_COLUMNS[name].includes(column) ? name : null;
-  const owned = (column) => owns(columns, name, column);
+    (!schema || schema === "public") &&
+    isLegacyTable(name) &&
+    LEGACY_COLUMNS[name].includes(column)
+      ? name
+      : null;
+  const owned = (column) =>
+    Boolean(legacy(column)) || owns(columns, name, column, schema);
   return {
     legacy,
     owns: owned,
@@ -1527,7 +1542,7 @@ function bareFindings(offset, statement, writes, columns) {
     add(
       scopeChain(scopes, item.index)[0],
       (!item.qualified && ctes.get(item.name, item.index)) ||
-        tableRelation(item.name, columns),
+        tableRelation(item.name, columns, item.schema),
     );
   }
   const declarations = [...ctes.declarations];
@@ -2067,6 +2082,9 @@ function sqlScan(text, columns, conforming) {
 }
 
 function executeSites(text, conforming, depth = 0) {
+  if (!conforming && text.includes("\\") && /\bexecute\b/i.test(text)) {
+    return [{ index: text.search(/\bexecute\b/i), ...dynamicValue([]) }];
+  }
   const masked = blankStrings(blankComments(text, true));
   return [...masked.matchAll(DYNAMIC_SQL)].map((match) => {
     const start = match.index + match[0].length;
@@ -2103,12 +2121,21 @@ function dynamicFindings(text, columns, conforming) {
 function catalogColumns(input) {
   if (!input) return null;
   const entries = input instanceof Map ? [...input] : Object.entries(input);
-  return new Map(
-    entries.map(([table, names]) => [
-      String(table).toLowerCase(),
-      new Set([...names].map((name) => String(name).toLowerCase())),
-    ]),
+  const catalog = new Map(
+    entries.map(([table, names]) => [table, new Set(names)]),
   );
+  for (const [table, names] of entries) {
+    if (!table.includes(".")) continue;
+    const name = table.slice(table.lastIndexOf(".") + 1);
+    const seen = catalog.get(name);
+    catalog.set(
+      name,
+      seen
+        ? new Set([...names].filter((column) => seen.has(column)))
+        : catalog.get(table),
+    );
+  }
+  return catalog;
 }
 
 export function scanText(relativePath, text, options = {}) {
@@ -2294,13 +2321,15 @@ function callsIn(text, call, conforming, depth) {
   return arities;
 }
 
-export function callArities(text, schema, name) {
+export function callArities(text, schema, name, conforming = true) {
+  if ((!conforming || !conformingStrings(text)) && text.includes("\\"))
+    return [null];
   const word = (value) => `(?:${value.toLowerCase()}|${UNREAD_NAME})`;
   const call = new RegExp(
     `(?<![\\w$".${UNREAD_NAME}])(?:(?:[a-z_][\\w$]*\\s*\\.\\s*)?${word(schema)}\\s*\\.\\s*)?${word(name)}\\s*\\(`,
     "gi",
   );
-  return callsIn(text, call, conformingStrings(text), 0);
+  return callsIn(text, call, conforming, 0);
 }
 
 export function isScanned(relativePath) {

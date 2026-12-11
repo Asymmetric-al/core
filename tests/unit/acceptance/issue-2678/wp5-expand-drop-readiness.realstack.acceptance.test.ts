@@ -414,11 +414,12 @@ describe.skipIf(!ADMIN_URL)(
 
     async function liveReaders() {
       const catalog = await db.query<{ table_name: string; columns: string[] }>(
-        `SELECT c.relname AS table_name, array_agg(DISTINCT a.attname::text) AS columns
+        `SELECT n.nspname || '.' || c.relname AS table_name, array_agg(DISTINCT a.attname::text) AS columns
            FROM pg_catalog.pg_class AS c
+           JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
            JOIN pg_catalog.pg_attribute AS a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
           WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f')
-          GROUP BY c.relname`,
+          GROUP BY n.nspname, c.relname`,
       );
       const columns = Object.fromEntries(
         catalog.rows.map((row) => [row.table_name, row.columns]),
@@ -736,8 +737,14 @@ describe.skipIf(!ADMIN_URL)(
           );
           expect(dependents.rows).toEqual([]);
 
-          const callers = await db.query<{ sig: string; body: string }>(
-            `SELECT ${SIGNATURE} AS sig, p.prosrc AS body
+          const callers = await db.query<{
+            sig: string;
+            body: string;
+            conforming: boolean;
+          }>(
+            `SELECT ${SIGNATURE} AS sig, p.prosrc AS body,
+              coalesce((SELECT split_part(setting, '=', 2)::boolean FROM unnest(p.proconfig) setting
+                         WHERE setting LIKE 'standard\\_conforming\\_strings=%'), current_setting('standard_conforming_strings')::boolean) AS conforming
            FROM pg_catalog.pg_proc AS p
            JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
           WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
@@ -748,7 +755,12 @@ describe.skipIf(!ADMIN_URL)(
               .filter((row) => !RETIRED_FOR_CONTRACT_DROP.has(row.sig))
               .filter((row) =>
                 retired.some((target) =>
-                  callArities(row.body, target.schema, target.name).some(
+                  callArities(
+                    row.body,
+                    target.schema,
+                    target.name,
+                    row.conforming,
+                  ).some(
                     (arity: number | null) =>
                       arity === null ||
                       (arity >= target.nargs - target.defaults &&
