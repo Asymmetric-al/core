@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+// eslint-disable-next-line no-restricted-imports -- AL-2671: the case runs Web Studio's own fund reader against the database, and no @asym package exports it.
 import {
   readFund,
   type CoreSession,
