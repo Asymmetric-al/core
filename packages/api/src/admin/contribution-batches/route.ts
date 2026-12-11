@@ -47,9 +47,11 @@ import { createMissionControlTaskInSupabase } from "../mission-control-tasks/sto
 
 // GUIDs, like the single-action endpoint: seeded ids such as
 // 80000000-0000-0000-0000-000000000001 carry no RFC 4122 version.
+const lowerCaseGuid = z.guid().transform((id) => id.toLowerCase());
+
 const batchRecordSchema = z.object({
-  id: z.guid(),
-  stagedGiftId: z.guid().nullable().optional(),
+  id: lowerCaseGuid,
+  stagedGiftId: lowerCaseGuid.nullable().optional(),
   receiptStatus: z.string().nullable().optional(),
   payload: z.record(z.string(), z.unknown()).optional().default({}),
 });
