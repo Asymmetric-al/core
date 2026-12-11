@@ -431,7 +431,8 @@ function factsOf(
           facts.partiesFrom.push(node.getText(sf));
         if (
           callee.name.text === "rpc" &&
-          tableOf(node.arguments[0]).has("post_comment_authors")
+          (tableOf(node.arguments[0]).has("post_comment_authors") ||
+            tableOf(node.arguments[0]).has("post_comments_for_reader"))
         ) {
           facts.workerReads.push(node.getStart(sf));
           if (cached > 0)
@@ -690,7 +691,7 @@ function scanSources(sources: Map<string, string>): Violation[] {
           inside(e, "post_comments")
         ) {
           push(
-            "a commenter's profile: commenters come only from post_comment_authors",
+            "a commenter's profile: commenters come only from post_comments_for_reader",
             shown,
           );
           continue;
@@ -978,6 +979,11 @@ const R2A_FAILS: [string, string, string | null][] = [
     null,
   ],
   [
+    "P9b (AL-2671): a cached function calling post_comments_for_reader, the member comment read that names commenters",
+    'export async function h(db, id) { "use cache"; return db.rpc("post_comments_for_reader", { p_post_id: id }); }',
+    null,
+  ],
+  [
     "P10: unstable_cache outside Mission Control",
     'export const r = (db) => unstable_cache(async () => db.from("posts").select("id"));',
     null,
@@ -1193,7 +1199,7 @@ const R2A_PASSES: [string, string, string | null][] = [
   ],
 ];
 
-describe("AL-2678 r2a: roots from every string variable and import, commenters only from post_comment_authors, and no worker name in a server cache (gates f, b; ADR 0008)", () => {
+describe("AL-2678 r2a: roots from every string variable and import, commenters only from post_comments_for_reader (AL-2671; post_comment_authors before it), and no worker name in a server cache (gates f, b; ADR 0008)", () => {
   it.each(R2A_FAILS)("a planted %s fails", (_label, code, t) => {
     expect(planted(code, t)).not.toEqual([]);
   });

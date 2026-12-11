@@ -66,8 +66,8 @@ import { chooseNamedOrganization } from "./helpers/web-studio";
  * - The feed-preferences route (`/api/donor/feed-preferences`), on the
  *   caller's token.
  * - The comments route, on the caller's token: a published public post's
- *   comments, with the commenters' names, which the first release reads
- *   through `public.post_comment_authors`, for a member of the post's
+ *   comments, with the commenters' names, which the route reads through
+ *   `public.post_comments_for_reader` (AL-2671), for a member of the post's
  *   organization and for a signed-in person outside it. The workspace's
  *   comments dialog calls it, but this case calls it directly.
  *
@@ -475,8 +475,8 @@ test.describe("the missionary workspace", () => {
     expect(crmIds).toContain(fixtures!.partnerInDemo);
   });
 
-  // Fixcheck F7 (record D-72). The first release reads the commenters
-  // through `public.post_comment_authors`: a member of the post's
+  // Fixcheck F7 (record D-72). The route reads the commenters through
+  // `public.post_comments_for_reader` (AL-2671): a member of the post's
   // organization gets each commenter's display name and avatar; a signed-in
   // person of another organization only gets the missing post (WP7 brief,
   // invariant 2). The names are compared with what the owner computes by

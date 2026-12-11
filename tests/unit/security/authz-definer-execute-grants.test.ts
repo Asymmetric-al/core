@@ -50,6 +50,7 @@ const EVE_OPERATOR_MIGRATION = /^\d{14}_al2910_eve_operator_only\.sql$/;
 const EVE_OPERATOR_DEFINER = "authz.caller_is_verified_operator()";
 const EDITOR_IMAGES_MIGRATION = /^\d{14}_al2671_editor_images_care_only\.sql$/;
 const MEMBER_CARE_TENANTS_DEFINER = "authz.caller_member_care_tenant_ids()";
+const ENGAGEMENT_MIGRATION = /^\d{14}_al2671_engagement_privacy\.sql$/;
 
 const POLICIES = [
   ["select", "crm_command_logs"],
@@ -172,7 +173,7 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
   );
 
   it.each(["media_asset_candidates", "post_comment_author_names"])(
-    "limits authz.%s to the signed-in user role",
+    "limits authz.%s to the signed-in user role in WP7 2a's migration (AL-2671 later takes post_comment_author_names back from it)",
     (name) => {
       const migration = forwardMigrations().find(
         ({ filename }) => filename === "20261129070000_wp7_2a_images.sql",
@@ -248,6 +249,20 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
       ),
     ).toEqual([
       `GRANT EXECUTE ON FUNCTION ${MEMBER_CARE_TENANTS_DEFINER} TO authenticated`,
+    ]);
+  });
+
+  it("takes EXECUTE on authz.post_comment_author_names back from every role and grants it to none, as only the postgres-owned member comment read calls it (AL-2671)", () => {
+    const migration = forwardMigrations().find(({ filename }) =>
+      ENGAGEMENT_MIGRATION.test(filename),
+    );
+    expect(migration).toBeDefined();
+    const fn = "authz.post_comment_author_names(uuid)";
+    const touching = statements(migration!.sql).filter(
+      (s) => /^(?:GRANT|REVOKE)\b/i.test(s) && s.includes(fn),
+    );
+    expect(touching).toEqual([
+      `REVOKE ALL ON FUNCTION ${fn} FROM PUBLIC, anon, authenticated, service_role`,
     ]);
   });
 

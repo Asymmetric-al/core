@@ -11,7 +11,6 @@
  *
  * Runs against TENANT_GUARD_IT_ADMIN_DATABASE_URL (see ./harness.ts).
  */
-import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 
@@ -27,6 +26,11 @@ import {
   evaluateTenantRlsCatalog,
   queryTenantRlsCatalog,
 } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
+import {
+  commentAuthorsOf,
+  commentsForReaderSql,
+} from "../shared/comments-for-reader";
+import { fixtureSessionId } from "../shared/provider-session";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -1532,7 +1536,7 @@ describe.skipIf(!ADMIN_URL)(
       // avatar only for a caller with a live membership of any class in the
       // post's organization; others get the rows with no name. The columns
       // are assumed to be (user_id, display_name, avatar_url), as ruled.
-      it("Q9: a donor cannot read another member's profile row; where the chain defines the commenter read, it names an author by display name alone, to a member of the post's organization only (AL-2680: on an approved post, and to no one else at all)", () =>
+      it("Q9: a donor cannot read another member's profile row; where the chain defines the commenter read, it names an author by display name alone, to a member of the post's organization only (AL-2680: on an approved post, and to no one else at all; AL-2671: the member read is post_comments_for_reader, which carries no login id)", () =>
         tx(async () => {
           const post = randomUUID();
           await db.query(
@@ -1553,6 +1557,7 @@ describe.skipIf(!ADMIN_URL)(
           });
           for (const u of ["UADM", "UP"])
             await insertRow("post_comments", {
+              tenant_id: q("TA"),
               post_id: `'${post}'`,
               user_id: q(u),
               content: "'hello'",
@@ -1568,13 +1573,13 @@ describe.skipIf(!ADMIN_URL)(
 
           const defines = (file: string) =>
             readFileSync(`supabase/migrations/${file}`, "utf8").includes(
-              "FUNCTION public.post_comment_authors",
+              "FUNCTION public.post_comments_for_reader",
             );
           const shipped = readdirSync("supabase/migrations").some(
             (f) => /^\d{14}_.+\.sql$/.test(f) && defines(f),
           );
           const [{ defined }] = (await rows(
-            "select to_regprocedure('public.post_comment_authors(uuid)') is not null defined",
+            "select to_regprocedure('public.post_comments_for_reader(uuid)') is not null defined",
           )) as [{ defined: boolean }];
           expect(defined).toBe(shipped);
           if (!defined) return;
@@ -1582,11 +1587,11 @@ describe.skipIf(!ADMIN_URL)(
             const r = await as(
               "authenticated",
               { sub: u, headers: m ? under(m) : undefined },
-              `select user_id, display_name, avatar_url from public.post_comment_authors('${post}') order by user_id`,
+              commentsForReaderSql(post),
             );
             expect(r.code, r.message).toBeNull();
             return Object.fromEntries(
-              r.rows.map((row) => [
+              (await commentAuthorsOf(db, r.rows)).map((row) => [
                 Object.keys(id).find((k) => id[k] === row.user_id),
                 [row.display_name, row.avatar_url],
               ]),
@@ -1599,11 +1604,7 @@ describe.skipIf(!ADMIN_URL)(
           });
           // A signed-in person with no row there: no row at all.
           expect(await authors("UB", "mB")).toEqual({});
-          const anon = await as(
-            "anon",
-            {},
-            `select * from public.post_comment_authors('${post}')`,
-          );
+          const anon = await as("anon", {}, commentsForReaderSql(post));
           expect(anon.code).toBe("42501");
         }));
 

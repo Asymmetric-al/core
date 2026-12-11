@@ -427,7 +427,7 @@ describe.skipIf(!ADMIN_URL)(
           );
           const names = await flag(
             caller.as,
-            `select exists(select 1 from authz.post_comment_author_names(${lit(post[key])})) as v`,
+            `select exists(select 1 from public.post_comments_for_reader(${lit(post[key])})) as v`,
           );
           if (policy) seen.push(`${name} ${key}`);
           if (policy !== image || policy !== names)
