@@ -172,6 +172,16 @@ function isOperatorPath(pathname: string): boolean {
   return isOperatorAreaPath(pathname) || isOperatorApiPath(pathname);
 }
 
+function isTenantContainedOperatorPath(pathname: string): boolean {
+  return decodedForms(pathname)
+    .map(canonicalPath)
+    .flatMap(transportTargets)
+    .some((form) => {
+      const tenant = parseTenantAddress(form);
+      return tenant !== null && isOperatorPath(tenant.innerPathname);
+    });
+}
+
 export function isEvePath(pathname: string): boolean {
   return isUnderAny(pathname, [EVE_API_ROOT, EVE_PAGE_ROOT]);
 }
@@ -344,6 +354,7 @@ export async function admitOperatorArea(
   if (address) {
     return isOperatorPath(address.innerPathname) ? frontNotFound() : null;
   }
+  if (isTenantContainedOperatorPath(pathname)) return frontNotFound();
   if (isServeUnderPathsEnabled() && subRoleStartsAnotherAuthority(pathname)) {
     return frontNotFound();
   }
