@@ -2094,16 +2094,21 @@ pending list applied reported 56 findings: the 55 of the 16 pairs, each at exact
 **A finding about the seeds.** The PL-0 seed of `react/preserve-manual-memoization` stays silent through the root
 config in a package and in a root test, as it does in both engines (PL-0 F2), although the rule reports 4 findings in
 `packages/ui`. `react/exhaustive-deps` and `react/rules-of-hooks` are on ESLint's paths in every package, so their
-package seeds lie on those paths. `nextjs/no-head-import-in-document` applies only to `pages/_document`, which no
-config file can be, so it has no config-file seed. Oxlint parses JSX in a `.mjs` file, so the other 7 Next seeds fail
-in an app config file.
+package seeds lie on those paths. `nextjs/no-head-import-in-document` looks for a file named `_document`. The
+builder gave it no config-file seed, on the belief that no config file can be one; the second review (E98) showed
+that `apps/admin/pages/_document.config.mjs` is one, and the rule is now seeded there. Oxlint parses JSX in a `.mjs`
+file, so the Next seeds fail in an app config file.
 
 ## E98. PS-1 on Ubuntu, its review and the third ruling [X]
 
 On Ubuntu, 11 December 2026, on two trees. The first is this pull request's base, the plan update at `248e49d7b`
 (on UP-1, `36d042ffa`), with the change applied. The second is the combined LC-0 heads of E95 (UP-1 `36d042ffa`,
 packages `f4bcab34a`, React `43d8857e0`, and #3147's change at `89ca6550c` as a patch) with the same code applied as
-a patch; that tree has no revision of its own. E96 and E97 were measured on Windows at a local merge.
+a patch; that tree has no revision of its own. E96 and E97 were measured on Windows at a local merge. The lint,
+pending, query, test and typecheck figures of the three paragraphs below and the final count of the audit of added
+lines were measured again on the final code, after the repairs that answer the second review and the check of
+those repairs (both below). The count record and the program inventory were regenerated after that, from the
+committed code.
 
 **On the pull request's base.**
 
@@ -2112,39 +2117,43 @@ a patch; that tree has no revision of its own. E96 and E97 were measured on Wind
 - `node scripts/verify/lint-pending.mts --base origin/develop` verified 805 scopes: the base's 786 and the 19
   one-time entries.
 - `bun run lint:query` fails on this base as it does without the change: four `no-rest-destructuring` findings in
-  `packages/database/hooks/member-care.ts`, which #3143 repairs and this change does not touch.
+  `packages/database/hooks/member-care.ts`, which #3144 repairs and this change does not touch.
 - `eslint-parity.mts --check` and the toolchain verifier passed. The typecheck passed for all 16 tasks, uncached.
-- The tests of the quality tooling and every unit test that names a changed file, 51 files: 39 files and 1,651
-  tests passed; 12 real-stack acceptance files (332 tests) are skipped where no database is running.
+- The tests of the quality tooling, every unit test that names a changed file and the three repaired test files,
+  54 files: 42 files and 1,688 tests passed. Twelve real-stack acceptance files are skipped where no database is
+  running; 332 tests are skipped in all, 219 in those files and 113 inside files that passed.
 - The program inventory and the count record are regenerated at this pull request's head, because the change adds
   a test file and turns rules on. With every rule on, the 19 pairs hold 303 findings the record did not count
   before, when the rules were off there: 185, 57, 6 and the 55 of the 16 React pairs.
 
 **On the combined heads.** Typed lint with the pending list applied reported 0 findings. `bun run lint:query`
 passed all six tasks, the pending list verified with 805 scopes, the comment ratchet found no new comment and the
-parity record was current. The 17 test files of the quality tooling passed (916 tests, 1 skipped), and the
+parity record was current. The 17 test files of the quality tooling passed (918 tests, 1 skipped), and the
 typecheck passed for all 16 tasks. The program inventory check failed there as E95 describes: it is regenerated
 from the merged revision.
 
 **On Windows**, at the local merge of E96 with the final code, the four changed test files of the quality tooling
-passed: 406 tests, and 2 skipped by platform checks those files already had.
+passed: 408 tests, and 2 skipped by platform checks those files already had.
 
 **New code against every rule.** An audit of the lines this change adds, with every rule on and the pending list
-set aside, first reported 219 findings, 52 of them outside the rules M1 and M2 clear mechanically (spacing, braces,
-test padding). All 52 were repaired without changing what a test asserts: messages on `expect` became lists of
-offenders, conditional assertions became one computed list, runtime `typeof` checks became type predicates. The
-audit now reports 194 findings, 192 of them mechanical. The other two are `typescript/strict-boolean-expressions`
-findings on a line the change moves inside `oxlint.config.mts`. They are the base's own two findings under the
-`(root)` entry that RS-root owns, and its count is unchanged; repairing the line here would empty an entry this
-pull request does not own. One repair needed a second: with `clock` a constant in
-`eve-notification-delivery-deadline.test.ts`, `vitest/prefer-mock-return-shorthand` applies to the mock that
-returns it, so that mock now uses `mockReturnValue`.
+set aside, first reported 219 findings, 52 of them outside spacing, braces and test padding, which the mechanical
+passes M1 and M2 clear. Fifty of the 52 were repaired without changing what a test asserts: messages on `expect`
+became lists of offenders, conditional assertions became one computed list, runtime `typeof` checks became type
+predicates; the last seven, five encoding names and two `it` or `test` names, were repaired after the second
+review. The audit of the final code reports 191 findings: 189 of spacing, braces and test padding, and two
+`typescript/strict-boolean-expressions` findings in one expression the change moves inside `oxlint.config.mts`.
+Those two are the base's own, under the `(root)` entry that RS-root owns, and its count is unchanged; a repair of
+that expression was withdrawn, because it would empty an entry this pull request does not own. One repair needed a
+second: with `clock` a constant in `eve-notification-delivery-deadline.test.ts`,
+`vitest/prefer-mock-return-shorthand` applies to the mock that returns it, so that mock now uses
+`mockReturnValue`.
 
-**The review.** Five reviewers read the complete change, one lens each: the config's semantics, the pending
-mechanism, the launcher and the repairs, the tests, and the documents. A second agent then tried to refute each
-reviewer's findings. The builders were Claude Opus 5.5; the reviewers and verifiers were Claude Fable 5.2, a
-different model of the same family. No model of another family was available that day, so this is weaker than the
-review by another family that the plan intends, and the pull request says so.
+**The review.** Five reviewers read the builders' complete change, as it stood before the repairs listed below,
+one lens each: the config's semantics, the pending mechanism, the launcher and the repairs, the tests, and the
+documents. A second agent then tried to refute each reviewer's findings. The builders were Claude Opus 5.5; the
+reviewers and verifiers were Claude Fable 5.2, a different model of the same family. No model of another family was
+available that day, so this is weaker than the review by another family that the plan intends, and the pull request
+says so.
 
 The config's semantics held. Between the trees before and after, exactly 58 rules change state, all from off to
 on; no rule turns off on any file, no rule outside the parity record changes, the vendored grid resolves the same
@@ -2164,8 +2173,9 @@ the rulings, the fixed list and the pending list. Every finding below was confir
   and now covers it.
 - **The documents overstated two things.** Thirteen of the 25 rules check syntax only TypeScript has. In about 238
   JavaScript files outside ESLint's paths they stay off through the L2 JavaScript block, where they cannot report;
-  the design and the block's reason now say so. And the seeds: of the 25, 24 fail in a root test, a script and a
-  product file and 8 in a JavaScript script; of the 33, 31 fail (task 5.2a gives the exceptions).
+  the design and the block's reason now say so. And the seeds: of the 25, with the pending list set aside, 24 fail
+  in a root test, a script and a product file and 8 in a JavaScript script; of the 33, 31 failed then and 32 fail
+  now (task 5.2a gives the exceptions).
 - **LC-1's added check, the spec delta and the proposal** contradicted the change. Decided by the third ruling.
 - **Two findings are older than this change** and go to their tasks. The pinned Oxlint does not run three parity
   rules on JavaScript files (E96; task 5.5). On Windows the launcher accepts a path typed in another letter case,
@@ -2190,5 +2200,73 @@ the rulings, the fixed list and the pending list. Every finding below was confir
   by the builder and six by the coordinator, reported other hook rules or nothing. On the Windows merge of E96 the
   rule reports four findings in `packages/ui/components/shadcn/data-grid/data-grid.tsx`, at lines 666 (twice), 741
   and 751, with the pending list set aside.
+
+**The second review.** After publication four more reviewers read the published head, `2388173e4`: the code written
+since the first review, the published code as a whole, the documents against the three rulings, and every figure
+against the logs. A second agent again tried to refute each finding. All were Claude Fable 5.2. The config's
+semantics held again. Of 19 findings, none of them in what the config enforces, 18 were confirmed and one was
+refuted: it asked to reword L5's opening sentence, which the first ruling reads as scoped and the third left as it
+is. What changed in answer:
+
+- **The pin of the fixed list was a subset check**, as the third ruling worded it, so a change that put back a
+  deleted row and its entry passed the check and every test without touching the pin, which is not what the ruling
+  expected of it. The pin is now exact: the test keeps the 19 ruled rows, written literally and counted, beside a
+  list of the rows later changes have deleted, and the script's list must equal the first less the second. So the
+  pull request that deletes a row lists it there as deleted, and putting an entry back means restoring its row in
+  the script and taking it off that list. The check still accepts a change that makes all three edits; a reviewer
+  sees them. The spec's scenario holds for an entry added back without them.
+- **The test of the merge base's parity record** ran with the merge base, HEAD and the base ref at one commit. Its
+  temporary repository now has a base branch that moves on after the change branches off, so the record at the
+  merge base differs from the one at HEAD, in the working tree and at the base branch's tip.
+- **`nextjs/no-head-import-in-document` can be seeded**, in a config file named `_document`. It is, and 32 of the
+  33 seeds now fail through the root config.
+- **The vendored grid was described too broadly.** In the nine files every parity rule ESLint enforces there stays
+  an error, except `react/exhaustive-deps`; every other policy rule is off there, as L2 says, the preset parity
+  rules ESLint does not enforce there among them (`typescript/no-explicit-any`, for one). The test now asserts both
+  halves, and task 5.2a, L5 and the section 6 row say so.
+- **Figures and wording corrected** in this entry and in the pull request's description: the Member Care findings
+  are repaired by #3144, not #3143; the 332 skipped tests are not all in the 12 skipped files; the seeds of the 25
+  fail with the pending list set aside; the first review read the builders' change, before these repairs; seven
+  findings on added lines were not of spacing, braces or test padding. Two of the three repaired test files had no
+  run on this tree and now have one, and the combined-heads run was repeated with the final code.
+- **Three clauses of the third ruling were missing** from L5 and task 7.1 and are restored: the RS-react pull
+  request shows the seed reporting on its own branch; if the incumbent reports it, the old seed's "both engines
+  silent" pin stays; if it does not, the seed still proves the removal.
+
+**The conditions the test titles cite.** The three rulings number their conditions C1 to C28, and titles in
+`quality-parity-scope.test.ts` and `quality-lint-pending.test.ts` cite fourteen of them:
+
+- C1: an entry for a parity rule is refused where its files overlap that rule's parity paths, and every parity rule
+  is an error on a sample of each of its parity paths with the pending list applied.
+- C2: the adaptation block no longer turns the 25 rules off outside their parity paths; a test or script profile
+  may turn one off only as a named adaptation.
+- C3: a seeded violation of each of the 25 rules fails through the root config in a root test, a script and a
+  product file.
+- C4: root tests and scripts stay outside the import tiers, and no tier's ban list changes.
+- C5: no pending entry turns `no-explicit-any` or `no-unused-vars` off in a product file.
+- C6: an entry for a parity rule never covers that rule's parity paths.
+- C7: the check accepts an entry missing from the merge base only from a fixed list, within its measured count, and
+  only if the merge base's parity record lists the rule.
+- C9: each of the 33 rules keeps its preset's scope; a parity rule no preset turns on keeps ESLint's paths alone.
+- C10: a seeded violation of each of the 33 rules fails through the root config in a package file and a root test
+  or, for the Next rules, in an app config file.
+- C12: the 16 React pairs are admitted by the mechanism of C7.
+- C15: the rules with no findings are on at once.
+- C20: admission matches rule, workspace and owning task, and a row with no entry is reported.
+- C21: unit tests show a re-added entry, another owner, a row with no entry and the ceiling.
+- C22: a test pins the fixed list to the ruled rows.
+
+**The check of the follow-up.** Before the repairs above were committed, two more reviewers read them, one the
+tests and one the documents and figures, with a second agent on each finding; all were Claude Fable 5.2. Of four
+findings, all minor, three were confirmed and one was refuted: it asked only that the description be posted after
+the push log is read, which is the order followed. In answer:
+
+- The first form of the exact pin let the test's literal list shrink with each deletion, and so dropped the
+  published test's count of 19 rows; a row the rulings never admitted could then be added with one edit fewer. The
+  pin keeps the 19 rows and their count, in the form given above.
+- A control test named a row that a later pull request deletes, and the merge-base test named a rule whose rows
+  later pull requests delete. The control now reads only the test's own 19 rows, and the merge-base test takes its
+  rule from the first row still listed.
+- The sentence at the head of this entry said every figure was measured again. It now names the figures that were.
 
 **Not checked.** No model of another family read the change. The seeds were not run on macOS.
