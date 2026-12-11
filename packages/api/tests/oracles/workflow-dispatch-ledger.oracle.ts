@@ -518,6 +518,7 @@ function inboxAt(plan: History) {
 
 const READ_INBOX = "read the inbox";
 const READ_DEFERRED = "read the deferred inbox list";
+const READ_DUE = "read the due request queue";
 const sendOf = (id: unknown) => "send " + String(id);
 const releaseOf = (id: unknown) => "release the claim of " + String(id);
 const outcomeOf = (id: unknown) => "record the outcome of " + String(id);
@@ -537,17 +538,24 @@ function reportedSteps(failures: DispatchRecoveryRunError["failures"]) {
         return READ_INBOX;
       case "resume-inbound":
         return READ_DEFERRED;
+      case "scan-ledger":
+        return READ_DUE;
       default:
         return "an unrecognized entry " + JSON.stringify(entry);
     }
   });
 }
-function explainsHandoffs(calls: Call[], reported: string[]) {
+function explainsHandoffs(
+  calls: Call[],
+  reported: string[],
+  dueUnreadable: boolean,
+) {
   const owed = new Set(
     calls
       .filter((call) => call.send === "throw")
       .map((call) => sendOf(call.input.envelope.dispatchRequestId)),
   );
+  if (dueUnreadable) owed.add(READ_DUE);
   const named = new Set(reported);
   return (
     owed.size > 0 &&
@@ -753,7 +761,14 @@ async function runDispatch(
         if (aggregate) {
           reported = reportedSteps(error.failures);
           scanAnswer = error.summary;
-          if (handoffsOnly && !explainsHandoffs(calls, reported))
+          if (
+            handoffsOnly &&
+            !explainsHandoffs(
+              calls,
+              reported,
+              table.failureOperation === "read",
+            )
+          )
             throw new Error(
               "unexplained recovery failure: " + JSON.stringify(error.failures),
             );
@@ -1864,6 +1879,7 @@ type ReportScan = {
   messages: number;
   deferred: number;
   inboxFault?: InboxFault;
+  dueUnreadable?: boolean;
 };
 type Report = {
   rows: ("refuse" | "throw" | "disabled")[];
@@ -1883,6 +1899,7 @@ const reportScans: fc.Arbitrary<ReportScan> = fc.record(
     messages: fc.integer({ min: 0, max: 2 }),
     deferred: fc.integer({ min: 0, max: 1 }),
     inboxFault: fc.constantFrom<InboxFault>("settings", "outcome", "messages"),
+    dueUnreadable: fc.constantFrom(false, false, false, true),
   },
   { requiredKeys: ["send", "release", "messages", "deferred"] },
 );
@@ -1909,6 +1926,7 @@ function resolveReport(history: Report): History {
       messages: item.messages,
       deferred: item.deferred,
       ...(item.inboxFault && { inboxFault: item.inboxFault }),
+      ...(item.dueUnreadable && { fault: "read" as const }),
     })),
   ];
 }
@@ -1921,6 +1939,7 @@ const OUTCOME_UNRECORDED = "a deferred inbox outcome cannot be recorded";
 const INBOX_UNREADABLE = "the inbox cannot be read";
 const WORK_AFTER_FAILURE = "a send after a failed step of the same scan";
 const HELD_AFTER_REFUSAL = "a later scan meets a claim whose release failed";
+const DUE_UNREADABLE = "the due request queue cannot be read";
 const TAKEN_OVER =
   "a handoff whose claim another worker took over before its release";
 const reportHistories = {
@@ -1938,6 +1957,7 @@ const reportHistories = {
     WORK_AFTER_FAILURE,
     HELD_AFTER_REFUSAL,
     TAKEN_OVER,
+    DUE_UNREADABLE,
   ],
   constructed: [
     {
@@ -2028,6 +2048,25 @@ const reportHistories = {
       }),
     },
     {
+      name: "the due request queue cannot be read after a deferred inbox outcome was not recorded",
+      enters: [DUE_UNREADABLE, OUTCOME_UNRECORDED],
+      build: (base: Report): Report => ({
+        rows: ["throw", "refuse"],
+        scans: [
+          {
+            send: "accept",
+            release: "none",
+            messages: 0,
+            deferred: 1,
+            inboxFault: "outcome",
+            dueUnreadable: true,
+          },
+          { send: "accept", release: "none", messages: 0, deferred: 0 },
+          ...base.scans.slice(0, 1),
+        ],
+      }),
+    },
+    {
       name: INBOX_UNREADABLE,
       enters: [INBOX_UNREADABLE, WORK_AFTER_FAILURE],
       build: (base: Report): Report => ({
@@ -2091,6 +2130,7 @@ function reportStates(plan: History, trace: Trace) {
     if (cmd.inboxFault === "outcome" && cmd.deferred)
       states.add(OUTCOME_UNRECORDED);
     if (cmd.inboxFault === "messages") states.add(INBOX_UNREADABLE);
+    if (cmd.fault === "read") states.add(DUE_UNREADABLE);
     const kept = new Set(steps[i - 1]?.remainingClaims ?? []);
     if (
       (steps[i - 1]?.rows ?? []).some(
@@ -2137,6 +2177,8 @@ function reportObligations(plan: History, trace: Trace) {
       for (const settings of inbox[i]!.deferred)
         failed.add(outcomeOf(settings.id));
     if (cmd.inboxFault === "messages") failed.add(READ_INBOX);
+    else if (cmd.fault === "read")
+      for (const message of waiting) failed.add(sendOf(message.id));
     else
       for (const message of waiting.splice(0)) {
         sends.push("message:" + message.id);
@@ -2152,7 +2194,8 @@ function reportObligations(plan: History, trace: Trace) {
           sendOf(message.id),
         );
       }
-    for (const row of steps[i - 1]?.rows ?? []) {
+    if (cmd.fault === "read") failed.add(READ_DUE);
+    for (const row of cmd.fault === "read" ? [] : (steps[i - 1]?.rows ?? [])) {
       const claim = claimOf(row.tenant_id, row.subject_type, row.subject_id);
       if (
         (row.status !== "pending" && row.status !== "failed") ||

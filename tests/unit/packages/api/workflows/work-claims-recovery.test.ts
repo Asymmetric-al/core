@@ -1029,6 +1029,36 @@ describe("dispatch recovery scan (#289)", () => {
     expect(dispatcher).toHaveBeenCalledTimes(2);
   });
 
+  it("reports an unreadable due request queue together with the steps that failed before it", async () => {
+    const table = new WorkflowLedgerTable();
+    table.now = "2026-06-12T00:00:00.000Z";
+    const settings = {
+      id: "ffffffff-ffff-4fff-8fff-000000000001",
+      tenant_id: TENANT_A,
+      connection_verified_at: "2026-06-11T00:00:00.000Z",
+      resend_api_key_encrypted: "unreadable-stored-key",
+    };
+    table.deferredInboxes.push(settings);
+    table.inboxFault = "outcome";
+    table.rows.push(recoverableRow());
+    table.fault = "read";
+    const dispatcher = vi.fn();
+    const scan = runDispatchRecoveryScan(
+      { client: table.client(), dispatcher },
+      { now: new Date(table.now) },
+    );
+    await expect(scan).rejects.toMatchObject({
+      name: "DispatchRecoveryRunError",
+      summary: { scanned: 0, dispatched: 0, failed: 1 },
+      failures: [
+        { operation: "record-inbound-outcome", settingsId: settings.id },
+        { operation: "scan-ledger" },
+      ],
+    });
+    expect(table.failureOperation).toBe("read");
+    expect(dispatcher).not.toHaveBeenCalled();
+  });
+
   it.each([
     {
       handoff: "is accepted",
