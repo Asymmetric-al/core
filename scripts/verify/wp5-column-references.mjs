@@ -1474,9 +1474,13 @@ function unresolved(column) {
   return { legacy, owned: legacy.length > 0 };
 }
 
-function outerStar(name, statement, columns) {
+function outerStar(name, statement, columns, ctes, index) {
   const tables = boundTables(name, statement);
-  if (tables) return tables.map((table) => tableRelation(table, columns));
+  if (tables) {
+    return tables.flatMap((table) =>
+      [ctes.get(table, index), tableRelation(table, columns)].filter(Boolean),
+    );
+  }
   return [{ resolve: unresolved }];
 }
 
@@ -1577,7 +1581,7 @@ function projectionRelation(statement, body, columns, ctes) {
         ? tables
         : byAlias.has(star[1])
           ? [byAlias.get(star[1])]
-          : outerStar(star[1], statement, columns);
+          : outerStar(star[1], statement, columns, ctes, at);
       for (const source of sources) {
         const found = source.resolve(column);
         for (const table of found.legacy) legacy.add(table);
