@@ -134,6 +134,99 @@ describe.skipIf(!ADMIN_URL)(
       ).rows[0].id as string;
     }
 
+    const range = (count: number) => Array.from({ length: count }, (_, i) => i);
+
+    // For one donor in 2024: `count` ordinary funds and `count` workers (every
+    // tenth marked do-not-publish), each worker with its own fund; one legacy
+    // gift to each fund, one naming each worker directly, and `count` posted
+    // gifts whose two lines go to an ordinary fund and a worker's fund.
+    async function fundHeavy(
+      side: Side,
+      donor: string,
+      label: string,
+      count: number,
+    ) {
+      const workers = (
+        await db.query(
+          `WITH party AS (
+             INSERT INTO public.parties(tenant_id,display_name,public_alias,security_level,security_level_source,do_not_publish)
+             SELECT $1,$3||' worker '||n,$3||' alias '||n,'standard','manual',n%10=0 FROM generate_series(1,$4::integer) n
+             RETURNING id)
+           INSERT INTO public.missionaries(tenant_id,legal_entity_id,party_id) SELECT $1,$2,id FROM party RETURNING id`,
+          [side.tenant, side.entity, label, count],
+        )
+      ).rows.map((r) => r.id as string);
+      const funds = async (names: string[], owners: (string | null)[]) =>
+        (
+          await db.query(
+            "INSERT INTO public.funds(tenant_id,legal_entity_id,name,missionary_id,public_visibility) SELECT $1,$2,t.name,t.worker,'direct_link_only' FROM unnest($3::text[],$4::uuid[]) AS t(name,worker) RETURNING id",
+            [side.tenant, side.entity, names, owners],
+          )
+        ).rows.map((r) => r.id as string);
+      const ordinary = await funds(
+        range(count).map((i) => `${label} fund ${i}`),
+        range(count).map(() => null),
+      );
+      const backed = await funds(
+        workers.map((_, i) => `${label} worker fund ${i}`),
+        workers,
+      );
+      const none = range(count).map(() => null);
+      await db.query(
+        `INSERT INTO public.donations(tenant_id,donor_id,amount,currency,status,gift_date,fund_id,missionary_id)
+         SELECT $1,$2,1000,'usd','completed','2024-06-01'::date+(t.n%28)::integer,t.fund,t.worker
+           FROM unnest($3::uuid[],$4::uuid[]) WITH ORDINALITY AS t(fund,worker,n)`,
+        [
+          side.tenant,
+          donor,
+          [...ordinary, ...backed, ...none],
+          [...none, ...none, ...workers],
+        ],
+      );
+      const gifts = range(count).map(() => randomUUID());
+      await db.query("SET CONSTRAINTS ALL DEFERRED");
+      await db.query(
+        `INSERT INTO public.posted_gifts(id,tenant_id,source_occurrence_key,posting_kind,donor_id,legal_entity_id,amount,fee_cover_amount_cents,currency,gift_date,recorded_outside_asym,receipt_eligibility,receipt_ineligibility_reason,posted_by_mode)
+         SELECT t.id,$1,t.id::text,'manual',$2,$3,2000,0,'usd','2024-07-01'::date+(t.n%28)::integer,false,'issuer_tax_id_missing','issuer_tax_id_missing','human'
+           FROM unnest($4::uuid[]) WITH ORDINALITY AS t(id,n)`,
+        [side.tenant, donor, side.entity, gifts],
+      );
+      await db.query(
+        `INSERT INTO public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,amount,is_fee_cover)
+         SELECT $1,t.gift,$2,'usd',t.line,t.fund,1000,false FROM unnest($3::uuid[],$4::integer[],$5::uuid[]) AS t(gift,line,fund)`,
+        [
+          side.tenant,
+          side.entity,
+          [...gifts, ...gifts],
+          [...gifts.map(() => 1), ...gifts.map(() => 2)],
+          [...ordinary, ...backed],
+        ],
+      );
+      await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+      return {
+        gifts: 4 * count,
+        inputs: 4 * count + 2 * count + 2 * count + count,
+        published: count - Math.floor(count / 10),
+      };
+    }
+
+    type PlanNode = {
+      "Actual Rows"?: number;
+      "Actual Loops"?: number;
+      "Rows Removed by Filter"?: number;
+      "Rows Removed by Join Filter"?: number;
+      Plans?: PlanNode[];
+    };
+
+    // Rows every node of the statement's executed plan produced or rejected,
+    // summed over all its loops: a rescanned name set counts once per scan.
+    const visits = (node: PlanNode): number =>
+      (node["Actual Loops"] ?? 0) *
+        ((node["Actual Rows"] ?? 0) +
+          (node["Rows Removed by Filter"] ?? 0) +
+          (node["Rows Removed by Join Filter"] ?? 0)) +
+      (node.Plans ?? []).reduce((sum, child) => sum + visits(child), 0);
+
     async function nameCalls() {
       return Number(
         (
@@ -183,6 +276,102 @@ describe.skipIf(!ADMIN_URL)(
           "SET LOCAL enable_indexscan = off; SET LOCAL enable_indexonlyscan = off; SET LOCAL enable_bitmapscan = off",
         );
         await budget("sequential-scan plan");
+      }));
+
+    it("does work that grows with the donor's own gifts, lines, funds and workers, never with gifts times names: doubling all of them at most doubles the rows the executed plan visits, and each publishable worker is named once (red before this fix: every legacy gift and posted line rescanned the whole materialized set of fund and worker names, so doubling made about four times the work)", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const owner = await viewer(A);
+        await db.query("LOAD 'auto_explain'");
+        await db.query("SET LOCAL track_functions = 'all'");
+        const measure = async (expected: {
+          gifts: number;
+          inputs: number;
+          published: number;
+        }) => {
+          const notices: string[] = [];
+          const collect = (notice: { message?: string }) =>
+            notices.push(notice.message ?? "");
+          db.on("notice", collect);
+          let annual: Awaited<ReturnType<typeof asCaller>>;
+          let calls: number;
+          try {
+            await db.query(
+              `SET LOCAL auto_explain.log_min_duration = 0; SET LOCAL auto_explain.log_analyze = on;
+               SET LOCAL auto_explain.log_timing = off; SET LOCAL auto_explain.log_nested_statements = on;
+               SET LOCAL auto_explain.log_format = 'json'; SET LOCAL client_min_messages = 'log'`,
+            );
+            const before = await nameCalls();
+            annual = await asCaller(db, owner, sql, [2024]);
+            calls = (await nameCalls()) - before;
+            await db.query(
+              "SET LOCAL auto_explain.log_min_duration = -1; SET LOCAL client_min_messages = 'notice'",
+            );
+          } finally {
+            db.off("notice", collect);
+          }
+          expect(annual.ok, annual.message).toBe(true);
+          expect(Number(annual.rows[0]!.gift_count)).toBe(expected.gifts);
+          const plans = notices
+            .filter((m) => m.includes('"Query Text"'))
+            .map(
+              (m) =>
+                JSON.parse(m.slice(m.indexOf("{"))) as {
+                  "Query Text": string;
+                  Plan: PlanNode;
+                },
+            )
+            .filter((p) => p["Query Text"].includes("WITH ws(chars)"));
+          expect(
+            plans,
+            "auto_explain logged the statement's plan",
+          ).toHaveLength(1);
+          const work = visits(plans[0]!.Plan);
+          expect(
+            calls,
+            `public.worker_public_name ran ${calls} times for ${expected.published} publishable workers`,
+          ).toBeLessThanOrEqual(expected.published);
+          return { work, inputs: expected.inputs, annual };
+        };
+
+        const first = await fundHeavy(A, owner.donor, "First", 100);
+        const small = await measure(first);
+        const second = await fundHeavy(A, owner.donor, "Second", 100);
+        const large = await measure({
+          gifts: first.gifts + second.gifts,
+          inputs: first.inputs + second.inputs,
+          published: first.published + second.published,
+        });
+        const designations = new Set(
+          large.annual.rows.flatMap((page) =>
+            (page.gifts as { designation: string }[]).map((g) => g.designation),
+          ),
+        );
+        for (const name of [
+          "First fund 0",
+          "Second fund 99",
+          "First alias 1",
+          "Second alias 99",
+          "Project",
+        ])
+          expect(designations, name).toContain(name);
+        for (const pattern of [
+          /^First fund \d+, First alias \d+$/,
+          /^Second fund \d+, Second alias \d+$/,
+          /^Second fund \d+, Project$/,
+        ])
+          expect(
+            [...designations].some((d) => pattern.test(d)),
+            String(pattern),
+          ).toBe(true);
+        expect(
+          large.work,
+          `the plan visited ${small.work} rows for ${small.inputs} gifts, lines, funds and workers and ${large.work} rows for ${large.inputs}`,
+        ).toBeLessThanOrEqual(2.5 * small.work);
+        expect(
+          large.work,
+          `the plan visited ${large.work} rows for ${large.inputs} gifts, lines, funds and workers`,
+        ).toBeLessThanOrEqual(40 * large.inputs);
       }));
 
     it("keeps develop's signature, result columns, owner, grants and marks, and its Check block is false on develop's definition and true on the new one", () =>
