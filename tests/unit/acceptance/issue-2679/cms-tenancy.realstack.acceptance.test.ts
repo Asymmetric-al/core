@@ -1770,5 +1770,55 @@ describe.skipIf(!ADMIN_URL)(
         await unlock();
       });
     });
+
+    describe("the pool minimum: why PAYLOAD_DATABASE_POOL_MAX is at least 2", () => {
+      // A REST update runs Payload's document-lock check (overrideLock is
+      // false there) inside an operation whose transaction holds one pool
+      // connection, and the check reads the lock table without that
+      // transaction, so it needs a second connection. With one, the read
+      // waits for the save's own connection until the 5-second connect
+      // timeout and the save fails. If Payload ever reads the lock inside the
+      // transaction, this fails: the reason in payload-database-config.ts,
+      // the runbook and .env.example is then out of date.
+      it("a Web Studio save reads its document lock outside the transaction it holds open", async () => {
+        type Find = (args: {
+          collection: string;
+          req?: { transactionID?: unknown };
+        }) => Promise<unknown>;
+        const db = (
+          s.payload as unknown as {
+            db: { find: Find; sessions: Record<string, unknown> };
+          }
+        ).db;
+        const find = db.find.bind(db);
+        const lockReads: Array<{
+          inTheTransaction: boolean;
+          aTransactionIsOpen: boolean;
+        }> = [];
+        const spy = vi.spyOn(db, "find").mockImplementation(async (args) => {
+          if (args.collection === "payload-locked-documents")
+            lockReads.push({
+              inTheTransaction: Boolean(args.req?.transactionID),
+              aTransactionIsOpen: Object.keys(db.sessions).length > 0,
+            });
+          return find(args);
+        });
+        try {
+          const saved = await s.restAs(
+            editorA,
+            "PATCH",
+            `/web-studio/api/navigation/${navA.id}`,
+            { label: "Pool minimum" },
+          );
+          expect(saved.status).toBe(200);
+        } finally {
+          spy.mockRestore();
+        }
+        expect(lockReads).toContainEqual({
+          inTheTransaction: false,
+          aTransactionIsOpen: true,
+        });
+      });
+    });
   },
 );
