@@ -5,8 +5,16 @@ import { NextRequest } from "next/server";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { GET as listFollowerRequests } from "../../../../packages/api/src/follower-requests";
+import { PATCH as decideFollowerRequest } from "../../../../packages/api/src/follower-requests/request";
+import { redactAnonymousGiftDonors } from "../../../../packages/api/src/missionaries/metrics";
 import { PATCH as patchPartner } from "../../../../packages/api/src/missionary-portal/donor";
-import { isAnonymousToRecipient } from "../../../../packages/api/src/missionary-portal/redaction";
+import { buildMissionaryDonorRows } from "../../../../packages/api/src/missionary-portal/donors";
+import {
+  ANONYMOUS_DONOR_LABEL,
+  isAnonymousToRecipient,
+} from "../../../../packages/api/src/missionary-portal/redaction";
+import { listMissionaryTasks } from "../../../../packages/api/src/missionary-portal/service";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { fixtureSessionId } from "../shared/provider-session";
@@ -14,10 +22,7 @@ import { fixtureSessionId } from "../shared/provider-session";
 import type * as SessionClient from "../../../../packages/api/src/shared/request-session-client";
 import type * as AuthContext from "@asym/auth/context";
 
-type RouteRpc = (
-  fn: string,
-  args: Record<string, unknown>,
-) => Promise<{ data: unknown; error: unknown }>;
+type RouteRpc = (fn: string, args: Record<string, unknown>) => unknown;
 
 const route = vi.hoisted(() => ({
   caller: null as null | {
@@ -439,6 +444,110 @@ describe.skipIf(!ADMIN_URL)(
       if (!("name" in body)) return identity.named.name;
       return typeof body.name === "string" ? body.name.trim() : null;
     }
+
+    type ReaderResult = { data: unknown; error: unknown };
+    type ReaderQuery = Promise<ReaderResult> & {
+      select(list: string): ReaderQuery;
+      eq(column: string, value: unknown): ReaderQuery;
+      order(...args: unknown[]): ReaderQuery;
+      maybeSingle(): Promise<ReaderResult>;
+    };
+
+    const READER_SQL: Record<
+      string,
+      (args: Record<string, unknown>) => [string, unknown[], boolean]
+    > = {
+      missionary_own_tasks: () => [
+        "SELECT * FROM public.missionary_own_tasks()",
+        [],
+        true,
+      ],
+      missionary_own_follower_requests: () => [
+        "SELECT * FROM public.missionary_own_follower_requests()",
+        [],
+        true,
+      ],
+      decide_follower_request: (args) => [
+        "SELECT * FROM public.decide_follower_request($1, $2, $3, $4, $5)",
+        [
+          args.p_tenant_id,
+          args.p_operation,
+          args.p_request_id,
+          args.p_status,
+          args.p_access_level,
+        ],
+        false,
+      ],
+    };
+
+    function readerRpc(fn: string, args: Record<string, unknown> = {}) {
+      const reader = READER_SQL[fn];
+      if (!reader) throw new Error(`unexpected RPC ${fn}`);
+      const [sql, params, keep] = reader(args);
+      const columns: string[] = [];
+      const filters: [string, unknown][] = [];
+      const result = Promise.resolve().then(async (): Promise<ReaderResult> => {
+        const outcome = await asCaller<Row>(ctxA, sql, params, keep);
+        if (!outcome.ok)
+          return {
+            data: null,
+            error: {
+              code: outcome.code,
+              message: outcome.message,
+              details: null,
+              hint: null,
+            },
+          };
+        const rows = outcome.rows
+          .filter((row) =>
+            filters.every(([column, value]) => row[column] === value),
+          )
+          .map((row) =>
+            columns.length === 0
+              ? row
+              : Object.fromEntries(
+                  columns.map((column) => [column, row[column]]),
+                ),
+          );
+        return { data: rows, error: null };
+      });
+      const query: ReaderQuery = Object.assign(result, {
+        select(list: string) {
+          columns.push(...list.split(",").map((column) => column.trim()));
+          return query;
+        },
+        eq(column: string, value: unknown) {
+          filters.push([column, value]);
+          return query;
+        },
+        order() {
+          return query;
+        },
+        async maybeSingle(): Promise<ReaderResult> {
+          const { data, error } = await result;
+          return {
+            data: Array.isArray(data) ? (data[0] ?? null) : null,
+            error,
+          };
+        },
+      });
+      return query;
+    }
+
+    async function throughRoutes<T>(work: () => Promise<T>): Promise<T> {
+      route.rpc = readerRpc;
+      try {
+        return await work();
+      } finally {
+        route.rpc = null;
+      }
+    }
+
+    const routeHeaders = {
+      authorization: "Bearer caller-token",
+      "sec-fetch-site": "same-origin",
+      "content-type": "application/json",
+    };
 
     let parity:
       | Promise<
@@ -942,6 +1051,160 @@ describe.skipIf(!ADMIN_URL)(
         expect(namedIds).toEqual([id.donorNamed]);
       },
     );
+
+    it("a donor named to the worker with no name on file stays named: every reader gives the flag true, the donor id and every other identifying column, and no name, and the product shows a named partner with its fallback label, never the anonymous label", async () => {
+      await db.query("SAVEPOINT sp_a4b_nameless");
+      try {
+        await db.query("UPDATE public.donors SET name = NULL WHERE id = $1", [
+          id.donorNamed,
+        ]);
+        expect((await tasks()).get(id.taskNamed), "task reader").toMatchObject({
+          donor_id: id.donorNamed,
+          donor_name: null,
+          donor_email: identity.named.email,
+          donor_avatar_url: identity.named.avatar,
+          ...named,
+        });
+        const nameless = {
+          donor_id: id.donorNamed,
+          donor_name: null,
+          donor_avatar_url: identity.named.avatar,
+          ...named,
+        };
+        expect(
+          (await requests()).get(id.requestNamed),
+          "follower-request reader",
+        ).toMatchObject(nameless);
+        expect(await decided(id.requestNamed), "decision").toMatchObject({
+          ...nameless,
+          status: "approved",
+        });
+        const partnerRow = {
+          name: null,
+          email: identity.named.email,
+          avatar_url: identity.named.avatar,
+          named_to_worker: true,
+          donor_is_restricted_party: false,
+        };
+        const listed = (await partners(null)).get(id.donorNamed);
+        const byId = (await partners([id.donorNamed])).get(id.donorNamed);
+        expect(listed, "partner reader, list").toMatchObject(partnerRow);
+        expect(byId, "partner reader, by ID").toMatchObject(partnerRow);
+
+        const shownTasks = await listMissionaryTasks({
+          sessionClient: { rpc: readerRpc } as unknown as Parameters<
+            typeof listMissionaryTasks
+          >[0]["sessionClient"],
+          profileId: id.userA,
+          tenantId: id.tenant,
+          assignmentId: id.memA,
+        });
+        const shownTask = (taskId: string) =>
+          shownTasks.find((task) => task.id === taskId)?.donor;
+        expect(shownTask(id.taskNamed), "task view").toEqual({
+          id: id.donorNamed,
+          name: "Donor",
+          email: identity.named.email,
+          avatar_url: identity.named.avatar,
+        });
+        expect(shownTask(id.taskAnon)).toMatchObject({
+          name: ANONYMOUS_DONOR_LABEL,
+          email: null,
+        });
+
+        const listedRequests = await throughRoutes(async () => {
+          const response = await listFollowerRequests(
+            new NextRequest("https://app.test/api/follower-requests", {
+              headers: routeHeaders,
+            }),
+          );
+          expect(response.status).toBe(200);
+          return ((await response.json()) as { requests: Row[] }).requests;
+        });
+        const shownRequest = (requestId: string) =>
+          listedRequests.find((request) => request.id === requestId);
+        expect(shownRequest(id.requestNamed), "follower list").toMatchObject({
+          donor_id: id.donorNamed,
+          name: "Unknown Donor",
+          avatar_url: identity.named.avatar,
+          initials: "UD",
+        });
+        expect(shownRequest(id.requestAnon)).toMatchObject({
+          donor_id: null,
+          name: ANONYMOUS_DONOR_LABEL,
+        });
+
+        const decidedRequest = await throughRoutes(async () => {
+          const response = await decideFollowerRequest(
+            new NextRequest(
+              `https://app.test/api/follower-requests/${id.requestNamed}`,
+              {
+                method: "PATCH",
+                headers: routeHeaders,
+                body: JSON.stringify({
+                  status: "approved",
+                  access_level: "view",
+                }),
+              },
+            ),
+            { params: Promise.resolve({ requestId: id.requestNamed }) },
+          );
+          expect(response.status).toBe(200);
+          return ((await response.json()) as { request: Row }).request;
+        });
+        expect(decidedRequest, "follower decision").toMatchObject({
+          donor_id: id.donorNamed,
+          donor: {
+            id: id.donorNamed,
+            name: null,
+            avatar_url: identity.named.avatar,
+          },
+          name: "Unknown Donor",
+          initials: "UD",
+        });
+
+        for (const row of [listed, byId]) {
+          expect(
+            isAnonymousToRecipient({
+              namedToWorker: row?.named_to_worker,
+              restrictedParty: row?.donor_is_restricted_party,
+            }),
+          ).toBe(false);
+        }
+        expect(
+          buildMissionaryDonorRows({
+            workerId: id.workerA,
+            donors: [
+              { ...listed, ministry_assignment_id: id.workerA },
+            ] as unknown as Parameters<
+              typeof buildMissionaryDonorRows
+            >[0]["donors"],
+            activities: [],
+            pledges: [],
+          }),
+          "partner list and detail",
+        ).toMatchObject([
+          {
+            id: id.donorNamed,
+            name: identity.named.email,
+            initials: "N",
+            email: identity.named.email,
+            avatar_url: identity.named.avatar,
+            is_anonymous: false,
+          },
+        ]);
+        expect(
+          redactAnonymousGiftDonors(
+            [{ id: "gift", donor_id: id.donorNamed }],
+            [byId as Row & { id: string }],
+          ),
+          "metrics",
+        ).toEqual([{ id: "gift", donor_id: id.donorNamed }]);
+      } finally {
+        await db.query("ROLLBACK TO SAVEPOINT sp_a4b_nameless");
+        await db.query("RELEASE SAVEPOINT sp_a4b_nameless");
+      }
+    });
 
     const unchanged = { name: identity.named.name, phone: null };
 
