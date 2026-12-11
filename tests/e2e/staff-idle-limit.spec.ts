@@ -73,6 +73,25 @@ async function passTime(page: Page, ms: number) {
   await page.clock.fastForward(ms);
 }
 
+async function passTimeInTheBrowserOnly(page: Page, ms: number) {
+  await page.clock.fastForward(ms);
+}
+
+async function endTheSessionAtTheServerWhenTheDocumentLoadsAgain(page: Page) {
+  const origin = new URL(page.url()).origin;
+  let ended = false;
+  await page.route(
+    (url) => url.origin === origin && !url.pathname.startsWith("/_next/"),
+    async (route) => {
+      if (!ended && route.request().isNavigationRequest()) {
+        ended = true;
+        await stub("clock", { advanceMs: 61 * MINUTE });
+      }
+      await route.fallback();
+    },
+  );
+}
+
 function warning(page: Page) {
   return page.getByRole("alertdialog", { name: "Are you still there?" });
 }
@@ -241,12 +260,12 @@ async function openDraft(page: Page) {
   return { field, draft };
 }
 
-async function holdTheDeadlineCheck(page: Page) {
+async function holdTheDeadlineCheck(page: Page, pass = passTime) {
   const pending = Promise.withResolvers<Route>();
   await page.route(`**${ACTIVITY}`, (route) => pending.resolve(route), {
     times: 1,
   });
-  await passTime(page, 61 * MINUTE);
+  await pass(page, 61 * MINUTE);
   const check = await pending.promise;
   expect(check.request().method()).toBe("GET");
   return check;
@@ -287,7 +306,8 @@ test("an ended session keeps the page and an open draft hidden on screen and in 
   };
   page.on("dialog", stay);
 
-  const check = await holdTheDeadlineCheck(page);
+  const check = await holdTheDeadlineCheck(page, passTimeInTheBrowserOnly);
+  await endTheSessionAtTheServerWhenTheDocumentLoadsAgain(page);
   await check.fulfill(SESSION_EXPIRED);
   await expect.poll(() => prompts).toEqual(["beforeunload"]);
   expect(await promptViews(), "while the reload prompt was up").toEqual([
@@ -371,7 +391,7 @@ test("no frame paints the page between the session's end and sign-in", async ({
   const heading = page
     .locator("main h1")
     .filter({ hasText: "Mission Control" });
-  const check = await holdTheDeadlineCheck(page);
+  const check = await holdTheDeadlineCheck(page, passTimeInTheBrowserOnly);
   await expect(heading).toBeHidden();
   await page.evaluate(() => {
     const shell = document.querySelector("main h1")!;
@@ -414,6 +434,7 @@ test("no frame paints the page between the session's end and sign-in", async ({
     "staff-shell-laid-out": 0,
   });
 
+  await endTheSessionAtTheServerWhenTheDocumentLoadsAgain(page);
   await check.fulfill(SESSION_EXPIRED);
   await expect(page).toHaveURL(/\/login(?:\?|$)/);
   await expect(
