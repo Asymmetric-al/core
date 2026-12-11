@@ -99,6 +99,24 @@ describe("migration order check", () => {
     expect(result.reason).toMatch(/out of order/);
   });
 
+  it("stops a release that carries a Payload migration older than the Payload ledger's head (836 c, B4-P1-2b)", () => {
+    const payload = [
+      "20261022_002409_second",
+      "20261117_040437_third",
+      "20261125_120829_fourth",
+    ];
+    const result = checkMigrationOrder({
+      ledger: "payload",
+      source: [...payload, "20261101_090000_merged_late"].sort(),
+      applied: payload,
+    });
+    expect(result.ok).toBe(false);
+    expect(result.outOfOrder).toEqual(["20261101_090000_merged_late"]);
+    expect(result.reason).toBe(
+      "1 payload migration(s) out of order: 20261101_090000_merged_late precede the database head 20261125_120829_fourth",
+    );
+  });
+
   it("stops when the database holds a migration the source interleaves but does not have", () => {
     const result = checkMigrationOrder({
       ledger: "supabase",
