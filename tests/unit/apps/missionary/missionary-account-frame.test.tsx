@@ -192,30 +192,41 @@ it("server-renders registration loading with one full-page content landmark", ()
 const accountScreens = [
   [
     "/login",
-    <LoginScreen appId="missionary" nextPath="/tasks" demoOnly={false} />,
+    <LoginScreen
+      key="login"
+      appId="missionary"
+      nextPath="/tasks"
+      demoOnly={false}
+    />,
   ],
   [
     "/register",
     <RegisterScreen
+      key="register-unavailable"
       appId="missionary"
       enabled={false}
       title="Registration unavailable"
     />,
   ],
-  ["/forgot-password", <ForgotPasswordPage />],
+  ["/forgot-password", <ForgotPasswordPage key="forgot-password" />],
   [
     "/forgot-password/reset",
-    <ResetPasswordScreen appId="missionary" recovery={null} />,
+    <ResetPasswordScreen
+      key="reset-without-recovery"
+      appId="missionary"
+      recovery={null}
+    />,
   ],
   [
     "/forgot-password/reset",
     <ResetPasswordScreen
+      key="reset-with-recovery"
       appId="missionary"
       recovery={{ email: "missionary@example.com", secondsLeft: 3600 }}
     />,
   ],
-  ["/forgot-password/reset", <ResetPasswordLoading />],
-  ["/no-access", <NoAccessPage />],
+  ["/forgot-password/reset", <ResetPasswordLoading key="reset-loading" />],
+  ["/no-access", <NoAccessPage key="no-access" />],
 ] as const;
 
 it.each(accountScreens)(

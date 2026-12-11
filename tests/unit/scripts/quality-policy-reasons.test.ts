@@ -3,7 +3,12 @@ import { isDeepStrictEqual } from "node:util";
 
 import { describe, expect, it } from "vitest";
 
-import config, { parityRules, reasons } from "../../../oxlint.config.mts";
+import config, {
+  parityRules,
+  presetParityRules,
+  scopedPresetParityRules,
+  reasons,
+} from "../../../oxlint.config.mts";
 
 const change = new URL(
   "../../../openspec/changes/adopt-ultracite-quality-toolchain/",
@@ -121,9 +126,13 @@ describe("root lint policy reasons", () => {
     ).toEqual([]);
   });
 
-  it("applies exactly the written adaptations to every source file in one block", () => {
+  it("applies exactly the written adaptations to every source file in one block, with the parity-only rules off", () => {
     const parityOff = Object.fromEntries(
-      [...parityRules].map((rule) => [rule.replace(/^eslint\//u, ""), "off"]),
+      [...parityRules].flatMap((rule) =>
+        presetParityRules.has(rule) || scopedPresetParityRules.has(rule)
+          ? []
+          : [[rule.replace(/^eslint\//u, ""), "off"]],
+      ),
     );
 
     const [at = -1] = carriers;

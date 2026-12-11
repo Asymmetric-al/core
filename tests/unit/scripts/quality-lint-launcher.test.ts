@@ -650,7 +650,7 @@ it(
   },
 );
 it(
-  "ignores nested configs and tolerates unmatched explicit paths",
+  "ignores nested configs and fails on an explicit path that matches no file",
   { timeout },
   () => {
     const nested = join(repo, "nested");
@@ -663,6 +663,49 @@ it(
     const result = invoke(["sample.js"], nested, script);
     expect(result.status, result.output).toBe(1);
     expect(result.stdout).toContain("no-debugger");
-    expect(run("unmatched.js").status).toBe(0);
+    for (const args of [["unmatched.js"], ["sample.js", "missing/dir"]]) {
+      const unmatched = run(...args);
+      expect(unmatched).toMatchObject({ status: 2, stdout: "" });
+      expect(unmatched.stderr).toContain(args.at(-1));
+    }
+  },
+);
+it(
+  "treats an existing path the config ignores as a clean no-op",
+  { timeout },
+  () => {
+    config(
+      'export default { ignorePatterns: ["node_modules/**", "ignored/**"], rules: { "no-debugger": "error" } };',
+    );
+    mkdirSync(join(repo, "ignored"));
+    writeFileSync(join(repo, "ignored/sample.js"), "debugger;\n");
+    for (const target of ["ignored", "ignored/sample.js"]) {
+      const result = run("--format", "json", target);
+      expect(result).toMatchObject({ status: 0 });
+    }
+  },
+);
+it.each([
+  { args: ["--format", "xml", "sample.js"], named: "Refused --format xml." },
+  {
+    args: ["--format", "default", "sample.js"],
+    named: "Refused --format default.",
+  },
+  {
+    args: ["--format", "sample.js"],
+    named: "Refused --format sample.js.",
+  },
+  {
+    args: ["sample.js", "--format"],
+    named: "Refused --format without a value.",
+  },
+])(
+  "refuses an unknown or missing --format value: $args",
+  { timeout },
+  ({ args, named }) => {
+    sample("debugger;\n");
+    const result = run(...args);
+    expect(result).toMatchObject({ status: 2, stdout: "" });
+    expect(result.stderr).toContain(named);
   },
 );

@@ -3309,7 +3309,7 @@ export function evaluatePostedMigrationSources(files) {
     let rewritesTable = false;
     let altersStructure = false;
     let redefinesFn = false;
-    let setsReplicationRole = REPLICATION_ROLE_RE.test(decoded);
+    const setsReplicationRole = REPLICATION_ROLE_RE.test(decoded);
 
     for (const stmt of statements) {
       const blanked = stripComments(stmt, { blankStrings: true });
