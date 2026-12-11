@@ -624,17 +624,15 @@ select jsonb_build_object(
     where r.relkind in ('r','p') and r.relpersistence <> 't'), '[]'::jsonb),
   'payload_installed', to_regclass('cms.payload_migrations') is not null,
   -- AL-2671: every foreign key between two tables that both carry tenant_id,
-  -- whether it carries tenant_id at one position on both sides (scoped), and
-  -- whether another scoped key of the same table to the same parent holds all
-  -- its columns (covered); and every composite ON DELETE SET NULL key, with
-  -- its columns' nullability and the columns it names to null.
+  -- with its child columns and, in key order, each child column paired with
+  -- the parent column it references (classifyTenantReferences judges scoped
+  -- and covered from the pairs); and every composite ON DELETE SET NULL key,
+  -- with its columns' nullability and the columns it names to null.
   'tenant_references', coalesce((
     with refs as (
-      select c.conrelid, c.confrelid, c.conkey, c.conname,
+      select c.conrelid, c.confrelid, c.conkey, c.confkey, c.conname,
              cn.nspname || '.' || cr.relname as child,
-             pn.nspname || '.' || pr.relname as parent,
-             exists (select from unnest(c.conkey, c.confkey) k(ck, pk)
-                      where k.ck = ct.attnum and k.pk = pt.attnum) as scoped
+             pn.nspname || '.' || pr.relname as parent
         from pg_constraint c
         join pg_class cr on cr.oid = c.conrelid
         join pg_namespace cn on cn.oid = cr.relnamespace
@@ -650,12 +648,11 @@ select jsonb_build_object(
         'columns', (select jsonb_agg(a.attname order by k.o)
                       from unnest(r.conkey) with ordinality k(n, o)
                       join pg_attribute a on a.attrelid = r.conrelid and a.attnum = k.n),
-        'parent', r.parent,
-        'scoped', r.scoped,
-        'covered', not r.scoped and exists (
-          select from refs s
-           where s.scoped and s.conrelid = r.conrelid and s.confrelid = r.confrelid
-             and r.conkey <@ s.conkey))
+        'pairs', (select jsonb_agg(jsonb_build_array(ca.attname, pa.attname) order by k.o)
+                    from unnest(r.conkey, r.confkey) with ordinality k(ck, pk, o)
+                    join pg_attribute ca on ca.attrelid = r.conrelid and ca.attnum = k.ck
+                    join pg_attribute pa on pa.attrelid = r.confrelid and pa.attnum = k.pk),
+        'parent', r.parent)
       order by r.child, r.conname)
       from refs r), '[]'::jsonb),
   'set_null_keys', coalesce((
@@ -1857,6 +1854,36 @@ function readServiceRoleExceptions(list) {
 export const SAME_TENANT_KEY_EXCEPTIONS_PATH =
   "docs/security/same-tenant-key-exceptions.json";
 
+const mapsTenant = ([child, parent]) =>
+  child === "tenant_id" && parent === "tenant_id";
+
+function classifyTenantReferences(references = []) {
+  const scoped = references.map((ref) => ref.pairs.some(mapsTenant));
+  return references.map((ref, i) => ({
+    ...ref,
+    scoped: scoped[i],
+    covered:
+      !scoped[i] &&
+      ref.pairs.length > 0 &&
+      references.some(
+        (other, j) =>
+          scoped[j] &&
+          other.table === ref.table &&
+          other.parent === ref.parent &&
+          ref.pairs.every(([child, parent]) =>
+            other.pairs.some(([c, p]) => c === child && p === parent),
+          ),
+      ),
+  }));
+}
+
+function sameTenantKeyCounts(references) {
+  const classified = classifyTenantReferences(references);
+  const scoped = classified.filter((r) => r.scoped).length;
+  const covered = classified.filter((r) => r.covered).length;
+  return { scoped, covered, excepted: classified.length - scoped - covered };
+}
+
 export function evaluateSameTenantKeys(snapshot, list) {
   const failures = [];
   const file = SAME_TENANT_KEY_EXCEPTIONS_PATH;
@@ -1905,7 +1932,7 @@ export function evaluateSameTenantKeys(snapshot, list) {
         invalid(file, `family ${family} names no entry: remove it`);
   }
   const matched = new Set();
-  for (const ref of snapshot.tenant_references ?? []) {
+  for (const ref of classifyTenantReferences(snapshot.tenant_references)) {
     if (ref.scoped || ref.covered) continue;
     const key = `${ref.table}|${ref.constraint}`;
     const entry = listed.get(key);
@@ -3182,13 +3209,7 @@ export function evaluateTenantRlsCatalog(
     ).length,
     wrappers,
     sameTenantKeys: sameTenantKeys
-      ? {
-          scoped: snapshot.tenant_references.filter((r) => r.scoped).length,
-          covered: snapshot.tenant_references.filter((r) => r.covered).length,
-          excepted: snapshot.tenant_references.filter(
-            (r) => !r.scoped && !r.covered,
-          ).length,
-        }
+      ? sameTenantKeyCounts(snapshot.tenant_references)
       : undefined,
   };
   return { ok: failures.length === 0, failures, counts };
