@@ -12,8 +12,11 @@ import { ZodError } from "zod";
 import {
   UnsupportedLedgerQuery,
   WorkflowLedgerTable,
+  type DeferredInbox,
   type FixtureInput,
   type FixtureRow as Row,
+  type InboxFault,
+  type InboxMessage,
 } from "./workflow-ledger-table";
 import * as envelopeGuard from "../../src/workflows/envelope-guard";
 import {
@@ -97,8 +100,13 @@ type Scan = {
   held: number;
   delay: number;
   send: Send;
+  releaseRefused?: number[];
+  messages?: number;
+  deferred?: number;
+  inboxFault?: InboxFault;
 };
 type Command = Request | Scan;
+type Failure = Record<string, unknown>;
 type History = Command[];
 type Call = {
   input: WorkflowDispatchInput;
@@ -118,6 +126,7 @@ type Step = {
   thrown: string | null;
   validationRejected: boolean;
   scanAnswer: unknown;
+  failures: Failure[] | null;
   rivalDelivery: string | null;
   movedElsewhere: boolean;
   movedBeforeWrites: Under[];
@@ -473,6 +482,38 @@ function requestInput(command: Request): FixtureInput {
 const rowKey = (row: Row) => keyOf(row.tenant_id, row.idempotency_key);
 const commandKey = (cmd: Request) =>
   keyOf(tenants[cmd.tenant]!, "key-" + cmd.key);
+const fixtureId = (prefix: string, n: number) =>
+  prefix + String(n).padStart(12, "0");
+function inboxAt(plan: History) {
+  let received = 0;
+  let deferred = 0;
+  return plan.map((cmd) => ({
+    messages: Array.from(
+      { length: cmd.kind === "scan" ? (cmd.messages ?? 0) : 0 },
+      (): InboxMessage => {
+        const n = ++received;
+        return {
+          id: fixtureId("eeeeeeee-eeee-4eee-8eee-", n),
+          tenant_id: tenants[(n - 1) % 2]!,
+          resend_email_id: "email-" + n,
+          initial_dispatch_request_id: null,
+        };
+      },
+    ),
+    deferred: Array.from(
+      { length: cmd.kind === "scan" ? (cmd.deferred ?? 0) : 0 },
+      (): DeferredInbox => {
+        const n = ++deferred;
+        return {
+          id: fixtureId("ffffffff-ffff-4fff-8fff-", n),
+          tenant_id: tenants[(n - 1) % 2]!,
+          connection_verified_at: new Date(epoch).toISOString(),
+          resend_api_key_encrypted: "unreadable-stored-key",
+        };
+      },
+    ),
+  }));
+}
 
 async function runDispatch(
   plan: History,
@@ -498,8 +539,9 @@ async function runDispatch(
     );
   }
   vi.useFakeTimers({ toFake: ["Date"] });
+  const inbox = inboxAt(plan);
   try {
-    for (const command of plan) {
+    for (const [index, command] of plan.entries()) {
       formatRejection.mockClear();
       let scanTime = clock;
       if (command.kind === "scan" && command.when === "due")
@@ -509,11 +551,22 @@ async function runDispatch(
             ...table.rows.map((row) => Date.parse(row.next_attempt_at)),
           ) + command.delay;
       vi.setSystemTime(clock);
-      table.now = new Date(clock).toISOString();
+      table.now = new Date(
+        command.kind === "scan" && command.messages ? scanTime + 1 : clock,
+      ).toISOString();
       table.held =
         command.kind === "scan" && command.held >= 0
           ? tenants[command.held] + "/outbox/subject-0"
           : null;
+      table.failedReleaseTenants.clear();
+      for (const tenant of command.kind === "scan"
+        ? (command.releaseRefused ?? [])
+        : [])
+        table.failedReleaseTenants.add(tenants[tenant]!);
+      table.inbox.push(...inbox[index]!.messages);
+      table.deferredInboxes.splice(0, Infinity, ...inbox[index]!.deferred);
+      table.inboxFault =
+        command.kind === "scan" ? (command.inboxFault ?? null) : null;
       table.fault = command.fault;
       table.failureOperation = null;
       table.beforeWrite = null;
@@ -592,6 +645,7 @@ async function runDispatch(
       let thrown: string | null = null;
       let validationRejected = false;
       let scanAnswer: unknown = null;
+      let failures: Failure[] | null = null;
       try {
         if (command.kind === "request") {
           const input = requestInput(command);
@@ -642,25 +696,7 @@ async function runDispatch(
         const aggregate =
           command.kind === "scan" && error instanceof DispatchRecoveryRunError;
         if (aggregate) {
-          const expected = calls
-            .filter((call) => call.send === "throw")
-            .map((call) => call.input.envelope.dispatchRequestId)
-            .sort();
-          const attributed = error.failures
-            .flatMap((failure) =>
-              failure.operation === "dispatch-request"
-                ? [failure.requestId]
-                : [],
-            )
-            .sort();
-          if (
-            !expected.length ||
-            error.failures.length !== expected.length ||
-            expected.some((id, index) => id !== attributed[index])
-          )
-            throw new Error(
-              "unexplained recovery failure: " + JSON.stringify(error.failures),
-            );
+          failures = structuredClone([...error.failures]);
           scanAnswer = error.summary;
         }
         const invalid =
@@ -695,6 +731,7 @@ async function runDispatch(
         thrown,
         validationRejected,
         scanAnswer,
+        failures,
         rivalDelivery,
         movedElsewhere,
         movedBeforeWrites,
@@ -1760,6 +1797,339 @@ function checkRecovery(
   return pass;
 }
 
+type Release = "none" | "first" | "second" | "both";
+type ReportScan = {
+  send: Send;
+  release: Release;
+  messages: number;
+  deferred: number;
+  inboxFault?: InboxFault;
+};
+type Report = {
+  rows: ("refuse" | "throw" | "disabled")[];
+  scans: ReportScan[];
+};
+const releaseRefused: Record<Release, number[]> = {
+  none: [],
+  first: [0],
+  second: [1],
+  both: [0, 1],
+};
+const reportScans: fc.Arbitrary<ReportScan> = fc.record(
+  {
+    send: sendChoice,
+    release: fc.constantFrom<Release>("none", "first", "second", "both"),
+    messages: fc.integer({ min: 0, max: 2 }),
+    deferred: fc.integer({ min: 0, max: 1 }),
+    inboxFault: fc.constantFrom<InboxFault>("settings", "outcome", "messages"),
+  },
+  { requiredKeys: ["send", "release", "messages", "deferred"] },
+);
+const reportCases: fc.Arbitrary<Report> = fc.record({
+  rows: fc.array(fc.constantFrom("refuse", "throw", "disabled"), {
+    minLength: 1,
+    maxLength: 3,
+  }),
+  scans: fc.array(reportScans, { minLength: 1, maxLength: 3 }),
+});
+function resolveReport(history: Report): History {
+  return [
+    ...history.rows.map((start, key): Request => ({
+      ...request(key % 2, key, start === "disabled" ? "accept" : start),
+      area: "donations",
+      ...(start === "disabled" && { storedOnly: "disabled" }),
+    })),
+    ...history.scans.map((item): Scan => ({
+      ...scan(10, item.send),
+      releaseRefused: releaseRefused[item.release],
+      messages: item.messages,
+      deferred: item.deferred,
+      ...(item.inboxFault && { inboxFault: item.inboxFault }),
+    })),
+  ];
+}
+const RELEASE_AFTER_THROW = "a thrown handoff whose claim release is refused";
+const RELEASE_AFTER_SEND = "a finished handoff whose claim release is refused";
+const INBOUND_THROWN = "a thrown inbound handoff";
+const INBOUND_RELEASE = "an inbound handoff whose claim release is refused";
+const SETTINGS_UNREADABLE = "the deferred inbox list cannot be read";
+const OUTCOME_UNRECORDED = "a deferred inbox outcome cannot be recorded";
+const INBOX_UNREADABLE = "the inbox cannot be read";
+const WORK_AFTER_FAILURE = "a send after a failed step of the same scan";
+const HELD_AFTER_REFUSAL = "a later scan meets a claim whose release failed";
+const reportHistories = {
+  arbitrary: reportCases,
+  runs: 20,
+  fixedSeeds: [20261204],
+  states: [
+    RELEASE_AFTER_THROW,
+    RELEASE_AFTER_SEND,
+    INBOUND_THROWN,
+    INBOUND_RELEASE,
+    SETTINGS_UNREADABLE,
+    OUTCOME_UNRECORDED,
+    INBOX_UNREADABLE,
+    WORK_AFTER_FAILURE,
+    HELD_AFTER_REFUSAL,
+  ],
+  constructed: [
+    {
+      name: "thrown handoffs whose claim release is refused",
+      enters: [RELEASE_AFTER_THROW, WORK_AFTER_FAILURE, HELD_AFTER_REFUSAL],
+      build: (base: Report): Report => ({
+        rows: ["throw", "throw", "refuse"],
+        scans: [
+          { send: "throw", release: "first", messages: 0, deferred: 0 },
+          { send: "accept", release: "none", messages: 0, deferred: 0 },
+          ...base.scans.slice(0, 1),
+        ],
+      }),
+    },
+    {
+      name: "finished handoffs whose claim release is refused",
+      enters: [RELEASE_AFTER_SEND, INBOUND_RELEASE],
+      build: (base: Report): Report => ({
+        rows: ["throw", "disabled", "refuse"],
+        scans: [
+          { send: "accept", release: "second", messages: 1, deferred: 0 },
+          { send: "refuse", release: "first", messages: 2, deferred: 0 },
+          ...base.scans.slice(0, 1),
+        ],
+      }),
+    },
+    {
+      name: "inbound handoffs that throw",
+      enters: [INBOUND_THROWN, INBOUND_RELEASE, WORK_AFTER_FAILURE],
+      build: (base: Report): Report => ({
+        rows: ["throw", ...base.rows.slice(0, 2)],
+        scans: [
+          { send: "throw", release: "first", messages: 2, deferred: 0 },
+          ...base.scans.slice(0, 2),
+        ],
+      }),
+    },
+    {
+      name: SETTINGS_UNREADABLE,
+      enters: [SETTINGS_UNREADABLE, WORK_AFTER_FAILURE],
+      build: (base: Report): Report => ({
+        rows: ["throw", "refuse"],
+        scans: [
+          {
+            send: "accept",
+            release: "none",
+            messages: 1,
+            deferred: 1,
+            inboxFault: "settings",
+          },
+          ...base.scans.slice(0, 2),
+        ],
+      }),
+    },
+    {
+      name: OUTCOME_UNRECORDED,
+      enters: [OUTCOME_UNRECORDED, WORK_AFTER_FAILURE],
+      build: (base: Report): Report => ({
+        rows: ["disabled"],
+        scans: [
+          {
+            send: "refuse",
+            release: "none",
+            messages: 1,
+            deferred: 1,
+            inboxFault: "outcome",
+          },
+          ...base.scans.slice(0, 2),
+        ],
+      }),
+    },
+    {
+      name: INBOX_UNREADABLE,
+      enters: [INBOX_UNREADABLE, WORK_AFTER_FAILURE],
+      build: (base: Report): Report => ({
+        rows: ["throw"],
+        scans: [
+          {
+            send: "accept",
+            release: "none",
+            messages: 1,
+            deferred: 0,
+            inboxFault: "messages",
+          },
+          { send: "accept", release: "none", messages: 0, deferred: 0 },
+          ...base.scans.slice(0, 1),
+        ],
+      }),
+    },
+  ],
+};
+const claimOf = (tenant: string, type: string, id: string) =>
+  [tenant, type, id].join("/");
+const reportEntry = (failure: Failure) =>
+  JSON.stringify(
+    Object.keys(failure)
+      .sort()
+      .map((key) => [key, failure[key]]),
+  );
+function sentAs(steps: Step[], i: number) {
+  const prior = new Set((steps[i - 1]?.rows ?? []).map((row) => row.id));
+  return steps[i]!.calls.map((call) => {
+    const id = call.input.envelope.dispatchRequestId ?? "";
+    return prior.has(id)
+      ? "request:" + id
+      : "message:" + call.input.envelope.subject.id;
+  });
+}
+function reportStates(plan: History, trace: Trace) {
+  const states = new Set<string>();
+  const { steps } = readRun(trace);
+  for (const [i, step] of steps.entries()) {
+    const cmd = plan[i]!;
+    if (cmd.kind !== "scan") continue;
+    const refused = new Set<string>(
+      (cmd.releaseRefused ?? []).map((tenant) => tenants[tenant]),
+    );
+    const sent = sentAs(steps, i);
+    let failed =
+      cmd.inboxFault !== undefined &&
+      (cmd.inboxFault !== "outcome" || Boolean(cmd.deferred));
+    for (const [j, call] of step.calls.entries()) {
+      const inbound = sent[j]!.startsWith("message:");
+      const release = refused.has(call.input.envelope.tenantId);
+      const thrown = call.send === "throw";
+      if (failed) states.add(WORK_AFTER_FAILURE);
+      if (inbound && thrown) states.add(INBOUND_THROWN);
+      if (inbound && release) states.add(INBOUND_RELEASE);
+      if (!inbound && release)
+        states.add(thrown ? RELEASE_AFTER_THROW : RELEASE_AFTER_SEND);
+      failed ||= thrown || release;
+    }
+    if (cmd.inboxFault === "settings") states.add(SETTINGS_UNREADABLE);
+    if (cmd.inboxFault === "outcome" && cmd.deferred)
+      states.add(OUTCOME_UNRECORDED);
+    if (cmd.inboxFault === "messages") states.add(INBOX_UNREADABLE);
+    const kept = new Set(steps[i - 1]?.remainingClaims ?? []);
+    if (
+      (steps[i - 1]?.rows ?? []).some(
+        (row) =>
+          (row.status === "pending" || row.status === "failed") &&
+          kept.has(claimOf(row.tenant_id, row.subject_type, row.subject_id)),
+      )
+    )
+      states.add(HELD_AFTER_REFUSAL);
+  }
+  return states;
+}
+function reportObligations(plan: History, trace: Trace) {
+  const { steps } = readRun(trace);
+  const inbox = inboxAt(plan);
+  const held = new Set<string>();
+  const waiting: InboxMessage[] = [];
+  return plan.map((cmd, i) => {
+    const step = steps[i];
+    if (cmd.kind !== "scan" || !step)
+      return { sends: [], failures: [], held: [...held] };
+    waiting.push(...inbox[i]!.messages);
+    const refused = new Set<string>(
+      (cmd.releaseRefused ?? []).map((tenant) => tenants[tenant]),
+    );
+    const sends: string[] = [];
+    const failures: Failure[] = [];
+    const handOff = (
+      tenant: string,
+      claim: string,
+      requestId: string | undefined,
+      thrown: Failure,
+    ) => {
+      if (cmd.send === "throw") failures.push(thrown);
+      if (!refused.has(tenant)) return;
+      failures.push({ operation: "release-claim", requestId });
+      held.add(claim);
+    };
+    const before = new Set(held);
+    if (cmd.inboxFault === "settings")
+      failures.push({ operation: "resume-inbound" });
+    if (cmd.inboxFault === "outcome")
+      for (const settings of inbox[i]!.deferred)
+        failures.push({
+          operation: "record-inbound-outcome",
+          settingsId: settings.id,
+        });
+    if (cmd.inboxFault === "messages")
+      failures.push({ operation: "scan-inbox" });
+    else
+      for (const message of waiting.splice(0)) {
+        sends.push("message:" + message.id);
+        handOff(
+          message.tenant_id,
+          claimOf(message.tenant_id, "email_inbound_message", message.id),
+          step.rows.find(
+            (row) =>
+              row.tenant_id === message.tenant_id &&
+              row.subject_type === "email_inbound_message" &&
+              row.subject_id === message.id,
+          )?.id,
+          { operation: "dispatch-message", messageId: message.id },
+        );
+      }
+    for (const row of steps[i - 1]?.rows ?? []) {
+      const claim = claimOf(row.tenant_id, row.subject_type, row.subject_id);
+      if (
+        (row.status !== "pending" && row.status !== "failed") ||
+        Date.parse(row.next_attempt_at) > step.at ||
+        row.dispatch_attempts >= cmd.budget ||
+        before.has(claim)
+      )
+        continue;
+      sends.push("request:" + row.id);
+      handOff(row.tenant_id, claim, row.id, {
+        operation: "dispatch-request",
+        requestId: row.id,
+      });
+    }
+    return {
+      sends: sends.sort(),
+      failures: failures.map(reportEntry).sort(),
+      held: [...held],
+    };
+  });
+}
+function checkReport(
+  plan: History,
+  trace: Trace,
+  expected: ReturnType<typeof reportObligations>,
+) {
+  const law = "reported recovery failures";
+  const incomplete = completed(trace, plan, law);
+  if (incomplete) return incomplete;
+  const { steps } = readRun(trace);
+  for (const [i, step] of steps.entries()) {
+    const owed = expected[i]!;
+    if (plan[i]!.kind !== "scan") continue;
+    const wrong =
+      differs("history", law, sentAs(steps, i).sort(), owed.sends) ??
+      differs(
+        "history",
+        law,
+        step.failures?.map(reportEntry).sort() ?? null,
+        owed.failures.length ? owed.failures : null,
+      );
+    if (wrong) return wrong;
+    if (!owed.failures.length && step.thrown)
+      return violation(
+        "history",
+        "a scan with no failed step ended in error: " + step.thrown,
+        law,
+      );
+    if (step.remainingClaims.some((claim) => !owed.held.includes(claim)))
+      return violation(
+        "history",
+        "a scan kept a claim whose release the storage accepted",
+        law,
+      );
+  }
+  return pass;
+}
+
 function changeTrace(change: (steps: Step[]) => void) {
   return (trace: Trace) => {
     const run = structuredClone(readRun(trace));
@@ -1803,6 +2173,10 @@ const COUNTER =
   'docs/adr/0233-money-effect-identities-lease-and-provider-retry-window.md :: "Claims carry an expiry and an attempt counter"';
 const EXHAUSTION =
   'openspec/specs/workflow-orchestration/spec.md § Workflow Problems Escalate By Tenant Notification Policy :: "exhausts retries and dead-letters"';
+const NOT_SILENT =
+  'openspec/specs/workflow-orchestration/spec.md § Workflow Problems Escalate By Tenant Notification Policy :: "rather than alerting on everything or failing silently"';
+const ROUTINE =
+  'openspec/specs/workflow-orchestration/spec.md § Workflow Problems Escalate By Tenant Notification Policy :: "a routine retryable failure elsewhere stays visible as operational status"';
 oracleProperty({
   id: "workflow.ledger.records-intent",
   law: {
@@ -2360,6 +2734,142 @@ oracleProperty({
         );
         if (!row) throw new Error("the refused handoff needs an unhandled row");
         row.status = "processing";
+      }),
+    },
+  ],
+});
+
+const failuresOf = (step: Step) => {
+  if (!step.failures) throw new Error("the calibration needs a failed scan");
+  return step.failures;
+};
+oracleProperty({
+  id: "workflow.ledger.reports-recovery-failures",
+  law: {
+    statement:
+      "For every recovery scan, each step that fails for a cause other than a row's own refusal is reported once, by its operation and the request, message or settings record it concerns: a thrown handoff, a claim release the storage refused, an unreadable inbox or deferred inbox list, and a deferred inbox outcome that was not recorded. After a failed step the scan still sends every due request and waiting message, it keeps no claim whose release succeeded, and it ends without error when no step failed.",
+    authority: [NOT_SILENT, ROUTINE, CLAIM, REPAIR, ISOLATION].join("\n"),
+    limits:
+      "The operation names and record fields are the vocabulary of `DispatchRecoveryRunError.failures`, which the recovery cron's failed step carries; no accepted text names them, and the examples in tests/unit/packages/api/workflows/work-claims-recovery.test.ts hold the same vocabulary. The order of the report, the scan counters and log lines are open. Every claim in these histories leads to a send, because payloads are valid and no other writer moves a row, so a refused release is owed once per send. The deferred inbox's own recovery is outside: its stored key cannot be read, so recovery records an incomplete outcome without calling the mail provider; listing, storing and dispatching recovered mail are held by the examples. A claim whose release failed stays held for the rest of the history because the table does not expire claims. Messages arrive between commands, and a scan that meets them writes one millisecond after its own instant, as the database clock runs after a scan starts. Budgets leave room for every attempt, so no row dead-letters here." +
+      SIMULATION,
+  },
+  owns: [
+    "src/workflows/recovery.ts#runDispatchRecoveryScan",
+    "src/workflows/ledger.ts#dispatchWithWorkClaim",
+  ],
+  histories: reportHistories,
+  resolve: resolveReport,
+  model: reportObligations,
+  reached: reportStates,
+  driver: runDispatch,
+  check: checkReport,
+  calibrations: [
+    {
+      name: "drop the refused release of a thrown handoff",
+      law: "reported recovery failures",
+      history: {
+        constructed: "thrown handoffs whose claim release is refused",
+      },
+      corrupt: changeTrace((steps) => {
+        steps[3]!.failures = failuresOf(steps[3]!).filter(
+          (failure) => failure.operation !== "release-claim",
+        );
+      }),
+    },
+    {
+      name: "report a thrown handoff twice",
+      law: "reported recovery failures",
+      history: {
+        constructed: "thrown handoffs whose claim release is refused",
+      },
+      corrupt: changeTrace((steps) => {
+        steps[3]!.failures!.push(failuresOf(steps[3]!)[0]!);
+      }),
+    },
+    {
+      name: "stop the scan after its first failed handoff",
+      law: "reported recovery failures",
+      history: {
+        constructed: "thrown handoffs whose claim release is refused",
+      },
+      corrupt: changeTrace((steps) => {
+        steps[3]!.calls = steps[3]!.calls.slice(0, 1);
+      }),
+    },
+    {
+      name: "keep a claim whose release succeeded",
+      law: "reported recovery failures",
+      history: {
+        constructed: "thrown handoffs whose claim release is refused",
+      },
+      corrupt: changeTrace((steps) => {
+        steps[3]!.remainingClaims.push(
+          claimOf(tenants[1], "outbox", "subject-1"),
+        );
+      }),
+    },
+    {
+      name: "name the message instead of its request in a refused inbound release",
+      law: "reported recovery failures",
+      history: { constructed: "inbound handoffs that throw" },
+      corrupt: changeTrace((steps) => {
+        const step = steps.find((item) =>
+          item.failures?.some((failure) => failure.messageId),
+        )!;
+        const message = failuresOf(step).find((failure) => failure.messageId)!;
+        const release = failuresOf(step).find(
+          (failure) =>
+            failure.operation === "release-claim" &&
+            step.rows.some(
+              (row) =>
+                row.id === failure.requestId &&
+                row.subject_id === message.messageId,
+            ),
+        )!;
+        release.requestId = message.messageId;
+      }),
+    },
+    {
+      name: "report the unreadable deferred inbox list as an unreadable inbox",
+      law: "reported recovery failures",
+      history: { constructed: SETTINGS_UNREADABLE },
+      corrupt: changeTrace((steps) => {
+        steps[2]!.failures = [{ operation: "scan-inbox" }];
+      }),
+    },
+    {
+      name: "end the scan without error after a deferred outcome was not recorded",
+      law: "reported recovery failures",
+      history: { constructed: OUTCOME_UNRECORDED },
+      corrupt: changeTrace((steps) => {
+        steps[1]!.failures = null;
+        steps[1]!.thrown = null;
+      }),
+    },
+    {
+      name: "report a row's own refusal as a failed step",
+      law: "reported recovery failures",
+      history: {
+        constructed: "finished handoffs whose claim release is refused",
+      },
+      corrupt: changeTrace((steps) => {
+        const call = steps[4]!.calls.find((item) => item.send === "refuse")!;
+        steps[4]!.failures = [
+          ...(steps[4]!.failures ?? []),
+          {
+            operation: "dispatch-request",
+            requestId: call.input.envelope.dispatchRequestId,
+          },
+        ];
+      }),
+    },
+    {
+      name: "end a scan in error with nothing to report",
+      law: "reported recovery failures",
+      history: { constructed: INBOX_UNREADABLE },
+      corrupt: changeTrace((steps) => {
+        steps[2]!.failures = [];
+        steps[2]!.thrown = "DispatchRecoveryRunError";
       }),
     },
   ],
