@@ -123,11 +123,10 @@ const ANY_FROM = /\.from\(\s*["'`]([A-Za-z_]\w*)["'`]\s*\)/g;
 const ROW_COLUMN =
   /(?:\b(new|old)|\(\s*(new|old)\s*\))\s*\.\s*(profile_id|role|tenant_id)\b/gi;
 const QUOTED_NAME =
-  /(?<![A-Za-z0-9_$\u0080-ÃƒÂ¯Ã‚Â¿Ã‚Â¿])[uU]&"((?:[^"]|"")*)"(?:\s*[uU][eE][sS][cC][aA][pP][eE]\s*'((?:[^']|'')*)')?|"([a-z_][a-z0-9_$]*)"/g;
+  /(?<![A-Za-z0-9_$\u0080-\uffff])[uU]&"((?:[^"]|"")*)"(?:\s*[uU][eE][sS][cC][aA][pP][eE]\s*'((?:[^']|'')*)')?|"([a-z_][a-z0-9_$]*)"/g;
 const LOWER_NAME = /^[a-z_][a-z0-9_$]*$/;
-const IDENT_CHAR = /[A-Za-z0-9_$\u0080-ÃƒÂ¯Ã‚Â¿Ã‚Â¿]/;
-const DOLLAR_TAG =
-  /\$(?:[A-Za-z_\u0080-ÃƒÂ¯Ã‚Â¿Ã‚Â¿][A-Za-z0-9_\u0080-ÃƒÂ¯Ã‚Â¿Ã‚Â¿]*)?\$/y;
+const IDENT_CHAR = /[A-Za-z0-9_$\u0080-\uffff]/;
+const DOLLAR_TAG = /\$(?:[A-Za-z_\u0080-\uffff][A-Za-z0-9_\u0080-\uffff]*)?\$/y;
 const LEXEME_START = /--|\/\*|[$'"]|[eEbBxXnN]'|[uU]&['"]/;
 const ESCAPE_BYTE = /^(?:([0-7]{1,3})|x([0-9a-fA-F]{1,2}))/;
 const UESCAPE_WORD = /\s*uescape\b/iy;
