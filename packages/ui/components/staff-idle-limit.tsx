@@ -20,6 +20,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { createPortal } from "react-dom";
 
 import { Alert, AlertDescription, AlertTitle } from "./shadcn/alert";
 import {
@@ -110,13 +111,14 @@ function minutesLeft(endsAt: number, now: number): number {
 type SessionStatus =
   "live" | "checking" | "unavailable" | "ended" | "unrestricted";
 
-function concealsPage(status: SessionStatus) {
-  return status === "checking" || status === "unavailable";
-}
-
 function isVerified(status: SessionStatus) {
   return status === "live" || status === "unrestricted";
 }
+
+const concealsPage = (status: SessionStatus) => !isVerified(status);
+
+const CONCEALED = "data-staff-session-concealed";
+const ENDED = "data-staff-session-ended";
 
 type Sent = { wall: number; elapsed: number };
 type Anchor = Sent & { server: number };
@@ -206,6 +208,8 @@ export function StaffIdleLimit({
   const concealment = useRef<HTMLSpanElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const [verifiedReturns, setVerifiedReturns] = useState(0);
+  const [shownAfterEnd, setShownAfterEnd] = useState(false);
+  const signInAgain = useRef<HTMLButtonElement>(null);
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -221,7 +225,8 @@ export function StaffIdleLimit({
       returnFocus.current = active instanceof HTMLElement ? active : null;
     }
     const marker = concealment.current;
-    marker?.toggleAttribute("data-staff-session-concealed", concealed);
+    marker?.toggleAttribute(CONCEALED, concealed);
+    marker?.toggleAttribute(ENDED, next === "ended");
     if (marker && !isVerified(next)) marker.textContent = "";
     if (wasConcealed && isVerified(next))
       setVerifiedReturns((count) => count + 1);
@@ -237,6 +242,17 @@ export function StaffIdleLimit({
       concealment.current.textContent =
         "Session verified. You can continue working.";
   }, [verifiedReturns]);
+  const showPageAfterEnd = useCallback(() => {
+    if (session.current !== "ended") return;
+    concealment.current?.removeAttribute(CONCEALED);
+    setShownAfterEnd(true);
+  }, []);
+  useEffect(() => {
+    if (!shownAfterEnd) return;
+    const target = returnFocus.current;
+    returnFocus.current = null;
+    if (target?.isConnected) target.focus({ preventScroll: true });
+  }, [shownAfterEnd]);
   const ended = status === "ended";
   const shown =
     status === "live" ? (warning ?? signOutFailed?.warning ?? null) : null;
@@ -492,6 +508,7 @@ export function StaffIdleLimit({
   const signOut = useCallback(async () => {
     if (signingOut.current || !shown) return;
     signingOut.current = true;
+    concealment.current?.setAttribute(CONCEALED, "");
     runSessionEndCleanups();
     const result = await signOutOnServer();
     if (!mounted.current || session.current === "ended") return;
@@ -501,6 +518,10 @@ export function StaffIdleLimit({
       return;
     }
     signingOut.current = false;
+    concealment.current?.toggleAttribute(
+      CONCEALED,
+      concealsPage(session.current),
+    );
     setSignOutFailed({
       warning: shown,
       message: result.message ?? SIGN_OUT_FAILED,
@@ -525,13 +546,50 @@ export function StaffIdleLimit({
       className="sr-only"
     />
   );
+  if (status === "ended" && !shownAfterEnd) {
+    return (
+      <>
+        {marker}
+        <AlertDialog open key="ended">
+          <AlertDialogContent
+            initialFocus={signInAgain}
+            finalFocus={false}
+            portalProps={{
+              container: document.body,
+              className: "staff-session-status-portal",
+            }}
+          >
+            <AlertDialogHeader>
+              <AlertDialogTitle>Your session has ended</AlertDialogTitle>
+              <AlertDialogDescription>
+                Sign in again to continue. Nothing on this page can be saved
+                now. If you have unsaved work here, show the page and copy it
+                first.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <Button variant="outline" onClick={showPageAfterEnd}>
+                Show page to copy work
+              </Button>
+              <Button ref={signInAgain} onClick={() => reloadDocument()}>
+                Sign in again
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </>
+    );
+  }
   if (status === "checking" || status === "unavailable") {
     return (
       <>
         {marker}
-        <AlertDialog open>
+        <AlertDialog open key="checking">
           <AlertDialogContent
-            finalFocus={() => !isVerified(session.current)}
+            finalFocus={() =>
+              session.current === "checking" ||
+              session.current === "unavailable"
+            }
             portalProps={{
               container: document.body,
               className: "staff-session-status-portal",
@@ -561,26 +619,37 @@ export function StaffIdleLimit({
   return (
     <>
       {marker}
-      {ended ? (
-        <div className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-md">
-          <Alert variant="destructive">
-            <AlertTitle>Your session has ended</AlertTitle>
-            <AlertDescription>
-              <p>Copy anything you want to keep, then sign in again.</p>
-              <Button size="sm" onClick={() => reloadDocument()}>
-                Sign in again
-              </Button>
-            </AlertDescription>
-          </Alert>
-        </div>
-      ) : null}
+      {ended
+        ? createPortal(
+            <div
+              data-staff-session-status=""
+              className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-md"
+            >
+              <Alert variant="destructive">
+                <AlertTitle>Your session has ended</AlertTitle>
+                <AlertDescription>
+                  <p>
+                    Copy anything you want to keep, then sign in again. Nothing
+                    on this page can be saved.
+                  </p>
+                  <Button size="sm" onClick={() => reloadDocument()}>
+                    Sign in again
+                  </Button>
+                </AlertDescription>
+              </Alert>
+            </div>,
+            document.body,
+          )
+        : null}
       <AlertDialog
         open={shown !== null}
         onOpenChange={(open) => {
           if (!open) keep();
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent
+          portalProps={{ className: "staff-session-status-portal" }}
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>
               {shown?.kind === "absolute"
