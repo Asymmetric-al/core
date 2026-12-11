@@ -1,0 +1,222 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
+import { membershipsForRole } from "../../../../fixtures/auth-memberships";
+
+vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
+  withPlatformOperation: (handler: unknown) => handler,
+}));
+
+const OWN = "tenant_own";
+const OTHER = "tenant_other";
+const gift = (n: number) =>
+  `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
+const staged = (n: number) =>
+  `51000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
+const FOREIGN_GIFT = "f0000000-0000-4000-8000-000000000001";
+const FOREIGN_STAGED = "f5000000-0000-4000-8000-000000000001";
+const NOWHERE_GIFT = "e0000000-0000-4000-8000-000000000001";
+const NOWHERE_STAGED = "e5000000-0000-4000-8000-000000000001";
+const TOKEN = "70000000-0000-4000-8000-000000000001";
+
+type Write = { table: string; rows: unknown };
+
+function fixture(ownCount: number) {
+  const reads = strictTableClient({
+    donations: [
+      ...Array.from({ length: ownCount }, (_, i) => ({
+        id: gift(i + 1),
+        tenant_id: OWN,
+      })),
+      { id: FOREIGN_GIFT, tenant_id: OTHER },
+    ],
+    staged_gifts: [
+      ...Array.from({ length: ownCount }, (_, i) => ({
+        id: staged(i + 1),
+        tenant_id: OWN,
+      })),
+      { id: FOREIGN_STAGED, tenant_id: OTHER },
+    ],
+    contribution_operation_batches: [],
+    contribution_operation_batch_items: [],
+  });
+  const writes: Write[] = [];
+  const supabaseAdmin = {
+    from(table: string) {
+      const query = reads.from(table);
+      const write = (rows: unknown) => {
+        writes.push({ table, rows });
+        const settled = Promise.resolve({
+          data: null,
+          error: { message: "fixture stops after the first write" },
+        });
+        const chain: object = Object.assign(settled, {
+          select: () => ({
+            single: async () => ({ data: { id: TOKEN }, error: null }),
+          }),
+          eq: () => chain,
+          in: () => chain,
+        });
+        return chain;
+      };
+      return Object.assign(query, {
+        insert: write,
+        update: write,
+        upsert: write,
+      });
+    },
+    rpc(name: string) {
+      writes.push({ table: `rpc:${name}`, rows: null });
+      return Promise.resolve({ data: null, error: { message: "no rpc" } });
+    },
+  };
+  return { reads, writes, supabaseAdmin };
+}
+
+async function post(
+  supabaseAdmin: unknown,
+  records: Array<{ id: string; stagedGiftId?: string | null }>,
+  confirmationToken = TOKEN,
+) {
+  process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
+  const { POST } =
+    await import("../../../../../packages/api/src/admin/contribution-batches/route");
+  const response = await (
+    POST as unknown as (context: unknown) => Promise<Response>
+  )({
+    auth: {
+      tenantId: OWN,
+      profileId: "profile_own",
+      userId: "user_own",
+      role: "admin",
+      isAuthenticated: true,
+      memberships: membershipsForRole("admin", OWN),
+    },
+    requestId: "request_fixture",
+    supabaseAdmin,
+    request: new Request(
+      "https://admin.example.test/api/admin/contribution-batches",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          actionType: "resend_receipt",
+          confirmationToken,
+          records: records.map((record) => ({ payload: {}, ...record })),
+        }),
+      },
+    ),
+  });
+  return { status: response.status, body: await response.json() };
+}
+
+const ownRecords = (count: number) =>
+  Array.from({ length: count }, (_, i) => ({
+    id: gift(i + 1),
+    stagedGiftId: staged(i + 1),
+  }));
+
+describe("AL-2671: a bulk contribution action names only the caller's organization's gifts", () => {
+  for (const [mode, size] of [
+    ["background", 11],
+    ["immediate", 3],
+  ] as const) {
+    describe(`${mode} mode (${size} records)`, () => {
+      it("refuses another organization's donation exactly as it refuses a donation that exists nowhere, and writes nothing in either case", async () => {
+        const foreign = fixture(size);
+        const nowhere = fixture(size);
+        const withForeign = [
+          ...ownRecords(size - 1),
+          { id: FOREIGN_GIFT, stagedGiftId: staged(size) },
+        ];
+        const withNowhere = [
+          ...ownRecords(size - 1),
+          { id: NOWHERE_GIFT, stagedGiftId: staged(size) },
+        ];
+
+        const a = await post(foreign.supabaseAdmin, withForeign);
+        const b = await post(nowhere.supabaseAdmin, withNowhere);
+
+        expect(a.status, "a foreign donation is a stale selection").toBe(400);
+        expect(b, "the two answers are indistinguishable").toEqual(a);
+        expect(a.body.error).toBe(
+          "Some selected contributions could not be found. Refresh the gifts and select again.",
+        );
+        expect(foreign.writes, "no batch, item or task row").toEqual([]);
+        expect(nowhere.writes, "no batch, item or task row").toEqual([]);
+      }, 30_000);
+
+      it("refuses another organization's staged gift exactly as it refuses a staged gift that exists nowhere, and writes nothing in either case", async () => {
+        const foreign = fixture(size);
+        const nowhere = fixture(size);
+        const withForeign = [
+          ...ownRecords(size - 1),
+          { id: gift(size), stagedGiftId: FOREIGN_STAGED },
+        ];
+        const withNowhere = [
+          ...ownRecords(size - 1),
+          { id: gift(size), stagedGiftId: NOWHERE_STAGED },
+        ];
+
+        const a = await post(foreign.supabaseAdmin, withForeign);
+        const b = await post(nowhere.supabaseAdmin, withNowhere);
+
+        expect(a.status).toBe(400);
+        expect(b).toEqual(a);
+        expect(foreign.writes).toEqual([]);
+        expect(nowhere.writes).toEqual([]);
+      }, 30_000);
+
+      it("lets a selection of the caller's own gifts through to its first write, naming those gifts", async () => {
+        const own = fixture(size);
+        const records = [
+          ...ownRecords(size - 1),
+          { id: gift(size).toUpperCase(), stagedGiftId: null },
+        ];
+
+        await post(own.supabaseAdmin, records);
+
+        expect(own.writes[0]?.table).toBe("contribution_operation_batches");
+        expect(
+          (own.writes[0]?.rows as { tenant_id: string }).tenant_id,
+          "the batch row is stamped with the caller's tenant",
+        ).toBe(OWN);
+        if (mode === "background")
+          expect(
+            (own.writes[1]?.rows as Array<{ donation_id: string }>).map(
+              (row) => row.donation_id,
+            ),
+          ).toEqual(records.map((record) => record.id));
+      }, 30_000);
+    });
+  }
+
+  it("refuses a foreign donation in an immediate batch that has no confirmation id, before any follow-up task names it", async () => {
+    const foreign = fixture(3);
+    const result = await post(
+      foreign.supabaseAdmin,
+      [...ownRecords(2), { id: FOREIGN_GIFT, stagedGiftId: staged(3) }],
+      "confirm-without-batch-id",
+    );
+
+    expect(result.status).toBe(400);
+    expect(foreign.writes).toEqual([]);
+  }, 30_000);
+
+  it("reads each id kind in a fixed handful of tenant-scoped queries for the largest selection, not one query per record", async () => {
+    const own = fixture(1000);
+    const result = await post(own.supabaseAdmin, [
+      ...ownRecords(999),
+      { id: FOREIGN_GIFT, stagedGiftId: staged(1000) },
+    ]);
+
+    expect(result.status).toBe(400);
+    const reads = (table: string) =>
+      own.reads.calls.filter((call) => call === `from:${table}`).length;
+    expect(reads("donations")).toBeGreaterThan(0);
+    expect(reads("donations")).toBeLessThanOrEqual(10);
+    expect(reads("staged_gifts")).toBeLessThanOrEqual(10);
+    expect(own.writes).toEqual([]);
+  }, 30_000);
+});

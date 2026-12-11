@@ -1,0 +1,282 @@
+import { readFileSync } from "node:fs";
+
+import { describe, expect, it } from "vitest";
+
+import {
+  evaluateSameTenantKeys,
+  evaluateTenantRlsCatalog,
+} from "../../../scripts/verify/tenant-rls-catalog.mjs";
+
+type Failure = { code: string; table: string; detail: string };
+
+const EXCEPTIONS_PATH = "docs/security/same-tenant-key-exceptions.json";
+const readExceptions = () =>
+  JSON.parse(readFileSync(EXCEPTIONS_PATH, "utf8")) as {
+    description: string;
+    reasons: Record<string, string>;
+    entries: {
+      child: string;
+      constraint: string;
+      column: string;
+      parent: string;
+      reason: string;
+    }[];
+  };
+
+const reference = (over: Record<string, unknown> = {}) => ({
+  table: "public.gift_notes",
+  constraint: "gift_notes_gift_id_fkey",
+  columns: ["gift_id"],
+  parent: "public.gifts",
+  scoped: false,
+  covered: false,
+  ...over,
+});
+const entry = (over: Record<string, unknown> = {}) => ({
+  child: "public.gift_notes",
+  constraint: "gift_notes_gift_id_fkey",
+  column: "gift_id",
+  parent: "public.gifts",
+  reason: "notes",
+  ...over,
+});
+const list = (
+  entries: Record<string, unknown>[],
+  reasons: Record<string, string> = {
+    notes: "a note may follow its gift's donor into another organization",
+  },
+) => ({ description: "reviewed", reasons, entries });
+const setNullKey = (
+  columns: [string, boolean][],
+  setNullColumns: string[] | null,
+) => ({
+  table: "public.bulk_moves",
+  constraint: "bulk_moves_retry_of_fkey",
+  columns: columns.map(([name, not_null]) => ({ name, not_null })),
+  set_null_columns: setNullColumns,
+});
+const judge = (
+  snapshot: { tenant_references?: unknown[]; set_null_keys?: unknown[] },
+  exceptions: unknown = list([], {}),
+) =>
+  (
+    evaluateSameTenantKeys(
+      { tenant_references: [], set_null_keys: [], ...snapshot },
+      exceptions,
+    ) as Failure[]
+  ).map((f) => `${f.code} ${f.table}`);
+
+describe("same-tenant keys: a foreign key between two tenant tables carries tenant_id on both sides", () => {
+  it("fails an unscoped key that no entry lists, naming its constraint, columns and parent", () => {
+    const failures = evaluateSameTenantKeys(
+      { tenant_references: [reference()], set_null_keys: [] },
+      list([], {}),
+    ) as Failure[];
+    expect(failures.map((f) => `${f.code} ${f.table}`)).toEqual([
+      "SAME_TENANT_KEY_UNSCOPED public.gift_notes",
+    ]);
+    expect(failures[0]!.detail).toContain("gift_notes_gift_id_fkey");
+    expect(failures[0]!.detail).toContain("(gift_id)");
+    expect(failures[0]!.detail).toContain("public.gifts");
+    expect(failures[0]!.detail).toContain(EXCEPTIONS_PATH);
+  });
+
+  it("passes the same key once an entry lists it with a reviewed reason", () => {
+    expect(
+      judge({ tenant_references: [reference()] }, list([entry()])),
+    ).toEqual([]);
+  });
+
+  it("passes a key that carries tenant_id on both sides without any entry", () => {
+    expect(judge({ tenant_references: [reference({ scoped: true })] })).toEqual(
+      [],
+    );
+  });
+
+  it("passes a key covered by another scoped key of the same table on the same column", () => {
+    expect(
+      judge({ tenant_references: [reference({ covered: true })] }),
+    ).toEqual([]);
+  });
+
+  it("fails a stale entry whose key is gone, so the list only shrinks", () => {
+    expect(judge({ tenant_references: [] }, list([entry()]))).toEqual([
+      "SAME_TENANT_KEY_EXCEPTION_STALE public.gift_notes",
+    ]);
+  });
+
+  it("fails a stale entry whose key now carries tenant_id, or is now covered", () => {
+    expect(
+      judge(
+        { tenant_references: [reference({ scoped: true })] },
+        list([entry()]),
+      ),
+    ).toEqual(["SAME_TENANT_KEY_EXCEPTION_STALE public.gift_notes"]);
+    expect(
+      judge(
+        { tenant_references: [reference({ covered: true })] },
+        list([entry()]),
+      ),
+    ).toEqual(["SAME_TENANT_KEY_EXCEPTION_STALE public.gift_notes"]);
+  });
+
+  it("fails an entry that names another column or parent than the key, as a stale entry beside an unlisted key", () => {
+    expect(
+      judge(
+        { tenant_references: [reference()] },
+        list([entry({ parent: "public.donations" })]),
+      ),
+    ).toEqual([
+      "SAME_TENANT_KEY_UNSCOPED public.gift_notes",
+      "SAME_TENANT_KEY_EXCEPTION_STALE public.gift_notes",
+    ]);
+  });
+
+  it("fails an entry whose reason names no family, a family no entry uses, a duplicate, and an unreadable list", () => {
+    expect(
+      judge(
+        { tenant_references: [reference()] },
+        list([entry({ reason: "elsewhere" })]),
+      ),
+    ).toContain("SAME_TENANT_KEY_EXCEPTION_INVALID public.gift_notes");
+    expect(
+      judge(
+        { tenant_references: [reference()] },
+        list([entry()], { notes: "reviewed", unused: "reviewed" }),
+      ),
+    ).toEqual([`SAME_TENANT_KEY_EXCEPTION_INVALID ${EXCEPTIONS_PATH}`]);
+    expect(
+      judge({ tenant_references: [reference()] }, list([entry(), entry()])),
+    ).toEqual(["SAME_TENANT_KEY_EXCEPTION_INVALID public.gift_notes"]);
+    expect(
+      judge(
+        { tenant_references: [reference()] },
+        new Error(`${EXCEPTIONS_PATH}: unreadable`),
+      ),
+    ).toEqual([
+      `SAME_TENANT_KEY_EXCEPTION_INVALID ${EXCEPTIONS_PATH}`,
+      "SAME_TENANT_KEY_UNSCOPED public.gift_notes",
+    ]);
+  });
+});
+
+describe("composite SET NULL keys name the columns they null", () => {
+  it("fails a composite SET NULL key with no column list when one of its columns is NOT NULL", () => {
+    expect(
+      judge({
+        set_null_keys: [
+          setNullKey(
+            [
+              ["tenant_id", true],
+              ["retry_of", false],
+            ],
+            null,
+          ),
+        ],
+      }),
+    ).toEqual(["SET_NULL_KEY_NULLS_REQUIRED public.bulk_moves"]);
+  });
+
+  it("passes it once it nulls only its nullable column", () => {
+    expect(
+      judge({
+        set_null_keys: [
+          setNullKey(
+            [
+              ["tenant_id", true],
+              ["retry_of", false],
+            ],
+            ["retry_of"],
+          ),
+        ],
+      }),
+    ).toEqual([]);
+  });
+
+  it("passes a composite SET NULL key with no column list when every column is nullable", () => {
+    expect(
+      judge({
+        set_null_keys: [
+          setNullKey(
+            [
+              ["tenant_id", false],
+              ["pledge_id", false],
+            ],
+            null,
+          ),
+        ],
+      }),
+    ).toEqual([]);
+  });
+
+  it("fails a column list that names a NOT NULL column", () => {
+    expect(
+      judge({
+        set_null_keys: [
+          setNullKey(
+            [
+              ["tenant_id", true],
+              ["retry_of", false],
+            ],
+            ["tenant_id", "retry_of"],
+          ),
+        ],
+      }),
+    ).toEqual(["SET_NULL_KEY_NULLS_REQUIRED public.bulk_moves"]);
+  });
+});
+
+describe("the reviewed same-tenant key exceptions", () => {
+  it("are read by the catalog gate: against a catalog with no unscoped key, every entry is stale", () => {
+    const { entries } = readExceptions();
+    const { failures } = evaluateTenantRlsCatalog(
+      {
+        tables: [],
+        definers: [],
+        commands: [],
+        wrappers: [],
+        grants: [],
+        policies: [],
+        published: [],
+        tenant_delete_violations: [],
+        tenant_update_violations: [],
+        tenant_keys: [],
+        tenant_references: [],
+        set_null_keys: [],
+      },
+      { entries: [] },
+    ) as { failures: Failure[] };
+    expect(
+      failures.filter((f) => f.code === "SAME_TENANT_KEY_EXCEPTION_STALE"),
+    ).toHaveLength(entries.length);
+  });
+
+  it("shrink only: 200 entries after the batch keys, their audit trail, follower requests and bulk-move retries were scoped; remove entries as keys are scoped, never add one for a new key", () => {
+    const { description, reasons, entries } = readExceptions();
+    expect(description.trim()).not.toBe("");
+    expect(entries).toHaveLength(200);
+    for (const text of Object.values(reasons)) expect(text.trim()).not.toBe("");
+    expect(new Set(entries.map((e) => e.reason))).toEqual(
+      new Set(Object.keys(reasons)),
+    );
+    expect(new Set(entries.map((e) => `${e.child}|${e.constraint}`)).size).toBe(
+      entries.length,
+    );
+  });
+
+  it("no longer lists any key this change scoped", () => {
+    const names = new Set(readExceptions().entries.map((e) => e.constraint));
+    for (const name of [
+      "contribution_operation_batch_items_donation_id_fkey",
+      "contribution_operation_batch_items_staged_gift_id_fkey",
+      "contribution_operation_batch_items_batch_id_fkey",
+      "contribution_operation_batch_item_operation_audit_event_id_fkey",
+      "contribution_operation_batch_items_task_id_fkey",
+      "contribution_operation_batches_activity_audit_event_id_fkey",
+      "contribution_operation_audit_events_donor_id_fkey",
+      "contribution_notification_events_email_send_log_id_fkey",
+      "follower_requests_donor_id_fkey",
+    ])
+      expect(names.has(name)).toBe(false);
+  });
+});
