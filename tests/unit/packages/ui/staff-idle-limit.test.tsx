@@ -694,6 +694,68 @@ describe("confirming a staff session", () => {
     expect(document.activeElement).toBe(field);
   });
 
+  it("says once, inside the dialog, that the session could not be verified, and leaves focus on its button through the retries", async () => {
+    const first = Promise.withResolvers<Response>();
+    h.ownApiFetch
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementation(
+        () =>
+          new Promise<Response>((resolve) =>
+            window.setTimeout(
+              () => resolve(new Response(null, { status: 503 })),
+              1000,
+            ),
+          ),
+      );
+    render(<StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />);
+    await advance(0);
+    const dialog = screen.getByRole("alertdialog", {
+      name: "Checking your session",
+    });
+    const region = within(dialog).getByRole("status");
+    expect(region.getAttribute("aria-live")).toBe("polite");
+    expect(region.textContent).toBe("");
+    const reload = within(dialog).getByRole("button", { name: "Reload page" });
+    reload.focus();
+    const said: string[] = [];
+    const observer = new MutationObserver(() => {
+      said.push(region.textContent ?? "");
+    });
+    observer.observe(region, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+    try {
+      await act(async () => first.resolve(new Response(null, { status: 503 })));
+      expect(
+        screen.getByRole("alertdialog", {
+          name: "Unable to verify your session",
+        }),
+      ).toBe(dialog);
+      expect(region.textContent).toBe(
+        "Unable to verify your session. Trying again.",
+      );
+      expect(document.activeElement).toBe(reload);
+      for (let retry = 0; retry < 2; retry++) {
+        await advance(10_000);
+        expect(
+          screen.getByRole("alertdialog", { name: "Checking your session" }),
+        ).toBe(dialog);
+        expect(region.textContent).toBe(
+          "Unable to verify your session. Trying again.",
+        );
+        await advance(1000);
+      }
+      expect(calls("GET")).toHaveLength(3);
+      expect(region.isConnected).toBe(true);
+      expect(said).toEqual(["Unable to verify your session. Trying again."]);
+      expect(document.activeElement).toBe(reload);
+    } finally {
+      observer.disconnect();
+    }
+  });
+
   it.each([
     ["live", () => answer(at(60))],
     ["unrestricted", () => Response.json({ idleEndsAt: null, endsAt: null })],
