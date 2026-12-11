@@ -276,10 +276,10 @@ AS $function$
                           UNION SELECT x.missionary_id FROM fund_rows x WHERE x.missionary_id IS NOT NULL))
   ), publishable AS MATERIALIZED (
     -- One row: a map from party id to whether it may be published.
-    SELECT coalesce(jsonb_object_agg(p.id::text, NOT p.do_not_publish),'{}') AS map
-      FROM public.parties p
-     WHERE p.tenant_id=(SELECT o.tenant_id FROM owner o)
-       AND p.id=ANY(ARRAY(SELECT (w.m).party_id FROM worker_rows w))
+    SELECT coalesce(jsonb_object_agg(pt.id::text, NOT pt.do_not_publish),'{}') AS map
+      FROM public.parties pt
+     WHERE pt.tenant_id=(SELECT o.tenant_id FROM owner o)
+       AND pt.id=ANY(ARRAY(SELECT (w.m).party_id FROM worker_rows w))
   ), worker_names AS MATERIALIZED (
     -- One row: a map from worker id to public name ('' when it has none) for
     -- each publishable worker the statement names. A worker marked
