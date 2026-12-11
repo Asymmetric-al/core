@@ -16,6 +16,5 @@ before editing.
 | `lib`         | Cross-app utilities and hooks                                                                                                                                                                                 |
 | `config`      | Shared site, navigation and studio configuration                                                                                                                                                              |
 | `missionary`  | Missionary workspace components used by `apps/missionary` (`apps/admin` declares the dependency but imports nothing from it)                                                                                  |
-| `graphql`     | GraphQL handler used by the donor app                                                                                                                                                                         |
 
 Lint and TypeScript configuration packages live in `tooling/*`.
