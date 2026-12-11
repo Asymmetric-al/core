@@ -123,10 +123,11 @@ const ANY_FROM = /\.from\(\s*["'`]([A-Za-z_]\w*)["'`]\s*\)/g;
 const ROW_COLUMN =
   /(?:\b(new|old)|\(\s*(new|old)\s*\))\s*\.\s*(profile_id|role|tenant_id)\b/gi;
 const QUOTED_NAME =
-  /(?<![A-Za-z0-9_$\u0080-Ã¯Â¿Â¿])[uU]&"((?:[^"]|"")*)"(?:\s*[uU][eE][sS][cC][aA][pP][eE]\s*'((?:[^']|'')*)')?|"([a-z_][a-z0-9_$]*)"/g;
+  /(?<![A-Za-z0-9_$\u0080-ÃƒÂ¯Ã‚Â¿Ã‚Â¿])[uU]&"((?:[^"]|"")*)"(?:\s*[uU][eE][sS][cC][aA][pP][eE]\s*'((?:[^']|'')*)')?|"([a-z_][a-z0-9_$]*)"/g;
 const LOWER_NAME = /^[a-z_][a-z0-9_$]*$/;
-const IDENT_CHAR = /[A-Za-z0-9_$\u0080-Ã¯Â¿Â¿]/;
-const DOLLAR_TAG = /\$(?:[A-Za-z_\u0080-Ã¯Â¿Â¿][A-Za-z0-9_\u0080-Ã¯Â¿Â¿]*)?\$/y;
+const IDENT_CHAR = /[A-Za-z0-9_$\u0080-ÃƒÂ¯Ã‚Â¿Ã‚Â¿]/;
+const DOLLAR_TAG =
+  /\$(?:[A-Za-z_\u0080-ÃƒÂ¯Ã‚Â¿Ã‚Â¿][A-Za-z0-9_\u0080-ÃƒÂ¯Ã‚Â¿Ã‚Â¿]*)?\$/y;
 const LEXEME_START = /--|\/\*|[$'"]|[eEbBxXnN]'|[uU]&['"]/;
 const ESCAPE_BYTE = /^(?:([0-7]{1,3})|x([0-9a-fA-F]{1,2}))/;
 const UESCAPE_WORD = /\s*uescape\b/iy;
@@ -925,7 +926,7 @@ function sqlFindings(text, parsedText, writes, bareText, columns, sql) {
       bind(
         derived.alias,
         derived.start,
-        projectionRelation(parsed, derived, columns, ctes, 0),
+        projectionRelation(parsed, derived, columns, ctes),
       );
     }
     for (const [name, bindings] of qualifiers) {
@@ -1335,7 +1336,6 @@ function cteRelations(statement, columns, scopes = queryScopes(statement)) {
           { end, start, aliases: cte[2] },
           columns,
           ctes,
-          0,
         ),
         scope,
       });
@@ -1433,7 +1433,7 @@ export function countProjectionLookups(run) {
   return projectionLookups - before;
 }
 
-function projectionRelation(statement, body, columns, ctes, depth) {
+function projectionRelation(statement, body, columns, ctes) {
   const query = statement.slice(body.start + 1, body.end);
   const [branch] = selectBranches(query);
   const aliases = body.aliases
@@ -1455,10 +1455,6 @@ function projectionRelation(statement, body, columns, ctes, depth) {
     width === aliases.length &&
     aliases.every((name) => SAFE_IDENT.test(name)) &&
     !branch?.items.some((item) => /(?:^|\.)\*\s*$/.test(item.trim()));
-  const resolve = (name, qualified, column, index) => {
-    const cte = !qualified && depth < 3 ? ctes.get(name, index) : undefined;
-    return (cte ?? tableRelation(name, columns)).resolve(column);
-  };
   const lookup = (column) => {
     projectionLookups += 1;
     if (aliases)
@@ -1467,45 +1463,56 @@ function projectionRelation(statement, body, columns, ctes, depth) {
         owned: Boolean(explicit && aliases.includes(column)),
       };
     if (!branch) return { legacy: null, owned: false };
-    let unknown = false;
-    {
-      const { from, fromAt, items } = branch;
-      const at = body.start + 1 + fromAt;
-      const sources = namedItems(from).map((source) => ({
-        ...source,
-        index: at + source.index,
-      }));
-      for (const raw of items) {
-        const item = raw.trim().toLowerCase();
-        const star = new RegExp(`^(?:(${IDENT})\\.)?\\*$`).exec(item);
-        if (!star) {
-          const name =
-            new RegExp(`\\bas\\s+(${IDENT})$`).exec(item)?.[1] ??
-            new RegExp(`^(?:${IDENT}\\.)*(${IDENT})$`).exec(item)?.[1];
-          if (name === column) return { legacy: null, owned: true };
-          continue;
-        }
-        const bound = star[1]
-          ? (boundTables(star[1], from) ?? []).map((name) => ({
-              index: at,
-              name,
-              qualified: true,
-            }))
-          : sources;
-        for (const source of bound) {
-          const found = resolve(
-            source.name,
-            source.qualified,
-            column,
-            source.index,
-          );
-          if (found.owned === true) return found;
-          if (found.owned === undefined) unknown = true;
-        }
-        if (bound.length === 0) unknown = true;
+    const { from, fromAt, items } = branch;
+    const at = body.start + 1 + fromAt;
+    const scopes = queryScopes(from);
+    const local = blankRanges(
+      from,
+      scopes.map((scope) => [scope.start + 1, scope.end]),
+    );
+    const tables = namedItems(local).map(
+      (source) =>
+        (!source.qualified && ctes.get(source.name, at + source.index)) ||
+        tableRelation(source.name, columns, source.schema),
+    );
+    const byAlias = new Map();
+    for (const match of local.matchAll(SQL_ALIAS)) {
+      const named = relationName(match[1]);
+      const relation =
+        (!named.schema && ctes.get(named.name, at + match.index)) ||
+        tableRelation(named.name, columns, named.schema);
+      byAlias.set(match[2]?.toLowerCase() ?? named.name, relation);
+    }
+    for (const derived of derivedTables(from, scopes)) {
+      if (scopeChain(scopes, derived.start)[0] !== ROOT_SCOPE) continue;
+      const relation = projectionRelation(
+        statement,
+        { ...derived, start: at + derived.start, end: at + derived.end },
+        columns,
+        ctes,
+      );
+      tables.push(relation);
+      byAlias.set(derived.alias, relation);
+    }
+    let owned = false;
+    for (const raw of items) {
+      const item = raw.trim().toLowerCase();
+      const star = new RegExp(`^(?:(${IDENT})\\.)?\\*$`).exec(item);
+      if (!star) {
+        const name =
+          new RegExp(`\\bas\\s+(${IDENT})$`).exec(item)?.[1] ??
+          new RegExp(`^(?:${IDENT}\\.)*(${IDENT})$`).exec(item)?.[1];
+        if (name === column) owned = true;
+        continue;
+      }
+      const sources = star[1] ? [byAlias.get(star[1])].filter(Boolean) : tables;
+      for (const source of sources) {
+        const found = source.resolve(column);
+        if (found.legacy) return found;
+        if (found.owned) owned = true;
       }
     }
-    return { legacy: null, owned: unknown ? undefined : false };
+    return { legacy: null, owned };
   };
   const answers = new Map();
   const pending = new Set();
@@ -1551,7 +1558,7 @@ function bareFindings(offset, statement, writes, columns) {
     if (derived.declaration) declarations.push(derived.declaration);
     add(
       scopeChain(scopes, derived.start)[0],
-      projectionRelation(statement, derived, columns, ctes, 0),
+      projectionRelation(statement, derived, columns, ctes),
       derived,
     );
   }

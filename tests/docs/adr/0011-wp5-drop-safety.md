@@ -36,11 +36,10 @@ A4-P8 put the same read after the function's own query, on the same line.
    carries it, the statement reads the retired column; if another relation
    there carries it too, the statement fails today as ambiguous (42702), and
    the drop would silently make it read the other table's column. Both are
-   reported. A level holding a relation the scanner cannot see into stops the
-   walk unreported. `owns` answers from `options.columns`, the catalog's column
+   reported. Lookup continues past a query level whose relations cannot establish ownership. `owns` answers from `options.columns`, the catalog's column
    sets that `scanText` takes as `{ table: [column, ...] }` or a `Map`; without
    them it answers for the retired tables from the scanner's own lists and
-   assumes an unknown relation carries the column. The realstack suite passes
+   continues past unknown relations. The live catalog distinguishes qualified tables and keeps only columns common to all candidates for an unqualified table name. The realstack suite passes
    the catalog (`pg_class` kinds `r`, `p`, `v`, `m` and `f`); the repository
    scan has none. A qualified `name.column` resolves the same way: an alias,
    a derived table or a table name is bound at the query level of its `FROM`
@@ -127,8 +126,7 @@ A4-P8 put the same read after the function's own query, on the same line.
    name match rejected a caller of a safe overload such as
    `public.missionary_directory(boolean)`. What stays ambiguous: an overload of
    a retired name with the same argument count and other types is still
-   counted as a caller, and a call built in dynamic SQL is not seen (decision
-   12 lists those routines). The case plants its safe overload only when the
+   counted as a caller. The caller check also reads literal SQL and rebuilt constant commands. Decision 12 covers commands that depend on runtime values. The case plants its safe overload only when the
    catalog lacks it, and runs twice, the second time after the review's own
    overload and caller, so a catalog that already holds them passes.
 7. **The column dependents are listed.** `COLUMN_DEPENDENTS` is every object
@@ -184,7 +182,7 @@ built from a variable, each on the `profile_backfill` branch of
     joins literals as Postgres does: operands of `||` with nothing added
     (the scanner once added a space, so `'… pro' || 'file_id …'` read as
     `pro file_id` and was still called constant), two literals separated by
-    a line break, `E''` and dollar-quoted literals, numbers, casts, and
+    a line break, escape, Unicode and dollar-quoted literals, decimal numbers, unmodified text casts, and
     `format`, `concat`, `concat_ws`, `quote_ident`, `quote_literal` and
     `quote_nullable` of those. A site is constant only when the evaluator
     rebuilds the whole statement; a NULL operand, a `format()` with too few
@@ -316,6 +314,20 @@ built from a variable, each on the `profile_backfill` branch of
     beside this file against the same database, this file needs a database
     of its own.
 
+18. **The scanner fails closed when it classifies SQL text, proves column ownership or excludes a caller.** An uncertain dependency produces a column finding, a dynamic command requiring a reviewed digest, or an unknown arity accepted by the caller check. These decisions apply at the following sites.
+
+    | Decision                                | Evidence required                                                                                                                                                                                                                                                                                                                                 |
+    | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+    | Decode a literal                        | PostgreSQL escape-string octal, hexadecimal, Unicode and single-character escapes, Unicode literals and quoted names with their optional `UESCAPE`, and newline continuations use the same lexer. A plain string preserves backslashes under conforming strings. An ambiguous setting or undecoded escape requires review.                        |
+    | Reconstruct an executable command       | Every operand, cast and format argument must be understood, including unused arguments. A nonconstant nested command also requires a pin.                                                                                                                                                                                                         |
+    | Exclude a retired caller                | The shared lexer masks comments, quoted identifiers and complete strings before counting an argument list. The checker walks literal contents and rebuilt commands separately and checks the routine's string mode. Open or mismatched delimiters give unknown arity.                                                                             |
+    | Bind a projected name                   | A complete derived-table or CTE alias list replaces its projection names. The first set-operation branch names the output. A partial list, an unknown star expansion, an unproved `VALUES` width or a set-returning source cannot end correlated lookup. A complete alias list on a literal `VALUES` row of proven width can establish ownership. |
+    | Preserve the source of a renamed column | An alias list on a retired base relation, or a renamed star projection that can contain retired columns, raises a finding even when the subsequent read uses a new name.                                                                                                                                                                          |
+    | Establish catalog ownership             | The live query separates schemas. Lookup uses the qualified relation where available. An unknown or renamed relation cannot claim its old column merely because another table carries it.                                                                                                                                                         |
+    | Resolve a row field in scope            | A relation alias can shadow a PL/pgSQL row variable only at an enclosing query level. A CTE body and a derived table cannot use their own output to explain away a correlated read.                                                                                                                                                               |
+
+    On `ae540ae844`, all three review routines together survived the full rehearsal (11 passed, one migrate-job guard skipped). The escaped command had zero findings and a constant site, the seven-argument call returned `[8]`, and the derived read had zero findings with or without catalog columns. The same derived read also had zero findings on `6eeb54cac`.
+
 ## What the gate proves, and what it cannot
 
 On the catalog it runs against, the gate proves that:
@@ -337,8 +349,9 @@ It cannot prove that:
   form the scanner does not read, on a branch that no NULL call, account or
   `DELETE` reaches, fails only when it runs (`plpgsql_check` in CI would
   close this);
-- SQL built from values is safe: the pinned list makes a person read each new
-  one;
+- SQL built from values is safe. For `EXECUTE v_sql`, the operator sees the routine in the dynamic pin failure. Undecoded high-byte escape sequences such as `E'\\303\\251'`, a format field wider than 8,192 characters and a value-changing cast such as `'01'::integer` likewise require a pin.
+- The caller's argument types select a particular overload. For `missionary_directory(a,b,c)` the operator sees a possible retired caller even if the argument types would select a surviving three-argument overload. An incomplete `missionary_directory(a,` gives the same possible-caller result. A quoted SQL-shaped payload may also be reported when it is only data.
+- A partial projection actually passes through the named outer column. For `SELECT profile_id FROM (SELECT 1 AS a, 2 AS profile_id) x(kept)` inside a donors query the operator sees a possible outer reader. Renaming a retired base table's columns may likewise report the relation even when its renamed fields go unused.
 - a statement that holds a dollar-quoted literal with a `;` in it, other
   than an `EXECUTE` (whose expression is read whole), is read as two
   statements, so a qualified read on one side of that `;` whose alias is
@@ -347,10 +360,9 @@ It cannot prove that:
   such as a scheduled job's command;
 - nothing changes meaning silently: `to_jsonb(row) ->> 'profile_id'` returns
   NULL after the drop instead of failing;
-- an `INSERT` or `UPDATE` trigger is safe beyond the scan and the paths the
-  rehearsal takes;
+- an `INSERT` or `UPDATE` trigger is safe beyond the scan and paths the rehearsal takes. A branch on a fixture value that never occurs produces no runtime result; only its static evidence is checked;
 - application code is safe outside `apps/`, `packages/`, `scripts/` and
-  `supabase/`, or where it assembles SQL from values.
+  `supabase/`, or where it assembles SQL from values. An external reporting script is absent from the repository findings.
 
 Where it does no flow analysis it errs toward a finding: a record variable
 filled from a retired table and later from a table that keeps the column,
