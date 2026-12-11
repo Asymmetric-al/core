@@ -30,37 +30,42 @@ Heads and bases checked on 11 December 2026.
 <!-- prettier-ignore -->
 | Pull request | What | Base | Head |
 |---|---|---|---|
-| #3139 (draft) | TK-1 (task 1.4), including the WP-B fixes (`3ac39ed7c`) and the launcher's Unicode-theme fix (`b91c165e6`) | develop | `4d8f2ead4` |
+| #3139 (draft) | TK-1 (task 1.4), including the WP-B fixes (`3ac39ed7c`) and the launcher's Unicode-theme fix (`b91c165e6`), on develop `e26640683` (E100) | develop | `fbb889d29` |
 | #3141 (draft) | LC-0, the repairs outside the React surfaces and packages | #3139 | `72e8ed85b` |
 | #3143 (draft) | LC-0, packages | #3141 | `f4bcab34a` |
 | #3144 (draft) | LC-0, React surfaces | #3141 | `43d8857e0` |
 | #3145 (draft) | UP-1, the cohort upgrade (task 2.6) | #3141 | `36d042ffa` |
 | #3153 (draft) | The plan update of 11 December | #3145 | `248e49d7b` |
 | #3181 (draft) | PS-1, the scope of parity rules a preset also turns on (task 5.2a, decision 6.20) | #3153 | `02ba9187f` |
-| The review answers (draft) | The answers to the review threads left open on #3139 (E99) | #3181 | this pull request |
+| #3183 (draft) | The answers to the review threads left open on #3139 (E99), and the record of #3139 on develop `e26640683` (E100) | #3181 | this pull request |
 | #3147 | The staff idle-limit sign-out retry (decision 6.17) | develop | `89ca6550c` |
 | #3158 (draft) | SD-2, the shadcn upstream-review baseline (task 4.5a) | develop | `097aa0f30` |
 
-#3139 and #3147 branch from develop `5ad471c58`, and #3158 from `34f6a9d11` (#3154). Develop was at `236ddca17` on
-11 December 2026, so all three are behind. Bring each up to date at merge and regenerate TK-1's records then.
+#3139 took develop `e26640683` late on 11 December 2026 (E100). Its branch moved, so #3141 conflicts with its base
+until it takes the new head. #3147 branches from develop `5ad471c58` and conflicts with develop in
+`packages/ui/components/staff-idle-limit.tsx`. #3158 branches from `34f6a9d11` (#3154) and merges cleanly. Develop
+keeps moving, so bring each up to date at merge and regenerate the records then.
 
 ### 0.2 Current figures
 
 - **Pending list.** At the heads above, `lint-pending.mts --base origin/develop` verified 802 entries on #3141,
   #3143 and #3144 and 786 on #3145. None adds or widens an entry against its merge base. Develop has 833 at
   `236ddca17`. PS-1 verifies 805: #3145's 786 and the 19 one-time entries that design L5's amendments of
-  11 December admit (E96 to E98).
-- **All rules on** (`lint-counts.json`). TK-1 records 192,916 findings measured at `b91c165e6`, #3141 records
-  191,975 at `1f9d6dd9f` and #3145 records 191,612 at `4b7ff231f`. Each of the four layers above TK-1 gained
-  181 findings when it took TK-1's configuration, which now lints the API-contract suite and one acceptance probe.
+  11 December admit (E96 to E98). #3139 verifies 785 since it took develop `e26640683`, where the list has 814.
+  Against its old head's 803, the deleted `packages/graphql` took 17 entries with it, and one more went clean
+  (E100). The figures of the layers above it were measured before that.
+- **All rules on** (`lint-counts.json`). TK-1 recorded 192,916 findings at `b91c165e6`. Since it took develop it
+  records 196,217, measured at `691cdbc52` (E100). #3141 records 191,975 at `1f9d6dd9f` and #3145 records 191,612
+  at `4b7ff231f`, both measured before that. Each of the four layers above TK-1 gained 181 findings when it took
+  TK-1's configuration, which now lints the API-contract suite and one acceptance probe.
 - **With the pending list applied** (E95). On 10 December the coordinator combined packages at `f4bcab34a`
   (including #3141 at `72e8ed85b`), React at `43d8857e0` merged without a commit, and the #3147 patch at
   `89ca6550c`. Whole-repository typed lint reported zero findings. `bun run lint:query` passed all six tasks, the
   pending list verified with 802 entries, and `eslint-parity.mts --check` passed. The program inventory of one
   branch does not describe the combined tree; it is regenerated from the merged revision. With develop's change up
   to `236ddca17` added on 11 December, typed lint reports four findings in test code develop added, and the parity
-  record gains one oracle path. Task 5.5a still requires all four pull requests to merge and the records to be
-  regenerated from the merged revision.
+  record gains one oracle path. On #3139's new head, develop's test code adds seven findings (E100). Task 5.5a
+  still requires all four pull requests to merge and the records to be regenerated from the merged revision.
 - **The size of the repair work** (E92). At `1f9d6dd9f`, 91,308 of #3141's 191,975 findings (47.6%) are
   `anti-slop/require-readable-spacing`, which M1 clears. That leaves 100,667 others before M2, including 15,086
   `eslint/curly`. Measure progress from the count record at a stated revision. The pending list counts scopes.
@@ -80,7 +85,8 @@ close-out.
    new merge base: `lint-pending.mts --base` reads the list at the merge base.
 2. **LC-0:** #3141, #3143, #3144 and #3147. Done when one revision that holds all four reports zero with the pending
    list applied, `bun run lint:query` passes, and the records are regenerated from that combined tree (task 5.5a).
-   When #3141 takes develop at or after `236ddca17`, it repairs the four findings E95 lists in develop's new test code.
+   When #3141 takes #3139's new head, it repairs the seven findings in develop's new test code: the four that E95
+   lists and three newer ones (E100).
 3. **UP-1** (#3145), with the Windows qualification of VR-2 and VR-1 to VR-5 and VR-8 (task 2.6). From here the
    cohort is frozen through M1, M2 and the manual repairs, and the compiler stays at 7.1.0-beta (decision 6.16).
    **PS-1** (task 5.2a, decision 6.20) follows on top of the plan update #3153: the parity rules a preset also turns
@@ -150,7 +156,7 @@ runs typed lint on TSRS, and moved the native compiler to TypeScript 7.1.0-beta.
 | #2921 | Merged 3 December as `70e6c81b1`: this file, `records/`, `lint-counts.json` re-measured, evidence E83 and E84, `tasks.md` state. It changed no code, config or test |
 | TK-1 | Branch `chore/AL-2728-takeover-records`, from develop `5ad471c58` (10 December): step 0 of section 7, evidence E85 to E88 |
 | Follow-up issue | #2732, open: compile the central tests (not part of this change). The owner added two comments on 25 November |
-| Plan and records | This directory: `design.md` (plan v11), `tasks.md`, `implementation-guide.md`, `evidence.md` (E1 to E99), `council-record.md`, `requirement-map.md`, `program-inventory.json`, `lint-counts.json`, and `records/` (delegate briefs, reports and the LC-0 patch; its `README.md` is the index) |
+| Plan and records | This directory: `design.md` (plan v11), `tasks.md`, `implementation-guide.md`, `evidence.md` (E1 to E100), `council-record.md`, `requirement-map.md`, `program-inventory.json`, `lint-counts.json`, and `records/` (delegate briefs, reports and the LC-0 patch; its `README.md` is the index) |
 
 **Pinned versions (design L1), unchanged on develop:** Ultracite 8.3.0 with one local patch
 (`tooling/quality/patches/ultracite@8.3.0.patch`), Oxlint 1.94.0, Oxfmt 0.79.0, TSRS 7.1.0-beta.tsrs2,

@@ -2356,3 +2356,59 @@ the module, so the ban reports nothing in the tree.
 The count record is regenerated after this entry, from the committed code.
 
 **Not checked.** No model of another family read this change.
+
+## E100. TK-1 on develop `e26640683` [X]
+
+On 11 December 2026 #3139 was 373 commits behind develop and conflicted with it, because develop had deleted
+`packages/graphql` (`19f9f836d`). The branch took develop `e26640683` in the merge `691cdbc52`, and its head is
+now `fbb889d29`. This entry sits in #3183, the top of the stack, because the layers between have not yet taken
+that head.
+
+**The two conflicts.** Both were in lint records.
+
+- `tooling/quality/pending.json`. TK-1 had deleted every entry of
+  `anti-slop/require-safety-comment-for-type-assertion` (decision 6.1), and develop had deleted the
+  `packages/graphql` entry among them. All of them stay deleted. The merged list has 786 entries. Against develop's
+  814 it only loses entries, the 28 that TK-1 deleted. Against the old head's 803 it only loses the 17 of the
+  deleted package.
+- `tooling/quality/eslint-parity.json`. Develop's side was taken and the record was regenerated. Against git's own
+  merge of the two parents it loses the deleted package and gains
+  `packages/api/tests/oracles/eve-operator-only.oracle.ts`, the oracle that E95 names. The program inventory was
+  regenerated from the merged tree.
+
+**What the merged tree then needed.**
+
+- The pending check reported `Delete clean pending entry: typescript/unbound-method (apps/donor)`. Develop's
+  changes had removed that rule's last findings there: the count record at the old head holds three, and the entry
+  allowed four. The entry is deleted (`333194671`), and the check verifies 785 scopes.
+- `quality-tk1-scopes.test.ts` failed. It seeded a `unicorn/switch-case-braces` violation at
+  `packages/graphql/operation.ts`, a scope whose pending entry TK-1 had removed. With that package's entries gone,
+  the seed's clean variant reports `anti-slop/require-readable-spacing`, and the package has no tracked file left.
+  The case is removed (`fbb889d29`). The other seeded cases are unchanged.
+
+**Figures at the new head**, on Ubuntu.
+
+- All rules on: 196,217 findings in 1,474 rows, measured at `691cdbc52`. The record before held 192,916 in 1,492
+  rows at `b91c165e6`.
+- With the pending list applied: 203 findings, against 213 at the old head. Seventeen left with
+  `packages/graphql/handler.ts`. Develop's test code adds seven. Four are those of E95. Three are newer:
+  `promise/no-callback-in-promise` at line 298 of `wp8b-3-inbound-dispatch.realstack.acceptance.test.ts` and at
+  line 388 of `wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts`, both under
+  `tests/unit/acceptance/issue-2681`, and `vitest/valid-expect` at line 496 of
+  `packages/api/tests/unit/with-operation.test.ts`. #3141 repairs all seven when it takes this head.
+- The `--check` of the count record, the program inventory and the parity record passes.
+
+**Checks.** The 13 quality and TypeScript tooling test files pass (373 tests, 1 skipped). So do the four test
+files that name the changed files (98 tests), `openspec:validate` (110 items), `verify:openspec-deltas`, the
+comment ratchet (none new) and the 355 docs tests. The fast pre-push profile passed. On GitHub the eight required
+checks passed on `fbb889d29`.
+
+**Review.** Claude Fable 5.2 made the merge, and Claude Opus 5.5 read the resolution independently. The review
+found the resolution, the deleted entry and the removed case correct, and one wrong number in a commit message,
+which was corrected before the push.
+
+**After the push.** #3141 conflicts with its base, because #3139's branch moved. The layers above #3141 still
+merge cleanly into their own bases. Each takes the new head in order after #3139 merges (section 0.3 of
+`pause-handoff.md`).
+
+**Not checked.** No model of another family read the merge. Nothing here was run on Windows.
