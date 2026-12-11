@@ -399,7 +399,7 @@ function unsupportedReads() {
             .charCodeAt(column.length - 1)
             .toString(8)
             .padStart(3, "0")} FROM public.${table}';`,
-          "\n SET standard_conforming_strings TO 'off'",
+          " SET standard_conforming_strings TO 'off'",
         ),
       },
       {
@@ -599,7 +599,7 @@ describe("WP5 scanner, fail closed: an escape in EXECUTE text is decoded as Post
 type Signature = (typeof RETIRED_SIGNATURES)[number];
 
 const STRING_FORMS = [
-  { form: "plain", reader: "'a, (b'", twin: "'a', ('b'" },
+  { form: "plain", reader: "'a, (b'", twin: "'a', '(b'" },
   { form: "plain, doubled quote", reader: "'a'', b)'", twin: "'a''', 'b'" },
   { form: "E''", reader: "E'a\\', (b'", twin: "E'a\\\\', 'b'" },
   { form: "E'' hex", reader: "E'\\x2c, )'", twin: "E'\\x2c', ')'" },
@@ -855,7 +855,7 @@ function derivedVariants() {
       add(
         readers,
         "the retired table itself takes a column alias list",
-        `PERFORM 1 FROM public.parties AS d WHERE EXISTS (SELECT 1 FROM public.${table} AS t(a1, a2, a3, a4, a5)${where});`,
+        `PERFORM 1 FROM public.parties AS d WHERE EXISTS (SELECT t.renamed FROM public.${table} AS t(${Array.from({ length: c === "role" ? 9 : table === "profiles" ? 10 : 2 }, (_, i) => "a" + i).join(", ")}, renamed)${where});`,
       );
       add(
         keepers,
@@ -974,5 +974,37 @@ describe("WP5 scanner, fail closed: a derived table or CTE owns the names its co
         columns ? "with the catalog" : "without",
       ).toEqual([]);
     }
+  });
+});
+
+describe("WP5 scanner decisions that require a complete expression or relation", () => {
+  for (const { column, table } of RETIRED_COLUMNS) {
+    it(`uses the first UNION branch's output names for ${table}.${column}`, () => {
+      const text = fn(
+        `PERFORM 1 FROM public.${table} d WHERE EXISTS (SELECT ${column} FROM (SELECT 1 AS kept UNION ALL SELECT 2 AS ${column}) x);`,
+      );
+      expect(findings(text)).toEqual([`sql-column@${STATEMENT_LINE} ${table}`]);
+    });
+  }
+  for (const target of RETIRED_SIGNATURES) {
+    it(`reads the reconstructed constant call to ${target.name} and refuses mismatched brackets`, () => {
+      const args = Array(target.nargs).fill("p").join(", ");
+      const sql = `EXECUTE format('SELECT ${target.schema}.%I(${args})', '${target.name}');`;
+      expect(callArities(sql, target.schema, target.name)).toContain(
+        target.nargs,
+      );
+      expect(
+        callArities(
+          `SELECT ${target.schema}.${target.name}(array[1), p]);`,
+          target.schema,
+          target.name,
+        ),
+      ).toEqual([null]);
+    });
+  }
+  it("requires a pin when a format argument is unread even if its placeholder is absent", () => {
+    expect(siteClass(fn("EXECUTE format('SELECT 1', E'\\ud800');"))).toEqual([
+      `${STATEMENT_LINE} built from values`,
+    ]);
   });
 });
