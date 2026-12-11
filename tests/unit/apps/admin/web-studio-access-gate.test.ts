@@ -193,9 +193,11 @@ describe("requireWebStudioAccess", () => {
     );
   });
 
-  it("refuses when the person's rows cannot be read", async () => {
+  it("sends an unreadable assignment to the chooser to retry the original page", async () => {
     state.signedIn = { kind: "unavailable" };
-    expect(await redirectOf()).toBe("/no-access");
+    expect(await redirectOf()).toBe(
+      "/web-studio/organization?next=%2Fweb-studio%2Fcollections%2Fpages",
+    );
   });
 
   it("reads no row for a server function without a usable choice, or without a session (JC2)", async () => {

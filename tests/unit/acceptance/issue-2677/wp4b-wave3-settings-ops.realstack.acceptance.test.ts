@@ -11,10 +11,13 @@ import {
   CALLER_PRIVILEGED_IMPORT_EXCEPTIONS,
   CEILING,
   runServiceRoleClientGate,
+  scanSource,
 } from "../../../../scripts/verify/service-role-client-gate.mjs";
 import {
   AUTHENTICATED_DEFINERS,
   RETIRED_RLS_EXCEPTIONS,
+  evaluateTenantRlsCatalog,
+  queryTenantRlsCatalog,
 } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
 import {
   ADMIN_URL,
@@ -122,7 +125,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist", () => {
-  it("retires the twelve settings and ops caller entries and leaves 52 entries with 72 sites (D-18, develop merge at 8b030ddd5: AL-2910's audit 2 finding M-2, ruling D-2910, counts the seven identity-module files one by one and the four visitor_forwarding_fetch callers as their own kind, 11 entries with 13 sites, so Wave 3's 41 and 59 became 52 and 72)", () => {
+  it("retires the twelve settings and ops caller entries (D-18, ADR 0012: the 52-entry, 72-site totals moved to the gate's shrink-only check)", () => {
     const entries = readAllowlist().entries;
     const files = new Set(entries.map((entry) => entry.file));
     for (const file of RETIRED_CALLERS) {
@@ -132,9 +135,20 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
         /\b(?:getAdminClient|createAdminClient)\b/,
       );
     }
-    expect(entries).toHaveLength(52);
-    expect(entries.reduce((sum, entry) => sum + entry.count, 0)).toBe(72);
   });
+
+  it.each(RETIRED_CALLERS)(
+    "%s holds no service-role site of any kind, no allowlist entry and no ceiling row (D-18, ADR 0012)",
+    (file) => {
+      expect(scanSource(file, readFileSync(file, "utf8")).sites).toEqual([]);
+      expect(
+        readAllowlist().entries.filter((entry) => entry.file === file),
+      ).toEqual([]);
+      expect(
+        [...CEILING.keys()].filter((key) => key.startsWith(`${file} `)),
+      ).toEqual([]);
+    },
+  );
 
   it("admits the mail hub as one ruled admin_client site", () => {
     const hub = readAllowlist().entries.filter((entry) => entry.file === HUB);
@@ -175,15 +189,10 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
     expect(CALLER_MEDIA_STORE_ALLOWED_EXPORTS).toContain("uploadEmailAsset");
   });
 
-  it("removes the seven retired tables from the deny-by-default exceptions and records each closure", () => {
+  it("records each retired table's closure and keeps the deny-by-default list one entry a line (D-18, ADR 0012: the list's own absence check moved to the real-stack gate case)", () => {
     const raw = readFileSync(
       "docs/security/rls-deny-by-default-exceptions.json",
       "utf8",
-    );
-    const listed = new Set(
-      (JSON.parse(raw) as { entries: Array<{ table: string }> }).entries.map(
-        (entry) => entry.table,
-      ),
     );
     for (const line of raw.split("\n").filter((l) => l.includes('"table"'))) {
       expect(line.trim().startsWith('{"table"'), line).toBe(true);
@@ -192,7 +201,6 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
       RETIRED_RLS_EXCEPTIONS.map((entry) => [entry.table, entry]),
     );
     for (const table of RETIRED_TABLES) {
-      expect(listed.has(table), table).toBe(false);
       expect(retired.get(table)?.closedByMigration, table).toBe(
         "20270144010000_wp4b_wave3_settings_ops.sql",
       );
@@ -277,19 +285,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(answer.code, answer.message ?? "").toBe(code);
     }
 
-    it("gives the retired tables staff_read or admin SELECT policies and tenant_guard isolation", async () => {
-      for (const table of STAFF_READ_TABLES) {
-        const policies = await db.query(
-          `SELECT qual FROM pg_policies
-            WHERE schemaname = 'public' AND tablename = $1
-              AND cmd = 'SELECT' AND 'authenticated' = ANY (roles)`,
-          [table],
-        );
-        expect(
-          policies.rows.some((row) => String(row.qual).includes("staff_read")),
-          table,
-        ).toBe(true);
-      }
+    it("gives the retired tables tenant_guard isolation (D-18, ADR 0012: the staff_read text check moved to the per-role read case)", async () => {
       for (const table of ISOLATED_TABLES) {
         const isolation = await db.query(
           `SELECT 1 FROM pg_policies
@@ -311,6 +307,128 @@ describe.skipIf(!ADMIN_URL)(
         { policyname: "tenant_guard_isolation_insert", cmd: "INSERT" },
         { policyname: "tenant_guard_isolation_update", cmd: "UPDATE" },
       ]);
+    });
+
+    async function member(
+      tenant: string,
+      role: "staff" | "donor" | "missionary",
+      staffRole: string | null = null,
+    ): Promise<Caller> {
+      const user = randomUUID();
+      await db.query(
+        "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
+        [user, `wave3-${role}-${user.slice(0, 8)}@example.test`],
+      );
+      await db.query(
+        "UPDATE public.profiles SET tenant_id = $2 WHERE id = $1",
+        [user, tenant],
+      );
+      const assignment = (
+        await db.query(
+          `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, is_tenant_admin)
+           VALUES ($1, $2, $3::authz.membership_role, $4::authz.staff_role, true, false) RETURNING id`,
+          [user, tenant, role, staffRole],
+        )
+      ).rows[0].id as string;
+      return { user, tenant, assignment };
+    }
+
+    it.each(STAFF_READ_TABLES)(
+      "lets every staff subrole of the organization read an unpublished %s row, each from its own fixture, and refuses staff of another organization and a donor or missionary of either (D-18, ADR 0012)",
+      (table) =>
+        inTx(db, async () => {
+          const subroles = (
+            await db.query(
+              "SELECT unnest(enum_range(NULL::authz.staff_role))::text AS subrole",
+            )
+          ).rows.map((row) => row.subrole as string);
+          expect(subroles).toEqual(
+            expect.arrayContaining(["development", "finance", "member_care"]),
+          );
+          const A = await eveOrg(db, `Wave3 ${table} A`);
+          const B = await eveOrg(db, `Wave3 ${table} B`);
+          if (table === "locations")
+            await db.query(
+              "INSERT INTO public.locations (tenant_id, title, lat, lng, status) VALUES ($1, 'Base', 1, 2, 'draft')",
+              [A],
+            );
+          if (table === "workflow_notification_policies")
+            await db.query(
+              "INSERT INTO public.workflow_notification_policies (tenant_id) VALUES ($1)",
+              [A],
+            );
+          if (table === "post_comments") {
+            const author = await member(A, "staff", "development");
+            const post = randomUUID();
+            await db.query(
+              "INSERT INTO public.posts (id, tenant_id, content, status, review_state) VALUES ($1, $2, 'Wave3 unreviewed draft', 'draft', 'submitted')",
+              [post, A],
+            );
+            await db.query(
+              "INSERT INTO public.post_comments (post_id, user_id, content) VALUES ($1, $2, 'staff note')",
+              [post, author.user],
+            );
+          }
+          const read = `SELECT tenant_id::text AS tenant FROM public.${table}`;
+          const rowsFor = async (who: Caller) => {
+            const answer = await asCaller(db, who, read);
+            expect(answer.ok, answer.message ?? "").toBe(true);
+            return answer.rows;
+          };
+          for (const subrole of subroles) {
+            expect(
+              await rowsFor(await member(A, "staff", subrole)),
+              `${subrole} staff of the organization`,
+            ).toEqual([{ tenant: A }]);
+            expect(
+              await rowsFor(await member(B, "staff", subrole)),
+              `${subrole} staff of another organization`,
+            ).toEqual([]);
+          }
+          for (const role of ["donor", "missionary"] as const)
+            for (const [tenant, where] of [
+              [A, "the organization"],
+              [B, "another organization"],
+            ] as const)
+              expect(
+                await rowsFor(await member(tenant, role)),
+                `${role} of ${where}`,
+              ).toEqual([]);
+        }),
+    );
+
+    it("passes the seven retired tables on the committed deny-by-default list and fails each one put back on it (D-18, ADR 0012)", async () => {
+      const exceptions = JSON.parse(
+        readFileSync(
+          "docs/security/rls-deny-by-default-exceptions.json",
+          "utf8",
+        ),
+      ) as { entries: Array<{ table: string }> };
+      const catalog = await queryTenantRlsCatalog(db);
+      const snapshot = JSON.parse(
+        Object.values(catalog.rows[0] as object)[0] as string,
+      );
+      const retiredFailures = (list: typeof exceptions) =>
+        (
+          evaluateTenantRlsCatalog(snapshot, list).failures as Array<{
+            code: string;
+            table?: string;
+          }>
+        )
+          .filter((failure) =>
+            (RETIRED_TABLES as readonly string[]).includes(failure.table ?? ""),
+          )
+          .map((failure) => [failure.table, failure.code]);
+      expect(retiredFailures(exceptions)).toEqual([]);
+      for (const table of RETIRED_TABLES) {
+        expect(
+          retiredFailures({
+            ...exceptions,
+            entries: [...exceptions.entries, { table }],
+          }),
+          table,
+        ).toEqual([[table, "STALE_HAS_POLICY"]]);
+      }
     });
 
     it("never lets a session read the stored Resend key", async () => {
