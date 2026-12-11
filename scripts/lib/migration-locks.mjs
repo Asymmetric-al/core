@@ -90,6 +90,35 @@ export const LOCK_KINDS = Object.freeze({
       "the migration merges rows in one transaction, holding their locks until it commits",
     safe: "backfill in keyed batches from a job, not in the migration",
   },
+  LOCK_TABLE: {
+    detail: "LOCK TABLE holds the lock it names until the file commits",
+    safe: "take no explicit lock on a large table in a migration; each statement takes the lock it needs for as long as it runs",
+  },
+  REINDEX_NOT_CONCURRENT: {
+    detail:
+      "REINDEX without CONCURRENTLY blocks every write to the table while it rebuilds",
+    safe: "REINDEX ... CONCURRENTLY in a file of its own with no BEGIN",
+  },
+  CLUSTER_REWRITES_TABLE: {
+    detail:
+      "CLUSTER rewrites the whole table under an ACCESS EXCLUSIVE lock, which blocks reads and writes",
+    safe: "leave the physical order alone in a migration; an index serves the order a reader needs",
+  },
+  VACUUM_FULL_REWRITES_TABLE: {
+    detail:
+      "VACUUM FULL rewrites the whole table under an ACCESS EXCLUSIVE lock, which blocks reads and writes",
+    safe: "a plain VACUUM, which blocks neither reads nor writes, or leave it to autovacuum",
+  },
+  PERSISTENCE_REWRITES_TABLE: {
+    detail:
+      "SET LOGGED or SET UNLOGGED rewrites the whole table under an ACCESS EXCLUSIVE lock",
+    safe: "leave a large table's persistence alone in a migration",
+  },
+  COLUMN_TYPE_REWRITES_TABLE: {
+    detail:
+      "ALTER COLUMN ... TYPE holds an ACCESS EXCLUSIVE lock and, unless the old values convert without one, rewrites the table and its indexes",
+    safe: "add a column of the new type, fill it in keyed batches from a job, then move readers to it and drop the old column in a later contract migration",
+  },
   CONCURRENT_INDEX_IN_TRANSACTION: {
     detail:
       "CREATE INDEX CONCURRENTLY cannot run inside a transaction block, and this file opens one",
@@ -124,7 +153,26 @@ const DROP_INDEX_CONCURRENTLY_RE = new RegExp(
   "i",
 );
 const BODY_COMMAND_RE = new RegExp(
-  `\\b(?:ALTER\\s+TABLE|CREATE\\s+(?:UNIQUE\\s+)?INDEX|CREATE\\s+${TABLE_KIND})\\b`,
+  `\\b(?:ALTER\\s+TABLE|CREATE\\s+(?:UNIQUE\\s+)?INDEX|CREATE\\s+${TABLE_KIND}|LOCK|REINDEX|CLUSTER)\\b`,
+  "i",
+);
+const LOCK_RE =
+  /^LOCK\b(?:\s+TABLE\b)?\s+([\s\S]+?)(?:\s+IN\s+[A-Z\s]+?\s+MODE)?(?:\s+NOWAIT)?\s*$/i;
+const LOCKED_TABLE_RE = new RegExp(`^(?:ONLY\\s+)?${NAME}(?:\\s*\\*)?$`, "i");
+const REINDEX_RE = new RegExp(
+  `^REINDEX\\s*(?:\\(([^)]*)\\)\\s*)?(INDEX|TABLE|SCHEMA|DATABASE|SYSTEM)\\b\\s*(CONCURRENTLY\\b\\s*)?${NAME}?`,
+  "i",
+);
+const CLUSTER_RE = new RegExp(
+  `^CLUSTER\\b\\s*(?:\\([^)]*\\)\\s*)?(?:VERBOSE\\b\\s*)?(?:${NAME}(?:\\s+(USING|ON)\\s+${NAME})?)?\\s*$`,
+  "i",
+);
+const VACUUM_RE = /^VACUUM\b\s*(?:\(([^)]*)\))?([\s\S]*)$/i;
+const VACUUM_WORD_RE = /^(FULL|FREEZE|VERBOSE|ANALYZE|ANALYSE)\b\s*/i;
+const VACUUMED_TABLE_RE = new RegExp(`^${NAME}`, "i");
+const SET_PERSISTENCE_RE = /^SET\s+(?:UN)?LOGGED$/i;
+const ALTER_COLUMN_TYPE_RE = new RegExp(
+  `^ALTER\\s+(?:COLUMN\\s+)?${IDENT}\\s+(?:SET\\s+DATA\\s+)?TYPE\\b`,
   "i",
 );
 const UPDATE_RE = new RegExp(
@@ -350,6 +398,10 @@ function alterTableHazards(statement, state) {
         (check) => check.valid && check.column === name,
       );
       if (!proven) hazards.push({ kind: "SET_NOT_NULL_SCANS", table });
+    } else if (SET_PERSISTENCE_RE.test(action)) {
+      hazards.push({ kind: "PERSISTENCE_REWRITES_TABLE", table });
+    } else if (ALTER_COLUMN_TYPE_RE.test(action)) {
+      hazards.push({ kind: "COLUMN_TYPE_REWRITES_TABLE", table });
     } else if (validate) {
       const check = constraintsOf(state, table).get(
         normalizeQualifiedName(validate[1]),
@@ -360,6 +412,87 @@ function alterTableHazards(statement, state) {
     }
   }
   return hazards;
+}
+
+function optionOn(options, word) {
+  const on = new RegExp(`^\\s*${word}(?:\\s+(?:TRUE|ON|YES|1))?\\s*$`, "i");
+  return (options ?? "").split(",").some((option) => on.test(option));
+}
+
+function lockedTables(text) {
+  const match = LOCK_RE.exec(text);
+  if (!match) return [];
+  return splitTopLevelCommas(match[1])
+    .map((part) => LOCKED_TABLE_RE.exec(part.trim()))
+    .filter(Boolean)
+    .map((name) => tableName(name[1]));
+}
+
+function reindexHazards(match, indexTables, listed) {
+  const [, options, rawScope, concurrently, rawName] = match;
+  const scope = rawScope.toUpperCase();
+  const kind = "REINDEX_NOT_CONCURRENT";
+  if (concurrently || optionOn(options, "CONCURRENTLY") || scope === "SYSTEM") {
+    return [];
+  }
+  if (scope === "DATABASE") {
+    return [{ kind, label: "every listed table in the database" }];
+  }
+  if (!rawName) return [];
+  if (scope === "TABLE") return [{ kind, table: tableName(rawName) }];
+  if (scope === "SCHEMA") {
+    const schema = normalizeQualifiedName(rawName);
+    return [...listed].some((table) => table.startsWith(`${schema}.`))
+      ? [{ kind, label: `every listed table in schema ${schema}` }]
+      : [];
+  }
+  const index = tableName(rawName);
+  const table = indexTables.get(index);
+  return [
+    table
+      ? { kind, table }
+      : { kind, label: `index ${index}, whose table the file does not name` },
+  ];
+}
+
+function vacuumFullTargets(text) {
+  const match = VACUUM_RE.exec(text);
+  let full = optionOn(match[1], "FULL");
+  let rest = match[2].trim();
+  for (let word = VACUUM_WORD_RE.exec(rest); word;) {
+    if (/^FULL$/i.test(word[1])) full = true;
+    rest = rest.slice(word[0].length);
+    word = VACUUM_WORD_RE.exec(rest);
+  }
+  if (!full) return null;
+  return splitTopLevelCommas(rest)
+    .map((part) => VACUUMED_TABLE_RE.exec(part.trim()))
+    .filter(Boolean)
+    .map((name) => tableName(name[1]));
+}
+
+function outrightHazards(text, indexTables, listed) {
+  if (/^LOCK\b/i.test(text)) {
+    return lockedTables(text).map((table) => ({ kind: "LOCK_TABLE", table }));
+  }
+  const reindex = REINDEX_RE.exec(text);
+  if (reindex) return reindexHazards(reindex, indexTables, listed);
+  const cluster = CLUSTER_RE.exec(text);
+  if (cluster) {
+    const kind = "CLUSTER_REWRITES_TABLE";
+    if (!cluster[1]) return [{ kind, label: "every table clustered before" }];
+    const onTable = cluster[2]?.toUpperCase() === "ON";
+    return [{ kind, table: tableName(onTable ? cluster[3] : cluster[1]) }];
+  }
+  if (/^VACUUM\b/i.test(text)) {
+    const targets = vacuumFullTargets(text);
+    const kind = "VACUUM_FULL_REWRITES_TABLE";
+    if (!targets) return [];
+    return targets.length > 0
+      ? targets.map((table) => ({ kind, table }))
+      : [{ kind, label: "every listed table in the database" }];
+  }
+  return null;
 }
 
 function rowChangeHazards(text) {
@@ -390,12 +523,23 @@ export function findLockHazards(
 ) {
   const listed = new Set(Object.keys(tables));
   const created = new Set();
+  const indexTables = new Map();
   const findings = [];
   const judged = (table) => listed.has(table) && !created.has(table);
   const report = (kind, line, table) => {
     if (judged(table)) {
       findings.push({ kind, line, table, detail: LOCK_KINDS[kind].detail });
     }
+  };
+
+  const builtIndex = (index) => {
+    const table = tableName(index[4]);
+    const schema = table.slice(0, table.indexOf("."));
+    const name = index[3]
+      ? `${schema}.${normalizeQualifiedName(index[3])}`
+      : null;
+    if (name) indexTables.set(name, table);
+    return { table, name };
   };
 
   const command = (text, line) => {
@@ -407,7 +551,23 @@ export function findLockHazards(
     }
     const index = CREATE_INDEX_RE.exec(text);
     if (index && !index[1]) {
-      report("INDEX_NOT_CONCURRENT", line, tableName(index[4]));
+      report("INDEX_NOT_CONCURRENT", line, builtIndex(index).table);
+      return;
+    }
+    const outright = outrightHazards(text, indexTables, listed);
+    if (outright) {
+      for (const { kind, table, label } of outright) {
+        if (label) {
+          findings.push({
+            kind,
+            line,
+            table: label,
+            detail: LOCK_KINDS[kind].detail,
+          });
+        } else {
+          report(kind, line, table);
+        }
+      }
       return;
     }
     for (const { kind, table, child } of alterTableHazards(text, state)) {
@@ -438,15 +598,14 @@ export function findLockHazards(
     if (ENDS_TRANSACTION_RE.test(text)) return;
     const index = CREATE_INDEX_RE.exec(text);
     if (index?.[1]) {
-      const table = tableName(index[4]);
-      const schema = table.slice(0, table.indexOf("."));
+      const { table, name } = builtIndex(index);
       builds.push({
         position,
         line: piece.line,
         table,
         judged: judged(table),
         ifNotExists: Boolean(index[2]),
-        name: index[3] ? `${schema}.${normalizeQualifiedName(index[3])}` : null,
+        name,
       });
       return;
     }

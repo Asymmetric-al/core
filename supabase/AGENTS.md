@@ -39,6 +39,7 @@ The tables in `LARGE_TABLES` (`scripts/lib/migration-locks.mjs`, each with the r
 - runs `SET NOT NULL` without a validated `CHECK (column IS NOT NULL)` from this or an earlier migration;
 - adds a column with a default that is neither a constant nor `now()` or one of its stable equivalents, a serial or identity column, or a stored generated column;
 - runs `UPDATE`, `DELETE` or `MERGE` at top level or in a `DO` block (a function body runs when it is called, so it is not judged);
+- takes `LOCK TABLE`, runs `REINDEX` without `CONCURRENTLY`, or rewrites the table with `CLUSTER`, `VACUUM FULL`, `SET LOGGED`, `SET UNLOGGED` or `ALTER COLUMN ... TYPE` (which also needs its expand-only exception); a `REINDEX INDEX` of an index the same file did not build, a `REINDEX SCHEMA` or `DATABASE` that covers a listed table, a bare `CLUSTER` and a `VACUUM FULL` with no table fail whatever their tables, because the file does not name them;
 - builds an index concurrently in a file that opens a transaction, that holds any other statement but a `DROP INDEX CONCURRENTLY IF EXISTS` of the same index before it, or with `IF NOT EXISTS` and no such drop.
 
 The safe forms:
@@ -46,7 +47,8 @@ The safe forms:
 - An index: `CREATE INDEX CONCURRENTLY` in a file of its own with no `BEGIN`, preceded only by `DROP INDEX CONCURRENTLY IF EXISTS` of the same index. A concurrent build commits on its own, and one that fails leaves an invalid index, which `IF NOT EXISTS` would keep; the drop clears it when the file runs again (`docs/ops/release-job.md`, step **Migrate**). The pinned CLI treats both as statements it may not pipeline with the rest of a file.
 - A foreign key or check: add it `NOT VALID`, then `VALIDATE CONSTRAINT` in a later migration. A unique key or primary key: build its index as above, then `ADD CONSTRAINT ... UNIQUE USING INDEX` (or `PRIMARY KEY USING INDEX`) in a later migration.
 - `NOT NULL`: only behind a validated check. Add `CHECK (column IS NOT NULL) NOT VALID`, validate it in a later migration, then `SET NOT NULL`.
-- A new column: no default, or a constant one.
+- A new column: no default, or a constant one. A new type for a column: add a column of the new type, fill it from a job, move readers to it, and drop the old one in a later contract migration.
+- A rebuilt index: `REINDEX ... CONCURRENTLY` in a file of its own with no `BEGIN`. `LOCK TABLE`, `CLUSTER`, `VACUUM FULL` and a change of persistence have no safe form in a migration: leave them out.
 - Changing rows: backfill or prune in keyed batches from a job, never in the migration.
 
 A reviewed exception starts the file with `-- LOCK-REVIEWED: issue=AL-#### <reason>` among the comment lines before the first statement. A header without the issue key or the reason does not count, and the check says why. Until the production rebuild the honest reason is that the table is empty until then; after the rebuild a reviewer refuses that reason. The header excuses this check only: `CONTRACT-MIGRATION` and `EXPAND-EXCEPTION` do not stand in for it, nor it for them. The check judges only new migrations, never the existing chain.
