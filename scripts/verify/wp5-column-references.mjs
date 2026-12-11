@@ -185,7 +185,9 @@ const NOT_A_RELATION = new Set([
   "skip",
   "table",
 ]);
-const QUERY_OPEN = /\(\s*(?:select|with|values)\b/iy;
+const QUERY_OPEN = /\((?:\s*\()*\s*(?:select|with|values)\b/iy;
+const SET_OPERAND_BEFORE =
+  /(?:^|\b(?:union|intersect|except)(?:\s+(?:all|distinct))?)\s*$/i;
 const ROOT_SCOPE = Object.freeze({ start: -1, end: Number.POSITIVE_INFINITY });
 const LIVE_ON_LEGACY_TABLE = Object.freeze({
   tenant_id: ["donors", "missionaries"],
@@ -1425,8 +1427,34 @@ function selectBranches(body) {
       from: branch.slice(end),
       fromAt: start + 6 + end,
       items: splitTopLevel(list),
+      start,
     };
   });
+}
+
+// Every SELECT branch of a query in text order, a parenthesised operand of
+// UNION, INTERSECT or EXCEPT read as the branches inside it. Postgres names a
+// set operation's columns from its first branch, which may be such an operand.
+function queryBranches(query) {
+  const branches = selectBranches(query);
+  let depth = 0;
+  for (let i = 0; i < query.length; i += 1) {
+    if (query[i] === ")") depth -= 1;
+    else if (query[i] === "(" && depth++ === 0) {
+      QUERY_OPEN.lastIndex = i;
+      if (!QUERY_OPEN.test(query)) continue;
+      if (!SET_OPERAND_BEFORE.test(query.slice(0, i))) continue;
+      const end = closingParen(query, i);
+      for (const inner of queryBranches(query.slice(i + 1, end))) {
+        branches.push({
+          ...inner,
+          fromAt: i + 1 + inner.fromAt,
+          start: i + 1 + inner.start,
+        });
+      }
+    }
+  }
+  return branches.sort((a, b) => a.start - b.start);
 }
 
 function outerStar(name, statement, columns) {
@@ -1452,7 +1480,8 @@ export function countProjectionLookups(run) {
 
 function projectionRelation(statement, body, columns, ctes) {
   const query = statement.slice(body.start + 1, body.end);
-  const [branch] = selectBranches(query);
+  const branches = queryBranches(query);
+  const [branch] = branches;
   const aliases = body.aliases
     ?.slice(1, -1)
     .toLowerCase()
@@ -1479,8 +1508,19 @@ function projectionRelation(statement, body, columns, ctes) {
         legacy: [],
         owned: Boolean(explicit && aliases.includes(column)),
       };
-    if (!branch) return { legacy: [], owned: false };
-    const { from, fromAt, items } = branch;
+    // The first branch names the columns. A star in any branch is read by
+    // name, since the scanner does not pair a later branch's columns with
+    // the first branch's by position.
+    let owned = false;
+    const legacy = new Set();
+    branches.forEach((each, position) => {
+      const found = branchLookup(each, column);
+      for (const table of found.legacy) legacy.add(table);
+      if (position === 0 && found.owned) owned = true;
+    });
+    return { legacy: [...legacy], owned: owned || legacy.size > 0 };
+  };
+  const branchLookup = ({ from, fromAt, items }, column) => {
     const at = body.start + 1 + fromAt;
     const scopes = queryScopes(from);
     const local = blankRanges(
@@ -1584,7 +1624,7 @@ function bareFindings(offset, statement, columns) {
   const findings = [];
   for (const body of [...ctes.bodies, ...derivedRelations]) {
     if (!body.aliases) continue;
-    const branches = selectBranches(statement.slice(body.start + 1, body.end));
+    const branches = queryBranches(statement.slice(body.start + 1, body.end));
     for (const branch of branches) {
       if (!branch.items.some((item) => /(?:^|\.)\*\s*$/.test(item.trim())))
         continue;
