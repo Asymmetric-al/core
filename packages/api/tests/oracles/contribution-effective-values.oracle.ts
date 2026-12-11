@@ -947,6 +947,17 @@ oracleProperty({
     constructed: [
       ...precisionHistories,
       {
+        name: "two corrections in one second straddle a later fraction",
+        enters: [TWO_READ_ORDERS],
+        build: (generated): History => ({
+          original: generated.original,
+          corrections: [800, 100, 1500].map((time, index) => ({
+            ...blank(time, index),
+            amountCents: index + 1,
+          })),
+        }),
+      },
+      {
         name: THREE_AT_ONE_INSTANT,
         enters: [TWO_READ_ORDERS, SAME_INSTANT, THREE_AT_ONE_INSTANT],
         build: (generated): History => ({

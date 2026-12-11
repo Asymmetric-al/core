@@ -1,5 +1,9 @@
 import { readFileSync } from "node:fs";
 
+import * as email from "@asym/email";
+import * as delivery from "../../../../../packages/api/src/email/inbound-delivery";
+import * as crypto from "../../../../../packages/api/src/email/crypto";
+
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -112,7 +116,7 @@ interface ScanClientOptions {
   inboundRows?: WorkflowDispatchRequestRow[];
   inboxReadFails?: boolean;
   releaseFails?: boolean;
-  deferredOutcomeFails?: boolean;
+  deferredOutcomeFails?: boolean | "both";
   settingsReadFails?: boolean;
   inboxRows?: Array<{ id: string; tenant_id: string; resend_email_id: string }>;
   tenantStatusFails?: boolean;
@@ -275,7 +279,8 @@ function createScanClientMock(options: ScanClientOptions) {
         (fn === "release_workflow_work_claim" && options.releaseFails) ||
         (fn === "mark_tenant_email_settings_inbound_proven" &&
           options.deferredOutcomeFails &&
-          args.p_settings_id === TENANT_A)
+          (args.p_settings_id === TENANT_A ||
+            options.deferredOutcomeFails === "both"))
       )
         return Promise.resolve({
           data: null,
@@ -424,12 +429,118 @@ describe("dispatch recovery scan (#289)", () => {
       await expect(scan).rejects.toHaveProperty("failures", [
         operation === "release_workflow_work_claim"
           ? { operation: "release-claim", requestId: row.id }
-          : { operation: "resume-inbound" },
+          : { operation: "record-inbound-outcome", settingsId: TENANT_A },
       ]);
       expect(mock.rpc).toHaveBeenCalledWith(operation, expect.any(Object));
       expect(dispatcher).toHaveBeenCalledOnce();
     },
   );
+
+  it("identifies both failed settings writes", async () => {
+    const mock = createScanClientMock({
+      rows: [],
+      acquireResults: [],
+      deferredOutcomeFails: "both",
+    });
+    await expect(
+      runDispatchRecoveryScan({ client: mock.client }),
+    ).rejects.toHaveProperty(
+      "failures",
+      [TENANT_A, TENANT_B].map((settingsId) => ({
+        operation: "record-inbound-outcome",
+        settingsId,
+      })),
+    );
+  });
+
+  it("reports a thrown handoff and its failed release", async () => {
+    const table = new WorkflowLedgerTable();
+    table.now = "2026-06-12T00:00:00.000Z";
+    const row = recoverableRow();
+    table.rows.push(row);
+    table.failedReleaseTenants.add(row.tenant_id);
+    table.fault = "update";
+    const dispatcher = vi
+      .fn()
+      .mockResolvedValue({
+        dispatched: true,
+        eventIds: ["accepted"],
+        error: null,
+      });
+    await expect(
+      runDispatchRecoveryScan(
+        { client: table.client(), dispatcher },
+        { now: new Date(table.now) },
+      ),
+    ).rejects.toMatchObject({
+      failures: [
+        { operation: "dispatch-request", requestId: row.id },
+        { operation: "release-claim", requestId: row.id },
+      ],
+      summary: { failed: 1, dispatched: 0 },
+    });
+    expect(dispatcher).toHaveBeenCalledOnce();
+  });
+
+  it("reports deferred message releases even when a settings write also fails", async () => {
+    const mock = createScanClientMock({
+      rows: [],
+      acquireResults: [],
+      deferredOutcomeFails: true,
+    });
+    using decrypt = vi.spyOn(crypto, "decryptResendApiKey").mockReturnValue("");
+    using active = vi
+      .spyOn(delivery, "isInboundTenantActive")
+      .mockResolvedValue(true);
+    using list = vi
+      .spyOn(email, "listReceivedEmails")
+      .mockResolvedValue([
+        {
+          id: "mail",
+          created_at: new Date().toISOString(),
+          from: "from@example.invalid",
+          to: [],
+          subject: "test",
+          bcc: [],
+          cc: [],
+          reply_to: [],
+          received_for: [],
+          message_id: "mail",
+          attachments: [],
+        },
+      ]);
+    using store = vi.spyOn(delivery, "storeInboundMessage").mockImplementation(
+      (_client, _mail, context) =>
+        ({
+          data: {
+            stored: true,
+            id: context.recovery!.tenantId,
+            tenant_id: context.recovery!.tenantId,
+          },
+          error: null,
+        }) as never,
+    );
+    using dispatch = vi
+      .spyOn(delivery, "dispatchInboundMessage")
+      .mockImplementation(
+        async (_client, tenant) =>
+          ({
+            outcome: "dispatched",
+            request: { id: tenant },
+            claimReleaseFailed: true,
+          }) as never,
+      );
+    await expect(
+      runDispatchRecoveryScan({ client: mock.client }),
+    ).rejects.toHaveProperty("failures", [
+      { operation: "release-claim", requestId: TENANT_A },
+      { operation: "record-inbound-outcome", settingsId: TENANT_A },
+      { operation: "release-claim", requestId: TENANT_B },
+    ]);
+    expect(mock.recordedInboxOutcomes).toEqual([
+      { settingsId: TENANT_B, outcome: "recovered" },
+    ]);
+  });
 
   it("records the second deferred inbox outcome even when the first write fails", async () => {
     const mock = createScanClientMock({
@@ -441,7 +552,7 @@ describe("dispatch recovery scan (#289)", () => {
       runDispatchRecoveryScan({ client: mock.client }),
     ).rejects.toMatchObject({
       name: "DispatchRecoveryRunError",
-      failures: [{ operation: "resume-inbound" }],
+      failures: [{ operation: "record-inbound-outcome", settingsId: TENANT_A }],
     });
     expect(mock.recordedInboxOutcomes).toEqual([
       { settingsId: TENANT_B, outcome: "incomplete" },

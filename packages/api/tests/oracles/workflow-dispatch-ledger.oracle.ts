@@ -1916,6 +1916,14 @@ oracleProperty({
   check: checkReceipt,
   calibrations: [
     {
+      name: "report a rival's recorded delivery as pending",
+      law: "recorded acceptance",
+      history: { constructed: RIVAL_BEFORE_OUTCOME },
+      corrupt: changeTrace((steps) => {
+        steps[0]!.answer!.outcome = "pending";
+      }),
+    },
+    {
       name: "conceal a failed outcome record after sending",
       law: "recorded acceptance",
       history: { constructed: "unavailable storage" },
@@ -2294,6 +2302,15 @@ oracleProperty({
   driver: runDispatch,
   check: checkRecovery,
   calibrations: [
+    {
+      name: "discard the rival receipt after parking",
+      law: "claimed bounded recovery",
+      history: { constructed: RIVAL_BEFORE_PARK },
+      corrupt: changeTrace((steps) => {
+        const step = steps.find((item) => item.rivalDelivery)!;
+        step.rows.find((row) => row.id === step.rivalDelivery)!.event_ids = [];
+      }),
+    },
     {
       name: "retry an exhausted request forever",
       law: "claimed bounded recovery",
