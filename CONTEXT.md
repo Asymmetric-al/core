@@ -173,7 +173,7 @@ _Avoid_: a reaction applied or removed other than through this command
 
 **Ministry Update Comment Command**:
 The one command that may store a Ministry Update comment. None runs today, so
-no comment is stored.
+nothing a person submits is stored.
 _Avoid_: a comment stored other than through this command
 
 **Assistant** / **AI Agent** (`ADR-0238`, `ADR-0240` — amended 2026-11-30):
