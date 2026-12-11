@@ -894,6 +894,52 @@ describe("dispatch recovery scan (#289)", () => {
     expect(dispatcher).toHaveBeenCalledTimes(2);
   });
 
+  it.each([
+    {
+      handoff: "is accepted",
+      answer: { dispatched: true, eventIds: ["accepted"], error: null },
+      rival: false,
+      sends: 1,
+      counts: { dispatched: 1, failed: 0, skippedClaimed: 0 },
+    },
+    {
+      handoff: "is refused",
+      answer: { dispatched: false, eventIds: [], error: "executor refused" },
+      rival: false,
+      sends: 1,
+      counts: { dispatched: 0, failed: 1, skippedClaimed: 0 },
+    },
+    {
+      handoff: "is claimed by another worker",
+      answer: { dispatched: true, eventIds: ["accepted"], error: null },
+      rival: true,
+      sends: 0,
+      counts: { dispatched: 0, failed: 0, skippedClaimed: 1 },
+    },
+  ])(
+    "counts a discovered message whose handoff $handoff, and ends the run as succeeded",
+    async ({ answer, rival, sends, counts }) => {
+      const table = new WorkflowLedgerTable();
+      table.now = "2026-06-12T00:00:00.000Z";
+      const message = {
+        id: "99999999-9999-4999-8999-999999999999",
+        tenant_id: TENANT_B,
+        resend_email_id: "provider-1",
+        initial_dispatch_request_id: null,
+      };
+      table.inbox.push(message);
+      if (rival) table.held = `${TENANT_B}/email_inbound_message/${message.id}`;
+      const dispatcher = vi.fn().mockResolvedValue(answer);
+      await expect(
+        runDispatchRecoveryScan(
+          { client: table.client(), dispatcher },
+          { now: new Date("2026-06-11T12:00:00.000Z") },
+        ),
+      ).resolves.toEqual({ scanned: 1, deadLettered: 0, ...counts });
+      expect(dispatcher).toHaveBeenCalledTimes(sends);
+    },
+  );
+
   it("hands over a due gift when held inbound mail cannot be resumed, then ends the run as failed", async () => {
     const mock = createScanClientMock({
       rows: [recoverableRow()],
