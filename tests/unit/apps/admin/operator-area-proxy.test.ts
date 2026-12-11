@@ -1006,3 +1006,69 @@ describe.each(MODES)(
     );
   },
 );
+
+const UPPER_TENANT = "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA";
+const LOWER_TENANT = UPPER_TENANT.toLowerCase();
+const MIXED_TENANT = "AaAaAaAa-aAaA-4AaA-8aAa-AaAaAaAaAaAa";
+
+const TENANT_CONTAINED = [
+  ["upper case", `/${UPPER_TENANT}/operator`],
+  ["lower case", `/${LOWER_TENANT}/operator`],
+  ["mixed case", `/${MIXED_TENANT}/operator`],
+  ["upper case, an upper-case area", `/${UPPER_TENANT}/OPERATOR`],
+  ["upper case, a trailing slash", `/${UPPER_TENANT}/operator/`],
+  ["upper case, a deeper path", `/${UPPER_TENANT}/operator/domains/x`],
+  ["upper case, an encoded slash", `/${UPPER_TENANT}%2Foperator`],
+  ["lower case, an encoded slash", `/${LOWER_TENANT}%2foperator`],
+  ["upper case, encoded letters in the area", `/${UPPER_TENANT}/%6Fperator`],
+  ["an encoded letter in the id", `/%41${UPPER_TENANT.slice(1)}/operator`],
+  [
+    "an encoded lower letter in the id",
+    `/%61${LOWER_TENANT.slice(1)}/operator`,
+  ],
+  ["the id encoded twice", `/%2541${UPPER_TENANT.slice(1)}/operator`],
+  ["upper case with a sub-role", `/${UPPER_TENANT}~finance/operator`],
+  ["an upper-case sub-role", `/${LOWER_TENANT}~FINANCE/operator`],
+  ["upper case, .rsc", `/${UPPER_TENANT}/operator.rsc`],
+  [
+    "upper case, segment prefetch",
+    `/${UPPER_TENANT}/operator.segments/_full.segment.rsc`,
+  ],
+  ["upper case, the operator API", `/${UPPER_TENANT}/api/operator/domains`],
+] as const;
+
+describe.each(MODES)(
+  "AL-2910 review round 3: an /operator address inside a tenant address in any casing or encoding, switch $name",
+  (mode) => {
+    beforeEach(() => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", mode.name === "on" ? "1" : "0");
+      vi.stubEnv("CORE_APP_BASE_PATH", mode.base);
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+    });
+
+    it.each(TENANT_CONTAINED)(
+      "%s: refuses %s with frontNotFound() before any session read, signed out and signed in, on the operations host and off it",
+      async (_shape, path) => {
+        for (const user of [null, { id: USER }]) {
+          state.user = user;
+          for (const host of [OPS, "unlisted.example"]) {
+            await expectSameAs(
+              await proxy(request(mode, path, { host })),
+              frontNotFound(),
+            );
+          }
+        }
+        expectNoSessionRead();
+      },
+    );
+
+    it("still holds a direct /operator request to the session and the operator list", async () => {
+      const signedOut = await proxy(request(mode, "/operator"));
+      expect(signedOut.status).toBe(307);
+      state.user = { id: USER };
+      const admitted = await proxy(request(mode, "/operator"));
+      expect(admitted.status).toBe(200);
+      expect(state.rpcCalls).toEqual(["caller_is_platform_operator"]);
+    });
+  },
+);
