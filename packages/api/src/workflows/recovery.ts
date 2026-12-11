@@ -16,6 +16,7 @@ import {
 } from "../email/inbound-delivery";
 import {
   DeferredRecoveryError,
+  releaseFailure,
   resumeDeferredInboundRecovery,
   type DeferredRecoveryFailure,
 } from "../email/inbound-recovery";
@@ -135,10 +136,9 @@ export async function runDispatchRecoveryScan(
         dispatcher,
       );
       if ("claimReleaseFailed" in result && result.claimReleaseFailed)
-        failures.push({
-          operation: "release-claim",
-          requestId: result.request.id,
-        });
+        failures.push(
+          releaseFailure(result.request.id, result.claimReleaseFailed),
+        );
       if (result.outcome === "pending") summary.skippedClaimed++;
       else if (result.outcome === "dispatched") summary.dispatched++;
       else if (result.outcome === "failed") summary.failed++;
@@ -146,10 +146,7 @@ export async function runDispatchRecoveryScan(
       summary.failed++;
       failures.push({ operation: "dispatch-message", messageId: row.id });
       if (error instanceof HandoffAndReleaseError)
-        failures.push({
-          operation: "release-claim",
-          requestId: error.requestId,
-        });
+        failures.push(releaseFailure(error.requestId, error.release));
       console.error("[workflows] inbound_message_dispatch_failed", {
         messageId: row.id,
       });
@@ -234,7 +231,7 @@ export async function runDispatchRecoveryScan(
         RECOVERY_CLAIMED_BY,
       );
       if (result.claimReleaseFailed)
-        failures.push({ operation: "release-claim", requestId: row.id });
+        failures.push(releaseFailure(row.id, result.claimReleaseFailed));
       if (result.outcome === "pending") summary.skippedClaimed++;
       else if (result.outcome === "dispatched") summary.dispatched++;
       else if (result.outcome === "failed") summary.failed++;
@@ -242,10 +239,7 @@ export async function runDispatchRecoveryScan(
       summary.failed++;
       failures.push({ operation: "dispatch-request", requestId: row.id });
       if (error instanceof HandoffAndReleaseError)
-        failures.push({
-          operation: "release-claim",
-          requestId: error.requestId,
-        });
+        failures.push(releaseFailure(error.requestId, error.release));
       console.error("[workflows] recovery_request_failed", {
         requestId: row.id,
       });

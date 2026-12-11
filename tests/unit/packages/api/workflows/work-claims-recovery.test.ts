@@ -554,7 +554,7 @@ describe("dispatch recovery scan (#289)", () => {
         ),
         reused: true,
         error: null,
-        claimReleaseFailed: true,
+        claimReleaseFailed: "refused",
       }));
     await expect(
       runDispatchRecoveryScan({ client: mock.client }),

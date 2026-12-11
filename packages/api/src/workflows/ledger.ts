@@ -252,8 +252,10 @@ async function recordDispatchOutcome(
 export type WorkflowDispatchOutcome =
   "dispatched" | "failed" | "already_dispatched" | "pending";
 
+export type ClaimReleaseFailure = "refused" | "not-held";
+
 export interface RequestWorkflowDispatchResult {
-  claimReleaseFailed?: true;
+  claimReleaseFailed?: ClaimReleaseFailure;
   outcome: WorkflowDispatchOutcome;
   request: WorkflowDispatchRequest;
   reused: boolean;
@@ -511,8 +513,23 @@ export class HandoffAndReleaseError extends Error {
   constructor(
     readonly requestId: string,
     cause: unknown,
+    readonly release: ClaimReleaseFailure = "refused",
   ) {
     super("workflow_handoff_and_claim_release_failed", { cause });
+  }
+}
+
+async function releaseHeldClaim(
+  client: WorkflowLedgerClient,
+  tenantId: string,
+  claimId: string,
+): Promise<ClaimReleaseFailure | undefined> {
+  try {
+    return (await releaseWorkClaim(client, { tenantId, claimId }))
+      ? undefined
+      : "not-held";
+  } catch {
+    return "refused";
   }
 }
 
@@ -531,7 +548,7 @@ export async function dispatchWithWorkClaim(
     return { outcome: "pending", request, reused: true, error: null };
   let result: RequestWorkflowDispatchResult | undefined;
   let handoffError: unknown;
-  let releaseFailed = false;
+  let release: ClaimReleaseFailure | undefined;
   try {
     const prepared = nextResumeKey
       ? await createOrReuseDispatchRequest(deps.client, {
@@ -549,25 +566,24 @@ export async function dispatchWithWorkClaim(
   } catch (error) {
     handoffError = error;
   } finally {
-    const released = await releaseWorkClaim(deps.client, {
-      tenantId: request.tenantId,
-      claimId: claim.claimId,
-    }).catch(() => {
-      releaseFailed = true;
-      return false;
-    });
-    if (!released) {
+    release = await releaseHeldClaim(
+      deps.client,
+      request.tenantId,
+      claim.claimId,
+    );
+    if (release) {
       console.warn("[workflows] dispatch_claim_release_failed", {
         requestId: request.id,
+        release,
       });
     }
   }
   if (!result) {
-    if (releaseFailed)
-      throw new HandoffAndReleaseError(request.id, handoffError);
+    if (release)
+      throw new HandoffAndReleaseError(request.id, handoffError, release);
     throw handoffError;
   }
-  return releaseFailed ? { ...result, claimReleaseFailed: true } : result;
+  return release ? { ...result, claimReleaseFailed: release } : result;
 }
 
 /**

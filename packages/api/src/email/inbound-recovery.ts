@@ -7,7 +7,10 @@ import {
   storeInboundMessage,
 } from "./inbound-delivery";
 import { isRecord } from "../shared/json-coerce";
-import { HandoffAndReleaseError } from "../workflows/ledger";
+import {
+  HandoffAndReleaseError,
+  type ClaimReleaseFailure,
+} from "../workflows/ledger";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
@@ -17,8 +20,17 @@ const RECOVERY_PENDING = "inbound_recovery_pending";
 
 export type DeferredRecoveryFailure =
   | { operation: "record-inbound-outcome"; settingsId: string }
-  | { operation: "release-claim"; requestId: string }
+  | { operation: "release-claim"; requestId: string; claimNoLongerHeld?: true }
   | { operation: "dispatch-message"; messageId: string };
+
+export function releaseFailure(
+  requestId: string,
+  release: ClaimReleaseFailure,
+): DeferredRecoveryFailure {
+  return release === "not-held"
+    ? { operation: "release-claim", requestId, claimNoLongerHeld: true }
+    : { operation: "release-claim", requestId };
+}
 
 export class DeferredRecoveryError extends Error {
   constructor(readonly failures: DeferredRecoveryFailure[]) {
@@ -79,20 +91,16 @@ export async function recoverInboundReplies(
           mail.id,
         );
         if ("claimReleaseFailed" in result && result.claimReleaseFailed)
-          reportFailure?.({
-            operation: "release-claim",
-            requestId: result.request.id,
-          });
+          reportFailure?.(
+            releaseFailure(result.request.id, result.claimReleaseFailed),
+          );
       } catch (error) {
         reportFailure?.({
           operation: "dispatch-message",
           messageId: data.id,
         });
         if (error instanceof HandoffAndReleaseError)
-          reportFailure?.({
-            operation: "release-claim",
-            requestId: error.requestId,
-          });
+          reportFailure?.(releaseFailure(error.requestId, error.release));
         throw error;
       }
     } catch {
