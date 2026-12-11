@@ -632,19 +632,37 @@ describe("confirming a staff session", () => {
     }
   });
 
-  it("locks the page on an unavailable check and recovers through a read without renewing", async () => {
-    h.ownApiFetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
-    render(<StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />);
-    await advance(0);
-    expect(screen.getByRole("alertdialog", { name: /session/i })).toBeTruthy();
-    expect(screen.queryByText("Your session has ended")).toBeNull();
-    person("click");
-    await advance(10_000);
-    expect(calls("POST")).toHaveLength(0);
-    expect(calls("GET")).toHaveLength(2);
-    expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(h.reloadDocument).not.toHaveBeenCalled();
-  });
+  it.each([
+    ["live", () => answer(at(60))],
+    ["unrestricted", () => Response.json({ idleEndsAt: null, endsAt: null })],
+  ] as const)(
+    "locks the page on an unavailable check and restores a %s session without renewing",
+    async (_state, reply) => {
+      h.ownApiFetch
+        .mockResolvedValueOnce(new Response(null, { status: 503 }))
+        .mockImplementationOnce(reply);
+      render(
+        <StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />,
+      );
+      await advance(0);
+      expect(
+        screen.getByRole("alertdialog", { name: /session/i }),
+      ).toBeTruthy();
+      expect(screen.queryByText("Your session has ended")).toBeNull();
+      expect(
+        document.querySelector("[data-staff-session-concealed]"),
+      ).not.toBeNull();
+      person("click");
+      await advance(10_000);
+      expect(calls("POST")).toHaveLength(0);
+      expect(calls("GET")).toHaveLength(2);
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(
+        document.querySelector("[data-staff-session-concealed]"),
+      ).toBeNull();
+      expect(h.reloadDocument).not.toHaveBeenCalled();
+    },
+  );
 
   it("keeps checking when a 401 does not confirm session expiry", async () => {
     h.ownApiFetch.mockResolvedValueOnce(Response.json({}, { status: 401 }));

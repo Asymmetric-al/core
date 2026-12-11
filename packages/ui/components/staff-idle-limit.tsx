@@ -1,5 +1,7 @@
 "use client";
 
+import "./staff-idle-limit.css";
+
 import { runSessionEndCleanups } from "@asym/auth/client-session";
 import { signOutOnServer } from "@asym/auth/client-signout";
 import { reloadDocument } from "@asym/database/document-reload";
@@ -193,6 +195,7 @@ export function StaffIdleLimit({
   } | null>(null);
   const [status, setStatus] = useState<SessionStatus>("live");
   const session = useRef<SessionStatus>("live");
+  const concealment = useRef<HTMLSpanElement>(null);
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -201,6 +204,10 @@ export function StaffIdleLimit({
     };
   }, []);
   const transition = useCallback((next: SessionStatus) => {
+    concealment.current?.toggleAttribute(
+      "data-staff-session-concealed",
+      next === "checking" || next === "unavailable",
+    );
     session.current = next;
     setStatus(next);
   }, []);
@@ -484,25 +491,34 @@ export function StaffIdleLimit({
     setWarning(null);
   }, [signal, shown]);
 
+  const marker = <span hidden ref={concealment} />;
   if (status === "checking" || status === "unavailable") {
     return (
-      <AlertDialog open>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {status === "checking"
-                ? "Checking your session"
-                : "Unable to verify your session"}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              Work can resume once {appName} confirms your session.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <Button onClick={() => reloadDocument()}>Reload page</Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <>
+        {marker}
+        <AlertDialog open>
+          <AlertDialogContent
+            portalProps={{
+              container: document.body,
+              className: "staff-session-status-portal",
+            }}
+          >
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {status === "checking"
+                  ? "Checking your session"
+                  : "Unable to verify your session"}
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                Work can resume once {appName} confirms your session.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <Button onClick={() => reloadDocument()}>Reload page</Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </>
     );
   }
 
@@ -510,6 +526,7 @@ export function StaffIdleLimit({
   const signedOutAt = warning ? clockTime(warning.onDeviceAt) : "";
   return (
     <>
+      {marker}
       {ended ? (
         <div className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-md">
           <Alert variant="destructive">

@@ -171,6 +171,9 @@ test("protected content and an open draft disappear from screen and print until 
   await page.clock.fastForward(61 * MINUTE);
   const check = await pending.promise;
   expect(check.request().method()).toBe("GET");
+  expect(await heading.isVisible(), "shell when the deadline GET starts").toBe(
+    false,
+  );
 
   for (const state of [
     "Checking your session",
