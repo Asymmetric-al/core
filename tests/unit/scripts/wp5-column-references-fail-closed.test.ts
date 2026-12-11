@@ -1358,6 +1358,9 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
         "PERFORM x.profile_id FROM ((SELECT * FROM public.parties) UNION ALL (SELECT * FROM public.donors)) x;",
         "PERFORM x.profile_id FROM ((SELECT * FROM public.donors)) x;",
         "PERFORM x.profile_id FROM (((SELECT * FROM public.donors) UNION (SELECT * FROM public.donors)) EXCEPT (SELECT * FROM public.donors)) x;",
+        "PERFORM x.profile_id FROM ((SELECT * FROM public.donors) UNION ALL (SELECT * FROM public.donors)) x(a);",
+        "PERFORM x.profile_id FROM ((SELECT * FROM public.parties) UNION ALL SELECT * FROM public.donors) x;",
+        "PERFORM x.profile_id FROM (SELECT * FROM public.parties UNION ALL SELECT * FROM public.donors) x;",
       ]) {
         expect(findings(fn(q), columns)).toEqual([
           `sql-column@${STATEMENT_LINE} donors`,
