@@ -24,6 +24,17 @@ SELECT json_build_object(
     SELECT 1 FROM cms.payload_migrations WHERE batch = -1 AND name = 'dev')
 )::text;`;
 
+export function readSupabaseLedger({ databaseUrl, query = queryJson }) {
+  const exists = query({
+    databaseUrl,
+    sql: EXISTENCE_SQL,
+    label: "read migration ledgers",
+  });
+  return exists.supabase
+    ? query({ databaseUrl, sql: SUPABASE_SQL, label: "read Supabase ledger" })
+    : [];
+}
+
 export function readAppliedMigrations({ databaseUrl, query = queryJson }) {
   const exists = query({
     databaseUrl,

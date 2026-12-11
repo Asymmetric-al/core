@@ -19,6 +19,13 @@ export const ENVIRONMENT_MARKERS = Object.freeze([
   "production",
 ]);
 
+export const CMS_POOL_VERDICTS = Object.freeze([
+  "runtime",
+  "refused",
+  "unchecked",
+  "unavailable",
+]);
+
 /**
  * Database objects, as WP1.1 (slice 1.1a, migration
  * `platform_schema_marker_and_health`) defines them; WP1.1 owns the SQL:
