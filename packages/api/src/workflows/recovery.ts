@@ -187,25 +187,6 @@ export async function runDispatchRecoveryScan(
     .filter((row) => row.dispatch_attempts >= maxAttempts)
     .map((row) => row.id);
 
-  if (exhaustedIds.length > 0) {
-    const { count, error } = await deps.client
-      .from(LEDGER_TABLE)
-      .update(
-        { status: "dead_letter", dead_letter_at: now.toISOString() },
-        { count: "exact" },
-      )
-      .in("id", exhaustedIds)
-      .in("status", ["pending", "failed"]);
-
-    if (error || count == null) {
-      throw new Error(
-        `workflow_recovery_dead_letter_failed: ${error?.message ?? "missing affected row count"}`,
-      );
-    }
-
-    summary.deadLettered = count;
-  }
-
   for (const row of rows) {
     if (row.dispatch_attempts >= maxAttempts) {
       continue;
@@ -231,6 +212,25 @@ export async function runDispatchRecoveryScan(
         requestId: row.id,
       });
     }
+  }
+
+  if (exhaustedIds.length > 0) {
+    const { count, error } = await deps.client
+      .from(LEDGER_TABLE)
+      .update(
+        { status: "dead_letter", dead_letter_at: now.toISOString() },
+        { count: "exact" },
+      )
+      .in("id", exhaustedIds)
+      .in("status", ["pending", "failed"]);
+
+    if (error || count == null) {
+      throw new Error(
+        `workflow_recovery_dead_letter_failed: ${error?.message ?? "missing affected row count"}`,
+      );
+    }
+
+    summary.deadLettered = count;
   }
 
   if (failures.length > 0)
