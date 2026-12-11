@@ -6,6 +6,11 @@ import pg from "pg";
 import { afterAll, beforeAll, expect, vi } from "vitest";
 import { z } from "zod";
 
+import {
+  emailTemplateRowSchema,
+  emailTemplateVersionRowSchema,
+} from "../../../../packages/api/src/email/template-answers";
+
 export const url = process.env.WP3_TENANT_IT_URL;
 export const database = process.env.WP3_TENANT_IT_DATABASE_URL;
 export const anon = process.env.WP3_TENANT_IT_ANON_KEY;
@@ -16,7 +21,7 @@ const PEOPLE = ["admin", "staff"] as const;
 type Person = (typeof PEOPLE)[number];
 type Seat = { user: string; token: string; tenant: string; assignment: string };
 export type Org = Record<Person, Seat> & { tenant: string };
-type Answer = { status: number; text: string; body: Record<string, unknown> };
+type Answer = { status: number; text: string; body: unknown };
 const Refusal = z
   .object({
     error: z.string(),
@@ -24,6 +29,41 @@ const Refusal = z
     requestId: z.string().optional(),
   })
   .strict();
+
+const Identified = z.looseObject({ id: z.string() });
+export const CommentAnswer = z.looseObject({
+  comment: z.looseObject({ id: z.string(), content: z.string() }),
+});
+export const CommentsAnswer = z.looseObject({
+  comments: z.array(
+    z.looseObject({ id: z.string(), author: Identified.nullable() }),
+  ),
+});
+export const LocationAnswer = z.looseObject({ location: Identified });
+export const LocationsAnswer = z.looseObject({
+  locations: z.array(z.looseObject({ id: z.string(), title: z.string() })),
+  linkedEntities: z.looseObject({ missionaries: z.array(Identified) }),
+});
+export const AutomationRuleAnswer = z.looseObject({
+  automationRule: Identified,
+});
+export const AutomationsAnswer = z.looseObject({
+  automationRules: z.array(z.looseObject({ id: z.string(), name: z.string() })),
+});
+export const SummariesAnswer = z.looseObject({
+  summaries: z.array(z.looseObject({ subjectId: z.string() })),
+});
+export const AssetAnswer = z.looseObject({
+  asset: z.looseObject({ path: z.string() }),
+});
+export const EmailTemplateAnswer = z.object({
+  success: z.literal(true),
+  template: emailTemplateRowSchema,
+});
+export const EmailTemplateVersionsAnswer = z.object({
+  success: z.literal(true),
+  versions: z.array(emailTemplateVersionRowSchema),
+});
 
 const DOMAIN = {
   id: "d_wave3",
@@ -293,9 +333,9 @@ export function suspendedHandlersFixture() {
   async function read(response: Response | Promise<Response>) {
     const res = await response;
     const text = await res.text();
-    let body: Record<string, unknown> = {};
+    let body: unknown = {};
     try {
-      body = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+      body = text ? JSON.parse(text) : {};
     } catch {
       body = {};
     }

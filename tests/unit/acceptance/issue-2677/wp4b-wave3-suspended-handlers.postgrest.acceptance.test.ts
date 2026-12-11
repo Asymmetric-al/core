@@ -6,9 +6,19 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   anon,
+  AssetAnswer,
+  AutomationRuleAnswer,
+  AutomationsAnswer,
+  CommentAnswer,
+  CommentsAnswer,
   database,
+  EmailTemplateAnswer,
+  EmailTemplateVersionsAnswer,
+  LocationAnswer,
+  LocationsAnswer,
   required,
   service,
+  SummariesAnswer,
   suspendedHandlersFixture,
   url,
   type Org,
@@ -40,6 +50,15 @@ import {
   POST as connect,
 } from "../../../../packages/api/src/email/connect";
 import {
+  resendConnectionStateAnswerSchema,
+  resendDisconnectAnswerSchema,
+  resendTestSendAnswerSchema,
+} from "../../../../packages/api/src/email/resend-answers";
+import {
+  emailTemplateSavedAnswerSchema,
+  emailTemplatesAnswerSchema,
+} from "../../../../packages/api/src/email/template-answers";
+import {
   POST as draftTestSend,
   POST_STORED_TEMPLATE as storedTestSend,
 } from "../../../../packages/api/src/email/template-test-send";
@@ -61,6 +80,10 @@ import {
   POST as createPdf,
   PUT_TEMPLATE as updatePdf,
 } from "../../../../packages/api/src/pdf-templates";
+import {
+  pdfTemplateAnswerSchema,
+  pdfTemplatesAnswerSchema,
+} from "../../../../packages/api/src/pdf-templates/answers";
 
 vi.mock("@asym/database/supabase/admin", () => {
   let client: ReturnType<typeof createClient> | undefined;
@@ -127,13 +150,15 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           [post, o.staff.user],
         )
       ).rows.map((row) => row.id as string);
-      const edited = await ok(
-        "PATCH",
-        editComment(
-          call(o.staff, "PATCH", `/api/admin/comments/${kept}`, {
-            content: "edited",
-          }),
-          route({ commentId: kept! }),
+      const edited = CommentAnswer.parse(
+        await ok(
+          "PATCH",
+          editComment(
+            call(o.staff, "PATCH", `/api/admin/comments/${kept}`, {
+              content: "edited",
+            }),
+            route({ commentId: kept! }),
+          ),
         ),
       );
       expect(edited.comment).toMatchObject({ id: kept, content: "edited" });
@@ -193,7 +218,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         )
       ).rows[0].id as string;
       const path = `/api/admin/comments?postId=${post}`;
-      const listed = await ok("GET", listComments(call(o.staff, "GET", path)));
+      const listed = CommentsAnswer.parse(
+        await ok("GET", listComments(call(o.staff, "GET", path))),
+      );
       expect(listed.comments).toEqual([
         expect.objectContaining({
           id: comment,
@@ -238,21 +265,21 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         type: "custom",
         status: "draft",
       });
-      const base = (
-        (await ok(
+      const base = LocationAnswer.parse(
+        await ok(
           "POST",
           saveLocation(
             call(o.staff, "POST", "/api/admin/locations", location("Base")),
           ),
-        )) as { location: { id: string } }
+        ),
       ).location.id;
-      const spare = (
-        (await ok(
+      const spare = LocationAnswer.parse(
+        await ok(
           "POST",
           saveLocation(
             call(o.staff, "POST", "/api/admin/locations", location("Spare")),
           ),
-        )) as { location: { id: string } }
+        ),
       ).location.id;
       expect(
         await ok(
@@ -273,19 +300,18 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ),
         ),
       );
-      const listed = await ok(
-        "GET",
-        listLocations(call(o.staff, "GET", "/api/admin/locations")),
-      );
-      expect(
-        (listed.locations as { id: string; title: string }[]).map(
-          ({ id, title }) => ({ id, title }),
+      const listed = LocationsAnswer.parse(
+        await ok(
+          "GET",
+          listLocations(call(o.staff, "GET", "/api/admin/locations")),
         ),
-      ).toEqual([{ id: base, title: "Renamed" }]);
-      expect(
-        (listed.linkedEntities as { missionaries: { id: string }[] })
-          .missionaries,
-      ).toEqual([expect.objectContaining({ id: worker })]);
+      );
+      expect(listed.locations.map(({ id, title }) => ({ id, title }))).toEqual([
+        { id: base, title: "Renamed" },
+      ]);
+      expect(listed.linkedEntities.missionaries).toEqual([
+        expect.objectContaining({ id: worker }),
+      ]);
       const before = await tenantState(o.tenant);
 
       await suspend(o.tenant);
@@ -324,20 +350,24 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           when: "receipt_failed",
           then: "create_task",
         });
-      const saved = await ok(
-        "POST",
-        saveAutomation(
-          call(o.admin, "POST", "/api/admin/mission-control-automations", {
-            rule: rule("Wave3 rule"),
-          }),
+      const saved = AutomationRuleAnswer.parse(
+        await ok(
+          "POST",
+          saveAutomation(
+            call(o.admin, "POST", "/api/admin/mission-control-automations", {
+              rule: rule("Wave3 rule"),
+            }),
+          ),
+          201,
         ),
-        201,
       );
-      const id = (saved.automationRule as { id: string }).id;
-      const dashboard = await ok(
-        "GET",
-        readAutomations(
-          call(o.admin, "GET", "/api/admin/mission-control-automations"),
+      const id = saved.automationRule.id;
+      const dashboard = AutomationsAnswer.parse(
+        await ok(
+          "GET",
+          readAutomations(
+            call(o.admin, "GET", "/api/admin/mission-control-automations"),
+          ),
         ),
       );
       expect(dashboard.automationRules).toEqual([
@@ -415,9 +445,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         [o.tenant, `wave3-${randomUUID()}`],
       );
       for (const who of [o.staff, o.admin]) {
-        const listed = await ok(
-          "GET",
-          readSummaries(call(who, "GET", "/api/admin/workflows/summaries")),
+        const listed = SummariesAnswer.parse(
+          await ok(
+            "GET",
+            readSummaries(call(who, "GET", "/api/admin/workflows/summaries")),
+          ),
         );
         expect(listed.summaries).toEqual([
           expect.objectContaining({ subjectId: "wave3-suspended" }),
@@ -456,12 +488,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         data.set("templateId", "welcome");
         return data;
       };
-      const uploaded = await ok(
-        "POST",
-        uploadAsset(call(o.admin, "POST", "/api/email/assets", form())),
-        201,
+      const uploaded = AssetAnswer.parse(
+        await ok(
+          "POST",
+          uploadAsset(call(o.admin, "POST", "/api/email/assets", form())),
+          201,
+        ),
       );
-      const path = String((uploaded.asset as { path: string }).path);
+      const path = uploaded.asset.path;
       expect(path.startsWith(`email-assets/${o.tenant}/welcome/`)).toBe(true);
       const stored = await storedAssets(o.tenant);
       expect(stored.map((row) => row.name)).toEqual([path]);
@@ -480,21 +514,27 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const o = await org("settings");
       await connected(o);
       expect(
-        await ok(
-          "GET",
-          readConnection(call(o.admin, "GET", "/api/email/connect")),
+        resendConnectionStateAnswerSchema.parse(
+          await ok(
+            "GET",
+            readConnection(call(o.admin, "GET", "/api/email/connect")),
+          ),
         ),
       ).toMatchObject({ connected: true, defaultFromEmail: FROM });
       expect(
-        await ok(
-          "DELETE",
-          disconnect(call(o.admin, "DELETE", "/api/email/connect")),
+        resendDisconnectAnswerSchema.parse(
+          await ok(
+            "DELETE",
+            disconnect(call(o.admin, "DELETE", "/api/email/connect")),
+          ),
         ),
       ).toMatchObject({ success: true, connected: false, persisted: true });
       expect(
-        await ok(
-          "GET after disconnect",
-          readConnection(call(o.admin, "GET", "/api/email/connect")),
+        resendConnectionStateAnswerSchema.parse(
+          await ok(
+            "GET after disconnect",
+            readConnection(call(o.admin, "GET", "/api/email/connect")),
+          ),
         ),
       ).toMatchObject({ connected: false });
       await connected(o);
@@ -527,18 +567,20 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     it("email/templates.ts (template-store): reads, create, update, delete, duplicate and restore answer the active administrator, and refuse the same administrator once suspended, leaving the templates as they were", async () => {
       const o = await org("templates");
-      const created = (await ok(
-        "POST",
-        createTemplate(
-          call(o.admin, "POST", "/api/email/templates", {
-            name: "Welcome",
-            builder: "react_email",
-            designJson: {},
-            defaultSubject: "First subject",
-          }),
+      const created = emailTemplateSavedAnswerSchema.parse(
+        await ok(
+          "POST",
+          createTemplate(
+            call(o.admin, "POST", "/api/email/templates", {
+              name: "Welcome",
+              builder: "react_email",
+              designJson: {},
+              defaultSubject: "First subject",
+            }),
+          ),
+          201,
         ),
-        201,
-      )) as { template: { id: string; version: number } };
+      );
       const id = created.template.id;
       const at = (path = "") => `/api/email/templates/${id}${path}`;
       await ok(
@@ -551,11 +593,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           route({ templateId: id }),
         ),
       );
-      const restored = await ok(
-        "POST restore",
-        restoreTemplate(
-          call(o.admin, "POST", at("/versions/1/restore")),
-          route({ templateId: id, version: "1" }),
+      const restored = emailTemplateSavedAnswerSchema.parse(
+        await ok(
+          "POST restore",
+          restoreTemplate(
+            call(o.admin, "POST", at("/versions/1/restore")),
+            route({ templateId: id, version: "1" }),
+          ),
         ),
       );
       expect(restored.template).toMatchObject({
@@ -564,15 +608,15 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         default_subject: "First subject",
         version: 3,
       });
-      const copy = (
-        (await ok(
+      const copy = emailTemplateSavedAnswerSchema.parse(
+        await ok(
           "POST duplicate",
           duplicateTemplate(
             call(o.admin, "POST", at("/duplicate")),
             route({ templateId: id }),
           ),
           201,
-        )) as { template: { id: string } }
+        ),
       ).template.id;
       await ok(
         "DELETE",
@@ -583,30 +627,34 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         204,
       );
       expect(
-        (
-          (await ok(
-            "GET",
-            listTemplates(call(o.admin, "GET", "/api/email/templates")),
-          )) as { templates: { id: string }[] }
-        ).templates.map((template) => template.id),
+        emailTemplatesAnswerSchema
+          .parse(
+            await ok(
+              "GET",
+              listTemplates(call(o.admin, "GET", "/api/email/templates")),
+            ),
+          )
+          .templates.map((template) => template.id),
       ).toEqual([id]);
       expect(
-        await ok(
-          "GET template",
-          readTemplate(call(o.admin, "GET", at()), route({ templateId: id })),
+        EmailTemplateAnswer.parse(
+          await ok(
+            "GET template",
+            readTemplate(call(o.admin, "GET", at()), route({ templateId: id })),
+          ),
         ),
       ).toMatchObject({
         template: { id, name: "Renamed", default_subject: "First subject" },
       });
       expect(
-        (
-          (await ok(
+        EmailTemplateVersionsAnswer.parse(
+          await ok(
             "GET versions",
             listVersions(
               call(o.admin, "GET", at("/versions")),
               route({ templateId: id }),
             ),
-          )) as { versions: unknown[] }
+          ),
         ).versions.length,
       ).toBeGreaterThan(1);
       const before = await tenantState(o.tenant);
@@ -674,12 +722,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       await connected(o);
       const first = sent();
       expect(
-        await ok(
-          "POST",
-          testSend(
-            call(o.admin, "POST", "/api/email/test-send", {
-              toEmail: "inbox@example.test",
-            }),
+        resendTestSendAnswerSchema.parse(
+          await ok(
+            "POST",
+            testSend(
+              call(o.admin, "POST", "/api/email/test-send", {
+                toEmail: "inbox@example.test",
+              }),
+            ),
           ),
         ),
       ).toMatchObject({ success: true });
@@ -705,8 +755,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     it("email/template-test-send.ts: the draft and stored-template test sends reach Resend for the active administrator, and once suspended both are refused and nothing is sent", async () => {
       const o = await org("template test send");
       await connected(o);
-      const stored = (
-        (await ok(
+      const stored = emailTemplateSavedAnswerSchema.parse(
+        await ok(
           "POST template",
           createTemplate(
             call(o.admin, "POST", "/api/email/templates", {
@@ -720,7 +770,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             }),
           ),
           201,
-        )) as { template: { id: string } }
+        ),
       ).template.id;
       const draft = {
         toEmail: "inbox@example.test",
@@ -730,21 +780,30 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       };
       const first = sent();
       expect(
-        await ok(
-          "POST draft",
-          draftTestSend(
-            call(o.admin, "POST", "/api/email/templates/test-send", draft),
+        resendTestSendAnswerSchema.parse(
+          await ok(
+            "POST draft",
+            draftTestSend(
+              call(o.admin, "POST", "/api/email/templates/test-send", draft),
+            ),
           ),
         ),
       ).toMatchObject({ success: true });
       expect(
-        await ok(
-          "POST stored",
-          storedTestSend(
-            call(o.admin, "POST", `/api/email/templates/${stored}/test-send`, {
-              toEmail: "inbox@example.test",
-            }),
-            route({ templateId: stored }),
+        resendTestSendAnswerSchema.parse(
+          await ok(
+            "POST stored",
+            storedTestSend(
+              call(
+                o.admin,
+                "POST",
+                `/api/email/templates/${stored}/test-send`,
+                {
+                  toEmail: "inbox@example.test",
+                },
+              ),
+              route({ templateId: stored }),
+            ),
           ),
         ),
       ).toMatchObject({ success: true });
@@ -777,14 +836,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     it("pdf-templates/index.ts (store): reads, create, update and archive answer the active administrator, and refuse the same administrator once suspended, leaving the templates as they were", async () => {
       const o = await org("pdf");
       const create = async (name: string) =>
-        (
-          (await ok(
+        pdfTemplateAnswerSchema.parse(
+          await ok(
             `POST ${name}`,
             createPdf(
               call(o.admin, "POST", "/api/pdf-templates", { name, design: {} }),
             ),
             201,
-          )) as { template: { id: string } }
+          ),
         ).template.id;
       const id = await create("Receipt");
       const spare = await create("Spare");
@@ -806,19 +865,23 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ),
       );
       expect(
-        (
-          (await ok(
-            "GET",
-            listPdf(call(o.admin, "GET", "/api/pdf-templates")),
-          )) as { templates: { id: string }[] }
-        ).templates.map((template) => template.id),
+        pdfTemplatesAnswerSchema
+          .parse(
+            await ok(
+              "GET",
+              listPdf(call(o.admin, "GET", "/api/pdf-templates")),
+            ),
+          )
+          .templates.map((template) => template.id),
       ).toEqual([id]);
       expect(
-        await ok(
-          "GET template",
-          readPdf(
-            call(o.admin, "GET", `/api/pdf-templates/${id}`),
-            route({ templateId: id }),
+        pdfTemplateAnswerSchema.parse(
+          await ok(
+            "GET template",
+            readPdf(
+              call(o.admin, "GET", `/api/pdf-templates/${id}`),
+              route({ templateId: id }),
+            ),
           ),
         ),
       ).toMatchObject({ template: { id, name: "Renamed" } });
