@@ -7,23 +7,24 @@ export const SELECTION_NOT_FOUND =
 
 const SELECTION_LOOKUP_CHUNK = 150;
 
-async function idsInTenant(
-  supabaseAdmin: AdminSupabaseClient,
-  table: "donations" | "staged_gifts",
-  tenantId: string,
+const lower = (id: unknown) => String(id).toLowerCase();
+
+async function readInChunks<Row>(
   ids: string[],
+  read: (chunk: string[]) => PromiseLike<{
+    data: Row[] | null;
+    error: { message: string } | null;
+  }>,
 ) {
-  const found = new Set<string>();
+  const rows: Row[] = [];
   for (let start = 0; start < ids.length; start += SELECTION_LOOKUP_CHUNK) {
-    const { data, error } = await supabaseAdmin
-      .from(table)
-      .select("id")
-      .eq("tenant_id", tenantId)
-      .in("id", ids.slice(start, start + SELECTION_LOOKUP_CHUNK));
+    const { data, error } = await read(
+      ids.slice(start, start + SELECTION_LOOKUP_CHUNK),
+    );
     if (error) throw new Error(error.message);
-    for (const row of data ?? []) found.add(String(row.id).toLowerCase());
+    rows.push(...(data ?? []));
   }
-  return found;
+  return rows;
 }
 
 export async function assertSelectionInTenant(input: {
@@ -31,25 +32,46 @@ export async function assertSelectionInTenant(input: {
   tenantId: string;
   records: { id: string; stagedGiftId?: string | null }[];
 }) {
-  const lookups = [
-    { table: "donations", ids: input.records.map((record) => record.id) },
-    {
-      table: "staged_gifts",
-      ids: input.records.flatMap((record) =>
-        record.stagedGiftId ? [record.stagedGiftId] : [],
-      ),
-    },
-  ] as const;
-  for (const { table, ids } of lookups) {
-    const wanted = [...new Set(ids.map((id) => id.toLowerCase()))];
-    if (!wanted.length) continue;
-    const found = await idsInTenant(
-      input.supabaseAdmin,
-      table,
-      input.tenantId,
-      wanted,
-    );
-    if (wanted.some((id) => !found.has(id)))
-      throw new ApiHttpError(400, SELECTION_NOT_FOUND);
-  }
+  const { supabaseAdmin, tenantId, records } = input;
+  const donationIds = [...new Set(records.map((record) => lower(record.id)))];
+  const donations = await readInChunks(donationIds, (chunk) =>
+    supabaseAdmin
+      .from("donations")
+      .select("id")
+      .eq("tenant_id", tenantId)
+      .in("id", chunk),
+  );
+  const foundDonations = new Set(donations.map((row) => lower(row.id)));
+  if (donationIds.some((id) => !foundDonations.has(id)))
+    throw new ApiHttpError(400, SELECTION_NOT_FOUND);
+
+  const pairs = records.flatMap((record) =>
+    record.stagedGiftId
+      ? [
+          {
+            stagedGiftId: lower(record.stagedGiftId),
+            donationId: lower(record.id),
+          },
+        ]
+      : [],
+  );
+  if (!pairs.length) return;
+  const stagedGiftIds = [...new Set(pairs.map((pair) => pair.stagedGiftId))];
+  const stagedGifts = await readInChunks(stagedGiftIds, (chunk) =>
+    supabaseAdmin
+      .from("staged_gifts")
+      .select("id, donation_id")
+      .eq("tenant_id", tenantId)
+      .in("id", chunk),
+  );
+  const donationOf = new Map(
+    stagedGifts.map((row) => [
+      lower(row.id),
+      row.donation_id === null ? null : lower(row.donation_id),
+    ]),
+  );
+  if (
+    pairs.some((pair) => donationOf.get(pair.stagedGiftId) !== pair.donationId)
+  )
+    throw new ApiHttpError(400, SELECTION_NOT_FOUND);
 }
