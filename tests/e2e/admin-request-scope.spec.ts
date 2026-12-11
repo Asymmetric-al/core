@@ -448,12 +448,12 @@ async function serveCareBySession(
   return calls;
 }
 
-test("two tabs, every run: the first tab's member-care request after the second person signs in carries its own organization and assignment, is refused with the resolver's mark, shows nobody, and the tab reloads once (D-18: Member Care requires care.access)", async ({
+test("two tabs, every run: after a second-tab sign-in, the first tab sends its original organization and assignment under the second person's session; after a simulated, marked refusal it shows nobody and leaves the organization's pages once (D-18: Member Care requires care.access)", async ({
   page,
 }) => {
   test.skip(
     signsInThroughStub,
-    "A production build reads the new session before it sends; the case above holds that no request leaves.",
+    "With stub sign-in the first tab reads the new session before it sends; the case above checks that no request leaves.",
   );
   const firstPerson = fixturePerson("demoCare");
   const secondPerson = fixturePerson("secondAdmin");
@@ -530,10 +530,10 @@ test("two tabs, every run: the first tab's member-care request after the second 
     .poll(() => answers.has(sent!.request), "the browser receives its answer")
     .toBe(true);
   const answer = answers.get(sent!.request)!;
-  expect(answer.status(), "the server refuses it").toBe(401);
+  expect(answer.status(), "the session fixture refuses it").toBe(401);
   expect(
     answer.headers()["x-asym-scope-refused"],
-    "with the resolver's mark for a refused assignment",
+    "with the mark the resolver gives a refused assignment",
   ).toBe("not_owned_or_inactive");
   await expect(
     page.getByText(/Demo Person|Harbor Person/),
