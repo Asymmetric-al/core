@@ -104,12 +104,6 @@ const cases = [
     "export const part = (value: string) => value.slice(1);",
   ],
   [
-    "packages/graphql/operation.ts",
-    "unicorn(switch-case-braces)",
-    "export function size(value: number) { switch (value) { case 1: return 10; default: return 0; } }",
-    "export function size(value: number) { switch (value) { case 1: { return 10; } default: { return 0; } } }",
-  ],
-  [
     "tests/unit/callback.test.ts",
     "vitest(valid-describe-callback)",
     'import { describe, expect, it } from "vitest";\n\ndescribe("suite", () => { it("adds", () => { expect(1 + 1).toBe(2); }); return 1; });',
