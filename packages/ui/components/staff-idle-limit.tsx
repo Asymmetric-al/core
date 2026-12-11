@@ -110,6 +110,14 @@ function minutesLeft(endsAt: number, now: number): number {
 type SessionStatus =
   "live" | "checking" | "unavailable" | "ended" | "unrestricted";
 
+function concealsPage(status: SessionStatus) {
+  return status === "checking" || status === "unavailable";
+}
+
+function isVerified(status: SessionStatus) {
+  return status === "live" || status === "unrestricted";
+}
+
 type Sent = { wall: number; elapsed: number };
 type Anchor = Sent & { server: number };
 
@@ -196,6 +204,8 @@ export function StaffIdleLimit({
   const [status, setStatus] = useState<SessionStatus>("live");
   const session = useRef<SessionStatus>("live");
   const concealment = useRef<HTMLSpanElement>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const [verifiedReturns, setVerifiedReturns] = useState(0);
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -204,13 +214,29 @@ export function StaffIdleLimit({
     };
   }, []);
   const transition = useCallback((next: SessionStatus) => {
-    concealment.current?.toggleAttribute(
-      "data-staff-session-concealed",
-      next === "checking" || next === "unavailable",
-    );
+    const wasConcealed = concealsPage(session.current);
+    const concealed = concealsPage(next);
+    if (concealed && !wasConcealed) {
+      const active = document.activeElement;
+      returnFocus.current = active instanceof HTMLElement ? active : null;
+    }
+    const marker = concealment.current;
+    marker?.toggleAttribute("data-staff-session-concealed", concealed);
+    if (marker && !isVerified(next)) marker.textContent = "";
+    if (wasConcealed && isVerified(next))
+      setVerifiedReturns((count) => count + 1);
     session.current = next;
     setStatus(next);
   }, []);
+  useEffect(() => {
+    if (!verifiedReturns || !isVerified(session.current)) return;
+    const target = returnFocus.current;
+    returnFocus.current = null;
+    if (target?.isConnected) target.focus({ preventScroll: true });
+    if (concealment.current)
+      concealment.current.textContent =
+        "Session verified. You can continue working.";
+  }, [verifiedReturns]);
   const ended = status === "ended";
   const shown =
     status === "live" ? (warning ?? signOutFailed?.warning ?? null) : null;
@@ -491,13 +517,21 @@ export function StaffIdleLimit({
     setWarning(null);
   }, [signal, shown]);
 
-  const marker = <span hidden ref={concealment} />;
+  const marker = (
+    <span
+      ref={concealment}
+      role="status"
+      aria-live="polite"
+      className="sr-only"
+    />
+  );
   if (status === "checking" || status === "unavailable") {
     return (
       <>
         {marker}
         <AlertDialog open>
           <AlertDialogContent
+            finalFocus={() => !isVerified(session.current)}
             portalProps={{
               container: document.body,
               className: "staff-session-status-portal",

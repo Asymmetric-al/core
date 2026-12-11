@@ -618,6 +618,22 @@ describe("confirming a staff session", () => {
     ]);
   });
 
+  it("returns keyboard focus to the original field after the status dialog closes", async () => {
+    render(<input aria-label="Draft" defaultValue="Unfinished" />);
+    const field = screen.getByRole("textbox", { name: "Draft" });
+    field.focus();
+    h.ownApiFetch
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockImplementationOnce(() => answer(at(60)));
+    render(<StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />);
+    await advance(0);
+    const reload = screen.getByRole("button", { name: "Reload page" });
+    reload.focus();
+    expect(document.activeElement).toBe(reload);
+    await advance(10_000);
+    expect(document.activeElement).toBe(field);
+  });
+
   it.each([
     ["live", () => answer(at(60))],
     ["unrestricted", () => Response.json({ idleEndsAt: null, endsAt: null })],
@@ -636,11 +652,16 @@ describe("confirming a staff session", () => {
       );
       expect(region).not.toBeNull();
       expect(region!.textContent).toBe("");
-      const messages: string[] = [];
-      const observer = new MutationObserver(() => {
-        if (region!.textContent) messages.push(region!.textContent);
+      const events: string[] = [];
+      const observer = new MutationObserver((records) => {
+        for (const record of records) {
+          if (record.type === "attributes") events.push("concealment lifted");
+          else if (region!.contains(record.target) && region!.textContent)
+            events.push(region!.textContent);
+        }
       });
-      observer.observe(region!, {
+      observer.observe(document.body, {
+        attributeFilter: ["data-staff-session-concealed"],
         childList: true,
         characterData: true,
         subtree: true,
@@ -651,7 +672,8 @@ describe("confirming a staff session", () => {
           document.querySelector("[data-staff-session-concealed]"),
         ).toBeNull();
         await advance(10_000);
-        expect(messages).toEqual([
+        expect(events).toEqual([
+          "concealment lifted",
           "Session verified. You can continue working.",
         ]);
       } finally {
