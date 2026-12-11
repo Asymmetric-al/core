@@ -1384,7 +1384,7 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
 });
 
 describe("WP5 scanner, sixth piece: no shape that reported before the fifth piece is silent after it", () => {
-  it("reports each shape the confirmation of the fifth piece named, in a function body, as a statement and as application code, with the catalog and without: a parenthesised join that opens with a subquery binds its tables at the level that holds it, as a plain join does, while a parenthesised set operation stays a derived table's query (H12, H14, H15, K8, K9, K10; P1, S3 and H09 to H11 kept); and a CTE whose body is a data-modifying statement with RETURNING or a TABLE command, whose columns the scanner does not read, can carry every retired column, while one whose target the read column does not name stays clean (H37, H38, K1, K3 to K7)", () => {
+  it("reports each shape the confirmation of the fifth piece named, in a function body, as a statement and as application code, with the catalog and without: a parenthesised join that opens with a subquery binds its tables at the level that holds it, as a plain join does, while a parenthesised set operation stays a derived table's query (H12, H14, H15, K8, K9, K10; P1, S3 and H09 to H11 kept); and a CTE whose body is a data-modifying statement with RETURNING or a TABLE command, whose columns the scanner does not read, can carry every retired column, while one whose target the read column does not name stays clean (H37, H38, K1, K3 to K7); and a LATERAL star of an outer name bound to a CTE answers through that CTE's projection (H28)", () => {
     const shapes: ReadonlyArray<readonly [string, string, readonly string[]]> =
       [
         [
@@ -1485,6 +1485,21 @@ describe("WP5 scanner, sixth piece: no shape that reported before the fifth piec
         [
           "a kept target",
           "WITH m AS (DELETE FROM public.parties WHERE id = p RETURNING id) SELECT m.id INTO v FROM m;",
+          [],
+        ],
+        [
+          "H28",
+          "WITH c AS (SELECT * FROM public.donors) SELECT x.profile_id INTO v FROM c CROSS JOIN LATERAL (SELECT c.*) x;",
+          ["donors"],
+        ],
+        [
+          "H28 aliased",
+          "WITH c AS (SELECT * FROM public.donors) SELECT x.profile_id INTO v FROM c AS y CROSS JOIN LATERAL (SELECT y.*) x;",
+          ["donors"],
+        ],
+        [
+          "H28 live value",
+          "WITH c AS (SELECT pa.id AS profile_id FROM public.parties pa) SELECT x.profile_id INTO v FROM c CROSS JOIN LATERAL (SELECT c.*) x;",
           [],
         ],
       ];
