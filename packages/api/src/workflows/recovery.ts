@@ -57,7 +57,7 @@ export interface DispatchRecoveryScanSummary {
 
 type RecoveryFailure =
   | DeferredRecoveryFailure
-  | { operation: "resume-inbound" | "scan-inbox" }
+  | { operation: "resume-inbound" | "scan-inbox" | "scan-ledger" }
   | { operation: "dispatch-request"; requestId: string };
 
 export class DispatchRecoveryRunError extends Error {
@@ -68,9 +68,11 @@ export class DispatchRecoveryRunError extends Error {
   constructor(
     summary: DispatchRecoveryScanSummary,
     failures: RecoveryFailure[],
+    options?: ErrorOptions,
   ) {
     super(
       `workflow_recovery_run_failed: ${failures.length} step(s) failed for a cause that is not a row's own`,
+      options,
     );
     this.name = "DispatchRecoveryRunError";
     this.summary = summary;
@@ -175,7 +177,12 @@ export async function runDispatchRecoveryScan(
 
   const failure = others.error ?? inbound.error;
   if (failure) {
-    throw new Error(`workflow_recovery_scan_failed: ${failure.message}`);
+    summary.failed++;
+    failures.push({ operation: "scan-ledger" });
+    console.error("[workflows] recovery_scan_failed");
+    throw new DispatchRecoveryRunError(summary, failures, {
+      cause: new Error(`workflow_recovery_scan_failed: ${failure.message}`),
+    });
   }
 
   const rows = [
