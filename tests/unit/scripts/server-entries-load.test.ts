@@ -158,7 +158,7 @@ const SUPPORT_HUB_WILDCARDS = [
 ];
 
 const APP_ROUTES = [
-  "apps/donor/app/api/graphql/route.ts",
+  "apps/donor/app/api/[...slug]/route.ts",
   "apps/admin/app/(payload)/web-studio/api/[...slug]/route.ts",
   "apps/admin/app/api/admin/sites/route.ts",
   "apps/admin/app/api/invitations/accept/route.ts",

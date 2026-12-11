@@ -143,6 +143,13 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       ),
     ).toBe("crm");
   });
+  it("runs the moved Wave 3 handlers' suspended-tenant suite on the tenant stack, where it signs staff in and stores an upload", () => {
+    expect(
+      suites.get(
+        "tests/unit/acceptance/issue-2677/wp4b-wave3-suspended-handlers.postgrest.acceptance.test.ts",
+      ),
+    ).toBe("tenant");
+  });
   it("requires the governed projection round trip on the fingerprinted stack", () => {
     expect(
       suites.get(
@@ -258,7 +265,6 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       "packages/api/src/donor-portal/**",
       "packages/api/src/posts/**",
       "packages/api/src/donations/**",
-      "packages/graphql/**",
       "packages/database/hooks/donor-feed-posts.ts",
       "packages/api/src/admin/contribution-operations/**",
     ])
@@ -294,7 +300,6 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       "packages/api/src/follower-requests/**",
       "packages/api/src/missionaries/**",
       "packages/api/src/donations/**",
-      "packages/graphql/**",
     ])
       expect(localSupabaseStarts(file), file).toBe(true);
   });
@@ -408,7 +413,6 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       "packages/api/src/feed-preferences/**",
       "packages/api/src/reads/**",
       "packages/api/src/shared/queries.ts",
-      "packages/graphql/**",
     ])
       expect(localSupabaseStarts(file), file).toBe(true);
   });
@@ -464,7 +468,6 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       suite,
       "packages/api/src/donate/**",
       "packages/api/src/donations/**",
-      "packages/graphql/**",
     ])
       expect(localSupabaseStarts(file), file).toBe(true);
   });

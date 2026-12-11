@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -57,7 +59,6 @@ vi.mock("next/cache", () => ({
 import { DELETE as deleteComment } from "../../../packages/api/src/admin/comments/comment";
 import { createGuestIntakeHandler } from "../../../packages/api/src/donate/guest/intake-handler";
 import { DELETE as deletePost } from "../../../packages/api/src/posts/post";
-import { createGraphQLHandler } from "../../../packages/graphql/handler";
 import { createAuditLogger } from "../../../packages/lib/audit/logger";
 
 const STAFF_AUTH = {
@@ -253,42 +254,12 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
     );
   });
 
-  it("GraphQL mutations use the trusted visitor address instead of raw x-forwarded-for", async () => {
-    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
-    vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
-    const handler = createGraphQLHandler();
-
-    for (const [query, rpcName] of [
-      [
-        'mutation { updateMyProfile(input: { firstName: "Grace" }) { id } }',
-        "atomic_update_profile_with_audit",
-      ],
-      [
-        'mutation { deletePost(id: "post-1") }',
-        "atomic_delete_post_with_audit",
-      ],
-      [
-        'mutation { updateMissionaryProfile(input: { missionField: "Kenya" }) { id } }',
-        "atomic_update_missionary_with_audit",
-      ],
-    ] as const) {
-      mocks.rpc.mockClear();
-      const req = new Request("https://admin.example.test/api/graphql", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-forwarded-for": "198.51.100.99, 10.0.0.1",
-          "x-asym-front-visitor": "198.51.100.55",
-        },
-        body: JSON.stringify({ query }),
-      });
-      const res = await handler.POST(req);
-      expect(res.status).toBe(200);
-      expect(mocks.rpc).toHaveBeenCalledWith(
-        rpcName,
-        expect.objectContaining({ p_ip_address: "198.51.100.55" }),
-      );
-    }
+  it("GraphQL mutations no longer exist to read a visitor address (AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, and with it updateMyProfile, deletePost and updateMissionaryProfile)", () => {
+    expect(
+      existsSync(
+        new URL("../../../packages/graphql/handler.ts", import.meta.url),
+      ),
+    ).toBe(false);
   });
 
   it("guest intake handler rejects spoofed non-IP x-forwarded-for and reads signed front visitor when behind front", async () => {

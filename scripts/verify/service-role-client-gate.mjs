@@ -125,7 +125,6 @@ packages/eve-runtime/agent/channels/github.ts admin_client 1
 packages/eve-runtime/src/launch/watchdog.ts admin_client 1
 packages/eve-runtime/src/monitors/sweep.ts admin_client 1
 packages/eve-runtime/src/notifications/sweep.ts admin_client 1
-packages/graphql/handler.ts admin_client 2
 packages/lib/audit/logger.ts admin_client 1
 scripts/cms/lib/env.mjs service_role_key 7
 scripts/cms/lib/local-data.mjs service_role_key 1

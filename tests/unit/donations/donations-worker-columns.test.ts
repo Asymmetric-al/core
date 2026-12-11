@@ -3,7 +3,6 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GET } from "../../../packages/api/src/donations";
-import { DONATION_WITH_PARTIES_SELECT } from "../../../packages/api/src/donations/select";
 import {
   expectedFieldPolicyRows,
   loadManifest,
@@ -17,32 +16,9 @@ const POLICY_ROWS = expectedFieldPolicyRows(loadManifest());
 
 type Row = Record<string, unknown>;
 
-const PRIVATE_WORKER_COLUMNS = [
-  "phone",
-  "birth_date",
-  "location",
-  "region",
-  "timezone",
-  "social_links",
-  "health_status",
-  "health_signals",
-  "last_check_in",
-  "manual_attention",
-  "party_id",
-  "profile_id",
-  "legal_entity_id",
-  "import_batch_id",
-  "tagline",
-];
-
-const WORKER_ROW: Row = {
+const RPC_WORKER: Row = {
   id: "missionary-1",
   tenant_id: "tenant-a",
-  profile_id: "profile-m",
-  party_id: "party-m",
-  legal_entity_id: "entity-a",
-  import_batch_id: null,
-  bio: "Unreviewed biography",
   worker_public_profile: {
     story: "Approved biography",
     tagline: null,
@@ -51,79 +27,42 @@ const WORKER_ROW: Row = {
   mission_field: "Field",
   funding_goal: 100,
   current_funding: 50,
-  tagline: "Tagline",
+  created_at: "2026-10-24T00:00:00.000Z",
+  updated_at: "2026-10-24T00:00:00.000Z",
+  worker_public_name: "Cedar",
+  profile: { id: "profile-m" },
+};
+
+const PRIVATE_WORKER: Row = {
+  phone: "+15555550100",
+  birth_date: "1980-01-01",
   location: "Precise place",
   region: "Region",
   timezone: "UTC",
-  phone: "+15555550100",
-  birth_date: "1980-01-01",
   social_links: {},
-  cover_url: null,
   health_status: "watch",
   health_signals: {},
   last_check_in: null,
   manual_attention: false,
-  created_at: "2026-10-24T00:00:00.000Z",
-  updated_at: "2026-10-24T00:00:00.000Z",
-  worker_public_name: "Cedar",
-  profile: { id: "profile-m", avatar_url: null, full_name: "Profile Rowan" },
+  party_id: "party-m",
+  profile_id: "profile-m",
+  legal_entity_id: "entity-a",
+  import_batch_id: null,
+  tagline: "Tagline",
 };
 
-const EMBEDDED = new Set(["profile"]);
-
-function matching(text: string, open: number) {
-  let depth = 0;
-  for (let i = open; i < text.length; i++) {
-    if (text[i] === "(") depth++;
-    if (text[i] === ")" && --depth === 0) return i;
-  }
-  return -1;
-}
-
-function topLevel(text: string) {
-  const parts: string[] = [];
-  let depth = 0;
-  let start = 0;
-  for (let i = 0; i < text.length; i++) {
-    if (text[i] === "(") depth++;
-    if (text[i] === ")") depth--;
-    if (text[i] === "," && depth === 0) {
-      parts.push(text.slice(start, i));
-      start = i + 1;
-    }
-  }
-  parts.push(text.slice(start));
-  return parts.map((p) => p.trim()).filter(Boolean);
-}
-
-function project(row: Row, select: string): Row {
-  const out: Row = {};
-  for (const part of topLevel(select)) {
-    const embed = /^(?:(\w+):)?(\w+)(?:![\w!]+)?\((.+)\)$/s.exec(part);
-    const key = embed ? (embed[1] ?? embed[2]!) : null;
-    if (embed && key !== null && EMBEDDED.has(key)) {
-      const value = row[key] as Row | null | undefined;
-      out[key] = value ? project(value, embed[3]!) : (value ?? null);
-    } else if (part === "*") {
-      for (const [k, v] of Object.entries(row))
-        if (!EMBEDDED.has(k)) out[k] = v;
-    } else if (/^\w+$/.test(part)) {
-      if (!Object.hasOwn(row, part))
-        throw new Error(`the stub's row has no column "${part}"`);
-      out[part] = row[part];
-    } else throw new Error(`the stub cannot project "${part}"`);
-  }
-  return out;
-}
-
-function workerSelect(select: string) {
-  const at = select.indexOf("missionary:missionaries(");
-  if (at < 0) throw new Error(`no worker embed in "${select}"`);
-  const open = at + "missionary:missionaries".length;
-  const close = matching(select, open);
-  if (close < 0) throw new Error(`an unclosed worker embed in "${select}"`);
-  return select.slice(open + 1, close);
-}
+const PUBLIC_WORKER_KEYS = [
+  "bio",
+  "created_at",
+  "current_funding",
+  "funding_goal",
+  "id",
+  "mission_field",
+  "profile",
+  "tenant_id",
+  "updated_at",
+  "worker_public_name",
+];
 
 const s = vi.hoisted(() => ({
   auth: null as unknown,
@@ -144,19 +83,8 @@ vi.mock(
       const one = (new Headers(init?.headers).get("accept") ?? "").includes(
         "vnd.pgrst.object",
       );
-      if (url.pathname.endsWith("/rpc/donor_own_donations") && s.donation) {
-        const row = {
-          ...s.donation,
-          missionary: {
-            ...project(
-              s.donation.missionary as Row,
-              workerSelect(DONATION_WITH_PARTIES_SELECT),
-            ),
-            profile: { id: "profile-m" },
-          },
-        };
-        return Response.json([row]);
-      }
+      if (url.pathname.endsWith("/rpc/donor_own_donations") && s.donation)
+        return Response.json([s.donation]);
       if (table === "field_policies") {
         const recordType = url.searchParams
           .get("record_type")
@@ -220,70 +148,50 @@ beforeEach(() => {
     currency: "usd",
     status: "completed",
     donor: { id: "donor-1", profile: { id: "profile-d" } },
-    missionary: WORKER_ROW,
+    missionary: RPC_WORKER,
   };
 });
 
+async function listedWorker() {
+  const response = await GET(request("GET"));
+  const body = (await response.json()) as {
+    donations: Array<{ missionary: Row & { profile: Row } }>;
+  };
+  expect(response.status, JSON.stringify(body)).toBe(200);
+  return body.donations[0]!.missionary;
+}
+
 describe("AL-2678 r1 (Q4): a donor's donations responses carry none of a worker's private columns", () => {
-  it("GET /api/donations names the worker by its public name and returns none of its private columns or its profile's name (D-18, AL-2678 WP5 rest: the stub answers the caller's account link, through which the donor is found)", async () => {
-    const response = await GET(request("GET"));
-    const body = (await response.json()) as {
-      donations: Array<{ missionary: Row & { profile: Row } }>;
-    };
-    expect(response.status, JSON.stringify(body)).toBe(200);
-    const worker = body.donations[0]!.missionary;
+  it("GET /api/donations names the worker by its public name and returns none of its private columns or its profile's name (D-18, AL-2678 WP5 rest: the stub answers the caller's account link, through which the donor is found; AL-2677 WP4b PR 9: DONATION_WITH_PARTIES_SELECT is deleted with the GraphQL handler, its one reader, so the stub answers the worker columns donor_own_donations builds in 20270138010000_wp4b_wave2a_portals.sql, as a literal object rather than a projection the test computes)", async () => {
+    const worker = await listedWorker();
     expect(worker.worker_public_name).toBe("Cedar");
-    expect(PRIVATE_WORKER_COLUMNS.filter((column) => column in worker)).toEqual(
-      [],
-    );
+    expect(Object.keys(worker).sort()).toEqual(PUBLIC_WORKER_KEYS);
     expect(Object.keys(worker.profile).sort()).toEqual(["avatar_url", "id"]);
   });
-});
 
-describe("AL-2678 r2a (gate g): the projecting stub refuses a select part it cannot project, instead of dropping it", () => {
-  it.each([
-    ["an aliased column", "id, name:display_name", "name:display_name"],
-    ["a cast", "id, id::text", "id::text"],
-    ["a spread embed", "id, ...profile(id)", "...profile(id)"],
-    ["an aggregate", "id, count()", "count()"],
-  ])("project throws on %s, naming the part", (_label, select, part) => {
-    expect(() => project(WORKER_ROW, select)).toThrow(part);
-  });
-
-  it("project throws on a requested column the fixture row does not hold, naming it, and keeps a column that is present and null (second round B5)", () => {
-    expect(() => project(WORKER_ROW, "id, missing_column")).toThrow(
-      "missing_column",
-    );
-    expect(project({ id: "x", note: null }, "id, note")).toEqual({
-      id: "x",
-      note: null,
+  it("GET /api/donations reads the worker's biography and photo from its approved public profile (D-18, AL-2677 WP4b PR 9: replaces the parser cases of AL-2678 r2a, deleted with the projecting stub they guarded)", async () => {
+    const worker = await listedWorker();
+    expect(worker.bio).toBe("Approved biography");
+    expect(worker.profile).toEqual({
+      id: "profile-m",
+      avatar_url: "/api/media/608d64c0-6203-4d4f-8e51-3e26c6410603",
     });
   });
 
-  it("workerSelect throws on a select with no worker embed and on one whose embed is not closed", () => {
-    expect(() => workerSelect("id, amount")).toThrow();
-    expect(() =>
-      workerSelect("*, missionary:missionaries(id, worker_public_name"),
-    ).toThrow();
-  });
-
-  it("reads the approved profile without profiles!profile_id for gift history", () => {
-    expect(
-      project(WORKER_ROW, workerSelect(DONATION_WITH_PARTIES_SELECT)),
-    ).toEqual({
-      id: "missionary-1",
-      tenant_id: "tenant-a",
-      worker_public_profile: {
-        story: "Approved biography",
-        tagline: null,
-        photo_url: "/api/media/608d64c0-6203-4d4f-8e51-3e26c6410603",
+  it("GET /api/donations drops a worker's private columns, its unreviewed biography and its profile's name when the RPC answer carries them", async () => {
+    s.donation!.missionary = {
+      ...RPC_WORKER,
+      ...PRIVATE_WORKER,
+      bio: "Unreviewed biography",
+      profile: {
+        id: "profile-m",
+        avatar_url: null,
+        full_name: "Profile Rowan",
       },
-      mission_field: "Field",
-      funding_goal: 100,
-      current_funding: 50,
-      created_at: "2026-10-24T00:00:00.000Z",
-      updated_at: "2026-10-24T00:00:00.000Z",
-      worker_public_name: "Cedar",
-    });
+    };
+    const worker = await listedWorker();
+    expect(Object.keys(worker).sort()).toEqual(PUBLIC_WORKER_KEYS);
+    expect(worker.bio).toBe("Approved biography");
+    expect(Object.keys(worker.profile).sort()).toEqual(["avatar_url", "id"]);
   });
 });

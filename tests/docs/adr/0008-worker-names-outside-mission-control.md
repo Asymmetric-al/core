@@ -531,7 +531,7 @@ Thirteen were listed; WP5 part 2-r2b1 closed row 4 and AL-2680 (WP7 pull request
   carry `donor_is_restricted_party: false`; the stubs of
   `donor-mutations.test.ts`, `donor-anonymous-mutations.test.ts` (a chain
   for each call) and `selected-authority.test.ts` answer the write guard's
-  read; `donations-embed.realstack` site 4 selects
+  read; `donations-embed.static` (a real-stack suite then) site 4 selects
   `SUPPORTER_DONATION_SELECT` and `selectOf` resolves it, so C3 still
   resolves its embeds; `donations-embed.postgrest`'s profiled donor chose to
   be named, and an anonymous case answers `donor: null`;
@@ -548,7 +548,7 @@ Thirteen were listed; WP5 part 2-r2b1 closed row 4 and AL-2680 (WP7 pull request
   package removes as samples and asserts their removal in each slot: the
   agreement alone passes on the base, because both functions shared the old
   class.
-- `tests/unit/acceptance/issue-2269/donations-embed.realstack.acceptance.test.ts`
+- `tests/unit/acceptance/issue-2269/donations-embed.static.acceptance.test.ts`
   C1: the pinned `DONATION_WITH_PARTIES_SELECT` moved twice, its reason in the
   title: first the worker's profile narrowed to `id, avatar_url` and
   `worker_public_name` was added; then, in the fix round, the worker row
@@ -584,3 +584,21 @@ funding_goal, current_funding, created_at, updated_at`).
   the `parties` read and gives each worker its Party; the L2 ordering test
   and the stub's failing funds read name the read's new columns
   (`id, name, system_purpose, missionary_id`). No assertion is weakened.
+- AL-2677 WP4b PR 9 (2026-12-11; D-07 retires the donor GraphQL endpoint),
+  each reason in its test's title. The handler is deleted, so the cases that
+  drove its readers go, each replaced by an assertion that the handler is
+  gone: `supporter-names.postgrest` D1, `worker-names.postgrest` F8 and r2a
+  test 3, and the GraphQL parts of `worker-names.postgrest`'s feed case and
+  `worker-record.postgrest` T4. `supporter-names.static` and
+  `worker-names.static` no longer scan the handler, and they assert it is
+  absent. `donations-embed-endpoints.test.ts` drops its `mySupporters` select
+  check. `DONATION_WITH_PARTIES_SELECT` (S4's one allowlist entry) and
+  `SUPPORTER_DONATION_SELECT` are deleted with the handler.
+  `donations-embed` retires its spec 1.1 case and the C3 site cases,
+  and asserts that the select module exports only `giftWorker`; it reads no
+  database now, so it takes the static name `donations-embed.static` in place
+  of its real-stack one and leaves the migrate job's tenant-isolation step,
+  with the #2400 guard's list, the #2370 allow-list and the CI pin.
+  `donations-worker-columns.test.ts` projects the worker object that
+  `donor_own_donations` builds. S4 stays in the scanner for its planted
+  fixtures.
