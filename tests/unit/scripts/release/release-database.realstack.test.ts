@@ -321,6 +321,23 @@ describe.skipIf(!adminDatabaseUrl)(
       expect(result.output).not.toContain("postgres:postgres");
     });
 
+    it("stops a release that carries a Payload migration behind the Payload ledger's head, naming it (836 c, B4-P1-2b)", () => {
+      const db = database("payload_out_of_order");
+      const behind = source.payload[2]!;
+      applyLedgers(
+        db.url,
+        source.supabase,
+        source.payload.filter((name) => name !== behind),
+      );
+      const result = step("preflight", db.url);
+      expect(result.status).toBe(1);
+      expect(result.output).toContain(
+        `1 payload migration(s) out of order: ${behind} precede the database head ${source.payload.at(-1)}`,
+      );
+      expect(result.output).toMatch(/nothing was migrated or deployed/);
+      expect(result.output).not.toContain("postgres:postgres");
+    });
+
     it("refuses a database with no marker, and one with no health function", () => {
       const unmarked = database("unmarked", { marker: false });
       expect(step("preflight", unmarked.url).output).toMatch(

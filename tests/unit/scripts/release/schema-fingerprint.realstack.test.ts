@@ -20,8 +20,10 @@ import {
   IN_MIGRATE_JOB,
   adminDatabaseUrl,
   createDatabase,
+  databaseUrlFor,
   dropDatabase,
   psql,
+  uniqueName,
 } from "./support/test-database";
 import { runCatalogGates } from "../../../../scripts/release/catalog-gates.mjs";
 import {
@@ -250,6 +252,71 @@ describe.skipIf(!adminDatabaseUrl)(
         "default privileges postgres in every schema on tables",
       ]);
     });
+
+    it.each([
+      {
+        change: "a changed function body",
+        plant: `DO $plant$ BEGIN EXECUTE regexp_replace(pg_get_functiondef('platform.guard_environment_marker()'::regprocedure), '\\mBEGIN\\M', 'BEGIN PERFORM 1;'); END $plant$;`,
+        missing: [],
+        changed: ["function platform.guard_environment_marker()"],
+        field: "definition",
+      },
+      {
+        change: "a dropped trigger",
+        plant:
+          "DROP TRIGGER environment_marker_forward_only ON platform.environment;",
+        missing: [
+          "trigger platform.environment.environment_marker_forward_only",
+        ],
+        changed: [],
+        field: null,
+      },
+      {
+        change: "a disabled row-security flag",
+        plant: "ALTER TABLE public.tenants DISABLE ROW LEVEL SECURITY;",
+        missing: [],
+        changed: ["relation public.tenants"],
+        field: "rls",
+      },
+      {
+        change: "a revoked table privilege",
+        plant: "REVOKE SELECT ON public.tenants FROM service_role;",
+        missing: [],
+        changed: ["relation public.tenants"],
+        field: "acl",
+      },
+    ])(
+      "names $change against a fresh replay, and nothing else (830)",
+      ({ plant, missing, changed, field }) => {
+        const copy = uniqueName("fp_plant");
+        psql(
+          adminDatabaseUrl,
+          `CREATE DATABASE ${copy} TEMPLATE ${new URL(first).pathname.slice(1)};`,
+        );
+        created.push(copy);
+        const planted = databaseUrlFor(copy);
+        psql(planted, plant);
+        const expected = captureFingerprint({ databaseUrl: first });
+        const actual = captureFingerprint({ databaseUrl: planted });
+        const diff = diffFingerprints(expected, actual);
+        expect(diff.equal).toBe(false);
+        expect({
+          missing: diff.missing,
+          unexpected: diff.unexpected,
+          changed: diff.changed,
+        }).toEqual({ missing, unexpected: [], changed });
+        if (field) {
+          const read = (fingerprint: typeof expected) =>
+            JSON.parse(
+              new Map(fingerprint.entries).get(changed[0]!)!,
+            ) as Record<string, unknown>;
+          const before = read(expected);
+          const after = read(actual);
+          expect(after[field]).not.toEqual(before[field]);
+          expect({ ...after, [field]: before[field] }).toEqual(before);
+        }
+      },
+    );
 
     it("passes the catalog gates on a fresh replay, and fails a cross-schema name collision, cms.tenants included (D-18: WP6 part 2b drops cms.tenants and empties the exception list)", () => {
       const clean = runCatalogGates({ databaseUrl: first });

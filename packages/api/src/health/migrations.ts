@@ -4,10 +4,12 @@ import { resolveDeploymentEnvironment } from "@asym/env/target-env";
 import { connection } from "next/server";
 
 import {
+  CMS_POOL_VERDICTS,
   RELEASE_DATABASE_CONTRACT,
   compareMigrationHeads,
   parseBuildMigrationHeads,
   parseReleaseHealth,
+  type CmsPoolVerdict,
   type MigrationHeadComparison,
 } from "./release-contract.mjs";
 
@@ -54,6 +56,31 @@ export interface MigrationHealthDeps {
   };
   /** The deployment's Protection Bypass for Automation secret, if any. */
   readBypassSecret: () => string | undefined;
+  readCmsPool?: () => Promise<CmsPoolVerdict>;
+}
+
+export const CMS_POOL_CHECK_TIMEOUT_MS = 15_000;
+
+async function boundedCmsPoolVerdict(
+  read: () => Promise<unknown>,
+): Promise<CmsPoolVerdict> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const unanswered = new Promise<CmsPoolVerdict>((resolve) => {
+    timer = setTimeout(() => resolve("unavailable"), CMS_POOL_CHECK_TIMEOUT_MS);
+  });
+  try {
+    const verdict = await Promise.race([
+      Promise.resolve()
+        .then(read)
+        .catch(() => "unavailable"),
+      unanswered,
+    ]);
+    return (
+      CMS_POOL_VERDICTS.find((known) => known === verdict) ?? "unavailable"
+    );
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 const NO_STORE = { "Cache-Control": "no-store" } as const;
@@ -117,6 +144,10 @@ export function createMigrationHealthHandler(
     // Request time always: a response baked in at build would hide the database.
     await deps.connection();
     const detail = mayReadDetail(request, deps.readBypassSecret());
+    const cmsPool =
+      detail && deps.readCmsPool
+        ? await boundedCmsPoolVerdict(deps.readCmsPool)
+        : undefined;
     const respond = (
       status: "ok" | "behind" | "unknown" | "error",
       extra: Record<string, unknown>,
@@ -128,6 +159,7 @@ export function createMigrationHealthHandler(
               surface,
               checkedAt: new Date().toISOString(),
               release: deps.readRelease(),
+              ...(cmsPool === undefined ? {} : { cmsPool }),
               ...extra,
             }
           : { status },
