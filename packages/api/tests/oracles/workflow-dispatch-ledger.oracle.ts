@@ -1161,6 +1161,7 @@ function checkReceipt(plan: History, trace: Trace, outcomes: Send[]) {
         );
       if (
         prior?.status !== "dispatched" &&
+        !(current && step.rivalDelivery === current.id) &&
         (step.answer?.outcome === "already_dispatched" ||
           (step.answer?.outcome === "dispatched" && !step.calls.length))
       )
@@ -1224,7 +1225,11 @@ function checkReceipt(plan: History, trace: Trace, outcomes: Send[]) {
           ["dispatched", [RIVAL_RECEIPT]],
         );
         if (wrong) return wrong;
-        if (step.answer?.outcome === "failed")
+        if (
+          step.answer?.outcome !== undefined &&
+          step.answer.outcome !== "dispatched" &&
+          step.answer.outcome !== "already_dispatched"
+        )
           return violation(
             "history",
             "caller contradicted the rival's recorded delivery",
@@ -1613,6 +1618,7 @@ function recoveryObligations(plan: History, trace: Trace) {
     string,
     { attempts: number; tenant: number; subject: number }
   >();
+  const rivalReceipts = new Set<string>();
   const delivered = new Set<string>(),
     exhausted = new Set<string>();
   return plan.map((cmd, i) => {
@@ -1641,6 +1647,7 @@ function recoveryObligations(plan: History, trace: Trace) {
           item.attempts >= cmd.budget
         ) {
           delivered.add(key);
+          rivalReceipts.add(key);
           outstanding.delete(key);
           continue;
         }
@@ -1671,6 +1678,7 @@ function recoveryObligations(plan: History, trace: Trace) {
       }
     }
     return {
+      rivalReceipts: [...rivalReceipts],
       eligible: eligible.sort(),
       delivered: [...delivered].sort(),
       exhausted: [...exhausted].sort(),
@@ -1718,6 +1726,11 @@ function checkRecovery(
         );
     } else {
       const wrong = differs("history", law, sent, wanted.eligible);
+      if (wrong) return wrong;
+    }
+    for (const key of wanted.rivalReceipts) {
+      const row = step.rows.find((item) => rowKey(item) === key);
+      const wrong = differs("history", law, row?.event_ids, [RIVAL_RECEIPT]);
       if (wrong) return wrong;
     }
     const keys = (status: Row["status"]) =>

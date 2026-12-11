@@ -176,17 +176,6 @@
       "class": "outside-limits",
       "reason": "An undefined numeric fraction can defer the decision to the ID. Competing values remain supplied, and the implementation's microsecond precedence is held by example.",
       "reference": "tests/unit/packages/api/admin/contribution-effective-values.test.ts; ADR-CD-0035 (implementation decision)"
-    },
-    {
-      "key": "src/admin/contribution-shared/effective-values.ts#orderContributionAdjustments:binary-swap:return adjustments . map ( ( adjustment ) => ( { adjustment , time : creationTime ( adjustment . createdAt ) , } ) ) . sort ( ( left , right ) => left . time . wholeSecond - right . time . wholeSecond || left . time . fraction - right . time . fraction || ( left . adjustment . id < right . adjustment . id ? - 1 : left . adjustment . id > right . adjustment . id ? 1 : 0 ) , ) . map ( ( { adjustment } ) => adjustment ) ;~2",
-      "operator": "binary-swap",
-      "original": "||",
-      "replacement": "&&",
-      "outcome": "not-judged",
-      "law": "contribution.effective.applied-scalar-values",
-      "class": "outside-limits",
-      "reason": "Changing the fallback between comparator terms can select a different supplied value while preserving a consistent read. The scalar law leaves that precedence to the ordering examples.",
-      "reference": "tests/unit/packages/api/admin/contribution-effective-values.test.ts; ADR-CD-0035 (implementation decision)"
     }
   ]
 }

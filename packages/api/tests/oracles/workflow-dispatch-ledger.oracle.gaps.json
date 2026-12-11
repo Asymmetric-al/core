@@ -63,9 +63,9 @@
       "replacement": "",
       "outcome": "not-judged",
       "law": "workflow.ledger.records-intent",
-      "class": "allowed-alternative",
-      "reason": "This changes a caller projection of timing or diagnostic metadata. Durable identity, recovery eligibility and the actual envelope are checked directly. Dropping lastErrorMessage removes the field at this call site.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+      "class": "outside-limits",
+      "reason": "The generic dispatch histories do not resume a linked dead letter. dispatchLinkedRequest returns its mapped lastErrorMessage to the inbound caller as the failure diagnostic.",
+      "reference": "packages/api/src/email/inbound-delivery.ts#dispatchLinkedRequest"
     },
     {
       "key": "src/workflows/ledger.ts#mapWorkflowDispatchRequestRow:field-drop:return { id : row . id , tenantId : row . tenant_id , productArea : row . product_area , workflowName : row . workflow_name , subject : { type : row . subject_type , id : row . subject_id } , idempotencyKey : row . idempotency_key , schemaVersion : row . schema_version , status : row . status , dispatchAttempts : row . dispatch_attempts , nextAttemptAt : row . next_attempt_at , lastErrorCode : row . last_error_code , lastErrorMessage : row . last_error_message , eventIds : row . event_ids ?? [ ] , context : row . context ?? { } , dispatchedAt : row . dispatched_at , deadLetterAt : row . dead_letter_at , createdAt : row . created_at , updatedAt : row . updated_at , } ;~15",
@@ -2440,7 +2440,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "Sub-millisecond ordering decides which of two close instants occupies the final batch slot. The oracle clock uses milliseconds and gives the scan room for all due rows. The probe changes `??` to `&&`.",
+      "reason": "The oracle inbox has no discovered messages. When findInboundMessagesWithoutDispatch returns a message and the caller injects a dispatcher, && selects the default dispatcher for that message instead of the injected one. Ledger retries use deps directly.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {

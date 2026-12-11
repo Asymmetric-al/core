@@ -507,6 +507,15 @@ async function dispatchClaimedRequest(
   return await dispatchLedgerRequest(deps, request);
 }
 
+export class HandoffAndReleaseError extends Error {
+  constructor(
+    readonly requestId: string,
+    cause: unknown,
+  ) {
+    super("workflow_handoff_and_claim_release_failed", { cause });
+  }
+}
+
 export async function dispatchWithWorkClaim(
   deps: RequestWorkflowDispatchDeps,
   request: WorkflowDispatchRequest,
@@ -520,7 +529,8 @@ export async function dispatchWithWorkClaim(
   });
   if (!claim.acquired || !claim.claimId)
     return { outcome: "pending", request, reused: true, error: null };
-  let result: RequestWorkflowDispatchResult;
+  let result: RequestWorkflowDispatchResult | undefined;
+  let handoffError: unknown;
   let releaseFailed = false;
   try {
     const prepared = nextResumeKey
@@ -536,6 +546,8 @@ export async function dispatchWithWorkClaim(
       ...(await dispatchClaimedRequest(deps, prepared.request)),
       reused: prepared.reused,
     };
+  } catch (error) {
+    handoffError = error;
   } finally {
     const released = await releaseWorkClaim(deps.client, {
       tenantId: request.tenantId,
@@ -549,6 +561,11 @@ export async function dispatchWithWorkClaim(
         requestId: request.id,
       });
     }
+  }
+  if (!result) {
+    if (releaseFailed)
+      throw new HandoffAndReleaseError(request.id, handoffError);
+    throw handoffError;
   }
   return releaseFailed ? { ...result, claimReleaseFailed: true } : result;
 }

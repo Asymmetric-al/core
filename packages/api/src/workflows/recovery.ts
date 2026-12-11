@@ -5,6 +5,7 @@ import {
 } from "./dispatch";
 import { EMAIL_INBOUND_PROCESS_EVENT } from "./events";
 import {
+  HandoffAndReleaseError,
   dispatchWithWorkClaim,
   mapWorkflowDispatchRequestRow,
   type WorkflowDispatchRequestRow,
@@ -13,7 +14,11 @@ import {
   dispatchInboundMessage,
   findInboundMessagesWithoutDispatch,
 } from "../email/inbound-delivery";
-import { resumeDeferredInboundRecovery } from "../email/inbound-recovery";
+import {
+  DeferredRecoveryError,
+  resumeDeferredInboundRecovery,
+  type DeferredRecoveryFailure,
+} from "../email/inbound-recovery";
 
 import type { getAdminClient } from "@asym/database/supabase/admin";
 
@@ -50,9 +55,9 @@ export interface DispatchRecoveryScanSummary {
 }
 
 type RecoveryFailure =
+  | DeferredRecoveryFailure
   | { operation: "resume-inbound" | "scan-inbox" }
-  | { operation: "dispatch-message"; messageId: string }
-  | { operation: "dispatch-request" | "release-claim"; requestId: string };
+  | { operation: "dispatch-request"; requestId: string };
 
 export class DispatchRecoveryRunError extends Error {
   readonly summary: DispatchRecoveryScanSummary;
@@ -101,10 +106,14 @@ export async function runDispatchRecoveryScan(
   };
   const failures: RecoveryFailure[] = [];
 
-  await resumeDeferredInboundRecovery(deps.client, now, limit).catch(() => {
-    failures.push({ operation: "resume-inbound" });
-    console.error("[workflows] inbound_recovery_resume_failed");
-  });
+  await resumeDeferredInboundRecovery(deps.client, now, limit).catch(
+    (error: unknown) => {
+      if (error instanceof DeferredRecoveryError)
+        failures.push(...error.failures);
+      else failures.push({ operation: "resume-inbound" });
+      console.error("[workflows] inbound_recovery_resume_failed");
+    },
+  );
 
   const missing = await findInboundMessagesWithoutDispatch(
     deps.client,
@@ -133,9 +142,14 @@ export async function runDispatchRecoveryScan(
       if (result.outcome === "pending") summary.skippedClaimed++;
       else if (result.outcome === "dispatched") summary.dispatched++;
       else if (result.outcome === "failed") summary.failed++;
-    } catch {
+    } catch (error) {
       summary.failed++;
       failures.push({ operation: "dispatch-message", messageId: row.id });
+      if (error instanceof HandoffAndReleaseError)
+        failures.push({
+          operation: "release-claim",
+          requestId: error.requestId,
+        });
       console.error("[workflows] inbound_message_dispatch_failed", {
         messageId: row.id,
       });
@@ -224,9 +238,14 @@ export async function runDispatchRecoveryScan(
       if (result.outcome === "pending") summary.skippedClaimed++;
       else if (result.outcome === "dispatched") summary.dispatched++;
       else if (result.outcome === "failed") summary.failed++;
-    } catch {
+    } catch (error) {
       summary.failed++;
       failures.push({ operation: "dispatch-request", requestId: row.id });
+      if (error instanceof HandoffAndReleaseError)
+        failures.push({
+          operation: "release-claim",
+          requestId: error.requestId,
+        });
       console.error("[workflows] recovery_request_failed", {
         requestId: row.id,
       });
