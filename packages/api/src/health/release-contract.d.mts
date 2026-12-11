@@ -24,6 +24,9 @@ export interface MigrationHeadComparison {
 export declare const BUILD_MIGRATION_HEADS_ENV: "CORE_BUILD_MIGRATION_HEADS";
 export declare const MIGRATION_LEDGERS: readonly MigrationLedger[];
 export declare const ENVIRONMENT_MARKERS: readonly EnvironmentMarker[];
+export type CmsPoolVerdict =
+  "runtime" | "refused" | "unchecked" | "unavailable";
+export declare const CMS_POOL_VERDICTS: readonly CmsPoolVerdict[];
 export declare const RELEASE_DATABASE_CONTRACT: Readonly<{
   healthRpc: "platform_health";
   healthFunction: "public.platform_health";

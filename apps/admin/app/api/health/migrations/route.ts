@@ -1,3 +1,7 @@
 import { createMigrationHealthRoute } from "@asym/api/health/db";
 
-export const GET = createMigrationHealthRoute("admin");
+import { readAdminPayloadPoolVerdict } from "@/src/cms/payload-pool-verdict";
+
+export const GET = createMigrationHealthRoute("admin", {
+  readCmsPool: readAdminPayloadPoolVerdict,
+});

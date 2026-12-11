@@ -1,3 +1,4 @@
+import { AuthSessionMissingError } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockGetUser = vi.fn();
@@ -69,28 +70,75 @@ describe("getAuthContext E2E cookie", () => {
     process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS = originalAllowlist;
   });
 
-  it("returns authenticated donor context when bypass is on and cookie is valid (AL-2676: the cookie names its tenant)", async () => {
+  it("stops before checking the test identity when the session provider is unreachable", async () => {
     process.env.E2E_AUTH_BYPASS = "1";
     process.env.NODE_ENV = "development";
-    mockGetUser.mockResolvedValue({ data: { user: null }, error: null });
-    const cookieValue = await createE2EAuthCookieValue({
-      userId: "e2e-donor-user",
-      role: "donor",
-      tenantId: DEMO_TENANT_ID,
+    mockGetUser.mockRejectedValue(new TypeError("fetch failed"));
+    await expect(getAuthContext()).rejects.toMatchObject({
+      name: "SessionUnavailableError",
     });
-    mockCookieGet.mockImplementation((name: string) =>
-      name === E2E_AUTH_COOKIE_NAMES.donor
-        ? { name, value: cookieValue }
-        : undefined,
-    );
-
-    const ctx = await getAuthContext();
-
-    expect(ctx.isAuthenticated).toBe(true);
-    expect(ctx.userId).toBe("e2e-donor-user");
-    expect(ctx.role).toBe("donor");
-    expect(ctx.tenantId).toBe(DEMO_TENANT_ID);
-    expect(ctx.profileId).toBe(DEMO_PROFILE_ID);
-    expect(() => requireAuth(ctx)).not.toThrow();
+    expect(mockCookieGet).not.toHaveBeenCalledWith(E2E_AUTH_COOKIE_NAMES.donor);
   });
+
+  it.each(["returned", "thrown"])(
+    "keeps a %s token refusal signed out even with a valid test identity cookie",
+    async (delivery) => {
+      process.env.E2E_AUTH_BYPASS = "1";
+      process.env.NODE_ENV = "development";
+      const refusal = Object.assign(new Error("refused"), {
+        name: "AuthApiError",
+        status: 403,
+        code: "bad_jwt",
+      });
+      if (delivery === "thrown") mockGetUser.mockRejectedValue(refusal);
+      else
+        mockGetUser.mockResolvedValue({ data: { user: null }, error: refusal });
+      const value = await createE2EAuthCookieValue({
+        userId: "e2e-donor-user",
+        role: "donor",
+        tenantId: DEMO_TENANT_ID,
+      });
+      mockCookieGet.mockImplementation((name: string) =>
+        name === E2E_AUTH_COOKIE_NAMES.donor ? { name, value } : undefined,
+      );
+      await expect(getAuthContext()).resolves.toMatchObject({
+        isAuthenticated: false,
+        userId: null,
+      });
+      expect(mockCookieGet).not.toHaveBeenCalledWith(
+        E2E_AUTH_COOKIE_NAMES.donor,
+      );
+    },
+  );
+
+  it.each([
+    ["no user", null],
+    ["a missing session", new AuthSessionMissingError()],
+  ] as const)(
+    "returns the valid test cookie's donor and tenant when the provider reports %s",
+    async (_label, error) => {
+      process.env.E2E_AUTH_BYPASS = "1";
+      process.env.NODE_ENV = "development";
+      mockGetUser.mockResolvedValue({ data: { user: null }, error });
+      const cookieValue = await createE2EAuthCookieValue({
+        userId: "e2e-donor-user",
+        role: "donor",
+        tenantId: DEMO_TENANT_ID,
+      });
+      mockCookieGet.mockImplementation((name: string) =>
+        name === E2E_AUTH_COOKIE_NAMES.donor
+          ? { name, value: cookieValue }
+          : undefined,
+      );
+
+      const ctx = await getAuthContext();
+
+      expect(ctx.isAuthenticated).toBe(true);
+      expect(ctx.userId).toBe("e2e-donor-user");
+      expect(ctx.role).toBe("donor");
+      expect(ctx.tenantId).toBe(DEMO_TENANT_ID);
+      expect(ctx.profileId).toBe(DEMO_PROFILE_ID);
+      expect(() => requireAuth(ctx)).not.toThrow();
+    },
+  );
 });

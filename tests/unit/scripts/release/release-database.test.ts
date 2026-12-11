@@ -42,7 +42,10 @@ import {
   withDatabaseCaFile,
   writeCoreSurfaceHosts,
 } from "../../../../scripts/release/release-database.mjs";
-import { buildFingerprint } from "../../../../scripts/release/schema-fingerprint.mjs";
+import {
+  FINGERPRINT_SQL,
+  buildFingerprint,
+} from "../../../../scripts/release/schema-fingerprint.mjs";
 import { PRODUCTION_HOSTS } from "../../../../scripts/release/vercel-release.mjs";
 import { readSeedExpectations } from "../../../../scripts/verify/seed-counts.mjs";
 
@@ -357,6 +360,21 @@ describe("release database steps", () => {
     expect(head).toMatch(/^\d{14}$/);
   });
 
+  it("stops before migrating, and so before deploying, when a release carries a Payload migration behind the Payload ledger's head (836 c, B4-P1-2b)", () => {
+    const behind = source.payload[2]!;
+    expect(source.payload.at(-1)! > behind).toBe(true);
+    const { query } = fakeDatabase({
+      payload: source.payload.filter((name) => name !== behind),
+    });
+    const runCommand = vi.fn();
+    expect(() =>
+      migrate({ settings: settings(), query, runCommand, log: silent }),
+    ).toThrow(
+      `1 payload migration(s) out of order: ${behind} precede the database head ${source.payload.at(-1)}`,
+    );
+    expect(runCommand).not.toHaveBeenCalled();
+  });
+
   it("refuses a database with no health function, no marker, or, in the production environment, the preview project", () => {
     expect(() =>
       preflight({
@@ -443,6 +461,81 @@ describe("release database steps", () => {
     expect(run).not.toHaveBeenCalled();
     expect(catalogGates).not.toHaveBeenCalled();
   });
+
+  it.each([
+    {
+      label:
+        "the schema fingerprint differs from CI's replay while the catalog gates pass",
+      catalog: { ok: true, report: "Catalog gates passed." },
+      target: [
+        ["schema public", '{"owner":"postgres"}'],
+        ["function public.gift_total()", "body changed after the replay"],
+      ],
+      named: "function public.gift_total()",
+    },
+    {
+      label:
+        "the catalog gates fail while the schema fingerprint equals CI's replay",
+      catalog: { ok: false, report: "Catalog gate failed: tenant RLS." },
+      target: [
+        ["schema public", '{"owner":"postgres"}'],
+        ["function public.gift_total()", "body as replayed"],
+      ],
+      named: "Catalog gate failed: tenant RLS.",
+    },
+  ])(
+    "stops the release at the gates when $label, so record-heads and the deployment never run (830, B4-P1-9)",
+    ({ catalog, target, named }) => {
+      const replay = buildFingerprint([
+        ["schema public", '{"owner":"postgres"}'],
+        ["function public.gift_total()", "body as replayed"],
+      ]);
+      const root = mkdtempSync(path.join(os.tmpdir(), "release-gates-"));
+      onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+      const replayFingerprintFile = path.join(root, "replay.json");
+      writeFileSync(replayFingerprintFile, JSON.stringify(replay));
+      const fake = fakeDatabase({});
+      const query = vi.fn((call: { sql: string; databaseUrl: string }) =>
+        call.sql === FINGERPRINT_SQL ? target : fake.query(call),
+      );
+      const deploy = vi.fn();
+      const lines: string[] = [];
+      const jobInWorkflowOrder = [
+        () =>
+          gates({
+            settings: settings(),
+            replayFingerprintFile,
+            query,
+            catalogGates: () => catalog,
+            log: (line: string) => lines.push(line),
+          }),
+        () =>
+          recordHeads({
+            settings: settings(),
+            query: fake.query,
+            run: fake.run,
+            log: silent,
+          }),
+        deploy,
+      ];
+      let stopped: unknown = null;
+      for (const step of jobInWorkflowOrder) {
+        try {
+          step();
+        } catch (error) {
+          stopped = error;
+          break;
+        }
+      }
+      expect(fake.run).not.toHaveBeenCalled();
+      expect(deploy).not.toHaveBeenCalled();
+      expect(stopped).toBeInstanceOf(ReleaseStop);
+      expect((stopped as Error).message).toMatch(
+        /the expected heads were not recorded and nothing was deployed/,
+      );
+      expect(lines.join("\n")).toContain(named);
+    },
+  );
 
   it("lets the preview environment rebuild the preview project, and still keeps the production environment off it (D-18, AL-2678: the fake database answers the seed's new counts, among them Parties, account links and the restricted worker; AL-2679: the settings carry the cms_runtime password the sweep needs)", async () => {
     // Two hosted projects and no third (hosted plan 3.1): the production-named
@@ -1440,6 +1533,249 @@ describe("release database steps", () => {
       "--yes",
     ]);
     expect(calls[1]).toEqual(["bun", "run", "cms:migrate"]);
+  });
+
+  function committedCheckSteps(version: string) {
+    return `Before a fresh dispatch, run the committed-check of ${version} (in its header under "Recovery.", or worked out from the file): if it committed, repair its ledger row as docs/ops/release-job.md says under "If the migration committed but its ledger row is missing" and do not run the file again. Only once the check shows that ${version} rolled back, fix what the error above names (the migration, or the data it refuses). Then start a fresh dispatch of the release workflow from branch production (operation release) rather than GitHub's Re-run; db push resumes at the first migration the Supabase ledger does not hold.`;
+  }
+
+  const PLAIN_STEPS =
+    "Fix what the error above names, then start a fresh dispatch of the release workflow from branch production (operation release) rather than GitHub's Re-run; db push resumes at the first migration the Supabase ledger does not hold.";
+
+  it("says how many of the release's migrations the ledger holds, its head and the first it does not hold, when some were applied (ruling 2)", () => {
+    const batch = source.supabase.slice(-5);
+    const fake = fakeDatabase({
+      supabase: source.supabase.slice(0, -5),
+      heads: {
+        supabase: source.supabase.at(-6)!,
+        payload: source.payload.at(-1)!,
+      },
+    });
+    const runCommand = vi.fn((_command: string, args: string[]) => {
+      if (args.includes("push")) {
+        fake.db.supabase = [...fake.db.supabase, ...batch.slice(0, 2)];
+        return { status: 1 };
+      }
+      return { status: 0 };
+    });
+    let stopped: unknown = null;
+    try {
+      migrate({
+        settings: settings(),
+        env: passwords,
+        query: fake.query,
+        run: fake.run,
+        runCommand,
+        log: silent,
+      });
+    } catch (error) {
+      stopped = error;
+    }
+    expect(runCommand).toHaveBeenCalledTimes(1);
+    expect(fake.run).not.toHaveBeenCalled();
+    expect(stopped).toBeInstanceOf(ReleaseStop);
+    const message = (stopped as Error).message;
+    expect(message).toContain(
+      `Supabase migrations failed (exit 1). The Supabase ledger holds 2 of the 5 Supabase migrations this release carries, and its head is ${batch[1]}: the first of them it does not hold is ${batch[2]}, and it does not hold 2 more after it. The 2 it holds stay applied: db push does not roll back a migration the ledger records.`,
+    );
+    expect(message.split(" Nothing after the push ran")[0]).not.toMatch(
+      /stopped at|did not apply|did not run|the one that failed/,
+    );
+    expect(message).toMatch(
+      /Nothing after the push ran: not the Core surface hosts, the CMS role passwords, Payload's migrations, the gates, the heads or the deployment, so nothing was deployed\./,
+    );
+    expect(message.endsWith(committedCheckSteps(batch[2]!))).toBe(true);
+    expect(message).not.toMatch(
+      /postgres(ql)?:\/\/|pw@|owner-password-fixture/,
+    );
+  });
+
+  it("still names what the Supabase ledger holds when the Payload ledger cannot be read after the failed push (ruling 2)", () => {
+    const batch = source.supabase.slice(-4);
+    const fake = fakeDatabase({
+      supabase: source.supabase.slice(0, -4),
+      heads: {
+        supabase: source.supabase.at(-5)!,
+        payload: source.payload.at(-1)!,
+      },
+    });
+    let pushed = false;
+    const query = vi.fn((call: { sql: string; databaseUrl: string }) => {
+      if (pushed && call.sql.includes("FROM cms.payload_migrations"))
+        throw new Error(
+          "read Payload ledger: psql exited 1. permission denied for schema cms",
+        );
+      return fake.query(call);
+    });
+    const runCommand = vi.fn((_command: string, _args: string[]) => {
+      pushed = true;
+      fake.db.supabase = [...fake.db.supabase, batch[0]!];
+      return { status: 1 };
+    });
+    let stopped: unknown = null;
+    try {
+      migrate({
+        settings: settings(),
+        env: passwords,
+        query,
+        run: fake.run,
+        runCommand,
+        log: silent,
+      });
+    } catch (error) {
+      stopped = error;
+    }
+    expect(stopped).toBeInstanceOf(ReleaseStop);
+    const message = (stopped as Error).message;
+    expect(message).toContain(
+      `Supabase migrations failed (exit 1). The Supabase ledger holds 1 of the 4 Supabase migrations this release carries, and its head is ${batch[0]}: the first of them it does not hold is ${batch[1]}, and it does not hold 2 more after it.`,
+    );
+    expect(message.endsWith(committedCheckSteps(batch[1]!))).toBe(true);
+  });
+
+  it("says the ledger holds none of the release's migrations, its head and the first it does not hold, when none were applied (ruling 2)", () => {
+    const batch = source.supabase.slice(-3);
+    const fake = fakeDatabase({
+      supabase: source.supabase.slice(0, -3),
+      heads: {
+        supabase: source.supabase.at(-4)!,
+        payload: source.payload.at(-1)!,
+      },
+    });
+    const runCommand = vi.fn((_command: string, _args: string[]) => ({
+      status: 1,
+    }));
+    let stopped: unknown = null;
+    try {
+      migrate({
+        settings: settings(),
+        env: passwords,
+        query: fake.query,
+        run: fake.run,
+        runCommand,
+        log: silent,
+      });
+    } catch (error) {
+      stopped = error;
+    }
+    expect(stopped).toBeInstanceOf(ReleaseStop);
+    const message = (stopped as Error).message;
+    expect(message).toContain(
+      `Supabase migrations failed (exit 1). The Supabase ledger holds none of the 3 Supabase migrations this release carries, and its head is ${source.supabase.at(-4)}: the first of them it does not hold is ${batch[0]}.`,
+    );
+    expect(message.endsWith(committedCheckSteps(batch[0]!))).toBe(true);
+    expect(message.split(" Nothing after the push ran")[0]).not.toMatch(
+      /stopped at|did not apply|did not run|the one that failed/,
+    );
+    expect(fake.run).not.toHaveBeenCalled();
+  });
+
+  it("says the ledger holds every migration of the release, and claims nothing about where the push failed, when all were applied (ruling 2)", () => {
+    const fake = fakeDatabase({
+      supabase: source.supabase.slice(0, -2),
+      heads: {
+        supabase: source.supabase.at(-3)!,
+        payload: source.payload.at(-1)!,
+      },
+    });
+    const runCommand = vi.fn((_command: string, _args: string[]) => {
+      fake.db.supabase = [...source.supabase];
+      return { status: 1 };
+    });
+    expect(() =>
+      migrate({
+        settings: settings(),
+        env: passwords,
+        query: fake.query,
+        run: fake.run,
+        runCommand,
+        log: silent,
+      }),
+    ).toThrow(
+      `Supabase migrations failed (exit 1). The Supabase ledger holds all 2 Supabase migrations this release carries, and its head is ${source.supabase.at(-1)}. Nothing after the push ran: not the Core surface hosts, the CMS role passwords, Payload's migrations, the gates, the heads or the deployment, so nothing was deployed. ${PLAIN_STEPS}`,
+    );
+    expect(fake.run).not.toHaveBeenCalled();
+  });
+
+  it("says the ledger already held every migration of the release before the push, and claims nothing about the push, when nothing was pending (ruling 2)", () => {
+    const fake = fakeDatabase({
+      supabase: [...source.supabase],
+      heads: {
+        supabase: source.supabase.at(-1)!,
+        payload: source.payload.at(-1)!,
+      },
+    });
+    const runCommand = vi.fn((_command: string, _args: string[]) => ({
+      status: 1,
+    }));
+    let stopped: unknown = null;
+    try {
+      migrate({
+        settings: settings(),
+        env: passwords,
+        query: fake.query,
+        run: fake.run,
+        runCommand,
+        log: silent,
+      });
+    } catch (error) {
+      stopped = error;
+    }
+    expect(stopped).toBeInstanceOf(ReleaseStop);
+    const message = (stopped as Error).message;
+    expect(message).toContain(
+      `Supabase migrations failed (exit 1). The Supabase ledger already held every Supabase migration of this release before the push, and its head is ${source.supabase.at(-1)}.`,
+    );
+    expect(message.split(" Nothing after the push ran")[0]).not.toMatch(
+      /after applying|stopped at|did not apply/,
+    );
+    expect(message.endsWith(PLAIN_STEPS)).toBe(true);
+    expect(fake.run).not.toHaveBeenCalled();
+  });
+
+  it("says when the ledger cannot be read after a failed db push, rather than guess where it stopped (ruling 2)", () => {
+    const fake = fakeDatabase({ cmsLogins: ["cms_owner", "cms_runtime"] });
+    fake.db.supabase = source.supabase.slice(0, -1);
+    let pushed = false;
+    const query = vi.fn((call: { sql: string; databaseUrl: string }) => {
+      if (
+        pushed &&
+        call.sql.includes("FROM supabase_migrations.schema_migrations")
+      )
+        throw new Error(
+          "read the Supabase ledger: psql exited 2. connection refused",
+        );
+      return fake.query(call);
+    });
+    const runCommand = vi.fn((_command: string, _args: string[]) => {
+      pushed = true;
+      return { status: 1 };
+    });
+    let stopped: unknown = null;
+    try {
+      migrate({
+        settings: settings(),
+        env: passwords,
+        query,
+        run: fake.run,
+        runCommand,
+        log: silent,
+      });
+    } catch (error) {
+      stopped = error;
+    }
+    expect(stopped).toBeInstanceOf(ReleaseStop);
+    const message = (stopped as Error).message;
+    expect(message).toContain(
+      "Supabase migrations failed (exit 1). The Supabase ledger could not be read after the push (read the Supabase ledger: psql exited 2. connection refused), so this run cannot say which migration of this release it does not hold: read supabase_migrations.schema_migrations first.",
+    );
+    expect(
+      message.endsWith(
+        committedCheckSteps(
+          "the first migration of this release the Supabase ledger does not hold",
+        ),
+      ),
+    ).toBe(true);
   });
 
   // WP1.6: only the two rebuild operations put the platform's defaults
