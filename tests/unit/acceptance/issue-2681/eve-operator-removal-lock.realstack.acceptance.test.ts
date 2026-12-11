@@ -25,13 +25,19 @@ const SET_FORCE_APPROVAL =
   "SELECT public.set_eve_kill_switch_for_operator($1::uuid, 'force_approval', $2::boolean, $3::bigint, $4::uuid, 'AL-2910 operator removal lock') AS r";
 const NOT_AN_OPERATOR = "platform: the caller is not a platform operator";
 
+function refusal(error: unknown): Outcome {
+  if (!(error instanceof Error)) return { ok: false, message: String(error) };
+  const code =
+    "code" in error && typeof error.code === "string" ? error.code : undefined;
+  return { ok: false, code, message: error.message };
+}
+
 async function settle(call: Promise<unknown>): Promise<Outcome> {
   try {
     await call;
     return { ok: true };
   } catch (error) {
-    const e = error as { code?: string; message?: string };
-    return { ok: false, code: e.code, message: e.message };
+    return refusal(error);
   }
 }
 
@@ -168,28 +174,35 @@ describe.skipIf(!ADMIN_URL)(
 
     const emailEnabled = async (tenant: string) =>
       (
-        await db.query(
+        await db.query<{ enabled: boolean }>(
           "SELECT enabled FROM public.eve_notification_channel_configs WHERE tenant_id = $1 AND channel = 'email'",
           [tenant],
         )
       ).rows;
 
-    const governance = async () =>
-      (
-        await db.query(
-          "SELECT state_version::text AS version, (kill_switch_state ->> 'force_approval')::boolean AS force_approval FROM public.eve_governance_state WHERE id = 'global'",
-        )
-      ).rows[0] as { version: string; force_approval: boolean };
-
-    const auditRows = async (audit: string) =>
-      Number(
-        (
-          await db.query(
-            "SELECT count(*) AS n FROM public.eve_audit_events WHERE id = $1",
-            [audit],
-          )
-        ).rows[0].n,
+    async function governance() {
+      const { rows } = await db.query<{
+        version: string;
+        force_approval: boolean;
+      }>(
+        "SELECT state_version::text AS version, (kill_switch_state ->> 'force_approval')::boolean AS force_approval FROM public.eve_governance_state WHERE id = 'global'",
       );
+      const [row] = rows;
+      if (row === undefined) {
+        throw new Error("the global Eve governance row is missing");
+      }
+      return row;
+    }
+
+    async function auditRows(audit: string) {
+      const { rows } = await db.query<{ n: string }>(
+        "SELECT count(*) AS n FROM public.eve_audit_events WHERE id = $1",
+        [audit],
+      );
+      const [row] = rows;
+      if (row === undefined) throw new Error("count(*) returned no row");
+      return Number(row.n);
+    }
 
     describe("the tenant Eve opening (tenant_guard.begin_eve_operator_command, through set_eve_notification_channel)", () => {
       it("makes a removal wait for a command in flight; a command that starts after the removal commits is refused and writes nothing", async () => {
