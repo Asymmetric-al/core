@@ -4397,6 +4397,30 @@ describe("AL-2671 N5 part 2 PR 2 round 2: an earlier payment that may exist keep
     await pressAgainstAnotherTab();
   });
 
+  it("keeps a separate tab from starting another amount for the same designation when the other tab hands out its payment after this press has read the shared record and before it takes the designation's sending lock", async () => {
+    render(<CheckoutPageClient {...core()} />);
+    await screen.findByTestId("payment-element");
+    await waitFor(() =>
+      expect(giveButton()).not.toHaveProperty("disabled", true),
+    );
+    const request = pageLocks.request;
+    const heldWhenAsked: string[][] = [];
+    pageLocks.request = (name, a, b) => {
+      if (name.startsWith("asym.checkout.sending:")) {
+        heldWhenAsked.push([name, ...pageLocks.held]);
+        fromAnotherTab(DANA_SCOPE);
+      }
+      return request(name, a, b);
+    };
+    await pressAgainstAnotherTab();
+    expect(heldWhenAsked).toEqual([
+      [
+        `asym.checkout.sending:${DANA_SCOPE}`,
+        expect.stringMatching(new RegExp(`^${GIFT_KEY_PREFIX}`)),
+      ],
+    ]);
+  });
+
   it("checks the live server session before confirmation", async () => {
     render(<CheckoutPageClient {...core()} />);
     await screen.findByTestId("payment-element");
