@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import ts from "typescript";
@@ -1060,10 +1060,10 @@ describe("AL-2678 WP5 part 2-r2s: a colleague reads a donor only with the restri
     expect(treeViolations()).toEqual([]);
   });
 
-  it("the real GraphQL handler, with the select module it imports, is reported for nothing", () => {
+  it("the real select module the GraphQL handler imported is reported for nothing (D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, so the real handler is gone)", () => {
+    expect(existsSync(GRAPHQL_HANDLER)).toBe(false);
     expect(
       planted({
-        [GRAPHQL_HANDLER]: readFileSync(GRAPHQL_HANDLER, "utf8"),
         "packages/api/src/donations/select.ts": readFileSync(
           "packages/api/src/donations/select.ts",
           "utf8",
@@ -1072,10 +1072,10 @@ describe("AL-2678 WP5 part 2-r2s: a colleague reads a donor only with the restri
     ).toEqual([]);
   });
 
-  it("the scan reaches the seven readers", () => {
+  it("the scan reaches the seven readers (D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, so its handler is no longer there to scan and six readers remain)", () => {
     const scanned = new Set(sourceFiles());
+    expect(scanned.has(GRAPHQL_HANDLER)).toBe(false);
     for (const file of [
-      GRAPHQL_HANDLER,
       "packages/api/src/donations/select.ts",
       `${MP}/donors.ts`,
       `${MP}/service.ts`,

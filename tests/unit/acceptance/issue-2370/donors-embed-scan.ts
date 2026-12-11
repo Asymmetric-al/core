@@ -35,7 +35,7 @@ export const DONORS_EMBED_READ = `donor:${DONORS_EMBED}(`;
 
 /** Files allowed to contain the hint: repo-relative path -> one-line reason. */
 export const DONORS_EMBED_ALLOW_LIST: Readonly<Record<string, string>> = {
-  "tests/unit/acceptance/issue-2269/donations-embed.realstack.acceptance.test.ts":
+  "tests/unit/acceptance/issue-2269/donations-embed.static.acceptance.test.ts":
     "The #2269 acceptance test names the string in its C1 check; it is not a read.",
   "tests/unit/acceptance/issue-2678/identity-keys.postgrest.acceptance.test.ts":
     "AL-2671 sends the retired follower-request read, hint included, to a real PostgREST to prove it now answers PGRST200, since follower_requests_donor_id_fkey is composite; it is that old statement under test, not a new read.",
