@@ -641,3 +641,69 @@ describe("retired currentReceipt with receiptEvidence route handling", () => {
     ).toBe(true);
   });
 });
+
+describe("a request that names a deleted action type", () => {
+  const tenantId = "tenant-1";
+
+  async function postActionType(actionType: string) {
+    const supabaseAdmin = strictTableClient({
+      contribution_approval_policies: [],
+    });
+    const response = await (
+      POST as unknown as (ctx: {
+        request: NextRequest;
+        supabaseAdmin: unknown;
+        auth: Record<string, unknown>;
+        requestId: string;
+      }) => Promise<Response>
+    )({
+      request: new NextRequest(
+        "http://localhost/api/admin/contribution-operations/actions",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ...VALID_ACTION_REQUEST, actionType }),
+        },
+      ),
+      supabaseAdmin,
+      auth: {
+        isAuthenticated: true,
+        tenantId,
+        userId: "user-1",
+        profileId: "profile-1",
+        role: "staff",
+        memberships: membershipsForRole("admin", tenantId),
+        assignment: {
+          tenantId,
+          userId: "user-1",
+          assignmentId: "assignment-1",
+          revision: "1",
+          membershipRole: "staff",
+          staffRole: "development",
+          isTenantAdmin: true,
+        },
+      },
+      requestId: "req-deleted-action-type",
+    });
+    return {
+      status: response.status,
+      body: await response.json(),
+      tablesRead: supabaseAdmin.calls,
+    };
+  }
+
+  it("is refused with the same 400 and message the schema gives any unknown type, before any table is read", async () => {
+    const unknownType = await postActionType("not_an_action_type");
+    expect(unknownType.status).toBe(400);
+    expect(unknownType.tablesRead).toEqual([]);
+
+    for (const actionType of [
+      "retry_staged_gift",
+      "crm_repost",
+      "metadata_update",
+      "stripe_replay",
+    ]) {
+      await expect(postActionType(actionType)).resolves.toEqual(unknownType);
+    }
+  });
+});

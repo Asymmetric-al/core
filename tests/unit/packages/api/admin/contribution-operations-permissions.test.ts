@@ -188,6 +188,34 @@ describe("contribution operations permissions", () => {
     },
   );
 
+  it("still gates retiring a stored crm_repost or stripe_replay batch on the capability each action required, so the process step can finish it", () => {
+    const staffWith = (staffRole: "finance" | "development") =>
+      authContext({
+        memberships: [
+          { tenantId: "tenant_1", role: "staff", staffRole, isActive: true },
+        ],
+      });
+    const financeStaff = staffWith("finance");
+    const donorCare = staffWith("development");
+    const admin = authContext(ADMIN);
+
+    expect(() =>
+      assertContributionActionPermission(financeStaff, "crm_repost"),
+    ).not.toThrow();
+    expect(() =>
+      assertContributionActionPermission(financeStaff, "stripe_replay"),
+    ).toThrow("Forbidden: requires contributions.use_provider_actions");
+    expect(() =>
+      assertContributionActionPermission(donorCare, "crm_repost"),
+    ).toThrow("Forbidden: requires contributions.retry_crm_post");
+    expect(() =>
+      assertContributionActionPermission(admin, "crm_repost"),
+    ).not.toThrow();
+    expect(() =>
+      assertContributionActionPermission(admin, "stripe_replay"),
+    ).not.toThrow();
+  });
+
   it("still blocks correction request actions without tenant staff membership", () => {
     const nonMember = authContext({ role: "staff" });
 

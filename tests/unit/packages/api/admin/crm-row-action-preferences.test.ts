@@ -4,6 +4,7 @@ import {
   CRM_GIFT_HISTORY_TABLE_ID,
   CRM_ROW_ACTION_SCHEMA_VERSION,
   migrateCrmRowActionId,
+  normalizeCrmPinnedActionId,
   resolveCrmRowAction,
 } from "../../../../../packages/api/src/admin/crm/table-preferences/row-action";
 
@@ -143,6 +144,30 @@ describe("admin/crm/table-preferences/row-action", () => {
     expect(resolved.actionType).toBe("resend_receipt");
     expect(resolved.source).toBe("system");
     expect(resolved.explanation).toMatch(/no longer exists/i);
+  });
+
+  it("skips a stored retry_crm_posting pin as an action that no longer exists, like the deleted retry_staged_gift and stripe_replay ids", () => {
+    for (const [actionId, spoken] of [
+      ["retry_crm_posting", "retry crm posting"],
+      ["retry_staged_gift", "retry staged gift"],
+      ["stripe_replay", "stripe replay"],
+    ] as const) {
+      expect(migrateCrmRowActionId(actionId)).toBeNull();
+      expect(() => normalizeCrmPinnedActionId(actionId)).toThrow(
+        `Unknown operation id "${actionId}".`,
+      );
+      expect(
+        resolveCrmRowAction({
+          userPin: { actionId, schemaVersion: 0 },
+          tenantDefault: null,
+          entries: ENTRIES,
+        }),
+      ).toEqual({
+        actionType: "resend_receipt",
+        source: "system",
+        explanation: `Your pinned action "${spoken}" no longer exists, so it was skipped.`,
+      });
+    }
   });
 
   it("returns null when nothing valid remains (never invents an action)", () => {
