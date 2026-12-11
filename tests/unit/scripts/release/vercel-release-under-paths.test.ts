@@ -981,7 +981,7 @@ it("exits 1 with a sanitized part-way recovery instruction on the CLI", () => {
         return Response.json({id:"dpl_check",readyState:"QUEUED"});
       }
       if (url.pathname.startsWith("/v13/deployments/")) return Response.json({id:"dpl_check",projectId:built.project,target:"production",gitSource:built.gitSource,readyState:"READY",url:"admin-check.vercel.app"});
-      if (url.hostname === "admin-check.vercel.app") return Response.json({status:"ok",database:{supabaseProjectRef:${JSON.stringify(ref)}},release:{commit:${JSON.stringify(sha)},deploymentId:"dpl_check",serveUnderPaths:false}});
+      if (url.hostname === "admin-check.vercel.app") return Response.json({status:"ok",database:{supabaseProjectRef:${JSON.stringify(ref)}},release:{commit:${JSON.stringify(sha)},deploymentId:"dpl_check",serveUnderPaths:false},cmsPool:"runtime"});
       throw new Error("unexpected call");
     };
   `;

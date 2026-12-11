@@ -16,6 +16,10 @@ import path from "node:path";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+// eslint-disable-next-line no-restricted-imports -- AL-2671: The admin's Payload pool settings are the unit under test.
+import { resolvePayloadDatabaseConfig } from "../../../apps/admin/src/cms/payload-database-config";
+// eslint-disable-next-line no-restricted-imports -- AL-2671: The admin's verdict on its Payload pool is the unit under test.
+import { readPayloadPoolVerdict } from "../../../apps/admin/src/cms/payload-pool-verdict";
 import { resolveCmsMigrationDatabaseUrl } from "../../../scripts/cms/lib/migration-connection.mjs";
 import { requireDisposableDatabase } from "../../../scripts/lib/environment-marker.mjs";
 import {
@@ -299,6 +303,153 @@ describe.skipIf(!ADMIN_URL)(
       expect(rows).toEqual([
         { current_user: "cms_runtime", session_user: "cms_runtime", su: "off" },
       ]);
+    });
+
+    describe("the admin app's Payload pool on a protected deployment (832, T-B6)", () => {
+      const SWITCH = `${PROBE}_switch`;
+      const protectedPool = (connectionString: string) =>
+        new pg.Pool(
+          resolvePayloadDatabaseConfig({
+            PAYLOAD_DATABASE_URI: connectionString,
+            VERCEL_ENV: "production",
+          }).pool,
+        );
+      const withRole = (url: string, role: string) => {
+        const target = new URL(url);
+        target.searchParams.set("options", `-c role=${role}`);
+        return target.toString();
+      };
+      async function firstQuery(connectionString: string) {
+        const pool = protectedPool(connectionString);
+        try {
+          const { rows } = await pool.query(
+            "SELECT current_user, session_user",
+          );
+          return rows;
+        } catch (error) {
+          return error as Error & { code?: string };
+        } finally {
+          await pool.end();
+        }
+      }
+
+      beforeAll(async () => {
+        await admin.query(`CREATE ROLE ${SWITCH} NOLOGIN`);
+        await admin.query(`GRANT ${SWITCH} TO cms_runtime`);
+      });
+
+      afterAll(async () => {
+        await admin.query(`REVOKE ${SWITCH} FROM cms_runtime`).catch(() => {});
+        await admin.query(`DROP ROLE IF EXISTS ${SWITCH}`).catch(() => {});
+      });
+
+      it("serves a session that logs in and runs as cms_runtime", async () => {
+        expect(
+          await firstQuery(loginUrl("cms_runtime", runtimePassword)),
+        ).toEqual([
+          { current_user: "cms_runtime", session_user: "cms_runtime" },
+        ]);
+      });
+
+      it.each([
+        ["names postgres", () => ADMIN_URL, "postgres"],
+        [
+          "names cms_owner (a local stack)",
+          () => loginUrl("cms_owner", ownerPassword),
+          "cms_owner",
+        ],
+        [
+          "keeps cms_runtime as the user and switches the role with options=-c role=",
+          () => withRole(loginUrl("cms_runtime", runtimePassword), SWITCH),
+          "another role",
+        ],
+      ])(
+        "refuses a URI that %s before any query runs, naming no address or password",
+        async (_case, uri, role) => {
+          const refused = await firstQuery(uri());
+          expect(refused).toBeInstanceOf(Error);
+          expect((refused as { code?: string }).code).toBe(
+            "non-runtime-session-role",
+          );
+          const message = (refused as Error).message;
+          expect(message).toContain(role);
+          expect((refused as Error).cause).toBeUndefined();
+          for (const secret of [
+            SWITCH,
+            ownerPassword,
+            runtimePassword,
+            new URL(ADMIN_URL).host,
+            new URL(ADMIN_URL).hostname,
+          ])
+            expect(message).not.toContain(secret);
+        },
+      );
+
+      it.each([
+        [
+          "runtime",
+          "a cms_runtime login",
+          () => loginUrl("cms_runtime", runtimePassword),
+        ],
+        [
+          "refused",
+          "a cms_runtime login whose options switch the session role",
+          () => withRole(loginUrl("cms_runtime", runtimePassword), SWITCH),
+        ],
+        [
+          "refused",
+          "a cms_owner login",
+          () => loginUrl("cms_owner", ownerPassword),
+        ],
+        [
+          "unavailable",
+          "an address where nothing listens",
+          () => {
+            const closed = new URL(loginUrl("cms_runtime", runtimePassword));
+            closed.port = "1";
+            return closed.toString();
+          },
+        ],
+      ])(
+        "gives the verdict %s for %s, from a live connection of the protected pool",
+        async (verdict, _case, uri) => {
+          const pool = protectedPool(uri());
+          try {
+            expect(await readPayloadPoolVerdict(pool)).toBe(verdict);
+          } finally {
+            await pool.end();
+          }
+        },
+      );
+
+      it("refuses the switched session although its URI names cms_runtime, so the verdict is the connection's and not the URI's", async () => {
+        const switched = withRole(
+          loginUrl("cms_runtime", runtimePassword),
+          SWITCH,
+        );
+        expect(
+          resolvePayloadDatabaseConfig({
+            PAYLOAD_DATABASE_URI: switched,
+            VERCEL_ENV: "production",
+          }).loginRole,
+        ).toBe("cms_runtime");
+        const pool = protectedPool(switched);
+        try {
+          expect(await readPayloadPoolVerdict(pool)).toBe("refused");
+        } finally {
+          await pool.end();
+        }
+      });
+
+      it("refuses cms_runtime asking for a role it may not take, before any query runs", async () => {
+        const refused = await firstQuery(
+          withRole(loginUrl("cms_runtime", runtimePassword), "cms_owner"),
+        );
+        expect(refused).toBeInstanceOf(Error);
+        expect((refused as Error).message).toMatch(
+          /permission denied to set role "cms_owner"/,
+        );
+      });
     });
 
     it("refuses cms_runtime a select from public.donors", async () => {

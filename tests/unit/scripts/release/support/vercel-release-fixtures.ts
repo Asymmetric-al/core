@@ -170,6 +170,7 @@ export const healthy = (overrides: Record<string, unknown> = {}) => ({
     release: { commit: RELEASE_SHA, serveUnderPaths: false },
     database: { supabaseProjectRef: PROJECT_REF, environment: "disposable" },
     migrations: {},
+    cmsPool: "runtime",
     ...overrides,
     ...(overrides.release && typeof overrides.release === "object"
       ? { release: { serveUnderPaths: false, ...overrides.release } }
