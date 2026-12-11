@@ -15,6 +15,10 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { resolveCmsMigrationDatabaseUrl } from "../../../../scripts/cms/lib/migration-connection.mjs";
 import { assertCmsMigrationTarget } from "../../../../scripts/cms/lib/migration-target.mjs";
+import {
+  readAppliedMigrations,
+  readSupabaseLedger,
+} from "../../../../scripts/release/lib/ledgers.mjs";
 import { listSourceMigrations } from "../../../../scripts/release/migration-heads.mjs";
 import {
   HOSTED_DEFAULT_PRIVILEGES,
@@ -210,6 +214,8 @@ function fakeDatabase(state: {
       }
       if (sql.includes("'supabase', to_regclass"))
         return { supabase: true, payload: true };
+      if (sql.includes("to_regclass('supabase_migrations.schema_migrations')"))
+        return true;
       if (sql.includes("FROM supabase_migrations.schema_migrations"))
         return db.supabase;
       if (sql.includes("FROM cms.payload_migrations")) {
@@ -343,6 +349,34 @@ function withPinnedCli(
 }
 
 describe("release database steps", () => {
+  it("reads the Supabase versions without CMS usage and stops a two-ledger read on CMS refusal", () => {
+    const versions = ["20261101000000", "20261102000000"];
+    const fake = fakeDatabase({ supabase: versions });
+    const query = (call: { sql: string; databaseUrl: string }) => {
+      if (call.sql.includes("cms."))
+        throw Object.assign(new Error("private database detail"), {
+          code: "42501",
+        });
+      return fake.query(call);
+    };
+    expect(readSupabaseLedger({ databaseUrl, query })).toEqual(versions);
+    expect(() => readAppliedMigrations({ databaseUrl, query })).toThrow(
+      /^Could not read migration ledgers\.$/,
+    );
+  });
+
+  it("stops when the Payload table exists but its rows cannot be read", () => {
+    const fake = fakeDatabase({});
+    const query = (call: { sql: string; databaseUrl: string }) => {
+      if (call.sql.includes("FROM cms.payload_migrations"))
+        throw new Error("private database detail");
+      return fake.query(call);
+    };
+    expect(() => readAppliedMigrations({ databaseUrl, query })).toThrow(
+      /^Could not read Payload ledger\.$/,
+    );
+  });
+
   it("stops before migrating, and so before deploying, when a release carries an out-of-order migration", () => {
     const head = source.supabase.at(-1)!;
     const { query } = fakeDatabase({
@@ -1601,7 +1635,7 @@ describe("release database steps", () => {
     });
     let pushed = false;
     const query = vi.fn((call: { sql: string; databaseUrl: string }) => {
-      if (pushed && call.sql.includes("FROM cms.payload_migrations"))
+      if (pushed && call.sql.includes("cms."))
         throw new Error(
           "read Payload ledger: psql exited 1. permission denied for schema cms",
         );
@@ -1767,7 +1801,7 @@ describe("release database steps", () => {
     expect(stopped).toBeInstanceOf(ReleaseStop);
     const message = (stopped as Error).message;
     expect(message).toContain(
-      "Supabase migrations failed (exit 1). The Supabase ledger could not be read after the push (read the Supabase ledger: psql exited 2. connection refused), so this run cannot say which migration of this release it does not hold: read supabase_migrations.schema_migrations first.",
+      "Supabase migrations failed (exit 1). The Supabase ledger could not be read after the push (Could not read Supabase ledger.), so this run cannot say which migration of this release it does not hold: read supabase_migrations.schema_migrations first.",
     );
     expect(
       message.endsWith(

@@ -8,6 +8,11 @@ import { readFileSync } from "node:fs";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import {
+  readAppliedMigrations,
+  readSupabaseLedger,
+} from "../../../../scripts/release/lib/ledgers.mjs";
+import { queryJson } from "../../../../scripts/release/lib/postgres.mjs";
 import { listSourceMigrations } from "../../../../scripts/release/migration-heads.mjs";
 import {
   countPublishedLogins,
@@ -103,6 +108,46 @@ describe.skipIf(!adminDatabaseUrl)(
         RELEASE_DATABASE_URL: url,
         RELEASE_ALLOW_LOOPBACK_DATABASE: "1",
       });
+
+    it("reads the Supabase ledger under a role without CMS schema usage", () => {
+      const db = database("ledger_reader");
+      const reader = `wp13r_reader_${randomBytes(4).toString("hex")}`;
+      const versions = ["20261101000000", "20261102000000"];
+      applyLedgers(db.url, versions, []);
+      psql(db.url, `CREATE ROLE ${reader} NOLOGIN`);
+      try {
+        psql(
+          db.url,
+          `
+          GRANT USAGE ON SCHEMA supabase_migrations TO ${reader};
+          GRANT SELECT ON supabase_migrations.schema_migrations TO ${reader};
+        `,
+        );
+        expect(
+          psql(
+            db.url,
+            `SELECT has_schema_privilege('${reader}', 'cms', 'USAGE')`,
+          ),
+        ).toBe("f");
+        const query = (call: {
+          databaseUrl: string;
+          sql: string;
+          label: string;
+        }) =>
+          queryJson({
+            ...call,
+            sql: `\\set VERBOSITY sqlstate\nSET ROLE ${reader};\n${call.sql}`,
+          });
+        expect(readSupabaseLedger({ databaseUrl: db.url, query })).toEqual(
+          versions,
+        );
+        expect(() =>
+          readAppliedMigrations({ databaseUrl: db.url, query }),
+        ).toThrow(/^Could not read migration ledgers\.$/);
+      } finally {
+        psql(db.url, `DROP OWNED BY ${reader}; DROP ROLE ${reader}`);
+      }
+    });
 
     it("refuses at preflight a database whose postgres defaults in public are open to anon", () => {
       const db = database("defaults_open");
