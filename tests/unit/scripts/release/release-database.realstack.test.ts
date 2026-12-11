@@ -12,7 +12,8 @@ import {
   readAppliedMigrations,
   readSupabaseLedger,
 } from "../../../../scripts/release/lib/ledgers.mjs";
-import { queryJson } from "../../../../scripts/release/lib/postgres.mjs";
+import { runPsql } from "../../../../scripts/release/lib/postgres.mjs";
+import { scramSha256Verifier } from "../../../../scripts/release/lib/scram.mjs";
 import { listSourceMigrations } from "../../../../scripts/release/migration-heads.mjs";
 import {
   countPublishedLogins,
@@ -109,13 +110,34 @@ describe.skipIf(!adminDatabaseUrl)(
         RELEASE_ALLOW_LOOPBACK_DATABASE: "1",
       });
 
-    it("reads the Supabase ledger under a role without CMS schema usage", () => {
+    it("refuses the LOGIN role's Supabase and Payload existence checks until it has schema usage", () => {
       const db = database("ledger_reader");
       const reader = `wp13r_reader_${randomBytes(4).toString("hex")}`;
       const versions = ["20261101000000", "20261102000000"];
       applyLedgers(db.url, versions, []);
-      psql(db.url, `CREATE ROLE ${reader} NOLOGIN`);
+      const readerUrl = new URL(db.url);
+      readerUrl.username = reader;
+      readerUrl.password = randomBytes(32).toString("hex");
+      readerUrl.searchParams.delete("password");
+      const input = { databaseUrl: readerUrl.toString() };
+      runPsql({
+        databaseUrl: db.url,
+        sql: `\\getenv verifier RELEASE_ROLE_VERIFIER\nCREATE ROLE ${reader} LOGIN PASSWORD :'verifier';`,
+        variables: {
+          RELEASE_ROLE_VERIFIER: scramSha256Verifier(readerUrl.password),
+        },
+      });
       try {
+        expect(psql(input.databaseUrl, "SELECT current_user")).toBe(reader);
+        expect(
+          psql(
+            input.databaseUrl,
+            "SELECT has_schema_privilege('supabase_migrations', 'USAGE')",
+          ),
+        ).toBe("f");
+        expect(() => readSupabaseLedger(input)).toThrow(
+          /^Could not check for the Supabase ledger\. The database refused the read\.$/,
+        );
         psql(
           db.url,
           `
@@ -129,21 +151,14 @@ describe.skipIf(!adminDatabaseUrl)(
             `SELECT has_schema_privilege('${reader}', 'cms', 'USAGE')`,
           ),
         ).toBe("f");
-        const query = (call: {
-          databaseUrl: string;
-          sql: string;
-          label: string;
-        }) =>
-          queryJson({
-            ...call,
-            sql: `\\set VERBOSITY sqlstate\nSET ROLE ${reader};\n${call.sql}`,
-          });
-        expect(readSupabaseLedger({ databaseUrl: db.url, query })).toEqual(
-          versions,
+        expect(readSupabaseLedger(input)).toEqual(versions);
+        expect(() => readAppliedMigrations(input)).toThrow(
+          /^Could not check for the migration ledgers\. The database refused the read\.$/,
         );
-        expect(() =>
-          readAppliedMigrations({ databaseUrl: db.url, query }),
-        ).toThrow(/^Could not read migration ledgers\.$/);
+        psql(db.url, `GRANT USAGE ON SCHEMA cms TO ${reader}`);
+        expect(() => readAppliedMigrations(input)).toThrow(
+          /^Could not read the Payload ledger\. The database refused the read\.$/,
+        );
       } finally {
         psql(db.url, `DROP OWNED BY ${reader}; DROP ROLE ${reader}`);
       }
