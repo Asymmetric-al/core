@@ -1268,4 +1268,27 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
       rmSync(root, { force: true, recursive: true });
     }
   });
+
+  it("reports a CTE that can carry a retired column when its FROM item renames it with a column-alias list, as it reports a retired base table so renamed (confirmation of the fourth piece, BLOCKING 1: R1, R3, R7, S12)", () => {
+    for (const columns of [CATALOG, null]) {
+      for (const q of [
+        "WITH x AS (SELECT * FROM public.donors) SELECT profile_id INTO v FROM x AS y(a);",
+        "PERFORM 1 FROM public.parties pa WHERE EXISTS (WITH x AS (SELECT * FROM public.donors) SELECT profile_id FROM x y(a));",
+        "WITH x AS (SELECT * FROM public.donors) SELECT profile_id INTO v FROM public.parties pa JOIN x y(a) ON y.a = pa.id;",
+        "WITH a AS (SELECT * FROM public.donors), b AS (SELECT * FROM a) SELECT profile_id INTO v FROM b AS bb(k);",
+      ]) {
+        expect(findings(fn(q), columns)).toEqual([
+          `sql-column@${STATEMENT_LINE} donors`,
+        ]);
+      }
+      expect(
+        findings(
+          fn(
+            "WITH x AS (SELECT pt.id, pt.tenant_id FROM public.parties pt) SELECT a INTO v FROM x AS y(a);",
+          ),
+          columns,
+        ),
+      ).toEqual([]);
+    }
+  });
 });
