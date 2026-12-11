@@ -5,6 +5,7 @@ import { NextRequest } from "next/server";
 import pg from "pg";
 import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { GET as listComments } from "../../../../packages/api/src/admin/comments";
 import {
@@ -83,6 +84,13 @@ type Person = (typeof PEOPLE)[number];
 type Seat = { user: string; token: string; tenant: string; assignment: string };
 type Org = Record<Person, Seat> & { tenant: string };
 type Answer = { status: number; text: string; body: Record<string, unknown> };
+const Refusal = z
+  .object({
+    error: z.string(),
+    code: z.string().optional(),
+    requestId: z.string().optional(),
+  })
+  .strict();
 
 const FROM = "team@example.test";
 const RESEND_KEY = "re_wave3_suspended_fixture";
@@ -123,8 +131,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       Person,
       { user: string; token: string; email: string }
     >;
+    const authUsers: string[] = [];
     const tenants: string[] = [];
     const db = new pg.Client({ connectionString: database });
+    let dbConnected = false;
     let tenantTables: string[] = [];
 
     const api = (path: string, init: RequestInit & { key: string }) =>
@@ -198,6 +208,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           body: JSON.stringify({ ...credentials, email_confirm: true }),
         });
         expect(created.ok, `Auth fixture ${who}: ${created.status}`).toBe(true);
+        const user = (await created.json()).id as string;
+        authUsers.push(user);
         const login = await api("auth/v1/token?grant_type=password", {
           key: anon,
           method: "POST",
@@ -205,12 +217,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         });
         expect(login.ok, `Sign-in ${who}: ${login.status}`).toBe(true);
         people[who] = {
-          user: (await created.json()).id,
+          user,
           token: (await login.json()).access_token,
           email: credentials.email,
         };
       }
       await db.connect();
+      dbConnected = true;
       tenantTables = (
         await db.query(
           `SELECT c.table_name FROM information_schema.columns c
@@ -228,53 +241,56 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       vi.unstubAllEnvs();
       const failures: string[] = [];
       try {
-        const objects = (
-          await db.query(
-            "SELECT name FROM storage.objects WHERE bucket_id = 'email-assets' AND split_part(name, '/', 2) = ANY($1::text[])",
-            [tenants],
-          )
-        ).rows.map((row) => row.name as string);
-        if (objects.length > 0) {
-          const removed = await createClient(url!, service!, {
-            auth: { persistSession: false, autoRefreshToken: false },
-          })
-            .storage.from("email-assets")
-            .remove(objects);
-          if (removed.error) failures.push(`storage: ${removed.error.message}`);
-        }
-        for (let pass = 0; pass < 8; pass += 1) {
-          const left: string[] = [];
-          for (const table of tenantTables) {
-            try {
-              await db.query(
-                `DELETE FROM public."${table}" WHERE tenant_id = ANY($1::uuid[])`,
-                [tenants],
-              );
-            } catch {
-              left.push(table);
-            }
-          }
-          if (left.length === 0) break;
-          if (pass === 7) failures.push(`rows left in ${left.join(", ")}`);
-        }
-        for (const sql of [
-          "DELETE FROM authz.memberships WHERE tenant_id = ANY($1::uuid[])",
-          "DELETE FROM public.tenants WHERE id = ANY($1::uuid[])",
-        ])
-          await db.query(sql, [tenants]);
+        if (dbConnected) await removeTenantFixtures(failures);
       } finally {
         await db.end();
-        for (const who of PEOPLE)
-          if (people[who]?.user) {
-            const deleted = await api(
-              `auth/v1/admin/users/${people[who].user}`,
-              { key: service!, method: "DELETE" },
-            );
-            if (!deleted.ok) failures.push(`${who}: ${deleted.status}`);
-          }
+        for (const user of authUsers) {
+          const deleted = await api(`auth/v1/admin/users/${user}`, {
+            key: service!,
+            method: "DELETE",
+          });
+          if (!deleted.ok) failures.push(`Auth user: ${deleted.status}`);
+        }
       }
       expect(failures, "fixture rows the suite could not remove").toEqual([]);
     });
+
+    async function removeTenantFixtures(failures: string[]) {
+      const objects = (
+        await db.query(
+          "SELECT name FROM storage.objects WHERE bucket_id = 'email-assets' AND split_part(name, '/', 2) = ANY($1::text[])",
+          [tenants],
+        )
+      ).rows.map((row) => row.name as string);
+      if (objects.length > 0) {
+        const removed = await createClient(url!, service!, {
+          auth: { persistSession: false, autoRefreshToken: false },
+        })
+          .storage.from("email-assets")
+          .remove(objects);
+        if (removed.error) failures.push(`storage: ${removed.error.message}`);
+      }
+      for (let pass = 0; pass < 8; pass += 1) {
+        const left: string[] = [];
+        for (const table of tenantTables) {
+          try {
+            await db.query(
+              `DELETE FROM public."${table}" WHERE tenant_id = ANY($1::uuid[])`,
+              [tenants],
+            );
+          } catch {
+            left.push(table);
+          }
+        }
+        if (left.length === 0) break;
+        if (pass === 7) failures.push(`rows left in ${left.join(", ")}`);
+      }
+      for (const sql of [
+        "DELETE FROM authz.memberships WHERE tenant_id = ANY($1::uuid[])",
+        "DELETE FROM public.tenants WHERE id = ANY($1::uuid[])",
+      ])
+        await db.query(sql, [tenants]);
+    }
 
     async function org(label: string): Promise<Org> {
       const tenant = randomUUID();
@@ -374,6 +390,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     ) {
       const answer = await read(response);
       expect([label, answer.status], answer.text).toEqual([label, 401]);
+      expect(
+        Refusal.safeParse(answer.body).error?.issues ?? [],
+        `${label} refusal envelope: ${answer.text}`,
+      ).toEqual([]);
       for (const marker of hidden) expect(answer.text).not.toContain(marker);
     }
 
@@ -391,14 +411,15 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     }
 
     async function storedAssets(tenant: string) {
-      return Number(
-        (
-          await db.query(
-            "SELECT count(*)::int AS n FROM storage.objects WHERE bucket_id = 'email-assets' AND split_part(name, '/', 2) = $1",
-            [tenant],
-          )
-        ).rows[0].n,
-      );
+      return (
+        await db.query(
+          `SELECT id::text, name, version, metadata, created_at::text, updated_at::text
+             FROM storage.objects
+            WHERE bucket_id = 'email-assets' AND split_part(name, '/', 2) = $1
+            ORDER BY name`,
+          [tenant],
+        )
+      ).rows;
     }
 
     async function connected(o: Org) {
@@ -763,12 +784,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         uploadAsset(call(o.admin, "POST", "/api/email/assets", form())),
         201,
       );
-      expect(
-        String((uploaded.asset as { path: string }).path).startsWith(
-          `email-assets/${o.tenant}/welcome/`,
-        ),
-      ).toBe(true);
-      expect(await storedAssets(o.tenant)).toBe(1);
+      const path = String((uploaded.asset as { path: string }).path);
+      expect(path.startsWith(`email-assets/${o.tenant}/welcome/`)).toBe(true);
+      const stored = await storedAssets(o.tenant);
+      expect(stored.map((row) => row.name)).toEqual([path]);
       const before = await tenantState(o.tenant);
 
       await suspend(o.tenant);
@@ -776,7 +795,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         "POST",
         uploadAsset(call(o.admin, "POST", "/api/email/assets", form())),
       );
-      expect(await storedAssets(o.tenant)).toBe(1);
+      expect(await storedAssets(o.tenant)).toEqual(stored);
       expect(await tenantState(o.tenant)).toEqual(before);
     });
 
@@ -989,6 +1008,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       ).toMatchObject({ success: true });
       expect(sent()).toBe(first + 1);
       const before = await tenantState(o.tenant);
+      const asked = resendCalls.length;
 
       await suspend(o.tenant);
       await refused(
@@ -999,7 +1019,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           }),
         ),
       );
-      expect(sent()).toBe(first + 1);
+      expect(resendCalls.slice(asked), "Resend calls after suspension").toEqual(
+        [],
+      );
       expect(await tenantState(o.tenant)).toEqual(before);
     });
 
@@ -1051,6 +1073,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       ).toMatchObject({ success: true });
       expect(sent()).toBe(first + 2);
       const before = await tenantState(o.tenant);
+      const asked = resendCalls.length;
 
       await suspend(o.tenant);
       await refused(
@@ -1068,7 +1091,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           route({ templateId: stored }),
         ),
       );
-      expect(sent()).toBe(first + 2);
+      expect(resendCalls.slice(asked), "Resend calls after suspension").toEqual(
+        [],
+      );
       expect(await tenantState(o.tenant)).toEqual(before);
     });
 
