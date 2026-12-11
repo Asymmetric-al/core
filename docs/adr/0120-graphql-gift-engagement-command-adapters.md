@@ -79,11 +79,16 @@ client. Yoga wraps `rpc` once with `as never` at that seam instead of leaking
   D-07 ("Retire"), AL-2677 (WP4b PR 9) deleted
   `apps/donor/app/api/graphql/route.ts` and the `packages/graphql` workspace,
   after a read of production logs found no request to any GraphQL path.
-  `/api/graphql` now falls through to the donor `api/[...slug]` catch-all,
-  which answers 404 to every method.
+  A request the donor proxy admits to `/api/graphql` now falls through to the
+  donor `api/[...slug]` catch-all, whose seven exported methods (`GET`,
+  `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`) each answer 404. The
+  proxy can answer first: it refuses any request carrying a `service-worker`
+  header with 403 (`apps/donor/proxy.ts`).
 - **The engagement command modules are deleted.** `beginGiftIntake` no
-  longer exists: GraphQL `createDonation` and the HTTP donation routes were
-  retired under AL-2681 (WP8a part 2). `applyMinistryUpdateReaction` and
+  longer exists: AL-2681 (WP8a part 2) retired GraphQL `createDonation` and
+  the legacy HTTP donation writers. `POST /api/donations` is gone,
+  `POST /api/donate` now mounts the guest intake in place of the legacy saga
+  route, and `GET /api/donations` stays. `applyMinistryUpdateReaction` and
   `addMinistryUpdateComment` lost their only callers with the handler, so
   AL-2677 (WP4b PR 9) deleted both modules, their `packages/api` exports and
   their tests. It also deleted `DONATION_WITH_PARTIES_SELECT` and

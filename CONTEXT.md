@@ -167,18 +167,14 @@ _Avoid_: staff-edited comment, destructive moderation delete, global supporter
 ban by accident, moderation as audience membership
 
 **Ministry Update Reaction Command**:
-The one atomic write, `react_to_ministry_update`, that applies or removes a
-Ministry Update reaction (like, prayer, or fire) on the caller's token. The
-HTTP reaction routes call it and revalidate post cache tags when the change
-applied. The earlier `applyMinistryUpdateReaction` module was deleted with the
-donor GraphQL endpoint in WP4b PR 9 (AL-2677).
+The one atomic write that applies or removes a Ministry Update reaction (like,
+prayer, or fire) for the signed-in caller. The reaction routes call it and
+revalidate post cache tags when the change applied.
 _Avoid_: HTTP adapters calling `atomic_like_post` (and siblings) directly
 
 **Ministry Update Comment Command**:
-No comment command runs today. The `addMinistryUpdateComment` module, which
-persisted a comment through `atomic_add_post_comment`, was deleted in WP4b
-PR 9 (AL-2677, D-07) with its one caller, the donor GraphQL endpoint. HTTP
-comments POST remains a read-only demo no-op.
+The command that would persist a Ministry Update comment. None runs today: the
+comments POST is a read-only demo no-op.
 _Avoid_: an adapter calling `atomic_add_post_comment` directly
 
 **Assistant** / **AI Agent** (`ADR-0238`, `ADR-0240` — amended 2026-11-30):

@@ -267,4 +267,4 @@ order by updated_at desc;
 
 ## Verification
 
-The tests this section named retired with the flow: AL-2681 deleted the HTTP donate and donations routes, and AL-2677 (WP4b PR 9) deleted the donor GraphQL endpoint with `tests/unit/graphql-gift-engagement-adapters.test.ts`.
+The tests this section named retired with the flow: AL-2681 retired the legacy HTTP donation writers (`POST /api/donations` is gone, `POST /api/donate` now mounts the guest intake, and `GET /api/donations` stays), and AL-2677 (WP4b PR 9) deleted the donor GraphQL endpoint with `tests/unit/graphql-gift-engagement-adapters.test.ts`.
