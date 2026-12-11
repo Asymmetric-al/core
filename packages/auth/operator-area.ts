@@ -271,6 +271,9 @@ export async function admitOperatorArea(
     ? parseSubRoleAddress(pathname)
     : null;
   if (named && isOperatorPath(named.innerPathname)) return frontNotFound();
+  if (isServeUnderPathsEnabled() && facts.behindSubRole) {
+    return frontNotFound();
+  }
   const { api, area, domains } = facts;
   if (!api && !area) return null;
   if (

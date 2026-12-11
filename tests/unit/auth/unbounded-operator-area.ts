@@ -166,6 +166,16 @@ export function isTenantContainedOperatorPath(pathname: string): boolean {
     });
 }
 
+export function isSubRoleContainedOperatorPath(pathname: string): boolean {
+  return decodedForms(pathname)
+    .map(canonicalPath)
+    .flatMap(transportTargets)
+    .some((form) => {
+      const named = parseSubRoleAddress(form);
+      return named !== null && isOperatorPath(named.innerPathname);
+    });
+}
+
 export function isEvePath(pathname: string): boolean {
   return isUnderAny(pathname, [EVE_API_ROOT, EVE_PAGE_ROOT]);
 }

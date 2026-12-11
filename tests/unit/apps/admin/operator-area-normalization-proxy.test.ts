@@ -420,6 +420,24 @@ describe.each(MODES)(
       },
     );
 
+    it.runIf(mode.name === "off").each(SUB_ROLE_CONTAINED)(
+      "%s: the host gate still holds %s behind the session and the operator list",
+      async (_shape, path) => {
+        const signedOut = await admitOperatorArea(
+          request(mode, path),
+          process.env,
+        );
+        expect([307, 401]).toContain(signedOut?.status);
+        state.user = { id: USER };
+        const admitted = await admitOperatorArea(
+          request(mode, path),
+          process.env,
+        );
+        expect(admitted?.status).toBe(200);
+        expect(state.rpcCalls).toEqual(["caller_is_platform_operator"]);
+      },
+    );
+
     it("still holds a direct /operator request to the session and the operator list", async () => {
       const signedOut = await proxy(request(mode, "/operator"));
       expect(signedOut.status).toBe(307);

@@ -278,7 +278,16 @@ async function answerOf(response: Response | null) {
 const INTENDED_DIFFERENCES: {
   reason: string;
   applies: (mode: string, path: string, variant: Variant) => boolean;
-}[] = [];
+}[] = [
+  {
+    reason:
+      "with the switch on, a sub-role address for an operator path in any casing, encoding or transport is refused before the session",
+    applies: (mode, path) =>
+      mode === "on" && unbounded.isSubRoleContainedOperatorPath(path),
+  },
+];
+
+const differences = new Set<string>();
 
 async function compare(mode: (typeof MODES)[number], path: string) {
   const answers: string[] = [];
@@ -313,12 +322,15 @@ async function compare(mode: (typeof MODES)[number], path: string) {
       ),
     );
     answers.push(before);
-    if (after === before) continue;
     const reason = INTENDED_DIFFERENCES.find((difference) =>
       difference.applies(mode.name, path, variant),
     )?.reason;
-    expect(reason, `${mode.name} ${variant.name} ${path}`).toBeDefined();
-    expect(JSON.parse(after).status, `${reason} ${path}`).toBe(404);
+    if (reason) {
+      differences.add(reason);
+      expect(JSON.parse(after).status, `${reason} ${path}`).toBe(404);
+      continue;
+    }
+    expect(after, `${mode.name} ${variant.name} ${path}`).toBe(before);
   }
   return answers;
 }
@@ -341,19 +353,27 @@ describe("AL-2910 lane A2d: the bounded host gate answers as the unbounded gate 
       ...NAMED_PATHS,
       ...Array.from({ length: CLASSIFIED_PATHS }, generate),
     ];
-    const counts = { area: 0, api: 0, eve: 0, domains: 0, behindTenant: 0 };
+    const counts = {
+      area: 0,
+      api: 0,
+      eve: 0,
+      domains: 0,
+      behindTenant: 0,
+      behindSubRole: 0,
+    };
     for (const path of paths) {
       const area = unbounded.isOperatorAreaPath(path);
       const api = unbounded.isOperatorApiPath(path);
       const eve = unbounded.isEvePath(path);
       const domains = unbounded.isUnderAny(path, ["/api/operator/domains"]);
       const behindTenant = unbounded.isTenantContainedOperatorPath(path);
+      const behindSubRole = unbounded.isSubRoleContainedOperatorPath(path);
       expect(bounded.isOperatorAreaPath(path), `area ${path}`).toBe(area);
       expect(bounded.isOperatorApiPath(path), `api ${path}`).toBe(api);
       expect(bounded.isEvePath(path), `Eve ${path}`).toBe(eve);
       const facts = operatorPathFacts(path);
       expect(
-        { area, api, eve, domains, behindTenant },
+        { area, api, eve, domains, behindTenant, behindSubRole },
         `facts ${path}`,
       ).toEqual({
         area: facts.area,
@@ -361,12 +381,14 @@ describe("AL-2910 lane A2d: the bounded host gate answers as the unbounded gate 
         eve: facts.eve,
         domains: facts.domains,
         behindTenant: facts.behindTenant,
+        behindSubRole: facts.behindSubRole,
       });
       counts.area += Number(area);
       counts.api += Number(api);
       counts.eve += Number(eve);
       counts.domains += Number(domains);
       counts.behindTenant += Number(behindTenant);
+      counts.behindSubRole += Number(behindSubRole);
     }
     for (const count of Object.values(counts)) {
       expect(count).toBeGreaterThan(paths.length / 20);
@@ -384,6 +406,7 @@ describe("AL-2910 lane A2d: the bounded host gate answers as the unbounded gate 
         ...NAMED_PATHS,
         ...Array.from({ length: ADMITTED_PATHS }, generate),
       ];
+      differences.clear();
       let refused = 0;
       let passed = 0;
       for (const path of paths) {
@@ -393,6 +416,15 @@ describe("AL-2910 lane A2d: the bounded host gate answers as the unbounded gate 
       }
       expect(refused).toBeGreaterThan(paths.length / 10);
       expect(passed).toBeGreaterThan(paths.length / 10);
+      expect([...differences].sort()).toEqual(
+        INTENDED_DIFFERENCES.filter(({ applies }) =>
+          paths.some((path) =>
+            VARIANTS.some((variant) => applies(mode.name, path, variant)),
+          ),
+        )
+          .map(({ reason }) => reason)
+          .sort(),
+      );
     },
   );
 });
