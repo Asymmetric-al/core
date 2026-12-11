@@ -22,6 +22,19 @@ describe("the large-table list", () => {
     }
   });
 
+  it("lists the tables that grow with mail and Connect events, gift and operation audit, receipts and logins", () => {
+    expect(Object.keys(LARGE_TABLES)).toEqual(
+      expect.arrayContaining([
+        "public.email_events",
+        "public.stripe_connect_events",
+        "public.staged_gift_audit_events",
+        "public.contribution_operation_audit_events",
+        "public.gift_receipt_records",
+        "public.account_links",
+      ]),
+    );
+  });
+
   it("names only tables the migration chain creates and never drops or renames", () => {
     const grep = (pattern: string) => {
       const found = spawnSync(
