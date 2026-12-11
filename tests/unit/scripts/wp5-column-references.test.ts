@@ -731,6 +731,18 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
       expect(found(body, null)).toEqual(found(body));
     });
 
+    it("does not see a qualified read or a SET target after a semicolon inside a dollar-quoted literal in the middle of a statement other than an EXECUTE, a limit ADR 0011 names (piece 3, item 7, not seen)", () => {
+      const body = fn([
+        "BEGIN",
+        "  PERFORM d.profile_id, $x$a;b$x$ FROM public.donors d WHERE d.id = p_user_id;",
+        "  UPDATE public.donors SET email = $x$a;b$x$, profile_id = NULL WHERE id = p_user_id;",
+        "  RETURN NULL;",
+        "END",
+      ]);
+      expect(found(body)).toEqual([]);
+      expect(found(body, null)).toEqual([]);
+    });
+
     it("reports a retired column however it is spelled: quoted, quoted and qualified, inside a JavaScript query string, or read as a field of a composite row value, and counts an unresolved composite read of profile_id or role against every table that drops it (review of T-A4, probes 1 and 2)", () => {
       expect(
         found(

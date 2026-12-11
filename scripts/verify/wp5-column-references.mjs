@@ -130,11 +130,16 @@ const IDENT = "[a-z_][a-z0-9_]*";
 const NOT_ALIAS =
   "(?!(?:on|where|join|left|right|inner|outer|full|cross|natural|using|group|order|limit|offset|having|window|union|intersect|except|set|values|select|returning|for|lateral|and|or|when|then|into|from|loop)\\b)";
 const ALIAS = `(?:\\s+(?:as\\s+)?${NOT_ALIAS}${IDENT})?`;
+const RELATION = `(only\\s*\\(\\s*${IDENT}(?:\\s*\\.\\s*${IDENT})?\\s*\\)|(?:only\\s+)?${IDENT}(?:\\s*\\.\\s*${IDENT})?\\b(?:\\s*\\*)?)`;
+const RELATION_NAME = new RegExp(
+  `\\b(?:(${IDENT})\\s*\\.\\s*)?(${IDENT})\\s*\\)?(?:\\s*\\*)?$`,
+  "i",
+);
 const NAMED_ITEM = new RegExp(
-  `\\b(from|join|update|into|using)\\s+(?:only\\s+)?(?:(${IDENT})\\.)?(${IDENT})\\b(\\s*\\()?${ALIAS}((?:\\s*,\\s*${NOT_ALIAS}(?:${IDENT}\\.)?${IDENT}${ALIAS})*)`,
+  `\\b(from|join|update|into|using)\\s+${RELATION}(\\s*\\()?${ALIAS}((?:\\s*,\\s*${NOT_ALIAS}${RELATION}${ALIAS})*)`,
   "gi",
 );
-const LISTED_ITEM = new RegExp(`,\\s*(?:(${IDENT})\\.)?(${IDENT})`, "gi");
+const LISTED_ITEM = new RegExp(`,\\s*${RELATION}`, "gi");
 const WITH_WORD = /\bwith\s+(?:recursive\s+)?/gi;
 const CTE_HEAD = new RegExp(
   `\\s*(${IDENT})\\s*(?:\\([^()]*\\))?\\s*as\\s+(?:not\\s+)?(?:materialized\\s+)?\\(`,
@@ -237,12 +242,16 @@ const FROM_TABLE = new RegExp(
   `\\.from\\(\\s*["'\`](${TABLES})["'\`]\\s*\\)`,
   "g",
 );
-const SQL_WRITE = new RegExp(
-  `\\b(insert\\s+into|update)\\s+(?:public\\.)?(${TABLES})\\b`,
+const WRITE_HEAD = new RegExp(
+  `\\b(insert\\s+into|update)\\s+(?!set\\b)${RELATION}(?:\\s+(?:as\\s+)?${NOT_ALIAS}${IDENT})?(\\s*\\(\\s*(?:select|with|values)\\b|\\s*\\(|\\s+set\\b)?`,
   "gi",
 );
+const INSERT_WORD = /\binsert\s+into\b/gi;
+const CONFLICT_TARGET = /\bon\s+conflict\s*\(/gi;
+const DO_UPDATE_SET = /\bdo\s+update\s+set\b/gi;
+const SET_TARGET = new RegExp(`^(\\s*)(${IDENT})(?=\\s*=(?![=>]))`, "i");
 const SQL_ALIAS = new RegExp(
-  `\\b(?:from|join|update|into)\\s+(public\\.)?(${TABLES})\\b(?:\\s+(?:as\\s+)?(?!on\\b|where\\b|set\\b|using\\b|join\\b|left\\b|inner\\b|group\\b|order\\b|limit\\b|values\\b|select\\b)([a-z_][a-z0-9_]*))?`,
+  `\\b(?:from|join|update|into|using)\\s+${RELATION}(?:\\s+(?:as\\s+)?${NOT_ALIAS}(${IDENT}))?`,
   "gi",
 );
 
@@ -454,11 +463,11 @@ function chainFindings(text) {
   return findings;
 }
 
-function sqlStatements(text) {
+function sqlStatements(text, bounds = text) {
   const statements = [];
   let start = 0;
   for (let i = 0; i <= text.length; i += 1) {
-    if (i === text.length || text[i] === ";") {
+    if (i === text.length || bounds[i] === ";") {
       statements.push({ offset: start, body: text.slice(start, i) });
       start = i + 1;
     }
@@ -466,53 +475,134 @@ function sqlStatements(text) {
   return statements;
 }
 
-function sqlFindings(text, bareText, columns, sql) {
-  const findings = [];
+function relationName(text) {
+  const [, schema, name] = RELATION_NAME.exec(text);
+  return { name: name.toLowerCase(), schema: schema?.toLowerCase() ?? null };
+}
+
+function retiredTable(relation) {
+  return isLegacyTable(relation.name) &&
+    (relation.schema === null || relation.schema === "public")
+    ? relation.name
+    : null;
+}
+
+function retiredUse(table) {
+  return new RegExp(
+    `(?<![\\w$"])(${LEGACY_COLUMNS[table].join("|")})(?![\\w$"])`,
+    "gi",
+  );
+}
+
+function setTargets(text, start, end) {
+  const targets = [];
+  let at = start;
+  for (const part of splitTopLevel(text.slice(start, end))) {
+    const target = SET_TARGET.exec(part);
+    if (target) {
+      const from = at + target[1].length;
+      targets.push([from, from + target[2].length]);
+    }
+    at += part.length + 1;
+  }
+  return targets;
+}
+
+function writeHeads(parsed) {
   const writes = [];
-  for (const { offset, body } of sqlStatements(text)) {
-    const written = new Set();
-    for (const match of body.matchAll(SQL_WRITE)) {
-      const table = match[2].toLowerCase();
-      const rest = body.slice(match.index + match[0].length);
-      const scope = /^update$/i.test(match[1])
-        ? rest.split(/\b(where|from|returning)\b/i)[0]
-        : rest.split(/\b(select|values|on\s+conflict)\b/i)[0];
-      const uses = [
-        ...scope.matchAll(new RegExp(columnPattern(table).source, "g")),
-      ].map((column) => column[1]);
-      if (uses.length > 0) {
-        written.add(table);
-        findings.push({
-          index: offset + match.index,
-          kind: "sql-write",
-          table,
-          uses,
-        });
+  for (const { offset, body } of sqlStatements(parsed)) {
+    const inserts = new Map();
+    const read = (write, start, end) => {
+      write.checked.push([offset + start, offset + end]);
+      for (const [from, to] of setTargets(body, start, end)) {
+        write.targets.push([offset + from, offset + to]);
       }
-      const conflict = /^update$/i.test(match[1])
-        ? null
-        : /\bon\s+conflict\s*\(/i.exec(rest);
-      if (conflict) {
-        const open =
-          match.index +
-          match[0].length +
-          conflict.index +
-          conflict[0].length -
-          1;
-        const target = columnPattern(table).exec(
-          body.slice(open + 1, closingParen(body, open)),
-        );
-        if (target) {
-          findings.push({
-            index: offset + open + 1 + target.index,
-            kind: "sql-column",
-            table,
-          });
-        }
+    };
+    for (const match of body.matchAll(WRITE_HEAD)) {
+      const insert = /^insert/i.test(match[1]);
+      const tail = match[3] ?? "";
+      if (!insert && !/set$/i.test(tail)) continue;
+      const end = match.index + match[0].length;
+      const write = {
+        at: offset + match.index,
+        checked: [],
+        conflict: null,
+        statement: offset,
+        table: retiredTable(relationName(match[2])),
+        targets: [],
+      };
+      if (!insert) read(write, end, setClauseEnd(body, end));
+      if (insert && tail.endsWith("(")) {
+        const list = [offset + end, offset + closingParen(body, end - 1)];
+        write.checked.push(list);
+        write.targets.push(list);
+      }
+      if (insert) inserts.set(match.index, write);
+      writes.push(write);
+    }
+    if (inserts.size === 0) continue;
+    const words = [...body.matchAll(INSERT_WORD)].map((word) => word.index);
+    const owner = (index) =>
+      inserts.get(words.filter((word) => word < index).at(-1));
+    for (const match of body.matchAll(CONFLICT_TARGET)) {
+      const write = owner(match.index);
+      if (!write) continue;
+      const open = match.index + match[0].length - 1;
+      write.conflict = [offset + open + 1, offset + closingParen(body, open)];
+      write.targets.push(write.conflict);
+    }
+    for (const match of body.matchAll(DO_UPDATE_SET)) {
+      const write = owner(match.index);
+      if (!write) continue;
+      const start = match.index + match[0].length;
+      read(write, start, setClauseEnd(body, start));
+    }
+  }
+  return writes;
+}
+
+function writeFindings(parsed, writes) {
+  const findings = [];
+  for (const write of writes) {
+    if (!write.table) continue;
+    const uses = new Set();
+    for (const [start, end] of write.checked) {
+      for (const use of parsed
+        .slice(start, end)
+        .matchAll(retiredUse(write.table))) {
+        uses.add(use[1].toLowerCase());
       }
     }
-    writes.push({ start: offset, end: offset + body.length, written });
-    if (sql) findings.push(...dynamicFindings(offset, body, columns));
+    if (uses.size > 0) {
+      findings.push({
+        index: write.at,
+        kind: "sql-write",
+        table: write.table,
+        uses: [...uses],
+      });
+    }
+    if (write.conflict) {
+      const [start, end] = write.conflict;
+      const target = retiredUse(write.table).exec(parsed.slice(start, end));
+      if (target) {
+        findings.push({
+          index: start + target.index,
+          kind: "sql-column",
+          table: write.table,
+        });
+      }
+    }
+  }
+  return findings;
+}
+
+function sqlFindings(text, parsedText, writes, bareText, columns, sql) {
+  const findings = writeFindings(parsedText, writes);
+  if (sql) findings.push(...dynamicFindings(text, columns));
+  for (const { offset, body } of sqlStatements(
+    text,
+    sql ? blankStrings(text) : text,
+  )) {
     const parsed = blankStrings(body);
     const scopes = queryScopes(parsed);
     const ctes = cteRelations(parsed, columns, scopes);
@@ -523,12 +613,14 @@ function sqlFindings(text, bareText, columns, sql) {
         { relation, scope: scopeChain(scopes, index)[0] },
       ]);
     for (const match of body.matchAll(SQL_ALIAS)) {
-      const table = match[2].toLowerCase();
+      const named = relationName(match[1]);
+      const table = retiredTable(named);
+      if (!table) continue;
       const relation =
-        (!match[1] && ctes.get(table, match.index)) ||
+        (named.schema === null && ctes.get(table, match.index)) ||
         tableRelation(table, columns);
       bind(table, match.index, relation);
-      if (match[3]) bind(match[3].toLowerCase(), match.index, relation);
+      if (match[2]) bind(match[2].toLowerCase(), match.index, relation);
     }
     for (const derived of derivedTables(parsed, scopes)) {
       bind(
@@ -559,15 +651,18 @@ function sqlFindings(text, bareText, columns, sql) {
       }
     }
   }
-  let at = 0;
+  const checked = new Map();
+  for (const write of writes) {
+    if (!write.table) continue;
+    checked.set(write.statement, [
+      ...(checked.get(write.statement) ?? []),
+      write,
+    ]);
+  }
   for (const { offset, body } of sqlStatements(bareText)) {
-    while (at < writes.length - 1 && writes[at].end < offset) at += 1;
-    const write = writes[at];
-    const written =
-      write && offset >= write.start && offset <= write.end
-        ? write.written
-        : new Set();
-    findings.push(...bareFindings(offset, body, written, columns));
+    findings.push(
+      ...bareFindings(offset, body, checked.get(offset) ?? [], columns),
+    );
   }
   return findings;
 }
@@ -718,16 +813,6 @@ function routineHeads(code) {
   return heads;
 }
 
-const INSERT_LIST = new RegExp(
-  `\\binsert\\s+into\\s+(?:${IDENT}\\.)?${IDENT}(?:\\s+as\\s+${IDENT})?\\s*\\(|\\bon\\s+conflict\\s*\\(`,
-  "gi",
-);
-const UPDATE_SET = new RegExp(
-  `\\bupdate\\s+(?:only\\s+)?(?:${IDENT}\\.)?${IDENT}${ALIAS}\\s+set\\b|\\bdo\\s+update\\s+set\\b`,
-  "gi",
-);
-const SET_TARGET = new RegExp(`(^|,)(\\s*)(${IDENT})(?=\\s*=(?![=>]))`, "gi");
-
 function setClauseEnd(text, start) {
   let depth = 0;
   for (let i = start; i < text.length; i += 1) {
@@ -748,33 +833,14 @@ function setClauseEnd(text, start) {
   return text.length;
 }
 
-function blankWriteTargets(text) {
-  const ranges = [];
-  for (const match of text.matchAll(INSERT_LIST)) {
-    const open = match.index + match[0].length - 1;
-    ranges.push([open + 1, closingParen(text, open)]);
-  }
-  for (const match of text.matchAll(UPDATE_SET)) {
-    const start = match.index + match[0].length;
-    const clause = text.slice(start, setClauseEnd(text, start));
-    for (const target of clause.matchAll(SET_TARGET)) {
-      const at = start + target.index + target[1].length + target[2].length;
-      ranges.push([at, at + target[3].length]);
-    }
-  }
-  return blankRanges(text, ranges);
-}
-
-function sqlBareText(code, heads) {
-  return blankWriteTargets(
-    blankRanges(
-      blankStrings(code),
-      heads.map((head) => [head.start, head.end]),
-    ),
+function sqlText(code, heads) {
+  return blankRanges(
+    blankStrings(code),
+    heads.map((head) => [head.start, head.end]),
   );
 }
 
-function literalBareText(code) {
+function literalText(code) {
   let out = "";
   let i = 0;
   while (i < code.length) {
@@ -808,29 +874,31 @@ function literalBareText(code) {
     if (j < code.length) out += ";";
     i = j + 1;
   }
-  return blankWriteTargets(out.slice(0, code.length));
+  return out.slice(0, code.length);
 }
 
 function namedItems(statement) {
   const items = [];
   for (const match of statement.matchAll(NAMED_ITEM)) {
     const keyword = match[1].toLowerCase();
-    const qualified = match[2] !== undefined;
-    const name = match[3].toLowerCase();
+    const relation = relationName(match[2]);
+    const qualified = relation.schema !== null;
+    const name = relation.name;
     const before = statement.slice(Math.max(0, match.index - 12), match.index);
     if (keyword === "into" && !/\b(?:insert|merge)\s+$/i.test(before)) continue;
     if (keyword === "from" && /\bdistinct\s+$/i.test(before)) continue;
     if (NOT_A_RELATION.has(name)) continue;
-    if (match[4] && keyword !== "into") {
+    if (match[3] && keyword !== "into") {
       items.push({ index: match.index, name: `${name}()`, qualified });
       continue;
     }
     items.push({ index: match.index, name, qualified });
-    for (const listed of (match[5] ?? "").matchAll(LISTED_ITEM)) {
+    for (const listed of (match[4] ?? "").matchAll(LISTED_ITEM)) {
+      const item = relationName(listed[1]);
       items.push({
         index: match.index,
-        name: listed[2].toLowerCase(),
-        qualified: listed[1] !== undefined,
+        name: item.name,
+        qualified: item.schema !== null,
       });
     }
   }
@@ -1082,7 +1150,13 @@ function projectionRelation(statement, body, columns, ctes, depth) {
   };
 }
 
-function bareFindings(offset, statement, written, columns) {
+function bareFindings(offset, statement, writes, columns) {
+  const checked = (table, index) =>
+    writes.some(
+      (write) =>
+        write.table === table &&
+        write.checked.some(([start, end]) => start <= index && index < end),
+    );
   const scopes = queryScopes(statement);
   const ctes = cteRelations(statement, columns, scopes);
   const relations = new Map();
@@ -1113,7 +1187,7 @@ function bareFindings(offset, statement, written, columns) {
       if (owners.length > 0) {
         const tables = owners.map((relation) => relation.legacy(column));
         for (const table of new Set(tables)) {
-          if (table && !written.has(table)) {
+          if (table && !checked(table, offset + match.index)) {
             findings.push({
               index: offset + match.index,
               kind: "sql-column",
@@ -1170,10 +1244,11 @@ function wholeRowTables(statement) {
     const alias = star[1].toLowerCase();
     if (isLegacyTable(alias)) tables.add(alias);
     const bound = new RegExp(
-      `\\b(?:from|join)\\s+(?:only\\s+)?(?:${IDENT}\\.)?(${TABLES})\\s+(?:as\\s+)?${alias}\\b`,
+      `\\b(?:from|join)\\s+${RELATION}\\s+(?:as\\s+)?${alias}\\b`,
       "i",
     ).exec(statement);
-    if (bound) tables.add(bound[1].toLowerCase());
+    const name = bound && relationName(bound[1]).name;
+    if (name && isLegacyTable(name)) tables.add(name);
   }
   return [...tables];
 }
@@ -1213,7 +1288,7 @@ function rowVariableFindings(bare, rows, statements) {
       "gi",
     );
     const aliased = new RegExp(
-      `\\b(?:from|join|update|into|using)\\s+(?:only\\s+)?(?:${IDENT}\\.)?${IDENT}\\s+(?:as\\s+)?${escaped}\\b`,
+      `\\b(?:from|join|update|into|using)\\s+${RELATION}\\s+(?:as\\s+)?${escaped}\\b`,
       "i",
     );
     for (const match of bare.matchAll(read)) {
@@ -1241,12 +1316,12 @@ function openingParen(text, close) {
 function boundTables(name, statement) {
   const escaped = name.replace(/\$/g, "\\$");
   const bound = new RegExp(
-    `\\b(?:from|join)\\s+(?:only\\s+)?(?:${IDENT}\\.)?(${IDENT})\\s+(?:as\\s+)?${escaped}\\b`,
+    `\\b(?:from|join)\\s+${RELATION}\\s+(?:as\\s+)?${escaped}\\b`,
     "i",
   ).exec(statement);
-  if (bound) return [bound[1].toLowerCase()];
+  if (bound) return [relationName(bound[1]).name];
   const named = new RegExp(
-    `\\b(?:from|join)\\s+(?:only\\s+)?(?:${IDENT}\\.)?${escaped}\\b`,
+    `\\b(?:from|join)\\s+(?:only(?:\\s+|\\s*\\(\\s*))?(?:${IDENT}\\s*\\.\\s*)?${escaped}\\b`,
     "i",
   ).test(statement);
   return named ? [name] : null;
@@ -1490,21 +1565,33 @@ function executedSql(code, start) {
 }
 
 function sqlScan(text, columns) {
-  const bare = sqlBareText(text, []);
+  const code = dequoteIdentifiers(blankComments(text, true));
+  const parsed = sqlText(code, []);
+  const writes = writeHeads(parsed);
+  const bare = blankRanges(
+    parsed,
+    writes.flatMap((write) => write.targets),
+  );
   return [
-    ...sqlFindings(text, bare, columns, true),
+    ...sqlFindings(code, parsed, writes, bare, columns, true),
     ...typeReferenceFindings(bare),
   ];
 }
 
-function dynamicFindings(offset, body, columns) {
+function executeSites(code) {
+  return [...blankStrings(code).matchAll(DYNAMIC_SQL)].map((match) => ({
+    index: match.index,
+    ...executedSql(code, match.index + match[0].length),
+  }));
+}
+
+function dynamicFindings(code, columns) {
   const findings = [];
-  for (const match of body.matchAll(DYNAMIC_SQL)) {
-    const { text } = executedSql(body, match.index + match[0].length);
-    if (text.trim() === "") continue;
-    for (const finding of sqlScan(text, columns)) {
+  for (const site of executeSites(code)) {
+    if (site.text.trim() === "") continue;
+    for (const finding of sqlScan(site.text, columns)) {
       findings.push({
-        index: offset + match.index,
+        index: site.index,
         kind: "dynamic-sql",
         table: finding.table,
       });
@@ -1530,7 +1617,12 @@ export function scanText(relativePath, text, options = {}) {
   const comments = blankComments(text, sql);
   const code = sql ? dequoteIdentifiers(comments) : comments;
   const heads = sql ? routineHeads(code) : [];
-  const bare = sql ? sqlBareText(code, heads) : literalBareText(code);
+  const parsed = sql ? sqlText(code, heads) : literalText(code);
+  const writes = writeHeads(parsed);
+  const bare = blankRanges(
+    parsed,
+    writes.flatMap((write) => write.targets),
+  );
   const statements = sqlStatements(bare);
   const rows = sql ? rowVariables(bare, heads, statements) : new Map();
   const findings = [];
@@ -1540,7 +1632,14 @@ export function scanText(relativePath, text, options = {}) {
   if (!sql) findings.push(...columnHintFindings(code));
   if (!sql) findings.push(...chainFindings(code));
   findings.push(
-    ...sqlFindings(sql ? code : dequoteIdentifiers(code), bare, columns, sql),
+    ...sqlFindings(
+      sql ? code : dequoteIdentifiers(code),
+      parsed,
+      writes,
+      bare,
+      columns,
+      sql,
+    ),
   );
   findings.push(...compositeFindings(bare, rows, statements));
   if (sql) {
@@ -1605,11 +1704,10 @@ function expressionEnd(code, start) {
 }
 
 export function dynamicSqlSites(text) {
-  const code = blankComments(text, true);
   const lineOf = lineFinder(text);
-  return [...blankStrings(code).matchAll(DYNAMIC_SQL)].map((match) => ({
-    constant: executedSql(code, match.index + match[0].length).constant,
-    line: lineOf(match.index),
+  return executeSites(blankComments(text, true)).map((site) => ({
+    constant: site.constant,
+    line: lineOf(site.index),
   }));
 }
 

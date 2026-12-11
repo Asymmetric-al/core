@@ -51,18 +51,43 @@ A4-P8 put the same read after the function's own query, on the same line.
    it, for bare columns, qualified ones and the `SELECT *` of a derived
    table or CTE alike. A name that no enclosing level binds is checked
    against every binding in the statement, which errs toward a finding.
-2. **What is not a read.** A routine's header (its arguments, return type and
-   options) belongs to no statement and is blanked; a row-typed argument is
-   recorded as a row variable. An insert's column list, an `ON CONFLICT` list
-   and an update's `SET` targets name the written table's columns, which no
-   FROM item resolves; the existing write rule covers the column list and the
-   `SET` targets. The write rule never read the `ON CONFLICT` list, so an
-   insert into a retired table whose conflict target names a retired column
-   went unseen; that list is now read on its own and reported as `sql-column`
-   (review thread 4879256088). The same target on a table that keeps the
-   column is no finding. In application
-   code only string and template literals hold SQL: their contents are kept,
-   each delimiter ends a statement, and template interpolations are blanked.
+2. **What is not a read, and nothing is blanked that was not checked.** A
+   routine's header (its arguments, return type and options) belongs to no
+   statement and is blanked; a row-typed argument is recorded as a row
+   variable. An insert's column list, its `ON CONFLICT` target and the
+   targets of an `UPDATE … SET` or `ON CONFLICT … DO UPDATE SET` name the
+   written table's columns, which no FROM item resolves, so the bare-column
+   check reads the statement with them blanked. One parser, `writeHeads`,
+   reads each write head and gives both the clauses the write check reads
+   and the names the blanking hides, so a name is blanked only in a
+   statement whose head the write check itself resolved; a head it cannot
+   read stays visible to the bare-column check, which can over-report and
+   never miss. The blanking had a pattern of its own that took `UPDATE ONLY`
+   while the write check did not, so
+   `UPDATE ONLY public.donors SET profile_id = NULL` went unreported (review
+   thread 4880663726). A head is the keyword, a relation in each form Postgres 17 accepts (`ONLY t`,
+   `ONLY (t)`, `t *`, whitespace or a comment around the dot, any case, a
+   quoted name the scanner dequotes) and an alias with or without `AS`; the
+   same relation pattern binds the read heads `FROM`, `JOIN`, `UPDATE`,
+   `INTO` and `USING`. Postgres rejects `ONLY t *`, `INSERT INTO t d`,
+   `INSERT INTO ONLY t` and `INSERT INTO t *`; the scanner reads the first
+   all the same. The write check counts each retired column of the insert
+   list and of each `SET` clause, in any case, once. An `ON CONFLICT` target
+   and a `DO UPDATE SET` belong to the nearest `INSERT INTO` before them in
+   the statement and are read and blanked only when that head resolved: the
+   target is reported as `sql-column` (review thread 4879256088), and the
+   `DO UPDATE SET` columns join the insert's own `uses`. A bracketed query
+   after the table (`INSERT INTO t (SELECT …)`) is no column list, and a
+   `name =` inside a bracket of a `SET` value is no target. A bare read of
+   the table a statement writes is left to the write check only inside the
+   clause that check read; it was left for the whole statement, so a
+   `WHERE role = …` beside a pinned write of `profiles.role` rode the pin.
+   The write check does not read `MERGE`: its `UPDATE SET` and `INSERT (…)`
+   stay visible, and the bare-column check reports them as `sql-column`. The
+   same targets on a table that keeps the column are no finding. In
+   application code only string and template literals hold SQL: their
+   contents are kept, each delimiter ends a statement, and template
+   interpolations are blanked.
 3. **Rows and dynamic SQL are read too.** A PL/pgSQL row variable, meaning a
    `%ROWTYPE` or table-typed declaration, a record filled by `SELECT *`,
    `RETURNING *` or `alias.*` from a retired table, or a row-typed argument,
@@ -168,7 +193,17 @@ built from a variable, each on the `profile_backfill` branch of
     still lends its literals to the text, so a built site is read as far as
     literals go. The `EXECUTE` expression ends at the first `;` outside
     strings and brackets, also right after a word, and at `INTO`, `USING` or
-    `LOOP`. Over the 1,191 routines of the migrated database this changes no
+    `LOOP`. The scan and the pin check find the sites in one pass over the
+    whole text, through one function, `executeSites`. The scan cut the text
+    into statements at every `;` first, inside strings too, so
+    `EXECUTE format('SELECT 1; SELECT %I FROM %I', 'profile_id', 'donors')`
+    was called constant while its scan read only `format('SELECT 1`, and a
+    dollar-quoted or `E''` literal holding a `;` was cut the same way
+    (piece 3, item 7). The rebuilt statement has its comments blanked
+    before it is read, so a `;` in a `--` comment inside the literal does
+    not cut it either. Statements are now cut at a `;` outside
+    single-quoted strings, so a qualified read or a `SET` target after
+    `'a;b'` stays in its statement. Over the 1,191 routines of the migrated database this changes no
     site's class: the two below stay the only built ones. A built
     `EXECUTE` is built from values and no scan can read it. The realstack
     suite lists every surviving routine with a built `EXECUTE` and compares
@@ -222,7 +257,8 @@ built from a variable, each on the `profile_backfill` branch of
     `.order("profile_id")` (review thread 4879256150). Each such finding now
     carries `uses`, the legacy operations it covers in order: `method:column`
     for each call of a chain that names a retired column, and each retired
-    column an insert's column list or an update's `SET` writes. A reference
+    column an insert's column list, its `DO UPDATE SET` or an update's `SET`
+    writes, once each (decision 2). A reference
     pins its `uses` too, so one more operation fails while the same chain
     moved or re-wrapped stays allowed. The 12 references were re-pinned in
     this form and their count did not change. Other kinds report each read
@@ -251,7 +287,8 @@ built from a variable, each on the `profile_backfill` branch of
     121.8 s against a 60 s limit. Two rescans made a file's cost grow with
     the square of its length: each `DECLARE` searched forward for its `BEGIN`,
     and each statement searched the whole write list. `DECLARE` and `BEGIN`
-    are now paired in one pass; the writes are walked with one pointer, line
+    are now paired in one pass; the writes are grouped by the statement
+    that holds them, line
     numbers come from a binary search over line starts, and the statement
     holding an offset is found by binary search. A unit case scans a body four
     times longer and fails at eight times the time; the old scanner took
@@ -302,6 +339,12 @@ It cannot prove that:
   close this);
 - SQL built from values is safe: the pinned list makes a person read each new
   one;
+- a statement that holds a dollar-quoted literal with a `;` in it, other
+  than an `EXECUTE` (whose expression is read whole), is read as two
+  statements, so a qualified read on one side of that `;` whose alias is
+  bound on the other, or a `SET` target after it, is not seen (piece 3,
+  limit). A dollar-quoted literal is read as code because some run later,
+  such as a scheduled job's command;
 - nothing changes meaning silently: `to_jsonb(row) ->> 'profile_id'` returns
   NULL after the drop instead of failing;
 - an `INSERT` or `UPDATE` trigger is safe beyond the scan and the paths the
@@ -313,7 +356,12 @@ Where it does no flow analysis it errs toward a finding: a record variable
 filled from a retired table and later from a table that keeps the column,
 such as `r` from `donors` and then from `notification_queue`, still reports
 `r.profile_id` as a `donors` read (review thread 4879256126); the way out is a
-second record variable for the second table.
+second record variable for the second table. A `MERGE` into a table that keeps
+`profile_id`, with a retired table in its `USING`, reports its
+`UPDATE SET profile_id` as a read of the retired table, since the write check
+does not read `MERGE` (decision 2); so does a parenthesised
+`SET (profile_id) = (…)` on a kept table beside a retired one, whose targets
+are not blanked.
 
 ## Frozen assertions kept and replaced (D-18)
 
