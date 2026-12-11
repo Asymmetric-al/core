@@ -1137,4 +1137,30 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
       ).toEqual([]);
     }
   });
+
+  it("lets a nonrecursive CTE see only the siblings declared before it, never itself, while a recursive one sees itself (review thread 4883899948)", () => {
+    for (const columns of [CATALOG, null]) {
+      for (const q of [
+        "WITH donors AS (SELECT * FROM donors) SELECT d.profile_id FROM donors d;",
+        "WITH donors AS (SELECT * FROM donors) SELECT profile_id FROM donors;",
+        "WITH RECURSIVE donors AS (SELECT * FROM public.donors UNION ALL SELECT * FROM donors) SELECT d.profile_id FROM donors d;",
+      ]) {
+        expect(findings(fn(q), columns)).toEqual([
+          `sql-column@${STATEMENT_LINE} donors`,
+        ]);
+      }
+      for (const q of [
+        "WITH a AS (SELECT pt.id AS profile_id FROM public.parties pt), donors AS (SELECT * FROM a) SELECT d.profile_id FROM donors d;",
+        "WITH RECURSIVE donors AS (SELECT pt.id AS profile_id FROM public.parties pt UNION ALL SELECT d.profile_id FROM donors d) SELECT d.profile_id FROM donors d;",
+      ]) {
+        expect(findings(fn(q), columns)).toEqual([]);
+      }
+    }
+    expect(
+      scanText(
+        "packages/api/src/q.ts",
+        "export const q = `WITH donors AS (SELECT * FROM donors) SELECT d.profile_id FROM donors d`;",
+      ).map((finding: Finding) => `${finding.kind} ${finding.table}`),
+    ).toEqual(["sql-column donors"]);
+  });
 });
