@@ -15,6 +15,11 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { resolveCmsMigrationDatabaseUrl } from "../../../../scripts/cms/lib/migration-connection.mjs";
 import { assertCmsMigrationTarget } from "../../../../scripts/cms/lib/migration-target.mjs";
+import {
+  readAppliedMigrations,
+  readSupabaseLedger,
+} from "../../../../scripts/release/lib/ledgers.mjs";
+import { queryJson } from "../../../../scripts/release/lib/postgres.mjs";
 import { listSourceMigrations } from "../../../../scripts/release/migration-heads.mjs";
 import {
   HOSTED_DEFAULT_PRIVILEGES,
@@ -210,6 +215,8 @@ function fakeDatabase(state: {
       }
       if (sql.includes("'supabase', to_regclass"))
         return { supabase: true, payload: true };
+      if (sql.includes("to_regclass('supabase_migrations.schema_migrations')"))
+        return true;
       if (sql.includes("FROM supabase_migrations.schema_migrations"))
         return db.supabase;
       if (sql.includes("FROM cms.payload_migrations")) {
@@ -343,6 +350,102 @@ function withPinnedCli(
 }
 
 describe("release database steps", () => {
+  it("throws on a refused Supabase existence check", () => {
+    const query = () => {
+      throw Object.assign(new Error("private driver detail"), {
+        code: "42501",
+      });
+    };
+    expect(() => readSupabaseLedger({ databaseUrl, query })).toThrow(
+      new Error(
+        "Could not check for the Supabase ledger. The database refused the read.",
+      ),
+    );
+  });
+
+  it.each([
+    [
+      "permission refusal",
+      3,
+      "psql:<stdin>:2: ERROR:  42501: private driver detail",
+      "The database refused the read.",
+    ],
+    [
+      "closed connection",
+      2,
+      "psql: error: private driver detail",
+      "The connection failed.",
+    ],
+    [
+      "lost connection",
+      3,
+      "psql:<stdin>:2: FATAL:  57P01: private driver detail",
+      "The connection failed.",
+    ],
+    [
+      "lock timeout",
+      3,
+      "psql:<stdin>:2: ERROR:  55P03: private driver detail",
+      "The read timed out.",
+    ],
+    [
+      "statement timeout",
+      3,
+      "psql:<stdin>:2: ERROR:  57014: canceling statement due to statement timeout",
+      "The read timed out.",
+    ],
+    [
+      "manual cancellation",
+      3,
+      "psql:<stdin>:2: ERROR:  57014: canceling statement due to user request",
+      "The read failed.",
+    ],
+    [
+      "unknown SQL error",
+      3,
+      "psql:<stdin>:2: ERROR:  XX000: private driver detail",
+      "The read failed.",
+    ],
+  ] as const)(
+    "reports %s with a fixed phrase",
+    (_scenario, status, stderr, phrase) => {
+      const local = "postgresql://localhost/test";
+      const query = (options: Parameters<typeof queryJson>[0]) =>
+        queryJson({ ...options, run: () => ({ status, stderr }) });
+      expect(() => readSupabaseLedger({ databaseUrl: local, query })).toThrow(
+        new Error(`Could not check for the Supabase ledger. ${phrase}`),
+      );
+    },
+  );
+
+  it("reads the Supabase versions without CMS usage and stops a two-ledger read on CMS refusal", () => {
+    const versions = ["20261101000000", "20261102000000"];
+    const fake = fakeDatabase({ supabase: versions });
+    const query = (call: { sql: string; databaseUrl: string }) => {
+      if (call.sql.includes("cms."))
+        throw Object.assign(new Error("private database detail"), {
+          code: "42501",
+        });
+      return fake.query(call);
+    };
+    expect(readSupabaseLedger({ databaseUrl, query })).toEqual(versions);
+    expect(() => readAppliedMigrations({ databaseUrl, query })).toThrow(
+      /^Could not check for the migration ledgers\. The database refused the read\.$/,
+    );
+  });
+
+  it("stops with a fixed fallback on an unclassified Payload read error", () => {
+    const fake = fakeDatabase({});
+    const query = (call: { sql: string; databaseUrl: string }) => {
+      if (call.sql.includes("FROM cms.payload_migrations"))
+        throw new Error("private database detail");
+      return fake.query(call);
+    };
+    expect(() => readAppliedMigrations({ databaseUrl, query })).toThrow(
+      /^Could not read the Payload ledger\. The read failed\.$/,
+    );
+  });
+
   it("stops before migrating, and so before deploying, when a release carries an out-of-order migration", () => {
     const head = source.supabase.at(-1)!;
     const { query } = fakeDatabase({
@@ -1601,7 +1704,7 @@ describe("release database steps", () => {
     });
     let pushed = false;
     const query = vi.fn((call: { sql: string; databaseUrl: string }) => {
-      if (pushed && call.sql.includes("FROM cms.payload_migrations"))
+      if (pushed && call.sql.includes("cms."))
         throw new Error(
           "read Payload ledger: psql exited 1. permission denied for schema cms",
         );
@@ -1742,9 +1845,9 @@ describe("release database steps", () => {
         pushed &&
         call.sql.includes("FROM supabase_migrations.schema_migrations")
       )
-        throw new Error(
-          "read the Supabase ledger: psql exited 2. connection refused",
-        );
+        throw Object.assign(new Error("private driver detail"), {
+          code: "ECONNREFUSED",
+        });
       return fake.query(call);
     });
     const runCommand = vi.fn((_command: string, _args: string[]) => {
@@ -1767,7 +1870,7 @@ describe("release database steps", () => {
     expect(stopped).toBeInstanceOf(ReleaseStop);
     const message = (stopped as Error).message;
     expect(message).toContain(
-      "Supabase migrations failed (exit 1). The Supabase ledger could not be read after the push (read the Supabase ledger: psql exited 2. connection refused), so this run cannot say which migration of this release it does not hold: read supabase_migrations.schema_migrations first.",
+      "Supabase migrations failed (exit 1). The Supabase ledger could not be read after the push (Could not read the Supabase ledger. The connection failed.), so this run cannot say which migration of this release it does not hold: read supabase_migrations.schema_migrations first.",
     );
     expect(
       message.endsWith(
