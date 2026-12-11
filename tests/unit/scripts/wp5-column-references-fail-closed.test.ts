@@ -1291,4 +1291,41 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
       ).toEqual([]);
     }
   });
+
+  it("reads the relations of a parenthesised join, and a star over two retired tables reports both (confirmation of the fourth piece, S3)", () => {
+    const both = [
+      `sql-column@${STATEMENT_LINE} donors`,
+      `sql-column@${STATEMENT_LINE} missionaries`,
+    ];
+    for (const columns of [CATALOG, null]) {
+      for (const [q, expected] of [
+        [
+          "PERFORM x.profile_id FROM (SELECT * FROM (public.donors d JOIN public.missionaries m ON m.id = d.id)) x;",
+          both,
+        ],
+        [
+          "PERFORM x.profile_id FROM (SELECT * FROM public.donors d JOIN public.missionaries m ON m.id = d.id) x;",
+          both,
+        ],
+        [
+          "PERFORM d.profile_id FROM (public.donors d JOIN public.parties pa ON pa.id = d.party_id);",
+          [`sql-column@${STATEMENT_LINE} donors`],
+        ],
+        [
+          "PERFORM profile_id FROM (public.donors d JOIN public.parties pa ON pa.id = d.party_id);",
+          [`sql-column@${STATEMENT_LINE} donors`],
+        ],
+        [
+          "PERFORM 1 FROM public.parties pa JOIN ((public.donors d JOIN public.missionaries m ON m.id = d.id)) ON true WHERE d.profile_id = p;",
+          [`sql-column@${STATEMENT_LINE} donors`],
+        ],
+        [
+          "PERFORM x.display_name FROM (SELECT * FROM (public.parties pa JOIN public.donors d ON d.party_id = pa.id)) x;",
+          [],
+        ],
+      ] as const) {
+        expect(findings(fn(q), columns)).toEqual(expected);
+      }
+    }
+  });
 });
