@@ -1469,17 +1469,15 @@ function queryBranches(query) {
   return branches.sort((a, b) => a.start - b.start);
 }
 
+function unresolved(column) {
+  const legacy = UNRESOLVED_COMPOSITE[column] ?? [];
+  return { legacy, owned: legacy.length > 0 };
+}
+
 function outerStar(name, statement, columns) {
   const tables = boundTables(name, statement);
   if (tables) return tables.map((table) => tableRelation(table, columns));
-  return [
-    {
-      resolve: (column) => {
-        const legacy = UNRESOLVED_COMPOSITE[column] ?? [];
-        return { legacy, owned: legacy.length > 0 };
-      },
-    },
-  ];
+  return [{ resolve: unresolved }];
 }
 
 let projectionLookups = 0;
@@ -1515,6 +1513,7 @@ function projectionRelation(statement, body, columns, ctes) {
     !branch?.items.some((item) => /(?:^|\.)\*\s*$/.test(item.trim()));
   const lookup = (column) => {
     projectionLookups += 1;
+    if (branches.length === 0 && !values) return unresolved(column);
     if (aliases)
       return {
         legacy: [],
