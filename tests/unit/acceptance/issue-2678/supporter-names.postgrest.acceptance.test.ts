@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
@@ -16,7 +17,6 @@ import {
 import * as partners from "../../../../packages/api/src/missionary-portal/donors";
 import * as task from "../../../../packages/api/src/missionary-portal/task";
 import * as tasks from "../../../../packages/api/src/missionary-portal/tasks";
-import { createGraphQLHandler } from "../../../../packages/graphql/handler";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
 import type * as AuthModule from "../../../../packages/auth/context";
@@ -223,23 +223,6 @@ async function answer(response: Response, status: number) {
   expect(response.status, JSON.stringify(body)).toBe(status);
   return body;
 }
-async function gql(query: string) {
-  const response = await createGraphQLHandler().POST(
-    new Request("http://localhost/api/graphql", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "idempotency-key": randomUUID(),
-      },
-      body: JSON.stringify({ query }),
-    }),
-  );
-  return (await response.json()) as {
-    data?: Record<string, Array<Record<string, unknown>>> | null;
-    errors?: unknown[];
-  };
-}
-
 const fullPatch = (name: string) => ({
   name,
   phone: "",
@@ -516,27 +499,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     });
 
     describe("each reader through its route's own code, as the colleague C (test 6)", () => {
-      it.each(["missionary", "staff"] as const)(
-        "D1 GraphQL mySupporters for a %s caller: R and E have no donor, S is named",
-        async (role) => {
-          as("C", role);
-          const r = await gql(
-            "{ mySupporters { id amount donor { id firstName lastName email avatarUrl } } }",
-          );
-          expect(r.errors, JSON.stringify(r.errors)).toBeUndefined();
-          const rows = Object.fromEntries(
-            r.data!.mySupporters!.map((row) => [row.id, row]),
-          );
-          for (const gift of ["gR1", "gR2", "gE"])
-            expect(rows[id[gift]!]?.donor, gift).toBeNull();
-          expect(rows[id.gS!]?.donor).toMatchObject({
-            id: user.S,
-            firstName: "Sage",
-          });
-          expect(rows[id.gR1!]?.amount).toBe(1111);
-          notShown(r);
-        },
-      );
+      it("D1: D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, and with it the GraphQL mySupporters reader D1 drove for a missionary and a staff caller", () =>
+        expect(
+          existsSync(
+            new URL("../../../../packages/graphql/handler.ts", import.meta.url),
+          ),
+        ).toBe(false));
 
       it("D2 GET /api/missionary/donors: R and E are anonymous partners, S is named", async () => {
         as("C", "missionary");

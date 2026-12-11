@@ -12,8 +12,6 @@
     "./posts/fire": "./src/posts/fire.ts",
     "./posts/prayer": "./src/posts/prayer.ts",
     "./posts/withdraw": "./src/posts/withdraw.ts",
-    "./posts/ministry-update-reaction": "./src/posts/ministry-update-reaction.ts",
-    "./posts/ministry-update-comment": "./src/posts/ministry-update-comment.ts",
     "./follower-requests": "./src/follower-requests/index.ts",
     "./follower-requests/request": "./src/follower-requests/request.ts",
     "./auth/callback": "./src/auth/callback.ts",

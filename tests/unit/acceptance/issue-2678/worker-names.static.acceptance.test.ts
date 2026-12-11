@@ -1229,13 +1229,13 @@ describe("AL-2678 r1: outside Mission Control a worker is named only by worker_p
     expect(ALLOWLIST.filter((a) => !hit.has(a.file))).toEqual([]);
   });
 
-  it("the scan reaches the readers this contract moved", () => {
+  it("the scan reaches the readers this contract moved (D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, so its handler is no longer there to scan)", () => {
     const scanned = new Set(sourceFiles());
+    expect(scanned.has("packages/graphql/handler.ts")).toBe(false);
     for (const file of [
       "packages/api/src/donor-portal/service.ts",
       "packages/api/src/posts/index.ts",
       "packages/api/src/donations/select.ts",
-      "packages/graphql/handler.ts",
       "packages/database/hooks/donor-feed-posts.ts",
     ])
       expect(scanned.has(file), file).toBe(true);

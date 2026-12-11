@@ -68,7 +68,6 @@
         "packages/email/**/*.{cjs,js,jsx,mjs,ts,tsx}",
         "packages/env/**/*.{cjs,js,jsx,mjs,ts,tsx}",
         "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
-        "packages/graphql/**/*.{cjs,js,jsx,mjs,ts,tsx}",
         "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
         "packages/missionary/**",
         "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
@@ -136,14 +135,6 @@
         "packages/eve-runtime/evals/**",
         "packages/eve-runtime/src/**"
       ],
-      "rulesAtError": 27
-    },
-    {
-      "config": "packages/graphql/eslint.config.mjs",
-      "cwd": "packages/graphql",
-      "configLookup": true,
-      "commands": ["packages/graphql: lint"],
-      "scopes": ["packages/graphql/**"],
       "rulesAtError": 27
     },
     {
@@ -413,7 +404,6 @@
           "packages/email/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/env/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
-          "packages/graphql/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
           "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
@@ -432,7 +422,6 @@
           "packages/eve-runtime/evals/**",
           "packages/eve-runtime/src/**"
         ],
-        "packages/graphql/eslint.config.mjs": ["packages/graphql/**"],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
         "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
@@ -472,7 +461,6 @@
           "packages/email/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/env/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
-          "packages/graphql/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
           "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
@@ -491,7 +479,6 @@
           "packages/eve-runtime/evals/**",
           "packages/eve-runtime/src/**"
         ],
-        "packages/graphql/eslint.config.mjs": ["packages/graphql/**"],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
         "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
@@ -532,7 +519,6 @@
           "packages/email/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/env/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
-          "packages/graphql/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
           "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
@@ -551,7 +537,6 @@
           "packages/eve-runtime/evals/**",
           "packages/eve-runtime/src/**"
         ],
-        "packages/graphql/eslint.config.mjs": ["packages/graphql/**"],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
         "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
@@ -591,7 +576,6 @@
           "packages/email/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/env/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
-          "packages/graphql/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
           "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
@@ -610,7 +594,6 @@
           "packages/eve-runtime/evals/**",
           "packages/eve-runtime/src/**"
         ],
-        "packages/graphql/eslint.config.mjs": ["packages/graphql/**"],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
         "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
@@ -649,7 +632,6 @@
           "packages/email/**/*.{cjs,js,jsx,mjs}",
           "packages/env/**/*.{cjs,js,jsx,mjs}",
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs}",
-          "packages/graphql/**/*.{cjs,js,jsx,mjs}",
           "packages/lib/**/*.{cjs,js,jsx,mjs}",
           "packages/missionary/**/*.{cjs,js,jsx,mjs}",
           "packages/mock-data/**/*.{cjs,js,jsx,mjs}",
@@ -679,9 +661,6 @@
           "packages/eve-runtime/agent/**/*.{cjs,js,jsx,mjs}",
           "packages/eve-runtime/evals/**/*.{cjs,js,jsx,mjs}",
           "packages/eve-runtime/src/**/*.{cjs,js,jsx,mjs}"
-        ],
-        "packages/graphql/eslint.config.mjs": [
-          "packages/graphql/**/*.{cjs,js,jsx,mjs}"
         ],
         "packages/lib/eslint.config.mjs": [
           "packages/lib/**/*.{cjs,js,jsx,mjs}"
@@ -728,7 +707,6 @@
           "packages/email/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/env/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
-          "packages/graphql/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
           "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
@@ -747,7 +725,6 @@
           "packages/eve-runtime/evals/**",
           "packages/eve-runtime/src/**"
         ],
-        "packages/graphql/eslint.config.mjs": ["packages/graphql/**"],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
         "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
@@ -787,7 +764,6 @@
           "packages/email/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/env/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
-          "packages/graphql/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
           "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
@@ -806,7 +782,6 @@
           "packages/eve-runtime/evals/**",
           "packages/eve-runtime/src/**"
         ],
-        "packages/graphql/eslint.config.mjs": ["packages/graphql/**"],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
         "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
@@ -846,7 +821,6 @@
           "packages/email/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/env/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
-          "packages/graphql/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
           "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
@@ -865,7 +839,6 @@
           "packages/eve-runtime/evals/**",
           "packages/eve-runtime/src/**"
         ],
-        "packages/graphql/eslint.config.mjs": ["packages/graphql/**"],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
         "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
@@ -905,7 +878,6 @@
           "packages/email/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/env/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
-          "packages/graphql/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
           "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
@@ -924,7 +896,6 @@
           "packages/eve-runtime/evals/**",
           "packages/eve-runtime/src/**"
         ],
-        "packages/graphql/eslint.config.mjs": ["packages/graphql/**"],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
         "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
@@ -964,7 +935,6 @@
           "packages/email/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/env/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
-          "packages/graphql/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
           "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
@@ -983,7 +953,6 @@
           "packages/eve-runtime/evals/**",
           "packages/eve-runtime/src/**"
         ],
-        "packages/graphql/eslint.config.mjs": ["packages/graphql/**"],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
         "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
@@ -1023,7 +992,6 @@
           "packages/email/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/env/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
-          "packages/graphql/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
           "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
@@ -1042,7 +1010,6 @@
           "packages/eve-runtime/evals/**",
           "packages/eve-runtime/src/**"
         ],
-        "packages/graphql/eslint.config.mjs": ["packages/graphql/**"],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
         "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
@@ -1082,7 +1049,6 @@
           "packages/email/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/env/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
-          "packages/graphql/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
           "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
@@ -1101,7 +1067,6 @@
           "packages/eve-runtime/evals/**",
           "packages/eve-runtime/src/**"
         ],
-        "packages/graphql/eslint.config.mjs": ["packages/graphql/**"],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
         "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
@@ -1141,7 +1106,6 @@
           "packages/email/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/env/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
-          "packages/graphql/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
           "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
@@ -1160,7 +1124,6 @@
           "packages/eve-runtime/evals/**",
           "packages/eve-runtime/src/**"
         ],
-        "packages/graphql/eslint.config.mjs": ["packages/graphql/**"],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
         "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
@@ -1200,7 +1163,6 @@
           "packages/email/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/env/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
-          "packages/graphql/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
           "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
@@ -1219,7 +1181,6 @@
           "packages/eve-runtime/evals/**",
           "packages/eve-runtime/src/**"
         ],
-        "packages/graphql/eslint.config.mjs": ["packages/graphql/**"],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
         "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
@@ -1259,7 +1220,6 @@
           "packages/email/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/env/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
-          "packages/graphql/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
           "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
@@ -1278,7 +1238,6 @@
           "packages/eve-runtime/evals/**",
           "packages/eve-runtime/src/**"
         ],
-        "packages/graphql/eslint.config.mjs": ["packages/graphql/**"],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": [
           "packages/missionary/**/*.{cjs,js,jsx,mjs}"
@@ -1320,7 +1279,6 @@
           "packages/email/**/*.{cjs,js,jsx,mjs}",
           "packages/env/**/*.{cjs,js,jsx,mjs}",
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs}",
-          "packages/graphql/**/*.{cjs,js,jsx,mjs}",
           "packages/lib/**/*.{cjs,js,jsx,mjs}",
           "packages/missionary/**/*.{cjs,js,jsx,mjs}",
           "packages/mock-data/**/*.{cjs,js,jsx,mjs}",
@@ -1350,9 +1308,6 @@
           "packages/eve-runtime/agent/**/*.{cjs,js,jsx,mjs}",
           "packages/eve-runtime/evals/**/*.{cjs,js,jsx,mjs}",
           "packages/eve-runtime/src/**/*.{cjs,js,jsx,mjs}"
-        ],
-        "packages/graphql/eslint.config.mjs": [
-          "packages/graphql/**/*.{cjs,js,jsx,mjs}"
         ],
         "packages/lib/eslint.config.mjs": [
           "packages/lib/**/*.{cjs,js,jsx,mjs}"
@@ -1400,7 +1355,6 @@
           "packages/email/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/env/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
-          "packages/graphql/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
           "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
@@ -1419,7 +1373,6 @@
           "packages/eve-runtime/evals/**",
           "packages/eve-runtime/src/**"
         ],
-        "packages/graphql/eslint.config.mjs": ["packages/graphql/**"],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
         "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
@@ -1459,7 +1412,6 @@
           "packages/email/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/env/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
-          "packages/graphql/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
           "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
@@ -1478,7 +1430,6 @@
           "packages/eve-runtime/evals/**",
           "packages/eve-runtime/src/**"
         ],
-        "packages/graphql/eslint.config.mjs": ["packages/graphql/**"],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
         "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
@@ -1518,7 +1469,6 @@
           "packages/email/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/env/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
-          "packages/graphql/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
           "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
@@ -1537,7 +1487,6 @@
           "packages/eve-runtime/evals/**",
           "packages/eve-runtime/src/**"
         ],
-        "packages/graphql/eslint.config.mjs": ["packages/graphql/**"],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
         "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
@@ -1577,7 +1526,6 @@
           "packages/email/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/env/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
-          "packages/graphql/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
           "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
@@ -1596,7 +1544,6 @@
           "packages/eve-runtime/evals/**",
           "packages/eve-runtime/src/**"
         ],
-        "packages/graphql/eslint.config.mjs": ["packages/graphql/**"],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
         "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
@@ -1636,7 +1583,6 @@
           "packages/email/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/env/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
-          "packages/graphql/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
           "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
@@ -1655,7 +1601,6 @@
           "packages/eve-runtime/evals/**",
           "packages/eve-runtime/src/**"
         ],
-        "packages/graphql/eslint.config.mjs": ["packages/graphql/**"],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
         "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
@@ -1695,7 +1640,6 @@
           "packages/email/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/env/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
-          "packages/graphql/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
           "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
@@ -1714,7 +1658,6 @@
           "packages/eve-runtime/evals/**",
           "packages/eve-runtime/src/**"
         ],
-        "packages/graphql/eslint.config.mjs": ["packages/graphql/**"],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
         "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
@@ -1756,7 +1699,6 @@
           "packages/email/**/*.{ts,tsx}",
           "packages/env/**/*.{ts,tsx}",
           "packages/eve-runtime/**/*.{ts,tsx}",
-          "packages/graphql/**/*.{ts,tsx}",
           "packages/lib/**/*.{ts,tsx}",
           "packages/missionary/**/*.{cts,mts,ts,tsx}",
           "packages/mock-data/**/*.{ts,tsx}",
@@ -1786,9 +1728,6 @@
           "packages/eve-runtime/agent/**/*.{cts,mts,ts,tsx}",
           "packages/eve-runtime/evals/**/*.{cts,mts,ts,tsx}",
           "packages/eve-runtime/src/**/*.{cts,mts,ts,tsx}"
-        ],
-        "packages/graphql/eslint.config.mjs": [
-          "packages/graphql/**/*.{cts,mts,ts,tsx}"
         ],
         "packages/lib/eslint.config.mjs": [
           "packages/lib/**/*.{cts,mts,ts,tsx}"
@@ -1866,7 +1805,6 @@
           "packages/email/**/*.{ts,tsx}",
           "packages/env/**/*.{ts,tsx}",
           "packages/eve-runtime/**/*.{ts,tsx}",
-          "packages/graphql/**/*.{ts,tsx}",
           "packages/lib/**/*.{ts,tsx}",
           "packages/missionary/**/*.{cts,mts,ts,tsx}",
           "packages/mock-data/**/*.{ts,tsx}",
@@ -1896,9 +1834,6 @@
           "packages/eve-runtime/agent/**/*.{cts,mts,ts,tsx}",
           "packages/eve-runtime/evals/**/*.{cts,mts,ts,tsx}",
           "packages/eve-runtime/src/**/*.{cts,mts,ts,tsx}"
-        ],
-        "packages/graphql/eslint.config.mjs": [
-          "packages/graphql/**/*.{cts,mts,ts,tsx}"
         ],
         "packages/lib/eslint.config.mjs": [
           "packages/lib/**/*.{cts,mts,ts,tsx}"
@@ -1947,7 +1882,6 @@
           "packages/email/**/*.{ts,tsx}",
           "packages/env/**/*.{ts,tsx}",
           "packages/eve-runtime/**/*.{ts,tsx}",
-          "packages/graphql/**/*.{ts,tsx}",
           "packages/lib/**/*.{ts,tsx}",
           "packages/missionary/**/*.{cts,mts,ts,tsx}",
           "packages/mock-data/**/*.{ts,tsx}",
@@ -1977,9 +1911,6 @@
           "packages/eve-runtime/agent/**/*.{cts,mts,ts,tsx}",
           "packages/eve-runtime/evals/**/*.{cts,mts,ts,tsx}",
           "packages/eve-runtime/src/**/*.{cts,mts,ts,tsx}"
-        ],
-        "packages/graphql/eslint.config.mjs": [
-          "packages/graphql/**/*.{cts,mts,ts,tsx}"
         ],
         "packages/lib/eslint.config.mjs": [
           "packages/lib/**/*.{cts,mts,ts,tsx}"
@@ -2028,7 +1959,6 @@
           "packages/email/**/*.{ts,tsx}",
           "packages/env/**/*.{ts,tsx}",
           "packages/eve-runtime/**/*.{ts,tsx}",
-          "packages/graphql/**/*.{ts,tsx}",
           "packages/lib/**/*.{ts,tsx}",
           "packages/missionary/**/*.{cts,mts,ts,tsx}",
           "packages/mock-data/**/*.{ts,tsx}",
@@ -2058,9 +1988,6 @@
           "packages/eve-runtime/agent/**/*.{cts,mts,ts,tsx}",
           "packages/eve-runtime/evals/**/*.{cts,mts,ts,tsx}",
           "packages/eve-runtime/src/**/*.{cts,mts,ts,tsx}"
-        ],
-        "packages/graphql/eslint.config.mjs": [
-          "packages/graphql/**/*.{cts,mts,ts,tsx}"
         ],
         "packages/lib/eslint.config.mjs": [
           "packages/lib/**/*.{cts,mts,ts,tsx}"
@@ -2163,7 +2090,6 @@
           "packages/email/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/env/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
-          "packages/graphql/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
           "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
@@ -2378,7 +2304,6 @@
           "packages/email/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/env/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
-          "packages/graphql/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
           "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
@@ -2397,7 +2322,6 @@
           "packages/eve-runtime/evals/**",
           "packages/eve-runtime/src/**"
         ],
-        "packages/graphql/eslint.config.mjs": ["packages/graphql/**"],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
         "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],

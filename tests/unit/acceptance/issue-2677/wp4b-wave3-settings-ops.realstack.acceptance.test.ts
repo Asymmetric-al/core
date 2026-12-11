@@ -28,6 +28,7 @@ import {
   eveOrg,
   humanContext,
   inTx,
+  suspend,
   type Answer,
   type Caller,
 } from "../issue-2681/eve-human-commands-harness";
@@ -125,7 +126,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist", () => {
-  it("retires the twelve settings and ops caller entries (D-18, ADR 0012: the 52-entry, 72-site totals moved to the gate's shrink-only check)", () => {
+  it("retires the twelve settings and ops caller entries (D-18, ADR 0012: the 52-entry, 72-site totals moved to the gate's shrink-only check; AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, so packages/graphql/handler.ts, 2 admin_client sites, holds no allowlist entry and no ceiling row)", () => {
     const entries = readAllowlist().entries;
     const files = new Set(entries.map((entry) => entry.file));
     for (const file of RETIRED_CALLERS) {
@@ -135,6 +136,10 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
         /\b(?:getAdminClient|createAdminClient)\b/,
       );
     }
+    expect(files.has("packages/graphql/handler.ts")).toBe(false);
+    expect(
+      [...CEILING.keys()].filter((key) => key.startsWith("packages/graphql/")),
+    ).toEqual([]);
   });
 
   it.each(RETIRED_CALLERS)(
@@ -1536,5 +1541,479 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(changed.ok, changed.message ?? "").toBe(true);
       }));
+    describe("plan :970, AL-2677 WP4b PR 9: with the tenant suspended, the reads each moved handler makes return nothing and its commands write nothing, run as the caller on the database (D-18: these cases run the handlers' SQL, not the handlers; wp4b-wave3-suspended-handlers.postgrest runs each handler on a real stack)", () => {
+      const ASSIGNMENTS =
+        "SELECT tenant_id FROM public.current_user_assignments()";
+
+      async function rowsOf(sql: string, params: unknown[]) {
+        return (await db.query(sql, params)).rows;
+      }
+
+      async function readsNothing(read: Promise<Answer>) {
+        const answer = await read;
+        expect(answer.ok, answer.message ?? answer.code ?? "").toBe(true);
+        expect(answer.rows).toEqual([]);
+      }
+
+      it("admin/comments/comment.ts: the comment edit and thread delete refuse, and the comment and its audit trail stay as they were", () =>
+        inTx(db, async () => {
+          const T = await eveOrg(db, "Wave3 suspended comment");
+          const staff = await caller(db, T, "staff");
+          const post = randomUUID();
+          await db.query(
+            `INSERT INTO public.posts (id, tenant_id, content, status, visibility)
+             VALUES ($1, $2, 'Wave3 post', 'published', 'public')`,
+            [post, T],
+          );
+          const comment = (
+            await db.query(
+              `INSERT INTO public.post_comments (post_id, user_id, content)
+               VALUES ($1, $2, 'before') RETURNING id`,
+              [post, staff.user],
+            )
+          ).rows[0].id as string;
+          const edit =
+            "SELECT public.update_admin_post_comment($1::uuid, $2::uuid, $3) AS r";
+          const edited = await asCaller(db, staff, edit, [
+            T,
+            comment,
+            "edited",
+          ]);
+          expect(edited.ok, edited.message ?? "").toBe(true);
+          const state = () =>
+            rowsOf(
+              `SELECT c.content,
+                      (SELECT count(*)::int FROM public.audit_logs a WHERE a.tenant_id = $2 AND a.resource_id = c.id::text) AS audits
+                 FROM public.post_comments c WHERE c.post_id = $1`,
+              [post, T],
+            );
+          const before = await state();
+          expect(before).toEqual([
+            { content: "edited", audits: expect.any(Number) },
+          ]);
+
+          await suspend(db, T);
+          expectRefused(
+            await asCaller(db, staff, edit, [T, comment, "after"]),
+            "42501",
+          );
+          expectRefused(
+            await asCaller(
+              db,
+              staff,
+              "SELECT public.delete_admin_post_comment_thread($1::uuid, $2::uuid, NULL, NULL) AS r",
+              [T, comment],
+            ),
+            "42501",
+          );
+          expect(await state()).toEqual(before);
+        }));
+
+      it("admin/comments/index.ts: the comment list returns nothing, and its author reader refuses with 42501", () =>
+        inTx(db, async () => {
+          const T = await eveOrg(db, "Wave3 suspended comment list");
+          const staff = await caller(db, T, "staff");
+          const post = randomUUID();
+          await db.query(
+            `INSERT INTO public.posts (id, tenant_id, content, status, visibility)
+             VALUES ($1, $2, 'Wave3 post', 'published', 'public')`,
+            [post, T],
+          );
+          const comment = (
+            await db.query(
+              `INSERT INTO public.post_comments (post_id, user_id, content)
+               VALUES ($1, $2, 'listed') RETURNING id`,
+              [post, staff.user],
+            )
+          ).rows[0].id as string;
+          const list = "SELECT id FROM public.post_comments WHERE post_id = $1";
+          const authors =
+            "SELECT user_id FROM public.admin_comment_authors($1::uuid[])";
+          expect((await asCaller(db, staff, list, [post])).rows).toEqual([
+            { id: comment },
+          ]);
+          expect(
+            (await asCaller(db, staff, authors, [[staff.user]])).rows,
+          ).toEqual([{ user_id: staff.user }]);
+
+          await suspend(db, T);
+          await readsNothing(asCaller(db, staff, list, [post]));
+          expectRefused(
+            await asCaller(db, staff, authors, [[staff.user]]),
+            "42501",
+          );
+        }));
+
+      it("admin/locations/index.ts: the location list and worker picker return nothing, and the upsert and delete leave the location as it was", () =>
+        inTx(db, async () => {
+          const T = await eveOrg(db, "Wave3 suspended locations");
+          const staff = await caller(db, T, "staff");
+          await db.query(
+            "INSERT INTO public.legal_entities (id, tenant_id, name, country_code, currency, legal_name) VALUES ($1, $1, 'Wave3 LE', 'US', 'usd', 'Wave3 LE')",
+            [T],
+          );
+          const party = (
+            await db.query(
+              "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, 'Party Suspended Wave3') RETURNING id",
+              [T],
+            )
+          ).rows[0].id as string;
+          const worker = (
+            await db.query(
+              "INSERT INTO public.missionaries (tenant_id, party_id, profile_id, legal_entity_id) VALUES ($1, $2, NULL, $1) RETURNING id",
+              [T, party],
+            )
+          ).rows[0].id as string;
+          const upsert =
+            "SELECT public.upsert_admin_location($1::uuid, $2::uuid, $3, 1, 2, 'custom', NULL, NULL, 'draft') AS r";
+          const created = await asCaller(db, staff, upsert, [T, null, "Base"]);
+          expect(created.ok, created.message ?? "").toBe(true);
+          const id = String((created.rows[0]?.r as { id: string }).id);
+          const list = "SELECT id FROM public.locations";
+          const picker =
+            "SELECT id FROM public.admin_missionary_directory_rows(200, 0)";
+          expect((await asCaller(db, staff, list)).rows).toEqual([{ id }]);
+          expect((await asCaller(db, staff, picker)).rows).toEqual([
+            { id: worker },
+          ]);
+          const state = () =>
+            rowsOf(
+              "SELECT id, title, status, updated_at::text AS updated_at FROM public.locations WHERE tenant_id = $1",
+              [T],
+            );
+          const before = await state();
+
+          await suspend(db, T);
+          await readsNothing(asCaller(db, staff, list));
+          await readsNothing(asCaller(db, staff, picker));
+          expectRefused(
+            await asCaller(db, staff, upsert, [T, null, "New"]),
+            "42501",
+          );
+          expectRefused(
+            await asCaller(db, staff, upsert, [T, id, "Renamed"]),
+            "42501",
+          );
+          expectRefused(
+            await asCaller(
+              db,
+              staff,
+              "SELECT public.delete_admin_location($1::uuid, $2::uuid)",
+              [T, id],
+            ),
+            "42501",
+          );
+          expect(await state()).toEqual(before);
+        }));
+
+      it("admin/mission-control-automations/route.ts: the rule and activity reads return nothing, and the rule save leaves the rules as they were", () =>
+        inTx(db, async () => {
+          const T = await eveOrg(db, "Wave3 suspended automations");
+          const admin = await caller(db, T, "admin");
+          const save =
+            "SELECT public.save_mission_control_automation_rule($1::uuid, NULL, $2, 'simple', '{}'::jsonb, '[]'::jsonb, '[]'::jsonb, 'review_first', false, 'draft') AS r";
+          const saved = await asCaller(db, admin, save, [T, "Rule"]);
+          expect(saved.ok, saved.message ?? "").toBe(true);
+          const rule = (
+            await db.query(
+              "SELECT id FROM public.mission_control_automation_rules WHERE tenant_id = $1",
+              [T],
+            )
+          ).rows[0].id as string;
+          const log = (
+            await db.query(
+              "INSERT INTO public.mission_control_automation_activity_logs (tenant_id, rule_id) VALUES ($1, $2) RETURNING id",
+              [T, rule],
+            )
+          ).rows[0].id as string;
+          const rules =
+            "SELECT id FROM public.mission_control_automation_rules";
+          const logs =
+            "SELECT id FROM public.mission_control_automation_activity_logs";
+          expect((await asCaller(db, admin, rules)).rows).toEqual([
+            { id: rule },
+          ]);
+          expect((await asCaller(db, admin, logs)).rows).toEqual([{ id: log }]);
+          const state = () =>
+            rowsOf(
+              "SELECT id, name, version FROM public.mission_control_automation_rules WHERE tenant_id = $1",
+              [T],
+            );
+          const before = await state();
+
+          await suspend(db, T);
+          await readsNothing(asCaller(db, admin, rules));
+          await readsNothing(asCaller(db, admin, logs));
+          expectRefused(
+            await asCaller(db, admin, save, [T, "Second"]),
+            "42501",
+          );
+          expect(await state()).toEqual(before);
+        }));
+
+      it("admin/workflows/notification-policy.ts: the policy read returns nothing, and the policy upsert leaves the policy as it was", () =>
+        inTx(db, async () => {
+          const T = await eveOrg(db, "Wave3 suspended policy");
+          const admin = await caller(db, T, "admin");
+          const staff = await caller(db, T, "staff");
+          const upsert =
+            "SELECT public.upsert_workflow_notification_policy($1::uuid, $2::jsonb) AS r";
+          const saved = await asCaller(db, admin, upsert, [
+            T,
+            JSON.stringify({ urgentOnRetry: ["giving"] }),
+          ]);
+          expect(saved.ok, saved.message ?? "").toBe(true);
+          const read =
+            "SELECT overrides FROM public.workflow_notification_policies";
+          expect((await asCaller(db, staff, read)).rows).toEqual([
+            { overrides: { urgentOnRetry: ["giving"] } },
+          ]);
+          const state = () =>
+            rowsOf(
+              "SELECT overrides, updated_at::text AS updated_at FROM public.workflow_notification_policies WHERE tenant_id = $1",
+              [T],
+            );
+          const before = await state();
+
+          await suspend(db, T);
+          for (const who of [staff, admin])
+            await readsNothing(asCaller(db, who, read));
+          expectRefused(
+            await asCaller(db, admin, upsert, [
+              T,
+              JSON.stringify({ urgentOnRetry: [] }),
+            ]),
+            "42501",
+          );
+          expect(await state()).toEqual(before);
+        }));
+
+      it("admin/workflows/summaries.ts: the run summaries refuse with 42501, and the policy they read returns nothing", () =>
+        inTx(db, async () => {
+          const T = await eveOrg(db, "Wave3 suspended summaries");
+          const admin = await caller(db, T, "admin");
+          const staff = await caller(db, T, "staff");
+          await db.query(
+            `INSERT INTO public.workflow_dispatch_requests
+               (tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key)
+             VALUES ($1, 'giving', 'giving/test', 'fixture', 'suspended', $2)`,
+            [T, `wave3-${randomUUID()}`],
+          );
+          const saved = await asCaller(
+            db,
+            admin,
+            "SELECT public.upsert_workflow_notification_policy($1::uuid, '{}'::jsonb) AS r",
+            [T],
+          );
+          expect(saved.ok, saved.message ?? "").toBe(true);
+          const summaries =
+            "SELECT subject_id FROM public.admin_workflow_run_summaries()";
+          const policy =
+            "SELECT tenant_id FROM public.workflow_notification_policies";
+          expect((await asCaller(db, staff, summaries)).rows).toEqual([
+            { subject_id: "suspended" },
+          ]);
+          expect((await asCaller(db, staff, policy)).rows).toEqual([
+            { tenant_id: T },
+          ]);
+
+          await suspend(db, T);
+          for (const who of [staff, admin]) {
+            expectRefused(await asCaller(db, who, summaries), "42501");
+            await readsNothing(asCaller(db, who, policy));
+          }
+        }));
+
+      it("email/assets.ts: the upload's caller holds no assignment, so the operation that gates the media store admits nobody", () =>
+        inTx(db, async () => {
+          const T = await eveOrg(db, "Wave3 suspended assets");
+          const admin = await caller(db, T, "admin");
+          expect((await asCaller(db, admin, ASSIGNMENTS)).rows).toEqual([
+            { tenant_id: T },
+          ]);
+
+          await suspend(db, T);
+          await readsNothing(asCaller(db, admin, ASSIGNMENTS));
+        }));
+
+      it("email/settings-store.ts: the settings read returns nothing, and the upsert and disconnect leave the settings as they were", () =>
+        inTx(db, async () => {
+          const T = await eveOrg(db, "Wave3 suspended settings");
+          const admin = await caller(db, T, "admin");
+          const upsert =
+            "SELECT public.upsert_tenant_email_settings($1::uuid, $2::jsonb) AS r";
+          const saved = await asCaller(db, admin, upsert, [
+            T,
+            JSON.stringify(SESSION_SETTINGS),
+          ]);
+          expect(saved.ok, saved.message ?? "").toBe(true);
+          const read =
+            "SELECT default_from_email FROM public.tenant_email_settings";
+          expect((await asCaller(db, admin, read)).rows).toEqual([
+            { default_from_email: "team@example.test" },
+          ]);
+          const before = await rowsOf(SETTINGS_ROW, [T]);
+
+          await suspend(db, T);
+          await readsNothing(asCaller(db, admin, read));
+          expectRefused(
+            await asCaller(db, admin, upsert, [
+              T,
+              JSON.stringify({
+                ...SESSION_SETTINGS,
+                default_from_email: "late@example.test",
+              }),
+            ]),
+            "42501",
+          );
+          expectRefused(
+            await asCaller(
+              db,
+              admin,
+              "SELECT public.disconnect_tenant_email_settings($1::uuid)",
+              [T],
+            ),
+            "42501",
+          );
+          expect(await rowsOf(SETTINGS_ROW, [T])).toEqual(before);
+        }));
+
+      it("email/template-store.ts: the template and version reads return nothing, and create, update, delete, duplicate and restore leave the templates as they were", () =>
+        inTx(db, async () => {
+          const T = await eveOrg(db, "Wave3 suspended templates");
+          const admin = await caller(db, T, "admin");
+          const create =
+            "SELECT public.create_email_template($1::uuid, $2::jsonb, NULL) AS r";
+          const payload = JSON.stringify({
+            name: "Welcome",
+            builder: "react_email",
+            design_json: {},
+          });
+          const created = await asCaller(db, admin, create, [T, payload]);
+          expect(created.ok, created.message ?? "").toBe(true);
+          const template = (
+            created.rows[0]?.r as { template: { id: string; version: number } }
+          ).template;
+          const templates = "SELECT id FROM public.email_templates";
+          const versions =
+            "SELECT template_id FROM public.email_template_versions";
+          expect((await asCaller(db, admin, templates)).rows).toEqual([
+            { id: template.id },
+          ]);
+          expect(
+            (await asCaller(db, admin, versions)).rows.length,
+          ).toBeGreaterThan(0);
+          const state = () =>
+            rowsOf(
+              `SELECT t.id, t.name, t.version,
+                      (SELECT count(*)::int FROM public.email_template_versions v WHERE v.template_id = t.id) AS versions
+                 FROM public.email_templates t WHERE t.tenant_id = $1`,
+              [T],
+            );
+          const before = await state();
+
+          await suspend(db, T);
+          await readsNothing(asCaller(db, admin, templates));
+          await readsNothing(asCaller(db, admin, versions));
+          for (const [sql, params] of [
+            [create, [T, payload]],
+            [
+              `SELECT public.update_email_template($1::uuid, $2::uuid, $3, '{"name":"Late"}'::jsonb, NULL, false)`,
+              [T, template.id, template.version],
+            ],
+            [
+              "SELECT public.delete_email_template($1::uuid, $2::uuid)",
+              [T, template.id],
+            ],
+            [
+              "SELECT public.duplicate_email_template($1::uuid, $2::uuid, $3, NULL)",
+              [T, template.id, template.version],
+            ],
+            [
+              "SELECT public.restore_email_template_version($1::uuid, $2::uuid, 1, $3, NULL, false)",
+              [T, template.id, template.version],
+            ],
+          ] as Array<[string, unknown[]]>)
+            expectRefused(await asCaller(db, admin, sql, params), "42501");
+          expect(await state()).toEqual(before);
+        }));
+
+      for (const handler of [
+        "email/test-send.ts",
+        "email/template-test-send.ts",
+      ])
+        it(`${handler}: the caller holds no assignment, and the mail hub refuses to read the test sender for the suspended tenant's membership`, () =>
+          inTx(db, async () => {
+            const T = await eveOrg(db, `Wave3 suspended ${handler}`);
+            const admin = await caller(db, T, "admin");
+            const saved = await asCaller(
+              db,
+              admin,
+              "SELECT public.upsert_tenant_email_settings($1::uuid, $2::jsonb) AS r",
+              [T, JSON.stringify(SESSION_SETTINGS)],
+            );
+            expect(saved.ok, saved.message ?? "").toBe(true);
+            const sender =
+              "SELECT public.mail_read_test_sender($1::uuid, $2::uuid) AS r";
+            const read = await asService(sender, [
+              admin.assignment,
+              admin.user,
+            ]);
+            expect(read.ok, read.message ?? "").toBe(true);
+            expect((await asCaller(db, admin, ASSIGNMENTS)).rows).toEqual([
+              { tenant_id: T },
+            ]);
+
+            await suspend(db, T);
+            await readsNothing(asCaller(db, admin, ASSIGNMENTS));
+            expectRefused(
+              await asService(sender, [admin.assignment, admin.user]),
+              "42501",
+            );
+          }));
+
+      it("pdf-templates/store.ts: the template read returns nothing, and create, update and archive leave the templates as they were", () =>
+        inTx(db, async () => {
+          const T = await eveOrg(db, "Wave3 suspended pdf");
+          const admin = await caller(db, T, "admin");
+          const create =
+            "SELECT public.create_pdf_template($1::uuid, $2::jsonb) AS r";
+          const payload = JSON.stringify({ name: "Receipt", design: {} });
+          const created = await asCaller(db, admin, create, [T, payload]);
+          expect(created.ok, created.message ?? "").toBe(true);
+          const template = (
+            await db.query(
+              "SELECT id FROM public.pdf_templates WHERE tenant_id = $1",
+              [T],
+            )
+          ).rows[0].id as string;
+          const read = "SELECT id FROM public.pdf_templates";
+          expect((await asCaller(db, admin, read)).rows).toEqual([
+            { id: template },
+          ]);
+          const state = () =>
+            rowsOf(
+              "SELECT id, name, status, updated_at::text AS updated_at FROM public.pdf_templates WHERE tenant_id = $1",
+              [T],
+            );
+          const before = await state();
+
+          await suspend(db, T);
+          await readsNothing(asCaller(db, admin, read));
+          for (const [sql, params] of [
+            [create, [T, payload]],
+            [
+              `SELECT public.update_pdf_template($1::uuid, $2::uuid, '{"name":"Late"}'::jsonb)`,
+              [T, template],
+            ],
+            [
+              "SELECT public.archive_pdf_template($1::uuid, $2::uuid)",
+              [T, template],
+            ],
+          ] as Array<[string, unknown[]]>)
+            expectRefused(await asCaller(db, admin, sql, params), "42501");
+          expect(await state()).toEqual(before);
+        }));
+    });
   },
 );

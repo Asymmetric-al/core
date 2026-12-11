@@ -48,12 +48,6 @@ export const RELEASE_12_RETIREMENT_LIST = Object.freeze([
     reason:
       "The local seed still fills the legacy columns beside the account links it seeds; it runs after the full migration chain, so the contract release removes these writes in the same change as the drop.",
   },
-  {
-    path: "packages/graphql/handler.ts",
-    kinds: ["chain", "fk-hint"],
-    reason:
-      "The GraphQL handler still finds the worker by missionaries.profile_id in mySupporters and updateMissionary, which no application calls; the contract release removes or repoints both operations, and until then they answer empty or not found for a worker invited after WP5-Expand.",
-  },
 ]);
 
 const FK_HINT =

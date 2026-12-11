@@ -32,7 +32,6 @@ const REPLAYERS = [
 ].map((f) => `${A}/${f}.realstack.acceptance.test.ts`);
 const NON_REPLAYERS = [
   "issue-2250/tenant-guard",
-  "issue-2269/donations-embed",
   "issue-2256/person-anchor",
 ].map((f) => `${A}/${f}.realstack.acceptance.test.ts`);
 /** File + sibling harness.ts, as the guard reads them. */
@@ -45,7 +44,7 @@ const runs = () =>
 const TENANT_RUN = () => runs().find((r) => r.includes(F2260)) ?? "";
 
 describe("#2400 criteria 1-2: parallel real-stack isolation", () => {
-  it("#2400 criterion 1: every multi-file migrate step replays DDL only on private template0 databases (D-18, AL-2678: the person-anchor suite proves the dropped anchor absent and replays no migration now, so it is listed with the suites that do not)", () => {
+  it("#2400 criterion 1: every multi-file migrate step replays DDL only on private template0 databases (D-18, AL-2678: the person-anchor suite proves the dropped anchor absent and replays no migration now, so it is listed with the suites that do not; AL-2677 WP4b PR 9: the #2269 donations-embed suite reads no database once the spec 1.1 selects are deleted, so it takes a static name and leaves this step)", () => {
     expect(runs().length, "tenant-isolation step found").toBeGreaterThan(0);
     for (const run of runs())
       expect(H.guard(run, withHarness).problems).toEqual([]);
