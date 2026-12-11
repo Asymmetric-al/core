@@ -61,6 +61,16 @@ const parity = new Map([
 ]);
 const counts = () => countFindings(report);
 
+const fixtureCommit = [
+  "-c",
+  "user.name=fixture",
+  "-c",
+  "user.email=fixture@example.invalid",
+  "-c",
+  "commit.gpgsign=false",
+  "commit",
+];
+
 describe("pending lint policy", () => {
   it("exits 2 with the setup failure when its merge base cannot be resolved", () => {
     const run = spawnSync(
@@ -789,16 +799,7 @@ describe("lint count records", () => {
     execFileSync("git", ["init", "--quiet"], { cwd: directory });
     execFileSync(
       "git",
-      [
-        "-c",
-        "user.name=fixture",
-        "-c",
-        "user.email=fixture@example.invalid",
-        "commit",
-        "--quiet",
-        "--allow-empty",
-        "--message=fixture",
-      ],
+      [...fixtureCommit, "--quiet", "--allow-empty", "--message=fixture"],
       { cwd: directory },
     );
   });
@@ -820,15 +821,7 @@ describe("lint count records", () => {
         writeFileSync(join(directory, parityFile), parityRecord);
         writeFileSync(join(directory, pendingFile), JSON.stringify(pending));
         git("add", "--", parityFile, pendingFile);
-        git(
-          "-c",
-          "user.name=fixture",
-          "-c",
-          "user.email=fixture@example.invalid",
-          "commit",
-          "--quiet",
-          `--message=${message}`,
-        );
+        git(...fixtureCommit, "--quiet", `--message=${message}`);
       };
       const full = readFileSync(join(directory, parityFile), "utf-8");
       const rules = eslintParity.rules.filter(
@@ -908,19 +901,9 @@ describe("lint count records", () => {
       const staged = command(flag);
       expect(staged.status).toBe(2);
       expect(staged.stderr).toContain("oxlint.config.mts");
-      execFileSync(
-        "git",
-        [
-          "-c",
-          "user.name=fixture",
-          "-c",
-          "user.email=fixture@example.invalid",
-          "commit",
-          "-qm",
-          "track config",
-        ],
-        { cwd: directory },
-      );
+      execFileSync("git", [...fixtureCommit, "-qm", "track config"], {
+        cwd: directory,
+      });
       writeFileSync(file, `${readFileSync(file, "utf-8")}\n`);
       const unstaged = command(flag);
       expect(unstaged.status).toBe(2);
