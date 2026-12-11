@@ -291,9 +291,12 @@ built from a variable, each on the `profile_backfill` branch of
     holding an offset is found by binary search. A unit case scans a body four
     times longer and fails at eight times the time; the old scanner took
     twelve times or more. Before reading, `git grep -i` lists the files that name
-    `profile_id`, `role` or `tenant_id`; a non-SQL file outside that list is
-    not read, since every non-SQL rule needs one of those names, in any case,
-    in its text. Every `.sql` file is still read. The full scan and the filtered
+    `profile_id`, `role` or `tenant_id`, or hold a `U&"` identifier; a non-SQL
+    file outside that list is not read, since every non-SQL rule needs one of
+    those names, in any case, in its text, or in a `U&""` identifier that the
+    scanner decodes first (review thread 4883899968: a tracked file that
+    spelled the column only as `U&"prof\0069le_id"` was never read). Every
+    `.sql` file is still read. The full scan and the filtered
     scan gave the same 13 findings from 2,920 files, of which 748 were read,
     and the same 12 once decision 4 took one away. Measured on the development machine, the old scanner took
     109.6 s on the first scan of a fresh worktree and 6.4 s warm; the new one

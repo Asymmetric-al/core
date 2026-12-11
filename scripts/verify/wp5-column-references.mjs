@@ -2382,7 +2382,7 @@ function namingFiles(root) {
       "-z",
       "-i",
       "-E",
-      BARE_COLUMNS.join("|"),
+      [...BARE_COLUMNS, 'u&"'].join("|"),
       "--",
       ...SCANNED_ROOTS,
     ],
