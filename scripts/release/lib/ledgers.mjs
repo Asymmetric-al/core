@@ -9,6 +9,9 @@ SELECT json_build_object(
   'payload', to_regclass('cms.payload_migrations') IS NOT NULL
 )::text;`;
 
+const SUPABASE_EXISTS_SQL = `
+SELECT (to_regclass('supabase_migrations.schema_migrations') IS NOT NULL)::text;`;
+
 const SUPABASE_SQL = `
 SELECT coalesce(json_agg(version ORDER BY version), '[]'::json)::text
 FROM supabase_migrations.schema_migrations;`;
@@ -24,17 +27,54 @@ SELECT json_build_object(
     SELECT 1 FROM cms.payload_migrations WHERE batch = -1 AND name = 'dev')
 )::text;`;
 
-export function readAppliedMigrations({ databaseUrl, query = queryJson }) {
-  const exists = query({
-    databaseUrl,
-    sql: EXISTENCE_SQL,
-    label: "read migration ledgers",
-  });
-  const supabase = exists.supabase
-    ? query({ databaseUrl, sql: SUPABASE_SQL, label: "read Supabase ledger" })
+function ledgerFailureReason(error) {
+  const code = error?.code;
+  if (code === "42501") return "The database refused the read.";
+  if (code === "55P03" || code === "ETIMEDOUT") return "The read timed out.";
+  if (
+    (typeof code === "string" && /^08[A-Z0-9]{3}$/.test(code)) ||
+    ["ECONNREFUSED", "ECONNRESET", "EPIPE", "57P01", "57P02", "57P03"].includes(
+      code,
+    )
+  )
+    return "The connection failed.";
+  return "The read failed.";
+}
+
+function ledgerQuery(query, databaseUrl, sql, label) {
+  try {
+    return query({ databaseUrl, sql, label, sqlStateErrors: true });
+  } catch (error) {
+    throw new Error(`Could not ${label}. ${ledgerFailureReason(error)}`);
+  }
+}
+
+function supabaseVersions(query, databaseUrl, exists) {
+  return exists
+    ? ledgerQuery(query, databaseUrl, SUPABASE_SQL, "read the Supabase ledger")
     : [];
+}
+
+export function readSupabaseLedger({ databaseUrl, query = queryJson }) {
+  const exists = ledgerQuery(
+    query,
+    databaseUrl,
+    SUPABASE_EXISTS_SQL,
+    "check for the Supabase ledger",
+  );
+  return supabaseVersions(query, databaseUrl, exists);
+}
+
+export function readAppliedMigrations({ databaseUrl, query = queryJson }) {
+  const exists = ledgerQuery(
+    query,
+    databaseUrl,
+    EXISTENCE_SQL,
+    "check for the migration ledgers",
+  );
+  const supabase = supabaseVersions(query, databaseUrl, exists.supabase);
   const payload = exists.payload
-    ? query({ databaseUrl, sql: PAYLOAD_SQL, label: "read Payload ledger" })
+    ? ledgerQuery(query, databaseUrl, PAYLOAD_SQL, "read the Payload ledger")
     : { names: [], devMarker: false };
   return {
     supabase,

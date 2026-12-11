@@ -484,6 +484,20 @@ describe("withOperation", () => {
     await expect(handler(createRequest())).rejects.toBe(prerenderError);
   });
 
+  it("answers a thrown value that is not an object with 500 instead of rethrowing it", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    mockedGetAdminClient.mockReturnValue({ client: {} as never, error: null });
+    mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
+    for (const thrown of ["handler failed", null, undefined, 7]) {
+      const handler = withOperation(async () => {
+        throw thrown;
+      });
+      const response = await handler(createRequest());
+      expect(response.status, String(thrown)).toBe(500);
+    }
+    logged.mockRestore();
+  });
+
   // Fix check M1: an error with an empty message keeps its own frames, not
   // the reporter's. Node heads such a stack with "Error", not "Error: "
   // (Vitest formats stacks itself, so the native form is given here).

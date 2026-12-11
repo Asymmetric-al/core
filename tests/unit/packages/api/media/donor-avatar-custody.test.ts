@@ -416,8 +416,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       donor_name: "Drew Donor",
       donor_avatar_url: `/api/media/${ASSET_A}`,
       donor_total_given: 1000,
-      donor_giving_preferences: null,
-      donor_is_restricted_party: false,
+      donor_named_to_worker: true,
     });
     expect(reqDonor.avatar_url).toBeNull();
 
@@ -464,10 +463,10 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
         name: "Drew Donor",
         email: "donor@example.test",
         avatar_url: `/api/media/${ASSET_A}`,
-        giving_preferences: null,
-        donor_is_restricted_party: false,
+        named_to_worker: true,
       },
     });
+    expect(task.donor?.name).toBe("Drew Donor");
     expect(task.donor?.avatar_url).toBeNull();
   });
 
