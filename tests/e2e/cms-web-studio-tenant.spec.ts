@@ -2598,6 +2598,7 @@ async function storedIn(tab: Page) {
 }
 
 const signInPage = (url: URL) => url.pathname === "/login";
+const browserErrorDocument = /^chrome-error:\/\//;
 
 async function holdPageLoads(page: Page, matches: (url: URL) => boolean) {
   let release = () => {};
@@ -2641,6 +2642,8 @@ test("@cms what one person copied is gone at a sign-out in Mission Control that 
     await page.getByRole("button", { name: "Open profile menu" }).click();
     const signingOut = page.getByRole("menuitem", { name: "Sign out" }).click();
     await expect.poll(() => storedIn(watcher)).toBeNull();
+    releaseSignInPageLoad();
+    await expect.poll(() => page.url()).toMatch(browserErrorDocument);
     await signingOut;
   } finally {
     await page.unroute(signInPage);
@@ -2719,6 +2722,8 @@ test("@cms what was copied after the sign-in page opened is gone once the next p
     await page.getByLabel("Password", { exact: true }).fill("e2e-password");
     const signingIn = page.getByRole("button", { name: "Sign in" }).click();
     await expect.poll(() => storedIn(watcher)).toBeNull();
+    releaseAppPageLoad();
+    await expect.poll(() => page.url()).toMatch(browserErrorDocument);
     await signingIn;
   } finally {
     await page.unrouteAll({ behavior: "ignoreErrors" });
