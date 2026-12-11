@@ -1,6 +1,8 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type * as TenantAddress from "../../../packages/auth/tenant-address";
+
 const work = vi.hoisted(() => ({
   forms: 0,
   characters: 0,
@@ -17,10 +19,7 @@ function spend(text: unknown, form: boolean) {
 }
 
 vi.mock("../../../packages/auth/tenant-address", async (importOriginal) => {
-  const actual =
-    await importOriginal<
-      typeof import("../../../packages/auth/tenant-address")
-    >();
+  const actual = await importOriginal<typeof TenantAddress>();
   return Object.fromEntries(
     Object.entries(actual).map(([name, value]) => [
       name,
