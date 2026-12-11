@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 import {
   callArities,
   dynamicSqlSites,
+  evaluate,
+  RELEASE_12_RETIREMENT_LIST,
   scanText,
 } from "../../../scripts/verify/wp5-column-references.mjs";
 
@@ -1162,5 +1164,58 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
         "export const q = `WITH donors AS (SELECT * FROM donors) SELECT d.profile_id FROM donors d`;",
       ).map((finding: Finding) => `${finding.kind} ${finding.table}`),
     ).toEqual(["sql-column donors"]);
+  });
+
+  it("reports a read in a SET value on its own, so it cannot ride the pin of the write beside it, while the seed's pinned upserts still match their pins (review thread 4883899958)", () => {
+    const seedPath = "supabase/seed.sql";
+    const seed = readFileSync(
+      fileURLToPath(new URL(`../../../${seedPath}`, import.meta.url)),
+      "utf8",
+    );
+    const entry = RELEASE_12_RETIREMENT_LIST.filter(
+      (item: { path: string }) => item.path === seedPath,
+    );
+    const judged = (text: string) => {
+      const { stale, unallowed } = evaluate(scanText(seedPath, text), entry);
+      return {
+        stale: stale.length,
+        unallowed: unallowed.map(
+          (finding: Finding) =>
+            `${finding.line} ${finding.kind} ${finding.table}`,
+        ),
+      };
+    };
+    expect(judged(seed)).toEqual({ stale: 0, unallowed: [] });
+    const value = "  email = EXCLUDED.email,\n  first_name";
+    const at = seed.indexOf(value);
+    expect(at).toBeGreaterThan(0);
+    const line = seed.slice(0, at).split("\n").length;
+    const read = `${seed.slice(0, at)}  email = (SELECT role FROM public.profiles LIMIT 1),\n  first_name${seed.slice(at + value.length)}`;
+    expect(judged(read)).toEqual({
+      stale: 0,
+      unallowed: [`${line} sql-column profiles`],
+    });
+    const write = `sql-write@${STATEMENT_LINE} profiles`;
+    const column = `sql-column@${STATEMENT_LINE} profiles`;
+    for (const [q, expected] of [
+      [
+        "INSERT INTO public.profiles (id, role) VALUES (p, 'x') ON CONFLICT (id) DO UPDATE SET email = (SELECT role FROM public.profiles LIMIT 1);",
+        [write, column],
+      ],
+      [
+        "UPDATE public.profiles SET email = role, role = 'x' WHERE id = p;",
+        [write, column],
+      ],
+      [
+        "INSERT INTO public.profiles (id, role) VALUES (p, 'x') ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;",
+        [write],
+      ],
+      [
+        "UPDATE public.profiles SET role = 'x', tenant_id = NULL WHERE id = p;",
+        [write],
+      ],
+    ] as const) {
+      expect(findings(fn(q))).toEqual(expected);
+    }
   });
 });
