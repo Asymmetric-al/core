@@ -13,6 +13,7 @@ import type * as SupabaseJs from "@supabase/supabase-js";
 
 const h = vi.hoisted(() => ({
   read: vi.fn(),
+  signOut: vi.fn(),
   rpc: vi.fn(),
   handler: vi.fn(),
 }));
@@ -36,7 +37,10 @@ vi.mock("@supabase/ssr", async (importOriginal) => ({
   createServerClient: () => ({ auth: { getUser: h.read }, rpc: h.rpc }),
 }));
 vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({ auth: { getUser: h.read }, rpc: h.rpc }),
+  createClient: async () => ({
+    auth: { getUser: h.read, signOut: h.signOut },
+    rpc: h.rpc,
+  }),
 }));
 vi.mock("next/headers", () => ({
   cookies: async () => {
@@ -194,6 +198,22 @@ describe.each(credentials)(
   (_credential, headers) => {
     const GET = withOperation(h.handler);
 
+    it.each([
+      ["a rejected network read", 503, new TypeError("fetch failed")],
+      ["a rejected bad JWT", 401, new AuthApiError("bad jwt", 403, "bad_jwt")],
+    ] as const)(
+      "maps %s to %i instead of 500",
+      async (_label, status, error) => {
+        h.read.mockRejectedValue(error);
+        const response = await GET(route(headers));
+        expect(response.status).toBe(status);
+        expect(response.headers.get("cache-control")).toBe(NO_STORE);
+        expect(response.headers.has("set-cookie")).toBe(false);
+        expect(h.handler).not.toHaveBeenCalled();
+        expect(h.rpc).not.toHaveBeenCalled();
+      },
+    );
+
     it.each(silences)(
       "answers 503 and reaches no handler when the provider is down: %s",
       async (_silence, read) => {
@@ -259,6 +279,28 @@ describe("the operator second-factor routes' session gate", () => {
 
   beforeEach(() => {
     vi.stubEnv("OPERATIONS_NAMES", "ops.example.test");
+  });
+
+  it("returns a no-store 503 when the operator session read rejects with a network error", async () => {
+    h.read.mockRejectedValueOnce(new TypeError("fetch failed"));
+    const answer = await ask();
+    expect(answer).toBeInstanceOf(Response);
+    if (!(answer instanceof Response)) throw new Error("Operator was admitted");
+    expect(answer.status).toBe(503);
+    expect(answer.headers.get("cache-control")?.split(/\s*,\s*/)).toContain(
+      "no-store",
+    );
+    expect(answer.headers.has("set-cookie")).toBe(false);
+    expect(h.signOut).not.toHaveBeenCalled();
+    expect(h.rpc).not.toHaveBeenCalled();
+  });
+
+  it("answers 401 instead of 503 when the provider throws a bad_jwt refusal", async () => {
+    h.read.mockRejectedValue(new AuthApiError("bad jwt", 403, "bad_jwt"));
+    const answer = await ask();
+    expect(answer).toBeInstanceOf(Response);
+    expect((answer as Response).status).toBe(401);
+    expect(h.rpc).not.toHaveBeenCalled();
   });
 
   it.each(silences)(

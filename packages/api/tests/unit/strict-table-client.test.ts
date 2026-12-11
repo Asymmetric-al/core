@@ -115,6 +115,41 @@ describe("strict table fake", () => {
     expect(await ids(from().lt("gift_date", "2026-01-02"))).toEqual(["g4"]);
   });
 
+  it.each(["2024-02-30", "2026-02-29T23:00:00-07:00"])(
+    "refuses the impossible calendar date %s instead of rolling it into March",
+    (date) => {
+      expect(() =>
+        strictTableClient({ gifts }).from("gifts").gt("gift_date", date),
+      ).toThrow("is not modelled");
+      expect(() =>
+        strictTableClient({ gifts })
+          .from("gifts")
+          .gt("gift_date", "2024-02-29"),
+      ).not.toThrow();
+    },
+  );
+
+  it("keeps distinct microseconds on opposite sides of an exclusive bound", async () => {
+    const stamps = [
+      { id: "before", at: "2026-01-01T23:00:00.000001-01:00" },
+      { id: "equal", at: "2026-01-02T00:00:00.000002Z" },
+      { id: "after", at: "2026-01-02T00:00:00.000003Z" },
+    ];
+    const result = await strictTableClient({ stamps })
+      .from("stamps")
+      .select("id")
+      .gt("at", "2026-01-02T00:00:00.000002Z");
+    expect(result.data).toEqual([{ id: "after" }]);
+  });
+
+  it("compares a string bound on a numeric column as a number instead of refusing it", async () => {
+    const result = await strictTableClient({ gifts })
+      .from("gifts")
+      .select("id")
+      .gt("amount", "9");
+    expect(result.data).toEqual([{ id: "g2" }, { id: "g4" }]);
+  });
+
   it("compares instants by the moment they name, whatever their offset", async () => {
     const stamps = [
       { id: "s1", at: "2026-01-01T23:30:00-02:00" },
