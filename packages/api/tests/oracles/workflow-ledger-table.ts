@@ -446,21 +446,24 @@ export class WorkflowLedgerTable {
   }
   private recordInboxOutcome(args: Fields): Result {
     only(args, inboxOutcomeArguments);
-    const settings = this.deferredInboxes.find(
-      (item) => item.id === args.p_settings_id,
-    );
-    const outcome = args.p_outcome;
-    if (
-      !settings ||
-      args.p_connection_verified_at !== settings.connection_verified_at ||
-      typeof outcome !== "string" ||
-      !["recovered", "incomplete"].includes(outcome)
-    )
+    const id = args.p_settings_id;
+    const verifiedAt = instant(args.p_connection_verified_at);
+    if (typeof id !== "string" || !uuid.test(id))
       throw new Error("invalid inbox outcome arguments");
+    const outcome = args.p_outcome;
+    if (outcome !== "recovered" && outcome !== "incomplete")
+      return refusedArgument("The inbound recovery outcome is not valid.");
     if (this.inboxFault === "outcome")
       return { data: null, error: { message: "scripted inbox failure" } };
-    this.inboxOutcomes.push({ settingsId: settings.id, outcome });
-    return { data: null, error: null };
+    const settings = this.deferredInboxes.find((item) => item.id === id);
+    if (
+      !settings ||
+      instant(settings.connection_verified_at) !== verifiedAt ||
+      this.inboxOutcomes.some((item) => item.settingsId === id)
+    )
+      return { data: false, error: null };
+    this.inboxOutcomes.push({ settingsId: id, outcome });
+    return { data: true, error: null };
   }
   deliverElsewhere(row: FixtureRow, receipt: string) {
     if (row.status !== "failed" && row.status !== "pending") return false;

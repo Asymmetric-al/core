@@ -150,6 +150,7 @@ interface ScanClientOptions {
   deferredOutcomeFails?: boolean | "both";
   deferredInboxes?: boolean;
   deferredOutcomeRejects?: boolean;
+  deferredOutcomeNotAwaited?: boolean;
   settingsReadFails?: boolean;
   inboxRows?: Array<{ id: string; tenant_id: string; resend_email_id: string }>;
   tenantStatusFails?: boolean;
@@ -330,6 +331,11 @@ function createScanClientMock(options: ScanClientOptions) {
         });
       if (
         fn === "mark_tenant_email_settings_inbound_proven" &&
+        options.deferredOutcomeNotAwaited
+      )
+        return Promise.resolve({ data: false, error: null });
+      if (
+        fn === "mark_tenant_email_settings_inbound_proven" &&
         args.p_settings_id &&
         args.p_outcome
       ) {
@@ -337,7 +343,7 @@ function createScanClientMock(options: ScanClientOptions) {
           settingsId: args.p_settings_id,
           outcome: args.p_outcome,
         });
-        return Promise.resolve({ data: null, error: null });
+        return Promise.resolve({ data: true, error: null });
       }
       const echo = { tenant_id: args.p_tenant_id };
       if (fn === "acquire_workflow_work_claim") {
@@ -577,6 +583,23 @@ describe("dispatch recovery scan (#289)", () => {
     expect(mock.recordedInboxOutcomes).toEqual([
       { settingsId: TENANT_B, outcome: "incomplete" },
     ]);
+  });
+
+  it("ends the run as succeeded when the deferred inboxes no longer await the outcome it records", async () => {
+    const mock = createScanClientMock({
+      rows: [],
+      acquireResults: [],
+      deferredInboxes: true,
+      deferredOutcomeNotAwaited: true,
+    });
+    await expect(
+      runDispatchRecoveryScan({ client: mock.client }),
+    ).resolves.toMatchObject({ failed: 0 });
+    expect(
+      mock.rpc.mock.calls.filter(
+        ([fn]) => fn === "mark_tenant_email_settings_inbound_proven",
+      ),
+    ).toHaveLength(2);
   });
 
   it("records the next deferred inbox outcome after a write that rejects, then ends the run as failed", async () => {
