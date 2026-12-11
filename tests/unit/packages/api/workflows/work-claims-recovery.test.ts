@@ -1044,6 +1044,7 @@ describe("dispatch recovery scan (#289)", () => {
     table.rows.push(recoverableRow());
     table.fault = "read";
     const dispatcher = vi.fn();
+    using log = vi.spyOn(console, "error").mockImplementation(() => {});
     const scan = runDispatchRecoveryScan(
       { client: table.client(), dispatcher },
       { now: new Date(table.now) },
@@ -1055,7 +1056,11 @@ describe("dispatch recovery scan (#289)", () => {
         { operation: "record-inbound-outcome", settingsId: settings.id },
         { operation: "scan-ledger" },
       ],
+      cause: {
+        message: "workflow_recovery_scan_failed: scripted storage failure",
+      },
     });
+    expect(log).toHaveBeenCalledWith("[workflows] recovery_scan_failed");
     expect(table.failureOperation).toBe("read");
     expect(dispatcher).not.toHaveBeenCalled();
   });
