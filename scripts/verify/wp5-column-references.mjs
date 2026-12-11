@@ -1306,6 +1306,7 @@ function cteRelations(statement, columns, scopes = queryScopes(statement)) {
         if (index === undefined) best = entry;
         else if (
           inScope(entry.scope, index) &&
+          (entry.recursive || index > entry.end) &&
           (!best || entry.scope.start >= best.scope.start)
         ) {
           best = entry;
@@ -1317,6 +1318,7 @@ function cteRelations(statement, columns, scopes = queryScopes(statement)) {
   };
   for (const head of statement.matchAll(WITH_WORD)) {
     const scope = scopeChain(scopes, head.index)[0];
+    const recursive = /\brecursive\b/i.test(head[0]);
     let at = head.index + head[0].length;
     for (;;) {
       CTE_HEAD.lastIndex = at;
@@ -1330,7 +1332,9 @@ function cteRelations(statement, columns, scopes = queryScopes(statement)) {
       }
       ctes.bodies.push({ start, end, scope, aliases: cte[2] });
       entries.push({
+        end,
         name: cte[1].toLowerCase(),
+        recursive,
         relation: projectionRelation(
           statement,
           { end, start, aliases: cte[2] },
