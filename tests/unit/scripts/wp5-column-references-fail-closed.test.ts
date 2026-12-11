@@ -1,0 +1,978 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  callArities,
+  dynamicSqlSites,
+  scanText,
+} from "../../../scripts/verify/wp5-column-references.mjs";
+
+type Finding = { kind: string; line: number; table: string };
+type Site = { constant: boolean; line: number };
+
+const RETIRED_COLUMNS = [
+  { column: "profile_id", table: "donors" },
+  { column: "profile_id", table: "missionaries" },
+  { column: "role", table: "profiles" },
+  { column: "tenant_id", table: "profiles" },
+];
+
+const RETIRED_SIGNATURES = [
+  { schema: "authz", name: "workspace_assignment", nargs: 2, defaults: 0 },
+  { schema: "authz", name: "workspace_place_for_write", nargs: 2, defaults: 0 },
+  {
+    schema: "public",
+    name: "atomic_update_missionary_with_audit",
+    nargs: 6,
+    defaults: 2,
+  },
+  { schema: "public", name: "missionary_directory", nargs: 3, defaults: 0 },
+  { schema: "public", name: "missionary_own_record", nargs: 3, defaults: 0 },
+  {
+    schema: "public",
+    name: "missionary_own_record_write",
+    nargs: 4,
+    defaults: 0,
+  },
+  {
+    schema: "public",
+    name: "missionary_workspace_activities",
+    nargs: 3,
+    defaults: 0,
+  },
+  {
+    schema: "public",
+    name: "missionary_workspace_activity_create",
+    nargs: 7,
+    defaults: 0,
+  },
+  {
+    schema: "public",
+    name: "missionary_workspace_donor_write",
+    nargs: 4,
+    defaults: 0,
+  },
+  {
+    schema: "public",
+    name: "missionary_workspace_follower_request_write",
+    nargs: 6,
+    defaults: 0,
+  },
+  {
+    schema: "public",
+    name: "missionary_workspace_follower_requests",
+    nargs: 2,
+    defaults: 0,
+  },
+  {
+    schema: "public",
+    name: "missionary_workspace_post_delete",
+    nargs: 5,
+    defaults: 0,
+  },
+  {
+    schema: "public",
+    name: "missionary_workspace_record",
+    nargs: 2,
+    defaults: 0,
+  },
+  {
+    schema: "public",
+    name: "missionary_workspace_record_write",
+    nargs: 3,
+    defaults: 0,
+  },
+  {
+    schema: "public",
+    name: "missionary_workspace_task_write",
+    nargs: 5,
+    defaults: 0,
+  },
+  {
+    schema: "public",
+    name: "missionary_workspace_tasks",
+    nargs: 2,
+    defaults: 0,
+  },
+];
+
+const CATALOG = {
+  donors: ["id", "tenant_id", "party_id", "profile_id", "missionary_id"],
+  missionaries: ["id", "tenant_id", "party_id", "profile_id"],
+  profiles: ["id", "email", "role", "tenant_id"],
+  parties: ["id", "tenant_id", "display_name"],
+};
+
+const STATEMENT_LINE = 8;
+
+const fn = (statement: string, options = "") =>
+  [
+    "CREATE OR REPLACE FUNCTION private.f(p uuid)",
+    " RETURNS void",
+    " LANGUAGE plpgsql",
+    ` SET search_path TO ''${options}`,
+    "AS $function$",
+    "BEGIN",
+    "  IF p IS NOT NULL THEN",
+    `    ${statement}`,
+    "  END IF;",
+    "END",
+    "$function$",
+  ].join("\n");
+
+const body = (statement: string) =>
+  [
+    "",
+    "BEGIN",
+    "  IF p IS NOT NULL THEN",
+    `    ${statement}`,
+    "  END IF;",
+    "END",
+    "",
+  ].join("\n");
+
+const findings = (text: string, columns: object | null = CATALOG) =>
+  scanText("function.sql", text, { columns }).map(
+    (finding: Finding) => `${finding.kind}@${finding.line} ${finding.table}`,
+  );
+
+const siteClass = (text: string) =>
+  dynamicSqlSites(text).map(
+    (site: Site) =>
+      `${site.line} ${site.constant ? "constant" : "built from values"}`,
+  );
+
+const hex = (value: number, width: number) =>
+  value.toString(16).padStart(width, "0");
+
+type Escape = {
+  form: string;
+  prefix: "E" | "U&";
+  uescape?: string;
+  encode: (code: number) => string | null;
+};
+
+const E_FORMS: Escape[] = [
+  {
+    form: "octal \\ooo",
+    prefix: "E",
+    encode: (code) => `\\${code.toString(8).padStart(3, "0")}`,
+  },
+  { form: "hex \\xhh", prefix: "E", encode: (code) => `\\x${hex(code, 2)}` },
+  {
+    form: "hex \\xHH",
+    prefix: "E",
+    encode: (code) => `\\x${hex(code, 2).toUpperCase()}`,
+  },
+  { form: "\\uXXXX", prefix: "E", encode: (code) => `\\u${hex(code, 4)}` },
+  {
+    form: "\\UXXXXXXXX",
+    prefix: "E",
+    encode: (code) => `\\U${hex(code, 8).toUpperCase()}`,
+  },
+  {
+    form: "\\c taken literally",
+    prefix: "E",
+    encode: (code) => {
+      const char = String.fromCharCode(code);
+      return /[bfnrtuUx0-7]/.test(char) ? null : `\\${char}`;
+    },
+  },
+];
+
+const U_FORMS: Escape[] = [
+  { form: "U& \\XXXX", prefix: "U&", encode: (code) => `\\${hex(code, 4)}` },
+  {
+    form: "U& \\+XXXXXX",
+    prefix: "U&",
+    encode: (code) => `\\+${hex(code, 6)}`,
+  },
+  {
+    form: "U& UESCAPE '!' !XXXX",
+    prefix: "U&",
+    uescape: "!",
+    encode: (code) => `!${hex(code, 4).toUpperCase()}`,
+  },
+  {
+    form: "U& UESCAPE '!' !+XXXXXX",
+    prefix: "U&",
+    uescape: "!",
+    encode: (code) => `!+${hex(code, 6)}`,
+  },
+];
+
+const literal = (escape: Escape, content: string) =>
+  `${escape.prefix}'${content}'${escape.uescape ? ` UESCAPE '${escape.uescape}'` : ""}`;
+
+const identifier = (escape: Escape, content: string) =>
+  `U&"${content}"${escape.uescape ? ` UESCAPE '${escape.uescape}'` : ""}`;
+
+const spelled = (
+  name: string,
+  position: number,
+  escape: Escape,
+  shift: number,
+) => {
+  const encoded = escape.encode(name.charCodeAt(position) + shift);
+  return encoded === null
+    ? null
+    : `${name.slice(0, position)}${encoded}${name.slice(position + 1)}`;
+};
+
+type Variant = { label: string; text: string; table: string };
+
+function escapedColumnReads(shift: number) {
+  const execute: Variant[] = [];
+  const statics: Variant[] = [];
+  for (const { column, table } of RETIRED_COLUMNS) {
+    for (let position = 0; position < column.length; position += 1) {
+      for (const escape of [...E_FORMS, ...U_FORMS]) {
+        const name = spelled(column, position, escape, shift);
+        if (name === null) continue;
+        const label = `${table}.${column}, ${escape.form} at ${position}`;
+        execute.push(
+          {
+            label: `${label}, whole statement`,
+            table,
+            text: fn(
+              `EXECUTE ${literal(escape, `SELECT ${name} FROM public.${table}`)};`,
+            ),
+          },
+          {
+            label: `${label}, format() argument`,
+            table,
+            text: fn(
+              `EXECUTE format('SELECT %I FROM %I', ${literal(escape, name)}, '${table}');`,
+            ),
+          },
+          {
+            label: `${label}, concatenated operand`,
+            table,
+            text: fn(
+              `EXECUTE 'SELECT ' || ${literal(escape, name)} || ' FROM public.${table}';`,
+            ),
+          },
+        );
+        if (escape.prefix === "U&") {
+          statics.push(
+            {
+              label: `${label}, qualified identifier`,
+              table,
+              text: fn(
+                `PERFORM d.${identifier(escape, name)} FROM public.${table} AS d;`,
+              ),
+            },
+            {
+              label: `${label}, bare identifier`,
+              table,
+              text: fn(
+                `PERFORM ${identifier(escape, name)} FROM public.${table};`,
+              ),
+            },
+          );
+        }
+      }
+    }
+    for (const first of E_FORMS) {
+      for (const last of E_FORMS) {
+        if (first === last) continue;
+        const head = first.encode(column.charCodeAt(0) + shift);
+        const tail = last.encode(column.charCodeAt(column.length - 1) + shift);
+        if (head === null || tail === null) continue;
+        const name = `${head}${column.slice(1, -1)}${tail}`;
+        execute.push({
+          label: `${table}.${column}, ${first.form} first and ${last.form} last`,
+          table,
+          text: fn(`EXECUTE E'SELECT ${name} FROM public.${table}';`),
+        });
+      }
+    }
+    for (let split = 1; split < column.length; split += 1) {
+      const rest = `${E_FORMS[0]!.encode(column.charCodeAt(split) + shift)}${column.slice(split + 1)}`;
+      const unicodeRest = `${U_FORMS[0]!.encode(column.charCodeAt(split) + shift)}${column.slice(split + 1)}`;
+      execute.push(
+        {
+          label: `${table}.${column}, E'' continued after ${split} characters, octal in the continuation`,
+          table,
+          text: fn(
+            `EXECUTE E'SELECT ${column.slice(0, split)}'\n      '${rest} FROM public.${table}';`,
+          ),
+        },
+        {
+          label: `${table}.${column}, U&'' continued after ${split} characters, escape in the continuation`,
+          table,
+          text: fn(
+            `EXECUTE U&'SELECT ${column.slice(0, split)}'\n      '${unicodeRest} FROM public.${table}';`,
+          ),
+        },
+      );
+    }
+  }
+  return { execute, statics };
+}
+
+const SEPARATORS = [
+  { form: "octal \\ooo", text: "\\040" },
+  { form: "octal \\oo", text: "\\40" },
+  { form: "octal \\oo tab", text: "\\11" },
+  { form: "hex \\xh", text: "\\x9" },
+  { form: "hex \\xhh", text: "\\x20" },
+  { form: "\\t", text: "\\t" },
+  { form: "\\n", text: "\\n" },
+  { form: "\\r", text: "\\r" },
+  { form: "\\f", text: "\\f" },
+  { form: "\\uXXXX", text: "\\u0020" },
+  { form: "\\UXXXXXXXX", text: "\\U00000020" },
+];
+
+function separatedReads() {
+  const variants: Variant[] = [];
+  for (const { column, table } of RETIRED_COLUMNS) {
+    for (const separator of SEPARATORS) {
+      variants.push({
+        label: `${table}.${column}, ${separator.form} between SELECT and the name`,
+        table,
+        text: fn(
+          `EXECUTE E'SELECT${separator.text}${column} FROM public.${table}';`,
+        ),
+      });
+    }
+    variants.push({
+      label: `${table}.${column}, octal \\o inside a string the statement compares`,
+      table,
+      text: fn(
+        `EXECUTE E'SELECT ${column} FROM public.${table} WHERE ''\\7'' IS NOT NULL';`,
+      ),
+    });
+  }
+  return variants;
+}
+
+const UNSUPPORTED = [
+  { form: "UTF-8 bytes as octal", text: "\\303\\251" },
+  { form: "a byte above 0x7f as hex", text: "\\xe9" },
+  { form: "a zero byte", text: "\\0" },
+  { form: "\\u with three digits", text: "\\u123" },
+  { form: "a lone high surrogate", text: "\\ud800" },
+  { form: "a lone low surrogate", text: "\\U0000DC00" },
+  { form: "a code point above U+10FFFF", text: "\\U00110000" },
+];
+
+function unsupportedReads() {
+  const variants: Variant[] = [];
+  for (const { column, table } of RETIRED_COLUMNS) {
+    for (const escape of UNSUPPORTED) {
+      variants.push(
+        {
+          label: `${table}.${column}, ${escape.form} beside the name`,
+          table,
+          text: fn(
+            `EXECUTE E'SELECT ${column}${escape.text} FROM public.${table}';`,
+          ),
+        },
+        {
+          label: `${table}.${column}, ${escape.form} in a format() argument`,
+          table,
+          text: fn(
+            `EXECUTE format('SELECT %I FROM %I', E'${column.slice(0, -1)}${escape.text}', '${table}');`,
+          ),
+        },
+      );
+    }
+    variants.push(
+      {
+        label: `${table}.${column}, U& with an escape that is not hexadecimal`,
+        table,
+        text: fn(`EXECUTE U&'SELECT ${column}\\zz FROM public.${table}';`),
+      },
+      {
+        label: `${table}.${column}, U& UESCAPE naming a hexadecimal digit`,
+        table,
+        text: fn(
+          `EXECUTE U&'SELECT ${column} FROM public.${table}' UESCAPE 'a';`,
+        ),
+      },
+      {
+        label: `${table}.${column}, a plain literal with a backslash under standard_conforming_strings off`,
+        table,
+        text: fn(
+          `EXECUTE 'SELECT ${column.slice(0, -1)}\\${column
+            .charCodeAt(column.length - 1)
+            .toString(8)
+            .padStart(3, "0")} FROM public.${table}';`,
+          "\n SET standard_conforming_strings TO 'off'",
+        ),
+      },
+      {
+        label: `${table}.${column}, an E'' literal continued by a prefixed literal, which Postgres refuses`,
+        table,
+        text: fn(
+          `EXECUTE E'SELECT ${column}'\n      E' FROM public.${table}';`,
+        ),
+      },
+    );
+  }
+  return variants;
+}
+
+function escapedCalls(shift: number) {
+  const variants: {
+    label: string;
+    text: string;
+    target: (typeof RETIRED_SIGNATURES)[number];
+  }[] = [];
+  for (const target of RETIRED_SIGNATURES) {
+    const params = Array.from(
+      { length: target.nargs },
+      (_, index) => `$${index + 1}`,
+    ).join(", ");
+    const using = Array.from({ length: target.nargs }, () => "p").join(", ");
+    for (let position = 0; position < target.name.length; position += 1) {
+      for (const escape of [...E_FORMS, ...U_FORMS]) {
+        const name = spelled(target.name, position, escape, shift);
+        if (name === null) continue;
+        const label = `${target.schema}.${target.name}, ${escape.form} at ${position}`;
+        variants.push({
+          label: `${label}, in EXECUTE text`,
+          target,
+          text: body(
+            `EXECUTE ${literal(escape, `SELECT ${target.schema}.${name}(${params})`)} USING ${using};`,
+          ),
+        });
+        if (escape.prefix === "U&") {
+          variants.push({
+            label: `${label}, a U&"" name in a direct call`,
+            target,
+            text: body(
+              `PERFORM ${target.schema}.${identifier(escape, name)}(${using});`,
+            ),
+          });
+        }
+      }
+    }
+  }
+  return variants;
+}
+
+const accepts = (
+  target: (typeof RETIRED_SIGNATURES)[number],
+  arity: number | null,
+) =>
+  arity === null ||
+  (arity >= target.nargs - target.defaults && arity <= target.nargs);
+
+describe("WP5 scanner, fail closed: an escape in EXECUTE text is decoded as Postgres decodes it, or the site is called built (review thread 4881722519)", () => {
+  const readers = escapedColumnReads(0);
+  const others = escapedColumnReads(1);
+  const separated = separatedReads();
+  const unsupported = unsupportedReads();
+  const calls = escapedCalls(0);
+  const otherCalls = escapedCalls(1);
+
+  it('generates 1,131 EXECUTE column readers and 1,137 twins, 264 static U&"" readers and 264 twins, 48 separator readers, 72 unsupported escapes, and 6,580 escaped calls and 6,490 twins', () => {
+    expect({
+      readers: readers.execute.length,
+      twins: others.execute.length,
+      statics: readers.statics.length,
+      staticTwins: others.statics.length,
+      separated: separated.length,
+      unsupported: unsupported.length,
+      calls: calls.length,
+      callTwins: otherCalls.length,
+    }).toEqual({
+      readers: 1131,
+      twins: 1137,
+      statics: 264,
+      staticTwins: 264,
+      separated: 48,
+      unsupported: 72,
+      calls: 6580,
+      callTwins: 6490,
+    });
+  });
+
+  it("reports the review's exact input and calls its site constant: format('SELECT %I FROM %I', E'profile\\137id', 'donors')", () => {
+    const text = fn(
+      "EXECUTE format('SELECT %I FROM %I', E'profile\\137id', 'donors');",
+    );
+    expect(findings(text)).toEqual([`dynamic-sql@${STATEMENT_LINE} donors`]);
+    expect(findings(text, null)).toEqual([
+      `dynamic-sql@${STATEMENT_LINE} donors`,
+    ]);
+    expect(siteClass(text)).toEqual([`${STATEMENT_LINE} constant`]);
+  });
+
+  it("reports every escape form at every position of each retired column, in a whole statement, a format() argument and a concatenated operand, and calls each site constant, since each decodes exactly", () => {
+    const missed = readers.execute.filter(
+      (variant) =>
+        !findings(variant.text).includes(
+          `dynamic-sql@${STATEMENT_LINE} ${variant.table}`,
+        ) || siteClass(variant.text).join() !== `${STATEMENT_LINE} constant`,
+    );
+    expect(missed.map((variant) => variant.label)).toEqual([]);
+  });
+
+  it('reports every U&"" spelling of a retired column in static code, qualified or bare', () => {
+    const missed = readers.statics.filter(
+      (variant) =>
+        !findings(variant.text).includes(
+          `sql-column@${STATEMENT_LINE} ${variant.table}`,
+        ),
+    );
+    expect(missed.map((variant) => variant.label)).toEqual([]);
+  });
+
+  it("reports a retired column after each separator escape, which only an exact decode turns into whitespace", () => {
+    const missed = separated.filter(
+      (variant) =>
+        !findings(variant.text).includes(
+          `dynamic-sql@${STATEMENT_LINE} ${variant.table}`,
+        ) || siteClass(variant.text).join() !== `${STATEMENT_LINE} constant`,
+    );
+    expect(missed.map((variant) => variant.label)).toEqual([]);
+  });
+
+  it("calls a site built from values when a literal holds an escape it does not decode exactly, so the site needs a pin", () => {
+    const passed = unsupported.filter(
+      (variant) =>
+        siteClass(variant.text).join() !==
+        `${STATEMENT_LINE} built from values`,
+    );
+    expect(passed.map((variant) => variant.label)).toEqual([]);
+  });
+
+  it("leaves each twin alone whose escape decodes to another character, and still calls its site constant", () => {
+    const wrong = others.execute.filter(
+      (variant) =>
+        findings(variant.text).length > 0 ||
+        siteClass(variant.text).join() !== `${STATEMENT_LINE} constant`,
+    );
+    expect(wrong.map((variant) => variant.label)).toEqual([]);
+    const statics = others.statics.filter(
+      (variant) => findings(variant.text).length > 0,
+    );
+    expect(statics.map((variant) => variant.label)).toEqual([]);
+  });
+
+  it("leaves a plain literal's backslash alone under the server's standard_conforming_strings, and an E'' or U&'' continuation decodes only in its own mode", () => {
+    for (const { column, table } of RETIRED_COLUMNS) {
+      const octal = `\\${column
+        .charCodeAt(column.length - 1)
+        .toString(8)
+        .padStart(3, "0")}`;
+      const plain = fn(
+        `EXECUTE 'SELECT ${column.slice(0, -1)}${octal} FROM public.${table}';`,
+      );
+      expect(findings(plain), column).toEqual([]);
+      expect(siteClass(plain), column).toEqual([`${STATEMENT_LINE} constant`]);
+      const continued = fn(
+        `EXECUTE 'SELECT ${column.slice(0, -1)}'\n      '${octal} FROM public.${table}';`,
+      );
+      expect(findings(continued), column).toEqual([]);
+      expect(siteClass(continued), column).toEqual([
+        `${STATEMENT_LINE} constant`,
+      ]);
+    }
+  });
+
+  it('finds a retired call spelled with every escape form at every position, in EXECUTE text or as a U&"" name, with the retired signature\'s argument count', () => {
+    const missed = calls.filter(
+      (variant) =>
+        !callArities(
+          variant.text,
+          variant.target.schema,
+          variant.target.name,
+        ).includes(variant.target.nargs),
+    );
+    expect(missed.map((variant) => variant.label)).toEqual([]);
+  });
+
+  it("finds no call in a twin whose escape decodes to another name", () => {
+    const wrong = otherCalls.filter(
+      (variant) =>
+        callArities(variant.text, variant.target.schema, variant.target.name)
+          .length > 0,
+    );
+    expect(wrong.map((variant) => variant.label)).toEqual([]);
+  });
+});
+
+type Signature = (typeof RETIRED_SIGNATURES)[number];
+
+const STRING_FORMS = [
+  { form: "plain", reader: "'a, (b'", twin: "'a', ('b'" },
+  { form: "plain, doubled quote", reader: "'a'', b)'", twin: "'a''', 'b'" },
+  { form: "E''", reader: "E'a\\', (b'", twin: "E'a\\\\', 'b'" },
+  { form: "E'' hex", reader: "E'\\x2c, )'", twin: "E'\\x2c', ')'" },
+  { form: "U&''", reader: "U&'a, (b)'", twin: "U&'a', '(b)'" },
+  {
+    form: "U&'' UESCAPE",
+    reader: "U&'a!002c, b)' UESCAPE '!'",
+    twin: "U&'a' UESCAPE '!', 'b'",
+  },
+  { form: "$$", reader: "$$a, (b$$", twin: "$$a$$, $$(b$$" },
+  { form: "$tag$", reader: "$q$a, b)$q$", twin: "$q$a$q$, $q$b)$q$" },
+  {
+    form: "$tag$ holding another tag's case",
+    reader: "$q$a, $Q$, b)$q$",
+    twin: "$Q$a$Q$, $q$b)$q$",
+  },
+  {
+    form: "nested $tag$",
+    reader: "$a$x, $b$, )$b$ y$a$",
+    twin: "$a$x$a$, $b$ )$b$",
+  },
+  { form: "quoted identifier", reader: '"a, (b"', twin: '"a", "(b"' },
+  { form: "B''", reader: "B'101'", twin: "B'1', B'0'" },
+];
+
+const COMMENTS = ["/* x, ( */", "-- y, )\n     ", "/* a /* b, ) */ c, ( */"];
+
+function argumentList(target: Signature, position: number, value: string) {
+  const parts = Array.from({ length: target.nargs }, (_, index) =>
+    index === position ? value : "p",
+  );
+  return parts
+    .map((part, index) =>
+      index === 0 ? part : ` ${COMMENTS[index % COMMENTS.length]} ${part}`,
+    )
+    .join(",");
+}
+
+function argumentVariants() {
+  const readers: { label: string; text: string; target: Signature }[] = [];
+  const twins: { label: string; text: string; target: Signature }[] = [];
+  for (const target of RETIRED_SIGNATURES) {
+    for (let position = 0; position < target.nargs; position += 1) {
+      for (const form of STRING_FORMS) {
+        const label = `${target.schema}.${target.name}, ${form.form} at argument ${position + 1}`;
+        readers.push({
+          label,
+          target,
+          text: body(
+            `PERFORM ${target.schema}.${target.name}(${argumentList(target, position, form.reader)});`,
+          ),
+        });
+        twins.push({
+          label,
+          target,
+          text: body(
+            `PERFORM ${target.schema}.${target.name}(${argumentList(target, position, form.twin)});`,
+          ),
+        });
+      }
+    }
+  }
+  return { readers, twins };
+}
+
+describe("WP5 caller check, fail closed: one lexer blanks every string form and comment before arguments are counted, and an argument list it cannot read is a possible caller (review thread 4881722546)", () => {
+  const { readers, twins } = argumentVariants();
+
+  it("generates 708 readers and 708 twins: each string form at each argument position of each retired signature, with comments between the arguments", () => {
+    expect(readers.length).toBe(708);
+    expect(twins.length).toBe(708);
+  });
+
+  it("counts the review's exact call as seven arguments, a caller of the retired signature", () => {
+    const arities = callArities(
+      body(
+        "PERFORM public.missionary_workspace_activity_create(p,p,p,$txt$a,b$txt$,'b','c',now());",
+      ),
+      "public",
+      "missionary_workspace_activity_create",
+    );
+    expect(arities).toEqual([7]);
+  });
+
+  it("counts each reader with the retired signature's own argument count", () => {
+    const miscounted = readers.filter(
+      (variant) =>
+        callArities(
+          variant.text,
+          variant.target.schema,
+          variant.target.name,
+        ).join() !== String(variant.target.nargs),
+    );
+    expect(miscounted.map((variant) => variant.label)).toEqual([]);
+  });
+
+  it("counts each twin, whose comma really separates arguments, as one argument more, which no retired signature accepts", () => {
+    const wrong = twins.filter((variant) => {
+      const arities = callArities(
+        variant.text,
+        variant.target.schema,
+        variant.target.name,
+      );
+      return (
+        arities.join() !== String(variant.target.nargs + 1) ||
+        arities.some((arity: number | null) => accepts(variant.target, arity))
+      );
+    });
+    expect(wrong.map((variant) => variant.label)).toEqual([]);
+  });
+
+  it("answers an argument list it cannot read, one that never closes or holds a string that never ends, as arity unknown, which counts as a caller", () => {
+    for (const target of RETIRED_SIGNATURES) {
+      for (const tail of ["p, p", "p, 'a, b);", "p, $q$a, b);", "p /* x"]) {
+        const arities = callArities(
+          `PERFORM ${target.schema}.${target.name}(${tail}`,
+          target.schema,
+          target.name,
+        );
+        expect(arities, `${target.name}(${tail}`).toEqual([null]);
+        expect(
+          arities.some((arity: number | null) => accepts(target, arity)),
+        ).toBe(true);
+      }
+    }
+  });
+
+  it("does not count a call written inside a comment, and counts one inside a string literal by that literal's own text", () => {
+    const target = RETIRED_SIGNATURES[3]!;
+    expect(
+      callArities(
+        "-- PERFORM public.missionary_directory(p, p, p);\n/* public.missionary_directory(p, p, p) */",
+        target.schema,
+        target.name,
+      ),
+    ).toEqual([]);
+    expect(
+      callArities(
+        "PERFORM cron_like('x', $job$SELECT public.missionary_directory(a, 'b, c', d)$job$);",
+        target.schema,
+        target.name,
+      ),
+    ).toEqual([3]);
+    expect(
+      callArities(
+        "EXECUTE 'SELECT public.missionary_directory(' || x || ')';",
+        target.schema,
+        target.name,
+      ),
+    ).toEqual([null]);
+  });
+});
+
+const CORRELATIONS = [
+  { label: "uncorrelated", where: "" },
+  { label: "correlated", where: " WHERE d.id IS NOT NULL" },
+];
+
+function derivedVariants() {
+  const readers: Variant[] = [];
+  const keepers: Variant[] = [];
+  for (const { column: c, table } of RETIRED_COLUMNS) {
+    for (const { label: correlation, where } of CORRELATIONS) {
+      const exists = (inner: string) =>
+        `PERFORM 1 FROM public.${table} d WHERE EXISTS (${inner});`;
+      const add = (list: Variant[], shape: string, text: string) =>
+        list.push({
+          label: `${table}.${c}, ${shape}, ${correlation}`,
+          table,
+          text: fn(text),
+        });
+      add(
+        readers,
+        "the review's x(kept_id) hides it",
+        exists(`SELECT ${c} FROM (SELECT 1 AS ${c}) x(kept_id)${where}`),
+      );
+      add(
+        readers,
+        "AS x (kept_id) hides it",
+        exists(`SELECT ${c} FROM (SELECT 1 AS ${c}) AS x (kept_id)${where}`),
+      );
+      add(
+        readers,
+        "an inner y(kept_id) hides it two levels down",
+        exists(
+          `SELECT ${c} FROM (SELECT kept_id FROM (SELECT 1 AS ${c}) AS y(kept_id)) AS x${where}`,
+        ),
+      );
+      add(
+        readers,
+        "an outer x(kept_id) renames it after the inner level kept it",
+        exists(
+          `SELECT ${c} FROM (SELECT ${c} FROM (SELECT 1 AS ${c}) AS y) AS x(kept_id)${where}`,
+        ),
+      );
+      add(
+        readers,
+        "a read inside a derived body passes over its own level",
+        exists(
+          `SELECT 1 FROM (SELECT ${c} FROM (SELECT 1 AS other) AS y(kept_id)) AS x${where}`,
+        ),
+      );
+      add(
+        readers,
+        "an alias list over SELECT *",
+        exists(
+          `SELECT ${c} FROM (SELECT * FROM (SELECT 1 AS a, 2 AS b) AS s) AS x(kept_id)${where}`,
+        ),
+      );
+      add(
+        readers,
+        "an alias list shorter than the projection",
+        exists(
+          `SELECT ${c} FROM (SELECT 1 AS ${c}, 2 AS other) AS x(kept_id)${where}`,
+        ),
+      );
+      add(
+        readers,
+        "VALUES under another name",
+        exists(`SELECT ${c} FROM (VALUES (1)) AS x(kept_id)${where}`),
+      );
+      add(
+        readers,
+        "a set-returning function under another name",
+        exists(`SELECT ${c} FROM unnest(ARRAY[1]) AS x(kept_id)${where}`),
+      );
+      add(
+        readers,
+        "a CTE's column list hides it",
+        exists(
+          `WITH x(kept_id) AS (SELECT 1 AS ${c}) SELECT ${c} FROM x${where}`,
+        ),
+      );
+      add(
+        readers,
+        "a read inside a CTE body passes over the level that holds its WITH",
+        exists(
+          `WITH x AS (SELECT ${c} FROM (SELECT 1 AS other) AS y(kept_id)) SELECT 1 FROM x${where}`,
+        ),
+      );
+      add(
+        readers,
+        "a CTE's column list hides it two CTEs down",
+        exists(
+          `WITH y(kept_id) AS (SELECT 1 AS ${c}), x AS (SELECT kept_id FROM y) SELECT ${c} FROM x${where}`,
+        ),
+      );
+      add(
+        readers,
+        "a LATERAL body's y(kept_id) hides it, so the read is the outer table's",
+        `PERFORM 1 FROM public.${table} AS d, LATERAL (SELECT ${c} FROM (SELECT 1 AS ${c}) AS y(kept_id)${where}) AS x;`,
+      );
+      add(
+        readers,
+        "the retired table itself takes a column alias list",
+        `PERFORM 1 FROM public.parties AS d WHERE EXISTS (SELECT 1 FROM public.${table} AS t(a1, a2, a3, a4, a5)${where});`,
+      );
+      add(
+        keepers,
+        "x keeps it under its own name",
+        exists(`SELECT ${c} FROM (SELECT 1 AS ${c}) AS x(${c})${where}`),
+      );
+      add(
+        keepers,
+        "x renames another column to it",
+        exists(`SELECT ${c} FROM (SELECT 1 AS kept_id) AS x(${c})${where}`),
+      );
+      add(
+        keepers,
+        "x renames an inner rename to it, two levels",
+        exists(
+          `SELECT ${c} FROM (SELECT kept_id FROM (SELECT 1 AS other) AS y(kept_id)) AS x(${c})${where}`,
+        ),
+      );
+      add(
+        keepers,
+        "an inner y renames to it and x keeps it, two levels",
+        exists(
+          `SELECT ${c} FROM (SELECT ${c} FROM (SELECT 1 AS kept_id) AS y(${c})) AS x${where}`,
+        ),
+      );
+      add(
+        keepers,
+        "a read inside a derived body that its own inner level owns",
+        exists(
+          `SELECT 1 FROM (SELECT ${c} FROM (SELECT 1 AS other) AS y(${c})) AS x${where}`,
+        ),
+      );
+      add(
+        keepers,
+        "VALUES under its full alias list",
+        exists(`SELECT ${c} FROM (VALUES (1)) AS x(${c})${where}`),
+      );
+      add(
+        keepers,
+        "an alias list as long as the projection",
+        exists(
+          `SELECT ${c} FROM (SELECT 1 AS a, 2 AS b) AS x(${c}, other)${where}`,
+        ),
+      );
+      add(
+        keepers,
+        "a CTE's column list names it",
+        exists(
+          `WITH x(${c}) AS (SELECT 1 AS kept_id) SELECT ${c} FROM x${where}`,
+        ),
+      );
+      add(
+        keepers,
+        "a read inside a CTE body that its own inner level owns",
+        exists(
+          `WITH x AS (SELECT ${c} FROM (SELECT 1 AS other) AS y(${c})) SELECT 1 FROM x${where}`,
+        ),
+      );
+      add(
+        keepers,
+        "a CTE's column list names it two CTEs down",
+        exists(
+          `WITH y(${c}) AS (SELECT 1 AS kept_id), x AS (SELECT ${c} FROM y) SELECT ${c} FROM x${where}`,
+        ),
+      );
+      add(
+        keepers,
+        "a LATERAL body's y renames to it",
+        `PERFORM 1 FROM public.${table} AS d, LATERAL (SELECT ${c} FROM (SELECT 1 AS kept_id) AS y(${c})${where}) AS x;`,
+      );
+    }
+  }
+  return { keepers, readers };
+}
+
+describe("WP5 scanner, fail closed: a derived table or CTE owns the names its column list gives, and one whose names it cannot determine owns none (review thread 4881722552)", () => {
+  const { keepers, readers } = derivedVariants();
+
+  it("generates 112 readers and 88 relations that really own the name, each read with the catalog and without", () => {
+    expect(readers.length).toBe(112);
+    expect(keepers.length).toBe(88);
+  });
+
+  it("reports the review's exact statement, with the catalog and without", () => {
+    const text = fn(
+      "PERFORM 1 FROM public.donors d WHERE EXISTS (SELECT profile_id FROM (SELECT 1 AS profile_id) x(kept_id));",
+    );
+    expect(findings(text)).toEqual([`sql-column@${STATEMENT_LINE} donors`]);
+    expect(findings(text, null)).toEqual([
+      `sql-column@${STATEMENT_LINE} donors`,
+    ]);
+  });
+
+  it("reports the outer retired table's column wherever a derived table or CTE does not own the name, at one and two levels, correlated and not", () => {
+    for (const columns of [CATALOG, null]) {
+      const missed = readers.filter(
+        (variant) =>
+          !findings(variant.text, columns).includes(
+            `sql-column@${STATEMENT_LINE} ${variant.table}`,
+          ),
+      );
+      expect(
+        missed.map((variant) => variant.label),
+        columns ? "with the catalog" : "without",
+      ).toEqual([]);
+    }
+  });
+
+  it("leaves a read alone that a derived table or CTE really owns through its column list", () => {
+    for (const columns of [CATALOG, null]) {
+      const wrong = keepers.filter(
+        (variant) => findings(variant.text, columns).length > 0,
+      );
+      expect(
+        wrong.map((variant) => variant.label),
+        columns ? "with the catalog" : "without",
+      ).toEqual([]);
+    }
+  });
+});

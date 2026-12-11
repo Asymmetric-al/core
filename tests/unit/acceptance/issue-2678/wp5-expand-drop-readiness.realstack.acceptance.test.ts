@@ -14,6 +14,7 @@ import {
   preflight,
 } from "./harness";
 import {
+  callArities,
   dynamicSqlSites,
   scanText,
   triggerRowFindings,
@@ -186,37 +187,6 @@ const PROFILE_KEYED_MISSIONARY_IDS = [
   "public.missionary_tasks.missionary_id missionary_tasks_missionary_id_fkey",
   "public.posts.missionary_id posts_missionary_id_fkey",
 ];
-
-function callArities(body: string, schema: string, name: string) {
-  const arities: number[] = [];
-  const gap = String.raw`(?:\s|/\*[\s\S]*?\*/|--[^\n]*\n)*`;
-  const word = (text: string) => `(?:"${text}"|\\b${text}\\b)`;
-  const call = new RegExp(
-    `(?:${word(schema)}${gap}\\.${gap}|(?<![\\w.$"]))${word(name)}${gap}\\(`,
-    "gi",
-  );
-  for (const match of body.matchAll(call)) {
-    let depth = 0;
-    let commas = 0;
-    let empty = true;
-    for (let i = match.index + match[0].length; i < body.length; i += 1) {
-      const char = body[i]!;
-      if (char === "'") {
-        i = body.indexOf("'", i + 1);
-        if (i < 0) break;
-        empty = false;
-        continue;
-      }
-      if (char === ")" && depth === 0) break;
-      if (char === "(" || char === "[") depth += 1;
-      if (char === ")" || char === "]") depth -= 1;
-      if (char === "," && depth === 0) commas += 1;
-      if (!/\s/.test(char)) empty = false;
-    }
-    arities.push(empty ? 0 : commas + 1);
-  }
-  return arities;
-}
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5-Expand: nothing live reads or writes profiles.role, profiles.tenant_id, donors.profile_id or missionaries.profile_id, so Release 12 drops them without CASCADE (real stack)",
@@ -496,7 +466,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(triggers.rows).toEqual([]);
     });
 
-    it("the scan sees a planted hidden reader in each form the drop would break silently: probe s10's bare column in a two-table statement, a %ROWTYPE read in platform, an EXECUTE format() read in document_cutover, a quoted column and a composite field read on a branch no call takes (review of T-A4, probes 1 and 2), and not a CTE named donors that projects account_links.user_id AS profile_id (the shadow CTE)", () =>
+    it("the scan sees a planted hidden reader in each form the drop would break silently: probe s10's bare column in a two-table statement, a %ROWTYPE read in platform, an EXECUTE format() read in document_cutover, a quoted column and a composite field read on a branch no call takes (review of T-A4, probes 1 and 2), an escaped name in an EXECUTE format() argument (thread 4881722519) and a read a derived table's column list hides (thread 4881722552), and not a CTE named donors that projects account_links.user_id AS profile_id (the shadow CTE)", () =>
       inTx(db, async () => {
         await db.query(`CREATE FUNCTION private.wp5_planted_s10(p_user_id uuid) RETURNS void
           LANGUAGE plpgsql SET search_path TO '' AS $function$
@@ -533,6 +503,20 @@ describe.skipIf(!ADMIN_URL)(
               PERFORM (x.donor).profile_id FROM (SELECT d AS donor FROM public.donors AS d LIMIT 1) AS x;
             END IF;
           END $function$`);
+        await db.query(`CREATE FUNCTION private.wp5_planted_escaped_execute(p uuid) RETURNS void
+          LANGUAGE plpgsql SET search_path TO '' AS $function$
+          BEGIN
+            IF p IS NOT NULL THEN
+              EXECUTE format('SELECT %I FROM %I', E'profile\\137id', 'donors');
+            END IF;
+          END $function$`);
+        await db.query(`CREATE FUNCTION private.wp5_planted_derived_alias(p uuid) RETURNS void
+          LANGUAGE plpgsql SET search_path TO '' AS $function$
+          BEGIN
+            IF p IS NOT NULL THEN
+              PERFORM 1 FROM public.donors d WHERE EXISTS (SELECT profile_id FROM (SELECT 1 AS profile_id) x(kept_id));
+            END IF;
+          END $function$`);
         await db.query(`CREATE FUNCTION private.wp5_shadow_cte(p_tenant_id uuid, p_user_id uuid) RETURNS void
           LANGUAGE plpgsql SET search_path TO '' AS $function$
           BEGIN
@@ -544,6 +528,8 @@ describe.skipIf(!ADMIN_URL)(
           "document_cutover.wp5_planted_execute(uuid)",
           "platform.wp5_planted_rowtype(uuid)",
           "private.wp5_planted_composite(uuid, uuid)",
+          "private.wp5_planted_derived_alias(uuid)",
+          "private.wp5_planted_escaped_execute(uuid)",
           "private.wp5_planted_quoted(uuid, uuid)",
           "private.wp5_planted_s10(uuid)",
         ]);
@@ -668,7 +654,7 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
-    it("nothing outside the retired signatures depends on or calls one of them: no policy, view, default or routine records a dependency, and no surviving routine body calls one with a retired signature's argument count, so a caller of a safe overload of a retired name is left alone, also when the catalog already holds that overload and the review's caller (review of T-A4, the safe overload), and planted callers are seen, also by a quoted schema or name, in upper case or with a comment and a line break before the bracket, while a quoted call of the safe overload is left alone (review of T-A4, thread 4879256206); an ARRAY, a nested call or a string among the arguments adds none (thread 4879256173)", () =>
+    it("nothing outside the retired signatures depends on or calls one of them: no policy, view, default or routine records a dependency, and no surviving routine body calls one with a retired signature's argument count, so a caller of a safe overload of a retired name is left alone, also when the catalog already holds that overload and the review's caller (review of T-A4, the safe overload), and planted callers are seen, also by a quoted schema or name, in upper case or with a comment and a line break before the bracket, while a quoted call of the safe overload is left alone (review of T-A4, thread 4879256206); an ARRAY, a nested call or a string among the arguments adds none (thread 4879256173), nor a dollar-quoted one holding a comma (thread 4881722546), and a call spelled with an escape in EXECUTE text or as a U&\"\" name is seen in every surviving body, since no name filter runs first", () =>
       inTx(db, async () => {
         for (const heldBefore of [false, true]) {
           await db.query("SAVEPOINT wp5_safe_overload");
@@ -708,6 +694,15 @@ describe.skipIf(!ADMIN_URL)(
             "CREATE FUNCTION private.wp5_planted_nested_caller(p uuid) RETURNS void LANGUAGE plpgsql AS $$BEGIN PERFORM public.missionary_workspace_activities(p, coalesce(p, p), '{a,b}'::uuid[]); END$$",
           );
           await db.query(
+            "CREATE FUNCTION private.wp5_planted_dollar_caller(p uuid) RETURNS void LANGUAGE plpgsql AS $$BEGIN IF p IS NOT NULL THEN PERFORM public.missionary_workspace_activity_create(p,p,p,$txt$a,b$txt$,'b','c',now()); END IF; END$$",
+          );
+          await db.query(
+            "CREATE FUNCTION private.wp5_planted_escaped_caller(p uuid) RETURNS void LANGUAGE plpgsql AS $$BEGIN IF p IS NOT NULL THEN EXECUTE E'SELECT public.missionary\\137directory($1, $2, $3)' USING p, p, p; END IF; END$$",
+          );
+          await db.query(
+            `CREATE FUNCTION private.wp5_planted_unicode_caller(p uuid) RETURNS void LANGUAGE plpgsql AS $$BEGIN IF p IS NOT NULL THEN PERFORM public.U&"missionary\\005fdirectory"(p, p, p); END IF; END$$`,
+          );
+          await db.query(
             `CREATE FUNCTION private.wp5_planted_quoted_safe_call() RETURNS void LANGUAGE plpgsql AS $$BEGIN PERFORM public."missionary_directory"(true); END$$`,
           );
           const { rows } = await db.query<{
@@ -741,15 +736,12 @@ describe.skipIf(!ADMIN_URL)(
           );
           expect(dependents.rows).toEqual([]);
 
-          const names = [...new Set(retired.map((row) => row.name))];
           const callers = await db.query<{ sig: string; body: string }>(
             `SELECT ${SIGNATURE} AS sig, p.prosrc AS body
            FROM pg_catalog.pg_proc AS p
            JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
           WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
-            AND n.nspname !~ '^pg_(toast|temp)'
-            AND p.prosrc ~* ('\\m(' || array_to_string($1::text[], '|') || ')\\M')`,
-            [names],
+            AND n.nspname !~ '^pg_(toast|temp)'`,
           );
           expect(
             callers.rows
@@ -757,9 +749,10 @@ describe.skipIf(!ADMIN_URL)(
               .filter((row) =>
                 retired.some((target) =>
                   callArities(row.body, target.schema, target.name).some(
-                    (arity) =>
-                      arity >= target.nargs - target.defaults &&
-                      arity <= target.nargs,
+                    (arity: number | null) =>
+                      arity === null ||
+                      (arity >= target.nargs - target.defaults &&
+                        arity <= target.nargs),
                   ),
                 ),
               )
@@ -767,12 +760,15 @@ describe.skipIf(!ADMIN_URL)(
               .sort(),
           ).toEqual([
             "private.wp5_planted_array_caller(uuid)",
+            "private.wp5_planted_dollar_caller(uuid)",
+            "private.wp5_planted_escaped_caller(uuid)",
             "private.wp5_planted_nested_caller(uuid)",
             "private.wp5_planted_quoted_caller(uuid)",
             "private.wp5_planted_quoted_schema_caller(uuid)",
             "private.wp5_planted_retired_caller(uuid)",
             "private.wp5_planted_schema_quoted_caller(uuid)",
             "private.wp5_planted_spaced_caller(uuid)",
+            "private.wp5_planted_unicode_caller(uuid)",
             "private.wp5_planted_upper_caller(uuid)",
           ]);
           await db.query("ROLLBACK TO SAVEPOINT wp5_safe_overload");
