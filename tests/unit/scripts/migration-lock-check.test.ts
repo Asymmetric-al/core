@@ -312,6 +312,82 @@ describe("a foreign key validated in place, judged on both tables", () => {
   });
 });
 
+describe("statements that lock or rewrite a listed table outright", () => {
+  it("reports each listed table a LOCK names, and only those", () => {
+    expect(
+      kinds(
+        "LOCK TABLE public.funds, ONLY public.donors *, posted_gifts IN EXCLUSIVE MODE NOWAIT;",
+      ),
+    ).toEqual([
+      ["LOCK_TABLE", DONORS],
+      ["LOCK_TABLE", "public.posted_gifts"],
+    ]);
+  });
+
+  it.each([
+    "REINDEX TABLE CONCURRENTLY public.donors;",
+    "REINDEX (CONCURRENTLY) TABLE public.donors;",
+    "REINDEX (VERBOSE, CONCURRENTLY true) TABLE public.donors;",
+    "REINDEX INDEX CONCURRENTLY public.donors_city_idx;",
+    "REINDEX SYSTEM;",
+    "REINDEX SCHEMA reporting;",
+    "VACUUM public.donors;",
+    "VACUUM ANALYZE public.donors;",
+    "VACUUM (FULL false, ANALYZE) public.donors;",
+    "ANALYZE public.donors;",
+  ])("passes %s, which does not block writes", (sql) => {
+    expect(kinds(sql)).toEqual([]);
+  });
+
+  it("judges REINDEX INDEX on the table the same file built the index on", () => {
+    expect(
+      kinds(
+        "CREATE INDEX donors_city_idx ON public.donors (city);\nREINDEX INDEX donors_city_idx;",
+      ),
+    ).toEqual([
+      ["INDEX_NOT_CONCURRENT", DONORS],
+      ["REINDEX_NOT_CONCURRENT", DONORS],
+    ]);
+    expect(
+      kinds(
+        "CREATE INDEX funds_name_idx ON public.funds (name);\nREINDEX INDEX public.funds_name_idx;",
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([
+    [
+      "REINDEX INDEX public.donors_city_idx;",
+      "index public.donors_city_idx, whose table the file does not name",
+    ],
+    [
+      "REINDEX INDEX funds_name_idx;",
+      "index public.funds_name_idx, whose table the file does not name",
+    ],
+    ["REINDEX SCHEMA public;", "every listed table in schema public"],
+    ["REINDEX DATABASE;", "every listed table in the database"],
+    ["VACUUM FULL;", "every listed table in the database"],
+    ["CLUSTER;", "every table clustered before"],
+  ])("fails %s, whose tables the file does not name, closed", (sql, target) => {
+    expect(findLockHazards(sql).map((f) => f.table)).toEqual([target]);
+  });
+
+  it("judges ALTER COLUMN ... TYPE, which the expand-only exception alone no longer lets through", () => {
+    const sql =
+      "ALTER TABLE public.donors ALTER COLUMN total_given TYPE numeric(14,2);\n";
+    expect(kinds(sql)).toEqual([["COLUMN_TYPE_REWRITES_TABLE", DONORS]]);
+    expect(
+      kinds(sql.replace("TYPE", "SET DATA TYPE").replace("COLUMN ", "")),
+    ).toEqual([["COLUMN_TYPE_REWRITES_TABLE", DONORS]]);
+    expect(kinds(sql.replace("public.donors", "public.funds"))).toEqual([]);
+    expect(
+      kinds(
+        "CREATE TABLE public.donors (id uuid, total_given bigint);\n" + sql,
+      ),
+    ).toEqual([]);
+  });
+});
+
 describe("the safe forms the rule names", () => {
   it("passes a concurrent index alone in its file", () => {
     expect(

@@ -155,6 +155,54 @@ export const FAILING_FORMS: Array<[string, string, string]> = [
     "ALTER TABLE public.donors ADD COLUMN code text UNIQUE;",
     "CONSTRAINT_BUILDS_INDEX",
   ],
+  ["LOCK TABLE", "LOCK TABLE public.donors IN SHARE MODE;", "LOCK_TABLE"],
+  [
+    "LOCK without TABLE, in the default mode",
+    "LOCK public.donors;",
+    "LOCK_TABLE",
+  ],
+  [
+    "LOCK TABLE in a DO block",
+    "DO $$\nBEGIN\n  LOCK TABLE public.donors IN SHARE ROW EXCLUSIVE MODE;\nEND\n$$;",
+    "LOCK_TABLE",
+  ],
+  ["REINDEX TABLE", "REINDEX TABLE public.donors;", "REINDEX_NOT_CONCURRENT"],
+  [
+    "REINDEX TABLE with options",
+    "REINDEX (VERBOSE) TABLE public.donors;",
+    "REINDEX_NOT_CONCURRENT",
+  ],
+  [
+    "REINDEX TABLE in a DO block",
+    "DO $$ BEGIN REINDEX TABLE public.donors; END $$;",
+    "REINDEX_NOT_CONCURRENT",
+  ],
+  [
+    "CLUSTER",
+    "CLUSTER public.donors USING donors_pkey;",
+    "CLUSTER_REWRITES_TABLE",
+  ],
+  [
+    "CLUSTER with no index named",
+    "CLUSTER VERBOSE public.donors;",
+    "CLUSTER_REWRITES_TABLE",
+  ],
+  ["VACUUM FULL", "VACUUM FULL public.donors;", "VACUUM_FULL_REWRITES_TABLE"],
+  [
+    "VACUUM with the FULL option",
+    "VACUUM (FULL, ANALYZE) public.donors (city);",
+    "VACUUM_FULL_REWRITES_TABLE",
+  ],
+  [
+    "SET UNLOGGED",
+    "ALTER TABLE public.donors SET UNLOGGED;",
+    "PERSISTENCE_REWRITES_TABLE",
+  ],
+  [
+    "SET LOGGED",
+    "ALTER TABLE IF EXISTS public.donors SET LOGGED;",
+    "PERSISTENCE_REWRITES_TABLE",
+  ],
   [
     "a top-level UPDATE",
     "UPDATE public.donors SET status = 'active' WHERE status IS NULL;",

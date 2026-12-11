@@ -169,6 +169,24 @@ describe("the LOCK-REVIEWED header", () => {
     expect(result.violations.map((v) => v.kind)).toEqual(["DROP_COLUMN"]);
     expect(result.lockViolations).toEqual([]);
   });
+
+  it("asks for both headers before a column of a listed table changes its type", () => {
+    const change =
+      "ALTER TABLE public.donations ALTER COLUMN amount TYPE numeric(14,2);\n";
+    const expand = "-- EXPAND-EXCEPTION: widen the amount issue=AL-2671\n";
+    const expandOnly = verifyNew(expand + change).result;
+    expect(expandOnly.ok).toBe(false);
+    expect(expandOnly.violations).toEqual([]);
+    expect(expandOnly.lockViolations.map((v) => [v.kind, v.table])).toEqual([
+      ["COLUMN_TYPE_REWRITES_TABLE", "public.donations"],
+    ]);
+    const reviewedOnly = verifyNew(VALID + change).result;
+    expect(reviewedOnly.ok).toBe(false);
+    expect(reviewedOnly.violations.map((v) => v.kind)).toEqual([
+      "ALTER_COLUMN_TYPE",
+    ]);
+    expect(verifyNew(expand + VALID + change).result.ok).toBe(true);
+  });
 });
 
 describe("the lock check in the migration lint", () => {
