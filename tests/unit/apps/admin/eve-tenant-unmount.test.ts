@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
@@ -9,6 +9,16 @@ describe("ADR-0241 / AL-2910: Eve is not mounted in tenant Mission Control", () 
     const shell = source("apps/admin/app/mc-shell.tsx");
     expect(shell).not.toMatch(/EveGlobalPanel/);
     expect(shell).not.toMatch(/\/eve\/global-panel/);
+  });
+
+  it("keeps no Eve panel module for any Mission Control surface to mount (ADR-0241:21)", () => {
+    for (const file of [
+      "apps/admin/app/eve/global-panel.tsx",
+      "apps/admin/app/eve/page-context.ts",
+      "apps/admin/app/eve/request-scope.ts",
+    ]) {
+      expect(existsSync(file), file).toBe(false);
+    }
   });
 
   it("lists no Eve destination in the Administration overview", () => {

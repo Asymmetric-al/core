@@ -288,11 +288,17 @@ staff tenant administrator, and letting the flag make a donor an administrator.
   that, so the reading was put to an independent ruling on 2026-12-05. It held
   that the lists are complete. The amendment answers who holds each capability
   by default; it names both holders where two are meant
-  (`web_studio.publish`); each later capability has been recorded as an
-  amendment with its holder; and the bundle table agrees with the lists hat for
+  (`web_studio.publish`), and the bundle table agrees with those eleven lists hat for
   hat. A new default holder therefore needs an amendment to ADR-0210 and a
   change to `DEFAULT_HOLDERS` together. The ruling leaves a staff row with no
   sub-role outside the law.
+- `eve.manage` is the one later capability with no holder. AL-2681 put it in
+  the tenant administration bundle; ADR-0241 says "`tenantAdministrator` grants
+  zero read or write access to Eve governance state, run summaries, model
+  policies, or release switches", so since AL-2910 no bundle holds it and no
+  Eve command or read checks it: a verified platform operator on an aal2
+  session is the only human Eve actor, and the notification and retention
+  workers act under `service_role`. The default-holders law does not judge it.
 - A donor or missionary row that carries the tenant administrator flag may be
   refused or resolved without the flag. The accepted text forbids the
   elevation and does not choose between the two.

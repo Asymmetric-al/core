@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   CEILING,
-  runServiceRoleClientGate,
+  scanSource,
 } from "../../../../scripts/verify/service-role-client-gate.mjs";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { fixtureSessionId } from "../shared/provider-session";
@@ -57,7 +57,7 @@ const readRepoFile = (rel: string) =>
   readFileSync(path.join(ROOT, rel), "utf8");
 
 describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route-helpers, WP5 unblockers, social_links manifest", () => {
-  it("retires all 18 Wave 2A allowlist entries and 22 sites with zero gate failures and deletes both route-helpers", () => {
+  it("retires all 18 Wave 2A allowlist entries and deletes both route-helpers (D-18, ADR 0012: the whole-gate re-run moved to the per-file case and the lint job)", () => {
     expect(
       existsSync(
         path.join(ROOT, "packages/api/src/missionary-portal/route-helpers.ts"),
@@ -84,11 +84,18 @@ describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route
         `${file} still in ceiling`,
       ).toEqual([]);
     }
-
-    const gate = runServiceRoleClientGate({ root: ROOT });
-    expect(gate.failures).toEqual([]);
-    expect(gate.ok).toBe(true);
   });
+
+  it.each(RETIRED_ALLOWLIST_FILES)(
+    "%s holds no service-role site of any kind (D-18, ADR 0012)",
+    (file) => {
+      const full = path.join(ROOT, file);
+      const sites = existsSync(full)
+        ? scanSource(file, readFileSync(full, "utf8")).sites
+        : [];
+      expect(sites).toEqual([]);
+    },
+  );
 
   it("removes profile_id and profiles.tenant_id reads from Wave 2A modules and cleanup-demo-users", () => {
     expect(readRepoFile("packages/api/src/missionaries/index.ts")).not.toMatch(
@@ -1005,16 +1012,14 @@ describe.skipIf(!ADMIN_URL)(
             for (const col of maskedPartnerColumns) {
               expect(row?.[col], `${hiddenId}.${col} must be NULL`).toBeNull();
             }
-            expect(
-              Object.keys(
-                (row?.giving_preferences as Record<string, unknown>) ?? {},
-              ),
-            ).toEqual(["defaultAnonymousToRecipient"]);
+            expect(row?.giving_preferences).toBeNull();
+            expect(row?.named_to_worker).toBe(false);
+            expect(row?.donor_is_restricted_party).toBeNull();
           }
-          expect(byId.get(restrictedDonor)?.donor_is_restricted_party).toBe(
-            true,
-          );
           expect(byId.get(ids.donorA)?.name).toBe("Named Donor A");
+          expect(byId.get(ids.donorA)?.giving_preferences).toBeNull();
+          expect(byId.get(ids.donorA)?.named_to_worker).toBe(true);
+          expect(byId.get(ids.donorA)?.donor_is_restricted_party).toBe(false);
         }
 
         const pagedRes = await asCaller(

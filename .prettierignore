@@ -83,6 +83,21 @@ docs/ai/skills/review-pr/references/agents/
 docs/ai/skills/ui-sdk/references/*
 !docs/ai/skills/ui-sdk/references/upstream.md
 
+# Apache-2.0 Anthropic packages stay byte-identical to the reviewed commit;
+# references/upstream-manifest.json records each hash and
+# tests/unit/docs/anthropic-agent-skills.test.ts checks them. Each SKILL.md
+# Core adapts, and Core's provenance and agent metadata, stay formatted.
+docs/ai/skills/claude-api/*
+!docs/ai/skills/claude-api/references
+docs/ai/skills/single-agent-loop/*
+!docs/ai/skills/single-agent-loop/SKILL.md
+!docs/ai/skills/single-agent-loop/agents
+!docs/ai/skills/single-agent-loop/references
+docs/ai/skills/session-report/*
+!docs/ai/skills/session-report/SKILL.md
+!docs/ai/skills/session-report/agents
+!docs/ai/skills/session-report/references
+
 # Local Supabase CLI temp state
 supabase/.temp/
 

@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // The database half of the release job (plan 7.4, 7.5; WP1). One environment
 // per run. In fixed order: preflight (target identity, environment marker, no
-// login with a published password, migration order), migrate (Supabase, then
-// Payload), gates (catalog gates and the schema fingerprint against CI's fresh
-// replay), record-heads. A dispatched run can instead set the marker, rebuild
-// a database, set the CMS role passwords, or replace the published password of
-// seeded logins.
+// login with a published password, migration order), migrate (Supabase, the
+// Core surface hosts, Payload), gates (catalog gates and the schema
+// fingerprint against CI's fresh replay), record-heads. A dispatched run can
+// instead set the marker, rebuild a database, set the CMS role passwords, or
+// replace the published password of seeded logins.
 //
 //   node scripts/release/release-database.mjs <step>
 //
@@ -56,7 +56,7 @@ import {
 } from "../verify/seed-counts.mjs";
 import { runCatalogGates } from "./catalog-gates.mjs";
 import { assertDatabaseTarget } from "./lib/database-target.mjs";
-import { readAppliedMigrations } from "./lib/ledgers.mjs";
+import { readAppliedMigrations, readSupabaseLedger } from "./lib/ledgers.mjs";
 import {
   argon2idVerifier,
   assertLoginPassword,
@@ -423,21 +423,20 @@ export function preflight({
     );
   }
   checkSitePresentations({ databaseUrl: settings.databaseUrl, query, log });
-  checkCoreSurfaceHosts({
-    databaseUrl: settings.databaseUrl,
-    marker: health.environment,
-    query,
-    log,
-  });
   log(`Target ${settings.projectRef} is marked ${health.environment}.`);
   return { marker: health.environment, checks };
 }
+
+export const CORE_SURFACE_HOSTS_FILE =
+  "scripts/release/core-surface-hosts.json";
 
 export const REQUIRED_CORE_SURFACES = Object.freeze([
   "donor_account",
   "missionary",
   "staff",
 ]);
+
+const DNS_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 const CORE_SURFACE_HOSTS_EXISTS_SQL = `SELECT json_build_object(
   'exists', to_regclass('private.core_surface_hosts') IS NOT NULL
@@ -449,6 +448,26 @@ const CORE_SURFACE_HOSTS_ROWS_SQL = `SELECT json_build_object(
     '[]'::json
   )
 )::text FROM private.core_surface_hosts;`;
+
+const CORE_SURFACE_HOSTS_STEP =
+  'docs/ops/release-job.md, "The Core surface hosts"';
+
+const CORE_SURFACE_HOSTS_READ_SQL =
+  "SELECT surface, host FROM private.core_surface_hosts ORDER BY surface;";
+
+const CORE_SURFACE_HOSTS_NEXT = `This release stopped after the Supabase migrations, before the CMS role passwords, Payload's migrations, the gates, the heads and the deployment, so nothing was deployed. Fix the cause, then start a fresh dispatch of the release workflow from branch production (operation release) rather than GitHub's Re-run; the write is idempotent (${CORE_SURFACE_HOSTS_STEP}).`;
+
+export function readCoreSurfaceHostsFile(root = repoRoot) {
+  try {
+    return JSON.parse(
+      readFileSync(path.join(root, CORE_SURFACE_HOSTS_FILE), "utf8"),
+    );
+  } catch (error) {
+    stop(
+      `${CORE_SURFACE_HOSTS_FILE} cannot be read (${error instanceof SyntaxError ? "not JSON" : (error?.code ?? "error")}); nothing was migrated or deployed.`,
+    );
+  }
+}
 
 export function coreSurfaceHostProblem(host, marker) {
   if (typeof host !== "string" || host.trim() === "") {
@@ -503,62 +522,193 @@ export function coreSurfaceHostProblem(host, marker) {
   return null;
 }
 
-export function checkCoreSurfaceHosts({
-  databaseUrl,
-  marker,
-  query = queryJson,
-  log = console.log,
-}) {
+export function coreSurfaceHostsFor({ environment, file }) {
+  const entry =
+    file !== null &&
+    typeof file === "object" &&
+    !Array.isArray(file) &&
+    Object.hasOwn(file, environment)
+      ? file[environment]
+      : undefined;
+  if (entry === undefined)
+    stop(
+      `${CORE_SURFACE_HOSTS_FILE} names no Core surface hosts for the ${environment} release. Add its reviewed entry (${REQUIRED_CORE_SURFACES.join(", ")}) and release again; nothing was migrated or deployed.`,
+    );
+  if (environment === "preview" && entry === "no-core-surface-hosts")
+    return null;
+  if (entry === null || typeof entry !== "object" || Array.isArray(entry))
+    stop(
+      `${CORE_SURFACE_HOSTS_FILE}: the ${environment} entry is not a map of surface to host; nothing was migrated or deployed.`,
+    );
+  const problems = Object.keys(entry)
+    .filter((surface) => !REQUIRED_CORE_SURFACES.includes(surface))
+    .map((surface) => `unexpected surface "${surface}"`);
+  const hosts = [];
+  for (const surface of REQUIRED_CORE_SURFACES) {
+    if (!Object.hasOwn(entry, surface)) {
+      problems.push(`missing surface ${surface}`);
+      continue;
+    }
+    const host = entry[surface];
+    const problem =
+      coreSurfaceHostProblem(host, "production") ??
+      (host.length <= 253 &&
+      host.split(".").every((label) => DNS_LABEL.test(label))
+        ? null
+        : `host "${host}" must be a lower-case DNS name of up to 253 characters with labels of 1 to 63 letters, digits or interior hyphens`);
+    if (problem === null) hosts.push(Object.freeze({ surface, host }));
+    else problems.push(`surface ${surface}: ${problem}`);
+  }
+  if (problems.length > 0)
+    stop(
+      `${CORE_SURFACE_HOSTS_FILE} has no complete, valid entry for the ${environment} release (${problems.join("; ")}); nothing was migrated or deployed.`,
+    );
+  return Object.freeze(hosts);
+}
+
+function readCoreSurfaceHostRows({ databaseUrl, query }) {
   const tableState = query({
     databaseUrl,
     sql: CORE_SURFACE_HOSTS_EXISTS_SQL,
     label: "check whether private.core_surface_hosts exists",
   });
-  if (!tableState?.exists) {
-    log(
-      "private.core_surface_hosts does not exist yet; no surface host to check.",
-    );
-    return { exists: false, rows: [] };
-  }
+  if (!tableState?.exists) return null;
   const state = query({
     databaseUrl,
     sql: CORE_SURFACE_HOSTS_ROWS_SQL,
     label: "read private.core_surface_hosts",
   });
-  const rows = Array.isArray(state?.rows) ? state.rows : [];
-  const bySurface = new Map();
+  return Array.isArray(state?.rows) ? state.rows : [];
+}
+
+function absentAfterMigrations() {
+  stop(
+    `private.core_surface_hosts does not exist after the migrations: its migration, 20261212010100, has not run on this database. ${CORE_SURFACE_HOSTS_NEXT}`,
+  );
+}
+
+export function checkCoreSurfaceHosts({
+  databaseUrl,
+  expected,
+  environment,
+  query = queryJson,
+  log = console.log,
+}) {
+  const rows = readCoreSurfaceHostRows({ databaseUrl, query });
+  if (rows === null) absentAfterMigrations();
+  const found = new Map();
   const problems = [];
   for (const row of rows) {
-    const surface = typeof row?.surface === "string" ? row.surface.trim() : "";
-    if (!REQUIRED_CORE_SURFACES.includes(surface)) {
-      problems.push(`unexpected surface "${surface || "(empty)"}"`);
-      continue;
-    }
-    if (bySurface.has(surface)) {
-      problems.push(`duplicate row for surface ${surface}`);
-      continue;
-    }
-    bySurface.set(surface, row?.host ?? "");
-  }
-  for (const surface of REQUIRED_CORE_SURFACES) {
-    if (!bySurface.has(surface)) {
-      problems.push(`missing required row for surface ${surface}`);
-      continue;
-    }
-    const problem = coreSurfaceHostProblem(bySurface.get(surface), marker);
-    if (problem !== null) {
-      problems.push(`surface ${surface}: ${problem}`);
+    const surface = typeof row?.surface === "string" ? row.surface : "";
+    if (!expected.some((pair) => pair.surface === surface)) {
+      problems.push(
+        `unexpected row for surface "${surface || "(empty)"}" (${row?.host})`,
+      );
+    } else if (found.has(surface)) {
+      problems.push(`more than one row for surface ${surface}`);
+    } else {
+      found.set(surface, row?.host);
     }
   }
-  if (problems.length > 0) {
+  for (const { surface, host } of expected) {
+    if (!found.has(surface))
+      problems.push(`${surface}: expected ${host}, found no row`);
+    else if (found.get(surface) !== host)
+      problems.push(
+        `${surface}: expected ${host}, found ${found.get(surface)}`,
+      );
+  }
+  if (problems.length > 0)
     stop(
-      `private.core_surface_hosts failed release preflight (${problems.join("; ")}). Provision all 3 surfaces (${REQUIRED_CORE_SURFACES.join(", ")}) before releasing (see docs/ops/release-job.md).`,
+      `private.core_surface_hosts did not read back as written (${problems.join("; ")}). ${CORE_SURFACE_HOSTS_NEXT}`,
+    );
+  log(
+    `Core surface hosts: verified ${expected.map(({ surface, host }) => `${surface} ${host}`).join(", ")} for the ${environment} release.`,
+  );
+  return rows;
+}
+
+export function writeCoreSurfaceHosts({
+  settings,
+  hosts,
+  query = queryJson,
+  run = runPsql,
+  log = console.log,
+}) {
+  assertTarget(settings);
+  if (
+    hosts.length !== REQUIRED_CORE_SURFACES.length ||
+    !REQUIRED_CORE_SURFACES.every((surface) =>
+      hosts.some((pair) => pair.surface === surface),
+    )
+  )
+    stop(
+      `The Core surface hosts must name each of ${REQUIRED_CORE_SURFACES.join(", ")} once; nothing was written.`,
+    );
+  const before = readCoreSurfaceHostRows({
+    databaseUrl: settings.databaseUrl,
+    query,
+  });
+  if (before === null) absentAfterMigrations();
+  const current = new Map(before.map((row) => [row?.surface, row?.host]));
+  const moves = hosts.flatMap(({ surface, host }) => {
+    const old = current.get(surface);
+    return typeof old === "string" && old !== host
+      ? [{ surface, old, host }]
+      : [];
+  });
+  for (const { surface, old, host } of moves)
+    log(
+      `Core surface host ${surface}: a move from ${old} to ${host} is planned; nothing is written yet.`,
+    );
+  const readTheMapping =
+    moves.length === 0
+      ? ""
+      : `The planned ${moves.length === 1 ? "move" : "moves"} (${moves.map(({ surface, old, host }) => `${surface} from ${old} to ${host}`).join("; ")}) may or may not be live: read the mapping with "${CORE_SURFACE_HOSTS_READ_SQL}" before acting on ${moves.length === 1 ? "it" : "them"}. `;
+  try {
+    run({
+      databaseUrl: settings.databaseUrl,
+      label: "write the Core surface hosts",
+      variables: Object.fromEntries(
+        hosts.map(({ surface, host }) => [
+          `RELEASE_CORE_HOST_${surface.toUpperCase()}`,
+          host,
+        ]),
+      ),
+      sql: `${hosts.map(({ surface }) => `\\getenv ${surface} RELEASE_CORE_HOST_${surface.toUpperCase()}`).join("\n")}
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+INSERT INTO private.core_surface_hosts AS h (surface, host)
+VALUES ${hosts.map(({ surface }) => `('${surface}', :'${surface}')`).join(", ")}
+ON CONFLICT (surface) DO UPDATE SET host = excluded.host
+  WHERE h.host IS DISTINCT FROM excluded.host;
+COMMIT;`,
+    });
+  } catch (error) {
+    stop(
+      `Could not write the Core surface hosts: ${error instanceof Error ? error.message : String(error)} ${moves.length === 0 ? "" : `Whether the write committed is not known here. ${readTheMapping}`}${CORE_SURFACE_HOSTS_NEXT}`,
     );
   }
-  log(
-    `Core surface hosts: verified ${REQUIRED_CORE_SURFACES.length} mapping(s) (${REQUIRED_CORE_SURFACES.join(", ")}) for ${marker}.`,
-  );
-  return state;
+  let rows;
+  try {
+    rows = checkCoreSurfaceHosts({
+      databaseUrl: settings.databaseUrl,
+      expected: hosts,
+      environment: settings.environment,
+      query,
+      log,
+    });
+  } catch (error) {
+    if (error instanceof ReleaseStop) throw error;
+    stop(
+      `The Core surface hosts write finished, but its read-back failed: ${error instanceof Error ? error.message : String(error)} The write may already be live and is unverified. ${readTheMapping}${CORE_SURFACE_HOSTS_NEXT}`,
+    );
+  }
+  for (const { surface, old, host } of moves)
+    log(
+      `Core surface host ${surface} moved from ${old} to ${host}: every link, landing and pending invitation issued on ${old} stops working; issue each invitation pending on ${old} again, whatever its delivery status (${CORE_SURFACE_HOSTS_STEP}).`,
+    );
+  return rows;
 }
 
 export const SITE_PRESENTATION_REPAIR =
@@ -952,10 +1102,65 @@ SELECT json_build_object(
   return result;
 }
 
+const NOTHING_AFTER_FAILED_PUSH =
+  "Nothing after the push ran: not the Core surface hosts, the CMS role passwords, Payload's migrations, the gates, the heads or the deployment, so nothing was deployed.";
+
+const FRESH_DISPATCH =
+  "start a fresh dispatch of the release workflow from branch production (operation release) rather than GitHub's Re-run; db push resumes at the first migration the Supabase ledger does not hold.";
+
+const UNHELD_UNREAD =
+  "the first migration of this release the Supabase ledger does not hold";
+
+function stepsAfterFailedPush(unheld) {
+  if (unheld === null) {
+    return `Fix what the error above names, then ${FRESH_DISPATCH}`;
+  }
+  return `Before a fresh dispatch, run the committed-check of ${unheld} (in its header under "Recovery.", or worked out from the file): if it committed, repair its ledger row as docs/ops/release-job.md says under "If the migration committed but its ledger row is missing" and do not run the file again. Only once the check shows that ${unheld} rolled back, fix what the error above names (the migration, or the data it refuses). Then ${FRESH_DISPATCH}`;
+}
+
+function describeStoppedPush({ settings, query, carried }) {
+  let applied;
+  try {
+    applied = readSupabaseLedger({ databaseUrl: settings.databaseUrl, query });
+  } catch (error) {
+    return {
+      ledger: `The Supabase ledger could not be read after the push (${error instanceof Error ? error.message : String(error)}), so this run cannot say which migration of this release it does not hold: read supabase_migrations.schema_migrations first.`,
+      unheld: UNHELD_UNREAD,
+    };
+  }
+  const appliedSet = new Set(applied);
+  const left = carried.filter((version) => !appliedSet.has(version));
+  const head = [...applied].sort().at(-1) ?? "none";
+  if (carried.length === 0) {
+    return {
+      ledger: `The Supabase ledger already held every Supabase migration of this release before the push, and its head is ${head}.`,
+      unheld: null,
+    };
+  }
+  const held = carried.length - left.length;
+  if (left.length === 0) {
+    return {
+      ledger: `The Supabase ledger holds ${carried.length === 1 ? "the one Supabase migration" : `all ${carried.length} Supabase migrations`} this release carries, and its head is ${head}.`,
+      unheld: null,
+    };
+  }
+  if (held === 0) {
+    return {
+      ledger: `The Supabase ledger holds none of the ${carried.length} Supabase migrations this release carries, and its head is ${head}: the first of them it does not hold is ${left[0]}.`,
+      unheld: left[0],
+    };
+  }
+  return {
+    ledger: `The Supabase ledger holds ${held} of the ${carried.length} Supabase migrations this release carries, and its head is ${head}: the first of them it does not hold is ${left[0]}, and it does not hold ${left.length - 1} more after it. The ${held} it holds stay applied: db push does not roll back a migration the ledger records.`,
+    unheld: left[0],
+  };
+}
+
 export function migrate({
   settings,
   env = process.env,
   root = repoRoot,
+  surfaceHosts = readCoreSurfaceHostsFile(root),
   query = queryJson,
   run = runPsql,
   runCommand = spawnSync,
@@ -963,9 +1168,33 @@ export function migrate({
   sleep,
   now,
 }) {
-  preflight({ settings, root, query, log });
+  const hosts = coreSurfaceHostsFor({
+    environment: settings.environment,
+    file: surfaceHosts,
+  });
+  const { checks: before } = preflight({ settings, root, query, log });
   requireSweepInputs(settings, env);
-  supabaseCli(runCommand, "Supabase migrations", ["db", "push"], settings);
+  try {
+    supabaseCli(runCommand, "Supabase migrations", ["db", "push"], settings);
+  } catch (error) {
+    if (!(error instanceof ReleaseStop)) throw error;
+    const { ledger, unheld } = describeStoppedPush({
+      settings,
+      query,
+      carried:
+        before.find((check) => check.ledger === "supabase")?.pending ?? [],
+    });
+    stop(
+      `${error.message} ${ledger} ${NOTHING_AFTER_FAILED_PUSH} ${stepsAfterFailedPush(unheld)}`,
+    );
+  }
+  if (hosts === null) {
+    log(
+      "The preview release has no Core surface hosts. Skipping the host write and read-back.",
+    );
+  } else {
+    writeCoreSurfaceHosts({ settings, hosts, query, run, log });
+  }
   // Plan 7.5: after the role migration, before Payload logs in as cms_owner.
   // Every release makes the secrets log in, so a restore (whose backup drops
   // custom role passwords, plan 8.5) is repaired by the next release too.

@@ -74,6 +74,7 @@ async function removeCommitted(
       "delete from private.staff_session_proofs where session_id in (select id from auth.sessions where user_id = any($1::uuid[]))",
       "delete from private.staff_sessions where session_id in (select id from auth.sessions where user_id = any($1::uuid[]))",
       "delete from auth.sessions where user_id = any($1::uuid[])",
+      "delete from authz.platform_operators where user_id = any($1::uuid[])",
       "delete from authz.memberships where user_id = any($1::uuid[])",
       "delete from public.profiles where id = any($1::uuid[]) or user_id = any($1::uuid[])",
       "delete from auth.users where id = any($1::uuid[])",
@@ -106,6 +107,7 @@ describe.skipIf(!ADMIN_URL)(
       user: people[person],
       tenant,
       assignment: rows[`${person}:${tenant}`]!,
+      aal: "aal2",
     });
 
     beforeAll(() => db.connect());
@@ -131,12 +133,17 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows[0].id;
         }
-        for (const person of ["actor", "other"] as const)
+        for (const person of ["actor", "other"] as const) {
+          await db.query(
+            "insert into authz.platform_operators (user_id, added_by, reason) values ($1, 'acceptance', 'grant once fixture')",
+            [people[person]],
+          );
           for (const tenant of [TA, TB])
             await db.query(
               "insert into public.eve_policy_permission_grants (tenant_id, profile_id, granted_by_profile_id, permission) values ($1, $2, $3, 'budget.emergency_override')",
               [tenant, people[person], people.granter],
             );
+        }
         await fn();
       } finally {
         await db.query("rollback");
@@ -182,7 +189,7 @@ describe.skipIf(!ADMIN_URL)(
       return [];
     }
 
-    describe("the approval-budget emergency override, a human command on the caller's own session", () => {
+    describe("the approval-budget emergency override, a human command on the caller's own session (D-18, AL-2910 under ADR-0241:23: the caller is a verified operator on an aal2 session)", () => {
       const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
       const GRANT = `select public.apply_eve_budget_emergency_override(
            $1::uuid, 'expensive_feature', 'policy-tracer', $2::bigint, 0, 0, 0, $3::timestamptz, $4
@@ -281,10 +288,15 @@ describe.skipIf(!ADMIN_URL)(
             "insert into public.eve_policy_permission_grants (tenant_id, profile_id, granted_by_profile_id, permission) values ($1, $2, $3, 'budget.emergency_override')",
             [tenant, actor, granter],
           );
+          await db.query(
+            "insert into authz.platform_operators (user_id, added_by, reason) values ($1, 'acceptance', 'grant once fixture')",
+            [actor],
+          );
           const ctx = await humanContext(db, {
             user: actor,
             tenant,
             assignment,
+            aal: "aal2",
           });
 
           for (const _ of [0, 1]) {

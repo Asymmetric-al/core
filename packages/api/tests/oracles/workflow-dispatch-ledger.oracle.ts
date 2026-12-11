@@ -24,7 +24,10 @@ import {
   type CreateDispatchRequestInput,
   type WorkflowDispatchRequestRow,
 } from "../../src/workflows/ledger";
-import { runDispatchRecoveryScan } from "../../src/workflows/recovery";
+import {
+  DispatchRecoveryRunError,
+  runDispatchRecoveryScan,
+} from "../../src/workflows/recovery";
 
 import type {
   WorkflowDispatchInput,
@@ -598,6 +601,15 @@ async function runDispatch(
       } catch (error) {
         thrown = String(error);
         validationRejected = isValidationRejection(error);
+        const scanEndedOnInjectedSend =
+          command.kind === "scan" &&
+          error instanceof DispatchRecoveryRunError &&
+          calls.some((call) => call.send === "throw");
+        if (
+          command.kind === "scan" &&
+          error instanceof DispatchRecoveryRunError
+        )
+          scanAnswer = error.summary;
         const invalid =
           command.kind === "request" && forbidden(command.payload);
         const foreign =
@@ -612,6 +624,7 @@ async function runDispatch(
           throw error;
         if (
           error !== injected &&
+          !scanEndedOnInjectedSend &&
           !table.failureOperation &&
           !foreign &&
           !invalid

@@ -310,6 +310,10 @@ export async function removeLaneOrgs(db: pg.Client, orgs: LaneOrg[]) {
       );
     }
     await db.query(
+      "DELETE FROM authz.platform_operators WHERE user_id = ANY($1::uuid[])",
+      [users],
+    );
+    await db.query(
       "DELETE FROM authz.memberships WHERE user_id = ANY($1::uuid[])",
       [users],
     );

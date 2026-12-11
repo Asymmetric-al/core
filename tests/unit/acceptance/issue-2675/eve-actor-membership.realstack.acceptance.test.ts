@@ -198,6 +198,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
             session_id: session,
             sub: user,
             role: "authenticated",
+            aal: "aal2",
           }),
           JSON.stringify({
             "x-asym-tenant": tenant,
@@ -241,12 +242,14 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
         "otherTenantProfileFlagged",
       ],
     ] as const)(
-      "is engaged by %s who holds a live flagged staff row",
+      "refuses release 10’s admin service call by %s despite the live flagged row",
       (_who, person) =>
         tx(async () => {
           expect(await emergencyIsOff()).toBe(false);
-          expect(await emergencyOff(person, TA)).toBeNull();
-          expect(await emergencyIsOff()).toBe(true);
+          expect(await emergencyOff(person, TA)).toMatch(
+            /eve_launch_safety_permission_required/,
+          );
+          expect(await emergencyIsOff()).toBe(false);
         }),
     );
 
@@ -298,7 +301,12 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
           }
         };
         await onList("staffProfileFlagged");
-        expect(await emergencyOff("superAdminFlagged", TA)).toBeNull();
+        expect(await emergencyOff("superAdminFlagged", TA)).toMatch(
+          /eve_launch_safety_permission_required/,
+        );
+        expect(
+          await emergencyOff("staffProfileFlagged", TA, "super_admin"),
+        ).toBeNull();
         for (const mode of ["disable"] as const) {
           const before = await state();
           await expect(
@@ -369,7 +377,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
       }));
   });
 
-  describe("a retention hold (set_eve_retention_hold, a human command since AL-2681)", () => {
+  describe("a retention hold (set_eve_retention_hold, a human command since AL-2681; D-18, AL-2910 under ADR-0241:23: every caller below is on the operator list with an aal2 session, so each answer turns on the staff row alone)", () => {
     it.each([
       ["a person whose profile role is super_admin", "superAdminFlagged"],
       ["an administrator whose profile role is staff", "staffProfileFlagged"],
@@ -381,6 +389,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
       "is placed by %s who holds a live flagged staff row",
       (_who, person) =>
         tx(async () => {
+          await onList(person);
           expect(await hold(person, TA)).toBeNull();
           expect(await holds(person)).toBe(1);
         }),
@@ -392,6 +401,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
       ["a revoked row", "revoked"],
     ] as const)("is refused to %s, and nothing changes", (_who, person) =>
       tx(async () => {
+        await onList(person);
         expect(await hold(person, TA)).toBe("42501");
         expect(await holds(person)).toBe(0);
       }),

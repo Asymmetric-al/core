@@ -48,10 +48,12 @@
     "./verified-name": "./verified-name.ts",
     "./release-admission": "./release-admission.ts",
     "./legacy-redirects": "./legacy-redirects.ts",
+    "./operations-address": "./operations-address.ts",
     "./operator-area": "./operator-area.ts",
     "./operator-area-server": "./operator-area-server.ts",
     "./operator-mfa": "./operator-mfa.ts",
     "./operator-mfa-client": "./operator-mfa-client.ts",
+    "./provider-answer": "./provider-answer.ts",
     "./visitor-address": "./visitor-address.ts"
   },
   "scripts": {

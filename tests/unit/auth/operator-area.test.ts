@@ -42,21 +42,28 @@ describe("AL-2675 WP2c part 2a, T1: which paths are the operator area", () => {
     "/operator%2Fx",
     "/operator/%E0%A4%A",
     "/%6Fperator/%E0%A4%A",
-  ])("treats %s as the area, raw or decoded once", (pathname) => {
-    expect(isOperatorAreaPath(pathname)).toBe(true);
-  });
-
-  it.each([
-    "/",
     "/Operator",
     "/OPERATOR",
     "/%4Fperator",
+    "/%252Foperator",
+    "/%256Fperator",
+    "/%2525256Fperator",
+    "/operator;x",
+  ])(
+    "treats %s as the area in any form the gate's bounded normalization reaches (AL-2910 fix round: case, four decodings, ; parameters and repeated slashes)",
+    (pathname) => {
+      expect(isOperatorAreaPath(pathname)).toBe(true);
+    },
+  );
+
+  it.each([
+    "/",
     "/operators",
+    "/Operators",
     "/operator-x",
     "/operator.json",
     "/admin/operator",
     "/x/operator",
-    "/%252Foperator",
   ])("does not treat %s as the area", (pathname) => {
     expect(isOperatorAreaPath(pathname)).toBe(false);
   });
@@ -313,15 +320,19 @@ describe("N5 PR 1 operator API paths (ADR 0018 amendment)", () => {
     "/api/%6Fperator/domains",
     "/api/operator%2Fdomains",
     "/api/operator/%E0%A4%A",
-  ])("treats %s as an operator API path, raw or decoded once", (pathname) => {
-    expect(isOperatorApiPath(pathname)).toBe(true);
-  });
+    "/api/Operator/domains",
+    "/api/%256Fperator/domains",
+  ])(
+    "treats %s as an operator API path in any form the gate's bounded normalization reaches",
+    (pathname) => {
+      expect(isOperatorApiPath(pathname)).toBe(true);
+    },
+  );
 
   it.each([
     "/api/admin/domains",
     "/api/operators",
     "/api/operator-x",
-    "/api/Operator/domains",
     "/operator",
     "/admin/api/operator/domains",
   ])("does not treat %s as an operator API path", (pathname) => {

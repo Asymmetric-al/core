@@ -56,7 +56,7 @@ error. Keys match `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`. Every entry carries
 | `care.access`                            | care          | Plan 5.4 (AL-2675)                   |
 | `imports.commit`                         | imports       | Plan 5.4 (AL-2675)                   |
 | `partners.add`                           | partners      | D-16 ruling on Add Partner (AL-2678) |
-| `eve.manage`                             | eve           | Eve human commands (AL-2681)         |
+| `eve.manage`                             | eve           | No holder since AL-2910 (ADR-0241)   |
 
 ## Bundles
 
@@ -81,9 +81,21 @@ reproduces today's incumbent tiers (3 / 6 / 9 / 11 atoms).
 | `permissions_approver`  | `permissions_proposer` + `permissions.approve_widening`; held by no subject until Phase 12                                                                |
 | `missionary_partners`   | `partners.add`; held by `member:missionary` alone, never by a staff subject or `tenant_admin`                                                             |
 
-`tenant_administration` also holds `eve.manage` (AL-2681, the Eve human
-commands): storing and abandoning Eve replay artifacts and setting or clearing
-Eve retention holds in the organization.
+No bundle holds `eve.manage`. AL-2681 put it in `tenant_administration` for
+the Eve human commands; AL-2910 took it out under ADR-0241 ("`tenantAdministrator`
+grants zero read or write access to Eve governance state, run summaries, model
+policies, or release switches"). The 34 tenant Eve human commands and reads
+and the 29 `eve_admin_select` read policies now admit only a verified platform
+operator on an aal2 session who holds the administrator flag in the
+organization (`tenant_guard.begin_eve_operator_command`,
+`authz.caller_is_verified_operator()`), and none checks the capability. Two
+other Eve paths never asked for the capability and differ from them: the
+platform read `public.platform_eve_history(integer)` runs
+`platform.require_operator()` and reads audit rows of no one organization, so
+it asks for no administrator assignment (`20261127035000`); the worker
+commands of the notification lane and the retention run execute under
+`service_role` alone (`docs/security/tenant-guard.md`). The atom stays in the
+registry with no holder.
 
 Each staff sub-role has a bundle of its own (audit B05), so narrowing one
 sub-role is an edit to its bundle. Mobilizer and hr hold the same atoms today:

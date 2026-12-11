@@ -390,29 +390,41 @@ export async function restrictWorker(db: pg.Client, world: ReleaseWorld) {
 }
 
 export async function databaseReads(db: pg.Client) {
-  const { rows } = await db.query<{ fn: string; calls: number }>(
+  return publicReadCounts(db, [
+    "admit_public_request",
+    "read_public_release",
+  ] as const);
+}
+
+export async function publicReadCounts<F extends string>(
+  db: pg.Client,
+  names: readonly F[],
+) {
+  const { rows } = await db.query<{ fn: F; calls: number }>(
     `SELECT fn, COALESCE(sum(s.calls), 0)::int AS calls
-       FROM unnest(array['admit_public_request', 'read_public_release']) AS fn
+       FROM unnest($1::text[]) AS fn
        LEFT JOIN extensions.pg_stat_statements AS s
          ON s.query LIKE '%' || fn || '%'
+        AND s.dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
         AND s.query NOT LIKE '%pg_stat_statements%'
       GROUP BY fn`,
+    [names],
   );
-  return Object.fromEntries(rows.map((row) => [row.fn, row.calls])) as {
-    admit_public_request: number;
-    read_public_release: number;
-  };
+  return Object.fromEntries(rows.map((row) => [row.fn, row.calls])) as Record<
+    F,
+    number
+  >;
 }
 
 export async function breakAdmission(db: pg.Client) {
   await db.query(
-    "REVOKE EXECUTE ON FUNCTION public.admit_public_request(text, text) FROM anon",
+    "REVOKE EXECUTE ON FUNCTION public.admit_public_request_v2(text, text) FROM anon",
   );
 }
 
 export async function mendAdmission(db: pg.Client) {
   await db.query(
-    "GRANT EXECUTE ON FUNCTION public.admit_public_request(text, text) TO anon",
+    "GRANT EXECUTE ON FUNCTION public.admit_public_request_v2(text, text) TO anon",
   );
 }
 

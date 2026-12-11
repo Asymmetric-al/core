@@ -3,7 +3,10 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { loadWorkflowDocument } from "../helpers/workflow-yaml";
+import {
+  localSupabaseStarts,
+  matchesPathPattern as matchesPattern,
+} from "../helpers/local-supabase-trigger";
 
 /**
  * Council round 2, AR10. `.github/workflows/local-supabase.yml` runs the auth
@@ -11,14 +14,8 @@ import { loadWorkflowDocument } from "../helpers/workflow-yaml";
  * pull request that touches what they cover. A change to a journey, or to the
  * chooser it walks through, must start it.
  */
-const paths = (() => {
-  const document = loadWorkflowDocument(
-    ".github/workflows/local-supabase.yml",
-  ) as { on: { pull_request: { paths: string[] } } };
-  return document.on.pull_request.paths;
-})();
 
-describe("the local Supabase workflow's path filter", () => {
+describe("the local Supabase workflow starts on these changes (D-18, AL-2671 lane A3: every pull request now starts it, so each case reads the pull request trigger through localSupabaseStarts, which holds for every file with no path filter and for a listed file under one)", () => {
   it.each([
     "tests/e2e/auth-password-recovery.spec.ts",
     "tests/e2e/auth-signup-confirmation.spec.ts",
@@ -44,7 +41,7 @@ describe("the local Supabase workflow's path filter", () => {
     "packages/database/supabase/server.ts",
     "packages/api/src/shared/request-session-client.ts",
   ])("starts the journeys when %s changes", (file) => {
-    expect(paths).toContain(file);
+    expect(localSupabaseStarts(file), file).toBe(true);
   });
 
   it.each([
@@ -55,14 +52,17 @@ describe("the local Supabase workflow's path filter", () => {
   ])(
     "starts the Sites settings journey and its PostgREST proof when %s changes (AL-2676 WP3b part 3)",
     (file) => {
-      expect(paths).toContain(file);
+      expect(localSupabaseStarts(file), file).toBe(true);
     },
   );
 
   it("D-18 (AL-2676 WP3a part 2a adds provisioning's second-factor proof to the stack): starts the stack when that proof changes", () => {
-    expect(paths).toContain(
+    expect(
+      localSupabaseStarts(
+        "tests/unit/acceptance/issue-2676/tenant-provisioning.localstack.test.ts",
+      ),
       "tests/unit/acceptance/issue-2676/tenant-provisioning.localstack.test.ts",
-    );
+    ).toBe(true);
   });
 
   it.each([
@@ -72,7 +72,7 @@ describe("the local Supabase workflow's path filter", () => {
   ])(
     "starts the identity-key and worker-name proofs when %s, a suite or their shared fixture, changes (AL-2678 r2a)",
     (file) => {
-      expect(paths).toContain(file);
+      expect(localSupabaseStarts(file), file).toBe(true);
     },
   );
 
@@ -82,11 +82,10 @@ describe("the local Supabase workflow's path filter", () => {
     "packages/api/src/follower-requests/**",
     "packages/api/src/missionaries/**",
     "packages/api/src/donations/**",
-    "packages/graphql/**",
   ])(
     "starts the supporter-name proof when %s, the suite or a reader it drives, changes (AL-2678 r2s)",
     (file) => {
-      expect(paths).toContain(file);
+      expect(localSupabaseStarts(file), file).toBe(true);
     },
   );
 
@@ -102,7 +101,7 @@ describe("the local Supabase workflow's path filter", () => {
   ])(
     "starts the assignment-key proof when %s, a suite or a CRM reader or response type it drives, changes (AL-2678 r3)",
     (file) => {
-      expect(paths).toContain(file);
+      expect(localSupabaseStarts(file), file).toBe(true);
     },
   );
 
@@ -117,7 +116,7 @@ describe("the local Supabase workflow's path filter", () => {
   ])(
     "starts the worker-record proof and journey when %s, the suite, the module, its routes or its screens, changes (AL-2678 r2b1)",
     (file) => {
-      expect(paths).toContain(file);
+      expect(localSupabaseStarts(file), file).toBe(true);
     },
   );
 
@@ -130,7 +129,7 @@ describe("the local Supabase workflow's path filter", () => {
   ])(
     "starts the Add Partner journey when %s, the journey, the dialog, the command's route or the page with both buttons, changes (AL-2678 WP5 rest)",
     (file) => {
-      expect(paths).toContain(file);
+      expect(localSupabaseStarts(file), file).toBe(true);
     },
   );
 
@@ -146,7 +145,7 @@ describe("the local Supabase workflow's path filter", () => {
   ])(
     "starts the not-set-up journey when %s, the journey, the notice or a page it opens, changes (AL-2678 WP5 rest part C, fix round C8; red: the home, analytics, tasks, updates and giving pages are not named)",
     (file) => {
-      expect(paths).toContain(file);
+      expect(localSupabaseStarts(file), file).toBe(true);
     },
   );
 
@@ -156,7 +155,7 @@ describe("the local Supabase workflow's path filter", () => {
   ])(
     "starts the added partner's visibility proof when %s, the suite or the module it drives, changes (AL-2678 WP5 rest, fix round F7)",
     (file) => {
-      expect(paths).toContain(file);
+      expect(localSupabaseStarts(file), file).toBe(true);
     },
   );
 
@@ -164,11 +163,10 @@ describe("the local Supabase workflow's path filter", () => {
     "tests/unit/acceptance/issue-2678/worker-gift.postgrest.acceptance.test.ts",
     "packages/api/src/donate/**",
     "packages/api/src/donations/**",
-    "packages/graphql/**",
   ])(
     "starts the worker's stored-gift proof when %s, the suite or an entry point it drives, changes (AL-2678 WP5 rest 2a, fix round F1)",
     (file) => {
-      expect(paths).toContain(file);
+      expect(localSupabaseStarts(file), file).toBe(true);
     },
   );
 
@@ -178,7 +176,7 @@ describe("the local Supabase workflow's path filter", () => {
   ])(
     "starts the paged-CRM proof when %s, the suite or the CRM module it drives, changes (AL-2678 WP5 rest r6)",
     (file) => {
-      expect(paths).toContain(file);
+      expect(localSupabaseStarts(file), file).toBe(true);
     },
   );
 
@@ -190,7 +188,7 @@ describe("the local Supabase workflow's path filter", () => {
   ])(
     "starts the own-donor proof when %s, the suite or a reader it drives, changes (AL-2678 WP5 rest)",
     (file) => {
-      expect(paths).toContain(file);
+      expect(localSupabaseStarts(file), file).toBe(true);
     },
   );
 
@@ -198,13 +196,12 @@ describe("the local Supabase workflow's path filter", () => {
     "packages/api/src/donor-portal/**",
     "packages/api/src/posts/**",
     "packages/api/src/donations/**",
-    "packages/graphql/**",
     "packages/database/hooks/donor-feed-posts.ts",
     "packages/api/src/admin/contribution-operations/**",
   ])(
     "starts the identity-key proof when %s, a reader of a worker's name outside Mission Control, changes (AL-2678 r1; r2a adds the receipts test 5 renders)",
     (file) => {
-      expect(paths).toContain(file);
+      expect(localSupabaseStarts(file), file).toBe(true);
     },
   );
 
@@ -220,7 +217,7 @@ describe("the local Supabase workflow's path filter", () => {
   ])(
     "starts the workspace's proof when %s, the suite, its fixture or a route it drives, changes (AL-2678, WP5 rest part C)",
     (file) => {
-      expect(paths).toContain(file);
+      expect(localSupabaseStarts(file), file).toBe(true);
     },
   );
 
@@ -230,19 +227,31 @@ describe("the local Supabase workflow's path filter", () => {
   ])(
     "starts the review routes' proof when %s, the suite or the review route it drives, changes (AL-2680 fix round T7)",
     (file) => {
-      expect(paths).toContain(file);
+      expect(localSupabaseStarts(file), file).toBe(true);
     },
   );
 
   it("starts them when either app's chooser changes", () => {
     // Mission Control's chooser lives in (auth), which the filter names.
-    expect(paths).toContain("apps/*/app/(auth)/**");
-    expect(paths).toContain("apps/missionary/app/choose-organization/**");
+    expect(
+      localSupabaseStarts("apps/*/app/(auth)/**"),
+      "apps/*/app/(auth)/**",
+    ).toBe(true);
+    expect(
+      localSupabaseStarts("apps/missionary/app/choose-organization/**"),
+      "apps/missionary/app/choose-organization/**",
+    ).toBe(true);
   });
 
   it("starts the replay when the catalog gate or its security exception lists change", () => {
-    expect(paths).toContain("scripts/verify/tenant-rls-catalog.mjs");
-    expect(paths).toContain("docs/security/*.json");
+    expect(
+      localSupabaseStarts("scripts/verify/tenant-rls-catalog.mjs"),
+      "scripts/verify/tenant-rls-catalog.mjs",
+    ).toBe(true);
+    expect(
+      localSupabaseStarts("docs/security/*.json"),
+      "docs/security/*.json",
+    ).toBe(true);
   });
 });
 
@@ -255,23 +264,9 @@ describe("AL-2675 WP2c part 2a, T7: the operator area journey starts the stack",
     "packages/auth/**",
     "apps/*/proxy.ts",
   ])("starts the journeys when %s changes", (file) => {
-    expect(paths).toContain(file);
+    expect(localSupabaseStarts(file), file).toBe(true);
   });
 });
-
-function matchesPattern(pattern: string, file: string): boolean {
-  const source = pattern
-    .split(/(\*\*|\*)/)
-    .map((part) =>
-      part === "**"
-        ? ".*"
-        : part === "*"
-          ? "[^/]*"
-          : part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"),
-    )
-    .join("");
-  return new RegExp(`^${source}$`).test(file);
-}
 
 function resolveImport(from: string, specifier: string): string | null {
   const base = path.posix.join(path.posix.dirname(from), specifier);
@@ -322,10 +317,8 @@ describe("#2845 item 2 (AL-2675 WP2c rest): a helper the operator journey import
     );
   });
 
-  it("lists every file the journey imports in the path filter", () => {
-    const unlisted = imports.filter(
-      (file) => !paths.some((pattern) => matchesPattern(pattern, file)),
-    );
+  it("starts the stack for every file the journey imports", () => {
+    const unlisted = imports.filter((file) => !localSupabaseStarts(file));
     expect(
       unlisted,
       "imported by the operator journey, not in the filter",
@@ -356,9 +349,9 @@ describe("AL-2681 part C item zero, item 58: the guest giving journeys start whe
   it.each([
     "apps/donor/app/api/donate/route.ts",
     "apps/donor/app/api/checkout/config/route.ts",
-  ])("%s is in the path filter", (file) => {
+  ])("%s starts the stack", (file) => {
     expect(
-      paths.some((pattern) => matchesPattern(pattern, file)),
+      localSupabaseStarts(file),
       `${file} is a mount the guest giving journeys post to`,
     ).toBe(true);
   });
@@ -374,7 +367,7 @@ describe("AL-2671 N6 pull request 1: the session cookie journey starts the stack
     "apps/*/app/api/auth/**",
     "tests/e2e/auth-session-cookie.spec.ts",
   ])("starts the journeys when %s changes", (file) => {
-    expect(paths).toContain(file);
+    expect(localSupabaseStarts(file), file).toBe(true);
   });
 });
 
@@ -384,7 +377,7 @@ describe("AL-2973 issue 3013: the dispatch outcome Data API proof starts when it
     "packages/api/tests/oracles/workflow-ledger-table.ts",
     "tests/unit/acceptance/issue-2681/wp8a-p2r1a-harness.ts",
   ])("starts the proof when %s changes", (file) => {
-    expect(paths).toContain(file);
+    expect(localSupabaseStarts(file), file).toBe(true);
   });
 });
 
@@ -393,5 +386,5 @@ it.each([
   "apps/admin/src/cms-ui/editor.tsx",
   "tests/e2e/helpers/cms-local-login.ts",
 ])("runs the seeded CMS browser job for changes to %s alone", (file) => {
-  expect(paths.some((pattern) => matchesPattern(pattern, file))).toBe(true);
+  expect(localSupabaseStarts(file)).toBe(true);
 });

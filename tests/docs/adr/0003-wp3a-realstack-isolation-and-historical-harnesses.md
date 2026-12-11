@@ -1,4 +1,4 @@
-# 0003. Isolate preflight and rollback suites, omit demo seed in historical replays and trigger local-stack replay on gate edits
+# 0003. Isolate preflight and rollback suites, omit demo seed in historical replays and run local-stack replay on every pull request
 
 **Status:** Recorded on 2026-11-23 from code comments in `tests/` removed under
 AL-2676 ([#2751](https://github.com/Asymmetric-al/core/issues/2751)). It
@@ -10,7 +10,7 @@ intent is in [`docs/adr/`](../../../docs/adr/README.md).
 WP3a part 1a (AL-2676) added tenant status, `ON DELETE RESTRICT` keys to
 `public.tenants`, legal entities on giving targets and tenant-key enforcement in
 the catalog gate. Several real-stack acceptance suites, historical migration
-replay harnesses and the Local Supabase Stack workflow path filter needed
+replay harnesses and the Local Supabase Stack workflow needed
 specific structural arrangements to keep parallel test runs safe and historical
 replays runnable.
 
@@ -58,11 +58,10 @@ replays runnable.
    replay windows reaches `20261120130004_giving_target_entities.sql`, so
    `public.legal_entities` does not exist in their throwaway databases, whereas
    `supabase/seed.sql` deletes from and inserts into `public.legal_entities`.
-4. **Trigger the Local Supabase Stack workflow when the catalog gate or security
-   exception lists change.** `tests/unit/workflows/local-supabase-paths.test.ts`
-   pins `scripts/verify/tenant-rls-catalog.mjs` and `docs/security/*.json` in
-   `.github/workflows/local-supabase.yml`'s `on.pull_request.paths` filter
-   because the workflow's replay step runs
+4. **Run the Local Supabase Stack workflow on every pull request, push to
+   `develop` and merge group.** These triggers cover changes to the catalog
+   gate and its reviewed security exception lists. The replay step runs
    `scripts/verify/supabase-migrations.mjs`, which imports
-   `scripts/verify/tenant-rls-catalog.mjs` and reads its reviewed security
-   exception lists. Cited: AL-2676 round M, M4.
+   `scripts/verify/tenant-rls-catalog.mjs`. The three jobs and their triggers
+   are pinned in `tests/unit/workflows/local-stack-every-pull-request.test.ts`.
+   Cited: AL-2676 round M, M4 and AL-2671.

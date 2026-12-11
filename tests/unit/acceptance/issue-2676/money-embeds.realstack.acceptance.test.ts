@@ -71,22 +71,18 @@ type Exemption = {
   note: string;
 };
 
-const INVENTORY: InventorySite[] = [
+const INVENTORY: InventorySite[] = [];
+
+const EXEMPTIONS: Exemption[] = [];
+
+const FIXTURE_EXEMPTIONS: Exemption[] = [
   {
-    file: "packages/api/src/donations/select.ts",
-    root: "donations",
-    direction: "money->target",
-    embed: "missionary:missionaries(",
-    note: "DONATION_WITH_PARTIES_SELECT (GraphQL donation reads)",
+    file: "fixture.ts",
+    embed: "missionary:missionaries!missionary_id(",
+    parent: "posts",
+    note: "reads from posts, whose key to missionaries 20261120130004 does not change",
   },
 ];
-
-const EXEMPTIONS: Exemption[] = [1].map(() => ({
-  file: "packages/graphql/handler.ts",
-  embed: "missionary:missionaries!missionary_id(",
-  parent: "posts",
-  note: "reads from posts, whose key to missionaries 20261120130004 does not change",
-}));
 
 function resourceNameOf(embed: string): string {
   const withoutParen = embed.replace(/\($/, "");
@@ -554,7 +550,8 @@ describe("money-table embeds of funds and missionaries (round M M1, round N F1, 
     expect(result.violations, VIOLATION_REMEDY).toEqual([]);
   });
 
-  it("every declared exemption names an unaltered parent table and matches an actual select in apps/ and packages/ (AL-2680: GraphQL createPost and its posts select are removed, so handler.ts holds two)", () => {
+  it("every declared exemption names an unaltered parent table and matches an actual select in apps/ and packages/ (AL-2680: GraphQL createPost and its posts select are removed, so handler.ts holds two; D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, so handler.ts and its one posts exemption are gone and none remains)", () => {
+    expect(EXEMPTIONS).toEqual([]);
     for (const ex of EXEMPTIONS) {
       expect(
         SEVEN_TABLES.has(ex.parent),
@@ -566,7 +563,7 @@ describe("money-table embeds of funds and missionaries (round M M1, round N F1, 
     expect(result.usedExemptions).toBe(EXEMPTIONS.length);
   });
 
-  it("every hint-free embed between money tables and funds/missionaries matches the closed inventory with its bound root", () => {
+  it("every hint-free embed between money tables and funds/missionaries matches the closed inventory with its bound root (D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, whose donation reads bound DONATION_WITH_PARTIES_SELECT's missionaries embed to donations; no read binds it now, so the inventory is empty, the scanner still classifies that pair as money->target, and the all-pairs catalog check still proves donations <-> missionaries has one relationship)", () => {
     const result = repoEvaluation();
     expect(result.inventoryMatches, INVENTORY_REMEDY).toEqual(
       INVENTORY.map(({ file, root, embed }) => ({ file, root, embed })),
@@ -577,7 +574,8 @@ describe("money-table embeds of funds and missionaries (round M M1, round N F1, 
         `${site.file}: ${site.note}`,
       ).toBe(site.direction);
     }
-    expect(INVENTORY.length).toBeGreaterThan(0);
+    expect(INVENTORY).toEqual([]);
+    expect(directionOf("donations", "missionaries")).toBe("money->target");
   });
 });
 
@@ -643,10 +641,10 @@ describe("negative scanner cases (round N F1, round O A)", () => {
   it("refuses an exempted embed text when moved off posts onto donations in the same file", () => {
     const res = evaluateEmbeds(
       scanText(
-        "packages/graphql/handler.ts",
+        "fixture.ts",
         `client.from("donations").select("*, missionary:missionaries!missionary_id(*, profile:profiles!profile_id(*))");`,
       ),
-      EXEMPTIONS,
+      FIXTURE_EXEMPTIONS,
     );
     expect(res.violations).toHaveLength(1);
     expect(res.violations[0]).toContain(VIOLATION_REMEDY);
@@ -685,7 +683,7 @@ describe("negative scanner cases (round N F1, round O A)", () => {
 
     const reusedBuilder = evaluateEmbeds(
       scanText(
-        "packages/graphql/handler.ts",
+        "fixture.ts",
         `
         function a() {
           const q = client.from("donations");
@@ -697,7 +695,7 @@ describe("negative scanner cases (round N F1, round O A)", () => {
         }
         `,
       ),
-      EXEMPTIONS,
+      FIXTURE_EXEMPTIONS,
     );
     expect(reusedBuilder.violations).toHaveLength(1);
     expect(reusedBuilder.violations[0]).toContain(DYNAMIC_REMEDY);
@@ -749,10 +747,10 @@ describe("positive scanner controls (round O, A)", () => {
     ]);
   });
 
-  it("allows the one posts exemption when bound to .from('posts') (AL-2680: GraphQL's posts and post share one select, and its fix round removes createPost's; AL-2678 fix round C2 removes deletePost's)", () => {
+  it("allows the one posts exemption when bound to .from('posts') (AL-2680: GraphQL's posts and post share one select, and its fix round removes createPost's; AL-2678 fix round C2 removes deletePost's; D-18, AL-2677 WP4b PR 9: the handler is gone, so the scanner controls bind the exemption to a fixture file)", () => {
     const res = evaluateEmbeds(
       scanText(
-        "packages/graphql/handler.ts",
+        "fixture.ts",
         [1]
           .map(
             () =>
@@ -760,7 +758,7 @@ describe("positive scanner controls (round O, A)", () => {
           )
           .join("\n"),
       ),
-      EXEMPTIONS,
+      FIXTURE_EXEMPTIONS,
     );
     expect(res.violations).toEqual([]);
     expect(res.usedExemptions).toBe(1);

@@ -35,20 +35,28 @@ interface AnonymitySignal {
 
 export interface RecipientAnonymitySignal extends AnonymitySignal {
   restrictedParty: unknown;
+  namedToWorker?: unknown;
 }
 
 export function isAnonymousToRecipient(
   signal: RecipientAnonymitySignal,
 ): boolean {
   if (signal.restrictedParty !== false) return true;
+  const flagged = "namedToWorker" in signal;
+  if (flagged && signal.namedToWorker !== true) return true;
   if (signal.donorIdentityStatus === "unknown_offline") return true;
   if (typeof signal.giftAnonymousToRecipient === "boolean") {
     return signal.giftAnonymousToRecipient;
   }
+  if (flagged) return false;
   return (
     readPreferences(signal.givingPreferences)?.defaultAnonymousToRecipient !==
     false
   );
+}
+
+export function isWithheldFromWorker(namedToWorker: unknown): boolean {
+  return namedToWorker !== true;
 }
 
 export function isAnonymousToPublic(signal: AnonymitySignal): boolean {

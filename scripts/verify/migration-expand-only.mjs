@@ -3,6 +3,15 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import {
+  IDENTIFIER_SOURCE,
+  QUALIFIED_NAME_SOURCE,
+  extractBalancedParens,
+  normalizeArgList,
+  normalizeQualifiedName,
+  splitTopLevelCommas,
+} from "../lib/sql-signature.mjs";
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const defaultRepoRoot = path.resolve(__dirname, "..", "..");
 
@@ -143,197 +152,18 @@ function splitStatementsWithLines(text) {
   return statements;
 }
 
-const MULTI_WORD_SQL_TYPES = new Set([
-  "double precision",
-  "character varying",
-  "bit varying",
-  "timestamp with time zone",
-  "timestamp without time zone",
-  "time with time zone",
-  "time without time zone",
-]);
-
-const SQL_TYPE_ALIASES = new Map([
-  ["int", "integer"],
-  ["int4", "integer"],
-  ["int2", "smallint"],
-  ["int8", "bigint"],
-  ["bool", "boolean"],
-  ["float4", "real"],
-  ["float8", "double precision"],
-  ["decimal", "numeric"],
-  ["varchar", "character varying"],
-  ["char", "character"],
-  ["varbit", "bit varying"],
-  ["timestamptz", "timestamp with time zone"],
-  ["timestamp", "timestamp without time zone"],
-  ["timetz", "time with time zone"],
-  ["time", "time without time zone"],
-  ["serial", "integer"],
-  ["serial4", "integer"],
-  ["bigserial", "bigint"],
-  ["serial8", "bigint"],
-  ["smallserial", "smallint"],
-  ["serial2", "smallint"],
-]);
-
-function normalizeFnName(raw) {
-  return raw.replace(/"/g, "").replace(/\s+/g, "").toLowerCase();
-}
-
-function extractBalancedParens(text, openIndex) {
-  if (text[openIndex] !== "(") return null;
-  let depth = 0;
-  for (let i = openIndex; i < text.length; i += 1) {
-    const ch = text[i];
-    if (ch === "(") depth += 1;
-    else if (ch === ")") {
-      depth -= 1;
-      if (depth === 0) {
-        return { inner: text.slice(openIndex + 1, i), endIndex: i + 1 };
-      }
-    }
-  }
-  return null;
-}
-
-function splitTopLevelCommas(text) {
-  const parts = [];
-  let depth = 0;
-  let start = 0;
-  for (let i = 0; i < text.length; i += 1) {
-    const ch = text[i];
-    if (ch === "(") depth += 1;
-    else if (ch === ")") depth = Math.max(0, depth - 1);
-    else if (ch === "," && depth === 0) {
-      parts.push(text.slice(start, i));
-      start = i + 1;
-    }
-  }
-  parts.push(text.slice(start));
-  return parts;
-}
-
-function stripTopLevelDefault(rawParam) {
-  let depth = 0;
-  for (let i = 0; i < rawParam.length; i += 1) {
-    const ch = rawParam[i];
-    if (ch === "(") depth += 1;
-    else if (ch === ")") depth = Math.max(0, depth - 1);
-    else if (depth === 0) {
-      if (ch === "=") {
-        return rawParam.slice(0, i);
-      }
-      if (
-        (ch === "d" || ch === "D") &&
-        !/[A-Za-z0-9_$]/.test(rawParam[i - 1] ?? "") &&
-        /^DEFAULT\b/i.test(rawParam.slice(i))
-      ) {
-        return rawParam.slice(0, i);
-      }
-    }
-  }
-  return rawParam;
-}
-
-function normalizeSqlType(rawType) {
-  let cleaned = rawType
-    .replace(/\([^)]*\)/g, "")
-    .replace(/\s+ARRAY(?:\s*\[\s*\d*\s*\])?/gi, "[]")
-    .replace(/\s*\[\s*\d*\s*\]/g, "[]")
-    .replace(/"/g, "")
-    .replace(/\s*\.\s*/g, ".")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase();
-
-  let arraySuffix = "";
-  while (cleaned.endsWith("[]")) {
-    arraySuffix += "[]";
-    cleaned = cleaned.slice(0, -2).trim();
-  }
-
-  cleaned = cleaned.replace(/^pg_catalog\./, "");
-  const canonical = SQL_TYPE_ALIASES.get(cleaned) ?? cleaned;
-  return `${canonical}${arraySuffix}`;
-}
-
-function normalizeParameterType(rawParam) {
-  let text = stripTopLevelDefault(rawParam).trim();
-  if (!text) return null;
-
-  const modeMatch = /^(INOUT|IN|OUT|VARIADIC)\b\s*/i.exec(text);
-  if (modeMatch) {
-    if (modeMatch[1].toUpperCase() === "OUT") {
-      return null;
-    }
-    text = text.slice(modeMatch[0].length).trim();
-  }
-
-  let cleaned = text
-    .replace(/\([^)]*\)/g, "")
-    .replace(/\s+ARRAY(?:\s*\[\s*\d*\s*\])?/gi, "[]")
-    .replace(/\s*\[\s*\d*\s*\]/g, "[]")
-    .replace(/"/g, "")
-    .replace(/\s*\.\s*/g, ".")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase();
-
-  if (!cleaned) return null;
-
-  let arraySuffix = "";
-  while (cleaned.endsWith("[]")) {
-    arraySuffix += "[]";
-    cleaned = cleaned.slice(0, -2).trim();
-  }
-
-  const tokens = cleaned.split(" ");
-  let typeText;
-  if (
-    tokens.length === 1 ||
-    MULTI_WORD_SQL_TYPES.has(cleaned) ||
-    cleaned.startsWith("interval ")
-  ) {
-    typeText = cleaned;
-  } else if (
-    tokens.length >= 3 &&
-    (tokens[1] === "in" ||
-      tokens[1] === "out" ||
-      tokens[1] === "inout" ||
-      tokens[1] === "variadic")
-  ) {
-    if (tokens[1] === "out") {
-      return null;
-    }
-    typeText = tokens.slice(2).join(" ");
-  } else {
-    typeText = tokens.slice(1).join(" ");
-  }
-
-  return normalizeSqlType(`${typeText}${arraySuffix}`);
-}
-
-function normalizeArgList(argsText) {
-  if (!argsText.trim()) return "";
-  const types = [];
-  for (const part of splitTopLevelCommas(argsText)) {
-    const normalized = normalizeParameterType(part);
-    if (normalized) {
-      types.push(normalized);
-    }
-  }
-  return types.join(",");
-}
-
-function extractCreateFunctionSignature(trimmed, pattern) {
+function extractCreateFunctionSignature(
+  trimmed,
+  pattern,
+  preserveCatalogSchema = false,
+) {
   const match = pattern.exec(trimmed);
   if (!match) return null;
-  const name = normalizeFnName(match[1]);
+  const name = normalizeQualifiedName(match[1]);
   const openParenIndex = match.index + match[0].length - 1;
   const parens = extractBalancedParens(trimmed, openParenIndex);
   if (!parens) return null;
-  return `${name}(${normalizeArgList(parens.inner)})`;
+  return `${name}(${normalizeArgList(parens.inner, preserveCatalogSchema)})`;
 }
 
 function extractFunctionTargets(listText) {
@@ -346,7 +176,7 @@ function extractFunctionTargets(listText) {
     if (!trimmed) continue;
     const match = fnRe.exec(trimmed);
     if (!match) continue;
-    const name = normalizeFnName(match[1]);
+    const name = normalizeQualifiedName(match[1]);
     if (match[2] === "(") {
       const openParenIndex = match.index + match[0].length - 1;
       const parens = extractBalancedParens(trimmed, openParenIndex);
@@ -422,7 +252,11 @@ export function extractDefinedFunctionNames(sql) {
   const createRe =
     /^CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+((?:"?[A-Za-z_][A-Za-z0-9_]*"?\s*\.\s*)?"?[A-Za-z_][A-Za-z0-9_]*"?)\s*\(/i;
   for (const { text } of statements) {
-    const signature = extractCreateFunctionSignature(text.trim(), createRe);
+    const signature = extractCreateFunctionSignature(
+      text.trim(),
+      createRe,
+      true,
+    );
     if (signature) {
       defined.add(signature);
     }
@@ -430,12 +264,29 @@ export function extractDefinedFunctionNames(sql) {
   return defined;
 }
 
+const ALTER_TABLE_HEADER_RE = new RegExp(
+  `^ALTER\\s+TABLE\\s+(?:IF\\s+EXISTS\\s+)?(?:ONLY\\s+)?${QUALIFIED_NAME_SOURCE}(?:\\s*\\*)?\\s+([\\s\\S]+)$`,
+  "i",
+);
+const DROP_NAMED_RE = new RegExp(
+  `^DROP\\s+(?:IF\\s+EXISTS\\s+)?${IDENTIFIER_SOURCE}`,
+  "i",
+);
+const RENAME_RE = new RegExp(
+  `^RENAME\\s+(?:COLUMN\\b|TO\\b|CONSTRAINT\\b|(?:${IDENTIFIER_SOURCE}\\s+TO\\b))`,
+  "i",
+);
+const ALTER_COLUMN_TYPE_RE = new RegExp(
+  `^ALTER\\s+(?:COLUMN\\s+)?${IDENTIFIER_SOURCE}\\s+(?:SET\\s+DATA\\s+)?TYPE\\b`,
+  "i",
+);
+
 function analyzeAlterTableActions(trimmed) {
-  const headerMatch =
-    /^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(?:"[^"]+"|[A-Za-z_][A-Za-z0-9_]*)(?:\s*\.\s*(?:"[^"]+"|[A-Za-z_][A-Za-z0-9_]*))?(?:\s*\*)?\s+([\s\S]+)$/i.exec(
-      trimmed,
-    );
-  const actionsText = headerMatch ? headerMatch[1] : trimmed;
+  const headerMatch = ALTER_TABLE_HEADER_RE.exec(trimmed);
+  if (!headerMatch) {
+    return { unparsed: true };
+  }
+  const actionsText = headerMatch[1];
   let hasDropColumn = false;
   let hasRename = false;
   let hasAlterColumnType = false;
@@ -446,9 +297,7 @@ function analyzeAlterTableActions(trimmed) {
 
     if (
       /^DROP\s+COLUMN\b/i.test(action) ||
-      (/^DROP\s+(?:IF\s+EXISTS\s+)?(?:"[^"]+"|[A-Za-z_][A-Za-z0-9_]*)/i.test(
-        action,
-      ) &&
+      (DROP_NAMED_RE.test(action) &&
         !/^DROP\s+(?:CONSTRAINT|INDEX|TRIGGER|RULE|POLICY|DEFAULT|NOT\s+NULL|EXPRESSION|IDENTITY)\b/i.test(
           action,
         ))
@@ -456,24 +305,26 @@ function analyzeAlterTableActions(trimmed) {
       hasDropColumn = true;
     }
 
-    if (
-      /^RENAME\s+(?:COLUMN\b|TO\b|CONSTRAINT\b|(?:(?:"[^"]+"|[A-Za-z_][A-Za-z0-9_]*)\s+TO\b))/i.test(
-        action,
-      )
-    ) {
+    if (RENAME_RE.test(action)) {
       hasRename = true;
     }
 
-    if (
-      /^ALTER\s+(?:COLUMN\s+)?(?:"[^"]+"|[A-Za-z_][A-Za-z0-9_]*)\s+(?:SET\s+DATA\s+)?TYPE\b/i.test(
-        action,
-      )
-    ) {
+    if (ALTER_COLUMN_TYPE_RE.test(action)) {
       hasAlterColumnType = true;
     }
   }
 
-  return { hasDropColumn, hasRename, hasAlterColumnType };
+  return { unparsed: false, hasDropColumn, hasRename, hasAlterColumnType };
+}
+
+function mayNameSameType(left, right) {
+  return (
+    left === right ||
+    left === "public." + right ||
+    right === "public." + left ||
+    left === "pg_catalog." + right ||
+    right === "pg_catalog." + left
+  );
 }
 
 export function findDestructiveStatements(sql, { existingFunctions } = {}) {
@@ -494,13 +345,53 @@ export function findDestructiveStatements(sql, { existingFunctions } = {}) {
     pendingRevokes.clear();
   };
 
+  const existingByName = new Map();
+  for (const signature of existingFunctions ?? []) {
+    const open = signature.indexOf("(");
+    const name = signature.slice(0, open);
+    const overloads = existingByName.get(name) ?? [];
+    overloads.push(splitTopLevelCommas(signature.slice(open + 1, -1)));
+    existingByName.set(name, overloads);
+  }
+
   const createFreshRe =
     /^CREATE\s+FUNCTION\s+((?:"?[A-Za-z_][A-Za-z0-9_]*"?\s*\.\s*)?"?[A-Za-z_][A-Za-z0-9_]*"?)\s*\(/i;
   const createOrReplaceRe =
     /^CREATE\s+OR\s+REPLACE\s+FUNCTION\s+((?:"?[A-Za-z_][A-Za-z0-9_]*"?\s*\.\s*)?"?[A-Za-z_][A-Za-z0-9_]*"?)\s*\(/i;
 
+  let inTransaction = false;
+  let transaction = { savepointLine: null, protectedGrant: false };
+  const closeTransaction = () => {
+    if (transaction.savepointLine !== null && transaction.protectedGrant) {
+      findings.push({
+        kind: "SAVEPOINT_WITH_PROTECTED_GRANT",
+        line: transaction.savepointLine,
+        detail:
+          "a savepoint shares a transaction with a GRANT or REVOKE of EXECUTE to authenticated or service_role; ROLLBACK TO can undo the re-grant and commit the revoke",
+      });
+    }
+    transaction = { savepointLine: null, protectedGrant: false };
+  };
+
   for (const { text, line } of statements) {
     const trimmed = text.trim();
+
+    if (/^(?:BEGIN|START\s+TRANSACTION)\b/i.test(trimmed)) {
+      if (!inTransaction) closeTransaction();
+      inTransaction = true;
+      continue;
+    }
+
+    if (
+      /^(?:SAVEPOINT\b|RELEASE\b|ROLLBACK\s+(?:(?:WORK|TRANSACTION)\s+)?TO\b)/i.test(
+        trimmed,
+      )
+    ) {
+      if (transaction.savepointLine === null) {
+        transaction.savepointLine = line;
+      }
+      continue;
+    }
 
     if (
       /^(?:COMMIT|END)(?:\s+(?:WORK|TRANSACTION))?(?:\s+AND\s+(?:NO\s+)?CHAIN)?$/i.test(
@@ -508,6 +399,18 @@ export function findDestructiveStatements(sql, { existingFunctions } = {}) {
       )
     ) {
       flushPendingRevokes();
+      closeTransaction();
+      inTransaction = /\bAND\s+CHAIN$/i.test(trimmed);
+      continue;
+    }
+
+    if (
+      /^(?:ROLLBACK|ABORT)(?:\s+(?:WORK|TRANSACTION))?(?:\s+AND\s+(?:NO\s+)?CHAIN)?$/i.test(
+        trimmed,
+      )
+    ) {
+      closeTransaction();
+      inTransaction = /\bAND\s+CHAIN$/i.test(trimmed);
       continue;
     }
 
@@ -525,11 +428,26 @@ export function findDestructiveStatements(sql, { existingFunctions } = {}) {
       createOrReplaceRe,
     );
     if (createOrReplaceSignature) {
-      if (
-        existingFunctions &&
-        !existingFunctions.has(createOrReplaceSignature)
-      ) {
-        freshlyCreatedFunctions.add(createOrReplaceSignature);
+      if (existingFunctions) {
+        const identity = extractCreateFunctionSignature(
+          trimmed,
+          createOrReplaceRe,
+          true,
+        );
+        const open = identity.indexOf("(");
+        const parameters = splitTopLevelCommas(identity.slice(open + 1, -1));
+        const overloads = existingByName.get(identity.slice(0, open)) ?? [];
+        if (
+          !overloads.some(
+            (args) =>
+              args.length === parameters.length &&
+              args.every((arg, index) =>
+                mayNameSameType(arg, parameters[index]),
+              ),
+          )
+        ) {
+          freshlyCreatedFunctions.add(createOrReplaceSignature);
+        }
       }
       continue;
     }
@@ -553,8 +471,16 @@ export function findDestructiveStatements(sql, { existingFunctions } = {}) {
     }
 
     if (/^ALTER\s+TABLE\b/i.test(trimmed)) {
-      const { hasDropColumn, hasRename, hasAlterColumnType } =
+      const { unparsed, hasDropColumn, hasRename, hasAlterColumnType } =
         analyzeAlterTableActions(trimmed);
+      if (unparsed) {
+        findings.push({
+          kind: "ALTER_TABLE_UNPARSED",
+          line,
+          detail: `ALTER TABLE header the gate cannot parse: ${trimmed.replace(/\s+/g, " ").slice(0, 120)}`,
+        });
+        continue;
+      }
       if (hasDropColumn) {
         findings.push({
           kind: "DROP_COLUMN",
@@ -588,6 +514,7 @@ export function findDestructiveStatements(sql, { existingFunctions } = {}) {
       if (/\b(?:ALL|EXECUTE)\b/i.test(privileges)) {
         const targets = extractFunctionTargets(revokeMatch[2]);
         const roles = extractProtectedRoles(revokeMatch[3]);
+        if (roles.length > 0) transaction.protectedGrant = true;
         for (const target of targets) {
           if (target.hasArgs && freshlyCreatedFunctions.has(target.signature)) {
             continue;
@@ -616,6 +543,7 @@ export function findDestructiveStatements(sql, { existingFunctions } = {}) {
       if (/\b(?:ALL|EXECUTE)\b/i.test(privileges)) {
         const targets = extractFunctionTargets(grantMatch[2]);
         const roles = extractProtectedRoles(grantMatch[3]);
+        if (roles.length > 0) transaction.protectedGrant = true;
         for (const target of targets) {
           for (const role of roles) {
             pendingRevokes.delete(`${target.signature}|${role}`);
@@ -626,6 +554,7 @@ export function findDestructiveStatements(sql, { existingFunctions } = {}) {
   }
 
   flushPendingRevokes();
+  closeTransaction();
 
   return findings.sort((a, b) => a.line - b.line);
 }
@@ -647,6 +576,62 @@ function gitRefExists(repoRoot, ref) {
   }
 }
 
+const PUSHED_REVISION_RE = /^(?!0{40}$)[0-9a-f]{40}$/;
+const NEW_BRANCH_RE = /^0{40}$/;
+
+function gitMergeBase(repoRoot, left, right) {
+  try {
+    return execFileSync("git", ["merge-base", left, right], {
+      cwd: repoRoot,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return "";
+  }
+}
+
+function gitRevParse(repoRoot, ref) {
+  try {
+    return execFileSync("git", ["rev-parse", "--verify", "--quiet", ref], {
+      cwd: repoRoot,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return "";
+  }
+}
+
+function resolvePushedFrom(repoRoot, pushedFrom) {
+  if (pushedFrom === "missing-before") {
+    return { failure: "the develop push is missing its before revision." };
+  }
+  if (PUSHED_REVISION_RE.test(pushedFrom)) {
+    if (!gitRefExists(repoRoot, pushedFrom)) {
+      return {
+        failure: `the revision before the push, ${pushedFrom}, is not in this checkout; fetch the full history.`,
+      };
+    }
+    return { ref: pushedFrom, explicit: true };
+  }
+  if (NEW_BRANCH_RE.test(pushedFrom)) {
+    const mergeBase = gitRefExists(repoRoot, "origin/develop")
+      ? gitMergeBase(repoRoot, "origin/develop", "HEAD")
+      : "";
+    if (!mergeBase || mergeBase === gitRevParse(repoRoot, "HEAD")) {
+      return {
+        failure:
+          "this push has no revision before it and no earlier merge-base with origin/develop to check new migrations against.",
+      };
+    }
+    return { ref: mergeBase, explicit: true };
+  }
+  return {
+    failure: `MIGRATION_EXPAND_ONLY_PUSHED_FROM ${JSON.stringify(pushedFrom)} is not a revision.`,
+  };
+}
+
 function resolveBaseRef(repoRoot, explicitBase, againstProduction, env) {
   if (explicitBase) {
     return { ref: explicitBase, explicit: true };
@@ -657,6 +642,10 @@ function resolveBaseRef(repoRoot, explicitBase, againstProduction, env) {
   const envBase = env.MIGRATION_EXPAND_ONLY_BASE?.trim();
   if (envBase) {
     return { ref: envBase, explicit: true };
+  }
+  const pushedFrom = env.MIGRATION_EXPAND_ONLY_PUSHED_FROM?.trim();
+  if (pushedFrom) {
+    return resolvePushedFrom(repoRoot, pushedFrom);
   }
   return { ref: "origin/develop", explicit: false };
 }
@@ -720,6 +709,15 @@ export function verifyMigrationExpandOnly({
     targetFiles = files;
   } else {
     const resolved = resolveBaseRef(repoRoot, base, againstProduction, env);
+    if (resolved.failure) {
+      error(`migration-expand-only: ${resolved.failure}`);
+      return {
+        ok: false,
+        skippedBase: false,
+        checkedFiles: 0,
+        violations: [],
+      };
+    }
     if (!gitRefExists(repoRoot, resolved.ref)) {
       if (requireBase) {
         error(
@@ -835,6 +833,9 @@ function parseCliArgs(argv) {
       i += 1;
     } else if (arg === "--files") {
       files = argv.slice(i + 1);
+      if (files.length === 0) {
+        throw new Error("--files requires at least one path.");
+      }
       break;
     } else {
       throw new Error(

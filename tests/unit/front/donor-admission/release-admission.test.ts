@@ -88,7 +88,7 @@ vi.mock("@supabase/supabase-js", () => ({
           const answer = state.answer(host, state.lookups.length);
           return { abortSignal: () => Promise.resolve(answer) };
         }
-        if (fn !== "admit_public_request") throw new Error(fn);
+        if (fn !== "admit_public_request_v2") throw new Error(fn);
         const answer = state.admit(
           args as { p_host: string; p_path: string | null },
         );
@@ -124,12 +124,12 @@ const knownAdmission = ({ p_path }: { p_path: string | null }) =>
   admitted(p_path === null ? null : R1);
 
 const admissionReads = () =>
-  state.calls.filter((call) => call.fn === "admit_public_request");
+  state.calls.filter((call) => call.fn === "admit_public_request_v2");
 
 const askedPaths = () => admissionReads().map((call) => call.args.p_path);
 
-const refusedPageOfAdmittedName = ({ p_path }: { p_path: string | null }) =>
-  p_path === null ? admitted(null) : { data: [], error: null };
+const refusedPageOfAdmittedName = () =>
+  admitted(null, null, { tenant_id: null });
 
 async function expectSiteNotFound(response: Response, label: string) {
   expect(response.status, label).toBe(200);
@@ -185,7 +185,7 @@ describe.each([
         );
         expect(state.calls, path).toEqual([
           {
-            fn: "admit_public_request",
+            fn: "admit_public_request_v2",
             args: { p_host: SITE_A, p_path: path },
           },
         ]);
@@ -216,7 +216,7 @@ describe.each([
         );
         expect(admissionReads(), raw).toEqual([
           {
-            fn: "admit_public_request",
+            fn: "admit_public_request_v2",
             args: { p_host: SITE_A, p_path: path },
           },
         ]);
@@ -275,7 +275,7 @@ describe.each([
         );
         expect(state.calls, path).toEqual([
           {
-            fn: "admit_public_request",
+            fn: "admit_public_request_v2",
             args: { p_host: SITE_A, p_path: null },
           },
         ]);
@@ -299,13 +299,13 @@ describe.each([
     });
 
     it.each<[string, Array<string | null>]>([
-      ["/", ["/", null]],
-      ["/about-us", ["/about-us", null]],
+      ["/", ["/"]],
+      ["/about-us", ["/about-us"]],
       ["/privacy", [null]],
       ["/checkout", [null]],
       ["/api/health", [null]],
     ])(
-      "a refused read answers %s with the empty 404, before any session read (a refused page now asks the name's status once more, for the Site's own not-found page, AL-2680 4e part 2b)",
+      "a refused read answers %s with the empty 404, before any session read",
       async (path, asked) => {
         state.admit = () => ({ data: [], error: null });
         const res = await donorModule.proxy(donorRequest(SITE_A, path));
@@ -341,16 +341,7 @@ describe.each([
         await expect(
           verifySiteChromeProof(SITE_A, "/help/site-not-found", stamp),
         ).resolves.toBe(true);
-        expect(state.calls, path).toEqual([
-          {
-            fn: "admit_public_request",
-            args: { p_host: SITE_A, p_path: path },
-          },
-          {
-            fn: "admit_public_request",
-            args: { p_host: SITE_A, p_path: null },
-          },
-        ]);
+        expect(askedPaths(), path).toEqual([path]);
         expect(state.sessionReads, path).toBe(0);
       },
     );
@@ -396,33 +387,15 @@ describe.each([
       },
     );
 
-    it.each<
-      [string, (args: { p_host: string; p_path: string | null }) => Answer]
-    >([
-      [
-        "an error",
-        ({ p_path }) =>
-          p_path === null
-            ? { data: null, error: { message: "x" } }
-            : { data: [], error: null },
-      ],
-      [
-        "a release on the status read",
-        ({ p_path }) =>
-          p_path === null ? admitted(R1) : { data: [], error: null },
-      ],
-    ])(
-      "a missing page whose name's status read answers %s is 503 no-store",
-      async (label, answer) => {
-        state.admit = answer;
-        await expectRefused(
-          await donorModule.proxy(donorRequest(SITE_A, "/missing")),
-          label,
-          503,
-        );
-        expect(askedPaths(), label).toEqual(["/missing", null]);
-      },
-    );
+    it("answers 503 no-store after a single failed admission read", async () => {
+      state.admit = () => ({ data: null, error: { message: "unavailable" } });
+      await expectRefused(
+        await donorModule.proxy(donorRequest(SITE_A, "/missing")),
+        "database unavailable",
+        503,
+      );
+      expect(askedPaths()).toEqual(["/missing"]);
+    });
 
     it.each([
       "/help/site-not-found",
@@ -454,7 +427,10 @@ describe.each([
         expect(res.headers.get("x-middleware-next"), path).toBeNull();
         expect(res.headers.get("set-cookie"), path).toBeNull();
         expect(state.calls, path).toEqual([
-          { fn: "admit_public_request", args: { p_host: SITE_A, p_path: "/" } },
+          {
+            fn: "admit_public_request_v2",
+            args: { p_host: SITE_A, p_path: "/" },
+          },
         ]);
         expect(state.sessionReads, path).toBe(0);
       },
@@ -522,6 +498,21 @@ describe.each([
           data: [{ tenant_id: "TA", release_id: R1, listed: true }],
           error: null,
         }),
+      ],
+      [
+        "/about-us",
+        "Site standing without its generation",
+        () => admitted(null, null, { tenant_id: null, generation: null }),
+      ],
+      [
+        "/about-us",
+        "Site standing with a listing",
+        () => admitted(null, true, { tenant_id: null }),
+      ],
+      [
+        "/privacy",
+        "refused-page standing on a status read",
+        () => admitted(null, null, { tenant_id: null }),
       ],
       ["/about-us", "no release on a page read", () => admitted(null)],
       ["/about-us", "a release that is not an ID", () => admitted("r1")],
@@ -628,7 +619,7 @@ describe.each([
       const res = await donorModule.proxy(req);
       expect(state.calls).toEqual([
         {
-          fn: "admit_public_request",
+          fn: "admit_public_request_v2",
           args: { p_host: SITE_A, p_path: "/about-us" },
         },
       ]);

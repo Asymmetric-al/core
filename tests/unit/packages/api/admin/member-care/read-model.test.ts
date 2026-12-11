@@ -176,6 +176,28 @@ describe("Member Care read truth", () => {
     });
   });
 
+  it("answers a second caller in the same organization from that caller's own session in one process", async () => {
+    const care = await readMemberCareDashboardSnapshot(fake.client, TENANT_ID);
+    expect(care.personnel.map((person) => person.id)).toEqual([MEMBER_ID]);
+    expect(care.activities).toHaveLength(1);
+
+    const finance = createFakeSession();
+    finance.lastContactsData.data = [{ id: MEMBER_ID }];
+    const second = await readMemberCareDashboardSnapshot(
+      finance.client,
+      TENANT_ID,
+    );
+    expect(finance.rpc).toHaveBeenCalledTimes(1);
+    expect(second).toEqual({
+      lastContacts: { [MEMBER_ID]: {} },
+      personnelTotal: 0,
+      personnel: [],
+      activities: [],
+      goals: [],
+      requirements: [],
+    });
+  });
+
   it("exposes the full total separately from the capped directory and returns 0 when empty", async () => {
     const result = await readMemberCareDirectorySnapshot(
       fake.client,

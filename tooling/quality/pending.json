@@ -102,12 +102,6 @@
   },
   {
     "rule": "anti-slop/no-conditional-empty-object-spread",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
-    "count": 1
-  },
-  {
-    "rule": "anti-slop/no-conditional-empty-object-spread",
     "workspace": "packages/ui",
     "task": "RS-packages-ui",
     "count": 10
@@ -195,12 +189,6 @@
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
     "count": 1
-  },
-  {
-    "rule": "anti-slop/no-known-value-widening",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
-    "count": 2
   },
   {
     "rule": "anti-slop/no-known-value-widening",
@@ -455,12 +443,6 @@
   },
   {
     "rule": "anti-slop/no-unknown-parameters",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
-    "count": 23
-  },
-  {
-    "rule": "anti-slop/no-unknown-parameters",
     "workspace": "packages/lib",
     "task": "RS-packages-lib",
     "count": 9
@@ -593,12 +575,6 @@
   },
   {
     "rule": "anti-slop/no-unsafe-dictionary-type",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
-    "count": 15
-  },
-  {
-    "rule": "anti-slop/no-unsafe-dictionary-type",
     "workspace": "packages/lib",
     "task": "RS-packages-lib",
     "count": 12
@@ -704,12 +680,6 @@
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
     "count": 485
-  },
-  {
-    "rule": "anti-slop/require-readable-spacing",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
-    "count": 56
   },
   {
     "rule": "anti-slop/require-readable-spacing",
@@ -829,12 +799,6 @@
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
     "count": 89
-  },
-  {
-    "rule": "eslint/curly",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
-    "count": 31
   },
   {
     "rule": "eslint/curly",
@@ -1437,12 +1401,6 @@
   },
   {
     "rule": "eslint/no-use-before-define",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
-    "count": 19
-  },
-  {
-    "rule": "eslint/no-use-before-define",
     "workspace": "packages/lib",
     "task": "RS-packages-lib",
     "count": 22
@@ -1688,12 +1646,6 @@
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
     "count": 10
-  },
-  {
-    "rule": "import/consistent-type-specifier-style",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
-    "count": 6
   },
   {
     "rule": "import/consistent-type-specifier-style",
@@ -2198,12 +2150,6 @@
   },
   {
     "rule": "typescript/array-type",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
-    "count": 1
-  },
-  {
-    "rule": "typescript/array-type",
     "workspace": "packages/lib",
     "task": "RS-packages-lib",
     "count": 4
@@ -2680,12 +2626,6 @@
   },
   {
     "rule": "typescript/no-unnecessary-type-assertion",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
-    "count": 19
-  },
-  {
-    "rule": "typescript/no-unnecessary-type-assertion",
     "workspace": "packages/lib",
     "task": "RS-packages-lib",
     "count": 4
@@ -2728,12 +2668,6 @@
     "rule": "typescript/no-unsafe-argument",
     "workspace": "packages/api",
     "task": "RS-packages-api",
-    "count": 12
-  },
-  {
-    "rule": "typescript/no-unsafe-argument",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
     "count": 12
   },
   {
@@ -2807,12 +2741,6 @@
     "workspace": "packages/email",
     "task": "RS-packages-email",
     "count": 1
-  },
-  {
-    "rule": "typescript/no-unsafe-assignment",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
-    "count": 15
   },
   {
     "rule": "typescript/no-unsafe-assignment",
@@ -2932,12 +2860,6 @@
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
     "count": 1
-  },
-  {
-    "rule": "typescript/no-unsafe-member-access",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
-    "count": 4
   },
   {
     "rule": "typescript/no-unsafe-member-access",
@@ -3094,12 +3016,6 @@
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
     "count": 10
-  },
-  {
-    "rule": "typescript/no-unsafe-type-assertion",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
-    "count": 11
   },
   {
     "rule": "typescript/no-unsafe-type-assertion",
@@ -3273,12 +3189,6 @@
   },
   {
     "rule": "typescript/return-await",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
-    "count": 7
-  },
-  {
-    "rule": "typescript/return-await",
     "workspace": "packages/lib",
     "task": "RS-packages-lib",
     "count": 3
@@ -3353,12 +3263,6 @@
     "rule": "typescript/strict-boolean-expressions",
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
-    "count": 24
-  },
-  {
-    "rule": "typescript/strict-boolean-expressions",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
     "count": 24
   },
   {
@@ -4067,12 +3971,6 @@
     "rule": "unicorn/prefer-response-static-json",
     "workspace": "packages/database",
     "task": "RS-packages-database",
-    "count": 1
-  },
-  {
-    "rule": "unicorn/prefer-response-static-json",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
     "count": 1
   },
   {

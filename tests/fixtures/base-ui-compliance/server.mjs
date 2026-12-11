@@ -58,14 +58,9 @@ await build({
         if (
           (source === "@asym/lib/mission-control/context" &&
             [
-              "/admin/app/eve/global-panel.tsx",
               "/admin/app/(app)/settings/page-client.tsx",
               "/mission-control/components/tiles/tile-card.tsx",
             ].some((file) => workspaceFile?.endsWith(file))) ||
-          (source === "eve/react" &&
-            workspaceFile?.endsWith("/admin/app/eve/global-panel.tsx")) ||
-          (source === "next/navigation" &&
-            workspaceFile?.endsWith("/admin/app/eve/global-panel.tsx")) ||
           (source === "@payloadcms/ui" &&
             workspaceFile?.includes("/admin/src/cms-ui/web-studio/"))
         )

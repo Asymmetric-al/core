@@ -2,6 +2,8 @@ import {
   expect as baseExpect,
   test,
   type Page,
+  type Request,
+  type Response,
   type Route,
 } from "@playwright/test";
 
@@ -17,6 +19,10 @@ import {
   tenantPath,
   trackDocumentLoads,
 } from "./helpers/tenant-address";
+import {
+  E2E_AUTH_COOKIE_NAMES,
+  parseE2EAuthCookieValue,
+} from "../../packages/auth/e2e-auth";
 
 /**
  * The tenant and the assignment on every request a Mission Control page makes
@@ -318,8 +324,7 @@ test("two tabs: the second signs in as a person of the other organization, and n
   await expect(careRegion(page).getByText("Demo Person 01")).toBeVisible();
   expect(seen.at(-1)).toMatchObject({ tenant: DEMO, assignment: first!.id });
 
-  // Watch the first tab before anything can make it reload (JR13): closing
-  // the second tab focuses it.
+  // A refused background request can reload this document before the other tab closes.
   const documents = trackDocumentLoads(page);
   const other = await page.context().newPage();
   await signInAs(other, "admin", "secondAdmin", baseURL());
@@ -328,8 +333,22 @@ test("two tabs: the second signs in as a person of the other organization, and n
   const callsBefore = seen.length;
   await other.close();
 
-  // The first tab's next request: it opens a record.
-  await softNavigate(page, tenantPath(DEMO, "/care/directory/demo-02"));
+  if (documents.length === 0) {
+    try {
+      await softNavigate(page, tenantPath(DEMO, "/care/directory/demo-02"));
+    } catch (error) {
+      // A main-frame document request can also begin during the router push.
+      if (
+        documents.length === 0 ||
+        !(error instanceof Error) ||
+        !error.message.includes(
+          "Execution context was destroyed, most likely because of a navigation",
+        )
+      ) {
+        throw error;
+      }
+    }
+  }
 
   await expect.poll(() => documents.length).toBeGreaterThan(0);
   await expect
@@ -337,6 +356,10 @@ test("two tabs: the second signs in as a person of the other organization, and n
     .not.toMatch(new RegExp(`^/${DEMO}`));
   await expect(page.getByText(/Demo Person|Harbor Person/)).toHaveCount(0);
 
+  // Include requests made while the other tab's sign-in was in progress.
+  for (const call of seen.slice(0, callsBefore)) {
+    expect(call).toMatchObject({ tenant: DEMO, assignment: first!.id });
+  }
   const after = seen.slice(callsBefore);
   if (signsInThroughStub) {
     expect(after).toEqual([]);
@@ -349,6 +372,250 @@ test("two tabs: the second signs in as a person of the other organization, and n
       });
     }
   }
+});
+
+async function signedInUser(route: Route): Promise<string | null> {
+  const cookies = (await route.request().allHeaders()).cookie ?? "";
+  const name = `${E2E_AUTH_COOKIE_NAMES.admin}=`;
+  const value = cookies
+    .split(";")
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(name))
+    ?.slice(name.length);
+  return (await parseE2EAuthCookieValue(value))?.userId ?? null;
+}
+
+async function serveCareBySession(
+  page: Page,
+  people: Array<{
+    userId: string;
+    memberships: Array<{ id: string; tenantId: string }>;
+  }>,
+  rows: Record<string, ReturnType<typeof personnel> | null>,
+) {
+  const calls: Array<{
+    request: Request;
+    signedIn: string | null;
+    tenant?: string;
+    assignment?: string;
+  }> = [];
+  await page.route("**/api/admin/member-care/**", async (route) => {
+    const headers = route.request().headers();
+    const call = {
+      request: route.request(),
+      signedIn: await signedInUser(route),
+      tenant: headers["x-asym-tenant"],
+      assignment: headers["x-asym-assignment"],
+    };
+    calls.push(call);
+    const own =
+      people.find((person) => person.userId === call.signedIn)?.memberships ??
+      [];
+    const named = call.tenant !== undefined || call.assignment !== undefined;
+    const row = named
+      ? own.find(
+          (membership) =>
+            membership.id === call.assignment &&
+            membership.tenantId === call.tenant,
+        )
+      : own.length === 1
+        ? own[0]
+        : undefined;
+    if (!row) {
+      return route.fulfill({
+        status: 401,
+        json: { error: "Unauthorized" },
+        headers: named
+          ? { "x-asym-scope-refused": "not_owned_or_inactive" }
+          : {},
+      });
+    }
+    const care = rows[row.id];
+    if (!care) {
+      return route.fulfill({ status: 403, json: { error: "Forbidden" } });
+    }
+    return route.fulfill({
+      json: {
+        lastContacts: {},
+        personnelTotal: care.length,
+        personnel: care,
+        activities: [],
+        goals: [],
+        requirements: [],
+      },
+    });
+  });
+  return calls;
+}
+
+test("two tabs, every run: after a second-tab sign-in, the first tab sends its original organization and assignment under the second person's session; after a simulated, marked refusal it gives way to the reload notice, shows nobody, and leaves the organization's pages once (D-18: Member Care requires care.access)", async ({
+  page,
+}) => {
+  test.skip(
+    signsInThroughStub,
+    "With stub sign-in the first tab reads the new session before it sends; the case above checks that no request leaves.",
+  );
+  const firstPerson = fixturePerson("demoCare");
+  const secondPerson = fixturePerson("secondAdmin");
+  const [first] = firstPerson.memberships;
+  const [second] = secondPerson.memberships;
+  expect(first!.tenantId).toBe(DEMO);
+  expect(second!.tenantId).toBe(SECOND);
+  const calls = await serveCareBySession(page, [firstPerson, secondPerson], {
+    [first!.id]: personnel("Demo"),
+    [second!.id]: personnel("Harbor"),
+  });
+  let releaseSessionReads!: () => void;
+  const sessionReadsHeld = new Promise<void>((resolve) => {
+    releaseSessionReads = resolve;
+  });
+  let heldSessionReads = 0;
+  const sessionRead = /\/api\/auth\/session(?:\?|$)/;
+  const holdSessionRead = async (route: Route) => {
+    heldSessionReads += 1;
+    await sessionReadsHeld;
+    await route.fallback();
+  };
+  await page.route(sessionRead, holdSessionRead);
+
+  await signInAs(page, "admin", "demoCare", baseURL());
+  await page.goto(tenantPath(DEMO, "/care/directory"));
+  await expect(careRegion(page).getByText("Demo Person 01")).toBeVisible();
+  const directory = new URL(page.url()).pathname;
+  await expect
+    .poll(() => heldSessionReads, "the first tab's session read is held")
+    .toBeGreaterThan(0);
+
+  const other = await page.context().newPage();
+  await signInAs(other, "admin", "secondAdmin", baseURL());
+  await other.close();
+  const callsBefore = calls.length;
+  expect(
+    calls.map((call) => call.signedIn),
+    "every request before the second sign-in carried the first person's session",
+  ).toEqual(Array(callsBefore).fill(firstPerson.userId));
+
+  const loads: string[] = [];
+  const answers = new Map<Request, Response>();
+  page.on("request", (request) => {
+    if (
+      request.isNavigationRequest() &&
+      request.frame() === page.mainFrame() &&
+      !request.redirectedFrom()
+    ) {
+      loads.push(new URL(request.url()).pathname);
+    }
+  });
+  page.on("response", (response) => {
+    answers.set(response.request(), response);
+  });
+  const later = () => calls.slice(callsBefore);
+  let releaseDocument!: () => void;
+  const documentHeld = new Promise<void>((resolve) => {
+    releaseDocument = resolve;
+  });
+  let heldDocuments = 0;
+  const viewsWhileHeld: Array<{ people: boolean; notice: boolean }> = [];
+  await page.exposeBinding(
+    "reportRequestScopeView",
+    (_source, view: { people: boolean; notice: boolean }) => {
+      if (heldDocuments > 0) viewsWhileHeld.push(view);
+    },
+  );
+  await page.evaluate(() => {
+    const report = (
+      window as unknown as {
+        reportRequestScopeView: (view: {
+          people: boolean;
+          notice: boolean;
+        }) => void;
+      }
+    ).reportRequestScopeView;
+    window.setInterval(
+      () =>
+        report({
+          people: /Demo Person|Harbor Person/.test(document.body.innerText),
+          notice: document.querySelector("[data-scope-reload-notice]") !== null,
+        }),
+      100,
+    );
+  });
+  const replacement = (url: URL) => url.pathname === directory;
+  const holdDocument = async (route: Route) => {
+    if (!route.request().isNavigationRequest()) return route.fallback();
+    heldDocuments += 1;
+    await documentHeld;
+    await route.fallback();
+  };
+  await page.route(replacement, holdDocument);
+  await page.unroute(sessionRead, holdSessionRead);
+  releaseSessionReads();
+  await expect
+    .poll(
+      () => later().length,
+      "the first tab sends a member-care request after the second sign-in",
+    )
+    .toBeGreaterThan(0);
+
+  const [sent] = later();
+  expect(sent!.signedIn, "it was sent under the second person's session").toBe(
+    secondPerson.userId,
+  );
+  expect(
+    { tenant: sent!.tenant, assignment: sent!.assignment },
+    "it carries the first tab's organization and assignment",
+  ).toEqual({ tenant: DEMO, assignment: first!.id });
+  await expect
+    .poll(() => answers.has(sent!.request), "the browser receives its answer")
+    .toBe(true);
+  const answer = answers.get(sent!.request)!;
+  expect(answer.status(), "the session fixture refuses it").toBe(401);
+  expect(
+    answer.headers()["x-asym-scope-refused"],
+    "with the mark the resolver gives a refused assignment",
+  ).toBe("not_owned_or_inactive");
+
+  await expect
+    .poll(() => heldDocuments, "the tab asks for a new document")
+    .toBeGreaterThan(0);
+  await expect
+    .poll(
+      () => viewsWhileHeld.length,
+      "the page reports what it shows while the new document is held",
+    )
+    .toBeGreaterThan(4);
+  expect(
+    viewsWhileHeld.filter((view) => view.people),
+    "while the new document is held, no person of either organization shows",
+  ).toEqual([]);
+  expect(
+    viewsWhileHeld.filter((view) => !view.notice),
+    "while the new document is held, the page shows the reload notice in place of its content",
+  ).toEqual([]);
+  await page.unroute(replacement, holdDocument);
+  releaseDocument();
+
+  await expect.poll(() => loads.length, "the tab reloads").toBeGreaterThan(0);
+  await expect
+    .poll(() => new URL(page.url()).pathname)
+    .not.toMatch(new RegExp(`^/(${DEMO}|${SECOND})`));
+  await page.waitForLoadState("load");
+  await expect(page.getByText(/Demo Person|Harbor Person/)).toHaveCount(0);
+  for (const call of later()) {
+    expect(
+      {
+        signedIn: call.signedIn,
+        tenant: call.tenant,
+        assignment: call.assignment,
+      },
+      "every request after the second sign-in carried the first tab's scope",
+    ).toEqual({
+      signedIn: secondPerson.userId,
+      tenant: DEMO,
+      assignment: first!.id,
+    });
+  }
+  expect(loads, "the tab reloads once").toHaveLength(1);
 });
 
 /*

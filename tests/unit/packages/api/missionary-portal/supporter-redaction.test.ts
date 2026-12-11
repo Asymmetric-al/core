@@ -129,6 +129,7 @@ const rookDonor = {
   score: 7,
   has_active_pledge: true,
   giving_preferences: { defaultAnonymousToRecipient: false },
+  named_to_worker: true,
   donor_is_restricted_party: true as unknown,
 };
 const sageDonor = {
@@ -308,13 +309,19 @@ const taskFor = (id: string, donor: Record<string, unknown> | null) => ({
   updated_at: "2026-11-03",
   donor: donor as never,
 });
+const namedByReader = (donor: {
+  giving_preferences?: unknown;
+  donor_is_restricted_party?: unknown;
+}) =>
+  donor.donor_is_restricted_party === false &&
+  (donor.giving_preferences as { defaultAnonymousToRecipient?: unknown })
+    ?.defaultAnonymousToRecipient === false;
 const embedOf = (donor: typeof rookDonor | typeof sageDonor) => ({
   id: donor.id,
   name: donor.name,
   email: donor.email,
   avatar_url: donor.avatar_url,
-  giving_preferences: donor.giving_preferences,
-  donor_is_restricted_party: donor.donor_is_restricted_party,
+  named_to_worker: namedByReader(donor),
 });
 
 describe("AL-2678 WP5 part 2-r2s, D3 and D4: the portal snapshot and the tasks", () => {
@@ -406,20 +413,23 @@ describe("AL-2678 WP5 part 2-r2s, D3 and D4: the portal snapshot and the tasks",
   });
 
   it.each([
-    ["true", true],
+    ["false", false],
     ["null", null],
     ["missing", undefined],
-  ])("mapMissionaryTask hides a donor whose fact is %s", (_label, fact) => {
-    const donor: Record<string, unknown> = embedOf(rookDonor);
-    if (fact === undefined) delete donor.donor_is_restricted_party;
-    else donor.donor_is_restricted_party = fact;
-    expect(mapMissionaryTask(taskFor("task-rook", donor)).donor).toEqual({
-      id: ROOK,
-      name: "Anonymous partner",
-      email: null,
-      avatar_url: null,
-    });
-  });
+  ])(
+    "mapMissionaryTask hides a donor whose reader flag is %s (AL-2671 lane A4b: the task reader decides restriction and anonymity in SQL)",
+    (_label, flag) => {
+      const donor: Record<string, unknown> = embedOf(sageDonor);
+      if (flag === undefined) delete donor.named_to_worker;
+      else donor.named_to_worker = flag;
+      expect(mapMissionaryTask(taskFor("task-sage", donor)).donor).toEqual({
+        id: SAGE,
+        name: "Anonymous partner",
+        email: null,
+        avatar_url: null,
+      });
+    },
+  );
 });
 
 describe("AL-2678 WP5 part 2-r2s, D7: a metrics gift keeps its donor id only for a shown donor", () => {
@@ -431,12 +441,12 @@ describe("AL-2678 WP5 part 2-r2s, D7: a metrics gift keeps its donor id only for
     const donors = [
       {
         id: ROOK,
-        giving_preferences: { defaultAnonymousToRecipient: false },
+        named_to_worker: true,
         donor_is_restricted_party: true,
       },
       {
         id: SAGE,
-        giving_preferences: { defaultAnonymousToRecipient: false },
+        named_to_worker: true,
         donor_is_restricted_party: false,
       },
     ];
@@ -451,7 +461,7 @@ describe("AL-2678 WP5 part 2-r2s, D7: a metrics gift keeps its donor id only for
       redactAnonymousGiftDonors([{ id: "g1", donor_id: SAGE }], [
         {
           id: SAGE,
-          giving_preferences: { defaultAnonymousToRecipient: false },
+          named_to_worker: true,
         },
       ] as never),
     ).toEqual([{ id: "g1", donor_id: null }]);
@@ -486,10 +496,7 @@ function joinedDonor(embed: Record<string, unknown>, _wrap: boolean) {
     donor_name: embed.name,
     donor_avatar_url: embed.avatar_url,
     donor_total_given: embed.total_given,
-    donor_giving_preferences: embed.giving_preferences,
-    ...("donor_is_restricted_party" in embed
-      ? { donor_is_restricted_party: embed.donor_is_restricted_party }
-      : {}),
+    donor_named_to_worker: namedByReader(embed),
   };
 }
 const get = () =>
@@ -552,9 +559,9 @@ describe("AL-2678 WP5 part 2-r2s, D5: follower requests", () => {
     },
   );
 
-  it("GET hides a donor whose embed lacks the fact", async () => {
+  it("GET hides a donor whose row lacks the reader's flag (AL-2671 lane A4b: the follower reader decides restriction and anonymity in SQL)", async () => {
     const row = followerRow("req-sage", sageDonor, false);
-    const { donor_is_restricted_party: _gone, ...joined } = row as Record<
+    const { donor_named_to_worker: _gone, ...joined } = row as Record<
       string,
       unknown
     >;

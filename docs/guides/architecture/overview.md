@@ -220,9 +220,9 @@ slash, and other dashboard paths, keep today's destination under the base path.
 The mapping follows Vercel's mount of the service at the root of the staff
 deployment. A local `next dev` or `next start` of the staff app under the base
 path mounts the service at `/admin/eve/v1/*` instead, so the front's rule does
-not match a local server under the base path. The panel calls
-`<base path>/eve/v1/…` (`host: appBasePath()` in
-`apps/admin/app/eve/global-panel.tsx`).
+not match a local server under the base path. Since AL-2910 (ADR-0241)
+Mission Control mounts no client of the service: the staff shell's Eve panel
+is deleted.
 
 Behind the front the service sees the staff address as `host` and the front's
 name as `Origin`. For a cookie-carrying write, `adminEveRouteAuth`
@@ -270,7 +270,6 @@ TypeScript checking stays on with no build-time switch to bypass it.
 | `packages/ui`                                 | Shared UI components and the exact base-maia/Base UI design system                                                     |
 | `packages/env`                                | Typed environment configuration and environment-target helpers                                                         |
 | `packages/lib`, `packages/email`              | Shared supporting utilities and email adapters; no independent domain authority                                        |
-| `packages/graphql`                            | GraphQL Yoga handler over shared records (see the data-access boundary exceptions)                                     |
 | `packages/missionary`                         | Missionary dashboard components and types used by `apps/missionary` (`apps/admin` only declares the dependency)        |
 | `packages/config`                             | Shared configuration                                                                                                   |
 | `packages/eve-runtime`                        | Product Eve runtime integration, constrained by its own governance                                                     |
@@ -287,7 +286,7 @@ cannot override either source.
 Application routes compose shared modules and adapt request/response shapes.
 Business database logic and sensitive or multi-table effects belong in
 `packages/api`; app route handlers stay thin. Do not duplicate commands across
-Mission Control, donor, missionary or GraphQL surfaces.
+Mission Control, donor or missionary surfaces.
 
 Page code reaches data only through its own app's API, by the
 `packages/database` hooks and route-backed collections over `ownApiFetch`. No

@@ -1,5 +1,11 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page, type Request } from "@playwright/test";
+import {
+  expect,
+  test,
+  type Page,
+  type Request,
+  type Route,
+} from "@playwright/test";
 
 import {
   signInAs,
@@ -96,25 +102,170 @@ test("an unattended tab with timers and prefetched links is signed out at 60 min
   expect(signals).toEqual([]);
 });
 
-test("a person who keeps working is not signed out", async ({ page }) => {
-  await openHome(page);
+async function workForTenMoreMinutes(page: Page, minute: number) {
+  await passTime(page, 10 * MINUTE);
   const heading = page.getByRole("heading", {
     level: 1,
     name: "Mission Control",
   });
-  for (let minute = 10; minute <= 90; minute += 10) {
-    await passTime(page, 10 * MINUTE);
-    const signal = page.waitForResponse((response) =>
-      isActivitySignal(response.request()),
-    );
-    await heading.click();
-    expect((await signal).status(), `the signal at minute ${minute}`).toBe(200);
-    await expect(warning(page)).toHaveCount(0);
-  }
+  const [signal] = await Promise.all([
+    page.waitForResponse((response) => isActivitySignal(response.request())),
+    heading.click(),
+  ]);
+  expect(signal.status(), `the signal at minute ${minute}`).toBe(200);
+  const deadlines = await signal.json();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const sent = localStorage.getItem("asym-staff-activity-sent");
+        return sent ? JSON.parse(sent).deadlines : null;
+      }),
+    )
+    .toEqual(deadlines);
+  await expect(warning(page)).toHaveCount(0);
+}
+
+test("a person who keeps working is not signed out", async ({ page }) => {
+  await openHome(page);
+  for (let minute = 10; minute <= 90; minute += 10)
+    await workForTenMoreMinutes(page, minute);
+  const home = page.url();
   await page.reload();
-  await expect(page).not.toHaveURL(/\/login(?:\?|$)/);
-  await expect(heading).toBeVisible();
+  await expect(page).toHaveURL(home);
+  await untilTheShellHasHydrated(page);
+  await workForTenMoreMinutes(page, 100);
 });
+
+test("protected content and an open draft disappear from screen and print until the session is verified", async ({
+  page,
+}) => {
+  await openHome(page);
+  const heading = page
+    .locator("main h1")
+    .filter({ hasText: "Mission Control" });
+  const field = page.getByPlaceholder("Search pages…");
+  const draft = "Unfinished staff search";
+  const [signal] = await Promise.all([
+    page.waitForResponse((response) => isActivitySignal(response.request())),
+    page.getByRole("button", { name: "Open Mission Control search" }).click(),
+  ]);
+  const deadlines = await signal.json();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          JSON.parse(localStorage.getItem("asym-staff-activity-sent") ?? "null")
+            ?.deadlines,
+      ),
+    )
+    .toEqual(deadlines);
+  await field.fill(draft);
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue(draft);
+  await expect(heading).toBeVisible();
+  await expect(field).toBeVisible();
+
+  const pending = Promise.withResolvers<Route>();
+  await page.route(`**${ACTIVITY}`, (route) => pending.resolve(route), {
+    times: 1,
+  });
+  await page.clock.fastForward(61 * MINUTE);
+  const check = await pending.promise;
+  expect(check.request().method()).toBe("GET");
+  expect(await heading.isVisible(), "shell when the deadline GET starts").toBe(
+    false,
+  );
+
+  for (const state of [
+    "Checking your session",
+    "Unable to verify your session",
+  ]) {
+    const dialog = page.getByRole("alertdialog", { name: state });
+    const reload = dialog.getByRole("button", { name: "Reload page" });
+    for (const media of ["screen", "print"] as const) {
+      await page.emulateMedia({ media });
+      await expect(dialog).toBeVisible();
+      await expect(reload).toBeVisible();
+      expect(await heading.isVisible(), `${state}: shell in ${media}`).toBe(
+        false,
+      );
+      expect(
+        await field.isVisible(),
+        `${state}: draft portal in ${media}`,
+      ).toBe(false);
+    }
+    await page.emulateMedia({ media: "screen" });
+    await page.keyboard.press("Tab");
+    await expect(reload).toBeFocused();
+    if (state === "Checking your session") await check.fulfill({ status: 503 });
+  }
+
+  const live = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === ACTIVITY &&
+      response.request().method() === "GET",
+  );
+  await page.clock.fastForward(10_000);
+  expect((await live).status()).toBe(200);
+  await expect(heading).toBeVisible();
+  await expect(field).toBeVisible();
+  await expect(field).toHaveValue(draft);
+  await expect(field).toBeFocused();
+});
+
+for (const minutes of [61, 480]) {
+  test(`a live session loads once after the browser time origin lags by ${minutes} minutes`, async ({
+    page,
+  }) => {
+    await stub("reset");
+    await signInAs(
+      page,
+      "admin",
+      "demoAdmin",
+      test.info().project.use.baseURL!,
+    );
+    await page.addInitScript((lag) => {
+      Object.defineProperty(performance, "timeOrigin", {
+        value: performance.timeOrigin - lag,
+      });
+      new MutationObserver(() => {
+        if (
+          Array.from(document.querySelectorAll('[role="alert"]')).some(
+            (alert) => alert.textContent?.includes("Your session has ended"),
+          )
+        )
+          sessionStorage.setItem("observed-session-end", "1");
+      }).observe(document, { childList: true, subtree: true });
+    }, minutes * MINUTE);
+    let documents = 0;
+    page.on("response", (response) => {
+      const request = response.request();
+      if (
+        request.isNavigationRequest() &&
+        request.frame() === page.mainFrame() &&
+        response.ok()
+      )
+        documents++;
+    });
+    await page.goto(tenantPath(TENANTS.demo, "/"));
+    await new Promise((resolve) => setTimeout(resolve, 10_000));
+    expect(documents).toBe(1);
+    expect(
+      await page.evaluate(() => sessionStorage.getItem("observed-session-end")),
+    ).toBeNull();
+    const heading = page.getByRole("heading", {
+      level: 1,
+      name: "Mission Control",
+    });
+    const [signal] = await Promise.all([
+      page.waitForResponse((response) => isActivitySignal(response.request())),
+      heading.click(),
+    ]);
+    expect(signal.status()).toBe(200);
+    await expect(heading).toBeVisible();
+    expect(documents).toBe(1);
+  });
+}
 
 test("the warning names Mission Control, counts down without announcing each minute, and has no accessibility violations", async ({
   page,
