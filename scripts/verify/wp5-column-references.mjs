@@ -815,7 +815,6 @@ function writeHeads(parsed) {
         at: offset + match.index,
         checked: [],
         conflict: null,
-        statement: offset,
         table: retiredTable(relationName(match[2])),
         targets: [],
       };
@@ -951,18 +950,8 @@ function sqlFindings(text, parsedText, writes, bareText, columns, sql) {
       }
     }
   }
-  const checked = new Map();
-  for (const write of writes) {
-    if (!write.table) continue;
-    checked.set(write.statement, [
-      ...(checked.get(write.statement) ?? []),
-      write,
-    ]);
-  }
   for (const { offset, body } of sqlStatements(bareText)) {
-    findings.push(
-      ...bareFindings(offset, body, checked.get(offset) ?? [], columns),
-    );
+    findings.push(...bareFindings(offset, body, columns));
   }
   return findings;
 }
@@ -1536,13 +1525,7 @@ function projectionRelation(statement, body, columns, ctes) {
   };
 }
 
-function bareFindings(offset, statement, writes, columns) {
-  const checked = (table, index) =>
-    writes.some(
-      (write) =>
-        write.table === table &&
-        write.checked.some(([start, end]) => start <= index && index < end),
-    );
+function bareFindings(offset, statement, columns) {
   const scopes = queryScopes(statement);
   const ctes = cteRelations(statement, columns, scopes);
   const relations = new Map();
@@ -1616,7 +1599,7 @@ function bareFindings(offset, statement, writes, columns) {
       if (owners.length > 0) {
         const tables = owners.map((relation) => relation.legacy(column));
         for (const table of new Set(tables)) {
-          if (table && !checked(table, offset + match.index)) {
+          if (table) {
             findings.push({
               index: offset + match.index,
               kind: "sql-column",

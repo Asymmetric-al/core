@@ -362,9 +362,9 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
         "sql-write",
       ],
       [
-        "UPDATE ... SET (a, b) = (...)",
+        "UPDATE ... SET (a, b) = (...), whose unparsed target list is also reported as a read",
         "UPDATE public.donors SET (profile_id, email) = (NULL, NULL) WHERE id = p_id;",
-        "sql-write",
+        "sql-write and sql-column",
       ],
       [
         'INSERT INTO "public"."donors"',
@@ -505,7 +505,9 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
       "reports the retired column for the head form %s, as plain SQL and behind IF p_id IS NOT NULL, with or without a catalog (piece 3: nothing is blanked that was not checked)",
       (_form, statement, kind) => {
         const want = (line: number) =>
-          kind === "not seen" ? [] : [`${kind}@${line} donors`];
+          kind === "not seen"
+            ? []
+            : kind.split(" and ").map((each) => `${each}@${line} donors`);
         expect(found(statement)).toEqual(want(1));
         expect(found(statement, null)).toEqual(want(1));
         expect(found(guarded(statement))).toEqual(want(9));
@@ -527,7 +529,7 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
       ).toEqual([]);
     });
 
-    it("reads a parenthesised query an INSERT takes its rows from, which is no column list, a statement's read of a retired column of the table it writes outside the SET clause or insert list the write check read, and a name followed by = inside a SET value, which is no SET target (piece 3, item 4)", () => {
+    it("reads a parenthesised query an INSERT takes its rows from, which is no column list, a statement's read of a retired column of the table it writes, in a SET value as anywhere else outside the targets (review thread 4883899958), and a name followed by = inside a SET value, which is no SET target (piece 3, item 4)", () => {
       const text = [
         "INSERT INTO public.notification_queue (SELECT d.id, d.tenant_id, profile_id FROM public.donors d);",
         "INSERT INTO public.profiles (id, role) SELECT id, 'staff' FROM public.profiles WHERE role = 'admin';",
@@ -542,6 +544,7 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
         "sql-write@3 donors",
         "sql-column@3 donors",
         "sql-write@4 donors",
+        "sql-column@4 donors",
         "sql-column@5 profiles",
       ]);
       expect(found(text, null)).toEqual(found(text));
