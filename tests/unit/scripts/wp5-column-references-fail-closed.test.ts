@@ -1115,4 +1115,26 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
     );
     expect(source.match(/[^\t\n\r -~]/g) ?? []).toEqual([]);
   });
+
+  it("binds a CTE's name and alias whatever the CTE is called, so a read through it reaches the retired table its star selects, and a CTE projecting a live value under the retired name stays clean (review thread 4883899935)", () => {
+    for (const columns of [CATALOG, null]) {
+      for (const q of [
+        "WITH x AS (SELECT * FROM public.donors) SELECT x.profile_id FROM x;",
+        "WITH x AS (SELECT * FROM public.donors) SELECT y.profile_id FROM x AS y;",
+        "WITH x AS (SELECT d.* FROM public.donors d) SELECT y.profile_id FROM x y JOIN public.parties pt ON pt.id = y.party_id;",
+      ]) {
+        expect(findings(fn(q), columns)).toEqual([
+          `sql-column@${STATEMENT_LINE} donors`,
+        ]);
+      }
+      expect(
+        findings(
+          fn(
+            "WITH x AS (SELECT pt.id AS profile_id FROM public.parties pt) SELECT x.profile_id FROM x;",
+          ),
+          columns,
+        ),
+      ).toEqual([]);
+    }
+  });
 });
