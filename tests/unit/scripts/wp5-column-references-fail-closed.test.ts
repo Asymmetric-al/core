@@ -1,13 +1,24 @@
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+import { repositoryGitEnvironment } from "../../../scripts/git/environment.mjs";
 import {
   callArities,
   dynamicSqlSites,
   evaluate,
   RELEASE_12_RETIREMENT_LIST,
+  scanRepository,
   scanText,
 } from "../../../scripts/verify/wp5-column-references.mjs";
 
@@ -1216,6 +1227,45 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
       ],
     ] as const) {
       expect(findings(fn(q))).toEqual(expected);
+    }
+  });
+
+  it('reads a tracked non-SQL file whose only spelling of a retired column is a U&"" identifier, through the repository scan as through scanText (review thread 4883899968)', () => {
+    const root = mkdtempSync(path.join(tmpdir(), "core-wp5-prefilter-"));
+    try {
+      const git = (...args: string[]) =>
+        execFileSync("git", args, {
+          cwd: root,
+          env: repositoryGitEnvironment(),
+          stdio: "ignore",
+        });
+      git("init", "--quiet");
+      mkdirSync(path.join(root, "scripts"));
+      const files: Record<string, string> = {
+        "scripts/clean.mjs":
+          "export const q = `SELECT d.id FROM public.donors d`;\n",
+        "scripts/escaped.mjs":
+          'export const q = String.raw`SELECT d.U&"prof\\0069le_id" FROM public.donors d`;\n',
+        "scripts/plain.mjs":
+          "export const q = `SELECT d.profile_id FROM public.donors d`;\n",
+      };
+      for (const [file, text] of Object.entries(files)) {
+        writeFileSync(path.join(root, file), text);
+      }
+      git("add", ".");
+      const described = (found: Array<Finding & { path: string }>) =>
+        found.map((finding) => `${finding.path} ${finding.kind}`);
+      expect(
+        described(
+          scanText("scripts/escaped.mjs", files["scripts/escaped.mjs"]),
+        ),
+      ).toEqual(["scripts/escaped.mjs sql-column"]);
+      expect(described(scanRepository(root))).toEqual([
+        "scripts/escaped.mjs sql-column",
+        "scripts/plain.mjs sql-column",
+      ]);
+    } finally {
+      rmSync(root, { force: true, recursive: true });
     }
   });
 });
