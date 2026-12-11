@@ -309,18 +309,47 @@ describe.skipIf(!ADMIN_URL)(
       ]);
     });
 
+    async function member(
+      tenant: string,
+      role: "staff" | "donor" | "missionary",
+      staffRole: string | null = null,
+    ): Promise<Caller> {
+      const user = randomUUID();
+      await db.query(
+        "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
+        [user, `wave3-${role}-${user.slice(0, 8)}@example.test`],
+      );
+      await db.query(
+        "UPDATE public.profiles SET tenant_id = $2 WHERE id = $1",
+        [user, tenant],
+      );
+      const assignment = (
+        await db.query(
+          `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, is_tenant_admin)
+           VALUES ($1, $2, $3::authz.membership_role, $4::authz.staff_role, true, false) RETURNING id`,
+          [user, tenant, role, staffRole],
+        )
+      ).rows[0].id as string;
+      return { user, tenant, assignment };
+    }
+
     it.each(STAFF_READ_TABLES)(
-      "lets staff of the organization read %s, and neither staff of another organization nor a donor of the same one (D-18, ADR 0012)",
+      "lets every staff subrole of the organization read an unpublished %s row, each from its own fixture, and refuses staff of another organization and a donor or missionary of either (D-18, ADR 0012)",
       (table) =>
         inTx(db, async () => {
+          const subroles = (
+            await db.query(
+              "SELECT unnest(enum_range(NULL::authz.staff_role))::text AS subrole",
+            )
+          ).rows.map((row) => row.subrole as string);
+          expect(subroles).toEqual(
+            expect.arrayContaining(["development", "finance", "member_care"]),
+          );
           const A = await eveOrg(db, `Wave3 ${table} A`);
           const B = await eveOrg(db, `Wave3 ${table} B`);
-          const staffA = await caller(db, A, "staff");
-          const staffB = await caller(db, B, "staff");
-          const donorA = await caller(db, A, "donor");
           if (table === "locations")
             await db.query(
-              "INSERT INTO public.locations (tenant_id, title, lat, lng) VALUES ($1, 'Base', 1, 2)",
+              "INSERT INTO public.locations (tenant_id, title, lat, lng, status) VALUES ($1, 'Base', 1, 2, 'draft')",
               [A],
             );
           if (table === "workflow_notification_policies")
@@ -329,26 +358,42 @@ describe.skipIf(!ADMIN_URL)(
               [A],
             );
           if (table === "post_comments") {
+            const author = await member(A, "staff", "development");
             const post = randomUUID();
             await db.query(
-              "INSERT INTO public.posts (id, tenant_id, content) VALUES ($1, $2, 'Wave3 unreviewed post')",
+              "INSERT INTO public.posts (id, tenant_id, content, status, review_state) VALUES ($1, $2, 'Wave3 unreviewed draft', 'draft', 'submitted')",
               [post, A],
             );
             await db.query(
               "INSERT INTO public.post_comments (post_id, user_id, content) VALUES ($1, $2, 'staff note')",
-              [post, staffA.user],
+              [post, author.user],
             );
           }
           const read = `SELECT tenant_id::text AS tenant FROM public.${table}`;
-          const own = await asCaller(db, staffA, read);
-          expect(own.ok, own.message ?? "").toBe(true);
-          expect(own.rows).toEqual([{ tenant: A }]);
-          const other = await asCaller(db, staffB, read);
-          expect(other.ok, other.message ?? "").toBe(true);
-          expect(other.rows).toEqual([]);
-          const donor = await asCaller(db, donorA, read);
-          expect(donor.ok, donor.message ?? "").toBe(true);
-          expect(donor.rows).toEqual([]);
+          const rowsFor = async (who: Caller) => {
+            const answer = await asCaller(db, who, read);
+            expect(answer.ok, answer.message ?? "").toBe(true);
+            return answer.rows;
+          };
+          for (const subrole of subroles) {
+            expect(
+              await rowsFor(await member(A, "staff", subrole)),
+              `${subrole} staff of the organization`,
+            ).toEqual([{ tenant: A }]);
+            expect(
+              await rowsFor(await member(B, "staff", subrole)),
+              `${subrole} staff of another organization`,
+            ).toEqual([]);
+          }
+          for (const role of ["donor", "missionary"] as const)
+            for (const [tenant, where] of [
+              [A, "the organization"],
+              [B, "another organization"],
+            ] as const)
+              expect(
+                await rowsFor(await member(tenant, role)),
+                `${role} of ${where}`,
+              ).toEqual([]);
         }),
     );
 
