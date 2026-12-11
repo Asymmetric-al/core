@@ -35,7 +35,8 @@ Heads and bases checked on 11 December 2026.
 | #3143 (draft) | LC-0, packages | #3141 | `f4bcab34a` |
 | #3144 (draft) | LC-0, React surfaces | #3141 | `43d8857e0` |
 | #3145 (draft) | UP-1, the cohort upgrade (task 2.6) | #3141 | `36d042ffa` |
-| #3153 (draft) | This plan update | #3145 | this pull request |
+| #3153 (draft) | The plan update of 11 December | #3145 | `248e49d7b` |
+| PS-1 (draft) | The scope of parity rules a preset also turns on (task 5.2a, decision 6.20) | #3153 | this pull request |
 | #3147 | The staff idle-limit sign-out retry (decision 6.17) | develop | `89ca6550c` |
 | #3158 (draft) | SD-2, the shadcn upstream-review baseline (task 4.5a) | develop | `097aa0f30` |
 
@@ -46,7 +47,8 @@ Heads and bases checked on 11 December 2026.
 
 - **Pending list.** At the heads above, `lint-pending.mts --base origin/develop` verified 802 entries on #3141,
   #3143 and #3144 and 786 on #3145. None adds or widens an entry against its merge base. Develop has 833 at
-  `236ddca17`.
+  `236ddca17`. PS-1 verifies 805: #3145's 786 and the 19 one-time entries that design L5's amendments of
+  11 December admit (E96 to E98).
 - **All rules on** (`lint-counts.json`). TK-1 records 192,916 findings measured at `b91c165e6`, #3141 records
   191,975 at `1f9d6dd9f` and #3145 records 191,612 at `4b7ff231f`. Each of the four layers above TK-1 gained
   181 findings when it took TK-1's configuration, which now lints the API-contract suite and one acceptance probe.
@@ -80,13 +82,16 @@ close-out.
    When #3141 takes develop at or after `236ddca17`, it repairs the four findings E95 lists in develop's new test code.
 3. **UP-1** (#3145), with the Windows qualification of VR-2 and VR-1 to VR-5 and VR-8 (task 2.6). From here the
    cohort is frozen through M1, M2 and the manual repairs, and the compiler stays at 7.1.0-beta (decision 6.16).
+   **PS-1** (task 5.2a, decision 6.20) follows on top of the plan update #3153: the parity rules a preset also turns
+   on get that preset's scope, and 19 pairs are listed once.
 4. **PF-1, the "before" record** (task 4.5b), recorded on develop at `bad6bc1e9` before any switchover (E94).
 5. **FC-1, FC-2 and WF-2's formatter half**, in one pull request and one owner-coordinated develop window (decision
    6.5; section 7 step 1). The shadcn upstream-review baseline is reconciled first (task 4.5a, #3158).
 6. **BC-1, then LC-1 and WF-2's lint half** (section 7 steps 4 and 5). LC-1 carries into CI all six oracle rules
    (design L10), Core's own rules (decision 6.3) and the Query bridge, checks the parity record on the cutover
    revision before any ESLint input changes, moves its rule list into config-owned data before the JSON goes, settles `react/no-deprecated` (decision 6.7), and decides each
-   Landmines rule under decision 6.13.
+   Landmines rule under decision 6.13. Before LC-1 merges, RS-react and RS-tests delete PS-1's 16 one-time React
+   entries in pull requests of their own (design L5, second amendment; task 7.1).
 7. **M1, then M2** (section 7 step 6).
 8. **MK-1, then the RS-\* work** (section 7 step 7), including RS-db-types (#3142, task 7.2) and RS-up1-rules (task
    7.3).
@@ -504,6 +509,7 @@ This section is current. **Status on 10 December 2026.**
 | 6.17 | **Owner.** The staff idle-limit sign-out retry found in #3143 | LC-0 | Taken on 10 December 2026. The owner's words: "make and move to it's own PR." The resulting decision: the retry is a behavior fix, not a lint repair, and moved out of LC-0 to its own pull request, #3147, from develop. #3147 also repairs the one `eslint/no-void` in `packages/ui/components/staff-idle-limit.tsx`, so LC-0's completion depends on it |
 | 6.18 | **Owner.** How long the donor overview's "A gift didn't go through" alert stays | LC-0 (#3144) | Taken on 10 December 2026. The owner's words: "Do modern best practice." The resulting decision: a failed gift dated D is shown from D through D+45 and removed at the start of D+46, counted in local calendar days, so a clock change neither shortens nor lengthens the window. #3144 implements it (`FAILED_WINDOW_DAYS` in `overview-model.ts`, with day-45 and day-46 tests across both clock changes in America/New_York). It changes what a donor sees and lands inside LC-0 as an owner-authorized exception to the proposal's follow-up rule |
 | 6.19 | **Owner.** Report the two upstream regressions of 6.15 | None | Taken on 10 December 2026. The owner's words: "Yes go ahead. Be sure it hasn't been posted before. Make sure you are correct and accurate before you do it and don't come off as AI slop." The resulting action, done the same day after verification and a search for duplicates: oxc-project/tsrs#1359 (the `no-base-to-string` memory growth from 7.1.0-beta.tsrs8), and a comment on the existing oxc-project/oxc#30960 (the Oxlint 1.97.0 JS plugin crash; the fix is oxc-project/oxc#30961). A fixed release does not by itself end the freeze of 6.16 |
+| 6.20 | The scope of a parity rule that a preset also turns on, and what becomes of the findings it hid | PS-1 | Taken on 11 December 2026 in three rulings by independent arbiters, after the coordinator's recommendation: such a rule keeps its preset's scope, with ESLint's paths as a floor. The `prefer-const`, `import/no-duplicates` and `react/jsx-key` findings are repaired. Nineteen rule and workspace pairs are listed once in the pending list, each capped at its measured count and none on a parity path; the 16 React pairs are deleted before LC-1, and the three others by close-out. A deleted one-time entry cannot be added again. Design L5 (the amendments of 11 December 2026), E96 to E98. |
 
 Decisions taken earlier that still stand (old section 8): four import restrictions stricter than ESLint's; root
 `tests/**` and `scripts/**` outside the import tiers; `tsconfig.root.json` rather than a root `tsconfig.json`; the local
