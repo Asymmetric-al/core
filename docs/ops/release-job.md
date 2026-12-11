@@ -123,6 +123,38 @@ file applied and not recorded, and the next run applies it again (see
    target check refuses, no CA); after both ledgers are checked, the sweep
    gives every Site without a presentation its one presentation (see
    [Site presentations](#site-presentations-wp6-rest-pull-request-1)).
+   **When `db push` stops part way.** The pinned CLI applies each migration
+   in its own transaction, so a migration that fails rolls back alone: the
+   release's migrations before it stay applied, and those after it do not
+   run. The step then reads the Supabase ledger and stops. After
+   `Supabase migrations failed (exit N).` its message says only what the
+   ledger holds: how many of the release's Supabase migrations it holds
+   (none, some, all, or all already before the push), its head, and the
+   first migration of the release it does not hold. The ledger cannot show
+   that `db push` attempted that file, or why the push failed; the error
+   above the message says that. The message then says that nothing after
+   the push ran: not the Core surface hosts, the CMS role passwords,
+   Payload's migrations, the gates, the heads or the deployment. A file
+   missing from the ledger may still have committed (a file that commits
+   its own transaction, see
+   [If the migration committed but its ledger row is missing](#if-the-migration-committed-but-its-ledger-row-is-missing)).
+   So where the message names a first migration the ledger does not hold,
+   run that migration's committed-check before a fresh dispatch: if it
+   committed, repair its ledger row as that section says and do not run
+   the file again. Only once the check shows that the migration rolled
+   back, fix what the error names (the migration, or the data it refuses).
+   Then start a fresh dispatch from branch `production` (operation
+   `release`), not GitHub's Re-run; `db push` resumes at the first
+   migration the ledger does not hold. Where the ledger holds every
+   migration of the release, fix what the error names and dispatch again.
+   If the ledger cannot be read after the failed push, the step says so
+   instead: read `supabase_migrations.schema_migrations`, then run the
+   committed-check of the first migration of the release it does not hold,
+   as above, before dispatching again.
+   Rehearsed on a release-10 shaped database (AL-2671): a refusal in
+   `20270143010000`, the 108th of 109 migrations, left 107 applied and the
+   head at `20270142010000`; after the row was repaired the next dispatch
+   applied the last two and its fingerprint matched a fresh replay.
    **`supabase db push` does not print PostgreSQL `RAISE NOTICE` lines in
    release logs** (proved in release 7, issue #2874 item 5). Where a
    migration logs backfill or correction counts with `RAISE NOTICE` (for
@@ -181,6 +213,21 @@ file applied and not recorded, and the next run applies it again (see
    `<prefix>/api/health/migrations`. Every staged deployment must answer
    `ok` for this commit, the expected Supabase project and the exact release
    switch state before the first promotion. A missing state stops promotion.
+   The staged admin must also carry `cmsPool: runtime` in that answer: to
+   the bypass header alone, the admin's route checks out a connection from
+   the Payload client's own pool and runs the role check on it
+   (`apps/admin/src/cms/payload-pool-verdict.ts`, bounded at 15 seconds),
+   and answers one fixed word: `runtime`, `refused`, `unchecked` or
+   `unavailable`. An anonymous request never runs it. A missing verdict, an
+   unknown one or `refused` stops promotion at once; `unchecked` and
+   `unavailable` are asked again within the check's six attempts, then stop
+   it. Then the job logs
+   `admin: Payload's pool ran its role check on a live connection, as cms_runtime.`
+   This holds with the switch on, where the front answers the route probe
+   `403` before Payload opens its pool. On `refused`, set the admin
+   project's `PAYLOAD_DATABASE_URI` to the `cms_runtime` Supavisor session
+   pooler URL; on the others, read the staged deployment's log, which names
+   the role check's fixed diagnostic.
    After its health check passes, each staged deployment is asked on every
    route handler of its app, once and without a session (the route probe,
    `scripts/release/route-probe.mjs`); any answer the probe counts as a
