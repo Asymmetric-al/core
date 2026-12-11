@@ -69,11 +69,42 @@ path of the tenant flow, and no application code called
      `/<page>`, so `/operator.segments/_full.segment.rsc` and
      `/operator.rsc` are the area;
    - each also counted by the inner path of a tenant or sub-role address;
-     inside a tenant address the area answers `404`.
+     inside a tenant address the area answers `404`, and with
+     `CORE_SERVE_UNDER_PATHS=1` inside a sub-role address too (decision 4).
 
    A form encoded five deep is not recognized: Next.js decodes a path once
    to route it, so such a form names no page. Every refusal above is made
    before any cookie is read or any Supabase client is built.
+
+   **The work is linear in the path's length (amended in AL-2910, lane
+   A2d).** The gate runs on every request before any session read, so a
+   long path must not cost more than its length. `operator-path.ts` builds
+   at most five canonical forms and reads each once. No protected root and
+   no address prefix holds a dot, and every transport cut stands on one
+   (`.segments/` and `.rsc` begin with it), so of the prefixes a form's
+   markers and suffixes give, only the shortest can name a root: a longer
+   one has a dot where the root needs its next letter or a slash. Per form
+   the classifier reads the part before the first marker or the fully
+   stripped `.rsc` run, whichever is shorter, and the data route's page;
+   address prefixes are read from a window of `ADDRESS_HEAD_LENGTH`
+   characters (`tenant-address.ts`).
+
+   The tenant-address and sub-role-address checks cannot take that
+   shortcut: the inner path at each cut is decoded up to four more times,
+   and a longer cut can open a data route a shorter one cannot. They split
+   the inner path at its cuts. An escape never crosses a cut, a dot being
+   no part of one, so each round decodes piece by piece: a cut takes
+   `decodeURIComponent` while every piece before it decodes, and the ASCII
+   escapes otherwise, which gives each cut its own history and at most 31
+   histories (1 + 2 + 4 + 8 + 16) over four rounds. Each history is made
+   canonical in one pass that records where every cut lands, and each cut
+   is then read in constant time. A cut whose rest starts another
+   authority, raw or decoded once, is no address, as `parseTenantAddress`
+   says. The work is a fixed number of passes over the path, whatever it
+   holds. `tests/unit/auth/operator-area-comparison.test.ts` keeps the
+   replaced gate (`unbounded-operator-area.ts`) and checks that both give
+   the same facts and answers on seeded generated paths and on named paths
+   that tell each of those choices apart.
 
 4. **The order, refusals first, then the session (amended in N5 PR 1, AL-2676, for `/api/operator/*`).**
    - Before any cookie is read or any Supabase client is built: a tenant
@@ -85,6 +116,23 @@ path of the tenant flow, and no application code called
      `404`, and `POST` must pass `admitApiMutation` (same-origin + JSON media
      type). Each `404` is `frontNotFound()`: empty, `cache-control: no-store`,
      nothing else.
+   - A write is sent on only at an address `admitApiMutation` reads
+     (`checksMutationAt`: one decode leaves a lower-case `/api/` or the
+     studio's API, or the path does not decode). The gate names
+     `/API/operator/domains`, `/%2561pi/operator/domains` or
+     `/api;x/operator/domains` as the operator API, but the check reads none
+     of them, so a write there answers `404` before the session (amended in
+     AL-2910, lane A2d; until then it skipped the source and media-type
+     checks). Widening `admitApiMutation` would change every caller;
+     refusing the address changes only the operator API. A read there is
+     still held behind the session.
+   - With `CORE_SERVE_UNDER_PATHS=1`, every path found behind a sub-role
+     address, in any decoded, canonical or transport form
+     (`/%7Efinance/operator`, `/%257Efinance/operator`, `/~FINANCE/operator`,
+     their `.rsc`, segment and data-route forms), answers `404` as the plain
+     `/~finance/operator` does (amended in AL-2910, lane A2d; until then only
+     the raw form was refused and the others were held behind the session
+     and the operator check). With the switch off they stay held.
    - Missing Supabase configuration answers `503`, empty and `no-store`, with
      one log line naming no value.
    - The session is read as the middleware reads it. With no user, the
@@ -318,7 +366,14 @@ address cases of `tests/unit/auth/callback-verified-name.test.ts` and
 `tests/e2e/n2-on-operations-sign-in.spec.ts` (decision 13, on, on a
 production build),
 `tests/unit/apps/admin/operator-area-proxy.test.ts` (the proxy's table, switch
-off and on), `tests/unit/apps/admin/operator-gate.test.tsx` (the page),
+off and on), `tests/unit/apps/admin/operator-area-transport-proxy.test.ts`,
+`tests/unit/apps/admin/operator-area-normalization-proxy.test.ts` and
+`tests/unit/apps/admin/operator-area-mutation-proxy.test.ts` (decision 3's
+forms, the sub-role and mutation rules of decision 4),
+`tests/unit/auth/operator-area-bounded-work.test.ts` (address forms and
+characters scanned, bounded per request and linear in the path's length)
+and `tests/unit/auth/operator-area-comparison.test.ts` (the bounded gate
+against the one it replaced), `tests/unit/apps/admin/operator-gate.test.tsx` (the page),
 `tests/unit/auth/operator-mfa.test.ts` and
 `tests/unit/apps/admin/operator-area-client.test.tsx` (the state, the copy, the
 last factor, the secret's absence),
