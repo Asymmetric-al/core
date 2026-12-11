@@ -467,12 +467,11 @@ describe("the safe forms the rule names", () => {
     ).toEqual([]);
   });
 
-  it("passes rows changed through a function call and other statements that only name the table", () => {
+  it("passes a call to a function no statement of the file defines, and other statements that only name the table", () => {
     expect(
       kinds(
         [
           "SELECT public.backfill_donors_in_batches(1000);",
-          "INSERT INTO public.donors (id) SELECT gen_random_uuid() WHERE false ON CONFLICT (id) DO UPDATE SET status = 'x';",
           "CREATE TRIGGER donors_touch BEFORE UPDATE ON public.donors FOR EACH ROW EXECUTE FUNCTION public.touch();",
           "GRANT SELECT, UPDATE, DELETE ON public.donors TO service_role;",
           "ALTER TABLE public.donors ENABLE ROW LEVEL SECURITY;",
@@ -485,5 +484,155 @@ describe("the safe forms the rule names", () => {
         ].join("\n"),
       ),
     ).toEqual([]);
+  });
+});
+
+describe("row changes beyond UPDATE, DELETE and MERGE", () => {
+  const INSERT = "INSERT_IN_MIGRATION";
+
+  it.each([
+    "INSERT INTO public.donors (id, status) VALUES ('00000000-0000-0000-0000-000000000001', 'active');",
+    "INSERT INTO public.donors (id) VALUES ('00000000-0000-0000-0000-000000000001'), ('00000000-0000-0000-0000-000000000002') ON CONFLICT (id) DO NOTHING;",
+    "INSERT INTO public.donors DEFAULT VALUES;",
+    "INSERT INTO public.donors AS d (id) OVERRIDING SYSTEM VALUE VALUES (1) ON CONFLICT DO NOTHING RETURNING d.id;",
+    "DO $$ BEGIN INSERT INTO public.donors (id) VALUES (gen_random_uuid()); END $$;",
+    "INSERT INTO public.funds (id) SELECT id FROM public.donors;",
+  ])("passes %s", (sql) => {
+    expect(kinds(sql)).toEqual([]);
+  });
+
+  it.each([
+    "INSERT INTO public.donors SELECT * FROM public.funds;",
+    "INSERT INTO donors AS d (id) OVERRIDING SYSTEM VALUE SELECT id FROM public.funds;",
+    "INSERT INTO public.donors (id) (SELECT id FROM public.funds);",
+    "INSERT INTO public.donors TABLE public.funds;",
+    "INSERT INTO public.donors (id) WITH f AS (SELECT id FROM public.funds) SELECT id FROM f;",
+    "INSERT INTO public.donors (id) SELECT gen_random_uuid() WHERE false ON CONFLICT (id) DO UPDATE SET status = 'x';",
+    "INSERT INTO public.donors (id) VALUES (1) ON CONFLICT ON CONSTRAINT donors_pkey DO UPDATE SET status = 'x';",
+  ])("fails %s", (sql) => {
+    expect(kinds(sql)).toEqual([[INSERT, DONORS]]);
+  });
+
+  it("judges each INSERT of a statement on its own source and conflict clause", () => {
+    expect(
+      kinds(
+        "WITH a AS (INSERT INTO public.donors (id) VALUES (1) RETURNING id) INSERT INTO public.posted_gifts (id) SELECT id FROM a ON CONFLICT DO NOTHING;",
+      ),
+    ).toEqual([[INSERT, "public.posted_gifts"]]);
+  });
+});
+
+describe("a function the same file defines and calls at top level", () => {
+  const BACKFILL =
+    "CREATE OR REPLACE FUNCTION public.backfill_donor_status() RETURNS void LANGUAGE plpgsql AS $f$\nBEGIN\n  UPDATE public.donors SET status = 'active' WHERE status IS NULL;\nEND\n$f$;\n";
+
+  it("reports the change at the line of the call and names the function", () => {
+    const findings = findLockHazards(
+      `${BACKFILL}GRANT EXECUTE ON FUNCTION public.backfill_donor_status() TO service_role;\n\nSELECT * FROM public.backfill_donor_status();\n`,
+    );
+    expect(findings.map((f) => [f.line, f.kind, f.table])).toEqual([
+      [8, "UPDATE_IN_MIGRATION", DONORS],
+    ]);
+    expect(findings[0]!.detail).toContain("public.backfill_donor_status");
+  });
+
+  it.each([
+    ["only defined", ""],
+    [
+      "granted, commented on and named by a trigger",
+      "GRANT EXECUTE ON FUNCTION public.backfill_donor_status() TO service_role;\nCOMMENT ON FUNCTION public.backfill_donor_status() IS 'x';\nCREATE TRIGGER donors_status AFTER INSERT ON public.funds FOR EACH ROW EXECUTE FUNCTION public.backfill_donor_status();\nALTER FUNCTION public.backfill_donor_status() OWNER TO postgres;",
+    ],
+    [
+      "dropped in a DO block",
+      "DO $$ BEGIN DROP FUNCTION public.backfill_donor_status(); END $$;",
+    ],
+  ])("passes a function %s and never called", (_case, rest) => {
+    expect(kinds(BACKFILL + rest)).toEqual([]);
+  });
+
+  it.each([
+    ["unqualified, defined qualified", "SELECT backfill_donor_status();"],
+    [
+      "in a common table expression",
+      "WITH r AS (SELECT public.backfill_donor_status()) SELECT 1 FROM r;",
+    ],
+    [
+      "in an assignment in a DO block",
+      "DO $$ DECLARE r void; BEGIN r := public.backfill_donor_status(); END $$;",
+    ],
+  ])("fails a call written %s", (_case, call) => {
+    expect(kinds(BACKFILL + call)).toEqual([["UPDATE_IN_MIGRATION", DONORS]]);
+  });
+
+  it("judges a SQL-standard body and a body that builds an index, as if they ran at top level", () => {
+    expect(
+      kinds(
+        "CREATE FUNCTION public.touch_donors() RETURNS void LANGUAGE sql\nBEGIN ATOMIC\n  UPDATE public.donors SET status = 'x';\nEND;\nSELECT public.touch_donors();",
+      ),
+    ).toEqual([["UPDATE_IN_MIGRATION", DONORS]]);
+    expect(
+      kinds(
+        "CREATE FUNCTION pg_temp.add_index() RETURNS void LANGUAGE plpgsql AS $f$ BEGIN CREATE INDEX donors_city_idx ON public.donors (city); END $f$;\nSELECT pg_temp.add_index();",
+      ),
+    ).toEqual([["INDEX_NOT_CONCURRENT", DONORS]]);
+  });
+
+  it("follows a call from one of the file's functions to another, once", () => {
+    expect(
+      kinds(
+        `${BACKFILL}CREATE FUNCTION public.run_all() RETURNS void LANGUAGE plpgsql AS $r$ BEGIN PERFORM public.backfill_donor_status(); PERFORM public.run_all(); END $r$;\nSELECT public.run_all();`,
+      ),
+    ).toEqual([["UPDATE_IN_MIGRATION", DONORS]]);
+  });
+
+  it("judges the body the file last defined before the call", () => {
+    const harmless =
+      "CREATE OR REPLACE FUNCTION public.backfill_donor_status() RETURNS void LANGUAGE sql AS $f$ SELECT 1 $f$;\n";
+    expect(
+      kinds(`${harmless}SELECT public.backfill_donor_status();\n${BACKFILL}`),
+    ).toEqual([]);
+    expect(
+      kinds(`${harmless}${BACKFILL}SELECT public.backfill_donor_status();`),
+    ).toEqual([["UPDATE_IN_MIGRATION", DONORS]]);
+  });
+});
+
+describe("a DO block that runs dynamic SQL", () => {
+  const DYNAMIC = "DYNAMIC_SQL_NAMES_LARGE_TABLE";
+
+  it("reports each listed table its text names, however the statement is built", () => {
+    expect(
+      kinds(
+        "DO $$\nBEGIN\n  EXECUTE format('UPDATE %I.%I SET status = %L', 'public', 'donors', 'x');\n  EXECUTE 'DELETE FROM \"posted_gifts\" WHERE false';\nEND\n$$;",
+      ),
+    ).toEqual([
+      [DYNAMIC, DONORS],
+      [DYNAMIC, "public.posted_gifts"],
+    ]);
+  });
+
+  it.each([
+    [
+      "names no listed table",
+      "DO $$ BEGIN EXECUTE 'ANALYZE public.funds'; EXECUTE format('SELECT %I FROM public.donor_notes', 'id'); END $$;",
+    ],
+    [
+      "names a listed table but runs no dynamic SQL",
+      "DO $$ BEGIN PERFORM 1 FROM public.donors; END $$;",
+    ],
+    [
+      "only creates a trigger that executes a function",
+      "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'donors_touch') THEN CREATE TRIGGER donors_touch BEFORE UPDATE ON public.donors FOR EACH ROW EXECUTE FUNCTION public.touch(); END IF; END $$;",
+    ],
+    [
+      "only grants EXECUTE",
+      "DO $$ BEGIN GRANT EXECUTE ON FUNCTION public.donors_count() TO service_role; END $$;",
+    ],
+    [
+      "names a listed table the same file creates",
+      "CREATE TABLE public.donors (id uuid);\nDO $$ BEGIN EXECUTE 'UPDATE public.donors SET id = id'; END $$;",
+    ],
+  ])("passes a DO block that %s", (_case, sql) => {
+    expect(kinds(sql)).toEqual([]);
   });
 });

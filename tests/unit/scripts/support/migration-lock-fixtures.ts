@@ -229,6 +229,51 @@ export const FAILING_FORMS: Array<[string, string, string]> = [
     "MERGE_IN_MIGRATION",
   ],
   [
+    "an INSERT from a query",
+    "INSERT INTO public.donors (id, status) SELECT id, 'active' FROM public.funds;",
+    "INSERT_IN_MIGRATION",
+  ],
+  [
+    "an INSERT that updates on conflict",
+    "INSERT INTO public.donors (id, status) VALUES ('00000000-0000-0000-0000-000000000001', 'active') ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status;",
+    "INSERT_IN_MIGRATION",
+  ],
+  [
+    "an INSERT from a query in a common table expression",
+    "WITH moved AS (INSERT INTO public.donors (id) SELECT id FROM public.funds RETURNING id) SELECT count(*) FROM moved;",
+    "INSERT_IN_MIGRATION",
+  ],
+  [
+    "an INSERT from a query in a DO block",
+    "DO $$\nBEGIN\n  INSERT INTO public.donors (id) SELECT id FROM public.funds;\nEND\n$$;",
+    "INSERT_IN_MIGRATION",
+  ],
+  [
+    "a function the same file defines and calls, whose body updates it",
+    "CREATE FUNCTION public.backfill_donor_status() RETURNS void LANGUAGE sql AS $f$\n  UPDATE public.donors SET status = 'active' WHERE status IS NULL\n$f$;\nSELECT public.backfill_donor_status();",
+    "UPDATE_IN_MIGRATION",
+  ],
+  [
+    "a procedure the same file defines and calls, whose body deletes from it",
+    "CREATE PROCEDURE public.prune_archived() LANGUAGE plpgsql AS $p$\nBEGIN\n  DELETE FROM public.donors WHERE archived;\nEND\n$p$;\nCALL public.prune_archived();",
+    "DELETE_IN_MIGRATION",
+  ],
+  [
+    "a function the same file defines and performs in a DO block",
+    "CREATE FUNCTION private.touch_status(p uuid) RETURNS void LANGUAGE plpgsql AS $f$\nBEGIN\n  UPDATE public.donors SET status = 'x' WHERE id = p;\nEND\n$f$;\nDO $$\nBEGIN\n  PERFORM private.touch_status(f.id) FROM public.funds AS f;\nEND\n$$;",
+    "UPDATE_IN_MIGRATION",
+  ],
+  [
+    "a DO block whose dynamic statement names it",
+    "DO $$\nBEGIN\n  EXECUTE 'UPDATE public.donors SET status = ''active''';\nEND\n$$;",
+    "DYNAMIC_SQL_NAMES_LARGE_TABLE",
+  ],
+  [
+    "a DO block whose dynamic statement is a dollar-quoted body",
+    "DO $do$\nBEGIN\n  EXECUTE $q$CREATE INDEX donors_city_idx ON public.donors (city)$q$;\nEND\n$do$;",
+    "DYNAMIC_SQL_NAMES_LARGE_TABLE",
+  ],
+  [
     "an UPDATE in a DO block",
     "DO $$\nBEGIN\n  UPDATE public.donors SET status = 'active';\nEND\n$$;",
     "UPDATE_IN_MIGRATION",
