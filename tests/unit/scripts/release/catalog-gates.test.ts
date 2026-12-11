@@ -5,9 +5,11 @@ import {
   INVALID_INDEX_SQL,
 } from "../../../../scripts/lib/invalid-indexes.mjs";
 import {
+  NAME_COLLISION_SQL,
   runCatalogGates,
   runInvalidIndexGate,
 } from "../../../../scripts/release/catalog-gates.mjs";
+import { EXCLUDED_SCHEMA_PATTERN } from "../../../../scripts/release/schema-fingerprint.mjs";
 
 const rlsPass = () => ({
   ok: true,
@@ -16,11 +18,17 @@ const rlsPass = () => ({
 const collisionPass = () => ({ ok: true, unexpected: [], stale: [] });
 
 describe("the invalid-index gate", () => {
-  it("asks for every index PostgreSQL marks invalid, in every schema", () => {
+  it("asks for every index PostgreSQL marks invalid in the schemas the migrations own, leaving out the platform's as the name-collision gate does", () => {
+    for (const sql of [
+      INVALID_INDEX_SQL,
+      INVALID_INDEX_PROBE,
+      NAME_COLLISION_SQL,
+    ]) {
+      expect(sql).toContain(`nspname !~ '${EXCLUDED_SCHEMA_PATTERN}'`);
+    }
     for (const sql of [INVALID_INDEX_SQL, INVALID_INDEX_PROBE]) {
       expect(sql).toMatch(/\bpg_catalog\.pg_index\b/);
       expect(sql).toMatch(/\bNOT\s+i\.indisvalid\b/);
-      expect(sql).not.toMatch(/nspname/);
     }
     expect(INVALID_INDEX_PROBE).toMatch(/RAISE EXCEPTION/);
   });
