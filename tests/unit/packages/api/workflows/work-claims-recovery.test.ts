@@ -908,6 +908,48 @@ describe("dispatch recovery scan (#289)", () => {
     expect(dispatcher).toHaveBeenCalledTimes(2);
   });
 
+  it("reports each failed step once, in the order the scan meets it, by operation and record", async () => {
+    const table = new WorkflowLedgerTable();
+    table.now = "2026-06-12T00:00:00.001Z";
+    const settings = {
+      id: "ffffffff-ffff-4fff-8fff-000000000001",
+      tenant_id: TENANT_A,
+      connection_verified_at: "2026-06-11T00:00:00.000Z",
+      resend_api_key_encrypted: "unreadable-stored-key",
+    };
+    table.deferredInboxes.push(settings);
+    table.inboxFault = "outcome";
+    const message = {
+      id: "99999999-9999-4999-8999-999999999999",
+      tenant_id: TENANT_A,
+      resend_email_id: "provider-1",
+      initial_dispatch_request_id: null,
+    };
+    table.inbox.push(message);
+    const due = recoverableRow();
+    table.rows.push(due);
+    table.failedReleaseTenants.add(TENANT_A);
+    const dispatcher = vi
+      .fn()
+      .mockRejectedValue(new Error("handoff unavailable"));
+    const scan = runDispatchRecoveryScan(
+      { client: table.client(), dispatcher },
+      { now: new Date("2026-06-12T00:00:00.000Z") },
+    );
+    await expect(scan).rejects.toMatchObject({
+      name: "DispatchRecoveryRunError",
+    });
+    const request = table.rows.find((row) => row.subject_id === message.id)!;
+    await expect(scan).rejects.toHaveProperty("failures", [
+      { operation: "record-inbound-outcome", settingsId: settings.id },
+      { operation: "dispatch-message", messageId: message.id },
+      { operation: "release-claim", requestId: request.id },
+      { operation: "dispatch-request", requestId: due.id },
+      { operation: "release-claim", requestId: due.id },
+    ]);
+    expect(dispatcher).toHaveBeenCalledTimes(2);
+  });
+
   it.each([
     {
       handoff: "is accepted",
