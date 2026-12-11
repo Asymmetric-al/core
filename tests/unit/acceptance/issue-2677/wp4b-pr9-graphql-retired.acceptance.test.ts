@@ -1,12 +1,29 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
+import { frontNotFound } from "@asym/auth/front";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   ALLOWLIST_PATH,
   CEILING,
 } from "../../../../scripts/verify/service-role-client-gate.mjs";
+
+const Allowlist = z.object({
+  entries: z.array(z.object({ file: z.string() })),
+});
+const Manifest = z.object({
+  name: z.string().optional(),
+  dependencies: z.record(z.string(), z.string()).optional(),
+  devDependencies: z.record(z.string(), z.string()).optional(),
+  peerDependencies: z.record(z.string(), z.string()).optional(),
+  optionalDependencies: z.record(z.string(), z.string()).optional(),
+});
+const ApiManifest = z.object({ exports: z.record(z.string(), z.unknown()) });
+
+const readJson = <T>(file: string, schema: z.ZodType<T>): T =>
+  schema.parse(JSON.parse(readFileSync(file, "utf8")));
 
 const PACKAGE_DIR = "packages/graphql";
 const PACKAGE_NAME = "@asym/graphql";
@@ -90,32 +107,14 @@ describe("AL-2677 WP4b PR 9: the donor GraphQL endpoint is retired on D-07's def
     expect([...routes, ...pages]).toEqual([]);
   });
 
-  it("the donor app's /api catch-all, where /api/graphql now falls, answers not found for every method", () => {
-    const source = readFileSync(
-      "apps/donor/app/api/[...slug]/route.ts",
-      "utf8",
+  it("the donor app's /api catch-all, where /api/graphql now falls, answers not found for every method", async () => {
+    const route: Record<string, unknown> =
+      await import("../../../../apps/donor/app/api/[...slug]/route");
+    expect(Object.keys(route).sort()).toEqual(
+      ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"].sort(),
     );
-    expect(source).toContain(
-      'import { frontNotFound } from "@asym/auth/front";',
-    );
-    const exported = [
-      ...source.matchAll(/^export const (\w+) = (\w+);$/gm),
-    ].map((match) => [match[1], match[2]]);
-    expect(exported.map(([method]) => method)).toEqual([
-      "GET",
-      "HEAD",
-      "POST",
-      "PUT",
-      "PATCH",
-      "DELETE",
-      "OPTIONS",
-    ]);
-    expect(new Set(exported.map(([, handler]) => handler))).toEqual(
-      new Set(["frontNotFound"]),
-    );
-    expect(source.replace(/^export const \w+ = \w+;$/gm, "")).not.toMatch(
-      /\bexport\b/,
-    );
+    for (const [method, handler] of Object.entries(route))
+      expect(handler, method).toBe(frontNotFound);
   });
 
   it("no proxy, Next configuration or deployment file rewrites a request to /api/graphql", () => {
@@ -140,9 +139,7 @@ describe("AL-2677 WP4b PR 9: the donor GraphQL endpoint is retired on D-07's def
     expect(
       [...CEILING.keys()].filter((key) => key.startsWith(HANDLER)),
     ).toEqual([]);
-    const allowlist = JSON.parse(readFileSync(ALLOWLIST_PATH, "utf8")) as {
-      entries: { file: string }[];
-    };
+    const allowlist = readJson(ALLOWLIST_PATH, Allowlist);
     expect(allowlist.entries.filter((entry) => entry.file === HANDLER)).toEqual(
       [],
     );
@@ -158,21 +155,18 @@ describe("AL-2677 WP4b PR 9: the donor GraphQL endpoint is retired on D-07's def
     );
     expect(manifests.length).toBeGreaterThan(10);
     for (const file of manifests) {
-      const manifest = JSON.parse(readFileSync(file, "utf8")) as Record<
-        string,
-        unknown
-      >;
+      const manifest = readJson(file, Manifest);
       expect(manifest.name, file).not.toBe(PACKAGE_NAME);
       for (const field of [
         "dependencies",
         "devDependencies",
         "peerDependencies",
         "optionalDependencies",
-      ]) {
-        const deps = (manifest[field] ?? {}) as Record<string, unknown>;
-        expect(Object.keys(deps), `${file} ${field}`).not.toContain(
-          PACKAGE_NAME,
-        );
+      ] as const) {
+        expect(
+          Object.keys(manifest[field] ?? {}),
+          `${file} ${field}`,
+        ).not.toContain(PACKAGE_NAME);
       }
     }
     const lock = readFileSync("bun.lock", "utf8");
@@ -244,9 +238,7 @@ describe("AL-2677 WP4b PR 9: the donor GraphQL endpoint is retired on D-07's def
     ])
       expect(existsSync(file), file).toBe(false);
 
-    const { exports } = JSON.parse(
-      readFileSync("packages/api/package.json", "utf8"),
-    ) as { exports: Record<string, string> };
+    const { exports } = readJson("packages/api/package.json", ApiManifest);
     expect(
       Object.keys(exports).filter((key) =>
         /ministry-update-(?:reaction|comment)/.test(key),
