@@ -294,6 +294,38 @@ describe.skipIf(!ADMIN_URL)(
       return { worker, run };
     }
 
+    type Take = {
+      table: "tenants" | "donations";
+      sql: string;
+      params: unknown[];
+    };
+
+    async function takeWhilePaused(
+      s: pg.Client,
+      paused: Awaited<ReturnType<typeof pausedRun>>,
+      { sql, params }: Take,
+      { workerAhead = false }: { workerAhead?: boolean; boundMs?: number } = {},
+    ) {
+      const other = await pidOf(s);
+      await s.query("BEGIN");
+      if (workerAhead) {
+        await db.query("SELECT pg_advisory_unlock($1)", [PAUSE_KEY]);
+        await paused.run;
+      }
+      const taken = launch(s, sql, params);
+      expect(await waitUntilBlocked(other)).toBe(true);
+      if (!workerAhead)
+        await db.query("SELECT pg_advisory_unlock($1)", [PAUSE_KEY]);
+      expect(said(await taken)).toBe("committed");
+      expect(await waitUntilBlocked(paused.worker)).toBe(true);
+    }
+
+    const organizationRow = (fx: Fixture): Take => ({
+      table: "tenants",
+      sql: "SELECT 1 FROM public.tenants WHERE id = $1 FOR NO KEY UPDATE",
+      params: [fx.A.tenant],
+    });
+
     it("refuses to report a recovery wait when only the donation is locked", () =>
       scenario(4400, async ({ id, donation, w, s }) => {
         await s.query("BEGIN");
@@ -414,18 +446,13 @@ describe.skipIf(!ADMIN_URL)(
       }));
     it("(a) a first failure that is not transient takes approval's locks before it counts: a session that holds the donation and then asks for the gift, in approval's order, meets no deadlock, and the gift is held", () =>
       scenario(4200, async ({ id, donation, w, s }) => {
-        const { worker, run } = await pausedRun(w, id);
-        const other = await pidOf(s);
-        await s.query("BEGIN");
-        const donationLock = launch(
-          s,
-          "SELECT 1 FROM public.donations WHERE id = $1 FOR NO KEY UPDATE",
-          [donation],
-        );
-        expect(await waitUntilBlocked(other)).toBe(true);
-        await db.query("SELECT pg_advisory_unlock($1)", [PAUSE_KEY]);
-        expect(said(await donationLock)).toBe("committed");
-        expect(await waitUntilBlocked(worker)).toBe(true);
+        const paused = await pausedRun(w, id);
+        const { run } = paused;
+        await takeWhilePaused(s, paused, {
+          table: "donations",
+          sql: "SELECT 1 FROM public.donations WHERE id = $1 FOR NO KEY UPDATE",
+          params: [donation],
+        });
 
         const giftLock = await launch(
           s,
@@ -513,18 +540,13 @@ describe.skipIf(!ADMIN_URL)(
 
     it("(c) an organization suspended after the post fails and before the hold is written: the handler reads the status under its lock and answers refused, organization_inactive, with no count, no hold and no audit row", () =>
       scenario(4400, async ({ fx, id, w, s }) => {
-        const { worker, run } = await pausedRun(w, id);
-        const other = await pidOf(s);
-        await s.query("BEGIN");
-        const suspend = launch(
-          s,
-          "UPDATE public.tenants SET status = 'suspended' WHERE id = $1",
-          [fx.A.tenant],
-        );
-        expect(await waitUntilBlocked(other)).toBe(true);
-        await db.query("SELECT pg_advisory_unlock($1)", [PAUSE_KEY]);
-        expect(said(await suspend)).toBe("committed");
-        expect(await waitUntilBlocked(worker)).toBe(true);
+        const paused = await pausedRun(w, id);
+        const { run } = paused;
+        await takeWhilePaused(s, paused, {
+          table: "tenants",
+          sql: "UPDATE public.tenants SET status = 'suspended' WHERE id = $1",
+          params: [fx.A.tenant],
+        });
         await s.query("COMMIT");
 
         expect(await finish(w, run)).toEqual({
@@ -759,18 +781,9 @@ describe.skipIf(!ADMIN_URL)(
             failed_runs: 1,
           });
 
-          const { worker, run } = await pausedRun(w, id);
-          const other = await pidOf(s);
-          await s.query("BEGIN");
-          const tenantLock = launch(
-            s,
-            "SELECT 1 FROM public.tenants WHERE id = $1 FOR NO KEY UPDATE",
-            [fx.A.tenant],
-          );
-          expect(await waitUntilBlocked(other)).toBe(true);
-          await db.query("SELECT pg_advisory_unlock($1)", [PAUSE_KEY]);
-          expect(said(await tenantLock)).toBe("committed");
-          expect(await waitUntilBlocked(worker)).toBe(true);
+          const paused = await pausedRun(w, id);
+          const { run } = paused;
+          await takeWhilePaused(s, paused, organizationRow(fx));
 
           const hold = (
             await replica(
@@ -827,6 +840,23 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ]);
         }),
+    );
+
+    it(
+      "a hand-off that finds the worker already past its failed post, holding the organization in an open transaction, ends within its bound and names the wait",
+      () =>
+        scenario(4500, async ({ fx, id, w, s }) => {
+          const paused = await pausedRun(w, id);
+          await expect(
+            takeWhilePaused(s, paused, organizationRow(fx), {
+              workerAhead: true,
+              boundMs: 1000,
+            }),
+          ).rejects.toThrow(
+            "s taking public.tenants as the failed post rolls back: no answer within 1000 ms",
+          );
+        }),
+      20_000,
     );
   },
 );
