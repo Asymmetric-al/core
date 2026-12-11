@@ -147,8 +147,13 @@ file applied and not recorded, and the next run applies it again (see
    `release`), not GitHub's Re-run; `db push` resumes at the first
    migration the ledger does not hold. Where the ledger holds every
    migration of the release, fix what the error names and dispatch again.
-   If the ledger cannot be read after the failed push, the step says so
-   instead: read `supabase_migrations.schema_migrations`, then run the
+   If the ledger cannot be read after the failed push, the step names the
+   failed operation, including an existence check. The next sentence is
+   “The database refused the read.” for insufficient privileges,
+   “The connection failed.” for a connection failure, “The read timed out.”
+   for a recognized timeout, or “The read failed.” for other errors.
+   An unsuccessful check leaves the ledger head unknown. Read
+   `supabase_migrations.schema_migrations`, then run the
    committed-check of the first migration of the release it does not hold,
    as above, before dispatching again.
    Rehearsed on a release-10 shaped database (AL-2671): a refusal in

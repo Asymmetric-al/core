@@ -21,6 +21,7 @@ import {
   GET as getProfile,
   PATCH as patchProfile,
 } from "../../../../packages/api/src/profile";
+import { readMemberCareDashboardSnapshot } from "../../../../packages/api/src/reads/member-care";
 import { createRequestSessionClient } from "../../../../packages/api/src/shared/request-session-client";
 
 const adminGuard = vi.hoisted(() => ({
@@ -991,6 +992,54 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         )
       ).rows[0]!.manual_attention;
       expect(tenantBAttention).toBe(true);
+    });
+
+    it("reads the care dashboard for the same person as care and then as finance in one process, each from its own session (D-18, ADR 0012)", async () => {
+      adminGuard.allowAdminClient = false;
+      adminGuard.adminClientCalls = 0;
+      const sessionFor = (assignmentId: string) =>
+        createRequestSessionClient(
+          scopedRequest("/", dualRole, { tenantId: tenantA, assignmentId }),
+          { tenantId: tenantA, assignmentId },
+        );
+
+      const asCare = await readMemberCareDashboardSnapshot(
+        await sessionFor(dualRole.assignments.care!),
+        tenantA,
+      );
+      expect(asCare.personnel.map((person) => person.id)).toContain(mA1);
+      expect(asCare.lastContacts[mA1]).toHaveProperty("Check-in");
+
+      const asFinance = await readMemberCareDashboardSnapshot(
+        await sessionFor(dualRole.assignments.finance!),
+        tenantA,
+      );
+      expect(asFinance.personnelTotal).toBe(0);
+      expect(asFinance.personnel).toEqual([]);
+      expect(asFinance.activities).toEqual([]);
+      expect(asFinance.goals).toEqual([]);
+      expect(asFinance.requirements).toEqual([]);
+      expect(
+        Object.values(asFinance.lastContacts).filter(
+          (contacts) => Object.keys(contacts).length > 0,
+        ),
+      ).toEqual([]);
+
+      const careRes = await getDashboard(
+        scopedRequest("/api/admin/member-care/dashboard", dualRole, {
+          tenantId: tenantA,
+          assignmentId: dualRole.assignments.care,
+        }),
+      );
+      expect(careRes.status).toBe(200);
+      const financeRes = await getDashboard(
+        scopedRequest("/api/admin/member-care/dashboard", dualRole, {
+          tenantId: tenantA,
+          assignmentId: dualRole.assignments.finance,
+        }),
+      );
+      expect(financeRes.status).toBe(403);
+      expect(adminGuard.adminClientCalls).toBe(0);
     });
 
     it("enforces cross-tenant isolation across all 9 handlers, direct tables, and RPCs", async () => {
