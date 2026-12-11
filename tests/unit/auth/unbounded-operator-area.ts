@@ -135,7 +135,10 @@ function protectedForms(pathname: string): string[] {
     .flatMap(innerForms);
 }
 
-function isUnderAny(pathname: string, roots: readonly string[]): boolean {
+export function isUnderAny(
+  pathname: string,
+  roots: readonly string[],
+): boolean {
   return protectedForms(pathname).some((form) =>
     roots.some((root) => underRoot(form, root)),
   );
@@ -153,7 +156,7 @@ export function isOperatorPath(pathname: string): boolean {
   return isOperatorAreaPath(pathname) || isOperatorApiPath(pathname);
 }
 
-function isTenantContainedOperatorPath(pathname: string): boolean {
+export function isTenantContainedOperatorPath(pathname: string): boolean {
   return decodedForms(pathname)
     .map(canonicalPath)
     .flatMap(transportTargets)

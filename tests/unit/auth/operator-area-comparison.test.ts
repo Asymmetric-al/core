@@ -21,6 +21,8 @@ vi.mock("@supabase/ssr", () => ({
 }));
 
 const bounded = await import("../../../packages/auth/operator-area");
+const { operatorPathFacts } =
+  await import("../../../packages/auth/operator-path");
 const unbounded = await import("./unbounded-operator-area");
 
 const SEED = Number(process.env.OPERATOR_AREA_COMPARISON_SEED ?? 0x5eed2910);
@@ -336,17 +338,32 @@ describe("AL-2910 lane A2d: the bounded host gate answers as the unbounded gate 
       ...NAMED_PATHS,
       ...Array.from({ length: CLASSIFIED_PATHS }, generate),
     ];
-    const counts = { area: 0, api: 0, eve: 0 };
+    const counts = { area: 0, api: 0, eve: 0, domains: 0, behindTenant: 0 };
     for (const path of paths) {
       const area = unbounded.isOperatorAreaPath(path);
       const api = unbounded.isOperatorApiPath(path);
       const eve = unbounded.isEvePath(path);
+      const domains = unbounded.isUnderAny(path, ["/api/operator/domains"]);
+      const behindTenant = unbounded.isTenantContainedOperatorPath(path);
       expect(bounded.isOperatorAreaPath(path), `area ${path}`).toBe(area);
       expect(bounded.isOperatorApiPath(path), `api ${path}`).toBe(api);
       expect(bounded.isEvePath(path), `Eve ${path}`).toBe(eve);
+      const facts = operatorPathFacts(path);
+      expect(
+        { area, api, eve, domains, behindTenant },
+        `facts ${path}`,
+      ).toEqual({
+        area: facts.area,
+        api: facts.api,
+        eve: facts.eve,
+        domains: facts.domains,
+        behindTenant: facts.behindTenant,
+      });
       counts.area += Number(area);
       counts.api += Number(api);
       counts.eve += Number(eve);
+      counts.domains += Number(domains);
+      counts.behindTenant += Number(behindTenant);
     }
     for (const count of Object.values(counts)) {
       expect(count).toBeGreaterThan(paths.length / 20);
