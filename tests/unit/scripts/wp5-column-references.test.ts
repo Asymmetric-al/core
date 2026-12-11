@@ -1192,7 +1192,7 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
     }
   });
 
-  it("scans in time linear in its text: four times the statements, SET targets, row reads and DECLARE sections with no BEGIN take well under sixteen times as long (review of T-A4, the rescans)", () => {
+  it("no longer rescans per DECLARE or per write: four times the statements, SET targets, row reads and DECLARE sections with no BEGIN take well under sixteen times as long (review of T-A4, the rescans; not a bound on one statement's subqueries, review thread 4883899982)", () => {
     const text = (n: number) =>
       [
         "DECLARE v public.donors%ROWTYPE; BEGIN",

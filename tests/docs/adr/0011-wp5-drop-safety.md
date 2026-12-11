@@ -307,8 +307,8 @@ built from a variable, each on the `profile_backfill` branch of
     them). A lookup that reaches itself again, a CTE that selects `*` from
     itself, answers unknown instead of running out of stack.
 
-16. **The scan takes time linear in its text, and reads only files that name
-    a retired column.** The review measured a repository scan of 62.5 s and
+16. **The scan no longer rescans a file for each `DECLARE` or each write,
+    and reads only files that name a retired column.** The review measured a repository scan of 62.5 s and
     121.8 s against a 60 s limit. Two rescans made a file's cost grow with
     the square of its length: each `DECLARE` searched forward for its `BEGIN`,
     and each statement searched the whole write list. `DECLARE` and `BEGIN`
@@ -317,7 +317,17 @@ built from a variable, each on the `profile_backfill` branch of
     numbers come from a binary search over line starts, and the statement
     holding an offset is found by binary search. A unit case scans a body four
     times longer and fails at eight times the time; the old scanner took
-    twelve times or more. Before reading, `git grep -i` lists the files that name
+    twelve times or more. That case bounds those two rescans, not every
+    text, since it repeats separate statements: within one statement the
+    list of bindings of an alias is copied each time a FROM item binds that
+    alias again, and each binding finds its query level among all of the
+    statement's subqueries, so a statement holding many subqueries side by
+    side that reuse an alias grows faster than its length (review thread
+    4883899982). One statement holding 250, 500, 1,000 and
+    2,000 sibling subqueries took 80, 170, 699 and 2,727 ms, while the same
+    subqueries as separate statements took 21, 19, 44 and 74 ms, on the
+    development machine under load. The repository's own statements are
+    inside the measured repository scan below. Before reading, `git grep -i` lists the files that name
     `profile_id`, `role` or `tenant_id`, or hold a `U&"` identifier; a non-SQL
     file outside that list is not read, since every non-SQL rule needs one of
     those names, in any case, in its text, or in a `U&""` identifier that the
