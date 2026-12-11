@@ -258,7 +258,7 @@ describe("the reviewed same-tenant key exceptions", () => {
       readdirSync("supabase/migrations").filter((f) =>
         f.startsWith(`${since}_`),
       ),
-    ).toEqual(["20270150010000_batch_tenant_keys.sql"]);
+    ).toEqual(["20270152010000_batch_tenant_keys.sql"]);
     const { entries } = readExceptions();
     const through = (appliedThrough?: string) => {
       const evaluated = evaluateTenantRlsCatalog(

@@ -29,7 +29,7 @@
 -- idx_contribution_batch_items_batch, and follower_requests.donor_id leads
 -- follower_requests_donor_id_missionary_id_key).
 --
--- Down: supabase/migrations/rollback_20270150010000_batch_tenant_keys.sql.
+-- Down: supabase/migrations/rollback_20270152010000_batch_tenant_keys.sql.
 
 BEGIN;
 

@@ -1,4 +1,4 @@
--- Rollback for 20270150010000_batch_tenant_keys.sql
+-- Rollback for 20270152010000_batch_tenant_keys.sql
 -- Puts back each single-column key under its own name with its old delete
 -- action (and the retry key's plain SET NULL), then drops the five parent
 -- uniques the composite keys used. One transaction, so no committed state has

@@ -59,7 +59,7 @@ export const AL2681_WP8B =
 export const AL2678_MEDIA_PURGE_2A =
   "AL-2678 (Media Purge PR 2a, 20270129010000): donor_avatar_uploads_donor_fkey, media_uses_donor_avatar_fkey, and donor_avatar_clears_donor_fkey added as same-tenant composite keys into public.donors in OTHER_COMPOSITE";
 export const AL2671_BATCH_KEYS =
-  "AL-2671 (20270150010000, batch tenant keys): contribution_operation_audit_events_donor_id_fkey and follower_requests_donor_id_fkey became same-tenant composite keys, so they left the shrink-only follow-up list (10 to 8) for OTHER_COMPOSITE; the follower key no longer waits on an embed, since the running build reads follower requests through missionary_own_follower_requests with no embed of donors";
+  "AL-2671 (20270152010000, batch tenant keys): contribution_operation_audit_events_donor_id_fkey and follower_requests_donor_id_fkey became same-tenant composite keys, so they left the shrink-only follow-up list (10 to 8) for OTHER_COMPOSITE; the follower key no longer waits on an embed, since the running build reads follower requests through missionary_own_follower_requests with no embed of donors";
 /**
  * Composite donor FKs added by other issues: tenant-safe already, so neither
  * spine nor follow-up. #2255's claim tables (20261025090000, develop d1f0af94).

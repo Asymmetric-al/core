@@ -1294,7 +1294,7 @@ function definerSearchPathProblem(searchPath) {
 
 export const CATALOG_RULES_SINCE = Object.freeze({
   DEFINER_SEARCH_PATH_EMPTY: "20270142010000",
-  SAME_TENANT_KEYS: "20270150010000",
+  SAME_TENANT_KEYS: "20270152010000",
 });
 
 const MIGRATION_VERSION_RE = /^\d{14}$/;
