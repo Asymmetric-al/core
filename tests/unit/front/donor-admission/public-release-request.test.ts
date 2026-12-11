@@ -246,7 +246,7 @@ describe("the index alias with its transport suffix retained or stripped", () =>
     await donorModule.proxy(rawPathRequest(SITE_A, raw));
     expect(
       state.calls
-        .filter((call) => call.fn === "admit_public_request")
+        .filter((call) => call.fn === "admit_public_request_v2")
         .map((call) => call.args.p_path),
     ).toEqual(["/"]);
   });
@@ -275,7 +275,7 @@ describe("the one host function", () => {
       });
       const response = await donorModule.proxy(request);
       const admitted = state.calls.find(
-        (call) => call.fn === "admit_public_request",
+        (call) => call.fn === "admit_public_request_v2",
       )?.args.p_host;
       expect(admitted).toBe(host.trim());
       expect(

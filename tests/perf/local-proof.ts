@@ -39,11 +39,9 @@ async function proveWithdrawal() {
     assert.equal(report.thumbnails, 24);
     assert.equal(report.unexpected404, 0);
     assert(report.expected404 > 0);
-    assert.equal(report.page.refused.readsPerRequest, 2);
-    assert.equal(report.passed, false);
-    assert.deepEqual(report.breaches, [
-      "refused page: more than one admission read per request",
-    ]);
+    assert.equal(report.page.refused.readsPerRequest, 1);
+    assert.equal(report.passed, true);
+    assert.deepEqual(report.breaches, []);
   } finally {
     await db.end();
   }

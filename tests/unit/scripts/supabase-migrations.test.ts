@@ -231,6 +231,17 @@ function runVerifier(
         authenticated_execute: true,
       },
       {
+        function: "public.admit_public_request_v2(p_host text, p_path text)",
+        schema: "public",
+        owner: "postgres",
+        owner_bypass: true,
+        search_path: '""',
+        volatility: "s",
+        public_execute: false,
+        anon_execute: true,
+        authenticated_execute: true,
+      },
+      {
         function:
           "public.read_public_release(p_host text, p_path text, p_release_id uuid)",
         schema: "public",

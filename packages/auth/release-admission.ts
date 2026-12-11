@@ -6,7 +6,7 @@ import { VERIFIED_NAME_TIMEOUT_MS } from "./verified-name";
 
 import type { SiteFunctions } from "@asym/database/types";
 
-type AdmissionFunction = SiteFunctions["admit_public_request"];
+type AdmissionFunction = SiteFunctions["admit_public_request_v2"];
 
 export const PUBLIC_ADMISSION_FIELDS = [
   "tenant_id",
@@ -15,6 +15,11 @@ export const PUBLIC_ADMISSION_FIELDS = [
   "site_id",
   "generation",
 ] as const satisfies readonly (keyof AdmissionFunction["Returns"][number])[];
+
+export type PublicSiteStanding = {
+  readonly siteId: string;
+  readonly generation: number;
+};
 
 export type PublicAdmission =
   | {
@@ -25,14 +30,14 @@ export type PublicAdmission =
       readonly siteId: string | null;
       readonly generation: number | null;
     }
-  | { readonly kind: "refused" }
+  | { readonly kind: "refused"; readonly site?: PublicSiteStanding }
   | { readonly kind: "unavailable" };
 
 type Answer = { data: unknown; error: unknown };
 
 export interface PublicAdmissionClient {
   rpc(
-    fn: "admit_public_request",
+    fn: "admit_public_request_v2",
     args: AdmissionFunction["Args"],
   ): { abortSignal(signal: AbortSignal): PromiseLike<Answer> };
 }
@@ -206,9 +211,6 @@ function admittedRow(raw: unknown, path: string | null): PublicAdmission {
     site_id: siteId,
     generation,
   } = raw as Record<string, unknown>;
-  if (typeof tenantId !== "string" || !CANONICAL_ID.test(tenantId)) {
-    return UNAVAILABLE;
-  }
   const validSiteId =
     typeof siteId === "string" && CANONICAL_ID.test(siteId) ? siteId : null;
   const validGeneration =
@@ -217,6 +219,22 @@ function admittedRow(raw: unknown, path: string | null): PublicAdmission {
     generation > 0
       ? generation
       : null;
+  if (
+    path !== null &&
+    tenantId === null &&
+    releaseId === null &&
+    listed === null
+  ) {
+    return validSiteId !== null && validGeneration !== null
+      ? {
+          kind: "refused",
+          site: { siteId: validSiteId, generation: validGeneration },
+        }
+      : UNAVAILABLE;
+  }
+  if (typeof tenantId !== "string" || !CANONICAL_ID.test(tenantId)) {
+    return UNAVAILABLE;
+  }
   if (path === null) {
     return releaseId === null && listed === null
       ? {
@@ -260,7 +278,7 @@ export async function admitPublicRequest(
     if (!admissionClient) return UNAVAILABLE;
     answer = await withinPublicReadDeadline((signal) =>
       admissionClient
-        .rpc("admit_public_request", { p_host: host, p_path: path })
+        .rpc("admit_public_request_v2", { p_host: host, p_path: path })
         .abortSignal(signal),
     );
   } catch {

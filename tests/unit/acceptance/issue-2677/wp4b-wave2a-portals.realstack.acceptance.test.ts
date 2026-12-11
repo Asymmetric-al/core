@@ -1014,13 +1014,12 @@ describe.skipIf(!ADMIN_URL)(
             }
             expect(row?.giving_preferences).toBeNull();
             expect(row?.named_to_worker).toBe(false);
+            expect(row?.donor_is_restricted_party).toBeNull();
           }
-          expect(byId.get(restrictedDonor)?.donor_is_restricted_party).toBe(
-            true,
-          );
           expect(byId.get(ids.donorA)?.name).toBe("Named Donor A");
           expect(byId.get(ids.donorA)?.giving_preferences).toBeNull();
           expect(byId.get(ids.donorA)?.named_to_worker).toBe(true);
+          expect(byId.get(ids.donorA)?.donor_is_restricted_party).toBe(false);
         }
 
         const pagedRes = await asCaller(
