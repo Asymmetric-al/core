@@ -51,7 +51,7 @@
 --
 -- Check begins
 -- SELECT pg_catalog.pg_get_functiondef('public.donor_annual_activity(integer)'::regprocedure)
---          LIKE '%worker_names AS MATERIALIZED%' AS names_once;
+--          ~ 'worker_names\s+AS\s+MATERIALIZED' AS names_once;
 -- Check ends
 --
 -- Down (restores the 20270131010000 definition), run as the migrating
