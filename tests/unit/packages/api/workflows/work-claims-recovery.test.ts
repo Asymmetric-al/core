@@ -14,6 +14,7 @@ import { WorkflowLedgerTable } from "../../../../../packages/api/tests/oracles/w
 import { EMAIL_INBOUND_PROCESS_EVENT } from "../../../../../packages/api/src/workflows/events";
 import {
   HandoffAndReleaseError,
+  mapWorkflowDispatchRequestRow,
   type WorkflowDispatchRequestRow,
 } from "../../../../../packages/api/src/workflows/ledger";
 import { runDispatchRecoveryScan } from "../../../../../packages/api/src/workflows/recovery";
@@ -48,6 +49,33 @@ function recoverableRow(
     ...overrides,
   };
 }
+
+function storedMessage(
+  tenant: string,
+): Awaited<ReturnType<typeof delivery.storeInboundMessage>> {
+  return {
+    success: true,
+    error: null,
+    count: null,
+    status: 200,
+    statusText: "OK",
+    data: { stored: true, id: tenant, tenant_id: tenant },
+  };
+}
+
+const recoveredMail = {
+  id: "mail",
+  created_at: new Date().toISOString(),
+  from: "from@example.invalid",
+  to: [],
+  subject: "test",
+  bcc: [],
+  cc: [],
+  reply_to: [],
+  received_for: [],
+  message_id: "mail",
+  attachments: [],
+};
 
 describe("product work claims (#289)", () => {
   it("acquires a claim for a tenant-scoped work item", async () => {
@@ -504,42 +532,24 @@ describe("dispatch recovery scan (#289)", () => {
     using active = vi
       .spyOn(delivery, "isInboundTenantActive")
       .mockResolvedValue(true);
-    using list = vi.spyOn(email, "listReceivedEmails").mockResolvedValue([
-      {
-        id: "mail",
-        created_at: new Date().toISOString(),
-        from: "from@example.invalid",
-        to: [],
-        subject: "test",
-        bcc: [],
-        cc: [],
-        reply_to: [],
-        received_for: [],
-        message_id: "mail",
-        attachments: [],
-      },
-    ]);
-    using store = vi.spyOn(delivery, "storeInboundMessage").mockImplementation(
-      (_client, _mail, context) =>
-        ({
-          data: {
-            stored: true,
-            id: context.recovery!.tenantId,
-            tenant_id: context.recovery!.tenantId,
-          },
-          error: null,
-        }) as never,
-    );
+    using list = vi
+      .spyOn(email, "listReceivedEmails")
+      .mockResolvedValue([recoveredMail]);
+    using store = vi
+      .spyOn(delivery, "storeInboundMessage")
+      .mockResolvedValueOnce(storedMessage(TENANT_A))
+      .mockResolvedValueOnce(storedMessage(TENANT_B));
     using dispatch = vi
       .spyOn(delivery, "dispatchInboundMessage")
-      .mockImplementation(
-        async (_client, tenant) =>
-          ({
-            outcome: "dispatched",
-            request: { id: tenant },
-            claimReleaseFailed: true,
-          }) as never,
-      );
+      .mockImplementation(async (_client, tenant) => ({
+        outcome: "dispatched",
+        request: mapWorkflowDispatchRequestRow(
+          recoverableRow({ id: tenant, tenant_id: tenant }),
+        ),
+        reused: true,
+        error: null,
+        claimReleaseFailed: true,
+      }));
     await expect(
       runDispatchRecoveryScan({ client: mock.client }),
     ).rejects.toHaveProperty("failures", [
@@ -597,32 +607,13 @@ describe("dispatch recovery scan (#289)", () => {
     using active = vi
       .spyOn(delivery, "isInboundTenantActive")
       .mockResolvedValue(true);
-    using list = vi.spyOn(email, "listReceivedEmails").mockResolvedValue([
-      {
-        id: "mail",
-        created_at: new Date().toISOString(),
-        from: "from@example.invalid",
-        to: [],
-        subject: "test",
-        bcc: [],
-        cc: [],
-        reply_to: [],
-        received_for: [],
-        message_id: "mail",
-        attachments: [],
-      },
-    ]);
-    using store = vi.spyOn(delivery, "storeInboundMessage").mockImplementation(
-      (_client, _mail, context) =>
-        ({
-          data: {
-            stored: true,
-            id: context.recovery!.tenantId,
-            tenant_id: context.recovery!.tenantId,
-          },
-          error: null,
-        }) as never,
-    );
+    using list = vi
+      .spyOn(email, "listReceivedEmails")
+      .mockResolvedValue([recoveredMail]);
+    using store = vi
+      .spyOn(delivery, "storeInboundMessage")
+      .mockResolvedValueOnce(storedMessage(TENANT_A))
+      .mockResolvedValueOnce(storedMessage(TENANT_B));
     using dispatch = vi
       .spyOn(delivery, "dispatchInboundMessage")
       .mockImplementation(async (_client, tenant) => {
