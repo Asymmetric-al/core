@@ -60,6 +60,34 @@ type RecoveryFailure =
   | { operation: "resume-inbound" | "scan-inbox" | "scan-ledger" }
   | { operation: "dispatch-request"; requestId: string };
 
+const LISTED_FAILURES = 10;
+
+const RECORD_ID_LENGTH = 36;
+
+function describeFailure(failure: RecoveryFailure) {
+  const record =
+    "requestId" in failure
+      ? failure.requestId
+      : "messageId" in failure
+        ? failure.messageId
+        : "settingsId" in failure
+          ? failure.settingsId
+          : null;
+  if (record === null) return failure.operation;
+  const held =
+    "claimNoLongerHeld" in failure && failure.claimNoLongerHeld
+      ? " (claim no longer held)"
+      : "";
+  return `${failure.operation} ${record.slice(0, RECORD_ID_LENGTH)}${held}`;
+}
+
+function describeFailures(failures: readonly RecoveryFailure[]) {
+  const listed = failures.slice(0, LISTED_FAILURES).map(describeFailure);
+  const unlisted = failures.length - listed.length;
+  if (unlisted > 0) listed.push(`and ${unlisted} more`);
+  return listed.join("; ");
+}
+
 export class DispatchRecoveryRunError extends Error {
   readonly summary: DispatchRecoveryScanSummary;
 
@@ -71,7 +99,7 @@ export class DispatchRecoveryRunError extends Error {
     options?: ErrorOptions,
   ) {
     super(
-      `workflow_recovery_run_failed: ${failures.length} step(s) failed for a cause that is not a row's own`,
+      `workflow_recovery_run_failed: ${failures.length} step(s) failed for a cause that is not a row's own: ${describeFailures(failures)}`,
       options,
     );
     this.name = "DispatchRecoveryRunError";
