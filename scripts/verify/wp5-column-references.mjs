@@ -123,14 +123,14 @@ const ANY_FROM = /\.from\(\s*["'`]([A-Za-z_]\w*)["'`]\s*\)/g;
 const ROW_COLUMN =
   /(?:\b(new|old)|\(\s*(new|old)\s*\))\s*\.\s*(profile_id|role|tenant_id)\b/gi;
 const QUOTED_NAME =
-  /(?<![A-Za-z0-9_$\u0080-￿])[uU]&"((?:[^"]|"")*)"(?:\s*[uU][eE][sS][cC][aA][pP][eE]\s*'((?:[^']|'')*)')?|"([a-z_][a-z0-9_$]*)"/g;
+  /(?<![A-Za-z0-9_$\u0080-ï¿¿])[uU]&"((?:[^"]|"")*)"(?:\s*[uU][eE][sS][cC][aA][pP][eE]\s*'((?:[^']|'')*)')?|"([a-z_][a-z0-9_$]*)"/g;
 const LOWER_NAME = /^[a-z_][a-z0-9_$]*$/;
-const IDENT_CHAR = /[A-Za-z0-9_$\u0080-￿]/;
-const DOLLAR_TAG = /\$(?:[A-Za-z_\u0080-￿][A-Za-z0-9_\u0080-￿]*)?\$/y;
+const IDENT_CHAR = /[A-Za-z0-9_$\u0080-ï¿¿]/;
+const DOLLAR_TAG = /\$(?:[A-Za-z_\u0080-ï¿¿][A-Za-z0-9_\u0080-ï¿¿]*)?\$/y;
 const LEXEME_START = /--|\/\*|[$'"]|[eEbBxXnN]'|[uU]&['"]/;
 const ESCAPE_BYTE = /^(?:([0-7]{1,3})|x([0-9a-fA-F]{1,2}))/;
 const UESCAPE_WORD = /\s*uescape\b/iy;
-const UESCAPE = /\s*uescape\s*'((?:[^']|'')*)'/iy;
+const UESCAPE = /'((?:[^']|'')*)'/iy;
 const CHAIN_REST = /[\w$.]*/y;
 const CHAIN_LITERAL = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`[^`]*`/g;
 const CHAIN_METHOD = /^\s*\??\.\s*([A-Za-z_$][\w$]*)/;
@@ -572,9 +572,9 @@ export function decodeUnicodeString(raw, escape = "\\", quote = "'") {
 }
 
 function uescapeAt(text, at) {
-  UESCAPE_WORD.lastIndex = at;
+  UESCAPE_WORD.lastIndex = gapEnd(text, at);
   if (!UESCAPE_WORD.test(text)) return { end: at, escape: "\\" };
-  UESCAPE.lastIndex = at;
+  UESCAPE.lastIndex = gapEnd(text, UESCAPE_WORD.lastIndex);
   const clause = UESCAPE.exec(text);
   return clause
     ? { end: UESCAPE.lastIndex, escape: clause[1].replace(/''/g, "'") }
@@ -1209,7 +1209,11 @@ function namedItems(statement) {
       items.push({ index: match.index, name: `${name}()`, qualified });
       continue;
     }
-    items.push({ index: match.index, name, qualified });
+    const renamed =
+      /^(?:from|join|using)$/.test(keyword) &&
+      !match[4] &&
+      /^\s*\(/.test(statement.slice(match.index + match[0].length));
+    items.push({ index: match.index, name, qualified, renamed });
     for (const listed of (match[4] ?? "").matchAll(LISTED_ITEM)) {
       const item = relationName(listed[1]);
       items.push({
@@ -1308,7 +1312,7 @@ function cteRelations(statement, columns, scopes = queryScopes(statement)) {
         const listStart = cte.index + cte[0].indexOf("(");
         ctes.declarations.push([listStart, listStart + cte[2].length]);
       }
-      ctes.bodies.push({ start, end, scope });
+      ctes.bodies.push({ start, end, scope, aliases: cte[2] });
       entries.push({
         name: cte[1].toLowerCase(),
         relation: projectionRelation(
@@ -1519,6 +1523,7 @@ function bareFindings(offset, statement, writes, columns) {
   const add = (scope, relation, body) =>
     relations.set(scope, [...(relations.get(scope) ?? []), { relation, body }]);
   for (const item of namedItems(statement)) {
+    if (item.renamed) continue;
     add(
       scopeChain(scopes, item.index)[0],
       (!item.qualified && ctes.get(item.name, item.index)) ||
@@ -1526,7 +1531,8 @@ function bareFindings(offset, statement, writes, columns) {
     );
   }
   const declarations = [...ctes.declarations];
-  for (const derived of derivedTables(statement, scopes)) {
+  const derivedRelations = derivedTables(statement, scopes);
+  for (const derived of derivedRelations) {
     if (derived.declaration) declarations.push(derived.declaration);
     add(
       scopeChain(scopes, derived.start)[0],
@@ -1536,6 +1542,30 @@ function bareFindings(offset, statement, writes, columns) {
   }
   if (relations.size === 0) return [];
   const findings = [];
+  for (const body of [...ctes.bodies, ...derivedRelations]) {
+    if (!body.aliases) continue;
+    const branches = selectBranches(statement.slice(body.start + 1, body.end));
+    for (const branch of branches) {
+      if (!branch.items.some((item) => /(?:^|\.)\*\s*$/.test(item.trim())))
+        continue;
+      for (const source of namedItems(branch.from)) {
+        const cte =
+          !source.qualified &&
+          ctes.get(source.name, body.start + 1 + branch.fromAt + source.index);
+        for (const column of BARE_COLUMNS) {
+          const table = (cte || tableRelation(source.name, columns)).legacy(
+            column,
+          );
+          if (table)
+            findings.push({
+              index: offset + body.start,
+              kind: "sql-column",
+              table,
+            });
+        }
+      }
+    }
+  }
   for (const match of statement.matchAll(BARE_COLUMN)) {
     if (
       declarations.some(
@@ -1575,7 +1605,7 @@ function bareFindings(offset, statement, writes, columns) {
   return findings;
 }
 
-function statementAt(statements, index) {
+function statementRangeAt(statements, index) {
   let low = 0;
   let high = statements.length - 1;
   while (low <= high) {
@@ -1583,9 +1613,13 @@ function statementAt(statements, index) {
     const { offset, body } = statements[middle];
     if (index < offset) high = middle - 1;
     else if (index > offset + body.length) low = middle + 1;
-    else return body;
+    else return statements[middle];
   }
-  return "";
+  return undefined;
+}
+
+function statementAt(statements, index) {
+  return statementRangeAt(statements, index)?.body ?? "";
 }
 
 function declareSections(bare) {
@@ -1662,7 +1696,18 @@ function rowVariableFindings(bare, rows, statements) {
       "i",
     );
     for (const match of bare.matchAll(read)) {
-      if (aliased.test(statementAt(statements, match.index))) continue;
+      const statement = statementRangeAt(statements, match.index);
+      if (statement && aliased.test(statement.body)) {
+        const scopes = queryScopes(statement.body);
+        const enclosing = scopeChain(scopes, match.index - statement.offset);
+        if (
+          [...statement.body.matchAll(new RegExp(aliased.source, "gi"))].some(
+            (binding) =>
+              enclosing.includes(scopeChain(scopes, binding.index)[0]),
+          )
+        )
+          continue;
+      }
       const column = match[1].toLowerCase();
       for (const table of tables) {
         if (LEGACY_COLUMNS[table].includes(column)) {
@@ -1997,9 +2042,13 @@ function sqlExpression(source, conforming) {
 }
 
 function conformingStrings(text) {
-  return (
-    !SCS_SETTING.test(text) || !SCS_SETTING.test(blankComments(text, true))
+  if (!SCS_SETTING.test(text)) return true;
+  const code = blankComments(text, true);
+  const rest = code.replace(
+    /\bSET\s+(?:(?:local|session)\s+)?standard_conforming_strings\s*(?:=|to\b)\s*(?:'on'|on\b|'true'|true\b|'1'|1\b)/gi,
+    "",
   );
+  return !SCS_SETTING.test(rest);
 }
 
 function sqlScan(text, columns, conforming) {
@@ -2017,17 +2066,22 @@ function sqlScan(text, columns, conforming) {
   ];
 }
 
-function executeSites(text, conforming) {
+function executeSites(text, conforming, depth = 0) {
   const masked = blankStrings(blankComments(text, true));
   return [...masked.matchAll(DYNAMIC_SQL)].map((match) => {
     const start = match.index + match[0].length;
-    return {
-      index: match.index,
-      ...sqlExpression(
-        text.slice(start, expressionEnd(text, start)),
-        conforming,
-      ),
-    };
+    const site = sqlExpression(
+      text.slice(start, expressionEnd(text, start)),
+      conforming,
+    );
+    if (site.constant && /\bexecute\b/i.test(site.text)) {
+      site.constant =
+        depth < 16 &&
+        executeSites(site.text, conforming, depth + 1).every(
+          (inner) => inner.constant,
+        );
+    }
+    return { index: match.index, ...site };
   });
 }
 
