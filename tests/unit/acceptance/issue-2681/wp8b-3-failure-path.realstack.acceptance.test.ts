@@ -67,6 +67,19 @@ const FAULT = [
   `CREATE TRIGGER p1_pause_fail_receipt_fact
      BEFORE INSERT ON public.gift_receipt_facts
      FOR EACH ROW EXECUTE FUNCTION p1_pause.fail_receipt_fact()`,
+  `CREATE FUNCTION p1_pause.ask_nowait(p_sql TEXT, p_id UUID)
+   RETURNS TEXT
+   LANGUAGE plpgsql
+   SET search_path = ''
+   AS $$
+   BEGIN
+     EXECUTE p_sql USING p_id;
+     RETURN 'granted';
+   EXCEPTION
+     WHEN lock_not_available THEN
+       RETURN SQLSTATE || ' ' || SQLERRM;
+   END;
+   $$`,
 ];
 
 type World = {
@@ -374,6 +387,16 @@ describe.skipIf(!ADMIN_URL)(
       return { worker, run };
     }
 
+    async function pauseTheCount() {
+      await db.query(`CREATE FUNCTION p1_pause.pause_count() RETURNS trigger LANGUAGE plpgsql AS $$
+          BEGIN
+            PERFORM pg_catalog.pg_advisory_xact_lock_shared(${PAUSE_KEY});
+            RETURN NEW;
+          END $$`);
+      await db.query(`CREATE TRIGGER "A_pause_count_before_foreign_key_check" AFTER INSERT ON private.staged_gift_auto_post_failures
+          FOR EACH ROW EXECUTE FUNCTION p1_pause.pause_count()`);
+    }
+
     type Take = {
       table: "tenants" | "donations";
       sql: string;
@@ -673,6 +696,57 @@ describe.skipIf(!ADMIN_URL)(
         expect(await failuresOf(id)).toEqual([]);
       }));
 
+    it("(d) with no table lock in the way, a first failure that is not transient holds the organization row for share and the donation for no-key update while it counts: another session asking for either row with NOWAIT meets the row conflict, and the gift is held", () =>
+      scenario(4200, async ({ fx, id, donation, w, s }) => {
+        await pauseTheCount();
+        const worker = await pidOf(w);
+        await holdPause();
+        await prepare(w, id, "P0001", false);
+        const run = launch(w, AUTO_POST, [id]);
+        await waitUntilWaiting(
+          "the recovery reaching its count with its locks taken",
+          worker,
+          dbPid,
+          { advisory: PAUSE_KEY },
+        );
+        const asked = (
+          await within(
+            "s asking for the organization row and the donation with NOWAIT",
+            s.query(
+              `SELECT p1_pause.ask_nowait('SELECT 1 FROM public.tenants WHERE id = $1 FOR NO KEY UPDATE NOWAIT', $1) AS organization,
+                      p1_pause.ask_nowait('SELECT 1 FROM public.donations WHERE id = $1 FOR NO KEY UPDATE NOWAIT', $2) AS donation,
+                      p1_pause.ask_nowait('SELECT 1 FROM public.donations WHERE id = $1 FOR SHARE NOWAIT', $2) AS "donationForShare"`,
+              [fx.A.tenant, donation],
+            ),
+          )
+        ).rows[0] as Row;
+        await releasePause();
+        const answer = await within(
+          "the worker's answer once its count went on",
+          finish(w, run),
+        );
+
+        expect({ asked, answer }).toEqual({
+          asked: {
+            organization:
+              '55P03 could not obtain lock on row in relation "tenants"',
+            donation:
+              '55P03 could not obtain lock on row in relation "donations"',
+            donationForShare:
+              '55P03 could not obtain lock on row in relation "donations"',
+          },
+          answer: expect.objectContaining({
+            outcome: "held",
+            recorded: ["auto_post_failed"],
+            failed_sqlstate: "P0001",
+            failed_runs: 1,
+          }),
+        });
+        expect(await failuresOf(id)).toEqual([
+          { failed_runs: 1, last_sqlstate: "P0001" },
+        ]);
+      }));
+
     it.each([0, 1])(
       "a transient failure after suspension preserves the previous count %i",
       (prior) =>
@@ -733,13 +807,7 @@ describe.skipIf(!ADMIN_URL)(
         const before = await giftOf(db, donation);
         expect(await failuresOf(id)).toEqual([]);
         expect(await holdsOf(db, id)).toEqual([]);
-        await db.query(`CREATE FUNCTION p1_pause.pause_count() RETURNS trigger LANGUAGE plpgsql AS $$
-          BEGIN
-            PERFORM pg_catalog.pg_advisory_xact_lock_shared(${PAUSE_KEY});
-            RETURN NEW;
-          END $$`);
-        await db.query(`CREATE TRIGGER "A_pause_count_before_foreign_key_check" AFTER INSERT ON private.staged_gift_auto_post_failures
-          FOR EACH ROW EXECUTE FUNCTION p1_pause.pause_count()`);
+        await pauseTheCount();
         await holdPause();
         const transientPid = await pidOf(w);
         const holdPid = await pidOf(s);
