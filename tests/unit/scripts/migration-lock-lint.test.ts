@@ -187,6 +187,71 @@ describe("the LOCK-REVIEWED header", () => {
     ]);
     expect(verifyNew(expand + VALID + change).result.ok).toBe(true);
   });
+
+  it("prints every finding a valid header excuses, marked as reviewed, and counts them", () => {
+    const { dir, paths } = migrationsRepo({
+      "20270301010000_city_index.sql":
+        VALID +
+        "CREATE INDEX donors_city_idx ON public.donors (city);\nUPDATE public.posted_gifts SET fund_id = NULL;\n",
+    });
+    const file = paths["20270301010000_city_index.sql"]!;
+    const logs: string[] = [];
+    const errors: string[] = [];
+    const result = verifyMigrationExpandOnly({
+      files: [file],
+      repoRoot: dir,
+      log: (line: string) => logs.push(line),
+      error: (line: string) => errors.push(line),
+    });
+    expect(result.ok).toBe(true);
+    expect(errors).toEqual([]);
+    expect(
+      result.reviewedLocks.map((v: { line: number; kind: string }) => [
+        v.line,
+        v.kind,
+      ]),
+    ).toEqual([
+      [2, "INDEX_NOT_CONCURRENT"],
+      [3, "UPDATE_IN_MIGRATION"],
+    ]);
+    const output = logs.join("\n");
+    expect(output).toContain(VALID.trim());
+    expect(output).toContain(
+      `${file}:2 [INDEX_NOT_CONCURRENT] public.donors: `,
+    );
+    expect(output).toContain(
+      `${file}:3 [UPDATE_IN_MIGRATION] public.posted_gifts: `,
+    );
+    expect(output.match(/\(reviewed\)/g)).toHaveLength(2);
+    expect(output).toContain(
+      "0 lock findings; 2 excused by a LOCK-REVIEWED header",
+    );
+  });
+
+  it.each([
+    [
+      "on its own line inside a block comment",
+      "/*\n-- LOCK-REVIEWED: issue=AL-2671 the table is empty until the production rebuild\n*/\n",
+      "it is inside a /* */ block comment",
+    ],
+    [
+      "inside a one-line block comment",
+      "/* LOCK-REVIEWED: issue=AL-2671 the table is empty until the production rebuild */\n",
+      "it is inside a /* */ block comment",
+    ],
+    [
+      "after a leading block comment",
+      "/* Adds a city index. */\n-- LOCK-REVIEWED: issue=AL-2671 the table is empty until the production rebuild\n",
+      "it comes after a /* */ block comment",
+    ],
+  ])("says what is wrong with a header %s", (_case, header, reason) => {
+    const sql = `${header}CREATE INDEX donors_city_idx ON public.donors (city);\n`;
+    expect(hasLockReviewedAnnotation(sql)).toBe(false);
+    const { result, output } = verifyNew(sql);
+    expect(result.ok).toBe(false);
+    expect(output).toContain(`LOCK-REVIEWED line does not count: ${reason}`);
+    expect(output).not.toContain("after the first statement");
+  });
 });
 
 describe("the lock check in the migration lint", () => {
