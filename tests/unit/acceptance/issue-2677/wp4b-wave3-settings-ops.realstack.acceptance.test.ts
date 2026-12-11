@@ -1609,7 +1609,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(await state()).toEqual(before);
         }));
 
-      it("admin/comments/index.ts: the comment list and its author reader return nothing", () =>
+      it("admin/comments/index.ts: the comment list returns nothing, and its author reader refuses with 42501", () =>
         inTx(db, async () => {
           const T = await eveOrg(db, "Wave3 suspended comment list");
           const staff = await caller(db, T, "staff");
@@ -1638,7 +1638,10 @@ describe.skipIf(!ADMIN_URL)(
 
           await suspend(db, T);
           await readsNothing(asCaller(db, staff, list, [post]));
-          await readsNothing(asCaller(db, staff, authors, [[staff.user]]));
+          expectRefused(
+            await asCaller(db, staff, authors, [[staff.user]]),
+            "42501",
+          );
         }));
 
       it("admin/locations/index.ts: the location list and worker picker return nothing, and the upsert and delete leave the location as it was", () =>
@@ -1785,7 +1788,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(await state()).toEqual(before);
         }));
 
-      it("admin/workflows/summaries.ts: the run summaries and the policy they read return nothing", () =>
+      it("admin/workflows/summaries.ts: the run summaries refuse with 42501, and the policy they read returns nothing", () =>
         inTx(db, async () => {
           const T = await eveOrg(db, "Wave3 suspended summaries");
           const admin = await caller(db, T, "admin");
@@ -1816,7 +1819,7 @@ describe.skipIf(!ADMIN_URL)(
 
           await suspend(db, T);
           for (const who of [staff, admin]) {
-            await readsNothing(asCaller(db, who, summaries));
+            expectRefused(await asCaller(db, who, summaries), "42501");
             await readsNothing(asCaller(db, who, policy));
           }
         }));
