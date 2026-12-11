@@ -422,7 +422,13 @@ async function serveCareBySession(
         ? own[0]
         : undefined;
     if (!row) {
-      return route.fulfill({ status: 401, json: { error: "Unauthorized" } });
+      return route.fulfill({
+        status: 401,
+        json: { error: "Unauthorized" },
+        headers: named
+          ? { "x-asym-scope-refused": "not_owned_or_inactive" }
+          : {},
+      });
     }
     const care = rows[row.id];
     if (!care) {
