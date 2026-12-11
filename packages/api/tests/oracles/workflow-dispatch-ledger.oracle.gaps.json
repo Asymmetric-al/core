@@ -658,7 +658,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "The inbound route requires the email area, process event and message subject together. The generated email requests use outbox subjects and generic workflow names, and the inbound requests of the report histories carry all three, so no request matches only some of them. The probe changes `&&` to `||`. This connective combines area with the event name.",
+      "reason": "The probe changes the `&&` between the email area and the inbound process event to `||`, so the route needs the message subject and either of those two terms. It answers differently only for a request whose subject type is `email_inbound_message` and that has exactly one of the area and the event. `requestInput` gives every generated request the subject type `outbox`, the area `email` unless the history names another, and the workflow name `<area>/process-<key>`, so a generic email request matches the area term alone and both forms answer false. The only requests with the message subject are those a scan records for an inbound message, through `dispatchInboundMessage`, and each carries the area `email` and the event `email/inbound-email.process.requested`, so both forms answer true.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
@@ -669,7 +669,7 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
       "class": "outside-limits",
-      "reason": "The inbound route requires the email area, process event and message subject together. The generated email requests use outbox subjects and generic workflow names, and the inbound requests of the report histories carry all three, so no request matches only some of them. The probe changes `&&` to `||`. This connective joins the preceding conditions to the subject type.",
+      "reason": "The probe changes the `&&` before the subject type to `||`, so the route needs either the email area together with the inbound process event, or the message subject alone. It answers differently only for a request that has the area and the event without the message subject, or the message subject without both. `requestInput` gives every generated request the subject type `outbox` and the workflow name `<area>/process-<key>`, never the event `email/inbound-email.process.requested`, so a generic email request matches the area term alone and both forms answer false. The requests a scan records for an inbound message, through `dispatchInboundMessage`, carry the area `email`, that event and the subject type `email_inbound_message`, so both forms answer true.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
