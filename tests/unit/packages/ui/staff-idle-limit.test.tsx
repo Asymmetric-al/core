@@ -660,6 +660,40 @@ describe("confirming a staff session", () => {
     expect(document.activeElement).toBe(field);
   });
 
+  it("returns focus to the field focused before the idle warning opened when the deadline check finds a renewal", async () => {
+    render(<input aria-label="Draft" defaultValue="Unfinished" />);
+    const field = screen.getByRole("textbox", { name: "Draft" });
+    field.focus();
+    render(
+      <StaffIdleLimit
+        appName="Mission Control"
+        deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
+      />,
+    );
+    await advance(55 * MINUTE + 10_000);
+    const warningDialog = screen.getByRole("alertdialog", {
+      name: "Are you still there?",
+    });
+    const stay = within(warningDialog).getByRole("button", {
+      name: "Stay signed in",
+    });
+    stay.focus();
+    expect(document.activeElement).toBe(stay);
+    const renewal = Promise.withResolvers<Response>();
+    h.ownApiFetch.mockImplementationOnce(() => renewal.promise);
+    await advance(4 * MINUTE + 50_000);
+    expect(calls("GET")).toHaveLength(2);
+    const checking = screen.getByRole("alertdialog", {
+      name: "Checking your session",
+    });
+    expect(checking.contains(await initialFocusIn(checking))).toBe(true);
+    await act(async () => renewal.resolve(answer(at(120))));
+    expect(await closed()).toBeNull();
+    expect(concealed()).toBe(false);
+    expect(calls("POST")).toHaveLength(0);
+    expect(document.activeElement).toBe(field);
+  });
+
   it.each([
     ["live", () => answer(at(60))],
     ["unrestricted", () => Response.json({ idleEndsAt: null, endsAt: null })],
