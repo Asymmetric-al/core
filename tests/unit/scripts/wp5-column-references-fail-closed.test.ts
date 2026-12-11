@@ -1349,4 +1349,26 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
       }
     }
   });
+
+  it("reads a derived table whose query opens with a parenthesised branch, such as a UNION of parenthesised SELECTs (confirmation of the fourth piece, P1)", () => {
+    for (const columns of [CATALOG, null]) {
+      for (const q of [
+        "PERFORM x.profile_id FROM ((SELECT * FROM public.donors) UNION ALL (SELECT * FROM public.donors)) x;",
+        "PERFORM profile_id FROM ((SELECT * FROM public.donors) UNION ALL (SELECT * FROM public.donors)) x;",
+        "PERFORM x.profile_id FROM ((SELECT * FROM public.parties) UNION ALL (SELECT * FROM public.donors)) x;",
+        "PERFORM x.profile_id FROM ((SELECT * FROM public.donors)) x;",
+        "PERFORM x.profile_id FROM (((SELECT * FROM public.donors) UNION (SELECT * FROM public.donors)) EXCEPT (SELECT * FROM public.donors)) x;",
+      ]) {
+        expect(findings(fn(q), columns)).toEqual([
+          `sql-column@${STATEMENT_LINE} donors`,
+        ]);
+      }
+      for (const q of [
+        "PERFORM x.display_name FROM ((SELECT * FROM public.parties) UNION ALL (SELECT * FROM public.parties)) x;",
+        "PERFORM x.id FROM ((SELECT d.id FROM public.donors d) UNION ALL (SELECT pa.id FROM public.parties pa)) x;",
+      ]) {
+        expect(findings(fn(q), columns)).toEqual([]);
+      }
+    }
+  });
 });
