@@ -1294,6 +1294,7 @@ function definerSearchPathProblem(searchPath) {
 
 export const CATALOG_RULES_SINCE = Object.freeze({
   DEFINER_SEARCH_PATH_EMPTY: "20270142010000",
+  SAME_TENANT_KEYS: "20270150010000",
 });
 
 const MIGRATION_VERSION_RE = /^\d{14}$/;
@@ -1964,6 +1965,9 @@ export function evaluateTenantRlsCatalog(
     "DEFINER_SEARCH_PATH_EMPTY",
     appliedThrough,
   );
+  const sameTenantKeys =
+    catalogRuleHolds("SAME_TENANT_KEYS", appliedThrough) &&
+    Array.isArray(snapshot.tenant_references);
   const { listed, failures, usable } = readExceptions(exceptions);
   const fail = (code, table, detail) => failures.push({ code, table, detail });
   const failFn = (code, fn, detail) =>
@@ -1989,7 +1993,7 @@ export function evaluateTenantRlsCatalog(
           name,
           "remove the obsolete CMS tenant-key exception",
         );
-  if (Array.isArray(snapshot.tenant_references))
+  if (sameTenantKeys)
     failures.push(...evaluateSameTenantKeys(snapshot, sameTenantKeyExceptions));
   for (const exposure of snapshot.receipt_reissue_exposures ?? [])
     fail("RECEIPT_REISSUE_EXPOSED", exposure.table, exposure.grantee);
@@ -3177,7 +3181,7 @@ export function evaluateTenantRlsCatalog(
       (c) => c.schema === "platform" && c.authenticated,
     ).length,
     wrappers,
-    sameTenantKeys: Array.isArray(snapshot.tenant_references)
+    sameTenantKeys: sameTenantKeys
       ? {
           scoped: snapshot.tenant_references.filter((r) => r.scoped).length,
           covered: snapshot.tenant_references.filter((r) => r.covered).length,
