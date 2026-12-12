@@ -58,7 +58,6 @@ import {
   FieldLabel,
 } from "@asym/ui/components/shadcn/field";
 import { Item, ItemContent } from "@asym/ui/components/shadcn/item";
-import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
   ArrowDown,
@@ -117,17 +116,13 @@ import {
   ContributionNeedsAttentionPanel,
   needsAttentionGroupLabel,
 } from "./needs-attention-panel";
-import { OfflineGiftEntryDialog } from "./offline-gift/offline-gift-entry-dialog";
 import {
   hubSharedContributionFilterChips,
   hubSharedFilterColumnVisibility,
 } from "./shared-filters";
-import {
-  ADMIN_CONTRIBUTIONS_QUERY_KEY,
-  type ContributionsLoadIssue,
-} from "./use-admin-contributions";
 
 import type { Contribution } from "./types";
+import type { ContributionsLoadIssue } from "./use-admin-contributions";
 import type { MissionControlNeedsAttentionGroup } from "@asym/database/hooks";
 import type { Dispatch, MouseEvent, RefObject, SetStateAction } from "react";
 
@@ -158,8 +153,6 @@ function formatExcludedSelectionNote(count: number): string {
     ? "1 selected contribution hidden by the current filters is not included."
     : `${count} selected contributions hidden by the current filters are not included.`;
 }
-
-const OFFLINE_GIFT_ENTRY_PERSISTENCE_ENABLED = false;
 
 const EMPTY_NEEDS_ATTENTION_GROUPS: MissionControlNeedsAttentionGroup[] = [];
 
@@ -1341,48 +1334,6 @@ export function ContributionsMainBody({
   );
 }
 
-/**
- * Whether the header has any action, so the page passes none at all (and
- * the header keeps no empty action row) when there is nothing to show.
- * Offline gift entry stays behind its persistence flag until its database
- * dependencies are bound.
- */
-export function hasContributionsPageActions(canManageContributions = false) {
-  return OFFLINE_GIFT_ENTRY_PERSISTENCE_ENABLED && canManageContributions;
-}
-
-export function ContributionsPageActions({
-  canManageContributions = false,
-}: {
-  canManageContributions?: boolean;
-} = {}) {
-  const queryClient = useQueryClient();
-  const [offlineEntryOpen, setOfflineEntryOpen] = useState(false);
-
-  if (!hasContributionsPageActions(canManageContributions)) {
-    return null;
-  }
-
-  return (
-    <>
-      <Button onClick={() => setOfflineEntryOpen(true)}>
-        <HandCoins aria-hidden="true" />
-        Enter offline gift
-      </Button>
-      <OfflineGiftEntryDialog
-        open={offlineEntryOpen}
-        onOpenChange={setOfflineEntryOpen}
-        onRecorded={() => {
-          toast.success("Offline gift recorded.");
-          void queryClient.invalidateQueries({
-            queryKey: ADMIN_CONTRIBUTIONS_QUERY_KEY,
-          });
-        }}
-      />
-    </>
-  );
-}
-
 function ContributionMobileRow({
   row,
   selected,
@@ -1485,12 +1436,7 @@ function ContributionsEmptyState({
         <EmptyDescription>
           {isFiltered
             ? "No gifts match the current search or filters."
-            : // Staff can record gifts here only once offline entry is on.
-              // No single channel is named: card, bank-transfer and phone
-              // gifts all arrive here.
-              OFFLINE_GIFT_ENTRY_PERSISTENCE_ENABLED
-              ? "Gifts appear here as soon as they're received or staff record them."
-              : "Gifts appear here as soon as they're received."}
+            : "Gifts appear here as soon as they're received."}
         </EmptyDescription>
       </EmptyHeader>
       {isFiltered ? (

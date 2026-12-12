@@ -594,6 +594,15 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     expect(view.getByText("No contributions yet")).toBeTruthy();
   });
 
+  it("offers no Enter offline gift button, deleted with its route whose every save answered 501 (AL-2681)", async () => {
+    const view = renderContributionsPage({ canChooseOrganizationFunds: true });
+
+    await view.findByRole("heading", { name: "Contributions" });
+    expect(
+      view.queryByRole("button", { name: /Enter offline gift/i }),
+    ).toBeNull();
+  });
+
   it("says Needs attention could not load instead of hiding the panel", async () => {
     const refetch = vi.fn().mockResolvedValue({});
     useMissionControlNeedsAttentionMock.mockReturnValue(

@@ -487,9 +487,9 @@ describe("Contributions hub grid", () => {
     // nothing has arrived yet.
     expect(screen.getByText("No contributions yet")).toBeTruthy();
     expect(screen.queryByText("No contributions found")).toBeNull();
-    // Offline gift entry is switched off, so the copy promises no way for
-    // staff to record gifts here. It names no single channel either: card,
-    // bank-transfer and phone gifts all arrive the same way.
+    // The copy promises no way for staff to record gifts here, and names no
+    // single channel: card, bank-transfer and phone gifts all arrive the same
+    // way.
     expect(
       screen.getByText("Gifts appear here as soon as they're received."),
     ).toBeTruthy();
