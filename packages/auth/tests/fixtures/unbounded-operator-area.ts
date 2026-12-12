@@ -15,14 +15,14 @@ import {
   FRONT_VISITOR_HEADER,
   frontNotFound,
   frontRefusal,
-} from "../../../packages/auth/front";
-import { admitApiMutation } from "../../../packages/auth/mutation-admission";
-import { isOperationsAddress } from "../../../packages/auth/operations-address";
+} from "../../front";
+import { admitApiMutation } from "../../mutation-admission";
+import { isOperationsAddress } from "../../operations-address";
 import {
   parseSubRoleAddress,
   parseTenantAddress,
   subRoleStartsAnotherAuthority,
-} from "../../../packages/auth/tenant-address";
+} from "../../tenant-address";
 
 export const OPERATOR_AREA_ROOT = "/operator";
 export const OPERATOR_API_ROOT = "/api/operator";

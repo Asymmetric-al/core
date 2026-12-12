@@ -101,10 +101,10 @@ path of the tenant flow, and no application code called
    is then read in constant time. A cut whose rest starts another
    authority, raw or decoded once, is no address, as `parseTenantAddress`
    says. The work is a fixed number of passes over the path, whatever it
-   holds. `tests/unit/auth/operator-area-comparison.test.ts` keeps the
-   replaced gate (`unbounded-operator-area.ts`) and checks that both give
-   the same facts and answers on seeded generated paths and on named paths
-   that tell each of those choices apart.
+   holds. `tests/unit/auth/operator-area-comparison.test.ts` compares the
+   new gate with `packages/auth/tests/fixtures/unbounded-operator-area.ts`.
+   Both must give the same facts and answers on seeded generated paths and
+   on named paths that tell each of those choices apart.
 
 4. **The order, refusals first, then the session (amended in N5 PR 1, AL-2676, for `/api/operator/*`).**
    - Before any cookie is read or any Supabase client is built: a tenant

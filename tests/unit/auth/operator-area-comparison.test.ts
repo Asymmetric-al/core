@@ -23,7 +23,8 @@ vi.mock("@supabase/ssr", () => ({
 const bounded = await import("../../../packages/auth/operator-area");
 const { operatorPathFacts } =
   await import("../../../packages/auth/operator-path");
-const unbounded = await import("./unbounded-operator-area");
+const unbounded =
+  await import("../../../packages/auth/tests/fixtures/unbounded-operator-area");
 const { checksMutationAt } =
   await import("../../../packages/auth/mutation-admission");
 
