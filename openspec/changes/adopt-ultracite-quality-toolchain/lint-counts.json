@@ -1,6 +1,6 @@
 {
   "command": "CORE_LINT_AUDIT_PENDING=1 node tooling/quality/lint.mts --typed --format json",
-  "revision": "a902e4873996a9052bf5f3aa762e7dee39b7a7a6",
+  "revision": "100ef1b81a1623eb7dec166bac0ea9e9f96b6e6a",
   "counts": [
     {
       "rule": "anti-slop/no-array-filter-map",
@@ -348,7 +348,7 @@
       "rule": "anti-slop/no-known-value-widening",
       "workspace": "tests",
       "scope": "tests",
-      "count": 757
+      "count": 756
     },
     {
       "rule": "anti-slop/no-module-mocking",
@@ -516,7 +516,7 @@
       "rule": "anti-slop/no-runtime-typeof",
       "workspace": "packages/ui",
       "scope": "product",
-      "count": 97
+      "count": 96
     },
     {
       "rule": "anti-slop/no-runtime-typeof",
@@ -834,13 +834,13 @@
       "rule": "anti-slop/require-readable-spacing",
       "workspace": "apps/admin",
       "scope": "product",
-      "count": 5411
+      "count": 5410
     },
     {
       "rule": "anti-slop/require-readable-spacing",
       "workspace": "apps/donor",
       "scope": "product",
-      "count": 921
+      "count": 920
     },
     {
       "rule": "anti-slop/require-readable-spacing",
@@ -876,7 +876,7 @@
       "rule": "anti-slop/require-readable-spacing",
       "workspace": "packages/auth",
       "scope": "product",
-      "count": 1229
+      "count": 1227
     },
     {
       "rule": "anti-slop/require-readable-spacing",
@@ -894,7 +894,7 @@
       "rule": "anti-slop/require-readable-spacing",
       "workspace": "packages/database",
       "scope": "product",
-      "count": 580
+      "count": 561
     },
     {
       "rule": "anti-slop/require-readable-spacing",
@@ -918,19 +918,19 @@
       "rule": "anti-slop/require-readable-spacing",
       "workspace": "packages/lib",
       "scope": "product",
-      "count": 457
+      "count": 449
     },
     {
       "rule": "anti-slop/require-readable-spacing",
       "workspace": "packages/missionary",
       "scope": "product",
-      "count": 268
+      "count": 267
     },
     {
       "rule": "anti-slop/require-readable-spacing",
       "workspace": "packages/ui",
       "scope": "product",
-      "count": 1595
+      "count": 1567
     },
     {
       "rule": "anti-slop/require-readable-spacing",
@@ -942,7 +942,7 @@
       "rule": "anti-slop/require-readable-spacing",
       "workspace": "tests",
       "scope": "tests",
-      "count": 61290
+      "count": 61270
     },
     {
       "rule": "anti-slop/require-readable-spacing",
@@ -1026,13 +1026,13 @@
       "rule": "eslint/curly",
       "workspace": "apps/admin",
       "scope": "product",
-      "count": 1291
+      "count": 1290
     },
     {
       "rule": "eslint/curly",
       "workspace": "apps/donor",
       "scope": "product",
-      "count": 364
+      "count": 363
     },
     {
       "rule": "eslint/curly",
@@ -1068,7 +1068,7 @@
       "rule": "eslint/curly",
       "workspace": "packages/auth",
       "scope": "product",
-      "count": 452
+      "count": 451
     },
     {
       "rule": "eslint/curly",
@@ -1080,7 +1080,7 @@
       "rule": "eslint/curly",
       "workspace": "packages/database",
       "scope": "product",
-      "count": 129
+      "count": 127
     },
     {
       "rule": "eslint/curly",
@@ -1110,13 +1110,13 @@
       "rule": "eslint/curly",
       "workspace": "packages/missionary",
       "scope": "product",
-      "count": 60
+      "count": 59
     },
     {
       "rule": "eslint/curly",
       "workspace": "packages/ui",
       "scope": "product",
-      "count": 447
+      "count": 441
     },
     {
       "rule": "eslint/curly",
@@ -1128,7 +1128,7 @@
       "rule": "eslint/curly",
       "workspace": "tests",
       "scope": "tests",
-      "count": 6603
+      "count": 6600
     },
     {
       "rule": "eslint/curly",
@@ -1956,7 +1956,7 @@
       "rule": "eslint/no-shadow",
       "workspace": "packages/ui",
       "scope": "product",
-      "count": 11
+      "count": 10
     },
     {
       "rule": "eslint/no-shadow",
@@ -2400,7 +2400,7 @@
       "rule": "eslint/prefer-template",
       "workspace": "tests",
       "scope": "tests",
-      "count": 721
+      "count": 720
     },
     {
       "rule": "eslint/preserve-caught-error",
@@ -2538,7 +2538,7 @@
       "rule": "import/consistent-type-specifier-style",
       "workspace": "packages/database",
       "scope": "product",
-      "count": 10
+      "count": 8
     },
     {
       "rule": "import/consistent-type-specifier-style",
@@ -3369,12 +3369,6 @@
       "count": 1
     },
     {
-      "rule": "react/exhaustive-deps",
-      "workspace": "tests",
-      "scope": "tests",
-      "count": 2
-    },
-    {
       "rule": "react/exhaustive-effect-dependencies",
       "workspace": "apps/admin",
       "scope": "product",
@@ -3402,19 +3396,7 @@
       "rule": "react/exhaustive-effect-dependencies",
       "workspace": "packages/ui",
       "scope": "product",
-      "count": 4
-    },
-    {
-      "rule": "react/globals",
-      "workspace": "packages/database",
-      "scope": "product",
-      "count": 5
-    },
-    {
-      "rule": "react/globals",
-      "workspace": "tests",
-      "scope": "tests",
-      "count": 4
+      "count": 3
     },
     {
       "rule": "react/hooks",
@@ -3427,18 +3409,6 @@
       "workspace": "tests",
       "scope": "tests",
       "count": 1
-    },
-    {
-      "rule": "react/immutability",
-      "workspace": "packages/ui",
-      "scope": "product",
-      "count": 6
-    },
-    {
-      "rule": "react/immutability",
-      "workspace": "tests",
-      "scope": "tests",
-      "count": 6
     },
     {
       "rule": "react/incompatible-library",
@@ -3534,7 +3504,7 @@
       "rule": "react/no-object-type-as-default-prop",
       "workspace": "tests",
       "scope": "tests",
-      "count": 8
+      "count": 7
     },
     {
       "rule": "react/no-react-children",
@@ -3579,76 +3549,10 @@
       "count": 5
     },
     {
-      "rule": "react/preserve-manual-memoization",
-      "workspace": "packages/ui",
-      "scope": "product",
-      "count": 4
-    },
-    {
-      "rule": "react/purity",
-      "workspace": "packages/lib",
-      "scope": "product",
-      "count": 2
-    },
-    {
-      "rule": "react/refs",
-      "workspace": "packages/missionary",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "react/refs",
-      "workspace": "packages/ui",
-      "scope": "product",
-      "count": 8
-    },
-    {
-      "rule": "react/set-state-in-effect",
-      "workspace": "packages/auth",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "react/set-state-in-effect",
-      "workspace": "packages/database",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "react/set-state-in-effect",
-      "workspace": "packages/lib",
-      "scope": "product",
-      "count": 4
-    },
-    {
-      "rule": "react/set-state-in-effect",
-      "workspace": "packages/ui",
-      "scope": "product",
-      "count": 7
-    },
-    {
-      "rule": "react/set-state-in-effect",
-      "workspace": "tests",
-      "scope": "tests",
-      "count": 2
-    },
-    {
       "rule": "react/state-in-constructor",
       "workspace": "tests",
       "scope": "tests",
       "count": 5
-    },
-    {
-      "rule": "react/static-components",
-      "workspace": "packages/database",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "react/use-memo",
-      "workspace": "packages/ui",
-      "scope": "product",
-      "count": 1
     },
     {
       "rule": "typescript/array-type",
@@ -3798,7 +3702,7 @@
       "rule": "typescript/consistent-return",
       "workspace": "packages/database",
       "scope": "product",
-      "count": 3
+      "count": 2
     },
     {
       "rule": "typescript/consistent-return",
@@ -3822,7 +3726,7 @@
       "rule": "typescript/consistent-return",
       "workspace": "packages/ui",
       "scope": "product",
-      "count": 24
+      "count": 23
     },
     {
       "rule": "typescript/consistent-return",
@@ -4578,7 +4482,7 @@
       "rule": "typescript/no-unnecessary-boolean-literal-compare",
       "workspace": "packages/ui",
       "scope": "product",
-      "count": 5
+      "count": 4
     },
     {
       "rule": "typescript/no-unnecessary-boolean-literal-compare",
@@ -4650,7 +4554,7 @@
       "rule": "typescript/no-unnecessary-type-assertion",
       "workspace": "apps/admin",
       "scope": "product",
-      "count": 35
+      "count": 34
     },
     {
       "rule": "typescript/no-unnecessary-type-assertion",
@@ -5202,7 +5106,7 @@
       "rule": "typescript/no-unsafe-type-assertion",
       "workspace": "apps/admin",
       "scope": "product",
-      "count": 212
+      "count": 211
     },
     {
       "rule": "typescript/no-unsafe-type-assertion",
@@ -5298,7 +5202,7 @@
       "rule": "typescript/no-unsafe-type-assertion",
       "workspace": "packages/ui",
       "scope": "product",
-      "count": 114
+      "count": 113
     },
     {
       "rule": "typescript/no-unsafe-type-assertion",
@@ -6414,7 +6318,7 @@
       "rule": "unicorn/no-document-cookie",
       "workspace": "tests",
       "scope": "tests",
-      "count": 60
+      "count": 58
     },
     {
       "rule": "unicorn/no-hex-escape",
@@ -8088,7 +7992,7 @@
       "rule": "vitest/consistent-test-it",
       "workspace": "tests",
       "scope": "tests",
-      "count": 1711
+      "count": 1708
     },
     {
       "rule": "vitest/expect-expect",
@@ -8166,7 +8070,7 @@
       "rule": "vitest/padding-around-test-blocks",
       "workspace": "tests",
       "scope": "tests",
-      "count": 1493
+      "count": 1491
     },
     {
       "rule": "vitest/prefer-called-exactly-once-with",
@@ -8184,7 +8088,7 @@
       "rule": "vitest/prefer-called-once",
       "workspace": "tests",
       "scope": "tests",
-      "count": 750
+      "count": 748
     },
     {
       "rule": "vitest/prefer-called-with",
