@@ -43,7 +43,7 @@ export interface OperatorPathFacts extends OperatorPathReach {
 
 type AddressKind = keyof AddressPrefixEnds;
 
-interface Shape {
+interface IndexedPath {
   text: string;
   head: AddressPrefixEnds;
   marker: number;
@@ -100,10 +100,12 @@ function canonicalPath(text: string): string {
 }
 
 function isLineBreak(unit: string): boolean {
-  return unit === "\n" || unit === "\r" || unit === " " || unit === " ";
+  return (
+    unit === "\n" || unit === "\r" || unit === "\u2028" || unit === "\u2029"
+  );
 }
 
-function shapeOf(text: string): Shape {
+function indexPath(text: string): IndexedPath {
   const dataPage = text.startsWith(DATA_PREFIX);
   const slash = dataPage ? text.indexOf("/", DATA_PREFIX.length) : -1;
   const data = slash > DATA_PREFIX.length ? slash : -1;
@@ -167,19 +169,22 @@ function targetReach(
   let reach = rootsAt(text, start, end);
   for (const lengths of [ends.tenant, ends.subRole]) {
     const at = addressEnd(text, start, end, lengths);
-    if (at !== -1) reach |= rootsAt(text, at, end);
+    if (at !== -1) {
+      const inner = rootsAt(text, at, end);
+      reach |= inner;
+    }
   }
   return reach;
 }
 
-function strippedEnd(shape: Shape, end: number): number {
+function strippedEnd(path: IndexedPath, end: number): number {
   const walked: number[] = [];
   let at = end;
   while (
     at >= RSC_SUFFIX.length &&
-    shape.text.startsWith(RSC_SUFFIX, at - RSC_SUFFIX.length)
+    path.text.startsWith(RSC_SUFFIX, at - RSC_SUFFIX.length)
   ) {
-    const known = shape.stripped.get(at);
+    const known = path.stripped.get(at);
     if (known !== undefined) {
       at = known;
       break;
@@ -187,42 +192,46 @@ function strippedEnd(shape: Shape, end: number): number {
     walked.push(at);
     at -= RSC_SUFFIX.length;
   }
-  for (const from of walked) shape.stripped.set(from, at);
+  for (const from of walked) path.stripped.set(from, at);
   return at;
 }
 
-function dataEnd(shape: Shape, end: number): number {
+function dataEnd(path: IndexedPath, end: number): number {
   const groupEnd = end - DATA_SUFFIX.length;
-  return shape.data !== -1 &&
-    groupEnd >= shape.data + 2 &&
-    shape.text.startsWith(DATA_SUFFIX, groupEnd) &&
-    shape.dataBreak >= groupEnd
+  return path.data !== -1 &&
+    groupEnd >= path.data + 2 &&
+    path.text.startsWith(DATA_SUFFIX, groupEnd) &&
+    path.dataBreak >= groupEnd
     ? groupEnd
     : -1;
 }
 
-function reachAt(shape: Shape, end: number): number {
-  let targetEnd = strippedEnd(shape, end);
-  if (shape.marker !== -1 && shape.marker + SEGMENTS_MARKER.length <= end) {
-    targetEnd = Math.min(targetEnd, shape.marker);
+function reachAt(path: IndexedPath, end: number): number {
+  let targetEnd = strippedEnd(path, end);
+  if (path.marker !== -1 && path.marker + SEGMENTS_MARKER.length <= end) {
+    targetEnd = Math.min(targetEnd, path.marker);
   }
-  let reach = targetReach(shape.text, 0, targetEnd, shape.head);
-  const groupEnd = dataEnd(shape, end);
+  let reach = targetReach(path.text, 0, targetEnd, path.head);
+  const groupEnd = dataEnd(path, end);
   if (groupEnd !== -1) {
-    reach |= targetReach(shape.text, shape.data, groupEnd, shape.dataHead);
+    const page = targetReach(path.text, path.data, groupEnd, path.dataHead);
+    reach |= page;
   }
   return reach;
 }
 
-function levelOneShapes(pathname: string): Shape[] {
-  return [...new Set(decodedForms(pathname).map(canonicalPath))].map(shapeOf);
+function levelOnePaths(pathname: string): IndexedPath[] {
+  return [...new Set(decodedForms(pathname).map(canonicalPath))].map(indexPath);
 }
 
-function reachOf(shapes: readonly Shape[]): OperatorPathReach {
-  const reach = shapes.reduce(
-    (found, shape) => found | reachAt(shape, shape.text.length),
-    0,
-  );
+function reachOf(paths: readonly IndexedPath[]): OperatorPathReach {
+  let reach = 0;
+
+  for (const path of paths) {
+    const matches = reachAt(path, path.text.length);
+    reach |= matches;
+  }
+
   return {
     area: (reach & AREA) !== 0,
     api: (reach & API) !== 0,
@@ -310,9 +319,9 @@ function reachesOperator(
   parses: (cut: number) => boolean,
 ): boolean {
   const { text, images } = canonicalImages(branch.pieces, branch.last);
-  const shape = shapeOf(text);
+  const path = indexPath(text);
   for (let cut = branch.first; cut <= branch.last; cut += 1) {
-    if (parses(cut) && (reachAt(shape, images[cut]!) & OPERATOR) !== 0) {
+    if (parses(cut) && (reachAt(path, images[cut]!) & OPERATOR) !== 0) {
       return true;
     }
   }
@@ -408,34 +417,34 @@ function addressSource(
   return null;
 }
 
-function sourcesOf(shape: Shape): Source[] {
-  const { text } = shape;
+function sourcesOf(path: IndexedPath): Source[] {
+  const { text } = path;
   const sources = [
-    addressSource(text, 0, text.length, shape.head, transportCuts(text)),
+    addressSource(text, 0, text.length, path.head, transportCuts(text)),
   ];
-  const groupEnd = dataEnd(shape, text.length);
+  const groupEnd = dataEnd(path, text.length);
   if (groupEnd !== -1) {
     sources.push(
-      addressSource(text, shape.data, groupEnd, shape.dataHead, [groupEnd]),
+      addressSource(text, path.data, groupEnd, path.dataHead, [groupEnd]),
     );
   }
   return sources.filter((source) => source !== null);
 }
 
 export function operatorPathReach(pathname: string): OperatorPathReach {
-  return reachOf(levelOneShapes(pathname));
+  return reachOf(levelOnePaths(pathname));
 }
 
 export function operatorPathFacts(pathname: string): OperatorPathFacts {
-  const shapes = levelOneShapes(pathname);
+  const paths = levelOnePaths(pathname);
   const behind = { tenant: false, subRole: false };
-  for (const source of shapes.flatMap(sourcesOf)) {
+  for (const source of paths.flatMap(sourcesOf)) {
     if (!behind[source.kind] && operatorBehind(source)) {
       behind[source.kind] = true;
     }
   }
   return {
-    ...reachOf(shapes),
+    ...reachOf(paths),
     behindTenant: behind.tenant,
     behindSubRole: behind.subRole,
   };
