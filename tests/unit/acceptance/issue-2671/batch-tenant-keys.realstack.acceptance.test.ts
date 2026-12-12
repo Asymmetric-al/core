@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -230,6 +231,34 @@ describe.skipIf(!ADMIN_URL)(
         [org.batch, org.tenant, ...Object.values(refs)],
       );
     };
+
+    it("stops a populated upgrade before the first exclusive index build, preserving the staged gifts", async () => {
+      // Exercise the migration up to its first ALTER under our savepoint.
+      // The ordinary migration replay covers the empty-table path.
+      const migration = readFileSync(
+        "supabase/migrations/20270152010000_batch_tenant_keys.sql",
+        "utf8",
+      );
+      const preflight = /^BEGIN;([\s\S]*?)^ALTER TABLE /m.exec(migration)?.[1];
+      if (!preflight || /^COMMIT;/m.test(preflight))
+        throw new Error(
+          "Expected a transactional preflight before the first ALTER",
+        );
+      await db.query("savepoint populated_upgrade");
+      try {
+        await expect(db.query(preflight)).rejects.toMatchObject({
+          code: "55000",
+          message: expect.stringContaining("batch tenant keys"),
+        });
+      } finally {
+        await db.query("rollback to savepoint populated_upgrade");
+      }
+      const { rowCount } = await db.query(
+        "select id from public.staged_gifts where id = any($1::uuid[])",
+        [[own.stagedGift, other.stagedGift]],
+      );
+      expect(rowCount).toBe(2);
+    });
 
     it("declares each converted key on (tenant_id, column) against the parent's (tenant_id, id), with its delete action kept and SET NULL naming only the column", async () => {
       const { rows } = await db.query(
