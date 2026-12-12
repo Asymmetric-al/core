@@ -13,7 +13,6 @@ import {
   type GiftSeen,
   largestFee,
   total,
-  undecided,
   planGift,
   EDGES,
   rawGift,
@@ -285,7 +284,8 @@ describe.skipIf(!ADMIN_URL)(
           );
       });
 
-      it(`intake accepts ${LEAST} through ${MOST} cents and refuses one cent outside each bound. Cases where the gift and charge straddle a bound are excluded because the policy leaves which amount governs open (USD_GIFT_BOUNDS_CENTS and plan 221)`, () => {
+      it("applies the USD limits to the charge including optional fee cover", () => {
+        expect([LEAST, MOST]).toEqual([50, 99_999_999]);
         const judged = gifts.filter((g) =>
           within(
             g.owed,
@@ -310,14 +310,32 @@ describe.skipIf(!ADMIN_URL)(
               ).length,
               `${caller}: an amount charged of ${edge} is reached`,
             ).toBeGreaterThan(0);
-        for (const { c } of gifts)
-          expect(
-            undecided(
-              total(c.lines.map((l) => l.amount)),
-              total(c.lines.map((l) => l.amount)) + c.fee,
-            ),
-            `${c.label}: no generated gift straddles a bound`,
-          ).toBe(false);
+        for (const caller of ["guest", "signed_in"] as const) {
+          for (const [designation, fee, expectedCharge] of [
+            [39, 10, null],
+            [40, 10, 50],
+            [41, 10, 51],
+            [99_998_998, 1_000, 99_999_998],
+            [99_998_999, 1_000, 99_999_999],
+            [99_999_000, 1_000, null],
+          ] as const) {
+            const why = `${caller}: ${designation} designated plus ${fee} cover`;
+            const matches = judged.filter(
+              ({ c }) =>
+                c.caller === caller &&
+                c.fee === fee &&
+                total(c.lines.map((line) => line.amount)) === designation,
+            );
+            expect(matches.length, why).toBeGreaterThan(0);
+            for (const { seen } of matches) {
+              expect(seen.accepted, why).toBe(expectedCharge !== null);
+              expect(seen.charged, why).toBe(expectedCharge);
+              expect(seen.refusal, why).toBe(
+                expectedCharge === null ? "22023 amount_out_of_range" : null,
+              );
+            }
+          }
+        }
       });
 
       it("each invalid gift receives a validation refusal and leaves intake, lines, contacts, keys, payment requests, audit, command log and donor records unchanged (plan 422, 426)", () => {
