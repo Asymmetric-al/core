@@ -1,26 +1,20 @@
-import {
-  copyFileSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import path from "node:path";
 
 import { ESLint } from "eslint";
 import { afterAll, beforeAll, expect, test } from "vitest";
+import { z } from "zod";
 
 import {
-  invoke,
-  policyFiles,
+  lintSamples,
+  policyFixture,
   removeFixture,
   root,
   timeout,
 } from "../../fixtures/quality/launcher.ts";
 
-const config = join(root, "tooling/quality/eslint-residual.config.mjs");
+const config = path.join(root, "tooling/quality/eslint-residual.config.mjs");
 const residual = new ESLint({ cwd: root, overrideConfigFile: config });
 const jsRules = ["ban-ts-comment", "no-this-alias", "triple-slash-reference"];
 const hooks = ["react-hooks/config", "react-hooks/gating"];
@@ -48,39 +42,19 @@ const seeds = {
     'export function Screen() { "use memo"; return <div>{Date.now()}</div>; }',
 };
 let directory: string;
-let findings: { filename: string; code: string }[];
+let findings: ReturnType<typeof lintSamples>;
+
 beforeAll(() => {
-  directory = mkdtempSync(join(tmpdir(), "quality-residual-"));
-  symlinkSync(
-    join(root, "node_modules"),
-    join(directory, "node_modules"),
-    "junction",
-  );
-  for (const file of [
-    ...policyFiles,
-    "tooling/quality/lint.mts",
-    "tooling/quality/pending.json",
-  ]) {
-    mkdirSync(dirname(join(directory, file)), { recursive: true });
-    copyFileSync(join(root, file), join(directory, file));
-  }
-  for (const [file, text] of Object.entries(seeds)) {
-    mkdirSync(dirname(join(directory, file)), { recursive: true });
-    writeFileSync(join(directory, file), text);
-  }
-  const result = invoke(
-    ["--format", "json", ...Object.keys(seeds)],
-    directory,
-    join(directory, "tooling/quality/lint.mts"),
-  );
-  expect(result.status).toBe(1);
-  const report: { number_of_files: number; diagnostics: typeof findings } =
-    JSON.parse(result.stdout);
-  expect(report.number_of_files).toBe(Object.keys(seeds).length);
-  findings = report.diagnostics;
+  directory = policyFixture();
+  findings = lintSamples(directory, new Map(Object.entries(seeds)), 1);
 }, timeout);
+
 afterAll(() => removeFixture(tmpdir(), directory));
 
+const effectiveConfig = z.object({
+  rules: z.record(z.string(), z.unknown()),
+  linterOptions: z.object({ noInlineConfig: z.boolean().optional() }),
+});
 const codes = (file: string) =>
   findings
     .filter((row) => row.filename.replaceAll("\\", "/") === file)
@@ -98,43 +72,39 @@ async function errors(engine: ESLint, filePath: string, source: string) {
     throw new Error(JSON.stringify(result?.messages));
   return result.messages
     .filter((message) => message.severity === 2)
-    .map((message) => message.ruleId)
-    .sort();
+    .map((message) => message.ruleId ?? "")
+    .sort((a, b) => a.localeCompare(b, "en"));
 }
 
 test("the three JavaScript checks still reject the API workspace seed on the bridge", async () => {
   const file = "packages/api/src/owner.mjs";
-  const expected = jsRules.map((rule) => "@typescript-eslint/" + rule);
-  expect(
-    await errors(
-      new ESLint({ cwd: join(root, "packages/api") }),
-      join(root, file),
+  const expected = jsRules.map((rule) => `@typescript-eslint/${rule}`);
+  await expect(
+    errors(
+      new ESLint({ cwd: path.join(root, "packages/api") }),
+      path.join(root, file),
       javascript,
     ),
-  ).toEqual(expected);
+  ).resolves.toEqual(expected);
   for (const rule of jsRules) {
-    expect(codes(file)).not.toContain("typescript(" + rule + ")");
-    expect(codes("packages/api/src/owner.ts")).toContain(
-      "typescript(" + rule + ")",
-    );
+    expect(codes(file)).not.toContain(`typescript(${rule})`);
+    expect(codes("packages/api/src/owner.ts")).toContain(`typescript(${rule})`);
   }
   for (const ext of ["js", "jsx", "mjs", "cjs"]) {
-    const target = "packages/api/src/owner." + ext;
-    expect(await errors(residual, target, javascript)).toEqual(expected);
-    expect(
-      await errors(
-        residual,
-        target,
-        "export function owner() { return this; }",
-      ),
-    ).toEqual([]);
+    const target = `packages/api/src/owner.${ext}`;
+    await expect(errors(residual, target, javascript)).resolves.toEqual(
+      expected,
+    );
+    await expect(
+      errors(residual, target, "export function owner() { return this; }"),
+    ).resolves.toEqual([]);
   }
 });
 
 test("annotation mode is independent of the two compiler lint options", async () => {
   for (const app of ["admin", "donor", "missionary"]) {
     const source = readFileSync(
-      join(root, "apps", app, "next.config.ts"),
+      path.join(root, "apps", app, "next.config.ts"),
       "utf-8",
     );
     expect(source).toMatch(
@@ -142,7 +112,7 @@ test("annotation mode is independent of the two compiler lint options", async ()
     );
   }
   const incumbent = new ESLint({
-    cwd: join(root, "apps/admin"),
+    cwd: path.join(root, "apps/admin"),
     overrideConfig: {
       languageOptions: { parserOptions: { projectService: false } },
     },
@@ -151,20 +121,22 @@ test("annotation mode is independent of the two compiler lint options", async ()
     "apps/admin/src/screen.jsx",
     "apps/admin/next.config.ts",
   ] as const) {
-    const path = join(root, file);
+    const target = path.join(root, file);
     for (const engine of [incumbent, residual]) {
-      const effective = await engine.calculateConfigForFile(path);
+      const effective = effectiveConfig.parse(
+        await engine.calculateConfigForFile(target),
+      );
       expect(hooks.map((rule) => effective.rules[rule])).toEqual([[2], [2]]);
-      expect(await errors(engine, path, seeds[file])).toEqual([]);
+      await expect(errors(engine, target, seeds[file])).resolves.toEqual([]);
     }
     expect(
       codes(file).filter((code) => /\((?:config|gating)\)$/u.test(code)),
     ).toEqual([]);
   }
   const annotated = "apps/admin/src/annotated.tsx";
-  expect(
-    await errors(incumbent, join(root, annotated), seeds[annotated]),
-  ).toContain("react-hooks/purity");
+  await expect(
+    errors(incumbent, path.join(root, annotated), seeds[annotated]),
+  ).resolves.toContain("react-hooks/purity");
   expect(codes(annotated)).toContain("react(purity)");
 });
 
@@ -178,10 +150,12 @@ test("the bridge preserves compiler failures when options are supplied", async (
       },
     },
   });
-  expect(await errors(gating, file, compiler)).toContain("react-hooks/gating");
-  expect(
-    await errors(gating, file, compiler.replace("bad-name", "flag")),
-  ).toEqual([]);
+  await expect(errors(gating, file, compiler)).resolves.toContain(
+    "react-hooks/gating",
+  );
+  await expect(
+    errors(gating, file, compiler.replace("bad-name", "flag")),
+  ).resolves.toEqual([]);
   const invalid = new ESLint({
     overrideConfigFile: config,
     overrideConfig: {
@@ -196,18 +170,18 @@ test("the bridge preserves compiler failures when options are supplied", async (
 test.each(["admin", "donor", "factory-console", "missionary"])(
   "retains React deprecations in %s while the typed successor has gaps",
   async (app) => {
-    const file = "apps/" + app + "/src/old.jsx";
-    expect(await errors(residual, file, deprecated)).toEqual([
+    const file = `apps/${app}/src/old.jsx`;
+    await expect(errors(residual, file, deprecated)).resolves.toEqual([
       "react/no-deprecated",
     ]);
-    expect(
-      await errors(
+    await expect(
+      errors(
         residual,
         file,
         deprecated.replace("componentWillMount", "componentDidMount"),
       ),
-    ).toEqual([]);
-    expect(await errors(residual, file, legacyApi)).toEqual([
+    ).resolves.toEqual([]);
+    await expect(errors(residual, file, legacyApi)).resolves.toEqual([
       "react/no-deprecated",
     ]);
     expect(codes("apps/admin/src/types.jsx")).not.toContain("react(no-unsafe)");
@@ -226,7 +200,7 @@ const oracles = [
   ],
   [
     "no-oracle-disable",
-    "/* eslint-disable oracle/no-disabled */\n" + property,
+    `/* eslint-disable oracle/no-disabled */\n${property}`,
     property,
   ],
   ["no-unit-test", unit, property],
@@ -245,39 +219,39 @@ const oracles = [
 test.each(oracles)(
   "oracle/%s cannot be silenced on a nested oracle path",
   async (name, bad, good) => {
-    const rule = "oracle/" + name;
+    const rule = `oracle/${name}`;
     for (const area of ["api", "auth"]) {
-      const file = "packages/" + area + "/tests/oracles/nested/law.oracle.ts";
-      const effective = await residual.calculateConfigForFile(file);
-      expect(effective?.linterOptions.noInlineConfig).toBe(true);
-      expect(effective?.rules[rule]).toEqual([2]);
-      expect(await errors(residual, file, bad)).toContain(rule);
-      expect(await errors(residual, file, good)).toEqual([]);
-      const suppressed = "/* eslint-disable " + rule + " */\n" + bad;
+      const file = `packages/${area}/tests/oracles/nested/law.oracle.ts`;
+      const effective = effectiveConfig.parse(
+        await residual.calculateConfigForFile(file),
+      );
+      expect(effective.linterOptions.noInlineConfig).toBe(true);
+      expect(effective.rules[rule]).toEqual([2]);
+      await expect(errors(residual, file, bad)).resolves.toContain(rule);
+      await expect(errors(residual, file, good)).resolves.toEqual([]);
+      const suppressed = `/* eslint-disable ${rule} */\n${bad}`;
       const rejected = await errors(residual, file, suppressed);
       expect(rejected).toContain(rule);
       expect(rejected).toContain("oracle/no-oracle-disable");
-      expect(
-        await errors(
+      await expect(
+        errors(
           residual,
           file,
-          "/* oxlint-disable " +
-            rule +
-            " -- The seed remains observable AL-2728 */\n" +
-            bad,
+          `/* oxlint-disable ${rule} -- The seed remains observable AL-2728 */\n${bad}`,
         ),
-      ).toContain(rule);
+      ).resolves.toContain(rule);
     }
   },
 );
 test("the residual bridge leaves regular tests alone and skips oracle gap copies", async () => {
   expect(
-    (await residual.calculateConfigForFile("apps/admin/tests/example.test.ts"))
-      ?.rules["oracle/no-unit-test"],
+    effectiveConfig.parse(
+      await residual.calculateConfigForFile("apps/admin/tests/example.test.ts"),
+    ).rules["oracle/no-unit-test"],
   ).toBeUndefined();
-  expect(
-    await residual.isPathIgnored(
+  await expect(
+    residual.isPathIgnored(
       "packages/api/.oracle-gaps-17/tests/oracles/example.oracle.ts",
     ),
-  ).toBe(true);
+  ).resolves.toBe(true);
 });

@@ -13,6 +13,11 @@ import vitest from "ultracite/oxlint/vitest";
 
 import { overlapsParity, readPending } from "./scripts/verify/lint-pending.mts";
 import fixtureProgram from "./tests/fixtures/base-ui-compliance/tsconfig.json" with { type: "json" };
+import { ownApiWorkspaces } from "./tooling/eslint-config/own-api.mjs";
+import {
+  tenantNavigationConfig,
+  tenantNavigationScopes,
+} from "./tooling/eslint-config/tenant-navigation.mjs";
 import parity from "./tooling/quality/parity-rules.json" with { type: "json" };
 
 const source = "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}";
@@ -211,7 +216,7 @@ for (const { files, rules } of parity) {
   const settings: DummyRuleMap = {};
   for (const name of rules) {
     if (parityRules.has(name) || files.length === 0)
-      throw new Error("Duplicate or unscoped parity rule: " + name);
+      throw new Error(`Duplicate or unscoped parity rule: ${name}`);
     parityRules.add(name);
     parityPaths.set(name, files);
     if (name !== "eslint/no-restricted-imports") {
@@ -890,10 +895,48 @@ const scoped: Reasoned[] = [
     "PL-0: each rule ESLint enforces at error today, on exactly the paths where it enforces it.",
     parityGroups,
   ),
+  {
+    reason:
+      "Design L10: enforce the comment allowance on every first-party source path the rule owns.",
+    override: { files: [source], rules: { "core/no-comments": "error" } },
+  },
+  {
+    reason:
+      "Design L10: client workspaces reach their own API only through the tenant-aware helper.",
+    override: {
+      files: ownApiWorkspaces.linted.map((area) => `${area}/${source}`),
+      excludeFiles: ["**/*.config.mjs"],
+      rules: { "own-api/no-direct-call": "error" },
+    },
+  },
+  ...each(
+    "Design L10: keep the tenant navigation helpers, adapter links and cache rules of each workspace.",
+    Object.entries(tenantNavigationScopes).map(([area, helpers]) => {
+      const [block] = tenantNavigationConfig({ workspace: area });
+      if (block === undefined)
+        throw new Error(`Missing tenant navigation policy for ${area}`);
+      const rules: DummyRuleMap = {};
+      for (const [name, [severity, ...options]] of Object.entries(
+        block.rules,
+      )) {
+        if (severity !== "error")
+          throw new Error(`Expected an error for ${name}`);
+        rules[name] = ["error", ...options];
+      }
+      return {
+        files: [`${area}/${source}`],
+        excludeFiles: [
+          "**/*.config.mjs",
+          ...helpers.map((file) => `${area}/${file}`),
+        ],
+        rules,
+      };
+    }),
+  ),
   ...importTiers,
   {
     reason:
-      "PL-0 F1: React 19 exports none of react/no-deprecated's main targets, so react/no-unsafe with aliases keeps the incumbent's coverage in the apps.",
+      "Decision 6.7: check unsafe lifecycle aliases here and retain the other React deprecations on the ESLint bridge.",
     override: {
       files: apps.map((dir) => `${dir}/**/*.{ts,tsx,mts,cts,js,jsx,mjs}`),
       excludeFiles: ["**/*.config.mjs"],
@@ -926,6 +969,12 @@ export default defineConfig({
   plugins: [...core.plugins, ...react.plugins, ...next.plugins, "vitest"],
   jsPlugins: [
     ...antiSlop.jsPlugins,
+    { name: "own-api", specifier: "./tooling/quality/own-api.mjs" },
+    {
+      name: "tenant-navigation",
+      specifier: "./tooling/quality/tenant-navigation.mjs",
+    },
+    { name: "core", specifier: "./tooling/quality/no-comments.mjs" },
     { name: "query", specifier: "@tanstack/eslint-plugin-query" },
     { name: "playwright", specifier: "eslint-plugin-playwright" },
   ],
