@@ -119,7 +119,7 @@ it.each(["error", "empty", "post"])(
         {
           id: "post-anna",
           title: "Field update",
-          missionary_id: "missionary-anna",
+          ministry_assignment_id: "missionary-anna",
           author: { avatar_url: "" },
           created_at: "2026-10-03T00:00:00.000Z",
           content: "Field news",
@@ -148,7 +148,7 @@ it.each(["error", "empty", "post"])(
 
 function twoPosts() {
   const shared = {
-    missionary_id: "missionary-anna",
+    ministry_assignment_id: "missionary-anna",
     author: { avatar_url: "" },
     created_at: "2026-10-03T00:00:00.000Z",
     prayer_count: 3,
@@ -200,7 +200,7 @@ function mixedPosts() {
       id: "capability-ben",
       title: "Ben’s update",
       content: "Ben news",
-      missionary_id: "missionary-ben",
+      ministry_assignment_id: "missionary-ben",
       author_name: "Ben",
       post_type: "Story",
     },
@@ -518,7 +518,7 @@ it("names each update after its title, or its author when it has none", () => {
       id: "untitled-ben",
       title: undefined,
       author_name: "Ben",
-      missionary_id: "missionary-ben",
+      ministry_assignment_id: "missionary-ben",
     },
   ];
   render(<DonorFeedPage />);
@@ -536,7 +536,7 @@ it("ties each update's reaction buttons to that update", () => {
       id: "untitled-ben",
       title: undefined,
       author_name: "Ben",
-      missionary_id: "missionary-ben",
+      ministry_assignment_id: "missionary-ben",
     },
   ];
   render(<DonorFeedPage />);
@@ -1255,7 +1255,7 @@ it("still names the chosen missionary once a refresh takes their updates away", 
 
   // A refresh no longer brings Ben’s only update.
   feed.data = mixedPosts().filter(
-    (post) => post.missionary_id !== "missionary-ben",
+    (post) => post.ministry_assignment_id !== "missionary-ben",
   );
   view.rerender(<DonorFeedPage />);
   expect(
@@ -1407,7 +1407,7 @@ it("says a page loaded even when it brings no new match for the filter", async (
 const organizationPost = {
   id: "post-organization",
   title: "Organization news",
-  missionary_id: null,
+  ministry_assignment_id: null,
   author: null,
   post_author_public_name: null,
   created_at: "2026-10-03T00:00:00.000Z",
@@ -1425,28 +1425,45 @@ it("renders an organization's update, which has no author, under the real author
   expect(screen.getByText("Missionary")).toBeTruthy();
 });
 
-it("offers an organization's update in the author filter beside a worker's, and choosing either shows only its updates (AL-2678 r1, C4)", async () => {
+it("groups updates by worker across logins and keeps unassigned updates together under the organization (AL-2678 r1, C4)", async () => {
   feed.realNames = true;
+  const cedar = {
+    ...organizationPost,
+    id: "post-cedar",
+    title: "Cedar news",
+    ministry_assignment_id: "worker-cedar",
+    missionary_id: "login-cedar",
+    author: { id: "profile-cedar", avatar_url: null },
+    post_author_public_name: "Cedar",
+    content: "From the field",
+  };
   feed.data = [
+    cedar,
     {
-      ...organizationPost,
-      id: "post-cedar",
-      title: "Cedar news",
-      missionary_id: "missionary-cedar",
-      author: { id: "profile-cedar", avatar_url: null },
-      post_author_public_name: "Cedar",
-      content: "From the field",
+      ...cedar,
+      id: "second-cedar",
+      missionary_id: "another-login",
+      author: { id: "another-profile", avatar_url: null },
+      content: "More field news",
     },
     organizationPost,
+    {
+      ...organizationPost,
+      id: "second-organization",
+      missionary_id: "former-login",
+      content: "More office news",
+    },
   ];
   render(<DonorFeedPage />);
-  expect(screen.getAllByRole("article")).toHaveLength(2);
+  expect(screen.getAllByRole("article")).toHaveLength(4);
   await chooseMissionary("Missionary");
-  await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(1));
+  await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(2));
   expect(screen.getByText("From the office")).toBeTruthy();
+  expect(screen.getByText("More office news")).toBeTruthy();
   await chooseMissionary("Cedar");
   await waitFor(() => expect(screen.getByText("From the field")).toBeTruthy());
-  expect(screen.getAllByRole("article")).toHaveLength(1);
+  expect(screen.getByText("More field news")).toBeTruthy();
+  expect(screen.getAllByRole("article")).toHaveLength(2);
 });
 
 it("WP7 2b: renders a worker custody author photo and withholds legacy author avatar addresses", async () => {
@@ -1476,7 +1493,7 @@ it("WP7 2b: renders a worker custody author photo and withholds legacy author av
       ...organizationPost,
       id: "post-custody-avatar",
       title: "Custody author",
-      missionary_id: "missionary-custody",
+      ministry_assignment_id: "missionary-custody",
       author: { id: "profile-custody", avatar_url: custody },
       post_author_public_name: "Cedar",
     },
@@ -1484,7 +1501,7 @@ it("WP7 2b: renders a worker custody author photo and withholds legacy author av
       ...organizationPost,
       id: "post-legacy-avatar",
       title: "Legacy author",
-      missionary_id: "missionary-legacy",
+      ministry_assignment_id: "missionary-legacy",
       author: {
         id: "profile-legacy",
         avatar_url: "https://cdn.example/legacy.jpg",
