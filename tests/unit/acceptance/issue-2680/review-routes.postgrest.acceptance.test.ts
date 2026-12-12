@@ -555,8 +555,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     it("7a: each comment reader's embed answers the same rows through the composite key as through the single-column key it replaces", async () => {
       const post = (
         await fx.db!.query(
-          "insert into public.posts (tenant_id, missionary_id, author_user_id, title, content, status, visibility) values ($1, $2, $2, '7a', 'Body', 'published', 'public') returning id::text as id",
-          [TA, user.missionary],
+          "insert into public.posts (tenant_id, missionary_id, ministry_assignment_id, author_user_id, title, content, status, visibility) values ($1, $2, $3, $2, '7a', 'Body', 'published', 'public') returning id::text as id",
+          [TA, user.missionary, ids.mi],
         )
       ).rows[0]!.id as string;
       const comment = (
@@ -622,12 +622,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     it("11: a reviewer who is not the author reads the organization's hidden and flagged updates through Mission Control's route and counts them, and reads no draft", async () => {
       const inserted = await fx.db!.query<{ id: string; status: string }>(
-        `insert into public.posts (tenant_id, missionary_id, author_user_id, title, content, status, visibility)
-         values ($1, $2, $2, 'Hidden by a reviewer', 'Body', 'hidden', 'public'),
-                ($1, $2, $2, 'Flagged by a reader', 'Body', 'flagged', 'public'),
-                ($1, $2, $2, 'Still a draft', 'Body', 'draft', 'public')
+        `insert into public.posts (tenant_id, missionary_id, ministry_assignment_id, author_user_id, title, content, status, visibility)
+         values ($1, $2, $3, $2, 'Hidden by a reviewer', 'Body', 'hidden', 'public'),
+                ($1, $2, $3, $2, 'Flagged by a reader', 'Body', 'flagged', 'public'),
+                ($1, $2, $3, $2, 'Still a draft', 'Body', 'draft', 'public')
          returning id, status`,
-        [TA, user.missionary],
+        [TA, user.missionary, ids.mi],
       );
       const id = (status: string) =>
         inserted.rows.find((row) => row.status === status)!.id;

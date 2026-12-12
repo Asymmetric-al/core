@@ -180,8 +180,8 @@ describe.skipIf(!ADMIN_URL)(
             [f.tenant, f.author, f.party],
           );
         const inserted = await admin.query(
-          "insert into public.posts (tenant_id, missionary_id, title, content, status, visibility) values ($1, $2, 'Moving', 'Body', 'published', 'public') returning id, ministry_assignment_id",
-          [f.tenant, f.author],
+          "insert into public.posts (tenant_id, missionary_id, ministry_assignment_id, title, content, status, visibility) values ($1, $2, $3, 'Moving', 'Body', 'published', 'public') returning id, ministry_assignment_id",
+          [f.tenant, f.author, linked ? f.ministry : null],
         );
         expect(inserted.rows[0].ministry_assignment_id).toBe(
           linked ? f.ministry : null,

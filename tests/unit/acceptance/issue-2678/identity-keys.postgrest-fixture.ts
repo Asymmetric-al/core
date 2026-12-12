@@ -217,9 +217,9 @@ export function identityKeysFixture() {
         [ids.mi, TA, ids.pMissionary, user.missionary],
       );
       await db.query(
-        `insert into public.donors (id, tenant_id, party_id, profile_id, missionary_id, name, email) values
-             ($1, $3, $4, $5, $6, 'Donor', $8),
-             ($2, $3, $7, null, $6, 'Claimed', $9)`,
+        `insert into public.donors (id, tenant_id, party_id, profile_id, missionary_id, ministry_assignment_id, name, email) values
+             ($1, $3, $4, $5, $6, $10, 'Donor', $8),
+             ($2, $3, $7, null, $6, $10, 'Claimed', $9)`,
         [
           ids.dDonor,
           ids.dClaimed,
@@ -230,6 +230,7 @@ export function identityKeysFixture() {
           ids.pClaimed,
           `wp5-d-${ids.dDonor}@example.test`,
           `wp5-c-${ids.dClaimed}@example.test`,
+          ids.mi,
         ],
       );
       await db.query(
@@ -253,8 +254,8 @@ export function identityKeysFixture() {
         [ids.aDonor, ids.aClaimed, TA, ids.dDonor, ids.dClaimed],
       );
       await db.query(
-        "insert into public.follower_requests (tenant_id, donor_id, missionary_id) values ($1, $2, $3)",
-        [TA, ids.dDonor, user.missionary],
+        "insert into public.follower_requests (tenant_id, donor_id, missionary_id, ministry_assignment_id) values ($1, $2, $3, $4)",
+        [TA, ids.dDonor, user.missionary, ids.mi],
       );
       await db.query(
         "delete from authz.memberships where user_id = any($1::uuid[])",
@@ -349,8 +350,8 @@ export function identityKeysFixture() {
         [ids.plW, ids.plV, TA, ids.dGiver, ids.mW, ids.mV],
       );
       await db.query(
-        "insert into public.posts (id, tenant_id, missionary_id, content, visibility, status) values ($1, $3, $4, 'From W', 'public', 'published'), ($2, $3, $5, 'From X', 'public', 'published')",
-        [ids.postW, ids.postX, TA, worker.W, worker.X],
+        "insert into public.posts (id, tenant_id, missionary_id, ministry_assignment_id, content, visibility, status) values ($1, $3, $4, $6, 'From W', 'public', 'published'), ($2, $3, $5, $7, 'From X', 'public', 'published')",
+        [ids.postW, ids.postX, TA, worker.W, worker.X, ids.mW, ids.mX],
       );
       await db.query(
         "update public.posts set review_state = 'approved' where id = any($1::uuid[])",

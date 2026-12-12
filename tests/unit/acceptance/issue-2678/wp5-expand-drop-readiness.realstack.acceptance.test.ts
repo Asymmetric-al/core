@@ -351,10 +351,10 @@ describe.skipIf(!ADMIN_URL)(
           [id.pMA],
         );
         const post = await db.query(
-          `INSERT INTO public.posts (tenant_id, missionary_id, content, visibility, status)
-           VALUES ($1, $2, 'wp5 expand restricted', 'public', 'published')
+          `INSERT INTO public.posts (tenant_id, missionary_id, ministry_assignment_id, content, visibility, status)
+           VALUES ($1, $2, $3, 'wp5 expand restricted', 'public', 'published')
            RETURNING ministry_assignment_id, worker_withheld`,
-          [id.TA, id.UM],
+          [id.TA, id.UM, id.mA],
         );
         expect(post.rows).toEqual([
           { ministry_assignment_id: id.mA, worker_withheld: true },

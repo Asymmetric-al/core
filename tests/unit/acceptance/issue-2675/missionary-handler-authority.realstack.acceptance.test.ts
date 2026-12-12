@@ -237,16 +237,16 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
           [row.missionary, row.tenant, profile],
         );
         await db.query(
-          "insert into public.donors (id,tenant_id,party_id,missionary_id) values ($1,$2,public.donor_party_for_insert($2,null,null,null),$3)",
-          [row.donor, row.tenant, profile],
+          "insert into public.donors (id,tenant_id,party_id,missionary_id,ministry_assignment_id) values ($1,$2,public.donor_party_for_insert($2,null,null,null),$3,$4)",
+          [row.donor, row.tenant, profile, row.missionary],
         );
         await db.query(
-          "insert into public.missionary_tasks (id,donor_id,missionary_id,title,tenant_id) values ($1,$2,$3,'original',$4)",
-          [row.task, row.donor, profile, row.tenant],
+          "insert into public.missionary_tasks (id,donor_id,missionary_id,ministry_assignment_id,title,tenant_id) values ($1,$2,$3,$5,'original',$4)",
+          [row.task, row.donor, profile, row.tenant, row.missionary],
         );
         await db.query(
-          "insert into public.follower_requests (id,donor_id,missionary_id,tenant_id) values ($1,$2,$3,$4)",
-          [row.request, row.donor, profile, row.tenant],
+          "insert into public.follower_requests (id,donor_id,missionary_id,ministry_assignment_id,tenant_id) values ($1,$2,$3,$5,$4)",
+          [row.request, row.donor, profile, row.tenant, row.missionary],
         );
       }
       await db.query(
@@ -254,8 +254,8 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
         [donorHat, first.tenant, profile],
       );
       await db.query(
-        "insert into public.donors (id,tenant_id,party_id,missionary_id) values ($1,$2,public.donor_party_for_insert($2,null,null,null),$3)",
-        [otherDonor, first.tenant, profile],
+        "insert into public.donors (id,tenant_id,party_id,missionary_id,ministry_assignment_id) values ($1,$2,public.donor_party_for_insert($2,null,null,null),$3,$4)",
+        [otherDonor, first.tenant, profile, first.missionary],
       );
       const thirdTenant = randomUUID();
       await db.query(
@@ -302,14 +302,14 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
       await db.query("reset role");
       const newOwner = randomUUID();
       await db.query("insert into auth.users(id) values ($1)", [newOwner]);
-      await db.query(
-        "with party as (insert into public.parties(tenant_id,display_name) values ($1,'Fixture') returning id) insert into public.missionaries(tenant_id,profile_id,legal_entity_id,party_id) select $1,$2,$1,id from party",
+      const newWorker = await db.query<{ id: string }>(
+        "with party as (insert into public.parties(tenant_id,display_name) values ($1,'Fixture') returning id) insert into public.missionaries(tenant_id,profile_id,legal_entity_id,party_id) select $1,$2,$1,id from party returning id",
         [first.tenant, newOwner],
       );
-      await db.query("update public.donors set missionary_id=$2 where id=$1", [
-        first.donor,
-        newOwner,
-      ]);
+      await db.query(
+        "update public.donors set missionary_id=$2,ministry_assignment_id=$3 where id=$1",
+        [first.donor, newOwner, newWorker.rows[0]!.id],
+      );
       await db.query("set local role service_role");
       const scope = [profile, first.tenant, first.assignment];
       expect(

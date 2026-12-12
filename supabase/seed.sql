@@ -820,6 +820,7 @@ INSERT INTO public.donors (
   party_id,
   profile_id,
   missionary_id,
+  ministry_assignment_id,
   name,
   email,
   phone,
@@ -864,6 +865,7 @@ SELECT
   '00000000-0000-0000-0000-000000000001',
   CASE WHEN gs = 1 THEN '22000000-0000-0000-0000-000000000100'::uuid ELSE ('23000000-0000-0000-0000-' || lpad(gs::text, 12, '0'))::uuid END,
   CASE WHEN gs = 1 THEN '11111111-1111-1111-1111-111111111111'::uuid ELSE NULL END,
+  '11111111-1111-1111-1111-111111111111',
   '11111111-1111-1111-1111-111111111111',
   first_name || ' ' || last_name,
   lower(first_name || '.' || last_name) || '@partners.test',
@@ -912,8 +914,8 @@ FROM donor_seed;
 -- Riley Okafor's donor record in the demo organization names no profile: the
 -- account link is the only thing that joins the login to it, as after a claim
 -- (AL-2678). The other three links are the demo owner's and Sam Ortiz's.
-INSERT INTO public.donors (id, tenant_id, party_id, profile_id, missionary_id, name, email, type, status, created_at, updated_at)
-VALUES ('30000000-0000-0000-0000-000000000016', '00000000-0000-0000-0000-000000000001', '23000000-0000-0000-0000-000000000016', NULL, NULL, 'Riley Okafor', 'two-organizations@donors.test', 'individual', 'active', '2026-11-17T09:00:00Z', '2026-11-17T09:00:00Z');
+INSERT INTO public.donors (id, tenant_id, party_id, profile_id, missionary_id, ministry_assignment_id, name, email, type, status, created_at, updated_at)
+VALUES ('30000000-0000-0000-0000-000000000016', '00000000-0000-0000-0000-000000000001', '23000000-0000-0000-0000-000000000016', NULL, NULL, NULL, 'Riley Okafor', 'two-organizations@donors.test', 'individual', 'active', '2026-11-17T09:00:00Z', '2026-11-17T09:00:00Z');
 
 INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via, created_at, updated_at)
 VALUES
@@ -997,6 +999,8 @@ INSERT INTO public.posts (
   id,
   tenant_id,
   missionary_id,
+  ministry_assignment_id,
+  author_user_id,
   title,
   content,
   media,
@@ -1014,6 +1018,8 @@ INSERT INTO public.posts (
 SELECT
   id,
   '00000000-0000-0000-0000-000000000001',
+  '11111111-1111-1111-1111-111111111111',
+  '11111111-1111-1111-1111-111111111111',
   '11111111-1111-1111-1111-111111111111',
   (ARRAY['Back in Chiang Mai', 'Please pray for Noi’s family', 'Mali reads her first book', '100 students enrolled', 'Term two begins', 'Wisdom for the new reading clubs', 'A village that asked for a school', 'Third water filter installed', 'Well repairs at Ban Pa Kia', 'Health for the students', 'Clean water, healthier kids', 'First teacher-training graduates', 'Teacher training weekend', 'Our visa renewal', 'Arun’s new job', 'Reading club library opens', 'Washed-out roads', 'Strength for the teachers', 'The grandmother who learned to write', 'Funded for the months ahead', 'Language progress', 'Safe travel this week', 'Neighbours helping neighbours', 'Five years in Thailand', 'Visiting the hill clinics', 'Two more water filters', 'A Bible for every student', 'New classroom finished', 'Family day at the learning centre', 'Pastor Somchai’s recovery', 'From shy to storyteller', 'Every school has clean water', 'Looking ahead', 'Rest after a busy term', 'Your letters arrived', 'The year so far'])[gs],
   (ARRAY['We landed safely on Tuesday and spent the week unpacking and catching up with the teaching team. Thank you for praying us through the long journey.', 'Noi, one of our older students, lost her father this month. Please pray for comfort for her family, and that she’s able to stay in school.', 'Eight-year-old Mali couldn’t read when she joined us in June. Last week she read a whole storybook aloud to her grandmother, who cried with joy.', 'We now have 100 students across our three learning centres, up from 60 at the start of the year. Thank you for making room for every one of them.', 'Forty-two students started the new term at the Mae Rim learning centre this week, and two volunteer teachers joined us from the city church.', 'We’re choosing which two villages to start reading clubs in. Please pray for wisdom, and for the right local leaders to step forward.', 'The elders of Huai Nam Rin walked two hours to ask whether we could help them start a reading class for their children. We said yes.', 'The filter at Ban Mai school is in. It now gives 140 students and teachers safe drinking water every day.', 'The pump at Ban Pa Kia failed in the heavy rain. A local mechanic and two village elders helped us replace the seals, and the water is running again.', 'Dengue cases are rising in the district. Please pray for protection for the students, their families and our team.', 'Since the filter went in at Ban Mai, the head teacher says absences from stomach illness have dropped by half.', 'Eight village teachers finished our year-long training programme and received their certificates in front of their families.', 'Twelve village teachers came down the mountain for two days of reading-instruction training. Each went home with lesson plans and a box of new readers.', 'Our visas come up for renewal next month. Please pray the paperwork goes smoothly so we can keep serving without a break.', 'Arun, one of our very first students, has been hired as an assistant teacher at the district school. He says he wants to give back what he was given.', 'Our new lending library has 400 books in Thai and in the local hill-tribe language, and the children are already queuing for them.', 'The road to the northern villages has washed out in two places, so visits are taking twice as long. We’re grateful for a borrowed truck with good tyres.', 'Our village teachers are stretched thin by large classes. Please pray for energy, patience and joy in the work.', 'At 64, Grandma Kham signed her own name for the first time this month. Next, she wants to learn to read the Bible for herself.', 'Thanks to new monthly partners, our core teaching costs are covered for the next six months. Thank you for giving so faithfully.', 'I passed my second Thai reading exam! I can now follow most of a church service and lead the children’s Bible story without notes.', 'I’m driving the mountain roads to the northern villages twice this week. Please pray for safe journeys there and back.', 'When a storm took the roof off a classroom, parents from three villages came with tools and had it rebuilt in two days.', 'This month marks five years since we arrived in Chiang Mai. Thank you for standing with us the whole way.', 'This week we joined the mobile clinic team in three villages. Many families asked for help registering their children for school.', 'We need $1,800 to install filters at two more schools before the dry season. Please pray, and share this if you can.', 'Thanks to your gifts, every student in the older class now has a Thai Bible of their own.', 'The new classroom at Mae Rim is finished and already full, with space for 30 more students.', 'The students acted out the story of the lost sheep for their families. More than 120 people came, many to their first church event.', 'Our partner pastor is recovering from surgery. Please pray for a full recovery, and for the church while he rests.', 'Pim barely spoke when she started. Last Sunday she told the younger children the story of David and Goliath, sound effects and all.', 'All five of our partner schools now have working water filters. Thank you for every gift that made this possible.', 'We’re planning two new reading clubs and a fourth water project. I’ll share the budget and timeline with you next month.', 'We’re taking a short break between terms. Pray that we come back rested and ready for the students.', 'The cards you sent made it to the learning centre. The children read every one and want to write back.', '100 students, three new filters, eight trained teachers and 400 new books. Thank you for making every one of them possible.'])[gs],
@@ -1671,7 +1677,7 @@ SET status = CASE id
     WHEN '30000000-0000-0000-0000-000000000008' THEN 'lapsed'
     ELSE 'active'
   END
-WHERE missionary_id = '11111111-1111-1111-1111-111111111111';
+WHERE ministry_assignment_id = '11111111-1111-1111-1111-111111111111';
 
 -- ---------------------------------------------------------------------------
 -- 5) Relationship and activity surfaces
@@ -1681,6 +1687,7 @@ INSERT INTO public.follows (
   tenant_id,
   donor_id,
   missionary_id,
+  ministry_assignment_id,
   status,
   is_donor,
   approved_at,
@@ -1692,6 +1699,7 @@ SELECT
   ('90000000-0000-0000-0000-' || lpad(gs::text, 12, '0'))::uuid,
   '00000000-0000-0000-0000-000000000001',
   ('30000000-0000-0000-0000-' || lpad(gs::text, 12, '0'))::uuid,
+  '11111111-1111-1111-1111-111111111111',
   '11111111-1111-1111-1111-111111111111',
   CASE WHEN gs % 5 = 0 THEN 'pending' ELSE 'approved' END,
   TRUE,
@@ -2005,6 +2013,7 @@ INSERT INTO public.follower_requests (
   tenant_id,
   donor_id,
   missionary_id,
+  ministry_assignment_id,
   status,
   access_level,
   created_at,
@@ -2015,6 +2024,7 @@ SELECT
   ('93000000-0000-0000-0000-' || lpad(gs::text, 12, '0'))::uuid,
   '00000000-0000-0000-0000-000000000001',
   ('30000000-0000-0000-0000-' || lpad((gs + 5)::text, 12, '0'))::uuid,
+  '11111111-1111-1111-1111-111111111111',
   '11111111-1111-1111-1111-111111111111',
   (ARRAY['pending','approved','rejected'])[((gs - 1) % 3) + 1],
   (ARRAY['view','pray','comment'])[((gs - 1) % 3) + 1],
@@ -2030,6 +2040,7 @@ INSERT INTO public.missionary_tasks (
   id,
   tenant_id,
   missionary_id,
+  ministry_assignment_id,
   donor_id,
   title,
   description,
@@ -2045,6 +2056,7 @@ INSERT INTO public.missionary_tasks (
 SELECT
   ('94000000-0000-0000-0000-' || lpad(gs::text, 12, '0'))::uuid,
   '00000000-0000-0000-0000-000000000001',
+  '11111111-1111-1111-1111-111111111111',
   '11111111-1111-1111-1111-111111111111',
   ('30000000-0000-0000-0000-' || lpad((((gs - 1) % 15) + 1)::text, 12, '0'))::uuid,
   (ARRAY['Call Avery Lopez to say thank you for the new monthly gift', 'Email Grace Community Church the term-two report', 'Send Taylor Nguyen a handwritten thank-you card', 'Prepare a giving summary for Casey Brooks', 'Call Reese Carter about the missions weekend', 'Send the Diaz Family Foundation the water-filter budget', 'Thank Quinn Kim for the classroom gift', 'Draft an update for Rowan Turner’s small group', 'Check in with Skyler Reed after their card expired', 'Reply to Hayden Bennett’s questions about visiting', 'Send Elliot Shaw photos from the new classroom', 'Share the year’s numbers with Riley Walker', 'Call Cameron Price to welcome them as a new partner', 'Email Dakota Coleman this month’s prayer list', 'Thank Logan Rivera for following our updates', 'Prepare a gift summary for Avery Lopez', 'Call Grace Community Church to plan a church visit', 'Email Taylor Nguyen the term-two update'])[gs],
