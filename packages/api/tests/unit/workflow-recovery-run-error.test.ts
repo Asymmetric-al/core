@@ -17,6 +17,35 @@ const SUMMARY = {
   deadLettered: 0,
 };
 
+it("accepts only the current deferred inbox verification instant, even within a millisecond", async () => {
+  const table = new WorkflowLedgerTable();
+  table.deferredInboxes.push({
+    id: SETTINGS_ID,
+    tenant_id: TENANT_ID,
+    connection_verified_at: "2026-06-11T00:00:00.123002Z",
+    resend_api_key_encrypted: "unreadable-stored-key",
+  });
+  const mark = async (verifiedAt: string) => {
+    const { data, error } = await table
+      .client()
+      .rpc("mark_tenant_email_settings_inbound_proven", {
+        p_settings_id: SETTINGS_ID,
+        p_connection_verified_at: verifiedAt,
+        p_outcome: "recovered",
+      });
+    expect(error).toBeNull();
+    return data;
+  };
+
+  expect(await mark("2026-06-11T00:00:00.123001Z")).toBe(false);
+  expect(table.inboxOutcomes).toEqual([]);
+  expect(await mark("2026-06-11T01:00:00.123002+01:00")).toBe(true);
+  expect(await mark("2026-06-11T00:00:00.123002Z")).toBe(false);
+  expect(table.inboxOutcomes).toEqual([
+    { settingsId: SETTINGS_ID, outcome: "recovered" },
+  ]);
+});
+
 describe("a failed recovery run as the workflow SDK serialises it", () => {
   it("names each failed step by operation and record id in the message the SDK keeps", async () => {
     const table = new WorkflowLedgerTable();

@@ -1946,6 +1946,40 @@ const reportHistories = {
   arbitrary: reportCases,
   runs: 20,
   fixedSeeds: [20261204],
+  fixed: [
+    {
+      name: "a waiting message reaches a throwing sender without a new arrival",
+      history: {
+        rows: ["refuse"],
+        scans: [
+          {
+            send: "accept",
+            release: "none",
+            messages: 1,
+            deferred: 0,
+            dueUnreadable: true,
+          },
+          { send: "throw", release: "none", messages: 0, deferred: 0 },
+        ],
+      } satisfies Report,
+    },
+    {
+      name: "messages left by an unreadable inbox are sent once on the next scan",
+      history: {
+        rows: ["disabled"],
+        scans: [
+          {
+            send: "accept",
+            release: "none",
+            messages: 2,
+            deferred: 0,
+            inboxFault: "messages",
+          },
+          { send: "throw", release: "none", messages: 0, deferred: 0 },
+        ],
+      } satisfies Report,
+    },
+  ],
   states: [
     RELEASE_AFTER_THROW,
     RELEASE_AFTER_SEND,
