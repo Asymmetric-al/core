@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import * as prettier from "prettier";
+import formatter from "../oxfmt.config.mts";
+import { formatSource } from "./lib/format-source.mts";
 
 import { inCommentBanScope } from "../tooling/eslint-config/no-comments.mjs";
 
@@ -151,14 +152,30 @@ export function listComments(text, file) {
   }));
 }
 
-async function format(root, file, text) {
-  const filepath = path.join(root, file);
-  const info = await prettier.getFileInfo(filepath, {
-    ignorePath: path.join(root, ".prettierignore"),
-  });
-  if (info.ignored || info.inferredParser === null) return text;
-  const options = await prettier.resolveConfig(filepath);
-  return prettier.format(text, { ...options, filepath });
+function formatExclusions(root, paths) {
+  const ignores = [".gitignore", ".prettierignore"].flatMap((file) =>
+    existsSync(path.join(root, file)) ? [`--exclude-from=${file}`] : [],
+  );
+  const patterns = formatter.ignorePatterns.map(
+    (pattern) => `--exclude=${pattern}`,
+  );
+
+  return new Set(
+    execFileSync(
+      "git",
+      [
+        "ls-files",
+        "-z",
+        "--cached",
+        "--ignored",
+        ...ignores,
+        ...patterns,
+        "--",
+        ...paths,
+      ],
+      { cwd: root, encoding: "utf-8", maxBuffer: MAX_BUFFER },
+    ).split("\0"),
+  );
 }
 
 function sourceFiles(root, paths) {
@@ -202,6 +219,7 @@ export async function runDeleteComments({
     return 0;
   }
 
+  const excluded = formatExclusions(root, paths);
   let comments = 0;
   let written = 0;
   const unsafe = [];
@@ -211,7 +229,9 @@ export async function runDeleteComments({
     try {
       const { removed, text: stripped } = stripComments(text, file);
       if (removed === 0) continue;
-      const formatted = await format(root, file, stripped);
+      const formatted = excluded.has(file)
+        ? stripped
+        : await formatSource(file, stripped, "trusted");
       result = sameProgram(text, formatted, file)
         ? { removed, formatted }
         : null;

@@ -134,8 +134,8 @@ the report. Do not build it in this pass.
 node scripts/delete-comments.mjs strip <path>
 ```
 
-It removes every banned comment under the path, formats the file, and writes
-it only when the syntax tree is unchanged. It names any file it left alone,
+It removes every banned comment under the path, formats eligible files, and writes
+each only when the syntax tree is unchanged. It names any file it left alone,
 which happens when a JSX comment sits between two pieces of text: edit those
 by hand and check the rendered text.
 
@@ -155,7 +155,7 @@ by hand and check the rendered text.
    - **The test pins the file's bytes or hash**, and what the pin protects has
      not changed. Re-check the claim and update the pin
      (`docs/ai/protected-paths.md`).
-4. `bunx prettier --check` on the ADRs.
+4. Check the ADRs with `bun run format:check <paths>` (Oxfmt).
 
 ### 8. Report
 
