@@ -252,6 +252,80 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
       expect(await due([...ids, real.id])).toEqual([real.id]);
       expect((await drain(real)).outcome).toBe("applied");
     }));
+  it("keeps a two-attempt limit visible even if the original task was completed", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const e = await defer(A, paymentIntent(), "refund");
+      await db.query(
+        "update public.stripe_connect_events set max_attempts=2 where id=$1",
+        [e.id],
+      );
+      await db.query(
+        "update public.mission_control_tasks set status='completed',completed_at=now() where id=$1",
+        [e.task],
+      );
+      expect((await drain(e)).outcome).toBe("needs_review");
+      expect(await fields(e)).toMatchObject({
+        attempts: 2,
+        task_status: "open",
+      });
+      expect(await openTasks(A)).toHaveLength(1);
+      expect(await cases(A)).toMatchObject([
+        { status: "open", resolved_at: null },
+      ]);
+    }));
+  it("reports both changes when a charge reinstates and confirms equal refunds", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const { pi } = await pay(db, await intake(A));
+      const first = await defer(A, pi, "refund");
+      await drain(first);
+      const refund = {
+        object: "refund",
+        payment_intent: pi,
+        currency: "usd",
+        amount: 4000,
+      };
+      const { id } = await storeEvent(db, A, {
+        type: "charge.refunded",
+        payload: (base) => ({
+          ...base,
+          data: {
+            object: {
+              object: "charge",
+              id: "ch_" + randomUUID().replaceAll("-", ""),
+              currency: "usd",
+              payment_intent: pi,
+              amount_refunded: 4000,
+              refunds: {
+                data: [
+                  { ...refund, id: first.objectId, status: "failed" },
+                  {
+                    ...refund,
+                    id: "re_" + randomUUID().replaceAll("-", ""),
+                    status: "succeeded",
+                  },
+                ],
+              },
+            },
+          },
+        }),
+      });
+      const initial = await claimEvent(db, id);
+      await service(db, "select public.defer_payment_event($1,$2) r", [
+        id,
+        initial.attempt,
+      ]);
+      expect((await drain({ ...first, id })).outcome).toBe("applied");
+      expect((await amounts(A)).entries).toEqual([
+        "refund_reinstatement:4000",
+        "refund_reversal:-4000",
+        "refund_reversal:-4000",
+      ]);
+      const { description } = await fields(first);
+      expect(description).toMatch(/confirm.*4000/i);
+      expect(description).toMatch(/reinstat.*4000/i);
+    }));
   it("respects a live final lease, then parks it on expiry and refuses the stale reducer", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db),
