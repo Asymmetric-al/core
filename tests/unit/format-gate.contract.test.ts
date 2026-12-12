@@ -71,6 +71,17 @@ describe("format gate contract", () => {
     });
   });
 
+  it("has no direct Prettier dependency", () => {
+    for (const section of [
+      "devDependencies",
+      "dependencies",
+      "optionalDependencies",
+      "peerDependencies",
+    ]) {
+      expect(packageJson).not.toHaveProperty([section, "prettier"]);
+    }
+  });
+
   it("keeps the full-profile and CI format check repo-wide", () => {
     expect(packageJson.scripts["format:check"]).toBe(`${FORMAT} --check`);
     expect(packageJson.scripts.format).toBe(`${FORMAT} --write`);
