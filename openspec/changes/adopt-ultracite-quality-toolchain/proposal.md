@@ -14,14 +14,12 @@ unhandled promises. The current tools also cost more than they return:
   and tooling were not compiled by any `tsc` run. TS-3 has since added those
   programs, and they compile in the unit run of every same-repository pull
   request (design section 7, E92).
-- No single policy covers the repository, and agents get no lint or format
-  feedback they can act on before a commit.
+- The edit hook uses the incumbent tools. Its diagnostics and the checks in
+  CI need to follow the same policy when the new tools become authoritative.
 
-Ultracite 8.3.0 packages Oxlint and Oxfmt presets with 18 "anti-slop" rules
-aimed at those failure modes. TSRS, announced on 2026-11-17, makes type-aware
-linting about eight times faster than the backend it replaces, with identical
-diagnostics on Core's own code in qualification. TypeScript's native compiler
-has reached 7.1 beta.
+Ultracite packages Oxlint and Oxfmt presets with 18 anti-slop rules aimed at
+those failure modes. The initial TSRS comparison predates the current pins
+and source tree. BC-1 repeats the comparison at cutover.
 
 The owner asked for a complete, coherent adoption: the tools installed, the
 policy enforced, and the existing code repaired until it passes, not a
@@ -35,8 +33,8 @@ baselined pass, and for the simplest setup that does it.
 - **Typed lint on TSRS.** TSRS `7.1.0-beta.tsrs7` is the only installed
   typed-lint backend, selected by a small launcher. A check shows that it is
   the program that executes, on Windows and Ubuntu.
-- **Compiler on TypeScript 7.1 beta.** The native compiler checks all 16
-  workspaces and, for the first time, root configuration, scripts and tooling.
+- **Compiler on TypeScript 7.1 beta.** The native compiler checks all 14
+  product workspaces (E102), root configuration, scripts and tooling.
   Classic `typescript@6.0.3` stays for the API, parser and editor consumers.
 - **BREAKING (workflow): Core retires its direct use of Prettier and the general ESLint rules.**
   Oxfmt 0.81.0 formats Core with Prettier's current style kept. ESLint keeps

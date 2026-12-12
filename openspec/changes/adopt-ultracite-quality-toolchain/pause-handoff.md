@@ -61,13 +61,13 @@ Heads and bases checked on 11 December 2026, and #3147's on 12 December.
 
 ### 0.2 Current figures
 
-At `a3fd593cf2` (E102), typed lint with the pending list applied reported zero findings in 5,925 files.
-All six Query tasks passed uncached. The pending verifier accepted 787 unchanged scopes against
-`origin/develop`. Both measurement records in `96766528bf` passed their checks, as did ESLint parity.
+At `a902e48739` (E103), typed lint with the pending list applied reported zero findings in 5,926 files.
+The records in `33f69a236c` account for Admin image types even on a clean install. Both records and
+ESLint parity passed their checks. The 787 pending scopes are unchanged.
 
-- With all rules on, 1,397 rows account for 198,225 findings. Readable spacing accounts for 94,836,
-  leaving 103,389 others, including 15,856 brace findings.
-- The inventory covers 5,752 files and 29 programs, including 14 product workspaces. On same-repository
+- With all rules on, 1,397 rows account for 198,221 findings. Readable spacing accounts for 94,836,
+  leaving 103,385 others, including 15,856 brace findings.
+- The inventory covers 5,753 files and 29 programs, including 14 product workspaces. On same-repository
   pull requests the unit matrix checks tracked TypeScript ownership and compiles the root, scripts and tooling
   programs even when the affected workspace step selects nothing. The Base UI fixture has its own compiler
   step in `bun run test:e2e:base-ui`. Fork pull requests skip the unit matrix.
@@ -509,10 +509,10 @@ This section is current. **Status on 10 December 2026.**
   - 6.4: option (a), by the same decider; the repair is part of LC-0.
 - **Replaced:** 6.6. The cohort moves once, before the formatter (UP-1, design L1), with releases at least a week old,
   and then stays frozen; the compiler does not move (6.16).
+- **Reviewed:** 6.9. The independent compiler review and the record checks are in E103.
 - **Open:**
   - 6.5, 6.10, 6.11 and 6.12.
   - 6.7, needed before LC-1.
-  - 6.9: every reviewer of another family was at a usage limit on 10 December.
 
 <!-- prettier-ignore -->
 | # | Decision | Needed before | Recommendation |

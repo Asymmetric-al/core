@@ -73,6 +73,11 @@ The live presets under `tooling/typescript-config/` are authoritative.
 - Keep `stableTypeOrdering` out of normal configurations. Do not introduce native
   preview packages or `tsgo` as the stable compiler entrypoint.
 
+Admin imports Next's static image declarations in
+[`static-images.d.ts`](../../apps/admin/static-images.d.ts) so the sign-in
+images have the same types before and after `next typegen`. Keep the
+generated `next-env.d.ts` out of version control.
+
 ## Programs outside the workspaces
 
 `bun run typecheck` runs each workspace's `typecheck` and the root
@@ -83,9 +88,11 @@ They are Node programs: `types: ["node"]`, `lib` `ES2023` with `ES2023.Intl`, no
 DOM, `noEmit` with `allowImportingTsExtensions`. Keep include patterns literal:
 `include` has no brace expansion, and a pattern that matches nothing fails with
 TS18003. The factory's Archon pack (`scripts/archon-factory/pack/**`) is
-excluded; it is a release the factory reviews on its own. Pull-request CI runs
-the task beside the affected workspace typecheck. A new `.tsx` or `.cts` file in
-these scopes needs an include pattern; the
+excluded because the factory reviews that release separately. Any selected
+workspace typecheck depends on the root task. When the affected filter
+selects no workspace, the unit matrix still compiles all three programs on
+same-repository pull requests. A new `.tsx` or `.cts` file in these scopes
+needs an include pattern. The
 [program tests](../../tests/unit/scripts/typescript-programs.test.ts) fail until
 it is compiled.
 

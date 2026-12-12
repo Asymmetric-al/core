@@ -131,7 +131,7 @@ describe("root, scripts and tooling programs", () => {
     .split("\n")
     .filter((file) => /\.(?:ts|tsx|mts|cts)$/.test(file));
 
-  it("wires typecheck:programs into every Turbo typecheck, so CI runs it without a workflow change", () => {
+  it("runs typecheck:programs whenever Turbo selects a workspace typecheck", () => {
     const manifest: unknown = JSON.parse(
       readFileSync(path.join(root, "package.json"), "utf8"),
     );
@@ -157,7 +157,7 @@ describe("root, scripts and tooling programs", () => {
       path.join(root, ".github/workflows/ci.yml"),
       "utf8",
     );
-    // The pull-request job runs `turbo run typecheck --affected`, which pulls in the root task.
+    // The same-repository unit matrix also covers changes that select no workspace.
     expect(workflow).toContain("run: bunx turbo run typecheck --affected");
   });
 

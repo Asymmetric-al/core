@@ -2495,3 +2495,30 @@ In a local Linux run on 12 December 2026, `git merge-base --is-ancestor` confirm
 - `git diff --exit-code 6521e616af HEAD -- tooling/shadcn/upstream-review-baseline.json` exited 0 at
   `a3fd593cf2`. The integrated baseline includes the alert-dialog update relative to #3158. The live check
   on the immediate parent of FC-2 remains required.
+
+## E103. Reproducible Admin image types and compiler review [X/I]
+
+On Ubuntu on 12 December 2026 the independent review of #2731's active compiler work at `3c51e1e908` found
+no blocker in the compiler pins or root programs (decision 6.9). It identified stale inventory counts, the
+lack of a per-file gate and an overstatement of affected-workspace coverage. E102 records the ownership check.
+The five cache experiments in VR-6 and the separate root, script and tooling controls in VR-7 still need proof.
+
+A fresh frozen install at `27d40fc3cb` reproduced the 198,225 findings of E102. After Admin ran `next typegen`,
+four disappeared from the sign-in layout. The two WebP imports had lacked Next's image declarations. Importing
+`next/image-types/global` from a tracked Admin declaration makes those types available before generation.
+The native compiler fixture excludes generated declarations. It failed with TS2307 before the change and now
+accepts the string URL and rejects only the numeric consumer with TS2322. All 31 toolchain tests passed in
+both environments.
+
+At `a902e48739`, `node scripts/verify/lint-pending.mts --write` and `node scripts/verify/typescript-programs.mts --write`
+produced the records in `33f69a236c`. Both passed `--check`. The lint counts also matched in an independent
+checkout without generated Next declarations. The only count changes were two fewer unsafe assignments and
+two fewer unsafe member accesses in Admin. This leaves 198,221 findings in 1,397 rows with every rule enabled.
+The only new program member was the declaration itself, for 5,753 tracked TypeScript files, 2,738 compiled
+by the main typecheck. `node scripts/verify/eslint-parity.mts --check` passed. With pending scopes applied,
+`node tooling/quality/lint.mts --typed --format json` checked 5,926 files under 724 rules with no diagnostics.
+
+At `33f69a236c` the coordinator reran `bun run verify:typescript-toolchain` and the ten Vitest suites in E102.
+All 507 cases passed, including the added image control. `node scripts/verify/lint-pending.mts --base origin/develop`
+verified 787 scopes against `3c51e1e908`. `bunx turbo run lint typecheck --filter=@asym/admin` and
+`bun run lint:query -- --force` passed all 13 and six tasks respectively, with no cache hits.
