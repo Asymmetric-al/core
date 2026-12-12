@@ -66,7 +66,6 @@ function unwrittenBatchFixture(operation: string, ageMinutes: number) {
 describe("bulk contribution action catalog", () => {
   it("allows preview skipping only for configured low-risk actions", () => {
     expect(isBulkPreviewSkippable("resend_receipt")).toBe(true);
-    expect(isBulkPreviewSkippable("crm_repost")).toBe(false);
     expect(isBulkPreviewSkippable("refund")).toBe(false);
     expect(isBulkPreviewSkippable("amount_correction")).toBe(false);
   });
@@ -85,12 +84,6 @@ describe("bulk contribution action catalog", () => {
         riskLevel: "high",
         requiresPreview: true,
         backgroundRequired: true,
-      }),
-    );
-    expect(getBulkContributionActionPolicy("crm_repost")).toEqual(
-      expect.objectContaining({
-        riskLevel: "high",
-        requiresPreview: true,
       }),
     );
   });

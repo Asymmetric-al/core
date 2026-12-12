@@ -49,13 +49,11 @@ import {
   contributionActionName,
   OPERATION_DEFINITIONS,
 } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
-import { isContributionCrmPostingSupported } from "../../../../../packages/api/src/admin/contribution-operations/crm-retry-support";
 import { createContributionActionDependencies } from "../../../../../packages/api/src/admin/contribution-operations/dependencies";
 import {
   POST,
   POST_CORRECTION_REQUEST_DECISION,
 } from "../../../../../packages/api/src/admin/contribution-operations/route";
-import { isContributionRouteActionSupported } from "../../../../../packages/api/src/admin/contribution-operations/route-action-support";
 
 import type { RequestSessionClient } from "../../../../../packages/api/src/shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
@@ -266,17 +264,6 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
     mocks.requestCarriesSupabaseSession.mockReturnValue(true);
   });
 
-  it("supports approve_staged_gift and donor_relink on the actions route while keeping retired CRM retry unsupported", () => {
-    expect(isContributionCrmPostingSupported()).toBe(false);
-    expect(isContributionRouteActionSupported("approve_staged_gift")).toBe(
-      true,
-    );
-    expect(isContributionRouteActionSupported("donor_relink")).toBe(true);
-    expect(isContributionRouteActionSupported("retry_staged_gift")).toBe(false);
-    expect(isContributionRouteActionSupported("crm_repost")).toBe(false);
-    expect(isContributionRouteActionSupported("metadata_update")).toBe(false);
-  });
-
   it("advertises approve_staged_gift as available for received and needs_review gifts even with external CRM posting retired", () => {
     for (const status of ["received", "needs_review"]) {
       const entries = buildContributionActionAvailability({
@@ -284,25 +271,17 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
           id: STAGED_GIFT_ID,
           status,
           receiptStatus: "pending",
-          crmPostStatus: null,
         },
         paymentStatus: "completed",
       });
       const approve = entries.find(
         (entry) => entry.actionType === "approve_staged_gift",
       );
-      const retry = entries.find(
-        (entry) => entry.actionType === "retry_staged_gift",
-      );
       expect(approve).toMatchObject({
         available: true,
         blockedReason: null,
         nextStep: null,
       });
-      expect(retry?.available).toBe(false);
-      expect(retry?.blockedReason).toMatch(
-        /no longer an active product workflow/i,
-      );
     }
     expect(OPERATION_DEFINITIONS.approve_staged_gift.title).toBe(
       "Approve and post gift",
@@ -317,8 +296,6 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
     const withoutSession = createContributionActionDependencies(admin);
     expect(withoutSession.approveStagedGift).toBeUndefined();
     expect(withoutSession.relinkDonor).toBeUndefined();
-    expect(withoutSession.retryStagedGift).toBeUndefined();
-    expect(withoutSession.retryDesignationPost).toBeUndefined();
 
     const rpc = vi
       .fn()
@@ -345,7 +322,6 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
 
     expect(withSession.approveStagedGift).toBeDefined();
     expect(withSession.relinkDonor).toBeDefined();
-    expect(withSession.retryStagedGift).toBeUndefined();
 
     await withSession.approveStagedGift!({
       tenantId: TENANT_ID,
@@ -548,46 +524,58 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
     });
   });
 
-  it("K4: refuses approving a pending donor_relink decision with 501 before invoking relink_staged_gift_donor", async () => {
-    const pendingRequest = {
-      id: REQUEST_ID,
-      tenant_id: TENANT_ID,
-      donation_id: DONATION_ID,
-      action_type: "donor_relink",
-      status: "pending",
-      payload: { donorId: NEW_DONOR_ID },
-      reason: "Merged duplicate donor",
-      requested_by_profile_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-      decided_by_profile_id: null,
-      decided_at: null,
-      decision_reason: null,
-      source_surface: "contribution_hub",
-      expected_revision: null,
-      idempotency_key: "req-idem-1",
-      applied_adjustment_id: null,
-      follow_up_task_id: null,
-      receipt_delivery_proposal: null,
-      created_at: "2026-12-01T07:05:00.000Z",
-      updated_at: "2026-12-01T07:05:00.000Z",
-    };
-    const { client: admin } = makeAdminStub({ pendingRequest });
-    mocks.getAdminClient.mockReturnValue({ client: admin, error: null });
-    mocks.requestCarriesSupabaseSession.mockReturnValue(true);
+  it.each([
+    "donor_relink",
+    "retry_staged_gift",
+    "crm_repost",
+    "metadata_update",
+  ])(
+    "refuses approving a stored %s request with 501 before opening a caller session or loading policy",
+    async (actionType) => {
+      const pendingRequest = {
+        id: REQUEST_ID,
+        tenant_id: TENANT_ID,
+        donation_id: DONATION_ID,
+        action_type: actionType,
+        status: "pending",
+        payload: { donorId: NEW_DONOR_ID },
+        reason: "Merged duplicate donor",
+        requested_by_profile_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        decided_by_profile_id: null,
+        decided_at: null,
+        decision_reason: null,
+        source_surface: "contribution_hub",
+        expected_revision: null,
+        idempotency_key: "req-idem-1",
+        applied_adjustment_id: null,
+        follow_up_task_id: null,
+        receipt_delivery_proposal: null,
+        created_at: "2026-12-01T07:05:00.000Z",
+        updated_at: "2026-12-01T07:05:00.000Z",
+      };
+      const { client: admin } = makeAdminStub({ pendingRequest });
+      mocks.getAdminClient.mockReturnValue({ client: admin, error: null });
+      mocks.requestCarriesSupabaseSession.mockReturnValue(true);
 
-    const refusedRes = await POST_CORRECTION_REQUEST_DECISION(
-      new NextRequest(
-        `http://localhost/api/admin/contribution-operations/correction-requests/${REQUEST_ID}/decision`,
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            decision: "approve",
-            reason: "Approved donor merge",
-          }),
-        },
-      ),
-      { params: Promise.resolve({ requestId: REQUEST_ID }) },
-    );
-    expect(refusedRes.status).toBe(501);
-  });
+      const refusedRes = await POST_CORRECTION_REQUEST_DECISION(
+        new NextRequest(
+          `http://localhost/api/admin/contribution-operations/correction-requests/${REQUEST_ID}/decision`,
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              decision: "approve",
+              reason: "Approved donor merge",
+            }),
+          },
+        ),
+        { params: Promise.resolve({ requestId: REQUEST_ID }) },
+      );
+      expect(refusedRes.status).toBe(501);
+      expect(mocks.createRequestSessionClient).not.toHaveBeenCalled();
+      expect(admin.from).not.toHaveBeenCalledWith(
+        "contribution_approval_policies",
+      );
+    },
+  );
 });

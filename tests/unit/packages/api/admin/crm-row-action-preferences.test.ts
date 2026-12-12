@@ -28,12 +28,6 @@ const ENTRIES: CrmGiftInlineActionEntry[] = [
   entry("amount_correction", { riskLevel: "high" }),
   entry("fund_correction", { riskLevel: "high" }),
   entry("resend_receipt"),
-  entry("retry_staged_gift", {
-    available: false,
-    blockedReason: "There is no failed or blocked posting to retry.",
-    nextStep:
-      "Retry becomes available when staged gift processing or CRM posting fails.",
-  }),
   entry("refund", {
     riskLevel: "high",
     available: false,
@@ -63,7 +57,7 @@ describe("admin/crm/table-preferences/row-action", () => {
 
   it("falls back from a blocked pin to a valid tenant default with explanation", () => {
     const resolved = resolveCrmRowAction({
-      userPin: { actionId: "retry_staged_gift" },
+      userPin: { actionId: "refund" },
       tenantDefault: { actionId: "fund_correction" },
       entries: ENTRIES,
     });
@@ -71,15 +65,13 @@ describe("admin/crm/table-preferences/row-action", () => {
     expect(resolved.actionType).toBe("fund_correction");
     expect(resolved.source).toBe("tenant_default");
     expect(resolved.explanation).toMatch(/pinned action/i);
-    expect(resolved.explanation).toMatch(
-      /no failed or blocked posting to retry/i,
-    );
+    expect(resolved.explanation).toMatch(/already fully refunded/i);
   });
 
   it("falls back from a pin the viewer has no capability for", () => {
-    // stripe_replay is not in the capability-filtered entries at all.
+    // approve_staged_gift is not in the capability-filtered entries at all.
     const resolved = resolveCrmRowAction({
-      userPin: { actionId: "stripe_replay" },
+      userPin: { actionId: "approve_staged_gift" },
       tenantDefault: null,
       entries: ENTRIES,
     });
@@ -119,9 +111,6 @@ describe("admin/crm/table-preferences/row-action", () => {
 
   it("migrates renamed operation ids stored by older schema versions", () => {
     expect(migrateCrmRowActionId("send_receipt")).toBe("resend_receipt");
-    expect(migrateCrmRowActionId("retry_crm_posting")).toBe(
-      "retry_staged_gift",
-    );
     expect(migrateCrmRowActionId("resend_receipt")).toBe("resend_receipt");
 
     const resolved = resolveCrmRowAction({
@@ -172,13 +161,13 @@ describe("admin/crm/table-preferences/row-action", () => {
 
   it("returns null when nothing valid remains (never invents an action)", () => {
     const blockedOnly = [
-      entry("retry_staged_gift", {
+      entry("refund", {
         available: false,
-        blockedReason: "There is no failed or blocked posting to retry.",
+        blockedReason: "This gift is already fully refunded.",
       }),
     ];
     const resolved = resolveCrmRowAction({
-      userPin: { actionId: "retry_staged_gift" },
+      userPin: { actionId: "refund" },
       tenantDefault: null,
       entries: blockedOnly,
     });

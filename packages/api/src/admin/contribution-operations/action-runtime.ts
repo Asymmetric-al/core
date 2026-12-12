@@ -124,23 +124,11 @@ function normalizeActionPayload(
 
   if (
     commandActionType(input) === "resend_receipt" ||
-    commandActionType(input) === "approve_staged_gift" ||
-    commandActionType(input) === "retry_staged_gift" ||
-    commandActionType(input) === "crm_repost"
+    commandActionType(input) === "approve_staged_gift"
   ) {
     normalizedPayload = normalizeStringPayloadField(
       normalizedPayload,
       "stagedGiftId",
-    );
-  }
-
-  if (
-    commandActionType(input) === "retry_staged_gift" ||
-    commandActionType(input) === "crm_repost"
-  ) {
-    normalizedPayload = normalizeStringPayloadField(
-      normalizedPayload,
-      "allocationId",
     );
   }
 
@@ -264,8 +252,7 @@ function assertApprovedRequestCapabilities(
 }
 
 // Approval-requestable at this seam: refund, donor_relink, and correction
-// actions (including stripe_replay via isCorrectionAction). Other
-// provider-granular actions throw in assertActorPermissions before this
+// actions. Other provider-granular actions throw in assertActorPermissions before this
 // branch is consulted.
 export function isApprovalRequestAction(
   actionType: ContributionActionType,
@@ -585,8 +572,7 @@ export function isCorrectionAction(
     actionType === "allocation_correction" ||
     actionType === "receipt_correction" ||
     actionType === "statement_correction" ||
-    actionType === "payment_state_correction" ||
-    actionType === "stripe_replay"
+    actionType === "payment_state_correction"
   );
 }
 

@@ -26,13 +26,13 @@ describe("parseContributionCommand", () => {
   });
 
   it("keeps surrounding whitespace on typed string fields", () => {
-    const command = parseContributionCommand("stripe_replay", {
-      stripeEventId: "  evt_1  ",
+    const command = parseContributionCommand("donor_relink", {
+      donorId: "  donor_1  ",
     });
 
     expect(command).toEqual({
-      type: "stripe_replay",
-      stripeEventId: "  evt_1  ",
+      type: "donor_relink",
+      donorId: "  donor_1  ",
       extras: {},
     });
   });
@@ -65,40 +65,6 @@ describe("parseContributionCommand", () => {
     expect(serializeContributionCommand(command)).toEqual(payload);
   });
 
-  it("accepts only parent or designation for CRM retry scope", () => {
-    const parent = parseContributionCommand("retry_staged_gift", {
-      scope: "parent",
-    });
-    expect(parent).toMatchObject({
-      type: "retry_staged_gift",
-      scope: "parent",
-      extras: {},
-    });
-
-    const designation = parseContributionCommand("crm_repost", {
-      scope: "designation",
-      allocationId: "alloc_1",
-    });
-    expect(designation).toMatchObject({
-      type: "crm_repost",
-      scope: "designation",
-      allocationId: "alloc_1",
-      extras: {},
-    });
-
-    const unknownScope = parseContributionCommand("retry_staged_gift", {
-      scope: "foo",
-    });
-    expect(unknownScope).toMatchObject({
-      type: "retry_staged_gift",
-      extras: { scope: "foo" },
-    });
-    if (unknownScope.type !== "retry_staged_gift") {
-      throw new Error("expected retry_staged_gift command");
-    }
-    expect(unknownScope.scope).toBeUndefined();
-  });
-
   it("parks a non-string fund id in extras instead of typing it as a fund id", () => {
     const payload = { fundId: 12, extraLine: true };
     const command = parseContributionCommand("fund_correction", payload);
@@ -118,7 +84,7 @@ describe("parseContributionCommand", () => {
     const payload = JSON.parse(
       '{"__proto__":{"marker":"keep"},"note":"ok"}',
     ) as Record<string, unknown>;
-    const command = parseContributionCommand("metadata_update", payload);
+    const command = parseContributionCommand("receipt_correction", payload);
 
     expect(Object.getPrototypeOf(command.extras)).toBeNull();
     expect(Object.hasOwn(command.extras, "__proto__")).toBe(true);
@@ -146,7 +112,7 @@ describe("serializeContributionCommand", () => {
   });
 
   it("round-trips an empty payload as an empty bag", () => {
-    const command = parseContributionCommand("metadata_update");
+    const command = parseContributionCommand("receipt_correction");
     expect(serializeContributionCommand(command)).toEqual({});
   });
 

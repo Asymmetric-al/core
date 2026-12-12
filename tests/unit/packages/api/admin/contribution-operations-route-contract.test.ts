@@ -9,9 +9,7 @@ import { buildContributionDetail } from "../../../../../packages/api/src/admin/c
 import {
   POST,
   actionRequestSchema,
-  assertContributionRouteActionSupported,
   decisionRequestSchema,
-  isContributionRouteActionSupported,
 } from "../../../../../packages/api/src/admin/contribution-operations/route";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import {
@@ -24,7 +22,6 @@ import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 import { policies } from "../projection/fixtures";
 
 import type { ContributionDetailInput } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
-import type { ContributionActionType } from "../../../../../packages/api/src/admin/contribution-operations/types";
 
 const routeSource = readFileSync(
   new URL(
@@ -93,11 +90,6 @@ describe("admin/contribution-operations route contract", () => {
   });
 
   it("accepts refund now that provider refund dependencies are wired", () => {
-    expect(isContributionRouteActionSupported("refund")).toBe(true);
-    expect(() =>
-      assertContributionRouteActionSupported("refund"),
-    ).not.toThrow();
-
     const parsed = actionRequestSchema.safeParse({
       ...VALID_ACTION_REQUEST,
       actionType: "refund",
@@ -108,42 +100,6 @@ describe("admin/contribution-operations route contract", () => {
 
     expect(parsed.success).toBe(true);
     expect(parsed.data?.actionType).toBe("refund");
-  });
-
-  it("rejects action types this route dependency set cannot execute", () => {
-    const unsupportedActions: ContributionActionType[] = [
-      "retry_staged_gift",
-      "crm_repost",
-      "metadata_update",
-    ];
-
-    for (const actionType of unsupportedActions) {
-      const parsed = actionRequestSchema.safeParse({
-        ...VALID_ACTION_REQUEST,
-        actionType,
-      });
-
-      expect(isContributionRouteActionSupported(actionType)).toBe(false);
-      expect(parsed.success).toBe(false);
-      const postingAction = ["retry_staged_gift", "crm_repost"].includes(
-        actionType,
-      );
-      if (postingAction) {
-        expect(parsed.error?.issues[0]?.message).toMatch(
-          /no longer an active product workflow.*historical evidence/i,
-        );
-        expect(() =>
-          assertContributionRouteActionSupported(actionType),
-        ).toThrow(/no longer an active product workflow.*historical evidence/i);
-      } else {
-        expect(parsed.error?.issues[0]?.message).toContain(
-          "not supported by this route",
-        );
-        expect(() =>
-          assertContributionRouteActionSupported(actionType),
-        ).toThrow(/not supported by this route|dependencies are wired/);
-      }
-    }
   });
 
   it("accepts correction decision payloads and strips retired receiptDelivery choices (N4)", () => {

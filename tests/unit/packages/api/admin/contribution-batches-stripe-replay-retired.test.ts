@@ -6,19 +6,17 @@ vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
   withPlatformOperation: (handler: unknown) => handler,
 }));
 
-import {
-  processContributionBatch,
-  processPersistedContributionBatch,
-} from "../../../../../packages/api/src/admin/contribution-batches/process-batch";
-import { STRIPE_REPLAY_RETIRED_REASON } from "../../../../../packages/api/src/admin/contribution-operations/viewer-action-availability";
+import { processPersistedContributionBatch } from "../../../../../packages/api/src/admin/contribution-batches/process-batch";
 
 const RECORD = "00000000-0000-4000-8000-000000000001";
+const STRIPE_REPLAY_RETIRED_REASON =
+  "Stored Stripe events can no longer be replayed here, because the old payment webhook that processed them was retired. Record any change with a contribution correction.";
 
 describe("AL-2681 part C-2b fix round F1: a bulk Replay Stripe event is refused before any write", () => {
-  it("POST /api/admin/contribution-batches answers 410 in the retirement words and writes no batch or item row", async () => {
+  it("POST /api/admin/contribution-batches refuses stripe_replay as an unknown action type and writes no batch or item row", async () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
-    const { POST, createContributionBatchSelectionHash } =
+    const { POST } =
       await import("../../../../../packages/api/src/admin/contribution-batches/route");
     const records = [{ id: RECORD, stagedGiftId: null, payload: {} }];
     const tables: string[] = [];
@@ -50,53 +48,15 @@ describe("AL-2681 part C-2b fix round F1: a bulk Replay Stripe event is refused 
             actionType: "stripe_replay",
             confirmationToken: "confirm",
             reason: "Recover missed webhooks",
-            previewSnapshot: {
-              previewId: "preview_1",
-              totalCount: 1,
-              selectionHash: createContributionBatchSelectionHash({
-                actionType: "stripe_replay",
-                records,
-              }),
-            },
             records,
           }),
         },
       ),
     });
 
-    expect(response.status).toBe(410);
-    expect(await response.json()).toMatchObject({
-      error: STRIPE_REPLAY_RETIRED_REASON,
-    });
+    expect(response.status).toBe(400);
     expect(tables).toEqual([]);
   }, 30_000);
-
-  it("an immediate batch of Replay Stripe event runs nothing and opens no follow-up task", async () => {
-    const executeContributionAction = vi.fn();
-    const createFollowUpTask = vi.fn();
-
-    const result = await processContributionBatch({
-      tenantId: "tenant_1",
-      actorProfileId: "actor_1",
-      actionType: "stripe_replay",
-      sourceSurface: "bulk_action",
-      records: [{ id: RECORD, payload: {} }],
-      executeContributionAction,
-      createFollowUpTask,
-    });
-
-    expect(executeContributionAction).not.toHaveBeenCalled();
-    expect(createFollowUpTask).not.toHaveBeenCalled();
-    expect(result.results).toEqual([
-      expect.objectContaining({
-        contributionId: RECORD,
-        status: "failed",
-        failureReason: STRIPE_REPLAY_RETIRED_REASON,
-        taskId: null,
-      }),
-    ]);
-    expect(result.summary).toMatchObject({ followUpTasksCreated: 0 });
-  });
 
   it("a persisted Replay Stripe event batch is retired without claiming items, and opens no provider_failed task", async () => {
     const itemUpdates: Array<Record<string, unknown>> = [];

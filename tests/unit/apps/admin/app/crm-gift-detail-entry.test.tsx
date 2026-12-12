@@ -344,22 +344,6 @@ function inlineActionsFor(donationId: string) {
 
 const contributionDetailPayload = contributionDetailPayloadFor(DONATION_ID);
 
-function staleCrmRetryInlineActionsFor(donationId: string) {
-  return {
-    nextBestActionType: "retry_staged_gift",
-    entries: [
-      {
-        actionType: "retry_staged_gift" as const,
-        available: true,
-        blockedReason: null,
-        nextStep: null,
-        riskLevel: "low" as const,
-      },
-      ...inlineActionsFor(donationId).entries,
-    ],
-  };
-}
-
 function crmDonorDetailFor(donationId: string) {
   return {
     ...crmDonorDetail,
@@ -785,62 +769,11 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     expect(view.getByText("Correct fund designation")).toBeTruthy();
     // Provider-touching actions require their direct capabilities even when
     // approval policy routes them through a request. Request-only staff never
-    // receive refund or replay entries, blocked or otherwise.
+    // receive refund entries, blocked or otherwise.
     expect(view.queryByText("Refund")).toBeNull();
     expect(view.queryByText("Refund gift")).toBeNull();
-    expect(view.queryByText("Replay provider webhook")).toBeNull();
     // Entries the server filtered out by capability never render.
     expect(view.queryByText("Approve and post gift")).toBeNull();
-    expect(view.queryByText("Retry CRM posting")).toBeNull();
-  });
-
-  it("fails closed when stale inline data advertises CRM retry as available", async () => {
-    const donationId = "00000000-0000-4000-8000-00000000d010";
-    mockSearch = `donor=${DONOR_RECORD_ID}`;
-    const staleDetail = crmDonorDetailFor(donationId);
-    staleDetail.giftHistory[0]!.inlineActions =
-      staleCrmRetryInlineActionsFor(donationId);
-    useAdminCrmRecordDetailMock.mockReturnValue(
-      mockQuery({ data: staleDetail }),
-    );
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => contributionDetailPayloadFor(donationId),
-    });
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
-
-    const view = render(
-      <QueryProvider>
-        <CrmPage />
-      </QueryProvider>,
-    );
-
-    expect(
-      await view.findByRole("button", { name: "Resend receipt" }),
-    ).toBeTruthy();
-    expect(
-      view.queryByRole("button", { name: "CRM posting unavailable" }),
-    ).toBeNull();
-
-    fireEvent.click(view.getByRole("button", { name: /^More actions for / }));
-
-    // Retired CRM posting can never run, so the menu does not offer it.
-    expect(await view.findByText("Pin row action")).toBeTruthy();
-    expect(view.queryByText(/CRM posting unavailable/)).toBeNull();
-    expect(view.queryByTestId("contribution-operation-shell")).toBeNull();
-    expect(
-      fetchMock.mock.calls.some(([url]) => String(url).includes("/actions")),
-    ).toBe(false);
-
-    fireEvent.click(await view.findByText("Pin row action"));
-    expect(
-      view.queryByRole("menuitemradio", {
-        name: "CRM posting unavailable",
-      }),
-    ).toBeNull();
   });
 
   it("restores donor drawer deep links even when the donor is off the loaded grid", async () => {

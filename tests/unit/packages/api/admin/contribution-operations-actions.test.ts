@@ -119,7 +119,7 @@ describe("contribution operations action executor", () => {
   });
 
   it("normalizes top-level staged gift IDs before calling staged adapters", async () => {
-    const retryStagedGift = vi.fn().mockResolvedValue(undefined);
+    const approveStagedGift = vi.fn().mockResolvedValue(undefined);
     const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
     const loadContributionDetail = vi
       .fn()
@@ -129,21 +129,21 @@ describe("contribution operations action executor", () => {
       tenantId: "tenant_1",
       actorProfileId: "profile_1",
       actorPermissions: [],
-      actorCapabilities: ["contributions.retry_crm_post"],
+      actorCapabilities: ["contributions.apply_corrections"],
       sourceSurface: "donor_crm_record",
       contributionId: "donation_1",
       stagedGiftId: " staged_1 ",
-      actionType: "retry_staged_gift",
-      reason: "Retry parent gift post",
-      payload: { scope: "parent" },
+      actionType: "approve_staged_gift",
+      reason: "Reviewed staging failure",
+      payload: {},
       dependencies: {
-        retryStagedGift,
+        approveStagedGift,
         appendAuditEvent,
         loadContributionDetail,
       },
     });
 
-    expect(retryStagedGift).toHaveBeenCalledWith(
+    expect(approveStagedGift).toHaveBeenCalledWith(
       expect.objectContaining({
         contributionId: "donation_1",
         stagedGiftId: "staged_1",
@@ -214,37 +214,6 @@ describe("contribution operations action executor", () => {
       }),
     ).rejects.toThrow(/changed since you loaded it/i);
     expect(approveStagedGift).not.toHaveBeenCalled();
-    expect(appendAuditEvent).not.toHaveBeenCalled();
-  });
-
-  it("rejects a stale expectedRevision before retrying a staged gift", async () => {
-    const retryStagedGift = vi.fn();
-    const appendAuditEvent = vi.fn();
-    const loadContributionDetail = vi.fn().mockResolvedValue({
-      ...makeCanonicalContribution(),
-      revision: "rev-current",
-    });
-
-    await expect(
-      executeContributionAction({
-        tenantId: "tenant_1",
-        actorProfileId: "profile_1",
-        actorPermissions: [],
-        actorCapabilities: ["contributions.retry_crm_post"],
-        sourceSurface: "donor_crm_record",
-        contributionId: "donation_1",
-        actionType: "retry_staged_gift",
-        reason: "Retry parent gift post",
-        expectedRevision: "rev-stale",
-        payload: { scope: "parent", stagedGiftId: "staged_1" },
-        dependencies: {
-          retryStagedGift,
-          appendAuditEvent,
-          loadContributionDetail,
-        },
-      }),
-    ).rejects.toThrow(/changed since you loaded it/i);
-    expect(retryStagedGift).not.toHaveBeenCalled();
     expect(appendAuditEvent).not.toHaveBeenCalled();
   });
 
@@ -409,16 +378,6 @@ describe("contribution operations action executor", () => {
       },
       reason: "Reviewed staging failure",
     },
-    {
-      actionType: "retry_staged_gift" as const,
-      actorCapabilities: ["contributions.retry_crm_post"],
-      dependencies: {
-        retryStagedGift: vi.fn(),
-        appendAuditEvent: vi.fn(),
-      },
-      payload: { stagedGiftId: "staged_other", scope: "parent" },
-      reason: "Retry parent gift post",
-    },
   ])(
     "rejects $actionType when the staged gift does not belong to the contribution",
     async ({
@@ -456,11 +415,7 @@ describe("contribution operations action executor", () => {
         contributionId: "donation_1",
       });
       expect(actionDependencies.appendAuditEvent).not.toHaveBeenCalled();
-      for (const adapterKey of [
-        "sendReceipt",
-        "approveStagedGift",
-        "retryStagedGift",
-      ] as const) {
+      for (const adapterKey of ["sendReceipt", "approveStagedGift"] as const) {
         const adapter = (
           actionDependencies as Record<typeof adapterKey, unknown>
         )[adapterKey];
@@ -489,25 +444,6 @@ describe("contribution operations action executor", () => {
         },
       }),
     ).rejects.toThrow(/manage_receipts/);
-  });
-
-  it("rejects metadata updates until the mutation adapter exists", async () => {
-    await expect(
-      executeContributionAction({
-        tenantId: "tenant_1",
-        actorProfileId: "profile_1",
-        actorPermissions: [],
-        actorCapabilities: ["contributions.apply_corrections"],
-        sourceSurface: "contribution_hub",
-        contributionId: "donation_1",
-        actionType: "metadata_update",
-        payload: { note: "internal note" },
-        dependencies: {
-          appendAuditEvent: vi.fn(),
-          loadContributionDetail: vi.fn(),
-        },
-      }),
-    ).rejects.toThrow(/metadata_update is not implemented/);
   });
 
   it("creates correction and audit records for donor relinking", async () => {
@@ -1560,78 +1496,6 @@ describe("contribution operations action executor", () => {
     ).toEqual(["confirm", "confirm", "confirm"]);
   });
 
-  const RETIRED_REPLAY =
-    "Stored Stripe events can no longer be replayed here, because the old payment webhook that processed them was retired. Record any change with a contribution correction.";
-
-  it.each([
-    {
-      route: "a direct replay by provider-capable staff",
-      actorCapabilities: ["contributions.use_provider_actions"],
-      approvalPolicy: APPROVAL_SUPPRESSED_POLICY,
-      extra: {},
-    },
-    {
-      route: "a replay that the default policy would send for approval",
-      actorCapabilities: [
-        "contributions.use_provider_actions",
-        "contributions.request_corrections",
-      ],
-      approvalPolicy: resolveCorrectionApprovalPolicy(null),
-      extra: {},
-    },
-    {
-      route: "an approved replay request being applied",
-      actorCapabilities: [
-        "contributions.use_provider_actions",
-        "contributions.approve_corrections",
-        "contributions.apply_corrections",
-      ],
-      approvalPolicy: resolveCorrectionApprovalPolicy(null),
-      extra: { approvedRequestId: "request_replay" },
-    },
-    {
-      route: "a replay asked by request-only staff",
-      actorCapabilities: ["contributions.request_corrections"],
-      approvalPolicy: resolveCorrectionApprovalPolicy(null),
-      extra: {},
-    },
-  ])(
-    "AL-2681 part C-2b: refuses Replay Stripe event before any write: $route",
-    async ({ actorCapabilities, approvalPolicy, extra }) => {
-      const dependencies = {
-        replayStripeEvent: vi.fn(),
-        resolveReplayStripeEventId: vi.fn(),
-        validateApprovedCorrectionRequest: vi.fn(),
-        createCorrectionRequest: vi.fn(),
-        createCorrectionRecord: vi.fn(),
-        appendAuditEvent: vi.fn(),
-        sendCorrectionNotification: vi.fn(),
-        loadContributionDetail: vi.fn(),
-      };
-
-      await expect(
-        executeContributionAction({
-          tenantId: "tenant_1",
-          actorProfileId: "profile_1",
-          actorPermissions: ["finance:manage_contributions"],
-          actorCapabilities,
-          sourceSurface: "contribution_hub",
-          contributionId: "donation_1",
-          actionType: "stripe_replay",
-          reason: "Recover missing webhook",
-          confirmationToken: "confirm",
-          payload: { stripeEventId: "evt_123" },
-          approvalPolicy,
-          ...extra,
-          dependencies: dependencies as never,
-        }),
-      ).rejects.toMatchObject({ status: 410, message: RETIRED_REPLAY });
-
-      for (const [name, dependency] of Object.entries(dependencies))
-        expect(dependency, name).not.toHaveBeenCalled();
-    },
-  );
-
   it("rejects refund approval requests from request-only staff", async () => {
     const refundContribution = vi.fn();
     const createCorrectionRequest = vi.fn();
@@ -1751,164 +1615,6 @@ describe("contribution operations action executor", () => {
         },
       }),
     ).rejects.toThrow(/run_refunds/);
-  });
-
-  it("requires the CRM retry capability for staged gift retries", async () => {
-    await expect(
-      executeContributionAction({
-        tenantId: "tenant_1",
-        actorProfileId: "profile_1",
-        actorPermissions: [],
-        actorCapabilities: ["contributions.view_detail"],
-        sourceSurface: "donor_crm_record",
-        contributionId: "donation_1",
-        actionType: "retry_staged_gift",
-        payload: { stagedGiftId: "staged_1" },
-        dependencies: {
-          retryStagedGift: vi.fn(),
-          appendAuditEvent: vi.fn(),
-          loadContributionDetail: vi.fn(),
-        },
-      }),
-    ).rejects.toThrow(/retry_crm_post/);
-  });
-
-  it("retries a single designation child record without reposting unrelated lines", async () => {
-    const retryDesignationPost = vi.fn().mockResolvedValue(undefined);
-    const retryStagedGift = vi.fn();
-    const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
-    const loadContributionDetail = vi
-      .fn()
-      .mockResolvedValue(makeCanonicalContribution());
-
-    await executeContributionAction({
-      tenantId: "tenant_1",
-      actorProfileId: "profile_1",
-      actorPermissions: [],
-      actorCapabilities: ["contributions.retry_crm_post"],
-      sourceSurface: "donor_crm_record",
-      contributionId: "donation_1",
-      actionType: "retry_staged_gift",
-      payload: {
-        stagedGiftId: " staged_1 ",
-        scope: "designation",
-        allocationId: " alloc_2 ",
-      },
-      dependencies: {
-        retryDesignationPost,
-        retryStagedGift,
-        appendAuditEvent,
-        loadContributionDetail,
-      },
-    });
-
-    expect(retryDesignationPost).toHaveBeenCalledWith(
-      expect.objectContaining({
-        allocationId: "alloc_2",
-        contributionId: "donation_1",
-        stagedGiftId: "staged_1",
-      }),
-    );
-    expect(retryStagedGift).not.toHaveBeenCalled();
-    expect(appendAuditEvent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        downstreamEffects: expect.objectContaining({
-          retryScope: "designation",
-          allocationId: "alloc_2",
-        }),
-      }),
-    );
-  });
-
-  it("passes contribution identity to parent staged gift retry adapters", async () => {
-    const retryStagedGift = vi.fn().mockResolvedValue(undefined);
-    const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
-    const loadContributionDetail = vi
-      .fn()
-      .mockResolvedValue(makeCanonicalContribution());
-
-    await executeContributionAction({
-      tenantId: "tenant_1",
-      actorProfileId: "profile_1",
-      actorPermissions: [],
-      actorCapabilities: ["contributions.retry_crm_post"],
-      sourceSurface: "donor_crm_record",
-      contributionId: "donation_1",
-      actionType: "retry_staged_gift",
-      reason: "Retry parent gift post",
-      payload: {
-        stagedGiftId: " staged_1 ",
-        scope: "parent",
-      },
-      dependencies: {
-        retryStagedGift,
-        appendAuditEvent,
-        loadContributionDetail,
-      },
-    });
-
-    expect(retryStagedGift).toHaveBeenCalledWith({
-      tenantId: "tenant_1",
-      contributionId: "donation_1",
-      stagedGiftId: "staged_1",
-      actorProfileId: "profile_1",
-      note: "Retry parent gift post",
-    });
-  });
-
-  it("surfaces the retired posting workflow when child retries have no adapter", async () => {
-    await expect(
-      executeContributionAction({
-        tenantId: "tenant_1",
-        actorProfileId: "profile_1",
-        actorPermissions: [],
-        actorCapabilities: ["contributions.retry_crm_post"],
-        sourceSurface: "donor_crm_record",
-        contributionId: "donation_1",
-        actionType: "retry_staged_gift",
-        payload: {
-          stagedGiftId: "staged_1",
-          scope: "designation",
-          allocationId: "alloc_2",
-        },
-        dependencies: {
-          retryStagedGift: vi.fn(),
-          appendAuditEvent: vi.fn(),
-          loadContributionDetail: vi
-            .fn()
-            .mockResolvedValue(makeCanonicalContribution()),
-        },
-      }),
-    ).rejects.toThrow(/no longer an active product workflow/i);
-  });
-
-  it("rejects an invalid CRM retry scope instead of defaulting to parent retry", async () => {
-    const retryStagedGift = vi.fn();
-    const retryDesignationPost = vi.fn();
-
-    await expect(
-      executeContributionAction({
-        tenantId: "tenant_1",
-        actorProfileId: "profile_1",
-        actorPermissions: [],
-        actorCapabilities: ["contributions.retry_crm_post"],
-        sourceSurface: "donor_crm_record",
-        contributionId: "donation_1",
-        actionType: "retry_staged_gift",
-        payload: { stagedGiftId: "staged_1", scope: "foo" },
-        dependencies: {
-          retryStagedGift,
-          retryDesignationPost,
-          appendAuditEvent: vi.fn(),
-          loadContributionDetail: vi
-            .fn()
-            .mockResolvedValue(makeCanonicalContribution()),
-        },
-      }),
-    ).rejects.toThrow(/scope must be parent or designation/i);
-
-    expect(retryStagedGift).not.toHaveBeenCalled();
-    expect(retryDesignationPost).not.toHaveBeenCalled();
   });
 
   it("creates a correction request instead of applying high-risk corrections under default policy", async () => {

@@ -110,7 +110,6 @@ import {
   postedChangesPATCH,
 } from "../../../../packages/api/src/admin/contribution-operations/posted-change-routes";
 import { approvePOST as stagedGiftApprove } from "../../../../packages/api/src/admin/contributions/posting-commands";
-import { POST as replayPOST } from "../../../../packages/api/src/admin/contributions/replay";
 import { GET as crmGET } from "../../../../packages/api/src/admin/crm";
 import { GET as crmReportsGET } from "../../../../packages/api/src/admin/crm/reports";
 import { GET as automationsGET } from "../../../../packages/api/src/admin/mission-control-automations/route";
@@ -416,19 +415,6 @@ const FAMILIES: Family[] = [
     member("staff", "mobilizer"),
     member("staff", "finance"),
     200,
-  ],
-  [
-    "provider replay (plan 5.4: parked provider work)",
-    "requires contributions.use_provider_actions",
-    () =>
-      replayPOST(
-        post("/api/admin/contributions/replay", {
-          receiptSendId: "00000000-0000-4000-8000-000000000003",
-        }),
-      ),
-    member("staff", "finance"),
-    member("staff", "development", true),
-    404,
   ],
   [
     "support tickets",

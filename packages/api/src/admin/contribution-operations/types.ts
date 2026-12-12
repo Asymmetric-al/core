@@ -9,9 +9,6 @@ export type { ReceiptDeliveryOutcome };
 export const CONTRIBUTION_ACTION_TYPES = [
   "resend_receipt",
   "approve_staged_gift",
-  "retry_staged_gift",
-  "crm_repost",
-  "metadata_update",
   "refund",
   "donor_relink",
   "amount_correction",
@@ -21,10 +18,12 @@ export const CONTRIBUTION_ACTION_TYPES = [
   "receipt_correction",
   "statement_correction",
   "payment_state_correction",
-  "stripe_replay",
 ] as const;
 
 export type ContributionActionType = (typeof CONTRIBUTION_ACTION_TYPES)[number];
+
+export type StoredBatchOperation =
+  ContributionActionType | "retry_staged_gift" | "crm_repost" | "stripe_replay";
 
 export const CONTRIBUTION_SOURCE_SURFACES = [
   "contribution_hub",
@@ -196,26 +195,6 @@ export interface ContributionActionDependencies<TContribution = unknown> {
     note?: string | null;
     expectedStagedGiftUpdatedAt?: string | null;
     idempotencyKey?: string | null;
-  }) => Promise<unknown>;
-  retryStagedGift?: (input: {
-    tenantId: string;
-    contributionId: string;
-    stagedGiftId: string;
-    actorProfileId: string | null;
-    note?: string | null;
-  }) => Promise<unknown>;
-  /**
-   * Retries posting one designation child record (ADR-CD-012). Optional —
-   * when the CRM adapter cannot post child records this stays undefined and
-   * the limitation is surfaced to staff instead of silently reposting.
-   */
-  retryDesignationPost?: (input: {
-    tenantId: string;
-    contributionId: string;
-    stagedGiftId: string;
-    allocationId: string;
-    actorProfileId: string | null;
-    note?: string | null;
   }) => Promise<unknown>;
   relinkDonor?: (input: {
     tenantId: string;
