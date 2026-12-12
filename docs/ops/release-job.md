@@ -2195,7 +2195,9 @@ the checked operator path remains available for M-6.
   global gate, the channel's switch and pause, its saved policy version
   against the governance state version, and for email an eligible recipient
   (an enabled, not opted-out setting held by a live administrator with an
-  email) and a connected sender. `db_eligible` reports those checks.
+  email that has no hard suppression) and a connected sender. The query
+  also checks the active delivery policy and a configured budget.
+  `db_eligible` reports these prerequisites for a qualifying notice.
   `last_delivered` is historical evidence only. Apply the deployment checks
   below before deciding which channels should deliver.
 
@@ -2205,8 +2207,18 @@ the checked operator path remains available for M-6.
          case when c.channel = 'email' then rcpt.recipients end as recipients,
          case when c.channel = 'email' then sender.ready end as sender_ready,
          (g.release_enabled and not g.emergency_off and g.policy_status = 'ready'
-          and not coalesce((g.kill_switch_state ->> 'all_automation')::boolean, false)
-          and not coalesce((g.kill_switch_state ->> 'active_runs')::boolean, false)
+          and (g.kill_switch_state ->> 'all_automation')::boolean is false
+          and (g.kill_switch_state ->> 'active_runs')::boolean is false
+          and (g.kill_switch_state ->> 'force_approval')::boolean is false
+          and exists (
+            select 1 from public.eve_action_policy_catalog a
+            join public.eve_approval_policies p on p.trust_zone = a.trust_zone
+            join public.eve_operational_budgets b
+              on b.scope_type = a.budget_scope_type and b.scope_id = a.budget_scope_id
+            where a.action_id = 'engineering.notification.deliver' and a.is_active
+              and a.write_class = 'operational' and p.operational_mode = 'allow'
+              and (g.kill_switch_state ->> a.governance_domain)::boolean is false
+          )
           and c.enabled and not c.paused and c.policy_version = g.state_version
           and (c.channel <> 'email' or (rcpt.recipients > 0 and sender.ready))) as db_eligible,
          (select max(r.updated_at) from public.eve_notification_records r
@@ -2220,12 +2232,18 @@ the checked operator path remains available for M-6.
         join public.profiles p on p.id = rc.profile_id
         join authz.memberships m on m.user_id = p.user_id and m.tenant_id = rc.tenant_id
        where rc.tenant_id = c.tenant_id and rc.enabled and not rc.opted_out
-         and nullif(btrim(p.email), '') is not null
+         and public.mail_suppression_key(p.email) is not null
+         and not exists (
+           select 1 from public.email_suppressions es
+            where es.tenant_id = rc.tenant_id
+              and es.email = public.mail_suppression_key(p.email)
+              and es.suppression_type in ('bounce', 'spam', 'manual')
+         )
          and m.role = 'staff' and m.is_tenant_admin and m.is_active and m.revoked_at is null
     ) rcpt
     cross join lateral (
-      select coalesce(bool_or(s.is_connected and s.default_from_email is not null
-                              and s.resend_api_key_encrypted is not null), false) as ready
+      select coalesce(bool_or(s.is_connected and nullif(s.default_from_email, '') is not null
+                              and nullif(s.resend_api_key_encrypted, '') is not null), false) as ready
         from public.tenant_email_settings s
        where s.tenant_id = c.tenant_id
     ) sender
@@ -2235,10 +2253,24 @@ the checked operator path remains available for M-6.
 
   **Record delivery eligibility before dispatch and again after promotion.**
   Pair each row with the deployment that runs notification delivery at the
-  time of the check. Record the deployment ID and the following result for
-  each organization and channel.
+  time of the check. Verify that the trimmed `EVE_GITHUB_TENANT_ID` meets
+  the UUID check in `packages/eve-runtime/src/notifications/sweep.ts`.
+  A missing or malformed setting stops the sweep before it claims **either**
+  channel. Stop the release until the configuration is verified. Record
+  the deployment ID and the result for each organization and channel.
 
-  - Email is eligible when `db_eligible` is `t`.
+  - Confirm the delivery action's policy, governance domain (currently
+    `production_writes`) and budget configuration match the release record.
+    A forced approval or disallowing policy blocks automatic delivery.
+    Preserve deliberate holds. Investigate an unexpected refusal before
+    dispatch. The query does not consume a budget or predict the next
+    window. If an eligible notice is deferred for budget, wait for the
+    recorded retry and verify its outcome. A deferral proves no delivery.
+  - Email requires `db_eligible` `t` and at least one recipient that passes
+    the worker's address and consent checks. Confirm via existing operator
+    evidence without recording addresses. A failed consent read or an
+    unverified destination leaves the check open. Never lift a suppression
+    to obtain a delivery.
   - Discord is eligible only when `db_eligible` is `t` and both deployment
     checks pass. The row's `tenant_id` must match the trimmed
     `EVE_GITHUB_TENANT_ID` ignoring case.
@@ -2338,13 +2370,14 @@ the checked operator path remains available for M-6.
     verified operator holding that organization's administrator row selects
     **Pause**, waits for that save to succeed, then selects **Resume** and
     verifies that the original settings are back with the current policy
-    version. If the first save succeeded and the second failed, the channel
-    is paused. Resolve the failure and resume that channel before sign-off.
+    version. If either save is unconfirmed, reread the channel before
+    retrying. If Pause succeeded and Resume failed, resolve the failure
+    and resume that channel before sign-off.
     Include a channel missing a recipient or sender at the time of the
     record so it can deliver when one is added. A disabled or paused channel
     needs no save because turning it on stamps the current version.
-    Leave a channel recorded `version_current`
-    `f` as it is: saving it would turn on delivery the record shows refused.
+    Leave a channel recorded `version_current` `f` as it is. Saving it
+    would turn on delivery the record shows refused.
 - Check "Eve release restored" with the queries below. `<since>` is the
   activation time after a launch, the time the stop was engaged in state 2 or
   in state 4 with the switch kept, and the time of the record in state 1.
