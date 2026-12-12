@@ -870,6 +870,9 @@ describe("CRM record drawer", () => {
 });
 
 describe("CRM record owner from the detail read", () => {
+  // A ?donor= link to a record outside the loaded grid pages builds the drawer
+  // record from the detail read. Its owner comes from the assignment key even
+  // while an older server also sends the legacy login.
   let toCrmRecordFromDetail: typeof import("../../../../../apps/admin/app/(app)/crm/types").toCrmRecordFromDetail;
 
   beforeAll(async () => {
@@ -1013,6 +1016,8 @@ describe("CRM record owner from the detail read", () => {
   });
 
   it("does not fill in a missing owner name from a gift to the same worker", async () => {
+    // A gift label can still be available when the owner read has no name.
+    // Both fields in the drawer must respect the owner read.
     const { owner, assigned } = await ownerProperties(
       detailOwnedBy("missionary-owner", [
         {

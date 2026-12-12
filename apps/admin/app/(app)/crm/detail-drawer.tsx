@@ -195,10 +195,8 @@ type CrmRecordOwner =
   | { status: "none" };
 
 /**
- * The record owner (`donors.missionary_id`), matching the grid's Owner
- * column; never the missionary most gifts went to. Grid rows and the detail
- * read both name it from profiles; only when the profile cannot be read does
- * the field say an owner is assigned without the name.
+ * The grid and detail read name the owner by `donors.ministry_assignment_id`.
+ * The detail read can also identify an assignment without a readable name.
  */
 function crmRecordOwner(record: CrmRecord): CrmRecordOwner {
   if (record.assignedMissionaryName) {
