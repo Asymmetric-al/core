@@ -2285,6 +2285,47 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       await checkLimit(f, 3000, 4000);
     },
   );
+  it.each(["pending", "succeeded"])(
+    "books an earlier %s dashboard ID independently of an equal later send",
+    async (status) => {
+      const f = await committed(() => fixture()),
+        op = await committed(() => parkRefund(f, 4000));
+      const ref = providerRefund(f, null, 4000),
+        first = { ...ref, status };
+      const early = await deliver(f, "refund.created", first);
+      await deferRefund(early);
+      expect(await reduceRefund(early)).toBe("waiting_for_evidence");
+      await releaseAfterRead(f, op, [first]);
+      const next = await panelRefund(f, 4000);
+      expect(next.ok, next.message).toBe(true);
+      const id = next.rows[0].r.id,
+        lease = await committed(() => claim(db, id, 900));
+      expect(lease.outcome).toBe("claimed");
+      const late = await deliver(f, "refund.updated", ref);
+      await deferRefund(late);
+      const order = await db.query(
+        `select a.received_at<o.created_at and o.created_at<=o.first_sent_at and o.first_sent_at<b.received_at as ordered
+         from public.stripe_connect_events a,public.donation_saga_outbox o,public.stripe_connect_events b
+         where a.id=$1 and o.id=$2 and b.id=$3`,
+        [early, id, late],
+      );
+      expect(order.rows[0].ordered).toBe(true);
+      await checkLimit(f, 2000, 3000);
+      expect(await reduceRefund(late)).toBe("applied");
+      expect(await reduceRefund(early)).toBe("applied");
+      expect(await booked(f)).toEqual({
+        refunded: 4000,
+        entries: [-2400, -1600],
+        facts: [10000, 6000],
+        confirmed: 1,
+      });
+      expect(await evidence(id)).toMatchObject({
+        state: "held",
+        provider_object_id: null,
+      });
+      expect(await refundRoom(f)).toBe(0);
+    },
+  );
   it("keeps a waiting dashboard refund out of the available balance across abandonment and posting", () =>
     inTx(db, async () => {
       const f = await fixture(),
