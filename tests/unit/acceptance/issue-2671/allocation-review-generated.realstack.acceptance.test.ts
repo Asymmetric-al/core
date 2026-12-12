@@ -23,6 +23,7 @@ import {
   show,
 } from "./money-rules-cases";
 import { moneyFixture } from "./money-rules-fixture";
+import { createdGift, stagedGift, reviewState } from "./money-rules-rows";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -34,6 +35,28 @@ import {
   storeEvent,
   work,
 } from "../issue-2681/wp8a-rest2a-harness";
+
+it("rejects incomplete intake and staging rows before creating a payment fixture or comparing a review", () => {
+  const id = "00000000-0000-4000-8000-000000000001";
+  const created = { outcome: "created", donation_id: id, amount: 50 };
+  expect(createdGift.safeParse(created).success).toBe(false);
+  expect(createdGift.safeParse({ ...created, operation_id: id }).success).toBe(
+    true,
+  );
+  const stage = { id, legal_entity_id: id, amount: "50" };
+  expect(stagedGift.safeParse(stage).success).toBe(false);
+  expect(
+    stagedGift.parse({ ...stage, revision: "2026-12-12 00:00:00+00" }).amount,
+  ).toBe(50);
+  const state = {
+    amount: "50",
+    revision: "2026-12-12 00:00:00+00",
+    allocation_status: "single_allocation",
+    reviewed_at: null,
+  };
+  expect(reviewState.safeParse(state).success).toBe(true);
+  expect(reviewState.safeParse({ ...state, amount: null }).success).toBe(false);
+});
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
