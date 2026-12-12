@@ -1,4 +1,4 @@
--- LOCK-REVIEWED: issue=AL-2671 unique indexes on staged_gifts and email_send_logs; this migration reaches a hosted database only through a rebuild, which drops what migrations made and applies every migration in order, so both tables exist with no rows when it runs (docs/ops/release-job.md, "Why the first rebuild alone may reset an unmarked database")
+-- LOCK-REVIEWED: issue=AL-2671 unique indexes on staged_gifts and email_send_logs and three other parents; before DDL, refuse writers and verify every index build and child scan has an empty input.
 -- AL-2671: contribution batches, their audit trail, follower requests and
 -- bulk-move retries can name a row only in their own organization.
 --
@@ -20,9 +20,9 @@
 -- contribution_operation_audit_events, mission_control_tasks and
 -- email_send_logs. Each ADD CONSTRAINT ... UNIQUE builds its index under
 -- ACCESS EXCLUSIVE on its table; each foreign key ADD scans its child under
--- SHARE ROW EXCLUSIVE on the child and the parent, and fails with 23503 on a
--- row that already crosses organizations, rolling back the whole file.
--- lock_timeout bounds only the wait for each lock.
+-- SHARE ROW EXCLUSIVE on the child and the parent. lock_timeout bounds
+-- only the wait for each lock. Ordinary releases also run pending files,
+-- so a rebuild cannot be inferred from the release path.
 --
 -- No child index is added: no product command deletes any of these parents
 -- (contribution_operation_batch_items.batch_id already has
@@ -34,6 +34,34 @@
 BEGIN;
 
 SET LOCAL lock_timeout = '5s';
+SET LOCAL row_security = off;
+
+-- Exclude writes through COMMIT before checking emptiness. Readers can
+-- continue during this check. Do not wait behind an active writer.
+LOCK TABLE public.staged_gifts, public.contribution_operation_batches,
+  public.contribution_operation_audit_events, public.mission_control_tasks,
+  public.email_send_logs, public.contribution_operation_batch_items,
+  public.contribution_notification_events, public.follower_requests,
+  public.support_bulk_move_operations IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+
+DO $preflight$
+BEGIN
+  IF EXISTS (SELECT FROM public.staged_gifts)
+    OR EXISTS (SELECT FROM public.contribution_operation_batches)
+    OR EXISTS (SELECT FROM public.contribution_operation_audit_events)
+    OR EXISTS (SELECT FROM public.mission_control_tasks)
+    OR EXISTS (SELECT FROM public.email_send_logs)
+    OR EXISTS (SELECT FROM public.contribution_operation_batch_items)
+    OR EXISTS (SELECT FROM public.contribution_notification_events)
+    OR EXISTS (SELECT FROM public.follower_requests)
+    OR EXISTS (SELECT FROM public.support_bulk_move_operations)
+  THEN
+    RAISE EXCEPTION 'batch tenant keys require empty index and validation inputs'
+      USING ERRCODE = '55000',
+            HINT = 'Preserve the data. Stop the release and plan concurrent indexes and separate validation for this target.';
+  END IF;
+END;
+$preflight$;
 
 ALTER TABLE public.staged_gifts
   ADD CONSTRAINT staged_gifts_tenant_id_id_key UNIQUE (tenant_id, id);
