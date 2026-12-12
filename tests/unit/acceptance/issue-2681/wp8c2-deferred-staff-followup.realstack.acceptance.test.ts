@@ -410,6 +410,54 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
+    it.each([
+      { status: "needs_response", label: "open" },
+      { status: "warning_needs_response", label: "warning" },
+    ])(
+      "keeps the $label dispute deadline when a refund settles between claim and late attachment",
+      ({ status, label }) =>
+        inTx(db, async () => {
+          const { A } = await seedTwoTenants(db),
+            who = await staff(db, A, "finance");
+          const gift = await intake(A),
+            pi = paymentIntent();
+          const dispute = await defer(A, pi, "dispute", status);
+          const claim = await service(
+            "select public.claim_deferred_dispute($1) r",
+            [dispute.id],
+          );
+          expect(claim.claimed).toBe(true);
+
+          await pay(db, gift, pi);
+          const refund = await defer(A, pi, "refund", "succeeded");
+          await reduce(refund);
+          expect(refund.task).not.toBe(dispute.task);
+          const before = await read(who);
+          const item = before.items.find((row) => row.taskId === refund.task);
+          expect(item?.summary).toMatch(/confirmed refund/i);
+
+          const result = await service(
+            "select public.reduce_deferred_dispute($1,$2) r",
+            [dispute.id, claim.attempt],
+          );
+          expect(result.outcome).toBe("applied");
+          expect((await read(who)).items).toMatchObject([
+            {
+              id: item!.id,
+              taskId: refund.task,
+              contributionId: gift.donationId,
+              issueLabel: "Payment dispute",
+              summary: expect.stringMatching(
+                new RegExp(
+                  "dispute " + label + ".*deadline.*confirmed refund",
+                  "i",
+                ),
+              ),
+            },
+          ]);
+        }),
+    );
+
     it("keeps a dispute warning through refund reinstatement and retires its deadline on closure", () =>
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db),
