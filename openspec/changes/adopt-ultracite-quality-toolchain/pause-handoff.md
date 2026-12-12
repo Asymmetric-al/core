@@ -25,19 +25,18 @@ handoff of task CL-1 replaces it.
 
 ### Merge train update
 
-The owner confirmed #3147 stays separate and authorized merging all ten pull requests. #3139 landed on
-`develop` as `28e2751f86`. The remaining nine heads in section 0.1 are ancestors of the train commit
-`efbc8b836a`, with a separate merge for #3147. The train preserves the GraphQL retirement in `19f9f836d1`.
-The original branch order and measurements in sections 0.1 and 0.2 describe the inputs to the train.
+#3139 landed on `develop` as `28e2751f86`. #3202 merged the other nine heads as `da515a51e1`.
+This integrated TK-1, the LC-0 repairs, UP-1, SD-2 and PS-1. The train kept #3147 separate from #3143 and
+preserved the GraphQL retirement in `19f9f836d1`. Section 0.1 records the inputs before integration.
 
 At `efbc8b836a`, `node tooling/quality/lint.mts --typed --format json` checked 5,911 files with zero diagnostics
 after applying the pending list. The pending verifier accepted 787 scopes against `28e2751f86`. The program
 inventory and lint counts were regenerated in `beeae13a73` and `f85ecdc4eb`. The latter records 195,375
 findings with all rules enabled. These tools remain inactive in the default lint and formatting commands.
-Use the records on the merged revision for subsequent work.
 
-After the train lands, steps 1 to 3 below are integrated. Continue with the pre-cutover measurements and
-formatter work in steps 4 and 5. The formatter and lint cutovers and the removal of pending entries remain open.
+By `3c51e1e908`, develop had gained 58 findings after the train. Section 0.2 gives the measurements
+after the repairs. Steps 1 to 3 below are integrated. The formatter and lint cutovers and the removal of pending
+entries remain open.
 
 ### 0.1 Pull requests before integration
 
@@ -57,12 +56,23 @@ Heads and bases checked on 11 December 2026, and #3147's on 12 December.
 | #3147 | The staff idle-limit sign-out retry (decision 6.17), on develop `7f94f3a91` (E101) | develop | `c692ffa11` |
 | #3158 (draft) | SD-2, the shadcn upstream-review baseline (task 4.5a) | develop | `097aa0f30` |
 
-#3139 took develop `e26640683` late on 11 December 2026 (E100). Its branch moved, so #3141 conflicts with its base
-until it takes the new head. #3147 took develop `7f94f3a91` on 12 December 2026 (E101). #3158 branches from
-`34f6a9d11` (#3154) and merges cleanly. Develop keeps moving, so bring each up to date at merge and regenerate
-the records then.
+#3139 took develop `e26640683` late on 11 December 2026 (E100). #3147 took develop `7f94f3a91` on
+12 December 2026 (E101). #3158 branched from `34f6a9d11` (#3154).
 
 ### 0.2 Current figures
+
+At `a3fd593cf2` (E102), typed lint with the pending list applied reported zero findings in 5,925 files.
+All six Query tasks passed uncached. The pending verifier accepted 787 unchanged scopes against
+`origin/develop`. Both measurement records in `96766528bf` passed their checks, as did ESLint parity.
+
+- With all rules on, 1,397 rows account for 198,225 findings. Readable spacing accounts for 94,836,
+  leaving 103,389 others, including 15,856 brace findings.
+- The inventory covers 5,752 files and 29 programs, including 14 product workspaces. On same-repository
+  pull requests the unit matrix checks tracked TypeScript ownership and compiles the root, scripts and tooling
+  programs even when the affected workspace step selects nothing. The Base UI fixture has its own compiler
+  step in `bun run test:e2e:base-ui`. Fork pull requests skip the unit matrix.
+
+**Pre-integration measurements**
 
 - **Pending list.** At the heads above, `lint-pending.mts --base origin/develop` verified 802 entries on #3141,
   #3143 and #3144 and 786 on #3145. None adds or widens an entry against its merge base. Develop has 833 at
@@ -80,8 +90,8 @@ the records then.
   pending list verified with 802 entries, and `eslint-parity.mts --check` passed. The program inventory of one
   branch does not describe the combined tree; it is regenerated from the merged revision. With develop's change up
   to `236ddca17` added on 11 December, typed lint reports four findings in test code develop added, and the parity
-  record gains one oracle path. On #3139's new head, develop's test code adds seven findings (E100). Task 5.5a
-  still requires all four pull requests to merge and the records to be regenerated from the merged revision.
+  record gains one oracle path. On #3139's new head, develop's test code adds seven findings (E100). E102 records the
+  integrated result for task 5.5a.
 - **The size of the repair work** (E92). At `1f9d6dd9f`, 91,308 of #3141's 191,975 findings (47.6%) are
   `anti-slop/require-readable-spacing`, which M1 clears. That leaves 100,667 others before M2, including 15,086
   `eslint/curly`. Measure progress from the count record at a stated revision. The pending list counts scopes.
@@ -97,20 +107,13 @@ the records then.
 This is the one current order. Section 7 holds the detailed lists for the formatter, LC-1, M1 and M2, the repairs and
 close-out.
 
-1. **Land TK-1** (#3139, with the WP-B fixes). Retarget each layer above it after it merges and re-check against the
-   new merge base: `lint-pending.mts --base` reads the list at the merge base.
-2. **LC-0:** #3141, #3143, #3144 and #3147. Done when one revision that holds all four reports zero with the pending
-   list applied, `bun run lint:query` passes, and the records are regenerated from that combined tree (task 5.5a).
-   When #3141 takes #3139's new head, it repairs the seven findings in develop's new test code: the four that E95
-   lists and three newer ones (E100).
-3. **UP-1** (#3145), with the Windows qualification of VR-2 and VR-1 to VR-5 and VR-8 (task 2.6). From here the
-   cohort is frozen through M1, M2 and the manual repairs, and the compiler stays at 7.1.0-beta (decision 6.16).
-   **PS-1** (task 5.2a, decision 6.20) follows on top of the plan update #3153: the parity rules a preset also turns
-   on get that preset's scope, and 19 pairs are listed once. The answers to the review threads left open on #3139
-   follow PS-1 (E99).
+1. **TK-1** merged in #3139, including the WP-B fixes.
+2. **LC-0** merged in #3202. E102 covers the subsequent findings on develop and both regenerated records.
+3. **UP-1, PS-1 and SD-2** merged in #3202, including the plan update and review responses. The cohort stays
+   frozen through M1, M2 and the manual repairs. The compiler stays at 7.1.0-beta (decision 6.16).
 4. **PF-1, the "before" record** (task 4.5b), recorded on develop at `bad6bc1e9` before any switchover (E94).
 5. **FC-1, FC-2 and WF-2's formatter half**, in one pull request and one owner-coordinated develop window (decision
-   6.5; section 7 step 1). The shadcn upstream-review baseline is reconciled first (task 4.5a, #3158).
+   6.5; section 7 step 1). Recheck the live shadcn baseline on FC-2’s immediate parent (task 4.5a).
 6. **BC-1, then LC-1 and WF-2's lint half** (section 7 steps 4 and 5). LC-1 carries into CI all six oracle rules
    (design L10), Core's own rules (decision 6.3) and the Query bridge, checks the parity record on the cutover
    revision before any ESLint input changes, moves its rule list into config-owned data before the JSON goes, settles `react/no-deprecated` (decision 6.7), and decides each

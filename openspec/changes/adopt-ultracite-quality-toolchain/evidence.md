@@ -2463,3 +2463,35 @@ Codex review ran on `c692ffa11` and reported no findings, and the review bot ope
 
 **Not checked.** No delegate of another family was briefed on it: the Codex review above is the automatic one.
 Nothing here was run on Windows.
+
+## E102. LC-0 after integration and the TypeScript coverage check [X/I]
+
+In a local Linux run on 12 December 2026, `git merge-base --is-ancestor` confirmed that `a3fd593cf2` contains #3139
+(`28e2751f86`) and #3202 (`da515a51e1`). The latter integrated #3141, #3143, #3144, #3147, #3145,
+#3153, #3158, #3181 and #3183. The records in `96766528bf` measure `a3fd593cf2`.
+
+- `node tooling/quality/lint.mts --typed --format json` checked 5,925 files under 724 rules at each code revision.
+  It exited 1 at `3c51e1e908` with 58 findings and 0 at `a3fd593cf2` with no diagnostics. The eight changed
+  source and test paths went from 1,519 to 1,459 findings with `CORE_LINT_AUDIT_PENDING=1`. No count rose
+  for any file and rule. The operator tests rejected a short-circuiting flag union and a missing paragraph
+  separator. Both SQL tests lost their expected finding when a code point walk replaced UTF-16 indexes.
+- `node scripts/verify/lint-pending.mts --write` recorded 198,225 findings in 1,397 rows with all rules on.
+  `--check` matched. `--base origin/develop` verified 787 scopes against `3c51e1e908`. The list was unchanged.
+  `node scripts/verify/eslint-parity.mts --check` passed. `bun run lint:query` passed all six tasks uncached.
+- `node scripts/verify/typescript-programs.mts --write` and `--check` passed. The inventory grew from 5,748
+  files at `9668918df0` to 5,752 across 29 programs. Of these, 2,737 compile under `typecheck`, 31 compile
+  separately, 2,870 have only a lint context, four are negative fixtures, three are evidence and 107 have a
+  named reason for belonging to no program. The 19 additions and 15 removals account for the change.
+  No retained file changed class.
+- `bun run verify:typescript-toolchain` confirmed 14 product workspaces on 7.1.0-beta, classic 6.0.3 and TSRS
+  7.1.0-beta.tsrs7. `bunx vitest run tests/unit/scripts/typescript-{programs,root-programs}.test.ts` passed
+  18 cases. The earlier tests accepted an index with four unowned paths. The new test rejected each extension
+  (`.ts`, `.tsx`, `.mts`, `.cts`) and accepted the actual index, including two import-only declarations.
+  The `test-unit` matrix runs this check without comparing snapshots. It also compiles all three root programs
+  on same-repository pull requests regardless of which workspaces the affected filter selects.
+- `bunx vitest run tests/unit/scripts/quality-{parity-scope,lint-pending,lint-launcher,antislop-patch,tsrs-backend,query-bridge}.test.ts tests/unit/scripts/{typescript-toolchain,format-source,formatter-policy,formatter-generators}.test.ts`
+  passed 506 cases, including 413 in the first three suites. This run covers one platform. Task 2.6 records the
+  separate Windows run at `da6acec45`.
+- `git diff --exit-code 6521e616af HEAD -- tooling/shadcn/upstream-review-baseline.json` exited 0 at
+  `a3fd593cf2`. The integrated baseline includes the alert-dialog update relative to #3158. The live check
+  on the immediate parent of FC-2 remains required.
