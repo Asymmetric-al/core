@@ -565,6 +565,37 @@ SELECT public.add_index();`;
     },
   );
 
+  it.each([
+    "CREATE TABLE donors AS SELECT * FROM public.donors;",
+    "CREATE TABLE public.donors (email text);",
+    "PERFORM 1; CREATE TABLE public.donors (email text);",
+  ])(
+    "keeps the later index check after a guarded DO creation: %s",
+    (create) => {
+      const sql = `CREATE SCHEMA IF NOT EXISTS archive;
+SET search_path = archive, public;
+DO $$ ${guard("lock", create)} $$;
+${index}`;
+      expect(findLockHazards(sql)).toMatchObject([
+        { line: 10, kind: "INDEX_NOT_CONCURRENT", table: DONORS },
+      ]);
+    },
+  );
+
+  it("cannot infer the schema of an unqualified table created in DO", () => {
+    const sql = `SET search_path = archive, public;
+DO $$ BEGIN CREATE TABLE donors AS SELECT * FROM public.donors; END $$;
+${index}`;
+    expect(kinds(sql)).toEqual([["INDEX_NOT_CONCURRENT", DONORS]]);
+  });
+
+  it("keeps an unconditional, qualified DO creation fresh", () => {
+    expect(
+      kinds(`DO $$ BEGIN CREATE TABLE public.donors (email text); END $$;
+${index}`),
+    ).toEqual([]);
+  });
+
   it("reports a real LOCK after the alias exactly once", () => {
     const body = guard("lock", "LOCK public.donors IN SHARE MODE;");
     expect(findLockHazards(`DO $$ ${body} $$;`)).toMatchObject([
@@ -604,6 +635,22 @@ ${call}`;
       { line: 7, kind: "INDEX_NOT_CONCURRENT", table: DONORS },
     ]);
   });
+
+  it.each([
+    "IF false THEN CREATE TABLE public.donors (email text); END IF;",
+    "IF false THEN PERFORM 1; CREATE TABLE public.donors (email text); END IF;",
+    "IF true THEN NULL; ELSE CREATE TABLE public.donors (email text); END IF;",
+    "WHILE false LOOP CREATE TABLE public.donors (email text); END LOOP;",
+    "IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_tables AS lock WHERE lock.schemaname = 'public' AND lock.tablename = 'donors') THEN CREATE TABLE public.donors (email text); END IF;",
+  ])(
+    "judges the helper's own index after a conditional creation: %s",
+    (create) => {
+      const sql = saveDonors(`${create}\n  ${index}`);
+      expect(findLockHazards(sql)).toMatchObject([
+        { line: 7, kind: "INDEX_NOT_CONCURRENT", table: DONORS },
+      ]);
+    },
+  );
 
   it("keeps an explicitly created table fresh inside the helper", () => {
     expect(
