@@ -2326,6 +2326,78 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       expect(await refundRoom(f)).toBe(0);
     },
   );
+  async function waitingRefund(f: PostedFixture, ref: Outside, time: number) {
+    const event = await deliver(
+      f,
+      ref.status === "failed" ? "refund.failed" : "refund.created",
+      ref,
+      time,
+    );
+    await deferRefund(event);
+    expect(await reduceRefund(event)).toBe("waiting_for_evidence");
+    return event;
+  }
+  it.each(["failure first", "replacement first", "older booked"])(
+    "settles competing dashboard successes once with the %s",
+    async (order) => {
+      const f = await committed(() => fixture()),
+        op = await committed(() => parkRefund(f));
+      const a = providerRefund(f, null),
+        b = providerRefund(f, null),
+        failed = { ...a, status: "failed" };
+      const old = await waitingRefund(f, a, 1700000000);
+      const replacement = await waitingRefund(f, b, 1700000120);
+      const failure = await waitingRefund(f, failed, 1700000060);
+      await releaseAfterRead(f, op, [failed, b]);
+      expect(await refundRoom(f)).toBe(0);
+      if (order === "older booked") {
+        expect(await reduceRefund(old)).toBe("applied");
+        expect(await booked(f)).toEqual(once);
+      }
+      if (order === "failure first")
+        expect(await reduceRefund(failure)).toBe("applied");
+      const outcome = await reduceRefund(replacement);
+      if (order !== "failure first")
+        expect(await reduceRefund(failure)).toBe("applied");
+      if (order !== "older booked")
+        expect(await reduceRefund(old)).toBe("applied");
+      if (outcome === "waiting_for_evidence") {
+        expect(await refundRoom(f)).toBe(3000);
+        expect(await reduceRefund(replacement)).toBe("applied");
+      }
+      expect(await booked(f)).toEqual(
+        order === "older booked"
+          ? {
+              ...once,
+              entries: [-4200, -4200, -2800, -2800],
+              facts: [10000, 3000, 10000, 3000],
+            }
+          : once,
+      );
+      const versions = await booked(f);
+      for (const ref of [a, b, failed]) {
+        const duplicate = await committed(() =>
+          signed(f, "refund", ref.id, ref.status, ref.amount),
+        );
+        expect(duplicate.outcome).toBe("applied");
+      }
+      expect(await booked(f)).toEqual(versions);
+      const lines = await db.query(
+        `select posted_gift_line_id,amount_delta_cents::int cents from public.posted_gift_entries
+         where posted_gift_id=$1 and amount_delta_cents>0 order by cents desc`,
+        [f.gift],
+      );
+      expect(lines.rows).toEqual(
+        order === "older booked"
+          ? [
+              { posted_gift_line_id: f.ids[0], cents: 4200 },
+              { posted_gift_line_id: f.ids[1], cents: 2800 },
+            ]
+          : [],
+      );
+      await checkLimit(f, 3000, 3001);
+    },
+  );
   it("keeps a waiting dashboard refund out of the available balance across abandonment and posting", () =>
     inTx(db, async () => {
       const f = await fixture(),
