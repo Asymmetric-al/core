@@ -28,7 +28,7 @@ it, then loads each once with `node --no-experimental-require-module`:
 - the three `@asym/lib` server entries: the post link policy, the HTML
   sanitizer and `SafeHtml`;
 - every route file under `apps/admin/app`, `apps/donor/app` and
-  `apps/missionary/app`, the GraphQL and Payload routes among them.
+  `apps/missionary/app`, the Payload routes among them.
 
 An export it cannot load fails by its name; none is dropped. A missing file
 fails as `MISSING_FILE`, a wildcard that matches no file as `NO_MATCH`, and a

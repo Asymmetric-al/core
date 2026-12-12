@@ -33,6 +33,11 @@
       "reviewed_by": "Coordinator's N2 part 3 PR A go (Q4), 2026-12-07"
     },
     {
+      "function": "public.admit_public_request_v2(p_host text, p_path text)",
+      "reason": "AL-2671 A7b: the same anonymous website and page admission. A refused page on an admitted name returns only the Site ID and name generation already available from the legacy status read. An unadmitted name returns no row. No table grant changes.",
+      "reviewed_by": "AL-2671 A7b HIGH review of public admission (PR #3169), 2026-12-11"
+    },
+    {
       "function": "public.read_public_release(p_host text, p_path text, p_release_id uuid)",
       "reason": "WP7 piece 4d (AL-2680): the donor app's one body read for a public page on an organization's name, behind PUBLIC_RELEASES_ENABLED. It calls public.admit_public_request(p_host, p_path) and returns body, the release's stored page body, only when the release admission answers is exactly p_release_id; otherwise nothing, the same nothing for every reason. Every rule of admission (the name, the organization, the Site, the live head at that path, the servable subject) holds because it is admission's own answer, stated once and called. It returns no tenant, Site, release, reach or status. The body is what the public page shows: site_releases.body is category public in the field policy. A release's body never changes (the site_releases_immutable trigger refuses every update), so the page may cache it by name, path and release ID. The anonymous role holds no grant on the tables beneath it (site_domains, sites, tenants, site_release_heads, site_releases, funds, missionaries, parties).",
       "reviewed_by": "Coordinator's WP7 4d go and rulings, 2026-12-05"

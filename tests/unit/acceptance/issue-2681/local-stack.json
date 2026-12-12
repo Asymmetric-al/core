@@ -1,6 +1,8 @@
 {
   "postgrest": "contributions",
   "files": {
-    "wp8a-part1.realstack.acceptance.test.ts": "database"
+    "wp8a-part1.realstack.acceptance.test.ts": "database",
+    "eve-operator-demotion-lock.realstack.acceptance.test.ts": "database",
+    "eve-operator-removal-lock.realstack.acceptance.test.ts": "database"
   }
 }

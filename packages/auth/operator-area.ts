@@ -5,10 +5,7 @@ import {
   sessionCookiePolicyForRequest,
 } from "@asym/database/session-cookie";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
-import {
-  normalizeHostText,
-  parseOperationsNames,
-} from "@asym/env/operations-names";
+import { parseOperationsNames } from "@asym/env/operations-names";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
@@ -25,6 +22,7 @@ import {
   admitPolicyReport,
   isPolicyReportAddress,
 } from "./mutation-admission";
+import { isOperationsAddress } from "./operations-address";
 import { anonymousRequest } from "./organization-name";
 import { PAGE_SCOPE_HEADERS, PATHNAME_HEADER } from "./request-headers";
 import {
@@ -32,6 +30,8 @@ import {
   parseTenantAddress,
   subRoleStartsAnotherAuthority,
 } from "./tenant-address";
+
+export { isOperationsAddress };
 
 export const OPERATOR_AREA_ROOT = "/operator";
 export const OPERATOR_API_ROOT = "/api/operator";
@@ -76,10 +76,6 @@ function underRoot(pathname: string, root: string): boolean {
   return pathname === root || pathname.startsWith(`${root}/`);
 }
 
-function isAreaForm(pathname: string): boolean {
-  return underRoot(pathname, OPERATOR_AREA_ROOT);
-}
-
 function decodeAsciiEscapes(pathname: string): string {
   return pathname.replace(/%([0-7][0-9A-Fa-f])/g, (_escape, hex: string) =>
     String.fromCharCode(Number.parseInt(hex, 16)),
@@ -94,19 +90,118 @@ function decodedPath(pathname: string): string {
   }
 }
 
+const SEGMENTS_MARKER = /\.segments\//gi;
+const RSC_SUFFIX = /\.rsc$/i;
+const DATA_ROUTE = /^\/_next\/data\/[^/]+(\/.+)\.json$/;
+const REPEATED_SLASHES = /\/{2,}/g;
+const SEGMENT_PARAMETERS = /;[^/]*/g;
+const NORMALIZE_ROUNDS = 4;
+
+export const EVE_API_ROOT = "/api/admin/eve";
+export const EVE_PAGE_ROOT = "/settings/eve";
+
+function asciiLower(value: string): string {
+  return value.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+}
+
+function canonicalPath(pathname: string): string {
+  return asciiLower(
+    pathname.replace(SEGMENT_PARAMETERS, "").replace(REPEATED_SLASHES, "/"),
+  );
+}
+
+function transportTargets(pathname: string): string[] {
+  const targets = [pathname];
+  const data = DATA_ROUTE.exec(pathname);
+  if (data) targets.push(data[1]!);
+  for (const marker of pathname.matchAll(SEGMENTS_MARKER)) {
+    targets.push(pathname.slice(0, marker.index));
+  }
+  let stripped = pathname;
+  while (RSC_SUFFIX.test(stripped)) {
+    stripped = stripped.replace(RSC_SUFFIX, "");
+    targets.push(stripped);
+  }
+  return targets;
+}
+
+function decodedForms(pathname: string): string[] {
+  const forms = [pathname];
+  let current = pathname;
+  for (let round = 0; round < NORMALIZE_ROUNDS; round += 1) {
+    const next = decodedPath(current);
+    if (next === current) break;
+    forms.push(next);
+    current = next;
+  }
+  return forms;
+}
+
+function innerForms(pathname: string): string[] {
+  const tenant = parseTenantAddress(pathname);
+  const named = parseSubRoleAddress(pathname);
+  return [
+    pathname,
+    ...(tenant ? [tenant.innerPathname] : []),
+    ...(named ? [named.innerPathname] : []),
+  ];
+}
+
+function protectedForms(pathname: string): string[] {
+  return decodedForms(pathname)
+    .map(canonicalPath)
+    .flatMap(transportTargets)
+    .flatMap(innerForms);
+}
+
+function isUnderAny(pathname: string, roots: readonly string[]): boolean {
+  return protectedForms(pathname).some((form) =>
+    roots.some((root) => underRoot(form, root)),
+  );
+}
+
 export function isOperatorAreaPath(pathname: string): boolean {
-  return isAreaForm(pathname) || isAreaForm(decodedPath(pathname));
+  return isUnderAny(pathname, [OPERATOR_AREA_ROOT]);
 }
 
 export function isOperatorApiPath(pathname: string): boolean {
-  return (
-    underRoot(pathname, OPERATOR_API_ROOT) ||
-    underRoot(decodedPath(pathname), OPERATOR_API_ROOT)
-  );
+  return isUnderAny(pathname, [OPERATOR_API_ROOT]);
 }
 
 function isOperatorPath(pathname: string): boolean {
   return isOperatorAreaPath(pathname) || isOperatorApiPath(pathname);
+}
+
+function isTenantContainedOperatorPath(pathname: string): boolean {
+  return decodedForms(pathname)
+    .map(canonicalPath)
+    .flatMap(transportTargets)
+    .some((form) => {
+      const tenant = parseTenantAddress(form);
+      return tenant !== null && isOperatorPath(tenant.innerPathname);
+    });
+}
+
+export function isEvePath(pathname: string): boolean {
+  return isUnderAny(pathname, [EVE_API_ROOT, EVE_PAGE_ROOT]);
+}
+
+export function refuseEveOffOperations(
+  request: NextRequest,
+  env: Record<string, string | undefined>,
+): NextResponse | null {
+  if (!isEvePath(request.nextUrl.pathname)) return null;
+  if (
+    request.headers.has(FRONT_STAMP_HEADER) ||
+    request.headers.has(FRONT_ORIGIN_HEADER) ||
+    request.headers.has(FRONT_VISITOR_HEADER)
+  ) {
+    return frontNotFound();
+  }
+  if (!isOperationsAddress(request.headers, operationsNamesFromEnv(env))) {
+    return isServeUnderPathsEnabled() ? frontRefusal() : frontNotFound();
+  }
+  return null;
 }
 
 export function operationsNamesFromEnv(
@@ -115,26 +210,6 @@ export function operationsNamesFromEnv(
   const { names, problem } = parseOperationsNames(env.OPERATIONS_NAMES);
   if (problem) logOnce(problem, `[operator] OPERATIONS_NAMES is ${problem}`);
   return names;
-}
-
-export function isOperationsAddress(
-  headers: HeaderReader,
-  names: readonly string[],
-): boolean {
-  if (names.length === 0) return false;
-  if (
-    headers.get(FRONT_STAMP_HEADER) !== null ||
-    headers.get(FRONT_ORIGIN_HEADER) !== null ||
-    headers.get(FRONT_VISITOR_HEADER) !== null
-  ) {
-    return false;
-  }
-  const host = headers.get("host");
-  if (host === null) return false;
-  const normalized = normalizeHostText(host);
-  if (!names.includes(normalized)) return false;
-  const forwarded = headers.get("x-forwarded-host");
-  return forwarded === null || normalizeHostText(forwarded) === normalized;
 }
 
 export function carriesScopeOrFrontHeader(
@@ -244,10 +319,7 @@ function withoutSharedCaching<T extends NextResponse>(response: T): T {
 }
 
 function apiUnauthorized(pathname: string, refresh: Refresh): NextResponse {
-  const cacheControl = underRoot(
-    decodedPath(pathname),
-    `${OPERATOR_API_ROOT}/domains`,
-  )
+  const cacheControl = isUnderAny(pathname, [`${OPERATOR_API_ROOT}/domains`])
     ? AREA_CACHE_CONTROL
     : SESSION_CACHE_CONTROL;
   return withoutSharedCaching(
@@ -282,6 +354,7 @@ export async function admitOperatorArea(
   if (address) {
     return isOperatorPath(address.innerPathname) ? frontNotFound() : null;
   }
+  if (isTenantContainedOperatorPath(pathname)) return frontNotFound();
   if (isServeUnderPathsEnabled() && subRoleStartsAnotherAuthority(pathname)) {
     return frontNotFound();
   }

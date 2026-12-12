@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 
 import { commandClient } from "./command-client";
-import { type MinistryUpdateReactionKind } from "./ministry-update-reaction";
 import { postIdParamSchema } from "../schemas/posts";
 import { CACHE_TAGS, revalidateTags } from "../shared/cache-tags";
 import { ApiHttpError, ApiResponseContractError } from "../shared/http-errors";
@@ -9,6 +8,9 @@ import { parseRpcObject } from "../shared/parse-rpc-object";
 import { withOperation } from "../shared/with-operation";
 
 import type { NextRequest } from "next/server";
+
+type MinistryUpdateReactionKind =
+  "like" | "unlike" | "pray" | "unpray" | "fire" | "unfire";
 
 interface ReactionMutationConfig {
   kind: MinistryUpdateReactionKind;

@@ -149,6 +149,38 @@ export function toWorkerLegacyGift<T extends LegacyGiftMoney>(
   };
 }
 
+export function ownLegacyGiftNet<T extends LegacyGiftMoney>(
+  gift: T,
+): T & { amount: number; refund_amount: number; status: string } {
+  const net = Math.max(
+    0,
+    toContributionCents(gift.amount) -
+      Math.max(0, toContributionCents(gift.refund_amount)),
+  );
+  const settled =
+    normalizeSharedPaymentStatus(gift.status ?? "pending") === "completed";
+  return {
+    ...gift,
+    amount: net,
+    refund_amount: 0,
+    status: settled
+      ? net > 0
+        ? "completed"
+        : "refunded"
+      : (gift.status ?? "pending"),
+  };
+}
+
+export function holdsLegacyGift(
+  gift: LegacyGiftMoney,
+  adjustments: ContributionAdjustmentRecord[],
+  workerId: string,
+): boolean {
+  return effectiveLegacyGift(gift, adjustments).lines.some(
+    (line) => line.missionaryId === workerId,
+  );
+}
+
 const ADJUSTMENT_CHUNK_SIZE = 500;
 const ADJUSTMENT_COLUMNS =
   "id, donation_id, status, effective_values, created_at";
@@ -193,29 +225,6 @@ async function readAdjustmentPages(
       error: null,
     };
   });
-}
-
-export async function loadOwnLegacyAdjustments(
-  reader: Pick<RequestSessionClient, "rpc">,
-  donationIds: readonly string[],
-  onError: (error: { code?: string; message: string }) => never,
-): Promise<Map<string, ContributionAdjustmentRecord[]>> {
-  const rows: AdjustmentRow[] = [];
-  for (const ids of chunks(donationIds)) {
-    rows.push(
-      ...(await readAdjustmentPages(
-        (from, to) =>
-          reader
-            .rpc("missionary_own_legacy_adjustments", { p_donation_ids: ids })
-            .select(ADJUSTMENT_COLUMNS)
-            .order("created_at", { ascending: true })
-            .order("id", { ascending: true })
-            .range(from, to),
-        onError,
-      )),
-    );
-  }
-  return groupAdjustments(rows);
 }
 
 export async function loadAppliedLegacyAdjustments(

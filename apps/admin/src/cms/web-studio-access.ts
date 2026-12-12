@@ -17,6 +17,7 @@ import {
 } from "@asym/auth/tenant-server";
 import {
   decideWebStudioAccess,
+  webStudioChooserAddress,
   WEB_STUDIO_CHOOSER_PATH,
   WEB_STUDIO_REFUSED_PARAM,
   WEB_STUDIO_ROLE_CLASS,
@@ -134,7 +135,10 @@ export async function requireWebStudioAccess(
   if (signedIn.kind === "signed_out") {
     return redirectInTenant(`/login?next=${encodeURIComponent(pathname)}`);
   }
-  if (signedIn.kind === "unavailable" || decision === null) {
+  if (signedIn.kind === "unavailable") {
+    return redirectInTenant(webStudioChooserAddress(pathname));
+  }
+  if (decision === null || decision.kind === "refuse") {
     return redirectInTenant("/no-access");
   }
 
@@ -145,10 +149,6 @@ export async function requireWebStudioAccess(
       }`,
     );
   }
-  if (decision.kind === "refuse") {
-    return redirectInTenant("/no-access");
-  }
-
   const { assignment } = decision;
   const staffRows = signedIn.assignments.filter(
     (row) =>

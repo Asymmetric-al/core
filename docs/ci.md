@@ -479,7 +479,7 @@ bun run openspec:validate
 
 ### `lint`
 
-- _What it checks:_ Runs `bun run lint` (Turborepo → ESLint flat config across all workspaces), then `bun run verify:comments` (the comment ratchet: comments are banned in first-party TypeScript and JavaScript, so no file under `apps/`, `packages/`, `scripts/`, `tests/`, `tooling/` or the repository root may hold more comments than it does on the base branch, and `tooling/eslint-config/comment-baseline.json` must match the tree), then `bun run verify:service-role-clients -- --require-base` (the service-role client gate; its ceiling is compared with the base branch, and a row added, or a count raised, without a new `ruling:<ID>` token fails, as does a base that cannot be resolved; see `docs/security/tenant-guard.md`), then `bun run verify:data-boundary` (architecture/data-access boundary contract over live source; gitignored Eve `.eve`, `.nitro`, and `.output` generated trees are excluded), then `bun run verify:cms-public-sole-entry` (public CMS reads confined to the published-content reader choke-point — no raw Payload reads or `overrideAccess: true` in public code paths), then `bun run verify:cms-override-inventory` (`overrideAccess: true` and direct `payload.db.*` calls only in the CMS service port, `apps/admin/src/cms/ports/service-port.ts`, and the lock-access read; WP6 part 2b), then `bun run verify:workspace-contract` (workspace dependency contract), then `bun run verify:bun-lock-drift` (every workspace `package.json` dependency key and range is recorded in the matching `bun.lock` `workspaces` block), then `bun run verify:eslint` (ESLint config contract — no legacy `.eslintrc.*`, all packages have `eslint.config.mjs`, disable comments have tracking references), then `bun run verify:shadcn-config` (shared shadcn config guardrails).
+- _What it checks:_ Runs `bun run lint` (Turborepo → ESLint flat config across all workspaces), then `bun run verify:comments` (the comment ratchet: comments are banned in first-party TypeScript and JavaScript, so no file under `apps/`, `packages/`, `scripts/`, `tests/`, `tooling/` or the repository root may hold more comments than it does on the base branch, and `tooling/eslint-config/comment-baseline.json` must match the tree), then `bun run verify:service-role-clients -- --require-base` (the service-role client gate; its ceiling is compared with the base branch, and a row added, or a count raised, without a new `ruling:<ID>` token fails, as does a base that cannot be resolved; see `docs/security/tenant-guard.md`), then `bun run verify:data-boundary` (architecture/data-access boundary contract over live source; gitignored Eve `.eve`, `.nitro`, and `.output` generated trees are excluded), then `bun run verify:cms-public-sole-entry` (public CMS reads confined to the published-content reader choke-point — no raw Payload reads or `overrideAccess: true` in public code paths), then `bun run verify:cms-override-inventory` (`overrideAccess: true` and direct `payload.db.*` calls only in the CMS service port, `apps/admin/src/cms/ports/service-port.ts`, the lock-access read and the release's pool verdict; WP6 part 2b), then `bun run verify:workspace-contract` (workspace dependency contract), then `bun run verify:bun-lock-drift` (every workspace `package.json` dependency key and range is recorded in the matching `bun.lock` `workspaces` block), then `bun run verify:eslint` (ESLint config contract — no legacy `.eslintrc.*`, all packages have `eslint.config.mjs`, disable comments have tracking references), then `bun run verify:shadcn-config` (shared shadcn config guardrails).
 - _Why it exists:_ Enforces consistent code quality and prevents architecture, workspace, and ESLint config drift.
 - _Debug locally:_ Run each command individually: `bun run lint`, `bun run verify:comments` (after deleting comments, `bun run verify:comments -- --write` lowers the baseline), `bun run verify:service-role-clients -- --require-base` (on a branch without `origin/develop`, pass `--base <ref>`), `bun run verify:data-boundary`, `bun run verify:cms-public-sole-entry`, `bun run verify:workspace-contract`, `bun run verify:bun-lock-drift`, `bun run verify:eslint`, and `bun run verify:shadcn-config`.
 
@@ -841,16 +841,14 @@ the secrets it needs by name and the owner's steps to switch it on, is
 
 ## Local Supabase stack workflow (`local-supabase.yml`)
 
+The workflow runs on every pull request, every push to `develop`, every merge group and manual dispatch, with no path filter (AL-2671), so its three jobs, `local-supabase`, `local-supabase-auth-mail-a` and `local-supabase-auth-mail-b`, report on every change and can be required checks on `develop`. A newer push to a pull request cancels its older run; a run on `develop` or in a merge group is never cancelled.
+
 Three jobs start in parallel on independent stacks. `local-supabase` runs the release replay, fingerprint comparison, database proofs and guest giving. `local-supabase-auth-mail-a` runs eight files (including the seeded CMS journey) and `local-supabase-auth-mail-b` runs seven files from the auth-mail Playwright config with one worker and zero retries. A failed job records its own artifacts.
 
-- _The migration chain and the seed on the real Supabase image._ Each stack applies them with Supabase's roles and grants. Pull requests that change `supabase/migrations/**`, `supabase/seed.sql`, `supabase/config.toml` or the CLI pin in `scripts/supabase-cli.mjs` start all three jobs.
+- _The migration chain and the seed on the real Supabase image._ Each stack applies them with Supabase's roles and grants.
 - _The email round trips of WP0b and WP1.4:_ a password recovery email in each
   app, and a sign-up confirmation that lands signed in on the host it was asked
-  from, on two hosts of the donor portal. Pull requests that change the auth
-  screens (`packages/ui/components/auth/**`, the apps' auth routes), the auth
-  packages (`packages/auth/**`, `packages/api/src/auth/**`), the three proxies,
-  the missionary route policy or the suite itself run them too, and so does
-  manual dispatch.
+  from, on two hosts of the donor portal.
 - _The release job's replay against the image (WP1.6):_ the job replays the
   chain on plain Postgres as the release job does
   (`scripts/verify/supabase-migrations.mjs --hosted-defaults`) and fails
@@ -861,10 +859,7 @@ Three jobs start in parallel on independent stacks. `local-supabase` runs the re
   exercises task and follower writes, embedded donors, the activity UUID array,
   the missionary directory, portal and profile against the stack's PostgREST.
   It checks the selected organization and denied assignments using the local
-  stack's service role, not a mocked RPC. The workflow runs for changes to
-  those handler directories, their listed shared API helpers, the database's
-  Supabase admin and config modules, the proof and its fixtures, or the root
-  Vitest configuration and its two local resolver plugins.
+  stack's service role, not a mocked RPC.
 - _Mission Control CRM reads (WP4a)._ Signed-in staff call each CRM read
   through Auth and PostgREST. The suite checks tenant isolation, personal
   preference ownership, worker names, and the governed export's anonymous

@@ -262,3 +262,166 @@ describe("down-sql-ownership static gate", () => {
     expect(result.checkedFiles).toBeGreaterThan(300);
   });
 });
+
+const ROLE_OWNED_RECREATE = [
+  "BEGIN;",
+  "DROP FUNCTION tenant_guard.cmd(uuid);",
+  "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+  "SET LOCAL ROLE tenant_guard;",
+  "CREATE OR REPLACE FUNCTION tenant_guard.cmd(p_id UUID) RETURNS void LANGUAGE sql AS $$ SELECT 2 $$;",
+  "RESET ROLE;",
+  "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+  "COMMIT;",
+].join("\n");
+
+const UNBRACKETED_DOWN_DROP = [
+  "-- Down:",
+  "--   BEGIN;",
+  "--   DROP FUNCTION tenant_guard.cmd(uuid);",
+  "--   COMMIT;",
+].join("\n");
+
+describe("AL-2671 lane A3: migration gate hardening (Down ownership)", () => {
+  it("N5: a forward DROP FUNCTION clears the recorded owner, so a function re-created under tenant_guard does not keep postgres's", () => {
+    const dir = makeMigrationsDir({
+      "20261024150000_helper.sql":
+        "BEGIN;\nCREATE FUNCTION tenant_guard.cmd(p_id UUID) RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;\nCOMMIT;",
+      "20261025150000_recreate.sql": ROLE_OWNED_RECREATE,
+      "20261026150000_later.sql": `${UNBRACKETED_DOWN_DROP}\nBEGIN;\nSELECT 1;\nCOMMIT;`,
+    });
+    const result = verifyDownSqlOwnership({
+      migrationsDir: dir,
+      error: () => {},
+    });
+    expect(result.violations).toEqual([
+      expect.objectContaining({
+        file: "20261026150000_later.sql",
+        kind: "DROP FUNCTION",
+        fn: "tenant_guard.cmd(uuid)",
+      }),
+    ]);
+  });
+
+  it("keeps quoted commas, parentheses and doubled quotes inside function lists", () => {
+    const names = [
+      'tenant_guard."a,b"(uuid)',
+      'tenant_guard."q""("()',
+      "tenant_guard.c()",
+    ];
+    const sql = "DROP FUNCTION " + names.join(", ") + ";";
+    expect(
+      findDownOwnershipViolations(sql, { isRollbackFile: true }).map(
+        (v) => v.fn,
+      ),
+    ).toEqual(names);
+  });
+
+  it.each(["ROLLBACK;", "ROLLBACK TO s; COMMIT;"])(
+    "restores forward ownership after %s",
+    (end) => {
+      const dir = makeMigrationsDir({
+        "20261024150000_helper.sql":
+          "ALTER FUNCTION tenant_guard.cmd(uuid) OWNER TO tenant_guard;",
+        "20261025150000_replace.sql": [
+          "BEGIN; SAVEPOINT s; DROP FUNCTION tenant_guard.cmd(uuid);",
+          end,
+          "CREATE OR REPLACE FUNCTION tenant_guard.cmd(p uuid) RETURNS void LANGUAGE sql AS $$ SELECT NULL $$;",
+          UNBRACKETED_DOWN_DROP,
+        ].join("\n"),
+      });
+      expect(
+        verifyDownSqlOwnership({
+          migrationsDir: dir,
+          error: () => {},
+        }).violations.map((v) => v.fn),
+      ).toEqual(["tenant_guard.cmd(uuid)"]);
+    },
+  );
+
+  it("item 10: an inline Down is judged against the owners right after its own Up, not at the end of the chain", () => {
+    const dir = makeMigrationsDir({
+      "20261024150000_cmd.sql": [
+        UNBRACKETED_DOWN_DROP,
+        "BEGIN;",
+        "CREATE FUNCTION tenant_guard.cmd(p_id UUID) RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;",
+        "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+        "ALTER FUNCTION tenant_guard.cmd(UUID) OWNER TO tenant_guard;",
+        "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+        "COMMIT;",
+      ].join("\n"),
+      "20261025150000_hand_back.sql":
+        "BEGIN;\nALTER FUNCTION tenant_guard.cmd(UUID) OWNER TO postgres;\nCOMMIT;",
+    });
+    const result = verifyDownSqlOwnership({
+      migrationsDir: dir,
+      error: () => {},
+    });
+    expect(result.violations).toEqual([
+      expect.objectContaining({
+        file: "20261024150000_cmd.sql",
+        kind: "DROP FUNCTION",
+        fn: "tenant_guard.cmd(uuid)",
+      }),
+    ]);
+  });
+
+  it('item 8: folds only unquoted identifier parts, so tenant_guard."F" and tenant_guard.f keep separate owners', () => {
+    const dir = makeMigrationsDir({
+      "20261024150000_quoted.sql": [
+        "BEGIN;",
+        'CREATE FUNCTION tenant_guard."F"(p_id UUID) RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;',
+        "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+        'ALTER FUNCTION tenant_guard."F"(UUID) OWNER TO tenant_guard;',
+        "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+        "CREATE FUNCTION tenant_guard.f(p_id UUID) RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;",
+        "COMMIT;",
+      ].join("\n"),
+      "20261025150000_later.sql": [
+        "-- Down:",
+        "--   BEGIN;",
+        '--   DROP FUNCTION tenant_guard."F"(uuid);',
+        "--   DROP FUNCTION tenant_guard.f(uuid);",
+        "--   COMMIT;",
+        "BEGIN;",
+        "SELECT 1;",
+        "COMMIT;",
+      ].join("\n"),
+    });
+    const result = verifyDownSqlOwnership({
+      migrationsDir: dir,
+      error: () => {},
+    });
+    expect(result.violations).toEqual([
+      expect.objectContaining({
+        file: "20261025150000_later.sql",
+        kind: "DROP FUNCTION",
+        fn: 'tenant_guard."F"(uuid)',
+      }),
+    ]);
+  });
+
+  it("item 9: a blank line inside a Down block does not end the scan; the next forward statement does", () => {
+    const sql = [
+      "-- Down:",
+      "",
+      "--   BEGIN;",
+      "--   DROP FUNCTION tenant_guard.foo(uuid);",
+      "",
+      "--   DROP FUNCTION tenant_guard.bar(uuid);",
+      "--   COMMIT;",
+      "",
+      "BEGIN;",
+      "DROP FUNCTION tenant_guard.forward_only(uuid);",
+      "COMMIT;",
+    ].join("\n");
+    expect(
+      findDownOwnershipViolations(sql, {
+        file: "20270199010000_blank.sql",
+        isRollbackFile: false,
+      }).map((v) => [v.kind, v.fn, v.line]),
+    ).toEqual([
+      ["DROP FUNCTION", "tenant_guard.foo(uuid)", 4],
+      ["DROP FUNCTION", "tenant_guard.bar(uuid)", 6],
+    ]);
+  });
+});

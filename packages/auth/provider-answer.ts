@@ -5,6 +5,29 @@ const NOT_THERE_CODES: ReadonlySet<unknown> = new Set([
   "session_expired",
 ]);
 
+export class SessionUnavailableError extends Error {
+  readonly status = 503;
+
+  constructor() {
+    super("Session verification is unavailable.");
+    this.name = "SessionUnavailableError";
+  }
+}
+
+const COMPACT_JWS = /^[\w-]+\.[\w-]+\.[\w-]+$/;
+
+export function rejectedUserRead(error: unknown) {
+  return {
+    data: { user: null },
+    error: error || new SessionUnavailableError(),
+    rejected: true,
+  };
+}
+
+export function cannotBeAToken(bearerToken: string | null): boolean {
+  return bearerToken !== null && !COMPACT_JWS.test(bearerToken);
+}
+
 export function providerDidNotAnswer(error: unknown): boolean {
   if (!error) return false;
   const { name, status, code } = error as Record<string, unknown>;

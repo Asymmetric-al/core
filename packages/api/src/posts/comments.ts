@@ -7,6 +7,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { CommentAuthorsReadError, readCommentAuthors } from "./comment-authors";
+import { respondToSessionOutage } from "../shared/http-errors";
 import { createRequestSessionClient } from "../shared/request-session-client";
 
 /** A comment as the comment screens read it. */
@@ -36,7 +37,8 @@ export async function GET(
   { params }: { params: Promise<{ postId: string }> },
 ) {
   // Explicit auth check — do not rely on RLS alone. (finding 06 Gap 3)
-  const auth = await getAuthContext(request);
+  const auth = await getAuthContext(request).catch(respondToSessionOutage);
+  if (auth instanceof Response) return auth;
   // Not `!auth.userId`: a person whose proposed scope the resolver refused
   // keeps their user id and has no scope (check of the fix lists, JR8). The
   // refusal carries its mark, so the page retires its document (JB1).

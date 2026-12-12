@@ -107,7 +107,7 @@ describe("#2364 static [A][S]", () => {
       'export { POST } from "@asym/api/donate/guest/intake-route";',
     );
   });
-  it("#2364 criterion 10 (AL-2671 N6 part 3a: the browser table collections are gone, the missionaries one with them): no registry entry syncs missionaries to the browser, and docs explain service-role missionaries reads/config-only GET", () => {
+  it("#2364 criterion 10 (AL-2671 N6 part 3a: the browser table collections are gone, the missionaries one with them): no registry entry syncs missionaries to the browser, and docs explain service-role missionaries reads/config-only GET (D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, so the doc names no GraphQL missionaries read)", () => {
     const registry = H.read(REGISTRY);
     expect(registry).not.toContain("missionariesCollection");
     expect(registry).not.toContain('kind: "supabase-table"');
@@ -116,7 +116,7 @@ describe("#2364 static [A][S]", () => {
     expect(doc).toMatch(/server.only/i);
     expect(doc).toMatch(/service.role/i);
     expect(doc).toMatch(/\/api\/missionaries/);
-    expect(doc).toMatch(/GraphQL/i);
+    expect(doc).not.toMatch(/GraphQL/i);
     expect(doc).toMatch(/\/api\/donate[\s\S]*(?:config|publishableKey)/);
   });
   // #2706: the real-stack file skips cleanly without an admin URL, so CI must

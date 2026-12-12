@@ -64,7 +64,7 @@ vi.mock("@supabase/supabase-js", () => ({
           abortSignal: () => Promise.resolve({ data: [], error: null }),
         };
       }
-      if (fn !== "resolve_verified_host" && fn !== "admit_public_request")
+      if (fn !== "resolve_verified_host" && fn !== "admit_public_request_v2")
         throw new Error(fn);
       state.lookups.push(args.p_host);
       const answer = state.answer(args.p_host, state.lookups.length);

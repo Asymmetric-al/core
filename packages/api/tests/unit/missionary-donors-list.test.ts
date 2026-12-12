@@ -79,6 +79,7 @@ const namedDonor = {
   location: "Paris",
   tags: ["monthly"],
   giving_preferences: { defaultAnonymousToRecipient: false },
+  named_to_worker: true,
   donor_is_restricted_party: false,
 };
 

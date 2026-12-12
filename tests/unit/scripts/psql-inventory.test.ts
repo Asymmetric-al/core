@@ -240,6 +240,7 @@ const PSQL_NAMERS: Record<string, { reason: string; lines: string[] }> = {
       "run = runPsql,",
       "run = runPsql,",
       "run = runPsql,",
+      "run = runPsql,",
     ],
   },
   "scripts/seed-demo.sh": {

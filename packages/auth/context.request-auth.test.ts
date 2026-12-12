@@ -93,6 +93,8 @@ import {
   hasContextRole,
 } from "./context";
 
+import type * as SupabaseJs from "@supabase/supabase-js";
+
 const rows = (...r: ReturnType<typeof row>[]) =>
   mocks.rpc.mockResolvedValue({ data: r, error: null });
 
@@ -376,9 +378,12 @@ describe("getAuthContext: the one assignment of the surface's role class", () =>
   });
 
   it("does not read authorization data for an invalid bearer session", async () => {
+    const { AuthApiError } = await vi.importActual<typeof SupabaseJs>(
+      "@supabase/supabase-js",
+    );
     mocks.getUser.mockResolvedValue({
       data: { user: null },
-      error: { code: "bad_jwt" },
+      error: new AuthApiError("invalid JWT", 403, "bad_jwt"),
     });
 
     const context = await getAuthContext(

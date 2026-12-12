@@ -103,6 +103,86 @@ describe("strict table fake", () => {
     expect(notNewYear.data).toEqual([{ id: "g2" }]);
   });
 
+  it("compares numbers and dates with gt, gte, lt and lte, and never matches a NULL cell", async () => {
+    const ids = async (query: PromiseLike<{ data: unknown }>) =>
+      ((await query).data as Array<{ id: string }>).map((row) => row.id);
+    const from = () => strictTableClient({ gifts }).from("gifts").select("id");
+    expect(await ids(from().gte("amount", 10))).toEqual(["g2", "g4"]);
+    expect(await ids(from().gt("amount", 10))).toEqual(["g4"]);
+    expect(await ids(from().lt("amount", 10))).toEqual(["g1", "g3"]);
+    expect(await ids(from().lte("amount", 10))).toEqual(["g1", "g2", "g3"]);
+    expect(await ids(from().gte("gift_date", "2026-01-02"))).toEqual(["g2"]);
+    expect(await ids(from().lt("gift_date", "2026-01-02"))).toEqual(["g4"]);
+  });
+
+  it.each(["2024-02-30", "2026-02-29T23:00:00-07:00"])(
+    "refuses the impossible calendar date %s instead of rolling it into March",
+    (date) => {
+      expect(() =>
+        strictTableClient({ gifts }).from("gifts").gt("gift_date", date),
+      ).toThrow("is not modelled");
+      expect(() =>
+        strictTableClient({ gifts })
+          .from("gifts")
+          .gt("gift_date", "2024-02-29"),
+      ).not.toThrow();
+    },
+  );
+
+  it("keeps distinct microseconds on opposite sides of an exclusive bound", async () => {
+    const stamps = [
+      { id: "before", at: "2026-01-01T23:00:00.000001-01:00" },
+      { id: "equal", at: "2026-01-02T00:00:00.000002Z" },
+      { id: "after", at: "2026-01-02T00:00:00.000003Z" },
+    ];
+    const result = await strictTableClient({ stamps })
+      .from("stamps")
+      .select("id")
+      .gt("at", "2026-01-02T00:00:00.000002Z");
+    expect(result.data).toEqual([{ id: "after" }]);
+  });
+
+  it("compares a string bound on a numeric column as a number instead of refusing it", async () => {
+    const result = await strictTableClient({ gifts })
+      .from("gifts")
+      .select("id")
+      .gt("amount", "9");
+    expect(result.data).toEqual([{ id: "g2" }, { id: "g4" }]);
+  });
+
+  it("compares instants by the moment they name, whatever their offset", async () => {
+    const stamps = [
+      { id: "s1", at: "2026-01-01T23:30:00-02:00" },
+      { id: "s2", at: "2026-01-02T00:00:00.000Z" },
+    ];
+    const later = await strictTableClient({ stamps })
+      .from("stamps")
+      .select("id")
+      .gte("at", "2026-01-02T01:00:00+00:00");
+    expect(later.data).toEqual([{ id: "s1" }]);
+  });
+
+  it("refuses a range filter on null, text or a time without an offset, and a cell of another kind than its bound", async () => {
+    const from = () => strictTableClient({ gifts }).from("gifts").select("id");
+    expect(() => from().gte("amount", null)).toThrow(
+      'gte("amount", null) on "gifts" is not modelled',
+    );
+    expect(() => from().gt("id", "g2")).toThrow(
+      'gt("id", "g2") on "gifts" is not modelled',
+    );
+    expect(() => from().lt("gift_date", "2026-01-02T10:00:00")).toThrow(
+      'lt("gift_date", "2026-01-02T10:00:00") on "gifts" is not modelled',
+    );
+    await expect(
+      Promise.resolve(from().lte("gift_date", "2026-01-02T00:00:00Z")),
+    ).rejects.toThrow(
+      'lte("gift_date", "2026-01-02T00:00:00Z") on "gifts" is not modelled',
+    );
+    await expect(
+      Promise.resolve(from().gte("amount", "2026-01-02")),
+    ).rejects.toThrow('gte("amount", "2026-01-02") on "gifts" is not modelled');
+  });
+
   it("orders by every key in turn, numbers as numbers and nulls as Postgres does, then returns the selected columns", async () => {
     const ascending = await strictTableClient({ gifts })
       .from("gifts")

@@ -69,6 +69,7 @@ const namedDonor = {
   location: "Paris",
   tags: ["monthly"],
   giving_preferences: { defaultAnonymousToRecipient: false },
+  named_to_worker: true,
   donor_is_restricted_party: false,
 };
 
@@ -207,8 +208,7 @@ const tasks = [
       name: "Blaise Pascal",
       email: "blaise@example.com",
       avatar_url: "https://cdn/b.png",
-      giving_preferences: { defaultAnonymousToRecipient: false },
-      donor_is_restricted_party: false,
+      named_to_worker: true,
     },
   },
   {
@@ -364,7 +364,7 @@ describe("mapMissionaryTask redaction (also covers standalone task endpoints)", 
     expect(JSON.stringify(t)).not.toContain("ada@example.com");
   });
 
-  it("keeps the joined donor when that donor explicitly allows recipient identity", () => {
+  it("keeps the joined donor when the task reader names that donor to the worker (AL-2671 lane A4b: the reader's flag, not the preferences)", () => {
     const task = tasks.find((candidate) => candidate.id === "task-B")!;
     const mapped = mapMissionaryTask(
       task as Parameters<typeof mapMissionaryTask>[0],

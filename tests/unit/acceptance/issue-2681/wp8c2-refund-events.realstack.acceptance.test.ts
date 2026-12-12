@@ -171,6 +171,14 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         gift_count: 1,
       });
       await drain((await event(f.A, f.pi, 3000, a.refund, "failed")).event);
+      const reinstated = await db.query(
+        "select e.amount_delta_cents::int cents from public.posted_gift_entries e join public.posted_gift_lines l on l.id=e.posted_gift_line_id where e.tenant_id=$1 and e.entry_kind='refund_reinstatement' order by l.line_number",
+        [f.A.tenant],
+      );
+      expect(
+        reinstated.rows.map((row) => row.cents),
+        "Frozen suite, strengthened only (AL-2671 lane A4, wp8c-2 #4): the totals alone cannot show that each line gets back exactly what its own reversal took",
+      ).toEqual([1800, 1200]);
       await drain((await event(f.A, f.pi, 3000, a.refund)).event);
       expect(await totals(f.A.tenant, f.donor)).toEqual({
         given_cents: 10000,

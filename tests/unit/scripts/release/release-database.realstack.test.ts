@@ -4,9 +4,16 @@
 // contract the release code assumes.
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import {
+  readAppliedMigrations,
+  readSupabaseLedger,
+} from "../../../../scripts/release/lib/ledgers.mjs";
+import { runPsql } from "../../../../scripts/release/lib/postgres.mjs";
+import { scramSha256Verifier } from "../../../../scripts/release/lib/scram.mjs";
 import { listSourceMigrations } from "../../../../scripts/release/migration-heads.mjs";
 import {
   countPublishedLogins,
@@ -15,6 +22,7 @@ import {
   replaceSeededLoginPasswords,
   readStateAfterFailedReset,
   setCmsRolePasswords,
+  writeCoreSurfaceHosts,
 } from "../../../../scripts/release/release-database.mjs";
 import {
   CONTRACT_STUB_SQL,
@@ -101,6 +109,60 @@ describe.skipIf(!adminDatabaseUrl)(
         RELEASE_DATABASE_URL: url,
         RELEASE_ALLOW_LOOPBACK_DATABASE: "1",
       });
+
+    it("refuses the LOGIN role's Supabase and Payload existence checks until it has schema usage", () => {
+      const db = database("ledger_reader");
+      const reader = `wp13r_reader_${randomBytes(4).toString("hex")}`;
+      const versions = ["20261101000000", "20261102000000"];
+      applyLedgers(db.url, versions, []);
+      const readerUrl = new URL(db.url);
+      readerUrl.username = reader;
+      readerUrl.password = randomBytes(32).toString("hex");
+      readerUrl.searchParams.delete("password");
+      const input = { databaseUrl: readerUrl.toString() };
+      runPsql({
+        databaseUrl: db.url,
+        sql: `\\getenv verifier RELEASE_ROLE_VERIFIER\nCREATE ROLE ${reader} LOGIN PASSWORD :'verifier';`,
+        variables: {
+          RELEASE_ROLE_VERIFIER: scramSha256Verifier(readerUrl.password),
+        },
+      });
+      try {
+        expect(psql(input.databaseUrl, "SELECT current_user")).toBe(reader);
+        expect(
+          psql(
+            input.databaseUrl,
+            "SELECT has_schema_privilege('supabase_migrations', 'USAGE')",
+          ),
+        ).toBe("f");
+        expect(() => readSupabaseLedger(input)).toThrow(
+          /^Could not check for the Supabase ledger\. The database refused the read\.$/,
+        );
+        psql(
+          db.url,
+          `
+          GRANT USAGE ON SCHEMA supabase_migrations TO ${reader};
+          GRANT SELECT ON supabase_migrations.schema_migrations TO ${reader};
+        `,
+        );
+        expect(
+          psql(
+            db.url,
+            `SELECT has_schema_privilege('${reader}', 'cms', 'USAGE')`,
+          ),
+        ).toBe("f");
+        expect(readSupabaseLedger(input)).toEqual(versions);
+        expect(() => readAppliedMigrations(input)).toThrow(
+          /^Could not check for the migration ledgers\. The database refused the read\.$/,
+        );
+        psql(db.url, `GRANT USAGE ON SCHEMA cms TO ${reader}`);
+        expect(() => readAppliedMigrations(input)).toThrow(
+          /^Could not read the Payload ledger\. The database refused the read\.$/,
+        );
+      } finally {
+        psql(db.url, `DROP OWNED BY ${reader}; DROP ROLE ${reader}`);
+      }
+    });
 
     it("refuses at preflight a database whose postgres defaults in public are open to anon", () => {
       const db = database("defaults_open");
@@ -316,6 +378,23 @@ describe.skipIf(!adminDatabaseUrl)(
       expect(result.status).toBe(1);
       expect(result.output).toMatch(/out of order/);
       expect(result.output).toContain(skipped);
+      expect(result.output).not.toContain("postgres:postgres");
+    });
+
+    it("stops a release that carries a Payload migration behind the Payload ledger's head, naming it (836 c, B4-P1-2b)", () => {
+      const db = database("payload_out_of_order");
+      const behind = source.payload[2]!;
+      applyLedgers(
+        db.url,
+        source.supabase,
+        source.payload.filter((name) => name !== behind),
+      );
+      const result = step("preflight", db.url);
+      expect(result.status).toBe(1);
+      expect(result.output).toContain(
+        `1 payload migration(s) out of order: ${behind} precede the database head ${source.payload.at(-1)}`,
+      );
+      expect(result.output).toMatch(/nothing was migrated or deployed/);
       expect(result.output).not.toContain("postgres:postgres");
     });
 
@@ -537,6 +616,165 @@ describe.skipIf(!adminDatabaseUrl)(
         `DELETE FROM cms.site_presentations WHERE id IN ('${s2}', '${loose}');`,
       );
       expect(step("preflight", db.url).status).toBe(0);
+    });
+  },
+);
+
+describe.skipIf(!adminDatabaseUrl)(
+  "Core surface hosts on a real database",
+  { timeout: 180_000 },
+  () => {
+    const migration = (name: string) =>
+      readFileSync(`supabase/migrations/${name}`, "utf8");
+    const extract = (text: string, pattern: RegExp) => {
+      const found = pattern.exec(text)?.[0];
+      if (!found) throw new Error(`no match for ${pattern}`);
+      return found;
+    };
+    const TABLE_SQL = extract(
+      migration("20261212010100_n5_2_core_link_hosts.sql"),
+      /CREATE TABLE private\.core_surface_hosts \([\s\S]*?\nALTER TABLE private\.core_surface_hosts FORCE ROW LEVEL SECURITY;/,
+    );
+    const GUARD_SQL = extract(
+      migration("20270127010000_wp3c_invitation_dispatch_activate.sql"),
+      /CREATE OR REPLACE FUNCTION private\.check_member_invitation_accept_host\(\)[\s\S]*?\$\$;/,
+    );
+    const TRIGGER_SQL = extract(
+      migration("20270114010000_wp3c_invitation_dispatch.sql"),
+      /CREATE TRIGGER check_member_invitation_accept_host[\s\S]*?;/,
+    );
+    const HOSTS = [
+      { surface: "donor_account", host: "donor.asymmetric.al" },
+      { surface: "missionary", host: "missionary.asymmetric.al" },
+      { surface: "staff", host: "admin.asymmetric.al" },
+    ];
+    const WRITTEN =
+      "donor_account=donor.asymmetric.al,missionary=missionary.asymmetric.al,staff=admin.asymmetric.al";
+
+    function hostDatabase(label: string, { table = true } = {}) {
+      const db = database(label);
+      psql(db.url, "CREATE SCHEMA IF NOT EXISTS private;");
+      if (table) psql(db.url, TABLE_SQL);
+      return db;
+    }
+    const settingsOf = (url: string) =>
+      readReleaseSettings({
+        RELEASE_ENVIRONMENT: "production",
+        RELEASE_SUPABASE_PROJECT_REF: ref,
+        RELEASE_DATABASE_URL: url,
+        RELEASE_ALLOW_LOOPBACK_DATABASE: "1",
+      });
+    const rows = (url: string) =>
+      psql(
+        url,
+        "SELECT string_agg(surface || '=' || host, ',' ORDER BY surface) FROM private.core_surface_hosts;",
+      );
+
+    it("writes the three pairs over an empty table and over a moved host, and reads them back", () => {
+      const db = hostDatabase("hosts_write");
+      const lines: string[] = [];
+      const log = (line: string) => lines.push(line);
+      writeCoreSurfaceHosts({
+        settings: settingsOf(db.url),
+        hosts: HOSTS,
+        log,
+      });
+      expect(rows(db.url)).toBe(WRITTEN);
+
+      psql(
+        db.url,
+        "UPDATE private.core_surface_hosts SET host = 'old-admin.asymmetric.al' WHERE surface = 'staff';",
+      );
+      writeCoreSurfaceHosts({
+        settings: settingsOf(db.url),
+        hosts: HOSTS,
+        log,
+      });
+      expect(rows(db.url)).toBe(WRITTEN);
+      expect(lines.filter((line) => /planned|moved from/.test(line))).toEqual([
+        expect.stringMatching(
+          /staff: a move from old-admin\.asymmetric\.al to admin\.asymmetric\.al is planned/,
+        ),
+        expect.stringMatching(
+          /staff moved from old-admin\.asymmetric\.al to admin\.asymmetric\.al/,
+        ),
+      ]);
+    });
+
+    it("stops when the table does not exist, and writes all three pairs or none", () => {
+      const absent = hostDatabase("hosts_absent", { table: false });
+      expect(() =>
+        writeCoreSurfaceHosts({
+          settings: settingsOf(absent.url),
+          hosts: HOSTS,
+          log: () => {},
+        }),
+      ).toThrow(
+        /private\.core_surface_hosts does not exist after the migrations/,
+      );
+
+      const db = hostDatabase("hosts_atomic");
+      psql(
+        db.url,
+        "INSERT INTO private.core_surface_hosts VALUES ('donor_account', 'old-donor.example'), ('missionary', 'old-missionary.example'), ('staff', 'old-admin.example');",
+      );
+      expect(() =>
+        writeCoreSurfaceHosts({
+          settings: settingsOf(db.url),
+          hosts: [
+            HOSTS[0]!,
+            HOSTS[1]!,
+            { surface: "staff", host: "Not_A_Host" },
+          ],
+          log: () => {},
+        }),
+      ).toThrow(/core_surface_hosts_host_check/);
+      expect(rows(db.url)).toBe(
+        "donor_account=old-donor.example,missionary=old-missionary.example,staff=old-admin.example",
+      );
+    });
+
+    it("a pending invitation issued under the old staff host can no longer be accepted once the write moves the host; one issued under the new host can", () => {
+      const db = hostDatabase("hosts_invitation");
+      psql(
+        db.url,
+        `CREATE TABLE public.membership_invitations (
+           id int PRIMARY KEY, role text NOT NULL, issuance_host text,
+           issuance_key uuid, status text NOT NULL);
+         ${GUARD_SQL}
+         ${TRIGGER_SQL}
+         INSERT INTO private.core_surface_hosts VALUES
+           ('donor_account', 'donor.asymmetric.al'),
+           ('missionary', 'missionary.asymmetric.al'),
+           ('staff', 'old-admin.asymmetric.al');
+         INSERT INTO public.membership_invitations VALUES
+           (1, 'staff', 'old-admin.asymmetric.al', gen_random_uuid(), 'issued'),
+           (2, 'staff', 'admin.asymmetric.al', gen_random_uuid(), 'issued');`,
+      );
+      const accept = (id: number) =>
+        psql(
+          db.url,
+          `UPDATE public.membership_invitations SET status = 'accepted' WHERE id = ${id};`,
+        );
+      psql(
+        db.url,
+        "BEGIN; UPDATE public.membership_invitations SET status = 'accepted' WHERE id = 1; ROLLBACK;",
+      );
+      writeCoreSurfaceHosts({
+        settings: settingsOf(db.url),
+        hosts: HOSTS,
+        log: () => {},
+      });
+      expect(() => accept(1)).toThrow(
+        /Invitation is invalid or no longer available/,
+      );
+      accept(2);
+      expect(
+        psql(
+          db.url,
+          "SELECT string_agg(id || '=' || status, ',' ORDER BY id) FROM public.membership_invitations;",
+        ),
+      ).toBe("1=issued,2=accepted");
     });
   },
 );

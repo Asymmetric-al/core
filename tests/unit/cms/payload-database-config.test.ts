@@ -1,15 +1,21 @@
 import { spawnSync } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { LOOPBACK_DATABASE_HOSTS } from "@asym/env/database-url";
 import { isProtectedDeployment } from "@asym/env/target-env";
+// eslint-disable-next-line no-restricted-imports -- AL-2671: The admin's Payload database settings are the unit under test.
 import {
   assertPayloadDatabaseConfiguration,
   DEFAULT_LOCAL_PAYLOAD_DATABASE_URL,
+  PAYLOAD_SESSION_ROLE_CHECK_TIMEOUT_MS,
   PayloadDatabaseConfigurationError,
+  requirePayloadRuntimeSession,
   resolvePayloadDatabaseConfig,
 } from "../../../apps/admin/src/cms/payload-database-config";
 
@@ -132,6 +138,7 @@ describe("resolvePayloadDatabaseConfig", () => {
       connectionTimeoutMillis: 5000,
       idleTimeoutMillis: 5000,
       max: 2,
+      onConnect: requirePayloadRuntimeSession,
     });
     expect(config.issue).toBeNull();
     expect(assertPayloadDatabaseConfiguration(config)).toBe(config);
@@ -394,6 +401,7 @@ describe("verified Payload database CA configuration", () => {
       connectionTimeoutMillis: 5000,
       idleTimeoutMillis: 5000,
       max: 2,
+      onConnect: requirePayloadRuntimeSession,
     });
     expect(assertPayloadDatabaseConfiguration(config)).toBe(config);
   });
@@ -738,5 +746,319 @@ describe("admin build step for protected Payload database TLS (WP6 part 2a, Q4)"
     expect(adminTurbo.tasks.build.inputs).toContain(
       "$TURBO_ROOT$/scripts/cms/check-payload-database-config.mjs",
     );
+  });
+});
+
+describe("the role a protected deployment's Payload session runs as (832, T-B6)", () => {
+  const LOOPBACK_RUNTIME_URL =
+    "postgresql://cms_runtime:super-secret@127.0.0.1:54322/postgres";
+
+  function sessionAnswering(row: Record<string, unknown> | undefined) {
+    const query = vi.fn(async (_text: string) => ({ rows: row ? [row] : [] }));
+    return { query };
+  }
+
+  it("checks every new connection of a protected deployment's pool, and none of a local one", () => {
+    const hosted = resolvePayloadDatabaseConfig({
+      PAYLOAD_DATABASE_URI: SUPAVISOR_VERIFY_FULL_URL,
+      PAYLOAD_DATABASE_SSL_CA: FIXTURE_SSL_CA,
+      VERCEL_ENV: "production",
+    });
+    expect(typeof hosted.pool.onConnect).toBe("function");
+    expect(hosted.pool.onConnect).toBe(requirePayloadRuntimeSession);
+    const local = resolvePayloadDatabaseConfig({
+      PAYLOAD_DATABASE_URI: LOOPBACK_RUNTIME_URL,
+    });
+    expect(local.pool.onConnect).toBeUndefined();
+  });
+
+  it("admits a session whose current_user and session_user are both cms_runtime", async () => {
+    const client = sessionAnswering({
+      current_user: "cms_runtime",
+      session_user: "cms_runtime",
+    });
+    await expect(requirePayloadRuntimeSession(client)).resolves.toBeUndefined();
+    expect(client.query).toHaveBeenCalledWith(
+      "select current_user, session_user",
+    );
+  });
+
+  it.each([
+    [
+      "a login as postgres",
+      { current_user: "postgres", session_user: "postgres" },
+    ],
+    [
+      "a login as cms_owner",
+      { current_user: "cms_owner", session_user: "cms_owner" },
+    ],
+    [
+      "cms_runtime switched to another role by a startup parameter",
+      { current_user: "cms_owner", session_user: "cms_runtime" },
+    ],
+    [
+      "another login switched to cms_runtime",
+      { current_user: "cms_runtime", session_user: "postgres" },
+    ],
+    ["no row", undefined],
+  ])("refuses %s, naming no address, host or password", async (_case, row) => {
+    const refused = await requirePayloadRuntimeSession(
+      sessionAnswering(row),
+    ).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(refused).toBeInstanceOf(PayloadDatabaseConfigurationError);
+    expect((refused as PayloadDatabaseConfigurationError).code).toBe(
+      "non-runtime-session-role",
+    );
+    const message = (refused as Error).message;
+    expect(message).toContain("cms_runtime");
+    for (const secret of [
+      "super-secret",
+      "127.0.0.1",
+      "pooler.supabase.com",
+      "postgresql://",
+    ])
+      expect(message).not.toContain(secret);
+  });
+
+  const DRIVER_TEXT = [
+    "synthetic-db.internal.example",
+    "hunter2",
+    "ECONNRESET",
+    "postgresql://",
+  ];
+
+  function driverFailure() {
+    const error = new Error(
+      "read ECONNRESET postgresql://cms_runtime:hunter2@synthetic-db.internal.example:6543/postgres",
+    );
+    error.stack = `${error.message}\n    at synthetic-db.internal.example`;
+    return error;
+  }
+
+  function expectNoDriverText(text: string) {
+    for (const leaked of DRIVER_TEXT) expect(text).not.toContain(leaked);
+  }
+
+  it("refuses with fixed words and its own code when the role query fails, carrying no driver message, cause or stack", async () => {
+    const refused = await requirePayloadRuntimeSession({
+      query: vi.fn(async () => {
+        throw driverFailure();
+      }),
+    }).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(refused).toBeInstanceOf(PayloadDatabaseConfigurationError);
+    const error = refused as PayloadDatabaseConfigurationError;
+    expect(error.code).toBe("session-role-query-failed");
+    expect(error.message).toBe(
+      "Payload could not read its database session's role, so Web Studio does not serve on it. Check that PAYLOAD_DATABASE_URI is the cms_runtime Supavisor session pooler URL and that its database answers.",
+    );
+    expect(error.cause).toBeUndefined();
+    expectNoDriverText(String(error.stack));
+  });
+
+  it(`refuses with fixed words and its own code when the role query has not answered after ${PAYLOAD_SESSION_ROLE_CHECK_TIMEOUT_MS} ms`, async () => {
+    vi.useFakeTimers();
+    try {
+      let settled: unknown = "pending";
+      void requirePayloadRuntimeSession({
+        query: vi.fn(() => new Promise<never>(() => {})),
+      }).then(
+        () => (settled = null),
+        (error: unknown) => (settled = error),
+      );
+      await vi.advanceTimersByTimeAsync(
+        PAYLOAD_SESSION_ROLE_CHECK_TIMEOUT_MS - 1,
+      );
+      expect(settled).toBe("pending");
+      await vi.advanceTimersByTimeAsync(1);
+      expect(settled).toBeInstanceOf(PayloadDatabaseConfigurationError);
+      const error = settled as PayloadDatabaseConfigurationError;
+      expect(error.code).toBe("session-role-query-timeout");
+      expect(error.message).toBe(
+        "Payload's database session did not answer its role check within 5 seconds, so Web Studio does not serve on it. Check that PAYLOAD_DATABASE_URI is the cms_runtime Supavisor session pooler URL and that its database answers.",
+      );
+      expect(error.cause).toBeUndefined();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("clears its timer when the role query answers in time", async () => {
+    vi.useFakeTimers();
+    try {
+      await requirePayloadRuntimeSession(
+        sessionAnswering({
+          current_user: "cms_runtime",
+          session_user: "cms_runtime",
+        }),
+      );
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    [
+      {
+        current_user: "synthetic-db.internal.example",
+        session_user: "hunter2",
+      },
+      "Payload's database session runs as another role (login another role), not cms_runtime",
+    ],
+    [
+      { current_user: "cms_owner", session_user: "hunter2" },
+      "Payload's database session runs as cms_owner (login another role), not cms_runtime",
+    ],
+    [
+      { current_user: "tenant_guard", session_user: "postgres" },
+      "Payload's database session runs as tenant_guard (login postgres), not cms_runtime",
+    ],
+    [
+      undefined,
+      "Payload's database session runs as another role (login another role), not cms_runtime",
+    ],
+  ])(
+    "names a role only from this project's closed list of role names (%o)",
+    async (row, opening) => {
+      const refused = await requirePayloadRuntimeSession(
+        sessionAnswering(row),
+      ).then(
+        () => null,
+        (error: unknown) => error as Error,
+      );
+      expect(refused?.message.startsWith(opening)).toBe(true);
+      expectNoDriverText(String(refused?.message));
+    },
+  );
+});
+
+describe("what the installed Postgres adapter's logger receives when the role check refuses (832, T-B6)", () => {
+  const adminRequire = createRequire(path.resolve("apps/admin/package.json"));
+  const dbPostgresUrl = pathToFileURL(
+    adminRequire.resolve("@payloadcms/db-postgres"),
+  ).href;
+  const LEAKS = [
+    "synthetic-db.internal.example",
+    "hunter2",
+    "ECONNRESET",
+    "super-secret",
+    "pooler.supabase.com",
+    "postgresql://",
+  ];
+
+  function fakeClient(query: () => Promise<unknown>) {
+    return class FakeClient extends EventEmitter {
+      connect(callback: (error: Error | null) => void) {
+        void Promise.resolve().then(() => callback(null));
+      }
+      query() {
+        return query();
+      }
+      end(callback?: () => void) {
+        callback?.();
+      }
+    };
+  }
+
+  let postgresAdapter: (args: Record<string, unknown>) => {
+    init: (args: unknown) => unknown;
+  };
+
+  beforeAll(async () => {
+    ({ postgresAdapter } = (await import(dbPostgresUrl)) as {
+      postgresAdapter: typeof postgresAdapter;
+    });
+  }, 180_000);
+
+  async function connectThroughAdapter(query: () => Promise<unknown>) {
+    const logger = { error: vi.fn(), info: vi.fn(), warn: vi.fn() };
+    const { pool } = resolvePayloadDatabaseConfig({
+      PAYLOAD_DATABASE_URI: SUPAVISOR_VERIFY_FULL_URL,
+      PAYLOAD_DATABASE_SSL_CA: FIXTURE_SSL_CA,
+      VERCEL_ENV: "production",
+    });
+    const adapter = postgresAdapter({
+      migrationDir: path.resolve("apps/admin/src/migrations"),
+      pool: { ...pool, Client: fakeClient(query) },
+    }).init({ payload: { logger } }) as {
+      connect: () => Promise<void>;
+      initializing: Promise<void>;
+    };
+    adapter.initializing.catch(() => {});
+    const thrown = await adapter.connect().then(
+      () => null,
+      (error: unknown) => error as Error,
+    );
+    return { logger, thrown };
+  }
+
+  function expectNothingLeaked(text: string) {
+    for (const leaked of LEAKS) expect(text).not.toContain(leaked);
+  }
+
+  it.each([
+    [
+      "a failed role query",
+      () =>
+        Promise.reject(
+          new Error(
+            "read ECONNRESET postgresql://x:hunter2@synthetic-db.internal.example/postgres",
+          ),
+        ),
+      "session-role-query-failed",
+    ],
+    [
+      "a role outside the closed list",
+      () =>
+        Promise.resolve({
+          rows: [
+            {
+              current_user: "synthetic-db.internal.example",
+              session_user: "hunter2",
+            },
+          ],
+        }),
+      "non-runtime-session-role",
+    ],
+  ])(
+    "%s logs a fixed diagnostic and no driver text",
+    async (_case, query, code) => {
+      const { logger, thrown } = await connectThroughAdapter(query);
+      expect(logger.error).toHaveBeenCalledTimes(1);
+      const [{ err, msg }] = logger.error.mock.calls[0] as [
+        { err: Error & { code?: string }; msg: string },
+      ];
+      expect(err.code).toBe(code);
+      expect(err.cause).toBeUndefined();
+      expectNothingLeaked(msg);
+      expectNothingLeaked(err.message);
+      expectNothingLeaked(String(err.stack));
+      expect(thrown).toBeInstanceOf(Error);
+      expectNothingLeaked(String(thrown?.message));
+    },
+  );
+
+  it("an unanswered role query ends start-up with the fixed diagnostic instead of holding it", async () => {
+    vi.useFakeTimers();
+    try {
+      const pending = connectThroughAdapter(() => new Promise<never>(() => {}));
+      await vi.advanceTimersByTimeAsync(PAYLOAD_SESSION_ROLE_CHECK_TIMEOUT_MS);
+      const { logger, thrown } = await pending;
+      expect(thrown).toBeInstanceOf(Error);
+      const [{ err, msg }] = logger.error.mock.calls[0] as [
+        { err: Error & { code?: string }; msg: string },
+      ];
+      expect(err.code).toBe("session-role-query-timeout");
+      expectNothingLeaked(msg);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

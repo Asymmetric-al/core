@@ -11,7 +11,18 @@
  * is retired, because nothing but tests used it and plan 5.1 allows one
  * capability vocabulary. Criterion 5 compares each sub-role's `staff_base`
  * projection with the incumbent set itself, the harness's `STAFF` (the four
- * `admin.*` capabilities the map gave every sub-role), as strictly as before. */
+ * `admin.*` capabilities the map gave every sub-role), as strictly as before.
+ * Amended by AL-2671 (test-signal audit A, lane T-A6; D-18): criterion 4 and
+ * the second half of its pin compared the registry with itself, because
+ * `resolveContributionCapabilities` reads the registry, so a widened bundle
+ * passed (A1-P3, `contributions.manage_settings` added to `staff_finance`,
+ * stayed green). Criterion 4 now requires both the registry subject's
+ * contribution projection and `resolveContributionCapabilities` to equal the
+ * fixture's incumbent tier from the harness's own table (`CONTRIB`, in tier
+ * order 3 / 6 / 9 / 11: finance 6, every other sub-role 3, the tenant
+ * administrator 11, a member row none), which implies the old equality. The
+ * pin's second half now names the three capabilities of an unspecialized
+ * staff row, for the resolver and for `resolveContributionCapabilities`. */
 import { describe, expect, it } from "vitest";
 
 import {
@@ -53,6 +64,23 @@ const auth = (
     isAuthenticated: true,
   }) as AuthenticatedContext;
 
+const INCUMBENT_TIER: Record<string, number> = {
+  "staff:finance": 6,
+  "staff:mobilizer": 3,
+  "staff:development": 3,
+  "staff:hr": 3,
+  "staff:member_care": 3,
+  tenant_admin: 11,
+  "member:donor": 0,
+  "member:missionary": 0,
+};
+
+const UNSPECIALIZED_STAFF = [
+  "contributions.manage_table_preferences",
+  "contributions.request_corrections",
+  "contributions.view_detail",
+];
+
 /** Single-hat incumbent fixture -> [auth, matching registry subject] (criterion 4 table). */
 const FIXTURES: [string, AuthenticatedContext, string][] = [
   ...SUBROLES.map((s): [string, AuthenticatedContext, string] => [
@@ -70,10 +98,18 @@ const FIXTURES: [string, AuthenticatedContext, string][] = [
 ];
 
 describe("#492 criterion 4: contribution parity for single-hat fixtures", () => {
-  it.each(FIXTURES)("criterion 4: %s matches %s", async (_name, a, subject) => {
-    const mine = (await resolveFor(subject)).filter((c) => CONTRIB.includes(c));
-    expect(new Set(mine)).toEqual(new Set(resolveContributionCapabilities(a)));
-  });
+  it.each(FIXTURES)(
+    "criterion 4: %s holds exactly its incumbent tier, through its registry subject and through resolveContributionCapabilities",
+    async (_name, a, subject) => {
+      expect(Object.hasOwn(INCUMBENT_TIER, subject)).toBe(true);
+      const tier = sorted(CONTRIB.slice(0, INCUMBENT_TIER[subject]));
+      const mine = (await resolveFor(subject)).filter((c) =>
+        CONTRIB.includes(c),
+      );
+      expect(sorted(mine)).toEqual(tier);
+      expect(sorted(resolveContributionCapabilities(a))).toEqual(tier);
+    },
+  );
 
   it("criterion 4 pin (Samson, 6388725367): staff with no subrole resolves to exactly donor_care, as today", async () => {
     const { resolveEffectiveCapabilities: r } = await load(
@@ -81,8 +117,9 @@ describe("#492 criterion 4: contribution parity for single-hat fixtures", () => 
     );
     const out = r(ctx(assignment("staff", null)));
     expect(out).toEqual(sorted(BUNDLES.donor_care!));
+    expect(out).toEqual(UNSPECIALIZED_STAFF);
     const today = resolveContributionCapabilities(auth("staff", m("staff")));
-    expect(new Set(out)).toEqual(new Set(today));
+    expect(sorted(today)).toEqual(UNSPECIALIZED_STAFF);
   });
 });
 

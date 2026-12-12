@@ -3,11 +3,12 @@ import { InngestTestEngine } from "@inngest/test";
 import pg from "pg";
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
   expect,
-  it,
+  it as vitestIt,
   vi,
 } from "vitest";
 import { caller, humanContext } from "./eve-human-commands-harness";
@@ -108,6 +109,28 @@ vi.mock(
   }),
 );
 
+const running = new Set<Promise<unknown>>();
+const tracked =
+  <A extends unknown[], R>(call: (...args: A) => Promise<R>) =>
+  (...args: A) => {
+    const inFlight = call(...args);
+    running.add(inFlight);
+    const settle = () => running.delete(inFlight);
+    void inFlight.then(settle, settle);
+    return inFlight;
+  };
+const it = Object.assign(
+  (name: string, body: () => Promise<void>) => vitestIt(name, tracked(body)),
+  {
+    each:
+      <T>(cases: readonly T[]) =>
+      (name: string, body: (value: T) => Promise<void>) =>
+        vitestIt.each(cases)(name, tracked(body)),
+    runIf: (condition: unknown) => vitestIt.runIf(condition),
+  },
+);
+let caseEnded = Promise.withResolvers<void>();
+
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies its local database",
   () => expect(ADMIN_URL).toBeTruthy(),
@@ -138,6 +161,10 @@ describe.skipIf(!ADMIN_URL)(
       }
     }, 240_000);
     beforeEach(async () => {
+      if (running.size > 0)
+        throw new Error(
+          `${running.size} store, webhook, worker or scan call of an earlier case is still running`,
+        );
       await db.query(
         "TRUNCATE public.email_inbound_messages, public.workflow_dispatch_requests, public.workflow_work_claims, private.mail_event_holds CASCADE",
       );
@@ -172,6 +199,12 @@ describe.skipIf(!ADMIN_URL)(
         source: "fixture",
       });
       wire.settings.mockReset().mockResolvedValue(connection);
+      caseEnded.resolve();
+      caseEnded = Promise.withResolvers<void>();
+    });
+    afterEach(async () => {
+      caseEnded.resolve();
+      while (running.size > 0) await Promise.allSettled([...running]);
     });
     afterAll(async () => {
       try {
@@ -189,7 +222,7 @@ describe.skipIf(!ADMIN_URL)(
         tenant,
         value,
       ]);
-    const store = async (owner: string) => {
+    const store = tracked(async (owner: string) => {
       const email = randomUUID(),
         event = randomUUID(),
         recipient = "reply@" + owner + ".example";
@@ -202,8 +235,8 @@ describe.skipIf(!ADMIN_URL)(
       });
       expect(result.error).toBeNull();
       return { id: result.data.id as string, email, event, recipient, owner };
-    };
-    const webhook = async (mail: Awaited<ReturnType<typeof store>>) => {
+    });
+    const webhook = tracked(async (mail: Awaited<ReturnType<typeof store>>) => {
       wire.verify.mockReturnValueOnce({
         success: true,
         event: {
@@ -224,21 +257,23 @@ describe.skipIf(!ADMIN_URL)(
         }) as never,
       );
       return { status: response.status, body: await response.json() };
-    };
-    const scan = (limit?: number, afterDueAt?: Date) =>
+    });
+    const scan = tracked((limit?: number, afterDueAt?: Date) =>
       runDispatchRecoveryScan(
         { client: client as never },
         { limit, now: afterDueAt && new Date(afterDueAt.getTime() + 1) },
-      );
+      ),
+    );
     const sent = () =>
       wire.dispatch.mock.calls.map(
         ([call]: [WorkflowDispatchInput]) => call.envelope,
       );
     const subjects = () => sent().map((e) => [e.tenantId, e.subject.id]);
-    const work = (envelope: WorkflowDispatchInput["envelope"]) =>
+    const work = tracked((envelope: WorkflowDispatchInput["envelope"]) =>
       new InngestTestEngine({ function: inboundEmailProcessing }).execute({
         events: [{ name: EMAIL_INBOUND_PROCESS_EVENT, data: envelope }],
-      });
+      }),
+    );
     const link = async (id: string) =>
       (
         await db.query(
@@ -327,6 +362,32 @@ describe.skipIf(!ADMIN_URL)(
       expect(wire.attachments).not.toHaveBeenCalled();
       expect(wire.route).not.toHaveBeenCalled();
       expect(await link(mail.id)).toBeNull();
+    });
+
+    it("a webhook still running when its case ends is finished before the next case starts", async () => {
+      const mail = await store(held);
+      const ended = caseEnded.promise;
+      const atStore = Promise.withResolvers<void>();
+      wire.client = new Proxy(client, {
+        get: (target, key) =>
+          key === "rpc"
+            ? async (name: string, args: Record<string, unknown>) => {
+                if (name === "mail_inbound_store") {
+                  wire.client = client;
+                  atStore.resolve();
+                  await ended;
+                }
+                return target.rpc(name, args);
+              }
+            : Reflect.get(target, key),
+      });
+      let settled = false;
+      const done = () => {
+        settled = true;
+      };
+      void webhook(mail).then(done, done);
+      await atStore.promise;
+      expect(settled).toBe(false);
     });
 
     it("reactivation resumes held mail once, a repeated scan dispatches nothing more, and the resumed run routes it", async () => {

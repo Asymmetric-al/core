@@ -1,5 +1,6 @@
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -10,10 +11,15 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { resolveCmsMigrationDatabaseUrl } from "../../../../scripts/cms/lib/migration-connection.mjs";
 import { assertCmsMigrationTarget } from "../../../../scripts/cms/lib/migration-target.mjs";
+import {
+  readAppliedMigrations,
+  readSupabaseLedger,
+} from "../../../../scripts/release/lib/ledgers.mjs";
+import { queryJson } from "../../../../scripts/release/lib/postgres.mjs";
 import { listSourceMigrations } from "../../../../scripts/release/migration-heads.mjs";
 import {
   HOSTED_DEFAULT_PRIVILEGES,
@@ -39,7 +45,13 @@ import {
   setEnvironmentMarker,
   sweepSitePresentations,
   withDatabaseCaFile,
+  writeCoreSurfaceHosts,
 } from "../../../../scripts/release/release-database.mjs";
+import {
+  FINGERPRINT_SQL,
+  buildFingerprint,
+} from "../../../../scripts/release/schema-fingerprint.mjs";
+import { PRODUCTION_HOSTS } from "../../../../scripts/release/vercel-release.mjs";
 import { readSeedExpectations } from "../../../../scripts/verify/seed-counts.mjs";
 
 const SEED_COUNTS: Record<string, number> = Object.fromEntries(
@@ -143,6 +155,7 @@ function fakeDatabase(state: {
   sites?: Array<{ id: string; tenantId: string }>;
   coreSurfaceHostsTable?: boolean;
   coreSurfaceHosts?: Array<{ surface: string; host: string }>;
+  hostWriteLost?: boolean;
   rescreenWithdrawn?: unknown;
   rescreenFails?: string;
 }) {
@@ -158,6 +171,7 @@ function fakeDatabase(state: {
       { surface: "missionary", host: "missionary.asymmetric.al" },
       { surface: "staff", host: "admin.asymmetric.al" },
     ],
+    hostWriteLost: false,
     healthFunction: true,
     environment: "disposable" as string | null,
     supabase: [...source.supabase],
@@ -201,6 +215,8 @@ function fakeDatabase(state: {
       }
       if (sql.includes("'supabase', to_regclass"))
         return { supabase: true, payload: true };
+      if (sql.includes("to_regclass('supabase_migrations.schema_migrations')"))
+        return true;
       if (sql.includes("FROM supabase_migrations.schema_migrations"))
         return db.supabase;
       if (sql.includes("FROM cms.payload_migrations")) {
@@ -282,6 +298,26 @@ function fakeDatabase(state: {
       }
       if ("RELEASE_MARKER" in variables)
         db.environment = variables.RELEASE_MARKER;
+      const hostVariables = Object.keys(variables).filter((key) =>
+        key.startsWith("RELEASE_CORE_HOST_"),
+      );
+      if (hostVariables.length > 0) {
+        events.push("core surface hosts");
+        if (!db.coreSurfaceHostsTable)
+          throw new Error(
+            'write the Core surface hosts: psql exited 3. ERROR:  relation "private.core_surface_hosts" does not exist',
+          );
+        if (!db.hostWriteLost)
+          for (const key of hostVariables) {
+            const surface = key
+              .slice("RELEASE_CORE_HOST_".length)
+              .toLowerCase();
+            db.coreSurfaceHosts = [
+              ...db.coreSurfaceHosts.filter((row) => row.surface !== surface),
+              { surface, host: variables[key]! },
+            ];
+          }
+      }
       return "";
     },
   );
@@ -314,6 +350,102 @@ function withPinnedCli(
 }
 
 describe("release database steps", () => {
+  it("throws on a refused Supabase existence check", () => {
+    const query = () => {
+      throw Object.assign(new Error("private driver detail"), {
+        code: "42501",
+      });
+    };
+    expect(() => readSupabaseLedger({ databaseUrl, query })).toThrow(
+      new Error(
+        "Could not check for the Supabase ledger. The database refused the read.",
+      ),
+    );
+  });
+
+  it.each([
+    [
+      "permission refusal",
+      3,
+      "psql:<stdin>:2: ERROR:  42501: private driver detail",
+      "The database refused the read.",
+    ],
+    [
+      "closed connection",
+      2,
+      "psql: error: private driver detail",
+      "The connection failed.",
+    ],
+    [
+      "lost connection",
+      3,
+      "psql:<stdin>:2: FATAL:  57P01: private driver detail",
+      "The connection failed.",
+    ],
+    [
+      "lock timeout",
+      3,
+      "psql:<stdin>:2: ERROR:  55P03: private driver detail",
+      "The read timed out.",
+    ],
+    [
+      "statement timeout",
+      3,
+      "psql:<stdin>:2: ERROR:  57014: canceling statement due to statement timeout",
+      "The read timed out.",
+    ],
+    [
+      "manual cancellation",
+      3,
+      "psql:<stdin>:2: ERROR:  57014: canceling statement due to user request",
+      "The read failed.",
+    ],
+    [
+      "unknown SQL error",
+      3,
+      "psql:<stdin>:2: ERROR:  XX000: private driver detail",
+      "The read failed.",
+    ],
+  ] as const)(
+    "reports %s with a fixed phrase",
+    (_scenario, status, stderr, phrase) => {
+      const local = "postgresql://localhost/test";
+      const query = (options: Parameters<typeof queryJson>[0]) =>
+        queryJson({ ...options, run: () => ({ status, stderr }) });
+      expect(() => readSupabaseLedger({ databaseUrl: local, query })).toThrow(
+        new Error(`Could not check for the Supabase ledger. ${phrase}`),
+      );
+    },
+  );
+
+  it("reads the Supabase versions without CMS usage and stops a two-ledger read on CMS refusal", () => {
+    const versions = ["20261101000000", "20261102000000"];
+    const fake = fakeDatabase({ supabase: versions });
+    const query = (call: { sql: string; databaseUrl: string }) => {
+      if (call.sql.includes("cms."))
+        throw Object.assign(new Error("private database detail"), {
+          code: "42501",
+        });
+      return fake.query(call);
+    };
+    expect(readSupabaseLedger({ databaseUrl, query })).toEqual(versions);
+    expect(() => readAppliedMigrations({ databaseUrl, query })).toThrow(
+      /^Could not check for the migration ledgers\. The database refused the read\.$/,
+    );
+  });
+
+  it("stops with a fixed fallback on an unclassified Payload read error", () => {
+    const fake = fakeDatabase({});
+    const query = (call: { sql: string; databaseUrl: string }) => {
+      if (call.sql.includes("FROM cms.payload_migrations"))
+        throw new Error("private database detail");
+      return fake.query(call);
+    };
+    expect(() => readAppliedMigrations({ databaseUrl, query })).toThrow(
+      /^Could not read the Payload ledger\. The read failed\.$/,
+    );
+  });
+
   it("stops before migrating, and so before deploying, when a release carries an out-of-order migration", () => {
     const head = source.supabase.at(-1)!;
     const { query } = fakeDatabase({
@@ -329,6 +461,21 @@ describe("release database steps", () => {
     ).toThrow(/out of order/);
     expect(runCommand).not.toHaveBeenCalled();
     expect(head).toMatch(/^\d{14}$/);
+  });
+
+  it("stops before migrating, and so before deploying, when a release carries a Payload migration behind the Payload ledger's head (836 c, B4-P1-2b)", () => {
+    const behind = source.payload[2]!;
+    expect(source.payload.at(-1)! > behind).toBe(true);
+    const { query } = fakeDatabase({
+      payload: source.payload.filter((name) => name !== behind),
+    });
+    const runCommand = vi.fn();
+    expect(() =>
+      migrate({ settings: settings(), query, runCommand, log: silent }),
+    ).toThrow(
+      `1 payload migration(s) out of order: ${behind} precede the database head ${source.payload.at(-1)}`,
+    );
+    expect(runCommand).not.toHaveBeenCalled();
   });
 
   it("refuses a database with no health function, no marker, or, in the production environment, the preview project", () => {
@@ -417,6 +564,81 @@ describe("release database steps", () => {
     expect(run).not.toHaveBeenCalled();
     expect(catalogGates).not.toHaveBeenCalled();
   });
+
+  it.each([
+    {
+      label:
+        "the schema fingerprint differs from CI's replay while the catalog gates pass",
+      catalog: { ok: true, report: "Catalog gates passed." },
+      target: [
+        ["schema public", '{"owner":"postgres"}'],
+        ["function public.gift_total()", "body changed after the replay"],
+      ],
+      named: "function public.gift_total()",
+    },
+    {
+      label:
+        "the catalog gates fail while the schema fingerprint equals CI's replay",
+      catalog: { ok: false, report: "Catalog gate failed: tenant RLS." },
+      target: [
+        ["schema public", '{"owner":"postgres"}'],
+        ["function public.gift_total()", "body as replayed"],
+      ],
+      named: "Catalog gate failed: tenant RLS.",
+    },
+  ])(
+    "stops the release at the gates when $label, so record-heads and the deployment never run (830, B4-P1-9)",
+    ({ catalog, target, named }) => {
+      const replay = buildFingerprint([
+        ["schema public", '{"owner":"postgres"}'],
+        ["function public.gift_total()", "body as replayed"],
+      ]);
+      const root = mkdtempSync(path.join(os.tmpdir(), "release-gates-"));
+      onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+      const replayFingerprintFile = path.join(root, "replay.json");
+      writeFileSync(replayFingerprintFile, JSON.stringify(replay));
+      const fake = fakeDatabase({});
+      const query = vi.fn((call: { sql: string; databaseUrl: string }) =>
+        call.sql === FINGERPRINT_SQL ? target : fake.query(call),
+      );
+      const deploy = vi.fn();
+      const lines: string[] = [];
+      const jobInWorkflowOrder = [
+        () =>
+          gates({
+            settings: settings(),
+            replayFingerprintFile,
+            query,
+            catalogGates: () => catalog,
+            log: (line: string) => lines.push(line),
+          }),
+        () =>
+          recordHeads({
+            settings: settings(),
+            query: fake.query,
+            run: fake.run,
+            log: silent,
+          }),
+        deploy,
+      ];
+      let stopped: unknown = null;
+      for (const step of jobInWorkflowOrder) {
+        try {
+          step();
+        } catch (error) {
+          stopped = error;
+          break;
+        }
+      }
+      expect(fake.run).not.toHaveBeenCalled();
+      expect(deploy).not.toHaveBeenCalled();
+      expect(stopped).toBeInstanceOf(ReleaseStop);
+      expect((stopped as Error).message).toMatch(
+        /the expected heads were not recorded and nothing was deployed/,
+      );
+      expect(lines.join("\n")).toContain(named);
+    },
+  );
 
   it("lets the preview environment rebuild the preview project, and still keeps the production environment off it (D-18, AL-2678: the fake database answers the seed's new counts, among them Parties, account links and the restricted worker; AL-2679: the settings carry the cms_runtime password the sweep needs)", async () => {
     // Two hosted projects and no third (hosted plan 3.1): the production-named
@@ -1399,6 +1621,7 @@ describe("release database steps", () => {
     });
     expect(events).toEqual([
       "supabase",
+      "core surface hosts",
       "role password",
       "role password",
       "payload",
@@ -1413,6 +1636,249 @@ describe("release database steps", () => {
       "--yes",
     ]);
     expect(calls[1]).toEqual(["bun", "run", "cms:migrate"]);
+  });
+
+  function committedCheckSteps(version: string) {
+    return `Before a fresh dispatch, run the committed-check of ${version} (in its header under "Recovery.", or worked out from the file): if it committed, repair its ledger row as docs/ops/release-job.md says under "If the migration committed but its ledger row is missing" and do not run the file again. Only once the check shows that ${version} rolled back, fix what the error above names (the migration, or the data it refuses). Then start a fresh dispatch of the release workflow from branch production (operation release) rather than GitHub's Re-run; db push resumes at the first migration the Supabase ledger does not hold.`;
+  }
+
+  const PLAIN_STEPS =
+    "Fix what the error above names, then start a fresh dispatch of the release workflow from branch production (operation release) rather than GitHub's Re-run; db push resumes at the first migration the Supabase ledger does not hold.";
+
+  it("says how many of the release's migrations the ledger holds, its head and the first it does not hold, when some were applied (ruling 2)", () => {
+    const batch = source.supabase.slice(-5);
+    const fake = fakeDatabase({
+      supabase: source.supabase.slice(0, -5),
+      heads: {
+        supabase: source.supabase.at(-6)!,
+        payload: source.payload.at(-1)!,
+      },
+    });
+    const runCommand = vi.fn((_command: string, args: string[]) => {
+      if (args.includes("push")) {
+        fake.db.supabase = [...fake.db.supabase, ...batch.slice(0, 2)];
+        return { status: 1 };
+      }
+      return { status: 0 };
+    });
+    let stopped: unknown = null;
+    try {
+      migrate({
+        settings: settings(),
+        env: passwords,
+        query: fake.query,
+        run: fake.run,
+        runCommand,
+        log: silent,
+      });
+    } catch (error) {
+      stopped = error;
+    }
+    expect(runCommand).toHaveBeenCalledTimes(1);
+    expect(fake.run).not.toHaveBeenCalled();
+    expect(stopped).toBeInstanceOf(ReleaseStop);
+    const message = (stopped as Error).message;
+    expect(message).toContain(
+      `Supabase migrations failed (exit 1). The Supabase ledger holds 2 of the 5 Supabase migrations this release carries, and its head is ${batch[1]}: the first of them it does not hold is ${batch[2]}, and it does not hold 2 more after it. The 2 it holds stay applied: db push does not roll back a migration the ledger records.`,
+    );
+    expect(message.split(" Nothing after the push ran")[0]).not.toMatch(
+      /stopped at|did not apply|did not run|the one that failed/,
+    );
+    expect(message).toMatch(
+      /Nothing after the push ran: not the Core surface hosts, the CMS role passwords, Payload's migrations, the gates, the heads or the deployment, so nothing was deployed\./,
+    );
+    expect(message.endsWith(committedCheckSteps(batch[2]!))).toBe(true);
+    expect(message).not.toMatch(
+      /postgres(ql)?:\/\/|pw@|owner-password-fixture/,
+    );
+  });
+
+  it("still names what the Supabase ledger holds when the Payload ledger cannot be read after the failed push (ruling 2)", () => {
+    const batch = source.supabase.slice(-4);
+    const fake = fakeDatabase({
+      supabase: source.supabase.slice(0, -4),
+      heads: {
+        supabase: source.supabase.at(-5)!,
+        payload: source.payload.at(-1)!,
+      },
+    });
+    let pushed = false;
+    const query = vi.fn((call: { sql: string; databaseUrl: string }) => {
+      if (pushed && call.sql.includes("cms."))
+        throw new Error(
+          "read Payload ledger: psql exited 1. permission denied for schema cms",
+        );
+      return fake.query(call);
+    });
+    const runCommand = vi.fn((_command: string, _args: string[]) => {
+      pushed = true;
+      fake.db.supabase = [...fake.db.supabase, batch[0]!];
+      return { status: 1 };
+    });
+    let stopped: unknown = null;
+    try {
+      migrate({
+        settings: settings(),
+        env: passwords,
+        query,
+        run: fake.run,
+        runCommand,
+        log: silent,
+      });
+    } catch (error) {
+      stopped = error;
+    }
+    expect(stopped).toBeInstanceOf(ReleaseStop);
+    const message = (stopped as Error).message;
+    expect(message).toContain(
+      `Supabase migrations failed (exit 1). The Supabase ledger holds 1 of the 4 Supabase migrations this release carries, and its head is ${batch[0]}: the first of them it does not hold is ${batch[1]}, and it does not hold 2 more after it.`,
+    );
+    expect(message.endsWith(committedCheckSteps(batch[1]!))).toBe(true);
+  });
+
+  it("says the ledger holds none of the release's migrations, its head and the first it does not hold, when none were applied (ruling 2)", () => {
+    const batch = source.supabase.slice(-3);
+    const fake = fakeDatabase({
+      supabase: source.supabase.slice(0, -3),
+      heads: {
+        supabase: source.supabase.at(-4)!,
+        payload: source.payload.at(-1)!,
+      },
+    });
+    const runCommand = vi.fn((_command: string, _args: string[]) => ({
+      status: 1,
+    }));
+    let stopped: unknown = null;
+    try {
+      migrate({
+        settings: settings(),
+        env: passwords,
+        query: fake.query,
+        run: fake.run,
+        runCommand,
+        log: silent,
+      });
+    } catch (error) {
+      stopped = error;
+    }
+    expect(stopped).toBeInstanceOf(ReleaseStop);
+    const message = (stopped as Error).message;
+    expect(message).toContain(
+      `Supabase migrations failed (exit 1). The Supabase ledger holds none of the 3 Supabase migrations this release carries, and its head is ${source.supabase.at(-4)}: the first of them it does not hold is ${batch[0]}.`,
+    );
+    expect(message.endsWith(committedCheckSteps(batch[0]!))).toBe(true);
+    expect(message.split(" Nothing after the push ran")[0]).not.toMatch(
+      /stopped at|did not apply|did not run|the one that failed/,
+    );
+    expect(fake.run).not.toHaveBeenCalled();
+  });
+
+  it("says the ledger holds every migration of the release, and claims nothing about where the push failed, when all were applied (ruling 2)", () => {
+    const fake = fakeDatabase({
+      supabase: source.supabase.slice(0, -2),
+      heads: {
+        supabase: source.supabase.at(-3)!,
+        payload: source.payload.at(-1)!,
+      },
+    });
+    const runCommand = vi.fn((_command: string, _args: string[]) => {
+      fake.db.supabase = [...source.supabase];
+      return { status: 1 };
+    });
+    expect(() =>
+      migrate({
+        settings: settings(),
+        env: passwords,
+        query: fake.query,
+        run: fake.run,
+        runCommand,
+        log: silent,
+      }),
+    ).toThrow(
+      `Supabase migrations failed (exit 1). The Supabase ledger holds all 2 Supabase migrations this release carries, and its head is ${source.supabase.at(-1)}. Nothing after the push ran: not the Core surface hosts, the CMS role passwords, Payload's migrations, the gates, the heads or the deployment, so nothing was deployed. ${PLAIN_STEPS}`,
+    );
+    expect(fake.run).not.toHaveBeenCalled();
+  });
+
+  it("says the ledger already held every migration of the release before the push, and claims nothing about the push, when nothing was pending (ruling 2)", () => {
+    const fake = fakeDatabase({
+      supabase: [...source.supabase],
+      heads: {
+        supabase: source.supabase.at(-1)!,
+        payload: source.payload.at(-1)!,
+      },
+    });
+    const runCommand = vi.fn((_command: string, _args: string[]) => ({
+      status: 1,
+    }));
+    let stopped: unknown = null;
+    try {
+      migrate({
+        settings: settings(),
+        env: passwords,
+        query: fake.query,
+        run: fake.run,
+        runCommand,
+        log: silent,
+      });
+    } catch (error) {
+      stopped = error;
+    }
+    expect(stopped).toBeInstanceOf(ReleaseStop);
+    const message = (stopped as Error).message;
+    expect(message).toContain(
+      `Supabase migrations failed (exit 1). The Supabase ledger already held every Supabase migration of this release before the push, and its head is ${source.supabase.at(-1)}.`,
+    );
+    expect(message.split(" Nothing after the push ran")[0]).not.toMatch(
+      /after applying|stopped at|did not apply/,
+    );
+    expect(message.endsWith(PLAIN_STEPS)).toBe(true);
+    expect(fake.run).not.toHaveBeenCalled();
+  });
+
+  it("says when the ledger cannot be read after a failed db push, rather than guess where it stopped (ruling 2)", () => {
+    const fake = fakeDatabase({ cmsLogins: ["cms_owner", "cms_runtime"] });
+    fake.db.supabase = source.supabase.slice(0, -1);
+    let pushed = false;
+    const query = vi.fn((call: { sql: string; databaseUrl: string }) => {
+      if (
+        pushed &&
+        call.sql.includes("FROM supabase_migrations.schema_migrations")
+      )
+        throw Object.assign(new Error("private driver detail"), {
+          code: "ECONNREFUSED",
+        });
+      return fake.query(call);
+    });
+    const runCommand = vi.fn((_command: string, _args: string[]) => {
+      pushed = true;
+      return { status: 1 };
+    });
+    let stopped: unknown = null;
+    try {
+      migrate({
+        settings: settings(),
+        env: passwords,
+        query,
+        run: fake.run,
+        runCommand,
+        log: silent,
+      });
+    } catch (error) {
+      stopped = error;
+    }
+    expect(stopped).toBeInstanceOf(ReleaseStop);
+    const message = (stopped as Error).message;
+    expect(message).toContain(
+      "Supabase migrations failed (exit 1). The Supabase ledger could not be read after the push (Could not read the Supabase ledger. The connection failed.), so this run cannot say which migration of this release it does not hold: read supabase_migrations.schema_migrations first.",
+    );
+    expect(
+      message.endsWith(
+        committedCheckSteps(
+          "the first migration of this release the Supabase ledger does not hold",
+        ),
+      ),
+    ).toBe(true);
   });
 
   // WP1.6: only the two rebuild operations put the platform's defaults
@@ -2386,6 +2852,7 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
     migrateWith(fake, runCommand);
     expect(fake.events).toEqual([
       "supabase",
+      "core surface hosts",
       "role password",
       "role password",
       "payload",
@@ -2800,118 +3267,558 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
   );
 });
 
-describe("private.core_surface_hosts preflight", () => {
-  it("fails preflight when fewer than all 3 required surface rows exist", () => {
-    const fake = fakeDatabase({
-      environment: "production",
-      coreSurfaceHosts: [
-        { surface: "donor_account", host: "give.asymmetric.al" },
-        { surface: "staff", host: "admin.asymmetric.al" },
-      ],
-    });
-    expect(() =>
-      preflight({
-        settings: settings("production"),
-        query: fake.query,
-        log: silent,
-      }),
-    ).toThrow(/core_surface_hosts.*missionary/i);
+describe("Core surface hosts: the reviewed file, the write after the push, the read-back", () => {
+  const HOSTS = {
+    production: {
+      donor_account: "donor.asymmetric.al",
+      missionary: "missionary.asymmetric.al",
+      staff: "admin.asymmetric.al",
+    },
+  };
+  const PAIRS = [
+    { surface: "donor_account", host: "donor.asymmetric.al" },
+    { surface: "missionary", host: "missionary.asymmetric.al" },
+    { surface: "staff", host: "admin.asymmetric.al" },
+  ];
+  const isHostWrite = (call: { variables?: Record<string, string> }) =>
+    Object.keys(call.variables ?? {}).some((key) =>
+      key.startsWith("RELEASE_CORE_HOST_"),
+    );
 
-    const empty = fakeDatabase({
-      environment: "disposable",
-      coreSurfaceHosts: [],
+  function temporaryRoot() {
+    const root = mkdtempSync(path.join(os.tmpdir(), "release-hosts-"));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    for (const directory of [
+      "scripts/release",
+      "supabase/migrations",
+      "apps/admin/src/migrations",
+    ])
+      mkdirSync(path.join(root, directory), { recursive: true });
+    writeFileSync(path.join(root, "supabase/seed.sql"), "");
+    return root;
+  }
+
+  function migrateHosts(
+    options: {
+      root?: string;
+      surfaceHosts?: unknown;
+      state?: Parameters<typeof fakeDatabase>[0];
+      environment?: "production" | "preview";
+    } = {},
+  ) {
+    const fake = fakeDatabase({
+      cmsLogins: ["cms_owner", "cms_runtime"],
+      ...options.state,
     });
-    expect(() =>
-      preflight({
-        settings: settings("preview"),
-        query: empty.query,
-        log: silent,
-      }),
-    ).toThrow(/core_surface_hosts.*donor_account/i);
+    const runCommand = vi.fn((command: string, _args: string[]) => {
+      fake.events.push(command === "bun" ? "payload" : "supabase");
+      return { status: 0 };
+    });
+    const lines: string[] = [];
+    let stopped: Error | null = null;
+    try {
+      migrate({
+        settings: settings(options.environment ?? "production"),
+        env: passwords,
+        root: options.root,
+        query: fake.query,
+        run: fake.run,
+        runCommand,
+        log: (line: string) => lines.push(line),
+        ...("surfaceHosts" in options
+          ? { surfaceHosts: options.surfaceHosts }
+          : {}),
+      });
+    } catch (error) {
+      stopped = error as Error;
+    }
+    const rows = [...fake.db.coreSurfaceHosts].sort((a, b) =>
+      a.surface.localeCompare(b.surface),
+    );
+    return { fake, runCommand, lines, stopped, rows };
+  }
+
+  function expectRefusedBeforePush(
+    result: ReturnType<typeof migrateHosts>,
+    pattern: RegExp,
+  ) {
+    expect(result.stopped).toBeInstanceOf(ReleaseStop);
+    expect(result.stopped?.message).toMatch(pattern);
+    expect(result.stopped?.message).toMatch(
+      /scripts\/release\/core-surface-hosts\.json/,
+    );
+    expect(result.stopped?.message).toMatch(/nothing was migrated/i);
+    expect(result.runCommand).not.toHaveBeenCalled();
+    expect(result.fake.run).not.toHaveBeenCalled();
+  }
+
+  it("refuses before the push a missing environment entry or an invalid production entry", () => {
+    expectRefusedBeforePush(
+      migrateHosts({ surfaceHosts: {} }),
+      /no Core surface hosts for the production release/,
+    );
+    expectRefusedBeforePush(
+      migrateHosts({ surfaceHosts: { production: "donor.asymmetric.al" } }),
+      /production/,
+    );
+    expectRefusedBeforePush(
+      migrateHosts({ surfaceHosts: { production: "no-core-surface-hosts" } }),
+      /production/,
+    );
+    expectRefusedBeforePush(
+      migrateHosts({ environment: "preview", surfaceHosts: HOSTS }),
+      /no Core surface hosts for the preview release/,
+    );
   });
 
-  it("fails preflight when any core_surface_hosts row has an empty host", () => {
-    const fake = fakeDatabase({
-      environment: "disposable",
-      coreSurfaceHosts: [
-        { surface: "donor_account", host: "localhost:3105" },
-        { surface: "missionary", host: "   " },
-        { surface: "staff", host: "localhost:3130" },
-      ],
+  it("runs the database-only preview release through migrate, gates and record-heads without touching the host table", () => {
+    const result = migrateHosts({
+      environment: "preview",
+      state: { coreSurfaceHostsTable: false, cmsLogins: [] },
     });
-    expect(() =>
-      preflight({
-        settings: settings("preview"),
-        query: fake.query,
+    expect(result.stopped).toBeNull();
+    expect(result.lines).toContainEqual(
+      expect.stringMatching(/preview.*no Core surface hosts/i),
+    );
+    expect(
+      result.fake.query.mock.calls.some(([call]) =>
+        call.sql.includes("private.core_surface_hosts"),
+      ),
+    ).toBe(false);
+    expect(result.fake.events).toEqual([
+      "supabase",
+      "role password",
+      "role password",
+      "payload",
+      "re-screen tally",
+    ]);
+    const entries = [["schema:public", "public"]];
+    const replay = buildFingerprint(entries);
+    const replayFingerprintFile = path.join(
+      temporaryRoot(),
+      "fingerprint.json",
+    );
+    writeFileSync(replayFingerprintFile, JSON.stringify(replay));
+    const target = settings("preview");
+    expect(
+      gates({
+        settings: target,
+        replayFingerprintFile,
+        query: () => entries,
+        catalogGates: () => ({ ok: true, report: "passed" }),
         log: silent,
-      }),
-    ).toThrow(/core_surface_hosts.*missionary.*empty/i);
+      }).digest,
+    ).toBe(replay.digest);
+    recordHeads({
+      settings: target,
+      query: result.fake.query,
+      run: result.fake.run,
+      log: silent,
+    });
+    expect(
+      result.fake.run.mock.calls.flatMap(
+        ([call]) => call.variables?.RELEASE_LEDGER ?? [],
+      ),
+    ).toEqual(["supabase", "payload"]);
   });
 
-  it.each(["shared", "production"] as const)(
-    "fails preflight on %s when any host is loopback or non-HTTPS",
-    (marker) => {
-      for (const badHost of [
-        "localhost:3130",
-        "localhost",
-        "127.0.0.1:3005",
-        "[::1]:3005",
-        "http://admin.asymmetric.al",
-      ]) {
-        const fake = fakeDatabase({
-          environment: marker,
-          coreSurfaceHosts: [
-            { surface: "donor_account", host: "give.asymmetric.al" },
-            { surface: "missionary", host: "missionary.asymmetric.al" },
-            { surface: "staff", host: badHost },
-          ],
-        });
-        expect(
-          () =>
-            preflight({
-              settings: settings("production"),
-              query: fake.query,
-              log: silent,
-            }),
-          `${marker} ${badHost}`,
-        ).toThrow(/core_surface_hosts.*staff/i);
-      }
+  it.each([
+    [
+      "a missing surface",
+      { donor_account: "donor.asymmetric.al", staff: "admin.asymmetric.al" },
+      /missionary/,
+    ],
+    [
+      "an extra surface",
+      { ...HOSTS.production, operations: "ops.asymmetric.al" },
+      /operations/,
+    ],
+  ])("refuses before the push %s", (_label, entry, pattern) => {
+    expectRefusedBeforePush(
+      migrateHosts({ surfaceHosts: { production: entry } }),
+      pattern,
+    );
+  });
+
+  it.each([
+    "",
+    "   ",
+    "localhost:3130",
+    "127.0.0.1",
+    "http://admin.asymmetric.al",
+    "https://admin.asymmetric.al",
+    "Admin.asymmetric.al",
+    "admin.asymmetric.al.",
+    "admin..example",
+    "admin.-x.example",
+    "admin.x-.example",
+    "a".repeat(64) + ".example",
+    ["a".repeat(63), "b".repeat(63), "c".repeat(63), "d".repeat(62)].join("."),
+    "admin.asymmetric.al/",
+    "admin.asymmetric.al:443",
+    "admin",
+    42,
+    null,
+  ])(
+    "refuses before the push a wrong staff host (%j), naming the surface",
+    (host) => {
+      expectRefusedBeforePush(
+        migrateHosts({
+          surfaceHosts: { production: { ...HOSTS.production, staff: host } },
+        }),
+        /staff/,
+      );
     },
   );
 
-  it("allows loopback hosts on disposable and valid 3-row non-loopback hosts on shared and production", () => {
-    const disposable = fakeDatabase({
-      environment: "disposable",
-      coreSurfaceHosts: [
-        { surface: "donor_account", host: "localhost:3105" },
-        { surface: "missionary", host: "localhost:4100" },
-        { surface: "staff", host: "localhost:3130" },
-      ],
+  it("writes exactly the file's three pairs after the push in one transaction, and reads them back before the CMS role passwords", () => {
+    const result = migrateHosts({
+      surfaceHosts: HOSTS,
+      state: { cmsLogins: [] },
+    });
+    expect(result.stopped).toBeNull();
+    expect(result.rows).toEqual(PAIRS);
+    const writes = result.fake.run.mock.calls.filter(([call]) =>
+      isHostWrite(call),
+    );
+    expect(writes).toHaveLength(1);
+    const [write] = writes[0]!;
+    expect(write.variables).toEqual({
+      RELEASE_CORE_HOST_DONOR_ACCOUNT: "donor.asymmetric.al",
+      RELEASE_CORE_HOST_MISSIONARY: "missionary.asymmetric.al",
+      RELEASE_CORE_HOST_STAFF: "admin.asymmetric.al",
+    });
+    expect(write.sql).toMatch(
+      /BEGIN;[\s\S]*INSERT INTO private\.core_surface_hosts[\s\S]*ON CONFLICT \(surface\) DO UPDATE[\s\S]*COMMIT;/,
+    );
+    const events = result.fake.events;
+    expect(events.indexOf("core surface hosts")).toBe(
+      events.indexOf("supabase") + 1,
+    );
+    expect(events.indexOf("role password")).toBeGreaterThan(
+      events.indexOf("core surface hosts"),
+    );
+    const writtenAt =
+      result.fake.run.mock.invocationCallOrder[
+        result.fake.run.mock.calls.findIndex(([call]) => isHostWrite(call))
+      ]!;
+    const readsAfter = result.fake.query.mock.calls.filter(
+      ([call], index) =>
+        call.sql.includes("FROM private.core_surface_hosts") &&
+        result.fake.query.mock.invocationCallOrder[index]! > writtenAt,
+    );
+    expect(readsAfter.length).toBeGreaterThan(0);
+    expect(
+      result.lines.find((line) => /Core surface hosts: verified/.test(line)),
+    ).toMatch(
+      /donor_account donor\.asymmetric\.al.*missionary missionary\.asymmetric\.al.*staff admin\.asymmetric\.al/,
+    );
+  });
+
+  it("stops after the push, before the CMS role passwords, Payload and the deployment, when private.core_surface_hosts does not exist after the migrations", () => {
+    const result = migrateHosts({
+      surfaceHosts: HOSTS,
+      state: { coreSurfaceHostsTable: false },
+    });
+    expect(result.stopped).toBeInstanceOf(ReleaseStop);
+    expect(result.stopped?.message).toMatch(
+      /private\.core_surface_hosts does not exist after the migrations/,
+    );
+    expect(result.stopped?.message).toMatch(/nothing was deployed/i);
+    expect(result.fake.events).toEqual(["supabase"]);
+  });
+
+  it.each([
+    [
+      "a write that changed no row",
+      { hostWriteLost: true },
+      /donor_account.*give\.asymmetric\.al/,
+    ],
+    [
+      "a lost write over two correct pairs",
+      { hostWriteLost: true, coreSurfaceHosts: PAIRS.slice(0, 2) },
+      /staff: expected .*found no row/,
+    ],
+    [
+      "a lost write over an empty table",
+      { hostWriteLost: true, coreSurfaceHosts: [] },
+      /donor_account: expected .*found no row.*missionary: expected .*found no row.*staff: expected .*found no row/,
+    ],
+    [
+      "a row the file does not name",
+      {
+        hostWriteLost: true,
+        coreSurfaceHosts: [
+          ...PAIRS,
+          { surface: "operations", host: "ops.asymmetric.al" },
+        ],
+      },
+      /operations/,
+    ],
+    [
+      "two rows for one surface",
+      {
+        hostWriteLost: true,
+        coreSurfaceHosts: [
+          ...PAIRS,
+          { surface: "staff", host: "other.asymmetric.al" },
+        ],
+      },
+      /staff/,
+    ],
+  ])(
+    "stops before the CMS role passwords and Payload when the read-back differs from the file: %s",
+    (_label, state, pattern) => {
+      const result = migrateHosts({ surfaceHosts: HOSTS, state });
+      expect(result.stopped).toBeInstanceOf(ReleaseStop);
+      expect(result.stopped?.message).toMatch(
+        /private\.core_surface_hosts did not read back as written/,
+      );
+      expect(result.stopped?.message).toMatch(pattern);
+      expect(result.fake.events).toEqual(["supabase", "core surface hosts"]);
+      expect(result.lines.filter((line) => /moved from/.test(line))).toEqual(
+        [],
+      );
+    },
+  );
+
+  it("runs again after a release that stopped between the push and the write: preflight reads no surface-host row", () => {
+    const result = migrateHosts({
+      surfaceHosts: HOSTS,
+      state: { coreSurfaceHosts: [] },
+    });
+    expect(result.stopped).toBeNull();
+    expect(result.rows).toEqual(PAIRS);
+    const loopback = fakeDatabase({
+      environment: "production",
+      coreSurfaceHosts: [{ surface: "staff", host: "localhost:3130" }],
     });
     expect(() =>
       preflight({
-        settings: settings("preview"),
-        query: disposable.query,
+        settings: settings(),
+        query: loopback.query,
         log: silent,
       }),
     ).not.toThrow();
+  });
 
-    for (const marker of ["shared", "production"] as const) {
-      const hosted = fakeDatabase({
-        environment: marker,
-        coreSurfaceHosts: [
-          { surface: "donor_account", host: "give.asymmetric.al" },
-          { surface: "missionary", host: "missionary.asymmetric.al" },
-          { surface: "staff", host: "admin.asymmetric.al" },
-        ],
+  const OLD_STAFF = [
+    { surface: "donor_account", host: "donor.asymmetric.al" },
+    { surface: "missionary", host: "missionary.asymmetric.al" },
+    { surface: "staff", host: "old-admin.asymmetric.al" },
+  ];
+  const WRITE = "<the host write ran>";
+  const CLAIMS_A_MOVE = /moved from|stops working|stopped working/;
+
+  function moveStaff(
+    options: {
+      run?: (call: { variables?: Record<string, string> }) => unknown;
+      query?: (call: { sql: string }) => unknown;
+    } = {},
+  ) {
+    const fake = fakeDatabase({ coreSurfaceHosts: [...OLD_STAFF] });
+    const lines: string[] = [];
+    let written = false;
+    const run = vi.fn((call: Parameters<typeof fake.run>[0]) => {
+      if (isHostWrite(call)) lines.push(WRITE);
+      const result = options.run?.(call) ?? fake.run(call);
+      if (isHostWrite(call)) written = true;
+      return result;
+    });
+    const query = vi.fn(
+      (call: Parameters<typeof fake.query>[0]) =>
+        (written ? options.query?.(call) : undefined) ?? fake.query(call),
+    );
+    let stopped: Error | null = null;
+    try {
+      writeCoreSurfaceHosts({
+        settings: settings(),
+        hosts: PAIRS,
+        query: query as unknown as typeof fake.query,
+        run: run as unknown as typeof fake.run,
+        log: (line: string) => lines.push(line),
       });
+    } catch (error) {
+      stopped = error as Error;
+    }
+    return { fake, lines, stopped, writeAt: lines.indexOf(WRITE) };
+  }
+
+  it("says a moved host is planned before the write, and reports it moved only after the write commits and reads back", () => {
+    const moved = moveStaff();
+    expect(moved.stopped).toBeNull();
+    expect(moved.writeAt).toBeGreaterThan(-1);
+    const before = moved.lines.slice(0, moved.writeAt);
+    expect(before).toContainEqual(
+      expect.stringMatching(
+        /staff: a move from old-admin\.asymmetric\.al to admin\.asymmetric\.al is planned/,
+      ),
+    );
+    expect(before.join("\n")).not.toMatch(CLAIMS_A_MOVE);
+    const after = moved.lines.slice(moved.writeAt + 1);
+    const verifiedAt = after.findIndex((line) =>
+      /Core surface hosts: verified/.test(line),
+    );
+    const notes = after.filter((line) => /moved from/.test(line));
+    expect(notes).toEqual([
+      expect.stringMatching(
+        /staff moved from old-admin\.asymmetric\.al to admin\.asymmetric\.al: every link, landing and pending invitation issued on old-admin\.asymmetric\.al stops working/,
+      ),
+    ]);
+    expect(after.indexOf(notes[0]!)).toBeGreaterThan(verifiedAt);
+    expect(verifiedAt).toBeGreaterThan(-1);
+
+    const unchanged = migrateHosts({
+      surfaceHosts: HOSTS,
+      state: { coreSurfaceHosts: [...PAIRS] },
+    });
+    expect(unchanged.stopped).toBeNull();
+    expect(
+      unchanged.lines.filter((line) => /planned|moved from/.test(line)),
+    ).toEqual([]);
+  });
+
+  it("claims no move when the write fails, and tells the operator to read the mapping before acting on it", () => {
+    const failed = moveStaff({
+      run: (call) => {
+        if (isHostWrite(call))
+          throw new Error(
+            "write the Core surface hosts: psql exited 3. ERROR:  canceling statement due to lock timeout",
+          );
+        return undefined;
+      },
+    });
+    expect(failed.stopped).toBeInstanceOf(ReleaseStop);
+    const message = failed.stopped?.message ?? "";
+    expect(message).toMatch(/^Could not write the Core surface hosts: /);
+    expect(message).toMatch(/lock timeout/);
+    expect(message).toMatch(
+      /staff from old-admin\.asymmetric\.al to admin\.asymmetric\.al/,
+    );
+    expect(message).toMatch(/whether the write committed is not known/i);
+    expect(message).toContain(
+      "SELECT surface, host FROM private.core_surface_hosts ORDER BY surface;",
+    );
+    expect(message).toMatch(/before acting on/);
+    expect(message).toMatch(/start a fresh dispatch/);
+    expect(failed.lines.join("\n")).not.toMatch(CLAIMS_A_MOVE);
+    expect(failed.fake.db.coreSurfaceHosts).toEqual(OLD_STAFF);
+  });
+
+  it("says a write whose read-back cannot connect may already be live and is unverified, with the same fresh-dispatch recovery", () => {
+    const unread = moveStaff({
+      query: (call) => {
+        if (call.sql.includes("private.core_surface_hosts"))
+          throw new Error(
+            'check whether private.core_surface_hosts exists: psql exited 2. psql: error: connection to server at "aws-0-us-east-1.pooler.supabase.com" failed: Connection refused',
+          );
+        return undefined;
+      },
+    });
+    expect(unread.stopped).toBeInstanceOf(ReleaseStop);
+    const message = unread.stopped?.message ?? "";
+    expect(message).not.toMatch(/Could not write/);
+    expect(message).toMatch(/read-back failed/);
+    expect(message).toMatch(/Connection refused/);
+    expect(message).toMatch(/may already be live and is unverified/);
+    expect(message).toMatch(
+      /staff from old-admin\.asymmetric\.al to admin\.asymmetric\.al/,
+    );
+    expect(message).toContain(
+      "start a fresh dispatch of the release workflow from branch production (operation release) rather than GitHub's Re-run",
+    );
+    expect(unread.lines.join("\n")).not.toMatch(CLAIMS_A_MOVE);
+  });
+
+  it.each([
+    ["a missing surface", PAIRS.slice(0, 2)],
+    ["a repeated surface", [PAIRS[0]!, PAIRS[1]!, PAIRS[1]!]],
+    [
+      "a surface the table does not hold",
+      [
+        PAIRS[0]!,
+        PAIRS[1]!,
+        { surface: "staff', 'x'); --", host: "admin.asymmetric.al" },
+      ],
+    ],
+    ["a fourth pair", [...PAIRS, { surface: "staff", host: "x.example" }]],
+  ])(
+    "the write refuses hosts with %s before it reads or writes the database",
+    (_label, hosts) => {
+      const fake = fakeDatabase({});
       expect(() =>
-        preflight({
-          settings: settings("production"),
-          query: hosted.query,
+        writeCoreSurfaceHosts({
+          settings: settings(),
+          hosts,
+          query: fake.query,
+          run: fake.run,
           log: silent,
         }),
-      ).not.toThrow();
-    }
+      ).toThrow(/must name each of donor_account, missionary, staff once/);
+      expect(fake.query).not.toHaveBeenCalled();
+      expect(fake.run).not.toHaveBeenCalled();
+    },
+  );
+
+  it("writes exactly the trio read from the release root", () => {
+    const root = temporaryRoot();
+    const longest = [
+      "a".repeat(63),
+      "b".repeat(63),
+      "c".repeat(63),
+      "d".repeat(61),
+    ].join(".");
+    const production = {
+      donor_account: "give.example",
+      missionary: "work.example",
+      staff: longest,
+    };
+    writeFileSync(
+      path.join(root, "scripts/release/core-surface-hosts.json"),
+      JSON.stringify({ production }),
+    );
+    const result = migrateHosts({ root });
+    expect(result.stopped).toBeNull();
+    expect(
+      result.fake.run.mock.calls
+        .filter(([call]) => isHostWrite(call))
+        .map(([call]) => call.variables),
+    ).toEqual([
+      {
+        RELEASE_CORE_HOST_DONOR_ACCOUNT: "give.example",
+        RELEASE_CORE_HOST_MISSIONARY: "work.example",
+        RELEASE_CORE_HOST_STAFF: longest,
+      },
+    ]);
+  });
+
+  it.each([
+    ["missing", null, /ENOENT/],
+    ["malformed", "{", /not JSON/],
+  ] as const)(
+    "refuses a %s host file at the release root",
+    (_label, content, pattern) => {
+      const root = temporaryRoot();
+      if (content !== null)
+        writeFileSync(
+          path.join(root, "scripts/release/core-surface-hosts.json"),
+          content,
+        );
+      expectRefusedBeforePush(migrateHosts({ root }), pattern);
+    },
+  );
+
+  it("the repository's file maps each surface to the production domain the release promotes for its app", () => {
+    const file = JSON.parse(
+      readFileSync("scripts/release/core-surface-hosts.json", "utf8"),
+    ) as Record<string, Record<string, string>>;
+    expect(file.production).toEqual({
+      donor_account: PRODUCTION_HOSTS.donor,
+      missionary: PRODUCTION_HOSTS.missionary,
+      staff: PRODUCTION_HOSTS.admin,
+    });
+    const result = migrateHosts();
+    expect(result.stopped).toBeNull();
+    expect(result.rows).toEqual(PAIRS);
   });
 });
