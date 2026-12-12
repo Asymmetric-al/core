@@ -168,6 +168,10 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("begin");
       await db.query(fixtureSql(id));
       await db.query(
+        "update public.profiles set display_name = 'Fixture Donor' where user_id = $1",
+        [id.UDA],
+      );
+      await db.query(
         `insert into public.sites (id, tenant_id, name, is_default, status)
          values ($1, $2, 'Agreement Site', false, 'active')`,
         [site, id.TA],
@@ -429,7 +433,16 @@ describe.skipIf(!ADMIN_URL)(
             caller.as,
             `select exists(select 1 from public.post_comments_for_reader(${lit(post[key])})) as v`,
           );
-          if (policy) seen.push(`${name} ${key}`);
+          if (policy) {
+            expect(
+              await flag(
+                caller.as,
+                `select exists(select 1 from public.post_comments_for_reader(${lit(post[key])}) where content = 'Praying' and author_name = 'Fixture Donor') as v`,
+              ),
+              `${name} ${key} comment author`,
+            ).toBe(true);
+            seen.push(`${name} ${key}`);
+          }
           if (policy !== image || policy !== names)
             disagreements.push(
               `${name} ${key}: policy ${policy}, image ${image}, names ${names}`,

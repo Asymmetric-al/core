@@ -280,6 +280,33 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
+    it("orders tied comment times by ID and puts undated comments last", () =>
+      inWorld(async (w) => {
+        const [earlier, later] = [randomUUID(), randomUUID()].sort();
+        await db.query(
+          `insert into public.post_comments (id, tenant_id, post_id, user_id, content, created_at)
+           values ($1, $2, $3, $4, 'undated', null),
+                  ($5, $2, $3, $4, 'second tie', now()),
+                  ($6, $2, $3, $4, 'first tie', now())`,
+          [randomUUID(), w.org.A, w.post.P1, w.user.D1, later, earlier],
+        );
+        const result = await as(w, "W1", () =>
+          db.query(
+            "select content, created_at from public.post_comments_for_reader($1)",
+            [w.post.P1],
+          ),
+        );
+        expect(result.code).toBeNull();
+        expect(result.value!.rows.map((row) => row.content)).toEqual([
+          "from d1",
+          "from d2",
+          "first tie",
+          "second tie",
+          "undated",
+        ]);
+        expect(result.value!.rows.at(-1)?.created_at).toBeNull();
+      }));
+
     it("no comment row or commenter row a donor or worker receives carries another member's login id", () =>
       inWorld(async (w) => {
         for (const who of ["D1", "W1"] as const) {
