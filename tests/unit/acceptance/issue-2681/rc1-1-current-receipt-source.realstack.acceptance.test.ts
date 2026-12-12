@@ -1,0 +1,576 @@
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  asCaller,
+  attempt,
+  claimEvent,
+  existingDonor,
+  feeFund,
+  giftIntake,
+  giftOf,
+  inTx,
+  pay,
+  replica,
+  role,
+  seedTwoTenants,
+  staff,
+  storeEvent,
+  worker,
+  type Side,
+} from "./wp8a-rest2a-harness";
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
+  expect(ADMIN_URL).toBeTruthy(),
+);
+
+describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
+  const db = new pg.Client({ connectionString: ADMIN_URL });
+  beforeAll(() => db.connect());
+  afterAll(() => db.end());
+
+  const read = "select * from private.current_receipt_source($1,$2)";
+  const source = async (tenant: string, gift: string) =>
+    (await db.query(read, [tenant, gift])).rows;
+  const withheld = (decision: string) => [
+    { decision, facts_id: null, facts_version: null },
+  ];
+
+  async function rpc(sql: string, args: unknown[]) {
+    await db.query("select set_config('app.current_tenant_id','',true)");
+    await role(db, "service_role");
+    const r = await attempt(db, sql, args);
+    await role(db, null);
+    if (!r.ok) throw Error(r.code + " " + r.message);
+    return r.rows[0].r as Record<string, unknown>;
+  }
+
+  async function stage(
+    side: Side,
+    surname: string,
+    missionary?: string,
+    firstAmount = 6000,
+  ) {
+    const admin = await staff(db, side, "admin");
+    await db.query(
+      "update public.legal_entities set tax_id='99-0011223' where id=$1",
+      [side.entity],
+    );
+    const email = randomUUID() + "@example.test";
+    const donor = await existingDonor(db, side, {
+      name: "Ada " + surname,
+      email,
+    });
+    const intake = await giftIntake(db, side, {
+      lines: [
+        { amount: firstAmount },
+        { amount: 3900, missionary },
+        { amount: 100, fund: await feeFund(db, side), fee: true },
+      ],
+      contact: { email, first: "Ada", last: surname },
+    });
+    const { pi } = await pay(db, intake);
+    const row = (await giftOf(db, intake.donationId))!;
+    expect(row.donor_id).toBe(donor);
+    return {
+      side,
+      admin,
+      donor,
+      pi,
+      donation: intake.donationId,
+      stageId: row.id as string,
+    };
+  }
+  type Stage = Awaited<ReturnType<typeof stage>>;
+  async function post(s: Stage) {
+    const rev = (
+      await db.query(
+        "select updated_at::text rev from public.staged_gifts where id=$1",
+        [s.stageId],
+      )
+    ).rows[0].rev;
+    const result = await asCaller(
+      db,
+      s.admin,
+      "select public.approve_and_post_staged_gift($1,$2,$3,$4,$5) r",
+      [s.side.tenant, s.stageId, rev, randomUUID(), "Post receipt fixture"],
+    );
+    expect(result.ok, result.message).toBe(true);
+    const gift = result.rows[0].r.posted_gift_id as string;
+    expect(gift).toBeTruthy();
+    return { ...s, gift };
+  }
+  type Gift = Awaited<ReturnType<typeof post>>;
+  async function fixture(withWorker = false) {
+    const { A, B } = await seedTwoTenants(db);
+    const missionary = withWorker ? await worker(db, A, "standard") : undefined;
+    const control = await post(await stage(B, "Other", undefined, 7000));
+    const first = await post(await stage(A, "Giver", missionary));
+    return { ...first, A, B, control, missionary };
+  }
+
+  async function change(
+    s: Stage,
+    kind: "dispute" | "refund",
+    amount: number,
+    status: string,
+    id = (kind === "refund" ? "re_" : "dp_") + randomUUID().replaceAll("-", ""),
+  ) {
+    const type =
+      kind === "dispute"
+        ? "charge.dispute.updated"
+        : status === "failed"
+          ? "refund.failed"
+          : "refund.updated";
+    const event = await storeEvent(db, s.side, {
+      type,
+      payload: (base) => ({
+        ...base,
+        data: {
+          object: {
+            object: kind,
+            id,
+            amount,
+            status,
+            currency: "usd",
+            livemode: false,
+            payment_intent: s.pi,
+          },
+        },
+      }),
+    });
+    const c = await claimEvent(db, event.id);
+    expect(
+      await rpc("select public.defer_payment_event($1,$2) r", [
+        event.id,
+        c.attempt,
+      ]),
+    ).toMatchObject({ outcome: "deferred" });
+    const claim = await rpc(`select public.claim_deferred_${kind}($1) r`, [
+      event.id,
+    ]);
+    expect(claim.claimed).toBe(true);
+    await rpc(`select public.reduce_deferred_${kind}($1,$2) r`, [
+      event.id,
+      claim.attempt,
+    ]);
+    return id;
+  }
+
+  async function current(
+    s: Gift,
+    version: number,
+    reason: string,
+    cents: number[],
+  ) {
+    const { rows } = await db.query(
+      `select f.id, f.fact_reason, f.receipt_number, f.donor_id, f.lines_snapshot,
+      f.total_amount_cents::int total, f.tax_deductible_amount_cents::int deductible
+      from public.gift_receipt_facts f where tenant_id=$1 and posted_gift_id=$2 order by facts_version`,
+      [s.side.tenant, s.gift],
+    );
+    expect(rows).toHaveLength(version);
+    const head = rows[version - 1];
+    const total = cents.reduce((n, c) => n + c, 0);
+    expect(head).toMatchObject({
+      fact_reason: reason,
+      receipt_number: rows[0].receipt_number,
+      donor_id: s.donor,
+      total,
+      deductible: total,
+    });
+    expect(
+      head.lines_snapshot.map((l: { amount_cents: number }) => l.amount_cents),
+    ).toEqual(cents);
+    expect(await source(s.side.tenant, s.gift)).toEqual([
+      { decision: "current", facts_id: head.id, facts_version: version },
+    ]);
+    return head.id as string;
+  }
+  const gross = [6000, 3900, 100];
+
+  it("keeps the read owner-only and returns no file or sending decision", () =>
+    inTx(db, async () => {
+      const grants =
+        await db.query(`select p.prosecdef, p.provolatile, pg_get_userbyid(a.grantee) grantee
+      from pg_proc p cross join lateral aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+      where p.oid='private.current_receipt_source(uuid,uuid)'::regprocedure and a.privilege_type='EXECUTE'`);
+      expect(grants.rows).toEqual([
+        { prosecdef: false, provolatile: "s", grantee: "postgres" },
+      ]);
+      const f = await fixture();
+      await current(f, 1, "initial", gross);
+      for (const who of [
+        "anon",
+        "authenticated",
+        "service_role",
+        "tenant_guard",
+      ]) {
+        await role(db, who);
+        expect(await attempt(db, read, [f.A.tenant, f.gift])).toMatchObject({
+          ok: false,
+          code: "42501",
+        });
+        await role(db, null);
+      }
+      for (const id of [f.control.gift, randomUUID()]) {
+        expect(await attempt(db, read, [f.A.tenant, id])).toMatchObject({
+          ok: false,
+          code: "P0002",
+          message: "Posted gift not found.",
+        });
+      }
+    }));
+
+  it("04 exhausts split cash and fee in two returns without reviving version two", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      const other = await current(f.control, 1, "initial", [7000, 3900, 100]);
+      await change(f, "refund", 3000, "succeeded");
+      await current(f, 2, "refund", [4200, 2730, 70]);
+      await change(f, "refund", 7000, "succeeded");
+      expect(await source(f.A.tenant, f.gift)).toEqual(withheld("withdrawn"));
+      expect(await current(f.control, 1, "initial", [7000, 3900, 100])).toBe(
+        other,
+      );
+    }));
+
+  it("05 has no posted source during a full pre-post refund or its return to review", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const s = await stage(A, "Unposted");
+      const id = await change(s, "refund", 10000, "succeeded");
+      for (const status of ["refunded", "needs_review"]) {
+        if (status === "needs_review")
+          await change(s, "refund", 10000, "failed", id);
+        expect((await giftOf(db, s.donation))?.status).toBe(status);
+        expect(
+          (
+            await db.query(
+              "select id from public.posted_gifts where tenant_id=$1 and donation_id=$2",
+              [A.tenant, s.donation],
+            )
+          ).rows,
+        ).toEqual([]);
+        expect(await attempt(db, read, [A.tenant, s.stageId])).toMatchObject({
+          ok: false,
+          code: "P0002",
+        });
+      }
+    }));
+
+  it("reads only net facts after a partial return before posting", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const s = await stage(A, "Net");
+      await change(s, "refund", 3000, "succeeded");
+      const f = await post(s);
+      await current(f, 2, "refund", [4200, 2730, 70]);
+    }));
+
+  it("06 keeps the original facts through an open dispute, release and ignored loss", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      const first = await current(f, 1, "initial", gross);
+      const id = await change(f, "dispute", 5000, "needs_response");
+      expect(await current(f, 1, "initial", gross)).toBe(first);
+      await change(f, "dispute", 5000, "won", id);
+      await change(f, "dispute", 5000, "lost", id);
+      expect(await current(f, 1, "initial", gross)).toBe(first);
+      await change(f, "dispute", 5000, "lost");
+      await current(f, 2, "dispute", [3000, 1950, 50]);
+    }));
+
+  it("07 recognizes a partial loss and its exact inverse including fee", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      const id = await change(f, "dispute", 3000, "lost");
+      await current(f, 2, "dispute", [4200, 2730, 70]);
+      await change(f, "dispute", 3000, "won", id);
+      await current(f, 3, "dispute", gross);
+    }));
+
+  it("08 requires the booked win and the exact void-to-successor evidence", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      const id = await change(f, "dispute", 10000, "lost");
+      expect(await source(f.A.tenant, f.gift)).toEqual(withheld("withdrawn"));
+      await change(f, "dispute", 10000, "won", id);
+      await current(f, 3, "dispute", gross);
+      await replica(
+        db,
+        "update public.gift_disputes set reinstatement_fact_id=gen_random_uuid() where donation_id=$1",
+        [f.donation],
+      );
+      expect(await source(f.A.tenant, f.gift)).toEqual(
+        withheld("inconsistent"),
+      );
+    }));
+
+  it("09 keeps only the proved refund restoration despite duplicate and stale success", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      const id = await change(f, "refund", 10000, "succeeded");
+      await change(f, "refund", 10000, "succeeded", id);
+      expect(await source(f.A.tenant, f.gift)).toEqual(withheld("withdrawn"));
+      await change(f, "refund", 10000, "failed", id);
+      const restored = await current(f, 3, "refund", gross);
+      await change(f, "refund", 10000, "succeeded", id);
+      expect(await current(f, 3, "refund", gross)).toBe(restored);
+      await replica(
+        db,
+        "update private.gift_refunds set reinstates_void_id=gen_random_uuid() where donation_id=$1",
+        [f.donation],
+      );
+      expect(await source(f.A.tenant, f.gift)).toEqual(
+        withheld("inconsistent"),
+      );
+    }));
+
+  async function append(s: Gift, patch: Record<string, unknown>) {
+    await replica(
+      db,
+      `insert into public.gift_receipt_facts
+      select (jsonb_populate_record(f,jsonb_build_object('id',$3::uuid,
+        'facts_version',f.facts_version+1,'fact_reason','correction')||$2::jsonb)).*
+      from public.gift_receipt_facts f where f.posted_gift_id=$1
+      order by f.facts_version desc limit 1`,
+      [s.gift, patch, randomUUID()],
+    );
+  }
+
+  async function allowDirectCorrection(f: Gift) {
+    const policy = await asCaller(
+      db,
+      f.admin,
+      "select public.set_contribution_approval_policy('one_approver','{}','{}','Reviewed test policy',true) r",
+    );
+    expect(policy.ok, policy.message).toBe(true);
+  }
+
+  it("10 refuses an online staff void and a fabricated positive successor past zero", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      await allowDirectCorrection(f);
+      const result = await asCaller(
+        db,
+        f.admin,
+        "select public.correct_posted_gift($1,0,$2,'imported_void','{}','Void imported gift',true) r",
+        [f.gift, randomUUID()],
+      );
+      expect(result).toMatchObject({ ok: false, code: "22023" });
+      await change(f, "refund", 10000, "succeeded");
+      await append(f, {
+        total_amount_cents: 10000,
+        tax_deductible_amount_cents: 10000,
+      });
+      expect(await source(f.A.tenant, f.gift)).toEqual(
+        withheld("inconsistent"),
+      );
+    }));
+
+  it("15 excludes imports before and after a replayed void, even without an outside marker", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      await allowDirectCorrection(f);
+      for (const outside of [true, false]) {
+        const id = randomUUID();
+        await db.query(
+          `insert into public.posted_gifts
+        (id,tenant_id,source_occurrence_key,posting_kind,donor_id,legal_entity_id,amount,currency,gift_date,
+        recorded_outside_asym,import_batch_id,receipt_eligibility,receipt_ineligibility_reason,posted_by_mode)
+        values($1,$2,$1::uuid::text,'import',$3,$4,1000,'usd',current_date,$5,$6,$7,$8,'import')`,
+          [
+            id,
+            f.A.tenant,
+            f.donor,
+            f.A.entity,
+            outside,
+            outside ? randomUUID() : null,
+            outside ? "recorded_outside_asym" : "eligible",
+            outside ? "recorded_outside_asym" : null,
+          ],
+        );
+        await db.query(
+          `insert into public.posted_gift_lines
+        (tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,amount)
+        values($1,$2,$3,'usd',1,$4,1000)`,
+          [f.A.tenant, id, f.A.entity, f.A.fund],
+        );
+        expect(await source(f.A.tenant, id)).toEqual(withheld("out_of_scope"));
+        if (!outside) continue;
+        const key = randomUUID();
+        const voidGift = () =>
+          asCaller(
+            db,
+            f.admin,
+            "select public.correct_posted_gift($1,0,$2,'imported_void','{}','Void imported gift',true) r",
+            [id, key],
+          );
+        const r = await voidGift();
+        expect(r.rows).toMatchObject([{ r: { status: "applied" } }]);
+        expect((await voidGift()).rows).toEqual(r.rows);
+        expect(await source(f.A.tenant, id)).toEqual(withheld("out_of_scope"));
+      }
+    }));
+
+  it.each([
+    "issuer_not_supported",
+    "issuer_tax_id_missing",
+    "donor_legal_name_missing",
+  ])("16 preserves recorded %s even after a profile edit", (reason) =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const s = await stage(A, "Missing");
+      if (reason === "issuer_not_supported") {
+        await db.query(
+          "alter table public.legal_entities drop constraint legal_entities_country_code_check",
+        );
+        await db.query(
+          "update public.legal_entities set country_code='GB' where id=$1",
+          [A.entity],
+        );
+      }
+      if (reason === "issuer_tax_id_missing")
+        await db.query(
+          "update public.legal_entities set tax_id=null where id=$1",
+          [A.entity],
+        );
+      if (reason === "donor_legal_name_missing")
+        await db.query("update public.donors set name=null where id=$1", [
+          s.donor,
+        ]);
+      const f = await post(s);
+      await db.query(
+        "update public.legal_entities set country_code='US',tax_id='99-0011223' where id=$1",
+        [A.entity],
+      );
+      await db.query("update public.donors set name='Ada Giver' where id=$1", [
+        s.donor,
+      ]);
+      expect(await source(A.tenant, f.gift)).toEqual(withheld(reason));
+    }),
+  );
+
+  it("16 distinguishes missing eligible facts and a batch outside the online scope", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      for (const batch of [null, randomUUID()]) {
+        const s = await stage(A, batch ? "Batch" : "Missing");
+        const id = randomUUID();
+        await replica(
+          db,
+          `insert into public.posted_gifts
+        (id,tenant_id,donation_id,staged_gift_id,source_occurrence_key,posting_kind,donor_id,legal_entity_id,
+        payment_account_binding_id,amount,currency,gift_date,import_batch_id,receipt_eligibility,posted_by_mode)
+        values($1,$2,$3,$4,'donation:'||$3::uuid::text,'online_intake',$5,$6,$7,10000,'usd',current_date,$8,'eligible','human')`,
+          [
+            id,
+            A.tenant,
+            s.donation,
+            s.stageId,
+            s.donor,
+            A.entity,
+            A.binding,
+            batch,
+          ],
+        );
+        expect(await source(A.tenant, id)).toEqual(
+          withheld(batch ? "out_of_scope" : "missing_facts"),
+        );
+      }
+    }));
+
+  it("16 never searches behind a wrong donor, issuer, amount, fee, deductible or number", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      const donor = await existingDonor(db, f.A, { name: "Other Giver" });
+      const lines = (
+        await db.query(
+          "select lines_snapshot from public.gift_receipt_facts where posted_gift_id=$1",
+          [f.gift],
+        )
+      ).rows[0].lines_snapshot;
+      for (const patch of [
+        { donor_id: donor },
+        { legal_entity_id: f.A.otherEntity },
+        { issuer_tax_id: "changed" },
+        { currency: "eur" },
+        { receipt_number: 99 },
+        { total_amount_cents: 10001 },
+        { tax_deductible_amount_cents: 9999 },
+        {
+          lines_snapshot: [
+            { ...lines[0], amount_cents: 5999 },
+            lines[1],
+            { ...lines[2], amount_cents: 101 },
+          ],
+        },
+        { lines_snapshot: [lines[0], lines[0], lines[2]] },
+      ]) {
+        await db.query("savepoint damage");
+        await append(f, patch);
+        expect(await source(f.A.tenant, f.gift), JSON.stringify(patch)).toEqual(
+          withheld("inconsistent"),
+        );
+        await db.query("rollback to damage");
+      }
+    }));
+
+  it("holds conflicting stage, donor and refund evidence instead of treating them as a full reversal", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      const second = await stage(f.A, "Second");
+      for (const patch of [
+        { donor_id: second.donor },
+        { donation_id: f.control.donation },
+      ]) {
+        await db.query("savepoint mismatch");
+        await replica(
+          db,
+          `update public.staged_gifts set donor_id=coalesce($2,donor_id),
+        donation_id=coalesce($3,donation_id) where id=$1`,
+          [f.stageId, patch.donor_id, patch.donation_id],
+        );
+        expect(await source(f.A.tenant, f.gift)).toEqual(
+          withheld("inconsistent"),
+        );
+        await db.query("rollback to mismatch");
+      }
+      await replica(
+        db,
+        "update public.donations set refund_amount=amount where id=$1",
+        [f.donation],
+      );
+      expect(await source(f.A.tenant, f.gift)).toEqual(
+        withheld("inconsistent"),
+      );
+    }));
+
+  it("holds pending and unsafe facts independently, then accepts a safe Project label copied by a refund", () =>
+    inTx(db, async () => {
+      const f = await fixture(true);
+      await db.query(
+        "update public.parties set do_not_publish=true where id=(select party_id from public.missionaries where id=$1)",
+        [f.missionary],
+      );
+      expect(await source(f.A.tenant, f.gift)).toEqual(
+        withheld("pending_reissue"),
+      );
+      await db.query("savepoint without_task");
+      await db.query(
+        "delete from private.receipt_reissues where posted_gift_id=$1",
+        [f.gift],
+      );
+      expect(await source(f.A.tenant, f.gift)).toEqual(
+        withheld("unsafe_projection"),
+      );
+      await db.query("rollback to without_task");
+      await db.query("select private.process_receipt_reissues(25)");
+      await current(f, 2, "worker_restricted", gross);
+      await change(f, "refund", 3000, "succeeded");
+      await current(f, 3, "refund", [4200, 2730, 70]);
+    }));
+});
