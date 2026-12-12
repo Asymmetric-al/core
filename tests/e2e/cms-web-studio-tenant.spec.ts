@@ -2598,6 +2598,19 @@ async function storedIn(tab: Page) {
 }
 
 const signInPage = (url: URL) => url.pathname === "/login";
+const browserErrorDocument = /^chrome-error:\/\//;
+
+async function holdPageLoads(page: Page, matches: (url: URL) => boolean) {
+  let release = () => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(matches, async (route) => {
+    if (route.request().isNavigationRequest()) await released;
+    return route.fallback();
+  });
+  return release;
+}
 
 test("@cms what one person copied is gone at a sign-out in Mission Control that never reaches the sign-in page, and when the next person arrives through the sign-in callback or the reset path and opens a page (WP6 rest, pull request 2, fix round F1)", async ({
   page,
@@ -2615,18 +2628,29 @@ test("@cms what one person copied is gone at a sign-out in Mission Control that 
 
   await copyInDemo();
   const watcher = await page.context().newPage();
+  let stoppedSignInPageLoads = 0;
+  let releaseSignInPageLoad = () => {};
   try {
     await watcher.goto(`${base}/icon.svg`);
     expect(await storedIn(watcher)).not.toBeNull();
     await page.goto(`${base}/${DEMO}`);
-    await page.route(signInPage, (route) => route.abort());
+    await page.route(signInPage, (route) => {
+      if (route.request().isNavigationRequest()) stoppedSignInPageLoads += 1;
+      return route.abort();
+    });
+    releaseSignInPageLoad = await holdPageLoads(page, signInPage);
     await page.getByRole("button", { name: "Open profile menu" }).click();
-    await page.getByRole("menuitem", { name: "Sign out" }).click();
+    const signingOut = page.getByRole("menuitem", { name: "Sign out" }).click();
     await expect.poll(() => storedIn(watcher)).toBeNull();
+    releaseSignInPageLoad();
+    await expect.poll(() => page.url()).toMatch(browserErrorDocument);
+    await signingOut;
   } finally {
     await page.unroute(signInPage);
+    releaseSignInPageLoad();
     await closeLoaded(watcher, "watcher");
   }
+  expect(stoppedSignInPageLoads).toBe(1);
 
   for (const arrival of ["/auth/callback", "/forgot-password/callback"]) {
     await copyInDemo();
@@ -2681,23 +2705,32 @@ test("@cms what was copied after the sign-in page opened is gone once the next p
   await closeLoaded(stale, "stale");
 
   const next = fixturePerson("demoAdmin");
+  let stoppedAppPageLoads = 0;
+  let releaseAppPageLoad = () => {};
   try {
     await page.route(isAuthService, (route) => route.abort());
     await page.route(isDataService, (route) => route.abort());
-    await page.route(isAdminServer, (route) =>
-      route.request().method() === "POST" &&
-      new URL(route.request().url()).pathname.endsWith("/api/auth/sign-in")
+    await page.route(isAdminServer, (route) => {
+      if (route.request().isNavigationRequest()) stoppedAppPageLoads += 1;
+      return route.request().method() === "POST" &&
+        new URL(route.request().url()).pathname.endsWith("/api/auth/sign-in")
         ? route.fulfill({ json: { ok: true } })
-        : route.abort(),
-    );
+        : route.abort();
+    });
+    releaseAppPageLoad = await holdPageLoads(page, isAdminServer);
     await page.getByLabel("Email").fill(`${next.userId}@example.test`);
     await page.getByLabel("Password", { exact: true }).fill("e2e-password");
-    await page.getByRole("button", { name: "Sign in" }).click();
+    const signingIn = page.getByRole("button", { name: "Sign in" }).click();
     await expect.poll(() => storedIn(watcher)).toBeNull();
+    releaseAppPageLoad();
+    await expect.poll(() => page.url()).toMatch(browserErrorDocument);
+    await signingIn;
   } finally {
     await page.unrouteAll({ behavior: "ignoreErrors" });
+    releaseAppPageLoad();
     await closeLoaded(watcher, "watcher");
   }
+  expect(stoppedAppPageLoads).toBe(1);
 
   await signInAs(page, "admin", "demoAdmin", base);
   await page.goto(
