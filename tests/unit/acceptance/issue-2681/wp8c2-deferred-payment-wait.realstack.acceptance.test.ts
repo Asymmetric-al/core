@@ -685,6 +685,40 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         });
       }),
   );
+  it.each(["pending", "requires_action"])(
+    "retains a signed %s reservation while its recovery is still due",
+    (status) =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const pi = paymentIntent(),
+          gift = await intake(A);
+        const success = await defer(
+          A,
+          pi,
+          "refund",
+          "succeeded",
+          undefined,
+          7000,
+        );
+        await age(success, 7);
+        await drain(success);
+        await recordReference(db, gift.donationId, pi);
+        const pending = await defer(A, pi, "refund", status);
+        await age(pending, 7);
+        await drain(pending);
+        const stage = await stageLinkedGift(A, pi, gift.donationId);
+        expect((await drain(success)).outcome).toBe("needs_review");
+        expect(await due([success.id, pending.id])).toEqual([pending.id]);
+        expect(await amounts(A)).toMatchObject({
+          refunded: 0,
+          posted: null,
+          entries: [],
+        });
+        expect(await post(stage)).toMatchObject({
+          waiting_on: "deferred_event",
+        });
+      }),
+  );
   it.each(["invalid", "pending", "succeeded"])(
     "keeps %s evidence ahead of a competing recovered refund",
     (status) =>

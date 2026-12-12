@@ -439,9 +439,16 @@ gift_already_completed`, never `gift_closed`), `closed` once it is
     and eight. Scheduling and contention can lengthen that interval. Delivery
     order has no guaranteed upper bound.
 
-    At the limit, an unresolved wait enters `needs_review`. A lost last
-    lease or an already exhausted row reaches that state on its next due
-    pass without another claim. A payment with no local intake has one
+    At the limit, an unresolved wait enters `needs_review`, except that
+    a linked individual refund with a terminal provider status that only
+    needs its payment stage records `awaiting_stage`.
+    It still blocks posting. Its face value does not become a financial
+    review reservation just because the payment was late. Unidentified
+    amounts, aggregate events, pending refunds and posted money retain
+    their own checks. A lost last lease or an already exhausted row stops
+    on its next due pass without another ordinary claim. The last ordinary
+    claim records whether the stage was missing, so a payment staged during
+    that lease can still trigger recovery. A payment with no local intake has one
     `unmatched_payment` event case and one open task across refunds and
     disputes for its organization, account, mode and PaymentIntent. Each
     payload stays stored. A known intake still awaiting success keeps its
@@ -451,7 +458,11 @@ gift_already_completed`, never `gift_closed`), `closed` once it is
     one new attempt with a higher generation. A lost recovery lease goes
     to review. The match records the donation and staged gift, with no
     invented staff actor. The usual posting barriers still apply until
-    the evidence settles. Refund tasks report confirmation and reinstatement
+    the evidence settles. A recovered first failure with no prior debit,
+    listed refund or staff attempt can finish its part of the task. On a
+    10,000-cent gift, a 7,000-cent success and a distinct 7,000-cent failure
+    leave one reversal and 3,000 deductible cents in either recovery order.
+    Refund tasks report confirmation and reinstatement
     in minor units. A confirmed refund debits the gift’s lines and fee. A
     subsequent failure credits the same allocations. Both use the stored
     account, mode and refund ID, including for a suspended organization.
@@ -460,8 +471,10 @@ gift_already_completed`, never `gift_closed`), `closed` once it is
     and a subsequent win restores them once. Before posting, a loss puts
     the gift in finance review. A later win leaves that review in place.
     Reviewed posting books a loss once if the dispute is still lost.
-    Mission Control reuses an open or in-progress
-    task for the same dispute on that gift and opens another after closure.
+    Even if the intake arrives before parking, Mission Control keeps the
+    shared task's original evidence links as history and groups open work
+    by gift and dispute ID. It reuses an open or in-progress task for the
+    same dispute on that gift and opens another after closure.
     Each potentially delivered receipt links to the corresponding facts
     revision. A pending provider response can still confirm the original
     delivery after the financial change commits.
