@@ -328,6 +328,7 @@ export class WorkflowLedgerTable {
   omitDeadLetterCount = false;
   failureOperation: Operation | null = null;
   beforeWrite: (() => void) | null = null;
+  beforeDeadLetter?: (patch: Fields, exactCount: boolean) => void;
   autoOwnInbound = false;
   readonly inbox: InboxMessage[] = [];
   readonly deferredInboxes: DeferredInbox[] = [];
@@ -343,9 +344,11 @@ export class WorkflowLedgerTable {
     op: Operation,
     run: (rows: FixtureRow[]) => FixtureRow[] | Result,
     exactCount = false,
+    deadLetterPatch?: Fields,
   ) {
     return new LedgerQuery((matches) => {
       this.outstanding--;
+      if (deadLetterPatch) this.beforeDeadLetter?.(deadLetterPatch, exactCount);
       if (op === this.fault) {
         this.failureOperation = op;
         return { data: null, error: { message: "scripted storage failure" } };
@@ -381,6 +384,7 @@ export class WorkflowLedgerTable {
         return updated;
       },
       options?.count === "exact",
+      patch.status === "dead_letter" ? patch : undefined,
     );
   }
   private candidate(input: Fields) {

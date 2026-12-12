@@ -2056,7 +2056,7 @@
       "law": "workflow.ledger.reports-recovery-failures",
       "class": "outside-limits",
       "reason": "The pending branch counters classify a handoff for mail discovered without a ledger link. The report histories now hand off discovered mail, and the probe changes the scan's summary, which the report law leaves open. The recovery cron returns it as the step result, and the recovery examples hold the counts. The probe makes this branch unconditional.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
     },
     {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:if-false:if ( result . outcome === \"pending\" ) summary . skippedClaimed ++ ; else if ( result . outcome === \"dispatched\" ) summary . dispatched ++ ; else if ( result . outcome === \"failed\" ) summary . failed ++ ;",
@@ -2067,7 +2067,7 @@
       "law": "workflow.ledger.reports-recovery-failures",
       "class": "outside-limits",
       "reason": "The pending branch counters classify a handoff for mail discovered without a ledger link. The report histories now hand off discovered mail, but none answers pending: every tenant is active and no other worker holds a message's claim. The recovery examples hold the skipped count. The probe makes this branch unreachable.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
     },
     {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:binary-swap:if ( result . outcome === \"pending\" ) summary . skippedClaimed ++ ; else if ( result . outcome === \"dispatched\" ) summary . dispatched ++ ; else if ( result . outcome === \"failed\" ) summary . failed ++ ;",
@@ -2078,7 +2078,7 @@
       "law": "workflow.ledger.reports-recovery-failures",
       "class": "outside-limits",
       "reason": "The pending branch counters classify a handoff for mail discovered without a ledger link. The report histories now hand off discovered mail, and the probe changes the scan's summary, which the report law leaves open. The recovery cron returns it as the step result, and the recovery examples hold the counts. The probe changes `===` to `!==`.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
     },
     {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:if-true:if ( result . outcome === \"dispatched\" ) summary . dispatched ++ ; else if ( result . outcome === \"failed\" ) summary . failed ++ ;",
@@ -2089,7 +2089,7 @@
       "law": "workflow.ledger.reports-recovery-failures",
       "class": "outside-limits",
       "reason": "The dispatched branch counters classify a handoff for mail discovered without a ledger link. The report histories now hand off discovered mail, and the probe changes the scan's summary, which the report law leaves open. The recovery cron returns it as the step result, and the recovery examples hold the counts. The probe makes this branch unconditional.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
     },
     {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:if-false:if ( result . outcome === \"dispatched\" ) summary . dispatched ++ ; else if ( result . outcome === \"failed\" ) summary . failed ++ ;",
@@ -2100,7 +2100,7 @@
       "law": "workflow.ledger.reports-recovery-failures",
       "class": "outside-limits",
       "reason": "The dispatched branch counters classify a handoff for mail discovered without a ledger link. The report histories now hand off discovered mail, and the probe changes the scan's summary, which the report law leaves open. The recovery cron returns it as the step result, and the recovery examples hold the counts. The probe makes this branch unreachable.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
     },
     {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:binary-swap:if ( result . outcome === \"dispatched\" ) summary . dispatched ++ ; else if ( result . outcome === \"failed\" ) summary . failed ++ ;",
@@ -2111,7 +2111,7 @@
       "law": "workflow.ledger.reports-recovery-failures",
       "class": "outside-limits",
       "reason": "The dispatched branch counters classify a handoff for mail discovered without a ledger link. The report histories now hand off discovered mail, and the probe changes the scan's summary, which the report law leaves open. The recovery cron returns it as the step result, and the recovery examples hold the counts. The probe changes `===` to `!==`.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
     },
     {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:if-true:if ( result . outcome === \"failed\" ) summary . failed ++ ;",
@@ -2122,7 +2122,7 @@
       "law": "workflow.ledger.reports-recovery-failures",
       "class": "outside-limits",
       "reason": "The failed branch counters classify a handoff for mail discovered without a ledger link. The report histories now hand off discovered mail, and every handoff that reaches this test was refused, so forcing the branch changes nothing. The recovery examples hold the failed count. The probe makes this branch unconditional.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
     },
     {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:if-false:if ( result . outcome === \"failed\" ) summary . failed ++ ;",
@@ -2133,7 +2133,7 @@
       "law": "workflow.ledger.reports-recovery-failures",
       "class": "outside-limits",
       "reason": "The failed branch counters classify a handoff for mail discovered without a ledger link. The report histories now hand off discovered mail, and the probe changes the scan's summary, which the report law leaves open. The recovery cron returns it as the step result, and the recovery examples hold the counts. The probe makes this branch unreachable.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
     },
     {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:binary-swap:if ( result . outcome === \"failed\" ) summary . failed ++ ;",
@@ -2144,7 +2144,7 @@
       "law": "workflow.ledger.reports-recovery-failures",
       "class": "outside-limits",
       "reason": "The failed branch counters classify a handoff for mail discovered without a ledger link. The report histories now hand off discovered mail, and the probe changes the scan's summary, which the report law leaves open. The recovery cron returns it as the step result, and the recovery examples hold the counts. The probe changes `===` to `!==`.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
     },
     {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:field-drop:const [ others , inbound ] = await Promise . all ( [ dueQuery ( \"*\" ) . neq ( \"workflow_name\" , EMAIL_INBOUND_PROCESS_EVENT ) . order ( \"next_attempt_at\" , { ascending : true } ) . order ( \"id\" , { ascending : true } ) . limit ( limit ) , dueQuery ( \"*, tenants!inner(status)\" ) . eq ( \"workflow_name\" , EMAIL_INBOUND_PROCESS_EVENT ) . eq ( \"tenants.status\" , \"active\" ) . order ( \"next_attempt_at\" , { ascending : true } ) . order ( \"id\" , { ascending : true } ) . limit ( limit ) , ] ) ;",
@@ -2429,8 +2429,8 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "The log identifies the request that threw. Retry attribution is checked through the scan error and does not prescribe console fields. The probe removes the diagnostic call.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+      "reason": "The report law checks that a thrown handoff retains its request ID even when the batch update fails. It leaves the console fields open. The combined-failure example checks the log and the ordered report. The probe removes the diagnostic call.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
     },
     {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:field-drop:console . error ( \"[workflows] recovery_request_failed\" , { requestId : row . id , } ) ;",
@@ -2440,8 +2440,8 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "The log identifies the request that threw. Retry attribution is checked through the scan error and does not prescribe console fields. Dropping requestId removes the field at this call site.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+      "reason": "The report law checks that a thrown handoff retains its request ID even when the batch update fails. It leaves the console fields open. The combined-failure example checks the log and the ordered report. Dropping requestId removes the field at this call site.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
     },
     {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:delete-call:console . error ( \"[workflows] inbound_message_dispatch_failed\" , { messageId : row . id , } ) ;",
@@ -2705,7 +2705,7 @@
       "law": "workflow.ledger.reports-recovery-failures",
       "class": "outside-limits",
       "reason": "The returned release marker is either absent or one of the truthy values refused and not-held: dispatchWithWorkClaim adds it only when the release did not succeed. Changing the conjunct would also accept a present falsy marker, which no caller builds, and the report histories reach this line with the marker absent, refused and not held.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
     },
     {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:delete-call:console . error ( \"[workflows] recovery_scan_failed\" ) ;",
@@ -2716,7 +2716,7 @@
       "law": "workflow.ledger.reports-recovery-failures",
       "class": "outside-limits",
       "reason": "This diagnostic identifies an unreadable due request queue. The report histories now fail that read, and the report law judges the entries the scan's error carries and leaves log lines open. The recovery example for an unreadable due request queue checks this line. The probe removes the diagnostic call.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
     },
     {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:field-drop:throw new DispatchRecoveryRunError ( summary , failures , { cause : new Error ( `workflow_recovery_scan_failed: ${ failure . message } `),\n    });",
@@ -2727,7 +2727,7 @@
       "law": "workflow.ledger.reports-recovery-failures",
       "class": "outside-limits",
       "reason": "The cause keeps the storage error's text for diagnosis. The report law judges the entries the scan's error carries and how the scan ends, and leaves the error's other fields open. The recovery example for an unreadable due request queue checks the cause. The probe drops the cause.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
     },
     {
       "key": "src/workflows/ledger.ts#dispatchWithWorkClaim:if-true:if ( release ) { console . warn ( \"[workflows] dispatch_claim_release_failed\" , { requestId } ) ; }",
