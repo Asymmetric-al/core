@@ -31,17 +31,9 @@ describe("admin CRM TanStack cache stability contracts", () => {
     expect(source).toMatch(
       /JSON\.stringify\(\{ filters: debouncedFilters, sorting \}\)/,
     );
-    // Each staging Collection still gets its own ID: useLiveQuery rejects a
-    // reused ID, which a fingerprint repeats when a filter is cleared.
     expect(source).toMatch(
       /useGridStaging<CrmLoadedRow>\(\s*collectionFingerprint,?\s*\)/,
     );
-
-    const staging = readRepoFile("packages/database/hooks/use-grid-staging.ts");
-
-    expect(staging).toContain("stage.fingerprint === fingerprint");
-    expect(staging).toContain("localOnlyCollectionOptions<Row, string>");
-    expect(staging).not.toMatch(/^\s*id:/m);
   });
 
   it("invalidates the drawer detail query when CRM mutations succeed", () => {

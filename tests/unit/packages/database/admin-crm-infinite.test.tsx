@@ -5,6 +5,7 @@ import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useAdminCrmRecordsInfiniteGrid } from "../../../../packages/database/hooks/admin-crm-infinite";
+import { useGridStaging } from "../../../../packages/database/hooks/use-grid-staging";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../packages/database/providers/query-provider";
 
@@ -100,6 +101,35 @@ afterEach(() => {
 const ALL_IDS = ["rec-1", "rec-2", "rec-3", "rec-4"];
 const ACTIVE = [{ id: "lifecycleStatus", value: ["active"] }];
 const LAPSED = [{ id: "lifecycleStatus", value: ["lapsed"] }];
+
+describe("useGridStaging", () => {
+  it("reuses the current collection and starts empty with a fresh ID on every fingerprint change", () => {
+    const { result, rerender } = renderHook(
+      (fingerprint: string) => useGridStaging<{ id: string }>(fingerprint),
+      { initialProps: "A" },
+    );
+
+    const first = result.current;
+
+    first.insert({ id: "a" });
+    rerender("A");
+    expect(result.current).toBe(first);
+    expect(result.current.has("a")).toBe(true);
+
+    rerender("B");
+
+    const second = result.current;
+
+    expect(second).not.toBe(first);
+    expect(second.size).toBe(0);
+    second.insert({ id: "b" });
+    rerender("A");
+    expect(result.current).not.toBe(first);
+    expect(result.current).not.toBe(second);
+    expect(result.current.size).toBe(0);
+    expect(new Set([first.id, second.id, result.current.id]).size).toBe(3);
+  });
+});
 
 describe("useAdminCrmRecordsInfiniteGrid", () => {
   it("retries a suspended sort without replacing a registered collection ID", async () => {
