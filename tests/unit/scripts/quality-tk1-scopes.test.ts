@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   copyFileSync,
   mkdirSync,
@@ -10,11 +10,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { z } from "zod";
-import policy from "../../../oxlint.config.mts";
 import { ESLint } from "eslint";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { z } from "zod";
 
+import policy from "../../../oxlint.config.mts";
 import {
   invoke,
   removeFixture,
@@ -23,6 +23,15 @@ import {
 } from "../../fixtures/quality/launcher.ts";
 
 const cases = [
+  ...["packages/lib/motion.ts", "packages/lib/motion-provider.tsx"].map(
+    (file) =>
+      [
+        file,
+        "eslint(no-restricted-imports)",
+        'export { fulfilSitePublish } from "@asym/api/cms/publish/fulfil";',
+        'export { AnimatePresence } from "motion/react";',
+      ] as const,
+  ),
   [
     "apps/admin/features/unused.js",
     "eslint(no-unused-vars)",
@@ -279,6 +288,76 @@ const liveConfigs = new Map([
     [...rootGlobs, locale],
   ],
 ]);
+
+test(
+  "enforces focused-test detection at every tracked Vitest suite path",
+  { timeout },
+  () => {
+    const patterns = [...new Set([...liveConfigs.values()].flat())];
+
+    const suites = execFileSync(
+      "git",
+      ["ls-files", "-z", "--", "*.ts", "*.tsx"],
+      {
+        cwd: root,
+        encoding: "utf-8",
+      },
+    )
+      .split("\0")
+      .filter((file) =>
+        patterns.some((glob) => path.posix.matchesGlob(file, glob)),
+      );
+
+    expect(suites.length).toBeGreaterThan(0);
+
+    for (const file of suites) {
+      const target = path.join(directory, file);
+
+      mkdirSync(path.dirname(target), { recursive: true });
+      writeFileSync(
+        target,
+        'import { test } from "vitest";\n\ntest.only("probe", () => {});\n',
+      );
+    }
+
+    const result = spawnSync(
+      process.execPath,
+      [
+        path.join(directory, "tooling/quality/lint.mts"),
+        "--format",
+        "json",
+        "apps",
+        "packages",
+        "tests",
+      ],
+      {
+        cwd: directory,
+        encoding: "utf-8",
+        maxBuffer: 16 * 1024 * 1024,
+        timeout: timeout - 10_000,
+      },
+    );
+
+    expect(result.status).toBe(1);
+
+    const report = z
+      .object({
+        diagnostics: z.array(
+          z.object({ filename: z.string(), code: z.string() }),
+        ),
+      })
+      .parse(JSON.parse(result.stdout));
+
+    const detected = new Set(
+      report.diagnostics
+        .filter(({ code }) => code === "vitest(no-focused-tests)")
+        .map(({ filename }) => filename.replaceAll("\\", "/")),
+    );
+
+    expect(suites.filter((file) => !detected.has(file))).toEqual([]);
+  },
+);
+
 const archivedConfigs = new Map([
   ...Object.entries({
     d6: ["docs/**", unitTests],

@@ -444,7 +444,7 @@ test block does.
 PL-2 ports every incumbent ban with its message and file-specific exceptions (the motion modules, Payload's
 admin UI, the table boundary and the vendored grid files, the health route, the public-content contract) into
 ordered blocks, each pattern also in an explicit `/**` form (E81). With the `fulfilSitePublish` port there are ten, and
-eight of them carry its ban (E88).
+nine of them carry its ban. The motion modules retain the publish ban while allowing direct motion imports.
 Root `tests/**` and `scripts/**` stay outside the tiers, as before; `require()` is not covered by either engine's
 rule.
 

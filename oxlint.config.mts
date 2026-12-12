@@ -402,10 +402,10 @@ const importTiers: Reasoned[] = [
   },
   {
     reason:
-      "Design 4.3: the motion re-export and the provider that mounts LazyMotion and MotionConfig import motion directly.",
+      "Design 4.3: the motion re-export and the provider that mounts LazyMotion and MotionConfig import motion directly and retain the cross-app and publish bans.",
     override: {
       files: ["packages/lib/motion.ts", "packages/lib/motion-provider.tsx"],
-      rules: { "no-restricted-imports": restriction(crossApp) },
+      rules: { "no-restricted-imports": restriction(crossApp, fulfilPublish) },
     },
   },
   {
