@@ -108,7 +108,7 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
   );
 
   it.each(["active", "suspended", "closed"])(
-    "applies %s across assignment, chooser, Web Studio and preamble (D-18, AL-2678: the donor is linked to its Party as the migration backfills a donor that names a profile; AL-2680: the fixture's post is approved, and post_comment_authors answers no row at all outside an active request organization)",
+    "applies %s across assignment, chooser, Web Studio and preamble (D-18, AL-2678: the donor is linked to its Party as the migration backfills a donor that names a profile; AL-2680: the fixture's post is approved, and the member comment read answers no row at all outside an active request organization; AL-2671: that read is post_comments_for_reader)",
     async (status) => {
       await db.query("begin");
       try {
@@ -187,7 +187,7 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
         const authors = await queryAs(
           "authenticated",
           caller,
-          `select display_name from public.post_comment_authors('${id.TA}')`,
+          `select author_name as display_name from public.post_comments_for_reader('${id.TA}')`,
         );
         expect(authors.code, authors.message).toBeNull();
         expect(authors.rows).toEqual(

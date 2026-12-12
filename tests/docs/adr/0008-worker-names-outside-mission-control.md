@@ -64,7 +64,8 @@ restricted or high-risk worker gets the alias or `NULL`, never
    part 2-r2a a commenter's profile is no read at all (rule 1): a `profiles`
    embed under a `post_comments` root, or nested at any depth in a
    `post_comments(...)` embed, fails with any hint, because commenters come
-   only from `public.post_comment_authors`; a `post_comments` embed itself is
+   only from `public.post_comments_for_reader` (AL-2671; before it,
+   `public.post_comment_authors`); a `post_comments` embed itself is
    skipped like `donors` and `posts`.
 3. **Roots are found as in 0001, from a first pass.** A literal's root is the
    `.from(...)` of the `.select(...)` it is passed to, directly or through a
@@ -128,7 +129,8 @@ restricted or high-risk worker gets the alias or `NULL`, never
    one module, a name taken by destructuring (`const { first_name } =
 post.author`) or by bracket access (`author["first_name"]`), SQL inside
    `.rpc(...)` (in a cached scope rule 2 reads
-   `.rpc("post_comment_authors")`; other SQL in `.rpc(...)` stays unseen),
+   `.rpc("post_comment_authors")` and, since AL-2671,
+   `.rpc("post_comments_for_reader")`; other SQL in `.rpc(...)` stays unseen),
    a GraphQL resolver that maps another source, and a select
    built from a constant that is itself built from another constant or an
    array spread in the same file (the scanner binds a root to the constant
@@ -216,7 +218,9 @@ NULL` on `public.parties`) and the fourth
     either quote) include `"use cache"`, `"use cache: remote"` or
     `"use cache: private"`, a `.select(...)` whose text holds
     `worker_public_name` or `post_author_public_name`, directly or through a
-    same-file or imported constant, and a `.rpc("post_comment_authors", ...)`;
+    same-file or imported constant, and a `.rpc("post_comment_authors", ...)`
+    or, since AL-2671, a `.rpc("post_comments_for_reader", ...)` (planted
+    case P9b);
     and since r2a's second round, a call from such a scope to a function
     that makes either read, itself or through the functions it calls: a
     function declaration or a function or arrow function assigned to a name,

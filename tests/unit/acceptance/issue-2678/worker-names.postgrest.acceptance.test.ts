@@ -402,7 +402,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       describe("AL-2678 r2a: commenters, an added comment's author, a stored receipt and the feed name a worker by the projection at the next request (gates a, b; D-18, AL-2678 r2b1 Q6: V's alias is cleared on the owner connection, because the service key may no longer write public_alias)", () => {
         const postV = randomUUID();
         const wMembership = randomUUID();
-        const avatar = (who: string) => `https://example.test/${who}.png`;
+        const commentBy = new Map<string, string>();
+        const giverAvatar = `https://example.test/${randomUUID()}.png`;
         const publicEnv = {
           url: process.env.NEXT_PUBLIC_SUPABASE_URL,
           key: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
@@ -484,8 +485,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               [user.giver],
             );
             await db.query(
-              "update public.profiles set avatar_url = 'https://example.test/' || id || '.png' where id = any($1::uuid[])",
-              [[...Object.values(worker), ...Object.values(user)]],
+              "update public.profiles set avatar_url = case when id = $1 then $2 else 'https://example.test/' || gen_random_uuid() || '.png' end where id = any($3::uuid[])",
+              [
+                user.giver,
+                giverAvatar,
+                [...Object.values(worker), ...Object.values(user)],
+              ],
             );
             await db.query(
               "insert into authz.memberships (id, user_id, tenant_id, role) values ($1, $2, $3, 'missionary')",
@@ -499,11 +504,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               "update public.posts set review_state = 'approved' where id = $1",
               [postV],
             );
-            for (const who of [worker.W, worker.V, worker.X, user.giver])
+            for (const who of [worker.W, worker.V, worker.X, user.giver]) {
+              const comment = randomUUID();
+              commentBy.set(comment, who);
               await db.query(
-                "insert into public.post_comments (post_id, user_id, content) values ($1, $2, 'r2a')",
-                [postV, who],
+                "insert into public.post_comments (id, post_id, user_id, content) values ($1, $2, $3, 'r2a')",
+                [comment, postV, who],
               );
+            }
             await db.query("commit");
           } catch (error) {
             await db.query("rollback");
@@ -516,25 +524,30 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = publicEnv.key;
         });
 
-        it("r2a test 2: a post's commenters through rpc/post_comment_authors with a donor's token and through the comments route's own code: W as Cedar with no photo, V as Party Vale with the photo, X nameless with no photo, D as Donor Dee with the photo; no body holds a forbidden name", async () => {
-          const rpc = await as("giver", "rest/v1/rpc/post_comment_authors", {
-            body: { p_post_id: postV },
-          });
+        it("r2a test 2, amended by AL-2671 (a member reads commenters by name, with independent avatar filenames and no login ids): a post's commenters through rpc/post_comments_for_reader with a donor's token and through the comments route's own code: W as Cedar with no photo, V as Party Vale with no photo, X nameless with no photo, D as Donor Dee with the photo; no body holds a forbidden name or a commenter's login id", async () => {
+          const rpc = await as(
+            "giver",
+            "rest/v1/rpc/post_comments_for_reader",
+            { body: { p_post_id: postV } },
+          );
           const rows = (await body(rpc)) as {
-            user_id: string;
-            display_name: string | null;
-            avatar_url: string | null;
+            id: string;
+            author_name: string | null;
+            author_avatar_url: string | null;
           }[];
           expect(rpc.status, JSON.stringify(rows)).toBe(200);
           expect(
             Object.fromEntries(
-              rows.map((r) => [r.user_id, [r.display_name, r.avatar_url]]),
+              rows.map((r) => [
+                commentBy.get(r.id),
+                [r.author_name, r.author_avatar_url],
+              ]),
             ),
           ).toEqual({
             [worker.W]: ["Cedar", null],
             [worker.V]: ["Party Vale", null],
             [worker.X]: [null, null],
-            [user.giver]: ["Donor Dee", avatar(user.giver)],
+            [user.giver]: ["Donor Dee", giverAvatar],
           });
 
           s.auth = asMember(user.giver, ids.mGiver!, "donor");
@@ -546,7 +559,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           );
           const routeBody = (await route.json()) as {
             comments?: {
-              user_id: string;
+              id: string;
               user: { first_name: string; avatar_url: string | null };
             }[];
           };
@@ -554,7 +567,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           expect(
             Object.fromEntries(
               (routeBody.comments ?? []).map((c) => [
-                c.user_id,
+                commentBy.get(c.id),
                 [c.user.first_name, c.user.avatar_url],
               ]),
             ),
@@ -562,9 +575,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             [worker.W]: ["Cedar", null],
             [worker.V]: ["Party Vale", null],
             [worker.X]: ["", null],
-            [user.giver]: ["Donor Dee", avatar(user.giver)],
+            [user.giver]: ["Donor Dee", giverAvatar],
           });
           expect(JSON.stringify([rows, routeBody])).not.toMatch(FORBIDDEN);
+          for (const who of commentBy.values())
+            expect(
+              JSON.stringify([rows, routeBody]),
+              "a member's read carries no commenter's login id",
+            ).not.toContain(who);
         });
 
         it("r2a test 3: D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, and with it GraphQL addComment, whose returned author this test read", () =>

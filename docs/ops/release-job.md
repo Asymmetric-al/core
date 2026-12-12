@@ -2500,6 +2500,13 @@ the checked operator path remains available for M-6.
   release again when Eve is quiet.
 - Its committed-check and its Down are in the file's header.
 
+### Member comments (AL-2671, `20270158040000`)
+
+Apply `20270158040000_al2671_engagement_privacy.sql` and promote the new
+apps in the same release run, and do not leave the migration applied over
+the old build because it shows members an empty comment list without an
+error even though the counts remain visible.
+
 ### Pausing refund reduction (WP8c part 2: `20261231030000`)
 
 To pause deferred refund reduction, run

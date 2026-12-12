@@ -12,6 +12,10 @@
           "bodySha256": "a58609c8342a43804e446ed3098a754642ca8ac9e82629ae1f30b05f6e4ce2a5"
         },
         {
+          "signature": "authz.caller_member_care_tenant_ids()",
+          "bodySha256": "72e78b60ce068912360ca7c38306a997612d1e94ccc8499d0b062c53464c7d64"
+        },
+        {
           "signature": "authz.caller_tenant_ids()",
           "bodySha256": "130aed249af92be44dc39874f342904807cfbf6fe544c1918921539854573b35"
         },

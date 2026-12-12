@@ -21,6 +21,10 @@ import {
   withdrawOwnSql,
   withdrawSql,
 } from "./harness";
+import {
+  asCommentAuthors,
+  commentsForReaderSql,
+} from "../shared/comments-for-reader";
 
 import type { Ids, Who } from "./harness";
 
@@ -464,13 +468,10 @@ describe.skipIf(!ADMIN_URL)(
         await anonRefused(post);
       }));
 
-    const commentAuthors = (caller: Who, post: string) =>
-      read(
-        caller,
-        `select user_id, display_name, avatar_url from public.post_comment_authors(${lit(post)})`,
-      );
+    const commentAuthors = async (caller: Who, post: string) =>
+      asCommentAuthors(db, await read(caller, commentsForReaderSql(post)));
 
-    it("S7: post_comment_authors answers nothing for a waiting update or a withheld one", () =>
+    it("S7: the member comment read (post_comments_for_reader since AL-2671) answers nothing for a waiting update or a withheld one", () =>
       inSavepoint(async () => {
         const post = await submit(missionary, "Commented");
         await approve(post);
@@ -490,7 +491,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(forWithheld.rows).toEqual([]);
       }));
 
-    it("S7: post_comment_authors names a do-not-publish commenter by no name and no photo", () =>
+    it("S7: the member comment read (post_comments_for_reader since AL-2671) names a do-not-publish commenter by no name and no photo", () =>
       inSavepoint(async () => {
         const post = await submit(missionary, "Commented by a worker");
         await approve(post);
@@ -510,7 +511,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("S7: post_comment_authors answers nothing to a caller of another organization", () =>
+    it("S7: the member comment read (post_comments_for_reader since AL-2671) answers nothing to a caller of another organization", () =>
       inSavepoint(async () => {
         const post = await submit(missionary, "Commented in A");
         await approve(post);

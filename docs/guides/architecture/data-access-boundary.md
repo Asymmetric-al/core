@@ -254,9 +254,11 @@ and the global field-policy rows) are the reviewed exceptions of
 which holds `public` policies only. The caller's own assignments come from
 `authz.memberships`, outside `public`; Auth and Storage keep their own
 policies, Storage's testing live membership in the tenant the object path
-names. Commenters' names on a public post come from the first release's
-`public.post_comment_authors(post)`, not from other people's `profiles` rows,
-which only their owner may read. Since AL-2678 (WP5 part 2-r2a) it names a
+names. A member reads a post's comments, with the commenters' names and no
+login id, through `public.post_comments_for_reader(post)` (AL-2671; before it,
+`public.post_comment_authors(post)`), not from other people's `profiles` rows,
+which only their owner may read. A member reads no other member's reactions.
+Since AL-2678 (WP5 part 2-r2a) the commenter read names a
 worker only by the post's organization's public name, and a commenter linked
 to a restricted or high-risk Party in any organization, or a worker with no
 sole row in the post's organization, has no photo and is named only by an

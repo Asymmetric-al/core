@@ -244,7 +244,7 @@ below record the set as #2256 froze it, not current authorization:
     function writes the new login's identity and display columns only, names
     neither `tenant_id` nor `role`, and has left the reader set; criterion
     6 of `issue-2256` proves both by name.
-  - `authz.post_comment_author_names` (called by `public.post_comment_authors`, WP7 2a): the commenters' display names and
+  - `authz.post_comment_author_names` (called by `public.post_comment_authors` from WP7 2a, by `public.post_comments_for_reader` alone since AL-2671): the commenters' display names and
     avatars of a published, approved update. The helper checks the caller’s request tenant and the update’s audience before returning any identity. It names profiles beside `posts.tenant_id` and
     `authz.memberships.tenant_id`, so the lexical scan keeps it, and reads no
     profile's tenant. Since AL-2678 (WP5 part 2-r2a) it also reads the

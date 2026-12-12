@@ -11,7 +11,6 @@
  *
  * Runs against TENANT_GUARD_IT_ADMIN_DATABASE_URL (see ./harness.ts).
  */
-import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 
@@ -27,6 +26,11 @@ import {
   evaluateTenantRlsCatalog,
   queryTenantRlsCatalog,
 } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
+import {
+  commentAuthorsOf,
+  commentsForReaderSql,
+} from "../shared/comments-for-reader";
+import { fixtureSessionId } from "../shared/provider-session";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -925,7 +929,7 @@ describe.skipIf(!ADMIN_URL)(
             }
         }));
 
-      it("a donor-class or missionary-class member reads no row of a staff-only table, which a staff member of the tenant does read; care-only tables admit member_care only (AL-2677 WP4b part 1, D-18) (D-18, AL-2678: external_identifiers joins the staff-only tables with a typed target) (D-18, AL-2677 WP4b Wave 3: pdf_templates moves from no grant to a tenant-admin read, so a non-admin staff member reads no row of it)", () =>
+      it("a donor-class or missionary-class member reads no row of a staff-only table, which a staff member of the tenant does read; care-only tables admit member_care only (AL-2677 WP4b part 1, D-18) (D-18, AL-2678: external_identifiers joins the staff-only tables with a typed target) (D-18, AL-2677 WP4b Wave 3: pdf_templates moves from no grant to a tenant-admin read, so a non-admin staff member reads no row of it) (AL-2671: the three tables no signed-in caller reads hold no grant for authenticated beside their restrictive deny, so every signed-in read of them is refused, not empty)", () =>
         tx(async () => {
           await db.query("set local session_replication_role = replica");
           for (const t of [
@@ -959,6 +963,10 @@ describe.skipIf(!ADMIN_URL)(
                 { sub: u, headers: under(m) },
                 `select count(*)::int n from public.${t}`,
               );
+              if (NOBODY.includes(t)) {
+                expect(r.code, `${t} ${m}`).toBe("42501");
+                continue;
+              }
               expect(r.code, `${t} ${m}: ${r.message}`).toBeNull();
               expect(r.rows[0]!.n, `${t} ${m}`).toBe(0);
             }
@@ -994,9 +1002,11 @@ describe.skipIf(!ADMIN_URL)(
               );
               expect(care.code, `${t} mCare`).toBeNull();
               expect(care.rows[0]!.n, `${t} mCare`).toBe(1);
+            } else if (NOBODY.includes(t)) {
+              expect(staff.code, t).toBe("42501");
             } else {
               expect(staff.code, `${t}: ${staff.message}`).toBeNull();
-              expect(staff.rows[0]!.n, t).toBe(NOBODY.includes(t) ? 0 : 1);
+              expect(staff.rows[0]!.n, t).toBe(1);
             }
           }
         }));
@@ -1162,7 +1172,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(policies).toEqual([]);
         }));
 
-      it("avatar and editor-image uploads work for a person with two memberships and for a person with two rows in one tenant, with no headers, and only in a tenant where the person holds a live row", () =>
+      it("avatar and editor-image uploads work for a person with two memberships and for a person with two rows in one tenant, with no headers, and only in a tenant where the person holds a live row (AL-2671: an editor-image upload also needs a live member_care staff row there, so UFC's finance and member-care rows admit it and UP's and USG's rows without one are refused)", () =>
         tx(async () => {
           await storageGrants();
           const upload = (u: User, bucket: string, path: string) =>
@@ -1188,7 +1198,9 @@ describe.skipIf(!ADMIN_URL)(
               "document-uploads",
               `editor/${id[t]}/${id[u]}/e.png`,
             );
-            expect(editor.code, `${u} ${t}: ${editor.message}`).toBeNull();
+            expect(editor.code, `${u} ${t}: ${editor.message}`).toBe(
+              u === "UFC" ? null : "42501",
+            );
           }
           for (const [u, t] of [
             ["UB", "TA"],
@@ -1524,7 +1536,7 @@ describe.skipIf(!ADMIN_URL)(
       // avatar only for a caller with a live membership of any class in the
       // post's organization; others get the rows with no name. The columns
       // are assumed to be (user_id, display_name, avatar_url), as ruled.
-      it("Q9: a donor cannot read another member's profile row; where the chain defines the commenter read, it names an author by display name alone, to a member of the post's organization only (AL-2680: on an approved post, and to no one else at all)", () =>
+      it("Q9: a donor cannot read another member's profile row; where the chain defines the commenter read, it names an author by display name alone, to a member of the post's organization only (AL-2680: on an approved post, and to no one else at all; AL-2671: the member read is post_comments_for_reader, which carries no login id)", () =>
         tx(async () => {
           const post = randomUUID();
           await db.query(
@@ -1545,6 +1557,7 @@ describe.skipIf(!ADMIN_URL)(
           });
           for (const u of ["UADM", "UP"])
             await insertRow("post_comments", {
+              tenant_id: q("TA"),
               post_id: `'${post}'`,
               user_id: q(u),
               content: "'hello'",
@@ -1560,13 +1573,13 @@ describe.skipIf(!ADMIN_URL)(
 
           const defines = (file: string) =>
             readFileSync(`supabase/migrations/${file}`, "utf8").includes(
-              "FUNCTION public.post_comment_authors",
+              "FUNCTION public.post_comments_for_reader",
             );
           const shipped = readdirSync("supabase/migrations").some(
             (f) => /^\d{14}_.+\.sql$/.test(f) && defines(f),
           );
           const [{ defined }] = (await rows(
-            "select to_regprocedure('public.post_comment_authors(uuid)') is not null defined",
+            "select to_regprocedure('public.post_comments_for_reader(uuid)') is not null defined",
           )) as [{ defined: boolean }];
           expect(defined).toBe(shipped);
           if (!defined) return;
@@ -1574,11 +1587,11 @@ describe.skipIf(!ADMIN_URL)(
             const r = await as(
               "authenticated",
               { sub: u, headers: m ? under(m) : undefined },
-              `select user_id, display_name, avatar_url from public.post_comment_authors('${post}') order by user_id`,
+              commentsForReaderSql(post),
             );
             expect(r.code, r.message).toBeNull();
             return Object.fromEntries(
-              r.rows.map((row) => [
+              (await commentAuthorsOf(db, r.rows)).map((row) => [
                 Object.keys(id).find((k) => id[k] === row.user_id),
                 [row.display_name, row.avatar_url],
               ]),
@@ -1591,11 +1604,7 @@ describe.skipIf(!ADMIN_URL)(
           });
           // A signed-in person with no row there: no row at all.
           expect(await authors("UB", "mB")).toEqual({});
-          const anon = await as(
-            "anon",
-            {},
-            `select * from public.post_comment_authors('${post}')`,
-          );
+          const anon = await as("anon", {}, commentsForReaderSql(post));
           expect(anon.code).toBe("42501");
         }));
 
@@ -2331,10 +2340,14 @@ describe.skipIf(!ADMIN_URL)(
       // policy's USING alone, which tested the bucket and the owner. The case
       // sends that statement, as the caller, and counts the moved objects as
       // the superuser before the savepoint is rolled back.
-      it("R5: a person revoked in one tenant and live in another cannot move an object under the first, however the statement is phrased", () =>
+      it("R5: a person revoked in one tenant and live in another cannot move an object under the first, however the statement is phrased (AL-2671: UP's two staff rows are made member_care here, since only Member Care staff write the editor folder)", () =>
         tx(async () => {
           await db.query(
             "grant usage on schema storage to authenticated; grant select, insert, update, delete on storage.objects to authenticated",
+          );
+          await db.query(
+            "update authz.memberships set staff_role = 'member_care' where id = any($1::uuid[])",
+            [[id.mPA, id.mPB]],
           );
           const objects = [
             ["profiles", "avatars"],
@@ -2400,7 +2413,11 @@ describe.skipIf(!ADMIN_URL)(
           );
           expect(using).toHaveLength(2);
           for (const p of using)
-            expect(p.q, p.n as string).toContain("authz.caller_tenant_ids()");
+            expect(p.q, p.n as string).toContain(
+              p.n === "editor images owner folder update"
+                ? "authz.caller_member_care_tenant_ids()"
+                : "authz.caller_tenant_ids()",
+            );
         }));
     });
 

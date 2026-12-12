@@ -10,6 +10,10 @@ import {
   fixtureIds,
   fixtureSql,
 } from "../issue-2675/harness";
+import {
+  asCommentAuthors,
+  commentsForReaderSql,
+} from "../shared/comments-for-reader";
 import { fixtureSessionId } from "../shared/provider-session";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -354,20 +358,20 @@ describe.skipIf(!ADMIN_URL)(
           `insert into public.post_comments (post_id, user_id, content) values ($1, $2, 'hello')`,
           [fx.postId, id.UDON],
         );
-        const selfComments = await as(
-          "authenticated",
-          scopeA,
-          `select user_id, avatar_url from public.post_comment_authors(${lit(fx.postId)}::uuid)`,
+        const selfComments = await asCommentAuthors(
+          db,
+          await as("authenticated", scopeA, commentsForReaderSql(fx.postId)),
+          ["user_id", "avatar_url"],
         );
         expect(selfComments.code, selfComments.message).toBeNull();
         expect(selfComments.rows).toEqual([
           { user_id: id.UDON, avatar_url: `/api/media/${asset1}` },
         ]);
 
-        const otherComments = await as(
-          "authenticated",
-          scopeB,
-          `select user_id, avatar_url from public.post_comment_authors(${lit(fx.postId)}::uuid)`,
+        const otherComments = await asCommentAuthors(
+          db,
+          await as("authenticated", scopeB, commentsForReaderSql(fx.postId)),
+          ["user_id", "avatar_url"],
         );
         expect(otherComments.code, otherComments.message).toBeNull();
         expect(otherComments.rows).toEqual([
@@ -664,10 +668,10 @@ describe.skipIf(!ADMIN_URL)(
           `insert into public.post_comments (post_id, user_id, content) values ($1, $2, 'self comment')`,
           [fx.postId, id.UDON],
         );
-        const selfComment = await as(
-          "authenticated",
-          scopeA,
-          `select user_id, avatar_url from public.post_comment_authors(${lit(fx.postId)}::uuid)`,
+        const selfComment = await asCommentAuthors(
+          db,
+          await as("authenticated", scopeA, commentsForReaderSql(fx.postId)),
+          ["user_id", "avatar_url"],
         );
         expect(selfComment.rows).toEqual([
           { user_id: id.UDON, avatar_url: `/api/media/${assetA}` },
@@ -1251,10 +1255,10 @@ describe.skipIf(!ADMIN_URL)(
           `insert into public.post_comments (post_id, user_id, content) values ($1, $2, 'cleared-comment')`,
           [fx.postId, id.UDON],
         );
-        const selfClearedComment = await as(
-          "authenticated",
-          scopeA,
-          `select user_id, avatar_url from public.post_comment_authors(${lit(fx.postId)}::uuid)`,
+        const selfClearedComment = await asCommentAuthors(
+          db,
+          await as("authenticated", scopeA, commentsForReaderSql(fx.postId)),
+          ["user_id", "avatar_url"],
         );
         expect(selfClearedComment.code, selfClearedComment.message).toBeNull();
         expect(selfClearedComment.rows).toEqual([
