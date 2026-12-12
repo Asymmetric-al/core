@@ -43,7 +43,18 @@ const URGENCY_ORDER: Record<MissionControlUrgency, number> = {
   normal: 2,
 };
 
-const ISSUE_LABELS: Partial<Record<MissionControlIssueType, string>> = {
+type AttentionIssueType =
+  | MissionControlIssueType
+  | "payment_event_deferred"
+  | "payment_unmatched"
+  | "payment_refund_review"
+  | "payment_dispute";
+
+const ISSUE_LABELS: Partial<Record<AttentionIssueType, string>> = {
+  payment_event_deferred: "Payment review",
+  payment_unmatched: "Unmatched payment",
+  payment_refund_review: "Refund review",
+  payment_dispute: "Payment dispute",
   receipt_failed: "Receipt",
   statement_failed: "Statement",
   donor_notification_failed: "Donor notification",
@@ -102,7 +113,7 @@ export function mapNeedsAttentionRow(
     id: row.id,
     taskId: row.task_id,
     issueType,
-    issueLabel: ISSUE_LABELS[issueType as MissionControlIssueType] ?? issueType,
+    issueLabel: ISSUE_LABELS[issueType as AttentionIssueType] ?? issueType,
     urgency: normalizeUrgency(row.urgency),
     status: row.status,
     summary: row.summary,

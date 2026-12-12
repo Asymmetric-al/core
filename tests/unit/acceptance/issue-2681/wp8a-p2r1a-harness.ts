@@ -242,6 +242,7 @@ export async function removeTwoTenants(db: pg.Client, fx: Fixture) {
     }
     await db.query("SET LOCAL session_replication_role = replica");
     for (const table of [
+      "public.mission_control_attention_items",
       "public.mission_control_task_links",
       "public.mission_control_tasks",
       "public.audit_logs",
