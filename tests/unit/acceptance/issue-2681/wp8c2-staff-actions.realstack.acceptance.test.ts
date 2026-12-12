@@ -2610,6 +2610,81 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       expect(await refundWrites(f)).toEqual({ reserved: 2, queued: 2 });
     },
   );
+  it.each(["outside refund", "pending send", "successful send"])(
+    "keeps a failed member out of a short charge behind an equal reservation: %s",
+    async (outcome) => {
+      const f = await committed(() => fixture()),
+        op = await committed(() => parkRefund(f, 4000));
+      const { member, page, store, apply } = chargeTimeline(f);
+      const pending = outcome === "pending send";
+      const b = member(
+        pending ? 2000 : 4000,
+        10,
+        outcome === "successful send" ? op : null,
+      );
+      const a = member(4000, 20),
+        failed = { ...a, status: "failed" };
+      const earlier = await waitingRefund(f, a, a.created);
+      const terminal = await waitingRefund(f, failed, a.created + 10);
+      expect(await refundRoom(f)).toBe(6000);
+      const snapshot = await store(
+        "charge.refunded",
+        page([failed], b.amount),
+        40,
+      );
+      const room = 6000 - b.amount;
+      expect.soft(await refundRoom(f)).toBe(room);
+      await deferRefund(snapshot);
+      expect(await reduceRefund(snapshot)).toBe("waiting_for_evidence");
+      expect(await primaryEvents(f, a.id)).toBeUndefined();
+      expect(await booked(f)).toEqual({
+        confirmed: 0,
+        refunded: 0,
+        facts: [10000],
+        entries: null,
+      });
+      expect(await evidence(op)).toMatchObject({
+        state: "held",
+        status: "parked",
+        provider_object_id: null,
+      });
+      if (pending) await refuseWithoutWork(f, room + 1);
+      const fake = createStripeProviderFake();
+      const items = [failed, b];
+      if (pending) items.push({ ...member(4000, 5, op), status: "pending" });
+      fake.script(refundPage(items));
+      await committed(() => runWorker(db, op, fake));
+      expect(fake.requests().map((r) => r.method)).toEqual(["GET"]);
+      if (outcome === "outside refund") {
+        const item = await committed(() => queuedRefund(f, op));
+        expect(item.refundCanAbandon).toBe(true);
+        await checkLimit(f, 2000, 2001);
+        expect(
+          (await committed(() => abandon(f.admin, op, item.generation))).ok,
+        ).toBe(true);
+        expect(await refundRoom(f)).toBe(4000);
+      }
+      expect(await reduceRefund(terminal)).toBe("applied");
+      expect(await reduceRefund(earlier)).toBe("applied");
+      expect(await refundLines(f, a.id)).toEqual([]);
+      await apply("refund.created", b, 10);
+      expect(await booked(f)).toEqual({
+        confirmed: 1,
+        refunded: b.amount,
+        entries: pending ? [-1200, -800] : [-2400, -1600],
+        facts: [10000, 10000 - b.amount],
+      });
+      if (outcome === "successful send") await checkLimit(f, 6000, 6001);
+      else {
+        if (pending)
+          expect(await evidence(op)).toMatchObject({
+            state: "held",
+            status: "linked",
+          });
+        await checkLimit(f, 4000, 4001);
+      }
+    },
+  );
   async function checkThroughLastAttempt(
     f: PostedFixture,
     event: string,
