@@ -26,6 +26,7 @@ import {
   uniqueEmail,
   work,
 } from "./wp8a-rest1-harness";
+import { expectSecondDonorRefused } from "../shared/donor-party";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -296,27 +297,26 @@ describe.skipIf(!ADMIN_URL)(
         ).toContain(email);
       }));
 
-    it("an evaluation that raises midway writes nothing and leaves the event retryable: a Party with two donors refuses 21000; once fixed, the retry applies once", () =>
+    it("the key refuses a second donor. A payment without a link or email writes nothing and applies once on retry after linking the original donor", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
-        const login = await person(db, fx.A, { link: true, donor: true });
-        await role(db, null);
-        const twin = (
-          await db.query(
-            "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'Twin') RETURNING id",
-            [fx.A.tenant, login.party],
-          )
-        ).rows[0].id as string;
+        const login = await person(db, fx.A, { donor: true, confirmed: false });
+        await expectSecondDonorRefused(db, fx.A.tenant, login.party!);
         const before = await identityRows(db, fx.A.tenant);
         const intake = await giftIntake(db, fx.A, {
-          actor: { user: login.user, email: login.email, confirmed: true },
+          actor: { user: login.user, confirmed: false },
+          contact: null,
         });
         const pi = paymentIntent();
         await recordReference(db, intake.donationId, pi);
         const event = await storeEvent(db, fx.A, { pi, amount: intake.amount });
         await claimEvent(db, event.id);
         const refused = await tryApply(db, event.id, 1);
-        expect([refused.ok, refused.code]).toEqual([false, "21000"]);
+        expect([refused.ok, refused.code, refused.message]).toEqual([
+          false,
+          "22023",
+          "giver_email_missing",
+        ]);
         expect(await failEvent(db, event.id, 1)).toMatchObject({
           outcome: "failed",
         });
@@ -327,10 +327,10 @@ describe.skipIf(!ADMIN_URL)(
           donor_id: null,
         });
         await role(db, null);
-        await db.query("SET LOCAL session_replication_role = replica");
-        await db.query("DELETE FROM public.donors WHERE id = $1", [twin]);
-        await db.query("SET LOCAL session_replication_role = origin");
-        await role(db, null);
+        await db.query(
+          "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) VALUES ($1, $2, $3, 'account_claim')",
+          [fx.A.tenant, login.user, login.party],
+        );
         await db.query(
           "UPDATE public.stripe_connect_events SET next_attempt_at = now() - interval '1 second' WHERE id = $1",
           [event.id],
