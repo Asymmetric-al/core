@@ -44,7 +44,10 @@ import {
 import { GET as getDonations } from "../../../../packages/api/src/donations";
 import { GET as getDonorPortal } from "../../../../packages/api/src/donor-portal";
 import * as partners from "../../../../packages/api/src/missionary-portal/donors";
-import { GET as getComments } from "../../../../packages/api/src/posts/comments";
+import {
+  GET as getComments,
+  type PostCommentView,
+} from "../../../../packages/api/src/posts/comments";
 import { GET as getFeed } from "../../../../packages/api/src/posts/index";
 import { postAuthorName } from "../../../../packages/database/hooks/donor-feed-posts";
 
@@ -493,7 +496,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       expect(await reveals(id.pU!)).toEqual([]);
     });
 
-    it("T4 a restriction through the route holds at once on every surface r1, r2a and r2s cover: the donor portal, the feed, comments, GET /api/donations, a stored receipt rendered again, and the colleague's Partners; none shows the legal identity, the profile name or the Party name (AL-2680: the feed leaves the restricted worker's update out altogether and the comments route answers it as a missing post (round 3, R1), and its fix round T6 first shows both there; D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, so its myDonations read leaves the surfaces)", async () => {
+    it("T4 a restriction through the route holds at once on every surface r1, r2a and r2s cover: the donor portal, the feed, comments, GET /api/donations, a stored receipt rendered again, and the colleague's Partners; none shows the legal identity, the profile name or the Party name (AL-2680: the feed leaves the restricted worker's update out altogether and the comments route answers it as a missing post (round 3, R1), and its fix round T6 first shows both there; D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, so its myDonations read leaves the surfaces. AL-2671 gives a member comment text and display names without commenter login ids)", async () => {
       const forbidden = ["Profile Rowan", "Party Rowan", "Donor Rowan"];
       as("D");
       const feedBefore = (await (
@@ -503,16 +506,24 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         (feedBefore.posts ?? []).some((p) => p.id === id.postR),
         "the update is in the feed before the restriction",
       ).toBe(true);
-      const commentsBefore = (await (
-        await getComments(
-          request("D", "GET", `/api/posts/${id.postR}/comments`),
-          { params: Promise.resolve({ postId: id.postR! }) },
-        )
-      ).json()) as { comments?: { user_id: string }[] };
+      const before = await getComments(
+        request("D", "GET", `/api/posts/${id.postR}/comments`),
+        { params: Promise.resolve({ postId: id.postR! }) },
+      );
+      expect(before.status).toBe(200);
+      const commentsBefore = (await before.json()) as {
+        comments: PostCommentView[];
+      };
       expect(
-        (commentsBefore.comments ?? []).map((c) => c.user_id).sort(),
+        commentsBefore.comments.map((c) => c.content).sort(),
         "both seeded comments are read before the restriction",
-      ).toEqual([user.D, user.R].sort());
+      ).toEqual(["r2b1 D", "r2b1 R"]);
+      for (const comment of commentsBefore.comments) {
+        expect(comment).not.toHaveProperty("user_id");
+        expect(comment.user.id).toBeNull();
+        expect(comment.user.first_name).toMatch(/\S/);
+      }
+      absent(commentsBefore, [user.D, user.R]);
       as("A");
       const restricted = await answer(
         await command("A", "restrict", id.wR!, {
@@ -550,12 +561,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         request("D", "GET", `/api/posts/${id.postR}/comments`),
         { params: Promise.resolve({ postId: id.postR! }) },
       );
-      const commentsBody = (await comments.json()) as {
-        comments?: {
-          user_id: string;
-          user: { first_name: string; avatar_url: string | null };
-        }[];
-      };
+      const commentsBody = await comments.json();
       expect(comments.status, JSON.stringify(commentsBody)).toBe(404);
       expect(commentsBody).toEqual({ error: "Post not found" });
       absent(commentsBody, forbidden);
