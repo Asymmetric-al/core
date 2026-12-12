@@ -114,7 +114,7 @@ BEGIN
       INTO v_task
       FROM public.mission_control_task_links AS l
       JOIN public.mission_control_tasks AS t
-        ON t.id = l.task_id
+        ON t.tenant_id = l.tenant_id AND t.id = l.task_id
      WHERE l.tenant_id = p_tenant_id
        AND l.record_type = 'donation'
        AND l.record_id = v_intake::TEXT
