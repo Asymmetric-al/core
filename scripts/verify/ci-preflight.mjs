@@ -196,6 +196,7 @@ const SHARED_INPUTS = [
   /(?:^|\/)package\.(?:json|yaml)$/,
   "oxfmt.config.mts",
   "scripts/lib/format-options.mts",
+  "scripts/lib/format-source.mts",
   ".prettierignore",
   ".gitignore",
   /(?:^|\/)\.editorconfig$/,

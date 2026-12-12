@@ -224,6 +224,7 @@ const SHARED_INPUT_SAMPLES = [
   ".node-version",
   "oxfmt.config.mts",
   "scripts/lib/format-options.mts",
+  "scripts/lib/format-source.mts",
   ".prettierignore",
   ".gitignore",
   "docs/.editorconfig",

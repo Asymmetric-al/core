@@ -50,18 +50,14 @@ beforeEach(() => {
   root = mkdtempSync(path.join(tmpdir(), "pre-commit-"));
   git("init", "--quiet");
   git("config", "core.autocrlf", "false");
+  git("config", "core.hooksPath", ".fixture-hooks");
+  git("config", "commit.gpgSign", "false");
+  git("config", "user.name", "Fixture");
+  git("config", "user.email", "fixture@example.org");
   write("original.ts", formatted);
   write("other.ts", formatted);
   git("add", "original.ts", "other.ts");
-  git(
-    "-c",
-    "user.name=Fixture",
-    "-c",
-    "user.email=fixture@example.org",
-    "commit",
-    "-qm",
-    "fixture",
-  );
+  git("commit", "-qm", "fixture");
   symlinkSync(
     path.resolve("node_modules"),
     path.join(root, "node_modules"),
@@ -177,4 +173,32 @@ test("refuses a save during lint by name without losing it or recording it", () 
   expect(git("show", `:${file}`)).toBe(formatted);
   expect(readFileSync(path.join(root, file), "utf-8")).toBe(saved);
   expect(git("stash", "list")).toBe("");
+});
+
+test("uses the repository tasks even beside an untracked nested config", () => {
+  write("scripts/.lintstagedrc.json", '{"*.md":"node --version"}');
+  write("scripts/example.ts", messy);
+  git("add", "scripts/example.ts");
+
+  const result = hook();
+
+  expect(result.status).toBe(1);
+  expect(result.output).toContain("scripts/example.ts");
+  expect(git("show", ":scripts/example.ts")).toBe(messy);
+});
+
+test("checks a staged file supplied by the incoming merge parent", () => {
+  git("switch", "-qc", "incoming");
+  write("from-incoming.ts", messy);
+  git("add", "from-incoming.ts");
+  git("commit", "-qm", "incoming");
+  git("switch", "-q", "-");
+  git("merge", "--no-commit", "--no-ff", "incoming");
+
+  const result = hook();
+
+  expect(result.status).toBe(1);
+  expect(result.output).toMatch(receipt);
+  expect(result.output).toContain("from-incoming.ts");
+  expect(git("show", ":from-incoming.ts")).toBe(messy);
 });
