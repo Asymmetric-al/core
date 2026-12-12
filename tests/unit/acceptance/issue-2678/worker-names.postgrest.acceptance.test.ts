@@ -498,8 +498,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               [wMembership, worker.W, TA],
             );
             await db.query(
-              "insert into public.posts (id, tenant_id, missionary_id, content, visibility, status) values ($1, $2, $3, 'From V', 'public', 'published')",
-              [postV, TA, worker.V],
+              "insert into public.posts (id, tenant_id, missionary_id, ministry_assignment_id, content, visibility, status) values ($1, $2, $3, $4, 'From V', 'public', 'published')",
+              [postV, TA, worker.V, ids.mV],
             );
             await db.query(
               "update public.posts set review_state = 'approved' where id = $1",
