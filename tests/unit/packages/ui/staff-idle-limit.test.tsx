@@ -1562,6 +1562,45 @@ describe("a session the server has ended", () => {
     },
   );
 
+  it.each([
+    ["renewed", () => answer(at(120))],
+    ["unrestricted", () => Response.json({ idleEndsAt: null, endsAt: null })],
+  ] as const)(
+    "keeps a sign-out refusal when an unavailable check retries (%s)",
+    async (_state, retry) => {
+      const signOut = Promise.withResolvers<{ ok: false; message: string }>();
+      h.signOutOnServer.mockImplementationOnce(() => signOut.promise);
+      render(
+        <StaffIdleLimit
+          deadlines={{ ...due, idleEndsAt: at(60) }}
+          appName="Mission Control"
+        />,
+      );
+      await advance(55 * MINUTE);
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+      h.ownApiFetch
+        .mockResolvedValueOnce(new Response(null, { status: 503 }))
+        .mockImplementationOnce(retry);
+      await advance(5 * MINUTE);
+      expect(concealed()).toBe(true);
+      await act(async () =>
+        signOut.resolve({ ok: false, message: "Sign out was refused." }),
+      );
+      expect(concealed()).toBe(true);
+      expect(screen.queryByText("Sign out was refused.")).toBeNull();
+      await advance(10_000);
+      expect(calls("GET")).toHaveLength(3);
+      expect(concealed()).toBe(false);
+      expect(screen.getByRole("alert").textContent).toContain(
+        "Sign out was refused.",
+      );
+      expect(h.requestDocumentReload).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Stay signed in" }));
+      await advance(0);
+      expect(screen.queryByText("Sign out was refused.")).toBeNull();
+    },
+  );
+
   it("hides the page while Sign out waits for the server, and shows it again with the warning when the server refuses", async () => {
     let answer: (result: { ok: false; message: string }) => void = () => {};
     h.signOutOnServer.mockImplementation(
