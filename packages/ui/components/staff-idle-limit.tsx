@@ -205,9 +205,9 @@ export function StaffIdleLimit({
   const warningOpen = useRef(false);
   const acknowledged = useRef(0);
   const signingOut = useRef(false);
-  const [signOutFailed, setSignOutFailed] = useState<{
+  const [signOutNotice, setSignOutNotice] = useState<{
     warning: NonNullable<Warning>;
-    message: string;
+    message: string | null;
   } | null>(null);
   const [status, setStatus] = useState<SessionStatus>("live");
   const session = useRef<SessionStatus>("live");
@@ -227,7 +227,7 @@ export function StaffIdleLimit({
   }, []);
   const transition = useCallback((next: SessionStatus) => {
     const wasConcealed = concealsPage(session.current);
-    const concealed = concealsPage(next);
+    const concealed = signingOut.current || concealsPage(next);
     if (concealed && !wasConcealed)
       returnFocus.current = warningOpen.current
         ? focusBeforeWarning.current
@@ -235,9 +235,8 @@ export function StaffIdleLimit({
     const marker = concealment.current;
     marker?.toggleAttribute(CONCEALED, concealed);
     marker?.toggleAttribute(ENDED, next === "ended");
-    if (marker && !isVerified(next)) marker.textContent = "";
-    if (wasConcealed && isVerified(next))
-      setVerifiedReturns((count) => count + 1);
+    if (marker && concealed) marker.textContent = "";
+    if (wasConcealed && !concealed) setVerifiedReturns((count) => count + 1);
     if (next === "unavailable") setUnverified(true);
     else if (next !== "checking") setUnverified(false);
     session.current = next;
@@ -264,7 +263,11 @@ export function StaffIdleLimit({
   }, [shownAfterEnd]);
   const ended = status === "ended";
   const shown =
-    status === "live" ? (warning ?? signOutFailed?.warning ?? null) : null;
+    status === "live"
+      ? (warning ?? signOutNotice?.warning ?? null)
+      : status === "unrestricted"
+        ? (signOutNotice?.warning ?? null)
+        : null;
 
   useEffect(() => {
     warningOpen.current = shown !== null;
@@ -434,7 +437,7 @@ export function StaffIdleLimit({
       if (at >= deadline || session.current !== "live") {
         transition("checking");
         setWarning(null);
-        setSignOutFailed(null);
+        if (!signingOut.current) setSignOutNotice(null);
         verifying = new AbortController();
         const check = verifying;
         timer = window.setTimeout(() => check.abort(), STAFF_REREAD_WAIT_MS);
@@ -518,6 +521,7 @@ export function StaffIdleLimit({
   const signOut = useCallback(async () => {
     if (signingOut.current || !shown) return;
     signingOut.current = true;
+    setSignOutNotice({ warning: shown, message: null });
     concealment.current?.setAttribute(CONCEALED, "");
     runSessionEndCleanups();
     const result = await signOutOnServer();
@@ -532,7 +536,7 @@ export function StaffIdleLimit({
       CONCEALED,
       concealsPage(session.current),
     );
-    setSignOutFailed({
+    setSignOutNotice({
       warning: shown,
       message: result.message ?? SIGN_OUT_FAILED,
     });
@@ -544,7 +548,7 @@ export function StaffIdleLimit({
       acknowledged.current = shown.endsAt;
       stored(STAFF_ACKNOWLEDGED_KEY, String(shown.endsAt));
     } else void signal(true);
-    setSignOutFailed(null);
+    setSignOutNotice(null);
     setWarning(null);
   }, [signal, shown]);
 
@@ -687,9 +691,14 @@ export function StaffIdleLimit({
               {left === 1 ? "1 minute left" : `${left} minutes left`}
             </p>
           ) : null}
-          {signOutFailed ? (
+          {signOutNotice?.message === null ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              Signing out…
+            </p>
+          ) : null}
+          {signOutNotice?.message ? (
             <p className="text-sm text-destructive" role="alert">
-              {signOutFailed.message}
+              {signOutNotice.message}
             </p>
           ) : null}
           <AlertDialogFooter>

@@ -1533,6 +1533,9 @@ describe("a session the server has ended", () => {
       await act(async () => renewal.resolve(answer(at(120))));
       await advance(0);
       expect(concealed()).toBe(true);
+      expect(screen.getByText("Signing out…").getAttribute("role")).toBe(
+        "status",
+      );
       expect(
         screen.queryByText("Session verified. You can continue working."),
       ).toBeNull();
