@@ -374,8 +374,10 @@ export class WorkflowLedgerTable {
           Object.assign(rows[i]!, row);
           this.writes.push(structuredClone(patch));
         }
-        if (patch.status === "dead_letter" && this.omitDeadLetterCount)
+        if (patch.status === "dead_letter" && this.omitDeadLetterCount) {
+          this.failureOperation = "deadLetter";
           return { data: null, error: null, count: null };
+        }
         return updated;
       },
       options?.count === "exact",

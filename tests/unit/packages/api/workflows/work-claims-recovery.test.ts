@@ -1264,6 +1264,30 @@ describe("dispatch recovery scan (#289)", () => {
       return { table, exhausted, due, options: { now: new Date(table.now) } };
     }
 
+    it("keeps earlier failures when the batch write rejects", async () => {
+      const { table, due, options } = mixedBatch();
+      const cause = new Error("write interrupted");
+      table.beforeWrite = () => {
+        throw cause;
+      };
+      const dispatcher = vi
+        .fn()
+        .mockRejectedValue(new Error("handoff unavailable"));
+      await expect(
+        runDispatchRecoveryScan(
+          { client: table.client(), dispatcher },
+          options,
+        ),
+      ).rejects.toMatchObject({
+        name: "DispatchRecoveryRunError",
+        failures: [
+          { operation: "dispatch-request", requestId: due.id },
+          { operation: "dead-letter" },
+        ],
+        cause,
+      });
+    });
+
     it.each([
       ["fails", "scripted storage failure", "failed"],
       ["returns no count", "missing affected row count", "dead_letter"],
@@ -1283,7 +1307,14 @@ describe("dispatch recovery scan (#289)", () => {
             { client: table.client(), dispatcher },
             options,
           ),
-        ).rejects.toThrow(`workflow_recovery_dead_letter_failed: ${message}`);
+        ).rejects.toMatchObject({
+          name: "DispatchRecoveryRunError",
+          failures: [{ operation: "dead-letter" }],
+          summary: { scanned: 2, dispatched: 1, failed: 1, deadLettered: 0 },
+          cause: {
+            message: `workflow_recovery_dead_letter_failed: ${message}`,
+          },
+        });
         expect(dispatcher).toHaveBeenCalledExactlyOnceWith(
           expect.objectContaining({
             envelope: expect.objectContaining({ dispatchRequestId: due.id }),
@@ -1298,27 +1329,50 @@ describe("dispatch recovery scan (#289)", () => {
       },
     );
 
-    it("preserves the dead-letter error when the in-budget handoff also throws", async () => {
-      const { table, due, options } = mixedBatch();
-      table.fault = "deadLetter";
-      const dispatcher = vi
-        .fn()
-        .mockRejectedValue(new Error("handoff unavailable"));
-      await expect(
-        runDispatchRecoveryScan(
-          { client: table.client(), dispatcher },
-          options,
-        ),
-      ).rejects.toThrow(
-        "workflow_recovery_dead_letter_failed: scripted storage failure",
-      );
-      expect(dispatcher).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({
-          envelope: expect.objectContaining({ dispatchRequestId: due.id }),
-        }),
-      );
-      expect(due).toMatchObject({ status: "failed", event_ids: [] });
-    });
+    it.each([false, true])(
+      "reports each failure once in order when the handoff throws and the dead-letter write fails (release failed: %s)",
+      async (releaseFailed) => {
+        const { table, due, options } = mixedBatch();
+        table.fault = "deadLetter";
+        if (releaseFailed) table.failedReleaseTenants.add(due.tenant_id);
+        using log = vi.spyOn(console, "error").mockImplementation(() => {});
+        const dispatcher = vi
+          .fn()
+          .mockRejectedValue(new Error("handoff unavailable"));
+        await expect(
+          runDispatchRecoveryScan(
+            { client: table.client(), dispatcher },
+            options,
+          ),
+        ).rejects.toMatchObject({
+          name: "DispatchRecoveryRunError",
+          summary: { scanned: 2, dispatched: 0, failed: 2, deadLettered: 0 },
+          failures: [
+            { operation: "dispatch-request", requestId: due.id },
+            ...(releaseFailed
+              ? [{ operation: "release-claim", requestId: due.id }]
+              : []),
+            { operation: "dead-letter" },
+          ],
+          cause: {
+            message:
+              "workflow_recovery_dead_letter_failed: scripted storage failure",
+          },
+        });
+        expect(log).toHaveBeenCalledWith(
+          "[workflows] recovery_request_failed",
+          {
+            requestId: due.id,
+          },
+        );
+        expect(dispatcher).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            envelope: expect.objectContaining({ dispatchRequestId: due.id }),
+          }),
+        );
+        expect(due).toMatchObject({ status: "failed", event_ids: [] });
+      },
+    );
   });
 
   it.each([
@@ -1352,9 +1406,12 @@ describe("dispatch recovery scan (#289)", () => {
         { now: new Date(table.now) },
       );
       if (error) {
-        await expect(scan).rejects.toThrow(
-          `workflow_recovery_dead_letter_failed: ${error}`,
-        );
+        await expect(scan).rejects.toMatchObject({
+          name: "DispatchRecoveryRunError",
+          failures: [{ operation: "dead-letter" }],
+          summary: { scanned: 4, dispatched: 3, failed: 1, deadLettered: 0 },
+          cause: { message: `workflow_recovery_dead_letter_failed: ${error}` },
+        });
       } else {
         await expect(scan).resolves.toMatchObject({
           deadLettered: 1,
