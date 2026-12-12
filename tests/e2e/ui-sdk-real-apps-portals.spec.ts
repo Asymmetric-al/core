@@ -1048,7 +1048,7 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
       await signIn(page, DONOR_APP, viewport);
       const patches: Captured[] = [];
       let refuse = false;
-      let profile: Parameters<typeof portalSnapshot>[0] = { ...AVERY };
+      let profile = { ...AVERY, firstName: "Avery", lastName: "Brooks" };
       await page.route(
         (url) => url.pathname === "/api/donor/portal",
         async (route) => {
@@ -1057,19 +1057,15 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
             return json(route, { portal: portalSnapshot(profile) });
           }
           if (request.method() !== "PATCH") return route.continue();
-          const body = requestBody(route) as {
-            displayName: string;
-            phone: string | null;
-          };
+          const body = requestBody(route);
           patches.push({ method: "PATCH", url: request.url(), body });
           if (refuse) {
             return json(route, { error: "Forbidden" }, 403);
           }
-          profile = {
-            ...profile,
-            displayName: body.displayName,
-            phone: body.phone,
-          };
+          if (!body || typeof body !== "object" || Array.isArray(body)) {
+            return json(route, { error: "Expected a profile patch" }, 400);
+          }
+          profile = { ...profile, ...body };
           return json(route, { portal: portalSnapshot(profile) });
         },
       );
@@ -1098,16 +1094,13 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
         {
           method: "PATCH",
           url: new URL("/api/donor/portal", DONOR_APP.baseURL).toString(),
-          body: {
-            firstName: "Avery",
-            lastName: "Brooks-Rivera",
-            displayName: "Avery Brooks-Rivera",
-            phone: "+1 555 0100",
-            avatarUrl: null,
-          },
+          body: { lastName: "Brooks-Rivera" },
         },
       ]);
       await expect(lastName).toBeFocused();
+      await expect(firstName).toHaveValue("Avery");
+      await expect(lastName).toHaveValue("Brooks-Rivera");
+      await expect(phone).toHaveValue("+1 555 0100");
 
       // A blank first name is flagged on the field, which takes focus, and
       // nothing is sent.
@@ -1125,7 +1118,7 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
       await snap(page, testInfo, `donor-settings-invalid-${viewport.label}`);
 
       // Typing a name clears the flag.
-      await page.keyboard.type("Avery");
+      await page.keyboard.type("Avery Jane");
       await expect(firstName).not.toHaveAttribute("aria-invalid", "true");
 
       // The server refuses the next save: the profile becomes read-only.
@@ -1135,9 +1128,10 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
         page.getByRole("status").filter({ hasText: "read-only" }),
       ).toBeVisible();
       expect(patches).toHaveLength(2);
-      expect(patches[1]?.body).toMatchObject({
-        firstName: "Avery",
-        lastName: "Brooks-Rivera",
+      expect(patches[1]).toEqual({
+        method: "PATCH",
+        url: new URL("/api/donor/portal", DONOR_APP.baseURL).toString(),
+        body: { firstName: "Avery Jane" },
       });
       for (const field of [firstName, lastName, phone]) {
         await expect(field).toHaveAttribute("readonly", "");
@@ -1147,7 +1141,9 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
       await firstName.click();
       await expect(firstName).toBeFocused();
       await page.keyboard.type("x");
-      await expect(firstName).toHaveValue("Avery");
+      await expect(firstName).toHaveValue("Avery Jane");
+      await expect(lastName).toHaveValue("Brooks-Rivera");
+      await expect(phone).toHaveValue("+1 555 0100");
       // Enter in a read-only form sends nothing. A request sent after the
       // key press reaches the route only after any the key press sent.
       await page.keyboard.press("Enter");
@@ -1974,7 +1970,8 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       await page.keyboard.type("All twelve wells are pumping.");
       await expect(publish).toBeEnabled();
       await publish.click();
-      const notice = composer.getByRole("status").filter({
+      const content = composer.locator('[data-slot="card-content"]');
+      const notice = content.getByRole("status").filter({
         hasText: "Your updates are read-only.",
       });
       await expect(notice).toBeVisible();
@@ -1994,8 +1991,6 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       await expect(notice).toHaveText(reason);
       // The notice opens the card's content, above the type of update; the
       // card's header keeps only its title and description.
-      const content = composer.locator('[data-slot="card-content"]');
-      await expect(content.getByRole("status")).toHaveText(reason);
       expect(
         await content.evaluate((node) => node.firstElementChild?.textContent),
       ).toBe(reason);
