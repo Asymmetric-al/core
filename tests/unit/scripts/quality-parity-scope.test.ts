@@ -136,7 +136,7 @@ const javascriptSamples = [
 ];
 
 type Seeded = { rule: string; place: string; file: string };
-type Finding = { file: string; rule: string };
+type Finding = { file: string; rule: string; url: string | undefined };
 type Report = { number_of_files: number; diagnostics: unknown[] };
 
 function isReport(value: unknown): value is Report {
@@ -157,6 +157,10 @@ function isNamed(value: unknown): value is { filename: string } {
     "filename" in value &&
     typeof value.filename === "string"
   );
+}
+
+function hasRuleUrl(value: unknown): value is { url: string } {
+  return isNamed(value) && "url" in value && typeof value.url === "string";
 }
 
 function launch(
@@ -196,6 +200,7 @@ function launch(
         ? diagnostic.filename.replaceAll("\\", "/")
         : "",
       rule: row?.rule ?? "",
+      url: hasRuleUrl(diagnostic) ? diagnostic.url : undefined,
     };
   });
 }
@@ -758,7 +763,6 @@ describe("VR-4 seeded violations of the 33 rules through the real root config an
   let held: Seeded[] = [];
   let directory: string;
   let findings: Finding[];
-  let released: Finding[] = [];
 
   const seedFiles = (rule: string) => {
     const name = rule.replace("/", "-");
@@ -791,6 +795,111 @@ describe("VR-4 seeded violations of the 33 rules through the real root config an
     return readFileSync(first, "utf-8");
   };
 
+  const gridSeed = (dependencies: string) => `import * as React from "react";
+
+declare function useDataTableVirtualization(options: {
+  count: number;
+  scrollElementRef: React.RefObject<HTMLDivElement | null>;
+}): { isEnabled: boolean; virtualItems: number[] };
+
+export function DataGrid({ table }: { table: { getRowModel: () => { rows: string[] } } }) {
+  const parentRef = React.useRef<HTMLDivElement>(null);
+  const [selectedCells, setSelectedCells] = React.useState<number[]>([]);
+  const { rows } = table.getRowModel();
+
+  const { isEnabled, virtualItems } = useDataTableVirtualization({
+    count: rows.length,
+    scrollElementRef: parentRef,
+  });
+
+  const virtualRows = isEnabled ? virtualItems : rows.map((_, index) => index);
+
+  const selectCell = React.useCallback((rowIndex: number) => {
+    setSelectedCells([rowIndex]);
+  }, ${dependencies});
+
+  return <div ref={parentRef}><button type="button" onClick={() => selectCell(0)}>{virtualRows.length} {selectedCells.length}</button></div>;
+}
+`;
+
+  const oneTimeCases: {
+    rule: string;
+    workspaces: string[];
+    twin: string;
+    violation?: string;
+  }[] = [
+    {
+      rule: "react/refs",
+      workspaces: ["packages/ui", "packages/missionary"],
+      twin: "export function Field({ value }: { value: number }) {\n  return <p>{value}</p>;\n}\n",
+    },
+    {
+      rule: "react/purity",
+      workspaces: ["packages/lib"],
+      twin: "export function Clock({ now }: { now: number }) {\n  return <p>{now}</p>;\n}\n",
+    },
+    {
+      rule: "react/preserve-manual-memoization",
+      workspaces: ["packages/ui"],
+      violation: gridSeed("[]"),
+      twin: gridSeed("[setSelectedCells]"),
+    },
+    {
+      rule: "react/use-memo",
+      workspaces: ["packages/ui"],
+      twin: 'import { useMemo } from "react";\n\nexport function Label({ text }: { text: string }) {\n  const upper = useMemo(() => text.toUpperCase(), [text]);\n\n  return <p>{upper}</p>;\n}\n',
+    },
+    {
+      rule: "react/set-state-in-effect",
+      workspaces: [
+        "packages/ui",
+        "packages/lib",
+        "packages/auth",
+        "packages/database",
+        "tests",
+      ],
+      twin: "export function Loader({ ready }: { ready: boolean }) {\n  return <p>{String(ready)}</p>;\n}\n",
+    },
+    {
+      rule: "react/immutability",
+      workspaces: ["packages/ui", "tests"],
+      twin: "export function Title(props: { title: string }) {\n  return <h1>{props.title}</h1>;\n}\n",
+    },
+    {
+      rule: "react/exhaustive-deps",
+      workspaces: ["tests"],
+      twin: 'import { useEffect } from "react";\n\nexport function useTitle(value: string) {\n  useEffect(() => {\n    document.title = value;\n  }, [value]);\n}\n',
+    },
+    {
+      rule: "react/static-components",
+      workspaces: ["packages/database"],
+      twin: "function Inner() {\n  return <p>inner</p>;\n}\n\nexport function Outer() {\n  return <Inner />;\n}\n",
+    },
+    {
+      rule: "react/globals",
+      workspaces: ["packages/database", "tests"],
+      violation:
+        "let renders = 0;\n\nexport function Counter() {\n  renders += 1;\n\n  return <p>{renders}</p>;\n}\n",
+      twin: "export function Counter({ renders }: { renders: number }) {\n  return <p>{renders}</p>;\n}\n",
+    },
+  ];
+
+  const controls = oneTimeCases.flatMap(
+    ({ rule, workspaces: scopes, twin, violation }) =>
+      scopes.map((workspace) => {
+        const file = `${workspace}/policy-scope/${rule.replace("/", "-")}`;
+
+        return {
+          rule,
+          workspace,
+          bad: `${file}-invalid.tsx`,
+          good: `${file}-valid.tsx`,
+          violation: violation ?? seedText(rule),
+          twin,
+        };
+      }),
+  );
+
   beforeAll(() => {
     directory = mkdtempSync(path.join(tmpdir(), "quality-parity-scope-2-"));
     for (const file of [
@@ -817,21 +926,43 @@ describe("VR-4 seeded violations of the 33 rules through the real root config an
         writeFileSync(path.join(directory, file), seedText(rule));
         seeded.push({ rule, place, file });
       }
+
+    for (const { bad, good, violation, twin } of controls) {
+      mkdirSync(path.dirname(path.join(directory, bad)), { recursive: true });
+      writeFileSync(path.join(directory, bad), violation);
+      writeFileSync(path.join(directory, good), twin);
+    }
+
     findings = launch(
       directory,
-      seeded.map((item) => item.file),
-      {},
+      [
+        ...seeded.map((item) => item.file),
+        ...controls.flatMap(({ bad, good }) => [bad, good]),
+      ],
+      { CORE_LINT_AUDIT_PENDING: "0" },
     );
+
     held = seeded.filter((item) => pendingFor(item.rule, item.file));
-    if (held.length)
-      released = launch(
-        directory,
-        held.map((item) => item.file),
-        { CORE_LINT_AUDIT_PENDING: "1" },
-      );
   }, timeout * 2);
 
   afterAll(() => removeFixture(tmpdir(), directory));
+
+  it("covers every rule and workspace of the 16 one-time React entries", () => {
+    expect(new Set(controls.map(({ bad }) => bad)).size).toBe(16);
+    expect(controls).toHaveLength(16);
+  });
+
+  it.each(controls)(
+    "$rule rejects the violation in $workspace and accepts the valid twin",
+    ({ rule, bad, good }) => {
+      expect(findings.filter(({ file }) => file === good)).toEqual([]);
+      expect(findings).toContainEqual({
+        file: bad,
+        rule,
+        url: `https://oxc.rs/docs/guide/usage/linter/rules/${rule}.html`,
+      });
+    },
+  );
 
   it.each(reactShared)(
     "%s is seeded in a product file and in a root test",
@@ -892,15 +1023,15 @@ describe("VR-4 seeded violations of the 33 rules through the real root config an
     },
   );
 
-  it("holds only the root-test seeds of the four rules with a tests entry, and each fails once the pending list is set aside", () => {
-    expect(held.map((item) => [item.rule, item.place])).toEqual(
-      [
-        "react/exhaustive-deps",
-        "react/globals",
-        "react/immutability",
-        "react/set-state-in-effect",
-      ].map((rule) => [rule, "a root test"]),
-    );
-    expect(held.filter((item) => !fired(released, item))).toEqual([]);
+  it("enforces all four former root-test exceptions with the pending list applied", () => {
+    expect(held).toEqual([]);
+    expect(
+      seeded.filter(
+        (item) =>
+          item.place === "a root test" &&
+          item.rule !== silentSeed &&
+          !fired(findings, item),
+      ),
+    ).toEqual([]);
   });
 });

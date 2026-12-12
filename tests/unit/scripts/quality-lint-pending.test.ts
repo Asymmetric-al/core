@@ -439,7 +439,24 @@ describe("pending lint policy", () => {
         ["typescript/no-explicit-any", "tests", "RS-tests", 185],
       ].map((row) => row.join(" ")),
     );
-    const deleted: string[] = [];
+    const deleted: string[] = [
+      "react/globals packages/database RS-react 5",
+      "react/static-components packages/database RS-react 1",
+      "react/refs packages/ui RS-react 8",
+      "react/set-state-in-effect packages/ui RS-react 7",
+      "react/refs packages/missionary RS-react 1",
+      "react/set-state-in-effect packages/lib RS-react 4",
+      "react/purity packages/lib RS-react 2",
+      "react/set-state-in-effect packages/auth RS-react 1",
+      "react/set-state-in-effect packages/database RS-react 1",
+      "react/immutability packages/ui RS-react 6",
+      "react/preserve-manual-memoization packages/ui RS-react 4",
+      "react/use-memo packages/ui RS-react 1",
+      "react/set-state-in-effect tests RS-tests 2",
+      "react/immutability tests RS-tests 6",
+      "react/exhaustive-deps tests RS-tests 2",
+      "react/globals tests RS-tests 4",
+    ];
     const pinnedWith = (gone: readonly string[]) =>
       new Set([...ruled].filter((row) => !gone.includes(row)));
     const unruled = (
