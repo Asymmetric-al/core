@@ -151,7 +151,7 @@ type ReviewSeen = {
   review: ReviewCase;
   owed: Owed;
   command: WriteSeen & { writes: string[] };
-  direct: WriteSeen;
+  direct: WriteSeen & { deleteRefusal: string | null };
 };
 
 const largestFee = (gift: number) => Math.floor(gift / 20) + 100;
@@ -682,10 +682,16 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    async function commitChecks(): Promise<string | null> {
+    async function commitChecks(
+      scope: "all" | "allocation-delete" = "all",
+    ): Promise<string | null> {
       await role(db, null);
       try {
-        await db.query("SAVEPOINT money_commit; SET CONSTRAINTS ALL IMMEDIATE");
+        await db.query(
+          scope === "allocation-delete"
+            ? "SAVEPOINT money_commit; SET CONSTRAINTS public.staged_gift_allocations_delete_balance IMMEDIATE"
+            : "SAVEPOINT money_commit; SET CONSTRAINTS ALL IMMEDIATE",
+        );
         return null;
       } catch (error) {
         return refusalOf(error as { code?: string; message?: string });
@@ -907,7 +913,7 @@ describe.skipIf(!ADMIN_URL)(
     async function writtenDirectly(
       gift: Staged,
       edit: ReviewCase,
-    ): Promise<WriteSeen> {
+    ): Promise<ReviewSeen["direct"]> {
       await db.query("SAVEPOINT money_direct");
       try {
         const before = await giftState(gift.id);
@@ -941,10 +947,14 @@ describe.skipIf(!ADMIN_URL)(
             )
           : removed;
         await role(db, null);
+        const deleteRefusal = written.ok
+          ? await commitChecks("allocation-delete")
+          : null;
         const atCommit = written.ok ? await commitChecks() : null;
         if (!written.ok || atCommit !== null)
           await db.query("ROLLBACK TO SAVEPOINT money_direct");
         return {
+          deleteRefusal,
           stage: !written.ok
             ? "call"
             : atCommit === null
@@ -1515,6 +1525,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toBeGreaterThan(5);
         for (const { gift, review, direct } of balanced) {
           const why = `${review.label}: ${direct.refusal} ${show({ gift, elements: review.elements })}`;
+          expect(direct.deleteRefusal, why).toBeNull();
           expect(direct.stage, why).toBe("accepted");
           expect(Number(direct.after.gift.amount), why).toBe(gift.amount);
           expect(sortedKeys(direct.after.lines), why).toEqual(
@@ -1531,6 +1542,10 @@ describe.skipIf(!ADMIN_URL)(
               review.edit === "other_entity" ? /^23503 / : /^23505 /,
             );
           } else {
+            expect(
+              direct.deleteRefusal,
+              `${why}: the rewrite must fail independently of pending staging checks`,
+            ).toBe("23514 staged_gift_allocations_unbalanced");
             expect(direct.stage, why).toBe("commit");
             expect(direct.refusal, why).toBe(
               "23514 staged_gift_allocations_unbalanced",
