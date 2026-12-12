@@ -170,10 +170,7 @@ describe("contribution operations permissions", () => {
     ).toThrow("contributions.manage_receipts");
   });
 
-  it.each([
-    ["refund", "contributions.run_refunds"],
-    ["stripe_replay", "contributions.use_provider_actions"],
-  ] as const)(
+  it.each([["refund", "contributions.run_refunds"]] as const)(
     "requires the granular capability for approval-gated %s",
     (actionType, requiredCapability) => {
       const donorCare = authContext({
@@ -200,6 +197,36 @@ describe("contribution operations permissions", () => {
       ).not.toThrow();
     },
   );
+
+  it("checks the original capability before retiring a stored CRM or Stripe batch", () => {
+    const staffWith = (staffRole: "finance" | "development") =>
+      authContext({
+        memberships: [
+          { tenantId: "tenant_1", role: "staff", staffRole, isActive: true },
+        ],
+      });
+    const financeStaff = staffWith("finance");
+    const donorCare = staffWith("development");
+    const admin = authContext(ADMIN);
+
+    for (const operation of ["crm_repost", "retry_staged_gift"] as const) {
+      expect(() =>
+        assertContributionActionPermission(financeStaff, operation),
+      ).not.toThrow();
+      expect(() =>
+        assertContributionActionPermission(donorCare, operation),
+      ).toThrow("Forbidden: requires contributions.retry_crm_post");
+      expect(() =>
+        assertContributionActionPermission(admin, operation),
+      ).not.toThrow();
+    }
+    expect(() =>
+      assertContributionActionPermission(financeStaff, "stripe_replay"),
+    ).toThrow("Forbidden: requires contributions.use_provider_actions");
+    expect(() =>
+      assertContributionActionPermission(admin, "stripe_replay"),
+    ).not.toThrow();
+  });
 
   it("still blocks correction request actions without tenant staff membership", () => {
     const nonMember = authContext({ role: "staff" });

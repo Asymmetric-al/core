@@ -13,14 +13,6 @@ import {
   giftTakesCorrectedReceipt,
   parseAmountToCents,
 } from "@asym/api/admin/contribution-operations/catalog";
-import {
-  CRM_DESIGNATION_RETRY_UNSUPPORTED_NEXT_STEP,
-  CRM_DESIGNATION_RETRY_UNSUPPORTED_REASON,
-  CRM_POSTING_UNAVAILABLE_NEXT_STEP,
-  CRM_POSTING_UNAVAILABLE_REASON,
-  isContributionCrmPostingSupported,
-  isContributionRouteCrmRetryScopeSupported,
-} from "@asym/api/admin/contribution-operations/crm-retry-support";
 import { isFailedProviderOutcomeStatus } from "@asym/api/admin/contribution-operations/types";
 import {
   formatSharedContributionAmount,
@@ -86,7 +78,6 @@ import { heldWriteTitle } from "./unknown-outcome-title";
 // Type-only imports are erased at compile time, so pulling this one type
 // from the barrel does not evaluate its server-only modules in the client
 // bundle (matches contribution-detail-overlay.tsx).
-import type { CrmPostFailedScope } from "@asym/api/admin/contribution-operations";
 import type {
   OperationDefinition,
   OperationFieldValues,
@@ -159,61 +150,6 @@ type ShellPhase =
       refreshFailed: boolean;
     }
   | { name: "failure"; message: string; staleSave: boolean; unknown: boolean };
-
-function retryPayloadForScope(
-  scope: CrmPostFailedScope | null,
-): Record<string, unknown> {
-  if (scope?.scope === "designation" && scope.allocationId?.trim()) {
-    return {
-      scope: "designation",
-      allocationId: scope.allocationId,
-    };
-  }
-
-  return { scope: "parent" };
-}
-
-function retryTargetBlock(
-  failedScopes: CrmPostFailedScope[],
-): { reason: string; nextStep: string } | null {
-  const executableScopes = failedScopes.filter((scope) =>
-    isContributionRouteCrmRetryScopeSupported(scope.scope),
-  );
-  if (executableScopes.length === 1) {
-    return null;
-  }
-
-  if (failedScopes.length > 1) {
-    return {
-      reason:
-        "More than one CRM posting failed, so this inline action cannot safely choose a retry target.",
-      nextStep:
-        "Open full contribution detail to retry one failed record at a time.",
-    };
-  }
-
-  const [scope] = failedScopes;
-  if (scope?.scope === "designation" && !scope.allocationId?.trim()) {
-    return {
-      reason:
-        "The failed designation cannot be targeted safely because its allocation identity is missing.",
-      nextStep:
-        "Open full contribution detail to review the CRM posting state before retrying.",
-    };
-  }
-
-  if (
-    scope?.scope === "designation" &&
-    !isContributionRouteCrmRetryScopeSupported(scope.scope)
-  ) {
-    return {
-      reason: CRM_DESIGNATION_RETRY_UNSUPPORTED_REASON,
-      nextStep: CRM_DESIGNATION_RETRY_UNSUPPORTED_NEXT_STEP,
-    };
-  }
-
-  return null;
-}
 
 async function submitOperation(input: {
   actionType: ContributionActionType;
@@ -1229,63 +1165,29 @@ function OperationEffectiveSummary({
 }
 
 function resolveOperationAvailability({
-  operation,
   detail,
   detailLoadBlock,
   availability,
 }: {
-  operation: OperationDefinition;
   detail: OperationDetail;
   detailLoadBlock: { reason: string; nextStep: string } | null;
   availability:
     NonNullable<OperationDetail>["actionAvailability"][number] | null;
 }) {
-  const failedRetryScopes =
-    operation.actionType === "retry_staged_gift"
-      ? (detail?.crm.failedScopes ?? [])
-      : [];
-  const hasIndependentStagedGiftRetry = Boolean(
-    detail?.stagedGift?.status === "failed" ||
-    (detail?.stagedGift?.status === "ready_to_post" &&
-      (detail.stagedGift.crmPostStatus === "failed" ||
-        detail.stagedGift.crmPostStatus === "blocked")),
-  );
-  const retryTargetScopes = hasIndependentStagedGiftRetry
-    ? []
-    : failedRetryScopes;
-  const retryTargetScope =
-    retryTargetScopes.find((scope) =>
-      isContributionRouteCrmRetryScopeSupported(scope.scope),
-    ) ??
-    retryTargetScopes[0] ??
-    null;
-  const postingCapabilityBlock =
-    operation.actionType === "retry_staged_gift" &&
-    !isContributionCrmPostingSupported()
-      ? {
-          reason: CRM_POSTING_UNAVAILABLE_REASON,
-          nextStep: CRM_POSTING_UNAVAILABLE_NEXT_STEP,
-        }
-      : null;
-  const operationBlock =
-    postingCapabilityBlock ??
-    detailLoadBlock ??
-    (availability?.available ? retryTargetBlock(retryTargetScopes) : null);
   const blocked =
     !detail ||
-    Boolean(operationBlock) ||
+    Boolean(detailLoadBlock) ||
     (availability ? !availability.available : true);
   const blockedReason =
-    operationBlock?.reason ??
+    detailLoadBlock?.reason ??
     availability?.blockedReason ??
     "This operation is not available for the current gift.";
   const blockedNextStep =
-    operationBlock?.nextStep ??
+    detailLoadBlock?.nextStep ??
     availability?.nextStep ??
     "Refresh the gift detail or choose another action.";
   return {
-    retryTargetScope,
-    operationBlock,
+    operationBlock: detailLoadBlock,
     blocked,
     blockedReason,
     blockedNextStep,
@@ -1442,20 +1344,11 @@ function operationSubmitPayload(
   operation: OperationDefinition,
   values: OperationFieldValues,
   stagedGiftId: string | null,
-  retryTargetScope: CrmPostFailedScope | null,
 ) {
-  const basePayload = operation.buildPayload({
+  return operation.buildPayload({
     values,
     stagedGiftId: stagedGiftId,
   });
-  const payload =
-    operation.actionType === "retry_staged_gift"
-      ? {
-          ...basePayload,
-          ...retryPayloadForScope(retryTargetScope),
-        }
-      : basePayload;
-  return payload;
 }
 
 function classifyOperationRequestError(
@@ -1973,7 +1866,7 @@ function useContributionOperationSession({
     );
   };
   // Pin the revision the staffer is acting on as soon as detail is ready.
-  // Input-free operations (send receipt, retry) never touch a field, so
+  // Input-free operations like sending a receipt never touch a field, so
   // waiting for the first edit would let a background refetch silently
   // re-point expectedRevision at data the staffer never reviewed. State is
   // adjusted during render (React's documented pattern), guarded so it runs
@@ -2021,18 +1914,12 @@ function useContributionOperationSession({
     return null;
   }
 
-  const {
-    retryTargetScope,
-    operationBlock,
-    blocked,
-    blockedReason,
-    blockedNextStep,
-  } = resolveOperationAvailability({
-    operation,
-    detail,
-    detailLoadBlock,
-    availability,
-  });
+  const { operationBlock, blocked, blockedReason, blockedNextStep } =
+    resolveOperationAvailability({
+      detail,
+      detailLoadBlock,
+      availability,
+    });
   const {
     amountCurrencyCode,
     amountError,
@@ -2099,7 +1986,6 @@ function useContributionOperationSession({
       operation,
       values,
       detail.stagedGift?.id ?? null,
-      retryTargetScope,
     );
     setPhase({ name: "submitting" });
     let result: ContributionActionResult;

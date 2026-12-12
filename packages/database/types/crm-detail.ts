@@ -15,12 +15,10 @@ export type CrmTimelineEntryKind =
  */
 export type CrmGiftInlineActionType =
   | "approve_staged_gift"
-  | "retry_staged_gift"
   | "resend_receipt"
   | "refund"
   | "amount_correction"
-  | "fund_correction"
-  | "stripe_replay";
+  | "fund_correction";
 
 export interface CrmGiftInlineActionEntry {
   actionType: CrmGiftInlineActionType;

@@ -1,4 +1,4 @@
-import type { ContributionActionType } from "./types";
+import type { ContributionActionType, StoredBatchOperation } from "./types";
 
 /**
  * What each contribution action requires, as data: no request, no session,
@@ -54,7 +54,7 @@ interface ContributionActionPolicy {
  * derive from this table.
  */
 const CONTRIBUTION_ACTION_POLICY: Record<
-  ContributionActionType,
+  StoredBatchOperation,
   ContributionActionPolicy
 > = {
   resend_receipt: {
@@ -74,11 +74,6 @@ const CONTRIBUTION_ACTION_POLICY: Record<
   },
   crm_repost: {
     directCapability: "contributions.retry_crm_post",
-    approvalRequestable: false,
-    providerGranular: false,
-  },
-  metadata_update: {
-    directCapability: "contributions.apply_corrections",
     approvalRequestable: false,
     providerGranular: false,
   },
@@ -141,13 +136,13 @@ export function directContributionCapabilityForAction(
 }
 
 export function isProviderGranularContributionAction(
-  actionType: ContributionActionType,
+  actionType: StoredBatchOperation,
 ): boolean {
   return CONTRIBUTION_ACTION_POLICY[actionType].providerGranular;
 }
 
 export function requiredCapabilitiesForContributionAction(
-  actionType: ContributionActionType,
+  actionType: StoredBatchOperation,
   options: { mode?: "direct" | "request" },
 ): ContributionCapability[] {
   const policy = CONTRIBUTION_ACTION_POLICY[actionType];

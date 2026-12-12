@@ -28,13 +28,6 @@ describe("admin/contribution-operations/action-availability", () => {
     expect(approveEntry.blockedReason).toMatch(/no staged gift/i);
     expect(approveEntry.nextStep).toMatch(/valid/i);
 
-    const retryEntry = availabilityFor(entries, "retry_staged_gift");
-    expect(retryEntry.available).toBe(false);
-    expect(retryEntry.blockedReason).toMatch(
-      /no longer an active product workflow/i,
-    );
-    expect(retryEntry.nextStep).toMatch(/historical evidence.*Asym/i);
-
     const receiptEntry = availabilityFor(entries, "resend_receipt");
     expect(receiptEntry.available).toBe(false);
     expect(receiptEntry.blockedReason).toMatch(/no staged gift/i);
@@ -47,7 +40,6 @@ describe("admin/contribution-operations/action-availability", () => {
         id: "staged-1",
         status: "needs_review",
         receiptStatus: "pending",
-        crmPostStatus: "queued",
       },
       paymentStatus: "completed",
     });
@@ -57,12 +49,6 @@ describe("admin/contribution-operations/action-availability", () => {
       blockedReason: null,
       nextStep: null,
     });
-    expect(availabilityFor(reviewable, "retry_staged_gift").available).toBe(
-      false,
-    );
-    expect(
-      availabilityFor(reviewable, "retry_staged_gift").blockedReason,
-    ).toBeTruthy();
     expect(availabilityFor(reviewable, "resend_receipt").available).toBe(true);
 
     const failed = buildContributionActionAvailability({
@@ -70,195 +56,14 @@ describe("admin/contribution-operations/action-availability", () => {
         id: "staged-1",
         status: "failed",
         receiptStatus: "pending",
-        crmPostStatus: "failed",
       },
       paymentStatus: "completed",
     });
 
-    expect(availabilityFor(failed, "retry_staged_gift")).toMatchObject({
-      available: false,
-      blockedReason: expect.stringMatching(
-        /no longer an active product workflow/i,
-      ),
-      nextStep: expect.stringMatching(/historical evidence.*Asym/i),
-    });
     expect(availabilityFor(failed, "approve_staged_gift").available).toBe(
       false,
     );
   });
-
-  it("fails closed when a posted gift reports a parent CRM failure", () => {
-    const entries = buildContributionActionAvailability({
-      stagedGift: {
-        id: "staged-1",
-        status: "posted",
-        receiptStatus: "sent",
-        crmPostStatus: "posted",
-      },
-      paymentStatus: "completed",
-      crmPostFailedScopes: [{ scope: "parent" }],
-    });
-
-    expect(availabilityFor(entries, "retry_staged_gift")).toMatchObject({
-      available: false,
-      blockedReason: expect.stringMatching(
-        /no longer an active product workflow/i,
-      ),
-      nextStep: expect.stringMatching(/historical evidence.*Asym/i),
-    });
-  });
-
-  it("fails closed on a legacy posted scalar CRM failure", () => {
-    const entries = buildContributionActionAvailability({
-      stagedGift: {
-        id: "staged-1",
-        status: "posted",
-        receiptStatus: "sent",
-        crmPostStatus: "failed",
-      },
-      paymentStatus: "completed",
-    });
-
-    expect(availabilityFor(entries, "retry_staged_gift")).toMatchObject({
-      available: false,
-      blockedReason: expect.stringMatching(
-        /no longer an active product workflow/i,
-      ),
-      nextStep: expect.stringMatching(/historical evidence.*Asym/i),
-    });
-  });
-
-  it("keeps parent CRM retry unavailable while the provider-neutral workflow is missing", () => {
-    const entries = buildContributionActionAvailability({
-      stagedGift: {
-        id: "staged-1",
-        status: "ready_to_post",
-        receiptStatus: "sent",
-        crmPostStatus: "posted",
-      },
-      paymentStatus: "completed",
-      crmPostFailedScopes: [{ scope: "parent" }],
-    });
-
-    expect(availabilityFor(entries, "retry_staged_gift")).toMatchObject({
-      available: false,
-      blockedReason: expect.stringMatching(
-        /no longer an active product workflow/i,
-      ),
-    });
-  });
-
-  it("blocks designation-only retries until the route adapter supports them", () => {
-    const entries = buildContributionActionAvailability({
-      stagedGift: {
-        id: "staged-1",
-        status: "posted",
-        receiptStatus: "sent",
-        crmPostStatus: "posted",
-      },
-      paymentStatus: "completed",
-      crmPostFailedScopes: [
-        { scope: "designation", allocationId: "allocation-1" },
-      ],
-    });
-
-    expect(availabilityFor(entries, "retry_staged_gift")).toMatchObject({
-      available: false,
-      blockedReason: expect.stringMatching(
-        /no longer an active product workflow/i,
-      ),
-      nextStep: expect.stringMatching(/historical evidence.*Asym/i),
-    });
-  });
-
-  it("keeps an independently failed staged-gift retry unavailable", () => {
-    const entries = buildContributionActionAvailability({
-      stagedGift: {
-        id: "staged-1",
-        status: "failed",
-        receiptStatus: "sent",
-        crmPostStatus: "posted",
-      },
-      paymentStatus: "completed",
-      crmPostFailedScopes: [
-        { scope: "designation", allocationId: "allocation-1" },
-      ],
-    });
-
-    expect(availabilityFor(entries, "retry_staged_gift")).toMatchObject({
-      available: false,
-      blockedReason: expect.stringMatching(
-        /no longer an active product workflow/i,
-      ),
-    });
-  });
-
-  it("keeps a paused ready-to-post gift visible but not retryable", () => {
-    const entries = buildContributionActionAvailability({
-      stagedGift: {
-        id: "staged-1",
-        status: "ready_to_post",
-        receiptStatus: "sent",
-        crmPostStatus: "blocked",
-      },
-      paymentStatus: "completed",
-      crmPostFailedScopes: [],
-    });
-
-    expect(availabilityFor(entries, "retry_staged_gift")).toMatchObject({
-      available: false,
-      blockedReason: expect.stringMatching(
-        /no longer an active product workflow/i,
-      ),
-    });
-  });
-
-  it("keeps mixed CRM failures unavailable", () => {
-    const entries = buildContributionActionAvailability({
-      stagedGift: {
-        id: "staged-1",
-        status: "ready_to_post",
-        receiptStatus: "sent",
-        crmPostStatus: "posted",
-      },
-      paymentStatus: "completed",
-      crmPostFailedScopes: [
-        { scope: "parent" },
-        { scope: "designation", allocationId: "allocation-1" },
-      ],
-    });
-
-    expect(availabilityFor(entries, "retry_staged_gift")).toMatchObject({
-      available: false,
-      blockedReason: expect.stringMatching(
-        /no longer an active product workflow/i,
-      ),
-    });
-  });
-
-  it.each(["refunded", "voided"])(
-    "does not advertise a parent CRM retry from terminal %s state",
-    (status) => {
-      const entries = buildContributionActionAvailability({
-        stagedGift: {
-          id: "staged-1",
-          status,
-          receiptStatus: "sent",
-          crmPostStatus: "failed",
-        },
-        paymentStatus: "completed",
-        crmPostFailedScopes: [{ scope: "parent" }],
-      });
-
-      expect(availabilityFor(entries, "retry_staged_gift")).toMatchObject({
-        available: false,
-        blockedReason: expect.stringMatching(
-          /no longer an active product workflow/i,
-        ),
-        nextStep: expect.stringMatching(/historical evidence.*Asym/i),
-      });
-    },
-  );
 
   it("blocks receipt sends for suppressed receipts and uncompleted payments", () => {
     const suppressed = buildContributionActionAvailability({
@@ -266,7 +71,6 @@ describe("admin/contribution-operations/action-availability", () => {
         id: "staged-1",
         status: "posted",
         receiptStatus: "suppressed",
-        crmPostStatus: "posted",
       },
       paymentStatus: "completed",
     });
@@ -279,7 +83,6 @@ describe("admin/contribution-operations/action-availability", () => {
         id: "staged-1",
         status: "received",
         receiptStatus: "pending",
-        crmPostStatus: "queued",
       },
       paymentStatus: "pending",
     });
@@ -295,7 +98,6 @@ describe("admin/contribution-operations/action-availability", () => {
           id: "staged-1",
           status: "posted",
           receiptStatus: "sent",
-          crmPostStatus: "posted",
         },
         paymentStatus,
         refund: {
@@ -463,7 +265,6 @@ describe("admin/contribution-operations/catalog receipt send eligibility", () =>
             id: "staged-1",
             status: "posted",
             receiptStatus: input.receiptStatus,
-            crmPostStatus: null,
           },
           paymentStatus: input.paymentStatus,
         }),
@@ -495,7 +296,6 @@ describe("posted line-based gift availability guidance", () => {
         id: "staged-posted-1",
         status: "posted",
         receiptStatus: "sent",
-        crmPostStatus: "posted",
       },
       paymentStatus: "completed",
       isLineBasedGift: true,
@@ -559,7 +359,6 @@ describe("posted line-based gift availability guidance", () => {
         id: "staged-offline",
         status: "posted",
         receiptStatus: "sent",
-        crmPostStatus: "posted",
       },
       paymentStatus: "completed",
       isLineBasedGift: true,
@@ -582,7 +381,6 @@ describe("posted line-based gift availability guidance", () => {
         id: "staged-refunded",
         status: "posted",
         receiptStatus: "sent",
-        crmPostStatus: "posted",
       },
       paymentStatus: "refunded",
       isLineBasedGift: true,
@@ -603,7 +401,6 @@ describe("posted line-based gift availability guidance", () => {
         id: "staged-processing",
         status: "posted",
         receiptStatus: "pending",
-        crmPostStatus: "posted",
       },
       paymentStatus: "processing",
       isLineBasedGift: true,

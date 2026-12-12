@@ -2,47 +2,20 @@ import { asPayload, createContributionBatchPreview } from "./preview";
 import { summarizeContributionBatchResults } from "./results";
 import { ApiHttpError } from "../../shared/http-errors";
 import { asString, isRecord } from "../../shared/json-coerce";
-import {
-  CRM_POSTING_UNAVAILABLE_NEXT_STEP,
-  CRM_POSTING_UNAVAILABLE_REASON,
-  isContributionCrmPostingSupported,
-} from "../contribution-operations/crm-retry-support";
-import { STRIPE_REPLAY_RETIRED_REASON } from "../contribution-operations/viewer-action-availability";
+import { RETIRED_CRM_POSTING_REASON } from "../contribution-operations/action-availability";
 
 import type {
   ContributionBatchStatus,
   ProcessContributionBatchInput,
 } from "./types";
+import type { StoredBatchOperation } from "../contribution-operations/types";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const PERSISTED_BATCH_CHUNK_SIZE = 25;
 
-/**
- * CRM posting actions retired from the batch request schema. Persisted rows
- * created before the retirement may still carry them (`crm_repost` was
- * batch-creatable), so the persisted processor retires those batches cleanly
- * instead of claiming items into an executor whose dependency set no longer
- * supports them (mirrors the automation-store retirement path).
- */
-const RETIRED_CRM_BATCH_ACTION_TYPES = new Set<string>([
-  "approve_staged_gift",
-  "retry_staged_gift",
-  "crm_repost",
-]);
+const RETIRED_STRIPE_REPLAY_BATCH_REASON =
+  "Stored Stripe events can no longer be replayed here, because the old payment webhook that processed them was retired. Record any change with a contribution correction.";
 
-function isRetiredCrmBatchAction(actionType: string): boolean {
-  return (
-    !isContributionCrmPostingSupported() &&
-    RETIRED_CRM_BATCH_ACTION_TYPES.has(actionType)
-  );
-}
-
-function retiredBatchActionReason(actionType: string): string | null {
-  if (actionType === "stripe_replay") return STRIPE_REPLAY_RETIRED_REASON;
-  if (isRetiredCrmBatchAction(actionType))
-    return `${CRM_POSTING_UNAVAILABLE_REASON} ${CRM_POSTING_UNAVAILABLE_NEXT_STEP}`;
-  return null;
-}
 const RUNNING_ITEM_STALE_AFTER_MS = 5 * 60 * 1000;
 const OPEN_ITEM_STALE_AFTER_MS = 30 * 60 * 1000;
 
@@ -63,24 +36,11 @@ interface BatchItemSummary {
 export async function processContributionBatch(
   input: ProcessContributionBatchInput,
 ) {
-  const retired = input.actionType === "stripe_replay";
   const preview = createContributionBatchPreview({
     actionType: input.actionType,
-    records: retired ? [] : input.records,
+    records: input.records,
   });
   const results = [];
-
-  for (const record of retired ? input.records : []) {
-    results.push({
-      batchItemId: record.batchItemId,
-      contributionId: record.id,
-      action: input.actionType,
-      status: "failed" as const,
-      failureReason: STRIPE_REPLAY_RETIRED_REASON,
-      taskId: null,
-      timestamp: new Date().toISOString(),
-    });
-  }
 
   for (const skipped of preview.skippedRecords) {
     results.push({
@@ -558,7 +518,7 @@ export async function processPersistedContributionBatch(input: {
   actorPermissions?: ProcessContributionBatchInput["actorPermissions"];
   actorCapabilities?: ProcessContributionBatchInput["actorCapabilities"];
   assertActionPermission?: (
-    actionType: ProcessContributionBatchInput["actionType"],
+    operation: StoredBatchOperation,
   ) => void | Promise<void>;
   chunkSize?: number;
 }) {
@@ -573,10 +533,8 @@ export async function processPersistedContributionBatch(input: {
   if (batchError || !isRecord(batchRow)) {
     throw new Error(batchError?.message ?? "Batch not found.");
   }
-  const actionType = String(
-    batchRow.operation,
-  ) as ProcessContributionBatchInput["actionType"];
-  await input.assertActionPermission?.(actionType);
+  const operation = String(batchRow.operation) as StoredBatchOperation;
+  await input.assertActionPermission?.(operation);
   assertBatchProcessOwner({
     batchRow,
     actorProfileId: input.actorProfileId,
@@ -608,13 +566,20 @@ export async function processPersistedContributionBatch(input: {
   // Retire persisted batches for retired CRM posting operations without
   // claiming their items: executing them would fail every item on a missing
   // CRM dependency and spawn provider-failed follow-up tasks.
-  const retiredReason = retiredBatchActionReason(actionType);
-  if (retiredReason) {
+  if (
+    operation === "stripe_replay" ||
+    operation === "approve_staged_gift" ||
+    operation === "retry_staged_gift" ||
+    operation === "crm_repost"
+  ) {
     await markOpenBatchItemsFailed({
       supabaseAdmin: input.supabaseAdmin,
       tenantId: input.tenantId,
       batchId: input.batchId,
-      reason: retiredReason,
+      reason:
+        operation === "stripe_replay"
+          ? RETIRED_STRIPE_REPLAY_BATCH_REASON
+          : RETIRED_CRM_POSTING_REASON,
     });
 
     const summary = withUnwrittenItemsFailed(
@@ -721,7 +686,7 @@ export async function processPersistedContributionBatch(input: {
     result = await processContributionBatch({
       tenantId: input.tenantId,
       actorProfileId: input.actorProfileId,
-      actionType,
+      actionType: operation,
       sourceSurface: String(batchRow.source_surface) as never,
       reason: asString(batchRow.reason),
       confirmationToken: isRecord(batchRow.confirmation_snapshot)

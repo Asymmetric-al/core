@@ -136,10 +136,7 @@ function normalizeDonation(row: JsonRecord) {
 export function isActionBlockedOnPostedLineBasedGift(
   actionType: ContributionActionType,
 ): boolean {
-  return (
-    actionType === "refund" ||
-    (isCorrectionAction(actionType) && actionType !== "stripe_replay")
-  );
+  return actionType === "refund" || isCorrectionAction(actionType);
 }
 
 export async function findPostedGiftId(input: {
@@ -201,11 +198,7 @@ export async function assertNotPostedLineBasedGift(input: {
     throw new ApiHttpError(409, POSTED_GIFT_MUTATION_UNAVAILABLE_REASON);
   }
 
-  if (
-    input.actionType &&
-    isCorrectionAction(input.actionType) &&
-    input.actionType !== "stripe_replay"
-  ) {
+  if (input.actionType && isCorrectionAction(input.actionType)) {
     throw new ApiHttpError(
       409,
       UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_REASON,

@@ -2,16 +2,8 @@ import {
   getContributionReceiptSendBlock,
   isCompletedContributionPaymentStatus,
 } from "./catalog";
-import {
-  CRM_POSTING_UNAVAILABLE_NEXT_STEP,
-  CRM_POSTING_UNAVAILABLE_REASON,
-  isContributionCrmPostingSupported,
-  isContributionRouteCrmRetryScopeSupported,
-} from "./crm-retry-support";
 import { getContributionActionRiskLevel } from "./policy";
-import { isContributionRouteActionSupported } from "./route-action-support";
 
-import type { CrmPostFailedScope } from "./crm-post-state";
 import type { ContributionActionType, ContributionRiskLevel } from "./types";
 
 /**
@@ -33,7 +25,6 @@ export interface ActionAvailabilityStagedGiftInput {
   id: string;
   status: string | null;
   receiptStatus: string | null;
-  crmPostStatus: string | null;
 }
 
 export type LineBasedRefundApprovalBlock =
@@ -42,13 +33,6 @@ export type LineBasedRefundApprovalBlock =
 export interface BuildContributionActionAvailabilityInput {
   stagedGift: ActionAvailabilityStagedGiftInput | null;
   paymentStatus: string | null;
-  /** Unified CRM post state from parent/child links, not just staged columns. */
-  hasCrmPostFailure?: boolean;
-  /**
-   * Scope-aware CRM failures. When provided, these supersede the legacy
-   * aggregate flag so unsupported designation-only retries stay unavailable.
-   */
-  crmPostFailedScopes?: CrmPostFailedScope[];
   isLineBasedGift?: boolean;
   isPostedLineBasedGift?: boolean;
   lineBasedRefundApprovalBlock?: LineBasedRefundApprovalBlock;
@@ -69,6 +53,8 @@ const NO_STAGED_GIFT_REASON =
 const NO_STAGED_GIFT_NEXT_STEP =
   "The donation is valid and shown read-only. Import or create a staged gift to run finance workflow actions for it.";
 
+export const RETIRED_CRM_POSTING_REASON =
+  "CRM posting actions are unavailable because external CRM posting is no longer an active product workflow. Treat the recorded posting state as historical evidence. Current CRM data is maintained in Asym; any future provider recovery requires a new audited integration workflow.";
 export const POSTED_GIFT_MUTATION_UNAVAILABLE_REASON =
   "Direct legacy refunds and corrections are disabled for posted gifts. Use the Posted gift requests panel on the contribution detail screen.";
 export const POSTED_GIFT_MUTATION_UNAVAILABLE_NEXT_STEP =
@@ -113,14 +99,6 @@ function approveAvailability(
   stagedGift: ActionAvailabilityStagedGiftInput | null,
   lineBasedRefundApprovalBlock: LineBasedRefundApprovalBlock = null,
 ): ContributionActionAvailability {
-  if (!isContributionRouteActionSupported("approve_staged_gift")) {
-    return entry("approve_staged_gift", {
-      available: false,
-      blockedReason: "Gift approval is not available on this route.",
-      nextStep: "Refresh the gift detail or contact finance support.",
-    });
-  }
-
   if (!stagedGift) {
     return blockedWithoutStagedGift("approve_staged_gift");
   }
@@ -162,61 +140,6 @@ function approveAvailability(
   });
 }
 
-function retryAvailability(
-  stagedGift: ActionAvailabilityStagedGiftInput | null,
-  hasCrmPostFailure: boolean,
-  hasRetryableCrmPostFailure: boolean,
-  hasScopedCrmPostState: boolean,
-): ContributionActionAvailability {
-  if (
-    !isContributionCrmPostingSupported() ||
-    !isContributionRouteActionSupported("retry_staged_gift")
-  ) {
-    return entry("retry_staged_gift", {
-      available: false,
-      blockedReason: CRM_POSTING_UNAVAILABLE_REASON,
-      nextStep: CRM_POSTING_UNAVAILABLE_NEXT_STEP,
-    });
-  }
-
-  if (!stagedGift) {
-    return blockedWithoutStagedGift("retry_staged_gift");
-  }
-
-  const hasRetryableStagedGiftState =
-    stagedGift.status === "failed" ||
-    (stagedGift.status === "ready_to_post" &&
-      (stagedGift.crmPostStatus === "failed" ||
-        stagedGift.crmPostStatus === "blocked"));
-  const hasLegacyCrmPostFailure =
-    !hasScopedCrmPostState &&
-    (stagedGift.crmPostStatus === "failed" ||
-      stagedGift.crmPostStatus === "blocked");
-  const retryable =
-    hasRetryableStagedGiftState ||
-    hasLegacyCrmPostFailure ||
-    hasRetryableCrmPostFailure;
-
-  if (retryable) {
-    return entry("retry_staged_gift", { available: true });
-  }
-
-  if (hasCrmPostFailure) {
-    return entry("retry_staged_gift", {
-      available: false,
-      blockedReason: CRM_POSTING_UNAVAILABLE_REASON,
-      nextStep: CRM_POSTING_UNAVAILABLE_NEXT_STEP,
-    });
-  }
-
-  return entry("retry_staged_gift", {
-    available: false,
-    blockedReason: "There is no failed or blocked posting to retry.",
-    nextStep:
-      "Retry becomes available when staged gift processing or CRM posting fails.",
-  });
-}
-
 function receiptAvailability(
   stagedGift: ActionAvailabilityStagedGiftInput,
   paymentStatus: string | null,
@@ -241,15 +164,6 @@ function refundAvailability(
   refund: NonNullable<BuildContributionActionAvailabilityInput["refund"]>,
   isPostedLineBasedGift: boolean,
 ): ContributionActionAvailability {
-  if (!isPostedLineBasedGift && !isContributionRouteActionSupported("refund")) {
-    return entry("refund", {
-      available: false,
-      blockedReason: "Refund processing is not available yet.",
-      nextStep:
-        "Use the provider-safe refund workflow once finance enables it.",
-    });
-  }
-
   if (
     !isCompletedContributionPaymentStatus(paymentStatus) &&
     paymentStatus !== "refunded"
@@ -296,15 +210,6 @@ export function buildContributionActionAvailability(
   input: BuildContributionActionAvailabilityInput,
 ): ContributionActionAvailability[] {
   const { stagedGift, paymentStatus } = input;
-  const crmPostFailedScopes = input.crmPostFailedScopes;
-  const hasCrmPostFailure = crmPostFailedScopes
-    ? crmPostFailedScopes.length > 0
-    : (input.hasCrmPostFailure ?? false);
-  const hasRetryableCrmPostFailure = crmPostFailedScopes
-    ? crmPostFailedScopes.some((scope) =>
-        isContributionRouteCrmRetryScopeSupported(scope.scope),
-      )
-    : hasCrmPostFailure;
   const refund = input.refund ?? {
     amountCents: 0,
     refundedAmountCents: 0,
@@ -319,12 +224,6 @@ export function buildContributionActionAvailability(
   if (!stagedGift) {
     return [
       approveAvailability(null, lineBasedRefundApprovalBlock),
-      retryAvailability(
-        null,
-        hasCrmPostFailure,
-        hasRetryableCrmPostFailure,
-        crmPostFailedScopes !== undefined,
-      ),
       blockedWithoutStagedGift("resend_receipt"),
       refundAvailability(paymentStatus, refund, isPostedLineBasedGift),
     ];
@@ -332,12 +231,6 @@ export function buildContributionActionAvailability(
 
   return [
     approveAvailability(stagedGift, lineBasedRefundApprovalBlock),
-    retryAvailability(
-      stagedGift,
-      hasCrmPostFailure,
-      hasRetryableCrmPostFailure,
-      crmPostFailedScopes !== undefined,
-    ),
     receiptAvailability(stagedGift, paymentStatus, isLineBasedGift),
     refundAvailability(paymentStatus, refund, isPostedLineBasedGift),
   ];

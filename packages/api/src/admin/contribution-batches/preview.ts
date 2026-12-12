@@ -35,10 +35,7 @@ function getSkipReason(
 ): string | null {
   const payload = asPayload(record.payload);
 
-  if (
-    (actionType === "resend_receipt" || actionType === "crm_repost") &&
-    !record.stagedGiftId
-  ) {
+  if (actionType === "resend_receipt" && !record.stagedGiftId) {
     return "Missing staged gift id.";
   }
 
@@ -83,13 +80,6 @@ function getSkipReason(
     !hasNonEmptyString(payload.status)
   ) {
     return "Missing payload.status for payment state correction.";
-  }
-
-  if (
-    actionType === "stripe_replay" &&
-    !hasNonEmptyString(payload.stripeEventId)
-  ) {
-    return "Missing payload.stripeEventId for Stripe replay.";
   }
 
   if (

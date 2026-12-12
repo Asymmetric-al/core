@@ -28,8 +28,6 @@ import { contributionDetailQueryKey } from "../../../../../apps/admin/app/(app)/
 import { ContributionOperationShell } from "../../../../../apps/admin/app/(app)/contributions/operation-shell";
 import { useAdminContributions } from "../../../../../apps/admin/app/(app)/contributions/use-admin-contributions";
 
-import type { CrmPostFailedScope } from "@asym/api/admin/contribution-operations";
-
 // WP2b, AL-2675: the updated-receipt PDF is an own-API download; only the
 // download itself is replaced, ownApiFetch stays real.
 const { ownApiDownloadMock } = vi.hoisted(() => ({
@@ -207,102 +205,6 @@ function makeReceiptDelivery(overrides: Partial<Record<string, unknown>> = {}) {
     ...overrides,
   };
 }
-
-function makeStalePostingDetail(input: {
-  actionType: "approve_staged_gift" | "retry_staged_gift";
-  donationId: string;
-  failedScopes: CrmPostFailedScope[];
-  stagedGiftStatus: "failed" | "ready_to_post" | "posted";
-}) {
-  const detail = makeDetail();
-  return {
-    ...detail,
-    id: input.donationId,
-    shared: { ...detail.shared, donationId: input.donationId },
-    stagedGift: {
-      ...detail.stagedGift,
-      status: input.stagedGiftStatus,
-    },
-    actionAvailability: [
-      {
-        actionType: input.actionType,
-        available: true,
-        blockedReason: null,
-        nextStep: null,
-        riskLevel: "medium",
-      },
-    ],
-    crm: {
-      ...detail.crm,
-      parent: {
-        status: input.failedScopes.some((scope) => scope.scope === "parent")
-          ? "failed"
-          : "posted",
-        twentyRecordId: "crm-parent-1",
-        lastError: null,
-      },
-      designationRecords: input.failedScopes
-        .filter((scope) => scope.scope === "designation")
-        .map((scope) => ({
-          allocationId: scope.allocationId,
-          status: "failed",
-          twentyRecordId: null,
-          lastError: "The designation post failed.",
-        })),
-      failedScopes: input.failedScopes,
-      adapterLimitation: null,
-    },
-  };
-}
-
-const STALE_POSTING_CASES = (["retry_staged_gift"] as const).flatMap(
-  (actionType, actionIndex) =>
-    (["failed", "ready_to_post", "posted"] as const).flatMap(
-      (stagedGiftStatus, statusIndex) =>
-        (
-          [
-            { name: "no failed scope", failedScopes: [] },
-            {
-              name: "a parent failure",
-              failedScopes: [{ scope: "parent" as const }],
-            },
-            {
-              name: "a designation failure",
-              failedScopes: [
-                {
-                  scope: "designation" as const,
-                  allocationId: `00000000-0000-4000-8000-${String(
-                    actionIndex * 100 + statusIndex * 10 + 1,
-                  ).padStart(12, "0")}`,
-                },
-              ],
-            },
-            {
-              name: "mixed parent and designation failures",
-              failedScopes: [
-                { scope: "parent" as const },
-                {
-                  scope: "designation" as const,
-                  allocationId: `00000000-0000-4000-8000-${String(
-                    actionIndex * 100 + statusIndex * 10 + 2,
-                  ).padStart(12, "0")}`,
-                },
-              ],
-            },
-          ] satisfies Array<{
-            name: string;
-            failedScopes: CrmPostFailedScope[];
-          }>
-        ).map((scopeCase, scopeIndex) => ({
-          ...scopeCase,
-          actionType,
-          stagedGiftStatus,
-          donationId: `00000000-0000-4000-8000-${String(
-            actionIndex * 100 + statusIndex * 10 + scopeIndex + 1000,
-          ).padStart(12, "0")}`,
-        })),
-    ),
-);
 
 /**
  * Detail payload with the AL-263 receipt delivery block. Each test uses a
@@ -978,62 +880,6 @@ describe("ContributionOperationShell", () => {
     ).toBeTruthy();
   });
 
-  it.each(STALE_POSTING_CASES)(
-    "blocks stale $actionType availability for $stagedGiftStatus with $name",
-    async ({ actionType, donationId, failedScopes, stagedGiftStatus }) => {
-      const fetchMock = fetchMockForShell(
-        {},
-        makeStalePostingDetail({
-          actionType,
-          donationId,
-          failedScopes,
-          stagedGiftStatus,
-        }),
-      );
-      Object.defineProperty(globalThis, "fetch", {
-        configurable: true,
-        value: fetchMock,
-      });
-      const onOpenFullDetail = vi.fn();
-
-      const view = render(
-        <QueryProvider>
-          <ContributionOperationShell
-            open
-            onClose={vi.fn()}
-            operation={OPERATION_DEFINITIONS[actionType]}
-            donationId={donationId}
-            sourceSurface="donor_crm_record"
-            onOpenFullDetail={onOpenFullDetail}
-          />
-        </QueryProvider>,
-      );
-
-      expect(
-        await view.findByText(
-          /no longer an active product workflow/i,
-          {},
-          { timeout: 10_000 },
-        ),
-      ).toBeTruthy();
-      expect(
-        view.getByText(/historical evidence.*current CRM data.*Asym/i),
-      ).toBeTruthy();
-      expect(
-        view.queryByRole("button", { name: "CRM posting unavailable" }),
-      ).toBeNull();
-
-      fireEvent.click(
-        view.getByRole("button", { name: "View full contribution detail" }),
-      );
-
-      expect(onOpenFullDetail).toHaveBeenCalledWith(donationId);
-      expect(
-        fetchMock.mock.calls.some(([url]) => String(url).includes("/actions")),
-      ).toBe(false);
-    },
-  );
-
   it("omits the receipt result line when the outcome is not required", async () => {
     const fetchMock = fetchMockForShell({
       auditEventId: "audit-2",
@@ -1161,6 +1007,7 @@ describe("ContributionOperationShell", () => {
 
   it("keeps the operation blocked when current gift detail fails to load", async () => {
     const donationId = "00000000-0000-4000-8000-0000000000dd";
+    const onOpenFullDetail = vi.fn();
     const fetchMock = vi.fn().mockResolvedValue({
       ok: false,
       json: async () => ({ error: "Current gift detail could not be loaded." }),
@@ -1182,6 +1029,7 @@ describe("ContributionOperationShell", () => {
           operation={OPERATION_DEFINITIONS.resend_receipt!}
           donationId={donationId}
           sourceSurface="donor_crm_record"
+          onOpenFullDetail={onOpenFullDetail}
         />
       </QueryProvider>,
     );
@@ -1189,6 +1037,10 @@ describe("ContributionOperationShell", () => {
     expect(
       await view.findByText(/current gift detail could not be loaded/i),
     ).toBeTruthy();
+    fireEvent.click(
+      view.getByRole("button", { name: "View full contribution detail" }),
+    );
+    expect(onOpenFullDetail).toHaveBeenCalledWith(donationId);
     expect(
       view.queryByRole("button", { name: /^(Re)?send receipt$/i }),
     ).toBeNull();
@@ -2649,7 +2501,7 @@ describe("ContributionOperationShell", () => {
     const detail = makeDetail();
     const fetchMock = fetchMockForShell(
       {
-        auditEventId: "audit-replay-1",
+        auditEventId: "audit-provider-1",
         approvalStatus: "applied",
         taskIds: [],
         canonicalContribution: {},
@@ -2657,7 +2509,7 @@ describe("ContributionOperationShell", () => {
           provider: "stripe",
           status: "failed",
           referenceId: null,
-          errorCode: "event_not_found",
+          errorCode: "provider_unavailable",
         },
       },
       {
@@ -2669,11 +2521,11 @@ describe("ContributionOperationShell", () => {
         },
         actionAvailability: [
           {
-            actionType: "stripe_replay",
+            actionType: "resend_receipt",
             available: true,
             blockedReason: null,
             nextStep: null,
-            riskLevel: "high",
+            riskLevel: "low",
           },
         ],
       },
@@ -2688,7 +2540,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.stripe_replay!}
+          operation={OPERATION_DEFINITIONS.resend_receipt!}
           donationId={donationId}
           sourceSurface="contribution_hub"
         />
@@ -2696,13 +2548,11 @@ describe("ContributionOperationShell", () => {
     );
 
     await view.findByText("$250.00");
-    fireEvent.change(view.getByLabelText("Reason"), {
-      target: { value: "Recover missed provider event" },
-    });
-    fireEvent.click(view.getByRole("checkbox"));
-    fireEvent.click(
-      view.getByRole("button", { name: "Replay provider webhook" }),
+    const resend = view.getByRole("button", { name: "Resend receipt" });
+    await waitFor(() =>
+      expect((resend as HTMLButtonElement).disabled).toBe(false),
     );
+    fireEvent.click(resend);
 
     await view.findByTestId("operation-result-panel");
     expect(view.queryByText(/operation completed/i)).toBeNull();
@@ -2710,7 +2560,7 @@ describe("ContributionOperationShell", () => {
       "The provider operation did not complete.",
     );
     expect(
-      view.getByText(/provider error code: event_not_found/i),
+      view.getByText(/provider error code: provider_unavailable/i),
     ).toBeTruthy();
   });
 

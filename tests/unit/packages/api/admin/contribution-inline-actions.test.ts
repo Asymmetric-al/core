@@ -134,33 +134,6 @@ describe("admin/contribution-operations/inline-actions", () => {
     }
   });
 
-  it("matches the viewer projection for provider replay availability", () => {
-    const detailBase = detailForProjection({
-      paymentIntentId: null,
-      chargeId: null,
-    });
-
-    const projected = projectContributionDetailForViewer(
-      detailBase,
-      ALL_CAPABILITIES,
-    );
-    const projectedReplay = projected.actionAvailability.find(
-      (entry) => entry.actionType === "stripe_replay",
-    );
-
-    const inline = buildInlineContributionActions({
-      availability: availabilityFor(),
-      providerPaymentIntentId: null,
-      viewerCapabilities: ALL_CAPABILITIES,
-    });
-    const inlineReplay = inline.entries.find(
-      (entry) => entry.actionType === "stripe_replay",
-    );
-
-    expect(inlineReplay).toEqual(projectedReplay);
-    expect(inlineReplay?.available).toBe(false);
-  });
-
   it("finds a detail availability entry for every inline entry a viewer can open (#270)", () => {
     const cases = [
       {
@@ -198,8 +171,6 @@ describe("admin/contribution-operations/inline-actions", () => {
           "fund_correction",
           "refund",
           "resend_receipt",
-          "retry_staged_gift",
-          "stripe_replay",
         ],
         viewerCapabilities: ALL_CAPABILITIES,
       },
@@ -210,7 +181,6 @@ describe("admin/contribution-operations/inline-actions", () => {
           "approve_staged_gift",
           "fund_correction",
           "resend_receipt",
-          "retry_staged_gift",
         ],
         viewerCapabilities: FINANCE_STAFF_CAPABILITIES,
       },
@@ -252,55 +222,6 @@ describe("admin/contribution-operations/inline-actions", () => {
         ).toEqual(inlineEntry);
       }
     }
-  });
-
-  it("shows provider replay as retired, in the retirement words, even for a gift with a charge id (AL-2681 part C-2b)", () => {
-    const inline = buildInlineContributionActions({
-      availability: availabilityFor(),
-      providerPaymentIntentId: null,
-      providerChargeId: "ch_1",
-      viewerCapabilities: ALL_CAPABILITIES,
-    });
-
-    const inlineReplay = inline.entries.find(
-      (entry) => entry.actionType === "stripe_replay",
-    );
-
-    expect(inlineReplay).toMatchObject({
-      actionType: "stripe_replay",
-      available: false,
-      blockedReason:
-        "Stored Stripe events can no longer be replayed here, because the old payment webhook that processed them was retired. Record any change with a contribution correction.",
-    });
-  });
-
-  it("deduplicates provider replay when availability already includes it", () => {
-    const staleReplayEntry = {
-      actionType: "stripe_replay",
-      available: false,
-      blockedReason: "Stale projected availability",
-      nextStep: "Reload contribution detail",
-      riskLevel: "high",
-    } satisfies ReturnType<typeof availabilityFor>[number];
-
-    const inline = buildInlineContributionActions({
-      availability: [...availabilityFor(), staleReplayEntry],
-      providerPaymentIntentId: "pi_1",
-      viewerCapabilities: ALL_CAPABILITIES,
-    });
-
-    const replayEntries = inline.entries.filter(
-      (entry) => entry.actionType === "stripe_replay",
-    );
-
-    expect(replayEntries).toEqual([
-      expect.objectContaining({
-        actionType: "stripe_replay",
-        available: false,
-        blockedReason:
-          "Stored Stripe events can no longer be replayed here, because the old payment webhook that processed them was retired. Record any change with a contribution correction.",
-      }),
-    ]);
   });
 
   it("deduplicates correction request entries when availability already includes them", () => {
@@ -384,10 +305,7 @@ describe("admin/contribution-operations/inline-actions", () => {
     ]);
   });
 
-  it.each([
-    ["refund", "contributions.run_refunds"],
-    ["stripe_replay", "contributions.use_provider_actions"],
-  ] as const)(
+  it.each([["refund", "contributions.run_refunds"]] as const)(
     "requires request capability in addition to the direct capability for approval-gated %s",
     (actionType, directCapability) => {
       const inline = buildInlineContributionActions({
@@ -441,9 +359,7 @@ describe("admin/contribution-operations/inline-actions", () => {
     const actionTypes = inline.entries.map((entry) => entry.actionType);
     expect(actionTypes).toContain("resend_receipt");
     expect(actionTypes).toContain("approve_staged_gift");
-    expect(actionTypes).toContain("retry_staged_gift");
     expect(actionTypes).not.toContain("refund");
-    expect(actionTypes).not.toContain("stripe_replay");
 
     const approveEntry = inline.entries.find(
       (entry) => entry.actionType === "approve_staged_gift",
@@ -452,20 +368,9 @@ describe("admin/contribution-operations/inline-actions", () => {
       available: false,
       blockedReason: expect.stringMatching(/not awaiting finance review/i),
     });
-
-    const retryEntry = inline.entries.find(
-      (entry) => entry.actionType === "retry_staged_gift",
-    );
-    expect(retryEntry).toMatchObject({
-      available: false,
-      blockedReason: expect.stringMatching(
-        /no longer an active product workflow/i,
-      ),
-      nextStep: expect.stringMatching(/historical evidence.*Asym/i),
-    });
   });
 
-  it("promotes approve_staged_gift when awaiting review and keeps retired CRM retry blocked", () => {
+  it("promotes approve_staged_gift when awaiting review", () => {
     const needsReview = buildInlineContributionActions({
       availability: availabilityFor({
         stagedGift: { ...postedStagedGift, status: "needs_review" },
@@ -504,19 +409,6 @@ describe("admin/contribution-operations/inline-actions", () => {
       available: false,
       blockedReason: expect.stringMatching(/not awaiting finance review/i),
     });
-
-    for (const inline of [needsReview, failedPost]) {
-      const retryEntry = inline.entries.find(
-        (entry) => entry.actionType === "retry_staged_gift",
-      );
-      expect(retryEntry).toMatchObject({
-        available: false,
-        blockedReason: expect.stringMatching(
-          /no longer an active product workflow/i,
-        ),
-        nextStep: expect.stringMatching(/historical evidence.*Asym/i),
-      });
-    }
 
     const settled = buildInlineContributionActions({
       availability: availabilityFor(),

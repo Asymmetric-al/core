@@ -32,7 +32,6 @@ import type { Contribution } from "./types";
 import type {
   ContributionDetail,
   ContributionSourceSurface,
-  CrmPostFailedScope,
 } from "@asym/api/admin/contribution-operations";
 
 import {
@@ -41,8 +40,7 @@ import {
 } from "@/features/mission-control/route-answer";
 import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
 
-type OverlayActionType =
-  "approve_staged_gift" | "retry_staged_gift" | "resend_receipt";
+type OverlayActionType = "approve_staged_gift" | "resend_receipt";
 
 async function postContributionOperation(input: {
   actionType: OverlayActionType;
@@ -81,23 +79,6 @@ async function postContributionOperation(input: {
     contributionOperatorRefusalSchema,
     { refused: "Staged gift action failed." },
   );
-}
-
-/**
- * Scoped CRM retry payload (ADR-CD-012). A designation scope targets one
- * failed line; a parent scope (or no scope, for the legacy retry button)
- * retries the parent gift record.
- */
-function crmRetryPayloadFromScope(
-  scope: CrmPostFailedScope | undefined,
-): Record<string, unknown> {
-  if (!scope) {
-    return {};
-  }
-  if (scope.scope === "designation" && scope.allocationId) {
-    return { scope: "designation", allocationId: scope.allocationId };
-  }
-  return { scope: "parent" };
 }
 
 function contributionTypeFromDetail(
@@ -297,29 +278,6 @@ function useContributionDetailOverlayActions({
       onActionSuccess?.();
     },
   });
-  const retryMutation = useMutation({
-    mutationFn: (input: {
-      contributionId: string;
-      stagedGiftId: string;
-      scope?: CrmPostFailedScope;
-    }) =>
-      postContributionOperation({
-        actionType: "retry_staged_gift",
-        contributionId: input.contributionId,
-        stagedGiftId: input.stagedGiftId,
-        expectedRevision: detailRevision ?? null,
-        payload: crmRetryPayloadFromScope(input.scope),
-        sourceSurface,
-      }),
-    onError(error, sent) {
-      reportWriteError(error, sent, "retry_staged_gift", "Could not retry.");
-    },
-    async onSuccess() {
-      toast.success("Gift retry queued.");
-      await invalidateContributionOperationQueries(queryClient);
-      onActionSuccess?.();
-    },
-  });
   const receiptMutation = useMutation({
     mutationFn: (input: {
       contributionId: string;
@@ -350,7 +308,7 @@ function useContributionDetailOverlayActions({
     },
   });
 
-  return { approveMutation, receiptMutation, retryMutation };
+  return { approveMutation, receiptMutation };
 }
 
 /**
@@ -381,7 +339,7 @@ export function ContributionDetailOverlay({
     contributionDetailQueryKey(validDonationId ?? "none"),
     detailQuery,
   );
-  const { approveMutation, receiptMutation, retryMutation } =
+  const { approveMutation, receiptMutation } =
     useContributionDetailOverlayActions({
       sourceSurface,
       detailRevision: detailQuery.data?.revision,
@@ -424,7 +382,6 @@ export function ContributionDetailOverlay({
   );
   const pendingAction = resolveOverlayPendingAction({
     approveMutation,
-    retryMutation,
     receiptMutation,
   });
   const detailErrorMessage = resolveOverlayDetailError(
@@ -466,12 +423,6 @@ export function ContributionDetailOverlay({
         onApproveStagedGift={(stagedGiftId, contributionId) =>
           approveMutation.mutate({ contributionId, stagedGiftId })
         }
-        onRetryStagedGift={(stagedGiftId, contributionId) =>
-          retryMutation.mutate({ contributionId, stagedGiftId })
-        }
-        onRetryCrmPost={(scope, stagedGiftId, contributionId) =>
-          retryMutation.mutate({ contributionId, stagedGiftId, scope })
-        }
         onSendReceipt={(stagedGiftId, contributionId, resendOf) =>
           receiptMutation.mutate({
             contributionId,
@@ -480,11 +431,7 @@ export function ContributionDetailOverlay({
           })
         }
         onRefund={(contributionId) => setRefundDonationId(contributionId)}
-        isActionPending={
-          approveMutation.isPending ||
-          retryMutation.isPending ||
-          receiptMutation.isPending
-        }
+        isActionPending={approveMutation.isPending || receiptMutation.isPending}
         pendingAction={pendingAction}
       />
 
@@ -502,7 +449,6 @@ export function ContributionDetailOverlay({
 
 function resolveOverlayPendingAction({
   approveMutation,
-  retryMutation,
   receiptMutation,
 }: ReturnType<
   typeof useContributionDetailOverlayActions
@@ -512,17 +458,12 @@ function resolveOverlayPendingAction({
         actionType: "approve_staged_gift",
         ...approveMutation.variables,
       }
-    : retryMutation.isPending && retryMutation.variables
+    : receiptMutation.isPending && receiptMutation.variables
       ? {
-          actionType: "retry_staged_gift",
-          ...retryMutation.variables,
+          actionType: "resend_receipt",
+          ...receiptMutation.variables,
         }
-      : receiptMutation.isPending && receiptMutation.variables
-        ? {
-            actionType: "resend_receipt",
-            ...receiptMutation.variables,
-          }
-        : null;
+      : null;
 }
 
 function resolveOverlayDetailError(

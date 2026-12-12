@@ -9,9 +9,7 @@ import { buildContributionDetail } from "../../../../../packages/api/src/admin/c
 import {
   POST,
   actionRequestSchema,
-  assertContributionRouteActionSupported,
   decisionRequestSchema,
-  isContributionRouteActionSupported,
 } from "../../../../../packages/api/src/admin/contribution-operations/route";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import {
@@ -24,7 +22,6 @@ import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 import { policies } from "../projection/fixtures";
 
 import type { ContributionDetailInput } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
-import type { ContributionActionType } from "../../../../../packages/api/src/admin/contribution-operations/types";
 
 const routeSource = readFileSync(
   new URL(
@@ -93,11 +90,6 @@ describe("admin/contribution-operations route contract", () => {
   });
 
   it("accepts refund now that provider refund dependencies are wired", () => {
-    expect(isContributionRouteActionSupported("refund")).toBe(true);
-    expect(() =>
-      assertContributionRouteActionSupported("refund"),
-    ).not.toThrow();
-
     const parsed = actionRequestSchema.safeParse({
       ...VALID_ACTION_REQUEST,
       actionType: "refund",
@@ -108,42 +100,6 @@ describe("admin/contribution-operations route contract", () => {
 
     expect(parsed.success).toBe(true);
     expect(parsed.data?.actionType).toBe("refund");
-  });
-
-  it("rejects action types this route dependency set cannot execute", () => {
-    const unsupportedActions: ContributionActionType[] = [
-      "retry_staged_gift",
-      "crm_repost",
-      "metadata_update",
-    ];
-
-    for (const actionType of unsupportedActions) {
-      const parsed = actionRequestSchema.safeParse({
-        ...VALID_ACTION_REQUEST,
-        actionType,
-      });
-
-      expect(isContributionRouteActionSupported(actionType)).toBe(false);
-      expect(parsed.success).toBe(false);
-      const postingAction = ["retry_staged_gift", "crm_repost"].includes(
-        actionType,
-      );
-      if (postingAction) {
-        expect(parsed.error?.issues[0]?.message).toMatch(
-          /no longer an active product workflow.*historical evidence/i,
-        );
-        expect(() =>
-          assertContributionRouteActionSupported(actionType),
-        ).toThrow(/no longer an active product workflow.*historical evidence/i);
-      } else {
-        expect(parsed.error?.issues[0]?.message).toContain(
-          "not supported by this route",
-        );
-        expect(() =>
-          assertContributionRouteActionSupported(actionType),
-        ).toThrow(/not supported by this route|dependencies are wired/);
-      }
-    }
   });
 
   it("accepts correction decision payloads and strips retired receiptDelivery choices (N4)", () => {
@@ -639,5 +595,71 @@ describe("retired currentReceipt with receiptEvidence route handling", () => {
         receiptEvidence: validEvidence,
       }).success,
     ).toBe(true);
+  });
+});
+
+describe("a request that names a deleted action type", () => {
+  const tenantId = "tenant-1";
+
+  async function postActionType(actionType: string) {
+    const supabaseAdmin = strictTableClient({
+      contribution_approval_policies: [],
+    });
+    const response = await (
+      POST as unknown as (ctx: {
+        request: NextRequest;
+        supabaseAdmin: unknown;
+        auth: Record<string, unknown>;
+        requestId: string;
+      }) => Promise<Response>
+    )({
+      request: new NextRequest(
+        "http://localhost/api/admin/contribution-operations/actions",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ...VALID_ACTION_REQUEST, actionType }),
+        },
+      ),
+      supabaseAdmin,
+      auth: {
+        isAuthenticated: true,
+        tenantId,
+        userId: "user-1",
+        profileId: "profile-1",
+        role: "staff",
+        memberships: membershipsForRole("admin", tenantId),
+        assignment: {
+          tenantId,
+          userId: "user-1",
+          assignmentId: "assignment-1",
+          revision: "1",
+          membershipRole: "staff",
+          staffRole: "development",
+          isTenantAdmin: true,
+        },
+      },
+      requestId: "req-deleted-action-type",
+    });
+    return {
+      status: response.status,
+      body: await response.json(),
+      tablesRead: supabaseAdmin.calls,
+    };
+  }
+
+  it("is refused with the same 400 and message the schema gives any unknown type, before any table is read", async () => {
+    const unknownType = await postActionType("not_an_action_type");
+    expect(unknownType.status).toBe(400);
+    expect(unknownType.tablesRead).toEqual([]);
+
+    for (const actionType of [
+      "retry_staged_gift",
+      "crm_repost",
+      "metadata_update",
+      "stripe_replay",
+    ]) {
+      await expect(postActionType(actionType)).resolves.toEqual(unknownType);
+    }
   });
 });

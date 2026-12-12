@@ -31,7 +31,6 @@ export const CRM_ROW_ACTION_SCHEMA_VERSION = 1;
 /** Operation ids renamed in earlier iterations of the operation registry. */
 const RENAMED_ROW_ACTION_IDS: Record<string, CrmGiftInlineActionType> = {
   approve_gift: "approve_staged_gift",
-  retry_crm_posting: "retry_staged_gift",
   send_receipt: "resend_receipt",
 };
 
@@ -65,13 +64,6 @@ export function normalizeCrmPinnedActionId(
   if (!migrated) {
     throw new ApiHttpError(400, `Unknown operation id "${actionId}".`);
   }
-  if (migrated === "stripe_replay") {
-    throw new ApiHttpError(
-      400,
-      "Replay Stripe event was retired, so it can't be pinned.",
-    );
-  }
-
   return migrated;
 }
 

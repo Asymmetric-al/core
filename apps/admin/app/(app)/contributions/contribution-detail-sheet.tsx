@@ -6,14 +6,6 @@ import {
   receiptDeliveryIsResolved,
 } from "@asym/api/admin/contribution-operations/catalog";
 import {
-  CRM_DESIGNATION_RETRY_UNSUPPORTED_NEXT_STEP,
-  CRM_DESIGNATION_RETRY_UNSUPPORTED_REASON,
-  CRM_POSTING_UNAVAILABLE_NEXT_STEP,
-  CRM_POSTING_UNAVAILABLE_REASON,
-  isContributionCrmPostingSupported,
-  isContributionRouteCrmRetryScopeSupported,
-} from "@asym/api/admin/contribution-operations/crm-retry-support";
-import {
   formatSharedContributionAmount,
   SHARED_CRM_POST_STATUS_LABELS,
 } from "@asym/api/admin/contribution-shared";
@@ -97,7 +89,6 @@ import type {
   ContributionCrmPostState,
   ContributionProviderProof,
   ContributionReceiptDeliveryView,
-  CrmPostFailedScope,
 } from "@asym/api/admin/contribution-operations";
 import type {
   ContributionDesignationFundType,
@@ -292,7 +283,6 @@ interface ContributionDetailSheetProps {
   errorMessage?: string | null;
   onRetry?: () => void;
   onApproveStagedGift?: (stagedGiftId: string, contributionId: string) => void;
-  onRetryStagedGift?: (stagedGiftId: string, contributionId: string) => void;
   onSendReceipt?: (
     stagedGiftId: string,
     contributionId: string,
@@ -337,14 +327,6 @@ interface ContributionDetailSheetProps {
    * metadata, never payment truth or an executable posting workflow.
    */
   crmPostState?: ContributionCrmPostState | null;
-  /**
-   * Compatibility callback retained for a future audited provider workflow.
-   */
-  onRetryCrmPost?: (
-    scope: CrmPostFailedScope,
-    stagedGiftId: string,
-    contributionId: string,
-  ) => void;
   /** Recurring agreement context (ADR-CD-007). */
   recurring?: {
     isRecurring: boolean;
@@ -387,12 +369,6 @@ export type ContributionDetailPendingAction =
       actionType: "approve_staged_gift";
       contributionId: string;
       stagedGiftId: string;
-    }
-  | {
-      actionType: "retry_staged_gift";
-      contributionId: string;
-      stagedGiftId: string;
-      scope?: CrmPostFailedScope;
     }
   | {
       actionType: "resend_receipt";
@@ -543,19 +519,6 @@ function ContributionDetailStaleNotice({ onRetry }: { onRetry?: () => void }) {
   );
 }
 
-function crmRetryScopeMatches(
-  left: CrmPostFailedScope | undefined,
-  right: CrmPostFailedScope | undefined,
-) {
-  if (!left && !right) return true;
-  if (!left || !right) return false;
-  if (left.scope !== right.scope) return false;
-  if (left.scope === "designation" && right.scope === "designation") {
-    return left.allocationId === right.allocationId;
-  }
-  return true;
-}
-
 export function ContributionDetailSheet({
   contribution,
   onClose,
@@ -564,7 +527,6 @@ export function ContributionDetailSheet({
   errorMessage,
   onRetry,
   onApproveStagedGift,
-  onRetryStagedGift,
   onSendReceipt,
   onRefund,
   isActionPending = false,
@@ -573,7 +535,6 @@ export function ContributionDetailSheet({
   designations,
   providerProof,
   crmPostState,
-  onRetryCrmPost,
   recurring,
   postedChangeIntakeId,
   correctionRequests,
@@ -632,36 +593,23 @@ export function ContributionDetailSheet({
 
   const {
     crmPostStateHasSignal,
-    canRetryCrmScope,
-    parentRetryScope,
-    parentRetryActionPending,
-    pendingActionMatches,
-    designationRetryGuidanceShownInNote,
     missingStagedGiftWorkflow,
     canSendReceipt,
     receiptActionPending,
     canApproveGift,
     approveActionPending,
-    canRetryGift,
-    stagedRetryActionPending,
     showRefundAction,
     canRefund,
     visibleBlockedEntries,
-    retiredCrmEntries,
     showRecurringSection,
     isOneTimeGiftWithAgreement,
   } = getContributionDetailWorkflow(contribution, {
     actionAvailability,
     crmPostState,
     onRefund,
-    onRetryCrmPost,
     recurring,
     pendingAction,
   });
-
-  // The retired-CRM note sits with the posting history when there is any;
-  // otherwise it closes the Actions section.
-  const showsCrmPostingHistory = Boolean(crmPostState && crmPostStateHasSignal);
 
   // Same fallback as the row menu: a gift without a processor transaction
   // copies its gift ID, and the button says which one it copies.
@@ -735,14 +683,10 @@ export function ContributionDetailSheet({
           canApproveGift={canApproveGift}
           approveActionPending={approveActionPending}
           onApproveStagedGift={onApproveStagedGift}
-          canRetryGift={canRetryGift}
-          stagedRetryActionPending={stagedRetryActionPending}
-          onRetryStagedGift={onRetryStagedGift}
           showRefundAction={showRefundAction}
           canRefund={canRefund}
           onRefund={onRefund}
           visibleBlockedEntries={visibleBlockedEntries}
-          retiredCrmEntries={showsCrmPostingHistory ? [] : retiredCrmEntries}
         />
 
         {/* ---- Correction approvals (AL-263) ---- */}
@@ -785,19 +729,7 @@ export function ContributionDetailSheet({
         <ContributionCrmPostingSection
           crmPostState={crmPostState}
           crmPostStateHasSignal={crmPostStateHasSignal}
-          canRetryCrmScope={canRetryCrmScope}
-          parentRetryScope={parentRetryScope}
-          parentRetryActionPending={parentRetryActionPending}
-          isActionPending={isActionPending || held("retry_staged_gift")}
-          stagedGiftId={stagedGiftId}
-          onRetryCrmPost={onRetryCrmPost}
-          contribution={contribution}
           designations={designations}
-          pendingActionMatches={pendingActionMatches}
-          designationRetryGuidanceShownInNote={
-            designationRetryGuidanceShownInNote
-          }
-          retiredCrmEntries={retiredCrmEntries}
         />
 
         {/* ---- Provider proof (ADR-CD-014, role-gated) ---- */}
@@ -1153,34 +1085,11 @@ function hasMixedLineContext(
 function ContributionCrmPostingSection({
   crmPostState,
   crmPostStateHasSignal,
-  canRetryCrmScope,
-  parentRetryScope,
-  parentRetryActionPending,
-  isActionPending,
-  stagedGiftId,
-  onRetryCrmPost,
-  contribution,
   designations,
-  pendingActionMatches,
-  designationRetryGuidanceShownInNote,
-  retiredCrmEntries,
 }: {
   crmPostState: ContributionDetailSheetProps["crmPostState"];
   crmPostStateHasSignal: boolean;
-  canRetryCrmScope: boolean;
-  parentRetryScope: CrmPostFailedScope | null;
-  parentRetryActionPending: boolean;
-  isActionPending: boolean;
-  stagedGiftId: Contribution["stagedGiftId"];
-  onRetryCrmPost: ContributionDetailSheetProps["onRetryCrmPost"];
-  contribution: Contribution;
   designations: ContributionDetailSheetProps["designations"];
-  pendingActionMatches: (
-    actionType: ContributionDetailPendingAction["actionType"],
-    scope?: CrmPostFailedScope,
-  ) => boolean;
-  designationRetryGuidanceShownInNote: boolean;
-  retiredCrmEntries: ContributionActionAvailability[];
 }) {
   return (
     crmPostState &&
@@ -1188,10 +1097,7 @@ function ContributionCrmPostingSection({
       <SheetSection title="Historical CRM posting">
         {/* One quiet note for the whole history: why posting is retired
             and any limit of the old record, never a second callout. */}
-        <RetiredCrmPostingNote
-          entries={retiredCrmEntries}
-          limitation={crmPostState.adapterLimitation}
-        />
+        <RetiredCrmPostingNote limitation={crmPostState.adapterLimitation} />
         <ul className="flex flex-col divide-y rounded-lg border">
           <li className="flex flex-col gap-2 px-3 py-2.5">
             <div className="flex items-center justify-between gap-3">
@@ -1213,30 +1119,6 @@ function ContributionCrmPostingSection({
                   {crmPostState.parent.lastError}
                 </p>
               )}
-            {canRetryCrmScope && parentRetryScope && (
-              <Button
-                focusableWhenDisabled={parentRetryActionPending}
-                variant="outline"
-                size="sm"
-                disabled={isActionPending}
-                tabIndex={workflowActionTabIndex(
-                  isActionPending,
-                  parentRetryActionPending,
-                )}
-                className="self-start"
-                onClick={() =>
-                  stagedGiftId &&
-                  onRetryCrmPost?.(
-                    parentRetryScope,
-                    stagedGiftId,
-                    contribution.id,
-                  )
-                }
-              >
-                <RefreshCcw aria-hidden="true" />
-                Retry parent record
-              </Button>
-            )}
           </li>
           {crmPostState.designationRecords.map((record, index) => {
             const allocationId = record.allocationId;
@@ -1244,14 +1126,6 @@ function ContributionCrmPostingSection({
               allocationId,
               designations,
             );
-            const retryScope = crmPostState.failedScopes.find(
-              (scope) =>
-                scope.scope === "designation" &&
-                scope.allocationId === allocationId,
-            );
-            const lineRetryActionPending = retryScope
-              ? pendingActionMatches("retry_staged_gift", retryScope)
-              : false;
 
             return (
               <li
@@ -1274,45 +1148,6 @@ function ContributionCrmPostingSection({
                 {isCrmPostFailure(record.status) && record.lastError && (
                   <p className="text-xs text-destructive">{record.lastError}</p>
                 )}
-                {retryScope &&
-                  !designationRetryGuidanceShownInNote &&
-                  !isContributionRouteCrmRetryScopeSupported("designation") && (
-                    <div role="note" className="flex flex-col gap-1">
-                      <p className="text-xs font-medium text-foreground">
-                        {CRM_DESIGNATION_RETRY_UNSUPPORTED_REASON}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {CRM_DESIGNATION_RETRY_UNSUPPORTED_NEXT_STEP}
-                      </p>
-                    </div>
-                  )}
-                {canRetryCrmScope &&
-                  retryScope &&
-                  allocationId &&
-                  isContributionRouteCrmRetryScopeSupported("designation") && (
-                    <Button
-                      focusableWhenDisabled={lineRetryActionPending}
-                      variant="outline"
-                      size="sm"
-                      disabled={isActionPending}
-                      tabIndex={workflowActionTabIndex(
-                        isActionPending,
-                        lineRetryActionPending,
-                      )}
-                      className="self-start"
-                      onClick={() =>
-                        stagedGiftId &&
-                        onRetryCrmPost?.(
-                          { scope: "designation", allocationId },
-                          stagedGiftId,
-                          contribution.id,
-                        )
-                      }
-                    >
-                      <RefreshCcw aria-hidden="true" />
-                      Retry this line
-                    </Button>
-                  )}
               </li>
             );
           })}
@@ -1449,8 +1284,8 @@ function ContributionNotesSection({
 }
 
 /**
- * Groups blocked-action reasons that say the same thing (for example both
- * retired CRM posting actions), so staff read each reason once.
+ * Groups blocked-action reasons that say the same thing, so staff read each
+ * reason once.
  */
 function groupBlockedEntries(entries: ContributionActionAvailability[]) {
   const groups = new Map<
@@ -1518,20 +1353,13 @@ function DetailDisclosure({
   );
 }
 
-/**
- * Why CRM approval and posting retry never render: one collapsed line, with
- * the affected actions, the reason and the next step one click away.
- */
 function RetiredCrmPostingNote({
-  entries,
   limitation = null,
 }: {
-  entries: ContributionActionAvailability[];
   /** A known limit of the historical record (e.g. no per-line records). */
   limitation?: string | null;
 }) {
-  const groups = groupBlockedEntries(entries);
-  if (groups.length === 0 && !limitation) {
+  if (!limitation) {
     return null;
   }
   return (
@@ -1549,23 +1377,10 @@ function RetiredCrmPostingNote({
         }
       >
         <ul className="flex flex-col gap-3 border-t p-3">
-          {groups.map((group) => (
-            <li key={group.key} className="flex flex-col gap-1 text-xs">
-              <p className="font-medium text-foreground">
-                {group.names.join(" · ")}
-              </p>
-              <p className="text-muted-foreground">{group.reason}</p>
-              {group.nextStep ? (
-                <p className="text-muted-foreground">{group.nextStep}</p>
-              ) : null}
-            </li>
-          ))}
-          {limitation ? (
-            <li className="flex flex-col gap-1 text-xs">
-              <p className="font-medium text-foreground">About this record</p>
-              <p className="text-muted-foreground">{limitation}</p>
-            </li>
-          ) : null}
+          <li className="flex flex-col gap-1 text-xs">
+            <p className="font-medium text-foreground">About this record</p>
+            <p className="text-muted-foreground">{limitation}</p>
+          </li>
         </ul>
       </DetailDisclosure>
     </div>
@@ -1589,14 +1404,10 @@ function ContributionActionsSection({
   canApproveGift,
   approveActionPending,
   onApproveStagedGift,
-  canRetryGift,
-  stagedRetryActionPending,
-  onRetryStagedGift,
   showRefundAction,
   canRefund,
   onRefund,
   visibleBlockedEntries,
-  retiredCrmEntries,
 }: {
   missingStagedGiftWorkflow: boolean;
   handleCopyTxn: () => Promise<void>;
@@ -1614,19 +1425,14 @@ function ContributionActionsSection({
   canApproveGift: boolean | string | null | undefined;
   approveActionPending: boolean;
   onApproveStagedGift: ContributionDetailSheetProps["onApproveStagedGift"];
-  canRetryGift: boolean;
-  stagedRetryActionPending: boolean;
-  onRetryStagedGift: ContributionDetailSheetProps["onRetryStagedGift"];
   showRefundAction: boolean;
   canRefund: boolean;
   onRefund: ContributionDetailSheetProps["onRefund"];
   visibleBlockedEntries: ContributionActionAvailability[];
-  retiredCrmEntries: ContributionActionAvailability[];
 }) {
   const blockedGroups = groupBlockedEntries(visibleBlockedEntries);
   const receiptUnavailable = isActionPending || held("resend_receipt");
   const approveUnavailable = isActionPending || held("approve_staged_gift");
-  const retryUnavailable = isActionPending || held("retry_staged_gift");
   const refundUnavailable = isActionPending || held("refund");
 
   return (
@@ -1701,23 +1507,6 @@ function ContributionActionsSection({
             Approve and post
           </Button>
         )}
-        {canRetryGift && (
-          <Button
-            focusableWhenDisabled={stagedRetryActionPending}
-            variant="outline"
-            disabled={retryUnavailable}
-            tabIndex={workflowActionTabIndex(
-              retryUnavailable,
-              stagedRetryActionPending,
-            )}
-            onClick={() =>
-              stagedGiftId && onRetryStagedGift?.(stagedGiftId, contribution.id)
-            }
-          >
-            <RefreshCcw aria-hidden="true" />
-            Retry posting
-          </Button>
-        )}
         {showRefundAction && (
           <Button
             variant="outline"
@@ -1777,8 +1566,6 @@ function ContributionActionsSection({
           ))}
         </ul>
       )}
-
-      <RetiredCrmPostingNote entries={retiredCrmEntries} />
     </SheetSection>
   );
 }
@@ -2048,7 +1835,6 @@ function getContributionDetailWorkflow(
     actionAvailability,
     crmPostState,
     onRefund,
-    onRetryCrmPost,
     recurring,
     pendingAction,
   }: Pick<
@@ -2056,7 +1842,6 @@ function getContributionDetailWorkflow(
     | "actionAvailability"
     | "crmPostState"
     | "onRefund"
-    | "onRetryCrmPost"
     | "recurring"
     | "pendingAction"
   >,
@@ -2065,31 +1850,13 @@ function getContributionDetailWorkflow(
   const availabilityByAction = actionAvailability
     ? new Map(actionAvailability.map((entry) => [entry.actionType, entry]))
     : null;
-  const crmPostingSupported = isContributionCrmPostingSupported();
   const approveEntry = availabilityByAction?.get("approve_staged_gift") ?? null;
-  const rawRetryEntry = availabilityByAction?.get("retry_staged_gift") ?? null;
-  const retryEntry =
-    rawRetryEntry && !crmPostingSupported
-      ? {
-          ...rawRetryEntry,
-          available: false,
-          blockedReason: CRM_POSTING_UNAVAILABLE_REASON,
-          nextStep: CRM_POSTING_UNAVAILABLE_NEXT_STEP,
-        }
-      : rawRetryEntry;
   const receiptEntry = availabilityByAction?.get("resend_receipt") ?? null;
-  // The retired-CRM note already states the designation retry guidance, so
-  // per-line copies in Historical CRM posting are suppressed.
-  const designationRetryGuidanceShownInNote = Boolean(
-    retryEntry &&
-    !retryEntry.available &&
-    retryEntry.blockedReason === CRM_DESIGNATION_RETRY_UNSUPPORTED_REASON,
-  );
   const refundEntry = availabilityByAction?.get("refund") ?? null;
   const missingStagedGiftWorkflow =
     Boolean(availabilityByAction) && !stagedGiftId;
   const blockedWorkflowEntries = availabilityByAction
-    ? [approveEntry, retryEntry, receiptEntry].filter(
+    ? [approveEntry, receiptEntry].filter(
         (entry): entry is ContributionActionAvailability =>
           Boolean(entry && !entry.available && entry.blockedReason),
       )
@@ -2107,13 +1874,8 @@ function getContributionDetailWorkflow(
   const shownWorkflowEntries = missingStagedGiftWorkflow
     ? []
     : blockedWorkflowEntries;
-  // Approve and retry never render while CRM posting is retired; their
-  // shared reason is background, so it folds into a one-line note instead
-  // of leading the Actions list. Reasons for actions staff can see (receipt,
-  // refund) stay inline.
-  const retiredCrmEntries = shownWorkflowEntries.filter(isRetiredCrmEntry);
   const visibleBlockedEntries = [
-    ...shownWorkflowEntries.filter((entry) => !isRetiredCrmEntry(entry)),
+    ...shownWorkflowEntries,
     ...(refundBlockedEntry?.blockedReason ? [refundBlockedEntry] : []),
   ];
 
@@ -2124,43 +1886,9 @@ function getContributionDetailWorkflow(
         (contribution.stagedGiftStatus === "received" ||
           contribution.stagedGiftStatus === "needs_review"),
       );
-  const parentRetryScope =
-    crmPostState?.failedScopes.find((scope) => scope.scope === "parent") ??
-    null;
-  const hasExecutableCrmRetryState =
-    contribution.stagedGiftStatus === "failed" ||
-    contribution.stagedGiftStatus === "ready_to_post";
-  const hasRetryableStagedGiftState =
-    contribution.stagedGiftStatus === "failed" ||
-    (contribution.stagedGiftStatus === "ready_to_post" &&
-      (contribution.crmPostStatus === "failed" ||
-        contribution.crmPostStatus === "blocked"));
-  const hasLegacyCrmRetryState =
-    !crmPostState &&
-    hasExecutableCrmRetryState &&
-    (contribution.crmPostStatus === "failed" ||
-      contribution.crmPostStatus === "blocked");
-  const hasRetryableParentTarget = Boolean(
-    hasRetryableStagedGiftState ||
-    (hasExecutableCrmRetryState && parentRetryScope) ||
-    hasLegacyCrmRetryState,
-  );
-  const canRetryGift = Boolean(
-    crmPostingSupported &&
-    stagedGiftId &&
-    hasRetryableParentTarget &&
-    (availabilityByAction ? retryEntry?.available : true),
-  );
   const canSendReceipt = availabilityByAction
     ? Boolean(stagedGiftId && receiptEntry?.available)
     : !contribution.receiptSent;
-  const canRetryCrmScope = Boolean(
-    crmPostingSupported &&
-    stagedGiftId &&
-    hasExecutableCrmRetryState &&
-    retryEntry?.available &&
-    onRetryCrmPost,
-  );
   /**
    * Gifts outside the CRM post workflow carry an all-null post state; render
    * the section only when there is something to report, matching the prior
@@ -2176,27 +1904,12 @@ function getContributionDetailWorkflow(
   );
   const pendingActionMatches = (
     actionType: ContributionDetailPendingAction["actionType"],
-    scope?: CrmPostFailedScope,
-  ) => {
-    if (
-      !pendingAction ||
-      pendingAction.actionType !== actionType ||
-      pendingAction.contributionId !== contribution.id ||
-      pendingAction.stagedGiftId !== stagedGiftId
-    ) {
-      return false;
-    }
-    if (pendingAction.actionType !== "retry_staged_gift") {
-      return true;
-    }
-    return crmRetryScopeMatches(pendingAction.scope, scope);
-  };
+  ) =>
+    pendingAction?.actionType === actionType &&
+    pendingAction.contributionId === contribution.id &&
+    pendingAction.stagedGiftId === stagedGiftId;
   const receiptActionPending = pendingActionMatches("resend_receipt");
   const approveActionPending = pendingActionMatches("approve_staged_gift");
-  const stagedRetryActionPending = pendingActionMatches("retry_staged_gift");
-  const parentRetryActionPending = parentRetryScope
-    ? pendingActionMatches("retry_staged_gift", parentRetryScope)
-    : false;
 
   // Recurring context renders whenever the gift is recurring OR has an
   // internal agreement link — a one-time gift inside a recurring series
@@ -2211,32 +1924,17 @@ function getContributionDetailWorkflow(
 
   return {
     crmPostStateHasSignal,
-    canRetryCrmScope,
-    parentRetryScope,
-    parentRetryActionPending,
-    pendingActionMatches,
-    designationRetryGuidanceShownInNote,
     missingStagedGiftWorkflow,
     canSendReceipt,
     receiptActionPending,
     canApproveGift,
     approveActionPending,
-    canRetryGift,
-    stagedRetryActionPending,
     showRefundAction,
     canRefund,
     visibleBlockedEntries,
-    retiredCrmEntries,
     showRecurringSection,
     isOneTimeGiftWithAgreement,
   };
-}
-
-function isRetiredCrmEntry(entry: ContributionActionAvailability): boolean {
-  return (
-    entry.actionType === "retry_staged_gift" &&
-    entry.blockedReason === CRM_POSTING_UNAVAILABLE_REASON
-  );
 }
 
 function workflowActionTabIndex(

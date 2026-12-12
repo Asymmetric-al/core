@@ -784,12 +784,9 @@ export function buildContributionDetail(
             id: stagedGift.id,
             status: stagedGift.status,
             receiptStatus: stagedGift.receiptStatus,
-            crmPostStatus: stagedGift.crmPostStatus,
           }
         : null,
       paymentStatus: effective.paymentStatus,
-      hasCrmPostFailure: crmPostState.failedScopes.length > 0,
-      crmPostFailedScopes: crmPostState.failedScopes,
       isLineBasedGift,
       isPostedLineBasedGift,
       lineBasedRefundApprovalBlock: input.lineBasedRefundApprovalBlock ?? null,
