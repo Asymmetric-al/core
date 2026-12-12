@@ -24,7 +24,15 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import pg from "pg";
 import sharp from "sharp";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import type { AuthenticatedContext } from "@asym/auth/context";
 
@@ -494,12 +502,22 @@ describe.skipIf(!required && !configured)(
       }
     });
 
-    it("uploads both care purposes through private storage and checks access before conditional reads", async () => {
+    async function assignMemberCareForTest() {
       const assignment = randomUUID();
       await db!.query(
         "insert into authz.memberships(id,user_id,tenant_id,role,staff_role,is_active) values($1,$2,$3,'staff','member_care',true)",
         [assignment, staffA.id, tenantA],
       );
+      onTestFinished(async () => {
+        await db!.query("delete from authz.memberships where id = $1", [
+          assignment,
+        ]);
+      });
+      return assignment;
+    }
+
+    it("uploads both care purposes through private storage and checks access before conditional reads with its own Member Care assignment (AL-2671)", async () => {
+      const assignment = await assignMemberCareForTest();
       const before = await db!.query(
         "select count(*) from storage.objects where bucket_id='document-uploads' and name like $1",
         [`editor/${tenantA}/%`],
@@ -2331,7 +2349,8 @@ describe.skipIf(!required && !configured)(
       expect(a3StillAlive.status).toBe(200);
     });
 
-    it("rejects unauthenticated public GET on closed profiles and document-uploads buckets while preserving email-assets public GET, authenticated owner Storage access, and custody /api/media reads (AL-2678 Media Purge PR 2b)", async () => {
+    it("rejects unauthenticated public GET on closed profiles and document-uploads buckets while preserving email-assets public GET, authenticated owner Storage access, and custody /api/media reads (AL-2678 Media Purge PR 2b, AL-2671 requires Member Care for the editor upload)", async () => {
+      await assignMemberCareForTest();
       const probeBytes = new Uint8Array(await createDirtyJpeg(48, 32));
       const profileKey = `avatars/${tenantA}/${donorA.id}/${randomUUID()}.jpg`;
       const editorKey = `editor/${tenantA}/${staffA.id}/${randomUUID()}.jpg`;
