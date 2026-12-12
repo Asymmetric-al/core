@@ -59,6 +59,7 @@ import {
   CrmStatusBadge,
   crmInitials,
   crmPanelError,
+  crmRecordOwner,
   formatCrmDate,
   formatCrmMoneyCents,
   toCrmLabel,
@@ -402,7 +403,7 @@ function CrmRecordMobileRow({
   onOpen: (row: CrmGridRow) => void;
 }) {
   const date = crmRecordCardDate(record, sortId);
-  const owner = record.assignedMissionaryName;
+  const owner = crmRecordOwner(record).label;
   const name = record.displayName || "Unnamed record";
   const subline =
     record.primaryOrganization && record.primaryOrganization !== name

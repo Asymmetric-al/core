@@ -38,6 +38,7 @@ import {
   CRM_RECORD_OPEN_ATTRIBUTE,
   crmInitials,
   crmLoadErrorMessage,
+  crmRecordOwner,
   formatCrmMoneyCents,
   normalizeCrmVocabulary,
   toCrmLabel,
@@ -211,6 +212,7 @@ function KanbanCard({
   onSelect: (row: CrmGridRow) => void;
 }) {
   const name = record.displayName || "Unnamed record";
+  const owner = crmRecordOwner(record).label;
   const organization =
     record.primaryOrganization && record.primaryOrganization !== name
       ? record.primaryOrganization
@@ -252,8 +254,12 @@ function KanbanCard({
         </div>
       </div>
       <div className="flex items-center justify-between gap-2 border-t pt-2">
-        <span className="truncate text-xs text-muted-foreground">
-          {record.assignedMissionaryName ?? "No owner"}
+        <span
+          className="truncate text-xs text-muted-foreground"
+          title={owner ?? undefined}
+        >
+          {owner ? <span className="sr-only">Owner: </span> : null}
+          {owner ?? "No owner"}
         </span>
         <span className="shrink-0 text-sm font-medium tabular-nums">
           {formatCrmMoneyCents(record.lifetimeGiving)}

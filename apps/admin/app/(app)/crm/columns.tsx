@@ -35,6 +35,7 @@ import {
   CRM_RECORD_TYPE_OPTIONS,
   CRM_STATUS_OPTIONS,
   crmInitials,
+  crmRecordOwner,
   formatCrmDate,
   formatCrmMoneyCents,
   normalizeCrmVocabulary,
@@ -196,7 +197,7 @@ function CrmRecordSublineMeta({
       {owner ? (
         <span className="flex min-w-0 items-center gap-1">
           <UserRound aria-hidden="true" className="size-3 shrink-0" />
-          <span className="truncate">
+          <span className="truncate" title={owner}>
             <span className="sr-only">Owner: </span>
             {owner}
           </span>
@@ -288,7 +289,7 @@ export function CrmRecordIdentity({
       : record.title;
   const recordType =
     showType && record.recordType ? toCrmLabel(record.recordType) : null;
-  const owner = showOwner ? record.assignedMissionaryName : null;
+  const owner = showOwner ? crmRecordOwner(record).label : null;
   return (
     <DataGridRowPrimary onClick={() => onOpen(record)}>
       <SharedNamedViewTransition
@@ -418,7 +419,7 @@ export function getCrmColumns({
       accessorKey: "assignedMissionaryName",
       header: ({ column }) => <DataGridColumnHeader column={column} />,
       cell: ({ row }) => (
-        <TextCell value={row.original.assignedMissionaryName} />
+        <TextCell value={crmRecordOwner(row.original).label} />
       ),
       size: 174,
       enableSorting: false,

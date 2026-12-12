@@ -6,6 +6,7 @@ import { Spinner } from "@asym/ui/components/shadcn/spinner";
 import { format, isValid, parseISO } from "date-fns";
 import { RefreshCw } from "lucide-react";
 
+import type { CrmGridRow } from "./types";
 import type { ComponentProps, MouseEvent, ReactNode } from "react";
 
 /**
@@ -244,6 +245,18 @@ export function CrmRefreshButton({
       {compact ? null : "Refresh"}
     </Button>
   );
+}
+
+export type CrmRecordOwner =
+  | { status: "named" | "unavailable"; label: string }
+  | { status: "none"; label: null };
+
+export function crmRecordOwner(record: CrmGridRow): CrmRecordOwner {
+  const name = record.assignedMissionaryName?.trim();
+  if (name) return { status: "named", label: name };
+  return record.ownerAssignmentId?.trim()
+    ? { status: "unavailable", label: "Assigned (name unavailable)" }
+    : { status: "none", label: null };
 }
 
 /** Placeholder for a missing value: a muted dash read as "Not set". */

@@ -171,7 +171,6 @@ const donor = {
   id: "donor-1",
   last_gift_date: null,
   location: null,
-  missionary_id: null,
   ministry_assignment_id: null,
   name: "Ada",
   notes: null,
@@ -249,18 +248,22 @@ describe("CRM records list owner (AL-2678 r3, plan line 997)", () => {
     ["the table", ""],
     ["the search", "q=Ada"],
     ["the first text page", "sort=name&dir=asc"],
-  ])("selects ministry_assignment_id through %s", async (_path, query) => {
-    const { calls, client } = listClient([]);
-    await listAdminCrmRecords(
-      client as never,
-      "tenant-1",
-      parseAdminCrmParams(new URLSearchParams(query)),
-    );
-    const select = calls.find((call) => call.method === "select");
-    expect(String(select?.args[0]).split(", ")).toContain(
-      "ministry_assignment_id",
-    );
-  });
+    ["the posted totals list", "sort=lifetimeGiving"],
+  ])(
+    "selects the worker key without the login through %s",
+    async (_path, query) => {
+      const { calls, client } = listClient([]);
+      await listAdminCrmRecords(
+        client as never,
+        "tenant-1",
+        parseAdminCrmParams(new URLSearchParams(query)),
+      );
+      const select = calls.find((call) => call.method === "select");
+      const columns = String(select?.args[0]).split(/\s*,\s*/);
+      expect(columns).toContain("ministry_assignment_id");
+      expect(columns).not.toContain("missionary_id");
+    },
+  );
 
   it("names the owner by the assignment key through crm_missionary_labels, once per page, and emits the key only when the selected organization's labels return it", async () => {
     const { calls, client } = listClient([

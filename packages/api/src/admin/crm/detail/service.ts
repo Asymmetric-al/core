@@ -25,7 +25,6 @@ interface DonorRow {
   id: string;
   party_id: string | null;
   profile_id: string | null;
-  missionary_id: string | null;
   ministry_assignment_id: string | null;
   name: string | null;
   email: string | null;
@@ -334,7 +333,7 @@ export async function getAdminCrmDonorDetail(input: {
   const donorResult = await input.sessionClient
     .from("donors")
     .select(
-      "id, party_id, missionary_id, ministry_assignment_id, name, email, phone, avatar_url, location, organization, title, type, status, total_given, last_gift_date, tags, notes, created_at, updated_at",
+      "id, party_id, ministry_assignment_id, name, email, phone, avatar_url, location, organization, title, type, status, total_given, last_gift_date, tags, notes, created_at, updated_at",
     )
     .eq("tenant_id", input.tenantId)
     .eq("id", input.donorId)
@@ -625,7 +624,6 @@ export async function getAdminCrmDonorDetail(input: {
       email: donor.email,
       id: donor.id,
       location: donor.location,
-      missionaryId: donor.missionary_id,
       missionaryName: ownerAssignmentId
         ? (missionariesById.get(ownerAssignmentId) ?? null)
         : null,
