@@ -2792,6 +2792,8 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     );
     expect.soft(await refundRoom(f)).toBe(3000);
     await refuseWithoutWork(f, 3001);
+    await apply("refund.updated", { ...b, charge: "ch_other" }, 12);
+    expect(await refundRoom(f)).toBe(3000);
     await apply("refund.updated", b, 12);
     expect(await refundRoom(f)).toBe(7000);
     const updated = await store("charge.refunded", page([c], 5000), 60);
