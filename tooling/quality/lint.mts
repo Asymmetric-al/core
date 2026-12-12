@@ -46,6 +46,20 @@ function repoPath(input: string) {
   return path.relative(root, absolute).split(path.sep).join("/") || ".";
 }
 
+export function checkPathCase(
+  name: string,
+  list: (directory: string) => string[] = (directory) =>
+    readdirSync(path.join(root, directory)),
+) {
+  if (name === ".") return;
+  let directory = "";
+  for (const part of name.split("/")) {
+    if (!list(directory).includes(part))
+      throw new Error(`Path case does not match disk: ${name}`);
+    directory = path.posix.join(directory, part);
+  }
+}
+
 function gitFixEntries(scope: string[]) {
   return execFileSync(
     "git",
@@ -372,6 +386,7 @@ export function run(argv: string[], { backendPath = bin("tsrs-lint") } = {}) {
         const name = repoPath(arg);
         if (!existsSync(path.join(root, name)))
           throw new Error(`No file or directory matches ${arg}`);
+        checkPathCase(name);
         paths.push(name);
       }
     }
