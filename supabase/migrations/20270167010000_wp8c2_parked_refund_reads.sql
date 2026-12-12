@@ -284,7 +284,8 @@ DECLARE
          WHEN e.event_type='charge.refunded' AND jsonb_typeof(e.raw_payload#>'{data,object,refunds,data}')='array'
          THEN e.raw_payload#>'{data,object,refunds,data}' ELSE jsonb_build_array(e.raw_payload#>'{data,object}') END) item
        WHERE e.tenant_id=d.tenant_id AND e.provider_account_id=d.provider_account_ref AND e.livemode=d.livemode
-         AND e.processing_status='deferred' AND (e.event_type LIKE 'refund.%' OR e.event_type LIKE 'charge.refund%')
+         -- Delivery failure is retryable. It says nothing about the refund outcome.
+         AND e.processing_status IN ('received','processing','failed','deferred')
          AND e.event_type IN ('refund.created','refund.updated','charge.refund.updated','charge.refunded')
          AND e.raw_payload->>'id'=e.stripe_event_id AND e.raw_payload->>'type'=e.event_type AND e.raw_payload->>'account'=e.provider_account_id
          AND e.raw_payload->'livemode'=to_jsonb(e.livemode) AND e.raw_payload#>>'{data,object,payment_intent}'=d.stripe_payment_intent_id
