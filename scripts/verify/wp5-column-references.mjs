@@ -1504,7 +1504,7 @@ function topLevel(text, pattern, quoted) {
   let depth = 0;
   for (let i = 0; i < text.length; i += 1) {
     if (text[i] === "(") depth += 1;
-    depths.push(depth);
+    depths[i] = depth;
     if (text[i] === ")") depth -= 1;
   }
   const matches = keywordMatches(text, pattern, quoted);

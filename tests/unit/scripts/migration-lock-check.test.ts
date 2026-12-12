@@ -246,6 +246,22 @@ describe("the lock check on a large table", () => {
     ).toEqual([]);
   });
 
+  it("keeps the command line after a non-BMP name in a nested condition", () => {
+    const findings = findLockHazards(
+      [
+        "DO $$ BEGIN",
+        '  IF EXISTS (SELECT 1 AS "🚀") THEN',
+        "CREATE INDEX donors_city_idx ON public.donors (city);",
+        "  END IF;",
+        "END $$;",
+      ].join("\n"),
+    );
+
+    expect(findings).toMatchObject([
+      { line: 3, kind: "INDEX_NOT_CONCURRENT", table: DONORS },
+    ]);
+  });
+
   it("reports each finding on the line its statement starts", () => {
     const findings = findLockHazards(
       [

@@ -274,7 +274,7 @@ function maskNested(text) {
   let depth = 0;
   let quoted = false;
   for (let i = 0; i < text.length; i += 1) {
-    const ch = text[i];
+    const ch = text.charAt(i);
     if (ch === '"') {
       quoted = !quoted;
       out += ch;

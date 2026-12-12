@@ -39,6 +39,19 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
     ).toEqual(["chain"]);
   });
 
+  it("keeps the nested FROM and quoted source aligned after non-BMP characters", () => {
+    const query = (table: string) =>
+      `WITH m AS (SELECT 1 AS "🚀🚀🚀🚀🚀", d.* FROM (SELECT * FROM public."${table}") d)
+SELECT m.profile_id FROM m;`;
+
+    expect(scanText("supabase/seed.sql", query("donors"))).toMatchObject([
+      { kind: "sql-column", line: 2, table: "donors" },
+    ]);
+    expect(scanText("supabase/seed.sql", query("notification_queue"))).toEqual(
+      [],
+    );
+  });
+
   it("finds the retired foreign-key embeds and SQL writes or aliased reads", () => {
     expect(
       kinds(
