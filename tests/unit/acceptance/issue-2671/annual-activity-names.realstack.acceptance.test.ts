@@ -21,25 +21,27 @@ import {
 
 const MIGRATION =
   "supabase/migrations/20270150010000_al2671_annual_activity_names.sql";
+const FUND_FIRST =
+  "supabase/migrations/20270171010000_al2671_annual_legacy_fund_names.sql";
 const FUNCTION = "public.donor_annual_activity(integer)";
 const sql =
   "SELECT * FROM public.donor_annual_activity($1::integer) ORDER BY page_number";
 
-function block(name: "Check" | "Down") {
-  if (!existsSync(MIGRATION))
-    throw new Error(`${MIGRATION} is missing: develop has no such migration`);
-  const lines = readFileSync(MIGRATION, "utf8").split(/\r?\n/);
+function block(name: "Check" | "Down", file = MIGRATION) {
+  if (!existsSync(file))
+    throw new Error(`${file} is missing: develop has no such migration`);
+  const lines = readFileSync(file, "utf8").split(/\r?\n/);
   const start = lines.indexOf(`-- ${name} begins`);
   const end = lines.indexOf(`-- ${name} ends`);
-  if (start < 0 || end < start)
-    throw new Error(`${MIGRATION} has no ${name} block`);
+  if (start < 0 || end < start) throw new Error(`${file} has no ${name} block`);
   return lines
     .slice(start + 1, end)
     .map((line) => line.replace(/^-- ?/, ""))
     .join("\n");
 }
 
-function transactionBody(text: string) {
+function transactionBody(source: string) {
+  const text = source.replace(/\r\n/g, "\n");
   const start = text.search(/^BEGIN;$/m);
   const end = text.lastIndexOf("\nCOMMIT;");
   if (start < 0 || end < start)
@@ -422,6 +424,29 @@ describe.skipIf(!ADMIN_URL)(
           large.work,
           `the plan visited ${large.work} rows for ${large.inputs} gifts, lines, refunds, funds and workers`,
         ).toBeLessThanOrEqual(40 * large.inputs);
+      }));
+
+    it("the fund-first migration identifies its own change and restores the previous annual statement exactly", () =>
+      inTx(db, async () => {
+        const definition = async () =>
+          (
+            await db.query(
+              "SELECT pg_catalog.pg_get_functiondef($1::regprocedure) AS body, p.proowner, p.proacl::text FROM pg_catalog.pg_proc p WHERE p.oid = $1::regprocedure",
+              [FUNCTION],
+            )
+          ).rows[0];
+        const check = async () =>
+          (await db.query(block("Check", FUND_FIRST))).rows[0];
+        const deployed = await definition();
+        expect(await check()).toEqual({ skips_legacy_fund_workers: true });
+        await db.query(transactionBody(block("Down", FUND_FIRST)));
+        expect(await check()).toEqual({ skips_legacy_fund_workers: false });
+        const restored = await definition();
+        await db.query(transactionBody(readFileSync(MIGRATION, "utf8")));
+        expect(restored).toEqual(await definition());
+        await db.query(transactionBody(readFileSync(FUND_FIRST, "utf8")));
+        expect(await check()).toEqual({ skips_legacy_fund_workers: true });
+        expect(await definition()).toEqual(deployed);
       }));
 
     it("keeps develop's signature, result columns, owner, grants and marks, and its Check block is false on develop's definition and true on the new one, whatever white space separates worker_names, AS and MATERIALIZED", () =>
