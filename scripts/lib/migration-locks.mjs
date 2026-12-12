@@ -160,7 +160,6 @@ export const LOCK_KINDS = Object.freeze({
 
 const IDENT = IDENTIFIER_SOURCE;
 const NAME = `(${QUALIFIED_NAME_SOURCE})`;
-const TABLE_KIND = `(?:(?:GLOBAL|LOCAL)\\s+)?(?:(?:TEMPORARY|TEMP|UNLOGGED)\\s+)?TABLE`;
 
 const CREATE_TABLE_RE = new RegExp(
   `^CREATE\\s+(?:(?:GLOBAL|LOCAL)\\s+)?(?:(TEMPORARY|TEMP)\\s+|UNLOGGED\\s+)?TABLE\\s+(IF\\s+NOT\\s+EXISTS\\s+)?${NAME}`,
@@ -174,10 +173,8 @@ const DROP_INDEX_CONCURRENTLY_RE = new RegExp(
   `^DROP\\s+INDEX\\s+CONCURRENTLY\\s+IF\\s+EXISTS\\s+${NAME}\\s*$`,
   "i",
 );
-const BODY_COMMAND_RE = new RegExp(
-  `\\b(?:ALTER\\s+TABLE|CREATE\\s+(?:UNIQUE\\s+)?INDEX|CREATE\\s+${TABLE_KIND}|LOCK|REINDEX|CLUSTER)\\b`,
-  "i",
-);
+const BODY_COMMAND_PREFIX_RE =
+  /(?:^|\b(?:BEGIN|THEN|ELSE|LOOP)\b)\s*(?=(?:ALTER|CREATE|LOCK|REINDEX|CLUSTER)\b)/i;
 const LOCK_RE =
   /^LOCK\b(?:\s+TABLE\b)?\s+([\s\S]+?)(?:\s+IN\s+[A-Z\s]+?\s+MODE)?(?:\s+NOWAIT)?\s*$/i;
 const LOCKED_TABLE_RE = new RegExp(`^(?:ONLY\\s+)?${NAME}(?:\\s*\\*)?$`, "i");
@@ -595,7 +592,9 @@ export function findLockHazards(
   const indexTables = new Map();
   const routines = new Map();
   const findings = [];
-  const judged = (table) => listed.has(table) && !created.has(table);
+  const createdIn = (via) => via?.created ?? created;
+  const judged = (table, via) =>
+    listed.has(table) && !createdIn(via).has(table);
   const record = (kind, line, table, via) => {
     const detail = LOCK_KINDS[kind].detail;
     findings.push(
@@ -610,7 +609,7 @@ export function findLockHazards(
     );
   };
   const report = (kind, line, table, via = null) => {
-    if (judged(table)) record(kind, line, table, via);
+    if (judged(table, via)) record(kind, line, table, via);
   };
 
   const builtIndex = (index) => {
@@ -627,11 +626,12 @@ export function findLockHazards(
     const createTable = CREATE_TABLE_RE.exec(text);
     if (createTable) {
       const [, temporary, ifNotExists, rawName] = createTable;
+      if (via && !rawName.includes(".")) return;
       const named = tableName(rawName);
       const table = temporary
         ? `pg_temp.${named.slice(named.indexOf(".") + 1)}`
         : named;
-      if (!ifNotExists || !listed.has(table)) created.add(table);
+      if (!ifNotExists || !listed.has(table)) createdIn(via).add(table);
       return;
     }
     const index = CREATE_INDEX_RE.exec(text);
@@ -648,7 +648,7 @@ export function findLockHazards(
       return;
     }
     for (const { kind, table, child } of alterTableHazards(text, state)) {
-      if (!child || !created.has(child)) report(kind, line, table, via);
+      if (!child || !createdIn(via).has(child)) report(kind, line, table, via);
     }
   };
 
@@ -675,9 +675,10 @@ export function findLockHazards(
     for (const part of inner) {
       const local = { text: part.text, line: bodyLine + part.line - 1 };
       rowChanges(local, via);
-      const found = BODY_COMMAND_RE.exec(part.text);
-      if (found) {
-        command(part.text.slice(found.index), lineAt(local, found.index), via);
+      const prefix = BODY_COMMAND_PREFIX_RE.exec(maskNested(part.text));
+      if (prefix) {
+        const start = prefix.index + prefix[0].length;
+        command(part.text.slice(start), lineAt(local, start), via);
       }
       if (!NAMES_ROUTINE_RE.test(part.text)) calls(local, via, visited);
     }
@@ -689,7 +690,10 @@ export function findLockHazards(
       const fn = tableName(match[1]);
       const routine = routines.get(fn);
       if (!routine || visited.has(fn)) continue;
-      const at = via ?? { line: lineAt(piece, match.index), fn };
+      const at = {
+        ...(via ?? { line: lineAt(piece, match.index), fn }),
+        created: new Set(createdIn(via)),
+      };
       judgeBody(routine.text, routine.line, at, new Set([...visited, fn]));
     }
   };
