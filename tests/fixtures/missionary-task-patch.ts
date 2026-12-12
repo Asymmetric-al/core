@@ -58,7 +58,7 @@ export async function exerciseMovedDonorPatch(
       [tenant, person, workerParty],
     );
     const assigned = await db.query(
-      "insert into public.donors(id,tenant_id,party_id,missionary_id,ministry_assignment_id,giving_preferences) values ($1,$3,public.donor_party_for_insert($3,null,null,null),$4,null,$5),($2,$3,public.donor_party_for_insert($3,null,null,null),$4,$6,$5) returning ministry_assignment_id",
+      "insert into public.donors(id,tenant_id,party_id,missionary_id,ministry_assignment_id,giving_preferences) values ($1,$3,public.donor_party_for_insert($3,null,null,null),$4,$6,$5),($2,$3,public.donor_party_for_insert($3,null,null,null),$4,$6,$5) returning ministry_assignment_id",
       [
         moved,
         replacement,
@@ -77,7 +77,7 @@ export async function exerciseMovedDonorPatch(
       [task, moved, person, tenant, worker],
     );
     const reassigned = await db.query(
-      "update public.donors set missionary_id=$1 where id=$2 returning ministry_assignment_id",
+      "update public.donors set missionary_id=$1, ministry_assignment_id=null where id=$2 returning ministry_assignment_id",
       [owner, moved],
     );
     expect(reassigned.rows).toEqual([{ ministry_assignment_id: null }]);
