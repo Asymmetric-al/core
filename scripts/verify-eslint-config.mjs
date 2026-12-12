@@ -2,11 +2,10 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
+import { invalidOxlintDirectives } from "./lib/oxlint-directives.mjs";
 import { uiWorkspaces } from "../tooling/eslint-config/design-system.mjs";
 import { verifyDesignSystemHealth } from "../tooling/eslint-config/health.mjs";
 import { validateSuppressions } from "../tooling/eslint-config/lint.mjs";
-
-import { invalidOxlintDirectives } from "./lib/oxlint-directives.mjs";
 
 const ROOT = process.cwd();
 const SOURCE_EXTENSIONS = new Set([
