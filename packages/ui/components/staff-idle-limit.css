@@ -1,4 +1,5 @@
-body:has([data-staff-session-concealed]) > :not(.staff-session-status-portal) {
+body:has([data-staff-session-concealed])
+  > :not(.staff-session-status-portal, [data-staff-session-status]) {
   display: none !important;
   transition: none !important;
 }
@@ -7,11 +8,21 @@ body:has([data-staff-session-concealed]) > :not(.staff-session-status-portal) {
   display: none !important;
 }
 
-.staff-session-status-portal [data-slot="alert-dialog-overlay"] {
+body:has([data-staff-session-concealed])
+  .staff-session-status-portal
+  [data-slot="alert-dialog-overlay"] {
   background-color: var(--background);
 }
 
-.staff-session-status-portal
+body:has([data-staff-session-concealed])
+  .staff-session-status-portal
   :is([data-slot="alert-dialog-overlay"], [data-slot="alert-dialog-content"]) {
   animation: none;
+}
+
+@media print {
+  body:has([data-staff-session-ended])
+    > :not(.staff-session-status-portal, [data-staff-session-status]) {
+    display: none !important;
+  }
 }

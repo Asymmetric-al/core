@@ -1,9 +1,13 @@
 // Catalog gates the release job runs on the migrated target (plan 7.4): the
-// tenant-table RLS and definer gate CI already runs, and the cross-schema
-// name-collision gate. The schema fingerprint is the third gate
-// (schema-fingerprint.mjs).
+// tenant-table RLS and definer gate CI already runs, the cross-schema
+// name-collision gate, and the gate that no index is left invalid. The schema
+// fingerprint is the last gate (schema-fingerprint.mjs).
 import { EXCLUDED_SCHEMA_PATTERN } from "./schema-fingerprint.mjs";
 import { queryJson } from "./lib/postgres.mjs";
+import {
+  INVALID_INDEX_SQL,
+  formatInvalidIndexResult,
+} from "../lib/invalid-indexes.mjs";
 import {
   formatTenantRlsCatalogSummary,
   runTenantRlsCatalogGate,
@@ -75,11 +79,21 @@ export function formatNameCollisionResult(result) {
   return lines.join("\n");
 }
 
-/** Both catalog gates, on one target. Returns { ok, report }. */
+export function runInvalidIndexGate({ databaseUrl, query = queryJson }) {
+  const invalid = query({
+    databaseUrl,
+    sql: INVALID_INDEX_SQL,
+    label: "invalid-index gate",
+  });
+  return { ok: invalid.length === 0, invalid };
+}
+
+/** The three catalog gates, on one target. Returns { ok, report }. */
 export function runCatalogGates({
   databaseUrl,
   rlsGate = runTenantRlsCatalogGate,
   collisionGate = runNameCollisionGate,
+  indexGate = runInvalidIndexGate,
 }) {
   const report = [];
   const rls = rlsGate({ databaseUrl });
@@ -95,5 +109,10 @@ export function runCatalogGates({
   }
   const collisions = collisionGate({ databaseUrl });
   report.push(formatNameCollisionResult(collisions));
-  return { ok: rls.ok && collisions.ok, report: report.join("\n") };
+  const indexes = indexGate({ databaseUrl });
+  report.push(formatInvalidIndexResult(indexes));
+  return {
+    ok: rls.ok && collisions.ok && indexes.ok,
+    report: report.join("\n"),
+  };
 }
