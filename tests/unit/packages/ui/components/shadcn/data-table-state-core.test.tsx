@@ -12,7 +12,10 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { useDataTableStateCore } from "../../../../../../packages/ui/components/shadcn/data-table/hooks/use-data-table-state";
+import {
+  getDefaultDataTableRowId,
+  useDataTableStateCore,
+} from "../../../../../../packages/ui/components/shadcn/data-table/hooks/use-data-table-state";
 
 import type { UseDataTableStateCoreOptions } from "../../../../../../packages/ui/components/shadcn/data-table/hooks/use-data-table-state";
 
@@ -302,6 +305,16 @@ describe("useDataTableStateCore controlled state", () => {
 });
 
 describe("useDataTableStateCore default getRowId", () => {
+  it("shares the default row identity function across table instances and updates", () => {
+    const first = renderStateCore();
+    const second = renderStateCore();
+
+    first.rerender({});
+
+    expect(first.result.current.getRowId).toBe(getDefaultDataTableRowId);
+    expect(second.result.current.getRowId).toBe(first.result.current.getRowId);
+  });
+
   it("prefers id, then uuid, _id, key, slug, and finally the row index", () => {
     const { result } = renderStateCore();
     const { getRowId } = result.current;

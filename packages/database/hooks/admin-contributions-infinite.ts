@@ -1,10 +1,6 @@
 "use client";
 
-import {
-  createCollection,
-  localOnlyCollectionOptions,
-  useLiveQuery,
-} from "@tanstack/react-db";
+import { useLiveQuery } from "@tanstack/react-db";
 import {
   useInfiniteQuery,
   useQuery,
@@ -14,6 +10,8 @@ import * as React from "react";
 import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
+
+import { useGridStaging } from "./use-grid-staging";
 
 import type { SharedContributionPaymentStatus } from "../types/contribution-shared";
 import type { ColumnFiltersState, SortingState } from "@tanstack/react-table";
@@ -166,10 +164,6 @@ const CONTRIBUTIONS_SUMMARY_QUERY_KEY = [
 ] as const;
 
 type ContributionLoadedRow = ContributionGridRow & { sortPosition: number };
-
-// While useLiveQuery stays mounted, one Collection ID may name only one
-// Collection, so returning to an earlier fingerprint needs a fresh ID.
-let loadedCollectionCount = 0;
 
 function useDebouncedValue<T>(value: T, delayMs: number) {
   const [debouncedValue, setDebouncedValue] = React.useState(value);
@@ -394,16 +388,11 @@ export function useAdminContributionsInfiniteGrid() {
     [debouncedFilters, sorting],
   );
 
-  const loadedCollection = React.useMemo(() => {
-    loadedCollectionCount += 1;
-    return createCollection(
-      localOnlyCollectionOptions<ContributionLoadedRow, string>({
-        id: `contributions-loaded-${loadedCollectionCount}-${collectionFingerprint}`,
-        getKey: (row) => row.id,
-        initialData: [],
-      }),
-    );
-  }, [collectionFingerprint]);
+  // While useLiveQuery stays mounted, one Collection ID may name only one
+  // Collection, so returning to an earlier fingerprint needs a fresh ID.
+  const loadedCollection = useGridStaging<ContributionLoadedRow>(
+    collectionFingerprint,
+  );
 
   const loadedRowsQuery = useLiveQuery((q) =>
     q
