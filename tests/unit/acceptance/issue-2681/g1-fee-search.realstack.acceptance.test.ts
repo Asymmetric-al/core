@@ -22,8 +22,7 @@ const fee = "private.refund_fee_balance(uuid,uuid)";
 const search = "public.search_crm_donors(uuid,text)";
 const lookup = "SELECT * FROM public.search_crm_donors($1,$2)";
 
-// Replay only the two prior definitions, without rolling back unrelated changes.
-function previous(file: string, name: string, delimiter: string) {
+function previousDefinition(file: string, name: string, delimiter: string) {
   const sql = readFileSync("supabase/migrations/" + file, "utf8");
   const start = sql.indexOf("CREATE OR REPLACE FUNCTION " + name + "(");
   const end = sql.indexOf(delimiter + ";", start);
@@ -31,12 +30,12 @@ function previous(file: string, name: string, delimiter: string) {
     throw Error("Missing prior definition of " + name);
   return sql.slice(start, end + delimiter.length + 1);
 }
-const priorFee = previous(
+const priorFee = previousDefinition(
   "20261231030000_wp8c2_refund_events.sql",
   "private.refund_fee_balance",
   "$$",
 );
-const priorSearch = previous(
+const priorSearch = previousDefinition(
   "20270143010000_wp5_expand_repoint_legacy_columns.sql",
   "public.search_crm_donors",
   "$function$",
@@ -75,9 +74,11 @@ describe.skipIf(!ADMIN_URL)(
       return result.rows;
     }
 
-    // Compare typed rows (including duplicates and the entire gift JSON) under
-    // the same request scope. The savepoint removes both the DDL and the snapshot.
-    async function parity(who: Staff, sql: string, params: unknown[] = []) {
+    async function expectReaderParity(
+      who: Staff,
+      sql: string,
+      params: unknown[] = [],
+    ) {
       const isSearch = sql === lookup;
       const { rows } = await db.query(
         "SELECT pg_get_functiondef($1::regprocedure) AS live",
@@ -103,9 +104,7 @@ describe.skipIf(!ADMIN_URL)(
       return read(who, sql, params);
     }
 
-    // A top-level EXPLAIN sees only a Function Scan. Capture executed nested
-    // plans in this transaction, including the SQL function's parameterized plan.
-    async function plans(run: () => Promise<unknown>) {
+    async function nestedPlans(run: () => Promise<unknown>) {
       const logged: Plan[][] = [];
       const collect = ({ message }: { message?: string }) => {
         if (message?.includes('"Query Text"'))
@@ -229,7 +228,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("seeks entries by tenant and gift even with unrelated history", () =>
+    it("can seek by tenant and gift on a tiny ledger and does so by default with 2,048 unrelated gifts", () =>
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
         const giver = await member(A, "donor");
@@ -244,7 +243,7 @@ describe.skipIf(!ADMIN_URL)(
           [A.tenant, id, A.entity],
         );
         const measure = async () => {
-          const logged = await plans(async () => {
+          const logged = await nestedPlans(async () => {
             const result = await db.query(
               "SELECT private.refund_fee_balance($1,$2) AS cents",
               [A.tenant, id],
@@ -265,8 +264,6 @@ describe.skipIf(!ADMIN_URL)(
             .soft(scan["Rows Removed by Filter"] ?? 0)
             .toBeLessThanOrEqual(2);
         };
-        // Tiny tables may legitimately scan. Prove the keys are available, then
-        // let the planner choose normally with 2,048 unrelated gifts.
         await db.query("SET LOCAL enable_seqscan=off");
         await measure();
         await db.query(
@@ -300,7 +297,7 @@ describe.skipIf(!ADMIN_URL)(
       SELECT $1,id,display_name,id||'@example.test','5550100','Mission' FROM parties`,
           [A.tenant],
         );
-        const logged = await plans(async () => {
+        const logged = await nestedPlans(async () => {
           expect(
             await read(finance, lookup, [A.tenant, "GiVeR 501"]),
           ).toHaveLength(1);
@@ -323,13 +320,20 @@ describe.skipIf(!ADMIN_URL)(
           "Actual Rows": 1,
         });
       }));
-    it("preserves lifetime, gift JSON and worker rows through reversals, reinstatement and void", () =>
+
+    it("preserves lifetime, gift JSON and worker rows through reversals and reinstatement, with callers zeroing a void", () =>
       inTx(db, async () => {
         const { A, B } = await seedTwoTenants(db);
         const giver = await member(A, "donor");
         const worker = await member(A, "missionary");
         const finance = await staff(db, A, "finance");
         const id = await gift(A, giver.donor!, worker.worker!);
+        const neighbor = await gift(
+          A,
+          (await member(A, "donor")).donor!,
+          (await member(A, "missionary")).worker!,
+        );
+        await entry(neighbor, 3, -150);
         const other = await gift(
           B,
           (await member(B, "donor")).donor!,
@@ -347,14 +351,17 @@ describe.skipIf(!ADMIN_URL)(
 
         async function check(designated: number, feeCents: number) {
           expect(
-            await parity(giver, "SELECT * FROM public.donor_own_lifetime()"),
+            await expectReaderParity(
+              giver,
+              "SELECT * FROM public.donor_own_lifetime()",
+            ),
           ).toEqual([
             {
               given_cents: String(designated + feeCents),
               gift_count: designated + feeCents > 0 ? "1" : "0",
             },
           ]);
-          const page = await parity(
+          const page = await expectReaderParity(
             giver,
             "SELECT * FROM public.donor_own_gift_page('',100)",
           );
@@ -370,7 +377,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(
             lines.reduce((sum, l) => sum + l.effective_amount_cents, 0),
           ).toBe(designated);
-          const received = await parity(
+          const received = await expectReaderParity(
             worker,
             "SELECT * FROM public.missionary_posted_effective_lines()",
           );
@@ -402,7 +409,6 @@ describe.skipIf(!ADMIN_URL)(
           [A.tenant, id, finance.user, finance.assignment],
         );
         await check(0, 0);
-        // Voiding is the caller's rule. The raw fee line still balances to 300.
         expect(
           (
             await db.query(
@@ -413,10 +419,38 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([{ cents: "300" }]);
         const zero = await gift(A, giver.donor!, worker.worker!, 0, true);
         expect(
-          await parity(giver, "SELECT * FROM public.donor_own_lifetime()"),
+          await expectReaderParity(
+            giver,
+            "SELECT * FROM public.donor_own_lifetime()",
+          ),
         ).toEqual([{ given_cents: "10000", gift_count: "1" }]);
+        await db.query(
+          `INSERT INTO public.donations(tenant_id,donor_id,amount,refund_amount,currency,status,gift_date)
+           VALUES ($1,$2,500,200,'usd','completed',current_date)`,
+          [A.tenant, giver.donor],
+        );
         expect(
-          await parity(
+          await expectReaderParity(
+            giver,
+            "SELECT * FROM public.donor_own_lifetime()",
+          ),
+        ).toEqual([{ given_cents: "10300", gift_count: "2" }]);
+        expect(
+          await expectReaderParity(
+            giver,
+            "SELECT * FROM public.donor_own_gift_page('',100)",
+          ),
+        ).toContainEqual(
+          expect.objectContaining({
+            donation: expect.objectContaining({
+              amount: 500,
+              refund_amount: 200,
+            }),
+            posted_lines: [],
+          }),
+        );
+        expect(
+          await expectReaderParity(
             worker,
             "SELECT * FROM public.missionary_posted_effective_lines() WHERE posted_gift_id=$1",
             [zero],
@@ -451,31 +485,30 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.donors SET organization='West Campus',phone='5551024' WHERE id=$1",
           [unrelated],
         );
-        for (const term of [
-          "gIVer 100",
-          "100\\%",
-          "\\_Test",
-          "\\\\a",
-          "mixed@",
-          "cAMPus",
-          "5102",
-          "missing",
-          null,
-        ]) {
-          const rows = await parity(finance, lookup, [A.tenant, term]);
-          const expected =
-            term === null || term === "missing"
-              ? []
-              : ["mixed@", "cAMPus", "5102"].includes(term)
-                ? [unrelated]
-                : term === "gIVer 100"
-                  ? [giver.donor, twin, unrelated]
-                  : [giver.donor, twin];
+        const twins = [giver.donor!, twin].sort();
+        for (const [term, expected] of [
+          ["gIVer 100", [...twins, unrelated].sort()],
+          ["100\\%", twins],
+          ["\\_Test", twins],
+          ["\\\\a", twins],
+          ["mixed@", [unrelated]],
+          ["cAMPus", [unrelated]],
+          ["5102", [unrelated]],
+          ["missing", []],
+          [null, []],
+        ] as const) {
+          const rows = await expectReaderParity(finance, lookup, [
+            A.tenant,
+            term,
+          ]);
           expect(rows.map((r) => r.id).sort(), term ?? "null").toEqual(
-            expected.sort(),
+            expected,
           );
         }
-        const visible = await parity(finance, lookup, [A.tenant, "100\\%"]);
+        const visible = await expectReaderParity(finance, lookup, [
+          A.tenant,
+          "100\\%",
+        ]);
         expect(visible).toContainEqual(
           expect.objectContaining({ id: twin, profile_id: null }),
         );
@@ -487,7 +520,7 @@ describe.skipIf(!ADMIN_URL)(
           }),
         );
         expect(
-          await parity(development, lookup, [A.tenant, "100\\%"]),
+          await expectReaderParity(development, lookup, [A.tenant, "100\\%"]),
         ).toContainEqual(
           expect.objectContaining({
             id: giver.donor,
@@ -495,15 +528,19 @@ describe.skipIf(!ADMIN_URL)(
             last_gift_date: null,
           }),
         );
-        expect(await parity(giver, lookup, [A.tenant, "giver"])).toEqual([]);
-        expect(await parity(finance, lookup, [B.tenant, "giver"])).toEqual([]);
+        expect(
+          await expectReaderParity(giver, lookup, [A.tenant, "giver"]),
+        ).toEqual([]);
+        expect(
+          await expectReaderParity(finance, lookup, [B.tenant, "giver"]),
+        ).toEqual([]);
         const second = await person(db, A);
         await db.query(
           "INSERT INTO public.account_links(tenant_id,user_id,party_id,linked_via) VALUES($1,$2,$3,'account_claim')",
           [A.tenant, second.user, giver.party],
         );
         expect(
-          await parity(finance, lookup, [A.tenant, "100\\%"]),
+          await expectReaderParity(finance, lookup, [A.tenant, "100\\%"]),
         ).toContainEqual(
           expect.objectContaining({ id: giver.donor, profile_id: null }),
         );

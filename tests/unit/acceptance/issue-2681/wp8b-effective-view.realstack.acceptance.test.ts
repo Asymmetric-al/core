@@ -3944,8 +3944,10 @@ describe.skipIf(!ADMIN_URL)(
       "D-18, AL-2681: verify the live refund and staff-action readers before restoring their historical bodies. Up restores the original approval, correction receipt claim and adjustment bodies, and the correction claim checker grants from before the mail worker existed.";
     const WP5_EXPAND_FILE =
       "supabase/migrations/20270143010000_wp5_expand_repoint_legacy_columns.sql";
+    const G1_FILE =
+      "supabase/migrations/20270173010000_al2681_g1_fee_search.sql";
     const WP5_EXPAND_READERS_D18 =
-      "D-18, AL-2678 WP5-Expand: verify the live donor list and search readers, which read the donor's login through account_links, before restoring their WP8b-2b bodies.";
+      "D-18, AL-2681 G1 and AL-2678 WP5-Expand: unwind G1 and verify the WP5 donor list and search readers before restoring their WP8b-2b bodies.";
     const approveBody = (file: string) => {
       const s = readFileSync(resolve(process.cwd(), file), "utf8");
       const open =
@@ -4311,6 +4313,18 @@ describe.skipIf(!ADMIN_URL)(
             ) + "\n$fn$;",
           );
         }
+        const g1 = readFileSync(resolve(process.cwd(), G1_FILE), "utf8");
+        const g1Down = g1
+          .match(
+            /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m,
+          )?.[1]
+          ?.replace(/^-- ?/gm, "");
+        expect(g1Down).toBeTruthy();
+        const liveSearch = await fnState("public.search_crm_donors(uuid,text)");
+        expect(liveSearch.definition).toContain(
+          laterBody(G1_FILE, "public.search_crm_donors"),
+        );
+        await db.query(g1Down!);
         for (const qualifiedName of [
           "public.crm_donors_list",
           "public.search_crm_donors",
