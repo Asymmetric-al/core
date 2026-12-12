@@ -12,7 +12,7 @@ import {
 } from "@asym/auth/demo-login";
 import { useTenantRouter } from "@asym/auth/tenant-navigation";
 import { ownApiFetch } from "@asym/database/own-api";
-import { readJsonBody } from "@asym/lib/http/fetch-result";
+import { fetchJsonResult, readJsonBody } from "@asym/lib/http/fetch-result";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 
@@ -21,7 +21,6 @@ import { DemoOnlyLoginCard } from "./DemoOnlyLoginCard";
 import { FullLoginCard } from "./FullLoginCard";
 
 import type { AppRole } from "@asym/auth/roles";
-import type { UseQueryOptions } from "@tanstack/react-query";
 
 interface DemoAvailabilityResponse {
   roles?: Partial<Record<AppRole, boolean>>;
@@ -47,8 +46,9 @@ function resolveDemoAvailability(
   payload: DemoAvailabilityResponse,
   role: AppRole,
 ) {
-  const roles = payload.roles ?? payload.availableRoles ?? {};
-  return Boolean(roles[role]);
+  const roles = payload.roles ?? payload.availableRoles;
+
+  return roles?.[role] === true;
 }
 
 const SIGN_IN_FALLBACK = "Unable to sign in.";
@@ -57,6 +57,7 @@ function toSafeUiError(error: unknown, fallback: string) {
   if (error instanceof Error && error.message.trim()) {
     return error.message;
   }
+
   return fallback;
 }
 
@@ -70,6 +71,7 @@ async function signInThroughCore(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email, password }),
     });
+
     const { ok, body } = await readJsonBody<{
       ok?: boolean;
       error?: unknown;
@@ -83,28 +85,99 @@ async function signInThroughCore(
   }
 }
 
-function useLoginQuery<T>(options: UseQueryOptions<T>) {
+const SESSION_KEY = ["auth", "session-existing"];
+const DEMO_STALE_TIME = 60_000;
+
+function useLoginReads(role: AppRole, demoOnly: boolean) {
   const client = useQueryClient();
   const cache = client.getQueryCache();
-  const { queryHash } = client.defaultQueryOptions(options);
-  const result = useQuery(options);
-  const currentQuery = () => cache.get(queryHash);
+  const demoKey = ["auth", "demo-availability", role];
+  const demoHash = client.defaultQueryOptions({ queryKey: demoKey }).queryHash;
 
-  React.useSyncExternalStore(
-    React.useCallback(
-      (notify) =>
-        cache.subscribe(({ type, query }) => {
-          if (type === "removed" && query.queryHash === queryHash) {
-            notify();
-          }
-        }),
-      [cache, queryHash],
-    ),
-    currentQuery,
-    currentQuery,
+  const sessionHash = client.defaultQueryOptions({
+    queryKey: SESSION_KEY,
+  }).queryHash;
+
+  const [, reconnectSession] = React.useReducer(
+    (count: number) => count + 1,
+    0,
   );
 
-  return result;
+  const [removedDemo, setRemovedDemo] = React.useState<{
+    queryHash: string;
+    data: boolean | undefined;
+    updatedAt: number;
+  }>();
+
+  React.useLayoutEffect(
+    () =>
+      cache.subscribe(({ type, query }) => {
+        if (type !== "removed") {
+          return;
+        }
+
+        if (query.queryHash === sessionHash) {
+          reconnectSession();
+        } else if (query.queryHash === demoHash) {
+          const { status, fetchStatus, dataUpdatedAt } = query.state;
+
+          const fresh =
+            status === "success" &&
+            fetchStatus === "idle" &&
+            !query.isStaleByTime(DEMO_STALE_TIME);
+
+          const data: unknown = query.state.data;
+
+          setRemovedDemo({
+            queryHash: demoHash,
+            data: fresh && (data === true || data === false) ? data : undefined,
+            updatedAt: dataUpdatedAt,
+          });
+        }
+      }),
+    [cache, demoHash, sessionHash],
+  );
+
+  const previous =
+    removedDemo?.queryHash === demoHash ? removedDemo : undefined;
+
+  const availability = useQuery({
+    queryKey: demoKey,
+    enabled: !demoOnly,
+    staleTime: DEMO_STALE_TIME,
+    initialData: previous?.data,
+    initialDataUpdatedAt: previous?.updatedAt,
+    queryFn: async () => {
+      const result = await fetchJsonResult<DemoAvailabilityResponse>(
+        "/api/auth/demo-account",
+        {
+          method: "GET",
+          cache: "no-store",
+        },
+      );
+
+      if (result.ok) {
+        return resolveDemoAvailability(result.data, role);
+      }
+
+      if (result.error.kind === "http") {
+        return false;
+      }
+
+      throw result.error.cause;
+    },
+  });
+
+  const session = useQuery({
+    queryKey: SESSION_KEY,
+    staleTime: 0,
+    queryFn: () => readSessionUser().catch(() => null),
+  });
+
+  return {
+    isDemoEnabled: availability.isSuccess && availability.data,
+    existingUser: session.data,
+  };
 }
 
 export function LoginScreen({
@@ -122,6 +195,7 @@ export function LoginScreen({
   const demoRole = getDemoRoleForApp(appId);
   const defaultPostLoginPath = getDefaultPostLoginPathForApp(appId);
   const sanitizedNextPath = safeNextParam(nextPath);
+
   const targetPath = React.useMemo(
     () => sanitizedNextPath ?? defaultPostLoginPath,
     [defaultPostLoginPath, sanitizedNextPath],
@@ -134,28 +208,7 @@ export function LoginScreen({
   const submissionInFlight = React.useRef(false);
   const [isDemoSubmitting, setIsDemoSubmitting] = React.useState(false);
 
-  const demoAvailabilityQuery = useLoginQuery({
-    queryKey: ["auth", "demo-availability", demoRole],
-    enabled: !demoOnly,
-    staleTime: 60_000,
-    queryFn: async () => {
-      const response = await ownApiFetch("/api/auth/demo-account", {
-        method: "GET",
-        cache: "no-store",
-      });
-      if (!response.ok) return false;
-      const payload = (await response.json()) as DemoAvailabilityResponse;
-      return resolveDemoAvailability(payload, demoRole);
-    },
-  });
-  const isDemoEnabled = demoAvailabilityQuery.data ?? false;
-
-  const existingSessionQuery = useLoginQuery({
-    queryKey: ["auth", "session-existing"],
-    staleTime: 0,
-    queryFn: () => readSessionUser().catch(() => null),
-  });
-  const existingUser = existingSessionQuery.data;
+  const { isDemoEnabled, existingUser } = useLoginReads(demoRole, demoOnly);
 
   React.useEffect(() => {
     if (!existingUser) return;
@@ -203,6 +256,7 @@ export function LoginScreen({
 
       try {
         const refusal = await signInThroughCore(email, password);
+
         if (refusal === null) {
           runSessionChangeCleanups();
           replace(targetPath);
