@@ -21,6 +21,7 @@ import { DemoOnlyLoginCard } from "./DemoOnlyLoginCard";
 import { FullLoginCard } from "./FullLoginCard";
 
 import type { AppRole } from "@asym/auth/roles";
+import type { QueryCache } from "@tanstack/react-query";
 
 interface DemoAvailabilityResponse {
   roles?: Partial<Record<AppRole, boolean>>;
@@ -88,6 +89,48 @@ async function signInThroughCore(
 const SESSION_KEY = ["auth", "session-existing"];
 const DEMO_STALE_TIME = 60_000;
 
+interface DemoAvailabilitySnapshot {
+  initialData?: boolean;
+  initialDataUpdatedAt?: number;
+}
+
+function loginRemovals(
+  cache: QueryCache,
+  demoHash: string,
+  sessionHash: string,
+) {
+  let snapshot: DemoAvailabilitySnapshot = {};
+
+  return {
+    getSnapshot: () => snapshot,
+    subscribe: (notify: () => void) =>
+      cache.subscribe(({ type, query }) => {
+        if (type !== "removed") {
+          return;
+        }
+
+        if (query.queryHash === sessionHash) {
+          snapshot = { ...snapshot };
+        } else if (query.queryHash === demoHash) {
+          const { status, fetchStatus, dataUpdatedAt } = query.state;
+          const data: unknown = query.state.data;
+
+          snapshot =
+            status === "success" &&
+            fetchStatus === "idle" &&
+            !query.isStaleByTime(DEMO_STALE_TIME) &&
+            (data === true || data === false)
+              ? { initialData: data, initialDataUpdatedAt: dataUpdatedAt }
+              : {};
+        } else {
+          return;
+        }
+
+        notify();
+      }),
+  };
+}
+
 function useLoginReads(role: AppRole, demoOnly: boolean) {
   const client = useQueryClient();
   const cache = client.getQueryCache();
@@ -98,55 +141,22 @@ function useLoginReads(role: AppRole, demoOnly: boolean) {
     queryKey: SESSION_KEY,
   }).queryHash;
 
-  const [, reconnectSession] = React.useReducer(
-    (count: number) => count + 1,
-    0,
-  );
-
-  const [removedDemo, setRemovedDemo] = React.useState<{
-    queryHash: string;
-    data: boolean | undefined;
-    updatedAt: number;
-  }>();
-
-  React.useLayoutEffect(
-    () =>
-      cache.subscribe(({ type, query }) => {
-        if (type !== "removed") {
-          return;
-        }
-
-        if (query.queryHash === sessionHash) {
-          reconnectSession();
-        } else if (query.queryHash === demoHash) {
-          const { status, fetchStatus, dataUpdatedAt } = query.state;
-
-          const fresh =
-            status === "success" &&
-            fetchStatus === "idle" &&
-            !query.isStaleByTime(DEMO_STALE_TIME);
-
-          const data: unknown = query.state.data;
-
-          setRemovedDemo({
-            queryHash: demoHash,
-            data: fresh && (data === true || data === false) ? data : undefined,
-            updatedAt: dataUpdatedAt,
-          });
-        }
-      }),
+  const removals = React.useMemo(
+    () => loginRemovals(cache, demoHash, sessionHash),
     [cache, demoHash, sessionHash],
   );
 
-  const previous =
-    removedDemo?.queryHash === demoHash ? removedDemo : undefined;
+  const previous = React.useSyncExternalStore(
+    removals.subscribe,
+    removals.getSnapshot,
+    removals.getSnapshot,
+  );
 
   const availability = useQuery({
     queryKey: demoKey,
     enabled: !demoOnly,
     staleTime: DEMO_STALE_TIME,
-    initialData: previous?.data,
-    initialDataUpdatedAt: previous?.updatedAt,
+    ...previous,
     queryFn: async () => {
       const result = await fetchJsonResult<DemoAvailabilityResponse>(
         "/api/auth/demo-account",

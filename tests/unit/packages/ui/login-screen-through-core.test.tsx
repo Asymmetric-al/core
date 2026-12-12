@@ -257,7 +257,7 @@ describe("the sign-in screen goes through Core (AL-2671 N4 PR 1)", () => {
     expect(router.refresh).toHaveBeenCalledOnce();
   });
 
-  it("keeps a completed offer while a cache clear schedules a new session", async () => {
+  it("keeps a completed offer when an email edit interrupts a cache clear", async () => {
     const session = vi.fn(async () => Response.json({ user: null }));
 
     const availability = vi.fn(async () =>
@@ -271,7 +271,12 @@ describe("the sign-in screen goes through Core (AL-2671 N4 PR 1)", () => {
     vi.stubGlobal("fetch", coreRoutes({ availability, session }).fetch);
     renderLogin("/donor-dashboard", client);
     const button = await screen.findByRole("button", { name: "Demo access" });
-    act(() => startTransition(() => client.clear()));
+    act(() => {
+      startTransition(() => client.clear());
+      fireEvent.change(screen.getByLabelText("Email"), {
+        target: { value: "reader@example.com" },
+      });
+    });
     await waitFor(() => expect(session).toHaveBeenCalledTimes(2));
     expect(availability).toHaveBeenCalledOnce();
     expect(screen.getByRole("button", { name: "Demo access" })).toBe(button);
