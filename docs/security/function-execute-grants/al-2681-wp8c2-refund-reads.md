@@ -7,12 +7,13 @@
 | `private.parked_refund_check(uuid,uuid)`                                                         | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.apply_refund_evidence(uuid,uuid,jsonb,uuid,text,jsonb)`                                 | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.apply_signed_refund(uuid,uuid,jsonb,uuid,text)`                                         | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.dispute_cash_margin(uuid,uuid,text,text,uuid,bigint)`                                   | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.parked_work_page(uuid,timestamp with time zone,uuid,integer)`                           | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `public.money_due_work(integer)`                                                                 | INVOKER  | `postgres` (owner), `service_role`      |
 | `tenant_guard.claim_provider_operation(uuid,uuid,integer)`                                       | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `tenant_guard.record_provider_operation_result(uuid,uuid,integer,jsonb)`                         | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)` | DEFINER  | `tenant_guard` (owner), `authenticated` |
 
-Migration `20270167010000_wp8c2_parked_refund_reads.sql` adds the first three helpers. The seven existing functions retain their owners, marks and grants. All use an empty search path and are parallel unsafe. The page and refund check are stable. The others are volatile.
+Migration `20270167010000_wp8c2_parked_refund_reads.sql` adds the first three helpers. The eight existing functions retain their owners, marks and grants. All use an empty search path and are parallel unsafe. The page and refund check are stable. The others are volatile.
 
 The entered worker writes read attempts, deadlines and evidence on the existing private reservation. The pre-bound due-work query gets column SELECT for the tenant and operation IDs, next check time and failure count only. The human command still requires `contributions.use_provider_actions` on the caller’s assignment. Migration `20270168010000_wp8c2_validate_refund_read_provenance.sql` validates the expanded repair-case constraint separately.

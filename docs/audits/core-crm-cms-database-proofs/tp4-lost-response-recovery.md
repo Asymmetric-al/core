@@ -14,7 +14,9 @@ After the database’s 23-hour send window, the schedule can lease a read of a p
 
 The reservation stores the read time, attempt, account, payment, count, completeness and any matching refund. One matching operation and intake with the expected amount and currency enters the signed event’s booking path. A successful refund reverses its reserved lines once in either delivery order. Pending stays held. A failed or canceled refund follows the existing failure rules. A read has its own ID in the repair case. It creates no synthetic webhook. The queue shows recent adoptions for one day.
 
-Only a complete post-window answer without that mark permits an authorized person to abandon the operation. The command rechecks the answer and binding under lock. Absence expires in an hour and the schedule checks again. An unmarked refund of the same amount stays separate. Its waiting event can book on the pass after staff release the reservation. A new request uses a new key.
+Only a complete post-window answer without that mark permits an authorized person to abandon the operation. The command rechecks the answer and binding under lock. Absence expires in an hour and the schedule checks again. A new request uses a new key.
+
+An unmarked dashboard refund stays separate. On a 10,000-cent gift, a signed 7,000-cent success leaves 3,000 cents available when staff release the matching reservation. A 4,000-cent request fails even while the worker holds the event for retry. Booking replaces that exposure with a single reversal of 4,200 and 2,800 cents across the two lines. A new request for 3,000 cents then succeeds. Repeated events for one refund ID count once. Different refund IDs count separately even when the amounts match.
 
 Failed reads back off from 30 seconds to an hour and stop after eight consecutive failed or lost attempts. A restricted binding waits for access to return. A disconnected binding stays parked, even if onboarding creates another version. The plan gives no substitute proof when access never returns. An owner decision is still required for that case.
 

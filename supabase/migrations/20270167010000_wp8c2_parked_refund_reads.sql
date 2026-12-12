@@ -1,5 +1,7 @@
 -- AL-2681 WP8c. Apply before the worker. The previous worker ignores a refund_read
 -- claim, which expires without resending money. Stop the schedule on rollback.
+-- EXPAND-EXCEPTION: The final REVOKE removes only this transaction's temporary CREATE grant on tenant_guard. The role retains USAGE and the same function privileges. issue=AL-2681
+-- LOCK-REVIEWED: issue=AL-2681 The refund evidence, signed refund, cash margin and money_due_work edits replace functions without calling them. Up takes only AccessShareLock on donations, donation_saga_outbox and stripe_connect_events and leaves their rows intact.
 -- Nullable evidence and constant counters take a brief ACCESS EXCLUSIVE lock on
 -- posted_refund_reservations with no rewrite. Replacing the repair case check
 -- takes ACCESS EXCLUSIVE without a scan. Validate under a separate lock later.
@@ -263,6 +265,68 @@ BEGIN
     body:=replace(body,original[i],revised[i]);
   END LOOP;
   EXECUTE replace(body,E' LANGUAGE plpgsql\n',E' LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER\n');
+END
+$edit$;
+
+-- Like a reviewed dispute, a signed success can precede its ledger entry.
+-- Count each provider ID once, including while the retry lease is held. An
+-- abbreviated event can describe an unidentified send already reserved here.
+-- Overlap at most one such send per ID, without assigning it any gift lines.
+DO $edit$
+DECLARE
+  body text:=pg_get_functiondef('private.dispute_cash_margin(uuid,uuid,text,text,uuid,bigint)'::regprocedure);
+  original constant text:=$old$-coalesce(r.pending,0)-coalesce(q.reserved,0)$old$;
+  revised constant text:=$new$-coalesce(r.pending,0)-coalesce((
+     WITH distinct_refunds AS (
+       SELECT min(e.received_at) AS first_seen,max((item->>'amount')::bigint) AS cents
+       FROM public.stripe_connect_events e
+       CROSS JOIN LATERAL jsonb_array_elements(CASE
+         WHEN e.event_type='charge.refunded' AND jsonb_typeof(e.raw_payload#>'{data,object,refunds,data}')='array'
+         THEN e.raw_payload#>'{data,object,refunds,data}' ELSE jsonb_build_array(e.raw_payload#>'{data,object}') END) item
+       WHERE e.tenant_id=d.tenant_id AND e.provider_account_id=d.provider_account_ref AND e.livemode=d.livemode
+         AND e.processing_status='deferred' AND (e.event_type LIKE 'refund.%' OR e.event_type LIKE 'charge.refund%')
+         AND e.event_type IN ('refund.created','refund.updated','charge.refund.updated','charge.refunded')
+         AND e.raw_payload->>'id'=e.stripe_event_id AND e.raw_payload->>'type'=e.event_type AND e.raw_payload->>'account'=e.provider_account_id
+         AND e.raw_payload->'livemode'=to_jsonb(e.livemode) AND e.raw_payload#>>'{data,object,payment_intent}'=d.stripe_payment_intent_id
+         AND (e.event_type<>'charge.refunded' OR e.raw_payload#>>'{data,object,object}'='charge')
+         AND item->>'object'='refund' AND item->>'status'='succeeded' AND item->>'currency'=d.currency
+         AND (NOT item?'payment_intent' OR item->>'payment_intent'=d.stripe_payment_intent_id)
+         AND (NOT item?'livemode' OR item->'livemode'=to_jsonb(d.livemode))
+         AND NOT coalesce(item->'metadata'?'asym_operation',false)
+         AND item->>'id' ~ '^re_[A-Za-z0-9]+$' AND item->>'id' IS DISTINCT FROM p_refund
+         AND jsonb_typeof(item->'amount')='number' AND CASE WHEN item->>'amount' ~ '^[1-9][0-9]{0,14}$'
+           THEN (item->>'amount')::bigint<=d.amount ELSE false END
+         AND NOT EXISTS (SELECT 1 FROM private.gift_refunds f
+           WHERE f.tenant_id=d.tenant_id AND f.donation_id=d.id AND f.refund_id=item->>'id')
+         AND NOT EXISTS (SELECT 1 FROM private.posted_refund_reservations v
+           WHERE v.tenant_id=d.tenant_id AND v.donation_id=d.id AND v.refund_id=item->>'id')
+         AND NOT EXISTS (SELECT 1 FROM public.contribution_refund_attempts a
+           WHERE a.tenant_id=d.tenant_id AND a.donation_id=d.id AND a.provider_reference_id=item->>'id'
+             AND (a.state='claimed' OR a.provider_outcome->>'status' IN ('pending','requires_action','local_update_failed')))
+       GROUP BY item->>'id'
+     ), arrivals AS (
+       SELECT cents,first_seen,count(*) OVER (PARTITION BY cents ORDER BY first_seen) AS observed
+       FROM distinct_refunds
+     ), uncovered AS (
+       -- A later send cannot cover an earlier refund. At each arrival keep
+       -- the excess over possible sends, counting each send at most once.
+       SELECT cents,greatest(0,max(observed-(
+         SELECT count(*) FROM private.posted_refund_reservations v
+         JOIN public.donation_saga_outbox o ON o.tenant_id=v.tenant_id AND o.id=v.operation_id
+         WHERE v.tenant_id=d.tenant_id AND v.donation_id=d.id AND v.state='held'
+           AND v.refund_id IS NULL AND v.amount=arrivals.cents AND o.first_sent_at IS NOT NULL
+           AND (o.first_sent_at<=arrivals.first_seen OR o.created_at=arrivals.first_seen)
+       ))) AS refunds FROM arrivals GROUP BY cents
+     )
+     SELECT sum(cents*refunds) FROM uncovered
+   ),0)-coalesce(q.reserved,0)$new$;
+BEGIN
+  IF strpos(body,revised)>0 THEN RETURN; END IF;
+  IF cardinality(string_to_array(body,original))<>2 THEN
+    RAISE EXCEPTION 'Unexpected definition of private.dispute_cash_margin';
+  END IF;
+  body:=replace(body,original,revised);
+  EXECUTE replace(body,E' LANGUAGE sql\n',E' LANGUAGE sql VOLATILE PARALLEL UNSAFE SECURITY INVOKER\n');
 END
 $edit$;
 
