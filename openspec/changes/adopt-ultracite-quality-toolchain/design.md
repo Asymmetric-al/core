@@ -17,7 +17,7 @@ hold and pin comments are gone (L12); the backend fallback and the patch follow 
 (section 10). Where this change and `ban-source-comments` disagree about comments, the ban wins unless the owner rules
 otherwise. Evidence E85 to E88 records what the resumption found.
 
-**Evidence.** `evidence.md` (E1 to E90). Classes: **[X]** executed, **[I]** inspected, **[Inf]** inferred, **[U]** unverified. Facts were
+**Evidence.** `evidence.md` (E1 to E91). Classes: **[X]** executed, **[I]** inspected, **[Inf]** inferred, **[U]** unverified. Facts were
 taken at Core `develop` `e6a5ce81a` unless an entry says otherwise; implementation started from `d2402280c`.
 
 **Companions.** `tasks.md` (the tracker), `implementation-guide.md` (how to work on this machine and in this
@@ -104,10 +104,10 @@ command, revision, environment and result, and marked as run locally, run in CI 
 <!-- prettier-ignore -->
 | Package | Pin | Role |
 |---|---|---|
-| `ultracite` | 8.3.0, with the patch in `tooling/quality/patches/` | presets and anti-slop rules |
-| `oxlint` | 1.94.0 | linter |
-| `oxfmt` | 0.79.0 | formatter |
-| `tsrs` | 7.1.0-beta.tsrs2 | typed-lint backend only |
+| `ultracite` | 8.3.2, with the patch in `tooling/quality/patches/` | presets and anti-slop rules |
+| `oxlint` | 1.96.0 | linter |
+| `oxfmt` | 0.81.0 | formatter |
+| `tsrs` | 7.1.0-beta.tsrs7 | typed-lint backend only |
 | `@typescript/native` | `npm:typescript@7.1.0-beta` | root compiler |
 | `typescript` in 16 workspaces | 7.1.0-beta | workspace compiler |
 | `typescript` at the root | 6.0.3, unchanged | classic API, parser, editor |
@@ -121,7 +121,10 @@ upgrade qualifies the four tools together, reruns VR-1 to VR-5 and VR-8, and dro
 release passes VR-1. Until then the patch is permanent: each Ultracite bump re-keys it in `patchedDependencies` and
 in its test (E84). Within this change the cohort moves once (UP-1), before the formatter cutover, so that Oxfmt's
 output changes land in one formatting commit rather than two (E86); after this change an upgrade is its own change.
-The compiler moves to 7.1 stable on its own (L8).
+UP-1 chose the cohort above, not the newest releases (decision 6.15, E91): every TSRS release from 7.1.0-beta.tsrs8
+to 7.1.0-rc.3 passes a 6 GiB memory cap in `typescript/no-base-to-string` on a group of Core's test fixtures, and
+Oxlint 1.97.0 crashes an anti-slop rule through its JS plugin interface. Oxfmt 0.81.0 writes the same bytes as 0.82.0 on Core. The
+next upgrade starts from E91's reproducers. The compiler moves to 7.1 stable on its own (L8).
 
 ### L2. One lint config
 
@@ -195,7 +198,7 @@ input order, one worker against many, semantic reporting on and off, the safe-fi
 checked. About eight short runs. This completes what E7 and E12 left open.
 **Fallback:** if a reproducible TSRS defect still blocks a gate after remedies are tried, record the cause, the
 reproducer, the coverage affected and the remedies, replace `tsrs` with the `oxlint-tsgolint` release that matches
-the pinned Oxlint (7.0.2008 or later from Oxlint 1.95, E84) in one separately reviewed commit, and name the unmet goal
+the pinned Oxlint (Oxlint 1.96.0 declares a peer range of 7.0.2008 or later, E84, E91) in one separately reviewed commit, and name the unmet goal
 in the final handoff. The compiler is not involved.
 
 ### L5. Existing violations: staged enablement, no ledger
@@ -472,7 +475,7 @@ negative test; removing a runtime check. Every repair brief carries this list, a
 against it. A reviewer reliably sees `any`, a chained assertion and a deleted test; an always-true guard, an
 overloaded cast helper and a boilerplate directive reason are easier to miss, so the reviewer reads every new type
 guard, helper and disable directive's stated invariant in the diff. No repair adds a comment (AL-2751). A lint rule
-is added only if a review finds one of these actually being done; Oxlint 1.94.0 has no `no-restricted-syntax`, so such a rule would be `no-restricted-properties`,
+is added only if a review finds one of these actually being done; Oxlint 1.96.0 has no `no-restricted-syntax`, so such a rule would be `no-restricted-properties`,
 `vitest/no-restricted-vi-methods` or a small JS-plugin rule.
 
 **Behavior-relevant repairs are made test-first.** When emitted JavaScript changes but behavior must not, write a

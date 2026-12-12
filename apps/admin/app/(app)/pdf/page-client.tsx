@@ -1823,12 +1823,13 @@ export function usePDFStudioController() {
             status: "success",
           });
         } catch (error) {
+          const message =
+            error instanceof Error
+              ? error.message
+              : "Failed to preview native template";
           setNativePreview((prev) => ({
             ...prev,
-            error:
-              error instanceof Error
-                ? error.message
-                : "Failed to preview native template",
+            error: message,
             status: "error",
           }));
         }

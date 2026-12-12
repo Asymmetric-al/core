@@ -87,7 +87,6 @@ function renderEntry(
       );
     default: {
       const _exhaustive: never = kind;
-      void _exhaustive;
       return null;
     }
   }

@@ -44,16 +44,9 @@ const HELPERS = [
   "authz.has_membership($1::uuid)",
   "authz.has_staff_membership($1::uuid)",
 ];
-/** Policy predicates as deparsed on develop; only the role list may change. */
-const PRED =
-  "(authz.is_super_admin() OR authz.has_staff_membership(tenant_id, NULL::authz.staff_role[]))";
-const LOG_INSERT =
-  "(authz.is_super_admin() OR ((auth.uid() = actor_user_id) AND authz.has_staff_membership(tenant_id, NULL::authz.staff_role[])))";
 /** The predicate the standing policies carry since WP2c rest B (AL-2675). */
 const PRED_NOW =
   "((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.staff_read() AS staff_read))";
-void PRED;
-void LOG_INSERT;
 
 /**
  * Amended by AL-2675 (WP2b, second release; record D-18; activation review

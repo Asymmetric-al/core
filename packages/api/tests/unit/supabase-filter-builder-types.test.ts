@@ -44,8 +44,6 @@ function assertBuilderTypes(query: AdminSupabaseFilterBuilder<ExampleRow>) {
   query.eq("missing_column", "value");
 }
 
-void assertBuilderTypes;
-
 type TableRow = {
   id: string;
   tenant_id: string;
@@ -73,10 +71,16 @@ function assertSplitTableAndSelectedRows(
   query.eq("display_name", "Ada");
 }
 
-void assertSplitTableAndSelectedRows;
-
 describe("supabase filter builder type contract", () => {
   it("keeps compile-time admin list query contracts in the unit suite", () => {
+    expectTypeOf(assertBuilderTypes)
+      .parameter(0)
+      .toEqualTypeOf<AdminSupabaseFilterBuilder<ExampleRow>>();
+    expectTypeOf(assertSplitTableAndSelectedRows)
+      .parameter(0)
+      .toEqualTypeOf<
+        AdminSupabaseFluentFilterBuilder<TableRow, SelectedQuery>
+      >();
     expect(true).toBe(true);
   });
 });

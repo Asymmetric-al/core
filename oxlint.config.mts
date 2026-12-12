@@ -157,6 +157,14 @@ const adaptationGroups: { reason: string; rules: DummyRuleMap }[] = [
       "object-shorthand": ["error", "always", { ignoreConstructors: true }],
     },
   },
+  {
+    reason:
+      "Decision 6.15: Ultracite 8.3.2's preset turns on the first rule, which 8.3.0 left off, and adds the second, which Oxlint 1.94.0 did not have, so neither was in the policy before UP-1 and each stays off until task 7.3 repairs its findings and turns it on.",
+    rules: off([
+      "unicorn/prefer-export-from",
+      "typescript/no-unsafe-class-instance-assignment",
+    ]),
+  },
 ];
 
 const adaptations: DummyRuleMap = Object.fromEntries(
@@ -593,6 +601,7 @@ const typedRules = [
   "no-unsafe-argument",
   "no-unsafe-assignment",
   "no-unsafe-call",
+  "no-unsafe-class-instance-assignment",
   "no-unsafe-enum-assignment",
   "no-unsafe-enum-comparison",
   "no-unsafe-member-access",

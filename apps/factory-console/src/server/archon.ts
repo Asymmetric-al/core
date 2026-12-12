@@ -121,8 +121,7 @@ export function nodeTimings(
 function publicRun(run: RunRow): Run {
   // Node states (and their unbounded error text) reach the browser only
   // through RunDetailView.nodes, which clips each error.
-  const { attention, user_message, nodes, ...rest } = run;
-  void nodes;
+  const { attention, user_message, nodes: _nodes, ...rest } = run;
   return scrubDeep({
     ...rest,
     user_message: user_message.slice(0, 600),

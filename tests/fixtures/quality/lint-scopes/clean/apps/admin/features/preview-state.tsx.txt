@@ -1,0 +1,19 @@
+import { useState } from "react";
+
+export function usePreviewState(run: () => Promise<string>) {
+  const [state, setState] = useState({ error: "", html: "" });
+
+  async function load() {
+    try {
+      const html = await run();
+
+      setState({ error: "", html });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Preview failed";
+
+      setState((previous) => ({ ...previous, error: message }));
+    }
+  }
+
+  return { load, state };
+}

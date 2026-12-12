@@ -16,15 +16,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import manifest from "../../../package.json";
 
 const root = resolve(import.meta.dirname, "../../..");
-const cohort = "ultracite@8.3.0";
-const patchPath = "tooling/quality/patches/ultracite@8.3.0.patch";
+const cohort = "ultracite@8.3.2";
+const patchPath = "tooling/quality/patches/ultracite@8.3.2.patch";
 const pluginPath = "config/oxlint/anti-slop/plugin.mjs";
 const installed = join(root, "node_modules/ultracite", pluginPath);
 const oxlint = join(root, "node_modules/oxlint/bin/oxlint");
 const pristineHash =
   "9bfb19ea9e86908fdf930103d3f1ee0825e0e0eabdf016ac54bc96ab871884c4";
 const bundleRevision = "13909c9e07590f5a85d93c62712259fe14a883f7";
-const hasPatchEntry = Object.hasOwn(manifest.patchedDependencies, cohort);
 // Each test starts several Oxlint processes; a loaded machine must not turn that into a timeout.
 const testTimeoutMs = 120_000;
 // A caller's type parameter that shares a name with an alias's own parameter: upstream reports a false finding.
@@ -136,7 +135,7 @@ describe("Ultracite anti-slop alias scopes", () => {
     mkdirSync(dirname(pristine), { recursive: true });
     mkdirSync(dirname(patched), { recursive: true });
     copyFileSync(installed, pristine);
-    if (hasPatchEntry && hash(pristine) !== pristineHash) {
+    if (hash(pristine) !== pristineHash) {
       applyPatch(pristineRoot, true);
     }
     expect(hash(pristine), "unmodified upstream plugin").toBe(pristineHash);
@@ -180,13 +179,8 @@ describe("Ultracite anti-slop alias scopes", () => {
     );
   });
 
-  it.skipIf(!hasPatchEntry)(
-    hasPatchEntry
-      ? "matches the bytes installed by Bun"
-      : "PENDING: Bun byte equality (manifest has no ultracite@8.3.0 patch entry)",
-    () => {
-      expect(manifest.patchedDependencies).toHaveProperty([cohort], patchPath);
-      expect(readFileSync(installed).equals(readFileSync(patched))).toBe(true);
-    },
-  );
+  it("is installed by Bun from the exact manifest entry, byte for byte", () => {
+    expect(manifest.patchedDependencies).toHaveProperty([cohort], patchPath);
+    expect(readFileSync(installed).equals(readFileSync(patched))).toBe(true);
+  });
 });

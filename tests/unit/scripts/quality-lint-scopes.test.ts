@@ -232,6 +232,41 @@ const cases: Case[] = [
     count: 1,
     clean: "packages/lib/no-op.ts",
   },
+  ...["packages/api/src", "tests/support"].map((directory) => ({
+    scope: `a value import used only as a type (${directory})`,
+    rule: "typescript/consistent-type-imports",
+    fail: `${directory}/type-imports.ts`,
+    count: 1,
+    clean: `${directory}/type-imports.ts`,
+  })),
+  {
+    scope: "a path built from import.meta.url at the root",
+    rule: "unicorn/prefer-import-meta-properties",
+    fail: "meta-paths.mts",
+    count: 1,
+    clean: "meta-paths.mts",
+  },
+  {
+    scope: "a bitwise truncation in a package",
+    rule: "unicorn/prefer-math-trunc",
+    fail: "packages/config/truncate.ts",
+    count: 1,
+    clean: "packages/config/truncate.ts",
+  },
+  {
+    scope: "a catch binding read inside a state updater in an app",
+    rule: "react/invariant",
+    fail: "apps/admin/features/preview-state.tsx",
+    count: 1,
+    clean: "apps/admin/features/preview-state.tsx",
+  },
+  {
+    scope: "a negated condition in a package with no pending entry for it",
+    rule: "unicorn/no-negated-condition",
+    fail: "packages/config/negated.ts",
+    count: 1,
+    clean: "packages/config/negated.ts",
+  },
 ];
 
 // Root tests and scripts are outside every tier: they import app code and motion/react directly.
