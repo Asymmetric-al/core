@@ -1,11 +1,13 @@
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
   DONORS,
   FAILING_FORMS,
   kinds,
+  migrationsRepo,
+  removeTempDirs,
   repoRoot,
 } from "./support/migration-lock-fixtures";
 import {
@@ -14,6 +16,7 @@ import {
 } from "../../../scripts/lib/migration-locks.mjs";
 
 describe("the large-table list", () => {
+  afterEach(removeTempDirs);
   it("gives every table a reason that says what makes it grow", () => {
     expect(Object.keys(LARGE_TABLES).length).toBeGreaterThanOrEqual(15);
     for (const [table, reason] of Object.entries(LARGE_TABLES)) {
@@ -35,7 +38,7 @@ describe("the large-table list", () => {
     );
   });
 
-  it("names only tables the migration chain creates and never drops or renames", () => {
+  function tableChanges(root: string) {
     const grep = (pattern: string) => {
       const found = spawnSync(
         "git",
@@ -49,7 +52,7 @@ describe("the large-table list", () => {
           "--",
           ":(glob)supabase/migrations/[0-9]*.sql",
         ],
-        { cwd: repoRoot, encoding: "utf8" },
+        { cwd: root, encoding: "utf8" },
       );
       expect(found.status, found.stderr).toBeLessThanOrEqual(1);
       return found.stdout.split("\n").filter(Boolean);
@@ -77,6 +80,20 @@ describe("the large-table list", () => {
     const renamed = grep(
       String.raw`^\s*ALTER\s+TABLE\s+(IF\s+EXISTS\s+)?(ONLY\s+)?[A-Za-z_."]+\s+RENAME\s+TO\b`,
     ).map((line) => tableOf(line.replace(/\s+RENAME\s+TO$/i, "")));
+    return { created, dropped, renamed };
+  }
+
+  it.each([" ", "\n"])("recognizes a table rename across %j", (space) => {
+    const { dir } = migrationsRepo({
+      "20270301010000_rename.sql": `ALTER TABLE public.donors${space}RENAME TO donor_archive;`,
+    });
+    execFileSync("git", ["init", "-q"], { cwd: dir });
+    execFileSync("git", ["add", "supabase/migrations"], { cwd: dir });
+    expect(tableChanges(dir).renamed).toEqual([DONORS]);
+  });
+
+  it("names only tables the migration chain creates and never drops or renames", () => {
+    const { created, dropped, renamed } = tableChanges(repoRoot);
     expect(created.size).toBeGreaterThan(100);
     for (const table of Object.keys(LARGE_TABLES)) {
       expect(created.has(table), `${table} is created`).toBe(true);
@@ -87,8 +104,10 @@ describe("the large-table list", () => {
 });
 
 describe("the lock check on a large table", () => {
-  it.each(FAILING_FORMS)("fails %s", (_case, sql, kind) => {
-    expect(kinds(sql)).toEqual([[kind, DONORS]]);
+  it.each(FAILING_FORMS)("fails %s", (_case, sql, kind, count = 1) => {
+    expect(kinds(sql)).toEqual(
+      Array.from({ length: count }, () => [kind, DONORS]),
+    );
   });
 
   it.each(FAILING_FORMS)(

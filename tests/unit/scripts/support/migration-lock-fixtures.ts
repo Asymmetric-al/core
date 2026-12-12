@@ -44,7 +44,7 @@ export const kinds = (sql: string) =>
 
 export const DONORS = "public.donors";
 
-export const FAILING_FORMS: Array<[string, string, string]> = [
+export const FAILING_FORMS: Array<[string, string, string, number?]> = [
   [
     "a plain index",
     "CREATE INDEX donors_city_idx ON public.donors (city);",
@@ -317,6 +317,7 @@ export const FAILING_FORMS: Array<[string, string, string]> = [
     "two concurrent indexes in one file",
     "CREATE INDEX CONCURRENTLY donors_city_idx ON public.donors (city);\nCREATE INDEX CONCURRENTLY donors_state_idx ON public.donors (state);",
     "CONCURRENT_INDEX_NOT_ALONE",
+    2,
   ],
   [
     "a concurrent index after the drop of another index",
