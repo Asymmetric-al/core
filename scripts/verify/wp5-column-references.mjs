@@ -100,7 +100,7 @@ export const RELEASE_12_RETIREMENT_LIST = Object.freeze([
       pinned(
         "sql-write",
         "donors",
-        "INSERT INTO public.donors (id, tenant_id, party_id, profile_id, missionary_id, name, email, type, status, created_at, updated_at)",
+        "INSERT INTO public.donors (id, tenant_id, party_id, profile_id, missionary_id, ministry_assignment_id, name, email, type, status, created_at, updated_at)",
         ["profile_id"],
       ),
     ],
