@@ -19,6 +19,7 @@ import {
   staff,
   storeEvent,
   worker,
+  type Line,
   type Side,
 } from "./wp8a-rest2a-harness";
 
@@ -47,12 +48,15 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
     return r.rows[0].r as Record<string, unknown>;
   }
 
-  async function stage(
-    side: Side,
-    surname: string,
-    missionary?: string,
-    firstAmount = 6000,
-  ) {
+  async function split(side: Side, missionary?: string, firstAmount = 6000) {
+    return [
+      { amount: firstAmount },
+      { amount: 3900, missionary },
+      { amount: 100, fund: await feeFund(db, side), fee: true },
+    ];
+  }
+
+  async function stage(side: Side, surname: string, lines?: Line[]) {
     const admin = await staff(db, side, "admin");
     await db.query(
       "update public.legal_entities set tax_id='99-0011223' where id=$1",
@@ -64,11 +68,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
       email,
     });
     const intake = await giftIntake(db, side, {
-      lines: [
-        { amount: firstAmount },
-        { amount: 3900, missionary },
-        { amount: 100, fund: await feeFund(db, side), fee: true },
-      ],
+      lines: lines ?? (await split(side)),
       contact: { email, first: "Ada", last: surname },
     });
     const { pi } = await pay(db, intake);
@@ -106,8 +106,12 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
   async function fixture(withWorker = false) {
     const { A, B } = await seedTwoTenants(db);
     const missionary = withWorker ? await worker(db, A, "standard") : undefined;
-    const control = await post(await stage(B, "Other", undefined, 7000));
-    const first = await post(await stage(A, "Giver", missionary));
+    const control = await post(
+      await stage(B, "Other", await split(B, undefined, 7000)),
+    );
+    const first = await post(
+      await stage(A, "Giver", await split(A, missionary)),
+    );
     return { ...first, A, B, control, missionary };
   }
 
@@ -117,6 +121,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
     amount: number,
     status: string,
     id = (kind === "refund" ? "re_" : "dp_") + randomUUID().replaceAll("-", ""),
+    outcome = "applied",
   ) {
     const type =
       kind === "dispute"
@@ -152,14 +157,16 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
       event.id,
     ]);
     expect(claim.claimed).toBe(true);
-    await rpc(`select public.reduce_deferred_${kind}($1,$2) r`, [
-      event.id,
-      claim.attempt,
-    ]);
+    expect(
+      await rpc(`select public.reduce_deferred_${kind}($1,$2) r`, [
+        event.id,
+        claim.attempt,
+      ]),
+    ).toMatchObject({ outcome });
     return id;
   }
 
-  async function current(
+  async function snapshot(
     s: Gift,
     version: number,
     reason: string,
@@ -184,10 +191,20 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
     expect(
       head.lines_snapshot.map((l: { amount_cents: number }) => l.amount_cents),
     ).toEqual(cents);
-    expect(await source(s.side.tenant, s.gift)).toEqual([
-      { decision: "current", facts_id: head.id, facts_version: version },
-    ]);
     return head.id as string;
+  }
+
+  async function current(
+    s: Gift,
+    version: number,
+    reason: string,
+    cents: number[],
+  ) {
+    const id = await snapshot(s, version, reason, cents);
+    expect(await source(s.side.tenant, s.gift)).toEqual([
+      { decision: "current", facts_id: id, facts_version: version },
+    ]);
+    return id;
   }
   const gross = [6000, 3900, 100];
 
@@ -265,7 +282,14 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
       const s = await stage(A, "Net");
-      await change(s, "refund", 3000, "succeeded");
+      await change(
+        s,
+        "refund",
+        3000,
+        "succeeded",
+        undefined,
+        "awaiting_staff_posting",
+      );
       const f = await post(s);
       await current(f, 2, "refund", [4200, 2730, 70]);
     }));
@@ -338,14 +362,13 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
       );
     }));
 
-  async function append(s: Gift, patch: Record<string, unknown>) {
+  async function copyInitial(s: Gift, patch: Record<string, unknown>) {
     await replica(
       db,
       `insert into public.gift_receipt_facts
       select (jsonb_populate_record(f,jsonb_build_object('id',$3::uuid,
-        'facts_version',f.facts_version+1,'fact_reason','correction')||$2::jsonb)).*
-      from public.gift_receipt_facts f where f.posted_gift_id=$1
-      order by f.facts_version desc limit 1`,
+        'facts_version',2,'fact_reason','correction')||$2::jsonb)).*
+      from public.gift_receipt_facts f where f.posted_gift_id=$1 and f.facts_version=1`,
       [s.gift, patch, randomUUID()],
     );
   }
@@ -359,6 +382,171 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
     expect(policy.ok, policy.message).toBe(true);
   }
 
+  it.each([
+    ["refund", 200],
+    ["dispute", 200],
+    ["dispute", 100],
+  ] as const)(
+    "holds the correction residual after a final %s of %i exhausts captured cash",
+    (kind, amount) =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const f = await post(
+          await stage(A, "Corrected", [{ amount: 100 }, { amount: 100 }]),
+        );
+        await allowDirectCorrection(f);
+        const increase = await asCaller(
+          db,
+          f.admin,
+          "select public.correct_posted_gift($1,0,$2,'amount_correction',$3,'Correct posted amount',true) r",
+          [f.gift, randomUUID(), { amountCents: 300 }],
+        );
+        expect(increase.rows).toMatchObject([{ r: { status: "applied" } }]);
+        if (amount === 100) await change(f, "refund", 100, "succeeded");
+        const version = amount === 100 ? 4 : 3;
+        const before = amount === 100 ? [100, 100] : [150, 150];
+        const reservation =
+          kind === "dispute"
+            ? await change(f, kind, amount, "needs_response")
+            : undefined;
+        const prior = amount === 100 ? "refund" : "correction";
+        await current(f, version - 1, prior, before);
+        const effect = kind === "refund" ? "succeeded" : "lost";
+        const id = await change(f, kind, amount, effect, reservation);
+        await snapshot(f, version, kind, [50, 50]);
+        expect(
+          (
+            await db.query(
+              `select d.amount::int captured, g.amount::int original,
+                (g.amount+sum(e.amount_delta_cents))::int balance
+           from public.posted_gifts g join public.donations d on (d.tenant_id,d.id)=(g.tenant_id,g.donation_id)
+           join public.posted_gift_entries e on (e.tenant_id,e.posted_gift_id)=(g.tenant_id,g.id)
+          where g.tenant_id=$1 and g.id=$2 group by d.amount,g.amount`,
+              [A.tenant, f.gift],
+            )
+          ).rows,
+        ).toEqual([{ captured: 200, original: 200, balance: 100 }]);
+        expect(await source(A.tenant, f.gift)).toEqual(
+          withheld("inconsistent"),
+        );
+        await change(f, kind, amount, kind === "refund" ? "failed" : "won", id);
+        await current(f, version + 1, kind, before);
+        await change(f, kind, amount, effect);
+        await snapshot(f, version + 2, kind, [50, 50]);
+        expect(await source(A.tenant, f.gift)).toEqual(
+          withheld("inconsistent"),
+        );
+      }),
+  );
+
+  it("distinguishes an unpublished worker's null label from a damaged label through a full refund", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const missionary = await worker(db, A, "standard");
+      await db.query(
+        "update public.parties set public_alias=null, do_not_publish=true where id=(select party_id from public.missionaries where id=$1)",
+        [missionary],
+      );
+      const fund = (
+        await db.query(
+          `insert into public.funds(tenant_id,legal_entity_id,name,missionary_id,public_visibility)
+        values ($1,$2,'Restricted worker fund',$3,'direct_link_only') returning id`,
+          [A.tenant, A.entity, missionary],
+        )
+      ).rows[0].id;
+      const f = await post(
+        await stage(A, "Restricted", [{ fund, amount: 2500 }]),
+      );
+      const decisions = [];
+      for (const [version, reason, cents] of [
+        [1, "initial", 2500],
+        [2, "refund", 1500],
+        [3, "void", 0],
+      ] as const) {
+        if (version > 1)
+          await change(f, "refund", version === 2 ? 1000 : 1500, "succeeded");
+        const id = await snapshot(f, version, reason, [cents]);
+        const fact = (
+          await db.query(
+            `select lines_snapshot->0 as line, exists(select 1 from private.receipt_reissues q
+          where q.previous_facts_id=f.id and q.completed_at is null) pending
+          from public.gift_receipt_facts f where f.id=$1`,
+            [id],
+          )
+        ).rows[0];
+        expect(fact).toMatchObject({
+          line: { fund_id: fund, missionary_id: missionary, label: null },
+          pending: version === 2,
+        });
+        decisions.push(await source(A.tenant, f.gift));
+        if (version === 1) {
+          const { label: _label, ...unlabeled } = fact.line;
+          for (const line of [unlabeled, { ...fact.line, label: false }]) {
+            await db.query("savepoint bad_label");
+            await copyInitial(f, { lines_snapshot: [line] });
+            expect(await source(A.tenant, f.gift)).toEqual(
+              withheld("inconsistent"),
+            );
+            await db.query("rollback to bad_label");
+          }
+        }
+      }
+      expect(decisions).toEqual([
+        withheld("unsafe_projection"),
+        withheld("pending_reissue"),
+        withheld("withdrawn"),
+      ]);
+    }));
+
+  it("checks every intermediate version even when the final identity and money match the original", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      const other = await existingDonor(db, f.A, { name: "Second Donor" });
+      await current(f, 1, "initial", gross);
+      const original = (
+        await db.query(
+          "select lines_snapshot from public.gift_receipt_facts where posted_gift_id=$1",
+          [f.gift],
+        )
+      ).rows[0];
+      const versions = [
+        null,
+        { receipt_number: 87 },
+        { donor_id: other },
+        { legal_entity_id: f.A.otherEntity },
+        { issuer_tax_id: "different" },
+        { gift_date: "2010-01-01" },
+        { currency: "eur" },
+        { fact_reason: "initial" },
+        { tax_deductible_amount_cents: 9999 },
+        {
+          fact_reason: "worker_restricted",
+          lines_snapshot: [...original.lines_snapshot].reverse(),
+        },
+        {
+          fact_reason: "void",
+          total_amount_cents: 0,
+          tax_deductible_amount_cents: 0,
+          lines_snapshot: original.lines_snapshot.map((line: object) => ({
+            ...line,
+            amount_cents: 0,
+          })),
+        },
+      ];
+      for (const middle of versions) {
+        await db.query("savepoint history");
+        if (middle) await copyInitial(f, middle);
+        await copyInitial(f, { facts_version: 3 });
+        expect
+          .soft(await source(f.A.tenant, f.gift), JSON.stringify(middle))
+          .toEqual(withheld("inconsistent"));
+        await db.query("rollback to history");
+      }
+      await copyInitial(f, {});
+      await copyInitial(f, { facts_version: 3 });
+      await current(f, 3, "correction", gross);
+    }));
+
   it("10 refuses an online staff void and a fabricated positive successor past zero", () =>
     inTx(db, async () => {
       const f = await fixture();
@@ -371,10 +559,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
       );
       expect(result).toMatchObject({ ok: false, code: "22023" });
       await change(f, "refund", 10000, "succeeded");
-      await append(f, {
-        total_amount_cents: 10000,
-        tax_deductible_amount_cents: 10000,
-      });
+      await copyInitial(f, { facts_version: 3 });
       expect(await source(f.A.tenant, f.gift)).toEqual(
         withheld("inconsistent"),
       );
@@ -510,6 +695,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
         { receipt_number: 99 },
         { total_amount_cents: 10001 },
         { tax_deductible_amount_cents: 9999 },
+        { lines_snapshot: [{ ...lines[0], label: null }, lines[1], lines[2]] },
         {
           lines_snapshot: [
             { ...lines[0], amount_cents: 5999 },
@@ -520,7 +706,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
         { lines_snapshot: [lines[0], lines[0], lines[2]] },
       ]) {
         await db.query("savepoint damage");
-        await append(f, patch);
+        await copyInitial(f, patch);
         expect(await source(f.A.tenant, f.gift), JSON.stringify(patch)).toEqual(
           withheld("inconsistent"),
         );
