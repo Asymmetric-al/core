@@ -16,6 +16,7 @@ import { hideNextDevOverlay } from "./helpers/next-dev-overlay";
 import { MISSIONARY_SURFACE, resolveSurfaceBaseUrl } from "./playwright-shared";
 import { skipUnlessRequired } from "./ui-sdk-real-apps-required";
 import { DEMO_PROFILE_ID, DEMO_TENANT_ID } from "../../packages/auth/constants";
+import type { MissionaryPortalTask } from "../../packages/database/hooks/missionary-portal";
 
 // Keyboard, focus and naming on the donor portal and the missionary
 // workspace, proven in the running Next.js apps (real server rendering,
@@ -560,7 +561,7 @@ type TaskFixture = {
   donor_id: string | null;
 };
 
-function task(fixture: TaskFixture) {
+function task(fixture: TaskFixture): MissionaryPortalTask {
   return {
     ...fixture,
     missionary_id: DEMO_PROFILE_ID,
