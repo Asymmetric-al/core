@@ -609,9 +609,6 @@ async function runDispatch(
             ...table.rows.map((row) => Date.parse(row.next_attempt_at)),
           ) + command.delay;
       vi.setSystemTime(clock);
-      table.now = new Date(
-        command.kind === "scan" && command.messages ? scanTime + 1 : clock,
-      ).toISOString();
       table.held =
         command.kind === "scan" && command.held >= 0
           ? tenants[command.held] + "/outbox/subject-0"
@@ -627,6 +624,12 @@ async function runDispatch(
         : [])
         table.claimsTakenOver.add(tenants[tenant]);
       table.inbox.push(...inbox[index]!.messages);
+      const waitingForDispatch = table.inbox.some(
+        (message) => message.initial_dispatch_request_id === null,
+      );
+      table.now = new Date(
+        command.kind === "scan" && waitingForDispatch ? scanTime + 1 : clock,
+      ).toISOString();
       table.deferredInboxes.splice(0, Infinity, ...inbox[index]!.deferred);
       table.inboxFault =
         command.kind === "scan" ? (command.inboxFault ?? null) : null;

@@ -144,6 +144,15 @@ function instant(value: unknown) {
     throw new Error("invalid ledger timestamp");
   return Date.parse(value);
 }
+function verificationInstant(value: unknown) {
+  const milliseconds = instant(value);
+  const fraction = /\.(\d+)/.exec(String(value))?.[1] ?? "";
+  if (fraction.length > 6)
+    throw new Error("unsupported inbox verification precision");
+  return (
+    BigInt(milliseconds) * 1000n + BigInt(fraction.padEnd(6, "0").slice(3))
+  );
+}
 function validate(row: Fields): asserts row is Fields & FixtureRow {
   for (const [name, max] of Object.entries(lengths)) {
     const value = row[supported(name)];
@@ -448,7 +457,7 @@ export class WorkflowLedgerTable {
   private recordInboxOutcome(args: Fields): Result {
     only(args, inboxOutcomeArguments);
     const id = args.p_settings_id;
-    const verifiedAt = instant(args.p_connection_verified_at);
+    const verifiedAt = verificationInstant(args.p_connection_verified_at);
     if (typeof id !== "string" || !uuid.test(id))
       throw new Error("invalid inbox outcome arguments");
     const outcome = args.p_outcome;
@@ -459,7 +468,7 @@ export class WorkflowLedgerTable {
     const settings = this.deferredInboxes.find((item) => item.id === id);
     if (
       !settings ||
-      instant(settings.connection_verified_at) !== verifiedAt ||
+      verificationInstant(settings.connection_verified_at) !== verifiedAt ||
       this.inboxOutcomes.some((item) => item.settingsId === id)
     )
       return { data: false, error: null };
