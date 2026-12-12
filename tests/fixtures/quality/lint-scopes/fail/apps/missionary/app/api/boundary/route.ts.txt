@@ -3,6 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 export { createServerClient } from "@asym/database/supabase/server";
 
+export { fulfilSitePublish } from "@asym/api/cms/publish/fulfil";
+
 export type Client = SupabaseClient;
 
 export const connect = createClient;

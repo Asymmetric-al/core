@@ -176,9 +176,9 @@ This map traces each obligation in the owner’s assignment to plan v11: the dec
 | 5A-12 | Prefer a fixed upstream release or the smallest reviewed, pinned regression-tested patch. | L1 | TC-2 | VR-1 | — |
 | 5A-13 | Do not infer reliability from a clean source scan alone. | L1, L3 | TC-2 | VR-1 | — |
 | 5A-14 | Do not erase useful types with any. | §4.5 | RS-* | §4.5 | changed in v11: the forbidden-repair list in every brief and review replaces the eight custom lint rules (§11). |
-| 5A-15 | Do not disguise assertions to silence lint. | §4.5 | RS-* | §4.5 | changed in v11: the reviewer reads every new type guard, helper and SAFETY comment, in place of a custom lint rule (§11). |
-| 5A-16 | Reject vacuous type predicates. | §4.5 | RS-* | §4.5 | changed in v11: the reviewer reads every new type guard, helper and SAFETY comment, in place of a custom lint rule (§11). |
-| 5A-17 | Reject meaningless safety comments. | §4.1, §4.5 | RS-* | §4.5 | changed in v11: the reviewer reads every new type guard, helper and SAFETY comment, in place of a custom lint rule (§11). |
+| 5A-15 | Do not disguise assertions to silence lint. | §4.5 | RS-* | §4.5 | changed in v11: the reviewer reads every new type guard, helper and directive reason, in place of a custom lint rule (§11). Decision 6.1 removed `SAFETY:` comments. |
+| 5A-16 | Reject vacuous type predicates. | §4.5 | RS-* | §4.5 | changed in v11: the reviewer reads every new type guard, helper and directive reason, in place of a custom lint rule (§11). Decision 6.1 removed `SAFETY:` comments. |
+| 5A-17 | Reject meaningless safety comments. | §4.1, §4.5 | RS-* | §4.5 | changed: decision 6.1 removed `SAFETY:` comments, so the meaningless reason this guards against is a directive's. The reviewer reads every new directive reason, and the config's own reasons are tested (E88). |
 | 5A-18 | Do not conceal module mocking. | L6, §4.5 | MK-1 | VR-4 | — |
 | 5A-19 | Do not delete negative tests to obtain a pass. | §4.5, L8 | TS-1, RS-* | VR-7, §4.5 | — |
 | 5A-20 | Do not remove necessary runtime checks. | §4.1, §4.5 | RS-* | §4.5 | — |
@@ -188,7 +188,7 @@ This map traces each obligation in the owner’s assignment to plan v11: the dec
 | 5A-24 | Preserve callback and updater behavior. | §4.1, §4.5 | RS-* | §4.5 | — |
 | 5A-25 | Preserve reflection and decoder boundaries. | §4.1 | RS-* | §4.5 | — |
 | 5A-26 | Preserve useful test isolation. | L6, §4.5 | MK-1, RS-* | §4.5 | — |
-| 5A-27 | Judge each optional preset by value and conflicts on Core. | §4.2; §10, Deferred | PL-1 | VR-4 | §10 defers Landmines because its comment ban conflicts with required safety comments. |
+| 5A-27 | Judge each optional preset by value and conflicts on Core. | §4.2; §10, Deferred | PL-1 | VR-4 | §10 deferred Landmines because its comment ban conflicted with required safety comments. Decision 6.1 removed that conflict, and decision 6.13 now decides Landmines rule by rule. |
 | 5A-28 | Do not require every optional preset. | §10 | PL-1 | — | — |
 | 5A-29 | Do not introduce large abstractions merely to satisfy style rules. | §4.2, §11 | PL-1 | §4.2 | — |
 
