@@ -53,7 +53,13 @@ const begin = (client: pg.Client, r: GiftRequest) =>
     : beginOnHost(client, r);
 
 const AMOUNT = 5000;
-const seconds = () => Math.floor(Date.now() / 1000);
+
+async function eventTime(client: pg.Client, agoSeconds = 0) {
+  const clock = await client.query<{ seconds: string }>(
+    "SELECT floor(extract(epoch FROM clock_timestamp()))::bigint AS seconds",
+  );
+  return Number(clock.rows[0]!.seconds) - agoSeconds;
+}
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 issue 2857 item 61: the signed-in repeat-gift check (real stack, every test rolled back unless it says two sessions)",
@@ -148,9 +154,6 @@ describe.skipIf(!ADMIN_URL)(
       const pi = paymentIntent();
       await recordReference(client, g.donation_id, pi);
       if (effect) {
-        const clock = await client.query<{ seconds: string }>(
-          "SELECT floor(extract(epoch FROM clock_timestamp()))::bigint AS seconds",
-        );
         await work(
           client,
           (
@@ -158,7 +161,7 @@ describe.skipIf(!ADMIN_URL)(
               type: `payment_intent.${effect}`,
               pi,
               amount: g.amount,
-              created: Number(clock.rows[0]!.seconds) - agoSeconds,
+              created: await eventTime(client, agoSeconds),
             })
           ).id,
         );
@@ -715,7 +718,7 @@ describe.skipIf(!ADMIN_URL)(
           type: "payment_intent.succeeded",
           pi: pending.pi,
           amount: pending.amount,
-          created: seconds(),
+          created: await eventTime(db),
         });
         await role(db, null);
         await db.query("COMMIT");
@@ -837,7 +840,7 @@ describe.skipIf(!ADMIN_URL)(
               type: "payment_intent.succeeded",
               pi,
               amount: g.amount,
-              created: seconds() - 120,
+              created: await eventTime(db, 120),
             })
           ).id,
         );
@@ -864,7 +867,7 @@ describe.skipIf(!ADMIN_URL)(
                 type: "payment_intent.canceled",
                 pi: g.pi,
                 amount: g.amount,
-                created: seconds() - 60,
+                created: await eventTime(db, 60),
               })
             ).id,
           );
@@ -918,7 +921,7 @@ describe.skipIf(!ADMIN_URL)(
               type: "payment_intent.payment_failed",
               pi: g.pi,
               amount: g.amount,
-              created: seconds() - 30,
+              created: await eventTime(db, 30),
             })
           ).id,
         );
@@ -1068,7 +1071,7 @@ describe.skipIf(!ADMIN_URL)(
           type: "payment_intent.succeeded",
           pi,
           amount: g.amount,
-          created: seconds(),
+          created: await eventTime(db),
         });
         await role(db, null);
         await db.query("COMMIT");
@@ -1109,7 +1112,7 @@ describe.skipIf(!ADMIN_URL)(
           type: "payment_intent.succeeded",
           pi,
           amount: g.amount,
-          created: seconds(),
+          created: await eventTime(db),
         });
         await role(db, null);
         await db.query("COMMIT");
@@ -1259,7 +1262,7 @@ describe.skipIf(!ADMIN_URL)(
               type: "payment_intent.succeeded",
               pi,
               amount: g.amount,
-              created: seconds() - 60,
+              created: await eventTime(db, 60),
             });
             sql =
               "SELECT tenant_guard.money_apply_payment_event($1::uuid) AS r";
@@ -1334,7 +1337,7 @@ describe.skipIf(!ADMIN_URL)(
           type: "payment_intent.succeeded",
           pi,
           amount: g.amount,
-          created: seconds() - 120,
+          created: await eventTime(db, 120),
         });
         await role(db, null);
         await db.query("SET LOCAL session_replication_role = replica");
