@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { isLoopbackDatabaseUrl } from "../../../../scripts/lib/psql.mjs";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
+import { Replay } from "../issue-2674/privileges-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires the migrate job's database",
@@ -178,6 +178,62 @@ async function plant(db: pg.Client, org: Organization, label: string) {
   await db.query("set local session_replication_role = origin");
 }
 
+it.skipIf(!ADMIN_URL)(
+  "upgrades a populated organization through the annual statement and batch keys without losing a gift, batch or follower request",
+  async () => {
+    expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
+    const replay = new Replay(ADMIN_URL, true);
+    const org = organization();
+    const start = "20270150010000";
+    const row = `
+      select b.id as batch, i.donation_id as donation, g.id as staged, f.donor_id as follower
+      from public.contribution_operation_batches b
+      join public.contribution_operation_batch_items i on i.batch_id = b.id and i.tenant_id = b.tenant_id
+      join public.staged_gifts g on g.id = i.staged_gift_id and g.donation_id = i.donation_id and g.tenant_id = b.tenant_id
+      join public.follower_requests f on f.tenant_id = b.tenant_id
+      where b.id = $1`;
+    const expected = [
+      {
+        batch: org.batch,
+        donation: org.stagedDonation,
+        staged: org.stagedGift,
+        follower: org.donor,
+      },
+    ];
+    try {
+      await replay.build(
+        (file) => file.slice(0, 14) > "20270152020000",
+        async (file) => {
+          if (!file.startsWith(start + "_")) return;
+          const db = await replay.db();
+          await db.query("begin");
+          await plant(db, org, "upgrade");
+          await db.query(
+            "insert into public.contribution_operation_batch_items (batch_id, tenant_id, donation_id, staged_gift_id) values ($1, $2, $3, $4)",
+            [org.batch, org.tenant, org.stagedDonation, org.stagedGift],
+          );
+          await db.query(
+            "insert into public.follower_requests (tenant_id, donor_id) values ($1, $2)",
+            [org.tenant, org.donor],
+          );
+          await db.query("commit");
+          expect(await replay.rows(row, [org.batch])).toEqual(expected);
+        },
+      );
+      expect(await replay.rows(row, [org.batch])).toEqual(expected);
+      expect(
+        await replay.rows(
+          "select conname from pg_constraint where conname = any($1::text[]) and convalidated and cardinality(conkey) = 2",
+          [KEYS.map((key) => key.name)],
+        ),
+      ).toHaveLength(KEYS.length);
+    } finally {
+      await replay.close();
+    }
+  },
+  300_000,
+);
+
 describe.skipIf(!ADMIN_URL)(
   "tenant-scoped keys on contribution batches, their audit trail, follower requests and bulk-move retries",
   () => {
@@ -231,32 +287,6 @@ describe.skipIf(!ADMIN_URL)(
         [org.batch, org.tenant, ...Object.values(refs)],
       );
     };
-
-    it("stops a populated upgrade before the first exclusive index build, preserving the staged gifts", async () => {
-      const migration = readFileSync(
-        "supabase/migrations/20270152010000_batch_tenant_keys.sql",
-        "utf8",
-      );
-      const preflight = /^BEGIN;([\s\S]*?)^ALTER TABLE /m.exec(migration)?.[1];
-      if (!preflight || /^COMMIT;/m.test(preflight))
-        throw new Error(
-          "Expected a transactional preflight before the first ALTER",
-        );
-      await db.query("savepoint populated_upgrade");
-      try {
-        await expect(db.query(preflight)).rejects.toMatchObject({
-          code: "55000",
-          message: expect.stringContaining("batch tenant keys"),
-        });
-      } finally {
-        await db.query("rollback to savepoint populated_upgrade");
-      }
-      const { rowCount } = await db.query(
-        "select id from public.staged_gifts where id = any($1::uuid[])",
-        [[own.stagedGift, other.stagedGift]],
-      );
-      expect(rowCount).toBe(2);
-    });
 
     it("declares each converted key on (tenant_id, column) against the parent's (tenant_id, id), with its delete action kept and SET NULL naming only the column", async () => {
       const { rows } = await db.query(
@@ -374,7 +404,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("still accepts every one of those rows inside one organization", async () => {
       const item = await insertItem(own, {
-        donation_id: own.donation,
+        donation_id: own.stagedDonation,
         staged_gift_id: own.stagedGift,
         operation_audit_event_id: own.auditEvent,
         task_id: own.task,
