@@ -937,6 +937,7 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
       await expect(chip("All")).toHaveAttribute("aria-pressed", "true");
       await expect(result).toHaveText("");
       await expect(articles).toHaveCount(4);
+      expect(await axeViolations(page, testInfo, "donor-feed")).toEqual([]);
 
       await page.getByRole("combobox", { name: "Missionary" }).click();
       await page.getByRole("option", { name: "Grace Okafor" }).click();
@@ -944,7 +945,9 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
       await expect(articles.first()).toContainText("Grace Okafor");
       await expect(articles.last()).toContainText("Grace Okafor");
 
-      expect(await axeViolations(page, testInfo, "donor-feed")).toEqual([]);
+      expect(
+        await axeViolations(page, testInfo, "donor-feed-by-worker"),
+      ).toEqual([]);
     });
 
     test(`Giving history: the filter menus are named and work from the keyboard at ${viewport.label}`, async ({
