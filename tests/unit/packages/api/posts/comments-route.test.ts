@@ -210,6 +210,23 @@ describe("GET /api/posts/[postId]/comments", () => {
     expect(body.error).toMatch(/post_comments_for_reader/);
   });
 
+  it("rejects a missing nullable field anywhere in the thread", async () => {
+    const second: Record<string, unknown> = row("c2", "reply", null, null);
+    delete second.updated_at;
+    state.comments = [row("c1", "first", null, null), second];
+    const { status, body } = await get();
+    expect(status).toBe(500);
+    expect(body.error).toMatch(/malformed/);
+    expect(body).not.toHaveProperty("comments");
+  });
+
+  it("distinguishes a missing list from an empty thread", async () => {
+    state.comments = null;
+    const { status, body } = await get();
+    expect(status).toBe(500);
+    expect(body.error).toMatch(/non-array/);
+  });
+
   it("fails as a server error on a malformed row, rather than passing an unchecked field to the screens", async () => {
     state.comments = [row("c1", "first", null, null)];
     state.comments[0]!.author_name = 7;
