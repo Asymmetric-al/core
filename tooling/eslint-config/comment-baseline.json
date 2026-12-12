@@ -233,7 +233,7 @@
   "apps/admin/features/support-hub/hooks/use-support-reports.ts": 1,
   "apps/admin/features/support-hub/hooks/use-support-saved-views.ts": 2,
   "apps/admin/features/support-hub/hooks/use-support-signatures.ts": 1,
-  "apps/admin/features/support-hub/hooks/use-support-stats.ts": 2,
+  "apps/admin/features/support-hub/hooks/use-support-stats.ts": 1,
   "apps/admin/features/support-hub/lib/activity-log.ts": 5,
   "apps/admin/features/support-hub/lib/automation-engine.ts": 7,
   "apps/admin/features/support-hub/lib/business-hours.ts": 4,

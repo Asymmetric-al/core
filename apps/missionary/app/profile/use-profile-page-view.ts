@@ -258,6 +258,7 @@ export function useProfilePageView(): ProfilePageViewModel {
     retry: false,
     refetchOnWindowFocus: false,
   });
+  const { refetch: refetchProfile } = profileQuery;
 
   // The query cache is the saved baseline; `draft` holds only the user's
   // unsaved edits, so nothing has to be copied into state when data arrives.
@@ -713,16 +714,23 @@ export function useProfilePageView(): ProfilePageViewModel {
     queryClient.setQueryData<ProfileData | null>(["profile"], withdrawn);
     originalProfileRef.current = withdrawn;
     toast.success("Profile revision withdrawn");
-    void profileQuery.refetch();
-  }, [canWrite, isCurrent, profileQuery, queryClient, revokeRead, revokeWrite]);
+    void refetchProfile();
+  }, [
+    canWrite,
+    isCurrent,
+    queryClient,
+    refetchProfile,
+    revokeRead,
+    revokeWrite,
+  ]);
 
   const checkWithdrawStatus = useCallback(async () => {
-    const refreshed = await profileQuery.refetch();
+    const refreshed = await refetchProfile();
     if (!isCurrent()) return;
     if (!refreshed.error) {
       setWithdrawNotice(null);
     }
-  }, [isCurrent, profileQuery]);
+  }, [isCurrent, refetchProfile]);
 
   const handleDiscard = useCallback(() => {
     saveCancelledRef.current = true;
@@ -748,7 +756,7 @@ export function useProfilePageView(): ProfilePageViewModel {
     notSetUp: notSetUpBySave || isWorkerRecordNotSetUpError(profileQuery.error),
     notSetUpTakesFocus: notSetUpBySave,
     refreshError,
-    refetch: profileQuery.refetch,
+    refetch: refetchProfile,
     profile,
     validationErrors,
     rejectedSaveCount,

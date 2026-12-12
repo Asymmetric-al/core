@@ -5,6 +5,7 @@ import {
   useDonorHistoryTransactions,
   useDonorPortalSnapshot,
 } from "@asym/database/hooks";
+import { calendarStart, useCalendarNow } from "@asym/lib/hooks";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
@@ -45,13 +46,11 @@ import { columns, ReceiptLink } from "./columns";
 import {
   HistoryFilterBar,
   HistoryHeader,
+  HistorySkeleton,
   HistorySummaryFrame,
   historyLayoutClassName,
 } from "./history-skeleton";
-import {
-  getHistoryYearOptions,
-  mergeHistoryYearOptions,
-} from "./history-year-options";
+import { mergeHistoryYearOptions } from "./history-year-options";
 import { MonthlyGivingTable } from "./monthly-giving-table";
 import { GIFT_TYPE_LABELS, type Transaction } from "./types";
 
@@ -84,10 +83,10 @@ type HistoryFiltersAction =
   | { type: "set_status_filter"; value: string }
   | { type: "clear_filters" };
 
-function createDefaultHistoryFilters(): HistoryFiltersState {
+function createDefaultHistoryFilters(currentYear: string): HistoryFiltersState {
   return {
     searchTerm: "",
-    yearFilter: getHistoryYearOptions()[0]!,
+    yearFilter: currentYear,
     typeFilter: "All",
     statusFilter: "All",
   };
@@ -311,12 +310,14 @@ function YearSelect({
 function YearSummaryCard({
   year,
   currentYear,
+  currentMonth,
   transactions,
   complete,
   exportAvailable,
 }: {
   year: string;
   currentYear: string;
+  currentMonth: number;
   transactions?: Transaction[];
   complete: boolean;
   exportAvailable: boolean;
@@ -423,7 +424,7 @@ function YearSummaryCard({
             <MonthlyGivingChart
               data={series}
               currency={currency}
-              currentMonth={year === currentYear ? new Date().getMonth() : 11}
+              currentMonth={year === currentYear ? currentMonth : 11}
             />
           </div>
         ) : (
@@ -579,12 +580,14 @@ export function HistoryTransactionsCard({
   );
 }
 
-export default function DonorHistoryPage() {
+function DonorHistoryView({ monthKey }: { monthKey: string }) {
   // Route VT owns the entrance when active; only animate on plain mounts.
   const withinRouteVt = useWithinViewTransitionRouteLayer();
+  const thisMonth = useMemo(() => calendarStart(monthKey), [monthKey]);
+  const currentYear = String(thisMonth.getFullYear());
   const [filters, dispatchFilters] = useReducer(
     historyFiltersReducer,
-    undefined,
+    currentYear,
     createDefaultHistoryFilters,
   );
   const transactionsQuery = useDonorHistoryTransactions();
@@ -602,7 +605,6 @@ export default function DonorHistoryPage() {
   const { searchTerm, statusFilter, typeFilter, yearFilter } = filters;
   const filtersActive =
     searchTerm.trim() !== "" || typeFilter !== "All" || statusFilter !== "All";
-  const currentYear = getHistoryYearOptions()[0]!;
   const transactions = useMemo(
     () => transactionsQuery.data ?? [],
     [transactionsQuery.data],
@@ -620,8 +622,12 @@ export default function DonorHistoryPage() {
       if (gift.statementYear !== undefined && gift.statementYear !== null)
         loadedYears.push(gift.statementYear);
     }
-    return mergeHistoryYearOptions({ loadedYears, statementYears });
-  }, [transactions, statementYears]);
+    return mergeHistoryYearOptions({
+      now: thisMonth,
+      loadedYears,
+      statementYears,
+    });
+  }, [thisMonth, transactions, statementYears]);
   const exportAvailable =
     !complete ||
     transactions.some(
@@ -722,6 +728,7 @@ export default function DonorHistoryPage() {
             complete={complete}
             exportAvailable={exportAvailable}
             currentYear={currentYear}
+            currentMonth={thisMonth.getMonth()}
             transactions={
               transactionsQuery.isLoading ? undefined : yearTransactions
             }
@@ -809,5 +816,14 @@ export default function DonorHistoryPage() {
         </>
       )}
     </div>
+  );
+}
+
+export default function DonorHistoryPage() {
+  const monthKey = useCalendarNow("month");
+  return monthKey === null ? (
+    <HistorySkeleton />
+  ) : (
+    <DonorHistoryView monthKey={monthKey} />
   );
 }
