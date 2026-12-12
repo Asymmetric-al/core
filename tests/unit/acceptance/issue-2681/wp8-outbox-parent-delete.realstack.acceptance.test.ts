@@ -13,6 +13,7 @@ import {
   role,
   seedTwoTenants,
 } from "./wp8a-p2r1a-harness";
+import { migrationBody } from "../issue-2674/harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -28,8 +29,8 @@ describe.skipIf(!ADMIN_URL)(
 
     async function donationKeys() {
       return (
-        await db.query<{ name: string; definition: string }>(
-          `SELECT quote_ident(conname) AS name, pg_get_constraintdef(oid) AS definition
+        await db.query<{ oid: number; name: string; definition: string }>(
+          `SELECT oid, quote_ident(conname) AS name, pg_get_constraintdef(oid) AS definition
            FROM pg_catalog.pg_constraint
           WHERE conrelid = 'public.donation_saga_outbox'::regclass
             AND confrelid = 'public.donations'::regclass AND contype = 'f'
@@ -38,7 +39,64 @@ describe.skipIf(!ADMIN_URL)(
       ).rows;
     }
 
-    it("keeps every validated, immediate MATCH SIMPLE key with the same delete action and no update cascade", () =>
+    const swap = migrationBody(
+      "supabase/migrations/20270157020000_wp8_outbox_donation_cascade.sql",
+    );
+    const validate = migrationBody(
+      "supabase/migrations/20270157020100_validate_wp8_outbox_donation_cascade.sql",
+    );
+
+    it.each([
+      ["donations", "SELECT 1 FROM public.donations LIMIT 1"],
+      [
+        "donation_saga_outbox",
+        "UPDATE public.donation_saga_outbox SET status = status WHERE false",
+      ],
+      [
+        "donations",
+        "SELECT 1 FROM public.donations, public.donation_saga_outbox LIMIT 1",
+      ],
+    ])(
+      "refuses immediately at %s, parent first, when another transaction holds %s",
+      async (table, holder) => {
+        const busy = new pg.Client({ connectionString: ADMIN_URL });
+        await busy.connect();
+        try {
+          await inTx(busy, async () => {
+            await busy.query(holder);
+            await inTx(db, async () => {
+              await expect(db.query(swap)).rejects.toMatchObject({
+                code: "55P03",
+                message: `could not obtain lock on relation "${table}"`,
+              });
+            });
+          });
+        } finally {
+          await busy.end();
+        }
+      },
+    );
+
+    it("replaces only the tenant key and leaves only that key for the later validation", () =>
+      inTx(db, async () => {
+        const tenant = "donation_saga_outbox_donation_same_tenant_fk";
+        const before = await donationKeys();
+        await db.query(swap);
+        const swapped = await donationKeys();
+        expect(swapped.filter((key) => key.name !== tenant)).toEqual(
+          before.filter((key) => key.name !== tenant),
+        );
+        const replacement = swapped.find((key) => key.name === tenant);
+        expect(replacement?.definition).toMatch(/ON DELETE CASCADE NOT VALID$/);
+        await db.query(validate);
+        expect(await donationKeys()).toEqual(
+          before.map((key) =>
+            key.name === tenant ? { ...key, oid: replacement?.oid } : key,
+          ),
+        );
+      }));
+
+    it("keeps all four validated immediate MATCH SIMPLE keys, with deletes cascading only on ID and tenant and no update cascade", () =>
       inTx(db, async () => {
         await db.query("SET LOCAL search_path = pg_catalog");
         const keys = await donationKeys();
@@ -50,9 +108,9 @@ describe.skipIf(!ADMIN_URL)(
           donation_saga_outbox_donation_same_tenant_fk:
             "FOREIGN KEY (tenant_id, donation_id) REFERENCES public.donations(tenant_id, id) ON DELETE CASCADE",
           donation_saga_outbox_account_fk:
-            "FOREIGN KEY (tenant_id, donation_id, provider_account_ref, livemode) REFERENCES public.donations(tenant_id, id, provider_account_ref, livemode) ON DELETE CASCADE",
+            "FOREIGN KEY (tenant_id, donation_id, provider_account_ref, livemode) REFERENCES public.donations(tenant_id, id, provider_account_ref, livemode)",
           donation_saga_outbox_intake_amount_fk:
-            "FOREIGN KEY (tenant_id, donation_id, provider_account_ref, livemode, checkout_amount, currency) REFERENCES public.donations(tenant_id, id, provider_account_ref, livemode, amount, currency) ON DELETE CASCADE",
+            "FOREIGN KEY (tenant_id, donation_id, provider_account_ref, livemode, checkout_amount, currency) REFERENCES public.donations(tenant_id, id, provider_account_ref, livemode, amount, currency)",
         });
       }));
 
