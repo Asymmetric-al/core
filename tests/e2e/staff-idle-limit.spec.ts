@@ -352,8 +352,8 @@ test("an ended session keeps the page and an open draft hidden on screen and in 
     if (await show.evaluate((element) => element === document.activeElement))
       break;
     await page.keyboard.press("Tab");
+    await page.clock.runFor(FRAMES_FOR_FOCUS_MS);
   }
-  await page.clock.runFor(FRAMES_FOR_FOCUS_MS);
   await page.clock.resume();
   await expect(show).toBeFocused();
   const requests: string[] = [];
