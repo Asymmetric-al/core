@@ -50,7 +50,7 @@ baselined pass, and for the simplest setup that does it.
   wrong behavior. A mock of a real external boundary may stay with a reviewed
   reason.
 - **Repairs that preserve behavior.** A finding is never repaired by `any`, a
-  disguised assertion, an always-true guard, an empty safety comment, a way
+  disguised assertion, an always-true guard, an empty directive reason, a way
   around mock detection, a loosened test or a removed runtime check. Repairs
   that change emitted code are made test-first, and each is reviewed by a model
   other than its author.

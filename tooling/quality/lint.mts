@@ -1,3 +1,4 @@
+import { constants } from "node:buffer";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -146,39 +147,206 @@ function checkFixScope(paths: string[]) {
 }
 
 const toolFailure =
-  /^[ \t]*(?:[x×!⚠][ \t]+)?(?:Error running JS plugin|Failed to (?:parse oxlint configuration file|load config|find tsgolint executable|write file|open file)|Error running tsgolint|typescript\(tsconfig-error\))/im;
+  /^[ \t]*(?:[x×!⚠][ \t]+)?(?:Error running JS plugin|Failed to (?:parse oxlint configuration file|load config|find tsgolint executable|write file|open file)|Error running (?:tsgolint|type-aware linter)|typescript\(tsconfig-error\))/im;
+
+function record(value: unknown): value is object {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function natural(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function sourceLabel(value: unknown) {
+  if (!record(value) || !("span" in value) || !record(value.span)) return false;
+  if (!(
+    "offset" in value.span &&
+    "length" in value.span &&
+    "line" in value.span &&
+    "column" in value.span
+  ))
+    return false;
+  const { offset, length, line, column } = value.span;
+  return (
+    natural(offset) &&
+    natural(length) &&
+    natural(line) &&
+    line > 0 &&
+    natural(column) &&
+    column > 0
+  );
+}
+
+type SourceDiagnostic = {
+  message: string;
+  filename: string;
+  severity: "warning" | "error";
+  code?: string;
+};
+function sourceDiagnostic(value: unknown): value is SourceDiagnostic {
+  if (
+    !record(value) ||
+    !(
+      "message" in value &&
+      "severity" in value &&
+      "filename" in value &&
+      "labels" in value
+    )
+  )
+    return false;
+  const code = "code" in value ? value.code : undefined;
+  if (
+    typeof value.message !== "string" ||
+    !value.message ||
+    toolFailure.test(value.message) ||
+    code === "typescript(tsconfig-error)" ||
+    (value.severity !== "error" && value.severity !== "warning") ||
+    typeof value.filename !== "string" ||
+    !value.filename ||
+    !Array.isArray(value.labels) ||
+    value.labels.length === 0 ||
+    !value.labels.every(sourceLabel)
+  )
+    return false;
+  if (code === undefined) return true;
+  return typeof code === "string" && /^[\w@/-]+\([\w-]+\)$/.test(code);
+}
+
+function elapsedTime(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+function classifyText(stdout: string) {
+  const plain = stripVTControlCharacters(stdout).trimEnd();
+  if (toolFailure.test(plain)) return 2;
+  const lines = plain.split(/\r?\n/);
+  const finished =
+    /^Finished in [\d.]+(?:ns|µs|ms|s) on (\d+) files?(?: with (\d+) rules?)? using \d+ threads?\.$/.exec(
+      lines.pop() ?? "",
+    );
+  if (!finished) return 2;
+  if (finished[1] === "0" && lines.every((line) => !line.trim())) return 0;
+
+  if (finished[2] === undefined) {
+    return 2;
+  }
+
+  const summary = /^Found (\d+) warnings? and (\d+) errors?\.$/.exec(
+    lines.pop() ?? "",
+  );
+  if (!summary) return 2;
+  let errors = 0;
+  let warnings = 0;
+  let elided = 0;
+  let section:
+    | "between"
+    | "message"
+    | "source"
+    | "after-source"
+    | "help"
+    | "elided"
+    | "after-elided" = "between";
+  for (const line of lines) {
+    if (!line.trim()) {
+      if (section === "elided") return 2;
+      if (
+        section === "after-source" ||
+        section === "help" ||
+        section === "after-elided"
+      )
+        section = "between";
+      continue;
+    }
+    if (section === "elided") {
+      if (!/^\s*help: \S.* seems like a minified file$/.test(line)) return 2;
+      section = "after-elided";
+      continue;
+    }
+    if (section === "after-elided") return 2;
+    if (/^\s*[!⚠] File is too long to fit on the screen$/.test(line)) {
+      if (section === "message" || section === "source") return 2;
+      elided += 1;
+      section = "elided";
+      continue;
+    }
+    const header = /^\s*([x×!⚠])\s+(.+)$/.exec(line);
+    if (header) {
+      if (section === "message" || section === "source") return 2;
+      section = "message";
+      if (header[1] === "!" || header[1] === "⚠") warnings += 1;
+      else errors += 1;
+      continue;
+    }
+    if (section === "message" && /^\s*[|│] /.test(line)) continue;
+    if (
+      (section === "message" || section === "after-source") &&
+      /^\s*[,╭]?[─-]+\[.+:\d+:\d+\]\s*$/.test(line)
+    ) {
+      section = "source";
+      continue;
+    }
+    if (section === "source" && /^\s*(?:\d+\s*[|│]|[|│:·])/.test(line))
+      continue;
+    if (section === "source" && /^\s*[`╰][─-]+\s*$/.test(line)) {
+      section = "after-source";
+      continue;
+    }
+    if (
+      (section === "after-source" || section === "help") &&
+      /^\s*(?:help|note):/.test(line)
+    ) {
+      section = "help";
+      continue;
+    }
+    if (section === "help" && /^ {8,}\S/.test(line)) continue;
+    return 2;
+  }
+  const reportedWarnings = Number(summary[1]);
+  const reportedErrors = Number(summary[2]);
+  const reported = reportedWarnings + reportedErrors;
+  const hidden = reported - warnings - errors;
+  if (
+    section === "message" ||
+    section === "source" ||
+    section === "elided" ||
+    reportedWarnings < warnings ||
+    reportedErrors < errors ||
+    (elided === 0 ? hidden !== 0 : hidden < elided) ||
+    (finished[1] === "0" && reported > 0)
+  )
+    return 2;
+  return reported > 0 ? 1 : 0;
+}
 
 function classifyOutput(stdout: string, json: boolean) {
-  const plain = stripVTControlCharacters(stdout);
-  if (toolFailure.test(plain)) return 2;
-  if (!json)
-    return /: (?:warning|error) [\w@/-]+\([\w-]+\)|:\d+:\d+: (?:warning|error)\b|\bFound (?:[1-9]\d* warnings?|\d+ warnings? and [1-9]\d* errors?)\b/i.test(
-      plain,
-    )
-      ? 1
-      : 0;
-  try {
+  if (json) {
     const report: unknown = JSON.parse(stdout);
     if (
-      typeof report === "object" &&
-      report !== null &&
-      "diagnostics" in report &&
-      Array.isArray(report.diagnostics)
-    ) {
-      if (
-        report.diagnostics.some(
-          (diagnostic) =>
-            toolFailure.test(diagnostic.message) ||
-            diagnostic.code === "typescript(tsconfig-error)",
-        )
+      !record(report) ||
+      !(
+        "number_of_files" in report &&
+        "number_of_rules" in report &&
+        "threads_count" in report &&
+        "start_time" in report &&
+        "diagnostics" in report
       )
-        return 2;
-      if (report.diagnostics.length) return 1;
-    }
-  } catch {
-    return 0;
+    )
+      return 2;
+    if (
+      !natural(report.number_of_files) ||
+      (!natural(report.number_of_rules) &&
+        !(report.number_of_files === 0 && report.number_of_rules === null)) ||
+      !natural(report.threads_count) ||
+      report.threads_count === 0 ||
+      !elapsedTime(report.start_time) ||
+      !Array.isArray(report.diagnostics) ||
+      !report.diagnostics.every(sourceDiagnostic) ||
+      (report.number_of_files === 0 && report.diagnostics.length > 0)
+    )
+      return 2;
+    return report.diagnostics.length ? 1 : 0;
   }
-  return 0;
+  return classifyText(stdout);
 }
 
 export function run(argv: string[], { backendPath = bin("tsrs-lint") } = {}) {
@@ -241,20 +409,19 @@ export function run(argv: string[], { backendPath = bin("tsrs-lint") } = {}) {
       cwd: root,
       env,
       shell: false,
-      maxBuffer: 64 * 1024 * 1024,
+      maxBuffer: constants.MAX_STRING_LENGTH,
     });
     if (result.stdout) process.stdout.write(result.stdout);
     if (result.stderr) process.stderr.write(result.stderr);
     if (result.error) throw result.error;
     if (result.signal) throw new Error(`Oxlint terminated by ${result.signal}`);
     const classification = classifyOutput(result.stdout.toString(), json);
-    if (
-      classification === 2 ||
-      toolFailure.test(stripVTControlCharacters(result.stderr.toString()))
-    )
-      return 2;
-    if (result.status === 0) return 0;
-    if (result.status === 1 && classification === 1) return 1;
+    if (classification === 2 || result.stderr.length > 0) {
+      throw new Error(
+        "Oxlint returned an unclassified diagnostic or invalid report",
+      );
+    }
+    if (result.status === classification) return classification;
     throw new Error(`Oxlint failed (exit ${result.status})`);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));

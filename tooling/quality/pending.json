@@ -352,18 +352,6 @@
     "count": 346
   },
   {
-    "rule": "anti-slop/no-runtime-typeof",
-    "workspace": "tooling/quality",
-    "task": "RS-tooling-quality",
-    "count": 1
-  },
-  {
-    "rule": "anti-slop/no-shape-in-symbol-names",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 9
-  },
-  {
     "rule": "anti-slop/no-shape-in-symbol-names",
     "workspace": "packages/api",
     "task": "RS-packages-api",
@@ -734,108 +722,6 @@
     "workspace": "tooling/quality",
     "task": "RS-tooling-quality",
     "count": 49
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "(root)",
-    "task": "RS-root",
-    "count": 5
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 278
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 17
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 92
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "apps/missionary",
-    "task": "RS-apps-missionary",
-    "count": 19
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "packages/api",
-    "task": "RS-packages-api",
-    "count": 605
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "packages/auth",
-    "task": "RS-packages-auth",
-    "count": 41
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "packages/config",
-    "task": "RS-packages-config",
-    "count": 13
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "packages/database",
-    "task": "RS-packages-database",
-    "count": 70
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "packages/email",
-    "task": "RS-packages-email",
-    "count": 5
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "packages/env",
-    "task": "RS-packages-env",
-    "count": 4
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "packages/eve-runtime",
-    "task": "RS-packages-eve-runtime",
-    "count": 10
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "packages/lib",
-    "task": "RS-packages-lib",
-    "count": 19
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "packages/missionary",
-    "task": "RS-packages-missionary",
-    "count": 9
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "packages/ui",
-    "task": "RS-packages-ui",
-    "count": 221
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "scripts",
-    "task": "RS-scripts",
-    "count": 9
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 3080
   },
   {
     "rule": "eslint/accessor-pairs",
@@ -1977,12 +1863,6 @@
     "count": 3
   },
   {
-    "rule": "jsx-a11y/role-has-required-aria-props",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 1
-  },
-  {
     "rule": "node/callback-return",
     "task": "RS-node",
     "count": 17
@@ -2096,12 +1976,6 @@
     "count": 6
   },
   {
-    "rule": "promise/no-callback-in-promise",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 1
-  },
-  {
     "rule": "promise/param-names",
     "task": "RS-promise-safety",
     "count": 45
@@ -2142,11 +2016,6 @@
     "rule": "react/exhaustive-effect-dependencies",
     "task": "RS-react",
     "count": 19
-  },
-  {
-    "rule": "react/hook-use-state",
-    "task": "RS-react",
-    "count": 22
   },
   {
     "rule": "react/hooks",
@@ -2462,12 +2331,6 @@
   },
   {
     "rule": "typescript/no-deprecated",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 2
-  },
-  {
-    "rule": "typescript/no-deprecated",
     "workspace": "apps/factory-console",
     "task": "RS-apps-factory-console",
     "count": 1
@@ -2727,12 +2590,6 @@
   },
   {
     "rule": "typescript/no-unnecessary-type-assertion",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 1
-  },
-  {
-    "rule": "typescript/no-unnecessary-type-assertion",
     "workspace": "apps/factory-console",
     "task": "RS-apps-factory-console",
     "count": 12
@@ -2836,12 +2693,6 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 313
-  },
-  {
-    "rule": "typescript/no-unsafe-argument",
-    "workspace": "tooling/quality",
-    "task": "RS-tooling-quality",
-    "count": 1
   },
   {
     "rule": "typescript/no-unsafe-assignment",
@@ -3033,12 +2884,6 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 2319
-  },
-  {
-    "rule": "typescript/no-unsafe-member-access",
-    "workspace": "tooling/quality",
-    "task": "RS-tooling-quality",
-    "count": 2
   },
   {
     "rule": "typescript/no-unsafe-return",
@@ -3526,12 +3371,6 @@
     "workspace": "apps/admin",
     "task": "RS-apps-admin",
     "count": 29
-  },
-  {
-    "rule": "typescript/unbound-method",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 4
   },
   {
     "rule": "typescript/unbound-method",
@@ -4289,12 +4128,6 @@
     "count": 214
   },
   {
-    "rule": "unicorn/prefer-string-slice",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 1
-  },
-  {
     "rule": "unicorn/prefer-string-starts-ends-with",
     "task": "RS-unicorn",
     "count": 11
@@ -4706,12 +4539,6 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 111
-  },
-  {
-    "rule": "vitest/valid-describe-callback",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 1
   },
   {
     "rule": "vitest/valid-expect",

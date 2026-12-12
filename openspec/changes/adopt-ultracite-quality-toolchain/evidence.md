@@ -1468,3 +1468,132 @@ Read from the npm registry, the published tarballs and the projects' GitHub rele
     matches today.
 - **No change:** Oxlint still has no `react/no-deprecated`; oxc#1022 names `typescript/no-deprecated` as its
   equivalent. Its import patterns still match one depth (E81). JS plugins remain alpha and run no typed rules.
+
+## E85. Develop between the re-measurement and the takeover [X]
+
+From `6cf20a1ea` (E83) to `5ad471c58` (10 December 2026) develop gained 4,548 commits, 764 of them merges, of which
+120 merged pull requests into develop itself; most belong to the CRM and CMS database program. Apart from #2921, which merged this change's pickup
+records on 3 December, none worked on AL-2728. What they changed for this change:
+
+- **An import ban.** `edfe6f8f9` (AL-2680, 1 December) added a `fulfilPublish` group to
+  `tooling/eslint-config/restricted-imports.mjs`: only `apps/admin/src/cms/publish-endpoints.ts` imports
+  `fulfilSitePublish`, tests are exempt, and the root config's later UI-layer, Payload admin, table, contract and route
+  blocks ban it again. `tests/unit/cms/r5-publish-boundaries.test.ts` proves the ban through ESLint: R5e reads the
+  ESLint configs and N7 lints sample text with the root config.
+- **The oracles plugin.** `7240dd649` (AL-2973, 5 December) added `tooling/eslint-config/oracles.mjs`, which applies
+  the recommended rules of `@tanstack/eslint-plugin-oracles` 0.0.1 to `**/tests/oracles/**/*.oracle.ts`.
+- **A fourth rule of Core's own.** `core/no-comments` (AL-2751, `7f4027abf`, 22 November) predates E83, which found
+  the parity record stale without naming the new rule. Regenerated, the record lists it as a fifth unexpected gap, with
+  E82's three rules and `react/no-deprecated`. `verify:comments` enforces the same ban across every tree, ESLint's or
+  not.
+- **A package removed.** `2b0bd0a6f` (AL-2680, 3 December) deleted `packages/mock-data` and its pending entries.
+- **Two checks no gate runs.** `lint:query` is declared only in the six Query workspaces, the root `package.json` and
+  `turbo.json`; no workflow, hook or preflight stage runs it, and it fails on develop with the four findings of E83.
+  `scripts/verify/lint-pending.mts` has no package script and no caller outside its tests and the config.
+
+## E86. Upstream on 10 December 2026, and what the formatter upgrade changes [X]
+
+Read from the npm registry:
+
+- **Releases since the pins.** Oxlint 1.95.0 (23 November), 1.96.0 (30 November) and 1.97.0 (7 December); Oxfmt
+  0.80.0, 0.81.0 and 0.82.0 on the same days; Ultracite 8.3.2 (30 November) is still the latest. TSRS published betas
+  up to 7.1.0-beta.tsrs9 (3 December), then 7.1.0-rc.1 (6 December) and 7.1.0-rc.2 (8 December, tagged `latest`).
+  `oxlint-tsgolint` is at 7.0.2009. TypeScript's tags are `latest` 7.0.2, `beta` 7.1.0-beta, `rc` 7.1.1-rc and `next`
+  7.2.0-dev.20261209.1.
+- **The coupling of E84 holds.** Ultracite 8.3.2 needs Oxlint 1.95 or later, and Oxlint 1.96 renamed the backend
+  messages the launcher matches, so the four tools move together.
+
+On Ubuntu at `f818d4735`, with the repository's config, Oxfmt 0.79.0 lists 293 of 9,289 files to change and 0.82.0
+lists 289. The four that only 0.79.0 lists (`apps/admin/src/cms/media-endpoints.ts`,
+`packages/api/src/stripe/refunds.ts`, `scripts/lib/managed-skill-compatibility.mjs` and
+`tests/unit/scripts/quality-lint-launcher.test.ts`) are files 0.82.0 accepts as they stand. In a copy of the tree
+written by 0.79.0, 0.82.0 lists exactly those four again. A formatter cutover at 0.79.0 followed by the upgrade would
+therefore rewrite them twice; upgrading first leaves one formatting commit.
+
+## E87. The 64 MiB report limit, and the measurement behind decision 6.1 [X]
+
+With every policy rule on at `5ad471c58`, the launcher's JSON report is 74,688,683 bytes, with 202,576 diagnostics.
+The launcher and `lint-pending.mts` read their child's output with `spawnSync` and a `maxBuffer` they set to 64 MiB
+(Node's default is 1 MiB), so `lint-pending.mts --counts` and `--base` failed with `ENOBUFS`. Both now size the
+buffer to `buffer.constants.MAX_STRING_LENGTH`. Two regression tests build reports over 64 MiB, 240,000
+`no-debugger` findings through the real launcher and 250,000 generated diagnostics through the verifier; both
+failed with `ENOBUFS` before the fix and pass after it.
+
+For decision 6.1, the deciding agent ran typed lint over `packages/api/src`: `require-safety-comment-for-type-assertion`
+reported 893 casts. Another enabled cast rule also reports 680 of them, and `typescript/no-unnecessary-type-assertion`
+reports 53 more. The decider took the other 160 for type-safe widening casts and concluded that the rule adds no
+check of its own.
+
+That conclusion was wrong. An independent review of #3139 (Fable 5.2) reproduced the split and found that 51 of the
+160, in 24 files, cast rows whose columns are `any` to concrete row types. For example,
+`packages/api/src/shared/queries.ts:164` casts `{ id: any; party_id: any }[]` to
+`{ id: string; party_id: string | null }[]`. The columns are `any` because `AdminSupabaseClient`
+(`packages/database/supabase/admin.ts:6`) has no `Database` type. No other enabled rule reports these casts:
+`typescript/no-unsafe-type-assertion` does not report `any` nested in properties. That rule is also still pending in
+18 workspaces, and the base-ui-compliance fixtures run with typed rules off.
+
+A fresh decider re-decided 6.1 on the corrected evidence and kept option (a): the rule stays off. Turning it back on
+would only put an unchecked reason above the same `any` cast, and in `packages/api` it would report all 893 casts,
+not the 51. The fix is to type the client. Issue #3142 (AL-3142) owns this known gap. Once the reads are typed, the
+existing rules report each cast as unnecessary or unsafe, and the repair deletes it. Until then, new casts of
+untyped Supabase rows are not flagged, so reviewers read every new cast of a query result. The rule demands a
+`SAFETY:` comment, which `core/no-comments` forbids. With it off, the comment conflict that deferred the Landmines
+preset is gone, so adopting Landmines is decision 6.13.
+
+## E88. Re-measurement at the takeover [X]
+
+On Ubuntu at `5ad471c58`, after a frozen install: typed lint with the pending list applied reports 213 findings (136
+at E83); `bun run lint:query` reports the four findings of E83; Prettier's `format:check` passes; Oxfmt 0.79.0 lists
+293 files (261 at E83); `verify:comments` passes; the parity record and the program inventory are stale. The
+all-rules count crashed (E87).
+
+After TK-1, at `74f7c5b5e`:
+
+- **Counts.** With every rule on, typed lint reports 192,735 findings: 42,213 in product code, 138,115 in tests and
+  12,407 in scripts and tooling (146,691 at E83).
+- **Pending list.** The list falls from 833 entries to 806. 19 entries go because decisions 6.1 and 6.8 turned
+  their rules off, and 8 because their rules were already clean. `node scripts/verify/lint-pending.mts --base
+origin/develop` verifies all 806 scopes.
+- **Records.** The parity record lists 75 rules at `error` (E85). The program inventory, the parity record and
+  `lint-counts.json` pass their `--check` modes.
+- **Reasons as data.** The resolved config is byte-identical before and after the reasons became data, both with the
+  pending list applied and with `CORE_LINT_AUDIT_PENDING=1`.
+- **The `fulfilSitePublish` port.** Eight of the eleven tier blocks carry develop's ban (design 4.3). Three ban cases
+  of `quality-lint-scopes.test.ts` failed before the port; after it, all 35 cases pass, and the tree has no
+  `no-restricted-imports` finding in either mode.
+
+The independent review of #3139 (Fable 5.2) found nothing blocking. It found the 6.1 gap (E87), and the following,
+each now fixed:
+
+- **The reasons test passed on boilerplate.** Mutations stayed green: three uncited reasons, the adaptation block
+  narrowed to `apps/donor`, an unreasoned `no-console: off` inside it, a later override that turns `func-style` back
+  on, and a top-level `no-debugger: off`. The test now requires:
+  - each adaptation reason to cite design 4.2 or a recorded decision;
+  - each override reason to cite a design section, decision, task, ADR or issue, with every design section,
+    decision and task it cites defined in the change, and to explain itself in at least six words after the
+    citation;
+  - no reason used twice, except one series of `each()` blocks that share it;
+  - exactly one block, on every source file, to carry the written adaptations and turn the parity rules off, and
+    nothing else;
+  - no later block to set an adaptation to any value but its own or `off`;
+  - no top-level `rules`.
+
+  Against the TK-1 head config the new test fails. Eight mutations of the new config each fail the assertion meant
+  for them: uncited reasons, an undefined section, a five-word reason, a reused reason, the narrowed block, the
+  extra rule, `func-style` turned back on, and the top-level rule. The description of #3139 had claimed the test
+  caught boilerplate. It did not until now.
+
+- **Untested re-bans.** Five of the six blocks that ban `fulfilSitePublish` again had no fixture that imports it:
+  Payload's admin UI, the table boundary, the public-content contract, route handlers and the health probe. Each
+  failing fixture now imports it. New cases cover a tooling unit test, where the import is allowed, and a helper in
+  a package's `tests` directory, which is not a unit test and so is banned.
+- **Package and tooling tests lacked two bans.** ESLint's test block bans `@tanstack/react-table` and the raw Twenty
+  client in every unit test. Oxlint's test lift carried only the cross-app and motion bans. The lift now carries every
+  app-tier ban except `fulfilSitePublish`, and the publish endpoint shares its block, so ten tier blocks remain and
+  eight carry the ban. The new package and tooling test cases failed against the TK-1 head config, and no test in the
+  tree imports either module.
+- **Where Oxlint is stricter.** In tests under `apps/*/src/components`, `apps/*/src/features` and `apps/*/src/app/api`,
+  ESLint allows `fulfilSitePublish`, while Oxlint's UI and route tiers ban it again. Design 4.3 extends those tiers
+  to the `src` paths on purpose.
+- **Record errors.** E87 named Node's default buffer where the code set its own, and this entry counted all 27
+  removed pending entries as removed by decisions. Both are corrected above.
