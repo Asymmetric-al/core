@@ -5,7 +5,6 @@ import {
   giftProcessingFeeStripeMetadataEquals,
   quoteGiftProcessingFee,
   readStoredGiftProcessingFeeStripeMetadata,
-  resolveGiftIntakeCharge,
   toGiftProcessingFeeStripeMetadata,
   type GiftPaymentMethod,
 } from "../../src/donate/fee-policy";
@@ -182,40 +181,6 @@ describe("quoteGiftProcessingFee — invalid input", () => {
   });
 });
 
-describe("resolveGiftIntakeCharge", () => {
-  it("quotes from a dollar gift amount in integer cents", () => {
-    const quote = resolveGiftIntakeCharge({
-      amount: 100,
-      coverFees: true,
-      paymentMethod: "card",
-    });
-
-    expect(quote.giftAmountCents).toBe(10000);
-    expect(quote.chargedAmountCents).toBe(10330);
-  });
-
-  it("rejects a dollar amount that rounds below 1 cent", () => {
-    expect(() =>
-      resolveGiftIntakeCharge({
-        amount: 0.004,
-        coverFees: false,
-        paymentMethod: "card",
-      }),
-    ).toThrow(GiftProcessingFeePolicyError);
-  });
-
-  it("rejects currencies other than usd before applying the US schedule", () => {
-    expect(() =>
-      resolveGiftIntakeCharge({
-        amount: 100,
-        coverFees: true,
-        paymentMethod: "card",
-        currency: "eur",
-      }),
-    ).toThrow(/USD only/i);
-  });
-});
-
 describe("readStoredGiftProcessingFeeStripeMetadata", () => {
   it("treats empty stored extras as a missing Gift quote", () => {
     expect(readStoredGiftProcessingFeeStripeMetadata(null)).toBeUndefined();
@@ -227,8 +192,8 @@ describe("readStoredGiftProcessingFeeStripeMetadata", () => {
 
   it("returns a valid stored Gift quote", () => {
     const extras = toGiftProcessingFeeStripeMetadata(
-      resolveGiftIntakeCharge({
-        amount: 100,
+      quoteGiftProcessingFee({
+        giftAmountCents: 10000,
         coverFees: true,
         paymentMethod: "ach",
       }),
@@ -248,8 +213,8 @@ describe("readStoredGiftProcessingFeeStripeMetadata", () => {
 
   it("fails closed when stored cent or cover_fees fields are not canonical", () => {
     const extras = toGiftProcessingFeeStripeMetadata(
-      resolveGiftIntakeCharge({
-        amount: 100,
+      quoteGiftProcessingFee({
+        giftAmountCents: 10000,
         coverFees: true,
         paymentMethod: "ach",
       }),
@@ -284,13 +249,13 @@ describe("readStoredGiftProcessingFeeStripeMetadata", () => {
 
 describe("giftProcessingFeeStripeMetadataEquals", () => {
   it("treats ACH cover $100 and uncovered card $100.81 as colliding charged cents with different extras", () => {
-    const achCover = resolveGiftIntakeCharge({
-      amount: 100,
+    const achCover = quoteGiftProcessingFee({
+      giftAmountCents: 10000,
       coverFees: true,
       paymentMethod: "ach",
     });
-    const cardUncovered = resolveGiftIntakeCharge({
-      amount: 100.81,
+    const cardUncovered = quoteGiftProcessingFee({
+      giftAmountCents: 10081,
       coverFees: false,
       paymentMethod: "card",
     });
@@ -306,8 +271,8 @@ describe("giftProcessingFeeStripeMetadataEquals", () => {
   });
 
   it("matches identical fee extras field-for-field", () => {
-    const quote = resolveGiftIntakeCharge({
-      amount: 100,
+    const quote = quoteGiftProcessingFee({
+      giftAmountCents: 10000,
       coverFees: true,
       paymentMethod: "ach",
     });

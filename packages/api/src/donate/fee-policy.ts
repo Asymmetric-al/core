@@ -1,5 +1,3 @@
-import { MoneyError, parseMoneyToMinorUnits } from "../money";
-
 /**
  * Gift processing-fee policy for Guest Giving.
  *
@@ -46,8 +44,6 @@ export type GiftProcessingFeeStripeMetadata = {
   cover_amount_cents: string;
   estimated_fee_cents: string;
 };
-
-const USD_CURRENCY = "usd";
 
 type PercentPlusFixedSchedule = {
   kind: "percent_plus_fixed";
@@ -104,21 +100,6 @@ function assertPositiveIntegerCents(value: number): void {
 function assertSafeIntegerCents(value: number, message: string): void {
   if (!Number.isSafeInteger(value) || value < 1) {
     throw new GiftProcessingFeePolicyError(message);
-  }
-}
-
-function normalizeGiftCurrency(currency: string | undefined): string {
-  if (currency == null || currency.trim().length === 0) {
-    return USD_CURRENCY;
-  }
-  return currency.trim().toLowerCase();
-}
-
-export function assertUsdGiftCurrency(currency: string | undefined): void {
-  if (normalizeGiftCurrency(currency) !== USD_CURRENCY) {
-    throw new GiftProcessingFeePolicyError(
-      "Gift processing-fee policy currently supports USD only.",
-    );
   }
 }
 
@@ -197,38 +178,6 @@ export function quoteGiftProcessingFee(input: {
     coverFees: input.coverFees,
     paymentMethod: input.paymentMethod,
   };
-}
-
-export function resolveGiftIntakeCharge(input: {
-  amount: string | number;
-  coverFees: boolean;
-  paymentMethod: GiftPaymentMethod;
-  currency?: string;
-}): GiftProcessingFeeQuote {
-  if (typeof input.amount === "number" && !Number.isFinite(input.amount)) {
-    throw new GiftProcessingFeePolicyError(
-      "Gift amount must be a finite number.",
-    );
-  }
-  assertUsdGiftCurrency(input.currency);
-
-  let giftAmountCents: number;
-  try {
-    giftAmountCents = parseMoneyToMinorUnits(
-      input.amount,
-      normalizeGiftCurrency(input.currency),
-    );
-  } catch (error) {
-    if (error instanceof MoneyError)
-      throw new GiftProcessingFeePolicyError(error.message);
-    throw error;
-  }
-
-  return quoteGiftProcessingFee({
-    giftAmountCents,
-    coverFees: input.coverFees,
-    paymentMethod: input.paymentMethod,
-  });
 }
 
 export function toGiftProcessingFeeStripeMetadata(

@@ -195,25 +195,26 @@ describe("admin/contribution-shared/effective-values", () => {
   });
 });
 
+const staged = {
+  id: "allocation",
+  line_number: 1,
+  amount: 25000,
+  fund_id: "fund-1",
+  missionary_id: null,
+  memo: null,
+};
+const line = {
+  line_number: 1,
+  donation_id: "donation",
+  amount: 25000,
+  fund_id: "fund-1",
+  missionary_id: "worker",
+  worker_public_name: "Project",
+  fund_name: null,
+  is_fee_cover: false,
+};
+
 it("matches a staged worker fund to its resolved missionary but detects a real transfer", () => {
-  const staged = {
-    id: "allocation",
-    line_number: 1,
-    amount: 25000,
-    fund_id: "fund-1",
-    missionary_id: null,
-    memo: null,
-  };
-  const line = {
-    line_number: 1,
-    donation_id: "donation",
-    amount: 25000,
-    fund_id: "fund-1",
-    missionary_id: "worker",
-    worker_public_name: "Project",
-    fund_name: null,
-    is_fee_cover: false,
-  };
   const compare = (fund: string) =>
     deriveEffectiveContribution({
       original,
@@ -224,3 +225,32 @@ it("matches a staged worker fund to its resolved missionary but detects a real t
   expect(compare("fund-1").changedFields).toEqual([]);
   expect(compare("fund-2").changedFields).toContain("designationLines");
 });
+
+it.each([0, 1, 2])(
+  "projects a header target only for a single designation (%i designated lines)",
+  (count) => {
+    const postedLines =
+      count === 0
+        ? [{ ...line, is_fee_cover: true }]
+        : Array.from({ length: count }, (_, index) => ({
+            ...line,
+            line_number: index + 1,
+            amount: 25000 / count,
+          }));
+    const result = deriveEffectiveContribution({
+      original,
+      adjustments: [],
+      originalAllocations: postedLines.map((posted) => ({
+        ...staged,
+        line_number: posted.line_number,
+        amount: posted.amount,
+      })),
+      postedLines,
+    });
+    expect(result.effective).toMatchObject({
+      fundId: count === 1 ? "fund-1" : null,
+      missionaryId: count === 1 ? "worker" : null,
+    });
+    expect(result.changedFields).toEqual([]);
+  },
+);

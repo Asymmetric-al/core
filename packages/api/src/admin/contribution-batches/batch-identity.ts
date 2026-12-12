@@ -73,7 +73,7 @@ function batchItemInputs(snapshot: unknown) {
   return rows.success
     ? rows.data.records.map((row) => [
         row.id.toLowerCase(),
-        row.stagedGiftId ?? null,
+        row.stagedGiftId?.toLowerCase() ?? null,
         row.payload ?? {},
       ])
     : null;
