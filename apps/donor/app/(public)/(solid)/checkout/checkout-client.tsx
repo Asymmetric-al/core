@@ -8,6 +8,7 @@ import { TenantLink } from "@asym/auth/tenant-navigation";
 import {
   isDocumentSessionAuthorityWithheld,
   readDocumentScopeForSend,
+  useDocumentSessionGuard,
 } from "@asym/database/document-scope";
 import { readBrowserSessionSignal } from "@asym/database/document-session";
 import { ownApiFetch } from "@asym/database/own-api";
@@ -317,9 +318,12 @@ function paymentAtLoad(
   owner: string | null,
   oldOwner: string | null,
 ) {
-  if (typeof window === "undefined" || isDocumentSessionAuthorityWithheld())
+  if (typeof window === "undefined") {
     return null;
+  }
+
   const stored = rememberedPayment(safeStorage("session"));
+
   return stored &&
     ownsPayment(
       stored,
@@ -1410,8 +1414,13 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   const [formFinal, setFormFinal] = useState(false);
   const mode: "guest" | "signed_in" =
     email && accountSurface ? "signed_in" : "guest";
+
+  const isWithheld = useDocumentSessionGuard();
+
   const [heldAtStart] = useState(() =>
-    sessionUnread ? null : paymentAtLoad(link.target, owner, oldOwner),
+    sessionUnread || isWithheld()
+      ? null
+      : paymentAtLoad(link.target, owner, oldOwner),
   );
   const holdsPayment = useSyncExternalStore(
     subscribeNowhere,
@@ -1618,15 +1627,18 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   const unavailableNow = config.state === "unavailable" || stripeFailed;
   const noAccountNow = config.state === "no_account";
   const heldKey = held?.key ?? null;
+  const unknownPayment = (except: string | null = null) =>
+    isWithheld() ||
+    pageGifts.unknownPaymentFor(
+      safeStorage("local"),
+      [scope, oldScope],
+      except,
+    );
   const otherPaymentUnknown = useSyncExternalStore(
     subscribeShared,
     () =>
       (unavailableNow || noAccountNow) && !heldReading
-        ? pageGifts.unknownPaymentFor(
-            safeStorage("local"),
-            [scope, oldScope],
-            heldKey,
-          )
+        ? unknownPayment(heldKey)
         : false,
     () => false,
   );
@@ -1658,7 +1670,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     : null;
   const paymentUnknown = useSyncExternalStore(
     subscribeShared,
-    () => pageGifts.unknownPaymentFor(safeStorage("local"), [scope, oldScope]),
+    () => unknownPayment(),
     () => false,
   );
   const guestInstead: GuestInstead =

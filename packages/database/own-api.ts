@@ -2,6 +2,7 @@ import { withAppBasePath } from "./document-reload";
 import {
   readDocumentScopeForSend,
   retireDocumentScope,
+  sendAfterSessionCommit,
 } from "./document-scope";
 import {
   applyRequestScopeHeaders,
@@ -59,6 +60,8 @@ function assertOwnApiPath(path: string): void {
   }
 }
 
+const refused = () => retiredScopeResponse({ error: "Unauthorized" });
+
 /**
  * `fetch` for an own-API path (`/api/...`, relative to the document), with
  * the document's scope. The tenant headers never leave the app's origin: any
@@ -80,10 +83,11 @@ export function ownApiFetch(
 ): Promise<Response> {
   // Refused before any request, synchronously, so the headers never leave.
   assertOwnApiPath(path);
+
   // One decision for this send (L1).
   const state = readDocumentScopeForSend();
   if (state.kind === "retired") {
-    return Promise.resolve(retiredScopeResponse({ error: "Unauthorized" }));
+    return Promise.resolve(refused());
   }
   const scope = state.kind === "scoped" ? state.scope : null;
   const headers = applyRequestScopeHeaders(new Headers(init.headers), scope);
@@ -91,12 +95,23 @@ export function ownApiFetch(
   if (scope?.generation !== undefined) {
     headers.set(SCOPE_GENERATION_HEADER, String(scope.generation));
   }
-  const sent = fetch(withAppBasePath(path), {
+
+  const address = withAppBasePath(path);
+
+  const options: RequestInit = {
     credentials: "same-origin",
     ...init,
     headers,
     cache: "no-store",
-  });
+  };
+
+  const sent = sendAfterSessionCommit(
+    address,
+    options,
+    (input, requestInit) => fetch(input, requestInit),
+    refused,
+  );
+
   return Promise.resolve(sent).then((response) => {
     const proof =
       response.status === 403

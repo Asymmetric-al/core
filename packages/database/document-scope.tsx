@@ -4,6 +4,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useInsertionEffect,
   useLayoutEffect,
   useState,
   useSyncExternalStore,
@@ -160,6 +161,16 @@ function pathSegment(path: string): DocumentSegment {
 }
 
 const DocumentScopeContext = createContext<DocumentScope | null>(null);
+
+type SessionSignal = string | null | undefined;
+
+interface RenderSession {
+  readonly baseline: SessionSignal;
+  readonly signal: SessionSignal;
+  readonly withheld: boolean;
+}
+
+const SessionContext = createContext<RenderSession | null>(null);
 
 /** Browser only: the scope this document was loaded with, once fixed. */
 let fixedScope: DocumentScope | null = null;
@@ -339,76 +350,186 @@ function sameScope(a: DocumentScope, b: DocumentScope): boolean {
 function fixDocumentScope(
   scope: DocumentScope,
   segment: DocumentSegment,
+  session: RenderSession | null,
 ): boolean {
-  if (typeof window === "undefined") return true;
-  if (
-    sessionBound &&
-    scope.sessionSignal !== undefined &&
-    fixedSessionUser !== scope.sessionSignal
-  ) {
-    if (!retired) {
-      noteRetiringPerson(scope.sessionSignal, scope.userId);
-      retired = true;
-      queueMicrotask(notifyScopeRetired);
-    }
-    return false;
+  if (typeof window === "undefined") {
+    return true;
   }
+
   if (fixedScope === null) {
     fixedScope = Object.freeze({ ...scope });
     fixedSegment = segment;
     // The baseline (JR1); a cookie that cannot be read leaves it to the
     // next check (L2).
-    if (!sessionBound)
+    if (!sessionBound) {
       fixedSessionUser = sessionBaseline(
         fixedScope,
-        readBrowserSessionSignal(),
+        session ? session.baseline : readBrowserSessionSignal(),
       );
+    }
+
     watchSessionPerson();
+
     return true;
   }
+
   return sameScope(fixedScope, scope) && fixedSegment?.name === segment.name;
+}
+
+function changedFrom(baseline: SessionSignal, current: SessionSignal) {
+  return (
+    current !== undefined && baseline !== undefined && current !== baseline
+  );
+}
+
+function sessionForRender(
+  signal: SessionSignal,
+  parent: RenderSession | null,
+): RenderSession {
+  const current = readBrowserSessionSignal();
+  let baseline = parent ? parent.baseline : signal;
+
+  if (sessionBound || fixedScope) {
+    baseline = fixedSessionUser;
+  }
+
+  if (baseline === undefined) {
+    baseline = current;
+  }
+
+  return {
+    baseline,
+    signal,
+    withheld:
+      parent?.withheld === true ||
+      changedFrom(baseline, current) ||
+      (signal !== undefined && signal !== baseline),
+  };
+}
+
+export function useDocumentSessionGuard() {
+  const session = useContext(SessionContext);
+
+  return () => {
+    if (typeof window === "undefined") {
+      return false;
+    }
+
+    if (retired || pendingRetirement || session?.withheld) {
+      return true;
+    }
+
+    const current = readBrowserSessionSignal();
+
+    return (
+      changedFrom(session?.baseline, current) ||
+      changedFrom(fixedSessionUser, current)
+    );
+  };
+}
+
+async function captureSessionRequest(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<Request> {
+  const request = new Request(
+    input instanceof Request ? input : new URL(input, window.location.href),
+    init,
+  );
+
+  await Promise.resolve();
+
+  return request;
+}
+
+export function sendAfterSessionCommit(
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+  send: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
+  refused: () => Response,
+): Promise<Response> {
+  if (!sessionBound) {
+    return send(input, init);
+  }
+
+  return captureSessionRequest(input, init).then((request) =>
+    retired || pendingRetirement ? refused() : send(request),
+  );
+}
+
+function CommitSession({ session }: { session: RenderSession }) {
+  useInsertionEffect(() => {
+    if (!sessionBound) {
+      sessionBound = true;
+
+      if (!fixedScope) {
+        fixedSessionUser = session.baseline;
+      }
+
+      watchSessionPerson();
+    }
+
+    if (
+      !retired &&
+      (session.withheld ||
+        sessionChanged() ||
+        (session.signal !== undefined && session.signal !== fixedSessionUser))
+    ) {
+      pendingRetirement = true;
+      noteRetiringPerson(session.signal, null);
+    }
+  });
+
+  return null;
+}
+
+function SessionContents({
+  session,
+  children,
+}: {
+  session: RenderSession | null;
+  children: ReactNode;
+}) {
+  const parent = useContext(SessionContext);
+
+  return (
+    <>
+      {session && <CommitSession session={session} />}
+      <SessionContext.Provider value={session ?? parent}>
+        {children}
+      </SessionContext.Provider>
+    </>
+  );
 }
 
 export function SessionDocument({
   signal,
   children,
 }: {
-  signal: string | null | undefined;
+  signal: SessionSignal;
   children: ReactNode;
 }) {
-  if (typeof window !== "undefined") {
-    if (!fixedScope && !sessionBound) {
-      sessionBound = true;
-      fixedSessionUser =
-        signal === undefined ? readBrowserSessionSignal() : signal;
-      watchSessionPerson();
-    }
-    if (
-      !retired &&
-      (sessionChanged() ||
-        (signal !== undefined && signal !== fixedSessionUser))
-    ) {
-      pendingRetirement = true;
-      noteRetiringPerson(signal, null);
-    }
-  }
+  const session = sessionForRender(signal, useContext(SessionContext));
+
   const isRetired = useSyncExternalStore(
     subscribeRetired,
     readRetired,
     readNotRetired,
   );
+
   useEffect(() => {
-    if (
-      !retired &&
-      (pendingRetirement ||
-        sessionChanged() ||
-        (signal !== undefined && signal !== fixedSessionUser))
-    ) {
-      noteRetiringPerson(signal, null);
+    if (pendingRetirement) {
       retireDocumentScope();
+    } else {
+      checkSessionPerson();
     }
-  }, [signal]);
-  return isRetired ? <ScopeReloadNotice cause="refused" /> : children;
+  });
+
+  return (
+    <SessionContents session={session}>
+      {isRetired ? <ScopeReloadNotice cause="refused" /> : children}
+    </SessionContents>
+  );
 }
 
 export function BrowserSessionDocument({ children }: { children: ReactNode }) {
@@ -429,7 +550,7 @@ export function BrowserSessionDocument({ children }: { children: ReactNode }) {
   return signal ? (
     <SessionDocument signal={signal}>{children}</SessionDocument>
   ) : (
-    children
+    <SessionContents session={null}>{children}</SessionContents>
   );
 }
 
@@ -456,6 +577,18 @@ function loadedOutside(segment: DocumentSegment): boolean {
   } catch {
     return false;
   }
+}
+
+function RetireConflictingScope({ scope }: { scope: DocumentScope }) {
+  useInsertionEffect(() => {
+    if (!retired) {
+      noteRetiringPerson(scope.sessionSignal, scope.userId);
+      retired = true;
+      queueMicrotask(notifyScopeRetired);
+    }
+  }, [scope.sessionSignal, scope.userId]);
+
+  return null;
 }
 
 /**
@@ -511,7 +644,19 @@ export function DocumentScopeProvider({
   // Entered without a document load: never fix the scope here (BR1).
   const enteredSoftly =
     guarded && !isDocumentScopeFixed() && loadedOutside(validIn);
-  const fixed = !enteredSoftly && fixDocumentScope(scope, validIn);
+
+  const session = useContext(SessionContext);
+
+  const conflict =
+    !enteredSoftly &&
+    typeof window !== "undefined" &&
+    scope.sessionSignal !== undefined &&
+    ((sessionBound && fixedSessionUser !== scope.sessionSignal) ||
+      (session !== null && session.baseline !== scope.sessionSignal));
+
+  const fixed =
+    !enteredSoftly && !conflict && fixDocumentScope(scope, validIn, session);
+
   // A scope retired after it was fixed (JB1): another person, or refused.
   const isRetired = useSyncExternalStore(
     subscribeRetired,
@@ -550,13 +695,19 @@ export function DocumentScopeProvider({
   // Another scope, a soft entry or a retired scope: no page content of the
   // wrong scope, but an announced status and, if the reload does not happen,
   // a way out (the acceptance line's "renders nothing and reloads"; JB2).
-  if (!shown) {
-    return <ScopeReloadNotice cause={isRetired ? "refused" : "crossing"} />;
-  }
   return (
-    <DocumentScopeContext.Provider value={scope}>
-      {children}
-    </DocumentScopeContext.Provider>
+    <>
+      {conflict && <RetireConflictingScope scope={scope} />}
+      <DocumentScopeContext.Provider value={shown ? scope : null}>
+        {shown ? (
+          children
+        ) : (
+          <ScopeReloadNotice
+            cause={isRetired || conflict ? "refused" : "crossing"}
+          />
+        )}
+      </DocumentScopeContext.Provider>
+    </>
   );
 }
 
