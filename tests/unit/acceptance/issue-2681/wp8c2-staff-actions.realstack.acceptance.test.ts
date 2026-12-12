@@ -2398,6 +2398,87 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       await checkLimit(f, 3000, 3001);
     },
   );
+  it.each(["truncated", "missing list", "complete", "corrected total"])(
+    "reconciles a signed dashboard charge without booking its total: %s",
+    async (mode) => {
+      const f = await committed(() => fixture()),
+        op = await committed(() => parkRefund(f, 3000));
+      const a = providerRefund(f, null, 3000),
+        b = providerRefund(f, null, 4000);
+      const full = mode === "complete",
+        absent = mode === "missing list";
+      const charge = {
+        id: "ch_" + randomUUID().replaceAll("-", ""),
+        object: "charge",
+        currency: "usd",
+        payment_intent: f.pi,
+        amount_refunded: 7000,
+        refunds: absent
+          ? undefined
+          : { data: full ? [a, b] : [a], has_more: !full },
+      };
+      const snapshot = () => deliver(f, "charge.refunded", charge, 1700000000);
+      const event = await snapshot();
+      await deferRefund(event);
+      expect(await reduceRefund(event)).toBe("waiting_for_evidence");
+      await releaseAfterRead(f, op, [a, b]);
+      const duplicate = await snapshot();
+      expect.soft(await refundRoom(f)).toBe(3000);
+      expect(await reduceRefund(event)).toBe(
+        full ? "applied" : "waiting_for_evidence",
+      );
+      expect(await booked(f)).toMatchObject({
+        refunded: full ? 7000 : absent ? 0 : 3000,
+        confirmed: full ? 2 : absent ? 0 : 1,
+      });
+      if (mode === "corrected total") {
+        const corrected = await deliver(
+          f,
+          "charge.refunded",
+          {
+            ...charge,
+            amount_refunded: 3000,
+            refunds: { data: [a], has_more: false },
+          },
+          1700000100,
+        );
+        await deferRefund(corrected);
+        expect(await reduceRefund(corrected)).toBe("applied");
+        expect(await refundRoom(f)).toBe(7000);
+        return;
+      }
+      await checkLimit(f, 3000, 4000);
+      const settle = async (ref: Outside, status: string) => {
+        const result = await committed(() =>
+          signed(f, "refund", ref.id, status, ref.amount),
+        );
+        expect(result.outcome).toBe("applied");
+      };
+      if (absent) await settle(a, "succeeded");
+      await settle(b, "succeeded");
+      await deferRefund(duplicate);
+      expect(await reduceRefund(duplicate)).toBe(
+        full ? "applied" : "waiting_for_evidence",
+      );
+      expect(await booked(f)).toEqual({
+        refunded: 7000,
+        entries: [-2400, -1800, -1600, -1200],
+        confirmed: 2,
+        facts: [10000, full ? 6000 : 7000, 3000],
+      });
+      expect(await refundRoom(f)).toBe(0);
+      await settle(b, "failed");
+      await settle(b, "succeeded");
+      expect(await refundRoom(f)).toBe(4000);
+      await settle(a, "failed");
+      expect(await refundRoom(f)).toBe(7000);
+      expect(await booked(f)).toMatchObject({
+        refunded: 0,
+        confirmed: 0,
+        facts: [10000, full ? 6000 : 7000, 3000, 7000, 10000],
+      });
+    },
+  );
   it("keeps a waiting dashboard refund out of the available balance across abandonment and posting", () =>
     inTx(db, async () => {
       const f = await fixture(),
