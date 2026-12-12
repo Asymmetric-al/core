@@ -18,6 +18,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, expect, it, test, vi } from "vitest";
 
+import { threadSettings } from "../../../tooling/quality/lint.mts";
 import {
   bin,
   invoke,
@@ -26,7 +27,6 @@ import {
   root,
   timeout,
 } from "../../fixtures/quality/launcher.ts";
-import { threadSettings } from "../../../tooling/quality/lint.mts";
 
 let repo: string;
 let script: string;
@@ -117,6 +117,48 @@ test.each([
   fakeOxlint(status, output);
   expect(run("--format", "json", "sample.js").status).toBe(2);
 });
+
+test.each(["default", "json"])(
+  "accepts a zero-file report for an ignored directory in %s mode",
+  { timeout },
+  (format) => {
+    const args = format === "json" ? ["--format", "json"] : [];
+
+    const result = run(...args, "node_modules");
+
+    expect(result.status).toBe(0);
+    expect(result.stderr).toBe("");
+    expect(result.stdout).toContain(
+      format === "json" ? "number_of_files" : "0 files",
+    );
+  },
+);
+
+test("rejects a text footer without a rule count for a nonempty scope", () => {
+  fakeOxlint(0, cleanSummary.replace(" with 1 rule", ""));
+  expect(run("sample.js").status).toBe(2);
+});
+
+test.each([
+  [1, null, []],
+  [0, undefined, []],
+  [0, null, [fakeFinding]],
+] as const)(
+  "rejects inconsistent zero-file metadata (%s files, %s rules, %j)",
+  (files, rules, diagnostics) => {
+    fakeOxlint(
+      diagnostics.length ? 1 : 0,
+      JSON.stringify({
+        number_of_files: files,
+        number_of_rules: rules,
+        threads_count: 1,
+        start_time: 0.1,
+        diagnostics,
+      }),
+    );
+    expect(run("--format", "json", "sample.js").status).toBe(2);
+  },
+);
 
 const cleanSummary =
   "Found 0 warnings and 0 errors.\nFinished in 1ms on 1 file with 1 rule using 1 thread.\n";

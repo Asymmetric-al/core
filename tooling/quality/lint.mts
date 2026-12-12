@@ -221,11 +221,16 @@ function classifyText(stdout: string) {
   if (toolFailure.test(plain)) return 2;
   const lines = plain.split(/\r?\n/);
   const finished =
-    /^Finished in [\d.]+(?:ns|µs|ms|s) on (\d+) files? with \d+ rules? using \d+ threads?\.$/.exec(
+    /^Finished in [\d.]+(?:ns|µs|ms|s) on (\d+) files?(?: with (\d+) rules?)? using \d+ threads?\.$/.exec(
       lines.pop() ?? "",
     );
   if (!finished) return 2;
   if (finished[1] === "0" && lines.every((line) => !line.trim())) return 0;
+
+  if (finished[2] === undefined) {
+    return 2;
+  }
+
   const summary = /^Found (\d+) warnings? and (\d+) errors?\.$/.exec(
     lines.pop() ?? "",
   );
@@ -329,7 +334,8 @@ function classifyOutput(stdout: string, json: boolean) {
       return 2;
     if (
       !natural(report.number_of_files) ||
-      !natural(report.number_of_rules) ||
+      (!natural(report.number_of_rules) &&
+        !(report.number_of_files === 0 && report.number_of_rules === null)) ||
       !natural(report.threads_count) ||
       report.threads_count === 0 ||
       !elapsedTime(report.start_time) ||
