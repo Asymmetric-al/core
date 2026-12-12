@@ -191,15 +191,18 @@ for (const first of ["grid", "detail"]) {
       page,
     }) => {
       await page.setViewportSize({ width: 1920, height: 1000 });
-      const pending = Promise.withResolvers<void>();
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        release = resolve;
+      });
       await page.route("**/api/admin/crm/records?*", async (route) => {
-        if (first === "detail") await pending.promise;
+        if (first === "detail") await pending;
         await route.fulfill({
           json: list({ ...row, assignedMissionaryName: name }),
         });
       });
       await page.route(`**/api/admin/crm/records/${row.id}`, async (route) => {
-        if (first === "grid") await pending.promise;
+        if (first === "grid") await pending;
         await route.fulfill({ json: cleared });
       });
       const dialog = page.getByRole("dialog");
@@ -225,7 +228,7 @@ for (const first of ["grid", "detail"]) {
           await expect(dialog).toHaveAccessibleName(cleared.donor.name);
         }
       } finally {
-        pending.resolve();
+        release();
       }
       await expect(dialog).toHaveAccessibleName(row.displayName);
       await expect(property(dialog, "Supported missionaries")).toHaveText(
