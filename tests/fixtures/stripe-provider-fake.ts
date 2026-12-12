@@ -124,6 +124,13 @@ export function succeed(options: BehaviourOptions = {}): FakeBehaviour {
   };
 }
 
+export function refundPage(data: unknown[], hasMore = false): FakeBehaviour {
+  return answer({
+    status: 200,
+    body: { object: "list", url: "/v1/refunds", data, has_more: hasMore },
+  });
+}
+
 export const refuse = (options: BehaviourOptions = {}): FakeBehaviour =>
   answer(
     stripeError(402, {

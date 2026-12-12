@@ -1,6 +1,14 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { runWorker } from "./wp8a-p2r2a-worker";
+import { tryReport } from "./wp8a-p2r1a-harness";
+import {
+  answer,
+  createStripeProviderFake,
+  failBeforeSending,
+  refundPage,
+} from "../../../fixtures/stripe-provider-fake";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -1807,7 +1815,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         ]);
       }),
   );
-  it("retains an unknown refund past the provider window and releases an unperformed one", () =>
+  it("checks a parked refund after the window and releases it only with provider proof and authority", () =>
     inTx(db, async () => {
       const f = await fixture();
       await enable(f.A.tenant);
@@ -1830,11 +1838,11 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       expect(
         (
           await db.query(
-            "select id from public.money_due_work(100) where id=$1",
+            "select id from public.money_due_work(100) where id=$1 and kind='refund_operation'",
             [next],
           )
         ).rowCount,
-      ).toBe(0);
+      ).toBe(1);
       const queue = await asCaller(
         db,
         f.admin,
@@ -1851,7 +1859,401 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       });
       expect(parked.evidenceEventId).toBeUndefined();
       expect((await refund(f.other, f.gift, 1)).code).toBe("22023");
+      expect((await abandon(f.admin, next, parked.generation)).message).toBe(
+        "Nonperformance proof required",
+      );
+      const fake = createStripeProviderFake();
+      fake.script(refundPage([]));
+      await runWorker(db, next, fake);
+      expect(fake.requests()).toMatchObject([
+        { method: "GET", account: f.A.account, key: undefined },
+      ]);
+      const item = await queuedRefund(f, next);
+      expect(item).toMatchObject({
+        refundCheck: "absent",
+        refundCanRetry: false,
+        refundCanAbandon: true,
+      });
+      const stored = await evidence(next);
+      expect(stored).toMatchObject({
+        state: "held",
+        proof: {
+          complete: true,
+          count: 0,
+          account: f.A.account,
+          payment_intent: f.pi,
+        },
+        after_window: true,
+      });
+      const reader = await staff(db, f.A, "development");
+      for (const who of [reader, f.foreign]) {
+        expect((await abandon(who, next, item.generation)).ok).toBe(false);
+      }
+      expect(
+        (
+          await abandon(f.admin, next, item.generation, {
+            "x-asym-tenant": f.B.tenant,
+            "x-asym-assignment": f.admin.assignment,
+          })
+        ).ok,
+      ).toBe(false);
+      await db.query(
+        "update private.posted_refund_reservations set read_started_at=now()-interval '2 days' where operation_id=$1",
+        [next],
+      );
+      expect((await abandon(f.admin, next, item.generation)).message).toBe(
+        "Nonperformance proof required",
+      );
+      expect((await queuedRefund(f, next)).refundCanAbandon).toBe(false);
+      await db.query(
+        "update private.posted_refund_reservations set read_started_at=clock_timestamp(),read_after=now()-interval '1 hour' where operation_id=$1",
+        [next],
+      );
+      expect((await abandon(f.admin, next, item.generation)).ok).toBe(false);
+      fake.script(refundPage([]));
+      await runWorker(db, next, fake);
+      const ready = await queuedRefund(f, next);
+      expect(
+        (await abandon(f.admin, next, ready.generation)).rows[0]?.r,
+      ).toMatchObject({ outcome: "abandoned" });
+      expect((await evidence(next)).state).toBe("released");
+      const fresh = (await refund(f.other, f.gift, 10000)).rows[0].r.id;
+      expect(fresh).not.toBe(next);
+      fake.script(
+        answer({ status: 200, body: providerRefund(f, fresh, 10000) }),
+      );
+      await runWorker(db, fresh, fake);
+      expect(fake.requests().at(-1)).toMatchObject({
+        method: "POST",
+        account: f.A.account,
+        key: `gift:${f.intake.donationId}:refund:${fresh}`,
+      });
+      expect((await evidence(fresh)).status).toBe("linked");
     }));
+  const abandon = (
+    who: Staff,
+    id: string,
+    generation: number,
+    headers?: Record<string, string>,
+  ) =>
+    asCaller(
+      db,
+      who,
+      "select public.resolve_parked_provider_work('operation',$1,$2,'abandon','Reviewed refund listing',true) r",
+      [id, generation],
+      headers,
+    );
+
+  async function queuedRefund(f: PostedFixture, id: string) {
+    const page = await asCaller(
+      db,
+      f.admin,
+      "select public.parked_provider_work(null,null,50) r",
+    );
+    expect(page.ok, page.message).toBe(true);
+    return page.rows[0].r.items.find((v: { id: string }) => v.id === id);
+  }
+  const providerRefund = (
+    f: PostedFixture,
+    operation: string | null,
+    amount = 7000,
+  ) => ({
+    object: "refund",
+    id: "re_" + randomUUID().replaceAll("-", ""),
+    amount,
+    currency: "usd",
+    status: "succeeded",
+    payment_intent: f.pi,
+    metadata: operation
+      ? { asym_operation: operation, asym_intake: f.intake.donationId }
+      : {},
+  });
+  async function evidence(id: string) {
+    return (
+      await db.query(
+        `select o.status,o.provider_object_id,r.state,r.read_answer proof,r.read_attempt,
+      r.read_started_at>=o.send_deadline as after_window,r.read_after>clock_timestamp() as delayed
+      from public.donation_saga_outbox o join private.posted_refund_reservations r
+      on r.operation_id=o.id and r.tenant_id=o.tenant_id where o.id=$1`,
+        [id],
+      )
+    ).rows[0];
+  }
+  async function parkRefund(f: PostedFixture, amount = 7000) {
+    await enable(f.A.tenant);
+    await setPolicy(f.admin, "one_approver");
+    const id = (await refund(f.admin, f.gift, amount)).rows[0].r.id as string;
+    const sent = await claim(db, id, 900);
+    await report(db, id, Number(sent.attempt), {
+      result: "unknown",
+      retry_delay_seconds: 30,
+    });
+    await makeDue(db, id);
+    await windowEndsIn(db, id, -1);
+    expect(await claim(db, id, 900)).toMatchObject({ outcome: "parked" });
+    return id;
+  }
+  const readDue = (id: string) =>
+    db.query(
+      "update private.posted_refund_reservations set read_after=clock_timestamp()-interval '1 second' where operation_id=$1",
+      [id],
+    );
+  async function booked(f: PostedFixture) {
+    const row = await db.query(
+      `select d.refund_amount::int refunded,
+       (select array_agg(amount_delta_cents::int order by amount_delta_cents) from public.posted_gift_entries where posted_gift_id=$2 and entry_kind='refund_reversal') entries,
+       (select array_agg(total_amount_cents::int order by facts_version) from public.gift_receipt_facts where posted_gift_id=$2) facts,
+       (select count(*)::int from private.gift_refunds where donation_id=d.id and state='confirmed' and posted) confirmed
+       from public.donations d where d.id=$1`,
+      [f.intake.donationId, f.gift],
+    );
+    return row.rows[0];
+  }
+  const once = {
+    refunded: 7000,
+    entries: [-4200, -2800],
+    facts: [10000, 3000],
+    confirmed: 1,
+  };
+  it.each(["read first", "event first"])(
+    "books a marked page-two refund once across both channels: %s",
+    (order) =>
+      inTx(db, async () => {
+        const f = await fixture(),
+          id = await parkRefund(f);
+        const second = await fixture([9800, 2700]),
+          other = await parkRefund(second, 1100);
+        const fake = createStripeProviderFake(),
+          mark = providerRefund(f, id);
+        const first = providerRefund(f, null, 1800);
+        fake.script(refundPage([first], true), refundPage([mark]));
+        const deliver = () =>
+          signed(f, "refund", mark.id, "succeeded", 7000, id);
+        const worker = await runWorker(db, id, fake, {
+          beforeReport: async () => {
+            if (order === "event first") {
+              await deliver();
+              expect(await booked(f)).toEqual(once);
+            }
+          },
+        });
+        expect(fake.requests()).toHaveLength(2);
+        const [page1, page2] = fake.requests();
+        for (const page of [page1!, page2!]) {
+          expect(page).toMatchObject({
+            method: "GET",
+            account: f.A.account,
+            key: undefined,
+          });
+          expect(
+            new URL(page.path, "https://example.test").searchParams.get(
+              "payment_intent",
+            ),
+          ).toBe(f.pi);
+        }
+        expect(page2!.path).toContain("starting_after=" + first.id);
+        if (order === "read first") {
+          expect(worker).toMatchObject({ report: { error: null } });
+          expect(await evidence(id)).toMatchObject({
+            proof: { count: 2, complete: true, refund: { id: mark.id } },
+          });
+          expect(await queuedRefund(f, id)).toMatchObject({
+            refundCheck: "adopted",
+            refundCanRetry: false,
+            refundCanAbandon: false,
+          });
+        }
+        expect(await booked(f)).toEqual(once);
+        await deliver();
+        await deliver();
+        await runWorker(db, id, fake);
+        expect(fake.requests()).toHaveLength(2);
+        expect(await booked(f)).toEqual(once);
+        expect(await evidence(id)).toMatchObject({
+          state: "confirmed",
+          status: "linked",
+          provider_object_id: mark.id,
+        });
+        expect(await evidence(other)).toMatchObject({
+          state: "held",
+          status: "parked",
+          proof: null,
+        });
+        expect(await booked(second)).toMatchObject({
+          refunded: 0,
+          facts: [12500],
+          confirmed: 0,
+        });
+        expect(
+          (
+            await db.query(
+              "select resolution,resolution_details from public.payment_repair_cases where operation_id=$1",
+              [id],
+            )
+          ).rows,
+        ).toMatchObject([
+          {
+            resolution: "provider_linked",
+            resolution_details: { refund_id: mark.id },
+          },
+        ]);
+      }),
+  );
+  it("waits for abandonment before booking a same-amount dashboard refund as outside work", () =>
+    inTx(db, async () => {
+      const f = await fixture(),
+        id = await parkRefund(f),
+        outside = providerRefund(f, null);
+      const event = await signed(f, "refund", outside.id, "succeeded", 7000);
+      expect(event.outcome).toBe("waiting_for_evidence");
+      const fake = createStripeProviderFake();
+      fake.script(
+        refundPage([outside], true),
+        refundPage([providerRefund(f, null, 200)]),
+      );
+      await runWorker(db, id, fake);
+      expect(await evidence(id)).toMatchObject({
+        status: "parked",
+        state: "held",
+        proof: { complete: true, count: 2 },
+      });
+      expect((await booked(f)).confirmed).toBe(0);
+      const item = await queuedRefund(f, id);
+      expect((await abandon(f.admin, id, item.generation)).ok).toBe(true);
+      await db.query(
+        "update public.stripe_connect_events set next_attempt_at=now()-interval '1 second' where id=$1",
+        [event.eventId],
+      );
+      const job = await machine("select public.claim_deferred_refund($1) r", [
+        event.eventId,
+      ]);
+      expect(
+        await machine("select public.reduce_deferred_refund($1,$2) r", [
+          event.eventId,
+          job.attempt,
+        ]),
+      ).toMatchObject({ outcome: "applied" });
+      expect(await booked(f)).toEqual(once);
+      expect(await evidence(id)).toMatchObject({
+        state: "released",
+        status: "abandoned",
+        provider_object_id: null,
+      });
+    }));
+  it("keeps an incomplete, ambiguous or failed read parked and stops after eight consecutive failures", () =>
+    inTx(db, async () => {
+      const f = await fixture(),
+        id = await parkRefund(f),
+        mark = providerRefund(f, id);
+      const fake = createStripeProviderFake();
+      const failures = [
+        failBeforeSending("ETIMEDOUT"),
+        refundPage([], true),
+        refundPage([mark, providerRefund(f, id)]),
+        refundPage([{ ...mark, amount: 500 }]),
+        refundPage([{ ...mark, payment_intent: "pi_other" }]),
+        refundPage([
+          { ...mark, metadata: { asym_intake: f.intake.donationId } },
+        ]),
+        refundPage([{ ...mark, livemode: true }]),
+        answer({ status: 500, body: { error: { type: "api_error" } } }),
+      ];
+      for (const [i, failure] of failures.entries()) {
+        fake.script(failure);
+        await runWorker(db, id, fake);
+        expect(await evidence(id)).toMatchObject({
+          status: "parked",
+          state: "held",
+          read_attempt: i + 1,
+        });
+        expect(await queuedRefund(f, id)).toMatchObject({
+          refundCanAbandon: false,
+          refundCheck: i === 7 ? "exhausted" : "retry",
+        });
+        await runWorker(db, id, fake);
+        expect(fake.calls()).toBe(i + 1);
+        await readDue(id);
+      }
+      await runWorker(db, id, fake);
+      expect(fake.calls()).toBe(8);
+      expect(
+        (
+          await db.query(
+            "select id from public.money_due_work(500) where id=$1",
+            [id],
+          )
+        ).rowCount,
+      ).toBe(0);
+      expect((await booked(f)).confirmed).toBe(0);
+    }));
+  it("never reads an inactive original binding or substitutes a new binding", () =>
+    inTx(db, async () => {
+      const f = await fixture(),
+        id = await parkRefund(f),
+        fake = createStripeProviderFake();
+      for (const status of ["restricted", "disconnected"]) {
+        await db.query(
+          "update public.payment_account_bindings set status=$2,restricted_at=case when $2='restricted' then now() end,disconnected_at=case when $2='disconnected' then now() end where id=$1",
+          [f.A.binding, status],
+        );
+        await runWorker(db, id, fake);
+        expect(await queuedRefund(f, id)).toMatchObject({
+          refundCheck: status,
+          refundCanAbandon: false,
+        });
+        expect(fake.calls()).toBe(0);
+      }
+    }));
+  it("fences concurrent reads and a stale absence after another worker adopts", async () => {
+    const right = new pg.Client({ connectionString: ADMIN_URL });
+    await right.connect();
+    try {
+      await db.query("begin");
+      const f = await fixture(),
+        id = await parkRefund(f),
+        fake = createStripeProviderFake(),
+        mark = providerRefund(f, id);
+      await db.query("commit");
+      await db.query("begin");
+      const stale = await claim(db, id, 120);
+      expect(stale.outcome).toBe("refund_read");
+      await right.query("begin");
+      await right.query("set local statement_timeout='8s'");
+      const pid = await pidOf(right),
+        rival = claim(right, id, 120);
+      const blocked = await blockedBy(db, pid);
+      await db.query("commit");
+      expect(blocked).toBe(true);
+      expect((await rival).outcome).toBe("held");
+      await right.query("commit");
+      await db.query("begin");
+      await db.query(
+        "update private.posted_refund_reservations set read_lease_until=clock_timestamp()-interval '1 second',read_after=clock_timestamp()-interval '1 second' where operation_id=$1",
+        [id],
+      );
+      fake.script(refundPage([mark]));
+      await runWorker(db, id, fake);
+      expect(await booked(f)).toEqual(once);
+      const loser = await tryReport(db, id, Number(stale.attempt), {
+        result: "refund_read",
+        account: f.A.account,
+        payment_intent: f.pi,
+        complete: true,
+        refunds: [],
+      });
+      expect(loser).toMatchObject({ ok: false, message: "stale_attempt" });
+      expect(await evidence(id)).toMatchObject({
+        read_attempt: 2,
+        state: "confirmed",
+        proof: { count: 1 },
+      });
+      await db.query("commit");
+    } finally {
+      await db.query("rollback");
+      await right.query("rollback");
+      await right.end();
+    }
+  });
   it.each(["pending evidence", "claimed attempt"])(
     "covers a dispute and a concurrent %s before reducing the gift",
     (kind) =>
