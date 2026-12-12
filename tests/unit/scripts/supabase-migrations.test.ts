@@ -154,8 +154,6 @@ function runVerifier(
     owner: "postgres",
     owner_bypass: true,
   });
-  // The verifier compares every reviewed exception to a reference. An empty
-  // list would make all of them stale before the intended drift is tested.
   const { entries: references } = JSON.parse(
     readFileSync(path.join(root, SAME_TENANT_KEY_EXCEPTIONS_PATH), "utf8"),
   ) as {

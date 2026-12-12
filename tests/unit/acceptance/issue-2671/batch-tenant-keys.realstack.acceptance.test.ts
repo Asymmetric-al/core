@@ -233,8 +233,6 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     it("stops a populated upgrade before the first exclusive index build, preserving the staged gifts", async () => {
-      // Exercise the migration up to its first ALTER under our savepoint.
-      // The ordinary migration replay covers the empty-table path.
       const migration = readFileSync(
         "supabase/migrations/20270152010000_batch_tenant_keys.sql",
         "utf8",

@@ -493,8 +493,6 @@ describe("AL-2681 A2 fix round Z6: the stub refuses what the tables refuse, from
         expect(
           (await db.from(table).insert(filled(table, key, value))).error,
         ).toBeNull();
-      // filled varies the other unique keys too. Match both rows on a
-      // required column that stays constant across every key.
       const rules = TABLE_RULES[table]!;
       const shared = rules.required.find((column) =>
         rules.unique.every((unique) => !unique.includes(column)),
