@@ -115,11 +115,26 @@ describe("the LOCK-REVIEWED header", () => {
     "-- LOCK-REVIEWED: issue=AL-2671 the table is empty until the production rebuild\n";
 
   it.each(FAILING_FORMS)(
-    "lets a reviewed file through for %s",
+    "excuses the reviewed lock independently of any destructive change for %s",
     (_case, sql) => {
       expect(hasLockReviewedAnnotation(VALID + sql)).toBe(true);
       const { result } = verifyNew(VALID + sql);
       expect(result.lockViolations).toEqual([]);
+      if (sql.startsWith("DROP INDEX CONCURRENTLY")) {
+        expect(result.ok).toBe(false);
+        expect(result.violations).toMatchObject([
+          {
+            kind: "DROP_INDEX",
+            line: 2,
+            detail: expect.stringContaining("public.donors_state_idx"),
+          },
+        ]);
+        const expand =
+          "-- EXPAND-EXCEPTION: the state index is unused issue=AL-2671\n";
+        expect(verifyNew(expand + sql).result.ok).toBe(false);
+        expect(verifyNew(expand + VALID + sql).result.ok).toBe(true);
+        return;
+      }
       expect(result.ok).toBe(true);
     },
   );
