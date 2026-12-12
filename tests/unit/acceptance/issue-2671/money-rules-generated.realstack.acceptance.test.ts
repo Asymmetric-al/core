@@ -150,7 +150,7 @@ type ReviewSeen = {
   gift: Staged;
   review: ReviewCase;
   owed: Owed;
-  command: WriteSeen;
+  command: WriteSeen & { writes: string[] };
   direct: WriteSeen;
 };
 
@@ -500,6 +500,30 @@ const rawReview = fc.record({
 
 type RawReview = typeof rawReview extends fc.Arbitrary<infer T> ? T : never;
 
+const REVIEW_EDGES = [
+  { edit: "fee_changed", delta: 50, covered: true, donor: 1, fees: [81] },
+  { edit: "fee_changed", delta: 5_000, covered: true, donor: 1, fees: [81] },
+  { edit: "fee_changed", delta: 31, covered: true, donor: 81, fees: [1] },
+  { edit: "fee_added", delta: 5_000, covered: false, donor: 1, fees: [49] },
+  { edit: "sum_low", delta: 5_000, covered: true, donor: 1, fees: [32] },
+] as const;
+
+function edgeReview(edge: (typeof REVIEW_EDGES)[number]): RawReview {
+  return {
+    cents: 50,
+    covered: edge.covered,
+    entity: "first",
+    weights: [1],
+    picks: [0, 0, 0, 0, 0],
+    edit: edge.edit,
+    newWeights: edge.delta === 5_000 ? [1, 2, 3, 4, 5] : [1],
+    newPicks: [1, 0, 2, 3, 1],
+    delta: edge.delta,
+    feeAt: 1,
+    stray: 0,
+  };
+}
+
 function reviewGift(world: World, raw: RawReview): GiftCase {
   const pool = world.targets[raw.entity];
   const amounts = split(raw.cents, raw.weights);
@@ -642,7 +666,7 @@ const storedLines = (rows: Array<Record<string, unknown>>): StoredLine[] =>
   }));
 
 describe.skipIf(!ADMIN_URL)(
-  `AL-2671 SQL gift intake, staff review and deferred balance checks on PostgreSQL (fast-check seed ${SEED}, ${GIFT_RUNS} generated and ${CONSTRUCTED_GIFTS} constructed gifts, ${REVIEW_RUNS} generated reviews)`,
+  `AL-2671 SQL gift intake, staff review and deferred balance checks on PostgreSQL (fast-check seed ${SEED}, ${GIFT_RUNS} generated and ${CONSTRUCTED_GIFTS} constructed gifts, ${REVIEW_RUNS} generated and ${REVIEW_EDGES.length} constructed reviews)`,
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     let world: World;
@@ -854,10 +878,15 @@ describe.skipIf(!ADMIN_URL)(
     async function reviewed(
       gift: Staged,
       edit: ReviewCase,
-    ): Promise<WriteSeen> {
+    ): Promise<ReviewSeen["command"]> {
+      const writes: string[] = [];
+      const observe = (notice: { code?: string; message?: string }) => {
+        if (notice.code === "P2671") writes.push(notice.message ?? "");
+      };
       await db.query("SAVEPOINT money_review");
       try {
         const before = await giftState(gift.id);
+        db.on("notice", observe);
         const a = await asCaller(
           db,
           world.reviewer,
@@ -872,12 +901,14 @@ describe.skipIf(!ADMIN_URL)(
         );
         const atCommit = a.ok ? await commitChecks() : null;
         return {
+          writes,
           stage: !a.ok ? "call" : atCommit === null ? "accepted" : "commit",
           refusal: a.ok ? atCommit : refusalOf(a),
           before,
           after: await giftState(gift.id),
         };
       } finally {
+        db.off("notice", observe);
         await db.query("ROLLBACK TO SAVEPOINT money_review");
       }
     }
@@ -1246,7 +1277,10 @@ describe.skipIf(!ADMIN_URL)(
     describe("a paid gift's allocations reviewed by staff and written directly, each rolled back", () => {
       beforeAll(async () => {
         reviews = [];
-        const raws = fc.sample(rawReview, { seed: SEED, numRuns: REVIEW_RUNS });
+        const raws = [
+          ...fc.sample(rawReview, { seed: SEED, numRuns: REVIEW_RUNS }),
+          ...REVIEW_EDGES.map(edgeReview),
+        ];
         for (const [i, raw] of raws.entries()) {
           await db.query("SAVEPOINT money_staged");
           try {
@@ -1255,7 +1289,9 @@ describe.skipIf(!ADMIN_URL)(
               world,
               gift,
               raw,
-              `generated review ${i + 1}`,
+              i < REVIEW_RUNS
+                ? `generated review ${i + 1}`
+                : `constructed review on ${raw.cents} cents, ${raw.edit}, delta ${raw.delta}`,
             );
             reviews.push({
               gift,
@@ -1272,8 +1308,62 @@ describe.skipIf(!ADMIN_URL)(
         }
       }, 150_000);
 
+      it("each generated review isolates the intended rule, even when a requested fee increase would consume the last donor cent", () => {
+        expect(reviews.length).toBe(REVIEW_RUNS + REVIEW_EDGES.length);
+        for (const [i, edge] of REVIEW_EDGES.entries()) {
+          const { gift, review } = reviews[REVIEW_RUNS + i]!;
+          expect(gift.fee, review.label).toBe(edge.covered ? 32 : 0);
+          expect(review.edit, review.label).toBe(edge.edit);
+          expect(
+            review.elements.map((e) => [e.fee, e.amount]),
+            review.label,
+          ).toEqual([
+            [false, edge.donor],
+            ...edge.fees.map((amount) => [true, amount]),
+          ]);
+        }
+        for (const { gift, review, owed } of reviews) {
+          const why = `${review.label} (${review.edit}) ${show(review.elements)}`;
+          const donors = review.elements.filter((e) => !e.fee);
+          expect(donors.length, why).toBeGreaterThan(0);
+          for (const line of review.elements) {
+            expect(
+              Number.isSafeInteger(line.amount) && line.amount > 0,
+              why,
+            ).toBe(true);
+          }
+          const sum = total(review.elements.map((e) => e.amount));
+          if (review.edit === "sum_low" || review.edit === "sum_high") {
+            expect(owed.broken, why).toEqual([
+              "the lines do not sum to the amount charged",
+            ]);
+            expect(sum < gift.amount, why).toBe(review.edit === "sum_low");
+          } else {
+            expect(sum, why).toBe(gift.amount);
+            if (review.edit === "redesignate")
+              expect(owed.broken, why).toEqual([]);
+            else if (review.edit === "other_entity")
+              expect(owed.broken, why).toEqual([
+                "the lines name two legal entities",
+              ]);
+            else {
+              expect(owed.broken, why).toEqual([
+                "the fee-cover line is not the intake's",
+              ]);
+              for (const line of donors)
+                expect(world.targets[gift.entity], why).toContainEqual({
+                  entity: gift.entity,
+                  ...(line.fund_id
+                    ? { fund: line.fund_id }
+                    : { missionary: line.missionary_id }),
+                });
+            }
+          }
+        }
+      });
+
       it("staging preserves intake lines and staff can re-designate donor lines within one legal entity while preserving the charge and fee line (plan 430, 464, 1165)", () => {
-        expect(reviews.length).toBe(REVIEW_RUNS);
+        expect(reviews.length).toBe(REVIEW_RUNS + REVIEW_EDGES.length);
         for (const { gift, review } of reviews) {
           const why = `${review.label}: ${show(gift)}`;
           expect(gift.observed, why).toEqual({
@@ -1298,6 +1388,14 @@ describe.skipIf(!ADMIN_URL)(
         for (const { gift, review, command } of accepted) {
           const why = `${review.label}: ${command.refusal} ${show({ gift, elements: review.elements })}`;
           expect(command.stage, why).toBe("accepted");
+          expect(new Set(command.writes), why).toEqual(
+            new Set([
+              "staged_gift_allocations",
+              "staged_gifts",
+              "crm_command_logs",
+              "audit_logs",
+            ]),
+          );
           expect(Number(command.after.gift.amount), why).toBe(gift.amount);
           expect(total(command.after.lines.map((l) => l.amount)), why).toBe(
             gift.amount,
@@ -1336,14 +1434,19 @@ describe.skipIf(!ADMIN_URL)(
         for (const { gift, review, owed, command } of refused) {
           const why = `${review.label} (${review.edit}; the plan refuses: ${owed.broken.join("; ")}): ${command.stage} ${command.refusal} ${show({ gift, elements: review.elements })}`;
           expect(command.stage, why).toBe("call");
-          expect(command.refusal, why).toMatch(
-            /^23514 staged_gift_(allocations_unbalanced|fee_line_fixed|allocation_target_invalid)$/,
+          expect(command.writes, why).toEqual([]);
+          expect(command.refusal, why).toBe(
+            review.edit === "other_entity"
+              ? "23514 staged_gift_allocation_target_invalid"
+              : review.edit.startsWith("fee_")
+                ? "23514 staged_gift_fee_line_fixed"
+                : "23514 staged_gift_allocations_unbalanced",
           );
           expect(command.after, why).toEqual(command.before);
         }
       });
 
-      it("deferred checks allow balanced two-statement rewrites and reject wrong totals or a changed fee line by commit (Phase 13 PRD 2026, plan 430 and donation-lifecycle 70–71)", () => {
+      it("deferred checks allow balanced two-statement rewrites under default timing and reject wrong totals or a changed fee line by commit (Phase 13 PRD 815, 2026, plan 430 and donation-lifecycle 70–71)", () => {
         const balanced = reviews.filter((r) => r.owed.accept);
         const unbalanced = reviews.filter(
           (r) =>
@@ -1364,11 +1467,14 @@ describe.skipIf(!ADMIN_URL)(
           unbalanced.filter((r) => r.review.edit.startsWith("fee_")).length,
           "the campaign reaches rewrites that change the fee-cover line",
         ).toBeGreaterThan(5);
-        for (const { gift, review, direct } of balanced)
-          expect(
-            direct.stage,
-            `${review.label}: ${direct.refusal} ${show({ gift, elements: review.elements })}`,
-          ).toBe("accepted");
+        for (const { gift, review, direct } of balanced) {
+          const why = `${review.label}: ${direct.refusal} ${show({ gift, elements: review.elements })}`;
+          expect(direct.stage, why).toBe("accepted");
+          expect(Number(direct.after.gift.amount), why).toBe(gift.amount);
+          expect(sortedKeys(direct.after.lines), why).toEqual(
+            sortedKeys(review.elements),
+          );
+        }
         for (const { gift, review, owed, direct } of reviews) {
           if (owed.accept) continue;
           const why = `${review.label} (${review.edit}): ${direct.refusal} ${show({ gift, elements: review.elements })}`;
