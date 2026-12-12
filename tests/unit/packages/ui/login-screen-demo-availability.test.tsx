@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -80,7 +86,7 @@ async function renderLogin({ offline = false } = {}) {
     return donor;
   }
 
-  return { demo, finishSignedOutRead, switchToDonor };
+  return { demo, fetch, finishSignedOutRead, switchToDonor };
 }
 
 function demoButton() {
@@ -110,13 +116,20 @@ describe("Demo Access on the full sign-in screen", () => {
     expect(demoButton()).toBeTruthy();
   });
 
-  it("keeps a valid result when the initial signed-out read finishes second", async () => {
-    const { demo, finishSignedOutRead } = await renderLogin();
+  it("keeps a valid result through an email edit when the signed-out read finishes second", async () => {
+    const { demo, fetch, finishSignedOutRead } = await renderLogin();
     demo.resolve(Response.json({ availableRoles: { missionary: true } }));
     await settle();
     expect(demoButton()).toBeTruthy();
     await finishSignedOutRead();
     expect(demoButton()).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Email"), {
+      target: { value: "reader@example.com" },
+    });
+    expect(demoButton()).toBeTruthy();
+    expect(
+      fetch.mock.calls.filter(([url]) => url === "/api/auth/demo-account"),
+    ).toHaveLength(1);
   });
 
   it("can finish the availability check when the page starts offline", async () => {
