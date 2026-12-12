@@ -259,21 +259,22 @@ built from a variable, each on the `profile_backfill` branch of
     matches findings to them one for one. A finding that no reference matches
     is unallowed, so a new read in an allowed file fails, also on a line that
     already held one, since that line's text changes. A pinned reference with
-    no finding is stale, so a removed read, or a kind the file no longer has
-    (the GraphQL handler's `fk-hint`), fails until the entry is trimmed. An
-    entry held a path and kinds, and allowed any finding of those kinds in its
-    file. A `chain` or `sql-write` finding stands for a whole multi-line
-    chain or insert, so its line alone let a new legacy operation on another
-    line ride the old pin, such as a pinned GraphQL chain gaining
-    `.order("profile_id")` (review thread 4879256150). Each such finding now
-    carries `uses`, the legacy operations it covers in order: `method:column`
-    for each call of a chain that names a retired column, and each retired
-    column an insert's column list, its `DO UPDATE SET` or an update's `SET`
-    writes, once each (decision 2). A reference
-    pins its `uses` too, so one more operation fails while the same chain
-    moved or re-wrapped stays allowed. The 12 references were re-pinned in
-    this form and their count did not change. Other kinds report each read
-    where it stands, so a new read is a new finding.
+    no finding is stale. Removing a read or the last use of a kind such as
+    `fk-hint` fails the check until the entry is trimmed. Earlier entries
+    allowed any finding of the listed kinds in a file. A `chain` or
+    `sql-write` finding covers a whole multi-line chain or insert. Checking
+    only the pinned line missed changes elsewhere in the chain, such as
+    adding `.order("profile_id")` after `.eq("profile_id", auth.profileId)`
+    (review thread 4879256150). A chain's `uses` lists `method:column` in
+    call order for every operation that names a retired column. A write's
+    `uses` lists each retired column written by an insert's column list,
+    its `DO UPDATE SET` or an update's `SET` once, in order (decision 2).
+    A reference pins its `uses` too, so one more operation fails while the
+    same chain moved or re-wrapped stays allowed. Retiring the GraphQL
+    handler removed both of its chains. The ten remaining pins cover three
+    chains in `cleanup-demo-users.ts` and seven writes in `supabase/seed.sql`.
+    Other kinds report each read where it stands, so a new read is a new
+    finding.
 
 15. **A name resolves in its own query first.** Before the catalog, a name
     resolves to the statement's own CTE (an unqualified reference to a CTE
@@ -353,10 +354,12 @@ built from a variable, each on the `profile_backfill` branch of
     spelled the column only as `U&"prof\0069le_id"` was never read). Every
     `.sql` file is still read. The full scan and the filtered
     scan gave the same 13 findings from 2,920 files, of which 748 were read,
-    and the same 12 once decision 4 took one away. Measured on the development machine, the old scanner took
-    109.6 s on the first scan of a fresh worktree and 6.4 s warm; the new one
-    took 63.1 s and 2.7 s. The repository case's limit is 180 s, about three
-    times the measured first scan.
+    and the same 12 once decision 4 took one away. These measurements
+    predate the removal of the two chains in decision 14. On the development
+    machine, the old scanner took 109.6 s on the first scan of a fresh
+    worktree and 6.4 s warm. The new one took 63.1 s and 2.7 s. The
+    repository case's limit is 180 s, about three times the measured
+    first scan.
 
 17. **The rehearsal locks the three tables, so these files run one at a
     time.** `DROP_LEGACY_COLUMNS` takes an `ACCESS EXCLUSIVE` lock on

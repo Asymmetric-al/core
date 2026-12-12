@@ -63,7 +63,7 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
   it("finds the column-name form of a retired embed hint by the embed's parent, and leaves another table's profile_id embed alone", () => {
     expect(
       kinds(
-        "packages/graphql/a.ts",
+        "packages/api/src/a.ts",
         `const S = "id, missionary:missionaries!missionary_id(id, profile:profiles!profile_id(id))";`,
       ),
     ).toEqual(["fk-hint"]);
@@ -1108,14 +1108,28 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
   });
 
   it("fails a pinned chain that gains a legacy operation on another line, while the same chain moved or re-wrapped stays allowed (thread 4879256150)", () => {
-    const file = "packages/graphql/handler.ts";
-    const source = readFileSync(
-      fileURLToPath(new URL(`../../../${file}`, import.meta.url)),
-      "utf8",
-    );
-    const entries = RELEASE_12_RETIREMENT_LIST.filter(
-      (entry: { path: string }) => entry.path === file,
-    );
+    const file = "packages/api/src/a.ts";
+    const source = `
+        await db
+          .from("missionaries")
+          .select("id")
+          .eq("profile_id", auth.profileId)
+          .maybeSingle();
+        await db
+          .from("missionaries")
+          .select("worker_public_name")
+          .eq("profile_id", auth.profileId)
+          .single();
+    `;
+    const pin = () => ({
+      kind: "chain",
+      table: "missionaries",
+      text: '.from("missionaries")',
+      uses: ["eq:profile_id"],
+    });
+    const entries = [
+      { path: file, references: [pin(), pin()], reason: "test" },
+    ];
     const described = (list: { kind: string; table: string }[]) =>
       list.map((item) => `${item.kind} ${item.table}`);
     const anchor = '.eq("profile_id", auth.profileId)';
