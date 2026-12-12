@@ -1521,7 +1521,7 @@
   "tests/unit/apps/admin/app/contributions-shared-filters.test.ts": 16,
   "tests/unit/apps/admin/app/correction-approval-panel.test.tsx": 7,
   "tests/unit/apps/admin/app/crm-activity-timeline.test.tsx": 4,
-  "tests/unit/apps/admin/app/crm-gift-detail-entry.test.tsx": 64,
+  "tests/unit/apps/admin/app/crm-gift-detail-entry.test.tsx": 59,
   "tests/unit/apps/admin/app/crm-gift-history-view-switcher.test.tsx": 4,
   "tests/unit/apps/admin/app/crm-giving-by-year.test.ts": 4,
   "tests/unit/apps/admin/app/crm-grid-layout.test.ts": 15,
