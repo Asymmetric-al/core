@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { migrationBody } from "../issue-2674/harness";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -130,10 +131,57 @@ describe.skipIf(!ADMIN_URL)("AL-2671 member comment rollout", () => {
     ]);
   }
 
-  it("keeps populated Release 10 reads working before promotion and on app rollback over expansion", async () => {
-    await expectLegacyThread();
+  const contract = "20270158040000_al2671_engagement_privacy.sql";
+
+  async function expectContract() {
     await expectReaderThread();
-    await expectLegacyThread();
+    for (const sql of [raw, names])
+      expect(await member(sql)).toMatchObject({ code: null, rows: [] });
+    expect(
+      (await member(`select * from authz.post_comment_author_names('${post}')`))
+        .code,
+    ).toBe("42501");
+  }
+
+  it("keeps the same populated reader and grants across contract, database rollback and reapplication", async () => {
+    await expectContract();
+    const identity = async () =>
+      (
+        await db.query(
+          "select 'public.post_comments_for_reader(uuid)'::regprocedure::oid as id",
+        )
+      ).rows[0].id;
+    const original = await identity();
+    await db.query("savepoint cutover");
+    try {
+      await db.query(migrationBody(`supabase/migrations/rollback_${contract}`));
+      await expectReaderThread();
+      expect(await identity()).toBe(original);
+      await expectLegacyThread();
+      await expectReaderThread();
+      const up = migrationBody(`supabase/migrations/${contract}`);
+      await db.query(
+        "select platform.record_migration_head('supabase', '20270154010000')",
+      );
+      await db.query("savepoint premature");
+      await expect(db.query(up)).rejects.toMatchObject({ code: "55000" });
+      await db.query("rollback to savepoint premature");
+      await expectLegacyThread();
+      await db.query(
+        "select platform.record_migration_head('supabase', '20270158000000')",
+      );
+      await db.query("savepoint missing_grant");
+      await db.query(
+        "revoke execute on function public.post_comments_for_reader(uuid) from authenticated",
+      );
+      await expect(db.query(up)).rejects.toMatchObject({ code: "55000" });
+      await db.query("rollback to savepoint missing_grant");
+      await db.query(up);
+      expect(await identity()).toBe(original);
+      await expectContract();
+    } finally {
+      await db.query("rollback to savepoint cutover");
+    }
   });
 
   it("follows the selected assignment and post visibility, even when called directly", async () => {
