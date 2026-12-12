@@ -146,7 +146,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db),
           pi = paymentIntent(),
-          first = await defer(A, pi, "refund", "failed");
+          first = await defer(A, pi, "refund", { status: "failed" });
         await age(first, 7);
         await drain(first);
         const [parked] = await cases(A);
@@ -158,14 +158,17 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
           "update public.mission_control_tasks set status='completed',completed_at=now(),description='Checked by staff' where id=$1",
           [first.task],
         );
-        const second = await defer(A, pi, "dispute", "won");
+        const second = await defer(A, pi, "dispute", { status: "won" });
         expect(second.task).not.toBe(first.task);
         if (exhaust) {
           await age(second, 7);
           await drain(second);
         }
         expect(await openTasks(A)).toMatchObject([{ id: second.task }]);
-        const third = await defer(A, pi, "dispute", "won", second.objectId);
+        const third = await defer(A, pi, "dispute", {
+          status: "won",
+          objectId: second.objectId,
+        });
         expect(third.task).toBe(second.task);
         if (exhaust) {
           await age(third, 7);
@@ -284,7 +287,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
     inTx(db, async () => {
       const { A, B } = await seedTwoTenants(db),
         pi = paymentIntent(),
-        a = await defer(A, pi, "dispute", "lost"),
+        a = await defer(A, pi, "dispute", { status: "lost" }),
         b = await defer(B, pi, "refund");
       for (const e of [a, b]) {
         await age(e, 41);
@@ -347,14 +350,14 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         const { A } = await seedTwoTenants(db);
         const pi = paymentIntent();
         const open = await defer(A, pi, "dispute");
-        const won = await defer(A, pi, "dispute", "won", undefined, 2456);
-        const repeat = await defer(
-          A,
-          pi,
-          "dispute",
-          "under_review",
-          open.objectId,
-        );
+        const won = await defer(A, pi, "dispute", {
+          status: "won",
+          amount: 2456,
+        });
+        const repeat = await defer(A, pi, "dispute", {
+          status: "under_review",
+          objectId: open.objectId,
+        });
         expect([won.task, repeat.task]).toEqual([open.task, open.task]);
         expect(await openTasks(A)).toHaveLength(1);
         const order =
@@ -449,7 +452,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         await db.query("begin");
         const gift = await intake(A),
           pi = paymentIntent(),
-          first = await defer(A, pi, "dispute", initial);
+          first = await defer(A, pi, "dispute", { status: initial });
         await db.query("commit");
         await worker.query("begin");
         const got = await claim(first, worker);
@@ -459,9 +462,15 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         await db.query("commit");
         await inTx(db, async () => {
           expect((await reduce(first, got.attempt)).outcome).toBe("applied");
-          const second = await defer(A, pi, "dispute", next, first.objectId);
+          const second = await defer(A, pi, "dispute", {
+            status: next,
+            objectId: first.objectId,
+          });
           await drain(second);
-          const repeat = await defer(A, pi, "dispute", next, first.objectId);
+          const repeat = await defer(A, pi, "dispute", {
+            status: next,
+            objectId: first.objectId,
+          });
           await drain(repeat);
           expect(await openTasks(A)).toMatchObject([{ id: second.task }]);
           expect((await fields(first)).task).toBe(second.task);
@@ -491,12 +500,15 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
       const pi = paymentIntent();
-      const loss = await defer(A, pi, "dispute", "lost");
+      const loss = await defer(A, pi, "dispute", { status: "lost" });
       await age(loss, 7);
       expect((await drain(loss)).outcome).toBe("needs_review");
       const gift = await intake(A);
       await pay(db, gift, pi);
-      const win = await defer(A, pi, "dispute", "won", loss.objectId);
+      const win = await defer(A, pi, "dispute", {
+        status: "won",
+        objectId: loss.objectId,
+      });
       expect((await drain(win)).outcome).toBe("applied");
       expect(await due([loss.id])).toEqual([loss.id]);
       await drain(loss);

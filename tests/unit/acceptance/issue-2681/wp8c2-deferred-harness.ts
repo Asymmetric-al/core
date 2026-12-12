@@ -34,10 +34,12 @@ export function deferredFixtures(db: pg.Client) {
     side: Side,
     pi: string,
     kind: Kind,
-    status = kind === "refund" ? "succeeded" : "needs_response",
-    objectId = (kind === "refund" ? "re_" : "dp_") +
-      randomUUID().replaceAll("-", ""),
-    amount = kind === "refund" ? 4000 : 1327,
+    {
+      status = kind === "refund" ? "succeeded" : "needs_response",
+      objectId = (kind === "refund" ? "re_" : "dp_") +
+        randomUUID().replaceAll("-", ""),
+      amount = kind === "refund" ? 4000 : 1327,
+    }: { status?: string; objectId?: string; amount?: number } = {},
   ): Promise<Delivery> {
     const { id } = await storeEvent(db, side, {
       type:

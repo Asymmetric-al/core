@@ -451,9 +451,15 @@ gift_already_completed`, never `gift_closed`), `closed` once it is
     that lease can still trigger recovery. A claim reads the stage after
     acquiring the intake lock. For an earlier unflagged claim, compare the
     start of its 120-second lease with the stage transaction start and the
-    creating payment event's database completion time. The claim generation
-    must match and at least one timestamp must be strictly later. A duplicate
-    success cannot qualify because it did not create the stage.
+    creating payment event's processing time. Both precede commit. A later
+    timestamp proves the stage was unavailable. At the exact attempt limit,
+    a matching unflagged generation also gets one recovery if the exact
+    creator recorded success after the initial deferral. The two writes
+    serialized on the account, but that success may have committed on either
+    side of the old claim. This rule can spend one extra attempt on an
+    already visible stage. A duplicate success cannot qualify. An explicit
+    stage flag always wins. A reducer that waited for the intake lock checks
+    current stage presence before deciding whether a partial charge can retry.
     A payment with no local intake has one
     `unmatched_payment` event case and one open task across refunds and
     disputes for its organization, account, mode and PaymentIntent. Each

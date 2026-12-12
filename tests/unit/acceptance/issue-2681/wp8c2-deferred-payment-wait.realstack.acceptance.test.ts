@@ -278,12 +278,9 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         const gift = await intake(A),
           pi = paymentIntent();
         await recordReference(db, gift.donationId, pi);
-        const e = await defer(
-          A,
-          pi,
-          kind,
-          kind === "refund" ? "succeeded" : "lost",
-        );
+        const e = await defer(A, pi, kind, {
+          status: kind === "refund" ? "succeeded" : "lost",
+        });
         await age(e, 7);
         expect(await claim(e)).toMatchObject({ claimed: true, attempt: 8 });
         const stage = await stageLinkedGift(A, pi, gift.donationId);
@@ -383,12 +380,9 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
           gift = await intake(A),
           pi = paymentIntent();
         await recordReference(db, gift.donationId, pi);
-        const e = await defer(
-          A,
-          pi,
-          kind,
-          kind === "refund" ? "succeeded" : "won",
-        );
+        const e = await defer(A, pi, kind, {
+          status: kind === "refund" ? "succeeded" : "won",
+        });
         await age(e, 7);
         expect((await claim(e)).attempt).toBe(8);
         await db.query(
@@ -472,8 +466,6 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
           [gift.donationId],
         );
         if (timing === "duplicate success") {
-          // A payment has only one terminal observation. A real duplicate
-          // succeeds without creating another stage or terminal observation.
           const duplicate = await storeEvent(db, A, { pi, amount: 10000 });
           expect(await work(db, duplicate.id)).toMatchObject({
             outcome: "no_change",
@@ -490,7 +482,6 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
           ).toEqual([{ stage: null, effect_kind: null }]);
         }
         if (timing === "missing creator link") {
-          // An incomplete historical success cannot identify the stage.
           expect(
             (
               await db.query(
@@ -599,10 +590,18 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
           claimed: false,
           terminal: true,
         });
-        const failure = await defer(A, pi, "refund", "failed", e.objectId);
+        const failure = await defer(A, pi, "refund", {
+          status: "failed",
+          objectId: e.objectId,
+        });
         await drain(failure);
         expect((await fields(failure)).description).toMatch(/reinstat.*4000/i);
-        await drain(await defer(A, pi, "refund", "succeeded", e.objectId));
+        await drain(
+          await defer(A, pi, "refund", {
+            status: "succeeded",
+            objectId: e.objectId,
+          }),
+        );
         expect(await amounts(A)).toEqual({
           refunded: 0,
           posted: 10000,

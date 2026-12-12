@@ -349,9 +349,11 @@ BEGIN
      IF details ? 'stage_missing_at_claim' THEN
        missing:=details->'stage_missing_at_claim'='true'::jsonb;
      ELSE
-       -- Old workers leased for 120 seconds. The stage transaction can
-       -- start before the claim and finish later. Only the creator reports
-       -- this stage ID. A duplicate success returns no staged_gift_id.
+       -- Old claims had no stage flag. Both timestamps predate commit.
+       -- Deferral and payment processing serialized on the account, but
+       -- the old claim did not. A creator recorded after deferral could
+       -- still be uncommitted at the claim. Allow one fenced recovery in
+       -- that ambiguous final generation, never for a duplicate success.
        claimed_at:=e.next_attempt_at-interval '120 seconds';
        missing:=staged_at>claimed_at OR EXISTS (
          SELECT 1 FROM public.payment_observations o
@@ -359,7 +361,8 @@ BEGIN
           WHERE o.tenant_id=p_tenant AND o.donation_id=intake AND o.effect_kind='succeeded'
             AND payment.processing_status='processed'
             AND payment.processing_outcome->>'staged_gift_id'=stage::text
-            AND payment.processed_at>claimed_at
+            AND (payment.processed_at>claimed_at
+              OR (e.process_attempts=e.max_attempts AND payment.processed_at>e.processed_at))
        );
      END IF;
    END IF;
@@ -498,13 +501,17 @@ BEGIN
        FOR NO KEY UPDATE;
   END IF;
 
-  v_now := pg_catalog.clock_timestamp();
-
   IF v_intake IS NULL AND v_pi IS NOT NULL THEN
     -- The account lock alone does not serialize a replacement created by
     -- an exhausted retry. Use the same payment key as stop_deferred_event.
     PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
       p_tenant_id::text||':'||v_event.provider_account_id||':'||v_event.livemode::text||':'||v_pi,2681));
+  END IF;
+  -- The payment or donation lock can outlast the event lease. The event
+  -- and account rows are still locked, but the original deadline stands.
+  v_now := pg_catalog.clock_timestamp();
+  IF v_event.lease_expires_at <= v_now THEN
+    RAISE EXCEPTION 'lease_lost' USING ERRCODE = '55000';
   END IF;
   v_task := private.deferred_payment_task(p_tenant_id,p_event_id,v_intake,v_pi);
 
@@ -582,7 +589,12 @@ DECLARE
  dispute_exit constant text:=$old$ RETURN pg_catalog.jsonb_build_object('outcome',decision);$old$;
  old_text constant text:=$old$ RETURN pg_catalog.jsonb_build_object('outcome',CASE WHEN review THEN 'needs_review' WHEN wait_again THEN 'waiting_for_evidence' WHEN awaiting_post THEN 'awaiting_staff_posting' ELSE 'applied' END);$old$;
  new_text constant text:=$new$ IF wait_again AND NOT review AND e.process_attempts>=e.max_attempts THEN
-   RETURN private.stop_deferred_event(p_tenant_id,p_event_id,intake IS NULL OR stage IS NULL);
+   -- The initial stage read precedes the receipt and intake locks.
+   -- Check again after the wait without changing receipt lock order.
+   RETURN private.stop_deferred_event(p_tenant_id,p_event_id,intake IS NULL OR NOT EXISTS (
+     SELECT 1 FROM public.staged_gifts current_stage
+      WHERE current_stage.tenant_id=p_tenant_id AND current_stage.donation_id=intake
+   ));
  END IF;
  IF partial AND reinstated_cents>0 THEN
    UPDATE public.mission_control_tasks t SET description=pg_catalog.format(
