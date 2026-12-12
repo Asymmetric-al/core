@@ -26,8 +26,8 @@ import {
   pendingProblems,
   readPending,
 } from "../../../scripts/verify/lint-pending.mts";
-import groups from "../../../tooling/quality/parity-rules.json" with { type: "json" };
 import eslintParity from "../../../tooling/quality/eslint-parity.json" with { type: "json" };
+import groups from "../../../tooling/quality/parity-rules.json" with { type: "json" };
 import {
   policyFiles,
   removeFixture,

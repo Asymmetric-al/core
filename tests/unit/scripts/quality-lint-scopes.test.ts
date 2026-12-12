@@ -12,14 +12,13 @@ import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { countFindings } from "../../../scripts/verify/lint-pending.mts";
 import {
   policyFiles,
   removeFixture,
   root,
   timeout,
 } from "../../fixtures/quality/launcher.ts";
-
-import { countFindings } from "../../../scripts/verify/lint-pending.mts";
 
 // Fixtures live at lint-scopes/<fail|clean>/<repository path>.txt so the root lint and typecheck never read them.
 const fixtures = path.join(root, "tests/fixtures/quality/lint-scopes");

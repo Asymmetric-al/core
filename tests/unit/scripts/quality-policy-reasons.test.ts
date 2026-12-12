@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import config, {
   parityRules,
@@ -189,7 +189,7 @@ describe("root lint policy reasons", () => {
   });
 });
 
-it("records a distinct decision for every optional Landmines rule outside the active policy", () => {
+test("records a distinct decision for every optional Landmines rule outside the active policy", () => {
   const omitted = [
     "landmines-structure/colocated-tests",
     "landmines-structure/package-exports",
