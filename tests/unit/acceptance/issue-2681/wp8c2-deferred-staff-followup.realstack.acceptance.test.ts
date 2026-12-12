@@ -21,6 +21,7 @@ import {
   seedTwoTenants,
   staff,
   storeEvent,
+  twoSessions,
   work,
   type Side,
   type Staff,
@@ -156,6 +157,65 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     beforeAll(() => db.connect());
     afterAll(() => db.end());
+
+    it("keeps the surviving task visible when older open work is grouped after a reopening", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const who = await staff(db, A, "finance"),
+          pi = paymentIntent();
+        const first = await defer(A, pi, "refund", "succeeded");
+        const original = (await read(who)).items[0]!;
+        await db.query(
+          "update public.mission_control_tasks set status='completed' where id=$1",
+          [first.task],
+        );
+        expect((await read(who)).items).toEqual([]);
+        const duplicate = await defer(A, pi, "refund", "succeeded");
+        expect(duplicate.task).not.toBe(first.task);
+        await db.query(
+          "update public.mission_control_tasks set status='open' where id=$1",
+          [first.task],
+        );
+        await reduce(first, true);
+        await reduce(duplicate, true);
+        expect((await read(who)).items).toMatchObject([
+          {
+            id: original.id,
+            taskId: first.task,
+            firstSeenAt: original.firstSeenAt,
+            issueLabel: "Unmatched payment",
+          },
+        ]);
+      }));
+
+    it("removes projected items with committed multi-session fixtures", async () => {
+      const tenant = await twoSessions(
+        db,
+        ADMIN_URL,
+        async (reader, _writer, { A }) => {
+          await db.query("begin");
+          const event = await defer(A, paymentIntent(), "refund", "succeeded");
+          await db.query("commit");
+          expect(
+            (
+              await reader.query(
+                "select id from public.mission_control_attention_items where task_id=$1",
+                [event.task],
+              )
+            ).rowCount,
+          ).toBe(1);
+          return A.tenant;
+        },
+      );
+      expect(
+        (
+          await db.query(
+            "select id from public.mission_control_attention_items where tenant_id=$1",
+            [tenant],
+          )
+        ).rows,
+      ).toEqual([]);
+    });
 
     it("reconciles previous keys by task, leaving suppression and unrelated work intact", () =>
       inTx(db, async () => {
