@@ -13,12 +13,20 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 
-import config, { policyRules } from "../../../oxlint.config.mts";
+import config, {
+  parityPaths,
+  parityRules,
+  policyRules,
+} from "../../../oxlint.config.mts";
 import {
   countFindings,
+  oneTimeAdditions,
+  overlapsParity,
   parsePending,
   pendingProblems,
+  readPending,
 } from "../../../scripts/verify/lint-pending.mts";
+import eslintParity from "../../../tooling/quality/eslint-parity.json" with { type: "json" };
 import {
   removeFixture,
   root,
@@ -47,7 +55,9 @@ const report = {
   ],
 };
 const active = new Set([rule, "react/exhaustive-deps", "eslint/curly"]);
-const parity = new Set(["react/exhaustive-deps"]);
+const parity = new Map([
+  ["react/exhaustive-deps", ["apps/admin/**", "packages/ui/**"]],
+]);
 const counts = () => countFindings(report);
 
 describe("pending lint policy", () => {
@@ -177,6 +187,334 @@ describe("pending lint policy", () => {
     ]);
   });
 
+  it("refuses a parity rule only where its entry overlaps the rule's parity paths (C1)", () => {
+    const outside = {
+      ...entry,
+      rule: "react/exhaustive-deps",
+      workspace: "tests",
+    };
+    const row = {
+      rule: "react/exhaustive-deps",
+      workspace: "tests",
+      scope: "tests",
+      count: 1,
+    };
+    const rows = [row];
+    expect(pendingProblems([outside], active, parity, rows)).toEqual([]);
+    expect(
+      pendingProblems(
+        [{ ...outside, workspace: "packages/ui" }],
+        active,
+        parity,
+        [row, { ...row, workspace: "packages/ui", scope: "product" }],
+      ),
+    ).toEqual([expect.stringMatching(/parity paths/i)]);
+    const { workspace: _all, ...everywhere } = outside;
+    expect(pendingProblems([everywhere], active, parity, rows)).toEqual([
+      expect.stringMatching(/parity paths/i),
+    ]);
+  });
+
+  it.each([
+    { workspace: undefined, globs: ["apps/admin/**"], overlaps: true },
+    { workspace: "(root)", globs: ["eslint.config.mjs"], overlaps: true },
+    { workspace: "(root)", globs: ["**/*.js"], overlaps: true },
+    { workspace: "(root)", globs: ["apps/**", "tests/*.ts"], overlaps: false },
+    {
+      workspace: "apps/admin",
+      globs: ["apps/admin/**/*.{cjs,js}"],
+      overlaps: true,
+    },
+    { workspace: "apps/admin", globs: ["apps/**"], overlaps: true },
+    { workspace: "apps/admin", globs: ["apps/adm*/x.ts"], overlaps: true },
+    {
+      workspace: "apps/admin",
+      globs: ["apps/admin/next.config.ts"],
+      overlaps: true,
+    },
+    {
+      workspace: "apps/admin",
+      globs: ["apps/administrator/**"],
+      overlaps: false,
+    },
+    {
+      workspace: "tests",
+      globs: ["apps/**", "packages/api/**/*.ts"],
+      overlaps: false,
+    },
+    { workspace: "scripts", globs: [], overlaps: false },
+  ])(
+    "decides that $workspace overlaps $globs: $overlaps",
+    ({ workspace, globs, overlaps }) => {
+      expect(overlapsParity(workspace, globs)).toBe(overlaps);
+    },
+  );
+
+  describe("one-time additions (C7)", () => {
+    const debt = "eslint/no-unused-vars";
+    const debtParity = new Map([[debt, ["apps/admin/**/*.{cjs,js,jsx,mjs}"]]]);
+    const policy = new Set([...active, debt]);
+    const added = {
+      rule: debt,
+      workspace: "tests",
+      task: "RS-tests",
+      count: 5,
+    };
+    const additions = [added];
+    const measured = (count: number) => [
+      { rule: debt, workspace: "tests", scope: "tests", count },
+    ];
+    const check = (
+      entries: (typeof added)[] | Omit<typeof added, "workspace">[],
+      count = 5,
+      baseParity: ReadonlySet<string> = new Set([debt]),
+    ) =>
+      pendingProblems(
+        entries,
+        policy,
+        debtParity,
+        measured(count),
+        [],
+        baseParity,
+        additions,
+      );
+
+    it("accepts a listed pair once, within its ceiling, when the base's parity record lists the rule", () => {
+      expect(check([added])).toEqual([]);
+      expect(check([{ ...added, count: 4 }], 4)).toEqual([]);
+    });
+
+    it("rejects a higher count in the entry or in the findings", () => {
+      expect(check([{ ...added, count: 6 }], 5)).toEqual([
+        expect.stringMatching(/ceiling of 5/i),
+      ]);
+      expect(check([added], 6)).toEqual([
+        expect.stringMatching(/ceiling of 5/i),
+      ]);
+    });
+
+    it("rejects another pair and a widened scope", () => {
+      expect(
+        pendingProblems(
+          [added, { ...added, workspace: "scripts", task: "RS-scripts" }],
+          policy,
+          debtParity,
+          [
+            ...measured(5),
+            { rule: debt, workspace: "scripts", scope: "scripts", count: 1 },
+          ],
+          [],
+          new Set([debt]),
+          additions,
+        ),
+      ).toEqual([expect.stringMatching(/added or widened/i)]);
+      const { workspace: _tests, ...widened } = added;
+      expect(check([widened])).toEqual([
+        expect.stringMatching(/parity paths/i),
+        expect.stringMatching(/added or widened/i),
+        expect.stringMatching(
+          /one-time row whose entry is gone: eslint\/no-unused-vars \(tests\) RS-tests/i,
+        ),
+      ]);
+      expect(
+        pendingProblems(
+          [{ ...added, rule: "eslint/curly" }],
+          policy,
+          debtParity,
+          [
+            {
+              rule: "eslint/curly",
+              workspace: "tests",
+              scope: "tests",
+              count: 1,
+            },
+          ],
+          [],
+          new Set([debt, "eslint/curly"]),
+          additions,
+        ),
+      ).toEqual([
+        expect.stringMatching(/added or widened/i),
+        expect.stringMatching(
+          /one-time row whose entry is gone: eslint\/no-unused-vars \(tests\) RS-tests/i,
+        ),
+      ]);
+    });
+
+    it("rejects a listed pair under another owner (C20)", () => {
+      expect(check([{ ...added, task: "RS-scripts" }])).toEqual([
+        expect.stringMatching(/added or widened/i),
+        expect.stringMatching(
+          /one-time row whose entry is gone: eslint\/no-unused-vars \(tests\) RS-tests/i,
+        ),
+      ]);
+    });
+
+    it("rejects a pair again once its row is gone, as it rejects any other addition (C21)", () => {
+      expect(
+        pendingProblems(
+          [added],
+          policy,
+          debtParity,
+          measured(5),
+          [],
+          new Set([debt]),
+          [],
+        ),
+      ).toEqual([expect.stringMatching(/added or widened/i)]);
+    });
+
+    it.each([
+      { base: undefined, named: "no merge base" },
+      { base: [], named: "a base without the entry" },
+      { base: [added], named: "a base that holds the entry" },
+    ])("reports a row that has no entry, with $named (C20)", ({ base }) => {
+      expect(
+        pendingProblems(
+          [],
+          policy,
+          debtParity,
+          [],
+          base,
+          new Set([debt]),
+          additions,
+        ),
+      ).toEqual([
+        expect.stringMatching(
+          /one-time row whose entry is gone: eslint\/no-unused-vars \(tests\) RS-tests/i,
+        ),
+      ]);
+    });
+
+    it("rejects a listed pair whose rule the base's parity record does not list", () => {
+      expect(check([added], 5, new Set())).toEqual([
+        expect.stringMatching(/added or widened/i),
+      ]);
+    });
+
+    const rowOf = ({
+      rule: name,
+      workspace,
+      task,
+      count,
+    }: (typeof oneTimeAdditions)[number]) =>
+      [name, workspace, task, count].join(" ");
+    const pairOf = ({
+      rule: name,
+      workspace,
+      task,
+    }: (typeof oneTimeAdditions)[number]) => [name, workspace, task].join(" ");
+    const ruled = new Set(
+      [
+        ["eslint/no-unused-vars", "scripts", "RS-scripts", 6],
+        ["eslint/no-unused-vars", "tests", "RS-tests", 57],
+        ["react/exhaustive-deps", "tests", "RS-tests", 2],
+        ["react/globals", "packages/database", "RS-react", 5],
+        ["react/globals", "tests", "RS-tests", 4],
+        ["react/immutability", "packages/ui", "RS-react", 6],
+        ["react/immutability", "tests", "RS-tests", 6],
+        ["react/preserve-manual-memoization", "packages/ui", "RS-react", 4],
+        ["react/purity", "packages/lib", "RS-react", 2],
+        ["react/refs", "packages/missionary", "RS-react", 1],
+        ["react/refs", "packages/ui", "RS-react", 8],
+        ["react/set-state-in-effect", "packages/auth", "RS-react", 1],
+        ["react/set-state-in-effect", "packages/database", "RS-react", 1],
+        ["react/set-state-in-effect", "packages/lib", "RS-react", 4],
+        ["react/set-state-in-effect", "packages/ui", "RS-react", 7],
+        ["react/set-state-in-effect", "tests", "RS-tests", 2],
+        ["react/static-components", "packages/database", "RS-react", 1],
+        ["react/use-memo", "packages/ui", "RS-react", 1],
+        ["typescript/no-explicit-any", "tests", "RS-tests", 185],
+      ].map((row) => row.join(" ")),
+    );
+    const deleted: string[] = [];
+    const pinnedWith = (gone: readonly string[]) =>
+      new Set([...ruled].filter((row) => !gone.includes(row)));
+    const unruled = (
+      rows: typeof oneTimeAdditions,
+      pinned: ReadonlySet<string>,
+    ) => rows.filter((row) => !pinned.has(rowOf(row)));
+    const unlisted = (listed: readonly string[], pinned: ReadonlySet<string>) =>
+      [...pinned].filter((row) => !listed.includes(row));
+    const sample = {
+      rule: "react/refs",
+      workspace: "packages/ui",
+      task: "RS-react",
+      count: 8,
+    };
+
+    it("lists exactly the ruled rows not listed here as deleted: the 19 pairs the rulings of 11 December 2026 admit, each with its ruled owner and ceiling, and none twice (C22)", () => {
+      const parityNames = new Set(
+        eslintParity.rules.flatMap((item) =>
+          item.mapping.kind === "oxlint" && item.mapping.name
+            ? [item.mapping.name]
+            : [],
+        ),
+      );
+      const pinned = pinnedWith(deleted);
+      expect(ruled.size).toBe(19);
+      expect(unruled(oneTimeAdditions, pinned)).toEqual([]);
+      expect(unlisted(oneTimeAdditions.map(rowOf), pinned)).toEqual([]);
+      expect(new Set(oneTimeAdditions.map(pairOf)).size).toBe(
+        oneTimeAdditions.length,
+      );
+      expect(
+        oneTimeAdditions.filter((addition) => !parityNames.has(addition.rule)),
+      ).toEqual([]);
+    });
+
+    it("would report a row outside the ruled pairs, another owner or a higher ceiling (C22)", () => {
+      const outside = [
+        { ...sample, workspace: "packages/api" },
+        { ...sample, task: "RS-tests" },
+        { ...sample, count: 9 },
+        { ...sample, rule: "eslint/prefer-const", workspace: "tests" },
+      ];
+      expect(unruled([sample, ...outside], ruled)).toEqual(outside);
+    });
+
+    it("names a ruled row the script no longer lists until that row is listed here as deleted, and from then on names it if the script lists it again, so deleting a row or putting one back means editing the script and this pin", () => {
+      const gone = rowOf(sample);
+      const rest = [...ruled].filter((row) => row !== gone);
+      expect(rest).toHaveLength(18);
+      expect(unlisted(rest, pinnedWith([]))).toEqual([gone]);
+      expect(unlisted(rest, pinnedWith([gone]))).toEqual([]);
+      expect(unruled([sample], pinnedWith([gone]))).toEqual([sample]);
+    });
+
+    it("has one row for each pending entry of a parity rule and one such entry for each row, so an unlisted parity-rule entry fails here (C7, C12, C20)", () => {
+      const entries = readPending().filter((item) =>
+        parityRules.has(item.rule),
+      );
+      expect(entries.map(pairOf).sort()).toEqual(
+        oneTimeAdditions.map(pairOf).sort(),
+      );
+      expect(
+        entries.filter((item) =>
+          oneTimeAdditions.some(
+            (row) => pairOf(row) === pairOf(item) && item.count > row.count,
+          ),
+        ),
+      ).toEqual([]);
+    });
+
+    it("admits no pair whose workspace overlaps its rule's parity paths", () => {
+      expect(
+        oneTimeAdditions.filter((addition) =>
+          overlapsParity(
+            addition.workspace,
+            parityPaths.get(addition.rule) ?? [],
+          ),
+        ),
+      ).toEqual([]);
+      expect(
+        oneTimeAdditions.filter(
+          (addition) => (parityPaths.get(addition.rule) ?? []).length === 0,
+        ),
+      ).toEqual([]);
+    });
+  });
+
   it.each(
     [
       {},
@@ -206,7 +544,7 @@ describe("pending lint policy", () => {
 });
 
 it(
-  "enforces literal parity and turns off a pending rule only in its workspace",
+  "enforces a parity-only rule on ESLint's paths alone, a preset rule everywhere, and a pending rule off only in its workspace",
   { timeout },
   () => {
     const directory = mkdtempSync(join(tmpdir(), "quality-pending-"));
@@ -231,10 +569,14 @@ it(
         for (const ext of ["ts", "js"])
           writeFileSync(
             join(directory, "apps", app, `sample.${ext}`),
-            "var unused = 1;\ndebugger;\n",
+            'var unused = 1;\ndebugger;\nexport const path = require("node:path");\n',
           );
       }
       writeFileSync(join(directory, "root.js"), "debugger;\n");
+      writeFileSync(
+        join(directory, "root.ts"),
+        'export const path = require("node:path");\n',
+      );
       writeFileSync(
         join(directory, "tooling/quality/pending.json"),
         JSON.stringify([
@@ -245,7 +587,14 @@ it(
       const probe = (raw: boolean) => {
         const result = spawnSync(
           process.execPath,
-          ["tooling/quality/lint.mts", "--format", "json", "apps", "root.js"],
+          [
+            "tooling/quality/lint.mts",
+            "--format",
+            "json",
+            "apps",
+            "root.js",
+            "root.ts",
+          ],
           {
             cwd: directory,
             encoding: "utf8",
@@ -265,22 +614,35 @@ it(
             ),
           })
           .parse(JSON.parse(result.stdout));
-        expect(javascriptReport.number_of_files).toBe(5);
+        expect(javascriptReport.number_of_files).toBe(6);
         return (code: string) =>
           javascriptReport.diagnostics
-            .filter((item) => item.code === `eslint(${code})`)
+            .filter((item) =>
+              [`eslint(${code})`, `typescript(${code})`].includes(item.code),
+            )
             .map((item) => item.filename.replaceAll("\\", "/"))
             .sort();
       };
       const normal = probe(false);
-      expect(normal("no-var")).toEqual([
+      expect(
+        normal("no-require-imports"),
+        "a parity-only rule fires on ESLint's paths alone: every file in the apps, never at the root",
+      ).toEqual([
+        "apps/admin/sample.js",
         "apps/admin/sample.ts",
+        "apps/donor/sample.js",
         "apps/donor/sample.ts",
       ]);
-      expect(normal("no-unused-vars")).toEqual([
-        "apps/admin/sample.js",
-        "apps/donor/sample.js",
-      ]);
+      for (const shared of ["no-var", "no-unused-vars"])
+        expect(
+          normal(shared),
+          `${shared} is on in the presets, so it keeps their scope beyond ESLint's TypeScript-only or JavaScript-only paths`,
+        ).toEqual([
+          "apps/admin/sample.js",
+          "apps/admin/sample.ts",
+          "apps/donor/sample.js",
+          "apps/donor/sample.ts",
+        ]);
       expect(normal("no-debugger")).toEqual([
         "apps/donor/sample.js",
         "apps/donor/sample.ts",
@@ -318,6 +680,76 @@ it(
     }
   },
 );
+
+describe("the root config's own refusal of a pending entry (C1)", () => {
+  let directory: string;
+  const load = (entries: unknown[]) => {
+    writeFileSync(
+      join(directory, "tooling/quality/pending.json"),
+      JSON.stringify(entries),
+    );
+    return spawnSync(
+      process.execPath,
+      ["--input-type=module", "-e", 'await import("./oxlint.config.mts");'],
+      { cwd: directory, encoding: "utf-8", shell: false },
+    );
+  };
+  const everywhere = {
+    rule: "react/exhaustive-deps",
+    task: "RS-react",
+    count: 1,
+  };
+  const refusal =
+    "Refusing to disable non-policy rule or parity rule on its parity paths:";
+
+  beforeEach(() => {
+    directory = mkdtempSync(join(tmpdir(), "quality-refusal-"));
+    for (const file of [
+      "oxlint.config.mts",
+      "scripts/verify/lint-pending.mts",
+      "tooling/quality/eslint-parity.json",
+      "tests/fixtures/base-ui-compliance/tsconfig.json",
+    ]) {
+      mkdirSync(dirname(join(directory, file)), { recursive: true });
+      copyFileSync(join(root, file), join(directory, file));
+    }
+    symlinkSync(
+      join(root, "node_modules"),
+      join(directory, "node_modules"),
+      "junction",
+    );
+  });
+  afterEach(() => removeFixture(tmpdir(), directory));
+
+  it.each([
+    {
+      named: "a parity rule in a package ESLint covers",
+      pending: { ...everywhere, workspace: "packages/ui" },
+    },
+    { named: "a parity rule in every workspace", pending: everywhere },
+    {
+      named: "a rule outside the policy",
+      pending: {
+        ...everywhere,
+        rule: "eslint/no-await-in-loop",
+        workspace: "tests",
+      },
+    },
+  ])("refuses to load with an entry for $named", ({ pending }) => {
+    expect(policyRules.has("eslint/no-await-in-loop")).toBe(false);
+    const result = load([pending]);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain(`${refusal} ${pending.rule}`);
+  });
+
+  it("loads with the same parity rule pending in root tests, outside ESLint's paths, and with no entry at all", () => {
+    expect(load([{ ...everywhere, workspace: "tests" }])).toMatchObject({
+      status: 0,
+      stderr: "",
+    });
+    expect(load([])).toMatchObject({ status: 0, stderr: "" });
+  });
+});
 
 describe("lint count records", () => {
   let directory: string;
@@ -390,6 +822,93 @@ describe("lint count records", () => {
     writeFileSync(join(directory, ".gitignore"), "node_modules\n");
   });
   afterEach(() => removeFixture(tmpdir(), directory));
+  it(
+    "admits a one-time entry only when the parity record at the merge base lists its rule, whatever the record says at HEAD, in the working tree or at the base branch's tip (C7, C12)",
+    { timeout },
+    () => {
+      const parityFile = "tooling/quality/eslint-parity.json";
+      const pendingFile = "tooling/quality/pending.json";
+      const unlisted = oneTimeAdditions.at(0)?.rule;
+      const git = (...args: string[]) =>
+        execFileSync("git", args, { cwd: directory });
+      const commit = (
+        message: string,
+        parityRecord: string,
+        pending: readonly unknown[],
+      ) => {
+        writeFileSync(join(directory, parityFile), parityRecord);
+        writeFileSync(join(directory, pendingFile), JSON.stringify(pending));
+        git("add", "--", parityFile, pendingFile);
+        git(
+          "-c",
+          "user.name=fixture",
+          "-c",
+          "user.email=fixture@example.invalid",
+          "commit",
+          "--quiet",
+          `--message=${message}`,
+        );
+      };
+      const full = readFileSync(join(directory, parityFile), "utf-8");
+      const rules = eslintParity.rules.filter(
+        (item) => item.mapping.name !== unlisted,
+      );
+      expect(rules.length).toBeLessThan(eslintParity.rules.length);
+      commit(
+        "the merge base, whose parity record lacks one rule",
+        JSON.stringify({ ...eslintParity, rules }),
+        [],
+      );
+      git("branch", "base");
+      git("checkout", "--quiet", "-b", "change");
+      commit("a change with the full record and the entries", full, [
+        ...oneTimeAdditions,
+      ]);
+      git("checkout", "--quiet", "base");
+      commit("the base branch moves on and lists every rule", full, []);
+      git("checkout", "--quiet", "change");
+      const rows = oneTimeAdditions.map((row) => ({
+        ...row,
+        workspace: row.workspace ?? "",
+      }));
+      const diagnostics = rows.map((row) => {
+        const [plugin = "", name = ""] = row.rule.split("/");
+        return {
+          code: `${plugin}(${name})`,
+          filename: `${row.workspace}/sample.ts`,
+        };
+      });
+      writeFileSync(
+        join(directory, "tooling/quality/lint.mts"),
+        `process.stdout.write(${JSON.stringify(JSON.stringify({ number_of_files: diagnostics.length, diagnostics }))});process.exitCode=1;`,
+      );
+      const verify = () =>
+        spawnSync(
+          process.execPath,
+          ["scripts/verify/lint-pending.mts", "--base", "base"],
+          { cwd: directory, encoding: "utf-8" },
+        );
+      const refused = verify();
+      expect(refused.stderr.trim().split("\n")).toEqual(
+        rows.flatMap((row) =>
+          row.rule === unlisted
+            ? [`Pending entry added or widened: ${row.rule} (${row.workspace})`]
+            : [],
+        ),
+      );
+      expect(refused.status).toBe(1);
+      git("checkout", "--quiet", "-b", "later", "base");
+      commit("a change made from the base that lists every rule", full, [
+        ...oneTimeAdditions,
+      ]);
+      const admitted = verify();
+      expect(admitted).toMatchObject({ status: 0, stderr: "" });
+      expect(admitted.stdout).toContain(
+        `${oneTimeAdditions.length} pending scopes verified`,
+      );
+    },
+  );
+
   it("treats a missing count record as setup failure", () => {
     successfulAudit();
     const result = command("--check");

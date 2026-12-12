@@ -359,9 +359,21 @@ export function run(argv: string[], { backendPath = bin("tsrs-lint") } = {}) {
     for (const arg of input) {
       if (arg === "--typed") typed = true;
       else if (arg === "--fix") fix = true;
-      else if (arg === "--format" && input.next().value === "json") json = true;
-      else if (arg.startsWith("-")) throw new Error(`Refused ${arg}. ${usage}`);
-      else paths.push(repoPath(arg));
+      else if (arg === "--format") {
+        const format = input.next().value;
+        if (format !== "json")
+          throw new Error(
+            `Refused --format ${format ?? "without a value"}. ${usage}`,
+          );
+        json = true;
+      } else if (arg.startsWith("-"))
+        throw new Error(`Refused ${arg}. ${usage}`);
+      else {
+        const name = repoPath(arg);
+        if (!existsSync(path.join(root, name)))
+          throw new Error(`No file or directory matches ${arg}`);
+        paths.push(name);
+      }
     }
 
     const suppressions = path.join(root, "oxlint-suppressions.json");

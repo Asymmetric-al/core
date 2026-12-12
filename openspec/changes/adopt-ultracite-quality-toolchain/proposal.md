@@ -46,8 +46,11 @@ baselined pass, and for the simplest setup that does it.
   overflow the stack on valid code and then hide real findings. A small patch
   with a regression test fixes both until upstream does.
 - **Zero debt at completion, without a baseline.** New-policy rules with findings are listed in
-  `tooling/quality/pending.json`, which the root config reads. The list only shrinks. Each repair pull request
-  cleans an entry and deletes it; the migration is complete when the list is empty and the file is deleted.
+  `tooling/quality/pending.json`, which the root config reads. The paths where the policy is not enforced never
+  grow: an entry is added only to list, once, the findings of a rule that was already off there with no entry,
+  capped at its measured count and never on a path where the rule is enforced (two dated exceptions, design L5).
+  Each repair pull request cleans an entry and deletes it; the migration is complete when the list is empty and the
+  file is deleted.
 - **Module mocks are repaired.** A test that mocks one of Core's own modules
   is rewritten to drive the real module, and is shown to still fail for the
   wrong behavior. A mock of a real external boundary may stay with a reviewed

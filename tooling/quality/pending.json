@@ -1256,6 +1256,18 @@
     "count": 4
   },
   {
+    "rule": "eslint/no-unused-vars",
+    "workspace": "scripts",
+    "task": "RS-scripts",
+    "count": 6
+  },
+  {
+    "rule": "eslint/no-unused-vars",
+    "workspace": "tests",
+    "task": "RS-tests",
+    "count": 57
+  },
+  {
     "rule": "eslint/no-use-before-define",
     "workspace": "apps/admin",
     "task": "RS-apps-admin",
@@ -1935,9 +1947,27 @@
     "count": 1
   },
   {
+    "rule": "react/exhaustive-deps",
+    "workspace": "tests",
+    "task": "RS-tests",
+    "count": 2
+  },
+  {
     "rule": "react/exhaustive-effect-dependencies",
     "task": "RS-react",
     "count": 19
+  },
+  {
+    "rule": "react/globals",
+    "workspace": "packages/database",
+    "task": "RS-react",
+    "count": 5
+  },
+  {
+    "rule": "react/globals",
+    "workspace": "tests",
+    "task": "RS-tests",
+    "count": 4
   },
   {
     "rule": "react/hooks",
@@ -1950,6 +1980,18 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 1
+  },
+  {
+    "rule": "react/immutability",
+    "workspace": "packages/ui",
+    "task": "RS-react",
+    "count": 6
+  },
+  {
+    "rule": "react/immutability",
+    "workspace": "tests",
+    "task": "RS-tests",
+    "count": 6
   },
   {
     "rule": "react/incompatible-library",
@@ -2005,10 +2047,76 @@
     "count": 34
   },
   {
+    "rule": "react/preserve-manual-memoization",
+    "workspace": "packages/ui",
+    "task": "RS-react",
+    "count": 4
+  },
+  {
+    "rule": "react/purity",
+    "workspace": "packages/lib",
+    "task": "RS-react",
+    "count": 2
+  },
+  {
+    "rule": "react/refs",
+    "workspace": "packages/missionary",
+    "task": "RS-react",
+    "count": 1
+  },
+  {
+    "rule": "react/refs",
+    "workspace": "packages/ui",
+    "task": "RS-react",
+    "count": 8
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "workspace": "packages/auth",
+    "task": "RS-react",
+    "count": 1
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "workspace": "packages/database",
+    "task": "RS-react",
+    "count": 1
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "workspace": "packages/lib",
+    "task": "RS-react",
+    "count": 4
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "workspace": "packages/ui",
+    "task": "RS-react",
+    "count": 7
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "workspace": "tests",
+    "task": "RS-tests",
+    "count": 2
+  },
+  {
     "rule": "react/state-in-constructor",
     "workspace": "tests",
     "task": "RS-tests",
     "count": 3
+  },
+  {
+    "rule": "react/static-components",
+    "workspace": "packages/database",
+    "task": "RS-react",
+    "count": 1
+  },
+  {
+    "rule": "react/use-memo",
+    "workspace": "packages/ui",
+    "task": "RS-react",
+    "count": 1
   },
   {
     "rule": "typescript/array-type",
@@ -2302,6 +2410,12 @@
     "rule": "typescript/no-dynamic-delete",
     "task": "RS-typescript",
     "count": 42
+  },
+  {
+    "rule": "typescript/no-explicit-any",
+    "workspace": "tests",
+    "task": "RS-tests",
+    "count": 185
   },
   {
     "rule": "typescript/no-floating-promises",

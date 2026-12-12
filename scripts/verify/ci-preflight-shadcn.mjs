@@ -68,7 +68,7 @@ function lockKeyNames(key) {
 // Bun's lookup: the dependency nested under the package, then under each
 // ancestor, then hoisted.
 function lockDependencyKey(packages, from, name) {
-  for (let scope = lockKeyNames(from); scope.length > 0; scope.pop()) {
+  for (const scope = lockKeyNames(from); scope.length > 0; scope.pop()) {
     const candidate = `${scope.join("/")}/${name}`;
     if (Object.hasOwn(packages, candidate)) return candidate;
   }
