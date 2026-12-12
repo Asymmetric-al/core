@@ -48,6 +48,9 @@ const IDENTITY_KEYS_DEFINERS: Record<string, string> = {
 };
 const EVE_OPERATOR_MIGRATION = /^\d{14}_al2910_eve_operator_only\.sql$/;
 const EVE_OPERATOR_DEFINER = "authz.caller_is_verified_operator()";
+const EDITOR_IMAGES_MIGRATION = /^\d{14}_al2671_editor_images_care_only\.sql$/;
+const MEMBER_CARE_TENANTS_DEFINER = "authz.caller_member_care_tenant_ids()";
+const ENGAGEMENT_MIGRATION = /^\d{14}_al2671_engagement_privacy\.sql$/;
 
 const POLICIES = [
   ["select", "crm_command_logs"],
@@ -102,7 +105,7 @@ function statements(sql: string) {
 }
 
 describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
-  it("lists every authz SECURITY DEFINER helper defined by any forward migration (D-18, AL-2678: the identity-key migration adds caller_missionary_ids)", () => {
+  it("lists every authz SECURITY DEFINER helper defined by any forward migration (D-18, AL-2678: the identity-key migration adds caller_missionary_ids; AL-2671: the editor-image migration adds caller_member_care_tenant_ids)", () => {
     const definers = new Set<string>();
     for (const { sql } of forwardMigrations()) {
       for (const statement of statements(sql)) {
@@ -120,6 +123,7 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
         ...Object.keys(REQUEST_TENANT_DEFINERS),
         ...Object.keys(IDENTITY_KEYS_DEFINERS),
         "caller_is_verified_operator",
+        "caller_member_care_tenant_ids",
         "approved_profile_photo_uses",
         "media_asset_candidates",
         "post_comment_author_names",
@@ -169,7 +173,7 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
   );
 
   it.each(["media_asset_candidates", "post_comment_author_names"])(
-    "limits authz.%s to the signed-in user role",
+    "limits authz.%s to the signed-in user role in WP7 2a's migration (AL-2671 later takes post_comment_author_names back from it)",
     (name) => {
       const migration = forwardMigrations().find(
         ({ filename }) => filename === "20261129070000_wp7_2a_images.sql",
@@ -224,6 +228,41 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
       ),
     ).toEqual([
       `GRANT EXECUTE ON FUNCTION ${EVE_OPERATOR_DEFINER} TO authenticated`,
+    ]);
+  });
+
+  it("grants the Member Care tenants of the editor-image folder to the signed-in user role only, owned by postgres and revoked from every role by name first (AL-2671)", () => {
+    const migration = forwardMigrations().find(({ filename }) =>
+      EDITOR_IMAGES_MIGRATION.test(filename),
+    );
+    expect(migration).toBeDefined();
+    const all = statements(migration!.sql);
+    expect(all).toContain(
+      `ALTER FUNCTION ${MEMBER_CARE_TENANTS_DEFINER} OWNER TO postgres`,
+    );
+    expect(all).toContain(
+      `REVOKE ALL ON FUNCTION ${MEMBER_CARE_TENANTS_DEFINER} FROM PUBLIC, anon, authenticated, service_role`,
+    );
+    expect(
+      all.filter(
+        (s) => /^GRANT\b/i.test(s) && s.includes(MEMBER_CARE_TENANTS_DEFINER),
+      ),
+    ).toEqual([
+      `GRANT EXECUTE ON FUNCTION ${MEMBER_CARE_TENANTS_DEFINER} TO authenticated`,
+    ]);
+  });
+
+  it("takes EXECUTE on authz.post_comment_author_names back from every role and grants it to none, as only the postgres-owned member comment read calls it (AL-2671)", () => {
+    const migration = forwardMigrations().find(({ filename }) =>
+      ENGAGEMENT_MIGRATION.test(filename),
+    );
+    expect(migration).toBeDefined();
+    const fn = "authz.post_comment_author_names(uuid)";
+    const touching = statements(migration!.sql).filter(
+      (s) => /^(?:GRANT|REVOKE)\b/i.test(s) && s.includes(fn),
+    );
+    expect(touching).toEqual([
+      `REVOKE ALL ON FUNCTION ${fn} FROM PUBLIC, anon, authenticated, service_role`,
     ]);
   });
 

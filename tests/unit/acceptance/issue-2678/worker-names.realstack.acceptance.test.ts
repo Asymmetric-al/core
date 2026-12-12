@@ -12,6 +12,10 @@ import {
   fixtureSql,
   keepAs,
 } from "./harness";
+import {
+  commentAuthorsOf,
+  commentsForReaderSql,
+} from "../shared/comments-for-reader";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -141,13 +145,13 @@ describe.skipIf(!ADMIN_URL)(
         );
     };
     const authorsAs = async (who: object, post: string) => {
-      const r = await run(
-        who,
-        `select user_id, display_name, avatar_url from public.post_comment_authors('${post}') order by user_id`,
-      );
+      const r = await run(who, commentsForReaderSql(post));
       expect(r.code, r.message).toBeNull();
       return Object.fromEntries(
-        r.rows.map((row) => [row.user_id, [row.display_name, row.avatar_url]]),
+        (await commentAuthorsOf(db, r.rows)).map((row) => [
+          row.user_id,
+          [row.display_name, row.avatar_url],
+        ]),
       );
     };
 
@@ -593,7 +597,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("r2a C2: post_comment_authors fails closed on a level the constraint forbids today: with the level's CHECK and NOT NULL dropped, a worker and a non-worker at 'critical' and at NULL get no name and no photo without an alias, and the alias and no photo with one", async () => {
+    it("r2a C2: the member comment read (post_comments_for_reader since AL-2671) fails closed on a level the constraint forbids today: with the level's CHECK and NOT NULL dropped, a worker and a non-worker at 'critical' and at NULL get no name and no photo without an alias, and the alias and no photo with one", async () => {
       await db.query("savepoint s");
       try {
         const k = keys(["UCN", "pCN"]);
@@ -786,7 +790,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("r2a test 1, guard: the names are read as the definer postgres (since AL-2680 WP7 2a, in authz.post_comment_author_names, under the invoker post_comment_authors), and only postgres and authenticated hold either", async () => {
+    it("r2a test 1, guard: the names are read as the definer postgres (since AL-2680 WP7 2a, in authz.post_comment_author_names; since AL-2671 under the definer post_comments_for_reader, which only postgres and authenticated hold, while only postgres holds the names and post_comment_authors answers no row)", async () => {
       const r = await db.query(
         `select p.oid::regprocedure::text as fn,
                 (select array_agg(distinct pg_get_userbyid(a.grantee)::text order by pg_get_userbyid(a.grantee)::text)
@@ -795,13 +799,14 @@ describe.skipIf(!ADMIN_URL)(
                 pg_get_userbyid(p.proowner) as owner
            from pg_proc as p
           where p.oid in ('public.post_comment_authors(uuid)'::regprocedure,
+                          'public.post_comments_for_reader(uuid)'::regprocedure,
                           'authz.post_comment_author_names(uuid)'::regprocedure)
           order by 1`,
       );
       expect(r.rows).toEqual([
         {
           fn: "authz.post_comment_author_names(uuid)",
-          grantees: ["authenticated", "postgres"],
+          grantees: ["postgres"],
           definer: true,
           owner: "postgres",
         },
@@ -809,6 +814,12 @@ describe.skipIf(!ADMIN_URL)(
           fn: "post_comment_authors(uuid)",
           grantees: ["authenticated", "postgres"],
           definer: false,
+          owner: "postgres",
+        },
+        {
+          fn: "post_comments_for_reader(uuid)",
+          grantees: ["authenticated", "postgres"],
+          definer: true,
           owner: "postgres",
         },
       ]);

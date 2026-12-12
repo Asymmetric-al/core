@@ -13,7 +13,7 @@ import {
 } from "../issue-2678/identity-keys.postgrest-fixture";
 
 describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
-  "AL-2680 WP7 4b NA-06: signed-in donors, missionaries and staff read the five post tables as before; since AL-2677 Wave 3 only staff read locations, and only their own tenant's",
+  "AL-2680 WP7 4b NA-06: signed-in post reads follow AL-2671 engagement privacy and only staff read their tenant's locations since AL-2677 Wave 3",
   () => {
     const fx = identityKeysFixture();
     const seeded = {
@@ -69,19 +69,40 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     const sorted = (...ids: string[]) => [...ids].sort();
 
+    const commentsFor = async (who: Person) => {
+      const response = await fx.as(
+        who,
+        "rest/v1/rpc/post_comments_for_reader",
+        {
+          body: { p_post_id: fx.ids.postW },
+        },
+      );
+      expect(response.status, `${who} reading comments`).toBe(200);
+      return fx.body(response);
+    };
+
     it.each(["donor", "missionary", "admin"] as const)(
-      "the %s of tenant A reads its tenant's approved posts and their comments, likes, prayers and fires",
+      "the %s in tenant A reads approved posts and comments without login ids through post_comments_for_reader, only staff read the comment table and only the donor and staff see the donor's reactions to another worker's update (AL-2671)",
       async (who) => {
         expect(
           await visible(who, "posts", [fx.ids.postW!, fx.ids.postX!]),
         ).toEqual(sorted(fx.ids.postW!, fx.ids.postX!));
+        const comments = await commentsFor(who);
+        expect(comments).toEqual([
+          expect.objectContaining({ id: seeded.comment, content: "A comment" }),
+        ]);
+        expect(comments).not.toHaveProperty("0.user_id");
+        expect(await visible(who, "post_comments", [seeded.comment])).toEqual(
+          who === "admin" ? [seeded.comment] : [],
+        );
         for (const [table, id] of [
-          ["post_comments", seeded.comment],
           ["post_likes", seeded.like],
           ["post_prayers", seeded.prayer],
           ["post_fires", seeded.fire],
         ] as const)
-          expect(await visible(who, table, [id]), table).toEqual([id]);
+          expect(await visible(who, table, [id]), table).toEqual(
+            who === "missionary" ? [] : [id],
+          );
       },
     );
 
@@ -110,7 +131,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       ]);
     });
 
-    it("staff of tenant B read none of tenant A's posts or their children", async () => {
+    it("staff of tenant B read none of tenant A's posts or their children, including through post_comments_for_reader (AL-2671)", async () => {
+      expect(await commentsFor("staffB")).toEqual([]);
       expect(
         await visible("staffB", "posts", [fx.ids.postW!, fx.ids.postX!]),
       ).toEqual([]);

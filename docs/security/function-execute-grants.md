@@ -81,7 +81,12 @@ After the migration, on any database whatever its default privileges:
   worker is named only by the post's organization's public name, and a
   commenter linked to a restricted or high-risk Party in any organization, or
   a worker with no sole row in the post's organization, has no photo and is
-  named only by an alias or not at all.
+  named only by an alias or not at all. Since AL-2671
+  (`20270158040000_al2671_engagement_privacy.sql`, grants unchanged) it
+  answers no row, because it keyed each commenter by login id. A member reads
+  comments, with their authors' names and no login id, through
+  `public.post_comments_for_reader(uuid)`, a `postgres`-owned definer that
+  `authenticated` alone executes.
 - `public.donor_is_restricted_party(public.donors)` (AL-2678, WP5 part
   2-r2s, `20261126060000_wp5_2r2s_donor_restricted_party.sql`) is a computed
   column for the service key: false only when the donor has a Party in its

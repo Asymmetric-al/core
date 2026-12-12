@@ -257,8 +257,10 @@ policies, Storage's testing live membership in the tenant the object path
 names. A member reads a post's comments, with the commenters' names and no
 login id, through `public.post_comments_for_reader(post)` (AL-2671). The route
 uses the request session and never falls back to the table or the previous
-`public.post_comment_authors(post)` reader. Those older reads stay available
-to deployed builds until the [separate contract](../../ops/release-job.md#member-comments-al-2671).
+`public.post_comment_authors(post)` reader. The [separate contract](../../ops/release-job.md#member-comments-al-2671)
+closes the table read to non-staff members and empties the previous reader.
+Only the reactor, organization staff and the worker who wrote the update
+may read a reaction. The feed asks only for the caller's own reactions.
 Since AL-2678 (WP5 part 2-r2a) the commenter read names a
 worker only by the post's organization's public name, and a commenter linked
 to a restricted or high-risk Party in any organization, or a worker with no

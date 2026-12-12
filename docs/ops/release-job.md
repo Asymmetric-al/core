@@ -2534,6 +2534,38 @@ the ability to request another user's interactions also remain. The new
 GET returns no login ID and has no legacy fallback. Staff retain their
 separate moderation read throughout.
 
+**Contract in a later release only.** Before merging the contract, attach
+the expansion evidence above to the release record. Recheck it immediately
+before migrating. Compare each serving deployment's commit, ID, project
+and `/api/health/migrations` result with the recorded successful release.
+Verify the applied migration list includes `20270158000000` and the
+recorded Supabase head is at least that version. Identify a tested reader
+deployment for each app as its rollback target. Stop on any mismatch.
+
+Migration `20270158040000_al2671_engagement_privacy.sql` requires the
+authenticated reader and rejects an older recorded head. Only a disposable
+replay with no recorded heads can start without a previous release. The job
+records heads **before** app promotion, so the SQL check cannot prove that
+a deployment succeeded or that an old client retired. Never advance a head
+by hand to satisfy this check. A refusal (`55000`) requires investigating
+the missing prerequisite before retrying.
+
+- Check the previously promoted reader builds against the contracted database
+  before promoting replacements. Repeat the populated thread, 404 and
+  moderation checks after promotion. Confirm a non-staff reader gets no
+  comment table or old naming RPC rows, no naming-helper execution, and
+  only permitted reactions. Check counts and a current Member Care session's
+  own editor folder. Hold privacy sign-off until all checks pass.
+- For failed promotion or application rollback keep the contract and serve
+  only the tested reader builds. A pre-reader build would silently lose
+  comments. If the database change itself must be reversed, use
+  `rollback_20270158040000_al2671_engagement_privacy.sql` through the
+  reviewed database recovery procedure. It keeps the reader and its grant,
+  restores the prior member and naming access, and reopens the reaction and
+  login exposure. Withdraw privacy sign-off and recheck populated reads
+  and moderation. Keep the expansion installed. Any return to pre-reader
+  builds requires this database reversal first and a new retirement review.
+
 ### Pausing refund reduction (WP8c part 2: `20261231030000`)
 
 To pause deferred refund reduction, run
