@@ -15,9 +15,9 @@
     "vendored": "Unpacked third-party distributions.",
     "fixture": "Base UI browser fixtures outside that program's fixed include list (L9 keeps the program as it is). workspace-main.tsx needs Missionary's @/, which conflicts with the directory's @/ for the UI package (E40)."
   },
-  "trackedFiles": 5752,
+  "trackedFiles": 5753,
   "counts": {
-    "compiled": 2737,
+    "compiled": 2738,
     "compiled-elsewhere": 31,
     "negative-fixture": 4,
     "evidence": 3,
@@ -29,7 +29,7 @@
       "config": "apps/admin/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (apps/admin)",
-      "trackedMembers": 1829,
+      "trackedMembers": 1830,
       "importedOnly": 964,
       "reason": "Workspace program."
     },
@@ -311,7 +311,7 @@
     },
     {
       "path": "apps/admin/**",
-      "files": 865,
+      "files": 866,
       "class": "compiled",
       "roots": "apps/admin/tsconfig.json",
       "kind": ""
