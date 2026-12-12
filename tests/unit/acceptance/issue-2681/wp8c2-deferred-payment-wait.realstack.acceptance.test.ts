@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
+
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -294,6 +296,27 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
       });
       expect(await due([id])).toEqual([]);
       expect(await openTasks(A)).toEqual([]);
+      expect(await cases(A)).toEqual([]);
+    }));
+  it("recovers a payment staged between an old exhausted wait and its first upgrade pass", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const gift = await intake(A),
+        pi = paymentIntent();
+      await recordReference(db, gift.donationId, pi);
+      const e = await defer(A, pi, "refund");
+      expect((await drain(e)).outcome).toBe("waiting_for_evidence");
+      await age(e, 41);
+      const success = await storeEvent(db, A, { pi, amount: 10000 });
+      expect((await work(db, success.id)).outcome).toBe("applied");
+      expect(await claim(e)).toMatchObject({ claimed: false, terminal: true });
+      expect(await fields(e)).toMatchObject({
+        attempts: 41,
+        outcome: "needs_review",
+      });
+      expect(await due([e.id])).toEqual([e.id]);
+      expect((await drain(e)).outcome).toBe("applied");
+      expect((await amounts(A)).facts).toEqual([10000, 6000]);
       expect(await cases(A)).toEqual([]);
     }));
   it("fences the old attempt and never renews a lost recovery lease indefinitely", () =>
