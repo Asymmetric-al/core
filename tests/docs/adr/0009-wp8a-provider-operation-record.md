@@ -421,16 +421,49 @@ gift_already_completed`, never `gift_closed`), `closed` once it is
     anything fails. It reads through a sessionless public-key client
     (`createAnonymousClient`): no cookie is read or written, so a
     visitor's expired session changes nothing (fix round F4).
-52. **The payment-event destination (W8-R39)** checks the signature, test
-    mode and integer amounts in the raw text (decision 17's refusal of
-    `1e2`) before any database call, takes the organization from the event's
-    account in test mode only, stores the event, claims it and applies or
-    defers it in its own request. It is mounted and answers `503` while
+52. **The payment-event destination (W8-R39)** checks the signature and
+    integer amounts in the raw text (decision 17's refusal of `1e2`) before
+    any database call. Bindings are test-only. A verified live event retains
+    its mode, account, payload and digest without a tenant, is stored as
+    `ignored` with reason `mode_mismatch`, and receives 200 without a claim
+    or task. The account in test mode supplies the organization for a matching
+    event, which the handler stores, claims and applies or defers in its own
+    request. It is mounted and answers `503` while
     `STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET` is unset.
 53. **Connected refund and dispute evidence (W8-R39).** The webhook defers
     the signed event under its event and account lease. The money schedule
     claims deferred refunds and disputes and checks the winning attempt again
-    before writing. A confirmed refund debits the gift’s lines and fee. A
+    before writing. The default eight attempts include the first claim.
+    With no failed leases the first deferred claim can run immediately, then
+    six waits of 30 minutes give three hours between deferred claims two
+    and eight. Scheduling and contention can lengthen that interval. Delivery
+    order has no guaranteed upper bound.
+
+    At the limit, an unresolved wait enters `needs_review`, except that
+    a linked individual refund with a terminal provider status that only
+    needs its payment stage records `awaiting_stage`.
+    It still blocks posting. Its face value does not become a financial
+    review reservation just because the payment was late. Unidentified
+    amounts, aggregate events, pending refunds and posted money retain
+    their own checks. A lost last lease or an already exhausted row stops
+    on its next due pass without another ordinary claim. The last ordinary
+    claim records whether the stage was missing, so a payment staged during
+    that lease can still trigger recovery. A payment with no local intake has one
+    `unmatched_payment` event case and one open task across refunds and
+    disputes for its organization, account, mode and PaymentIntent. Each
+    payload stays stored. A known intake still awaiting success keeps its
+    own review task. Neither wait consumes a scheduled slot again until a
+    matching staged gift exists. The claim verifies the match, closes the
+    unmatched case and task, and attaches the evidence to the gift for
+    one new attempt with a higher generation. A lost recovery lease goes
+    to review. The match records the donation and staged gift, with no
+    invented staff actor. The usual posting barriers still apply until
+    the evidence settles. A recovered first failure with no prior debit,
+    listed refund or staff attempt can finish its part of the task. On a
+    10,000-cent gift, a 7,000-cent success and a distinct 7,000-cent failure
+    leave one reversal and 3,000 deductible cents in either recovery order.
+    Refund tasks report confirmation and reinstatement
+    in minor units. A confirmed refund debits the gift’s lines and fee. A
     subsequent failure credits the same allocations. Both use the stored
     account, mode and refund ID, including for a suspended organization.
     An inquiry opens a finance task. An open dispute reserves the contested
@@ -438,11 +471,14 @@ gift_already_completed`, never `gift_closed`), `closed` once it is
     and a subsequent win restores them once. Before posting, a loss puts
     the gift in finance review. A later win leaves that review in place.
     Reviewed posting books a loss once if the dispute is still lost.
-    Mission Control reuses an open or in-progress
-    task for the same dispute on that gift and opens another after closure.
+    Even if the intake arrives before parking, Mission Control keeps the
+    shared task's original evidence links as history and groups open work
+    by gift and dispute ID. It reuses an open or in-progress task for the
+    same dispute on that gift and opens another after closure.
     Each potentially delivered receipt links to the corresponding facts
     revision. A pending provider response can still confirm the original
     delivery after the financial change commits.
+
 54. **One scheduled function (W8-R40).** `money-schedule` runs every thirty
     minutes with no step, no retry and one at a time: worker, sweep, events
     and reconciliation, each leaving at once with nothing due and failing
@@ -645,8 +681,9 @@ source_site)` admits a website ask only on an active Site's website name
       later.
     - `defer_payment_event` locks the event row and takes only the attempt
       that holds a live claim; it replays nothing. A late commit leaves the
-      event `deferred`, which `money_due_work` no longer lists, so nothing
-      repeats it; one that never commits lets the claim lapse, and the
+      event `deferred`, which `money_due_work` lists only for the separate
+      refund or dispute reducer under decision 53. A call that never
+      commits lets the claim lapse, and the
       event is claimed again with the next attempt. A repeat of an attempt
       that did commit raises `55000 event_not_claimed`, which the schedule
       counts as a failure and records no failure for.
