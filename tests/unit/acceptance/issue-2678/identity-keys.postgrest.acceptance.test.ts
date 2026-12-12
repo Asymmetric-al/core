@@ -105,21 +105,29 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       ).toEqual([null, ids.dDonor]);
     });
 
-    it("the running build's follower-request embed by a column hint on donor_id still resolves, so the follower key keeps its single column in part 1", async () => {
-      const response = await api(
-        `rest/v1/rpc/missionary_follower_requests?${new URLSearchParams({ select: "id,donor_id,status,donor:donors!donor_id(id,name,avatar_url,status,total_given,last_gift_date)" })}`,
-        {
-          key: service,
-          bearer: service,
-          body: {
-            p_profile_id: user.missionary,
-            p_tenant_id: TA,
-            p_assignment_id: ids.mMissionary,
+    it("AL-2671: the running build reads follower requests through missionary_own_follower_requests with flat donor columns and embeds no donor (AL-2677 replaced the embed), so follower_requests_donor_id_fkey is now the composite (tenant_id, donor_id) key: the retired read's embed by a column hint on donor_id answers PGRST200, and an embed by the key's name still resolves the donor", async () => {
+      const read = (embed: string) =>
+        api(
+          `rest/v1/rpc/missionary_follower_requests?${new URLSearchParams({ select: `id,donor_id,status,donor:${embed}(id,name,avatar_url,status,total_given,last_gift_date)` })}`,
+          {
+            key: service,
+            bearer: service,
+            body: {
+              p_profile_id: user.missionary,
+              p_tenant_id: TA,
+              p_assignment_id: ids.mMissionary,
+            },
           },
-        },
-      );
-      const rows = await body(response);
-      expect(response.status, JSON.stringify(rows)).toBe(200);
+        );
+      const hinted = await read("donors!donor_id");
+      const refused = await body(hinted);
+      expect([hinted.status, refused?.code], JSON.stringify(refused)).toEqual([
+        400,
+        "PGRST200",
+      ]);
+      const named = await read("donors!follower_requests_donor_id_fkey");
+      const rows = await body(named);
+      expect(named.status, JSON.stringify(rows)).toBe(200);
       expect(rows.map((r: { donor: { id: string } }) => r.donor.id)).toEqual([
         ids.dDonor,
       ]);

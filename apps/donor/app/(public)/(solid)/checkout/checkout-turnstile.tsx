@@ -23,7 +23,7 @@ declare global {
 
 const SCRIPT_SRC =
   "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
-export const TURNSTILE_RETRY_MS = 2_000;
+export const TURNSTILE_RETRY_MS = 2000;
 export const TURNSTILE_LOAD_ATTEMPTS = 3;
 
 let loading: Promise<TurnstileApi | null> | null = null;

@@ -183,7 +183,10 @@ export class Replay {
   }
 
   /** Bootstrap, optional hosted defaults, then every forward migration. */
-  async build(skip: (file: string) => boolean = () => false) {
+  async build(
+    skip: (file: string) => boolean = () => false,
+    beforeMigration?: (file: string) => Promise<void>,
+  ) {
     await this.admin.connect();
     await this.admin.query(
       `create database ${this.database} template template0`,
@@ -197,6 +200,7 @@ export class Replay {
       .sort();
     for (const file of files) {
       if (skip(file)) continue;
+      await beforeMigration?.(file);
       await psql(this.url, [
         ...(file === "20260214090000_foundation_1_schema.sql"
           ? ["--single-transaction"]

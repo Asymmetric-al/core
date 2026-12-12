@@ -7,13 +7,21 @@
 // `--write` refreshes the record; `--check` regenerates it in memory and exits 1 on drift. A setup
 // failure exits 2.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { ESLint } from "eslint";
+import { z } from "zod";
 
 import { lintInvocation } from "../../tooling/eslint-config/lint.mjs";
+import { reuiDataGridFiles } from "../../tooling/eslint-config/reui-data-grid-exceptions.mjs";
 import { formatSource } from "../lib/format-source.mts";
 
 const core = fileURLToPath(new URL("../../", import.meta.url));
@@ -64,6 +72,7 @@ export type Mapping =
 export type ParityRule = {
   rule: string;
   scopes: Record<string, string[]>;
+  declarations?: Record<string, Selector[]>;
   options: boolean;
   mapping: Mapping;
 };
@@ -75,6 +84,8 @@ export type ParitySource = {
   commands: string[];
   scopes: string[];
   rulesAtError: number;
+  noInlineConfig?: string[];
+  noInlineDeclarations?: Selector[];
 };
 
 export type ParityRecord = {
@@ -93,7 +104,13 @@ export type ParityRecord = {
   rules: ParityRule[];
 };
 
-type Unit = { path: string; file: boolean; extensions: Set<string> };
+type RuleScope = { kinds: Set<string>; files: Set<string>; excluded?: string };
+type Unit = {
+  path: string;
+  file: boolean;
+  extensions: Set<string>;
+  allExtensions?: boolean;
+};
 type Source = {
   config: string;
   cwd: string;
@@ -306,6 +323,99 @@ function mapRule(
   };
 }
 
+const selectorSchema = z.object({
+  files: z.array(z.union([z.string(), z.array(z.string())])).optional(),
+  ignores: z.array(z.string()).optional(),
+  basePath: z.string().optional(),
+});
+type Selector = z.infer<typeof selectorSchema>;
+
+const gridExceptions = new Set(
+  reuiDataGridFiles.map((file) => `packages/ui/${file}`),
+);
+
+function handledByOverride(rule: string, file: string) {
+  return (
+    rule === "no-restricted-imports" ||
+    (rule === "react-hooks/exhaustive-deps" && gridExceptions.has(file))
+  );
+}
+
+async function declaredSelectors(
+  root: string,
+  config: string,
+  wanted: Set<string>,
+  mapped: Set<string>,
+) {
+  const file = path.join(root, config);
+  const url = pathToFileURL(file);
+  url.searchParams.set("mtime", String(statSync(file).mtime.getTime()));
+  const loaded: unknown = await import(url.href);
+  if (!isRecord(loaded)) throw new Error(`Invalid ESLint module ${config}`);
+  const exported: unknown = await loaded.default;
+  const blocks = Array.isArray(exported) ? exported.flat(Infinity) : [exported];
+  const declarations = new Map<string, Selector[]>();
+  for (const block of blocks) {
+    if (!isRecord(block))
+      throw new Error(`Invalid ESLint config entry in ${config}`);
+
+    if (isRecord(block.rules)) {
+      for (const [rule, value] of Object.entries(block.rules)) {
+        if (!mapped.has(rule) || rule === "no-restricted-imports") {
+          continue;
+        }
+
+        const { files, ignores, basePath } = selectorSchema.parse(block);
+
+        const narrowed =
+          !atError(value) &&
+          files?.some(
+            (glob) =>
+              Array.isArray(glob) ||
+              (!/^\*\*\/\*\.(?:\w+|\{[\w,]+\})$/.test(glob) &&
+                !handledByOverride(rule, glob)),
+          );
+
+        const nestedBase =
+          basePath !== undefined &&
+          path.resolve(path.dirname(file), basePath) !== path.dirname(file);
+
+        if (
+          (ignores?.length ?? 0) > 0 ||
+          narrowed === true ||
+          (nestedBase && !atError(value))
+        ) {
+          throw new Error(
+            `${rule}: cannot express an excluded mapped scope in ${config} for future files`,
+          );
+        }
+      }
+    }
+
+    const names = isRecord(block.rules)
+      ? Object.entries(block.rules)
+          .filter(([name, setting]) => wanted.has(name) && atError(setting))
+          .map(([name]) => name)
+      : [];
+    if (
+      isRecord(block.linterOptions) &&
+      block.linterOptions.noInlineConfig === true
+    )
+      names.push("noInlineConfig");
+    if (!names.length) continue;
+    const selector = selectorSchema.parse(block);
+    if (selector.basePath && path.isAbsolute(selector.basePath))
+      selector.basePath =
+        path.relative(root, selector.basePath).split(path.sep).join("/") || ".";
+    for (const name of names) {
+      const existing = declarations.get(name) ?? [];
+      existing.push(selector);
+      declarations.set(name, existing);
+    }
+  }
+  return declarations;
+}
+
 const atError = (value: unknown) => {
   const level = Array.isArray(value) ? value[0] : value;
   return level === 2 || level === "error";
@@ -314,12 +424,9 @@ const atError = (value: unknown) => {
 function scopeGlobs(unit: Unit, kinds: Set<string>) {
   if (unit.file) return kinds.size ? [unit.path] : [];
   const reach = [...unit.extensions].sort();
-  const modules = reach.filter((extension) => kinds.has(extension));
-  const tests = reach.filter((extension) => kinds.has(`test.${extension}`));
-  if (modules.join() !== tests.join())
-    throw new Error(
-      `Test files and other files get different rules in ${unit.path}; the scope notation cannot express that`,
-    );
+  const modules = reach.filter(
+    (extension) => kinds.has(extension) && kinds.has(`test.${extension}`),
+  );
   if (!modules.length) return [];
   return [
     modules.length === extensions.length
@@ -365,7 +472,12 @@ export async function generate({
       normalized === "." ||
       tracked.some((file) => file.startsWith(`${normalized}/`))
     )
-      return { path: normalized, file: false, extensions: new Set(extensions) };
+      return {
+        path: normalized,
+        file: false,
+        allExtensions: true,
+        extensions: new Set(extensions),
+      };
     throw new Error(
       `An ESLint command lints ${target}, which has no tracked files`,
     );
@@ -395,10 +507,11 @@ export async function generate({
     source.commands.add(label);
     for (const unit of units) {
       const known = source.units.get(unit.path);
-      if (known)
+      if (known) {
+        if (unit.allExtensions) known.allExtensions = true;
         for (const extension of unit.extensions)
           known.extensions.add(extension);
-      else
+      } else
         source.units.set(unit.path, {
           ...unit,
           extensions: new Set(unit.extensions),
@@ -461,7 +574,7 @@ export async function generate({
     const globExtensions = expandBraces(match[2]);
     const units = new Map<string, Unit>();
     for (const top of expandBraces(match[1])) {
-      for (const file of lintable) {
+      for (const file of tracked) {
         if (
           !file.startsWith(`${top}/`) ||
           !globExtensions.includes(extensionOf(file))
@@ -504,10 +617,11 @@ export async function generate({
     throw new Error("No command runs ESLint; nothing to compare");
 
   const oxlint = oxlintRules();
-  const hits = new Map<string, Map<string, Map<string, Set<string>>>>();
+  const hits = new Map<string, Map<string, Map<string, RuleScope>>>();
   const withOptions = new Set<string>();
   const perSource = new Map<string, Set<string>>();
   const plugins = new Map<string, unknown>();
+  const noInline = new Map<string, Set<string>>();
   for (const source of sources.values()) {
     const eslint = new ESLint({
       cwd: absolute(source.cwd),
@@ -528,16 +642,66 @@ export async function generate({
               kind: `test.${extension}`,
             },
           ]);
-      for (const probe of probes) {
-        const file = absolute(probe.file);
-        if (await eslint.isPathIgnored(file)) continue;
-        const config: unknown = await eslint.calculateConfigForFile(file);
-        if (!isRecord(config)) continue;
-        if (isRecord(config.plugins))
-          for (const [name, plugin] of Object.entries(config.plugins))
+      const trackedProbes = unit.file
+        ? []
+        : tracked.filter(
+            (file) =>
+              (unit.path === "." || file.startsWith(`${unit.path}/`)) &&
+              (unit.allExtensions || unit.extensions.has(extensionOf(file))),
+          );
+      for (const probe of [
+        ...probes.map((synthetic) => ({ ...synthetic, tracked: false })),
+        ...trackedProbes.map((file) => ({
+          file,
+          kind: extensionOf(file),
+          tracked: true,
+        })),
+      ]) {
+        const resolved: unknown = await eslint.calculateConfigForFile(
+          absolute(probe.file),
+        );
+
+        if (
+          probe.tracked &&
+          !probe.file.endsWith(".config.mjs") &&
+          probe.file !== "apps/admin/app/(payload)/web-studio/importMap.js"
+        ) {
+          const rules =
+            isRecord(resolved) && isRecord(resolved.rules)
+              ? resolved.rules
+              : {};
+
+          for (const name of atErrorHere) {
+            if (atError(rules[name]) || handledByOverride(name, probe.file)) {
+              continue;
+            }
+
+            const scope = hits.get(name)?.get(source.config)?.get(unit.path);
+
+            if (
+              scope?.kinds.has(probe.kind) &&
+              scope.kinds.has(`test.${probe.kind}`)
+            ) {
+              scope.excluded ??= probe.file;
+            }
+          }
+        }
+
+        if (!isRecord(resolved)) continue;
+        if (
+          (probe.tracked || unit.file) &&
+          isRecord(resolved.linterOptions) &&
+          resolved.linterOptions.noInlineConfig === true
+        ) {
+          const paths = noInline.get(source.config) ?? new Set<string>();
+          paths.add(probe.file);
+          noInline.set(source.config, paths);
+        }
+        if (isRecord(resolved.plugins))
+          for (const [name, plugin] of Object.entries(resolved.plugins))
             if (!plugins.has(name)) plugins.set(name, plugin);
-        if (!isRecord(config.rules)) continue;
-        for (const [rule, value] of Object.entries(config.rules)) {
+        if (!isRecord(resolved.rules)) continue;
+        for (const [rule, value] of Object.entries(resolved.rules)) {
           if (!atError(value)) continue;
           atErrorHere.add(rule);
           if (Array.isArray(value) && value.length > 1) withOptions.add(rule);
@@ -545,32 +709,96 @@ export async function generate({
           if (!byConfig) hits.set(rule, (byConfig = new Map()));
           let byUnit = byConfig.get(source.config);
           if (!byUnit) byConfig.set(source.config, (byUnit = new Map()));
-          let kinds = byUnit.get(unit.path);
-          if (!kinds) byUnit.set(unit.path, (kinds = new Set()));
-          kinds.add(probe.kind);
+          let scope = byUnit.get(unit.path);
+          if (!scope) {
+            scope = { kinds: new Set(), files: new Set() };
+            byUnit.set(unit.path, scope);
+          }
+          if (!probe.tracked) scope.kinds.add(probe.kind);
+          else if (
+            !scope.kinds.has(probe.kind) ||
+            !scope.kinds.has(`test.${probe.kind}`)
+          )
+            scope.files.add(probe.file);
         }
       }
     }
   }
 
+  const scopesBySource = new Map<string, Map<string, Selector[]>>();
+  for (const [file, names] of perSource) {
+    const gaps = new Set<string>();
+    const mapped = new Set<string>();
+
+    for (const name of names) {
+      const { kind } = mapRule(name, plugins, oxlint);
+
+      if (kind === "gap") {
+        gaps.add(name);
+      } else if (kind === "oxlint") {
+        mapped.add(name);
+      }
+    }
+
+    scopesBySource.set(file, await declaredSelectors(root, file, gaps, mapped));
+  }
+
   const rules = [...hits.keys()].sort().map((rule): ParityRule => {
     const scopes: Record<string, string[]> = {};
+    const mapping = mapRule(rule, plugins, oxlint);
+    const declarations: Record<string, Selector[]> = {};
     for (const [config, byUnit] of [...(hits.get(rule) ?? [])].sort(
       ([a], [b]) => a.localeCompare(b, "en"),
     )) {
       const source = sources.get(config);
       if (!source) continue;
-      const globs = [...byUnit].flatMap(([unitPath, kinds]) => {
+      const globs = [...byUnit].flatMap(([unitPath, scope]) => {
         const unit = source.units.get(unitPath);
-        return unit ? scopeGlobs(unit, kinds) : [];
+        if (!unit) throw new Error(`Missing lint unit ${unitPath}`);
+
+        if (mapping.kind === "oxlint" && scope.excluded) {
+          throw new Error(
+            `${rule}: mapped scope in ${config} would include excluded file ${scope.excluded}`,
+          );
+        }
+        if (
+          mapping.kind === "oxlint" &&
+          (scope.files.size ||
+            (!unit.file &&
+              [...unit.extensions].some(
+                (ext) =>
+                  scope.kinds.has(ext) !== scope.kinds.has(`test.${ext}`),
+              )))
+        ) {
+          throw new Error(
+            `${rule}: cannot express its mapped scope in ${unitPath} for future files`,
+          );
+        }
+
+        const paths = [...scopeGlobs(unit, scope.kinds), ...scope.files];
+
+        if (!paths.length) {
+          throw new Error(
+            `${rule}: cannot express an empty scope in ${unitPath}`,
+          );
+        }
+
+        return paths;
       });
       if (globs.length) scopes[config] = globs.sort();
+      if (mapping.kind === "gap") {
+        const selectors = scopesBySource.get(config)?.get(rule);
+        if (!selectors || selectors.length === 0)
+          throw new Error(`Missing declaration of ${rule} in ${config}`);
+        declarations[config] = selectors;
+      }
     }
     return {
       rule,
       scopes,
       options: withOptions.has(rule),
-      mapping: mapRule(rule, plugins, oxlint),
+      declarations: mapping.kind === "gap" ? declarations : undefined,
+      mapping,
     };
   });
 
@@ -612,6 +840,12 @@ export async function generate({
         configLookup: source.configLookup,
         commands: [...source.commands].sort(),
         scopes: [...source.units.values()].map(unitGlob).sort(),
+        noInlineConfig: noInline.get(source.config)
+          ? [...(noInline.get(source.config) ?? [])].sort()
+          : undefined,
+        noInlineDeclarations: noInline.has(source.config)
+          ? scopesBySource.get(source.config)?.get("noInlineConfig")
+          : undefined,
         rulesAtError: perSource.get(source.config)?.size ?? 0,
       })),
     notLinted: [...tops]

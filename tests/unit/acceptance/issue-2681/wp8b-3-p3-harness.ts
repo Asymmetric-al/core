@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import pg, { types } from "pg";
 
 import type {
   MailDependencies,
@@ -69,21 +69,17 @@ function errorOf(error: unknown) {
   };
 }
 
-const INT8 = 20;
-const NUMERIC = 1700;
-const TIMESTAMPTZ = 1184;
-
-const restTypes = {
-  getTypeParser: ((oid: number, format?: "text" | "binary") =>
-    oid === TIMESTAMPTZ
+const restTypes: pg.CustomTypesConfig = {
+  getTypeParser: (oid, format) =>
+    oid === types.builtins.TIMESTAMPTZ
       ? (value: string) => {
           const iso = new Date(value).toISOString();
           const microseconds = value.match(/\.[0-9]{3}([0-9]{1,3})/)?.[1];
           return microseconds ? iso.slice(0, -1) + microseconds + "Z" : iso;
         }
-      : oid === INT8 || oid === NUMERIC
+      : oid === types.builtins.INT8 || oid === types.builtins.NUMERIC
         ? (value: string) => Number(value)
-        : pg.types.getTypeParser(oid, format)) as typeof pg.types.getTypeParser,
+        : types.getTypeParser(oid, format),
 };
 
 export type SessionContext = { claims: string; headers: string };
@@ -172,9 +168,10 @@ export function serviceClient(url: string, session?: SessionContext) {
             values,
           );
         });
-        return mode
+        const response = mode
           ? selectResult(result.rows, mode)
           : { data: null, error: null };
+        return counted ? { ...response, count: result.rowCount } : response;
       } catch (error) {
         return { data: null, error: errorOf(error) };
       }
@@ -246,12 +243,13 @@ export function serviceClient(url: string, session?: SessionContext) {
         write = { kind: "upsert", row, ...options };
         return chain;
       },
-      update(row: Row) {
+      update(row: Row, options?: { count?: "exact" }) {
+        counted = options?.count === "exact";
         write = { kind: "update", row };
         return chain;
       },
       select(expr = "*", options?: { count?: "exact" }) {
-        counted = options?.count === "exact";
+        if (!write) counted = options?.count === "exact";
         const parts = expr.split(/,(?![^(]*\))/).map((part) => part.trim());
         joins = parts.flatMap((part) => {
           const embed = /^([a-z_]+)!inner\(([a-z_, ]+)\)$/.exec(part);

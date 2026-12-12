@@ -8,6 +8,7 @@ import {
   type DonorPortalRecurringGift,
   type DonorWalletPaymentMethod,
 } from "@asym/database/hooks";
+import { calendarStart, useCalendarNow } from "@asym/lib/hooks";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
 import { PageHeader } from "@asym/ui/components/page-header";
 import { Badge } from "@asym/ui/components/shadcn/badge";
@@ -93,13 +94,13 @@ function expiryState(
 function PaymentMethodItem({
   method,
   gifts,
-  now,
+  today,
 }: {
   method: DonorWalletPaymentMethod;
   gifts: DonorPortalRecurringGift[];
-  now: Date;
+  today: Date | null;
 }) {
-  const expiry = expiryState(method, now);
+  const expiry = today === null ? null : expiryState(method, today);
   const giftCount = method.recurringGiftIds.length;
   const Icon = method.kind === "bank" ? Landmark : CreditCard;
   const name = `${method.brand} ending in ${method.last4}`;
@@ -176,7 +177,8 @@ export default function WalletPage() {
   const portal = useCreateDonorBillingPortalSession();
   const [portalError, setPortalError] = useState(false);
   const withinRouteVt = useWithinViewTransitionRouteLayer();
-  const now = new Date();
+  const dayKey = useCalendarNow("day");
+  const today = dayKey === null ? null : calendarStart(dayKey);
 
   const gifts = new Map(
     (snapshot.data?.recurringGifts ?? []).map((gift) => [gift.id, gift]),
@@ -349,7 +351,7 @@ export default function WalletPage() {
             <PaymentMethodItem
               key={method.id}
               method={method}
-              now={now}
+              today={today}
               gifts={method.recurringGiftIds
                 .map((id) => gifts.get(id))
                 .filter((gift): gift is DonorPortalRecurringGift =>

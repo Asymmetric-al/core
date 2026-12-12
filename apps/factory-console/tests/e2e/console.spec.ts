@@ -316,8 +316,8 @@ test("issues table, issue detail and an issue control", async ({ page }) => {
     const issues = page.getByRole("heading", { name: "Issues", exact: true });
     const assignment = page.getByRole("heading", { name: "Assign scope" });
     await expect(scope).toBeVisible();
-    expect(await issues.count()).toBe(0);
-    expect(await assignment.count()).toBe(0);
+    await expect(issues).toHaveCount(0);
+    await expect(assignment).toHaveCount(0);
     await page.evaluate(() => document.fonts.ready);
     const before = await scope.boundingBox();
     snapshot.resolve();
@@ -624,16 +624,16 @@ test("a stale read is announced inside the issue sheet and the run dialog", asyn
   await expect(nodeStates).toBeFocused();
   const scrolls = await nodeStates.evaluate((table) => {
     const container = table.parentElement;
-    return container && container.scrollWidth > container.clientWidth;
+    return container !== null && container.scrollWidth > container.clientWidth;
   });
-  if (scrolls) {
-    await nodeStates.press("ArrowRight");
-    await expect
-      .poll(() =>
-        nodeStates.evaluate((table) => table.parentElement?.scrollLeft ?? 0),
-      )
-      .toBeGreaterThan(0);
-  }
+  await nodeStates.press("ArrowRight");
+  await expect
+    .poll(() =>
+      nodeStates.evaluate(
+        (table) => (table.parentElement?.scrollLeft ?? 0) > 0,
+      ),
+    )
+    .toBe(scrolls);
   await noHorizontalOverflow(page);
   await noSeriousAxe(page);
 });

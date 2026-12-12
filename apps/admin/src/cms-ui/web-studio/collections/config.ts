@@ -1,8 +1,13 @@
 import { FileText, ImageIcon, LayoutList } from "lucide-react";
 
 import { buildDonorPreviewPathForPageSlug } from "../adapters/preview-url";
-import { isNativeCollectionWebStudioEnabled } from "../feature-flags";
+import {
+  isNativeCollectionWebStudioEnabled,
+  readNativeWebStudioRollout,
+} from "../feature-flags";
 import { WEB_STUDIO_COLLECTION_PREFERENCE_MAP } from "../preferences/keys";
+
+import type { NativeWebStudioRollout } from "../feature-flags";
 
 export type WebStudioCollectionSlug = "media" | "navigation" | "pages";
 
@@ -112,9 +117,14 @@ export const WEB_STUDIO_COLLECTION_GROUPS: ReadonlyArray<{
   },
 ];
 
-export function getGroupedWebStudioCollections() {
+export function getGroupedWebStudioCollections(
+  rollout: NativeWebStudioRollout = readNativeWebStudioRollout(),
+) {
   const enabled = new Map(
-    getEnabledWebStudioCollections().map((config) => [config.slug, config]),
+    getEnabledWebStudioCollections(rollout).map((config) => [
+      config.slug,
+      config,
+    ]),
   );
   return WEB_STUDIO_COLLECTION_GROUPS.map((group) => ({
     ...group,
@@ -125,11 +135,13 @@ export function getGroupedWebStudioCollections() {
   })).filter((group) => group.collections.length > 0);
 }
 
-export function getEnabledWebStudioCollections() {
+export function getEnabledWebStudioCollections(
+  rollout: NativeWebStudioRollout = readNativeWebStudioRollout(),
+) {
   return (
     Object.keys(WEB_STUDIO_COLLECTION_CONFIGS) as WebStudioCollectionSlug[]
   ).flatMap((slug) =>
-    isNativeCollectionWebStudioEnabled(slug)
+    isNativeCollectionWebStudioEnabled(slug, rollout)
       ? [WEB_STUDIO_COLLECTION_CONFIGS[slug]]
       : [],
   );

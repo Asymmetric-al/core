@@ -12,6 +12,8 @@ export type { ResponsiveState } from "./use-mobile";
 export { useDonationMetrics } from "./use-donation-metrics";
 export { useTasks } from "./use-tasks";
 export { useAskAgainWhile } from "./use-ask-again-while";
+export { calendarStart, useCalendarNow } from "./use-calendar-now";
+export type { CalendarGrain } from "./use-calendar-now";
 export type {
   ChartDataPoint,
   MonthlyChartDataPoint,

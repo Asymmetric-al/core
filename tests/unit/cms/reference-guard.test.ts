@@ -332,3 +332,59 @@ describe("F2: the guard reads as the actor with overrideAccess false, and as the
     expect(finds).toBe(0);
   });
 });
+
+describe("the guard refuses a reference to another organization or another Site", () => {
+  const tenant = "00000000-0000-4000-8000-0000000000a1";
+  const otherTenant = "00000000-0000-4000-8000-0000000000b2";
+  const site = "00000000-0000-4000-8000-0000000000c1";
+  const otherSite = "00000000-0000-4000-8000-0000000000d2";
+
+  type GuardDoc = {
+    id: string;
+    tenant: string;
+    site?: string | { id: string };
+  };
+
+  function readingAs(docs: GuardDoc[]) {
+    return {
+      user: { id: "u", collection: "principal-links" },
+      context: {},
+      payload: { find: async () => ({ docs }) },
+    };
+  }
+
+  it.each([
+    ["this organization's", tenant, []],
+    [
+      "another organization's",
+      otherTenant,
+      [{ path: "content", message: "Choose media of this organization." }],
+    ],
+  ])("answers media of %s", async (_label, owner, refused) => {
+    const refusals = await checkReferences(
+      readingAs([{ id: MEDIA, tenant: owner }]),
+      [{ path: "content", relationTo: "media", id: MEDIA }],
+      { tenant, site, asActor: true },
+    );
+    expect(refusals).toEqual(refused);
+  });
+
+  it.each([
+    ["this Site, given as an id", tenant, site, []],
+    ["this Site, given as a populated record", tenant, { id: site }, []],
+    ["another Site", tenant, { id: otherSite }, ["content"]],
+    ["another organization", otherTenant, { id: site }, ["content"]],
+  ])("answers a page of %s", async (_label, owner, pageSite, refusedPaths) => {
+    const refusals = await checkReferences(
+      readingAs([{ id: PAGE, tenant: owner, site: pageSite }]),
+      [{ path: "content", relationTo: "pages", id: PAGE }],
+      { tenant, site, asActor: true },
+    );
+    expect(refusals).toEqual(
+      refusedPaths.map((path) => ({
+        path,
+        message: "Choose a page of this organization's Site.",
+      })),
+    );
+  });
+});

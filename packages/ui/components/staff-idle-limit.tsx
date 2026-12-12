@@ -517,27 +517,37 @@ export function StaffIdleLimit({
     };
   }, [ask, current, transition]);
 
-  const signOut = useCallback(async () => {
+  const signOut = useCallback(() => {
     if (signingOut.current || !shown) return;
     signingOut.current = true;
     setSignOutNotice({ warning: shown, message: null });
     concealment.current?.setAttribute(CONCEALED, "");
     runSessionEndCleanups();
-    const result = await signOutOnServer();
-    if (!mounted.current || session.current === "ended") return;
-    if (result.ok) {
-      transition("ended");
-      requestDocumentReload("refused");
-      return;
-    }
-    signingOut.current = false;
-    concealment.current?.toggleAttribute(
-      CONCEALED,
-      concealsPage(session.current),
-    );
-    setSignOutNotice({
-      warning: shown,
-      message: result.message ?? SIGN_OUT_FAILED,
+
+    const failed = (message: string) => {
+      signingOut.current = false;
+      concealment.current?.toggleAttribute(
+        CONCEALED,
+        concealsPage(session.current),
+      );
+      setSignOutNotice({ warning: shown, message });
+    };
+
+    const finish = async () => {
+      const result = await signOutOnServer();
+      if (!mounted.current || session.current === "ended") return;
+      if (result.ok) {
+        transition("ended");
+        requestDocumentReload("refused");
+        return;
+      }
+      failed(result.message ?? SIGN_OUT_FAILED);
+    };
+
+    finish().catch(() => {
+      if (mounted.current && session.current !== "ended") {
+        failed(SIGN_OUT_FAILED);
+      }
     });
   }, [shown, transition]);
 
@@ -701,7 +711,7 @@ export function StaffIdleLimit({
             </p>
           ) : null}
           <AlertDialogFooter>
-            <Button variant="outline" onClick={() => void signOut()}>
+            <Button variant="outline" onClick={signOut}>
               Sign out
             </Button>
             <AlertDialogAction>

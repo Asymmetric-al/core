@@ -1307,6 +1307,7 @@ function materializeUnknownEntry(
 ): unknown {
   if (entry.kind === "raw") return entry.value;
   if (entry.kind === "boxed_subrole")
+    // oxlint-disable-next-line no-new-wrappers, unicorn/new-for-builtins -- the boxed-string law needs a String object, which reads as a sub-role when coerced but is not a string (AL-2728)
     return unknownRow("staff", new String(entry.value));
   if (entry.kind === "tostring_subrole")
     return unknownRow("staff", { toString: () => entry.value });
@@ -1518,7 +1519,7 @@ type DormantOverrideCase = {
   readonly hat: number | null;
   readonly withAdmin: boolean;
   readonly override: unknown;
-  readonly shape: "array" | "object" | "primitive";
+  readonly payloadKind: "array" | "object" | "primitive";
 };
 
 const dormantOverrideCases: ReadonlyArray<DormantOverrideCase> = [
@@ -1527,98 +1528,98 @@ const dormantOverrideCases: ReadonlyArray<DormantOverrideCase> = [
     hat: null,
     withAdmin: false,
     override: ["people.erase"],
-    shape: "array",
+    payloadKind: "array",
   },
   {
     name: "member:donor with array override adding people.erase",
     hat: DONOR,
     withAdmin: false,
     override: ["people.erase"],
-    shape: "array",
+    payloadKind: "array",
   },
   {
     name: "member:missionary with array override adding care.access",
     hat: MISSIONARY,
     withAdmin: false,
     override: ["care.access"],
-    shape: "array",
+    payloadKind: "array",
   },
   {
     name: "staff:finance with array override adding care.access",
     hat: FINANCE,
     withAdmin: false,
     override: ["care.access"],
-    shape: "array",
+    payloadKind: "array",
   },
   {
     name: "staff:finance with tenant_admin and array override adding permissions.approve_widening",
     hat: FINANCE,
     withAdmin: true,
     override: ["permissions.approve_widening"],
-    shape: "array",
+    payloadKind: "array",
   },
   {
     name: "staff:finance with empty array override",
     hat: FINANCE,
     withAdmin: false,
     override: [],
-    shape: "array",
+    payloadKind: "array",
   },
   {
     name: "staff:finance with object override granting care.access",
     hat: FINANCE,
     withAdmin: false,
     override: { grant: ["care.access"] },
-    shape: "object",
+    payloadKind: "object",
   },
   {
     name: "staff:finance with object override revoking admin.dashboard.access",
     hat: FINANCE,
     withAdmin: false,
     override: { revoke: ["admin.dashboard.access"] },
-    shape: "object",
+    payloadKind: "object",
   },
   {
     name: "member:donor with object override granting tenant_administration",
     hat: DONOR,
     withAdmin: false,
     override: { grant: ["people.erase", "sites.manage"] },
-    shape: "object",
+    payloadKind: "object",
   },
   {
     name: "staff:hr with empty object override",
     hat: HR,
     withAdmin: false,
     override: {},
-    shape: "object",
+    payloadKind: "object",
   },
   {
     name: "staff:finance with null override",
     hat: FINANCE,
     withAdmin: false,
     override: null,
-    shape: "primitive",
+    payloadKind: "primitive",
   },
   {
     name: "staff:finance with boolean true override",
     hat: FINANCE,
     withAdmin: false,
     override: true,
-    shape: "primitive",
+    payloadKind: "primitive",
   },
   {
     name: "staff:finance with boolean false override",
     hat: FINANCE,
     withAdmin: false,
     override: false,
-    shape: "primitive",
+    payloadKind: "primitive",
   },
   {
     name: "staff:finance with string override",
     hat: FINANCE,
     withAdmin: false,
     override: "care.access",
-    shape: "primitive",
+    payloadKind: "primitive",
   },
 ];
 
@@ -1626,7 +1627,7 @@ type DormantOverridePlan = {
   readonly context: SelectedGrantContext;
   readonly subjects: ReadonlyArray<GrantSubjectKey>;
   readonly override: unknown;
-  readonly shape: "array" | "object" | "primitive";
+  readonly payloadKind: "array" | "object" | "primitive";
   readonly hasMember: boolean;
   readonly hasAdmin: boolean;
 };
@@ -1647,7 +1648,7 @@ function planDormantOverride(
     },
     subjects: subjectsOf(entries),
     override: history.override,
-    shape: history.shape,
+    payloadKind: history.payloadKind,
     hasMember: entries.some((entry) => entry.subject.startsWith("member:")),
     hasAdmin: entries.some((entry) => entry.subject === TENANT_ADMINISTRATION),
   };
@@ -1661,9 +1662,9 @@ const OVERRIDE_BESIDE_ADMIN = "override beside tenant administration";
 
 function dormantOverrideStates(plan: DormantOverridePlan): Array<string> {
   return [
-    ...(plan.shape === "array" ? [OVERRIDE_ARRAY] : []),
-    ...(plan.shape === "object" ? [OVERRIDE_OBJECT] : []),
-    ...(plan.shape === "primitive" ? [OVERRIDE_PRIMITIVE] : []),
+    ...(plan.payloadKind === "array" ? [OVERRIDE_ARRAY] : []),
+    ...(plan.payloadKind === "object" ? [OVERRIDE_OBJECT] : []),
+    ...(plan.payloadKind === "primitive" ? [OVERRIDE_PRIMITIVE] : []),
     ...(plan.hasMember ? [OVERRIDE_BESIDE_MEMBER] : []),
     ...(plan.hasAdmin ? [OVERRIDE_BESIDE_ADMIN] : []),
   ];

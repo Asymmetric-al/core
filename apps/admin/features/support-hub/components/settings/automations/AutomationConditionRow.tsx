@@ -219,7 +219,6 @@ function defaultForKind(
       return { kind: "body_contains", value: "" };
     default: {
       const _exhaustive: never = kind;
-      void _exhaustive;
       return { kind: "subject_contains", value: "" };
     }
   }

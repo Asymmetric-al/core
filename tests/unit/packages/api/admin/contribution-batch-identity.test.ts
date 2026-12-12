@@ -163,6 +163,36 @@ describe("contribution batch identity", () => {
     await expect(attempt).rejects.toMatchObject({ status: 409 });
   });
 
+  it("replays a saved uppercase staged gift ID after request normalization, but refuses a different staged gift", async () => {
+    const stagedGiftId = "ab000000-0000-4000-8000-000000000001";
+    const record = {
+      id: SEEDED_GIFT,
+      stagedGiftId: stagedGiftId.toUpperCase(),
+    };
+    const retry = (id: string | null) =>
+      replayContributionBatch({
+        supabaseAdmin: batchesTable([
+          storedBatch({ selection_snapshot: { records: [record] } }),
+        ]),
+        tenantId: TENANT,
+        batchId: BATCH_ID,
+        actorProfileId: ACTOR,
+        actionType: "resend_receipt",
+        recordIds: [SEEDED_GIFT],
+        records: [{ id: SEEDED_GIFT, stagedGiftId: id }],
+      });
+
+    await expect(retry(stagedGiftId)).resolves.toMatchObject({
+      batch: { id: BATCH_ID },
+    });
+    await expect(
+      retry("ab000000-0000-4000-8000-000000000002"),
+    ).rejects.toMatchObject({
+      status: 409,
+    });
+    await expect(retry(null)).rejects.toMatchObject({ status: 409 });
+  });
+
   it("never replays another organization's batch", async () => {
     await expect(
       replay([storedBatch({ tenant_id: "tenant-2" })]),

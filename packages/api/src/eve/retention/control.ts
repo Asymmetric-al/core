@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import {
   runEveRetentionSteps,
   type EveRetentionRemoveStorageObject,
@@ -51,18 +53,19 @@ function mapError(error: CommandRefusal | null): never {
   throw new Error(message);
 }
 
-function stringField(data: unknown, key: string): string | null {
-  if (typeof data !== "object" || data === null) return null;
-  const value: unknown = Reflect.get(data, key);
-  return typeof value === "string" && value.length > 0 ? value : null;
-}
+const answeredText = z.string().min(1);
+
+const pendingArtifactAnswer = z.object({
+  artifactId: answeredText,
+  storagePath: answeredText,
+  expiresAt: answeredText,
+});
+
+const heldAnswer = z.object({ holdId: answeredText });
 
 function pendingArtifact(data: unknown) {
-  const artifactId = stringField(data, "artifactId");
-  const storagePath = stringField(data, "storagePath");
-  const expiresAt = stringField(data, "expiresAt");
-  if (!artifactId || !storagePath || !expiresAt) return null;
-  return { artifactId, storagePath, expiresAt };
+  const answer = pendingArtifactAnswer.safeParse(data);
+  return answer.success ? answer.data : null;
 }
 
 function toHex(buffer: ArrayBuffer): string {
@@ -256,7 +259,7 @@ export async function setEveRetentionHold(input: {
   holdType: EveRetentionHoldType;
   reason: string;
   scopeType: EveRetentionScopeType;
-  sessionClient: RequestSessionClient;
+  sessionClient: Pick<RequestSessionClient, "rpc">;
   targetId: string;
 }) {
   const { data, error } = await commandClient(input.sessionClient).rpc(
@@ -268,9 +271,9 @@ export async function setEveRetentionHold(input: {
       p_reason: summarizeEveAuditValue(input.reason),
     },
   );
-  const holdId = stringField(data, "holdId");
-  if (error || !holdId) return mapError(error);
-  return holdId;
+  const answer = heldAnswer.safeParse(data);
+  if (error || !answer.success) return mapError(error);
+  return answer.data.holdId;
 }
 
 export async function clearEveRetentionHold(input: {

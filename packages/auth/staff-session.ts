@@ -105,8 +105,8 @@ function loginLocation(request: NextRequest): URL {
   if (isCoreSessionHost(host)) {
     const scheme = isLoopbackHost(host) ? request.nextUrl.protocol : "https:";
     return new URL(
-      (request.nextUrl.basePath || "") + "/login",
-      scheme + "//" + host,
+      `${request.nextUrl.basePath || ""}/login`,
+      `${scheme}//${host}`,
     );
   }
   return new URL("https://admin.asymmetric.al/login");

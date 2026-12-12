@@ -176,7 +176,10 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     const objectKey = "gift-files/" + gift.key;
     const originalBytes = files.objects.get(objectKey)!;
     const changedBytes = originalBytes.slice();
-    changedBytes[0] = changedBytes[0]! ^ 1;
+    const firstByte = changedBytes.at(0);
+    if (firstByte === undefined)
+      throw new Error("the stored receipt file has no byte to change");
+    changedBytes[0] = firstByte ^ 1;
     files.objects.set(objectKey, changedBytes);
     await expect(send(mail)).rejects.toMatchObject({
       code: "receipt_file_not_ready",

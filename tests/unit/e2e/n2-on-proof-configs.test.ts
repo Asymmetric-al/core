@@ -337,6 +337,36 @@ describe("the runner never runs against a server it did not start (#2858 items 4
     }
   });
 
+  it("without a stop signal, waits out each pause until the load falls below the limit", async () => {
+    vi.useFakeTimers();
+    const write = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+
+    try {
+      const loads = [99, 99, 1];
+      let settled = false;
+      const waited = (async () => {
+        await waitForQuietMachine(
+          10,
+          undefined,
+          () => loads.shift() ?? 1,
+          () => true,
+        );
+        settled = true;
+      })();
+
+      await vi.advanceTimersByTimeAsync(19_999);
+      expect(settled).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(20_001);
+      await waited;
+      expect(settled).toBe(true);
+      expect(write).toHaveBeenCalledTimes(2);
+    } finally {
+      write.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it("waits for a quiet machine only where the load can be read, whatever system runs the test (#2845 item 7)", async () => {
     const write = vi.spyOn(process.stdout, "write").mockReturnValue(true);
     try {

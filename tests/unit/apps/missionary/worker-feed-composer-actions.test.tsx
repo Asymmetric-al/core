@@ -28,12 +28,6 @@ vi.mock("@asym/lib/motion", async () => {
       whileTap,
       ...domProps
     } = props;
-    void animate;
-    void exit;
-    void initial;
-    void transition;
-    void whileHover;
-    void whileTap;
     return domProps;
   };
 

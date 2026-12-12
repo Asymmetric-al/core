@@ -326,6 +326,31 @@ describe("the staff idle limit on a page", () => {
     expect(h.reloadDocument).toHaveBeenCalledTimes(1);
   });
 
+  it("a sign-out request that rejects is shown as the sign-out failure and can be tried again", async () => {
+    render(
+      <StaffIdleLimit
+        appName="Mission Control"
+        deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
+      />,
+    );
+    await advance(55 * MINUTE);
+    screen.getByRole("alertdialog");
+    h.signOutOnServer.mockRejectedValueOnce(new Error("sign-out exploded"));
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await advance(0);
+    expect(h.reloadDocument).not.toHaveBeenCalled();
+    screen.getByRole("alertdialog");
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Unable to sign out. Please try again.",
+    );
+
+    h.signOutOnServer.mockResolvedValue({ ok: true });
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await advance(0);
+    expect(h.signOutOnServer).toHaveBeenCalledTimes(2);
+    expect(h.reloadDocument).toHaveBeenCalledOnce();
+  });
+
   it("after a failed sign-out, Stay signed in still keeps the session", async () => {
     render(
       <StaffIdleLimit
@@ -1513,9 +1538,10 @@ describe("a session the server has ended", () => {
     },
   );
 
-  it.each([true, false])(
-    "keeps the page hidden through a verified renewal while Sign out is pending (confirmed: %s)",
-    async (confirmed) => {
+  it.each(["confirmed", "refused", "rejected"] as const)(
+    "keeps the page hidden through a verified renewal while Sign out is pending (%s)",
+    async (outcome) => {
+      const confirmed = outcome === "confirmed";
       const signOut = Promise.withResolvers<{ ok: true } | { ok: false }>();
       h.signOutOnServer.mockImplementationOnce(() => signOut.promise);
       render(
@@ -1542,9 +1568,10 @@ describe("a session the server has ended", () => {
       screen.getByRole("alertdialog", { name: "Are you still there?" });
       expect(h.requestDocumentReload).not.toHaveBeenCalled();
 
-      await act(async () =>
-        signOut.resolve(confirmed ? { ok: true } : { ok: false }),
-      );
+      await act(async () => {
+        if (outcome === "rejected") signOut.reject(new Error("Request failed"));
+        else signOut.resolve(confirmed ? { ok: true } : { ok: false });
+      });
       await advance(0);
       expect(concealed()).toBe(confirmed);
       expect(concealedInPrint()).toBe(confirmed);

@@ -1,6 +1,4 @@
 import {
-  SUPPORT_AUTOMATION_ACTION_KINDS,
-  SUPPORT_AUTOMATION_CONDITION_KINDS,
   SUPPORT_AUTOMATION_TRIGGERS,
   SUPPORT_CONVERSATION_STATUSES,
   SUPPORT_INBOX_LAYOUTS,
@@ -287,6 +285,3 @@ export const conversationFilterQuerySchema = z.object({
   q: z.string().optional(),
   labelSlugs: z.array(z.string()).optional(),
 });
-
-void SUPPORT_AUTOMATION_ACTION_KINDS;
-void SUPPORT_AUTOMATION_CONDITION_KINDS;

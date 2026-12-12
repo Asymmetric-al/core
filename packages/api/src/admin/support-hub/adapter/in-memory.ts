@@ -84,8 +84,6 @@ const SYSTEM_PARTICIPANT: SupportParticipant = {
   avatarUrl: null,
 };
 
-const HOUR_MS = 60 * 60 * 1000;
-
 function clone<T>(value: T): T {
   return structuredClone(value);
 }
@@ -1006,6 +1004,3 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
     },
   },
 };
-
-void HOUR_MS;
-void clone;

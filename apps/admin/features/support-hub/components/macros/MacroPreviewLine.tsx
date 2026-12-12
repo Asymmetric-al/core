@@ -110,7 +110,6 @@ function iconFor(action: SupportMacroAction) {
       return <StickyNote className="size-3 text-warning" />;
     default: {
       const _exhaustive: never = action;
-      void _exhaustive;
       return null;
     }
   }
@@ -166,7 +165,6 @@ function labelFor(
       return "Add private note";
     default: {
       const _exhaustive: never = action;
-      void _exhaustive;
       return "";
     }
   }

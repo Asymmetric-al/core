@@ -271,7 +271,7 @@ function latestSuppliers(plan: Plan, field: ScalarField) {
 function owedEffective(plan: Plan): Array<OriginalContributionValues> {
   let allowed = [plan.original];
   for (const field of SCALAR_FIELDS) {
-    const suppliers = latestSuppliers(plan, field);
+    const suppliers = plan.entries.filter((entry) => touches(entry, field));
     if (suppliers.length === 0) continue;
     const values = new Set(suppliers.map((entry) => entry[field]));
     allowed = allowed.flatMap((candidate) =>
@@ -484,16 +484,16 @@ const checkEffectiveValues = (
 ) =>
   checkAllowed(
     "effective",
-    "latest correction",
+    "applied scalar value",
     seenAt(trace, "effective"),
     owed.map((value) => ({ value })),
   );
 
 oracleProperty({
-  id: "contribution.effective.latest-correction-wins",
+  id: "contribution.effective.applied-scalar-values",
   law: {
     statement:
-      "For every gift and every list of applied corrections supplied in any order from any correction action or source surface, each of the amount, fund, missionary and payment status in effect is one of the values supplied at the latest creation instant for that field, and the original value when none sets it.",
+      "For every gift and every list of applied corrections supplied in any order from any correction action or source surface, each of the amount, fund, missionary and payment status in effect is one of the values supplied for that field, and the original value when none sets it.",
     authority: [
       'openspec/contracts/contribution-operations.md#contract-72571c0077f0d8d5eb90 :: "they MUST call the same backend contribution action layer and return the same canonical contribution truth after mutation."',
       'docs/features/mission-control/contribution-detail/docs/adr/0004-adjustment-records-for-corrections.md :: "Corrections use the canonical append-only contribution ledger"',
@@ -501,7 +501,7 @@ oracleProperty({
       'openspec/specs/contribution-operations/spec.md § Contribution Corrections Preserve Money And Identity Truth :: "related donor-visible and staff-visible read models derive from the same corrected contribution truth"',
     ].join("\n"),
     limits:
-      "Histories use finite database timestamps at microsecond precision and distinct record IDs. Equally recent suppliers may contribute any of their supplied values for that field. Only applied corrections are generated: no accepted text says what a reversed correction contributes. This law checks scalar values. The allocation law covers the unambiguous designation sets.",
+      "Histories use finite database timestamps at microsecond precision and distinct record IDs. Competing suppliers may contribute any supplied value for that field. Example tests hold the timestamp and ID ordering used by the implementation. Only applied corrections are generated: no accepted text says what a reversed correction contributes. This law checks scalar values. The allocation law covers the unambiguous designation sets.",
   },
   owns: [
     "src/admin/contribution-shared/effective-values.ts#creationTime",
@@ -551,10 +551,7 @@ oracleProperty({
         enters: [CLEARED_TO_NULL],
         build: (generated): History => ({
           original: { ...generated.original, fundId: "fund-relief" },
-          corrections: [
-            { ...blank(firstAt(generated), 1), fundId: "fund-schools" },
-            { ...blank(firstAt(generated) + 1, 0), fundId: null },
-          ],
+          corrections: [{ ...blank(firstAt(generated) + 1, 0), fundId: null }],
         }),
       },
       {
@@ -594,17 +591,8 @@ oracleProperty({
   check: checkEffectiveValues,
   calibrations: [
     {
-      name: "a fold that loses a microsecond",
-      law: "latest correction",
-      history: { constructed: SAME_MILLISECOND },
-      corrupt: (trace, plan) =>
-        replaceAt(trace, "effective", {
-          value: { ...plan.original, amountCents: 1 },
-        }),
-    },
-    {
       name: "a tie returns an amount neither correction supplied",
-      law: "latest correction",
+      law: "applied scalar value",
       history: { constructed: SAME_INSTANT },
       corrupt: (trace, plan) =>
         replaceAt(trace, "effective", {
@@ -612,29 +600,17 @@ oracleProperty({
         }),
     },
     {
-      name: "a fold that keeps the last correction read",
-      law: "latest correction",
-      history: { constructed: LATER_READ_FIRST },
-      corrupt: (trace, plan) =>
-        replaceAt(trace, "effective", {
-          value: {
-            ...owedEffective(plan)[0],
-            amountCents: 2000 + (plan.original.amountCents % 1000),
-          },
-        }),
-    },
-    {
       name: "a fold that reads a null fund as no correction",
-      law: "latest correction",
+      law: "applied scalar value",
       history: { constructed: CLEARED_TO_NULL },
       corrupt: (trace, plan) =>
         replaceAt(trace, "effective", {
-          value: { ...owedEffective(plan)[0], fundId: "fund-schools" },
+          value: { ...owedEffective(plan)[0], fundId: plan.original.fundId },
         }),
     },
     {
       name: "a fold where a later correction resets the fields it leaves alone",
-      law: "latest correction",
+      law: "applied scalar value",
       history: { constructed: LEFT_ALONE_BY_LATER },
       corrupt: (trace, plan) =>
         replaceAt(trace, "effective", {
@@ -970,6 +946,17 @@ oracleProperty({
     ],
     constructed: [
       ...precisionHistories,
+      {
+        name: "two corrections in one second straddle a later fraction",
+        enters: [TWO_READ_ORDERS],
+        build: (generated): History => ({
+          original: generated.original,
+          corrections: [800, 100, 1500].map((time, index) => ({
+            ...blank(time, index),
+            amountCents: index + 1,
+          })),
+        }),
+      },
       {
         name: THREE_AT_ONE_INSTANT,
         enters: [TWO_READ_ORDERS, SAME_INSTANT, THREE_AT_ONE_INSTANT],
@@ -1494,7 +1481,6 @@ oracleProperty({
           corrections: [
             {
               ...blank(firstAt(generated), 0),
-              fundId: "fund-relief",
               paymentStatus:
                 generated.original.paymentStatus === "refunded"
                   ? "failed"

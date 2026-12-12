@@ -370,12 +370,11 @@ export async function decideContributionCorrectionRequest(
         recordOutcome: input.recordOutcome,
       });
       return { request, idempotentReplay: true };
-    } else {
-      throw new ApiHttpError(
-        409,
-        `This correction request was already ${request.status}.`,
-      );
     }
+    throw new ApiHttpError(
+      409,
+      `This correction request was already ${request.status}.`,
+    );
   }
 
   const policy =
