@@ -9,11 +9,15 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { subscribeToClientAuthState } from "../../../../packages/auth/client-session";
+import { getQueryClient } from "../../../../packages/database/providers";
 import { LoginScreen } from "../../../../packages/ui/components/auth/LoginScreen";
 import {
   QueryClient,
   QueryClientProvider,
 } from "../../../../packages/ui/node_modules/@tanstack/react-query/build/modern/index.js";
+
+import type { ClientAuthState } from "../../../../packages/auth/client-session";
 
 const router = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -23,6 +27,7 @@ vi.mock("next/navigation", () => ({
 type Sent = { url: string; method: string; body: unknown };
 
 function coreRoutes(answers: {
+  availability?: () => Promise<Response>;
   signIn?: () => Promise<Response> | Response;
   session?: () => Promise<Response> | Response;
 }) {
@@ -39,17 +44,56 @@ function coreRoutes(answers: {
       return (answers.signIn ?? (() => Response.json({ ok: true })))();
     if (url.endsWith("/api/auth/session"))
       return (answers.session ?? (() => Response.json({ user: null })))();
-    if (url.endsWith("/api/auth/demo-account"))
-      return Response.json({ roles: {} });
+
+    if (url.endsWith("/api/auth/session?profile=1")) {
+      return Response.json({ user: null, profile: null });
+    }
+
+    if (url.endsWith("/api/auth/demo-account")) {
+      if (method === "POST") {
+        return Response.json({ ok: true });
+      }
+
+      return (await answers.availability?.()) ?? Response.json({ roles: {} });
+    }
+
     throw new Error(`Unexpected request from the sign-in screen: ${url}`);
   });
   return { fetch, sent };
 }
 
-function renderLogin(nextPath: string | null = "/donor-dashboard") {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+function holdLoginReads() {
+  let release: () => void;
+
+  const ready = new Promise<void>((resolve) => {
+    release = resolve;
   });
+
+  return {
+    availability: async () => {
+      await ready;
+
+      return Response.json({ roles: { donor: true } });
+    },
+    session: async () => {
+      await ready;
+
+      return Response.json({ user: null });
+    },
+    finish: () => {
+      release();
+
+      return ready;
+    },
+  };
+}
+
+function renderLogin(
+  nextPath: string | null = "/donor-dashboard",
+  client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  }),
+) {
   return render(
     <QueryClientProvider client={client}>
       <LoginScreen appId="donor" nextPath={nextPath} demoOnly={false} />
@@ -78,6 +122,95 @@ afterEach(() => {
 });
 
 describe("the sign-in screen goes through Core (AL-2671 N4 PR 1)", () => {
+  it("offers donor demo access when the first signed-out profile clears pending login queries", async ({
+    onTestFinished,
+  }) => {
+    const reads = holdLoginReads();
+    const routes = coreRoutes(reads);
+    const client = getQueryClient();
+    const demoKey = ["auth", "demo-availability", "donor"];
+
+    vi.stubGlobal("fetch", routes.fetch);
+    onTestFinished(() => client.clear());
+    renderLogin("/donor-dashboard", client);
+
+    const initial = client.getQueryCache().find({ queryKey: demoKey });
+
+    expect(initial?.state.fetchStatus).toBe("fetching");
+
+    const onState = vi.fn<(state: ClientAuthState) => void>();
+
+    onTestFinished(subscribeToClientAuthState(onState));
+    await waitFor(() =>
+      expect(onState).toHaveBeenCalledWith({
+        user: null,
+        profile: null,
+        loading: false,
+      }),
+    );
+    expect(client.getQueryCache().getAll()).not.toContain(initial);
+
+    await act(reads.finish);
+
+    const button = await screen.findByRole("button", { name: "Demo access" });
+
+    expect(router.replace).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(router.replace).toHaveBeenCalledWith("/donor-dashboard"),
+    );
+    expect(router.replace).toHaveBeenCalledOnce();
+    expect(router.refresh).toHaveBeenCalledOnce();
+    expect(routes.sent.filter(({ method }) => method === "POST")).toEqual([
+      {
+        url: "/api/auth/demo-account",
+        method: "POST",
+        body: { role: "donor" },
+      },
+    ]);
+  });
+
+  it("uses a fresh session and role after a clear, even when the old reads finish last", async () => {
+    const reads = holdLoginReads();
+
+    const availability = vi
+      .fn<() => Promise<Response>>()
+      .mockImplementationOnce(reads.availability)
+      .mockResolvedValueOnce(Response.json({ roles: { missionary: true } }));
+
+    const session = vi
+      .fn<() => Promise<Response>>()
+      .mockImplementationOnce(reads.session)
+      .mockResolvedValueOnce(Response.json({ user: { id: "signed-in" } }));
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    vi.stubGlobal("fetch", coreRoutes({ availability, session }).fetch);
+    renderLogin("/donor-dashboard/giving", client);
+    expect(availability).toHaveBeenCalledOnce();
+    expect(session).toHaveBeenCalledOnce();
+
+    act(() => client.clear());
+    await waitFor(() =>
+      expect(router.replace).toHaveBeenCalledWith("/donor-dashboard/giving"),
+    );
+    await act(reads.finish);
+    expect(availability).toHaveBeenCalledTimes(2);
+    expect(session).toHaveBeenCalledTimes(2);
+
+    expect(client.getQueryData(["auth", "demo-availability", "donor"])).toBe(
+      false,
+    );
+    expect(client.getQueryData(["auth", "session-existing"])).toEqual({
+      id: "signed-in",
+    });
+    expect(screen.queryByRole("button", { name: "Demo access" })).toBeNull();
+    expect(router.replace).toHaveBeenCalledOnce();
+    expect(router.refresh).toHaveBeenCalledOnce();
+  });
+
   it("sends the email and password to Core's sign-in route only, then continues to the page asked for", async () => {
     const routes = coreRoutes({});
     vi.stubGlobal("fetch", routes.fetch);

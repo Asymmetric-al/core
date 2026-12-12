@@ -13,7 +13,7 @@ import {
 import { useTenantRouter } from "@asym/auth/tenant-navigation";
 import { ownApiFetch } from "@asym/database/own-api";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 
 import { AuthShell } from "./auth-primitives";
@@ -21,6 +21,7 @@ import { DemoOnlyLoginCard } from "./DemoOnlyLoginCard";
 import { FullLoginCard } from "./FullLoginCard";
 
 import type { AppRole } from "@asym/auth/roles";
+import type { UseQueryOptions } from "@tanstack/react-query";
 
 interface DemoAvailabilityResponse {
   roles?: Partial<Record<AppRole, boolean>>;
@@ -82,6 +83,30 @@ async function signInThroughCore(
   }
 }
 
+function useLoginQuery<T>(options: UseQueryOptions<T>) {
+  const client = useQueryClient();
+  const cache = client.getQueryCache();
+  const { queryHash } = client.defaultQueryOptions(options);
+  const result = useQuery(options);
+  const currentQuery = () => cache.get(queryHash);
+
+  React.useSyncExternalStore(
+    React.useCallback(
+      (notify) =>
+        cache.subscribe(({ type, query }) => {
+          if (type === "removed" && query.queryHash === queryHash) {
+            notify();
+          }
+        }),
+      [cache, queryHash],
+    ),
+    currentQuery,
+    currentQuery,
+  );
+
+  return result;
+}
+
 export function LoginScreen({
   appId,
   nextPath,
@@ -109,7 +134,7 @@ export function LoginScreen({
   const submissionInFlight = React.useRef(false);
   const [isDemoSubmitting, setIsDemoSubmitting] = React.useState(false);
 
-  const demoAvailabilityQuery = useQuery({
+  const demoAvailabilityQuery = useLoginQuery({
     queryKey: ["auth", "demo-availability", demoRole],
     enabled: !demoOnly,
     staleTime: 60_000,
@@ -125,7 +150,7 @@ export function LoginScreen({
   });
   const isDemoEnabled = demoAvailabilityQuery.data ?? false;
 
-  const existingSessionQuery = useQuery({
+  const existingSessionQuery = useLoginQuery({
     queryKey: ["auth", "session-existing"],
     staleTime: 0,
     queryFn: () => readSessionUser().catch(() => null),
