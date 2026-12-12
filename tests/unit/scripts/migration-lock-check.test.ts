@@ -535,6 +535,107 @@ describe("row changes beyond UPDATE, DELETE and MERGE", () => {
   });
 });
 
+describe("commands after a pg_locks guard", () => {
+  const guard = (alias: string, command: string) => `BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_locks AS ${alias}
+                 WHERE ${alias}.relation = 'public.donors'::regclass
+                   AND ${alias}.granted AND ${alias}.mode = 'RowExclusiveLock') THEN
+    ${command}
+  END IF;
+END`;
+  const index = "CREATE INDEX donors_email_lookup ON public.donors (email);";
+
+  it.each(["lock", "l"])(
+    "reports the index in a DO block with alias %s",
+    (alias) => {
+      expect(findLockHazards(`DO $$ ${guard(alias, index)} $$;`)).toMatchObject(
+        [{ line: 5, kind: "INDEX_NOT_CONCURRENT", table: DONORS }],
+      );
+    },
+  );
+
+  it.each(["lock", "l"])(
+    "reports the index at the call with alias %s",
+    (alias) => {
+      const sql = `CREATE FUNCTION public.add_index() RETURNS void LANGUAGE plpgsql AS $$ ${guard(alias, index)} $$;
+SELECT public.add_index();`;
+      expect(findLockHazards(sql)).toMatchObject([
+        { line: 8, kind: "INDEX_NOT_CONCURRENT", table: DONORS },
+      ]);
+    },
+  );
+
+  it("reports a real LOCK after the alias exactly once", () => {
+    const body = guard("lock", "LOCK public.donors IN SHARE MODE;");
+    expect(findLockHazards(`DO $$ ${body} $$;`)).toMatchObject([
+      { line: 5, kind: "LOCK_TABLE", table: DONORS },
+    ]);
+  });
+});
+
+describe("tables created by a helper", () => {
+  const saveDonors = (
+    statement: string,
+    call = "SELECT archive.save_donors();",
+  ) =>
+    `CREATE SCHEMA IF NOT EXISTS archive;
+CREATE FUNCTION archive.save_donors() RETURNS void LANGUAGE plpgsql SET search_path = archive AS $$
+BEGIN
+  ${statement}
+END $$;
+${call}`;
+  const index = "CREATE INDEX donors_email_lookup ON public.donors (email);";
+
+  it.each([
+    "CREATE TABLE donors AS SELECT * FROM public.donors;",
+    "CREATE TABLE archive.donors AS SELECT * FROM public.donors;",
+    "IF false THEN CREATE TABLE public.donors (email text); END IF;",
+  ])("still judges the caller's index after %s", (statement) => {
+    expect(findLockHazards(`${saveDonors(statement)}\n${index}`)).toMatchObject(
+      [{ line: 7, kind: "INDEX_NOT_CONCURRENT", table: DONORS }],
+    );
+  });
+
+  it("does not confuse an unqualified archive copy with public.donors inside the helper", () => {
+    const sql = saveDonors(
+      `CREATE TABLE donors AS SELECT * FROM public.donors;\n  ${index}`,
+    );
+    expect(findLockHazards(sql)).toMatchObject([
+      { line: 7, kind: "INDEX_NOT_CONCURRENT", table: DONORS },
+    ]);
+  });
+
+  it("keeps an explicitly created table fresh inside the helper", () => {
+    expect(
+      kinds(saveDonors(`CREATE TABLE public.donors (email text);\n  ${index}`)),
+    ).toEqual([]);
+  });
+
+  it("isolates a skipped creation even when the caller is another helper", () => {
+    const sql = saveDonors(
+      "IF false THEN CREATE TABLE public.donors (email text); END IF;",
+      `CREATE PROCEDURE public.run_all() LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM archive.save_donors();
+  ${index}
+END $$;
+CALL public.run_all();`,
+    );
+    expect(findLockHazards(sql)).toMatchObject([
+      { line: 11, kind: "INDEX_NOT_CONCURRENT", table: DONORS },
+    ]);
+  });
+
+  it("preserves a fresh table from the caller across a helper call", () => {
+    const sql = saveDonors(
+      "CREATE TABLE donors AS SELECT * FROM public.donors;",
+    );
+    expect(
+      kinds(`CREATE TABLE donors (email text);\n${sql}\n${index}`),
+    ).toEqual([]);
+  });
+});
+
 describe("a function the same file defines and calls at top level", () => {
   const BACKFILL =
     "CREATE OR REPLACE FUNCTION public.backfill_donor_status() RETURNS void LANGUAGE plpgsql AS $f$\nBEGIN\n  UPDATE public.donors SET status = 'active' WHERE status IS NULL;\nEND\n$f$;\n";
