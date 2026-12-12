@@ -1007,6 +1007,7 @@ describe("ContributionOperationShell", () => {
 
   it("keeps the operation blocked when current gift detail fails to load", async () => {
     const donationId = "00000000-0000-4000-8000-0000000000dd";
+    const onOpenFullDetail = vi.fn();
     const fetchMock = vi.fn().mockResolvedValue({
       ok: false,
       json: async () => ({ error: "Current gift detail could not be loaded." }),
@@ -1028,6 +1029,7 @@ describe("ContributionOperationShell", () => {
           operation={OPERATION_DEFINITIONS.resend_receipt!}
           donationId={donationId}
           sourceSurface="donor_crm_record"
+          onOpenFullDetail={onOpenFullDetail}
         />
       </QueryProvider>,
     );
@@ -1035,6 +1037,10 @@ describe("ContributionOperationShell", () => {
     expect(
       await view.findByText(/current gift detail could not be loaded/i),
     ).toBeTruthy();
+    fireEvent.click(
+      view.getByRole("button", { name: "View full contribution detail" }),
+    );
+    expect(onOpenFullDetail).toHaveBeenCalledWith(donationId);
     expect(
       view.queryByRole("button", { name: /^(Re)?send receipt$/i }),
     ).toBeNull();

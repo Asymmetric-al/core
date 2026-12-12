@@ -740,12 +740,13 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     useAdminCrmRecordDetailMock.mockReturnValue(
       mockQuery({ data: crmDonorDetailFor(donationId) }),
     );
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => contributionDetailPayloadFor(donationId),
+    });
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
-      value: vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => contributionDetailPayloadFor(donationId),
-      }),
+      value: fetchMock,
     });
 
     const view = render(
@@ -767,6 +768,11 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     expect(view.getByText("Receipt")).toBeTruthy();
     expect(view.getByText("Correct gift amount")).toBeTruthy();
     expect(view.getByText("Correct fund designation")).toBeTruthy();
+    expect(view.getByText("Pin row action")).toBeTruthy();
+    expect(view.queryByTestId("contribution-operation-shell")).toBeNull();
+    expect(
+      fetchMock.mock.calls.some(([url]) => String(url).includes("/actions")),
+    ).toBe(false);
     // Provider-touching actions require their direct capabilities even when
     // approval policy routes them through a request. Request-only staff never
     // receive refund entries, blocked or otherwise.

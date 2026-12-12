@@ -196,7 +196,7 @@ describe("ContributionDetailSheet stale detail after a failed refresh", () => {
   });
 });
 
-describe("ContributionDetailSheet read-only gifts without staged gifts", () => {
+describe("ContributionDetailSheet staged gift workflow", () => {
   const noStagedGiftAvailability = [
     {
       actionType: "approve_staged_gift" as const,
@@ -248,6 +248,41 @@ describe("ContributionDetailSheet read-only gifts without staged gifts", () => {
     expect(view.getAllByText("Sarah Mitchell").length).toBeGreaterThan(0);
     expect(view.getAllByText(/general fund/i).length).toBeGreaterThan(0);
     expect(view.queryByText(/invalid|missing donation|not found/i)).toBeNull();
+  });
+
+  it("shows approval and receipt actions together for a staged gift awaiting review", () => {
+    const contribution = {
+      ...boneyardContributionsFixture[0]!,
+      stagedGiftId: "staged-1",
+      stagedGiftStatus: "needs_review" as const,
+      receiptSent: false,
+    };
+    const view = render(
+      <ContributionDetailSheet
+        contribution={contribution}
+        onClose={vi.fn()}
+        actionAvailability={[
+          {
+            actionType: "approve_staged_gift",
+            available: true,
+            blockedReason: null,
+            nextStep: null,
+            riskLevel: "low",
+          },
+          {
+            actionType: "resend_receipt",
+            available: true,
+            blockedReason: null,
+            nextStep: null,
+            riskLevel: "low",
+          },
+        ]}
+      />,
+    );
+
+    const actions = within(view.getByRole("region", { name: "Actions" }));
+    expect(actions.getByRole("button", { name: /approve/i })).toBeTruthy();
+    expect(actions.getByRole("button", { name: /send receipt/i })).toBeTruthy();
   });
 });
 
@@ -1615,15 +1650,23 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
         contribution={contributionWithStagedGift()}
         onClose={vi.fn()}
         crmPostState={{
-          parent: { status: "failed", twentyRecordId: null, lastError: "x" },
+          parent: {
+            status: "failed",
+            twentyRecordId: null,
+            lastError: "Timed out while creating the gift record.",
+          },
           designationRecords: [],
-          failedScopes: [],
+          failedScopes: [{ scope: "parent" }],
           adapterLimitation: null,
         }}
       />,
     );
+    const history = within(
+      view.getByRole("region", { name: "Historical CRM posting" }),
+    );
+    expect(history.getByText(/timed out while creating/i)).toBeTruthy();
     expect(
-      view.queryByRole("button", { name: "Historical record IDs" }),
+      history.queryByRole("button", { name: "Historical record IDs" }),
     ).toBeNull();
   });
 
@@ -1704,6 +1747,13 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
     expect(within(history).queryAllByRole("alert")).toHaveLength(0);
     const note = limitation.closest("[data-slot='crm-history-note']");
     expect(note).not.toBeNull();
+    const trigger = within(history).getByRole("button", {
+      name: /CRM posting is retired/i,
+    });
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    const disclosure = trigger.closest('[data-slot="collapsible"]');
+    expect(disclosure?.contains(limitation)).toBe(true);
+    expect(disclosure!.querySelector("details")).toBeNull();
     expect(note!.textContent).toContain(
       "CRM posting is retired; posting state is shown for history only.",
     );
