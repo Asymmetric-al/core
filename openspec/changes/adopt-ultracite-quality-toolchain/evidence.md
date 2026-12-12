@@ -2359,8 +2359,8 @@ The count record is regenerated after this entry, from the committed code.
 
 ## E100. TK-1 on develop `e26640683` [X]
 
-On 11 December 2026 #3139 was 373 commits behind develop and conflicted with it, because develop had deleted
-`packages/graphql` (`19f9f836d`). The branch took develop `e26640683` in the merge `691cdbc52`, and its head is
+On 11 December 2026 #3139 was 373 commits behind develop and conflicted with it, because develop
+had deleted `packages/graphql` (`19f9f836d`). The branch took develop `e26640683` in the merge `691cdbc52`, and its head is
 now `fbb889d29`. This entry sits in #3183, the top of the stack, because the layers between have not yet taken
 that head.
 
@@ -2391,7 +2391,7 @@ that head.
 - All rules on: 196,217 findings in 1,474 rows, measured at `691cdbc52`. The record before held 192,916 in 1,492
   rows at `b91c165e6`.
 - With the pending list applied: 203 findings, against 213 at the old head. Seventeen left with
-  `packages/graphql/handler.ts`. Develop's test code adds seven. Four are those of E95. Three are newer:
+  the deleted `packages/graphql/handler.ts`. Develop's test code adds seven. Four are those of E95. Three are newer:
   `promise/no-callback-in-promise` at line 298 of `wp8b-3-inbound-dispatch.realstack.acceptance.test.ts` and at
   line 388 of `wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts`, both under
   `tests/unit/acceptance/issue-2681`, and `vitest/valid-expect` at line 496 of
