@@ -12,7 +12,6 @@ import "virtual:base-ui-styles";
 const initialTasks: Task[] = [
   {
     id: "call",
-    missionary_id: "fixture",
     title: "Call Anna",
     task_type: "call",
     status: "not_started",
@@ -24,7 +23,6 @@ const initialTasks: Task[] = [
   },
   {
     id: "newsletter",
-    missionary_id: "fixture",
     title: "Send newsletter",
     task_type: "email",
     status: "not_started",
@@ -36,7 +34,6 @@ const initialTasks: Task[] = [
   },
   {
     id: "review",
-    missionary_id: "fixture",
     title: "Review support",
     task_type: "to_do",
     status: "in_progress",
