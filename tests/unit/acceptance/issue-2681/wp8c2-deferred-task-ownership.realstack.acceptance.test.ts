@@ -283,6 +283,38 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         expect((await amounts(A)).entries).toEqual(["refund_reversal:-4000"]);
       });
     }));
+  it("matches a gift to its own organization's task even when an older link names a task elsewhere", () =>
+    inTx(db, async () => {
+      const { A, B } = await seedTwoTenants(db);
+      const older = await defer(B, paymentIntent(), "refund");
+      const gift = await intake(A);
+      const { pi } = await pay(db, gift);
+      const local = await defer(A, pi, "refund");
+      await db.query(
+        "update public.mission_control_tasks set created_at=now()-interval '1 day' where tenant_id=$1 and id=$2",
+        [B.tenant, older.task],
+      );
+      await db.query(
+        `insert into public.mission_control_task_links
+           (tenant_id,task_id,record_type,record_id,relationship)
+         values ($1,$2,'donation',$3,'payment_event_deferred')`,
+        [A.tenant, older.task, gift.donationId],
+      );
+      const chosen = await db.query(
+        "select private.deferred_payment_task($1,$2,$3,$4) as task",
+        [A.tenant, local.id, gift.donationId, pi],
+      );
+      expect(chosen.rows).toEqual([{ task: local.task }]);
+      expect(
+        (
+          await db.query(
+            `select tenant_id,task_id from public.mission_control_task_links
+           where record_type='stripe_connect_event' and record_id=$1`,
+            [local.id],
+          )
+        ).rows,
+      ).toEqual([{ tenant_id: A.tenant, task_id: local.task }]);
+    }));
   it("keeps identical payment ids separate across organizations, then recovers only the staged dispute", () =>
     inTx(db, async () => {
       const { A, B } = await seedTwoTenants(db),
