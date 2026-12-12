@@ -172,7 +172,8 @@ function ChartTooltipContent({
 
   const nestLabel = payload.length === 1 && indicator !== "dot";
 
-  let visiblePayloadIndex = 0;
+  const visiblePayload = payload.filter((item) => item.type !== "none");
+
   return (
     <div
       className={cn(
@@ -182,14 +183,12 @@ function ChartTooltipContent({
     >
       {!nestLabel ? tooltipLabel : null}
       <div className="grid gap-1.5">
-        {payload.flatMap((item) => {
-          if (item.type === "none") return [];
-          const index = visiblePayloadIndex++;
+        {visiblePayload.map((item, index) => {
           const key = `${nameKey || item.name || item.dataKey || "value"}`;
           const itemConfig = getPayloadConfigFromPayload(config, item, key);
           const indicatorColor = color || item.payload.fill || item.color;
 
-          return [
+          return (
             <div
               key={
                 typeof item.dataKey === "function"
@@ -249,8 +248,8 @@ function ChartTooltipContent({
                   </div>
                 </>
               )}
-            </div>,
-          ];
+            </div>
+          );
         })}
       </div>
     </div>
