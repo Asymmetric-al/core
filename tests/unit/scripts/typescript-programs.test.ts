@@ -10,6 +10,8 @@ import {
   discoverPrograms,
   type FileEntry,
   listMembers,
+  listRoots,
+  noProgramRules,
   type Program,
   programsScriptConfigs,
   rollUp,
@@ -177,6 +179,40 @@ describe("root, scripts and tooling programs", () => {
     expect(() =>
       checkProgramCoverage(discoverPrograms(), configs),
     ).not.toThrow();
+  });
+
+  it("accounts for every tracked TypeScript file by program or named exception", async () => {
+    const programs = discoverPrograms();
+    const roots = new Set(programs.flatMap(({ config }) => listRoots(config)));
+
+    const files = execFileSync(
+      "git",
+      ["ls-files", "-z", "--", "*.ts", "*.tsx", "*.mts", "*.cts"],
+      { cwd: root, encoding: "utf-8" },
+    )
+      .split("\0")
+      .filter(Boolean);
+
+    const unowned = new Set(
+      files.filter(
+        (file) =>
+          !roots.has(file) &&
+          !noProgramRules.some(({ prefix }) => file.startsWith(prefix)),
+      ),
+    );
+
+    for (const { config } of programs) {
+      if (unowned.size === 0) {
+        break;
+      }
+
+      for (const member of await listMembers(config)) {
+        unowned.delete(member);
+      }
+    }
+
+    expect(files.length).toBeGreaterThan(0);
+    expect([...unowned]).toEqual([]);
   });
 
   it.each([
