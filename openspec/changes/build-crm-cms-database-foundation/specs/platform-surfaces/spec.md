@@ -11,8 +11,12 @@ WP0 closes (audit A01, B02). The retirement rests on the plan section 15.1
 default "retire", taken under the implementation record (D-07); it is a default
 taken, not a fresh owner ruling. If the owner keeps the endpoint, this removal is
 withdrawn and its mutations go through the same commands as every other adapter.
-**Migration**: Gift begin, Ministry Update reactions and comments keep their
-shared commands and their HTTP adapters (`donation-lifecycle`, "Gift Begin Goes
-Through The Gift Intake Begin Command", as amended by this change). WP4b removes
-the endpoint, its handler and its approved exception in the data-access boundary
-guide in the same change.
+**Migration**: Ministry Update reactions keep their HTTP adapters, which call
+`react_to_ministry_update` directly; no shared reaction command module
+remains. Gift begin keeps no GraphQL adapter, and `donation-lifecycle` (as
+amended by this change) holds its HTTP path. WP4b removes the endpoint, its
+handler and its approved exception in the data-access boundary guide in the
+same change, with the comment and reaction command modules that only the
+handler called. No comment command runs after that: HTTP comments POST remains
+a read-only demo no-op, and `atomic_add_post_comment` stays in the database
+until a contract migration drops it (ADR-0120).
