@@ -141,6 +141,36 @@ describe("the ESLint parity list", () => {
     ]);
   });
 
+  it("records the residual checks behind native coverage gaps", () => {
+    for (const name of [
+      "react-hooks/config",
+      "react-hooks/gating",
+      "react/no-deprecated",
+    ]) {
+      const mapping = record.rules.find(
+        (entry) => entry.rule === name,
+      )?.mapping;
+      expect(mapping).toMatchObject({
+        kind: "gap",
+        reason: expect.stringContaining("eslint-residual.config.mjs"),
+      });
+    }
+    for (const name of [
+      "ban-ts-comment",
+      "no-this-alias",
+      "triple-slash-reference",
+    ]) {
+      expect(
+        record.rules.find(
+          (entry) => entry.rule === "@typescript-eslint/" + name,
+        )?.mapping,
+      ).toMatchObject({
+        kind: "oxlint",
+        note: expect.stringContaining("JavaScript"),
+      });
+    }
+  });
+
   it.runIf(live)("matches the Git inventory of oracles", () => {
     const tracked = execFileSync(
       "git",

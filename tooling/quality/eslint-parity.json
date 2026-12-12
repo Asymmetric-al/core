@@ -476,7 +476,8 @@
         "plugin": "typescript",
         "rule": "ban-ts-comment",
         "name": "typescript/ban-ts-comment",
-        "typeAware": false
+        "typeAware": false,
+        "note": "Oxlint skips JavaScript. Keep the JavaScript checks in tooling/quality/eslint-residual.config.mjs."
       }
     },
     {
@@ -1052,7 +1053,8 @@
         "plugin": "typescript",
         "rule": "no-this-alias",
         "name": "typescript/no-this-alias",
-        "typeAware": false
+        "typeAware": false,
+        "note": "Oxlint skips JavaScript. Keep the JavaScript checks in tooling/quality/eslint-residual.config.mjs."
       }
     },
     {
@@ -1575,7 +1577,8 @@
         "plugin": "typescript",
         "rule": "triple-slash-reference",
         "name": "typescript/triple-slash-reference",
-        "typeAware": false
+        "typeAware": false,
+        "note": "Oxlint skips JavaScript. Keep the JavaScript checks in tooling/quality/eslint-residual.config.mjs."
       }
     },
     {
@@ -2629,7 +2632,7 @@
       "mapping": {
         "kind": "gap",
         "expected": true,
-        "reason": "Checks the React Compiler's configuration. Core does not run the React Compiler, so there is nothing for it to check (design L5)."
+        "reason": "Admin, Donor and Missionary use React Compiler annotation mode. The lint plugin checks its own options, not next.config.ts. Keep the rule in tooling/quality/eslint-residual.config.mjs."
       }
     },
     {
@@ -2752,7 +2755,7 @@
       "mapping": {
         "kind": "gap",
         "expected": true,
-        "reason": "Checks the React Compiler's gating mode. Core does not run the React Compiler, so there is nothing for it to check (design L5)."
+        "reason": "Annotation mode does not enable dynamic gating. Keep the compiler's gating check in tooling/quality/eslint-residual.config.mjs because Oxlint has no equivalent."
       }
     },
     {
@@ -3431,7 +3434,7 @@
       "mapping": {
         "kind": "gap",
         "expected": false,
-        "reason": "No Oxlint 1.96.0 rule matches; design L5 does not expect this gap."
+        "reason": "react/no-unsafe covers old lifecycle aliases only. Keep tooling/quality/eslint-residual.config.mjs while typescript/no-deprecated has app exceptions (decision 6.7)."
       }
     },
     {

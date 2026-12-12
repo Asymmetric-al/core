@@ -48,9 +48,9 @@ const oxlintPlugins = new Map([
 // The gaps design L5 expects, with the reason each one loses no enforcement.
 const expectedGaps: Record<string, string> = {
   "react-hooks/config":
-    "Checks the React Compiler's configuration. Core does not run the React Compiler, so there is nothing for it to check (design L5).",
+    "Admin, Donor and Missionary use React Compiler annotation mode. The lint plugin checks its own options, not next.config.ts. Keep the rule in tooling/quality/eslint-residual.config.mjs.",
   "react-hooks/gating":
-    "Checks the React Compiler's gating mode. Core does not run the React Compiler, so there is nothing for it to check (design L5).",
+    "Annotation mode does not enable dynamic gating. Keep the compiler's gating check in tooling/quality/eslint-residual.config.mjs because Oxlint has no equivalent.",
   "react/jsx-uses-react":
     "Reports nothing: it only marks the JSX pragma variable (React) as used, for no-unused-vars under the classic JSX runtime. Without it no-unused-vars can only gain findings.",
   "react/jsx-uses-vars":
@@ -305,7 +305,18 @@ function mapRule(
   const scope = oxlintPlugins.get(plugin);
   if (scope !== undefined) {
     const direct = oxlint.rules.get(`${scope}/${name}`);
-    if (direct) return toMapping(direct);
+    if (direct) {
+      const mapping = toMapping(direct);
+      if (
+        plugin === "@typescript-eslint" &&
+        ["ban-ts-comment", "no-this-alias", "triple-slash-reference"].includes(
+          name,
+        )
+      )
+        mapping.note =
+          "Oxlint skips JavaScript. Keep the JavaScript checks in tooling/quality/eslint-residual.config.mjs.";
+      return mapping;
+    }
     const base = extendedBaseRule(plugins, plugin, name);
     const coreRule = base ? oxlint.rules.get(`eslint/${base}`) : undefined;
     if (coreRule)
@@ -314,6 +325,13 @@ function mapRule(
         note: `typescript-eslint extends the core rule ${coreRule.value}; Oxlint has one rule for both.`,
       };
   }
+  if (rule === "react/no-deprecated")
+    return {
+      kind: "gap",
+      expected: false,
+      reason:
+        "react/no-unsafe covers old lifecycle aliases only. Keep tooling/quality/eslint-residual.config.mjs while typescript/no-deprecated has app exceptions (decision 6.7).",
+    };
   const reason = expectedGaps[rule];
   if (reason) return { kind: "gap", expected: true, reason };
   return {
