@@ -13,7 +13,7 @@ import {
 import { useTenantRouter } from "@asym/auth/tenant-navigation";
 import { ownApiFetch } from "@asym/database/own-api";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
-import { useQuery } from "@tanstack/react-query";
+import { QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 
 import { AuthShell } from "./auth-primitives";
@@ -42,12 +42,36 @@ export interface LoginScreenProps {
   accountNote?: React.ReactNode;
 }
 
-function resolveDemoAvailability(
-  payload: DemoAvailabilityResponse,
-  role: AppRole,
-) {
-  const roles = payload.roles ?? payload.availableRoles ?? {};
-  return Boolean(roles[role]);
+function useDemoAvailability(role: AppRole, demoOnly: boolean) {
+  const sharedClient = useQueryClient();
+  const [availabilityClient] = React.useState(
+    () => new QueryClient({ defaultOptions: sharedClient.getDefaultOptions() }),
+  );
+  React.useEffect(() => {
+    availabilityClient.mount();
+    return () => availabilityClient.unmount();
+  }, [availabilityClient]);
+
+  const availability = useQuery(
+    {
+      queryKey: ["auth", "demo-availability", role],
+      enabled: !demoOnly,
+      staleTime: 60_000,
+      gcTime: 0,
+      queryFn: async () => {
+        const response = await ownApiFetch("/api/auth/demo-account", {
+          method: "GET",
+          cache: "no-store",
+        });
+        if (!response.ok) return false;
+        const payload = (await response.json()) as DemoAvailabilityResponse;
+        const roles = payload.roles ?? payload.availableRoles;
+        return roles?.[role] === true;
+      },
+    },
+    availabilityClient,
+  );
+  return availability.isSuccess && availability.data === true;
 }
 
 const SIGN_IN_FALLBACK = "Unable to sign in.";
@@ -109,21 +133,7 @@ export function LoginScreen({
   const submissionInFlight = React.useRef(false);
   const [isDemoSubmitting, setIsDemoSubmitting] = React.useState(false);
 
-  const demoAvailabilityQuery = useQuery({
-    queryKey: ["auth", "demo-availability", demoRole],
-    enabled: !demoOnly,
-    staleTime: 60_000,
-    queryFn: async () => {
-      const response = await ownApiFetch("/api/auth/demo-account", {
-        method: "GET",
-        cache: "no-store",
-      });
-      if (!response.ok) return false;
-      const payload = (await response.json()) as DemoAvailabilityResponse;
-      return resolveDemoAvailability(payload, demoRole);
-    },
-  });
-  const isDemoEnabled = demoAvailabilityQuery.data ?? false;
+  const isDemoEnabled = useDemoAvailability(demoRole, demoOnly);
 
   const existingSessionQuery = useQuery({
     queryKey: ["auth", "session-existing"],

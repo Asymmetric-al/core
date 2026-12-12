@@ -2,13 +2,16 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { QueryClientProvider } from "../../../../packages/ui/node_modules/@tanstack/react-query/build/modern/index.js";
+import {
+  onlineManager,
+  QueryClientProvider,
+} from "../../../../packages/ui/node_modules/@tanstack/react-query/build/modern/index.js";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }),
 }));
 
-async function renderLogin() {
+async function renderLogin({ offline = false } = {}) {
   vi.resetModules();
   const { getQueryClient } =
     await import("../../../../packages/database/providers");
@@ -36,6 +39,7 @@ async function renderLogin() {
     throw new Error(`Unexpected login request: ${String(input)}`);
   });
   vi.stubGlobal("fetch", fetch);
+  if (offline) onlineManager.setOnline(false);
   const view = render(
     <LoginScreen appId="missionary" nextPath="/settings" demoOnly={false} />,
     {
@@ -50,6 +54,11 @@ async function renderLogin() {
   );
   await settle();
   expect(screen.getByRole("heading", { name: /sign in/i })).toBeTruthy();
+  if (offline) {
+    expect(demoButton()).toBeNull();
+    onlineManager.setOnline(true);
+    await settle();
+  }
   expect(fetch).toHaveBeenCalledWith(
     "/api/auth/demo-account",
     expect.objectContaining({ method: "GET" }),
@@ -86,6 +95,7 @@ async function settle() {
 
 afterEach(() => {
   cleanup();
+  onlineManager.setOnline(true);
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -106,6 +116,13 @@ describe("Demo Access on the full sign-in screen", () => {
     await settle();
     expect(demoButton()).toBeTruthy();
     await finishSignedOutRead();
+    expect(demoButton()).toBeTruthy();
+  });
+
+  it("can finish the availability check when the page starts offline", async () => {
+    const { demo } = await renderLogin({ offline: true });
+    demo.resolve(Response.json({ availableRoles: { missionary: true } }));
+    await settle();
     expect(demoButton()).toBeTruthy();
   });
 
