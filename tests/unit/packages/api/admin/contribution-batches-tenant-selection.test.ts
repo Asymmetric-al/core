@@ -267,7 +267,7 @@ describe("AL-2671: a bulk contribution action names only the caller's organizati
     const own = fixture(1000);
     const result = await post(own.supabaseAdmin, [
       ...ownRecords(999),
-      { id: FOREIGN_GIFT, stagedGiftId: staged(1000) },
+      { id: gift(1000), stagedGiftId: FOREIGN_STAGED },
     ]);
 
     expect(result.status).toBe(400);
@@ -275,6 +275,7 @@ describe("AL-2671: a bulk contribution action names only the caller's organizati
       own.reads.calls.filter((call) => call === `from:${table}`).length;
     expect(reads("donations")).toBeGreaterThan(0);
     expect(reads("donations")).toBeLessThanOrEqual(10);
+    expect(reads("staged_gifts")).toBeGreaterThan(0);
     expect(reads("staged_gifts")).toBeLessThanOrEqual(10);
     expect(own.writes).toEqual([]);
   }, 30_000);
