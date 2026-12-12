@@ -347,6 +347,7 @@ test("an ended session keeps the page and an open draft hidden on screen and in 
 
   await expect(signIn).toBeFocused();
   const pageNow = await page.evaluate(() => Date.now());
+  await page.clock.runFor(FRAMES_FOR_FOCUS_MS + 1);
   await page.clock.pauseAt(pageNow + FRAMES_FOR_FOCUS_MS);
   for (let press = 0; press < 3; press += 1) {
     if (await show.evaluate((element) => element === document.activeElement))
@@ -400,7 +401,10 @@ test("no frame paints the page between the session's end and sign-in", async ({
   const heading = page
     .locator("main h1")
     .filter({ hasText: "Mission Control" });
-  const check = await holdTheDeadlineCheck(page, passTimeInTheBrowserOnly);
+  const check = await holdTheDeadlineCheck(page, async (tab, ms) => {
+    const now = await tab.evaluate(() => Date.now());
+    await tab.clock.pauseAt(now + ms);
+  });
   await expect(heading).toBeHidden();
   await page.evaluate(() => {
     const shell = document.querySelector("main h1")!;
@@ -423,6 +427,7 @@ test("no frame paints the page between the session's end and sign-in", async ({
     };
     requestAnimationFrame(frame);
   });
+  await page.clock.runFor(100);
   const recorded = () =>
     page.evaluate(() =>
       Object.fromEntries(
@@ -446,6 +451,7 @@ test("no frame paints the page between the session's end and sign-in", async ({
   await endTheSessionAtTheServerWhenTheDocumentLoadsAgain(page);
   await check.fulfill(SESSION_EXPIRED);
   await expect(page).toHaveURL(/\/login(?:\?|$)/);
+  await page.clock.resume();
   await expect(
     page.getByRole("heading", { level: 1, name: "Sign in" }),
   ).toBeVisible();
