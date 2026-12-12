@@ -44,6 +44,33 @@ describe("format gate contract", () => {
     ).toEqual(["node tooling/eslint-config/lint.mjs"]);
   });
 
+  it("uses the root Oxc configuration and classic editor SDK without save fixes", () => {
+    expect(
+      JSON.parse(readFileSync(".vscode/extensions.json", "utf-8")),
+    ).toEqual({
+      recommendations: ["oxc.oxc-vscode"],
+    });
+    expect(
+      JSON.parse(readFileSync(".vscode/settings.json", "utf-8")),
+    ).toMatchObject({
+      "editor.defaultFormatter": "oxc.oxc-vscode",
+      "editor.formatOnSave": false,
+      "editor.codeActionsOnSave": {
+        "source.fixAll": "never",
+        "source.fixAll.oxc": "never",
+        "source.fixAll.eslint": "never",
+        "source.organizeImports": "never",
+      },
+      "oxc.fmt.configPath": "oxfmt.config.mts",
+      "oxc.fmt.disableNestedConfig": true,
+      "oxc.configPath": "oxlint.config.mts",
+      "oxc.disableNestedConfig": true,
+      "eslint.enable": false,
+      "prettier.enable": false,
+      "typescript.tsdk": "node_modules/typescript/lib",
+    });
+  });
+
   it("keeps the full-profile and CI format check repo-wide", () => {
     expect(packageJson.scripts["format:check"]).toBe(`${FORMAT} --check`);
     expect(packageJson.scripts.format).toBe(`${FORMAT} --write`);
