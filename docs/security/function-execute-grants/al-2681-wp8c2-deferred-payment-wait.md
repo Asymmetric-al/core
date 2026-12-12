@@ -13,3 +13,7 @@
 | `tenant_guard.reduce_deferred_dispute(uuid,uuid,integer)` | DEFINER  | `tenant_guard` (owner), `service_role` |
 
 Migration `20270169010000_wp8c2_deferred_payment_wait.sql` keeps the worker and scheduler grants. The three helpers run under the entered tenant. The guard can also update `title`, `status` and `completed_at` on Mission Control tasks to group unmatched evidence and complete its task when a gift is staged. The existing staff decisions still require both actor and assignment. Only the new automatic match records a staged gift and donation without a staff actor.
+
+The guard also reads `public.staged_gifts.created_at` to check an expired claim made before the stage flag existed. Both old workers recorded a 120-second lease. Only a matching claim generation and a stage transaction that began strictly after the claim establish a late stage. A binding alone, a later edit or an equal timestamp cannot authorize recovery. A lost recovery still ends in review.
+
+New evidence for an unresolved case gets a live task even if staff completed the previous one. The old links and decisions remain history. A match through either task closes the current case and live follow-up. If the intake arrives between a dispute claim and reduction, the reducer attaches under the intake lock. Both reducers release the shared posting barrier for a recovered first failure only after all other evidence settles.

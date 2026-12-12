@@ -1,5 +1,5 @@
 -- AL-2681 WP8c. One unmatched case per tenant, account, mode and payment.
--- LOCK-REVIEWED: issue=AL-2681 The money_due_work and reduce_deferred_refund patches only replace function definitions. Replay takes AccessShareLock on donations, staged_gifts, posted_gifts and stripe_connect_events without running either body or rewriting those tables.
+-- LOCK-REVIEWED: issue=AL-2681 The money_due_work and both deferred reducer patches only replace function definitions. Replay takes AccessShareLock on donations, staged_gifts, posted_gifts and stripe_connect_events without running those bodies or rewriting those tables.
 -- EXPAND-EXCEPTION: Revoking CREATE on schema tenant_guard only removes the temporary grant to tenant_guard in this transaction. The running release has no such privilege and retains its function access. issue=AL-2681
 -- ACCESS EXCLUSIVE on payment_event_cases for the two expanded checks, including
 -- validation until commit. The 5s timeout bounds acquisition, not the scans.
@@ -34,16 +34,51 @@ ALTER TABLE public.payment_event_cases
 ALTER TABLE public.payment_event_cases VALIDATE CONSTRAINT payment_event_cases_resolution_value_check;
 ALTER TABLE public.payment_event_cases VALIDATE CONSTRAINT payment_event_cases_resolution_complete_check;
 GRANT UPDATE(status,completed_at,title) ON public.mission_control_tasks TO tenant_guard;
+-- Only the insertion time can prove a stage followed an old claim. Neither
+-- updated_at nor a later payment observation proves that ordering.
+GRANT SELECT(created_at) ON public.staged_gifts TO tenant_guard;
 
 -- Share the existing intake task rules between initial deferral and late
 -- attachment. The caller holds the account or intake lock, respectively.
 CREATE OR REPLACE FUNCTION private.deferred_payment_task(
  p_tenant_id uuid, p_event_id uuid, v_intake uuid, v_pi text
 ) RETURNS uuid LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
-DECLARE v_event public.stripe_connect_events%ROWTYPE; v_task uuid;
+DECLARE v_event public.stripe_connect_events%ROWTYPE; v_task uuid; previous uuid; parked uuid;
 BEGIN
   SELECT * INTO STRICT v_event FROM public.stripe_connect_events
    WHERE tenant_id=p_tenant_id AND id=p_event_id;
+  IF v_intake IS NOT NULL AND v_event.processing_status='deferred'
+     AND v_event.processing_outcome->>'donation_id' IS NULL THEN
+    -- The gift can first be seen at claim or under the reducer's intake lock.
+    -- A completed task is still a path to the case, never its live owner.
+    previous:=(v_event.processing_outcome->>'task_id')::uuid;
+    SELECT c.id INTO parked FROM public.payment_event_cases c
+      JOIN public.mission_control_task_links l ON l.tenant_id=c.tenant_id AND l.record_type='payment_event_case'
+        AND l.record_id=c.id::text AND l.relationship='deferred_payment_unmatched'
+     WHERE c.tenant_id=p_tenant_id AND l.task_id=previous AND c.kind='unmatched_payment' AND c.payment_object_id=v_pi;
+    IF parked IS NOT NULL THEN
+      UPDATE public.payment_event_cases c SET resolution='matched',resolution_reason='Core staged the matching payment',
+        resolution_details=jsonb_build_object('donation_id',v_intake,'staged_gift_id',s.id),
+        resolved_at=clock_timestamp()
+       FROM public.staged_gifts s
+       WHERE c.tenant_id=p_tenant_id AND c.id=parked AND c.resolved_at IS NULL
+         AND s.tenant_id=p_tenant_id AND s.donation_id=v_intake;
+      IF FOUND THEN
+        UPDATE public.mission_control_tasks t SET status='completed',completed_at=clock_timestamp(),
+          description='Core matched this payment to a staged gift. Follow the refund or dispute on the gift.'
+         FROM public.mission_control_task_links l
+         WHERE l.tenant_id=p_tenant_id AND l.record_type='payment_event_case' AND l.record_id=parked::text
+           AND l.relationship='deferred_payment_unmatched' AND t.tenant_id=l.tenant_id AND t.id=l.task_id
+           AND t.status IN ('open','in_progress');
+      END IF;
+    ELSE
+      UPDATE public.mission_control_tasks t SET status='completed',completed_at=clock_timestamp(),
+        description='Core found the payment intake. Follow the refund or dispute on the gift.'
+       WHERE t.tenant_id=p_tenant_id AND t.id=previous AND t.status IN ('open','in_progress')
+         AND NOT EXISTS (SELECT 1 FROM public.mission_control_task_links l WHERE l.tenant_id=p_tenant_id
+           AND l.task_id=t.id AND l.record_type='donation');
+    END IF;
+  END IF;
   IF v_intake IS NULL AND v_pi IS NOT NULL THEN
     -- The deferral already holds the account row. A foreign payment has one
     -- task across all its refunds and disputes, including later deliveries.
@@ -137,6 +172,24 @@ BEGIN
         p_tenant_id, v_task, 'donation', v_intake::TEXT, 'payment_event_deferred',
         pg_catalog.jsonb_build_object('payment_object_id', v_pi)
       );
+    ELSIF v_pi IS NOT NULL THEN
+      -- No live task survived, but the payment may already be parked. Link
+      -- this replacement now: the gift can arrive before another final wait.
+      INSERT INTO public.mission_control_task_links(tenant_id,task_id,record_type,record_id,relationship,metadata)
+      SELECT p_tenant_id,v_task,'payment_event_case',c.id::text,'deferred_payment_unmatched',
+             jsonb_build_object('kind','unmatched_payment','payment_object_id',v_pi,'event_id',p_event_id)
+        FROM public.payment_event_cases c
+        JOIN public.stripe_connect_events a ON a.tenant_id=c.tenant_id AND a.id=c.event_id
+       WHERE c.tenant_id=p_tenant_id AND c.kind='unmatched_payment' AND c.payment_object_id=v_pi
+         AND c.resolved_at IS NULL AND a.provider_account_id=v_event.provider_account_id AND a.livemode=v_event.livemode
+         AND EXISTS (SELECT 1 FROM public.mission_control_task_links l WHERE l.tenant_id=c.tenant_id
+           AND l.record_type='payment_event_case' AND l.record_id=c.id::text AND l.relationship='deferred_payment_unmatched')
+       FOR NO KEY UPDATE OF c;
+      IF FOUND THEN
+        UPDATE public.mission_control_tasks t SET issue_type='payment_unmatched',title='Payment unmatched in Core',
+          description='New evidence for a parked payment. If taken outside Core, no correction is needed in Core. Investigate any missing Core gift.'
+         WHERE t.tenant_id=p_tenant_id AND t.id=v_task;
+      END IF;
     END IF;
   END IF;
 
@@ -189,17 +242,24 @@ BEGIN
    END IF;
    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
      p_tenant::text||':'||e.provider_account_id||':'||e.livemode::text||':'||pi,2681));
-   SELECT c.id,l.task_id INTO parked,task FROM public.payment_event_cases c
+   SELECT c.id,CASE WHEN t.status IN ('open','in_progress') THEN t.id END INTO parked,task
+     FROM public.payment_event_cases c
      JOIN public.stripe_connect_events a ON a.tenant_id=c.tenant_id AND a.id=c.event_id
      JOIN public.mission_control_task_links l ON l.tenant_id=c.tenant_id AND l.record_type='payment_event_case'
       AND l.record_id=c.id::text AND l.relationship='deferred_payment_unmatched'
+     JOIN public.mission_control_tasks t ON t.tenant_id=l.tenant_id AND t.id=l.task_id
     WHERE c.tenant_id=p_tenant AND c.kind='unmatched_payment' AND c.payment_object_id=pi
       AND c.resolved_at IS NULL AND a.provider_account_id=e.provider_account_id AND a.livemode=e.livemode
-    FOR NO KEY UPDATE OF c;
+    ORDER BY (t.status IN ('open','in_progress')) DESC,t.created_at,t.id LIMIT 1
+    FOR NO KEY UPDATE OF c,t;
    IF parked IS NULL THEN
-     task:=previous;
      INSERT INTO public.payment_event_cases(tenant_id,kind,event_id,payment_object_id)
      VALUES(p_tenant,'unmatched_payment',p_event,pi) RETURNING id INTO parked;
+   END IF;
+   IF task IS NULL THEN
+     -- New evidence needs a live owner even when staff completed the task
+     -- after parking. Keep the earlier case and event links as history.
+     task:=previous;
      INSERT INTO public.mission_control_task_links(tenant_id,task_id,record_type,record_id,relationship,metadata)
      VALUES(p_tenant,task,'payment_event_case',parked::text,'deferred_payment_unmatched',
             jsonb_build_object('kind','unmatched_payment','payment_object_id',pi,'event_id',p_event));
@@ -246,7 +306,7 @@ CREATE OR REPLACE FUNCTION private.claim_deferred_event(p_tenant uuid,p_event uu
 RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
 DECLARE
  e public.stripe_connect_events%ROWTYPE;
- pi text; intake uuid; stage uuid; task uuid; previous uuid; parked uuid;
+ pi text; intake uuid; stage uuid; staged_at timestamptz; task uuid;
  recovery boolean; winning integer; details jsonb;
  terminal constant jsonb:='{"claimed":false,"terminal":true}';
 BEGIN
@@ -266,7 +326,7 @@ BEGIN
 
  pi:=e.raw_payload#>>'{data,object,payment_intent}';
  IF recovery OR details->>'donation_id' IS NULL OR e.process_attempts>=e.max_attempts-1 THEN
-   SELECT d.id,s.id INTO intake,stage FROM public.donations d
+   SELECT d.id,s.id,s.created_at INTO intake,stage,staged_at FROM public.donations d
      LEFT JOIN public.staged_gifts s ON s.tenant_id=d.tenant_id AND s.donation_id=d.id
     WHERE d.tenant_id=p_tenant AND d.provider_account_ref=e.provider_account_id
      AND d.livemode=e.livemode AND d.stripe_payment_intent_id=pi
@@ -274,41 +334,21 @@ BEGIN
  END IF;
  IF recovery AND stage IS NULL THEN RETURN terminal; END IF;
  IF NOT recovery AND e.process_attempts>=e.max_attempts THEN
-   -- An older worker could leave a wait at or above the limit even when
-   -- the payment had already been bound. It may have staged since then.
+   -- Before this migration both claims wrote a 120s lease but no stage flag.
+   -- created_at defaults to transaction start. A strictly later start proves
+   -- the stage was missing. Equality, an old task link or a mismatched attempt
+   -- cannot establish that fact. Never infer past an explicit false flag.
    RETURN terminal||private.stop_deferred_event(p_tenant,p_event,
-     stage IS NULL OR details->>'donation_id' IS NULL OR details->>'outcome'='waiting_for_evidence'
-       OR details->>'stage_missing_at_claim'='true');
+     stage IS NULL OR details->>'outcome'='waiting_for_evidence'
+       OR (details->>'outcome'=p_kind||'_claimed'
+           AND details->(p_kind||'_attempt')=to_jsonb(e.process_attempts)
+           AND (details->'stage_missing_at_claim'='true'::jsonb
+             OR (NOT (details ? 'stage_missing_at_claim')
+                 AND staged_at>e.next_attempt_at-interval '120 seconds'))));
  END IF;
  winning:=e.process_attempts+1;
 
  IF intake IS NOT NULL AND details->>'donation_id' IS NULL THEN
-   previous:=(details->>'task_id')::uuid;
-   SELECT c.id INTO parked FROM public.payment_event_cases c
-     JOIN public.mission_control_task_links l ON l.tenant_id=c.tenant_id AND l.record_type='payment_event_case'
-       AND l.record_id=c.id::text AND l.relationship='deferred_payment_unmatched'
-    WHERE c.tenant_id=p_tenant AND l.task_id=previous AND c.kind='unmatched_payment' AND c.payment_object_id=pi;
-   IF parked IS NOT NULL THEN
-     IF stage IS NOT NULL THEN
-       UPDATE public.payment_event_cases c SET resolution='matched',resolution_reason='Core staged the matching payment',
-         resolution_details=jsonb_build_object('donation_id',intake,'staged_gift_id',stage),
-         resolved_at=clock_timestamp()
-        WHERE c.tenant_id=p_tenant AND c.id=parked AND c.resolved_at IS NULL;
-       IF FOUND THEN
-         UPDATE public.mission_control_tasks t SET status='completed',completed_at=clock_timestamp(),
-           description='Core matched this payment to a staged gift. Follow the refund or dispute on the gift.'
-          WHERE t.tenant_id=p_tenant AND t.id=previous AND t.status IN ('open','in_progress');
-       END IF;
-     END IF;
-   ELSE
-     -- The intake arrived before parking. Retain the original event links
-     -- as history, then group the current follow-ups by gift and dispute.
-     UPDATE public.mission_control_tasks t SET status='completed',completed_at=clock_timestamp(),
-       description='Core found the payment intake. Follow the refund or dispute on the gift.'
-      WHERE t.tenant_id=p_tenant AND t.id=previous AND t.status IN ('open','in_progress')
-        AND NOT EXISTS (SELECT 1 FROM public.mission_control_task_links l WHERE l.tenant_id=p_tenant
-          AND l.task_id=t.id AND l.record_type='donation');
-   END IF;
    task:=private.deferred_payment_task(p_tenant,p_event,intake,pi);
    details:=details||jsonb_build_object('task_id',task,'donation_id',intake);
  END IF;
@@ -494,6 +534,24 @@ DECLARE
  definition text:=pg_get_functiondef('tenant_guard.reduce_deferred_refund(uuid,uuid,integer)'::regprocedure);
  credit constant text:=$credit$ELSIF result='reinstated' THEN observed:=observed-(item->>'amount')::bigint;$credit$;
  failed_guard constant text:=$guard$f.state='failed' AND NOT EXISTS (SELECT 1 FROM public.posted_gifts g$guard$;
+ dispute_guard constant text:=$guard$f.state='failed' AND gift IS NULL$guard$;
+ -- Either reducer can settle the last event. Only a recovered first failure
+ -- has no debit to reinstate. Prior history, listed refunds and staff attempts
+ -- still need review. Keep the pending and unposted checks in both bodies.
+ failure_check constant text:=$guard$ AND NOT EXISTS (
+         SELECT 1 FROM public.stripe_connect_events failure
+         JOIN public.donations d ON d.tenant_id=failure.tenant_id AND d.id=f.donation_id
+          WHERE failure.tenant_id=f.tenant_id AND failure.id=f.first_event_id AND failure.id=f.last_event_id
+            AND failure.processing_status='processed' AND failure.processing_outcome ? 'recovery_attempt'
+            AND failure.raw_payload#>>'{data,object,status}' IN ('failed','canceled')
+            AND failure.raw_payload#>>'{data,object,id}'=f.refund_id
+            AND NOT coalesce(f.refund_id=ANY(d.stripe_refund_ids),false)
+            AND NOT EXISTS (SELECT 1 FROM public.contribution_refund_attempts a
+              WHERE a.tenant_id=f.tenant_id AND a.donation_id=f.donation_id AND a.provider_reference_id=f.refund_id)
+       )$guard$;
+ intake_lock constant text:=$lock$IF NOT FOUND THEN RAISE EXCEPTION 'Payment anchor changed' USING ERRCODE='40001'; END IF;$lock$;
+ dispute_outcome constant text:=$out$processing_outcome=s.processing_outcome||pg_catalog.jsonb_build_object('outcome',decision)$out$;
+ dispute_exit constant text:=$old$ RETURN pg_catalog.jsonb_build_object('outcome',decision);$old$;
  old_text constant text:=$old$ RETURN pg_catalog.jsonb_build_object('outcome',CASE WHEN review THEN 'needs_review' WHEN wait_again THEN 'waiting_for_evidence' WHEN awaiting_post THEN 'awaiting_staff_posting' ELSE 'applied' END);$old$;
  new_text constant text:=$new$ IF wait_again AND NOT review AND e.process_attempts>=e.max_attempts THEN
    stopped:=private.stop_deferred_event(p_tenant_id,p_event_id,intake IS NULL OR stage IS NULL);
@@ -526,45 +584,40 @@ BEGIN
  definition:=replace(definition,'observed:=0;','observed:=0; reinstated_cents:=0;');
  definition:=replace(definition,credit,credit||$gross$ reinstated_cents:=reinstated_cents+(item->>'amount')::bigint;$gross$);
  definition:=replace(definition,'Review and post the remaining gift.','Review the remaining gift and its posting status.');
- -- A recovered first failure has no debit to reinstate. Once processed,
- -- it no longer holds the task open as deferred. Prior ledger history,
- -- listed refunds and staff attempts still require their existing review.
- definition:=replace(definition,failed_guard,$guard$f.state='failed' AND NOT EXISTS (
-         SELECT 1 FROM public.stripe_connect_events failure
-         JOIN public.donations d ON d.tenant_id=failure.tenant_id AND d.id=f.donation_id
-          WHERE failure.tenant_id=f.tenant_id AND failure.id=f.first_event_id AND failure.id=f.last_event_id
-            AND failure.processing_status='processed' AND failure.processing_outcome ? 'recovery_attempt'
-            AND failure.raw_payload#>>'{data,object,status}' IN ('failed','canceled')
-            AND failure.raw_payload#>>'{data,object,id}'=f.refund_id
-            AND NOT coalesce(f.refund_id=ANY(d.stripe_refund_ids),false)
-            AND NOT EXISTS (SELECT 1 FROM public.contribution_refund_attempts a
-              WHERE a.tenant_id=f.tenant_id AND a.donation_id=f.donation_id AND a.provider_reference_id=f.refund_id)
-       ) AND NOT EXISTS (SELECT 1 FROM public.posted_gifts g$guard$);
+ definition:=replace(definition,failed_guard,$guard$f.state='failed'$guard$||failure_check||
+   $guard$ AND NOT EXISTS (SELECT 1 FROM public.posted_gifts g$guard$);
  definition:=replace(definition,old_text,new_text||old_text);
  EXECUTE replace(definition,'LANGUAGE plpgsql','LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE');
-END $patch$;
 
-DO $patch$
-DECLARE
- definition text:=pg_get_functiondef('tenant_guard.reduce_deferred_dispute(uuid,uuid,integer)'::regprocedure);
- old_text constant text:=$old$ RETURN pg_catalog.jsonb_build_object('outcome',decision);$old$;
- new_text constant text:=$new$ IF decision='waiting_for_evidence' AND e.process_attempts>=e.max_attempts THEN
-   RETURN private.stop_deferred_event(p_tenant_id,p_event_id,true);
- END IF;
-$new$;
-BEGIN
- IF strpos(definition,old_text)=0 OR strpos(definition,'s.process_attempts,s.processing_outcome,s.next_attempt_at')=0
+ definition:=pg_get_functiondef('tenant_guard.reduce_deferred_dispute(uuid,uuid,integer)'::regprocedure);
+ IF strpos(definition,dispute_exit)=0 OR strpos(definition,'s.process_attempts,s.processing_outcome,s.next_attempt_at')=0
+    OR strpos(definition,dispute_guard)=0 OR strpos(definition,intake_lock)=0
+    OR strpos(definition,dispute_outcome)=0 OR strpos(definition,'prior_state text;')=0
     OR strpos(definition,'prior.id=reviewed.event_id AND reviewed.dispute_id=c.dispute_id')=0 THEN
    RAISE EXCEPTION 'Unexpected deferred dispute reducer';
  END IF;
  definition:=replace(definition,'s.process_attempts,s.processing_outcome,s.next_attempt_at',
    's.process_attempts,s.max_attempts,s.processing_outcome,s.next_attempt_at');
+ definition:=replace(definition,dispute_guard,dispute_guard||failure_check);
+ -- Claim and reduction commit separately. If the intake appeared between
+ -- them, attach under the same lock as deferral and persist the new owner
+ -- with the decision, before the task and posting checks.
+ definition:=replace(definition,'prior_state text;','prior_state text; attachment jsonb;');
+ definition:=replace(definition,intake_lock,intake_lock||$attach$
+     IF e.processing_outcome->>'donation_id' IS NULL THEN
+       task:=private.deferred_payment_task(p_tenant_id,p_event_id,intake.id,obj->>'payment_intent');
+       attachment:=jsonb_build_object('task_id',task,'donation_id',intake.id);
+     END IF;$attach$);
+ definition:=replace(definition,dispute_outcome,dispute_outcome||$merge$||coalesce(attachment,'{}'::jsonb)$merge$);
  -- A newer win can make an older loss a no-op. The parked observation must
  -- still traverse the match claim to close its case and attach its task.
  definition:=replace(definition,'prior.id=reviewed.event_id AND reviewed.dispute_id=c.dispute_id',
    $wait$prior.id=reviewed.event_id AND reviewed.dispute_id=c.dispute_id
        AND prior.processing_outcome->>'awaiting_stage' IS DISTINCT FROM 'true'$wait$);
- definition:=replace(definition,old_text,new_text||old_text);
+ definition:=replace(definition,dispute_exit,$new$ IF decision='waiting_for_evidence' AND e.process_attempts>=e.max_attempts THEN
+   RETURN private.stop_deferred_event(p_tenant_id,p_event_id,true);
+ END IF;
+$new$||dispute_exit);
  EXECUTE replace(definition,'LANGUAGE plpgsql','LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE');
 END $patch$;
 RESET ROLE;
