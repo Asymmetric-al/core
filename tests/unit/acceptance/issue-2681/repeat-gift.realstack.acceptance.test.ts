@@ -143,12 +143,14 @@ describe.skipIf(!ADMIN_URL)(
       r: GiftRequest,
       effect: "succeeded" | "processing" | "payment_failed" | null,
       agoSeconds = 300,
-      at?: number,
     ) {
       const g = begun(await begin(client, { ...r, key: randomUUID() }));
       const pi = paymentIntent();
       await recordReference(client, g.donation_id, pi);
-      if (effect)
+      if (effect) {
+        const clock = await client.query<{ seconds: string }>(
+          "SELECT floor(extract(epoch FROM clock_timestamp()))::bigint AS seconds",
+        );
         await work(
           client,
           (
@@ -156,10 +158,11 @@ describe.skipIf(!ADMIN_URL)(
               type: `payment_intent.${effect}`,
               pi,
               amount: g.amount,
-              created: at ?? seconds() - agoSeconds,
+              created: Number(clock.rows[0]!.seconds) - agoSeconds,
             })
           ).id,
         );
+      }
       return { ...g, pi };
     }
 
@@ -237,22 +240,17 @@ describe.skipIf(!ADMIN_URL)(
     it("the window is 15 minutes, judged by the database's clock: paid 14:50 ago pauses, 15:10 ago is clear; a processing gift pauses as processing (bot round B5: each boundary case is ten seconds from the cutoff by the database's clock)", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
-        await role(db, null);
-        const dbNow = Number(
-          (
-            await db.query(
-              "SELECT floor(extract(epoch FROM clock_timestamp()))::bigint AS s",
-            )
-          ).rows[0].s,
-        );
         const inside = await donorLogin(db, w.A);
         const r1 = signed(w.hostsA.home, w.A.fund, inside);
-        await prior(db, w.A, r1, "succeeded", 0, dbNow - 890);
-        expect(await check(db, r1)).toMatchObject({ prior_state: "paid" });
+        await prior(db, w.A, r1, "succeeded", 890);
+        expect(await check(db, r1)).toMatchObject({
+          prior_state: "paid",
+          minutes_ago: 14,
+        });
 
         const outside = await donorLogin(db, w.A);
         const r2 = signed(w.hostsA.home, w.A.fund, outside);
-        await prior(db, w.A, r2, "succeeded", 0, dbNow - 910);
+        await prior(db, w.A, r2, "succeeded", 910);
         expect(await check(db, r2)).toEqual({ state: "clear" });
 
         const processing = await donorLogin(db, w.A);
