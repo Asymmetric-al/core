@@ -1473,13 +1473,14 @@ const readsTokenClaim = (text) =>
 const SUBJECT_FROM_CLAIMS =
   /\(?\s*(?:nullif\s*\(\s*)?current_setting\s*\(\s*'request\.jwt\.claims'\s*(?:,\s*(?:true|false)\s*)?\)\s*(?:,\s*''\s*\)\s*)?\)?\s*::\s*jsonb?\s*->>\s*'([^']*)'/gi;
 
-function readsClaimBeyondSubject(text) {
-  const t = text ?? "";
-  if (/auth\.jwt\s*\(|app_metadata|user_metadata|request_claims\s*\(/i.test(t))
+function readsClaimBeyondSubject(text = "") {
+  if (
+    /auth\.jwt\s*\(|app_metadata|user_metadata|request_claims\s*\(/i.test(text)
+  )
     return true;
-  if (/request\.jwt\.claim\.(?!sub\b)[a-z_]/i.test(t)) return true;
+  if (/request\.jwt\.claim\.(?!sub\b)[a-z_]/i.test(text)) return true;
   return /request\.jwt\.claims\b/i.test(
-    t.replace(SUBJECT_FROM_CLAIMS, (match, key) =>
+    text.replace(SUBJECT_FROM_CLAIMS, (match, key) =>
       key === "sub" ? " " : match,
     ),
   );

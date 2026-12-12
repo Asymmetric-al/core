@@ -2,6 +2,7 @@ import { ApiHttpError, ensureJsonBody } from "@asym/api/shared/http-errors";
 import { Forbidden } from "payload";
 import { z } from "zod";
 
+import { isAnotherOrganizationRefusal } from "./another-organization";
 import { markWebStudioRefusal } from "./auth/web-studio-refusal";
 import { requireEditingActor } from "./ports/actor-port";
 import { deleteMediaRecord, registerMediaRecord } from "./ports/service-port";
@@ -37,7 +38,6 @@ const removeSchema = z.object({ assetId }).strict();
 
 const UNREADABLE_MESSAGE =
   "The media library could not read this file just now. Try again.";
-const ANOTHER_ORGANIZATION = /belongs to another organization/;
 
 function json(body: unknown, status = 200) {
   return Response.json(body, { status });
@@ -110,7 +110,7 @@ export const webStudioMediaRegisterEndpoint: Endpoint = {
       });
       return json({ id: String(doc.id) });
     } catch (error) {
-      if (error instanceof Error && ANOTHER_ORGANIZATION.test(error.message)) {
+      if (isAnotherOrganizationRefusal(error)) {
         return json(
           { error: "This file is in another organization's library." },
           409,
@@ -139,11 +139,7 @@ export const webStudioMediaRemoveEndpoint: Endpoint = {
     try {
       await deleteMediaRecord(req.payload, body.value.assetId, actor.tenantId);
     } catch (error) {
-      if (!(
-        error instanceof Error && ANOTHER_ORGANIZATION.test(error.message)
-      )) {
-        throw error;
-      }
+      if (!isAnotherOrganizationRefusal(error)) throw error;
     }
     return json({ id: body.value.assetId });
   },

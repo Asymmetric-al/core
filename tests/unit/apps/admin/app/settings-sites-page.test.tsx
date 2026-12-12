@@ -16,7 +16,7 @@ import {
 } from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 
 const h = vi.hoisted(() => ({
-  capabilities: ["sites.manage"] as string[] | undefined,
+  capabilities: ["sites.manage"],
   fetch: vi.fn(),
   toastSuccess: vi.fn(),
 }));
@@ -226,8 +226,8 @@ describe("Mission Control's Sites screen (T4)", () => {
     expect(h.fetch).not.toHaveBeenCalled();
   });
 
-  it("shows the no-access note when the context has no capabilities at all", () => {
-    h.capabilities = undefined;
+  it("shows the no-access note when the context grants other capabilities but not sites.manage", () => {
+    h.capabilities = ["safety.restrict_publication"];
     const view = show();
     expect(view.getByText("No access to Sites")).toBeTruthy();
     expect(h.fetch).not.toHaveBeenCalled();

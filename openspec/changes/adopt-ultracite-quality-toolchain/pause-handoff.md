@@ -57,7 +57,7 @@ runs typed lint on TSRS, and moved the native compiler to TypeScript 7.1.0-beta.
 | #2921 | Merged 3 December as `70e6c81b1`: this file, `records/`, `lint-counts.json` re-measured, evidence E83 and E84, `tasks.md` state. It changed no code, config or test |
 | TK-1 | Branch `chore/AL-2728-takeover-records`, from develop `5ad471c58` (10 December): step 0 of section 7, evidence E85 to E88 |
 | Follow-up issue | #2732, open: compile the central tests (not part of this change). The owner added two comments on 25 November |
-| Plan and records | This directory: `design.md` (plan v11), `tasks.md`, `implementation-guide.md`, `evidence.md` (E1 to E88), `council-record.md`, `requirement-map.md`, `program-inventory.json`, `lint-counts.json`, and `records/` (delegate briefs, reports and the LC-0 patch; its `README.md` is the index) |
+| Plan and records | This directory: `design.md` (plan v11), `tasks.md`, `implementation-guide.md`, `evidence.md` (E1 to E90), `council-record.md`, `requirement-map.md`, `program-inventory.json`, `lint-counts.json`, and `records/` (delegate briefs, reports and the LC-0 patch; its `README.md` is the index) |
 
 **Pinned versions (design L1), unchanged on develop:** Ultracite 8.3.0 with one local patch
 (`tooling/quality/patches/ultracite@8.3.0.patch`), Oxlint 1.94.0, Oxfmt 0.79.0, TSRS 7.1.0-beta.tsrs2,
@@ -362,6 +362,7 @@ decision.
     7.2 (#3142) types those reads.
   - 6.2: reasons are data, with a test (design L2).
   - 6.8: the rule is off as a convention.
+- **Taken in LC-0:** 6.14, by a fresh decider (E89). An arrow that returns `undefined` is Core's one explicit no-op.
 - **Taken, with work still to do:**
   - 6.3 is recorded in design L10 and is tried at LC-1.
   - 6.4: option (a), by the same decider; the repair is part of LC-0.
@@ -387,6 +388,7 @@ decision.
 | 6.11 | **Owner.** Report the anti-slop crash to Ultracite, which bundles the plugin | None | Optional. The drafted report is `records/reports/tc-2-upstream-report.md`; anti-slop's author now recommends another config, and #60 is unanswered |
 | 6.12 | **Owner.** Whether `ban-source-comments` (AL-2751; every task checked) is synced or archived before FC-1 amends its design D5, which names Prettier as the formatter | FC-1 | Let FC-1 amend D5 to "the repository formatter" and record it in both changes; ask only if the owner wants that change archived first |
 | 6.13 | Whether to adopt Ultracite's Landmines preset, whole or rule by rule (design section 10) | LC-1 | Decision 6.1 removed the comment conflict that deferred it. Count its findings with the cohort of UP-1, then let a fresh decider rule per rule: adopt a rule that finds real hazards and fits Core's conventions, and record a reason for each rule left out |
+| 6.14 | How a deliberate no-op is written, when the preset's `unicorn/no-useless-undefined` flags `() => undefined` and its `no-empty-function` flags `() => {}` | The LC-0 repairs | Taken: set `checkArrowFunctionBody: false`, so an arrow returning `undefined` is the no-op, and keep `no-empty-function` on to catch unfinished functions. A redundant `return undefined` or `= undefined` stays an error. Rewrite the remaining `() => {}` no-ops during the repairs (E89) |
 
 Decisions taken earlier that still stand (old section 8): four import restrictions stricter than ESLint's; root
 `tests/**` and `scripts/**` outside the import tiers; `tsconfig.root.json` rather than a root `tsconfig.json`; the local

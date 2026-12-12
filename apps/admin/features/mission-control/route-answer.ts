@@ -59,7 +59,7 @@ function outcomeUnknown(status: number | undefined, payload: unknown) {
 
 interface RouteAnswerLike {
   status?: number;
-  headers?: { get(name: string): string | null };
+  headers?: { get: (name: string) => string | null };
 }
 
 function markedByRoute(answer: RouteAnswerLike) {

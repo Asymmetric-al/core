@@ -177,7 +177,7 @@ export function WorkersDirectory() {
     [unreviewedOnly],
   );
   const workers = useWorkers();
-  const { capabilities = [] } = useMC();
+  const { capabilities } = useMC();
   const shown = (workers.data ?? []).filter(
     (worker) => !unreviewedOnly || isUnreviewed(worker),
   );

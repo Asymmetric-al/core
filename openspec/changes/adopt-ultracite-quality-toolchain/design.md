@@ -17,7 +17,7 @@ hold and pin comments are gone (L12); the backend fallback and the patch follow 
 (section 10). Where this change and `ban-source-comments` disagree about comments, the ban wins unless the owner rules
 otherwise. Evidence E85 to E88 records what the resumption found.
 
-**Evidence.** `evidence.md` (E1 to E88). Classes: **[X]** executed, **[I]** inspected, **[Inf]** inferred, **[U]** unverified. Facts were
+**Evidence.** `evidence.md` (E1 to E90). Classes: **[X]** executed, **[I]** inspected, **[Inf]** inferred, **[U]** unverified. Facts were
 taken at Core `develop` `e6a5ce81a` unless an entry says otherwise; implementation started from `d2402280c`.
 
 **Companions.** `tasks.md` (the tracker), `implementation-guide.md` (how to work on this machine and in this
@@ -415,7 +415,7 @@ Each adaptation is in the final override block with its reason as data (L2).
 | It contradicts a Core convention or another rule | `func-style`, `unicorn/filename-case`, `no-inline-comments`, `no-warning-comments`, `prefer-named-capture-group`, `oxc/no-barrel-file`, `typescript/consistent-type-definitions`, `typescript/non-nullable-type-assertion-style`, `anti-slop/require-safety-comment-for-type-assertion` (the comment ban, decision 6.1), `react/hook-use-state` (Core's `useState` naming, decision 6.8); `no-use-before-define` for classes only; `eqeqeq` with `null` ignored |
 | It is an arbitrary metric or style | `complexity`, `class-methods-use-this`, `prefer-destructuring`, `no-plusplus`, `no-bitwise`, `unicorn/no-await-expression-member`, `unicorn/consistent-function-scoping`, `promise/avoid-new`, `unicorn/no-array-for-each`, `react/jsx-handler-names`, `react/todo`, `vitest/require-mock-type-parameters` |
 | It weakens tests | `vitest/prefer-to-be-truthy`, `vitest/prefer-to-be-falsy`, `vitest/prefer-strict-equal`, `vitest/max-expects`, `vitest/require-top-level-describe`, `vitest/prefer-import-in-mock`, `vitest/prefer-describe-function-title` |
-| Configured | `strict-boolean-expressions` allows nullable strings and booleans, never numbers; `prefer-nullish-coalescing` ignores primitives; `no-confusing-void-expression` allows arrow shorthand; `no-floating-promises` with `ignoreVoid: false`; `return-await` always; `object-shorthand` ignores constructors; `ban-ts-comment` allows only a described `@ts-expect-error` |
+| Configured | `strict-boolean-expressions` allows nullable strings and booleans, never numbers; `prefer-nullish-coalescing` ignores primitives; `no-confusing-void-expression` allows arrow shorthand; `no-floating-promises` with `ignoreVoid: false`; `return-await` always; `object-shorthand` ignores constructors; `ban-ts-comment` allows only a described `@ts-expect-error`; `unicorn/no-useless-undefined` allows an arrow that returns `undefined`, Core's one explicit no-op, while `no-empty-function` stays on (decision 6.14) |
 
 **Framework scoping.** React rules that inspect JSX apply to `*.{tsx,jsx}`; the rest of the React preset applies to
 all TypeScript in apps, packages and tests. The Next preset applies to the four apps, resolved from the root. The

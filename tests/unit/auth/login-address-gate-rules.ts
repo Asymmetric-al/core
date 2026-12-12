@@ -331,8 +331,7 @@ function assignsEmail(statement: string, keyword: RegExp): boolean {
   const top: boolean[] = [];
   let depth = 0;
   let quoted = false;
-  for (let at = 0; at < statement.length; at += 1) {
-    const char = statement[at];
+  for (const char of statement.split("")) {
     if (char === "'") quoted = !quoted;
     if (!quoted && char === "(") depth += 1;
     top.push(!quoted && char !== "'" && depth === 0);

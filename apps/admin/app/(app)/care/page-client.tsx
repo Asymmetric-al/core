@@ -96,7 +96,7 @@ function MemberCareDashboardContent() {
 }
 
 export default function MemberCareDashboardPage() {
-  const { capabilities = [] } = useMC();
+  const { capabilities } = useMC();
 
   if (!capabilities.includes("care.access")) {
     return (

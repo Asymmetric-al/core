@@ -280,7 +280,7 @@ function organizationInitial(name: string) {
 
 function AppSidebar() {
   const pathname = usePathname();
-  const { role, tenant, capabilities = [] } = useMC();
+  const { role, tenant, capabilities } = useMC();
   const current = findNavDestination(pathname);
   const tenantName = tenant?.name?.trim();
   const organization = tenantName || "Mission Control";
@@ -416,7 +416,7 @@ function HeaderBreadcrumbs() {
 }
 
 function AppHeader() {
-  const { user, signOut, role, tenant, capabilities = [] } = useMC();
+  const { user, signOut, role, tenant, capabilities } = useMC();
   const router = useRouter();
   const roleLabel = ROLE_LABELS[role];
   const { requestAction } = useShellNavigation();

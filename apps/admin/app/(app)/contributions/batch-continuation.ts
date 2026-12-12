@@ -38,7 +38,7 @@ const contributionBatchStatuses: Record<ContributionBatchStatus, true> = {
 interface BatchResponseLike {
   ok: boolean;
   status?: number;
-  headers?: { get(name: string): string | null };
+  headers?: { get: (name: string) => string | null };
   json: () => Promise<unknown>;
 }
 
