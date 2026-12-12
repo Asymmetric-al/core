@@ -564,11 +564,8 @@ type TaskFixture = {
 function task(fixture: TaskFixture): MissionaryPortalTask {
   return {
     ...fixture,
-    missionary_id: DEMO_PROFILE_ID,
     description: null,
-    notes: null,
     due_date: inDays(fixture.sort_key + 2),
-    reminder_date: null,
     donor:
       fixture.donor_id === "partner-avery"
         ? {

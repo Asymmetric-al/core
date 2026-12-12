@@ -42,6 +42,21 @@ export async function exerciseMovedDonorPatch(
         "insert into authz.memberships(tenant_id,user_id,role) values ($1,$2,'donor')",
         [otherTenant, person],
       );
+    // D-18, AL-2678 (WP5 rest part C): the workspace's routes find the
+    // person's worker row through their account link; the released
+    // handler the SQL transport calls reads by profile and ignores both.
+    await db.query(
+      "insert into public.parties(id,tenant_id,display_name) values ($1,$2,'Fixture worker')",
+      [workerParty, tenant],
+    );
+    await db.query(
+      "insert into public.missionaries(id,tenant_id,party_id,profile_id,legal_entity_id) select $4,$1,$2,$3,(select id from public.legal_entities where tenant_id=$1 order by id limit 1)",
+      [tenant, workerParty, person, worker],
+    );
+    await db.query(
+      "insert into public.account_links(tenant_id,user_id,party_id,linked_via) values ($1,$2,$3,'invitation')",
+      [tenant, person, workerParty],
+    );
     await db.query(
       "insert into public.donors(id,tenant_id,party_id,missionary_id,ministry_assignment_id,giving_preferences) values ($1,$3,public.donor_party_for_insert($3,null,null,null),$4,null,$5),($2,$3,public.donor_party_for_insert($3,null,null,null),$4,$6,$5)",
       [
@@ -61,21 +76,6 @@ export async function exerciseMovedDonorPatch(
       owner,
       moved,
     ]);
-    // D-18, AL-2678 (WP5 rest part C): the workspace's routes find the
-    // person's worker row through their account link; the released
-    // handler the SQL transport calls reads by profile and ignores both.
-    await db.query(
-      "insert into public.parties(id,tenant_id,display_name) values ($1,$2,'Fixture worker')",
-      [workerParty, tenant],
-    );
-    await db.query(
-      "insert into public.missionaries(id,tenant_id,party_id,profile_id,legal_entity_id) select $4,$1,$2,$3,(select id from public.legal_entities where tenant_id=$1 order by id limit 1)",
-      [tenant, workerParty, person, worker],
-    );
-    await db.query(
-      "insert into public.account_links(tenant_id,user_id,party_id,linked_via) values ($1,$2,$3,'invitation')",
-      [tenant, person, workerParty],
-    );
     if (transport === "http") await db.query("commit");
   } catch (error) {
     await db.query("rollback");
@@ -107,13 +107,6 @@ export async function exerciseMovedDonorPatch(
     if (transport === "sql") await db.query("rollback");
     else {
       await db.query("delete from public.missionary_tasks where id=$1", [task]);
-      await db.query("delete from public.account_links where user_id=$1", [
-        person,
-      ]);
-      await db.query("delete from public.missionaries where profile_id=$1", [
-        person,
-      ]);
-      await db.query("delete from public.parties where id=$1", [workerParty]);
       const parties = await db.query(
         "select party_id from public.donors where id in ($1,$2)",
         [moved, replacement],
@@ -125,6 +118,13 @@ export async function exerciseMovedDonorPatch(
       await db.query("delete from public.parties where id = any($1::uuid[])", [
         parties.rows.map((row) => row.party_id),
       ]);
+      await db.query("delete from public.account_links where user_id=$1", [
+        person,
+      ]);
+      await db.query("delete from public.missionaries where profile_id=$1", [
+        person,
+      ]);
+      await db.query("delete from public.parties where id=$1", [workerParty]);
       if (existingPersonId) {
         await db.query("delete from auth.users where id = $1", [owner]);
       } else {
