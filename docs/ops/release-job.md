@@ -2508,17 +2508,29 @@ builds that call `public.post_comments_for_reader(uuid)`. Keep the contract
 out of this merge and release. A successful migration, a green health route
 or an empty comment list alone cannot establish compatibility.
 
-1. Record the release run, database head, build commits and deployment IDs.
-   Check each staged app's health against the expected heads. On both member
-   surfaces check a known populated update with a named comment and a reply.
-   Require the expected count, names, allowed avatars and parent link, no
-   login IDs and no invented age for a missing date. Check an unauthorized
-   assignment gets 404, and verify staff moderation separately.
-2. Repeat after promotion on all serving deployments. On a failed smoke,
-   partial promotion or app rollback, leave the additive migration in place.
-   The pre-reader build must still return the populated thread. Remove the
-   expansion only if every reader build and rollback target has retired
-   and the old database reads are available.
+Run the rehearsal before a push to `production` or a manual Release dispatch.
+The job stages, checks and promotes in one command. Its route probe runs
+without a member session. There is no pause for manual checks between the
+probe and promotion.
+
+1. **Before release**, rehearse on an isolated database with a populated
+   update, a named comment and a reply. Apply the expansion and verify the
+   previous builds still show the thread. Then sign in on the candidate
+   donor and missionary builds. On each surface check the count, bylines,
+   permitted avatars and absence of an age for an undated comment. In the
+   comments response check the reply's `parent_id` and absence of login IDs.
+   Check that an assignment without access gets 404 for that update and
+   verify staff moderation separately. Stop if any check fails. A database
+   rehearsal alone cannot verify the signed-in apps.
+2. **Immediately after promotion**, record the release run, database head,
+   build commits and deployment IDs actually serving each app. Verify
+   migration health against the expected heads and repeat the signed-in
+   checks on those deployments. Record the results. On failure, withhold
+   sign-off and fix forward or restore a known compatible build. For a
+   [partial promotion](#if-a-promotion-fails-part-way), follow the recovery
+   procedure and recheck every serving app, including any skipped on retry.
+   Leave the expansion in place throughout recovery. Remove it only if every
+   reader build and rollback target has retired and the old reads are available.
 3. **Hold the contract merge** until a completed earlier release has passed
    those checks. Record that every pre-reader instance and in-flight request
    has drained, no alias or client still uses the old reads, and every
@@ -2536,8 +2548,8 @@ separate moderation read throughout.
 
 **Contract in a later release only.** Before merging the contract, attach
 the expansion evidence above to the release record. Recheck it immediately
-before migrating. Compare each serving deployment's commit, ID, project
-and `/api/health/migrations` result with the recorded successful release.
+before the release trigger. Compare each serving deployment's commit, ID,
+project and `/api/health/migrations` result with the recorded successful release.
 Verify the applied migration list includes `20270158000000` and the
 recorded Supabase head is at least that version. Identify a tested reader
 deployment for each app as its rollback target. Stop on any mismatch.
@@ -2550,12 +2562,19 @@ a deployment succeeded or that an old client retired. Never advance a head
 by hand to satisfy this check. A refusal (`55000`) requires investigating
 the missing prerequisite before retrying.
 
-- Check the previously promoted reader builds against the contracted database
-  before promoting replacements. Repeat the populated thread, 404 and
-  moderation checks after promotion. Confirm a non-staff reader gets no
-  comment table or old naming RPC rows, no naming-helper execution, and
+- On an isolated database, apply the contract and check the previously
+  promoted reader builds, the release candidate and the rollback builds
+  before dispatching Release or pushing to `production`. Repeat the signed-in
+  thread, 404 and moderation checks above. Confirm a non-staff reader gets
+  no comment table or old naming RPC rows, no naming-helper execution and
   only permitted reactions. Check counts and a current Member Care session's
-  own editor folder. Hold privacy sign-off until all checks pass.
+  own editor folder. Stop the release if the rehearsal fails.
+- Immediately after promotion, repeat these checks on every serving build,
+  including any the release skipped. If no apps need promotion, check them
+  as soon as the migration and release gates finish. Record the results
+  against the actual deployment IDs and database head. Hold privacy sign-off
+  until all checks pass. On failure, recover using the tested reader builds
+  or a forward fix and recheck the serving deployments.
 - For failed promotion or application rollback keep the contract and serve
   only the tested reader builds. A pre-reader build would silently lose
   comments. If the database change itself must be reversed, use
