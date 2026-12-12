@@ -2500,6 +2500,40 @@ the checked operator path remains available for M-6.
   release again when Eve is quiet.
 - Its committed-check and its Down are in the file's header.
 
+### Member comments (AL-2671)
+
+**Expansion only in the first release.** Ship
+`20270158000000_al2671_comment_reader_expand.sql` with the donor and missionary
+builds that call `public.post_comments_for_reader(uuid)`. Keep the contract
+out of this merge and release. A successful migration, a green health route
+or an empty comment list alone cannot establish compatibility.
+
+1. Record the release run, database head, build commits and deployment IDs.
+   Check each staged app's health against the expected heads. On both member
+   surfaces check a known populated update with a named comment and a reply.
+   Require the expected count, names, allowed avatars and parent link, no
+   login IDs and no invented age for a missing date. Check an unauthorized
+   assignment gets 404, and verify staff moderation separately.
+2. Repeat after promotion on all serving deployments. On a failed smoke,
+   partial promotion or app rollback, leave the additive migration in place.
+   The pre-reader build must still return the populated thread. Remove the
+   expansion only if every reader build and rollback target has retired
+   and the old database reads are available.
+3. **Hold the contract merge** until a completed earlier release has passed
+   those checks. Record that every pre-reader instance and in-flight request
+   has drained, no alias or client still uses the old reads, and every
+   eligible rollback build uses the new reader. Check traffic and deployment
+   inventory across both apps. Missing evidence or a rollback to a pre-reader
+   build keeps this gate closed. Never combine the two releases.
+
+**Privacy remains open until contract.** During expansion a signed-in member
+can still read `post_comments.user_id` on visible updates. The old
+`public.post_comment_authors` and its executable `authz.post_comment_author_names`
+helper still key names by login. Existing same-tenant reaction reads and
+the ability to request another user's interactions also remain. The new
+GET returns no login ID and has no legacy fallback. Staff retain their
+separate moderation read throughout.
+
 ### Pausing refund reduction (WP8c part 2: `20261231030000`)
 
 To pause deferred refund reduction, run
