@@ -451,8 +451,8 @@ describe.skipIf(!ADMIN_URL)(
         const version = await versionOf(db, post);
         await restrict(id.pM2, "restricted", "Cedar", null);
         await db.query(
-          "update public.posts set missionary_id = $1 where id = $2",
-          [id.UM2, post],
+          "update public.posts set missionary_id = $1, ministry_assignment_id = $3 where id = $2",
+          [id.UM2, post, id.m2],
         );
         expect(await state(post)).toMatchObject({
           ministry_assignment_id: id.m2,

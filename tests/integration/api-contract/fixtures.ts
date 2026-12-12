@@ -190,6 +190,7 @@ async function writeTenantFixture(
     tenant_id: fixture.tenantId,
     party_id: donorParty,
     missionary_id: fixture.userId,
+    ministry_assignment_id: fixture.missionaryId,
     name: `Tenant ${label} donor`,
     email: `donor-${short}@tenant-${label.toLowerCase()}.test`,
   });
@@ -197,6 +198,7 @@ async function writeTenantFixture(
     id: fixture.taskId,
     tenant_id: fixture.tenantId,
     missionary_id: fixture.userId,
+    ministry_assignment_id: fixture.missionaryId,
     donor_id: fixture.donorId,
     title: `Tenant ${label} task`,
   });
@@ -224,6 +226,7 @@ async function writeTenantFixture(
     id: fixture.draftPostId,
     tenant_id: fixture.tenantId,
     missionary_id: fixture.userId,
+    ministry_assignment_id: fixture.missionaryId,
     title: `Tenant ${label} draft`,
     content: `Not published: no ruling makes this readable outside tenant ${label}.`,
     visibility: "public",

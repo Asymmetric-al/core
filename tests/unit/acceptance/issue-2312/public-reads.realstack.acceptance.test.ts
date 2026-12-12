@@ -75,7 +75,7 @@ describe.skipIf(!ADMIN_URL)(
     insert into public.funds (id, tenant_id, name, legal_entity_id) values (:FA, :A, 'acc2312 A', :A), (:FB, :B, 'acc2312 B', :B);
     insert into public.assets (id, tenant_id, public_id, secure_url) values (:AA, :A, 'acc2312-a', 'https://x/a'), (:AB, :B, 'acc2312-b', 'https://x/b'), (:AN, null, 'acc2312-n', 'https://x/n');
     insert into public.campaigns (id, tenant_id, title, creator_donor_id, missionary_id) values (:CA, :A, 'acc2312 A', :D1, :MA), (:CB, :B, 'acc2312 B', :D3, :MB);
-    insert into public.follows (id, tenant_id, donor_id, missionary_id) values (:F1, :A, :D1, :M1), (:F2, :A, :D2, :M1), (:F3, :B, :D3, :M2), (:FX, :A, :D3, :M1), (:FN2, null, :D1, :M2);`.replace(
+    insert into public.follows (id, tenant_id, donor_id, missionary_id, ministry_assignment_id) values (:F1, :A, :D1, :M1, :MA), (:F2, :A, :D2, :M1, :MA), (:F3, :B, :D3, :M2, :MB), (:FX, :A, :D3, :M1, :MA), (:FN2, null, :D1, :M2, null);`.replace(
         /:([A-Z]+\d?)\b/g,
         (_m, k: string) => q(k),
       );

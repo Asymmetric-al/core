@@ -400,8 +400,8 @@ describe.skipIf(!ADMIN_URL)(
           const result = await queryAs(
             "authenticated",
             caller(id, "UM", "mM", "TA"),
-            `insert into public.donors (tenant_id, party_id, missionary_id, name, email, phone, type, frequency, location, status, total_given, last_gift_amount, score)
-           values ('${id.TA}', '${id.pDA}', '${id.UM}', 'Partner', 'partner-${id.UM}@example.test', null, 'individual', 'monthly', 'Here', 'Active', 0, 0, 70)`,
+            `insert into public.donors (tenant_id, party_id, missionary_id, ministry_assignment_id, name, email, phone, type, frequency, location, status, total_given, last_gift_amount, score)
+           values ('${id.TA}', '${id.pDA}', '${id.UM}', '${id.mA}', 'Partner', 'partner-${id.UM}@example.test', null, 'individual', 'monthly', 'Here', 'Active', 0, 0, 70)`,
           );
           expect(result.code).toBe("42501");
           const grants = await db.query(

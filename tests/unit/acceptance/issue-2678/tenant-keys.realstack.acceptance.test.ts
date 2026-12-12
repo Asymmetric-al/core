@@ -26,8 +26,8 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("begin");
       await db.query(fixtureSql(id));
       await db.query(
-        "update public.donors set missionary_id = $1 where id = any($2::uuid[])",
-        [id.UM, [id.dA, id.dAB, id.dC]],
+        "update public.donors set missionary_id = $1, ministry_assignment_id = case when tenant_id = $3 then $4::uuid else $5::uuid end where id = any($2::uuid[])",
+        [id.UM, [id.dA, id.dAB, id.dC], id.TA, id.mA, id.mB],
       );
     });
     afterAll(async () => {
@@ -160,8 +160,8 @@ describe.skipIf(!ADMIN_URL)(
       ).toBe("23503");
       await db.query("savepoint stray_request");
       const stray = await db.query(
-        "insert into public.follower_requests (tenant_id, donor_id, missionary_id) values ($1, $2, $3) returning id",
-        [id.TB, id.dA, id.UM],
+        "insert into public.follower_requests (tenant_id, donor_id, missionary_id, ministry_assignment_id) values ($1, $2, $3, $4) returning id",
+        [id.TB, id.dA, id.UM, id.mB],
       );
       const listed = await db.query(
         "select id from public.missionary_follower_requests($1, $2, $3)",
@@ -176,8 +176,8 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("rollback to savepoint stray_request");
       expect(
         await code(
-          "insert into public.missionary_tasks (tenant_id, donor_id, missionary_id, title) values ($1, $2, $3, 'x')",
-          [id.TB, id.dA, id.UM],
+          "insert into public.missionary_tasks (tenant_id, donor_id, missionary_id, ministry_assignment_id, title) values ($1, $2, $3, $4, 'x')",
+          [id.TB, id.dA, id.UM, id.mB],
         ),
       ).toBe("23503");
       expect(
@@ -311,8 +311,8 @@ describe.skipIf(!ADMIN_URL)(
       expect(listed.rows.map((r) => r.id)).toContain(activity.id);
 
       const requests = await db.query(
-        "insert into public.follower_requests (tenant_id, donor_id, missionary_id) values ($1, $2, $4), ($3, $5, $4) returning id, tenant_id",
-        [id.TA, id.dA, id.TB, id.UM, id.dAB],
+        "insert into public.follower_requests (tenant_id, donor_id, missionary_id, ministry_assignment_id) values ($1, $2, $4, $6), ($3, $5, $4, $7) returning id, tenant_id",
+        [id.TA, id.dA, id.TB, id.UM, id.dAB, id.mA, id.mB],
       );
       const [inA, inB] = requests.rows as { id: string; tenant_id: string }[];
       const list = async (tenant: string, assignment: string) =>

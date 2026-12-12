@@ -9,8 +9,10 @@ DECLARE
   v_content TEXT;
 BEGIN
   SELECT * INTO STRICT v_profile FROM public.profiles LIMIT 1;
-  INSERT INTO public.posts (id, tenant_id, missionary_id, content, post_type, visibility, status, updated_at)
-  VALUES (v_post_id, v_profile.tenant_id, v_profile.id, 'Original draft', 'Update', 'public', 'draft', '2026-01-01T00:00:00Z');
+  INSERT INTO public.posts (id, tenant_id, missionary_id, ministry_assignment_id, content, post_type, visibility, status, updated_at)
+  VALUES (v_post_id, v_profile.tenant_id, v_profile.id, (SELECT m.id FROM public.missionaries m
+    JOIN public.account_links l ON l.tenant_id = m.tenant_id AND l.party_id = m.party_id
+    WHERE l.tenant_id = v_profile.tenant_id AND l.user_id = v_profile.id), 'Original draft', 'Update', 'public', 'draft', '2026-01-01T00:00:00Z');
 
   PERFORM public.atomic_update_post_with_audit(v_post_id, v_profile.tenant_id, v_profile.user_id,
     '{"content":"Published text","status":"published"}'::jsonb);

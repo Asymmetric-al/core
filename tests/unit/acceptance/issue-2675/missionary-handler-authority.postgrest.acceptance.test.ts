@@ -186,22 +186,23 @@ describe.skipIf(!configured)(
             [org.missionary, org.tenant, person],
           );
           await db.query(
-            "insert into public.donors(id,tenant_id,party_id,missionary_id,name,giving_preferences) values($1,$2,public.donor_party_for_insert($2,null,$4,null),$3,$4,$5)",
+            "insert into public.donors(id,tenant_id,party_id,missionary_id,ministry_assignment_id,name,giving_preferences) values($1,$2,public.donor_party_for_insert($2,null,$4,null),$3,$6,$4,$5)",
             [
               org.donor,
               org.tenant,
               person,
               org.donor,
               { defaultAnonymousToRecipient: false },
+              org.missionary,
             ],
           );
           await db.query(
-            "insert into public.missionary_tasks(id,missionary_id,donor_id,title,tenant_id) values ($1,$2,$3,'original',$4)",
-            [org.task, person, org.donor, org.tenant],
+            "insert into public.missionary_tasks(id,missionary_id,ministry_assignment_id,donor_id,title,tenant_id) values ($1,$2,$5,$3,'original',$4)",
+            [org.task, person, org.donor, org.tenant, org.missionary],
           );
           await db.query(
-            "insert into public.follower_requests(id,missionary_id,donor_id,tenant_id) values ($1,$2,$3,$4)",
-            [org.follower, person, org.donor, org.tenant],
+            "insert into public.follower_requests(id,missionary_id,ministry_assignment_id,donor_id,tenant_id) values ($1,$2,$5,$3,$4)",
+            [org.follower, person, org.donor, org.tenant, org.missionary],
           );
         }
         await db.query("commit");
@@ -302,8 +303,8 @@ describe.skipIf(!configured)(
       const newParty = randomUUID();
       await db.query("insert into auth.users(id) values ($1)", [newOwner]);
       try {
-        await db.query(
-          "with party as (insert into public.parties(id,tenant_id,display_name) values ($2,$1,'Fixture') returning id) insert into public.missionaries(tenant_id,legal_entity_id,party_id) select $1,$1,id from party",
+        const newWorker = await db.query<{ id: string }>(
+          "with party as (insert into public.parties(id,tenant_id,display_name) values ($2,$1,'Fixture') returning id) insert into public.missionaries(tenant_id,legal_entity_id,party_id) select $1,$1,id from party returning id",
           [org.tenant, newParty],
         );
         await db.query(
@@ -311,8 +312,8 @@ describe.skipIf(!configured)(
           [org.tenant, newOwner, newParty],
         );
         await db.query(
-          "update public.donors set missionary_id=$2 where id=$1",
-          [org.donor, newOwner],
+          "update public.donors set missionary_id=$2,ministry_assignment_id=$3 where id=$1",
+          [org.donor, newOwner, newWorker.rows[0]!.id],
         );
         const path = "/api/missionary/tasks";
         expect(
@@ -339,8 +340,8 @@ describe.skipIf(!configured)(
         ).toMatchObject({ id: org.task, title: "retained", donor: null });
       } finally {
         await db.query(
-          "update public.donors set missionary_id=$2 where id=$1",
-          [org.donor, person],
+          "update public.donors set missionary_id=$2,ministry_assignment_id=$3 where id=$1",
+          [org.donor, person, org.missionary],
         );
         await db.query(
           "delete from public.account_links where tenant_id=$1 and user_id=$2",

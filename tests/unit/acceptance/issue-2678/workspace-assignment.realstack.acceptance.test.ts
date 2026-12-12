@@ -163,19 +163,19 @@ describe.skipIf(!ADMIN_URL)(
             (${q("TA")}, ${q("U6")}, ${q("pU6")}, 'invitation'),
             (${q("TA")}, ${q("S")}, ${q("pS")}, 'invitation'),
             (${q("TA")}, ${q("R")}, ${q("pR")}, 'invitation');
-          insert into public.donors (id, tenant_id, party_id, missionary_id, name) values
-            (${q("dXA")}, ${q("TA")}, ${q("pdXA")}, ${q("X")}, 'Partner of X in A'),
-            (${q("dXB")}, ${q("TB")}, ${q("pdXB")}, ${q("X")}, 'Partner of X in B'),
-            (${q("dY")}, ${q("TA")}, ${q("pdY")}, ${q("Y")}, 'Partner of Y');
-          insert into public.missionary_tasks (id, tenant_id, missionary_id, donor_id, title) values
-            (${q("tXA")}, ${q("TA")}, ${q("X")}, ${q("dXA")}, 'X in A'),
-            (${q("tXB")}, ${q("TB")}, ${q("X")}, ${q("dXB")}, 'X in B'),
-            (${q("tY")}, ${q("TA")}, ${q("Y")}, ${q("dY")}, 'Y'),
-            (${q("tCross")}, ${q("TA")}, ${q("X")}, ${q("dY")}, 'X naming Y''s partner');
-          insert into public.follower_requests (id, tenant_id, missionary_id, donor_id, status) values
-            (${q("frXA")}, ${q("TA")}, ${q("X")}, ${q("dXA")}, 'pending'),
-            (${q("frXB")}, ${q("TB")}, ${q("X")}, ${q("dXB")}, 'pending'),
-            (${q("frY")}, ${q("TA")}, ${q("Y")}, ${q("dY")}, 'pending');
+          insert into public.donors (id, tenant_id, party_id, missionary_id, ministry_assignment_id, name) values
+            (${q("dXA")}, ${q("TA")}, ${q("pdXA")}, ${q("X")}, ${q("wXA")}, 'Partner of X in A'),
+            (${q("dXB")}, ${q("TB")}, ${q("pdXB")}, ${q("X")}, ${q("wXB")}, 'Partner of X in B'),
+            (${q("dY")}, ${q("TA")}, ${q("pdY")}, ${q("Y")}, ${q("X")}, 'Partner of Y');
+          insert into public.missionary_tasks (id, tenant_id, missionary_id, ministry_assignment_id, donor_id, title) values
+            (${q("tXA")}, ${q("TA")}, ${q("X")}, ${q("wXA")}, ${q("dXA")}, 'X in A'),
+            (${q("tXB")}, ${q("TB")}, ${q("X")}, ${q("wXB")}, ${q("dXB")}, 'X in B'),
+            (${q("tY")}, ${q("TA")}, ${q("Y")}, ${q("X")}, ${q("dY")}, 'Y'),
+            (${q("tCross")}, ${q("TA")}, ${q("X")}, ${q("wXA")}, ${q("dY")}, 'X naming Y''s partner');
+          insert into public.follower_requests (id, tenant_id, missionary_id, ministry_assignment_id, donor_id, status) values
+            (${q("frXA")}, ${q("TA")}, ${q("X")}, ${q("wXA")}, ${q("dXA")}, 'pending'),
+            (${q("frXB")}, ${q("TB")}, ${q("X")}, ${q("wXB")}, ${q("dXB")}, 'pending'),
+            (${q("frY")}, ${q("TA")}, ${q("Y")}, ${q("X")}, ${q("dY")}, 'pending');
           insert into public.donor_activities (id, tenant_id, donor_id, type, title) values
             (${q("aXA")}, ${q("TA")}, ${q("dXA")}, 'note', 'X in A'),
             (${q("aXB")}, ${q("TB")}, ${q("dXB")}, 'note', 'X in B'),
@@ -184,15 +184,15 @@ describe.skipIf(!ADMIN_URL)(
             (${q("pdXA2")}, ${q("TA")}, 'Shown partner of X', 'standard', null),
             (${q("pdXAanon")}, ${q("TA")}, 'Anonymous partner of X', 'standard', null),
             (${q("pdXAr")}, ${q("TA")}, 'Restricted partner of X', 'restricted', 'R. Partner');
-          insert into public.donors (id, tenant_id, party_id, missionary_id, name, giving_preferences) values
-            (${q("dXA2")}, ${q("TA")}, ${q("pdXA2")}, ${q("X")}, 'Shown partner of X', '{"defaultAnonymousToRecipient": false}'),
-            (${q("dXAanon")}, ${q("TA")}, ${q("pdXAanon")}, ${q("X")}, 'Anonymous partner of X', '{}'),
-            (${q("dXArestr")}, ${q("TA")}, ${q("pdXAr")}, ${q("X")}, 'Restricted partner of X', '{"defaultAnonymousToRecipient": false}');
-          insert into public.posts (id, tenant_id, missionary_id, author_user_id, title, content, status) values
-            (${q("postXA")}, ${q("TA")}, ${q("X")}, ${q("X")}, 'X''s own', '<p>x</p>', 'draft'),
-            (${q("postXPred")}, ${q("TA")}, ${q("X")}, ${q("Y")}, 'A predecessor''s', '<p>p</p>', 'draft'),
-            (${q("postXOther")}, ${q("TA")}, ${q("Y")}, ${q("X")}, 'X''s under Y''s key', '<p>o</p>', 'draft'),
-            (${q("postY")}, ${q("TA")}, ${q("Y")}, ${q("Y")}, 'Y''s own', '<p>y</p>', 'draft');`);
+          insert into public.donors (id, tenant_id, party_id, missionary_id, ministry_assignment_id, name, giving_preferences) values
+            (${q("dXA2")}, ${q("TA")}, ${q("pdXA2")}, ${q("X")}, ${q("wXA")}, 'Shown partner of X', '{"defaultAnonymousToRecipient": false}'),
+            (${q("dXAanon")}, ${q("TA")}, ${q("pdXAanon")}, ${q("X")}, ${q("wXA")}, 'Anonymous partner of X', '{}'),
+            (${q("dXArestr")}, ${q("TA")}, ${q("pdXAr")}, ${q("X")}, ${q("wXA")}, 'Restricted partner of X', '{"defaultAnonymousToRecipient": false}');
+          insert into public.posts (id, tenant_id, missionary_id, ministry_assignment_id, author_user_id, title, content, status) values
+            (${q("postXA")}, ${q("TA")}, ${q("X")}, ${q("wXA")}, ${q("X")}, 'X''s own', '<p>x</p>', 'draft'),
+            (${q("postXPred")}, ${q("TA")}, ${q("X")}, ${q("wXA")}, ${q("Y")}, 'A predecessor''s', '<p>p</p>', 'draft'),
+            (${q("postXOther")}, ${q("TA")}, ${q("Y")}, ${q("X")}, ${q("X")}, 'X''s under Y''s key', '<p>o</p>', 'draft'),
+            (${q("postY")}, ${q("TA")}, ${q("Y")}, ${q("X")}, ${q("Y")}, 'Y''s own', '<p>y</p>', 'draft');`);
         await admin.query("set local session_replication_role = replica");
         await admin.query(
           "insert into public.missionary_tasks (id, tenant_id, missionary_id, title, ministry_assignment_id) values ($1, $2, $3, 'No key', null)",

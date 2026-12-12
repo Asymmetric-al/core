@@ -252,8 +252,14 @@ describe.skipIf(!ADMIN_URL)(
           existing.push(
             (
               await db.query(
-                "insert into public.donors (tenant_id, party_id, name, phone, email, missionary_id, giving_preferences) values ($1, public.donor_party_for_insert($1, null, 'Partner Pat', $2), 'Partner Pat', '+1 555 0100', $2, $3, $4::jsonb) returning id",
-                [id.TA, email, missionary, preferences],
+                "insert into public.donors (tenant_id, party_id, name, phone, email, missionary_id, ministry_assignment_id, giving_preferences) values ($1, public.donor_party_for_insert($1, null, 'Partner Pat', $2), 'Partner Pat', '+1 555 0100', $2, $3, $5, $4::jsonb) returning id",
+                [
+                  id.TA,
+                  email,
+                  missionary,
+                  preferences,
+                  missionary === id.UM2 ? id.m2 : null,
+                ],
               )
             ).rows[0].id,
           );

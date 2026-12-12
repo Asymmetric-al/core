@@ -357,16 +357,16 @@ export async function provisionWorkerRecordStack(): Promise<pg.Client> {
          (:TA, :R, :pR, 'profile_backfill'), (:TA, :C, :pC, 'profile_backfill'), (:TA, :D, :pD, 'profile_backfill')`,
     );
     await sql(
-      `insert into public.donors (id, tenant_id, party_id, profile_id, missionary_id, giving_preferences, name, email) values
-         (:dD, :TA, :pD, :D, :R, '{"defaultAnonymousToRecipient": false}', 'Donor Dee', 'r2b1-dee-' || :dD || '@example.test'),
-         (:dR, :TA, :pR, :R, :C, '{"defaultAnonymousToRecipient": false}', 'Donor Rowan', 'r2b1-rowan-' || :dR || '@example.test')`,
+      `insert into public.donors (id, tenant_id, party_id, profile_id, missionary_id, ministry_assignment_id, giving_preferences, name, email) values
+         (:dD, :TA, :pD, :D, :R, :wR, '{"defaultAnonymousToRecipient": false}', 'Donor Dee', 'r2b1-dee-' || :dD || '@example.test'),
+         (:dR, :TA, :pR, :R, :C, :wC, '{"defaultAnonymousToRecipient": false}', 'Donor Rowan', 'r2b1-rowan-' || :dR || '@example.test')`,
     );
     await sql(
       `insert into public.donations (id, tenant_id, donor_id, missionary_id, amount, status, gift_date) values
          (:gD, :TA, :dD, :wR, 1000, 'completed', '2026-11-01'), (:gR, :TA, :dR, :wC, 2000, 'completed', '2026-11-02')`,
     );
     await sql(
-      `insert into public.posts (id, tenant_id, missionary_id, content, visibility, status) values (:postR, :TA, :R, 'From R', 'public', 'published')`,
+      `insert into public.posts (id, tenant_id, missionary_id, ministry_assignment_id, content, visibility, status) values (:postR, :TA, :R, :wR, 'From R', 'public', 'published')`,
     );
     await sql(
       `update public.posts set review_state = 'approved' where id = :postR`,
