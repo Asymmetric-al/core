@@ -100,7 +100,7 @@ This skill is **not** updated by `bun run skills:refresh-upstream`.
    `.cursor/agents/` when upstream adds or removes an agent. Re-copy `LICENSE`
    if it changed.
 3. Update the commit, hashes, and dates above. Run
-   `bunx prettier --write docs/ai/skills/review-pr .cursor/agents`, then
+   `bun run format docs/ai/skills/review-pr .cursor/agents`, then
    `bun run skills:sync` and `bun run skills:verify`.
 4. Run `node scripts/update-skill-audit-hashes.mjs --skill review-pr` and
    `bunx vitest run tests/unit/docs`.

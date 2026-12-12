@@ -68,7 +68,7 @@ remain disabled and their symbolic owner bindings unresolved until qualification
 For phase metadata, edit the canonical master table and matching phase headings
 in `docs/prds/sitestacker-parity/roadmap.md`. The repository generator derives
 `phases.json` and only the marked inventory table in `phase-map.md`, using pinned
-local Prettier. It never edits the roadmap or immutable source captures.
+local Oxfmt. It never edits the roadmap or immutable source captures.
 
 ```sh
 # Read-only is the default; --check is explicit.

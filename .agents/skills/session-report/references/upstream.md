@@ -77,8 +77,8 @@ This skill is **not** updated by `bun run skills:refresh-upstream`.
    the `analyze-sessions.mjs` change described above. Put the upstream
    `SKILL.md` body above the Core overlay, and re-copy `LICENSE` if it changed.
 3. Regenerate `references/upstream-manifest.json`, update the commit, dates,
-   and hashes above, and run `bunx prettier --write
-docs/ai/skills/session-report/SKILL.md`.
+   and hashes above, and run `bun run format
+   docs/ai/skills/session-report/SKILL.md`.
 4. Run `bun run skills:sync`, `bun run skills:verify`,
    `node scripts/update-skill-audit-hashes.mjs --skill session-report`, and
    `bunx vitest run tests/unit/docs`.

@@ -33,7 +33,7 @@ guide.
 
 - **BREAKING (workflow):** a push that does not target `production` runs a
   fast profile instead of the full preflight. The fast profile runs the
-  runtime check, Prettier on the files the branch changed, lint and typecheck
+  runtime check, Oxfmt on the files the branch changed, lint and typecheck
   of the affected workspaces (the same `turbo --affected` selection CI
   uses), the two verifiers that take under a second, and each
   other repository verifier only when the push changes its inputs (the phase
@@ -56,7 +56,7 @@ guide.
   `==> PASS ci:preflight`; the fast profile's pass line cannot match it.
 - A failed stage prints its name, the exact command that re-runs it alone,
   and the last lines of its output, then stops. A pass names the profile.
-- One shared edit hook (`scripts/agent-hooks/after-edit.mjs`) runs Prettier
+- One shared edit hook (`scripts/agent-hooks/after-edit.mjs`) runs Oxfmt
   (write) on the files of one agent edit and then ESLint on the source files
   among them, one run each, with the root configuration the pre-commit hook
   uses. It applies no ESLint fixes, because each fix in that configuration
