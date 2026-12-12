@@ -197,7 +197,10 @@ function DetailDrawerOwner({ owner }: { owner: CrmRecordOwner }) {
       return <>{owner.label}</>;
     case "unavailable":
       return (
-        <span className="font-normal text-muted-foreground" title={owner.label}>
+        <span
+          className="block font-normal whitespace-normal text-muted-foreground"
+          title={owner.label}
+        >
           {owner.label}
         </span>
       );

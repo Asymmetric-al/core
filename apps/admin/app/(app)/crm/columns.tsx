@@ -140,10 +140,19 @@ interface ColumnOptions {
   tagOptions?: Array<{ label: string; value: string }>;
 }
 
-function TextCell({ value }: { value: string | null | undefined }) {
+function TextCell({
+  value,
+  wrap = false,
+}: {
+  value: string | null | undefined;
+  wrap?: boolean;
+}) {
   return value ? (
     <span
-      className="block truncate text-sm text-muted-foreground"
+      className={cn(
+        "block text-sm text-muted-foreground",
+        wrap ? "leading-4 whitespace-normal" : "truncate",
+      )}
       title={value}
     >
       {value}
@@ -184,20 +193,27 @@ function CrmSublineSeparator({ className }: { className?: string }) {
 function CrmRecordSublineMeta({
   recordType,
   owner,
+  stackOwner = false,
 }: {
   recordType: string | null;
   owner: string | null | undefined;
+  stackOwner?: boolean;
 }) {
   return (
     <>
       {recordType ? <span className="shrink-0">{recordType}</span> : null}
-      {recordType && owner ? (
+      {recordType && owner && !stackOwner ? (
         <CrmSublineSeparator className="shrink-0" />
       ) : null}
       {owner ? (
         <span className="flex min-w-0 items-center gap-1">
           <UserRound aria-hidden="true" className="size-3 shrink-0" />
-          <span className="truncate" title={owner}>
+          <span
+            className={
+              stackOwner ? "wrap-anywhere whitespace-normal" : "truncate"
+            }
+            title={owner}
+          >
             <span className="sr-only">Owner: </span>
             {owner}
           </span>
@@ -221,11 +237,13 @@ function CrmRecordSublineMeta({
 export function CrmRecordSubline({
   recordType,
   owner,
+  ownerUnavailable = false,
   subline,
   stacked = false,
 }: {
   recordType: string | null;
   owner: string | null | undefined;
+  ownerUnavailable?: boolean;
   subline: string | null | undefined;
   stacked?: boolean;
 }) {
@@ -236,9 +254,18 @@ export function CrmRecordSubline({
         {recordType || owner ? (
           <span
             data-slot="crm-subline-meta"
-            className="flex min-w-0 items-center"
+            className={cn(
+              "flex min-w-0",
+              ownerUnavailable
+                ? "flex-col items-start gap-0.5"
+                : "items-center",
+            )}
           >
-            <CrmRecordSublineMeta recordType={recordType} owner={owner} />
+            <CrmRecordSublineMeta
+              recordType={recordType}
+              owner={owner}
+              stackOwner={ownerUnavailable}
+            />
           </span>
         ) : null}
         {subline ? (
@@ -418,9 +445,12 @@ export function getCrmColumns({
     {
       accessorKey: "assignedMissionaryName",
       header: ({ column }) => <DataGridColumnHeader column={column} />,
-      cell: ({ row }) => (
-        <TextCell value={crmRecordOwner(row.original).label} />
-      ),
+      cell: ({ row }) => {
+        const owner = crmRecordOwner(row.original);
+        return (
+          <TextCell value={owner.label} wrap={owner.status === "unavailable"} />
+        );
+      },
       size: 174,
       enableSorting: false,
       meta: { headerTitle: "Owner" },
