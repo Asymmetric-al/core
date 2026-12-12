@@ -7,6 +7,9 @@ const invalid = (source: string) =>
 
 test.each([
   "// oxlint-disable",
+  "// oxlint-disable-next-line -- -- The clock is fixed AL-2728",
+  "// oxlint-disable-next-line rule, --- -- The clock is fixed AL-2728",
+  "// oxlint-disable-next-line @scope/--/rule -- The clock is fixed AL-2728",
   "// oxlint-disable -- The fixture models missing values AL-2728",
   "/* oxlint-disable foo -- AL-2728 */",
   "/* oxlint-disable foo -- TODO(AL-2728) */",
@@ -45,4 +48,48 @@ test("identifies every comment even when an enable or another directive shares i
       "/* oxlint-disable rule */ /* oxlint-enable rule */\n/* oxlint-disable foo */ /* oxlint-disable bar */",
     ),
   ).toEqual([1, 2, 2]);
+});
+
+test.each(["api", "auth"])(
+  "an oracle cannot silence a migrated own-API rule in %s",
+  (area) => {
+    const code = [
+      "// oxlint-disable-next-line own-api/no-direct-call -- The fixture exercises HTTP requests AL-2728",
+      'fetch("/api/items");',
+    ].join("\n");
+
+    expect(
+      invalidOxlintDirectives(
+        code,
+        `packages/${area}/tests/oracles/nested/law.oracle.ts`,
+      ),
+    ).toEqual([1]);
+    expect(invalid(code)).toEqual([]);
+  },
+);
+
+test("only the reviewed boxed sub-role law keeps its two named exceptions", () => {
+  const file = "packages/auth/tests/oracles/capability-grants.oracle.ts";
+  const source = [
+    "// oxlint-disable-next-line no-new-wrappers, unicorn/new-for-builtins -- The law exercises a boxed string AL-2728",
+    'return unknownRow("staff", new String(entry.value));',
+  ].join("\n");
+
+  const law = (body: string) => `function example(entry) {\n${body}\n}`;
+  expect(invalidOxlintDirectives(law(source), file)).toEqual([]);
+  expect(
+    invalidOxlintDirectives(law(source), "tests/oracles/other.oracle.ts"),
+  ).toEqual([2]);
+  expect(
+    invalidOxlintDirectives(
+      law(source.replace("no-new-wrappers", "own-api/no-direct-call")),
+      file,
+    ),
+  ).toEqual([2]);
+  expect(
+    invalidOxlintDirectives(
+      law(source.replace("unknownRow", "unrelated")),
+      file,
+    ),
+  ).toEqual([2]);
 });

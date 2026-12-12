@@ -2298,6 +2298,22 @@ describe("verify-eslint-config", () => {
     expect(run).not.toThrow();
   });
 
+  it("checks nested authored files even when the directory name matches a root scratch folder", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+    const file = path.join(tempRoot, "apps/admin/src/tmp-bun/probe.ts");
+
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(
+      file,
+      "// oxlint-disable-next-line foo\nexport const value = 1;",
+    );
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).toThrow(
+      /Invalid oxlint-disable at apps\/admin\/src\/tmp-bun\/probe\.ts:1/u,
+    );
+  });
+
   it("propagates a failed design-system health check through the existing verifier", async () => {
     const tempRoot = await createEslintVerifyRepo();
     await writeFile(

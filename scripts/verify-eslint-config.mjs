@@ -19,25 +19,26 @@ const SOURCE_EXTENSIONS = new Set([
   ".mts",
 ]);
 const IGNORE_DIRECTORIES = new Set([
-  ".agents",
-  ".claude",
-  ".codex",
-  ".cursor",
   ".eve",
   ".git",
-  ".claude",
-  ".nia-sync",
-  ".nia_sync_local",
   ".next",
-  ".nitro",
   ".output",
-  ".tmp",
   ".turbo",
+  ".vercel",
   "build",
   "coverage",
   "dist",
   "node_modules",
   "out",
+]);
+const ROOT_ONLY = new Set([
+  ".agents",
+  ".claude",
+  ".codex",
+  ".cursor",
+  ".nia-sync",
+  ".nia_sync_local",
+  ".tmp",
   "tmp",
   "tmp-bun",
   "tmp-npm-cache",
@@ -83,7 +84,12 @@ async function walkFiles(dirPath, fileList = []) {
 
   for (const entry of entries) {
     if (entry.isDirectory()) {
-      if (IGNORE_DIRECTORIES.has(entry.name)) {
+      if (
+        IGNORE_DIRECTORIES.has(entry.name) ||
+        (entry.name === ".nitro" &&
+          toRelative(dirPath) === "packages/eve-runtime") ||
+        (dirPath === ROOT && ROOT_ONLY.has(entry.name))
+      ) {
         continue;
       }
 
@@ -218,9 +224,9 @@ async function verifyDisableCommentFormat() {
       }
       throw error;
     }
-    for (const line of invalidOxlintDirectives(content, filePath)) {
+    for (const line of invalidOxlintDirectives(content, toRelative(filePath))) {
       errors.push(
-        `Invalid oxlint-disable at ${toRelative(filePath)}:${line}. Name the rule and state the invariant and AL issue after --.`,
+        `Invalid oxlint-disable at ${toRelative(filePath)}:${line}. Name the rule and state the invariant and AL issue after --. Oracle suppressions are restricted to the reviewed boxed-string law.`,
       );
     }
     if (isPayloadGeneratedTypesFile(filePath)) continue;
