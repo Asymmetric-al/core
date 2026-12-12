@@ -2561,3 +2561,17 @@ seed failed exactly one of 15 tests with the same diagnostic, and restoring the 
 A single-file run with three shards is invalid and was excluded. These negative runs were local. The hosted
 workflow runs its full matrix on the clean change. Confirm that run on the final head before checking task 3.4.
 The public lint gate still uses the incumbent cache policy until LC-1.
+
+## E105. Three hosted compiler controls on #3211 [X]
+
+The [first unit shard of run 49006146367](https://github.com/Asymmetric-al/core/actions/runs/49006146367/job/150734092877)
+checked the test merge of `9d4df88a2a` into `3c51e1e908`. A temporary step in that job repeated the three
+VR-7 controls of E104 separately before the ordinary unit run. For each file, `bun run typecheck` with a
+private local cache exited 2 and `bun run test:unit tests/unit/scripts/typescript-root-programs.test.ts`
+exited 1. Both commands had to report TS2322 at the injected assignment. The job confirmed the exact positions
+`oxfmt.config.mts(14,14)`, `scripts/verify/typescript-programs.mts(672,14)` and `tooling/quality/lint.mts(445,14)`.
+
+The step restored each file and checked its bytes with `cmp` before the next case. The normal
+`bun run test:unit --shard=1/3` then passed 11,062 tests with 57 skipped. The temporary step was removed.
+The workflow once again matches `3c51e1e908` byte for byte. Task 3.4 awaits all three hosted unit shards
+on the head without the probe.

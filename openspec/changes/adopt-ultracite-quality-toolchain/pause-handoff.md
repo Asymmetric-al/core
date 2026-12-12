@@ -123,7 +123,7 @@ close-out.
 8. **MK-1, then the RS-\* work** (section 7 step 7), including RS-db-types (#3142, task 7.2) and RS-up1-rules (task
    7.3).
 9. **Close-out** (section 7 step 8): WF-5, WF-7, PF-1's "after" record, CL-1 and OS-1. Confirm TS-3
-   against CI before close-out (task 3.4, E104). Decision 6.16 freezes the compiler version only.
+   against the clean CI matrix before close-out (task 3.4, E104 and E105). Decision 6.16 freezes the compiler version only.
 
 **Review and authority.** Required CI on a stacked pull request, a review by another model family and an owner
 decision each answer a different question: whether the head passes the gates, whether the change is right, and
