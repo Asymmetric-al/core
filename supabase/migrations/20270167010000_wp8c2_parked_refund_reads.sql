@@ -210,6 +210,41 @@ REVOKE ALL ON FUNCTION private.parked_refund_check(uuid,uuid),private.claim_park
 GRANT EXECUTE ON FUNCTION private.parked_refund_check(uuid,uuid),private.claim_parked_refund_read(uuid,uuid,integer),
   private.record_parked_refund_read(uuid,uuid,integer,jsonb) TO tenant_guard;
 
+-- The same observation window governs both the spending limit and the wait
+-- for an unidentified send. A pending observation dates an ID without spending it.
+CREATE OR REPLACE FUNCTION private.posted_refund_observations(p_tenant uuid,p_donation uuid)
+RETURNS TABLE(refund_id text,cents bigint,first_seen timestamptz,succeeded boolean)
+LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $observations$
+ SELECT item->>'id', (item->>'amount')::bigint, min(e.received_at), bool_or(item->>'status'='succeeded')
+ FROM public.donations d
+ JOIN public.stripe_connect_events e ON e.tenant_id=d.tenant_id
+   AND e.provider_account_id=d.provider_account_ref AND e.livemode=d.livemode
+   AND e.raw_payload#>>'{data,object,payment_intent}'=d.stripe_payment_intent_id
+ CROSS JOIN LATERAL (SELECT e.raw_payload#>'{data,object}' AS obj) envelope
+ CROSS JOIN LATERAL jsonb_array_elements(CASE
+   WHEN e.event_type<>'charge.refunded' THEN jsonb_build_array(obj)
+   WHEN jsonb_typeof(obj#>'{refunds,data}')='array' THEN obj#>'{refunds,data}' ELSE '[]'::jsonb END) item
+ WHERE d.tenant_id=p_tenant AND d.id=p_donation
+   -- Delivery failure is retryable. It says nothing about the refund outcome.
+   AND e.processing_status IN ('received','processing','failed','deferred')
+   AND e.event_type IN ('refund.created','refund.updated','charge.refund.updated','charge.refunded')
+   AND e.raw_payload->>'id'=e.stripe_event_id AND e.raw_payload->>'type'=e.event_type
+   AND e.raw_payload->>'account'=e.provider_account_id AND e.raw_payload->'livemode'=to_jsonb(e.livemode)
+   AND (e.event_type<>'charge.refunded' OR (obj->>'object'='charge' AND obj->>'id' ~ '^ch_[A-Za-z0-9]+$'
+     AND (NOT obj?'currency' OR obj->>'currency'=d.currency)
+     AND (NOT obj?'livemode' OR obj->'livemode'=to_jsonb(d.livemode))))
+   AND item->>'object'='refund' AND item->>'status' IN ('pending','requires_action','succeeded')
+   AND item->>'currency'=d.currency AND item->>'id' ~ '^re_[A-Za-z0-9]+$'
+   AND (NOT item?'payment_intent' OR item->>'payment_intent'=d.stripe_payment_intent_id)
+   AND (NOT item?'livemode' OR item->'livemode'=to_jsonb(d.livemode))
+   AND NOT coalesce(item->'metadata'?'asym_operation',false)
+   AND jsonb_typeof(item->'amount')='number' AND CASE WHEN item->>'amount' ~ '^[1-9][0-9]{0,14}$'
+     THEN (item->>'amount')::bigint<=d.amount ELSE false END
+ GROUP BY item->>'id',(item->>'amount')::bigint
+$observations$;
+REVOKE ALL ON FUNCTION private.posted_refund_observations(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.posted_refund_observations(uuid,uuid) TO tenant_guard;
+
 -- Amend only the named fragments in the replayed definitions, including
 -- preceding WP8c follow-ups. Fail on drift. Retain all catalog attributes.
 DO $edit$
@@ -246,7 +281,8 @@ DECLARE
   original text[]:=ARRAY[$old$ JOIN public.stripe_connect_events e ON e.tenant_id=v.tenant_id AND e.id=p_event AND e.provider_account_id=o.provider_account_ref AND e.livemode=o.livemode
  WHERE v.tenant_id=p_tenant AND v.donation_id=p_donation AND (v.refund_id=reference OR o.id::text=metadata->>'asym_operation')$old$,
     $old$resolution_reason='Linked by signed refund evidence',
-     resolved_at=clock_timestamp(),resolution_details=jsonb_build_object('event_id',p_event,'refund_id',reference)$old$];
+     resolved_at=clock_timestamp(),resolution_details=jsonb_build_object('event_id',p_event,'refund_id',reference)$old$,
+    $old$AND to_jsonb(v.amount)=p_object->'amount') THEN RETURN 'waiting_for_payment';$old$];
   revised text[]:=ARRAY[$new$ LEFT JOIN public.stripe_connect_events e ON e.tenant_id=v.tenant_id AND e.id=p_event AND e.provider_account_id=o.provider_account_ref AND e.livemode=o.livemode
  WHERE v.tenant_id=p_tenant AND v.donation_id=p_donation AND (v.refund_id=reference OR o.id::text=metadata->>'asym_operation')
    AND (e.id IS NOT NULL OR (p_event IS NULL AND v.read_answer->'refund'=p_object AND o.status='parked'
@@ -255,7 +291,11 @@ DECLARE
      resolved_at=clock_timestamp(),resolution_details=CASE WHEN p_event IS NULL THEN
        jsonb_build_object('provider_read_id',(SELECT v.read_answer->>'id' FROM private.posted_refund_reservations v
          WHERE v.tenant_id=p_tenant AND v.operation_id=r.operation_id),'refund_id',reference)
-       ELSE jsonb_build_object('event_id',p_event,'refund_id',reference) END$new$];
+       ELSE jsonb_build_object('event_id',p_event,'refund_id',reference) END$new$,
+    $new$AND to_jsonb(v.amount)=p_object->'amount'
+       AND NOT EXISTS (SELECT 1 FROM private.posted_refund_observations(p_tenant,p_donation) s
+         WHERE s.refund_id=reference AND s.cents=v.amount AND s.first_seen<o.first_sent_at
+           AND s.first_seen<>o.created_at)) THEN RETURN 'waiting_for_payment';$new$];
 BEGIN
   FOR i IN 1..array_length(original,1) LOOP
     IF strpos(body,revised[i])>0 THEN CONTINUE; END IF;
@@ -278,33 +318,17 @@ DECLARE
   original constant text:=$old$-coalesce(r.pending,0)-coalesce(q.reserved,0)$old$;
   revised constant text:=$new$-coalesce(r.pending,0)-coalesce((
      WITH distinct_refunds AS (
-       SELECT min(e.received_at) AS first_seen,max((item->>'amount')::bigint) AS cents
-       FROM public.stripe_connect_events e
-       CROSS JOIN LATERAL jsonb_array_elements(CASE
-         WHEN e.event_type='charge.refunded' AND jsonb_typeof(e.raw_payload#>'{data,object,refunds,data}')='array'
-         THEN e.raw_payload#>'{data,object,refunds,data}' ELSE jsonb_build_array(e.raw_payload#>'{data,object}') END) item
-       WHERE e.tenant_id=d.tenant_id AND e.provider_account_id=d.provider_account_ref AND e.livemode=d.livemode
-         -- Delivery failure is retryable. It says nothing about the refund outcome.
-         AND e.processing_status IN ('received','processing','failed','deferred')
-         AND e.event_type IN ('refund.created','refund.updated','charge.refund.updated','charge.refunded')
-         AND e.raw_payload->>'id'=e.stripe_event_id AND e.raw_payload->>'type'=e.event_type AND e.raw_payload->>'account'=e.provider_account_id
-         AND e.raw_payload->'livemode'=to_jsonb(e.livemode) AND e.raw_payload#>>'{data,object,payment_intent}'=d.stripe_payment_intent_id
-         AND (e.event_type<>'charge.refunded' OR e.raw_payload#>>'{data,object,object}'='charge')
-         AND item->>'object'='refund' AND item->>'status'='succeeded' AND item->>'currency'=d.currency
-         AND (NOT item?'payment_intent' OR item->>'payment_intent'=d.stripe_payment_intent_id)
-         AND (NOT item?'livemode' OR item->'livemode'=to_jsonb(d.livemode))
-         AND NOT coalesce(item->'metadata'?'asym_operation',false)
-         AND item->>'id' ~ '^re_[A-Za-z0-9]+$' AND item->>'id' IS DISTINCT FROM p_refund
-         AND jsonb_typeof(item->'amount')='number' AND CASE WHEN item->>'amount' ~ '^[1-9][0-9]{0,14}$'
-           THEN (item->>'amount')::bigint<=d.amount ELSE false END
+       SELECT DISTINCT ON (s.refund_id) s.first_seen,s.cents
+       FROM private.posted_refund_observations(d.tenant_id,d.id) s
+       WHERE s.succeeded AND s.refund_id IS DISTINCT FROM p_refund
          AND NOT EXISTS (SELECT 1 FROM private.gift_refunds f
-           WHERE f.tenant_id=d.tenant_id AND f.donation_id=d.id AND f.refund_id=item->>'id')
+           WHERE f.tenant_id=d.tenant_id AND f.donation_id=d.id AND f.refund_id=s.refund_id)
          AND NOT EXISTS (SELECT 1 FROM private.posted_refund_reservations v
-           WHERE v.tenant_id=d.tenant_id AND v.donation_id=d.id AND v.refund_id=item->>'id')
+           WHERE v.tenant_id=d.tenant_id AND v.donation_id=d.id AND v.refund_id=s.refund_id)
          AND NOT EXISTS (SELECT 1 FROM public.contribution_refund_attempts a
-           WHERE a.tenant_id=d.tenant_id AND a.donation_id=d.id AND a.provider_reference_id=item->>'id'
+           WHERE a.tenant_id=d.tenant_id AND a.donation_id=d.id AND a.provider_reference_id=s.refund_id
              AND (a.state='claimed' OR a.provider_outcome->>'status' IN ('pending','requires_action','local_update_failed')))
-       GROUP BY item->>'id'
+       ORDER BY s.refund_id,s.cents DESC
      ), arrivals AS (
        SELECT cents,first_seen,count(*) OVER (PARTITION BY cents ORDER BY first_seen) AS observed
        FROM distinct_refunds
