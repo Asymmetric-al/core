@@ -3,6 +3,8 @@ import type { AdminClient } from "@asym/database/supabase/admin";
 
 export { m } from "motion/react";
 
+export { fulfilSitePublish } from "@asym/api/cms/publish/fulfil";
+
 export type Client = AdminClient;
 
 export const connect = createServerClient;

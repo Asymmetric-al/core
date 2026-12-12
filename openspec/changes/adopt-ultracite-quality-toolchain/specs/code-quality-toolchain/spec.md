@@ -13,8 +13,9 @@ one enforced standard.
 Core SHALL lint its JavaScript and TypeScript source with one policy defined in
 one configuration file at the repository root, used by every lint command, hook
 and editor integration. A lint run SHALL fail on a warning as it fails on an
-error. Every rule the policy turns off or reconfigures, and every path it
-ignores, SHALL carry its reason beside it in that file.
+error. Every rule the policy turns off or reconfigures, every path it ignores
+and every scoped override SHALL carry its reason in that file as data the
+policy's own test reads, never as a source comment.
 
 #### Scenario: A command is given another configuration
 
@@ -23,8 +24,8 @@ ignores, SHALL carry its reason beside it in that file.
 
 #### Scenario: A rule is turned off without a reason
 
-- **WHEN** a change turns a rule off or adds an ignored path without stating why
-- **THEN** review rejects the change
+- **WHEN** a change turns a rule off, adds an ignored path or adds a scoped override without stating why
+- **THEN** the policy's reason test fails, or review rejects the change where the test cannot see it
 
 #### Scenario: A lint run reports only warnings
 
@@ -144,10 +145,11 @@ and SHALL state its semantic reason.
 ### Requirement: Repairs Preserve Behavior
 
 A lint finding SHALL NOT be repaired by replacing a useful type with `any`, by
-a disguised assertion, by an always-true guard, by an empty safety comment, by
-evading mock detection, by deleting or loosening a negative test, or by removing
-a runtime check. A repair that changes emitted code SHALL be made test-first,
-and every repair SHALL be reviewed by a reviewer other than its author.
+a disguised assertion, by an always-true guard, by an empty or boilerplate
+reason on a disable directive, by evading mock detection, by deleting or
+loosening a negative test, or by removing a runtime check. A repair that
+changes emitted code SHALL be made test-first, and every repair SHALL be
+reviewed by a reviewer other than its author.
 
 #### Scenario: A repair changes a money or tenant check
 

@@ -1,10 +1,23 @@
+import { constants } from "node:buffer";
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const pendingPath = "tooling/quality/pending.json";
-const maxBuffer = 64 * 1024 * 1024;
+const countsFile = path.join(
+  root,
+  "openspec/changes/adopt-ultracite-quality-toolchain/lint-counts.json",
+);
+const maxBuffer = constants.MAX_STRING_LENGTH;
 
 type Pending = {
   rule: string;
@@ -168,7 +181,7 @@ function git(...args: string[]): string {
     encoding: "utf8",
     maxBuffer,
     shell: false,
-  }).trim();
+  }).trimEnd();
 }
 
 function baseline(ref: string) {
@@ -184,16 +197,107 @@ function baseline(ref: string) {
     : undefined;
 }
 
+function writeCounts(content: string) {
+  mkdirSync(path.dirname(countsFile), { recursive: true });
+  const temporary = `${countsFile}.${randomUUID()}.tmp`;
+  try {
+    writeFileSync(temporary, content, { flag: "wx" });
+    renameSync(temporary, countsFile);
+  } finally {
+    rmSync(temporary, { force: true });
+  }
+}
+
+function isCountRow(row: unknown): row is Count {
+  return (
+    record(row) &&
+    typeof row.rule === "string" &&
+    typeof row.workspace === "string" &&
+    typeof row.scope === "string" &&
+    typeof row.count === "number" &&
+    Number.isSafeInteger(row.count) &&
+    row.count > 0
+  );
+}
+
+function indexCounts(rows: unknown) {
+  if (!Array.isArray(rows))
+    throw new TypeError("Expected an array of count rows");
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    if (!isCountRow(row)) throw new Error("Malformed lint count row");
+    const key = [row.rule, row.workspace, row.scope].join("\t");
+    if (counts.has(key)) throw new Error(`Duplicate lint count row: ${key}`);
+    counts.set(key, row.count);
+  }
+  return counts;
+}
+
+function checkCounts(rows: Count[]) {
+  if (!existsSync(countsFile)) {
+    throw new Error(`Missing ${countsFile}; run --write`);
+  }
+  const saved: unknown = JSON.parse(readFileSync(countsFile, "utf-8"));
+  if (!record(saved)) throw new Error("Invalid lint-counts.json");
+  const before = indexCounts(saved.counts);
+  const after = indexCounts(rows);
+  const changes = [...new Set([...before.keys(), ...after.keys()])]
+    .sort()
+    .filter((key) => before.get(key) !== after.get(key));
+  if (changes.length) {
+    const preview = changes
+      .slice(0, 5)
+      .map(
+        (key) => `${key}: ${before.get(key) ?? 0} -> ${after.get(key) ?? 0}`,
+      );
+    console.error(
+      [`lint-counts.json differs in ${changes.length} rows:`, ...preview].join(
+        "\n",
+      ),
+    );
+    return 1;
+  }
+  console.log(`lint-counts.json is current (${rows.length} rows).`);
+  return 0;
+}
+
+function cleanRevision() {
+  const revision = git("rev-parse", "HEAD");
+  const recordPath = path.relative(root, countsFile).split(path.sep).join("/");
+  const dirty = git(
+    "status",
+    "--porcelain=v1",
+    "-z",
+    "--no-renames",
+    "--untracked-files=all",
+    "--",
+    ".",
+    `:(exclude)${recordPath}`,
+  )
+    .split("\0")
+    .filter(Boolean)
+    .map((entry) => entry.slice(3));
+  if (dirty.length)
+    throw new Error(
+      `Cannot stamp a revision with uncommitted files:\n${dirty.join("\n")}`,
+    );
+  return revision;
+}
+
 async function main(args: string[]) {
-  const snapshot = args.length === 1 && args[0] === "--counts";
+  const snapshot =
+    args.length === 1 &&
+    ["--counts", "--check", "--write"].includes(args[0] ?? "");
   if (
     args.length &&
     !snapshot &&
     !(args.length === 2 && args[0] === "--base" && args[1])
   )
     throw new Error(
-      "Run: node scripts/verify/lint-pending.mts [--base <ref> | --counts]",
+      "Run: node scripts/verify/lint-pending.mts [--base <ref> | --counts | --check | --write]",
     );
+  const revision =
+    snapshot && args[0] !== "--check" ? cleanRevision() : undefined;
   process.env.CORE_LINT_AUDIT_PENDING = "1";
   const { policyRules, parityRules } = await import("../../oxlint.config.mts");
   const entries = readPending();
@@ -223,17 +327,23 @@ async function main(args: string[]) {
       "Inconsistent typed lint audit status and diagnostic count",
     );
   if (snapshot) {
-    console.log(
-      JSON.stringify(
-        {
-          command: `CORE_LINT_AUDIT_PENDING=1 node ${command.join(" ")}`,
-          revision: git("rev-parse", "HEAD"),
-          counts,
-        },
-        null,
-        2,
-      ),
+    if (args[0] === "--check") return checkCounts(counts);
+    if (revision !== cleanRevision())
+      throw new Error("HEAD changed during the lint count audit");
+    const snapshotJson = JSON.stringify(
+      {
+        command: `CORE_LINT_AUDIT_PENDING=1 node ${command.join(" ")}`,
+        revision,
+        counts,
+      },
+      null,
+      2,
     );
+    const content = `${snapshotJson}\n`;
+    if (args[0] === "--write") {
+      writeCounts(content);
+      console.log(`Wrote lint-counts.json (${counts.length} rows).`);
+    } else process.stdout.write(content);
     return 0;
   }
   const problems = pendingProblems(

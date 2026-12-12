@@ -3,11 +3,11 @@
   "eslint": "10.13.0",
   "oxlint": "1.94.0",
   "counts": {
-    "rules": 74,
+    "rules": 81,
     "oxlint": 60,
     "bridge": 6,
-    "gaps": 8,
-    "unexpectedGaps": 4
+    "gaps": 15,
+    "unexpectedGaps": 11
   },
   "sources": [
     {
@@ -16,7 +16,7 @@
       "configLookup": false,
       "commands": ["apps/admin: lint"],
       "scopes": ["apps/admin/**"],
-      "rulesAtError": 74
+      "rulesAtError": 75
     },
     {
       "config": "apps/donor/eslint.config.mjs",
@@ -24,7 +24,7 @@
       "configLookup": false,
       "commands": ["apps/donor: lint"],
       "scopes": ["apps/donor/**"],
-      "rulesAtError": 72
+      "rulesAtError": 73
     },
     {
       "config": "apps/factory-console/eslint.config.mjs",
@@ -38,7 +38,7 @@
         "apps/factory-console/tests/**",
         "apps/factory-console/vitest.config.ts"
       ],
-      "rulesAtError": 71
+      "rulesAtError": 72
     },
     {
       "config": "apps/missionary/eslint.config.mjs",
@@ -46,7 +46,7 @@
       "configLookup": false,
       "commands": ["apps/missionary: lint"],
       "scopes": ["apps/missionary/**"],
-      "rulesAtError": 74
+      "rulesAtError": 75
     },
     {
       "config": "eslint.config.mjs",
@@ -70,12 +70,29 @@
         "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
         "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
         "packages/missionary/**",
-        "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
         "packages/ui/**",
         "tooling/eslint-config/**/*.{cjs,js,jsx,mjs,ts,tsx}",
         "tooling/quality/**/*.{cjs,js,jsx,mjs,ts,tsx}"
       ],
-      "rulesAtError": 37
+      "noInlineConfig": [
+        "packages/api/tests/oracles/contribution-effective-values.oracle.ts",
+        "packages/api/tests/oracles/eve-operator-only.oracle.ts",
+        "packages/api/tests/oracles/gift-fee-quote.oracle.ts",
+        "packages/api/tests/oracles/money-units.oracle.ts",
+        "packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts",
+        "packages/auth/tests/oracles/capability-grants.oracle.ts"
+      ],
+      "noInlineDeclarations": [
+        {
+          "files": ["**/tests/oracles/**/*.oracle.ts"],
+          "ignores": [
+            "**/{eslint,vite,vitest}.config.*",
+            "**/{eslint,vite,vitest}.*.config.*",
+            "**/*.oracle.config.*"
+          ]
+        }
+      ],
+      "rulesAtError": 44
     },
     {
       "config": "packages/api/eslint.config.mjs",
@@ -83,7 +100,24 @@
       "configLookup": true,
       "commands": ["packages/api: lint"],
       "scopes": ["packages/api/**"],
-      "rulesAtError": 29
+      "noInlineConfig": [
+        "packages/api/tests/oracles/contribution-effective-values.oracle.ts",
+        "packages/api/tests/oracles/eve-operator-only.oracle.ts",
+        "packages/api/tests/oracles/gift-fee-quote.oracle.ts",
+        "packages/api/tests/oracles/money-units.oracle.ts",
+        "packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts"
+      ],
+      "noInlineDeclarations": [
+        {
+          "files": ["**/tests/oracles/**/*.oracle.ts"],
+          "ignores": [
+            "**/{eslint,vite,vitest}.config.*",
+            "**/{eslint,vite,vitest}.*.config.*",
+            "**/*.oracle.config.*"
+          ]
+        }
+      ],
+      "rulesAtError": 36
     },
     {
       "config": "packages/auth/eslint.config.mjs",
@@ -91,7 +125,20 @@
       "configLookup": true,
       "commands": ["packages/auth: lint"],
       "scopes": ["packages/auth/**"],
-      "rulesAtError": 29
+      "noInlineConfig": [
+        "packages/auth/tests/oracles/capability-grants.oracle.ts"
+      ],
+      "noInlineDeclarations": [
+        {
+          "files": ["**/tests/oracles/**/*.oracle.ts"],
+          "ignores": [
+            "**/{eslint,vite,vitest}.config.*",
+            "**/{eslint,vite,vitest}.*.config.*",
+            "**/*.oracle.config.*"
+          ]
+        }
+      ],
+      "rulesAtError": 36
     },
     {
       "config": "packages/config/eslint.config.mjs",
@@ -99,7 +146,7 @@
       "configLookup": true,
       "commands": ["packages/config: lint"],
       "scopes": ["packages/config/**"],
-      "rulesAtError": 27
+      "rulesAtError": 28
     },
     {
       "config": "packages/database/eslint.config.mjs",
@@ -107,7 +154,7 @@
       "configLookup": true,
       "commands": ["packages/database: lint"],
       "scopes": ["packages/database/**"],
-      "rulesAtError": 29
+      "rulesAtError": 30
     },
     {
       "config": "packages/email/eslint.config.mjs",
@@ -115,7 +162,7 @@
       "configLookup": true,
       "commands": ["packages/email: lint"],
       "scopes": ["packages/email/**"],
-      "rulesAtError": 27
+      "rulesAtError": 28
     },
     {
       "config": "packages/env/eslint.config.mjs",
@@ -123,7 +170,7 @@
       "configLookup": true,
       "commands": ["packages/env: lint"],
       "scopes": ["packages/env/**"],
-      "rulesAtError": 27
+      "rulesAtError": 28
     },
     {
       "config": "packages/eve-runtime/eslint.config.mjs",
@@ -133,9 +180,10 @@
       "scopes": [
         "packages/eve-runtime/agent/**",
         "packages/eve-runtime/evals/**",
+        "packages/eve-runtime/scripts/**",
         "packages/eve-runtime/src/**"
       ],
-      "rulesAtError": 27
+      "rulesAtError": 28
     },
     {
       "config": "packages/lib/eslint.config.mjs",
@@ -143,7 +191,7 @@
       "configLookup": true,
       "commands": ["packages/lib: lint"],
       "scopes": ["packages/lib/**"],
-      "rulesAtError": 30
+      "rulesAtError": 31
     },
     {
       "config": "packages/missionary/eslint.config.mjs",
@@ -151,15 +199,7 @@
       "configLookup": false,
       "commands": ["packages/missionary: lint"],
       "scopes": ["packages/missionary/**"],
-      "rulesAtError": 36
-    },
-    {
-      "config": "packages/mock-data/eslint.config.mjs",
-      "cwd": "packages/mock-data",
-      "configLookup": true,
-      "commands": ["packages/mock-data: lint"],
-      "scopes": ["packages/mock-data/**"],
-      "rulesAtError": 27
+      "rulesAtError": 37
     },
     {
       "config": "packages/ui/eslint.config.mjs",
@@ -167,7 +207,7 @@
       "configLookup": false,
       "commands": ["packages/ui: lint"],
       "scopes": ["packages/ui/**"],
-      "rulesAtError": 36
+      "rulesAtError": 37
     }
   ],
   "notLinted": [
@@ -184,11 +224,15 @@
     "playwright.config.ts",
     "playwright.development-smoke.config.ts",
     "playwright.donor.config.ts",
+    "playwright.guest-giving.config.ts",
     "playwright.missionary.config.ts",
+    "playwright.n2-on.config.ts",
+    "playwright.public-release.config.ts",
     "scripts/**",
     "tests/**",
     "vendor/**",
     "vitest.config.mts",
+    "vitest.oracle.shared.mts",
     "vitest.per-importer-alias.mts",
     "vitest.per-importer-alias.ts",
     "vitest.pin-workspace-packages.mts",
@@ -406,7 +450,6 @@
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
-          "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/ui/**",
           "tooling/eslint-config/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "tooling/quality/**/*.{cjs,js,jsx,mjs,ts,tsx}"
@@ -420,11 +463,11 @@
         "packages/eve-runtime/eslint.config.mjs": [
           "packages/eve-runtime/agent/**",
           "packages/eve-runtime/evals/**",
+          "packages/eve-runtime/scripts/**",
           "packages/eve-runtime/src/**"
         ],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
-        "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
         "packages/ui/eslint.config.mjs": ["packages/ui/**"]
       },
       "options": false,
@@ -463,7 +506,6 @@
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
-          "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/ui/**",
           "tooling/eslint-config/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "tooling/quality/**/*.{cjs,js,jsx,mjs,ts,tsx}"
@@ -477,11 +519,11 @@
         "packages/eve-runtime/eslint.config.mjs": [
           "packages/eve-runtime/agent/**",
           "packages/eve-runtime/evals/**",
+          "packages/eve-runtime/scripts/**",
           "packages/eve-runtime/src/**"
         ],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
-        "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
         "packages/ui/eslint.config.mjs": ["packages/ui/**"]
       },
       "options": false,
@@ -521,7 +563,6 @@
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
-          "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/ui/**",
           "tooling/eslint-config/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "tooling/quality/**/*.{cjs,js,jsx,mjs,ts,tsx}"
@@ -535,11 +576,11 @@
         "packages/eve-runtime/eslint.config.mjs": [
           "packages/eve-runtime/agent/**",
           "packages/eve-runtime/evals/**",
+          "packages/eve-runtime/scripts/**",
           "packages/eve-runtime/src/**"
         ],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
-        "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
         "packages/ui/eslint.config.mjs": ["packages/ui/**"]
       },
       "options": false,
@@ -578,7 +619,6 @@
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
-          "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/ui/**",
           "tooling/eslint-config/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "tooling/quality/**/*.{cjs,js,jsx,mjs,ts,tsx}"
@@ -592,11 +632,11 @@
         "packages/eve-runtime/eslint.config.mjs": [
           "packages/eve-runtime/agent/**",
           "packages/eve-runtime/evals/**",
+          "packages/eve-runtime/scripts/**",
           "packages/eve-runtime/src/**"
         ],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
-        "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
         "packages/ui/eslint.config.mjs": ["packages/ui/**"]
       },
       "options": false,
@@ -634,7 +674,6 @@
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs}",
           "packages/lib/**/*.{cjs,js,jsx,mjs}",
           "packages/missionary/**/*.{cjs,js,jsx,mjs}",
-          "packages/mock-data/**/*.{cjs,js,jsx,mjs}",
           "packages/ui/**/*.{cjs,js,jsx,mjs}",
           "tooling/eslint-config/**/*.{cjs,js,jsx,mjs}",
           "tooling/quality/**/*.{cjs,js,jsx,mjs}"
@@ -660,6 +699,7 @@
         "packages/eve-runtime/eslint.config.mjs": [
           "packages/eve-runtime/agent/**/*.{cjs,js,jsx,mjs}",
           "packages/eve-runtime/evals/**/*.{cjs,js,jsx,mjs}",
+          "packages/eve-runtime/scripts/**/*.{cjs,js,jsx,mjs}",
           "packages/eve-runtime/src/**/*.{cjs,js,jsx,mjs}"
         ],
         "packages/lib/eslint.config.mjs": [
@@ -667,9 +707,6 @@
         ],
         "packages/missionary/eslint.config.mjs": [
           "packages/missionary/**/*.{cjs,js,jsx,mjs}"
-        ],
-        "packages/mock-data/eslint.config.mjs": [
-          "packages/mock-data/**/*.{cjs,js,jsx,mjs}"
         ],
         "packages/ui/eslint.config.mjs": ["packages/ui/**/*.{cjs,js,jsx,mjs}"]
       },
@@ -709,7 +746,6 @@
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
-          "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/ui/**",
           "tooling/eslint-config/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "tooling/quality/**/*.{cjs,js,jsx,mjs,ts,tsx}"
@@ -723,11 +759,11 @@
         "packages/eve-runtime/eslint.config.mjs": [
           "packages/eve-runtime/agent/**",
           "packages/eve-runtime/evals/**",
+          "packages/eve-runtime/scripts/**",
           "packages/eve-runtime/src/**"
         ],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
-        "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
         "packages/ui/eslint.config.mjs": ["packages/ui/**"]
       },
       "options": false,
@@ -766,7 +802,6 @@
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
-          "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/ui/**",
           "tooling/eslint-config/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "tooling/quality/**/*.{cjs,js,jsx,mjs,ts,tsx}"
@@ -780,11 +815,11 @@
         "packages/eve-runtime/eslint.config.mjs": [
           "packages/eve-runtime/agent/**",
           "packages/eve-runtime/evals/**",
+          "packages/eve-runtime/scripts/**",
           "packages/eve-runtime/src/**"
         ],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
-        "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
         "packages/ui/eslint.config.mjs": ["packages/ui/**"]
       },
       "options": false,
@@ -823,7 +858,6 @@
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
-          "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/ui/**",
           "tooling/eslint-config/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "tooling/quality/**/*.{cjs,js,jsx,mjs,ts,tsx}"
@@ -837,11 +871,11 @@
         "packages/eve-runtime/eslint.config.mjs": [
           "packages/eve-runtime/agent/**",
           "packages/eve-runtime/evals/**",
+          "packages/eve-runtime/scripts/**",
           "packages/eve-runtime/src/**"
         ],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
-        "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
         "packages/ui/eslint.config.mjs": ["packages/ui/**"]
       },
       "options": false,
@@ -880,7 +914,6 @@
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
-          "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/ui/**",
           "tooling/eslint-config/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "tooling/quality/**/*.{cjs,js,jsx,mjs,ts,tsx}"
@@ -894,11 +927,11 @@
         "packages/eve-runtime/eslint.config.mjs": [
           "packages/eve-runtime/agent/**",
           "packages/eve-runtime/evals/**",
+          "packages/eve-runtime/scripts/**",
           "packages/eve-runtime/src/**"
         ],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
-        "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
         "packages/ui/eslint.config.mjs": ["packages/ui/**"]
       },
       "options": false,
@@ -937,7 +970,6 @@
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
-          "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/ui/**",
           "tooling/eslint-config/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "tooling/quality/**/*.{cjs,js,jsx,mjs,ts,tsx}"
@@ -951,11 +983,11 @@
         "packages/eve-runtime/eslint.config.mjs": [
           "packages/eve-runtime/agent/**",
           "packages/eve-runtime/evals/**",
+          "packages/eve-runtime/scripts/**",
           "packages/eve-runtime/src/**"
         ],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
-        "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
         "packages/ui/eslint.config.mjs": ["packages/ui/**"]
       },
       "options": false,
@@ -994,7 +1026,6 @@
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
-          "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/ui/**",
           "tooling/eslint-config/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "tooling/quality/**/*.{cjs,js,jsx,mjs,ts,tsx}"
@@ -1008,11 +1039,11 @@
         "packages/eve-runtime/eslint.config.mjs": [
           "packages/eve-runtime/agent/**",
           "packages/eve-runtime/evals/**",
+          "packages/eve-runtime/scripts/**",
           "packages/eve-runtime/src/**"
         ],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
-        "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
         "packages/ui/eslint.config.mjs": ["packages/ui/**"]
       },
       "options": false,
@@ -1051,7 +1082,6 @@
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
-          "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/ui/**",
           "tooling/eslint-config/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "tooling/quality/**/*.{cjs,js,jsx,mjs,ts,tsx}"
@@ -1065,11 +1095,11 @@
         "packages/eve-runtime/eslint.config.mjs": [
           "packages/eve-runtime/agent/**",
           "packages/eve-runtime/evals/**",
+          "packages/eve-runtime/scripts/**",
           "packages/eve-runtime/src/**"
         ],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
-        "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
         "packages/ui/eslint.config.mjs": ["packages/ui/**"]
       },
       "options": false,
@@ -1108,7 +1138,6 @@
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
-          "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/ui/**",
           "tooling/eslint-config/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "tooling/quality/**/*.{cjs,js,jsx,mjs,ts,tsx}"
@@ -1122,11 +1151,11 @@
         "packages/eve-runtime/eslint.config.mjs": [
           "packages/eve-runtime/agent/**",
           "packages/eve-runtime/evals/**",
+          "packages/eve-runtime/scripts/**",
           "packages/eve-runtime/src/**"
         ],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
-        "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
         "packages/ui/eslint.config.mjs": ["packages/ui/**"]
       },
       "options": false,
@@ -1165,7 +1194,6 @@
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
-          "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/ui/**",
           "tooling/eslint-config/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "tooling/quality/**/*.{cjs,js,jsx,mjs,ts,tsx}"
@@ -1179,11 +1207,11 @@
         "packages/eve-runtime/eslint.config.mjs": [
           "packages/eve-runtime/agent/**",
           "packages/eve-runtime/evals/**",
+          "packages/eve-runtime/scripts/**",
           "packages/eve-runtime/src/**"
         ],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
-        "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
         "packages/ui/eslint.config.mjs": ["packages/ui/**"]
       },
       "options": false,
@@ -1222,7 +1250,6 @@
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
-          "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/ui/**",
           "tooling/eslint-config/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "tooling/quality/**/*.{cjs,js,jsx,mjs,ts,tsx}"
@@ -1236,13 +1263,13 @@
         "packages/eve-runtime/eslint.config.mjs": [
           "packages/eve-runtime/agent/**",
           "packages/eve-runtime/evals/**",
+          "packages/eve-runtime/scripts/**",
           "packages/eve-runtime/src/**"
         ],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": [
           "packages/missionary/**/*.{cjs,js,jsx,mjs}"
         ],
-        "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
         "packages/ui/eslint.config.mjs": ["packages/ui/**"]
       },
       "options": true,
@@ -1281,7 +1308,6 @@
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs}",
           "packages/lib/**/*.{cjs,js,jsx,mjs}",
           "packages/missionary/**/*.{cjs,js,jsx,mjs}",
-          "packages/mock-data/**/*.{cjs,js,jsx,mjs}",
           "packages/ui/**/*.{cjs,js,jsx,mjs}",
           "tooling/eslint-config/**/*.{cjs,js,jsx,mjs}",
           "tooling/quality/**/*.{cjs,js,jsx,mjs}"
@@ -1307,6 +1333,7 @@
         "packages/eve-runtime/eslint.config.mjs": [
           "packages/eve-runtime/agent/**/*.{cjs,js,jsx,mjs}",
           "packages/eve-runtime/evals/**/*.{cjs,js,jsx,mjs}",
+          "packages/eve-runtime/scripts/**/*.{cjs,js,jsx,mjs}",
           "packages/eve-runtime/src/**/*.{cjs,js,jsx,mjs}"
         ],
         "packages/lib/eslint.config.mjs": [
@@ -1314,9 +1341,6 @@
         ],
         "packages/missionary/eslint.config.mjs": [
           "packages/missionary/**/*.{cjs,js,jsx,mjs}"
-        ],
-        "packages/mock-data/eslint.config.mjs": [
-          "packages/mock-data/**/*.{cjs,js,jsx,mjs}"
         ],
         "packages/ui/eslint.config.mjs": ["packages/ui/**/*.{cjs,js,jsx,mjs}"]
       },
@@ -1357,7 +1381,6 @@
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
-          "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/ui/**",
           "tooling/eslint-config/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "tooling/quality/**/*.{cjs,js,jsx,mjs,ts,tsx}"
@@ -1371,11 +1394,11 @@
         "packages/eve-runtime/eslint.config.mjs": [
           "packages/eve-runtime/agent/**",
           "packages/eve-runtime/evals/**",
+          "packages/eve-runtime/scripts/**",
           "packages/eve-runtime/src/**"
         ],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
-        "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
         "packages/ui/eslint.config.mjs": ["packages/ui/**"]
       },
       "options": false,
@@ -1414,7 +1437,6 @@
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
-          "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/ui/**",
           "tooling/eslint-config/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "tooling/quality/**/*.{cjs,js,jsx,mjs,ts,tsx}"
@@ -1428,11 +1450,11 @@
         "packages/eve-runtime/eslint.config.mjs": [
           "packages/eve-runtime/agent/**",
           "packages/eve-runtime/evals/**",
+          "packages/eve-runtime/scripts/**",
           "packages/eve-runtime/src/**"
         ],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
-        "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
         "packages/ui/eslint.config.mjs": ["packages/ui/**"]
       },
       "options": false,
@@ -1471,7 +1493,6 @@
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
-          "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/ui/**",
           "tooling/eslint-config/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "tooling/quality/**/*.{cjs,js,jsx,mjs,ts,tsx}"
@@ -1485,11 +1506,11 @@
         "packages/eve-runtime/eslint.config.mjs": [
           "packages/eve-runtime/agent/**",
           "packages/eve-runtime/evals/**",
+          "packages/eve-runtime/scripts/**",
           "packages/eve-runtime/src/**"
         ],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
-        "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
         "packages/ui/eslint.config.mjs": ["packages/ui/**"]
       },
       "options": false,
@@ -1528,7 +1549,6 @@
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
-          "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/ui/**",
           "tooling/eslint-config/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "tooling/quality/**/*.{cjs,js,jsx,mjs,ts,tsx}"
@@ -1542,11 +1562,11 @@
         "packages/eve-runtime/eslint.config.mjs": [
           "packages/eve-runtime/agent/**",
           "packages/eve-runtime/evals/**",
+          "packages/eve-runtime/scripts/**",
           "packages/eve-runtime/src/**"
         ],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
-        "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
         "packages/ui/eslint.config.mjs": ["packages/ui/**"]
       },
       "options": false,
@@ -1556,6 +1576,143 @@
         "rule": "triple-slash-reference",
         "name": "typescript/triple-slash-reference",
         "typeAware": false
+      }
+    },
+    {
+      "rule": "core/no-comments",
+      "scopes": {
+        "apps/admin/eslint.config.mjs": ["apps/admin/**"],
+        "apps/donor/eslint.config.mjs": ["apps/donor/**"],
+        "apps/factory-console/eslint.config.mjs": [
+          "apps/factory-console/next.config.ts",
+          "apps/factory-console/playwright.config.ts",
+          "apps/factory-console/src/**",
+          "apps/factory-console/tests/**",
+          "apps/factory-console/vitest.config.ts"
+        ],
+        "apps/missionary/eslint.config.mjs": ["apps/missionary/**"],
+        "eslint.config.mjs": [
+          "apps/admin/**",
+          "apps/donor/**",
+          "apps/factory-console/**",
+          "apps/missionary/**",
+          "packages/api/**/*.{cjs,js,jsx,mjs,ts,tsx}",
+          "packages/auth/**/*.{cjs,js,jsx,mjs,ts,tsx}",
+          "packages/config/**/*.{cjs,js,jsx,mjs,ts,tsx}",
+          "packages/database/**/*.{cjs,js,jsx,mjs,ts,tsx}",
+          "packages/email/**/*.{cjs,js,jsx,mjs,ts,tsx}",
+          "packages/env/**/*.{cjs,js,jsx,mjs,ts,tsx}",
+          "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
+          "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
+          "packages/missionary/**",
+          "packages/ui/**",
+          "tooling/eslint-config/**/*.{cjs,js,jsx,mjs,ts,tsx}",
+          "tooling/quality/**/*.{cjs,js,jsx,mjs,ts,tsx}"
+        ],
+        "packages/api/eslint.config.mjs": ["packages/api/**"],
+        "packages/auth/eslint.config.mjs": ["packages/auth/**"],
+        "packages/config/eslint.config.mjs": ["packages/config/**"],
+        "packages/database/eslint.config.mjs": ["packages/database/**"],
+        "packages/email/eslint.config.mjs": ["packages/email/**"],
+        "packages/env/eslint.config.mjs": ["packages/env/**"],
+        "packages/eve-runtime/eslint.config.mjs": [
+          "packages/eve-runtime/agent/**",
+          "packages/eve-runtime/evals/**",
+          "packages/eve-runtime/scripts/**",
+          "packages/eve-runtime/src/**"
+        ],
+        "packages/lib/eslint.config.mjs": ["packages/lib/**"],
+        "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
+        "packages/ui/eslint.config.mjs": ["packages/ui/**"]
+      },
+      "options": false,
+      "declarations": {
+        "apps/admin/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/admin"
+          }
+        ],
+        "apps/donor/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/donor"
+          }
+        ],
+        "apps/factory-console/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/factory-console"
+          }
+        ],
+        "apps/missionary/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/missionary"
+          }
+        ],
+        "eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]
+          }
+        ],
+        "packages/api/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]
+          }
+        ],
+        "packages/auth/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]
+          }
+        ],
+        "packages/config/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]
+          }
+        ],
+        "packages/database/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]
+          }
+        ],
+        "packages/email/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]
+          }
+        ],
+        "packages/env/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]
+          }
+        ],
+        "packages/eve-runtime/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]
+          }
+        ],
+        "packages/lib/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]
+          }
+        ],
+        "packages/missionary/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/missionary"
+          }
+        ],
+        "packages/ui/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/ui"
+          }
+        ]
+      },
+      "mapping": {
+        "kind": "gap",
+        "expected": false,
+        "reason": "No Oxlint 1.94.0 rule matches (no Oxlint plugin ports \"core\"); design L5 does not expect this gap."
       }
     },
     {
@@ -1585,7 +1742,6 @@
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
-          "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/ui/**",
           "tooling/eslint-config/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "tooling/quality/**/*.{cjs,js,jsx,mjs,ts,tsx}"
@@ -1599,11 +1755,11 @@
         "packages/eve-runtime/eslint.config.mjs": [
           "packages/eve-runtime/agent/**",
           "packages/eve-runtime/evals/**",
+          "packages/eve-runtime/scripts/**",
           "packages/eve-runtime/src/**"
         ],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
-        "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
         "packages/ui/eslint.config.mjs": ["packages/ui/**"]
       },
       "options": false,
@@ -1642,7 +1798,6 @@
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
-          "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/ui/**",
           "tooling/eslint-config/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "tooling/quality/**/*.{cjs,js,jsx,mjs,ts,tsx}"
@@ -1656,11 +1811,11 @@
         "packages/eve-runtime/eslint.config.mjs": [
           "packages/eve-runtime/agent/**",
           "packages/eve-runtime/evals/**",
+          "packages/eve-runtime/scripts/**",
           "packages/eve-runtime/src/**"
         ],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
-        "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
         "packages/ui/eslint.config.mjs": ["packages/ui/**"]
       },
       "options": true,
@@ -1701,7 +1856,6 @@
           "packages/eve-runtime/**/*.{ts,tsx}",
           "packages/lib/**/*.{ts,tsx}",
           "packages/missionary/**/*.{cts,mts,ts,tsx}",
-          "packages/mock-data/**/*.{ts,tsx}",
           "packages/ui/**/*.{cts,mts,ts,tsx}",
           "tooling/eslint-config/**/*.{ts,tsx}",
           "tooling/quality/**/*.{ts,tsx}"
@@ -1727,6 +1881,7 @@
         "packages/eve-runtime/eslint.config.mjs": [
           "packages/eve-runtime/agent/**/*.{cts,mts,ts,tsx}",
           "packages/eve-runtime/evals/**/*.{cts,mts,ts,tsx}",
+          "packages/eve-runtime/scripts/**/*.{cts,mts,ts,tsx}",
           "packages/eve-runtime/src/**/*.{cts,mts,ts,tsx}"
         ],
         "packages/lib/eslint.config.mjs": [
@@ -1734,9 +1889,6 @@
         ],
         "packages/missionary/eslint.config.mjs": [
           "packages/missionary/**/*.{cts,mts,ts,tsx}"
-        ],
-        "packages/mock-data/eslint.config.mjs": [
-          "packages/mock-data/**/*.{cts,mts,ts,tsx}"
         ],
         "packages/ui/eslint.config.mjs": ["packages/ui/**/*.{cts,mts,ts,tsx}"]
       },
@@ -1747,6 +1899,372 @@
         "rule": "no-var",
         "name": "eslint/no-var",
         "typeAware": false
+      }
+    },
+    {
+      "rule": "oracle/no-disabled",
+      "scopes": {
+        "eslint.config.mjs": [
+          "packages/api/tests/oracles/contribution-effective-values.oracle.ts",
+          "packages/api/tests/oracles/eve-operator-only.oracle.ts",
+          "packages/api/tests/oracles/gift-fee-quote.oracle.ts",
+          "packages/api/tests/oracles/money-units.oracle.ts",
+          "packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts",
+          "packages/auth/tests/oracles/capability-grants.oracle.ts"
+        ],
+        "packages/api/eslint.config.mjs": [
+          "packages/api/tests/oracles/contribution-effective-values.oracle.ts",
+          "packages/api/tests/oracles/eve-operator-only.oracle.ts",
+          "packages/api/tests/oracles/gift-fee-quote.oracle.ts",
+          "packages/api/tests/oracles/money-units.oracle.ts",
+          "packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts"
+        ],
+        "packages/auth/eslint.config.mjs": [
+          "packages/auth/tests/oracles/capability-grants.oracle.ts"
+        ]
+      },
+      "options": false,
+      "declarations": {
+        "eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ],
+        "packages/api/eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ],
+        "packages/auth/eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ]
+      },
+      "mapping": {
+        "kind": "gap",
+        "expected": false,
+        "reason": "No Oxlint 1.94.0 rule matches (no Oxlint plugin ports \"oracle\"); design L5 does not expect this gap."
+      }
+    },
+    {
+      "rule": "oracle/no-oracle-disable",
+      "scopes": {
+        "eslint.config.mjs": [
+          "packages/api/tests/oracles/contribution-effective-values.oracle.ts",
+          "packages/api/tests/oracles/eve-operator-only.oracle.ts",
+          "packages/api/tests/oracles/gift-fee-quote.oracle.ts",
+          "packages/api/tests/oracles/money-units.oracle.ts",
+          "packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts",
+          "packages/auth/tests/oracles/capability-grants.oracle.ts"
+        ],
+        "packages/api/eslint.config.mjs": [
+          "packages/api/tests/oracles/contribution-effective-values.oracle.ts",
+          "packages/api/tests/oracles/eve-operator-only.oracle.ts",
+          "packages/api/tests/oracles/gift-fee-quote.oracle.ts",
+          "packages/api/tests/oracles/money-units.oracle.ts",
+          "packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts"
+        ],
+        "packages/auth/eslint.config.mjs": [
+          "packages/auth/tests/oracles/capability-grants.oracle.ts"
+        ]
+      },
+      "options": false,
+      "declarations": {
+        "eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ],
+        "packages/api/eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ],
+        "packages/auth/eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ]
+      },
+      "mapping": {
+        "kind": "gap",
+        "expected": false,
+        "reason": "No Oxlint 1.94.0 rule matches (no Oxlint plugin ports \"oracle\"); design L5 does not expect this gap."
+      }
+    },
+    {
+      "rule": "oracle/no-unit-test",
+      "scopes": {
+        "eslint.config.mjs": [
+          "packages/api/tests/oracles/contribution-effective-values.oracle.ts",
+          "packages/api/tests/oracles/eve-operator-only.oracle.ts",
+          "packages/api/tests/oracles/gift-fee-quote.oracle.ts",
+          "packages/api/tests/oracles/money-units.oracle.ts",
+          "packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts",
+          "packages/auth/tests/oracles/capability-grants.oracle.ts"
+        ],
+        "packages/api/eslint.config.mjs": [
+          "packages/api/tests/oracles/contribution-effective-values.oracle.ts",
+          "packages/api/tests/oracles/eve-operator-only.oracle.ts",
+          "packages/api/tests/oracles/gift-fee-quote.oracle.ts",
+          "packages/api/tests/oracles/money-units.oracle.ts",
+          "packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts"
+        ],
+        "packages/auth/eslint.config.mjs": [
+          "packages/auth/tests/oracles/capability-grants.oracle.ts"
+        ]
+      },
+      "options": false,
+      "declarations": {
+        "eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ],
+        "packages/api/eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ],
+        "packages/auth/eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ]
+      },
+      "mapping": {
+        "kind": "gap",
+        "expected": false,
+        "reason": "No Oxlint 1.94.0 rule matches (no Oxlint plugin ports \"oracle\"); design L5 does not expect this gap."
+      }
+    },
+    {
+      "rule": "oracle/oracle-property-only",
+      "scopes": {
+        "eslint.config.mjs": [
+          "packages/api/tests/oracles/contribution-effective-values.oracle.ts",
+          "packages/api/tests/oracles/eve-operator-only.oracle.ts",
+          "packages/api/tests/oracles/gift-fee-quote.oracle.ts",
+          "packages/api/tests/oracles/money-units.oracle.ts",
+          "packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts",
+          "packages/auth/tests/oracles/capability-grants.oracle.ts"
+        ],
+        "packages/api/eslint.config.mjs": [
+          "packages/api/tests/oracles/contribution-effective-values.oracle.ts",
+          "packages/api/tests/oracles/eve-operator-only.oracle.ts",
+          "packages/api/tests/oracles/gift-fee-quote.oracle.ts",
+          "packages/api/tests/oracles/money-units.oracle.ts",
+          "packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts"
+        ],
+        "packages/auth/eslint.config.mjs": [
+          "packages/auth/tests/oracles/capability-grants.oracle.ts"
+        ]
+      },
+      "options": false,
+      "declarations": {
+        "eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ],
+        "packages/api/eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ],
+        "packages/auth/eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ]
+      },
+      "mapping": {
+        "kind": "gap",
+        "expected": false,
+        "reason": "No Oxlint 1.94.0 rule matches (no Oxlint plugin ports \"oracle\"); design L5 does not expect this gap."
+      }
+    },
+    {
+      "rule": "oracle/pure-model",
+      "scopes": {
+        "eslint.config.mjs": [
+          "packages/api/tests/oracles/contribution-effective-values.oracle.ts",
+          "packages/api/tests/oracles/eve-operator-only.oracle.ts",
+          "packages/api/tests/oracles/gift-fee-quote.oracle.ts",
+          "packages/api/tests/oracles/money-units.oracle.ts",
+          "packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts",
+          "packages/auth/tests/oracles/capability-grants.oracle.ts"
+        ],
+        "packages/api/eslint.config.mjs": [
+          "packages/api/tests/oracles/contribution-effective-values.oracle.ts",
+          "packages/api/tests/oracles/eve-operator-only.oracle.ts",
+          "packages/api/tests/oracles/gift-fee-quote.oracle.ts",
+          "packages/api/tests/oracles/money-units.oracle.ts",
+          "packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts"
+        ],
+        "packages/auth/eslint.config.mjs": [
+          "packages/auth/tests/oracles/capability-grants.oracle.ts"
+        ]
+      },
+      "options": false,
+      "declarations": {
+        "eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ],
+        "packages/api/eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ],
+        "packages/auth/eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ]
+      },
+      "mapping": {
+        "kind": "gap",
+        "expected": false,
+        "reason": "No Oxlint 1.94.0 rule matches (no Oxlint plugin ports \"oracle\"); design L5 does not expect this gap."
+      }
+    },
+    {
+      "rule": "oracle/replayable-seed",
+      "scopes": {
+        "eslint.config.mjs": [
+          "packages/api/tests/oracles/contribution-effective-values.oracle.ts",
+          "packages/api/tests/oracles/eve-operator-only.oracle.ts",
+          "packages/api/tests/oracles/gift-fee-quote.oracle.ts",
+          "packages/api/tests/oracles/money-units.oracle.ts",
+          "packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts",
+          "packages/auth/tests/oracles/capability-grants.oracle.ts"
+        ],
+        "packages/api/eslint.config.mjs": [
+          "packages/api/tests/oracles/contribution-effective-values.oracle.ts",
+          "packages/api/tests/oracles/eve-operator-only.oracle.ts",
+          "packages/api/tests/oracles/gift-fee-quote.oracle.ts",
+          "packages/api/tests/oracles/money-units.oracle.ts",
+          "packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts"
+        ],
+        "packages/auth/eslint.config.mjs": [
+          "packages/auth/tests/oracles/capability-grants.oracle.ts"
+        ]
+      },
+      "options": false,
+      "declarations": {
+        "eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ],
+        "packages/api/eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ],
+        "packages/auth/eslint.config.mjs": [
+          {
+            "files": ["**/tests/oracles/**/*.oracle.ts"],
+            "ignores": [
+              "**/{eslint,vite,vitest}.config.*",
+              "**/{eslint,vite,vitest}.*.config.*",
+              "**/*.oracle.config.*"
+            ]
+          }
+        ]
+      },
+      "mapping": {
+        "kind": "gap",
+        "expected": false,
+        "reason": "No Oxlint 1.94.0 rule matches (no Oxlint plugin ports \"oracle\"); design L5 does not expect this gap."
       }
     },
     {
@@ -1772,6 +2290,67 @@
         "packages/ui/eslint.config.mjs": ["packages/ui/**"]
       },
       "options": false,
+      "declarations": {
+        "apps/admin/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/admin"
+          }
+        ],
+        "apps/donor/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/donor"
+          }
+        ],
+        "apps/missionary/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/missionary"
+          }
+        ],
+        "eslint.config.mjs": [
+          {
+            "files": [
+              "apps/admin/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+              "apps/donor/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+              "apps/missionary/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+              "packages/auth/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+              "packages/database/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+              "packages/lib/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+              "packages/missionary/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+              "packages/ui/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"
+            ]
+          }
+        ],
+        "packages/auth/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]
+          }
+        ],
+        "packages/database/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]
+          }
+        ],
+        "packages/lib/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]
+          }
+        ],
+        "packages/missionary/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/missionary"
+          }
+        ],
+        "packages/ui/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/ui"
+          }
+        ]
+      },
       "mapping": {
         "kind": "gap",
         "expected": false,
@@ -1807,7 +2386,6 @@
           "packages/eve-runtime/**/*.{ts,tsx}",
           "packages/lib/**/*.{ts,tsx}",
           "packages/missionary/**/*.{cts,mts,ts,tsx}",
-          "packages/mock-data/**/*.{ts,tsx}",
           "packages/ui/**/*.{cts,mts,ts,tsx}",
           "tooling/eslint-config/**/*.{ts,tsx}",
           "tooling/quality/**/*.{ts,tsx}"
@@ -1833,6 +2411,7 @@
         "packages/eve-runtime/eslint.config.mjs": [
           "packages/eve-runtime/agent/**/*.{cts,mts,ts,tsx}",
           "packages/eve-runtime/evals/**/*.{cts,mts,ts,tsx}",
+          "packages/eve-runtime/scripts/**/*.{cts,mts,ts,tsx}",
           "packages/eve-runtime/src/**/*.{cts,mts,ts,tsx}"
         ],
         "packages/lib/eslint.config.mjs": [
@@ -1840,9 +2419,6 @@
         ],
         "packages/missionary/eslint.config.mjs": [
           "packages/missionary/**/*.{cts,mts,ts,tsx}"
-        ],
-        "packages/mock-data/eslint.config.mjs": [
-          "packages/mock-data/**/*.{cts,mts,ts,tsx}"
         ],
         "packages/ui/eslint.config.mjs": ["packages/ui/**/*.{cts,mts,ts,tsx}"]
       },
@@ -1884,7 +2460,6 @@
           "packages/eve-runtime/**/*.{ts,tsx}",
           "packages/lib/**/*.{ts,tsx}",
           "packages/missionary/**/*.{cts,mts,ts,tsx}",
-          "packages/mock-data/**/*.{ts,tsx}",
           "packages/ui/**/*.{cts,mts,ts,tsx}",
           "tooling/eslint-config/**/*.{ts,tsx}",
           "tooling/quality/**/*.{ts,tsx}"
@@ -1910,6 +2485,7 @@
         "packages/eve-runtime/eslint.config.mjs": [
           "packages/eve-runtime/agent/**/*.{cts,mts,ts,tsx}",
           "packages/eve-runtime/evals/**/*.{cts,mts,ts,tsx}",
+          "packages/eve-runtime/scripts/**/*.{cts,mts,ts,tsx}",
           "packages/eve-runtime/src/**/*.{cts,mts,ts,tsx}"
         ],
         "packages/lib/eslint.config.mjs": [
@@ -1917,9 +2493,6 @@
         ],
         "packages/missionary/eslint.config.mjs": [
           "packages/missionary/**/*.{cts,mts,ts,tsx}"
-        ],
-        "packages/mock-data/eslint.config.mjs": [
-          "packages/mock-data/**/*.{cts,mts,ts,tsx}"
         ],
         "packages/ui/eslint.config.mjs": ["packages/ui/**/*.{cts,mts,ts,tsx}"]
       },
@@ -1961,7 +2534,6 @@
           "packages/eve-runtime/**/*.{ts,tsx}",
           "packages/lib/**/*.{ts,tsx}",
           "packages/missionary/**/*.{cts,mts,ts,tsx}",
-          "packages/mock-data/**/*.{ts,tsx}",
           "packages/ui/**/*.{cts,mts,ts,tsx}",
           "tooling/eslint-config/**/*.{ts,tsx}",
           "tooling/quality/**/*.{ts,tsx}"
@@ -1987,6 +2559,7 @@
         "packages/eve-runtime/eslint.config.mjs": [
           "packages/eve-runtime/agent/**/*.{cts,mts,ts,tsx}",
           "packages/eve-runtime/evals/**/*.{cts,mts,ts,tsx}",
+          "packages/eve-runtime/scripts/**/*.{cts,mts,ts,tsx}",
           "packages/eve-runtime/src/**/*.{cts,mts,ts,tsx}"
         ],
         "packages/lib/eslint.config.mjs": [
@@ -1994,9 +2567,6 @@
         ],
         "packages/missionary/eslint.config.mjs": [
           "packages/missionary/**/*.{cts,mts,ts,tsx}"
-        ],
-        "packages/mock-data/eslint.config.mjs": [
-          "packages/mock-data/**/*.{cts,mts,ts,tsx}"
         ],
         "packages/ui/eslint.config.mjs": ["packages/ui/**/*.{cts,mts,ts,tsx}"]
       },
@@ -2030,6 +2600,32 @@
         ]
       },
       "options": false,
+      "declarations": {
+        "apps/admin/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/admin"
+          }
+        ],
+        "apps/donor/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/donor"
+          }
+        ],
+        "apps/factory-console/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/factory-console"
+          }
+        ],
+        "apps/missionary/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/missionary"
+          }
+        ]
+      },
       "mapping": {
         "kind": "gap",
         "expected": true,
@@ -2092,7 +2688,6 @@
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
-          "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/ui/**",
           "tooling/eslint-config/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "tooling/quality/**/*.{cjs,js,jsx,mjs,ts,tsx}"
@@ -2128,6 +2723,32 @@
         ]
       },
       "options": false,
+      "declarations": {
+        "apps/admin/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/admin"
+          }
+        ],
+        "apps/donor/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/donor"
+          }
+        ],
+        "apps/factory-console/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/factory-console"
+          }
+        ],
+        "apps/missionary/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/missionary"
+          }
+        ]
+      },
       "mapping": {
         "kind": "gap",
         "expected": true,
@@ -2306,7 +2927,6 @@
           "packages/eve-runtime/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/lib/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/missionary/**",
-          "packages/mock-data/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "packages/ui/**",
           "tooling/eslint-config/**/*.{cjs,js,jsx,mjs,ts,tsx}",
           "tooling/quality/**/*.{cjs,js,jsx,mjs,ts,tsx}"
@@ -2320,11 +2940,11 @@
         "packages/eve-runtime/eslint.config.mjs": [
           "packages/eve-runtime/agent/**",
           "packages/eve-runtime/evals/**",
+          "packages/eve-runtime/scripts/**",
           "packages/eve-runtime/src/**"
         ],
         "packages/lib/eslint.config.mjs": ["packages/lib/**"],
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
-        "packages/mock-data/eslint.config.mjs": ["packages/mock-data/**"],
         "packages/ui/eslint.config.mjs": ["packages/ui/**"]
       },
       "options": false,
@@ -2618,6 +3238,32 @@
         ]
       },
       "options": false,
+      "declarations": {
+        "apps/admin/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/admin"
+          }
+        ],
+        "apps/donor/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/donor"
+          }
+        ],
+        "apps/factory-console/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/factory-console"
+          }
+        ],
+        "apps/missionary/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/missionary"
+          }
+        ]
+      },
       "mapping": {
         "kind": "gap",
         "expected": true,
@@ -2645,6 +3291,32 @@
         ]
       },
       "options": false,
+      "declarations": {
+        "apps/admin/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/admin"
+          }
+        ],
+        "apps/donor/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/donor"
+          }
+        ],
+        "apps/factory-console/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/factory-console"
+          }
+        ],
+        "apps/missionary/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/missionary"
+          }
+        ]
+      },
       "mapping": {
         "kind": "gap",
         "expected": true,
@@ -2730,6 +3402,32 @@
         ]
       },
       "options": false,
+      "declarations": {
+        "apps/admin/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/admin"
+          }
+        ],
+        "apps/donor/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/donor"
+          }
+        ],
+        "apps/factory-console/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/factory-console"
+          }
+        ],
+        "apps/missionary/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/missionary"
+          }
+        ]
+      },
       "mapping": {
         "kind": "gap",
         "expected": false,
@@ -2993,7 +3691,7 @@
         "packages/missionary/eslint.config.mjs": ["packages/missionary/**"],
         "packages/ui/eslint.config.mjs": ["packages/ui/**"]
       },
-      "options": false,
+      "options": true,
       "mapping": {
         "kind": "bridge",
         "bridge": "bun run lint:ui (tooling/eslint-config/lint.mjs)"
@@ -3142,6 +3840,94 @@
         "packages/ui/eslint.config.mjs": ["packages/ui/**"]
       },
       "options": true,
+      "declarations": {
+        "apps/admin/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/admin"
+          }
+        ],
+        "apps/missionary/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/missionary"
+          }
+        ],
+        "eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/admin"
+          },
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/missionary"
+          },
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/ui"
+          },
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/lib"
+          },
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/missionary"
+          },
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/api"
+          },
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "ignores": ["tenant-navigation.tsx", "tenant-server.ts"],
+            "basePath": "packages/auth"
+          },
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "ignores": ["document-reload.ts"],
+            "basePath": "packages/database"
+          }
+        ],
+        "packages/api/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/api"
+          }
+        ],
+        "packages/auth/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "ignores": ["tenant-navigation.tsx", "tenant-server.ts"],
+            "basePath": "packages/auth"
+          }
+        ],
+        "packages/database/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "ignores": ["document-reload.ts"],
+            "basePath": "packages/database"
+          }
+        ],
+        "packages/lib/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/lib"
+          }
+        ],
+        "packages/missionary/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/missionary"
+          }
+        ],
+        "packages/ui/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/ui"
+          }
+        ]
+      },
       "mapping": {
         "kind": "gap",
         "expected": false,
@@ -3167,6 +3953,70 @@
         "packages/ui/eslint.config.mjs": ["packages/ui/**"]
       },
       "options": true,
+      "declarations": {
+        "apps/admin/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/admin"
+          }
+        ],
+        "apps/missionary/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/missionary"
+          }
+        ],
+        "eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/admin"
+          },
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "apps/missionary"
+          },
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/ui"
+          },
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/lib"
+          },
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/missionary"
+          },
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/api"
+          }
+        ],
+        "packages/api/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/api"
+          }
+        ],
+        "packages/lib/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/lib"
+          }
+        ],
+        "packages/missionary/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/missionary"
+          }
+        ],
+        "packages/ui/eslint.config.mjs": [
+          {
+            "files": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+            "basePath": "packages/ui"
+          }
+        ]
+      },
       "mapping": {
         "kind": "gap",
         "expected": false,

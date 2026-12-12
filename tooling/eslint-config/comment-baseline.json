@@ -480,7 +480,6 @@
   "apps/missionary/next.config.ts": 4,
   "apps/missionary/proxy.ts": 23,
   "eslint.config.mjs": 28,
-  "oxlint.config.mts": 38,
   "packages/api/eslint.config.mjs": 5,
   "packages/api/src/admin/contribution-batches/action-catalog.ts": 2,
   "packages/api/src/admin/contribution-batches/batch-identity.ts": 2,

@@ -5,17 +5,15 @@ resumes it, after develop had moved about 2,300 commits. The pause is over: the 
 
 This file says where the work stands, what changed during the pause, what is left in order, and what to do first.
 `design.md` remains the plan (v11), `tasks.md` the checklist and `implementation-guide.md` the working rules.
-**Until the `openspec` update of section 7, step 0 lands, sections 4 to 7 of this file override those three files
-wherever they disagree.** Those files still describe 20 November in several places:
 
-- the stack hold of design L12, and pins refreshed "with a comment";
-- `SAFETY:` comments, and reason comments in config;
-- the E64 override;
-- WF-2 as one piece at the linter switchover;
-- the delegate model list.
+**Update of 10 December 2026.** Step 0 of section 7 is done as task TK-1: its `openspec` update is the design's
+amendment of 10 December, so `design.md`, `tasks.md` and `implementation-guide.md` now win wherever this file
+disagrees. Section 6 marks the decisions taken. The order of section 7 changed in one place: the cohort upgrade
+(UP-1) now comes before the formatter, so that Oxfmt's output changes once (E86). Evidence E85 to E88 records the
+state of develop at `5ad471c58`.
 
-Elsewhere the design wins. The 20 November version of this file is in the git history at `ac61fe5bd`. Delete this
-file at close-out; the final handoff of task CL-1 replaces it.
+The 20 November version of this file is in the git history at `ac61fe5bd`. Delete this file at close-out; the final
+handoff of task CL-1 replaces it.
 
 Facts below were measured or inspected at develop `6cf20a1ea` on 1 December 2026 unless a line says otherwise. The 50
 commits after it, up to `6ae9fe9e1` (#2901, AL-2681), touch no file this work edits: `scripts/` apart from
@@ -56,9 +54,10 @@ runs typed lint on TSRS, and moved the native compiler to TypeScript 7.1.0-beta.
 | #2730 | Merged 20 November as `b821d5a37`: the plan, the pinned tools (inactive), the first lint config, the launcher, the TSRS proof |
 | #2731 | Merged 21 November as `1021bd0fa`: the compiler move, the program checks, and the formatter and linter preparation (inactive). Its branch was refreshed by two merges on 22 November (local time) that regenerated `lint-counts.json`, `program-inventory.json` and `pending.json` |
 | #2738 | Merged 21 November as `c90e090d1`: eight LC-0 repairs (section 4.2) |
-| This pull request | Branch `chore/AL-2728-resume-handoff`: this file, `records/`, `lint-counts.json` re-measured, evidence E83 and E84, `tasks.md` state. It changes no code, config or test. The pickup point is on develop; start step 0 of section 7 on a new branch from develop |
+| #2921 | Merged 3 December as `70e6c81b1`: this file, `records/`, `lint-counts.json` re-measured, evidence E83 and E84, `tasks.md` state. It changed no code, config or test |
+| TK-1 | Branch `chore/AL-2728-takeover-records`, from develop `5ad471c58` (10 December): step 0 of section 7, evidence E85 to E88 |
 | Follow-up issue | #2732, open: compile the central tests (not part of this change). The owner added two comments on 25 November |
-| Plan and records | This directory: `design.md` (plan v11), `tasks.md`, `implementation-guide.md`, `evidence.md` (E1 to E84), `council-record.md`, `requirement-map.md`, `program-inventory.json`, `lint-counts.json`, and `records/` (delegate briefs, reports and the LC-0 patch; its `README.md` is the index) |
+| Plan and records | This directory: `design.md` (plan v11), `tasks.md`, `implementation-guide.md`, `evidence.md` (E1 to E88), `council-record.md`, `requirement-map.md`, `program-inventory.json`, `lint-counts.json`, and `records/` (delegate briefs, reports and the LC-0 patch; its `README.md` is the index) |
 
 **Pinned versions (design L1), unchanged on develop:** Ultracite 8.3.0 with one local patch
 (`tooling/quality/patches/ultracite@8.3.0.patch`), Oxlint 1.94.0, Oxfmt 0.79.0, TSRS 7.1.0-beta.tsrs2,
@@ -351,7 +350,26 @@ Checked on npm and GitHub on 1 December 2026 (evidence E84):
 Make each decision in the OpenSpec change (`design.md`, the spec delta, `tasks.md`, `implementation-guide.md`)
 before the step that needs it. A change to a ratified decision gets a focused review by a different model; the full
 council is not re-run. Decisions marked **owner** are product or protection choices; ask once, with the
-recommendation.
+recommendation. Under the owner's standing instruction, the coordinator recommends and a fresh agent makes the final
+decision.
+
+**Status on 10 December 2026.**
+
+- **Taken in TK-1:**
+  - 6.1: option (a), by a fresh decider (E87). The rule is off, its pending entries are gone, and the directive check
+    of LC-1 requires an invariant and an AL issue. The review of #3139 showed that the rule had caught 51 casts of
+    `any`-typed Supabase rows that no other rule reports. A second fresh decider kept (a) and named the gap: task
+    7.2 (#3142) types those reads.
+  - 6.2: reasons are data, with a test (design L2).
+  - 6.8: the rule is off as a convention.
+- **Taken, with work still to do:**
+  - 6.3 is recorded in design L10 and is tried at LC-1.
+  - 6.4: option (a), by the same decider; the repair is part of LC-0.
+- **Replaced:** 6.6. The cohort moves once, before the formatter (UP-1, design L1), with releases at least a week old.
+- **Open:**
+  - 6.5, 6.10, 6.11 and 6.12.
+  - 6.9: every reviewer of another family was at a usage limit on 10 December.
+  - The new 6.13.
 
 <!-- prettier-ignore -->
 | # | Decision | Needed before | Recommendation |
@@ -368,6 +386,7 @@ recommendation.
 | 6.10 | **Owner.** The stale branch `cursor/prettier-rewrite-notices-80db` (`44876dd28`, no pull request) | FC-1 | It edits the hook function FC-1 rewrites. Ask whether to delete it |
 | 6.11 | **Owner.** Report the anti-slop crash to Ultracite, which bundles the plugin | None | Optional. The drafted report is `records/reports/tc-2-upstream-report.md`; anti-slop's author now recommends another config, and #60 is unanswered |
 | 6.12 | **Owner.** Whether `ban-source-comments` (AL-2751; every task checked) is synced or archived before FC-1 amends its design D5, which names Prettier as the formatter | FC-1 | Let FC-1 amend D5 to "the repository formatter" and record it in both changes; ask only if the owner wants that change archived first |
+| 6.13 | Whether to adopt Ultracite's Landmines preset, whole or rule by rule (design section 10) | LC-1 | Decision 6.1 removed the comment conflict that deferred it. Count its findings with the cohort of UP-1, then let a fresh decider rule per rule: adopt a rule that finds real hazards and fits Core's conventions, and record a reason for each rule left out |
 
 Decisions taken earlier that still stand (old section 8): four import restrictions stricter than ESLint's; root
 `tests/**` and `scripts/**` outside the import tiers; `tsconfig.root.json` rather than a root `tsconfig.json`; the local
