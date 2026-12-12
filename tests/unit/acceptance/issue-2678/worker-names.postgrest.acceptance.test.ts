@@ -198,7 +198,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           [
             "post_author_public_name",
             {
-              p_post: { id: ids.postW, tenant_id: TA, missionary_id: worker.W },
+              p_post: {
+                id: ids.postW,
+                tenant_id: TA,
+                missionary_id: worker.W,
+                ministry_assignment_id: ids.mW,
+              },
             },
           ],
         ];

@@ -258,8 +258,7 @@ export function postInitials(post: DonorFeedPost): string {
   return `${first}${last}`.toUpperCase();
 }
 
-export type DonorFeedPost = Omit<PostWithAuthor, "missionary_id"> & {
-  ministry_assignment_id: string | null;
+export type DonorFeedPost = PostWithAuthor & {
   title?: string | null;
   post_type?: string | null;
 };
