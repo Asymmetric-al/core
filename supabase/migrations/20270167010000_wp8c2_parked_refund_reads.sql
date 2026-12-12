@@ -3,7 +3,7 @@
 -- EXPAND-EXCEPTION: The final REVOKE removes only this transaction's temporary CREATE grant on tenant_guard. The role retains USAGE and the same function privileges. issue=AL-2681
 -- LOCK-REVIEWED: issue=AL-2681 The refund evidence, signed refund, cash margin and money_due_work edits replace functions without calling them. Up takes only AccessShareLock on donations, donation_saga_outbox and stripe_connect_events and leaves their rows intact.
 -- Nullable evidence and constant counters take a brief ACCESS EXCLUSIVE lock on
--- posted_refund_reservations with no rewrite. Replacing the repair case check
+-- posted_refund_reservations and gift_refunds with no rewrite. Replacing the repair case check
 -- takes ACCESS EXCLUSIVE without a scan. Validate under a separate lock later.
 -- Function DDL locks catalog objects. No existing event or financial row changes.
 -- Read-only committed check:
@@ -15,6 +15,11 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
+
+-- A direct success may arrive after adoption or after its own failure.
+-- Keep one reference without changing the first or terminal event, or
+-- manufacturing a payment observation for a debit that never happened.
+ALTER TABLE private.gift_refunds ADD COLUMN IF NOT EXISTS signed_success_event_id uuid;
 
 ALTER TABLE private.posted_refund_reservations
   ADD COLUMN IF NOT EXISTS read_attempt integer NOT NULL DEFAULT 0,
@@ -236,14 +241,18 @@ LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $obse
    SELECT * FROM unsettled
    UNION ALL
    -- A processed event can explain a snapshot, never create a new hold.
-   -- Keep the first event for a recorded ID, including a processed pending
-   -- observation. Consult the payment history only to reconcile a charge.
+   -- Keep the first event, including processed pending observations. Look
+   -- up additional successes by ID only when reconciling a charge.
    SELECT x.* FROM public.stripe_connect_events x
    WHERE x.tenant_id=d.tenant_id AND x.provider_account_id=d.provider_account_ref AND x.livemode=d.livemode
      AND x.processing_status='processed' AND x.raw_payload#>>'{data,object,payment_intent}'=d.stripe_payment_intent_id
      AND x.id=ANY(ARRAY(
        SELECT f.first_event_id FROM private.gift_refunds f
        WHERE f.tenant_id=d.tenant_id AND f.donation_id=d.id
+       UNION
+       SELECT f.signed_success_event_id FROM private.gift_refunds f
+       WHERE f.tenant_id=d.tenant_id AND f.donation_id=d.id AND f.signed_success_event_id IS NOT NULL
+         AND EXISTS (SELECT FROM unsettled WHERE event_type='charge.refunded')
        UNION
        SELECT a.event_id FROM public.payment_observations a
        WHERE a.tenant_id=d.tenant_id AND a.donation_id=d.id AND a.effect_kind='refund_confirmed'
@@ -265,6 +274,12 @@ LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $obse
    AND item->>'currency'=d.currency AND item->>'id' ~ '^re_[A-Za-z0-9]+$'
    AND (NOT item?'payment_intent' OR item->>'payment_intent'=d.stripe_payment_intent_id)
    AND (NOT item?'livemode' OR item->'livemode'=to_jsonb(d.livemode))
+   AND (NOT item?'created' OR (jsonb_typeof(item->'created')='number' AND item->>'created' ~ '^[0-9]{1,12}$'))
+   AND (NOT coalesce(item->'metadata'?'asym_operation',false) OR (
+     item#>>'{metadata,asym_intake}'=d.id::text AND EXISTS (
+       SELECT FROM private.posted_refund_reservations v
+       WHERE v.tenant_id=d.tenant_id AND v.donation_id=d.id AND v.operation_id::text=item#>>'{metadata,asym_operation}'
+         AND (v.refund_id IS NULL OR v.refund_id=item->>'id') AND to_jsonb(v.amount)=item->'amount')))
    AND (e.event_type<>'charge.refunded' OR NOT item?'charge' OR item->>'charge'=obj->>'id')
    AND jsonb_typeof(item->'amount')='number' AND CASE WHEN item->>'amount' ~ '^[1-9][0-9]{0,14}$'
      THEN (item->>'amount')::bigint<=d.amount ELSE false END
@@ -286,7 +301,8 @@ DECLARE
   body text:=pg_get_functiondef('private.apply_refund_evidence(uuid,uuid,jsonb,uuid,text,jsonb)'::regprocedure);
   original text[]:=ARRAY[$old$ SELECT s.provider_account_id,s.livemode,s.event_created_at,s.event_type INTO STRICT e
  FROM public.stripe_connect_events s WHERE s.id=p_event AND s.tenant_id=p_tenant;$old$,
-    $old$THEN coalesce(recorded,0) ELSE 0 END) THEN RETURN 'needs_review'; END IF;$old$];
+    $old$THEN coalesce(recorded,0) ELSE 0 END) THEN RETURN 'needs_review'; END IF;$old$,
+    $old$THEN RETURN 'already_recorded'; END IF;$old$];
   revised text[]:=ARRAY[$new$ IF p_event IS NULL THEN
    SELECT o.provider_account_ref AS provider_account_id,o.livemode,'refund.read'::text AS event_type INTO STRICT e
      FROM private.posted_refund_reservations v
@@ -307,6 +323,18 @@ DECLARE
        AND prior.state IN ('confirmed','pending')
    ) THEN RETURN 'waiting_for_payment'; END IF;
    RETURN 'needs_review';
+ END IF;$new$,
+    $new$THEN
+   IF status='succeeded' AND r.signed_success_event_id IS NULL
+      AND e.event_type IN ('refund.created','refund.updated','charge.refund.updated')
+      AND to_jsonb(r.amount)=p_object->'amount'
+      AND (NOT p_object?'created' OR (jsonb_typeof(p_object->'created')='number' AND p_object->>'created' ~ '^[0-9]{1,12}$'))
+   THEN
+     UPDATE private.gift_refunds f SET signed_success_event_id=p_event
+     WHERE f.tenant_id=p_tenant AND f.donation_id=p_donation AND f.account=r.account
+       AND f.livemode=r.livemode AND f.refund_id=refund;
+   END IF;
+   RETURN 'already_recorded';
  END IF;$new$];
 BEGIN
   FOR i IN 1..array_length(original,1) LOOP
@@ -416,6 +444,7 @@ DECLARE
          LEFT JOIN private.posted_refund_reservations v ON v.tenant_id=d.tenant_id AND v.donation_id=d.id AND v.refund_id=e.refund_id
          LEFT JOIN public.donation_saga_outbox o ON o.tenant_id=v.tenant_id AND o.id=v.operation_id
          WHERE e.succeeded AND (e.charge_id IS NULL OR e.charge_id=s.charge_id)
+           AND (f.refund_id IS NULL OR f.amount=e.cents)
            AND (e.created_seconds IS NULL OR e.created_seconds<=extract(epoch FROM s.observed_at))
            AND (NOT e.marked OR v.amount=e.cents OR f.amount=e.cents)
            AND (o.first_sent_at IS NULL OR o.first_sent_at<=s.first_seen OR o.created_at=s.first_seen)
