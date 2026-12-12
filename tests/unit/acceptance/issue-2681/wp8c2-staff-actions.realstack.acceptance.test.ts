@@ -3194,7 +3194,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     await checkLimit(f, 6000, 6001);
     expect(await refundWrites(f)).toEqual({ reserved: 1, queued: 1 });
   });
-  it.each(["reservation", "pending refund", "other dispute"])(
+  it.each(["reservation", "pending refund", "competing dispute"])(
     "admits a signed loss before a waiting refund only within the room left by a %s",
     async (hold) => {
       const f = await committed(() => fixture());
@@ -3231,7 +3231,6 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
             amount,
           ),
         );
-      // A reviewed loss itself holds cash, so try the exact fit first.
       expect((await loss(6500)).outcome).toBe("applied");
       expect((await loss(1)).outcome).toBe("needs_review");
       expect((await booked(f)).facts).toEqual([10000, 3500]);
