@@ -98,13 +98,16 @@ path of the tenant flow, and no application code called
    escapes otherwise, which gives each cut its own history and at most 31
    histories (1 + 2 + 4 + 8 + 16) over four rounds. Each history is made
    canonical in one pass that records where every cut lands, and each cut
-   is then read in constant time. A cut whose rest starts another
-   authority, raw or decoded once, is no address, as `parseTenantAddress`
-   says. The work is a fixed number of passes over the path, whatever it
-   holds. `tests/unit/auth/operator-area-comparison.test.ts` compares the
-   new gate with `packages/auth/tests/fixtures/unbounded-operator-area.ts`.
-   Both must give the same facts and answers on seeded generated paths and
-   on named paths that tell each of those choices apart.
+   reuses the stripped end of any suffix run already visited. A cut whose
+   rest starts another authority, raw or decoded once, is no address, as
+   `parseTenantAddress` says. The scan bounds the number of decoding passes.
+   Sorting the cuts and the cost of string operations depend on the runtime.
+
+   `tests/unit/auth/operator-area-comparison.test.ts` compares the new gate
+   with `packages/auth/tests/fixtures/unbounded-operator-area.ts` on named
+   and seeded paths. Both must give the same facts and answers except for
+   the two changes in decision 4. In those cases the new response must
+   match the full refusal, and each change must occur at least once.
 
 4. **The order, refusals first, then the session (amended in N5 PR 1, AL-2676, for `/api/operator/*`).**
    - Before any cookie is read or any Supabase client is built: a tenant
@@ -114,8 +117,8 @@ path of the tenant flow, and no application code called
      on `/operator` any method other than `GET` and `HEAD` answers `404`; on
      `/api/operator/*` any method other than `GET`, `HEAD`, and `POST` answers
      `404`, and `POST` must pass `admitApiMutation` (same-origin + JSON media
-     type). Each `404` is `frontNotFound()`: empty, `cache-control: no-store`,
-     nothing else.
+     type). Each `404` is `frontNotFound()` with an empty body,
+     `cache-control: no-store` and `x-robots-tag: noindex`.
    - A write is sent on only at an address `admitApiMutation` reads
      (`checksMutationAt`: one decode leaves a lower-case `/api/` or the
      studio's API, or the path does not decode). The gate names
@@ -370,10 +373,12 @@ off and on), `tests/unit/apps/admin/operator-area-transport-proxy.test.ts`,
 `tests/unit/apps/admin/operator-area-normalization-proxy.test.ts` and
 `tests/unit/apps/admin/operator-area-mutation-proxy.test.ts` (decision 3's
 forms, the sub-role and mutation rules of decision 4),
-`tests/unit/auth/operator-area-bounded-work.test.ts` (address forms and
-characters scanned, bounded per request and linear in the path's length)
+`tests/unit/auth/operator-area-bounded-work.test.ts` (calls to address
+helpers, summed input lengths at those helpers and the decoder, and
+suffix probes with and without a following segment marker)
 and `tests/unit/auth/operator-area-comparison.test.ts` (the bounded gate
-against the one it replaced), `tests/unit/apps/admin/operator-gate.test.tsx` (the page),
+against its predecessor, with a separate reference for the two JSON
+POST cases), `tests/unit/apps/admin/operator-gate.test.tsx` (the page),
 `tests/unit/auth/operator-mfa.test.ts` and
 `tests/unit/apps/admin/operator-area-client.test.tsx` (the state, the copy, the
 last factor, the secret's absence),

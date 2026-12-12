@@ -16,7 +16,6 @@ import {
   frontNotFound,
   frontRefusal,
 } from "../../front";
-import { admitApiMutation } from "../../mutation-admission";
 import { isOperationsAddress } from "../../operations-address";
 import {
   parseSubRoleAddress,
@@ -314,6 +313,40 @@ function admitted(request: NextRequest, refresh: Refresh): NextResponse {
   return withoutSharedCaching(response);
 }
 
+export function previousPostRoute(path: string) {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(path);
+  } catch {
+    return "invalid";
+  }
+  const address = decoded.endsWith("/") ? decoded.slice(0, -1) : decoded;
+  return /^\/(?:api\/|web-studio\/api(?:\/|$))/.test(address)
+    ? "checked"
+    : "outside";
+}
+
+function previousJsonPost(request: NextRequest, path: string) {
+  if (request.headers.get("content-type") !== "application/json")
+    throw new Error("The comparison only models JSON posts.");
+  const route = previousPostRoute(path);
+  if (route === "invalid")
+    return NextResponse.json(
+      { error: "Invalid request path." },
+      { status: 400 },
+    );
+  if (
+    route === "checked" &&
+    request.headers.get("sec-fetch-site") === "cross-site"
+  ) {
+    return NextResponse.json(
+      { error: "Mutation origin not accepted." },
+      { status: 403, headers: { "cache-control": "no-store" } },
+    );
+  }
+  return null;
+}
+
 export async function admitOperatorArea(
   request: NextRequest,
   env: Record<string, string | undefined>,
@@ -348,7 +381,7 @@ export async function admitOperatorArea(
     return frontNotFound();
   }
   if (!reads) {
-    const refusal = await admitApiMutation(request, pathname);
+    const refusal = previousJsonPost(request, pathname);
     if (refusal) return refusal;
   }
 

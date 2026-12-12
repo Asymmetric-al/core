@@ -43,6 +43,7 @@ const UNRECOGNISED = [
 ] as const;
 
 const RECOGNISED = [
+  ["the exact API root", "/api/operator"],
   ["the plain address", "/api/operator/domains"],
   ["an encoded API segment", "/%61pi/operator/domains"],
   ["an upper-case area segment", "/api/OPERATOR/domains"],
@@ -90,7 +91,7 @@ describe.each(MODES)(
         const response = await proxy(
           request(mode, path, { method: "POST", headers: FOREIGN }),
         );
-        expect([403, 404]).toContain(response.status);
+        await expectSameAs(response, frontNotFound());
         expectNoSessionRead();
       },
     );

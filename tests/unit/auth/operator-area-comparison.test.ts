@@ -25,8 +25,14 @@ const { operatorPathFacts } =
   await import("../../../packages/auth/operator-path");
 const unbounded =
   await import("../../../packages/auth/tests/fixtures/unbounded-operator-area");
-const { checksMutationAt } =
-  await import("../../../packages/auth/mutation-admission");
+const NOT_FOUND = JSON.stringify({
+  status: 404,
+  headers: [
+    ["cache-control", "no-store"],
+    ["x-robots-tag", "noindex"],
+  ],
+  body: "",
+});
 
 const SEED = Number(process.env.OPERATOR_AREA_COMPARISON_SEED ?? 0x5eed2910);
 const CLASSIFIED_PATHS = 20_000;
@@ -132,6 +138,10 @@ const TAILS = [
 const RAW_ONLY = ["\t", "\\", "\n", " ", "é", "//"];
 
 const NAMED_PATHS = [
+  "/api/operator",
+  "/~finance/operator",
+  "/~FINANCE/operator",
+  "/API/operator/domains",
   `/${UPPER}/_next/data/b/operator/q.segments/z.json.segments/w`,
   `/${UPPER}/_next/data/b/operator/q.segments/z.json`,
   `/${UPPER}/api%25253Bx.segments/operator.rsc.segments/w`,
@@ -299,7 +309,7 @@ const INTENDED_DIFFERENCES: {
     applies: (_mode, path, variant, before) =>
       variant.method === "POST" &&
       unbounded.isOperatorApiPath(path) &&
-      !checksMutationAt(path) &&
+      unbounded.previousPostRoute(path) === "outside" &&
       before.startsWith('{"status":200'),
   },
 ];
@@ -344,8 +354,8 @@ async function compare(mode: (typeof MODES)[number], path: string) {
       difference.applies(mode.name, seen, variant, before),
     )?.reason;
     if (reason) {
-      differences.add(reason);
-      expect(JSON.parse(after).status, `${reason} ${path}`).toBe(404);
+      expect(after, `${reason} ${path}`).toBe(NOT_FOUND);
+      if (after !== before) differences.add(reason);
       continue;
     }
     expect(after, `${mode.name} ${variant.name} ${path}`).toBe(before);

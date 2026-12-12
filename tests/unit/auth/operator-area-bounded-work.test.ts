@@ -51,6 +51,9 @@ vi.mock("@supabase/ssr", () => ({
 const { admitOperatorArea, refuseEveOffOperations } =
   await import("../../../packages/auth/operator-area");
 
+const { operatorPathFacts } =
+  await import("../../../packages/auth/operator-path");
+
 const OPS = "ops.example:3130";
 const UPPER = "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA";
 const FORM_BOUND = 400;
@@ -152,7 +155,7 @@ afterEach(() => {
 });
 
 describe.each(MODES)(
-  "AL-2910 lane A2d: the host gate's work is linear in the path's length, switch $name",
+  "AL-2910 lane A2d: the host gate bounds address calls and argument lengths, switch $name",
   (mode) => {
     beforeEach(() => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", mode.name === "on" ? "1" : "0");
@@ -160,7 +163,7 @@ describe.each(MODES)(
     });
 
     it.each(SHAPES)(
-      `%s, ${REPEATS} times: at most ${FORM_BOUND} address forms and ${CHARACTER_FACTOR} characters scanned per character, the same forms at twice the length`,
+      `%s, ${REPEATS} times: at most ${FORM_BOUND} address calls and ${CHARACTER_FACTOR} input units passed per path unit, the same forms at twice the length`,
       async (_shape, build) => {
         const path = build(REPEATS);
         const once = await measure(mode.base, path);
@@ -178,3 +181,24 @@ describe.each(MODES)(
     );
   },
 );
+
+describe("AL-2910 lane A2d: suffix work across overlapping path prefixes", () => {
+  it.each(["", ".segments/a"])(
+    "bounds the actual .rsc probes on a run followed by %j",
+    (tail) => {
+      for (const count of [256, 512]) {
+        const path = `/${UPPER}/x${".rsc".repeat(count)}${tail}`;
+        const starts = vi.spyOn(String.prototype, "startsWith");
+        let probes: number;
+        try {
+          operatorPathFacts(path);
+          probes = starts.mock.calls.filter(([part]) => part === ".rsc").length;
+        } finally {
+          starts.mockRestore();
+        }
+        expect(probes).toBeGreaterThanOrEqual(count);
+        expect(probes).toBeLessThanOrEqual(5 * count + 8);
+      }
+    },
+  );
+});
