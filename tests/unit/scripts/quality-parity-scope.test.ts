@@ -690,6 +690,13 @@ const onParityPaths = (rule: string, file: string) =>
   matches(file, parityPaths.get(rule)) && !matches(file, ["**/*.config.mjs"]);
 
 describe("parity rules the scoped React and Next presets turn on (second ruling, C9, C15)", () => {
+  it("has no pending entry for any of the 33 scoped rules at lint cutover", () => {
+    expect(scopedShared).toHaveLength(33);
+    expect(
+      readPending().filter(({ rule }) => scopedShared.includes(rule)),
+    ).toEqual([]);
+  });
+
   it("are exactly the 33 the second ruling names, beside the 25", () => {
     expect([...scopedPresetParityRules].sort()).toEqual(scopedShared);
     expect(scopedShared.filter((rule) => !parityRules.has(rule))).toEqual([]);
