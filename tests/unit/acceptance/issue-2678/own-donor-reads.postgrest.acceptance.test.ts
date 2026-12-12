@@ -292,8 +292,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           [k.plC, TA, k.dC],
         );
         await db.query(
-          "insert into public.donor_feed_preferences (tenant_id, donor_id, follow_org) values ($1, $2, true), ($1, $3, true)",
-          [TA, k.dC, k.dX],
+          "insert into public.donor_feed_preferences (tenant_id, donor_id, follow_org) values ($1, $2, true), ($1, $3, true), ($1, $4, true)",
+          [TA, k.dC, k.dX, k.dT1],
         );
         await db.query("commit");
       } catch (error) {
@@ -369,6 +369,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       }
       const portal = await getPortal(request("/api/donor/portal", who, tenant));
       out.portal = portal.status;
+      if (portal.status === 200) {
+        const body = await portal.json();
+        out.portalGifts = body.portal.donations
+          .map((gift: { id: string }) => gift.id)
+          .sort();
+      }
       const donations = await getDonations(
         request("/api/donations", who, tenant) as never,
       );
@@ -396,6 +402,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         snapshot: { gifts: [k.gC], pledges: [k.plC] },
         statements: [k.gC],
         portal: 200,
+        portalGifts: [k.gC],
         donations: [k.gC],
         feed: "stored",
       });
@@ -406,11 +413,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         resolver: { status: "found", donor: { id: k.dLA } },
         snapshot: { gifts: [k.gLA], pledges: [] },
         portal: 200,
+        portalGifts: [k.gLA],
         donations: [k.gLA],
       });
       expect(await readAll("linked", TB)).toMatchObject({
         resolver: { status: "found", donor: { id: k.dLB } },
         snapshot: { gifts: [k.gLB], pledges: [] },
+        portal: 200,
+        portalGifts: [k.gLB],
         donations: [k.gLB],
       });
     });
@@ -451,8 +461,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         snapshot: { gifts: [k.gT1], pledges: [] },
         statements: [k.gT1],
         portal: 200,
+        portalGifts: [k.gT1],
         donations: [k.gT1],
-        feed: "default",
+        feed: "stored",
       });
     });
     it("a settlement and two refunds committed after the first financial read cannot change the rest of the annual download", async () => {
