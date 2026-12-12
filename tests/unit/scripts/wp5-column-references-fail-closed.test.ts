@@ -1237,6 +1237,46 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
     }
   });
 
+  it("keeps EXCLUDED reads after IS DISTINCT FROM in the same upsert", () => {
+    for (const comparison of [
+      "IS DISTINCT FROM",
+      "IS NOT DISTINCT /* alias */ FROM",
+    ]) {
+      const head =
+        "INSERT INTO public.profiles (id, email) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET ";
+      const changed = `profiles.email ${comparison} EXCLUDED.email`;
+      const set = `updated_at = CASE WHEN ${changed} THEN EXCLUDED.updated_at ELSE profiles.updated_at END`;
+      for (const columns of [CATALOG, null]) {
+        for (const [tail, use] of [
+          [`${set} WHERE EXCLUDED . role IS NOT NULL`, "excluded:role->where"],
+          [`${set}, email = EXCLUDED.role::text`, "excluded:role->email"],
+        ]) {
+          const sql = `${head}${tail} RETURNING id;`;
+          for (const [file, source] of [
+            ["upsert.sql", sql],
+            ["routine.sql", fn(sql)],
+            ["upsert.ts", "const q = `" + sql + "`;"],
+          ]) {
+            expect(scanText(file, source, { columns }), source).toContainEqual(
+              expect.objectContaining({
+                table: "profiles",
+                kind: "sql-write",
+                uses: expect.arrayContaining([use]),
+              }),
+            );
+          }
+        }
+        expect(
+          scanText(
+            "upsert.sql",
+            `${head}${set} WHERE EXCLUDED.email IS NOT NULL;`,
+            { columns },
+          ),
+        ).toEqual([]);
+      }
+    }
+  });
+
   it("pins each EXCLUDED read to its assignment, including repeats and the conflict predicate, independently of the insert column list", () => {
     const file = "supabase/seed.sql";
     const seed = readFileSync(
@@ -1259,6 +1299,10 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
       [
         "updated_at = EXCLUDED.updated_at;",
         "updated_at = EXCLUDED.updated_at WHERE EXCLUDED.role IS NULL;",
+      ],
+      [
+        "updated_at = EXCLUDED.updated_at;",
+        "updated_at = CASE WHEN profiles.email IS DISTINCT FROM EXCLUDED.email THEN EXCLUDED.updated_at ELSE profiles.updated_at END WHERE EXCLUDED . role IS NOT NULL;",
       ],
     ]) {
       const changed =
