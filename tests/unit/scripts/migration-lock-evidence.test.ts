@@ -137,6 +137,14 @@ describe("proof of a fresh relation or validated check", () => {
       `CREATE TEMP TABLE donors(email text); ${add.replace("public.", "")} ${validate.replace("public.", "")}`,
     ],
     [
+      "an explicitly qualified temporary relation",
+      `CREATE TABLE pg_temp.donors(email text); ${add.replace("public.", "")} ${validate.replace("public.", "")}`,
+    ],
+    [
+      "a block exited before the validation",
+      `${add} DO $$ <<done>> BEGIN EXIT done; ${validate} END done $$;`,
+    ],
+    [
       "a changed search path",
       `SET search_path TO archive, public; ${add.replace("public.", "")} ${validate.replace("public.", "")}`,
     ],
@@ -191,6 +199,15 @@ describe("proof of a fresh relation or validated check", () => {
     ).toEqual(scan);
   });
 
+  it("never exports a transaction left open at the end of a replay file", () => {
+    const { result } = verifyNew(enforce, {
+      "20270101000000_uncommitted.sql": `${add} BEGIN; ${validate}`,
+    });
+    expect(result.lockViolations).toMatchObject([
+      { kind: "SET_NOT_NULL_SCANS" },
+    ]);
+  });
+
   it("checks the exact replacement column across files even under an expand exception", () => {
     const { result } = verifyNew(
       `-- EXPAND-EXCEPTION: replace email issue=AL-2671
@@ -241,6 +258,19 @@ BEGIN; CREATE OR REPLACE FUNCTION f() RETURNS void LANGUAGE sql AS $$SELECT 1$$;
 });
 
 describe("same-file overloads", () => {
+  it("counts the OUT slots supplied by a SQL procedure call", () => {
+    expect(
+      kinds(`CREATE PROCEDURE public.touch(OUT n integer) LANGUAGE plpgsql AS $$ BEGIN UPDATE public.donors SET id=id; n := 1; END $$;
+CALL public.touch(NULL);`),
+    ).toEqual(update);
+  });
+
+  it("does not count commas within an array default as extra required inputs", () => {
+    expect(
+      kinds(`CREATE FUNCTION public.touch(n integer[] DEFAULT ARRAY[1,2]) RETURNS void LANGUAGE sql AS $$UPDATE public.donors SET id=id$$;
+SELECT public.touch();`),
+    ).toEqual(update);
+  });
   const write =
     "CREATE FUNCTION public.backfill(n integer) RETURNS void LANGUAGE sql AS $$UPDATE public.donors SET id=id$$;";
   const safe = (args: string) =>
@@ -273,6 +303,19 @@ describe("same-file overloads", () => {
 });
 
 describe("transaction and file boundaries for concurrent work", () => {
+  it.each([
+    "CREATE INDEX IF NOT EXISTS city ON public.funds(code);",
+    "DO $$ BEGIN IF false THEN CREATE INDEX city ON public.funds(code); END IF; END $$;",
+    "BEGIN; CREATE INDEX city ON public.funds(code); ROLLBACK;",
+    "CREATE INDEX city ON public.funds(code); DROP INDEX public.city; ALTER INDEX public.donor_email RENAME TO city;",
+  ])(
+    "does not infer the owner of a possibly pre-existing or replaced index from %s",
+    (sql) => {
+      expect(
+        findLockHazards(`${sql} REINDEX INDEX public.city;`),
+      ).toMatchObject([{ kind: "REINDEX_NOT_CONCURRENT" }]);
+    },
+  );
   it.each([
     "REINDEX TABLE CONCURRENTLY public.donors",
     "REINDEX (CONCURRENTLY true) TABLE public.donors",
