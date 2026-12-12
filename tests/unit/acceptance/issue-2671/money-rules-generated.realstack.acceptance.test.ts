@@ -552,11 +552,9 @@ function editOf(world: World, gift: Staged, raw: RawReview, label: string) {
   if ((edit === "sum_low" || edit === "fee_added") && donor < 2)
     edit = "sum_high";
   const delta =
-    edit === "sum_low" || edit === "fee_added"
-      ? Math.min(raw.delta, donor - 1)
-      : edit === "fee_changed" && raw.delta % 2 === 1 && gift.fee > raw.delta
-        ? -raw.delta
-        : raw.delta;
+    edit === "fee_changed" && raw.delta % 2 === 1 && gift.fee > raw.delta
+      ? -raw.delta
+      : Math.min(raw.delta, donor - 1);
   const feeElement = (amount: number): Element => ({
     fund_id: world.feeFund[gift.entity],
     amount,
@@ -579,16 +577,8 @@ function editOf(world: World, gift: Staged, raw: RawReview, label: string) {
     edit === "sum_low"
       ? donor - delta
       : edit === "sum_high"
-        ? donor + delta
-        : edit === "fee_changed"
-          ? donor - delta
-          : edit === "fee_moved"
-            ? donor + gift.fee
-            : edit === "fee_doubled"
-              ? donor - gift.fee
-              : edit === "fee_added"
-                ? donor - delta
-                : donor;
+        ? donor + raw.delta
+        : gift.amount - total(fees.map((fee) => fee.amount));
   const amounts = split(donorCents, raw.newWeights);
   const donors: Element[] = amounts.map((amount, i) => {
     const entity =
@@ -694,15 +684,15 @@ describe.skipIf(!ADMIN_URL)(
 
     async function commitChecks(): Promise<string | null> {
       await role(db, null);
-      await db.query("SAVEPOINT money_commit");
       try {
-        await db.query("SET CONSTRAINTS ALL IMMEDIATE");
-        await db.query("SET CONSTRAINTS ALL DEFERRED");
-        await db.query("RELEASE SAVEPOINT money_commit");
+        await db.query("SAVEPOINT money_commit; SET CONSTRAINTS ALL IMMEDIATE");
         return null;
       } catch (error) {
-        await db.query("ROLLBACK TO SAVEPOINT money_commit");
         return refusalOf(error as { code?: string; message?: string });
+      } finally {
+        await db.query(
+          "ROLLBACK TO money_commit; RELEASE SAVEPOINT money_commit",
+        );
       }
     }
 
@@ -883,7 +873,9 @@ describe.skipIf(!ADMIN_URL)(
       const observe = (notice: { code?: string; message?: string }) => {
         if (notice.code === "P2671") writes.push(notice.message ?? "");
       };
-      await db.query("SAVEPOINT money_review");
+      await db.query(`SAVEPOINT money_review;
+        SET LOCAL client_min_messages = notice;
+        SET LOCAL test.observe_review_writes = 'on'`);
       try {
         const before = await giftState(gift.id);
         db.on("notice", observe);
@@ -898,7 +890,7 @@ describe.skipIf(!ADMIN_URL)(
             gift.revision,
             "Generated re-designation of the donor's lines",
           ],
-        );
+        ).finally(() => db.off("notice", observe));
         const atCommit = a.ok ? await commitChecks() : null;
         return {
           writes,
@@ -908,7 +900,6 @@ describe.skipIf(!ADMIN_URL)(
           after: await giftState(gift.id),
         };
       } finally {
-        db.off("notice", observe);
         await db.query("ROLLBACK TO SAVEPOINT money_review");
       }
     }
@@ -1276,6 +1267,28 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("a paid gift's allocations reviewed by staff and written directly, each rolled back", () => {
       beforeAll(async () => {
+        await role(db, null);
+        await db.query(`
+          CREATE FUNCTION pg_temp.observe_review_write() RETURNS trigger
+          LANGUAGE plpgsql AS $$
+          BEGIN
+            IF pg_catalog.current_setting('test.observe_review_writes', true) = 'on' THEN
+              RAISE NOTICE USING ERRCODE = 'P2671', MESSAGE = TG_TABLE_NAME, DETAIL = TG_OP;
+            END IF;
+            RETURN NULL;
+          END $$;
+        `);
+        for (const table of [
+          "staged_gifts",
+          "staged_gift_allocations",
+          "audit_logs",
+          "crm_command_logs",
+        ])
+          await db.query(`
+            CREATE TRIGGER observe_review_write
+            BEFORE INSERT OR UPDATE OR DELETE ON public.${table}
+            FOR EACH STATEMENT EXECUTE FUNCTION pg_temp.observe_review_write()
+          `);
         reviews = [];
         const raws = [
           ...fc.sample(rawReview, { seed: SEED, numRuns: REVIEW_RUNS }),
@@ -1337,28 +1350,48 @@ describe.skipIf(!ADMIN_URL)(
             expect(owed.broken, why).toEqual([
               "the lines do not sum to the amount charged",
             ]);
-            expect(sum < gift.amount, why).toBe(review.edit === "sum_low");
-          } else {
-            expect(sum, why).toBe(gift.amount);
-            if (review.edit === "redesignate")
-              expect(owed.broken, why).toEqual([]);
-            else if (review.edit === "other_entity")
-              expect(owed.broken, why).toEqual([
-                "the lines name two legal entities",
-              ]);
-            else {
-              expect(owed.broken, why).toEqual([
-                "the fee-cover line is not the intake's",
-              ]);
-              for (const line of donors)
-                expect(world.targets[gift.entity], why).toContainEqual({
-                  entity: gift.entity,
-                  ...(line.fund_id
-                    ? { fund: line.fund_id }
-                    : { missionary: line.missionary_id }),
-                });
-            }
+            if (review.edit === "sum_low")
+              expect(sum, why).toBeLessThan(gift.amount);
+            else expect(sum, why).toBeGreaterThan(gift.amount);
+            continue;
           }
+          expect(sum, why).toBe(gift.amount);
+          if (review.edit === "redesignate") {
+            expect(owed.broken, why).toEqual([]);
+            continue;
+          }
+          if (review.edit === "other_entity") {
+            expect(owed.broken, why).toEqual([
+              "the lines name two legal entities",
+            ]);
+            continue;
+          }
+          expect(owed.broken, why).toEqual([
+            "the fee-cover line is not the intake's",
+          ]);
+          for (const line of donors) {
+            expect(world.targets[gift.entity], why).toContainEqual({
+              entity: gift.entity,
+              ...(line.fund_id
+                ? { fund: line.fund_id }
+                : { missionary: line.missionary_id }),
+            });
+          }
+          const fees = review.elements.filter((e) => e.fee);
+          for (const fee of fees)
+            expect(fee.fund_id, why).toBe(world.feeFund[gift.entity]);
+          if (review.edit === "fee_changed") {
+            expect(fees, why).toHaveLength(1);
+            expect(fees[0]!.amount, why).not.toBe(gift.fee);
+          } else if (review.edit === "fee_doubled") {
+            expect(
+              fees.map((f) => f.amount),
+              why,
+            ).toEqual([gift.fee, gift.fee]);
+          } else if (review.edit === "fee_added") {
+            expect(gift.fee, why).toBe(0);
+            expect(fees, why).toHaveLength(1);
+          } else expect(fees, why).toHaveLength(0);
         }
       });
 
@@ -1388,14 +1421,6 @@ describe.skipIf(!ADMIN_URL)(
         for (const { gift, review, command } of accepted) {
           const why = `${review.label}: ${command.refusal} ${show({ gift, elements: review.elements })}`;
           expect(command.stage, why).toBe("accepted");
-          expect(new Set(command.writes), why).toEqual(
-            new Set([
-              "staged_gift_allocations",
-              "staged_gifts",
-              "crm_command_logs",
-              "audit_logs",
-            ]),
-          );
           expect(Number(command.after.gift.amount), why).toBe(gift.amount);
           expect(total(command.after.lines.map((l) => l.amount)), why).toBe(
             gift.amount,
@@ -1428,13 +1453,14 @@ describe.skipIf(!ADMIN_URL)(
           "other_entity",
         ] as const)
           expect(
-            refused.filter((r) => r.review.edit === edit).length,
+            reviews
+              .slice(0, REVIEW_RUNS)
+              .filter((r) => !r.owed.accept && r.review.edit === edit).length,
             `the campaign reaches a ${edit} review`,
           ).toBeGreaterThan(2);
         for (const { gift, review, owed, command } of refused) {
           const why = `${review.label} (${review.edit}; the plan refuses: ${owed.broken.join("; ")}): ${command.stage} ${command.refusal} ${show({ gift, elements: review.elements })}`;
           expect(command.stage, why).toBe("call");
-          expect(command.writes, why).toEqual([]);
           expect(command.refusal, why).toBe(
             review.edit === "other_entity"
               ? "23514 staged_gift_allocation_target_invalid"
@@ -1443,16 +1469,36 @@ describe.skipIf(!ADMIN_URL)(
                 : "23514 staged_gift_allocations_unbalanced",
           );
           expect(command.after, why).toEqual(command.before);
+          expect(command.writes, why).toEqual([]);
+        }
+        const controls = reviews.filter((r) => r.owed.accept);
+        expect(
+          controls.length,
+          "valid reviews calibrate the write probe",
+        ).toBeGreaterThan(0);
+        for (const { command, review } of controls) {
+          const why = `${review.label}: valid review control (${command.refusal ?? "accepted"})`;
+          expect(command.stage, why).toBe("accepted");
+          expect(new Set(command.writes), why).toEqual(
+            new Set([
+              "staged_gift_allocations",
+              "staged_gifts",
+              "crm_command_logs",
+              "audit_logs",
+            ]),
+          );
         }
       });
 
       it("deferred checks allow balanced two-statement rewrites under default timing and reject wrong totals or a changed fee line by commit (Phase 13 PRD 815, 2026, plan 430 and donation-lifecycle 70–71)", () => {
         const balanced = reviews.filter((r) => r.owed.accept);
-        const unbalanced = reviews.filter(
-          (r) =>
-            !r.owed.accept &&
-            !r.owed.broken.includes("the lines name two legal entities"),
-        );
+        const unbalanced = reviews
+          .slice(0, REVIEW_RUNS)
+          .filter(
+            (r) =>
+              !r.owed.accept &&
+              !r.owed.broken.includes("the lines name two legal entities"),
+          );
         expect(
           balanced.length,
           "the campaign reaches balanced rewrites",
@@ -1479,8 +1525,12 @@ describe.skipIf(!ADMIN_URL)(
           if (owed.accept) continue;
           const why = `${review.label} (${review.edit}): ${direct.refusal} ${show({ gift, elements: review.elements })}`;
           expect(direct.stage, why).not.toBe("accepted");
-          expect(direct.refusal, why).toMatch(/^23/);
-          if (review.edit !== "other_entity" && review.edit !== "fee_doubled") {
+          if (review.edit === "other_entity" || review.edit === "fee_doubled") {
+            expect(direct.stage, why).toBe("call");
+            expect(direct.refusal, why).toMatch(
+              review.edit === "other_entity" ? /^23503 / : /^23505 /,
+            );
+          } else {
             expect(direct.stage, why).toBe("commit");
             expect(direct.refusal, why).toBe(
               "23514 staged_gift_allocations_unbalanced",
