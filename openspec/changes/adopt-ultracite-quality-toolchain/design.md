@@ -453,6 +453,10 @@ Arbiter ruling of 2026-11-20 (E79). TS-3 inventories every authored TypeScript s
   changes. Run `lint-staged --concurrent false --no-stash --fail-on-changes --no-hide-partially-staged` with
   `oxfmt --check` for supported staged files and the untyped launcher for staged JS and TS in scope. Recheck for
   unstaged changes to those files before accepting the commit. Do not hide or restore edits or write to the index.
+  FC-1 removes ESLint's staged `--fix` immediately. lint-staged 17.6.0 detects a task write only after it
+  happens, so keeping automatic fixes would still change the author's files on failure. Until LC-1 provides
+  `bun run fix`, the hook points to `bun run lint:ui --fix <paths>`. The formatter's `*` task takes every staged
+  file and leaves format support and ignore decisions to Oxfmt. Both checks compare Git's index spellings.
   A format or lint finding names `bun run format` or `bun run fix`; the author stages again. VR-9 checks that a
   partially staged eligible file is refused by name and that an editor save between patch capture and checking is
   neither lost nor staged. It also exercises a rename, a deletion, an empty stage and a failing tool.
