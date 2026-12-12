@@ -17,7 +17,6 @@ vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
 const created: Task = {
   id: "created-task",
-  missionary_id: "missionary-fixture",
   donor_id: "donor-fixture",
   title: "Call partner",
   task_type: "call",

@@ -585,7 +585,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           admin
             .from("post_comments")
             .select(
-              `*, post:posts!${key}!inner(id, content, missionary_id, tenant_id)`,
+              `*, post:posts!${key}!inner(id, content, ministry_assignment_id, tenant_id)`,
             )
             .eq("post.tenant_id", TA)
             .order("created_at", { ascending: false })

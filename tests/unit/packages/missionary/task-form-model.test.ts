@@ -28,7 +28,6 @@ describe("packages/missionary/components/task-form-model", () => {
   it("hydrates defaults from an existing task", () => {
     const task: Task = {
       id: "task-1",
-      missionary_id: "missionary-1",
       donor_id: "donor-1",
       donor: {
         id: "donor-1",
@@ -66,7 +65,6 @@ describe("packages/missionary/components/task-form-model", () => {
 
   it("builds a task upsert payload with nullable optional fields", () => {
     const payload = toMissionaryTaskPayload({
-      missionaryId: "missionary-1",
       values: {
         title: "Follow up",
         description: "",
@@ -78,8 +76,8 @@ describe("packages/missionary/components/task-form-model", () => {
       },
     });
 
+    expect(payload).not.toHaveProperty("missionary_id");
     expect(payload).toMatchObject({
-      missionary_id: "missionary-1",
       title: "Follow up",
       description: null,
       task_type: "email",

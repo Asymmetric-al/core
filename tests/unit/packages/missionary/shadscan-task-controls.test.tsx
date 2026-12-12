@@ -13,7 +13,6 @@ vi.mock("@asym/lib/hooks", () => ({ useAuth: () => ({ profile: null }) }));
 afterEach(cleanup);
 const task: Task = {
   id: "task-1",
-  missionary_id: "missionary-1",
   title: "Follow up",
   task_type: "call",
   status: "not_started",

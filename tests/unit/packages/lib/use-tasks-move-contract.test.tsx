@@ -30,7 +30,6 @@ vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 const tasks: Task[] = [
   {
     id: "a",
-    missionary_id: "missionary-fixture",
     title: "Call Anna",
     task_type: "call",
     status: "not_started",
@@ -42,7 +41,6 @@ const tasks: Task[] = [
   },
   {
     id: "b",
-    missionary_id: "missionary-fixture",
     title: "Send newsletter",
     task_type: "email",
     status: "not_started",
@@ -54,7 +52,6 @@ const tasks: Task[] = [
   },
   {
     id: "c",
-    missionary_id: "missionary-fixture",
     title: "Earlier waiting",
     task_type: "to_do",
     status: "waiting",
@@ -66,7 +63,6 @@ const tasks: Task[] = [
   },
   {
     id: "d",
-    missionary_id: "missionary-fixture",
     title: "Later waiting",
     task_type: "to_do",
     status: "waiting",

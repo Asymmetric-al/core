@@ -11,7 +11,6 @@ const FIXTURE_FOLLOW_UP_DUE_DATE = "2099-04-15";
 const MISSIONARY_TASKS_BONEYARD_FIXTURE: Task[] = [
   {
     id: "by-fixture-1",
-    missionary_id: "m1",
     title: "Follow up with Jordan Lee about monthly pledge",
     description:
       "Confirm updated card on file and thank them for increased giving.",
@@ -36,7 +35,6 @@ const MISSIONARY_TASKS_BONEYARD_FIXTURE: Task[] = [
   },
   {
     id: "by-fixture-2",
-    missionary_id: "m1",
     title: "Send quarterly ministry update email",
     description: "Include photos from the field trip and prayer requests.",
     notes: null,
@@ -55,7 +53,6 @@ const MISSIONARY_TASKS_BONEYARD_FIXTURE: Task[] = [
   },
   {
     id: "by-fixture-3",
-    missionary_id: "m1",
     title: "Thank you note for year-end gift",
     description: "Handwritten note to the Smith family.",
     notes: null,
@@ -79,7 +76,6 @@ const MISSIONARY_TASKS_BONEYARD_FIXTURE: Task[] = [
   },
   {
     id: "by-fixture-4",
-    missionary_id: "m1",
     title: "Schedule partner meeting",
     description: "Coffee with regional director next week.",
     notes: null,
@@ -98,7 +94,6 @@ const MISSIONARY_TASKS_BONEYARD_FIXTURE: Task[] = [
   },
   {
     id: "by-fixture-5",
-    missionary_id: "m1",
     title: "Review donor segment for spring appeal",
     description: null,
     notes: null,

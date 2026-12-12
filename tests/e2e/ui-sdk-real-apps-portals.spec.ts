@@ -356,7 +356,8 @@ function apiPost(fixture: {
   return {
     id: fixture.id,
     tenant_id: DEMO_TENANT_ID,
-    missionary_id: fixture.author.id,
+    ministry_assignment_id: `worker-${fixture.author.id}`,
+    post_author_public_name: `${fixture.author.first} ${fixture.author.last}`,
     title: fixture.title,
     content: fixture.content,
     media: [],
@@ -938,6 +939,12 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
       await expect(chip("All")).toHaveAttribute("aria-pressed", "true");
       await expect(result).toHaveText("");
       await expect(articles).toHaveCount(4);
+
+      await page.getByRole("combobox", { name: "Missionary" }).click();
+      await page.getByRole("option", { name: "Grace Okafor" }).click();
+      await expect(articles).toHaveCount(2);
+      await expect(articles.first()).toContainText("Grace Okafor");
+      await expect(articles.last()).toContainText("Grace Okafor");
 
       expect(await axeViolations(page, testInfo, "donor-feed")).toEqual([]);
     });
