@@ -114,8 +114,17 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
+    const history = (tenant: string) =>
+      db.query(
+        `SELECT to_jsonb(d) AS gift, to_jsonb(o) AS operation
+         FROM public.donations d JOIN public.donation_saga_outbox o
+           ON o.tenant_id = d.tenant_id AND o.donation_id = d.id
+         WHERE d.tenant_id = $1 ORDER BY d.id`,
+        [tenant],
+      );
+
     it.each(["first", "last"])(
-      "deleting a legacy gift removes only its own history with the single-column key created %s",
+      "deleting a legacy gift preserves the other tenant's gift and history with the single-column key created %s",
       (order) =>
         inTx(db, async () => {
           await grant(db, [
@@ -128,9 +137,17 @@ describe.skipIf(!ADMIN_URL)(
                DROP CONSTRAINT ${key.name}, ADD CONSTRAINT ${key.name} ${key.definition}`,
             );
           }
-          const { A } = await seedTwoTenants(db);
+          const { A, B } = await seedTwoTenants(db);
           const gift = await legacySagaGift(db, A.tenant);
           const retained = await legacySagaGift(db, A.tenant);
+          const other = await legacySagaGift(db, B.tenant, 5700);
+          const before = await history(B.tenant);
+          expect(before.rows).toMatchObject([
+            {
+              gift: { id: other.donation_id },
+              operation: { id: other.outbox_id },
+            },
+          ]);
           await db.query(
             `INSERT INTO public.gift_receipt_records (tenant_id, donation_id, receipt_number, status)
              VALUES ($1, $2, gen_random_uuid()::text, 'processing')`,
@@ -152,6 +169,7 @@ describe.skipIf(!ADMIN_URL)(
             constraint: "gift_receipt_records_donation_id_fkey",
           });
           await role(db, null);
+          expect((await history(B.tenant)).rows).toEqual(before.rows);
           const remaining = await db.query(
             "SELECT id, donation_id, provider_account_ref, livemode FROM public.donation_saga_outbox WHERE tenant_id = $1",
             [A.tenant],
@@ -172,14 +190,7 @@ describe.skipIf(!ADMIN_URL)(
         const { A } = await seedTwoTenants(db);
         const gift = await legacySagaGift(db, A.tenant);
         const intake = await guardIntake(db, A);
-        const history = () =>
-          db.query(
-            `SELECT to_jsonb(d) AS gift, to_jsonb(o) AS operation
-             FROM public.donations d JOIN public.donation_saga_outbox o ON o.donation_id = d.id
-            WHERE d.tenant_id = $1 ORDER BY d.id`,
-            [A.tenant],
-          );
-        const before = await history();
+        const before = await history(A.tenant);
         expect(before.rows).toHaveLength(2);
         const direct = await attempt(
           db,
@@ -193,7 +204,7 @@ describe.skipIf(!ADMIN_URL)(
           [gift.donation_id, intake.donationId],
         );
         expect(refusal(mixed)).toBe("23514 donation_line_intake_sealed");
-        expect((await history()).rows).toEqual(before.rows);
+        expect((await history(A.tenant)).rows).toEqual(before.rows);
       }));
   },
 );
