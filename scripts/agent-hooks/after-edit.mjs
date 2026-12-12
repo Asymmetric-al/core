@@ -312,18 +312,19 @@ function outputLines(text) {
  * those files before editing them again. Formatter output contains
  * timing information and cannot identify the files it changed.
  */
-function changedFiles(before, read, root) {
-  const lines = [];
-
-  for (const [file, bytes] of before) {
-    if (!bytes.equals(read(file))) {
+function snapshot(files, read, root, lines, unreadable) {
+  const contents = new Map();
+  for (const file of files) {
+    try {
+      contents.set(file, read(file));
+    } catch {
+      unreadable.add(file);
       lines.push(
-        `${relativeName(root, file)}: reformatted by Oxfmt; re-read it before the next edit.`,
+        `${relativeName(root, file)}: could not read the file. Check it again if it still exists.`,
       );
     }
   }
-
-  return lines;
+  return contents;
 }
 
 function formatErrors(result) {
@@ -401,8 +402,9 @@ function runTool(command, timeout) {
 function notChecked(root, command, why) {
   const names = command.files.map((file) => relativeName(root, file));
   const verb = command.tool === "eslint" ? "lint" : "format";
+  const check = command.tool === "eslint" ? "lint" : "check formatting";
   return [
-    `The edit hook did not ${verb} ${names.join(", ")}: ${why}. Pre-commit and CI still ${verb} ${names.length === 1 ? "it" : "them"}.`,
+    `The edit hook did not ${verb} ${names.join(", ")}: ${why}. Pre-commit and CI still ${check}.`,
   ];
 }
 
@@ -431,6 +433,7 @@ export function afterEdit({
     .filter((edit) => edit.action !== "skip");
   if (edits.length === 0) return hookResponse(harness, []);
   const lines = [];
+  const unreadable = new Set();
   for (const command of buildCommands({
     root,
     edits,
@@ -438,12 +441,14 @@ export function afterEdit({
     tools: tools(root),
     lint: mode !== "format",
   })) {
-    const before = new Map();
-
-    if (command.tool === "oxfmt") {
-      for (const file of command.files) {
-        before.set(file, read(file));
-      }
+    const before =
+      command.tool === "oxfmt"
+        ? snapshot(command.files, read, root, lines, unreadable)
+        : null;
+    if (unreadable.size > 0) {
+      command.files = command.files.filter((file) => !unreadable.has(file));
+      if (!command.files.length) continue;
+      command.args = command.args.filter((arg) => !unreadable.has(arg));
     }
 
     const left = deadline - clock();
@@ -455,7 +460,16 @@ export function afterEdit({
     }
     const result = run(command, left);
     const name = command.tool === "eslint" ? "ESLint" : "Oxfmt";
-    lines.push(...changedFiles(before, read, root));
+    if (before) {
+      const after = snapshot(command.files, read, root, lines, unreadable);
+      for (const [file, bytes] of after) {
+        if (!bytes.equals(before.get(file))) {
+          lines.push(
+            `${relativeName(root, file)}: reformatted by Oxfmt; re-read it before the next edit.`,
+          );
+        }
+      }
+    }
 
     if (result.error?.code === "ETIMEDOUT") {
       lines.push(

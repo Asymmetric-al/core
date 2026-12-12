@@ -566,7 +566,7 @@ describe("edit hook reports", () => {
 });
 
 describe("edit hook runs and time budget", () => {
-  type Command = { tool: string; files: string[] };
+  type Command = { tool: string; files: string[]; args: string[] };
   const fivePatch = [
     "*** Begin Patch",
     ...["a", "b", "c", "d", "e"].map(
@@ -813,6 +813,71 @@ describe("edit hook runs and time budget", () => {
     ]);
     // Unchanged files are not named.
     expect(hook(() => ok)).toEqual({ exit: 0, stdout: "", stderr: "" });
+  });
+
+  it.each(["before", "after"])(
+    "keeps the other edit reports when a file disappears %s formatting",
+    (when) => {
+      const missing = at("packages/api/src/a.ts");
+      const changed = at("packages/api/src/b.ts");
+      const calls: Command[] = [];
+      let formatted = false;
+      const response = hook(
+        (command) => {
+          calls.push(command);
+          formatted = true;
+          return ok;
+        },
+        () => 0,
+        (file) => {
+          if (file === missing && (when === "before" || formatted)) {
+            throw new Error("unreadable");
+          }
+          return Buffer.from(formatted && file === changed ? "new" : "old");
+        },
+      );
+
+      expect(response.exit).toBe(0);
+      expect(contextOf(response)).toContain(
+        "packages/api/src/a.ts: could not read",
+      );
+      expect(contextOf(response)).toContain(
+        "packages/api/src/b.ts: reformatted by Oxfmt",
+      );
+      expect(calls.map((command) => command.tool)).toEqual(["oxfmt", "eslint"]);
+      expect(calls[1].files).toContain(changed);
+      expect(calls[1].files).not.toContain(missing);
+      expect(calls[1].args).not.toContain(missing);
+      if (when === "before") {
+        expect(calls[0].files).not.toContain(missing);
+        expect(calls[0].args).not.toContain(missing);
+      }
+    },
+  );
+
+  it("never launches a tool without paths when all files disappear", () => {
+    const calls: Command[] = [];
+    const response = hook(
+      (command) => {
+        calls.push(command);
+        return ok;
+      },
+      () => 0,
+      () => {
+        throw new Error("removed");
+      },
+    );
+    expect(calls).toEqual([]);
+    expect(contextOf(response).split("\n")).toHaveLength(6);
+  });
+
+  it("describes the read-only formatting checks after a timeout", () => {
+    const response = hook((command) =>
+      command.tool === "oxfmt" ? { error: { code: "ETIMEDOUT" } } : ok,
+    );
+    expect(contextOf(response)).toContain(
+      "Pre-commit and CI still check formatting",
+    );
   });
 
   it("reports nonzero formatter exits even when no file changed", () => {
