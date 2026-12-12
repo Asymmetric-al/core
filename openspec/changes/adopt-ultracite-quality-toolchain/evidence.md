@@ -2718,3 +2718,22 @@ GPT 6.3 Astra and Claude Opus 5.5 reviewed the integration independently at xhig
 The OpenSpec review found the queued-send gap. Opus confirmed the fix on the four-file patch.
 The delivery commits group each hash with its protected source or test. The resulting Git tree
 `4002e90ba7263b9d62236ee365436476365ba1a7` matches the corrected integration tree.
+
+## E107. React parity fixtures and grid identity on #3216 [X]
+
+At `2663d87fc3`, the grid test renders `useGridStaging` directly. A repeated fingerprint keeps the
+collection and its row. Changing from A to B and back to A yields two empty replacements and three
+distinct IDs in total. Three temporary variants failed the new test independently. They recreated
+the collection on an unchanged fingerprint, kept it after a change or used the fingerprint as the ID.
+
+The E106 seed and React controls moved to `tests/fixtures/quality/react-parity.ts`. Comparing the
+evaluated catalog with `5c3209d2b3` found identical strings and workspace lists for all nine rules
+and sixteen pairs. `quality-parity-scope.test.ts` still launches the violations and clean controls
+together with the other scoped seeds. ESLint still reported the reduced case at line 20 and
+accepted the corrected dependency list.
+
+The seven focused Vitest files passed 480 tests. The four changed TypeScript files passed the
+native compiler with a temporary configuration extending `tests/tsconfig.json`. Typed lint with
+the pending policy applied checked 5,928 files with zero diagnostics. The inventory gained one
+central test fixture, bringing it to 5,755 files in 29 programs. All 1,381 rows in the all-rules
+report matched E106, with 198,048 findings in total.

@@ -62,13 +62,13 @@ Heads and bases checked on 11 December 2026, and #3147's on 12 December.
 
 ### 0.2 Current figures
 
-At `100ef1b81a` (E106), typed lint with the pending list applied reported zero findings in 5,927 files.
+At `2663d87fc3` (E107), typed lint with the pending list applied reported zero findings in 5,928 files.
 The verifier accepted 771 pending scopes against `b2c20613d6`. All sixteen temporary React entries and matching admission
 rows have been removed. The three earlier, non-React admissions remain until their repairs.
 
 - With all rules on, 1,381 rows account for 198,048 findings. Readable spacing accounts for 94,756,
   leaving 103,292 others, including 15,841 brace findings.
-- The inventory covers 5,754 files and 29 programs, including 14 product workspaces. On same-repository
+- The inventory covers 5,755 files and 29 programs, including 14 product workspaces. On same-repository
   pull requests the unit matrix checks tracked TypeScript ownership and compiles the root, scripts and tooling
   programs even when the affected workspace step selects nothing. The Base UI fixture has its own compiler
   step in `bun run test:e2e:base-ui`. Fork pull requests skip the unit matrix.
