@@ -73,14 +73,11 @@ export function createInitialTaskFormValues({
 }
 
 export function toMissionaryTaskPayload({
-  missionaryId,
   values,
 }: {
-  missionaryId: string;
   values: TaskFormValues;
 }) {
   return {
-    missionary_id: missionaryId,
     title: values.title.trim(),
     description: values.description.trim() || null,
     task_type: values.task_type,

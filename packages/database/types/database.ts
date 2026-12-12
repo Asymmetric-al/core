@@ -358,7 +358,7 @@ export interface Donor {
   id: string;
   tenant_id: string;
   profile_id: string | null;
-  missionary_id: string | null;
+  ministry_assignment_id: string | null;
   name: string | null;
   email: string | null;
   phone: string | null;
@@ -426,7 +426,7 @@ export interface Follow {
   id: string;
   tenant_id: string | null;
   donor_id: string | null;
-  missionary_id: string | null;
+  ministry_assignment_id: string | null;
   status: string;
   is_donor: boolean;
   approved_at: string | null;
@@ -1057,7 +1057,7 @@ export interface MediaItem {
 export interface Post {
   id: string;
   tenant_id: string;
-  missionary_id: string | null;
+  ministry_assignment_id: string | null;
   content: string;
   media: MediaItem[];
   like_count: number;

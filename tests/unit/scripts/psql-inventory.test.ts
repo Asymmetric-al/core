@@ -287,7 +287,7 @@ const PSQL_NAMERS: Record<string, { reason: string; lines: string[] }> = {
   },
   "scripts/verify/supabase-migrations.mjs": {
     reason:
-      "runs each file, optional non-superuser role provisioning/cleanup, and post-migration probes (upgrade preflight, posted immutability) through spawnPsql, handing on PSQL_BIN to them and the tenant RLS catalog gate, and its messages",
+      "runs each file, optional non-superuser role provisioning/cleanup, and post-migration probes (upgrade preflight, invalid indexes, posted immutability) through spawnPsql, handing on PSQL_BIN to them and the tenant RLS catalog gate, and its messages",
     lines: [
       "// Every psql below runs through psqlConnection: the URL is the whole target,",
       "console.error(`error: Failed to run psql: ${result.error.message}`);",
@@ -298,6 +298,7 @@ const PSQL_NAMERS: Record<string, { reason: string; lines: string[] }> = {
       "psqlBin,",
       "psqlBin,",
       "psqlBin,",
+      "runPsql(",
       "runPsql(",
       "runPsql(",
       'runPsql("bootstrap Supabase compatibility schemas", [',

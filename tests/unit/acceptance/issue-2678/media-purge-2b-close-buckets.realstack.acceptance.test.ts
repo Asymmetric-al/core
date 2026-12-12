@@ -121,9 +121,9 @@ describe.skipIf(!ADMIN_URL)(
         [careNoteId, id.TA, missionaryId, id.UFC],
       );
       await db.query(
-        `INSERT INTO public.posts (id, tenant_id, missionary_id, content)
-         VALUES ($1, $2, $3, '<p>clean post</p>')`,
-        [postId, id.TA, id.UDEV],
+        `INSERT INTO public.posts (id, tenant_id, missionary_id, ministry_assignment_id, content)
+         VALUES ($1, $2, $3, $4, '<p>clean post</p>')`,
+        [postId, id.TA, id.UDEV, missionaryId],
       );
       await db.query(
         `INSERT INTO public.post_comments (id, tenant_id, post_id, user_id, content)

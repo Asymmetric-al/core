@@ -19,6 +19,7 @@ import {
   type InboxMessage,
 } from "./workflow-ledger-table";
 import * as envelopeGuard from "../../src/workflows/envelope-guard";
+import { inngest } from "../../src/workflows/inngest/client";
 import {
   createOrReuseDispatchRequest,
   dispatchLedgerRequest,
@@ -96,6 +97,7 @@ type Scan = {
   rivalDeliveryTenant?: number;
   when: "current" | "due";
   fault?: "read" | "deadLetter";
+  omitDeadLetterCount?: boolean;
   kind: "scan";
   budget: number;
   held: number;
@@ -519,6 +521,7 @@ function inboxAt(plan: History) {
 const READ_INBOX = "read the inbox";
 const READ_DEFERRED = "read the deferred inbox list";
 const READ_DUE = "read the due request queue";
+const PARK_BATCH = "park the exhausted requests";
 const sendOf = (id: unknown) => "send " + String(id);
 const releaseOf = (id: unknown) => "release the claim of " + String(id);
 const outcomeOf = (id: unknown) => "record the outcome of " + String(id);
@@ -540,6 +543,8 @@ function reportedSteps(failures: DispatchRecoveryRunError["failures"]) {
         return READ_DEFERRED;
       case "scan-ledger":
         return READ_DUE;
+      case "dead-letter":
+        return PARK_BATCH;
       default:
         return "an unrecognized entry " + JSON.stringify(entry);
     }
@@ -548,14 +553,15 @@ function reportedSteps(failures: DispatchRecoveryRunError["failures"]) {
 function explainsHandoffs(
   calls: Call[],
   reported: string[],
-  dueUnreadable: boolean,
+  failure: Step["failureOperation"],
 ) {
   const owed = new Set(
     calls
       .filter((call) => call.send === "throw")
       .map((call) => sendOf(call.input.envelope.dispatchRequestId)),
   );
-  if (dueUnreadable) owed.add(READ_DUE);
+  if (failure === "read") owed.add(READ_DUE);
+  if (failure === "deadLetter") owed.add(PARK_BATCH);
   const named = new Set(reported);
   return (
     owed.size > 0 &&
@@ -570,6 +576,9 @@ async function runDispatch(
 ) {
   const table = new WorkflowLedgerTable();
   const client = table.client();
+  using sdkSend = vi
+    .spyOn(inngest, "send")
+    .mockRejectedValue(new Error("unexpected workflow transport"));
   const steps: Step[] = [];
   let clock = epoch;
   let receipt = 0;
@@ -634,6 +643,8 @@ async function runDispatch(
       table.inboxFault =
         command.kind === "scan" ? (command.inboxFault ?? null) : null;
       table.fault = command.fault;
+      table.omitDeadLetterCount =
+        command.kind === "scan" && Boolean(command.omitDeadLetterCount);
       table.failureOperation = null;
       table.beforeWrite = null;
       const calls: Call[] = [];
@@ -766,11 +777,7 @@ async function runDispatch(
           scanAnswer = error.summary;
           if (
             handoffsOnly &&
-            !explainsHandoffs(
-              calls,
-              reported,
-              table.failureOperation === "read",
-            )
+            !explainsHandoffs(calls, reported, table.failureOperation)
           )
             throw new Error(
               "unexplained recovery failure: " + JSON.stringify(error.failures),
@@ -797,6 +804,8 @@ async function runDispatch(
         )
           throw error;
       }
+      if (sdkSend.mock.calls.length)
+        throw new Error("a send bypassed the history's dispatcher");
       table.assertComplete();
       clock = scanTime;
       steps.push({
@@ -1883,6 +1892,7 @@ type ReportScan = {
   deferred: number;
   inboxFault?: InboxFault;
   dueUnreadable?: boolean;
+  batchFault?: "error" | "missing-count";
 };
 type Report = {
   rows: ("refuse" | "throw" | "disabled")[];
@@ -1903,6 +1913,7 @@ const reportScans: fc.Arbitrary<ReportScan> = fc.record(
     deferred: fc.integer({ min: 0, max: 1 }),
     inboxFault: fc.constantFrom<InboxFault>("settings", "outcome", "messages"),
     dueUnreadable: fc.constantFrom(false, false, false, true),
+    batchFault: fc.constantFrom("error", "missing-count"),
   },
   { requiredKeys: ["send", "release", "messages", "deferred"] },
 );
@@ -1921,7 +1932,7 @@ function resolveReport(history: Report): History {
       ...(start === "disabled" && { storedOnly: "disabled" }),
     })),
     ...history.scans.map((item): Scan => ({
-      ...scan(10, item.send),
+      ...scan(item.batchFault ? 1 : 10, item.send),
       releaseRefused: releaseRefused[item.release],
       ...(item.takenOver && {
         claimsTakenOver: releaseRefused[item.takenOver],
@@ -1929,6 +1940,8 @@ function resolveReport(history: Report): History {
       messages: item.messages,
       deferred: item.deferred,
       ...(item.inboxFault && { inboxFault: item.inboxFault }),
+      ...(item.batchFault === "error" && { fault: "deadLetter" as const }),
+      ...(item.batchFault === "missing-count" && { omitDeadLetterCount: true }),
       ...(item.dueUnreadable && { fault: "read" as const }),
     })),
   ];
@@ -1943,6 +1956,10 @@ const INBOX_UNREADABLE = "the inbox cannot be read";
 const WORK_AFTER_FAILURE = "a send after a failed step of the same scan";
 const HELD_AFTER_REFUSAL = "a later scan meets a claim whose release failed";
 const DUE_UNREADABLE = "the due request queue cannot be read";
+const BATCH_FAILED =
+  "a failed batch write after a thrown handoff and failed release";
+const COUNT_MISSING = "a batch write without a count after a delivery";
+const NO_BATCH = "no exhausted requests despite a scripted write failure";
 const TAKEN_OVER =
   "a handoff whose claim another worker took over before its release";
 const reportHistories = {
@@ -1995,8 +2012,62 @@ const reportHistories = {
     HELD_AFTER_REFUSAL,
     TAKEN_OVER,
     DUE_UNREADABLE,
+    BATCH_FAILED,
+    COUNT_MISSING,
+    NO_BATCH,
   ],
   constructed: [
+    {
+      name: BATCH_FAILED,
+      enters: [BATCH_FAILED],
+      build: (base: Report): Report => ({
+        rows: ["refuse", "disabled", "throw"],
+        scans: [
+          {
+            send: "throw",
+            release: "second",
+            messages: 0,
+            deferred: 0,
+            batchFault: "error",
+          },
+          ...base.scans.slice(0, 2),
+        ],
+      }),
+    },
+    {
+      name: COUNT_MISSING,
+      enters: [COUNT_MISSING],
+      build: (base: Report): Report => ({
+        rows: ["disabled", "refuse"],
+        scans: [
+          {
+            send: "accept",
+            release: "none",
+            messages: 0,
+            deferred: 0,
+            batchFault: "missing-count",
+          },
+          ...base.scans.slice(0, 2),
+        ],
+      }),
+    },
+    {
+      name: NO_BATCH,
+      enters: [NO_BATCH],
+      build: (base: Report): Report => ({
+        rows: ["disabled"],
+        scans: [
+          {
+            send: "accept",
+            release: "none",
+            messages: 0,
+            deferred: 0,
+            batchFault: "error",
+          },
+          ...base.scans.slice(0, 2),
+        ],
+      }),
+    },
     {
       name: "thrown handoffs whose claim release is refused",
       enters: [RELEASE_AFTER_THROW, WORK_AFTER_FAILURE, HELD_AFTER_REFUSAL],
@@ -2168,6 +2239,23 @@ function reportStates(plan: History, trace: Trace) {
       states.add(OUTCOME_UNRECORDED);
     if (cmd.inboxFault === "messages") states.add(INBOX_UNREADABLE);
     if (cmd.fault === "read") states.add(DUE_UNREADABLE);
+    if (cmd.fault === "deadLetter" && !step.storageFailed && !step.thrown)
+      states.add(NO_BATCH);
+    if (step.failureOperation === "deadLetter") {
+      if (
+        cmd.omitDeadLetterCount &&
+        step.calls.some((call) => call.send === "accept")
+      )
+        states.add(COUNT_MISSING);
+      if (
+        cmd.fault === "deadLetter" &&
+        step.calls.some(
+          (call) =>
+            call.send === "throw" && refused.has(call.input.envelope.tenantId),
+        )
+      )
+        states.add(BATCH_FAILED);
+    }
     const kept = new Set(steps[i - 1]?.remainingClaims ?? []);
     if (
       (steps[i - 1]?.rows ?? []).some(
@@ -2236,11 +2324,15 @@ function reportObligations(plan: History, trace: Trace) {
       const claim = claimOf(row.tenant_id, row.subject_type, row.subject_id);
       if (
         (row.status !== "pending" && row.status !== "failed") ||
-        Date.parse(row.next_attempt_at) > step.at ||
-        row.dispatch_attempts >= cmd.budget ||
-        before.has(claim)
+        Date.parse(row.next_attempt_at) > step.at
       )
         continue;
+      if (row.dispatch_attempts >= cmd.budget) {
+        if (cmd.fault === "deadLetter" || cmd.omitDeadLetterCount)
+          failed.add(PARK_BATCH);
+        continue;
+      }
+      if (before.has(claim)) continue;
       sends.push("request:" + row.id);
       handOff(row.tenant_id, claim, row.id, sendOf(row.id));
     }
@@ -2912,10 +3004,12 @@ oracleProperty({
   id: "workflow.ledger.reports-recovery-failures",
   law: {
     statement:
-      "For every recovery scan, a step that fails for a cause other than a row's own refusal does not pass silently: the scan does not end as a success, and its report tells each such step apart from the others by what the step attempted and by the request, message or settings record it concerns, or by the list it could not read. Those steps are a thrown handoff, a claim release that did not succeed, an unreadable inbox or deferred inbox list, and a deferred inbox outcome that was not recorded, and the report names no other step. After a failed step the scan still sends every due request and waiting message, it keeps no claim whose release succeeded, and it ends as a success when no step failed.",
-    authority: [NOT_SILENT, ROUTINE, CLAIM, REPAIR, ISOLATION].join("\n"),
+      "For every recovery scan, a step that fails for a cause other than a row's own refusal does not pass silently: the scan does not end as a success, and its report tells each such step apart from the others by what the step attempted and by the request, message or settings record it concerns, or by the list it could not read or update. Those steps are a thrown handoff, a claim release that did not succeed, an unreadable inbox, deferred inbox list or due queue, a deferred inbox outcome that was not recorded, and a batch of exhausted requests whose update could not be confirmed, and the report names no other step. After a failed step the scan still sends every due request and waiting message, it keeps no claim whose release succeeded, and it ends as a success when no step failed.",
+    authority: [NOT_SILENT, ROUTINE, CLAIM, REPAIR, ISOLATION, BOUNDED].join(
+      "\n",
+    ),
     limits:
-      "No accepted text says how the report is carried. The driver reads the list the scan's error carries and turns each entry into the step and the record it names, so the operation and field names, how often an entry repeats, the order of the entries and anything an entry adds beyond its step and record are open here. The examples in tests/unit/packages/api/workflows/work-claims-recovery.test.ts pin that form: one entry per failed step, in the order the scan meets them, under the names the recovery cron's failed step shows. The scan counters and log lines are open. Every claim in these histories leads to a send, because payloads are valid and no other writer moves a row, so a refused release is owed once per send. The deferred inbox's own recovery is outside: its stored key cannot be read, so recovery records an incomplete outcome without calling the mail provider; listing, storing and dispatching recovered mail are held by the examples. A claim whose release failed stays held for the rest of the history because the table does not expire claims. Messages arrive between commands, and a scan that meets them writes one millisecond after its own instant, as the database clock runs after a scan starts. Budgets leave room for every attempt, so no row dead-letters here." +
+      "No accepted text says how the report is carried. The driver reads the list the scan's error carries and turns each entry into the step and the record it names, so the operation and field names, how often an entry repeats, the order of the entries and anything an entry adds beyond its step and record are open here. The examples in tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts pin that form: one entry per failed step, in the order the scan meets them, under the names the recovery cron's failed step shows. The scan counters and log lines are open. Every claim in these histories leads to a send, because payloads are valid and no other writer moves a row, so a refused release is owed once per send. The deferred inbox's own recovery is outside: its stored key cannot be read, so recovery records an incomplete outcome without calling the mail provider; listing, storing and dispatching recovered mail are checked in tests/unit/packages/api/workflows/work-claims-recovery.test.ts. A claim whose release failed stays held for the rest of the history because the table does not expire claims. Messages arrive between commands, and a scan that meets them writes one millisecond after its own instant, as the database clock runs after a scan starts. A batch fault uses a one-attempt budget. The report identifies the failed batch as one operation, without attributing a write to any individual exhausted request." +
       SIMULATION,
   },
   owns: [
@@ -2929,6 +3023,23 @@ oracleProperty({
   driver: runDispatch,
   check: checkReport,
   calibrations: [
+    {
+      name: "replace the previous failures with the batch error",
+      law: "reported recovery failures",
+      history: { constructed: BATCH_FAILED },
+      corrupt: changeTrace((steps) => {
+        steps[3]!.reported = [PARK_BATCH];
+      }),
+    },
+    {
+      name: "report a failed batch when no request was exhausted",
+      law: "reported recovery failures",
+      history: { constructed: NO_BATCH },
+      corrupt: changeTrace((steps) => {
+        steps[1]!.thrown = "unexpected batch failure";
+        steps[1]!.reported = [PARK_BATCH];
+      }),
+    },
     {
       name: "drop the refused release of a thrown handoff",
       law: "reported recovery failures",

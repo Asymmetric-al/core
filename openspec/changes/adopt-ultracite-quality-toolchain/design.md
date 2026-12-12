@@ -30,7 +30,7 @@ otherwise. Evidence E85 to E88 records what the resumption found.
 - Decision 6.19: the two upstream regressions behind decision 6.15 are reported, as oxc-project/tsrs#1359 and a
   comment on oxc-project/oxc#30960.
 
-**Evidence.** `evidence.md` (E1 to E101). Classes: **[X]** executed, **[I]** inspected, **[Inf]** inferred, **[U]** unverified. Facts were
+**Evidence.** `evidence.md` (E1 to E102). Classes: **[X]** executed, **[I]** inspected, **[Inf]** inferred, **[U]** unverified. Facts were
 taken at Core `develop` `e6a5ce81a` unless an entry says otherwise; implementation started from `d2402280c`.
 
 **Companions.** `tasks.md` (the tracker), `implementation-guide.md` (how to work on this machine and in this
@@ -74,9 +74,9 @@ command, revision, environment and result, and marked as run locally, run in CI 
 
 ## 2. Ground truth
 
-- **Repository.** Bun 1.4.3 and Turborepo; four Next.js apps and shared packages, 16 workspaces with a TypeScript
-  pin; about 18,000 tracked files (E1).
-- **Today's tools.** ESLint 10.13.0 with general plugins and one shared config workspace; Prettier 3.9.10;
+- **Repository.** Core uses Bun 1.4.3 and Turborepo. At `a3fd593cf2`, the four Next.js apps and ten shared
+  packages have a TypeScript pin (E102). E1 describes the original repository.
+- **Original tools (E1).** ESLint 10.13.0 with general plugins and one shared config workspace, Prettier 3.9.10,
   `lint-staged` 17.6.0 in the pre-commit hook; the native compiler alias at `npm:typescript@7.0.2` with classic
   `typescript@6.0.3` at the root (E1, E11).
 - **The crash.** Two bundled anti-slop rules overflow the stack on an alias that passes a wrapped parameter on, and
@@ -125,7 +125,7 @@ command, revision, environment and result, and marked as run locally, run in CI 
 | `oxfmt` | 0.81.0 | formatter |
 | `tsrs` | 7.1.0-beta.tsrs7 | typed-lint backend only |
 | `@typescript/native` | `npm:typescript@7.1.0-beta` | root compiler |
-| `typescript` in 16 workspaces | 7.1.0-beta | workspace compiler |
+| `typescript` in 14 product workspaces (E102) | 7.1.0-beta | workspace compiler |
 | `typescript` at the root | 6.0.3, unchanged | classic API, parser, editor |
 | `eslint`, `@typescript-eslint/parser` | 10.13.0, 8.72.0, unchanged | the Query bridge and the shadcn bridge |
 | `@tanstack/eslint-plugin-query` | 5.108.0 | Query rules |
@@ -387,8 +387,8 @@ reason. A mock of Core's own code is repaired (section 4.5). "Hard to migrate" i
 
 ### L8. Compiler
 
-TypeScript 7.1.0-beta compiles all 16 workspaces. Classic 6.0.3 stays at the root for the compiler API, the parser
-and the editor. TS-1 lands as one revertible commit (section 6). The compiler stays at `typescript@7.1.0-beta` until
+TypeScript 7.1.0-beta compiles all 14 product workspaces (E102). Classic 6.0.3 stays at the root for the compiler
+API, the parser and the editor. TS-1 lands as one revertible commit (section 6). The compiler stays at `typescript@7.1.0-beta` until
 this change closes, with TSRS as the typed-lint backend (decision 6.16): there is no step to a stable 7.1 compiler
 here, and a later compiler move is its own change with its own qualification and rollback rehearsal. **Rollback** is one forward commit that returns the
 pins, the alias, the lockfile and the verifier's expected versions to 7.0.2 and keeps the fixtures, `ES2023.Intl` and
@@ -408,6 +408,9 @@ Arbiter ruling of 2026-11-20 (E79). TS-3 inventories every authored TypeScript s
 - Compiling the central tests is the follow-up **Central test compiler coverage**, owned by this change's
   coordinator, with its own issue; the final handoff lists the uncompiled scopes.
 - Generated output and intentional negative fixtures are listed as such in the same inventory.
+- The unit matrix checks tracked `.ts`, `.tsx`, `.mts` and `.cts` files against the discovered programs and named
+  exceptions (E102). For files outside the include roots it checks native compiler membership, so declarations
+  reached only through imports still count. The test does not compare the historical inventory counts.
 
 ### L10. Query and shadcn stay on ESLint bridges
 
@@ -687,7 +690,7 @@ command, revision and result in `tasks.md`.
 | TF-1 | Repair the two test files Vitest cannot collect (E67): delete the one-line duplicate, wrap the other in a `describe` | tools | `vitest list` exits 0 for both |
 | TK-1 | The takeover after the pause: the records refreshed on current develop, the 64 MiB report limit lifted (E87), decisions 6.1 and 6.8 in the config, develop's `fulfilSitePublish` ban ported to the tiers, reasons as data with their test, this amendment | takeover | the `--check` of the program inventory and the parity record. `lint-counts.json` was regenerated, because `lint-pending.mts` had no `--check` at that revision; its first passing check is at `3ac39ed7c` (E92). `lint-pending.mts --base`; the scope fixtures; the resolved config identical before and after the reason conversion |
 | UP-1 | The one cohort upgrade of L1: Ultracite, Oxlint, Oxfmt and TSRS together, the patch re-keyed, the launcher's tool-failure patterns and the version-pinned tests updated, new typed rules classified | tools | VR-1 to VR-5, VR-8; the counts re-measured |
-| TS-1 | The compiler cohort: the alias, 16 pins and the lockfile; the two Admin repairs; `ES2023.Intl` in every `lib`; `.next/types/**/*.ts` in the three product apps' `tsconfig.json` and `next typegen` before `tsc`; the version verifier and its tests; the compiler-family fixtures; the Windows fix in the Principal harness; the TypeScript rulebook and readiness guide | compiler | VR-7 |
+| TS-1 | The compiler cohort: the alias, workspace pins and the lockfile; the two Admin repairs; `ES2023.Intl` in every `lib`; `.next/types/**/*.ts` in the three product apps' `tsconfig.json` and `next typegen` before `tsc`; the version verifier and its tests; the compiler-family fixtures; the Windows fix in the Principal harness; the TypeScript rulebook and readiness guide | compiler | VR-7 |
 | GEN-1a | Payload types present and absent; the import-map producer equals the committed file | compiler | VR-7 |
 | RB-1 | The compiler rollback, rehearsed once in a scratch copy | compiler | VR-7 |
 | TS-3 | The program inventory of L9: compiled programs for root config, `scripts/` and `tooling/`, wired into `typecheck` and CI; strict lint-context programs for the central test groups, each with a failing and a passing typed control and its recorded reason | compiler | VR-6, VR-7 |
@@ -756,7 +759,7 @@ PRUNE-1. Section 11 says what replaced each.
 | VR-4 | The config smoke test, through the real root config: one known-bad fixture per rule group reports and its clean twin does not; one seeded violation per rule removed from the pending list; each adaptation is effective on a sample file; a warning-level finding fails the run; a typed rule is silent without `--type-aware`; every tracked JS or TS file is linted or matched by an ignore with a reason; every disable directive gives a reason. The launcher exits 2 on a plugin crash or an unloadable config and refuses to start with `oxlint-suppressions.json` in its working directory. Shadcn, through `lint:ui` after LC-1 reduces the config: each of the six rules reports a seeded case and its clean twin passes in each of the six UI workspaces, including Factory Console. A missing theme import, an unresolved primitive and a weakening config entry each make the health check fail. A new component is discovered, the raw count does not exceed the ledger's count, and no allowance rose. |
 | VR-5 | Query: the five Oxlint rules and the two bridge rules each fail on a seeded case, including the imported-void and typed-wrapper cases, through the public command. A valid twin of each case passes through the same command. |
 | VR-6 | Caches: `typecheck` reruns after a change to an imported type, a shared tsconfig preset, the compiler pin, an app route, and a type in a workspace that a `scripts/` or `tooling/` program imports; the lint gate, `lint:query` included, is uncached |
-| VR-7 | Compiler: all workspaces on 7.1-beta; strict builds on Ubuntu; generators; negative fixtures exact per compiler family; an incompatible route export fails the public `typecheck`; the classic API consumers resolve 6.0.3; the rollback rehearsal. The TS-3 inventory classifies every tracked `.ts`/`.tsx` file by actual program membership, including generated output and intentional negative fixtures. Seed a type error separately in a root config file, in `scripts/` and in `tooling/`. Each error fails both the public `typecheck` and the CI job. For every central-test lint-context program, the failing typed control reports and its passing twin does not. |
+| VR-7 | Compiler: all workspaces on 7.1-beta; strict builds on Ubuntu; generators; negative fixtures exact per compiler family; an incompatible route export fails the public `typecheck`; the classic API consumers resolve 6.0.3; the rollback rehearsal. The TS-3 inventory classifies every tracked `.ts`, `.tsx`, `.mts` and `.cts` file by actual program membership, including generated output and intentional negative fixtures. Seed a type error separately in a root config file, in `scripts/` and in `tooling/`. Each error fails both the public `typecheck` and the CI job. For every central-test lint-context program, the failing typed control reports and its passing twin does not. |
 | VR-8 | Formatter: `format:check` passes and a second pass changes nothing; each ignore class is neither reported nor changed; protected bytes are kept; each consumer's test; a missing formatter fails closed. A managed-profile run over a directory that carries its own formatter config and plugin loads neither. |
 | VR-9 | Staging: a partial stage, a rename, a deletion, an empty stage and a failing tool, on Windows and Linux; no unselected change is staged |
 | VR-10 | Edit hook, with the network off: one run per edit; layout only; never blocks; its report reaches the model in each native or T3 context in normal use, with the settings file, profile and worktree recorded. In VS Code with the committed settings, the Oxc extension reports a seeded finding and formats a file on command, and the TypeScript SDK in use is the root 6.0.3. |

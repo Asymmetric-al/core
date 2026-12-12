@@ -62,6 +62,10 @@ const REPEATS = 2_000;
 
 const SHAPES: [string, (repeats: number) => string][] = [
   [
+    "a tenant address with overlapping operator roots after decoding",
+    (n) => `/${UPPER}/api/operator/%64omains${".rsc".repeat(n)}`,
+  ],
+  [
     "an upper-case tenant address with .rsc suffixes",
     (n) => `/${UPPER}/x${".rsc".repeat(n)}`,
   ],

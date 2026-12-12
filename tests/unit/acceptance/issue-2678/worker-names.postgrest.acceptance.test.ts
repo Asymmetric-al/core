@@ -18,7 +18,6 @@ import { loadAnnualActivity } from "../../../../packages/api/src/donor-portal/an
 import { getDonorPortalSnapshot } from "../../../../packages/api/src/donor-portal/service";
 import { GET as getComments } from "../../../../packages/api/src/posts/comments";
 import { GET as getFeed } from "../../../../packages/api/src/posts/index";
-import { FEED_POST_AUTHOR_SELECT } from "../../../../packages/api/src/posts/select";
 import { postAuthorName } from "../../../../packages/database/hooks/donor-feed-posts";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
@@ -199,7 +198,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           [
             "post_author_public_name",
             {
-              p_post: { id: ids.postW, tenant_id: TA, missionary_id: worker.W },
+              p_post: {
+                id: ids.postW,
+                tenant_id: TA,
+                missionary_id: worker.W,
+                ministry_assignment_id: ids.mW,
+              },
             },
           ],
         ];
@@ -314,25 +318,28 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect(JSON.stringify([snapshot, statement])).not.toMatch(FORBIDDEN);
       });
 
-      it("the feed's exported author select (AL-2680: the feed reads its rows on the caller's token and names them with this select) names W's post Cedar and X's post Missionary; GET /api/donations gives the worker's public name, a profile of only id and avatar_url for the publishable worker V and no profile for the restricted workers W and X; no response holds a forbidden name (D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, so its Missionary.publicName read leaves this case; D-18, AL-2677 gift list: the donor's gift list withholds a restricted worker's profile, so W's and X's profile is null where this case read two keys)", async () => {
+      it("the computed author names render as Cedar and Missionary for W and X, the donor feed omits both, and only V has a profile on the gift list (AL-2678, D-18)", async () => {
         const client = serviceClient();
-        const feed = await client
+        const computed = await client
           .from("posts")
-          .select(FEED_POST_AUTHOR_SELECT)
+          .select("id, post_author_public_name, post_author_photo")
           .in("id", [ids.postW!, ids.postX!]);
-        expect(feed.error, JSON.stringify(feed.error)).toBeNull();
+        expect(computed.error).toBeNull();
         expect(
           Object.fromEntries(
-            (feed.data ?? []).map((post) => [
-              (post as { id: string }).id,
-              postAuthorName(post as never),
+            (computed.data ?? []).map((post) => [
+              post.id,
+              postAuthorName(post),
             ]),
           ),
         ).toEqual({ [ids.postW!]: "Cedar", [ids.postX!]: "Missionary" });
-        for (const post of feed.data ?? [])
-          expect(
-            Object.keys((post as { author: object }).author).sort(),
-          ).toEqual(["id"]);
+        for (const post of computed.data ?? [])
+          expect(post.post_author_photo).toBeNull();
+        const feed = await as("giver", "rest/v1/rpc/feed_post_authors", {
+          body: { p_post_ids: [ids.postW, ids.postX] },
+        });
+        expect(feed.status).toBe(200);
+        expect(await body(feed)).toEqual([]);
 
         s.auth = asDonor();
         const rest = await getDonations(
@@ -366,7 +373,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               "id",
             ]);
 
-        expect(JSON.stringify([feed.data, restBody])).not.toMatch(FORBIDDEN);
+        expect(JSON.stringify([computed.data, restBody])).not.toMatch(
+          FORBIDDEN,
+        );
       });
 
       it("a donor's GET /api/donations carries none of a restricted worker's private columns (Q4)", async () => {
@@ -503,8 +512,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               [wMembership, worker.W, TA],
             );
             await db.query(
-              "insert into public.posts (id, tenant_id, missionary_id, content, visibility, status) values ($1, $2, $3, 'From V', 'public', 'published')",
-              [postV, TA, worker.V],
+              "insert into public.posts (id, tenant_id, missionary_id, ministry_assignment_id, content, visibility, status) values ($1, $2, $3, $4, 'From V', 'public', 'published')",
+              [postV, TA, worker.V, ids.mV],
             );
             await db.query(
               "update public.posts set review_state = 'approved' where id = $1",

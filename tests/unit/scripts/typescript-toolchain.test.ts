@@ -19,6 +19,7 @@ import {
   verifyCompilerToolchain,
   verifyLintBackends,
 } from "../../../scripts/verify/typescript-toolchain.mjs";
+import { listRoots } from "../../../scripts/verify/typescript-programs.mts";
 
 const require = createRequire(import.meta.url);
 
@@ -89,6 +90,52 @@ describe("product compiler and JavaScript API boundary", () => {
             workspace.path === `apps/${app}/package.json`,
         ),
       ).toBe(true);
+  });
+
+  it("types Admin image imports before Next generates its declarations", () => {
+    const admin = path.resolve("apps/admin");
+    const folder = mkdtempSync(path.join(admin, "node_modules", ".webp-"));
+
+    try {
+      const source = path.join(folder, "probe.ts");
+
+      const declarations = listRoots("apps/admin/tsconfig.json").filter(
+        (file) =>
+          file.endsWith(".d.ts") &&
+          !file.endsWith("/next-env.d.ts") &&
+          !file.includes("/.next/"),
+      );
+
+      writeFileSync(
+        source,
+        [
+          'import still from "../../app/(auth)/login/sign-in-still-wide.webp";',
+          "export const url: string = still.src;",
+          "export const invalid: number = still.src;",
+        ].join("\n"),
+      );
+
+      const result = spawnSync(
+        process.execPath,
+        [
+          path.join(admin, "node_modules/typescript/lib/tsc.js"),
+          "--ignoreConfig",
+          "--noEmit",
+          "--skipLibCheck",
+          "--pretty",
+          "false",
+          ...declarations,
+          source,
+        ],
+        { encoding: "utf-8" },
+      );
+
+      expect(result.status).toBe(2);
+      expect(result.stdout.match(/error TS\d+/g)).toEqual(["error TS2322"]);
+      expect(result.stdout).toContain("probe.ts(3,");
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   it.each([

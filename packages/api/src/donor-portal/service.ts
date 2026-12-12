@@ -35,7 +35,6 @@ type SupabaseResult<T> = {
 const DONOR_SELECT = `
   id,
   tenant_id,
-  missionary_id,
   name,
   email,
   phone,
@@ -617,7 +616,6 @@ export async function getDonorPortalSnapshot(input: {
     donor = {
       id: rawDonor.id,
       tenant_id: rawDonor.tenant_id,
-      missionary_id: rawDonor.missionary_id,
       status: rawDonor.status,
       joined_date: rawDonor.joined_date,
       receipt_email_frequency: rawDonor.receipt_email_frequency,

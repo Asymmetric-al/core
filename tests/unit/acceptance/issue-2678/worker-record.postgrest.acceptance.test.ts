@@ -500,7 +500,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const forbidden = ["Profile Rowan", "Party Rowan", "Donor Rowan"];
       as("D");
       const feedBefore = (await (
-        await getFeed(request("D", "GET", `/api/posts?missionaryId=${user.R}`))
+        await getFeed(request("D", "GET", `/api/posts?id=${id.postR}`))
       ).json()) as { posts?: Record<string, unknown>[] };
       expect(
         (feedBefore.posts ?? []).some((p) => p.id === id.postR),
@@ -546,7 +546,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       absent(portal, forbidden);
 
       const feed = await getFeed(
-        request("D", "GET", `/api/posts?missionaryId=${user.R}`),
+        request("D", "GET", `/api/posts?id=${id.postR}`),
       );
       const feedBody = (await feed.json()) as {
         posts?: Record<string, unknown>[];
@@ -609,9 +609,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           }[];
         };
         const feed = (await (
-          await getFeed(
-            request("D", "GET", `/api/posts?missionaryId=${user.R}`),
-          )
+          await getFeed(request("D", "GET", `/api/posts?id=${id.postR}`))
         ).json()) as { posts?: Record<string, unknown>[] };
         absent([donations, feed], forbidden);
         const post = (feed.posts ?? []).find((p) => p.id === id.postR);

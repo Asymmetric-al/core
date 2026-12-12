@@ -2,7 +2,7 @@ import { custodyImagePath } from "@asym/database/media-address";
 import { withholdPostImages } from "@asym/lib/posts/link-policy";
 
 export const FEED_POST_SELECT =
-  "id, tenant_id, missionary_id, ministry_assignment_id, title, content, media, image_url, post_type, type, visibility, status, like_count, prayer_count, fires_count, comment_count, created_at, updated_at, review_state, review_reason, worker_withheld, author_user_id";
+  "id, tenant_id, ministry_assignment_id, title, content, media, image_url, post_type, type, visibility, status, like_count, prayer_count, fires_count, comment_count, created_at, updated_at, review_state, review_reason, worker_withheld, author_user_id";
 
 export interface FeedPostRow extends Record<string, unknown> {
   id: string;
@@ -10,9 +10,6 @@ export interface FeedPostRow extends Record<string, unknown> {
   author_user_id?: string | null;
   review_reason?: string | null;
 }
-
-export const FEED_POST_AUTHOR_SELECT =
-  "id, author:profiles!missionary_id(id), post_author_public_name, post_author_photo";
 
 function custodyMedia(media: unknown): unknown {
   if (!Array.isArray(media)) return media;

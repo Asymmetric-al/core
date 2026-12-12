@@ -2463,3 +2463,115 @@ Codex review ran on `c692ffa11` and reported no findings, and the review bot ope
 
 **Not checked.** No delegate of another family was briefed on it: the Codex review above is the automatic one.
 Nothing here was run on Windows.
+
+## E102. LC-0 after integration and the TypeScript coverage check [X/I]
+
+In a local Linux run on 12 December 2026, `git merge-base --is-ancestor` confirmed that `a3fd593cf2` contains #3139
+(`28e2751f86`) and #3202 (`da515a51e1`). The latter integrated #3141, #3143, #3144, #3147, #3145,
+#3153, #3158, #3181 and #3183. The records in `96766528bf` measure `a3fd593cf2`.
+
+- `node tooling/quality/lint.mts --typed --format json` checked 5,925 files under 724 rules at each code revision.
+  It exited 1 at `3c51e1e908` with 58 findings and 0 at `a3fd593cf2` with no diagnostics. The eight changed
+  source and test paths went from 1,519 to 1,459 findings with `CORE_LINT_AUDIT_PENDING=1`. No count rose
+  for any file and rule. The operator tests rejected a short-circuiting flag union and a missing paragraph
+  separator. Both SQL tests lost their expected finding when a code point walk replaced UTF-16 indexes.
+- `node scripts/verify/lint-pending.mts --write` recorded 198,225 findings in 1,397 rows with all rules on.
+  `--check` matched. `--base origin/develop` verified 787 scopes against `3c51e1e908`. The list was unchanged.
+  `node scripts/verify/eslint-parity.mts --check` passed. `bun run lint:query` passed all six tasks uncached.
+- `node scripts/verify/typescript-programs.mts --write` and `--check` passed. The inventory grew from 5,748
+  files at `9668918df0` to 5,752 across 29 programs. Of these, 2,737 compile under `typecheck`, 31 compile
+  separately, 2,870 have only a lint context, four are negative fixtures, three are evidence and 107 have a
+  named reason for belonging to no program. The 19 additions and 15 removals account for the change.
+  No retained file changed class.
+- `bun run verify:typescript-toolchain` confirmed 14 product workspaces on 7.1.0-beta, classic 6.0.3 and TSRS
+  7.1.0-beta.tsrs7. `bunx vitest run tests/unit/scripts/typescript-{programs,root-programs}.test.ts` passed
+  18 cases. The earlier tests accepted an index with four unowned paths. The new test rejected each extension
+  (`.ts`, `.tsx`, `.mts`, `.cts`) and accepted the actual index, including two import-only declarations.
+  The `test-unit` matrix runs this check without comparing snapshots. It also compiles all three root programs
+  on same-repository pull requests regardless of which workspaces the affected filter selects.
+- `bunx vitest run tests/unit/scripts/quality-{parity-scope,lint-pending,lint-launcher,antislop-patch,tsrs-backend,query-bridge}.test.ts tests/unit/scripts/{typescript-toolchain,format-source,formatter-policy,formatter-generators}.test.ts`
+  passed 506 cases, including 413 in the first three suites. This run covers one platform. Task 2.6 records the
+  separate Windows run at `da6acec45`.
+- `git diff --exit-code 6521e616af HEAD -- tooling/shadcn/upstream-review-baseline.json` exited 0 at
+  `a3fd593cf2`. The integrated baseline includes the alert-dialog update relative to #3158. The live check
+  on the immediate parent of FC-2 remains required.
+
+## E103. Reproducible Admin image types and compiler review [X/I]
+
+On Ubuntu on 12 December 2026 the independent review of #2731's active compiler work at `3c51e1e908` found
+no blocker in the compiler pins or root programs (decision 6.9). It identified stale inventory counts, the
+lack of a per-file gate and an overstatement of affected-workspace coverage. E102 records the ownership check.
+The five cache experiments in VR-6 and the separate root, script and tooling controls in VR-7 still need proof.
+
+A fresh frozen install at `27d40fc3cb` reproduced the 198,225 findings of E102. After Admin ran `next typegen`,
+four disappeared from the sign-in layout. The two WebP imports had lacked Next's image declarations. Importing
+`next/image-types/global` from a tracked Admin declaration makes those types available before generation.
+The native compiler fixture excludes generated declarations. It failed with TS2307 before the change and now
+accepts the string URL and rejects only the numeric consumer with TS2322. All 31 toolchain tests passed in
+both environments.
+
+At `a902e48739`, `node scripts/verify/lint-pending.mts --write` and `node scripts/verify/typescript-programs.mts --write`
+produced the records in `33f69a236c`. Both passed `--check`. The lint counts also matched in an independent
+checkout without generated Next declarations. The only count changes were two fewer unsafe assignments and
+two fewer unsafe member accesses in Admin. This leaves 198,221 findings in 1,397 rows with every rule enabled.
+The only new program member was the declaration itself, for 5,753 tracked TypeScript files, 2,738 compiled
+by the main typecheck. `node scripts/verify/eslint-parity.mts --check` passed. With pending scopes applied,
+`node tooling/quality/lint.mts --typed --format json` checked 5,926 files under 724 rules with no diagnostics.
+
+At `33f69a236c` the coordinator reran `bun run verify:typescript-toolchain` and the ten Vitest suites in E102.
+All 507 cases passed, including the added image control. `node scripts/verify/lint-pending.mts --base origin/develop`
+verified 787 scopes against `3c51e1e908`. `bunx turbo run lint typecheck --filter=@asym/admin` and
+`bun run lint:query -- --force` passed all 13 and six tasks respectively, with no cache hits.
+
+## E104. Compiler invalidation and the root unit gate [X]
+
+The review of #3211 identified an overstatement in task 3.4. The earlier TS-3 probes used a direct Turbo task.
+Today's same-repository pull requests rely on `test-unit` when no workspace is selected. The compiler version
+freeze in decision 6.16 leaves verification in scope.
+
+On Ubuntu at `980894306a` with Bun 1.4.3, Node 24.22.3 and Turbo 2.11.10, a disposable checkout ran
+`bun run typecheck --cache=local:rw --cache-dir=<private-cache> --concurrency=3 --summarize`.
+The first run executed all 15 tasks and the second hit all 15. Each probe changed one input or the compiler
+cohort and restored it before the next probe. Filtered controls hit all 11 tasks for `@asym/missionary-app`
+and all 10 for `@asym/donor`. No run forced a cache miss.
+
+<!-- prettier-ignore -->
+| Input changed | Observation |
+|---|---|
+| Optional string member on `Task` in `packages/lib/hooks/use-tasks.ts` | Missionary, which imports that type, reran and passed. All 11 tasks missed. |
+| Enable `noErrorTruncation` in `tooling/typescript-config/base.json` | The root and Donor tasks reran. All 10 missed and passed. |
+| Optional boolean member on `DocumentCutoverAssessment` in `packages/api/src/document-cutover/types.ts` | `scripts/document-cutover/assess-document-cutover.ts` imports this type. The root task reran, and all 10 tasks in the Donor run missed and passed. |
+| Replace Donor's `/api/auth/activity` exports with a `GET` returning a number | The Donor task ran `next typegen`. The generated validator rejected the handler with TS2344 and the public command exited 2. Restoring the route gave 10 hits. |
+| Roll back the native alias, 14 product pins, lockfile and verifier expectation to 7.0.2 | The frozen install and version verifier passed. All 15 tasks missed and passed. Restoring 7.1.0-beta and reinstalling frozen gave 15 hits. The classic API stayed on 6.0.3 and TSRS stayed on 7.1.0-beta.tsrs7. |
+
+For VR-7 append `export const coreProgramControl: string = 42;` to one file at a time and restore it after
+each run. At `oxfmt.config.mts:14`, `scripts/verify/typescript-programs.mts:672` and `tooling/quality/lint.mts:445`,
+the public typecheck missed its cached root task and exited 2. In each case
+`bun run test:unit tests/unit/scripts/typescript-root-programs.test.ts` exited 1 with the same TS2322
+at the seeded line. Only the matching program failed. After restoration all four tests passed and the
+public typecheck hit all 15 tasks.
+
+A second compiler trial isolated the pin from the verifier edit. After checking the 7.0.2 installation,
+restore the verifier before running the Donor filter. The only differences then were the 15 manifests and
+`bun.lock`. All 10 tasks missed and passed. Reinstalling the original frozen tree returned 15 of 15 hits.
+
+A focused replay of the CI matrix used `CI=true bun run test:unit --shard=1/3 tests/unit/scripts/typescript-*.test.ts`.
+The filter offered four files to Vitest, which selected two including the root compiler suite. Each independent
+seed failed exactly one of 15 tests with the same diagnostic, and restoring the files passed 15 of 15.
+A single-file run with three shards is invalid and was excluded. These negative runs were local. The hosted
+workflow runs its full matrix on the clean change. Confirm that run on the final head before checking task 3.4.
+The public lint gate still uses the incumbent cache policy until LC-1.
+
+## E105. Three hosted compiler controls on #3211 [X]
+
+The [first unit shard of run 49006146367](https://github.com/Asymmetric-al/core/actions/runs/49006146367/job/150734092877)
+checked the test merge of `9d4df88a2a` into `3c51e1e908`. A temporary step in that job repeated the three
+VR-7 controls of E104 separately before the ordinary unit run. For each file, `bun run typecheck` with a
+private local cache exited 2 and `bun run test:unit tests/unit/scripts/typescript-root-programs.test.ts`
+exited 1. Both commands had to report TS2322 at the injected assignment. The job confirmed the exact positions
+`oxfmt.config.mts(14,14)`, `scripts/verify/typescript-programs.mts(672,14)` and `tooling/quality/lint.mts(445,14)`.
+
+The step restored each file and checked its bytes with `cmp` before the next case. The normal
+`bun run test:unit --shard=1/3` then passed 11,062 tests with 57 skipped. The temporary step was removed.
+The workflow once again matches `3c51e1e908` byte for byte. Task 3.4 awaits all three hosted unit shards
+on the head without the probe.
