@@ -1,6 +1,6 @@
 import fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2681/wp8a-rest2a-harness";
+
 import {
   LEAST,
   MOST,
@@ -25,6 +25,8 @@ import {
   within,
 } from "./money-rules-cases";
 import { moneyFixture, storedLines } from "./money-rules-fixture";
+import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2681/wp8a-rest2a-harness";
+
 it("reads a bigint amount in cents and rejects a missing or null line amount", () => {
   const line = {
     line_number: 1,
@@ -56,6 +58,7 @@ describe.skipIf(!ADMIN_URL)(
       world = await setup();
     }, 60_000);
     afterAll(close);
+
     async function give(c: GiftCase): Promise<GiftSeen> {
       await db.query("SAVEPOINT money_gift");
       try {
@@ -289,11 +292,14 @@ describe.skipIf(!ADMIN_URL)(
             "the amount charged is outside the fee policy's bounds",
           ),
         );
-        for (const { c, owed, seen } of judged)
+        for (const { c, owed, seen } of judged) {
           expect(
             seen.accepted,
             `${c.label}: charged ${total(c.lines.map((l) => l.amount)) + c.fee}; the database ${seen.accepted ? "accepted" : `refused (${seen.refusal})`}`,
           ).toBe(owed.accept);
+          if (!owed.accept)
+            expect(seen.refusal, c.label).toBe("22023 amount_out_of_range");
+        }
         for (const caller of ["guest", "signed_in"] as const)
           for (const edge of EDGES)
             expect(

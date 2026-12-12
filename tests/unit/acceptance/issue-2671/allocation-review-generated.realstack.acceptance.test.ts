@@ -1,16 +1,6 @@
 import fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  ADMIN_URL,
-  IN_MIGRATE_JOB,
-  asCaller,
-  attempt,
-  paymentIntent,
-  recordReference,
-  role,
-  storeEvent,
-  work,
-} from "../issue-2681/wp8a-rest2a-harness";
+
 import {
   SEED,
   REVIEW_RUNS,
@@ -33,6 +23,18 @@ import {
   show,
 } from "./money-rules-cases";
 import { moneyFixture } from "./money-rules-fixture";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  asCaller,
+  attempt,
+  paymentIntent,
+  recordReference,
+  role,
+  storeEvent,
+  work,
+} from "../issue-2681/wp8a-rest2a-harness";
+
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
@@ -49,6 +51,7 @@ describe.skipIf(!ADMIN_URL)(
       world = await setup();
     }, 60_000);
     afterAll(close);
+
     async function paid(c: GiftCase): Promise<Staged> {
       const entity = c.lines[0]!.target.entity;
       const amount = total(c.lines.map((line) => line.amount)) + c.fee;
@@ -134,7 +137,26 @@ describe.skipIf(!ADMIN_URL)(
         "staged_gift_id",
         id,
       );
-      return { gift, lines, counts: await footprint() };
+      const result = await db.query<{ audit: number; commands: number }>(
+        `SELECT
+           (SELECT count(*)::int FROM public.audit_logs
+             WHERE tenant_id = $1 AND user_id = $2 AND resource_id = $3
+               AND resource_type = 'staged_gift'
+               AND action = 'staged_gift_allocations_reviewed') AS audit,
+           (SELECT count(*)::int FROM public.crm_command_logs
+             WHERE tenant_id = $1 AND actor_user_id = $2 AND resource_id = $3
+               AND resource_type = 'staged_gift' AND status = 'succeeded'
+               AND action = 'contributions.staged_gift.review_allocations') AS commands`,
+        [world.side.tenant, world.reviewer.user, id],
+      );
+      const { audit, commands } = result.rows[0]!;
+      return {
+        gift,
+        lines,
+        counts: await footprint(),
+        reviewAudit: audit,
+        reviewCommands: commands,
+      };
     }
 
     async function reviewed(
@@ -455,6 +477,62 @@ describe.skipIf(!ADMIN_URL)(
               "crm_command_logs",
               "audit_logs",
             ]),
+          );
+        }
+      });
+
+      it("every accepted review adds one audit and one successful command for this reviewer and gift", () => {
+        const approved = reviews.filter(({ owed }) => owed.accept);
+        expect(approved.length).toBeGreaterThan(0);
+        for (const { command, review } of approved) {
+          expect(command.after.reviewAudit, review.label).toBe(
+            command.before.reviewAudit + 1,
+          );
+          expect(command.after.reviewCommands, review.label).toBe(
+            command.before.reviewCommands + 1,
+          );
+        }
+      });
+
+      it("inserting one extra donor cent without a delete fails the deferred allocation check", async () => {
+        await db.query("SAVEPOINT money_extra_cent");
+        try {
+          const gift = await paid(
+            reviewGift(world, edgeReview(REVIEW_EDGES[0]!)),
+          );
+          expect(gift.stagedAtCommit).toBeNull();
+          await role(db, null);
+          const constraint = await db.query(
+            `SELECT condeferrable, condeferred FROM pg_catalog.pg_constraint
+              WHERE conrelid = 'public.staged_gift_allocations'::regclass
+                AND conname = 'staged_gift_allocations_balance'`,
+          );
+          expect(constraint.rows).toEqual([
+            { condeferrable: true, condeferred: true },
+          ]);
+          await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+          await db.query(
+            "SET CONSTRAINTS public.staged_gift_allocations_balance DEFERRED",
+          );
+          await role(db, "service_role");
+          const extra = await attempt(
+            db,
+            `INSERT INTO public.staged_gift_allocations
+               (tenant_id, staged_gift_id, legal_entity_id, line_number, fund_id, missionary_id, is_fee_cover, amount)
+             SELECT tenant_id, staged_gift_id, legal_entity_id, 100, fund_id, missionary_id, false, 1
+               FROM public.staged_gift_allocations
+              WHERE tenant_id = $1 AND staged_gift_id = $2 AND NOT is_fee_cover
+              ORDER BY line_number LIMIT 1 RETURNING amount::int AS cents`,
+            [world.side.tenant, gift.id],
+          );
+          expect(extra.ok, show(extra)).toBe(true);
+          expect(extra.rows).toEqual([{ cents: 1 }]);
+          expect(await commitChecks()).toBe(
+            "23514 staged_gift_allocations_unbalanced",
+          );
+        } finally {
+          await db.query(
+            "ROLLBACK TO money_extra_cent; RELEASE SAVEPOINT money_extra_cent",
           );
         }
       });

@@ -1,13 +1,11 @@
 import fc from "fast-check";
+
 import {
   quoteGiftProcessingFee,
   USD_GIFT_BOUNDS_CENTS,
 } from "../../../../packages/api/src/donate/fee-policy";
-import {
-  missionary,
-  type Side,
-  type Staff,
-} from "../issue-2681/wp8a-rest2a-harness";
+import { type Side, type Staff } from "../issue-2681/wp8a-rest2a-harness";
+
 export const SEED = 20261204;
 export const GIFT_RUNS = 400;
 export const REVIEW_RUNS = 120;
@@ -52,7 +50,21 @@ export type GiftCase = {
   feeKind: FeeKind;
 };
 
-export type Footprint = Record<string, number>;
+export type Footprint = Record<
+  | "intakes"
+  | "lines"
+  | "contacts"
+  | "keys"
+  | "requests"
+  | "audit"
+  | "commands"
+  | "donors"
+  | "parties"
+  | "staged"
+  | "allocations"
+  | "holds",
+  number
+>;
 
 export type StoredLine = {
   line_number: number;
@@ -109,6 +121,8 @@ export type GiftState = {
   gift: Record<string, unknown>;
   lines: StoredLine[];
   counts: Footprint;
+  reviewAudit: number;
+  reviewCommands: number;
 };
 
 type WriteSeen = {
@@ -137,7 +151,7 @@ const quotedFee = (gift: number) =>
 
 export const total = (amounts: number[]) => amounts.reduce((a, b) => a + b, 0);
 
-export const outside = (cents: number) => cents < LEAST || cents > MOST;
+const outside = (cents: number) => cents < LEAST || cents > MOST;
 
 export const undecided = (gift: number, charged: number) =>
   gift < LEAST !== charged < LEAST || gift > MOST !== charged > MOST;
@@ -182,7 +196,7 @@ export function planAllocations(
   return { accept: broken.length === 0, broken };
 }
 
-export function split(cents: number, weights: number[]): number[] {
+function split(cents: number, weights: number[]): number[] {
   const used = weights.slice(0, Math.max(1, Math.min(weights.length, cents)));
   const spare = cents - used.length;
   const weight = total(used);

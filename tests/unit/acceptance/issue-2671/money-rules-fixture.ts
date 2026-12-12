@@ -1,5 +1,15 @@
 import { randomUUID } from "node:crypto";
+
 import pg from "pg";
+import { z } from "zod";
+
+import {
+  type World,
+  type GiftCase,
+  type Footprint,
+  type StoredLine,
+  refusalOf,
+} from "./money-rules-cases";
 import {
   ADMIN_URL,
   begin,
@@ -13,13 +23,7 @@ import {
   type Attempt,
   type GiftRequest,
 } from "../issue-2681/wp8a-rest2a-harness";
-import {
-  type World,
-  type GiftCase,
-  type Footprint,
-  type StoredLine,
-  refusalOf,
-} from "./money-rules-cases";
+
 const FOOTPRINT = `
   SELECT (SELECT count(*) FROM public.donations WHERE tenant_id = ANY($1::uuid[]))::int AS intakes,
          (SELECT count(*) FROM public.donation_intake_lines WHERE tenant_id = ANY($1::uuid[]))::int AS lines,
@@ -38,26 +42,29 @@ const LINES = `
   SELECT line_number, fund_id, missionary_id, is_fee_cover, amount::bigint AS amount, legal_entity_id
     FROM public.%TABLE% WHERE %KEY% = $1 ORDER BY line_number`;
 
-export const storedLines = (
-  rows: Array<Record<string, unknown>>,
-): StoredLine[] =>
-  rows.map((r) => ({
-    line_number: r.line_number as number,
-    fund_id: r.fund_id as string | null,
-    missionary_id: r.missionary_id as string | null,
-    is_fee_cover: r.is_fee_cover as boolean,
-    amount: Number(r.amount),
-    legal_entity_id: r.legal_entity_id as string,
-  }));
+const storedLine = z.object({
+  line_number: z.int().positive(),
+  fund_id: z.guid().nullable(),
+  missionary_id: z.guid().nullable(),
+  is_fee_cover: z.boolean(),
+  amount: z
+    .union([z.string().regex(/^[0-9]+$/), z.bigint(), z.number()])
+    .transform(Number)
+    .pipe(z.int().positive()),
+  legal_entity_id: z.guid(),
+});
+export const storedLines = (rows: unknown): StoredLine[] =>
+  z.array(storedLine).parse(rows);
 
 export function moneyFixture() {
   const db = new pg.Client({ connectionString: ADMIN_URL });
   let world: World;
   async function footprint(): Promise<Footprint> {
     await role(db, null);
-    return (
-      await db.query(FOOTPRINT, [[world.side.tenant, world.other.tenant]])
-    ).rows[0] as Footprint;
+    const result = await db.query<Footprint>(FOOTPRINT, [
+      [world.side.tenant, world.other.tenant],
+    ]);
+    return result.rows[0]!;
   }
 
   async function linesOf(table: string, key: string, id: string) {
