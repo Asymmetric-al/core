@@ -1058,6 +1058,17 @@ describe("CRM record owner", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("keeps a detail-only deep link responsive when the initial read has no version", async () => {
+    const initial = detailOwnedBy("worker-a", [], "Priya Nair");
+    const { expectOwner, showDetail } = await openWorkspace([], {
+      ...initial,
+      donor: { ...initial.donor, updatedAt: null },
+    });
+    expectOwner("Priya Nair");
+    showDetail(detailOwnedBy(null, []), 2000);
+    expectOwner("Not set");
+  });
+
   it("updates the owner pair independently of the grid's cache baseline through filtering and errors", async () => {
     const row = { ...contact, ownerAssignmentId: "worker-a" };
     const { dialog, expectOwner, showRows, showDetail, failDetail } =
