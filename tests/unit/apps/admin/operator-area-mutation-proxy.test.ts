@@ -8,6 +8,7 @@ import {
   expectNoSessionRead,
   expectSameAs,
   installProxyHarness,
+  useMode,
   MODES,
   OPS,
   request,
@@ -68,6 +69,8 @@ const OWN = {
 describe.each(MODES)(
   "AL-2910 lane A2d: a write to an operator API address the mutation check does not read, switch $name",
   (mode) => {
+    useMode(mode);
+
     it("runs with the selected deployment mode and admin base path", () => {
       expect(isServeUnderPathsEnabled()).toBe(mode.name === "on");
       expect(appBasePath()).toBe(mode.base);
