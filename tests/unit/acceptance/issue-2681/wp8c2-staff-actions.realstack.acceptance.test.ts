@@ -1435,14 +1435,6 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       ]);
     }
 
-    async function refundRoom(f: Gift) {
-      const result = await db.query(
-        "select private.available_dispute_cents($1,$2,null,null,null)::int as cents",
-        [f.A.tenant, f.intake.donationId],
-      );
-      return result.rows[0].cents;
-    }
-
     async function expectRefused(f: Gift, amount: number) {
       expect(await refund(f.admin, f.gift, amount)).toMatchObject({
         ok: false,
@@ -2130,7 +2122,30 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         proof: { count: 1, complete: true },
       });
     }));
-  it("waits for abandonment before booking a same-amount dashboard refund as outside work", () =>
+  async function refundRoom(f: PostedFixture) {
+    const result = await db.query(
+      "select private.available_dispute_cents($1,$2,null,null,null)::int as cents",
+      [f.A.tenant, f.intake.donationId],
+    );
+    return result.rows[0].cents;
+  }
+  async function retryOutside(f: PostedFixture, eventId: string, room: number) {
+    await db.query(
+      "update public.stripe_connect_events set next_attempt_at=now()-interval '1 second' where id=$1",
+      [eventId],
+    );
+    const job = await machine("select public.claim_deferred_refund($1) r", [
+      eventId,
+    ]);
+    expect(await refundRoom(f)).toBe(room);
+    expect(
+      await machine("select public.reduce_deferred_refund($1,$2) r", [
+        eventId,
+        job.attempt,
+      ]),
+    ).toMatchObject({ outcome: "applied" });
+  }
+  it("keeps a waiting dashboard refund out of the available balance across abandonment and posting", () =>
     inTx(db, async () => {
       const f = await fixture(),
         id = await parkRefund(f),
@@ -2150,26 +2165,63 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       });
       expect((await booked(f)).confirmed).toBe(0);
       const item = await queuedRefund(f, id);
+      expect(await refundRoom(f)).toBe(3000);
       expect((await abandon(f.admin, id, item.generation)).ok).toBe(true);
-      await db.query(
-        "update public.stripe_connect_events set next_attempt_at=now()-interval '1 second' where id=$1",
-        [event.eventId],
-      );
-      const job = await machine("select public.claim_deferred_refund($1) r", [
-        event.eventId,
-      ]);
-      expect(
-        await machine("select public.reduce_deferred_refund($1,$2) r", [
-          event.eventId,
-          job.attempt,
-        ]),
-      ).toMatchObject({ outcome: "applied" });
+      expect.soft(await refundRoom(f)).toBe(3000);
+      expect(await refund(f.admin, f.gift, 4000)).toMatchObject({
+        ok: false,
+        code: "22023",
+        message: "Refund exceeds available balance",
+      });
+      expect(await booked(f)).toMatchObject({ refunded: 0, entries: null });
+      await retryOutside(f, event.eventId, 3000);
+      await signed(f, "refund", outside.id, "succeeded", 7000);
       expect(await booked(f)).toEqual(once);
+      expect(await refundRoom(f)).toBe(3000);
+      const next = await refund(f.admin, f.gift, 3000);
+      expect(next.ok, next.message).toBe(true);
+      expect(next.rows[0].r.status).toBe("queued");
+      expect(await refundRoom(f)).toBe(0);
+      expect(fake.requests()).toHaveLength(2);
       expect(await evidence(id)).toMatchObject({
         state: "released",
         status: "abandoned",
         provider_object_id: null,
       });
+    }));
+  it("counts distinct equal dashboard refunds once each when the read precedes their events", () =>
+    inTx(db, async () => {
+      const f = await fixture(),
+        id = await parkRefund(f, 3000),
+        first = providerRefund(f, null, 3000),
+        second = providerRefund(f, null, 3000),
+        fake = createStripeProviderFake();
+      fake.script(refundPage([first, second]));
+      await runWorker(db, id, fake);
+      const deliver = (ref: string) =>
+        signed(f, "refund", ref, "succeeded", 3000);
+      const a = await deliver(first.id),
+        duplicate = await deliver(first.id),
+        b = await deliver(second.id);
+      for (const event of [a, duplicate, b]) {
+        expect(event.outcome).toBe("waiting_for_evidence");
+      }
+      const item = await queuedRefund(f, id);
+      expect((await abandon(f.admin, id, item.generation)).ok).toBe(true);
+      expect(await refundRoom(f)).toBe(4000);
+      const other = await fixture();
+      expect(await refundRoom(other)).toBe(10000);
+      await retryOutside(f, b.eventId, 4000);
+      await retryOutside(f, a.eventId, 4000);
+      await retryOutside(f, duplicate.eventId, 4000);
+      expect(await booked(f)).toEqual({
+        refunded: 6000,
+        entries: [-1800, -1800, -1200, -1200],
+        facts: [10000, 7000, 4000],
+        confirmed: 2,
+      });
+      expect(await refundRoom(f)).toBe(4000);
+      expect(fake.requests()).toHaveLength(1);
     }));
   it("refuses evidence from the wrong account, a lost lease and a binding that changed during the read", () =>
     inTx(db, async () => {
