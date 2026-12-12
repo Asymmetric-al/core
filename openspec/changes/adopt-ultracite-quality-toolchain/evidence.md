@@ -1878,3 +1878,125 @@ upstream.
   `react/memo-dependencies` findings are gone (and its row in `apps/admin`), and the edits remove 8 `anti-slop`
   findings; the new test cases add 7 in `tests`, and the rollout type's inline `type` import adds one
   `import/consistent-type-specifier-style` in `apps/admin`, each inside an existing pending entry.
+
+## E92. Records, sizing and CI coverage checked on 10 December 2026 [X/I]
+
+Read from committed records and workflow files on 10 December 2026. The independent audits of that day reported
+these figures. The author of this entry recomputed the ledger sums, the count totals, the pending entry counts, the
+absent proof and the CI line numbers. The 14 baseline hash mismatches were taken from audit 2 and not recomputed by
+the author; the independent review of this entry (Codex, 10 December 2026) recomputed them and found the same 14 on
+11 existing paths, plus the absent proof.
+
+- **The shadcn ESLint ledger.** Summing every rule's `count` in `tooling/eslint-config/suppressions.json` gives 1,098
+  allowed findings in 84 files, at `a3e5f028a` (#3141) and at `2bb24e4c5` (#3145): `no-restyle` 870, `no-raw-colors`
+  142, `no-arbitrary-values` 64, `require-static-classes` 17, `no-unknown-classes` 3, `no-inline-styles` 2. E60's
+  figure was taken at the plan's base. The ledger holds allowances, not a raw lint count.
+- **The shadcn upstream-review baseline is stale before formatting.** An independent audit compared the 256
+  local-source, protected-source and proof hashes of `tooling/shadcn/upstream-review-baseline.json` with the git
+  blobs, with the verifier's CRLF-to-LF normalization: on develop, #3141 and both LC-0 siblings, 14 entries do not
+  match and one file is absent, across twelve paths. The absent proof is
+  `tests/unit/packages/ui/base-ui-navigation.test.tsx`; `git cat-file -e a3e5f02:<that path>` fails here too.
+- **Repair sizing.** `lint-counts.json` on #3141 (head `a3e5f028a`, measured at `5a67cfe3c`, every rule on) totals
+  191,794 findings. `anti-slop/require-readable-spacing` is 91,188 of them (47.5%), leaving 100,606; `eslint/curly`
+  is 15,051 and `typescript/no-non-null-assertion` 8,490. On #3145 (`2bb24e4c5`, measured at `56c06878c`) the total
+  is 191,436, with spacing 91,190 and `curly` 15,051. The pending list has 805 entries on #3141 and 789 on #3145.
+- **Root programs on pull requests.** In `.github/workflows/ci.yml` the `typecheck` job runs
+  `turbo run typecheck --affected` on pull requests (line 227), which can select no task for a change to root
+  configuration, `scripts/` or `tooling/` alone. The `test-unit` job (line 284) runs on every event whose pull
+  request comes from this repository (line 285), in three shards (line 291), with no changed-path filter, and the
+  CI gate needs it. `tests/unit/scripts/typescript-root-programs.test.ts` compiles the root, `scripts/` and
+  `tooling/` programs, so it runs on every same-repository pull request. A fork's pull request skips `test-unit`
+  and is not covered. The WP-B report of 10 December gives a one-step insertion that would cover forks; it is
+  optional and not part of this change.
+- **Correction to E88 and task 1.4: the counts record was regenerated, not checked.** E88 and the checked TK-1 line
+  say the program inventory, the parity record and `lint-counts.json` pass their `--check` modes at `74f7c5b5e`.
+  `scripts/verify/lint-pending.mts` at that revision and at `2bb24e4c5` accepts only `--counts` and `--base`; given
+  `--check` it prints its usage and exits 2 (run again by the author on Windows at `2bb24e4c5`). Only the program inventory and the parity record were checked;
+  `lint-counts.json` was regenerated with `--counts`. The WP-B fixes on #3139 add a `--check` mode that compares count
+  rows by rule, workspace and scope. The first WP-B working tree, on `7c5db55e6`, passed `--check` against its own
+  regenerated record (1,493 rows, 192,852 findings). The round-2 working tree kept the historical record, and
+  `--check` returned 1 for 21 changed rows, as expected before a restamp. After the code was committed as
+  `3ac39ed7c`, `--write` stamped the record from the clean tree (1,492 rows, 192,916 findings; committed as
+  `c10cfaa98`), and `--check` returned 0.
+
+## E93. The shadcn upstream-review baseline (SD-2, task 4.5a) [X]
+
+Draft #3158 (`5fc2bd0a0`, then `097aa0f30`) reconciles the baseline. It had drifted since #2736 removed the
+networked verifier from local pre-push checks. The verifier never ran in GitHub Actions.
+
+- Each of the 14 refreshed local hashes on 11 paths traces to a merged pull request. #3032 deleted
+  `base-ui-navigation.test.tsx`, so pagination, sidebar and the proof list drop that reference.
+- The `item` diff digest changed for an upstream-only size (shadcn-ui/ui#12942). The `input-group` digest, reason
+  and proofs changed for shadcn-ui/ui#13052; `packages/ui/components/shadcn/combobox-component.tsx` is the new
+  proof. No Core input group contains a native popover element, and Core's popup content mounts through Base UI
+  portals. Upstream's added nested `[popover]` condition therefore passes for every group. Core keeps its selectors.
+- On 10 December 2026, against the live shadcn registry, the default networked verifier exited 1 with develop's
+  record at `34f6a9d11` (#3158's base), at `Review proof docs/ai/rules/frontend.md changed`. With #3158's record it
+  exited 0: 53 installed components, 54 explicit file diffs and 34 local adapters reviewed.
+  The four verifier suites passed 211 of 211 tests. Of 33 GitHub checks, 29 succeeded, three skipped and one was
+  neutral. All required checks passed.
+- Codex reviewed the `input-group` decision and the text. Its four corrections are applied in `097aa0f30` and the description of #3158, and
+  Codex confirmed them. A three-lens Claude panel found no issues with the hash refreshes, retired proof or `item`.
+
+## E94. The performance record before cutover (PF-1, task 4.5b) [X]
+
+Measured on 10 December 2026 at develop `bad6bc1e9` (#3152, 25,648 tracked files), before FC-1. The fresh worktree
+had only a frozen-lockfile install. Machine: Intel Core i9-13900H, 20 logical CPUs, 31.3 GiB, Ubuntu 24.04.5 LTS
+under WSL 3.0.5.0, kernel 6.18.58.1-microsoft-standard-WSL2. Tools: Node 24.22.3, Bun 1.4.3, Turbo 2.11.10,
+ESLint 10.13.0, Prettier 3.9.10 and TypeScript 7.1.0-beta.
+
+Each row is three consecutive runs of the public root script, in table order. Turbo cache reads and telemetry were
+disabled (`TURBO_FORCE=true`, `TURBO_TELEMETRY_DISABLED=1`). Each run held the coordinator's lock after waiting
+for one-minute load below 4 and five-minute load below 6. Other sessions continued. Elapsed time is wall-clock
+time. CPU is user plus system time from `wait4`. Peak memory is the largest sum of proportional set size (PSS)
+across the command's process tree, sampled at 4 Hz. All nine runs exited 0. The raw rows are in the coordinator's
+handoff folder outside the repository.
+
+<!-- prettier-ignore -->
+| Root script | What ran | Wall time (s) | Median (s) | Peak tree PSS (MiB) | Median (MiB) | CPU (s) | Peak processes |
+|---|---|---|---|---|---|---|---|
+| `format:check` | `prettier . --check` | 419.7, 461.8, 420.7 | 420.7 | 928, 951, 953 | 951 | 524, 571, 534 | 2 |
+| `typecheck` | Turbo, `tsc --noEmit` per workspace, `next typegen` first in four apps | 40.2, 22.8, 21.3 | cold / warm below | 2,825, 1,028, 1,175 | cold / warm below | 293, 158, 145 | 14, 13, 13 |
+| `lint` | Turbo, ESLint per workspace | 109.3, 122.1, 175.4 | 122.1 | 7,914, 7,628, 7,766 | 7,766 | 708, 694, 943 | 29 |
+
+- Typecheck was cold once (40.2 s, 2,825 MiB), then warm twice. With `incremental: true` in
+  `tooling/typescript-config/base.json` and `nextjs.json`, run 1 wrote `.tsbuildinfo` files and runs 2 and 3
+  reused them. Turbo's force flag leaves those files in place. Compare like runs at close-out.
+- Neither Prettier nor ESLint left a cache file. Lint run 3 was slower under shared load despite passing the start
+  gate. Use the lint median for the comparison.
+- The record precedes TK-1, LC-0 and UP-1 as well as FC-1, so the close-out comparison also measures their effect.
+
+## E95. LC-0 on its combined heads, and develop's drift (task 5.5a) [X]
+
+On 10 December 2026 the coordinator built a scratch tree from the LC-0 heads: packages at `f4bcab34a` (which
+holds #3141 at `72e8ed85b`), React at `43d8857e0` merged without a commit, and #3147's change at `89ca6550c`
+applied as a patch. The tree has no revision of its own. On it:
+
+- `node tooling/quality/lint.mts --typed --format json` over the whole repository, with the pending list applied,
+  reported 0 findings.
+- `bun run lint:query` passed all six tasks, and `node scripts/verify/lint-pending.mts --base origin/develop`
+  verified 802 entries.
+- That run regenerated the program inventory before checking it, so it showed nothing about the records. On
+  11 December the coordinator rebuilt the same tree and ran both record checks without regenerating.
+  `eslint-parity.mts --check` passed. `typescript-programs.mts --check` failed: each branch's inventory describes
+  its own head, and the combined tree tracks 13 more files (5,705 against the packages head's 5,692). The inventory
+  is regenerated from the merged revision, as task 5.5a requires.
+
+On 11 December the same tree took develop's change from the stack's base `5ad471c58` to `236ddca17` (194 commits,
+891 files), applied as a patch without conflicts. On that tree:
+
+- Typed lint with the pending list applied reported four findings, all in test code develop added on 10 and 11
+  December. `unicorn/consistent-assert` fires on a bare `assert(...)` from `node:assert/strict` at
+  `tests/perf/browser-prefetch.mjs` lines 43 and 48 and `tests/perf/local-proof.ts` line 41; the repair is
+  `assert.ok(...)`. `promise/no-callback-in-promise` fires at `tests/unit/cms/payload-database-config.test.ts`
+  line 959, where a fake client calls `connect`'s callback inside `Promise.resolve().then`; `queueMicrotask` keeps
+  the same timing without a promise.
+- `bun run lint:query` passed all six tasks, the pending list verified 802 entries, and the comment ratchet found
+  no new comment.
+- `eslint-parity.mts --check` failed because develop added the oracle
+  `packages/api/tests/oracles/eve-operator-only.oracle.ts`, which joins the record's oracle path lists (14 added
+  lines, no rule change). `typescript-programs.mts --check` failed, as it already does on the tree without
+  develop. Both records are regenerated at the merge.
+
+#3141 holds the repairs outside the React surfaces and packages, so it makes these four when it takes develop at or
+after `236ddca17`. Each later develop merge is checked the same way before LC-0 is called complete.

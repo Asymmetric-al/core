@@ -10,7 +10,10 @@ unhandled promises. The current tools also cost more than they return:
 - `bun run lint` runs each workspace's ESLint config. Bans declared only in the
   root config are not enforced in CI, and typed rules are slow enough that most
   are off.
-- Root configuration, scripts and tooling are not compiled by any `tsc` run.
+- When this change was proposed (19 November 2026), root configuration, scripts
+  and tooling were not compiled by any `tsc` run. TS-3 has since added those
+  programs, and they compile in the unit run of every same-repository pull
+  request (design section 7, E92).
 - No single policy covers the repository, and agents get no lint or format
   feedback they can act on before a commit.
 
@@ -58,15 +61,27 @@ baselined pass, and for the simplest setup that does it.
 ## Non-goals
 
 - Changing product behavior. A repair that would change what a user sees, such
-  as showing a `$0` gift amount, is filed as a follow-up.
+  as showing a `$0` gift amount, is filed as a follow-up. Two owner decisions of
+  10 December 2026 touch this rule in different ways:
+  - The staff idle-limit sign-out retry follows the rule. It is a behavior fix,
+    so it was split out of the lint repairs into its own pull request, #3147
+    (decision 6.17).
+  - The donor overview's failed-gift alert window in #3144 is an exception the
+    owner authorized. It changes what a donor sees and still lands with the lint
+    repairs (decision 6.18).
 - Replacing Vitest or Playwright.
 - Compiling the central tests under `tests/`. They get strict lint-only
   programs here; their compile gate is a named follow-up change.
 - Repairing the existing shadcn findings or moving those rules to Oxlint. The
   repair and the ledger's retirement belong to `integrate-design-system-lint`.
 - A process-wide network guard for unit tests.
-- Import sorting, Tailwind class sorting, the optional Landmines preset and the
-  `prefer-query-options` rule.
+- Import sorting, Tailwind class sorting and the `prefer-query-options` rule.
+- Adopting the optional Landmines preset wholesale. At the linter cutover each
+  of its rules is judged on its own, and none may add a pending scope (design
+  section 10, decision 6.13).
+- A move to a stable TypeScript 7.1 compiler or to newer tool releases. The
+  compiler stays at the 7.1 beta and the upgraded cohort is frozen through the
+  repairs (decision 6.16).
 - Owning the pre-push profile, the structure of CI jobs or the agent edit hook,
   which the changes in pull request #2726 own. This change updates the
   commands those gates call.

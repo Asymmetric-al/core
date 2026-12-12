@@ -6,15 +6,100 @@ resumes it, after develop had moved about 2,300 commits. The pause is over: the 
 This file says where the work stands, what changed during the pause, what is left in order, and what to do first.
 `design.md` remains the plan (v11), `tasks.md` the checklist and `implementation-guide.md` the working rules.
 
+**Read section 0 first.** It is the current state and the one current order of the remaining work, as of
+11 December 2026. Section 6 is the current decision list. Sections 1 to 5 and 7 to 11 are the body of 1 December
+2026, kept as history: their figures, their order and their recommendations are superseded wherever section 0,
+section 6, `design.md`, `tasks.md` or `implementation-guide.md` say otherwise. The step-by-step lists of section 7
+still apply where section 0 does not contradict them.
+
 **Update of 10 December 2026.** Step 0 of section 7 is done as task TK-1: its `openspec` update is the design's
-amendment of 10 December, so `design.md`, `tasks.md` and `implementation-guide.md` now win wherever this file
-disagrees. Section 6 marks the decisions taken. The order of section 7 changed in one place: the cohort upgrade
-(UP-1) now comes before the formatter, so that Oxfmt's output changes once (E86). Evidence E85 to E88 records the
-state of develop at `5ad471c58`. UP-1 moves the cohort to Ultracite 8.3.2, Oxlint 1.96.0, Oxfmt 0.81.0 and TSRS
-7.1.0-beta.tsrs7, not to the newest releases, because of two upstream regressions (decision 6.15, E91).
+amendment of 10 December. The cohort upgrade (UP-1) now comes before the formatter, so that Oxfmt's output changes
+once (E86). Evidence E85 to E88 records the state of develop at `5ad471c58`. UP-1 moves the cohort to Ultracite 8.3.2,
+Oxlint 1.96.0, Oxfmt 0.81.0 and TSRS 7.1.0-beta.tsrs7, not to the newest releases, because of two upstream
+regressions (decision 6.15, E91). The owner's decisions of the same day are 6.13 and 6.16 to 6.19 (section 6).
 
 The 20 November version of this file is in the git history at `ac61fe5bd`. Delete this file at close-out; the final
 handoff of task CL-1 replaces it.
+
+## 0. Current state and order (11 December 2026)
+
+### 0.1 Open pull requests
+
+Heads and bases checked on 11 December 2026.
+
+<!-- prettier-ignore -->
+| Pull request | What | Base | Head |
+|---|---|---|---|
+| #3139 (draft) | TK-1 (task 1.4), including the WP-B fixes (`3ac39ed7c`) and the launcher's Unicode-theme fix (`b91c165e6`) | develop | `4d8f2ead4` |
+| #3141 (draft) | LC-0, the repairs outside the React surfaces and packages | #3139 | `72e8ed85b` |
+| #3143 (draft) | LC-0, packages | #3141 | `f4bcab34a` |
+| #3144 (draft) | LC-0, React surfaces | #3141 | `43d8857e0` |
+| #3145 (draft) | UP-1, the cohort upgrade (task 2.6) | #3141 | `36d042ffa` |
+| #3153 (draft) | This plan update | #3145 | this pull request |
+| #3147 | The staff idle-limit sign-out retry (decision 6.17) | develop | `89ca6550c` |
+| #3158 (draft) | SD-2, the shadcn upstream-review baseline (task 4.5a) | develop | `097aa0f30` |
+
+#3139 and #3147 branch from develop `5ad471c58`, and #3158 from `34f6a9d11` (#3154). Develop was at `236ddca17` on
+11 December 2026, so all three are behind. Bring each up to date at merge and regenerate TK-1's records then.
+
+### 0.2 Current figures
+
+- **Pending list.** At the heads above, `lint-pending.mts --base origin/develop` verified 802 entries on #3141,
+  #3143 and #3144 and 786 on #3145. None adds or widens an entry against its merge base. Develop has 833 at
+  `236ddca17`.
+- **All rules on** (`lint-counts.json`). TK-1 records 192,916 findings measured at `b91c165e6`, #3141 records
+  191,975 at `1f9d6dd9f` and #3145 records 191,612 at `4b7ff231f`. Each of the four layers above TK-1 gained
+  181 findings when it took TK-1's configuration, which now lints the API-contract suite and one acceptance probe.
+- **With the pending list applied** (E95). On 10 December the coordinator combined packages at `f4bcab34a`
+  (including #3141 at `72e8ed85b`), React at `43d8857e0` merged without a commit, and the #3147 patch at
+  `89ca6550c`. Whole-repository typed lint reported zero findings. `bun run lint:query` passed all six tasks, the
+  pending list verified with 802 entries, and `eslint-parity.mts --check` passed. The program inventory of one
+  branch does not describe the combined tree; it is regenerated from the merged revision. With develop's change up
+  to `236ddca17` added on 11 December, typed lint reports four findings in test code develop added, and the parity
+  record gains one oracle path. Task 5.5a still requires all four pull requests to merge and the records to be
+  regenerated from the merged revision.
+- **The size of the repair work** (E92). At `1f9d6dd9f`, 91,308 of #3141's 191,975 findings (47.6%) are
+  `anti-slop/require-readable-spacing`, which M1 clears. That leaves 100,667 others before M2, including 15,086
+  `eslint/curly`. Measure progress from the count record at a stated revision. The pending list counts scopes.
+- **The shadcn ESLint ledger** allows 1,098 findings in 84 files on #3141 and #3145 (E92). #3158 reconciles the
+  shadcn upstream-review baseline (task 4.5a, E93).
+- **Root programs on pull requests** (E92). The unit matrix runs on every same-repository pull request with no
+  changed-path filter, so `tests/unit/scripts/typescript-root-programs.test.ts` compiles the root, `scripts/` and
+  `tooling/` programs on each of them. Fork pull requests are not covered; covering them is optional and not required
+  for this change.
+
+### 0.3 The remaining work, in order
+
+This is the one current order. Section 7 holds the detailed lists for the formatter, LC-1, M1 and M2, the repairs and
+close-out.
+
+1. **Land TK-1** (#3139, with the WP-B fixes). Retarget each layer above it after it merges and re-check against the
+   new merge base: `lint-pending.mts --base` reads the list at the merge base.
+2. **LC-0:** #3141, #3143, #3144 and #3147. Done when one revision that holds all four reports zero with the pending
+   list applied, `bun run lint:query` passes, and the records are regenerated from that combined tree (task 5.5a).
+   When #3141 takes develop at or after `236ddca17`, it repairs the four findings E95 lists in develop's new test code.
+3. **UP-1** (#3145), with the Windows qualification of VR-2 and VR-1 to VR-5 and VR-8 (task 2.6). From here the
+   cohort is frozen through M1, M2 and the manual repairs, and the compiler stays at 7.1.0-beta (decision 6.16).
+4. **PF-1, the "before" record** (task 4.5b), recorded on develop at `bad6bc1e9` before any switchover (E94).
+5. **FC-1, FC-2 and WF-2's formatter half**, in one pull request and one owner-coordinated develop window (decision
+   6.5; section 7 step 1). The shadcn upstream-review baseline is reconciled first (task 4.5a, #3158).
+6. **BC-1, then LC-1 and WF-2's lint half** (section 7 steps 4 and 5). LC-1 carries into CI all six oracle rules
+   (design L10), Core's own rules (decision 6.3) and the Query bridge, checks the parity record on the cutover
+   revision before any ESLint input changes, moves its rule list into config-owned data before the JSON goes, settles `react/no-deprecated` (decision 6.7), and decides each
+   Landmines rule under decision 6.13.
+7. **M1, then M2** (section 7 step 6).
+8. **MK-1, then the RS-\* work** (section 7 step 7), including RS-db-types (#3142, task 7.2) and RS-up1-rules (task
+   7.3).
+9. **Close-out** (section 7 step 8): WF-5, WF-7, PF-1's "after" record, CL-1 and OS-1. There is no compiler step.
+
+**Review and authority.** Required CI on a stacked pull request, a review by another model family and an owner
+decision each answer a different question: whether the head passes the gates, whether the change is right, and
+whether it is wanted. A handback reports all three for its head.
+
+## History: the body of 1 December 2026
+
+Sections 1 to 5 and 7 to 11 below are kept as written on 1 December 2026, with later notes marked by date. Section 0
+supersedes their figures and their order.
 
 Facts below were measured or inspected at develop `6cf20a1ea` on 1 December 2026 unless a line says otherwise. The 50
 commits after it, up to `6ae9fe9e1` (#2901, AL-2681), touch no file this work edits: `scripts/` apart from
@@ -58,7 +143,7 @@ runs typed lint on TSRS, and moved the native compiler to TypeScript 7.1.0-beta.
 | #2921 | Merged 3 December as `70e6c81b1`: this file, `records/`, `lint-counts.json` re-measured, evidence E83 and E84, `tasks.md` state. It changed no code, config or test |
 | TK-1 | Branch `chore/AL-2728-takeover-records`, from develop `5ad471c58` (10 December): step 0 of section 7, evidence E85 to E88 |
 | Follow-up issue | #2732, open: compile the central tests (not part of this change). The owner added two comments on 25 November |
-| Plan and records | This directory: `design.md` (plan v11), `tasks.md`, `implementation-guide.md`, `evidence.md` (E1 to E91), `council-record.md`, `requirement-map.md`, `program-inventory.json`, `lint-counts.json`, and `records/` (delegate briefs, reports and the LC-0 patch; its `README.md` is the index) |
+| Plan and records | This directory: `design.md` (plan v11), `tasks.md`, `implementation-guide.md`, `evidence.md` (E1 to E95), `council-record.md`, `requirement-map.md`, `program-inventory.json`, `lint-counts.json`, and `records/` (delegate briefs, reports and the LC-0 patch; its `README.md` is the index) |
 
 **Pinned versions (design L1), unchanged on develop:** Ultracite 8.3.0 with one local patch
 (`tooling/quality/patches/ultracite@8.3.0.patch`), Oxlint 1.94.0, Oxfmt 0.79.0, TSRS 7.1.0-beta.tsrs2,
@@ -108,7 +193,7 @@ not installed. UP-1 moves the first four to Ultracite 8.3.2 (the patch re-keyed 
 |---|---|---|
 | 1. Plan | 1.1, 1.2 | 1.3 OS-1 (final strict validation and reconciliation, at close-out) |
 | 2. Tools, inactive | TC-1, TC-2, TC-3, TC-4, TF-1 | none |
-| 3. Compiler | TS-1, GEN-1a, RB-1, TS-3 | none (the move to 7.1 stable is a later change, section 7) |
+| 3. Compiler | TS-1, GEN-1a, RB-1, TS-3 | none (the compiler stays at 7.1.0-beta in this change, decision 6.16) |
 | 4. Formatter | FM-1, FM-2, FM-3, GEN-1b, SD-1 | FC-1 (switchover), FC-2 (the one formatting commit) |
 | 5. Linter | PL-0, PL-1, PL-2, QB-1 | LC-0 (second half), BC-1, LC-1, WF-2 |
 | 6. Mechanical fixes | none | M1 (spacing), M2 (safe autofixes) |
@@ -349,7 +434,8 @@ Checked on npm and GitHub on 1 December 2026 (evidence E84):
   section 10 gives for deferring Landmines, and bears on decision 6.1.
 - **Two regressions in the newest releases (10 December, E91).** Every TSRS release from 7.1.0-beta.tsrs8 to
   7.1.0-rc.3 passes a 6 GiB cap within a minute on 38 files of `tests/fixtures/base-ui-compliance`, and on the whole
-  tree rc.2 was killed by the system; tsrs2 to tsrs7 lint those files in 5 seconds. The rule is
+  tree rc.2 was killed by the system; tsrs2, tsrs3, tsrs5, tsrs6 and tsrs7 lint those files in 5 seconds, and tsrs4
+  did not install. The rule is
   `typescript/no-base-to-string` on `String()` of a recursive union, filed as
   [oxc-project/tsrs#1359](https://github.com/oxc-project/tsrs/issues/1359). Oxlint 1.97.0 crashes the anti-slop
   `require-readable-spacing` rule through `sourceCode.getNodeByRangeIndex` on eight files; 1.95.0 and 1.96.0 do not.
@@ -372,8 +458,10 @@ council is not re-run. Decisions marked **owner** are product or protection choi
 recommendation. Under the owner's standing instruction, the coordinator recommends and a fresh agent makes the final
 decision.
 
-**Status on 10 December 2026.**
+This section is current. **Status on 10 December 2026.**
 
+- **Taken by the owner on 10 December 2026:** 6.13 (closed), 6.16, 6.17, 6.18 and 6.19. The table below quotes the
+  owner's words and states each resulting decision.
 - **Taken in TK-1:**
   - 6.1: option (a), by a fresh decider (E87). The rule is off, its pending entries are gone, and the directive check
     of LC-1 requires an invariant and an AL issue. The review of #3139 showed that the rule had caught 51 casts of
@@ -387,11 +475,12 @@ decision.
 - **Taken, with work still to do:**
   - 6.3 is recorded in design L10 and is tried at LC-1.
   - 6.4: option (a), by the same decider; the repair is part of LC-0.
-- **Replaced:** 6.6. The cohort moves once, before the formatter (UP-1, design L1), with releases at least a week old.
+- **Replaced:** 6.6. The cohort moves once, before the formatter (UP-1, design L1), with releases at least a week old,
+  and then stays frozen; the compiler does not move (6.16).
 - **Open:**
   - 6.5, 6.10, 6.11 and 6.12.
+  - 6.7, needed before LC-1.
   - 6.9: every reviewer of another family was at a usage limit on 10 December.
-  - The new 6.13.
 
 <!-- prettier-ignore -->
 | # | Decision | Needed before | Recommendation |
@@ -401,16 +490,20 @@ decision.
 | 6.3 | How LC-1 carries the four rules of Core's own (the three of E82 and `core/no-comments`) | LC-1 | Try Oxlint's JS plugin loader first: all four are untyped, and 1.94 has the comment API. Keep it only if, in every scope, a seeded violation fires and a valid twin passes, including the AL-2671 behaviour and the comment baseline's per-file allowance. Otherwise keep them on one ESLint bridge. The `verify:comments` ratchet stays the gate either way |
 | 6.4 | **Owner.** The support inbox's "Past due" count | The LC-0 redo | Either (a) the shared inbox minute clock, so Past due advances as time passes (the patch's comment-neutral hunk), or (b) compute at `new Date(query.dataUpdatedAt)`, which keeps today's cadence of updating when rows refresh. The current code cannot stay: `react/purity` is a parity rule |
 | 6.5 | **Owner.** A short pause on merges into develop while the formatter pull request lands | FC-1 and FC-2 merge | Ask for a window of a few hours. The `format` job is part of `ci-gate` and branches must be up to date, so the formatting commit must be topped up after the last develop merge (section 7) |
-| 6.6 | Tool versions | After FC-2 | Stay pinned through FC-1 and FC-2. Then make the cohort upgrade its own L1 change before BC-1, with releases at least a week old, using the checklist of section 7. Move the compiler to 7.1 stable only after LC-1, in its own L8-style change, with the matching TSRS |
+| 6.6 | Tool versions | After FC-2 | Replaced by UP-1 (design L1) and decision 6.16. The 1 December recommendation was to stay pinned through FC-1 and FC-2 and then upgrade the cohort before BC-1. Instead the cohort moved once, before the formatter, and is then frozen; the compiler stays at 7.1.0-beta |
 | 6.7 | `react/no-deprecated` | LC-1 | Clear `typescript/no-deprecated` in the four app workspaces (40 at `6cf20a1ea`, 37 of them in Admin) within LC-1 and delete those pending entries, so that the rule upstream names as the successor covers the apps. Otherwise keep the stated gap of the old decision 8.1 |
 | 6.8 | `react/hook-use-state` | The LC-0 redo | Add it to the existing "Preserve Core's ... conventions" group in `oxlint.config.mts:50-58` (no new comment) and delete its pending entry. The `useSyncExternalStore` clock avoids it anyway; keeping it means re-repairing two accepted sites |
 | 6.9 | An independent review of #2731's active parts | Before FC-1 | #2731 merged without one (risk 10.7). Review the compiler pins, the program checks and their unit test, and the refreshed records. It is cheap, and FC-1 builds on them |
 | 6.10 | **Owner.** The stale branch `cursor/prettier-rewrite-notices-80db` (`44876dd28`, no pull request) | FC-1 | It edits the hook function FC-1 rewrites. Ask whether to delete it |
 | 6.11 | **Owner.** Report the anti-slop crash to Ultracite, which bundles the plugin | None | Optional. The drafted report is `records/reports/tc-2-upstream-report.md`; anti-slop's author now recommends another config, and #60 is unanswered |
 | 6.12 | **Owner.** Whether `ban-source-comments` (AL-2751; every task checked) is synced or archived before FC-1 amends its design D5, which names Prettier as the formatter | FC-1 | Let FC-1 amend D5 to "the repository formatter" and record it in both changes; ask only if the owner wants that change archived first |
-| 6.13 | Whether to adopt Ultracite's Landmines preset, whole or rule by rule (design section 10) | LC-1 | Decision 6.1 removed the comment conflict that deferred it. Count its findings with the cohort of UP-1, then let a fresh decider rule per rule: adopt a rule that finds real hazards and fits Core's conventions, and record a reason for each rule left out |
+| 6.13 | Whether to adopt Ultracite's Landmines preset, whole or rule by rule (design section 10) | LC-1 | Taken by the owner on 10 December 2026. The owner's words: "okay, just do what is modern best pratices here." The resulting decision: the preset is not adopted wholesale. At LC-1 the decider takes each Landmines rule on its own merits by current best practice. A rule is adopted only if it lands with zero findings or with its repairs in the same change. No Landmines rule may add or widen a pending scope. A rule that is not adopted is recorded off with a one-line reason |
 | 6.14 | How a deliberate no-op is written, when the preset's `unicorn/no-useless-undefined` flags `() => undefined` and its `no-empty-function` flags `() => {}` | The LC-0 repairs | Taken: set `checkArrowFunctionBody: false`, so an arrow returning `undefined` is the no-op, and keep `no-empty-function` on to catch unfinished functions. A redundant `return undefined` or `= undefined` stays an error. Rewrite the remaining `() => {}` no-ops during the repairs (E89) |
 | 6.15 | Which releases UP-1 installs, when the newest TSRS and Oxlint regress on Core | UP-1 | Taken: Ultracite 8.3.2, Oxlint 1.96.0, Oxfmt 0.81.0 and TSRS 7.1.0-beta.tsrs7. TSRS 7.1.0-beta.tsrs8 to 7.1.0-rc.3 pass a 6 GiB cap on the root files of `tests/fixtures/base-ui-compliance` through `typescript/no-base-to-string` (oxc-project/tsrs#1359); Oxlint 1.97.0 crashes `anti-slop/require-readable-spacing` through `getNodeByRangeIndex` (oxc-project/oxc#30960). Oxfmt 0.81.0 writes the same bytes as 0.82.0. Each pin is at least a week old. The two rules new to the policy (`unicorn/prefer-export-from`, `typescript/no-unsafe-class-instance-assignment`) stay off in the adaptation block until task 7.3 repairs their findings, so the pending list only shrinks; `typescript/no-meaningless-void-operator`, already in the policy, stays on with its findings repaired. A later upgrade first reruns E91's two reproducers |
+| 6.16 | **Owner.** The compiler, and how long the cohort holds | UP-1 onward | Taken on 10 December 2026. The owner's words: "Just keep at TS 7.1 and continue to use TSRS ( https://github.com/oxc-project/tsrs )" The resulting decision: the change stays on the pinned TypeScript 7.1 build (`@typescript/native` = `typescript@7.1.0-beta`) with TSRS. There is no separate stable-7.1 compiler step in this change. The UP-1 cohort (Oxlint 1.96.0, TSRS 7.1.0-beta.tsrs7, Oxfmt 0.81.0, Ultracite 8.3.2) is frozen through the repairs (M1, M2, manual repairs). A newer tool needs a new, separate decision with the same qualification as UP-1 (design L1, L8) |
+| 6.17 | **Owner.** The staff idle-limit sign-out retry found in #3143 | LC-0 | Taken on 10 December 2026. The owner's words: "make and move to it's own PR." The resulting decision: the retry is a behavior fix, not a lint repair, and moved out of LC-0 to its own pull request, #3147, from develop. #3147 also repairs the one `eslint/no-void` in `packages/ui/components/staff-idle-limit.tsx`, so LC-0's completion depends on it |
+| 6.18 | **Owner.** How long the donor overview's "A gift didn't go through" alert stays | LC-0 (#3144) | Taken on 10 December 2026. The owner's words: "Do modern best practice." The resulting decision: a failed gift dated D is shown from D through D+45 and removed at the start of D+46, counted in local calendar days, so a clock change neither shortens nor lengthens the window. #3144 implements it (`FAILED_WINDOW_DAYS` in `overview-model.ts`, with day-45 and day-46 tests across both clock changes in America/New_York). It changes what a donor sees and lands inside LC-0 as an owner-authorized exception to the proposal's follow-up rule |
+| 6.19 | **Owner.** Report the two upstream regressions of 6.15 | None | Taken on 10 December 2026. The owner's words: "Yes go ahead. Be sure it hasn't been posted before. Make sure you are correct and accurate before you do it and don't come off as AI slop." The resulting action, done the same day after verification and a search for duplicates: oxc-project/tsrs#1359 (the `no-base-to-string` memory growth from 7.1.0-beta.tsrs8), and a comment on the existing oxc-project/oxc#30960 (the Oxlint 1.97.0 JS plugin crash; the fix is oxc-project/oxc#30961). A fixed release does not by itself end the freeze of 6.16 |
 
 Decisions taken earlier that still stand (old section 8): four import restrictions stricter than ESLint's; root
 `tests/**` and `scripts/**` outside the import tiers; `tsconfig.root.json` rather than a root `tsconfig.json`; the local
@@ -419,6 +512,10 @@ reading the committed record. The old decision "`ci.yml` was not edited" no long
 (section 5.1).
 
 ## 7. What is left, in order
+
+**History.** Section 0.3 gives the current order: UP-1 comes before the formatter, LC-0 is four pull requests, and
+there is no compiler step (decision 6.16). The lists below still hold for what each step does where section 0 does
+not say otherwise. Steps 0 (TK-1) and 2 (UP-1) are implemented; step 3's figures are those of 1 December.
 
 Each numbered step is its own pull request unless noted (design L13). Every pull request follows the
 implementation guide sections 3 to 4a, adds no comments, and refreshes the records of section 8.2 that it stales.
@@ -541,6 +638,13 @@ then the rest.
 **5. LC-1, the linter switchover.** The largest pull request before the repairs. This list replaces section 5.2 of
 the 20 November version:
 
+**Order within LC-1.** The parity work comes first, on the cutover revision, while ESLint's scripts, configs and
+plugins are untouched. First step 8's `--check`, reviewing any drift before `--write`. Then step 9's move of the rule
+list into config-owned data, with the absent-JSON comparison. Then step 8's oracle and Core-rule controls. Only after
+that do the scripts change (step 1) and the general ESLint configs and plugins go (step 7). The generator reads the
+workspace `lint` scripts and the ESLint configs. It throws for a workspace that keeps an ESLint config once its `lint`
+script no longer runs ESLint. So a check run after step 1 or step 7 cannot show that the old policy survived.
+
 1. **Scripts.** `bun run lint` becomes the typed launcher over the repository, then `lint:query`, then `lint:ui`. Add
    `lint:fast` and `fix`. Workspace `lint` scripts call the launcher on their own directory; `packages/eve-runtime`
    now includes `scripts/`. Turbo `lint` tasks are uncached (design L3).
@@ -581,17 +685,33 @@ the 20 November version:
      `comment-baseline.json` and `@typescript-eslint/parser`, or move them with their importers.
    - Retire or repoint `verify:eslint`'s three callers: `package.json`, the `verify-eslint` preflight stage with its
      contract entries, and `ci.yml:175`.
-8. **Core's own rules** (decision 6.3). Run `node scripts/verify/eslint-parity.mts --write` first.
-   - **The full list is its unexpected gaps.** After step 0's `--write` there are five: the three tenant rules,
-     `core/no-comments` and `react/no-deprecated` (decision 6.7).
+8. **Core's own rules and the oracle rules** (decision 6.3, design L10). On the cutover revision, run
+   `node scripts/verify/eslint-parity.mts --check` first, as the order above says, and review any drift before
+   `--write`.
+   - **The unexpected gaps.** Before the WP-B fixes, the generator reported five: the three tenant rules,
+     `core/no-comments` and `react/no-deprecated` (decision 6.7). It could not see the oracle plugin, because its
+     probes never named an oracle file. Since the WP-B fixes (#3139, `3ac39ed7c`), it asks ESLint for the effective
+     config of every tracked file. It now reports eleven: those five, and the six oracle rules with their glob. The
+     scoped incumbent config sets six oracle rules at `error` on
+     `**/tests/oracles/**/*.oracle.ts` with inline configuration off: `oracle/no-disabled`,
+     `oracle/no-oracle-disable`, `oracle/no-unit-test`, `oracle/oracle-property-only`, `oracle/pure-model` and
+     `oracle/replayable-seed`. LC-1 carries all eleven.
+   - **Oracle controls.** For each oracle rule, a failing control and a clean twin on a real oracle path through
+     public `bun run lint`, and a control showing that a disable directive cannot silence it. Keep the incumbent
+     ESLint oracle config until the replacement passes them.
    - **Seeds.** The seeded violations cover the AL-2671 behaviour of section 5.5.
    - **Prove them through `bun run lint`,** not only through a root run over a list of files. Such a run once skipped
      Admin's tenant-navigation rule.
    - **Tests.** Port or keep `tests/unit/front/client-base-path.test.tsx`,
      `tests/unit/scripts/tenant-navigation-organization-id.test.ts` and `tests/unit/scripts/no-comments-lint-rule.test.ts`.
    - **The public-content boundary check** in `packages/api` (PL-2 report) is handled the same way.
-9. **Retire the parity generator.** Move its seeded violations into the config smoke test; delete the generator, its
-   record and the test that compares them.
+9. **Retire the parity generator.** `oxlint.config.mts` imports `tooling/quality/eslint-parity.json` to build its
+   parity rules and scoped overrides. Before ESLint is retired or that file is deleted, move the parity rule list into
+   data the config owns, and prove that public `bun run lint` runs and reports the same with the JSON absent. Then
+   move the seeded violations into the config smoke test and delete the generator, its record and the test that
+   compares them. The parity record is deliberately not checked in CI before LC-1: until then Oxlint gates nothing,
+   and such a check would make every develop pull request that touches an ESLint config regenerate a migration
+   record.
 10. **`react/no-deprecated`** per decision 6.7.
 11. **Docs.**
     - A first `docs/ai/rules/code-quality.md`, which links or absorbs the comment-ban rule now in
@@ -625,10 +745,7 @@ the 20 November version:
   - Each is reviewed by a different model.
   - Section 9 sizes them.
 
-**8. The compiler to TypeScript 7.1 stable** (decision 6.6). One change: the alias, the 16 pins, the lockfile, the
-verifier and its test, a rehearsed rollback, and the matching TSRS.
-
-**9. Close-out** (WF-5, WF-7, PF-1, CL-1, OS-1):
+**8. Close-out** (WF-5, WF-7, PF-1, CL-1, OS-1):
 
 - Update the rulebook, the routing and the canonical Ultracite skill.
 - Observe the edit hook in each harness.

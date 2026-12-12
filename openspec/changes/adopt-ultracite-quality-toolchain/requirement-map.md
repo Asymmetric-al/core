@@ -188,7 +188,7 @@ This map traces each obligation in the owner’s assignment to plan v11: the dec
 | 5A-24 | Preserve callback and updater behavior. | §4.1, §4.5 | RS-* | §4.5 | — |
 | 5A-25 | Preserve reflection and decoder boundaries. | §4.1 | RS-* | §4.5 | — |
 | 5A-26 | Preserve useful test isolation. | L6, §4.5 | MK-1, RS-* | §4.5 | — |
-| 5A-27 | Judge each optional preset by value and conflicts on Core. | §4.2; §10, Deferred | PL-1 | VR-4 | §10 deferred Landmines because its comment ban conflicted with required safety comments. Decision 6.1 removed that conflict, and decision 6.13 now decides Landmines rule by rule. |
+| 5A-27 | Judge each optional preset by value and conflicts on Core. | §4.2; §10; decision 6.13 | PL-1 (other presets), LC-1 (Landmines) | VR-4 | §10 once deferred Landmines because its comment ban conflicted with required safety comments. Decision 6.1 removed that conflict, and decision 6.13 (owner, 10 December 2026) closed the question: LC-1 judges each Landmines rule on its own, and none may add or widen a pending scope. |
 | 5A-28 | Do not require every optional preset. | §10 | PL-1 | — | — |
 | 5A-29 | Do not introduce large abstractions merely to satisfy style rules. | §4.2, §11 | PL-1 | §4.2 | — |
 
