@@ -21,6 +21,7 @@ import { ESLint } from "eslint";
 import { z } from "zod";
 
 import { lintInvocation } from "../../tooling/eslint-config/lint.mjs";
+import { reuiDataGridFiles } from "../../tooling/eslint-config/reui-data-grid-exceptions.mjs";
 import { formatSource } from "../lib/format-source.mts";
 
 const core = fileURLToPath(new URL("../../", import.meta.url));
@@ -103,7 +104,7 @@ export type ParityRecord = {
   rules: ParityRule[];
 };
 
-type RuleScope = { kinds: Set<string>; files: Set<string> };
+type RuleScope = { kinds: Set<string>; files: Set<string>; excluded?: string };
 type Unit = {
   path: string;
   file: boolean;
@@ -329,10 +330,22 @@ const selectorSchema = z.object({
 });
 type Selector = z.infer<typeof selectorSchema>;
 
+const gridExceptions = new Set(
+  reuiDataGridFiles.map((file) => `packages/ui/${file}`),
+);
+
+function handledByOverride(rule: string, file: string) {
+  return (
+    rule === "no-restricted-imports" ||
+    (rule === "react-hooks/exhaustive-deps" && gridExceptions.has(file))
+  );
+}
+
 async function declaredSelectors(
   root: string,
   config: string,
   wanted: Set<string>,
+  mapped: Set<string>,
 ) {
   const file = path.join(root, config);
   const url = pathToFileURL(file);
@@ -345,6 +358,40 @@ async function declaredSelectors(
   for (const block of blocks) {
     if (!isRecord(block))
       throw new Error(`Invalid ESLint config entry in ${config}`);
+
+    if (isRecord(block.rules)) {
+      for (const [rule, value] of Object.entries(block.rules)) {
+        if (!mapped.has(rule) || rule === "no-restricted-imports") {
+          continue;
+        }
+
+        const { files, ignores, basePath } = selectorSchema.parse(block);
+
+        const narrowed =
+          !atError(value) &&
+          files?.some(
+            (glob) =>
+              Array.isArray(glob) ||
+              (!/^\*\*\/\*\.(?:\w+|\{[\w,]+\})$/.test(glob) &&
+                !handledByOverride(rule, glob)),
+          );
+
+        const nestedBase =
+          basePath !== undefined &&
+          path.resolve(path.dirname(file), basePath) !== path.dirname(file);
+
+        if (
+          (ignores?.length ?? 0) > 0 ||
+          narrowed === true ||
+          (nestedBase && !atError(value))
+        ) {
+          throw new Error(
+            `${rule}: cannot express an excluded mapped scope in ${config} for future files`,
+          );
+        }
+      }
+    }
+
     const names = isRecord(block.rules)
       ? Object.entries(block.rules)
           .filter(([name, setting]) => wanted.has(name) && atError(setting))
@@ -613,6 +660,33 @@ export async function generate({
         const resolved: unknown = await eslint.calculateConfigForFile(
           absolute(probe.file),
         );
+
+        if (
+          probe.tracked &&
+          !probe.file.endsWith(".config.mjs") &&
+          probe.file !== "apps/admin/app/(payload)/web-studio/importMap.js"
+        ) {
+          const rules =
+            isRecord(resolved) && isRecord(resolved.rules)
+              ? resolved.rules
+              : {};
+
+          for (const name of atErrorHere) {
+            if (atError(rules[name]) || handledByOverride(name, probe.file)) {
+              continue;
+            }
+
+            const scope = hits.get(name)?.get(source.config)?.get(unit.path);
+
+            if (
+              scope?.kinds.has(probe.kind) &&
+              scope.kinds.has(`test.${probe.kind}`)
+            ) {
+              scope.excluded ??= probe.file;
+            }
+          }
+        }
+
         if (!isRecord(resolved)) continue;
         if (
           (probe.tracked || unit.file) &&
@@ -653,12 +727,20 @@ export async function generate({
 
   const scopesBySource = new Map<string, Map<string, Selector[]>>();
   for (const [file, names] of perSource) {
-    const gaps = new Set(
-      [...names].filter(
-        (name) => mapRule(name, plugins, oxlint).kind === "gap",
-      ),
-    );
-    scopesBySource.set(file, await declaredSelectors(root, file, gaps));
+    const gaps = new Set<string>();
+    const mapped = new Set<string>();
+
+    for (const name of names) {
+      const { kind } = mapRule(name, plugins, oxlint);
+
+      if (kind === "gap") {
+        gaps.add(name);
+      } else if (kind === "oxlint") {
+        mapped.add(name);
+      }
+    }
+
+    scopesBySource.set(file, await declaredSelectors(root, file, gaps, mapped));
   }
 
   const rules = [...hits.keys()].sort().map((rule): ParityRule => {
@@ -673,6 +755,12 @@ export async function generate({
       const globs = [...byUnit].flatMap(([unitPath, scope]) => {
         const unit = source.units.get(unitPath);
         if (!unit) throw new Error(`Missing lint unit ${unitPath}`);
+
+        if (mapping.kind === "oxlint" && scope.excluded) {
+          throw new Error(
+            `${rule}: mapped scope in ${config} would include excluded file ${scope.excluded}`,
+          );
+        }
         if (
           mapping.kind === "oxlint" &&
           (scope.files.size ||
@@ -686,7 +774,16 @@ export async function generate({
             `${rule}: cannot express its mapped scope in ${unitPath} for future files`,
           );
         }
-        return [...scopeGlobs(unit, scope.kinds), ...scope.files];
+
+        const paths = [...scopeGlobs(unit, scope.kinds), ...scope.files];
+
+        if (!paths.length) {
+          throw new Error(
+            `${rule}: cannot express an empty scope in ${unitPath}`,
+          );
+        }
+
+        return paths;
       });
       if (globs.length) scopes[config] = globs.sort();
       if (mapping.kind === "gap") {
