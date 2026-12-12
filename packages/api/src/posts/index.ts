@@ -74,11 +74,10 @@ async function withPostAuthors<T extends FeedPostRow>(
 export const GET = withOperation(async ({ sessionClient, auth, request }) => {
   const ctx = auth as AuthenticatedContext;
   const { searchParams } = new URL(request.url);
-  const { limit, offset, status, missionaryId, id } = postsQuerySchema.parse({
+  const { limit, offset, status, id } = postsQuerySchema.parse({
     limit: searchParams.get("limit") ?? "10",
     offset: searchParams.get("offset") ?? "0",
     status: searchParams.get("status") ?? "published",
-    missionaryId: searchParams.get("missionaryId"),
     id: searchParams.get("id"),
   });
 
@@ -101,8 +100,6 @@ export const GET = withOperation(async ({ sessionClient, auth, request }) => {
     query = query
       .eq("ministry_assignment_id", workerId)
       .eq("author_user_id", ctx.userId);
-  } else if (missionaryId) {
-    query = query.eq("missionary_id", missionaryId);
   }
   if (id) query = query.eq("id", id);
 

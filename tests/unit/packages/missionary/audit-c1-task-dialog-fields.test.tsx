@@ -34,10 +34,7 @@ describe("Audit 3 M4: TaskDialog omits unpersisted reminder date and internal no
     expect(Object.hasOwn(initial, "reminder_date")).toBe(false);
     expect(Object.hasOwn(initial, "notes")).toBe(false);
 
-    const payload = toMissionaryTaskPayload({
-      missionaryId: "missionary-1",
-      values: initial,
-    });
+    const payload = toMissionaryTaskPayload({ values: initial });
     expect(Object.hasOwn(payload, "reminder_date")).toBe(false);
     expect(Object.hasOwn(payload, "notes")).toBe(false);
   });

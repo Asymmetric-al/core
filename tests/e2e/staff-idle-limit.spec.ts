@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import {
   expect,
   test,
+  type Dialog,
   type Page,
   type Request,
   type Route,
@@ -18,6 +19,7 @@ const STUB_URL = process.env.E2E_SUPABASE_STUB_URL ?? null;
 const MINUTE = 60_000;
 const ACTIVITY = "/api/auth/activity";
 const STUB_LIMIT_MS = 15_000;
+const FRAMES_FOR_FOCUS_MS = 500;
 
 test.beforeEach(({}, testInfo) => {
   test.skip(
@@ -70,6 +72,25 @@ async function untilTheShellHasHydrated(page: Page) {
 async function passTime(page: Page, ms: number) {
   await stub("clock", { advanceMs: ms });
   await page.clock.fastForward(ms);
+}
+
+async function passTimeInTheBrowserOnly(page: Page, ms: number) {
+  await page.clock.fastForward(ms);
+}
+
+async function endTheSessionAtTheServerWhenTheDocumentLoadsAgain(page: Page) {
+  const origin = new URL(page.url()).origin;
+  let ended = false;
+  await page.route(
+    (url) => url.origin === origin && !url.pathname.startsWith("/_next/"),
+    async (route) => {
+      if (!ended && route.request().isNavigationRequest()) {
+        ended = true;
+        await stub("clock", { advanceMs: 61 * MINUTE });
+      }
+      await route.fallback();
+    },
+  );
 }
 
 function warning(page: Page) {
@@ -169,7 +190,8 @@ test("protected content and an open draft disappear from screen and print until 
   await page.route(`**${ACTIVITY}`, (route) => pending.resolve(route), {
     times: 1,
   });
-  await page.clock.fastForward(61 * MINUTE);
+  const pageNow = await page.evaluate(() => Date.now());
+  await page.clock.pauseAt(pageNow + 61 * MINUTE);
   const check = await pending.promise;
   expect(check.request().method()).toBe("GET");
   expect(await heading.isVisible(), "shell when the deadline GET starts").toBe(
@@ -195,7 +217,9 @@ test("protected content and an open draft disappear from screen and print until 
       ).toBe(false);
     }
     await page.emulateMedia({ media: "screen" });
+    await page.clock.runFor(FRAMES_FOR_FOCUS_MS);
     await page.keyboard.press("Tab");
+    await page.clock.runFor(FRAMES_FOR_FOCUS_MS);
     await expect(reload).toBeFocused();
     if (state === "Checking your session") await check.fulfill({ status: 503 });
   }
@@ -211,6 +235,228 @@ test("protected content and an open draft disappear from screen and print until 
   await expect(field).toBeVisible();
   await expect(field).toHaveValue(draft);
   await expect(field).toBeFocused();
+});
+
+const SESSION_EXPIRED = {
+  status: 401,
+  json: { code: "SESSION_EXPIRED", error: "Sign in again." },
+};
+
+async function openDraft(page: Page) {
+  const field = page.getByPlaceholder("Search pages…");
+  const draft = "Unfinished staff search";
+  const [signal] = await Promise.all([
+    page.waitForResponse((response) => isActivitySignal(response.request())),
+    page.getByRole("button", { name: "Open Mission Control search" }).click(),
+  ]);
+  const deadlines = await signal.json();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          JSON.parse(localStorage.getItem("asym-staff-activity-sent") ?? "null")
+            ?.deadlines,
+      ),
+    )
+    .toEqual(deadlines);
+  await field.fill(draft);
+  await expect(field).toHaveValue(draft);
+  return { field, draft };
+}
+
+async function holdTheDeadlineCheck(page: Page, pass = passTime) {
+  const pending = Promise.withResolvers<Route>();
+  await page.route(`**${ACTIVITY}`, (route) => pending.resolve(route), {
+    times: 1,
+  });
+  await pass(page, 61 * MINUTE);
+  const check = await pending.promise;
+  expect(check.request().method()).toBe("GET");
+  return check;
+}
+
+test("an ended session keeps the page and an open draft hidden on screen and in print until a person chooses to show them", async ({
+  page,
+}) => {
+  await openHome(page);
+  const heading = page
+    .locator("main h1")
+    .filter({ hasText: "Mission Control" });
+  const { field, draft } = await openDraft(page);
+  await page.evaluate(() => {
+    const seen: { media: string; shell: boolean; draft: boolean }[] = [];
+    Object.assign(window, { staffPromptViews: seen });
+    window.addEventListener("beforeunload", (event) => {
+      const visible = (selector: string) =>
+        document.querySelector(selector)?.checkVisibility() ?? false;
+      seen.push({
+        media: matchMedia("print").matches ? "print" : "screen",
+        shell: visible("main h1"),
+        draft: visible('input[placeholder="Search pages…"]'),
+      });
+      event.preventDefault();
+    });
+  });
+  const promptViews = () =>
+    page.evaluate(
+      () =>
+        (window as unknown as { staffPromptViews: unknown[] }).staffPromptViews,
+    );
+
+  const prompts: string[] = [];
+  const stay = (prompt: Dialog) => {
+    prompts.push(prompt.type());
+    void prompt.dismiss();
+  };
+  page.on("dialog", stay);
+
+  const check = await holdTheDeadlineCheck(page, passTimeInTheBrowserOnly);
+  await endTheSessionAtTheServerWhenTheDocumentLoadsAgain(page);
+  await check.fulfill(SESSION_EXPIRED);
+  await expect.poll(() => prompts).toEqual(["beforeunload"]);
+  expect(await promptViews(), "while the reload prompt was up").toEqual([
+    { media: "screen", shell: false, draft: false },
+  ]);
+
+  const ended = page.getByRole("alertdialog", {
+    name: "Your session has ended",
+  });
+  const signIn = ended.getByRole("button", { name: "Sign in again" });
+  const show = ended.getByRole("button", { name: "Show page to copy work" });
+  for (const media of ["screen", "print"] as const) {
+    await page.emulateMedia({ media });
+    await expect(ended).toBeVisible();
+    expect(await heading.isVisible(), `ended: shell in ${media}`).toBe(false);
+    expect(await field.isVisible(), `ended: draft in ${media}`).toBe(false);
+  }
+  await expect(signIn).toBeFocused();
+
+  await page.keyboard.press("Enter");
+  await expect.poll(() => prompts).toEqual(["beforeunload", "beforeunload"]);
+  expect(
+    (await promptViews())[1],
+    "while the Sign in again prompt was up, in print",
+  ).toEqual({ media: "print", shell: false, draft: false });
+  await page.emulateMedia({ media: "screen" });
+  await expect(ended).toBeVisible();
+  expect(await heading.isVisible()).toBe(false);
+  const axe = await new AxeBuilder({ page })
+    .include('[role="alertdialog"]')
+    .analyze();
+  expect(axe.violations).toEqual([]);
+
+  for (let press = 0; press < 3; press += 1) {
+    if (await show.evaluate((element) => element === document.activeElement))
+      break;
+    await page.keyboard.press("Tab");
+  }
+  await expect(show).toBeFocused();
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    if (
+      request.isNavigationRequest() ||
+      new URL(request.url()).pathname === ACTIVITY
+    )
+      requests.push(request.url());
+  });
+  await page.keyboard.press("Enter");
+  await expect(ended).toBeHidden();
+  await expect(heading).toBeVisible();
+  await expect(field).toBeVisible();
+  await expect(field).toHaveValue(draft);
+  await expect(field).toBeFocused();
+  const notice = page.getByRole("alert").filter({
+    hasText:
+      "Copy anything you want to keep, then sign in again. Nothing on this page can be saved.",
+  });
+  await expect(notice).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  expect(await heading.isVisible(), "shown: shell in print").toBe(false);
+  expect(await field.isVisible(), "shown: draft in print").toBe(false);
+  await page.emulateMedia({ media: "screen" });
+  await expect(heading).toBeVisible();
+  expect(requests, "showing the page sends nothing").toEqual([]);
+
+  await page.keyboard.press("Escape");
+  await expect(field).toBeHidden();
+  page.off("dialog", stay);
+  page.once("dialog", (prompt) => void prompt.accept());
+  await notice.getByRole("button", { name: "Sign in again" }).click();
+  await expect(page).toHaveURL(/\/login(?:\?|$)/);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Sign in" }),
+  ).toBeVisible();
+});
+
+test("no frame paints the page between the session's end and sign-in", async ({
+  page,
+}) => {
+  await openHome(page);
+  const heading = page
+    .locator("main h1")
+    .filter({ hasText: "Mission Control" });
+  const check = await holdTheDeadlineCheck(page, passTimeInTheBrowserOnly);
+  await expect(heading).toBeHidden();
+  await page.evaluate(() => {
+    const shell = document.querySelector("main h1")!;
+    const note = (key: string) =>
+      sessionStorage.setItem(
+        key,
+        String(Number(sessionStorage.getItem(key) ?? 0) + 1),
+      );
+    new ResizeObserver((entries) => {
+      for (const entry of entries)
+        if (entry.contentRect.width > 0 || entry.contentRect.height > 0)
+          note("staff-shell-laid-out");
+    }).observe(shell);
+    const frame = () => {
+      note("staff-frames");
+      if (sessionStorage.getItem("asym:document-reload-refused"))
+        note("staff-frames-after-end");
+      if (shell.checkVisibility()) note("staff-shell-painted");
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+  const recorded = () =>
+    page.evaluate(() =>
+      Object.fromEntries(
+        [
+          "staff-frames",
+          "staff-frames-after-end",
+          "staff-shell-painted",
+          "staff-shell-laid-out",
+        ].map((key) => [key, Number(sessionStorage.getItem(key) ?? 0)]),
+      ),
+    );
+  await expect
+    .poll(async () => (await recorded())["staff-frames"])
+    .toBeGreaterThan(2);
+  const beforeTheEnd = await recorded();
+  expect(beforeTheEnd, "frames while the session is checked").toMatchObject({
+    "staff-shell-painted": 0,
+    "staff-shell-laid-out": 0,
+  });
+
+  await endTheSessionAtTheServerWhenTheDocumentLoadsAgain(page);
+  await check.fulfill(SESSION_EXPIRED);
+  await expect(page).toHaveURL(/\/login(?:\?|$)/);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Sign in" }),
+  ).toBeVisible();
+  let untilSignIn: Record<string, number> = {};
+  await expect(async () => {
+    untilSignIn = await recorded();
+  }).toPass();
+  console.log("frames recorded until sign-in", JSON.stringify(untilSignIn));
+  expect(
+    untilSignIn["staff-frames-after-end"],
+    "frames recorded after the reload request",
+  ).toBeGreaterThan(0);
+  expect(untilSignIn, "frames between the end and sign-in").toMatchObject({
+    "staff-shell-painted": 0,
+    "staff-shell-laid-out": 0,
+  });
 });
 
 for (const minutes of [61, 480]) {
@@ -230,8 +476,10 @@ for (const minutes of [61, 480]) {
       });
       new MutationObserver(() => {
         if (
-          Array.from(document.querySelectorAll('[role="alert"]')).some(
-            (alert) => alert.textContent?.includes("Your session has ended"),
+          Array.from(
+            document.querySelectorAll('[role="alert"], [role="alertdialog"]'),
+          ).some((alert) =>
+            alert.textContent?.includes("Your session has ended"),
           )
         )
           sessionStorage.setItem("observed-session-end", "1");

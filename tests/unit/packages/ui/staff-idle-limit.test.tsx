@@ -6,6 +6,7 @@ import {
   fireEvent,
   render,
   screen,
+  within,
 } from "@testing-library/react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
@@ -98,13 +99,36 @@ function person(type: string, init: Record<string, unknown> = {}) {
   for (const listener of live) listener(event as unknown as Event);
 }
 
-async function closed() {
-  for (let frame = 0; frame < 30 && screen.queryByRole("alertdialog"); frame++)
+async function closed(name?: string) {
+  const open = () =>
+    screen.queryByRole("alertdialog", name === undefined ? {} : { name });
+  for (let frame = 0; frame < 30 && open(); frame++)
     await act(async () => {
       await new Promise((resolve) => requestAnimationFrame(resolve));
       await vi.advanceTimersByTimeAsync(50);
     });
-  return screen.queryByRole("alertdialog");
+  return open();
+}
+
+const concealed = () =>
+  document.querySelector("[data-staff-session-concealed]") !== null;
+const concealedInPrint = () =>
+  document.querySelector("[data-staff-session-ended]") !== null;
+
+function endedDialog() {
+  return screen.getByRole("alertdialog", { name: "Your session has ended" });
+}
+
+async function initialFocusIn(dialog: HTMLElement) {
+  for (
+    let frame = 0;
+    frame < 30 && !dialog.contains(document.activeElement);
+    frame++
+  )
+    await act(async () => {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    });
+  return document.activeElement;
 }
 
 beforeEach(() => {
@@ -609,7 +633,9 @@ describe("confirming a staff session", () => {
         await advance(0);
         expect(h.ownApiFetch).not.toHaveBeenCalled();
         expect(h.reloadDocument).not.toHaveBeenCalled();
-        expect(container.textContent).not.toContain("Your session has ended");
+        expect(document.body.textContent).not.toContain(
+          "Your session has ended",
+        );
       } finally {
         act(() => root?.unmount());
         container.remove();
@@ -657,6 +683,102 @@ describe("confirming a staff session", () => {
     expect(document.activeElement).toBe(reload);
     await advance(10_000);
     expect(document.activeElement).toBe(field);
+  });
+
+  it("returns focus to the field focused before the idle warning opened when the deadline check finds a renewal", async () => {
+    render(<input aria-label="Draft" defaultValue="Unfinished" />);
+    const field = screen.getByRole("textbox", { name: "Draft" });
+    field.focus();
+    render(
+      <StaffIdleLimit
+        appName="Mission Control"
+        deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
+      />,
+    );
+    await advance(55 * MINUTE + 10_000);
+    const warningDialog = screen.getByRole("alertdialog", {
+      name: "Are you still there?",
+    });
+    const stay = within(warningDialog).getByRole("button", {
+      name: "Stay signed in",
+    });
+    stay.focus();
+    expect(document.activeElement).toBe(stay);
+    const renewal = Promise.withResolvers<Response>();
+    h.ownApiFetch.mockImplementationOnce(() => renewal.promise);
+    await advance(4 * MINUTE + 50_000);
+    expect(calls("GET")).toHaveLength(2);
+    const checking = screen.getByRole("alertdialog", {
+      name: "Checking your session",
+    });
+    expect(checking.contains(await initialFocusIn(checking))).toBe(true);
+    await act(async () => renewal.resolve(answer(at(120))));
+    expect(await closed()).toBeNull();
+    expect(concealed()).toBe(false);
+    expect(calls("POST")).toHaveLength(0);
+    expect(document.activeElement).toBe(field);
+  });
+
+  it("says once, inside the dialog, that the session could not be verified, and leaves focus on its button through the retries", async () => {
+    const first = Promise.withResolvers<Response>();
+    h.ownApiFetch
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementation(
+        () =>
+          new Promise<Response>((resolve) =>
+            window.setTimeout(
+              () => resolve(new Response(null, { status: 503 })),
+              1000,
+            ),
+          ),
+      );
+    render(<StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />);
+    await advance(0);
+    const dialog = screen.getByRole("alertdialog", {
+      name: "Checking your session",
+    });
+    const region = within(dialog).getByRole("status");
+    expect(region.getAttribute("aria-live")).toBe("polite");
+    expect(region.textContent).toBe("");
+    const reload = within(dialog).getByRole("button", { name: "Reload page" });
+    reload.focus();
+    const said: string[] = [];
+    const observer = new MutationObserver(() => {
+      said.push(region.textContent ?? "");
+    });
+    observer.observe(region, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+    try {
+      await act(async () => first.resolve(new Response(null, { status: 503 })));
+      expect(
+        screen.getByRole("alertdialog", {
+          name: "Unable to verify your session",
+        }),
+      ).toBe(dialog);
+      expect(region.textContent).toBe(
+        "Unable to verify your session. Trying again.",
+      );
+      expect(document.activeElement).toBe(reload);
+      for (let retry = 0; retry < 2; retry++) {
+        await advance(10_000);
+        expect(
+          screen.getByRole("alertdialog", { name: "Checking your session" }),
+        ).toBe(dialog);
+        expect(region.textContent).toBe(
+          "Unable to verify your session. Trying again.",
+        );
+        await advance(1000);
+      }
+      expect(calls("GET")).toHaveLength(3);
+      expect(region.isConnected).toBe(true);
+      expect(said).toEqual(["Unable to verify your session. Trying again."]);
+      expect(document.activeElement).toBe(reload);
+    } finally {
+      observer.disconnect();
+    }
   });
 
   it.each([
@@ -917,8 +1039,17 @@ describe("closing the warning", () => {
 });
 
 describe("a re-read of the deadlines that never answers", () => {
-  it("still warns and blocks further work while the expiry check is pending", async () => {
-    h.ownApiFetch.mockImplementation(() => new Promise<Response>(() => {}));
+  it("still warns and blocks further work while the expiry check is pending, abandons the check at its time limit, and a new check restores the page", async () => {
+    let answering = false;
+    h.ownApiFetch.mockImplementation(
+      (_path: string, init?: RequestInit) =>
+        new Promise<Response>((resolve, reject) => {
+          if (answering) resolve(answer(at(120)));
+          init?.signal?.addEventListener("abort", () =>
+            reject(new DOMException("The check was abandoned.", "AbortError")),
+          );
+        }),
+    );
     render(
       <StaffIdleLimit
         appName="Mission Control"
@@ -931,11 +1062,27 @@ describe("a re-read of the deadlines that never answers", () => {
     expect(screen.getByRole("alertdialog").textContent).toContain(
       "60 minutes without activity",
     );
-    await advance(5 * MINUTE);
+    await advance(4 * MINUTE + 30_000);
     expect(calls("GET")).toHaveLength(2);
     expect(
       screen.getByRole("alertdialog", { name: /checking your session/i }),
     ).toBeTruthy();
+    expect(concealed()).toBe(true);
+    expect(h.reloadDocument).not.toHaveBeenCalled();
+    await advance(10_000);
+    expect(calls("GET")).toHaveLength(2);
+    expect(
+      screen.getByRole("alertdialog", {
+        name: "Unable to verify your session",
+      }),
+    ).toBeTruthy();
+    expect(concealed()).toBe(true);
+    answering = true;
+    await advance(10_000);
+    expect(calls("GET")).toHaveLength(3);
+    expect(await closed()).toBeNull();
+    expect(concealed()).toBe(false);
+    expect(calls("POST")).toHaveLength(0);
     expect(h.reloadDocument).not.toHaveBeenCalled();
   });
 });
@@ -991,7 +1138,11 @@ describe("the time an answer took to arrive", () => {
       });
       await advance(0);
       expect(h.reloadDocument).toHaveBeenCalledTimes(1);
-      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(
+        screen.queryByRole("alertdialog", { name: "Your session ends soon" }),
+      ).toBeNull();
+      endedDialog();
+      expect(concealed()).toBe(true);
     } finally {
       act(() => root?.unmount());
       container.remove();
@@ -1257,26 +1408,401 @@ describe("round 2 of the reporter's notes", () => {
     expect(h.reloadDocument).toHaveBeenCalledTimes(1);
     await act(async () => refuse({ ok: false }));
     await advance(0);
-    expect(await closed()).toBeNull();
-    expect(screen.getByRole("alert").textContent).toContain(
-      "Your session has ended",
-    );
+    expect(await closed("Are you still there?")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    endedDialog();
+    expect(concealed()).toBe(true);
   });
 
-  it("says the session has ended, and stays so, when the page does not leave at the deadline", async () => {
+  it("says the session has ended over the hidden page, and stays so, when the page does not leave at the deadline", async () => {
     render(<StaffIdleLimit appName="Mission Control" deadlines={deadlines} />);
     await advance(61 * MINUTE);
     expect(h.reloadDocument).toHaveBeenCalledTimes(1);
-    expect(await closed()).toBeNull();
-    expect(screen.getByRole("alert").textContent).toContain(
-      "Your session has ended",
+    fireEvent.click(
+      within(endedDialog()).getByRole("button", { name: "Sign in again" }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Sign in again" }));
     expect(h.reloadDocument).toHaveBeenCalledTimes(2);
     await advance(30 * MINUTE);
-    expect(screen.getByRole("alert").textContent).toContain(
-      "Your session has ended",
+    endedDialog();
+    expect(concealed()).toBe(true);
+    expect(concealedInPrint()).toBe(true);
+  });
+});
+
+describe("a session the server has ended", () => {
+  const due = { idleEndsAt: at(0), endsAt: at(600), checkedAt: at(0) };
+  const ENDED =
+    "Sign in again to continue. Nothing on this page can be saved now. If you have unsaved work here, show the page and copy it first.";
+
+  function watchTheEnd(claim: "granted" | "refused") {
+    const seen: [string, boolean][] = [];
+    const stop = registerSessionEndCleanup(() => {
+      seen.push(["cleanup", concealed()]);
+    });
+    h.requestDocumentReload.mockImplementation(() => {
+      seen.push(["reload request", concealed()]);
+      return claim === "granted";
+    });
+    return { seen, stop };
+  }
+
+  async function offersBothActions() {
+    const dialog = endedDialog();
+    expect(
+      dialog.querySelector("[data-slot=alert-dialog-description]")!.textContent,
+    ).toBe(ENDED);
+    const signIn = within(dialog).getByRole("button", {
+      name: "Sign in again",
+    });
+    within(dialog).getByRole("button", { name: "Show page to copy work" });
+    expect(await initialFocusIn(dialog)).toBe(signIn);
+  }
+
+  async function endIt() {
+    h.ownApiFetch.mockImplementation(async () => expired());
+    render(<StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />);
+    await advance(0);
+    return endedDialog();
+  }
+
+  it.each([
+    ["the deadline check", "granted"],
+    ["the deadline check", "refused"],
+    ["an activity signal", "granted"],
+    ["an activity signal", "refused"],
+  ] as const)(
+    "a 401 SESSION_EXPIRED to %s, with the reload claim %s, keeps the page hidden through the cleanups and the reload request and offers both actions",
+    async (way, claim) => {
+      const { seen, stop } = watchTheEnd(claim);
+      h.ownApiFetch.mockImplementation(async () => expired());
+      try {
+        if (way === "the deadline check") {
+          render(
+            <StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />,
+          );
+        } else {
+          render(
+            <StaffIdleLimit
+              deadlines={{ ...due, idleEndsAt: at(60) }}
+              appName="Mission Control"
+            />,
+          );
+          expect(concealed()).toBe(false);
+          person("click");
+        }
+        await advance(0);
+        expect(seen).toEqual([
+          ["cleanup", true],
+          ["reload request", true],
+        ]);
+        expect(h.requestDocumentReload).toHaveBeenCalledExactlyOnceWith(
+          "refused",
+        );
+        await advance(MINUTE);
+        expect(concealed()).toBe(true);
+        expect(concealedInPrint()).toBe(true);
+        await offersBothActions();
+      } finally {
+        stop();
+      }
+    },
+  );
+
+  it.each(["granted", "refused"] as const)(
+    "a Sign out the server confirms, with the reload claim %s, keeps the page hidden through the cleanups and the reload request and offers both actions",
+    async (claim) => {
+      const { seen, stop } = watchTheEnd(claim);
+      try {
+        render(
+          <StaffIdleLimit
+            deadlines={{ ...due, idleEndsAt: at(60) }}
+            appName="Mission Control"
+          />,
+        );
+        await advance(55 * MINUTE);
+        expect(concealed()).toBe(false);
+        fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+        await advance(0);
+        expect(h.signOutOnServer).toHaveBeenCalledTimes(1);
+        expect(seen).toEqual([
+          ["cleanup", true],
+          ["reload request", true],
+        ]);
+        await advance(MINUTE);
+        expect(concealed()).toBe(true);
+        expect(concealedInPrint()).toBe(true);
+        await offersBothActions();
+      } finally {
+        stop();
+      }
+    },
+  );
+
+  it.each(["confirmed", "refused", "rejected"] as const)(
+    "keeps the page hidden through a verified renewal while Sign out is pending (%s)",
+    async (outcome) => {
+      const confirmed = outcome === "confirmed";
+      const signOut = Promise.withResolvers<{ ok: true } | { ok: false }>();
+      h.signOutOnServer.mockImplementationOnce(() => signOut.promise);
+      render(
+        <StaffIdleLimit
+          deadlines={{ ...due, idleEndsAt: at(60) }}
+          appName="Mission Control"
+        />,
+      );
+      await advance(55 * MINUTE);
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+      const renewal = Promise.withResolvers<Response>();
+      h.ownApiFetch.mockImplementationOnce(() => renewal.promise);
+      await advance(5 * MINUTE);
+      expect(calls("GET")).toHaveLength(2);
+      await act(async () => renewal.resolve(answer(at(120))));
+      await advance(0);
+      expect(concealed()).toBe(true);
+      expect(screen.getByText("Signing out…").getAttribute("role")).toBe(
+        "status",
+      );
+      expect(
+        screen.queryByText("Session verified. You can continue working."),
+      ).toBeNull();
+      screen.getByRole("alertdialog", { name: "Are you still there?" });
+      expect(h.requestDocumentReload).not.toHaveBeenCalled();
+
+      await act(async () => {
+        if (outcome === "rejected") signOut.reject(new Error("Request failed"));
+        else signOut.resolve(confirmed ? { ok: true } : { ok: false });
+      });
+      await advance(0);
+      expect(concealed()).toBe(confirmed);
+      expect(concealedInPrint()).toBe(confirmed);
+      if (confirmed) {
+        expect(h.requestDocumentReload).toHaveBeenCalledExactlyOnceWith(
+          "refused",
+        );
+        await offersBothActions();
+      } else {
+        expect(screen.getByRole("alert").textContent).toContain(
+          "Unable to sign out",
+        );
+        expect(h.requestDocumentReload).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it.each([
+    ["renewed", () => answer(at(120))],
+    ["unrestricted", () => Response.json({ idleEndsAt: null, endsAt: null })],
+  ] as const)(
+    "keeps a sign-out refusal when an unavailable check retries (%s)",
+    async (_state, retry) => {
+      const signOut = Promise.withResolvers<{ ok: false; message: string }>();
+      h.signOutOnServer.mockImplementationOnce(() => signOut.promise);
+      render(
+        <StaffIdleLimit
+          deadlines={{ ...due, idleEndsAt: at(60) }}
+          appName="Mission Control"
+        />,
+      );
+      await advance(55 * MINUTE);
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+      h.ownApiFetch
+        .mockResolvedValueOnce(new Response(null, { status: 503 }))
+        .mockImplementationOnce(retry);
+      await advance(5 * MINUTE);
+      expect(concealed()).toBe(true);
+      await act(async () =>
+        signOut.resolve({ ok: false, message: "Sign out was refused." }),
+      );
+      expect(concealed()).toBe(true);
+      expect(screen.queryByText("Sign out was refused.")).toBeNull();
+      await advance(10_000);
+      expect(calls("GET")).toHaveLength(3);
+      expect(concealed()).toBe(false);
+      expect(screen.getByRole("alert").textContent).toContain(
+        "Sign out was refused.",
+      );
+      expect(h.requestDocumentReload).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Stay signed in" }));
+      await advance(0);
+      expect(screen.queryByText("Sign out was refused.")).toBeNull();
+    },
+  );
+
+  it("hides the page while Sign out waits for the server, and shows it again with the warning when the server refuses", async () => {
+    let answer: (result: { ok: false; message: string }) => void = () => {};
+    h.signOutOnServer.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
     );
+    render(
+      <StaffIdleLimit
+        deadlines={{ ...due, idleEndsAt: at(60) }}
+        appName="Mission Control"
+      />,
+    );
+    await advance(55 * MINUTE);
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(concealed()).toBe(true);
+    screen.getByRole("alertdialog", { name: "Are you still there?" });
+    await act(async () =>
+      answer({ ok: false, message: "Unable to sign out. Please try again." }),
+    );
+    await advance(0);
+    expect(concealed()).toBe(false);
+    expect(concealedInPrint()).toBe(false);
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Unable to sign out. Please try again.",
+    );
+  });
+
+  it("Show page to copy work shows the page on screen and not in print, as a non-modal notice, and sends nothing", async () => {
+    render(<input aria-label="Draft" defaultValue="Unfinished" />);
+    const field = screen.getByRole("textbox", { name: "Draft" });
+    field.focus();
+    const dialog = await endIt();
+    h.ownApiFetch.mockClear();
+    h.reloadDocument.mockClear();
+    h.requestDocumentReload.mockClear();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Show page to copy work" }),
+    );
+    expect(concealed()).toBe(false);
+    expect(concealedInPrint()).toBe(true);
+    expect(await closed()).toBeNull();
+    const notice = screen.getByRole("alert");
+    expect(notice.textContent).toContain("Your session has ended");
+    expect(notice.textContent).toContain(
+      "Copy anything you want to keep, then sign in again. Nothing on this page can be saved.",
+    );
+    expect(
+      notice.closest("[aria-modal], [role=dialog], [role=alertdialog]"),
+    ).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Draft" })).toBe(field);
+    expect(field.closest("[inert]")).toBeNull();
+    expect(field.value).toBe("Unfinished");
+    expect(document.activeElement).toBe(field);
+    await advance(61 * MINUTE);
+    expect(concealed()).toBe(false);
+    expect(concealedInPrint()).toBe(true);
+    expect(h.ownApiFetch).not.toHaveBeenCalled();
+    expect(h.signOutOnServer).not.toHaveBeenCalled();
+    expect(h.requestDocumentReload).not.toHaveBeenCalled();
+    expect(h.reloadDocument).not.toHaveBeenCalled();
+    fireEvent.click(
+      within(notice).getByRole("button", { name: "Sign in again" }),
+    );
+    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+    expect(h.ownApiFetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "61 minutes passing",
+      async () => {
+        await advance(61 * MINUTE);
+      },
+    ],
+    [
+      "a storage event with renewed deadlines",
+      async () => {
+        act(() => {
+          window.dispatchEvent(
+            new StorageEvent("storage", {
+              key: STAFF_ACTIVITY_SENT_KEY,
+              newValue: JSON.stringify({
+                at: Date.now(),
+                deadlines: {
+                  idleEndsAt: at(120),
+                  endsAt: at(600),
+                  checkedAt: new Date().toISOString(),
+                },
+              }),
+            }),
+          );
+        });
+        await advance(0);
+      },
+    ],
+    [
+      "a visibility change",
+      async () => {
+        fireEvent(document, new Event("visibilitychange"));
+        await advance(0);
+      },
+    ],
+    [
+      "a page shown again from the back-forward cache",
+      async () => {
+        fireEvent(
+          window,
+          new PageTransitionEvent("pageshow", { persisted: true }),
+        );
+        await advance(0);
+      },
+    ],
+    [
+      "Escape",
+      async () => {
+        fireEvent.keyDown(endedDialog(), { key: "Escape" });
+        await advance(0);
+      },
+    ],
+    [
+      "a click on the backdrop",
+      async () => {
+        const backdrop = document.querySelector(
+          "[data-slot=alert-dialog-overlay]",
+        )!;
+        fireEvent.pointerDown(backdrop);
+        fireEvent.mouseDown(backdrop);
+        fireEvent.click(backdrop);
+        await advance(0);
+      },
+    ],
+  ] as const)(
+    "after the end, %s leaves the page hidden and sends nothing",
+    async (_event, happen) => {
+      await endIt();
+      h.ownApiFetch.mockClear();
+      h.reloadDocument.mockClear();
+      h.requestDocumentReload.mockClear();
+      await happen();
+      expect(concealed()).toBe(true);
+      expect(concealedInPrint()).toBe(true);
+      endedDialog();
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(h.ownApiFetch).not.toHaveBeenCalled();
+      expect(h.signOutOnServer).not.toHaveBeenCalled();
+      expect(h.requestDocumentReload).not.toHaveBeenCalled();
+      expect(h.reloadDocument).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["while the session is checked", () => new Promise<Response>(() => {})],
+    [
+      "while the session cannot be verified",
+      async () => new Response(null, { status: 503 }),
+    ],
+    [
+      "after a 401 that does not say the session expired",
+      async () => Response.json({}, { status: 401 }),
+    ],
+  ] as const)("%s, the page is never offered", async (_state, reply) => {
+    h.ownApiFetch.mockImplementation(reply);
+    render(<StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />);
+    for (const wait of [0, 10_000, 10_000]) {
+      await advance(wait);
+      screen.getByRole("alertdialog");
+      expect(screen.queryByText("Your session has ended")).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Show page to copy work" }),
+      ).toBeNull();
+      expect(concealed()).toBe(true);
+      expect(concealedInPrint()).toBe(false);
+    }
   });
 });
 

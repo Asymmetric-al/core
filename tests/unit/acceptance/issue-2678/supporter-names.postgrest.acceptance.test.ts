@@ -326,14 +326,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
              (:wC, :TA, :pC, :C, :TA), (:wR, :TA, :pR, :R, :TA), (:wE, :TB, :pA, :E, :TB)`,
         );
         await sql(
-          `insert into public.donors (id, tenant_id, party_id, profile_id, missionary_id, giving_preferences, name, email, phone, mobile,
+          `insert into public.donors (id, tenant_id, party_id, profile_id, missionary_id, ministry_assignment_id, giving_preferences, name, email, phone, mobile,
                                       address, location, avatar_url, website, organization, title, birthday, spouse, notes, tags) values
-             (:dR, :TA, :pR, :R, :C, '{"defaultAnonymousToRecipient": false}', 'Donor Rook', 'rook@example.test', '+1-555-0177', '+1-555-0178',
+             (:dR, :TA, :pR, :R, :C, :wC, '{"defaultAnonymousToRecipient": false}', 'Donor Rook', 'rook@example.test', '+1-555-0177', '+1-555-0178',
               '{"street": "1 Rook Lane", "city": "Rookton"}', 'Rookton', 'https://example.test/rook.png', 'https://rook.example.test',
               'Rook Org', 'Rook Title', '1970-01-01', 'Spouse Rook', 'Note Rook', '{tag-rook}'),
-             (:dE, :TA, :pE, :E, :C, '{"defaultAnonymousToRecipient": false}', 'Donor Elm', 'elm@example.test', '+1-555-0188', null,
+             (:dE, :TA, :pE, :E, :C, :wC, '{"defaultAnonymousToRecipient": false}', 'Donor Elm', 'elm@example.test', '+1-555-0188', null,
               '{"street": "2 Elm Road"}', null, 'https://example.test/elm.png', null, null, null, null, null, 'Note Elm', null),
-             (:dS, :TA, :pS, :S, :C, '{"defaultAnonymousToRecipient": false}', 'Donor Sage', 'sage@example.test', '+1-555-0199', null,
+             (:dS, :TA, :pS, :S, :C, :wC, '{"defaultAnonymousToRecipient": false}', 'Donor Sage', 'sage@example.test', '+1-555-0199', null,
               '{"street": "3 Sage Way"}', 'Sageville', null, null, null, null, null, null, 'Note Sage', '{tag-sage}')`,
         );
         await sql(
@@ -355,12 +355,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
              (:aR, :TA, :dR, 'call', 'Call Rook'), (:aE, :TA, :dE, 'note', 'Note Elm'), (:aS, :TA, :dS, 'note', 'Thanked')`,
         );
         await sql(
-          `insert into public.missionary_tasks (id, tenant_id, missionary_id, donor_id, title) values
-             (:tR, :TA, :C, :dR, 'Follow up'), (:tS, :TA, :C, :dS, 'Call back')`,
+          `insert into public.missionary_tasks (id, tenant_id, missionary_id, ministry_assignment_id, donor_id, title) values
+             (:tR, :TA, :C, :wC, :dR, 'Follow up'), (:tS, :TA, :C, :wC, :dS, 'Call back')`,
         );
         await sql(
-          `insert into public.follower_requests (id, tenant_id, donor_id, missionary_id) values
-             (:frR, :TA, :dR, :C), (:frE, :TA, :dE, :C), (:frS, :TA, :dS, :C)`,
+          `insert into public.follower_requests (id, tenant_id, donor_id, missionary_id, ministry_assignment_id) values
+             (:frR, :TA, :dR, :C, :wC), (:frE, :TA, :dE, :C, :wC), (:frS, :TA, :dS, :C, :wC)`,
         );
         await db.query("commit");
       } catch (error) {
@@ -569,10 +569,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           return { ids, labels };
         };
         await db.query(
-          `insert into public.donors (id, tenant_id, party_id, missionary_id, giving_preferences, name, email) values
-             ($1, $4, public.donor_party_for_insert($4, null, 'Aaron Able', null), $5, '{"defaultAnonymousToRecipient": false}', 'Aaron Able', $6),
-             ($2, $4, public.donor_party_for_insert($4, null, 'Zora Zed', null), $5, '{"defaultAnonymousToRecipient": false}', 'Zora Zed', $7),
-             ($3, $4, public.donor_party_for_insert($4, null, 'Olive Oak', null), $5, '{"defaultAnonymousToRecipient": true}', 'Olive Oak', $8)`,
+          `insert into public.donors (id, tenant_id, party_id, missionary_id, ministry_assignment_id, giving_preferences, name, email) values
+             ($1, $4, public.donor_party_for_insert($4, null, 'Aaron Able', null), $5, $9, '{"defaultAnonymousToRecipient": false}', 'Aaron Able', $6),
+             ($2, $4, public.donor_party_for_insert($4, null, 'Zora Zed', null), $5, $9, '{"defaultAnonymousToRecipient": false}', 'Zora Zed', $7),
+             ($3, $4, public.donor_party_for_insert($4, null, 'Olive Oak', null), $5, $9, '{"defaultAnonymousToRecipient": true}', 'Olive Oak', $8)`,
           [
             planted.able,
             planted.zed,
@@ -582,6 +582,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             `t5-able-${planted.able}@example.test`,
             `t5-zed-${planted.zed}@example.test`,
             `t5-oak-${planted.oak}@example.test`,
+            id.wC,
           ],
         );
         try {

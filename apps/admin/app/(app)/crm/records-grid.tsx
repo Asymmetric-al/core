@@ -59,6 +59,7 @@ import {
   CrmStatusBadge,
   crmInitials,
   crmPanelError,
+  crmRecordOwner,
   formatCrmDate,
   formatCrmMoneyCents,
   toCrmLabel,
@@ -402,7 +403,7 @@ function CrmRecordMobileRow({
   onOpen: (row: CrmGridRow) => void;
 }) {
   const date = crmRecordCardDate(record, sortId);
-  const owner = record.assignedMissionaryName;
+  const owner = crmRecordOwner(record);
   const name = record.displayName || "Unnamed record";
   const subline =
     record.primaryOrganization && record.primaryOrganization !== name
@@ -435,7 +436,8 @@ function CrmRecordMobileRow({
               line, so a narrow card keeps both readable. */}
           <CrmRecordSubline
             recordType={recordType}
-            owner={owner}
+            owner={owner.label}
+            ownerUnavailable={owner.status === "unavailable"}
             subline={subline}
             stacked
           />

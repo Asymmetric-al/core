@@ -112,7 +112,6 @@ describe("Task partner selection", () => {
   it("uses the task's known donor before the dialog can load its list and still permits explicit clearing", () => {
     const task: Task = {
       id: "task-1",
-      missionary_id: "missionary-1",
       donor_id: "second",
       donor: { ...donors[1]!, avatar_url: null },
       title: "Follow up",

@@ -7,7 +7,6 @@ export type { CrmGridRow };
 type DonorRow = {
   id: string;
   profile_id: string | null;
-  missionary_id: string | null;
   ministry_assignment_id: string | null;
   name: string | null;
   email: string | null;

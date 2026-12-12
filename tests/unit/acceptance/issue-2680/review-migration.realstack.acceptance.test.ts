@@ -32,10 +32,10 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("begin");
       await db.query(fixtureSql(id));
       await db.query(
-        `insert into public.posts (tenant_id, missionary_id, title, content, status, visibility) values
-           ($1, $2, 'Before review', 'Body', 'published', 'public'),
-           ($1, $3, 'Before the restriction', 'Body', 'published', 'public')`,
-        [id.TA, id.UM, id.UM2],
+        `insert into public.posts (tenant_id, missionary_id, ministry_assignment_id, title, content, status, visibility) values
+           ($1, $2, $4, 'Before review', 'Body', 'published', 'public'),
+           ($1, $3, $5, 'Before the restriction', 'Body', 'published', 'public')`,
+        [id.TA, id.UM, id.UM2, id.mA, id.m2],
       );
       await db.query("commit");
     }, 600_000);

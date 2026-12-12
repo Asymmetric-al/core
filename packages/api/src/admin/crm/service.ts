@@ -172,7 +172,6 @@ const donorRowSchema = z.object({
   id: z.string().min(1),
   party_id: nullableString,
   profile_id: nullableString,
-  missionary_id: nullableString,
   ministry_assignment_id: nullableString,
   name: nullableString,
   email: nullableString,
@@ -275,7 +274,7 @@ async function fetchFilteredDonorRows(
   }
   let query = donors
     .select(
-      `id, ${donorsFromTable ? "party_id" : "profile_id"}, missionary_id, ministry_assignment_id, name, email, phone, avatar_url, location, type, status, total_given, last_gift_date, tags, organization, title, notes, created_at, updated_at`,
+      `id, ${donorsFromTable ? "party_id" : "profile_id"}, ministry_assignment_id, name, email, phone, avatar_url, location, type, status, total_given, last_gift_date, tags, organization, title, notes, created_at, updated_at`,
     )
     .eq("tenant_id", tenantId);
 

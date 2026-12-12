@@ -40,7 +40,6 @@ const tasks = vi.hoisted(() => ({
 
 const task: Task = {
   id: "task-delete-fixture",
-  missionary_id: "missionary-delete-fixture",
   title: "Call partner",
   task_type: "call",
   status: "not_started",

@@ -173,10 +173,7 @@ function useMissionaryTaskForm(options: {
       }
 
       try {
-        const taskData = toMissionaryTaskPayload({
-          missionaryId: profileId,
-          values: value,
-        });
+        const taskData = toMissionaryTaskPayload({ values: value });
 
         // The task routes take the missionary and the tenant from the
         // request's resolved assignment, never from the body (WP2b,

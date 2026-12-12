@@ -326,6 +326,25 @@ describe("migration-expand-only guard", () => {
       }),
     ]);
   });
+
+  it("reads the END of a SQL-standard function body as part of the function, not as the end of the transaction", () => {
+    const sql = [
+      "BEGIN;",
+      "REVOKE EXECUTE ON FUNCTION public.existing_reader(uuid) FROM authenticated;",
+      "CREATE FUNCTION public.helper(p integer) RETURNS integer LANGUAGE sql",
+      "BEGIN ATOMIC",
+      "  SELECT CASE WHEN p > 0 THEN 1 ELSE 0 END;",
+      "  SELECT 2;",
+      "END;",
+      "GRANT EXECUTE ON FUNCTION public.existing_reader(uuid) TO authenticated;",
+      "COMMIT;",
+    ].join("\n");
+
+    expect(findDestructiveStatements(sql)).toEqual([]);
+    expect(extractDefinedFunctionNames(sql)).toEqual(
+      new Set(["public.helper(integer)"]),
+    );
+  });
 });
 
 function makeGitFixture() {
