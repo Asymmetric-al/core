@@ -590,6 +590,103 @@ describe.skipIf(!ADMIN_URL)(
         expect.soft(closed.items[0]!.summary).not.toMatch(/deadline|reserved/i);
       }));
 
+    it.each([false, true])(
+      "does not infer a credit from an older charge snapshot (legacy %s)",
+      (legacy) =>
+        inTx(db, async () => {
+          const { A } = await seedTwoTenants(db),
+            who = await staff(db, A, "finance");
+          const { pi } = await pay(db, await intake(A));
+          const a = await defer(A, pi, "refund", "pending", undefined, 4000);
+          await reduce(a);
+          const b = "re_" + randomUUID().replaceAll("-", "");
+          const chargeId = "ch_" + randomUUID().replaceAll("-", "");
+          const observe = async (truncated: boolean) => {
+            const member = {
+              object: "refund",
+              payment_intent: pi,
+              currency: "usd",
+              amount: 4000,
+            };
+            const { id } = await storeEvent(db, A, {
+              type: "charge.refunded",
+              created: truncated ? 1800000100 : 1800000000,
+              payload: (base) => ({
+                ...base,
+                data: {
+                  object: {
+                    object: "charge",
+                    id: chargeId,
+                    currency: "usd",
+                    payment_intent: pi,
+                    amount_refunded: truncated ? 4000 : 8000,
+                    refunds: {
+                      has_more: truncated,
+                      data: truncated
+                        ? [{ ...member, id: a.objectId, status: "failed" }]
+                        : [
+                            { ...member, id: a.objectId, status: "succeeded" },
+                            { ...member, id: b, status: "succeeded" },
+                          ],
+                    },
+                  },
+                },
+              }),
+            });
+            const claim = await claimEvent(db, id);
+            expect(
+              await service("select public.defer_payment_event($1,$2) r", [
+                id,
+                claim.attempt,
+              ]),
+            ).toMatchObject({ task_id: a.task });
+            await reduce({ ...a, id });
+            return id;
+          };
+          const failed = await observe(true);
+          if (legacy)
+            await db.query(
+              "update public.stripe_connect_events set processing_outcome=processing_outcome-'reinstated_refund_ids' where id=$1",
+              [failed],
+            );
+          await observe(false);
+          expect(
+            (
+              await db.query(
+                "select refund_id,state from private.gift_refunds where tenant_id=$1",
+                [A.tenant],
+              )
+            ).rows,
+          ).toEqual(
+            expect.arrayContaining([
+              { refund_id: a.objectId, state: "failed" },
+              { refund_id: b, state: "confirmed" },
+            ]),
+          );
+          expect(
+            (
+              await db.query(
+                "select effect_kind,amount::int as amount from public.payment_observations where tenant_id=$1 and effect_kind like 'refund_%'",
+                [A.tenant],
+              )
+            ).rows,
+          ).toEqual([{ effect_kind: "refund_confirmed", amount: 4000 }]);
+          const { items } = await read(who);
+          expect(items).toHaveLength(1);
+          expect(items[0]!.summary).toMatch(/confirmed refund/i);
+          expect(items[0]!.summary).not.toMatch(/reinstated/i);
+          if (!legacy)
+            expect(
+              (
+                await db.query(
+                  "select processing_outcome->'reinstated_refund_ids' as credits from public.stripe_connect_events where id=$1",
+                  [failed],
+                )
+              ).rows,
+            ).toEqual([{ credits: [] }]);
+        }),
+    );
+
     it.each(["refund", "charge", "pending then charge"] as const)(
       "keeps both refund effects when a %s confirmation is reversed in a zero-net charge during a dispute",
       (origin) =>
