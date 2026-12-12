@@ -1513,6 +1513,52 @@ describe("a session the server has ended", () => {
     },
   );
 
+  it.each([true, false])(
+    "keeps the page hidden through a verified renewal while Sign out is pending (confirmed: %s)",
+    async (confirmed) => {
+      const signOut = Promise.withResolvers<{ ok: true } | { ok: false }>();
+      h.signOutOnServer.mockImplementationOnce(() => signOut.promise);
+      render(
+        <StaffIdleLimit
+          deadlines={{ ...due, idleEndsAt: at(60) }}
+          appName="Mission Control"
+        />,
+      );
+      await advance(55 * MINUTE);
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+      const renewal = Promise.withResolvers<Response>();
+      h.ownApiFetch.mockImplementationOnce(() => renewal.promise);
+      await advance(5 * MINUTE);
+      expect(calls("GET")).toHaveLength(2);
+      await act(async () => renewal.resolve(answer(at(120))));
+      await advance(0);
+      expect(concealed()).toBe(true);
+      expect(
+        screen.queryByText("Session verified. You can continue working."),
+      ).toBeNull();
+      screen.getByRole("alertdialog", { name: "Are you still there?" });
+      expect(h.requestDocumentReload).not.toHaveBeenCalled();
+
+      await act(async () =>
+        signOut.resolve(confirmed ? { ok: true } : { ok: false }),
+      );
+      await advance(0);
+      expect(concealed()).toBe(confirmed);
+      expect(concealedInPrint()).toBe(confirmed);
+      if (confirmed) {
+        expect(h.requestDocumentReload).toHaveBeenCalledExactlyOnceWith(
+          "refused",
+        );
+        await offersBothActions();
+      } else {
+        expect(screen.getByRole("alert").textContent).toContain(
+          "Unable to sign out",
+        );
+        expect(h.requestDocumentReload).not.toHaveBeenCalled();
+      }
+    },
+  );
+
   it("hides the page while Sign out waits for the server, and shows it again with the warning when the server refuses", async () => {
     let answer: (result: { ok: false; message: string }) => void = () => {};
     h.signOutOnServer.mockImplementation(
