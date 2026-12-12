@@ -13,7 +13,7 @@ afterEach(cleanup);
 const post: DonorFeedPost = {
   id: "post-1",
   tenant_id: "tenant-1",
-  missionary_id: "missionary-1",
+  ministry_assignment_id: "worker-1",
   title: "Wells completed in Kajiado",
   post_type: "Milestone",
   content: "<p>Three new boreholes now serve 2,400 neighbours.</p>",

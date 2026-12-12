@@ -1,5 +1,7 @@
-import type { NextRequest } from "next/server";
+import { NextRequest } from "next/server";
 import { beforeEach, expect, it, vi } from "vitest";
+import { strictTableClient } from "../../../../packages/api/tests/fixtures/strict-table-client";
+import { GET as feed } from "../../../../packages/api/src/posts/index";
 
 const mocks = vi.hoisted(() => ({
   admin: vi.fn(),
@@ -51,6 +53,52 @@ beforeEach(() => {
 });
 const authorsOf = (...rows: Array<Record<string, unknown>>) =>
   vi.fn(async () => ({ data: rows, error: null }));
+it.each([
+  ["/api/posts", feed],
+  ["/api/admin/posts", posts],
+] as const)(
+  "%s ignores a login filter and still limits posts to this organization",
+  async (path, read) => {
+    const first = {
+      tenant_id: "tenant-a",
+      status: "published",
+      id: "first",
+      missionary_id: "login-1",
+      ministry_assignment_id: "worker-1",
+      created_at: "2026-01-02",
+    };
+    mocks.session.mockResolvedValue({
+      ...strictTableClient({
+        posts: [
+          first,
+          {
+            ...first,
+            id: "second",
+            missionary_id: "login-2",
+            ministry_assignment_id: "worker-2",
+            created_at: "2026-01-01",
+          },
+          { ...first, id: "outside", tenant_id: "tenant-b" },
+        ],
+      }),
+      rpc: authorsOf(),
+    });
+    const list = async (search: string) => {
+      const response = await read(
+        new NextRequest(`https://core.test${path}${search}`),
+      );
+      expect(response.status).toBe(200);
+      return (await response.json()).posts;
+    };
+    const all = await list("");
+    expect(all).toMatchObject([
+      { id: "first", ministry_assignment_id: "worker-1" },
+      { id: "second", ministry_assignment_id: "worker-2" },
+    ]);
+    expect(await list("?missionaryId=login-1")).toEqual(all);
+    if (read === feed) expect(all[0]).not.toHaveProperty("missionary_id");
+  },
+);
 it("looks up comment authors by login within the authenticated tenant (D-18: AL-2677 WP4b Wave 3: authors come from admin_comment_authors on the reviewer's session)", async () => {
   const rows = query({
     data: [
@@ -58,7 +106,13 @@ it("looks up comment authors by login within the authenticated tenant (D-18: AL-
         id: "comment",
         user_id: "person",
         content: "Hello",
-        post: { tenant_id: "tenant-a" },
+        created_at: "2026-01-01",
+        post: {
+          id: "update",
+          tenant_id: "tenant-a",
+          content: "News",
+          ministry_assignment_id: "worker-1",
+        },
       },
     ],
     error: null,
@@ -81,8 +135,29 @@ it("looks up comment authors by login within the authenticated tenant (D-18: AL-
     p_user_ids: ["person"],
   });
   expect(rows.eq).toHaveBeenCalledWith("post.tenant_id", "tenant-a");
-  expect(rows.select.mock.calls[0][0]).not.toContain("profiles!user_id");
-  expect((await response.json()).comments[0].author).toMatchObject({
+  const select = rows.select.mock.calls[0][0];
+  expect(select).not.toContain("profiles!user_id");
+  expect(select).not.toContain("missionary_id");
+  expect(select.match(/!inner\(([^)]+)\)/)?.[1].split(/,\s*/)).toEqual(
+    expect.arrayContaining([
+      "id",
+      "content",
+      "ministry_assignment_id",
+      "tenant_id",
+    ]),
+  );
+  const {
+    comments: [comment],
+    total,
+  } = await response.json();
+  expect(total).toBe(1);
+  expect(comment).toMatchObject({
+    id: "comment",
+    content: "Hello",
+    created_at: "2026-01-01",
+    post: { content: "News" },
+  });
+  expect(comment.author).toMatchObject({
     id: "person-profile",
     first_name: "Ada",
     last_name: "Lee",
