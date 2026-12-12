@@ -175,6 +175,48 @@ const EVE_PAGES = [
   `/${TENANT}/settings/eve/anything`,
 ];
 
+const EVE_TRANSPORT: [string, string][] = [
+  ["/settings/eve.segments/_full.segment.rsc", "/settings/eve"],
+  ["/settings/eve.segments/_full.segment", "/settings/eve"],
+  ["/settings/eve.segments/_tree.segment.rsc", "/settings/eve"],
+  [
+    "/settings/eve.segments/(app)/settings/eve/__PAGE__.segment.rsc",
+    "/settings/eve",
+  ],
+  ["/settings/eve.rsc", "/settings/eve"],
+  ["/settings/eve.rsc.rsc", "/settings/eve"],
+  ["/settings/eve/x.segments/_full.segment.rsc", "/settings/eve/x"],
+  [
+    `/${TENANT}/settings/eve.segments/_full.segment.rsc`,
+    `/${TENANT}/settings/eve`,
+  ],
+  [`/${TENANT}/settings/eve.segments/_full.segment`, `/${TENANT}/settings/eve`],
+  [`/${TENANT}/settings/eve.rsc`, `/${TENANT}/settings/eve`],
+  [
+    `/${TENANT}~finance/settings/eve.segments/_full.segment.rsc`,
+    `/${TENANT}~finance/settings/eve`,
+  ],
+  [`/${TENANT}~finance/settings/eve.rsc`, `/${TENANT}~finance/settings/eve`],
+  [
+    `/${TENANT}/settings/%65ve.segments/_full.segment.rsc`,
+    `/${TENANT}/settings/eve`,
+  ],
+  [
+    `/${TENANT}/settings/eve%2Esegments/_full.segment.rsc`,
+    `/${TENANT}/settings/eve`,
+  ],
+  [`/${TENANT}/settings/eve%2Ersc`, `/${TENANT}/settings/eve`],
+  ["/api/admin/eve.rsc", "/api/admin/eve"],
+  ["/api/admin/eve.segments/_full.segment.rsc", "/api/admin/eve"],
+];
+const EVE_TRANSPORT_PATHS = EVE_TRANSPORT.map(([path]) => path);
+const OFF_OPERATIONS_HOSTS = [
+  SHARED_HOST,
+  "127.0.0.1:3130",
+  "localhost:3130",
+  "ops.asymmetric.al:3130",
+];
+
 beforeEach(() => {
   state.config = { url: "https://example.supabase.co", key: "anon-key" };
   state.clientsBuilt = 0;
@@ -205,7 +247,7 @@ describe.each(MODES)(
       vi.spyOn(console, "error").mockImplementation(() => undefined);
     });
 
-    it.each([...EVE_API, ...EVE_PAGES])(
+    it.each([...EVE_API, ...EVE_PAGES, ...EVE_TRANSPORT_PATHS])(
       "refuses %s when the front stamped it for an organization's name, before any session read",
       async (path) => {
         state.user = { id: USER };
@@ -244,6 +286,38 @@ describe.each(MODES)(
         }
       },
     );
+
+    it.each(EVE_TRANSPORT)(
+      "AL-2910 carry item 1: refuses the transport form %s off the operations host as its page %s is refused, before any session read",
+      async (transport, page) => {
+        for (const host of OFF_OPERATIONS_HOSTS) {
+          for (const user of [null, { id: USER }]) {
+            state.user = user;
+            const expected = await proxy(request(mode, page, { host }));
+            expect(expected.status, host).not.toBe(200);
+            expectNoSessionRead();
+            await expectSameAs(
+              await proxy(request(mode, transport, { host })),
+              expected,
+            );
+            expectNoSessionRead();
+          }
+        }
+      },
+    );
+
+    it.each(EVE_TRANSPORT)(
+      "AL-2910 carry item 1: answers the transport form %s on the operations host as its page %s",
+      async (transport, page) => {
+        for (const user of [null, { id: USER }]) {
+          state.user = user;
+          const expected = await shape(await proxy(request(mode, page)));
+          const actual = await shape(await proxy(request(mode, transport)));
+          expect(actual.status).toBe(expected.status);
+          expect(actual.location === null).toBe(expected.location === null);
+        }
+      },
+    );
   },
 );
 
@@ -263,15 +337,10 @@ describe("AL-2910 close-out: Eve on an organization's own host while the routing
     expect(response.headers.get("x-middleware-next")).toBe("1");
   });
 
-  it.each([...EVE_API, ...EVE_PAGES])(
+  it.each([...EVE_API, ...EVE_PAGES, ...EVE_TRANSPORT_PATHS])(
     "refuses %s on a host that is not on the operations list with frontNotFound(), before any session read",
     async (path) => {
-      for (const host of [
-        SHARED_HOST,
-        "127.0.0.1:3130",
-        "localhost:3130",
-        "ops.asymmetric.al:3130",
-      ]) {
+      for (const host of OFF_OPERATIONS_HOSTS) {
         state.user = { id: USER };
         await expectSameAs(
           await proxy(request(MODES[0]!, path, { host })),
@@ -294,7 +363,7 @@ describe("AL-2910 close-out: Eve on an organization's own host while the routing
     expectNoSessionRead();
   });
 
-  it.each([...EVE_API, ...EVE_PAGES])(
+  it.each([...EVE_API, ...EVE_PAGES, ...EVE_TRANSPORT_PATHS])(
     "refuses %s on every host while OPERATIONS_NAMES is unset, before any session read",
     async (path) => {
       vi.stubEnv("OPERATIONS_NAMES", "");
@@ -316,6 +385,10 @@ describe("AL-2910 close-out: Eve on an organization's own host while the routing
       "/api/admin/funds",
       `/${TENANT}/settings/everyone`,
       `/${TENANT}/settings/organization`,
+      `/${TENANT}/settings/everyone.segments/_full.segment.rsc`,
+      `/${TENANT}/settings/everyone.rsc`,
+      "/settings/organization.segments/eve.segment.rsc",
+      "/api/admin/evening.rsc",
     ]) {
       for (const user of [null, { id: USER }]) {
         state.user = user;

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
@@ -19,7 +20,6 @@ import { GET as getComments } from "../../../../packages/api/src/posts/comments"
 import { GET as getFeed } from "../../../../packages/api/src/posts/index";
 import { FEED_POST_AUTHOR_SELECT } from "../../../../packages/api/src/posts/select";
 import { postAuthorName } from "../../../../packages/database/hooks/donor-feed-posts";
-import { createGraphQLHandler } from "../../../../packages/graphql/handler";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
 import type { AuthContext } from "../../../../packages/auth/context";
@@ -314,7 +314,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect(JSON.stringify([snapshot, statement])).not.toMatch(FORBIDDEN);
       });
 
-      it("the feed's exported author select (AL-2680: the feed reads its rows on the caller's token and names them with this select) names W's post Cedar and X's post Missionary; GET /api/donations gives the worker's public name and a profile of only id and avatar_url; GraphQL gives Missionary.publicName; no response holds a forbidden name", async () => {
+      it("the feed's exported author select (AL-2680: the feed reads its rows on the caller's token and names them with this select) names W's post Cedar and X's post Missionary; GET /api/donations gives the worker's public name and a profile of only id and avatar_url; no response holds a forbidden name (D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, so its Missionary.publicName read leaves this case)", async () => {
         const client = serviceClient();
         const feed = await client
           .from("posts")
@@ -360,47 +360,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             "id",
           ]);
 
-        const graph = await createGraphQLHandler().POST(
-          new Request("http://localhost/api/graphql", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({
-              query:
-                "{ myDonations(limit: 10) { id missionary { id publicName profile { id } } } }",
-            }),
-          }),
-        );
-        const graphBody = (await graph.json()) as {
-          data?: {
-            myDonations: Array<{
-              id: string;
-              missionary: {
-                publicName: string | null;
-                profile: { id: string };
-              };
-            }>;
-          };
-          errors?: unknown;
-        };
-        expect(
-          graphBody.errors,
-          JSON.stringify(graphBody.errors),
-        ).toBeUndefined();
-        expect(
-          Object.fromEntries(
-            graphBody.data!.myDonations.map((d) => [
-              d.id,
-              d.missionary.publicName,
-            ]),
-          ),
-        ).toEqual({
-          [ids.gW!]: "Cedar",
-          [ids.gV!]: "Party Vale",
-          [ids.gX!]: null,
-        });
-        expect(JSON.stringify([feed.data, restBody, graphBody])).not.toMatch(
-          FORBIDDEN,
-        );
+        expect(JSON.stringify([feed.data, restBody])).not.toMatch(FORBIDDEN);
       });
 
       it("a donor's GET /api/donations carries none of a restricted worker's private columns (Q4)", async () => {
@@ -432,31 +392,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
       });
 
-      it("GraphQL names a worker with no profile by its public name and a null profile, without an error (F8)", async () => {
-        s.auth = asDonor();
-        const graph = await createGraphQLHandler().POST(
-          new Request("http://localhost/api/graphql", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({
-              query: `{ missionary(id: "${ids.mN}") { id publicName profile { id } } }`,
-            }),
-          }),
-        );
-        const graphBody = (await graph.json()) as {
-          data?: { missionary: unknown };
-          errors?: unknown;
-        };
+      it("F8: D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, and with it the GraphQL missionary read that named a worker with no profile", () =>
         expect(
-          graphBody.errors,
-          JSON.stringify(graphBody.errors),
-        ).toBeUndefined();
-        expect(graphBody.data!.missionary).toEqual({
-          id: ids.mN,
-          publicName: "Party Nell",
-          profile: null,
-        });
-      });
+          existsSync(
+            new URL("../../../../packages/graphql/handler.ts", import.meta.url),
+          ),
+        ).toBe(false));
 
       describe("AL-2678 r2a: commenters, an added comment's author, a stored receipt and the feed name a worker by the projection at the next request (gates a, b; D-18, AL-2678 r2b1 Q6: V's alias is cleared on the owner connection, because the service key may no longer write public_alias)", () => {
         const postV = randomUUID();
@@ -626,52 +567,15 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           expect(JSON.stringify([rows, routeBody])).not.toMatch(FORBIDDEN);
         });
 
-        it("r2a test 3: GraphQL addComment returns its caller as the author, with the request's organization and role: a donor and a worker each get their own profile (AL-2680 fix round S8: each sends their own token, on which addComment first reads the post)", async () => {
-          const password = randomUUID();
-          const reset = await api(`auth/v1/admin/users/${worker.W}`, {
-            key: service,
-            bearer: service,
-            method: "PUT",
-            body: { password },
-          });
-          expect(reset.ok, `worker password: ${reset.status}`).toBe(true);
-          const login = await api("auth/v1/token?grant_type=password", {
-            body: { email: `wp5-worker-W-${TA}@example.test`, password },
-          });
-          expect(login.ok, `worker sign-in: ${login.status}`).toBe(true);
-          const workerToken = (await login.json()).access_token as string;
-          for (const [who, assignmentId, role, bearer] of [
-            [user.giver, ids.mGiver!, "donor", token.giver],
-            [worker.W, wMembership, "missionary", workerToken],
-          ] as const) {
-            s.auth = asMember(who, assignmentId, role);
-            const graph = await createGraphQLHandler().POST(
-              new Request("http://localhost/api/graphql", {
-                method: "POST",
-                headers: {
-                  "content-type": "application/json",
-                  authorization: `Bearer ${bearer}`,
-                },
-                body: JSON.stringify({
-                  query: `mutation { addComment(postId: "${postV}", content: "r2a ${role}") { id postId content author { id tenantId role } } }`,
-                }),
-              }),
-            );
-            const graphBody = (await graph.json()) as {
-              data?: { addComment: unknown } | null;
-              errors?: unknown;
-            };
-            expect(
-              graphBody.errors,
-              `${role}: ${JSON.stringify(graphBody.errors)}`,
-            ).toBeUndefined();
-            expect(graphBody.data!.addComment).toMatchObject({
-              postId: postV,
-              content: `r2a ${role}`,
-              author: { id: who, tenantId: TA, role },
-            });
-          }
-        });
+        it("r2a test 3: D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, and with it GraphQL addComment, whose returned author this test read", () =>
+          expect(
+            existsSync(
+              new URL(
+                "../../../../packages/graphql/handler.ts",
+                import.meta.url,
+              ),
+            ),
+          ).toBe(false));
 
         it("r2a test 6, guard (\"use cache\" is inert under vitest, so this passes on the base; rule 2 of the contract is the red), amended by WP7 pull request 1 (AL-2680): the feed's GET, on the donor's own token, names V Party Vale and leaves out the restricted W and X, and after V is restricted through the Data API, with no handler and no revalidateTag, the next GET leaves V's update out too", async () => {
           s.auth = asMember(user.giver, ids.mGiver!, "donor");

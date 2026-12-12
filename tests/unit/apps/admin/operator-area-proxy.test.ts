@@ -685,3 +685,390 @@ describe.each(MODES)(
     );
   },
 );
+
+const OPERATOR_TRANSPORT: [string, string][] = [
+  ["/operator.segments/_full.segment.rsc", "/operator"],
+  ["/operator.segments/_full.segment", "/operator"],
+  ["/operator.segments/_tree.segment.rsc", "/operator"],
+  ["/operator.segments/(operator)/operator/__PAGE__.segment.rsc", "/operator"],
+  ["/operator.rsc", "/operator"],
+  ["/operator.rsc.rsc", "/operator"],
+  ["/%6Fperator.rsc", "/operator"],
+  ["/operator%2Esegments/_full.segment.rsc", "/operator"],
+  ["/operator%2Ersc", "/operator"],
+];
+
+const TENANT_OPERATOR_TRANSPORT = [
+  `/${TENANT}/operator.segments/_full.segment.rsc`,
+  `/${TENANT}/operator.segments/_full.segment`,
+  `/${TENANT}/operator.rsc`,
+  `/${TENANT}~finance/operator.segments/_full.segment.rsc`,
+  `/${TENANT}/%6Fperator.rsc`,
+];
+
+describe.each(MODES)(
+  "AL-2910 carry item 1: the operator area's segment-prefetch and .rsc forms, switch $name",
+  (mode) => {
+    beforeEach(() => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", mode.name === "on" ? "1" : "0");
+      vi.stubEnv("CORE_APP_BASE_PATH", mode.base);
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+    });
+
+    it.each(TENANT_OPERATOR_TRANSPORT)(
+      "refuses %s inside a tenant address with frontNotFound(), before any session read",
+      async (path) => {
+        state.user = { id: USER };
+        for (const host of [OPS, "unlisted.example"]) {
+          await expectSameAs(
+            await proxy(request(mode, path, { host })),
+            frontNotFound(),
+          );
+        }
+        expectNoSessionRead();
+      },
+    );
+
+    it.each(OPERATOR_TRANSPORT)(
+      "refuses %s off the operations host as its page %s is refused, before any session read",
+      async (transport, page) => {
+        state.user = { id: USER };
+        for (const host of [
+          "core-admin-git-feature.vercel.app",
+          "127.0.0.1:3130",
+          "unlisted.example",
+        ]) {
+          const expected = await proxy(request(mode, page, { host }));
+          expect(expected.status, host).not.toBe(200);
+          await expectSameAs(
+            await proxy(request(mode, transport, { host })),
+            expected,
+          );
+        }
+        expectNoSessionRead();
+      },
+    );
+
+    it.each(OPERATOR_TRANSPORT)(
+      "refuses %s when the front stamped it, before any session read",
+      async (transport) => {
+        state.user = { id: USER };
+        const origin = "https://one.example.test";
+        const stamp = await signFrontStamp(origin, "/admin", stampKey);
+        await expectSameAs(
+          await proxy(
+            request(mode, transport, {
+              headers: {
+                "x-asym-front-origin": origin,
+                "x-asym-front-stamp": stamp,
+              },
+            }),
+          ),
+          frontNotFound(),
+        );
+        expectNoSessionRead();
+      },
+    );
+
+    it.each(OPERATOR_TRANSPORT)(
+      "holds %s on the operations host to the operator list, as its page %s",
+      async (transport) => {
+        const signedOut = await proxy(request(mode, transport));
+        expect(signedOut.status).toBe(307);
+        expect(signedOut.headers.get("location")).toContain("/login");
+
+        state.user = { id: USER };
+        state.listAnswer = { data: false, error: null };
+        await expectSameAs(
+          await proxy(request(mode, transport)),
+          frontNotFound(),
+        );
+        expect(state.rpcCalls).toEqual(["caller_is_platform_operator"]);
+
+        state.listAnswer = { data: true, error: null };
+        const admitted = await proxy(request(mode, transport));
+        expect(admitted.status).toBe(200);
+        expect(admitted.headers.get("cache-control")).toBe(PROTECTED_CACHE);
+        expect(admitted.headers.get("referrer-policy")).toBe("no-referrer");
+      },
+    );
+  },
+);
+
+const { isEvePath, isOperatorApiPath, isOperatorAreaPath } =
+  await import("../../../../packages/auth/operator-area");
+
+const SHARED_STAFF_HOST = "admin.asymmetric.al";
+const ORGANIZATION_HOST = "giving.example.org";
+const PREFETCH_HEADERS: Record<string, string>[] = [
+  { rsc: "1" },
+  { "next-router-prefetch": "1" },
+  { "next-router-segment-prefetch": "/_tree" },
+];
+
+type ProtectedRow = {
+  shape: string;
+  path: string;
+  page: string;
+  headers?: Record<string, string>;
+  answer: "refused";
+};
+
+const encoded = (text: string, times: number) => {
+  let value = text;
+  for (let round = 1; round < times; round += 1)
+    value = value.replace(/%/g, "%25");
+  return value;
+};
+
+const ENCODINGS = [2, 3, 4];
+const ROOTS = [
+  { page: "/operator", word: "/%6Fperator", rest: "" },
+  { page: "/operator/domains", word: "/%6Fperator", rest: "/domains" },
+  { page: "/api/operator/domains", word: "/api/%6Fperator", rest: "/domains" },
+  { page: "/settings/eve", word: "/settings/%65ve", rest: "" },
+  {
+    page: "/api/admin/eve/governance",
+    word: "/api/admin/%65ve",
+    rest: "/governance",
+  },
+];
+
+const PROTECTED_ROWS: ProtectedRow[] = [
+  ...ROOTS.flatMap(({ page, word, rest }) =>
+    ENCODINGS.flatMap((times): ProtectedRow[] => [
+      {
+        shape: `encoded ${times} times`,
+        path: `${encoded(word, times)}${rest}`,
+        page,
+        answer: "refused",
+      },
+      {
+        shape: `encoded ${times} times, .rsc`,
+        path: `${encoded(word, times)}${rest}.rsc`,
+        page,
+        answer: "refused",
+      },
+      {
+        shape: `encoded ${times} times, segment prefetch`,
+        path: `${encoded(word, times)}${rest}.segments/_full.segment.rsc`,
+        page,
+        answer: "refused",
+      },
+    ]),
+  ),
+  ...[
+    ["/OPERATOR", "/operator"],
+    ["/Operator/domains", "/operator/domains"],
+    ["/API/Operator/domains", "/api/operator/domains"],
+    ["/Settings/Eve", "/settings/eve"],
+    ["/Settings/EVE.segments/_full.segment.rsc", "/settings/eve"],
+    ["/api/Admin/EVE/governance", "/api/admin/eve/governance"],
+  ].map(([path, page]): ProtectedRow => ({
+    shape: "mixed case",
+    path: path!,
+    page: page!,
+    answer: "refused",
+  })),
+  ...[
+    ["/operator/.rsc", "/operator"],
+    ["/operator/index.segments/_tree.segment.rsc", "/operator"],
+    ["/api/operator/.rsc", "/api/operator/domains"],
+    ["/settings/eve/.rsc", "/settings/eve"],
+    ["/settings/eve/.segments/_full.segment.rsc", "/settings/eve"],
+  ].map(([path, page]): ProtectedRow => ({
+    shape: "a suffix after a trailing slash",
+    path: path!,
+    page: page!,
+    answer: "refused",
+  })),
+  ...[
+    ["//operator", "/operator"],
+    ["//api/operator/domains", "/api/operator/domains"],
+    ["/settings//eve", "/settings/eve"],
+    ["/api//admin/eve/governance", "/api/admin/eve/governance"],
+  ].map(([path, page]): ProtectedRow => ({
+    shape: "a repeated slash",
+    path: path!,
+    page: page!,
+    answer: "refused",
+  })),
+  ...[
+    ["/operator;x", "/operator"],
+    ["/operator;x/domains", "/operator/domains"],
+    ["/api/operator;x/domains", "/api/operator/domains"],
+    ["/settings;x/eve", "/settings/eve"],
+    ["/settings/eve;x", "/settings/eve"],
+    ["/api/admin/eve;x/governance", "/api/admin/eve/governance"],
+  ].map(([path, page]): ProtectedRow => ({
+    shape: "; inside a segment",
+    path: path!,
+    page: page!,
+    answer: "refused",
+  })),
+  ...[
+    ["/operator%2Fdomains", "/operator/domains"],
+    ["/api%2Foperator/domains", "/api/operator/domains"],
+    ["/settings%2Feve", "/settings/eve"],
+    ["/settings%252Feve", "/settings/eve"],
+    ["/api/admin%2Feve/governance", "/api/admin/eve/governance"],
+  ].map(([path, page]): ProtectedRow => ({
+    shape: "%2F inside a segment",
+    path: path!,
+    page: page!,
+    answer: "refused",
+  })),
+  ...[
+    ["/_next/data/build-id/operator.json", "/operator"],
+    ["/_next/data/build-id/operator/domains.json", "/operator/domains"],
+    ["/_next/data/build-id/settings/eve.json", "/settings/eve"],
+  ].map(([path, page]): ProtectedRow => ({
+    shape: "the _next/data form",
+    path: path!,
+    page: page!,
+    answer: "refused",
+  })),
+  ...["/operator", "/settings/eve"].flatMap((page) =>
+    PREFETCH_HEADERS.map((headers): ProtectedRow => ({
+      shape: `prefetch header ${Object.keys(headers)[0]} on the plain path`,
+      path: page,
+      page,
+      headers,
+      answer: "refused",
+    })),
+  ),
+];
+
+const NEIGHBOURS = [
+  "/operators",
+  "/operatorx",
+  "/Operators",
+  "/operators;x",
+  "/api/operators",
+  "/api/operatorx/domains",
+  "/settings/eve-something",
+  "/settings/everyone",
+  "/settings/eve-something.rsc",
+  "/api/admin/evening",
+  "/api/admin/evening.segments/_full.segment.rsc",
+];
+
+describe.each(MODES)(
+  "AL-2910 fix round item 1: one bounded normalization for /operator, /api/operator and Eve, switch $name",
+  (mode) => {
+    beforeEach(() => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", mode.name === "on" ? "1" : "0");
+      vi.stubEnv("CORE_APP_BASE_PATH", mode.base);
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+    });
+
+    it.each(PROTECTED_ROWS.map((row) => [row.shape, row.path, row] as const))(
+      "%s: %s is refused like its page on the shared staff address and an organization's address, before any session read",
+      async (_shape, _path, row) => {
+        expect(row.answer).toBe("refused");
+        state.user = { id: USER };
+        for (const host of [SHARED_STAFF_HOST, ORGANIZATION_HOST]) {
+          const page = await proxy(request(mode, row.page, { host }));
+          expect(page.status, `${host} ${row.page}`).not.toBe(200);
+          expect(page.status, `${host} ${row.page}`).toBeLessThan(500);
+          await expectSameAs(
+            await proxy(
+              request(mode, row.path, { host, headers: row.headers }),
+            ),
+            await proxy(request(mode, row.page, { host })),
+          );
+        }
+        expectNoSessionRead();
+      },
+    );
+
+    it.each(NEIGHBOURS)(
+      "lets %s, which only resembles a protected root, through the gate",
+      async (path) => {
+        expect(isOperatorAreaPath(path)).toBe(false);
+        expect(isOperatorApiPath(path)).toBe(false);
+        expect(isEvePath(path)).toBe(false);
+        state.user = { id: USER };
+        const control = path.replace(/operator|eve/i, (word) =>
+          "z".repeat(word.length),
+        );
+        const response = await proxy(
+          request(mode, path, { host: SHARED_STAFF_HOST }),
+        );
+        const ordinary = await proxy(
+          request(mode, control, { host: SHARED_STAFF_HOST }),
+        );
+        expect(response.status).toBe(ordinary.status);
+        if (mode.name === "on") {
+          await expectSameAs(response, frontRefusal());
+        }
+      },
+    );
+  },
+);
+
+const UPPER_TENANT = "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA";
+const LOWER_TENANT = UPPER_TENANT.toLowerCase();
+const MIXED_TENANT = "AaAaAaAa-aAaA-4AaA-8aAa-AaAaAaAaAaAa";
+
+const TENANT_CONTAINED = [
+  ["upper case", `/${UPPER_TENANT}/operator`],
+  ["lower case", `/${LOWER_TENANT}/operator`],
+  ["mixed case", `/${MIXED_TENANT}/operator`],
+  ["upper case, an upper-case area", `/${UPPER_TENANT}/OPERATOR`],
+  ["upper case, a trailing slash", `/${UPPER_TENANT}/operator/`],
+  ["upper case, a deeper path", `/${UPPER_TENANT}/operator/domains/x`],
+  ["upper case, an encoded slash", `/${UPPER_TENANT}%2Foperator`],
+  ["lower case, an encoded slash", `/${LOWER_TENANT}%2foperator`],
+  ["upper case, encoded letters in the area", `/${UPPER_TENANT}/%6Fperator`],
+  ["an encoded letter in the id", `/%41${UPPER_TENANT.slice(1)}/operator`],
+  [
+    "an encoded lower letter in the id",
+    `/%61${LOWER_TENANT.slice(1)}/operator`,
+  ],
+  ["the id encoded twice", `/%2541${UPPER_TENANT.slice(1)}/operator`],
+  ["upper case with a sub-role", `/${UPPER_TENANT}~finance/operator`],
+  ["an upper-case sub-role", `/${LOWER_TENANT}~FINANCE/operator`],
+  ["upper case, .rsc", `/${UPPER_TENANT}/operator.rsc`],
+  [
+    "upper case, segment prefetch",
+    `/${UPPER_TENANT}/operator.segments/_full.segment.rsc`,
+  ],
+  ["upper case, the operator API", `/${UPPER_TENANT}/api/operator/domains`],
+] as const;
+
+describe.each(MODES)(
+  "AL-2910 review round 3: an /operator address inside a tenant address in any casing or encoding, switch $name",
+  (mode) => {
+    beforeEach(() => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", mode.name === "on" ? "1" : "0");
+      vi.stubEnv("CORE_APP_BASE_PATH", mode.base);
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+    });
+
+    it.each(TENANT_CONTAINED)(
+      "%s: refuses %s with frontNotFound() before any session read, signed out and signed in, on the operations host and off it",
+      async (_shape, path) => {
+        for (const user of [null, { id: USER }]) {
+          state.user = user;
+          for (const host of [OPS, "unlisted.example"]) {
+            await expectSameAs(
+              await proxy(request(mode, path, { host })),
+              frontNotFound(),
+            );
+          }
+        }
+        expectNoSessionRead();
+      },
+    );
+
+    it("still holds a direct /operator request to the session and the operator list", async () => {
+      const signedOut = await proxy(request(mode, "/operator"));
+      expect(signedOut.status).toBe(307);
+      state.user = { id: USER };
+      const admitted = await proxy(request(mode, "/operator"));
+      expect(admitted.status).toBe(200);
+      expect(state.rpcCalls).toEqual(["caller_is_platform_operator"]);
+    });
+  },
+);

@@ -56,7 +56,6 @@ const SHARED_PACKAGES = Object.freeze([
   { id: "database", cwd: "packages/database" },
   { id: "email", cwd: "packages/email" },
   { id: "env", cwd: "packages/env" },
-  { id: "graphql", cwd: "packages/graphql" },
   { id: "lib", cwd: "packages/lib" },
   { id: "missionary", cwd: "packages/missionary" },
   { id: "ui", cwd: "packages/ui" },

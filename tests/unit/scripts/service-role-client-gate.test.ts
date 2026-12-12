@@ -30,7 +30,8 @@ const FACTORY = "@asym/database/supabase/admin";
 const OP = 'import { withOperation } from "../shared/with-operation";\n';
 const PLATFORM =
   'import { withPlatformOperation } from "../shared/with-operation";\n';
-const FILE = "packages/graphql/handler.ts";
+const FILE = "packages/api/src/admin/contribution-batches/route.ts";
+const KIND = "operation_admin_context";
 const lines = (text: string, file = "packages/api/src/admin/x.ts") =>
   scanSource(file, text).sites.map((s: { kind: string; line: number }) =>
     [s.kind, s.line].join(":"),
@@ -726,9 +727,9 @@ describe("scanSource binding forms beyond the acceptance fixtures", () => {
 });
 
 const entry = (over: Record<string, unknown> = {}) => ({
-  ...{ file: FILE, kind: "admin_client", count: 2, reason: "fx", ...over },
+  ...{ file: FILE, kind: KIND, count: 2, reason: "fx", ...over },
 });
-const sites = (n: number, file = FILE, kind = "admin_client") =>
+const sites = (n: number, file = FILE, kind = KIND) =>
   Array.from({ length: n }, (_, i) => ({ file, kind, line: 10 + i }));
 const evaluate = (
   found: { file: string; kind: string; line: number }[],
@@ -745,12 +746,14 @@ describe("evaluateServiceRoleClientGate", () => {
     const result = evaluate(sites(2), [entry()]);
     expect(result.failures).toEqual([]);
     expect(result).toMatchObject({ ok: true, files: 1 });
-    expect(result.totals.admin_client).toBe(2);
+    expect(result.totals[KIND]).toBe(2);
   });
 
   it("rejects restoring the retired follower-request sites even with their old allowlist entry", () => {
     const file = "packages/api/src/follower-requests/request.ts";
-    const result = evaluate(sites(2, file), [entry({ file, count: 2 })]);
+    const result = evaluate(sites(2, file, "admin_client"), [
+      entry({ file, kind: "admin_client", count: 2 }),
+    ]);
     expect(result.ok).toBe(false);
     expect(result.failures).toEqual([
       expect.stringContaining(`ALLOWLIST_GROWTH admin_client ${file}:`),
@@ -775,7 +778,7 @@ describe("evaluateServiceRoleClientGate", () => {
 
   it("reports a stale entry with the shrink target, and none-left when the file is clean", () => {
     expect(evaluate(sites(1), [entry()]).failures).toEqual([
-      `STALE admin_client ${FILE}: allowlist 2, 1 found; shrink the entry to 1 (sites: ${FILE}:10)`,
+      `STALE ${KIND} ${FILE}: allowlist 2, 1 found; shrink the entry to 1 (sites: ${FILE}:10)`,
     ]);
     expect(evaluate([], [entry()]).failures[0]).toMatch(
       /^STALE .*delete the entry \(sites: none left\)$/,
@@ -786,11 +789,11 @@ describe("evaluateServiceRoleClientGate", () => {
     const result = evaluate(
       sites(2),
       [entry()],
-      [{ file: FILE, kind: "admin_client", line: 1 }],
+      [{ file: FILE, kind: KIND, line: 1 }],
     );
     expect(result.failures).toEqual([
       expect.stringMatching(
-        /^REEXPORT admin_client .*graphql\/handler\.ts:1: .*never allowlisted/,
+        /^REEXPORT operation_admin_context .*contribution-batches\/route\.ts:1: .*never allowlisted/,
       ),
     ]);
   });

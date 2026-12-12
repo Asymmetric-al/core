@@ -3,6 +3,7 @@ import { custodyImagePath } from "@asym/database/media-address";
 import { commonMoneyCurrency, knownCurrency } from "./currency";
 import {
   isAnonymousToRecipient,
+  isWithheldFromWorker,
   redactDonorRelationshipForMissionary,
   redactGiftForMissionary,
   redactTaskDonorForMissionary,
@@ -101,8 +102,6 @@ export type MissionaryPortalTaskRow = {
     name: string | null;
     email: string | null;
     avatar_url: string | null;
-    giving_preferences?: GivingPreferences | null;
-    donor_is_restricted_party?: boolean | null;
     named_to_worker?: boolean | null;
   } | null;
 };
@@ -352,13 +351,7 @@ export function mapMissionaryTask(
                 ? row.donor.avatar_url
                 : null,
           },
-          isAnonymousToRecipient({
-            givingPreferences: row.donor.giving_preferences,
-            restrictedParty: row.donor.donor_is_restricted_party,
-            ...("named_to_worker" in row.donor
-              ? { namedToWorker: row.donor.named_to_worker }
-              : {}),
-          }),
+          isWithheldFromWorker(row.donor.named_to_worker),
         )
       : null,
   };
