@@ -875,7 +875,8 @@ function writeHeads(parsed) {
       const write = owner(match.index);
       if (!write) continue;
       const start = match.index + match[0].length;
-      const end = setClauseEnd(body, start);
+      // ON CONFLICT has no FROM clause. IS DISTINCT FROM is part of the value.
+      const end = setClauseEnd(body, start, /^(?:where|returning)\b/i);
       read(write, start, end);
       write.excluded = excludedUses(write.table, body, start, end);
     }
