@@ -60,6 +60,18 @@ const parity = new Map([
 ]);
 const counts = () => countFindings(report);
 
+const fixtureCommit = [
+  "-c",
+  "user.name=fixture",
+  "-c",
+  "user.email=fixture@example.invalid",
+  "-c",
+  "commit.gpgsign=false",
+  "-c",
+  "core.hooksPath=.git/empty-hooks",
+  "commit",
+];
+
 describe("pending lint policy", () => {
   it("exits 2 with the setup failure when its merge base cannot be resolved", () => {
     const run = spawnSync(
@@ -769,19 +781,7 @@ describe("lint count records", () => {
       "tests",
       "tooling",
     );
-    git(
-      "-c",
-      "user.name=fixture",
-      "-c",
-      "user.email=fixture@example.invalid",
-      "-c",
-      "commit.gpgsign=false",
-      "-c",
-      "core.hooksPath=.git/empty-hooks",
-      "commit",
-      "-qm",
-      "fixture inputs",
-    );
+    git(...fixtureCommit, "-qm", "fixture inputs");
   };
 
   const successfulAudit = () => {
@@ -829,8 +829,6 @@ describe("lint count records", () => {
       const parityFile = "tooling/quality/eslint-parity.json";
       const pendingFile = "tooling/quality/pending.json";
       const unlisted = oneTimeAdditions.at(0)?.rule;
-      const git = (...args: string[]) =>
-        execFileSync("git", args, { cwd: directory });
       const commit = (
         message: string,
         parityRecord: string,
@@ -839,15 +837,7 @@ describe("lint count records", () => {
         writeFileSync(join(directory, parityFile), parityRecord);
         writeFileSync(join(directory, pendingFile), JSON.stringify(pending));
         git("add", "--", parityFile, pendingFile);
-        git(
-          "-c",
-          "user.name=fixture",
-          "-c",
-          "user.email=fixture@example.invalid",
-          "commit",
-          "--quiet",
-          `--message=${message}`,
-        );
+        git(...fixtureCommit, "--quiet", `--message=${message}`);
       };
       const full = readFileSync(join(directory, parityFile), "utf-8");
       const rules = eslintParity.rules.filter(

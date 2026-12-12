@@ -1586,7 +1586,8 @@ each now fixed:
 - **Untested re-bans.** Five of the six blocks that ban `fulfilSitePublish` again had no fixture that imports it:
   Payload's admin UI, the table boundary, the public-content contract, route handlers and the health probe. Each
   failing fixture now imports it. New cases cover a tooling unit test, where the import is allowed, and a helper in
-  a package's `tests` directory, which is not a unit test and so is banned.
+  a package's `tests` directory, which is not a unit test and so is banned. E99 compares ESLint's two
+  configurations on that path.
 - **Package and tooling tests lacked two bans.** ESLint's test block bans `@tanstack/react-table` and the raw Twenty
   client in every unit test. Oxlint's test lift carried only the cross-app and motion bans. The lift now carries every
   app-tier ban except `fulfilSitePublish`, and the publish endpoint shares its block, so ten tier blocks remain and
@@ -1594,7 +1595,8 @@ each now fixed:
   tree imports either module.
 - **Where Oxlint is stricter.** In tests under `apps/*/src/components`, `apps/*/src/features` and `apps/*/src/app/api`,
   ESLint allows `fulfilSitePublish`, while Oxlint's UI and route tiers ban it again. Design 4.3 extends those tiers
-  to the `src` paths on purpose.
+  to the `src` paths on purpose. A file in a workspace's own `tests` directory that is not a unit test is a further
+  case, stricter than the workspace's ESLint configuration and equal to the root one (E99).
 - **Record errors.** E87 named Node's default buffer where the code set its own, and this entry counted all 27
   removed pending entries as removed by decisions. Both are corrected above.
 
@@ -2270,3 +2272,194 @@ the push log is read, which is the order followed. In answer:
 - The sentence at the head of this entry said every figure was measured again. It now names the figures that were.
 
 **Not checked.** No model of another family read the change. The seeds were not run on macOS.
+
+## E99. The review threads left open on #3139 [X]
+
+On 11 December 2026 seven threads that the review bot wrote on #3139 on 10 December were still open and
+unanswered. Each was read against the documents and the source at the head of every layer: TK-1 `4d8f2ead4`,
+#3141 `72e8ed85b`, UP-1 `36d042ffa`, the plan update `248e49d7b` and PS-1 `02ba9187f`. The probes below ran at
+PS-1's head. Six were true of TK-1's head as written. The seventh is true of one of ESLint's two configurations.
+This entry belongs to the pull request that follows PS-1 (#3181).
+
+The plan update (#3153) had already answered three. Each is true at the first three heads and answered at the
+last two:
+
+- decision 6.7 was missing from the open decisions in section 6 of `pause-handoff.md`, and is now listed there;
+- `proposal.md` named the Landmines preset a non-goal, against decision 6.13, and now says each of its rules is
+  judged on its own;
+- task 7.2 took a typed lint run with no finding as proof that the casts of untyped rows were repaired, and now
+  requires an inventory that is checked against source.
+
+This pull request answers the other four.
+
+**The lock before a push** (`implementation-guide.md`, section 2, rule 2). The rule's loop,
+`until flock -n 9; do sleep 30; done`, treats every failure of `flock` as a busy lock. With descriptor 9 not open
+the loop was still retrying when it was stopped after five seconds. The rule now takes the lock with
+`flock 9 || exit 1`. With the descriptor not open, that prints `Bad file descriptor` and exits 1. Behind a holder
+that kept the lock for three seconds, it waited 2.5 seconds and then took the lock. A shell that kept descriptor 9
+open held the lock against a second shell until it ran `exec 9>&-`, so the rule now says to close the descriptor.
+
+**The checks before a push** (`implementation-guide.md`, section 3, step 4). The step left out the browser spec
+that drives a changed screen and the pins, which `AGENTS.md` and `docs/ai/rules/general.md` both require. It now
+names them and points to the two files.
+
+**Fixture commits and signing** (`quality-lint-pending.test.ts`). The file's fixture commits, two at the first
+four heads and three at PS-1's, did not turn signing off. With `commit.gpgsign` set and a `gpg.program` that does
+not exist in the global git configuration, 8 of the file's 58 tests failed with `gpg failed to sign the data`.
+The configuration came from a file under `XDG_CONFIG_HOME`. Given through `GIT_CONFIG_COUNT` it did not reach the
+fixtures, because the unit setup clears git's checkout-local variables. The commits now pass
+`-c commit.gpgsign=false`, as other fixture repositories under `tests/unit/scripts` do. All 58 tests pass with
+that configuration and without it. No other file that the open pull requests of this change edit makes a git
+commit.
+
+**A helper in a workspace's `tests` directory** (`oxlint.config.mts`, the `fulfilSitePublish` ban). The thread
+says ESLint lets such a file import the module, through `tests/**` in `tooling/eslint-config/base.mjs`, while
+Oxlint's exemption reaches unit tests only. A file `packages/api/tests/unit/helpers/al2728-probe.ts` that imports
+`@asym/api/cms/publish/fulfil` was written, linted three ways and removed:
+
+- `eslint` run in `packages/api`, as that workspace's `lint` script runs it, reported nothing. ESLint takes the
+  workspace's own configuration, where `tests/**` is read from the workspace's directory.
+- `node tooling/eslint-config/lint.mjs` on the file from the repository root, the commit hook's command, reported
+  one `no-restricted-imports` error. It passes the root configuration, where `tests/**` means the root `tests`
+  directory.
+- Oxlint through the launcher reported one `no-restricted-imports` error.
+
+So ESLint's two configurations disagree on such a file, and the thread is true of the workspace one.
+`eslint --print-config` gives the same split for `packages/auth/tests/helpers/session.ts` and
+`apps/factory-console/tests/helpers/publish.ts`. A third check allows the import as well: the source scan in
+`tests/unit/cms/r5-publish-boundaries.test.ts` skips every path under a `tests` directory. So of the three checks
+that came before Oxlint, only the commit hook's ESLint run bans it. Oxlint has one configuration. It bans the
+import there, as ESLint's root configuration does and as design 4.3 says, which allows the import in unit tests.
+The case "a helper in a package's tests directory" of `quality-lint-scopes.test.ts` holds the ban, and no code
+changes. Three workspaces have a `tests` directory at their top level: `apps/factory-console`, `packages/api` and
+`packages/auth`. They hold 29 tracked source files that are not named `*.test.ts` or `*.test.tsx`. None imports
+the module, so the ban reports nothing in the tree.
+
+**Checks**, on Ubuntu, with this change on PS-1's head:
+
+- `quality-lint-pending.test.ts` and `quality-lint-scopes.test.ts`: 103 of 103 tests pass.
+- `node scripts/verify/tests-naming-changes.mjs --run` exits 0. It takes every file changed since develop: 308
+  test files name 115 of the 165. Its Vitest run passed 252 files and skipped 42 acceptance files that need a
+  running database, and its oracle run for `packages/api` passed 4 files. It left eleven browser specs and two
+  integration tests to their own runners. None of those thirteen names a file this pull request edits. That run
+  came before the last wording of this change's documents. The test files that name the files this pull request
+  edits were run again on the final text and pass.
+- Typed lint of the changed test file, with the pending list applied, reports no finding. ESLint reports the same
+  five import-order warnings on it as on its base copy, and no error. The file belongs to `tests/tsconfig.json`,
+  a lint context that no gate compiles until #2732, so no typecheck reads it.
+- Whole-repository typed lint with the pending list applied reports the same 122 findings as on PS-1's head, row
+  for row. `lint-pending.mts --base origin/develop` verifies 805 scopes. `eslint-parity.mts --check` and
+  `typescript-programs.mts --check` pass.
+- `openspec:validate` (109 items), the strict validation of this change, `verify:openspec-deltas`, the comment
+  ratchet (none new) and the 331 docs tests pass.
+
+The count record is regenerated after this entry, from the committed code.
+
+**Not checked.** No model of another family read this change.
+
+## E100. TK-1 on develop `e26640683` [X]
+
+On 11 December 2026 #3139 was 373 commits behind develop and conflicted with it, because develop had deleted
+`packages/graphql` (`19f9f836d`). The branch took develop `e26640683` in the merge `691cdbc52`, and its head is
+now `fbb889d29`. This entry sits in #3183, the top of the stack, because the layers between have not yet taken
+that head.
+
+**The two conflicts.** Both were in lint records.
+
+- `tooling/quality/pending.json`. TK-1 had deleted every entry of
+  `anti-slop/require-safety-comment-for-type-assertion` (decision 6.1), and develop had deleted the
+  `packages/graphql` entry among them. All of them stay deleted. The merged list has 786 entries. Against develop's
+  814 it only loses entries, the 28 that TK-1 deleted. Against the old head's 803 it only loses the 17 of the
+  deleted package.
+- `tooling/quality/eslint-parity.json`. Develop's side was taken and the record was regenerated. Against git's own
+  merge of the two parents it loses the deleted package and gains
+  `packages/api/tests/oracles/eve-operator-only.oracle.ts`, the oracle that E95 names. The program inventory was
+  regenerated from the merged tree.
+
+**What the merged tree then needed.**
+
+- The pending check reported `Delete clean pending entry: typescript/unbound-method (apps/donor)`. Develop's
+  changes had removed that rule's last findings there: the count record at the old head holds three, and the entry
+  allowed four. The entry is deleted (`333194671`), and the check verifies 785 scopes.
+- `quality-tk1-scopes.test.ts` failed. It seeded a `unicorn/switch-case-braces` violation at
+  `packages/graphql/operation.ts`, a scope whose pending entry TK-1 had removed. With that package's entries gone,
+  the seed's clean variant reports `anti-slop/require-readable-spacing`, and the package has no tracked file left.
+  The case is removed (`fbb889d29`). The other seeded cases are unchanged.
+
+**Figures at the new head**, on Ubuntu.
+
+- All rules on: 196,217 findings in 1,474 rows, measured at `691cdbc52`. The record before held 192,916 in 1,492
+  rows at `b91c165e6`.
+- With the pending list applied: 203 findings, against 213 at the old head. Seventeen left with
+  `packages/graphql/handler.ts`. Develop's test code adds seven. Four are those of E95. Three are newer:
+  `promise/no-callback-in-promise` at line 298 of `wp8b-3-inbound-dispatch.realstack.acceptance.test.ts` and at
+  line 388 of `wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts`, both under
+  `tests/unit/acceptance/issue-2681`, and `vitest/valid-expect` at line 496 of
+  `packages/api/tests/unit/with-operation.test.ts`. #3141 repairs all seven when it takes this head.
+- The `--check` of the count record, the program inventory and the parity record passes.
+
+**Checks.** The 13 quality and TypeScript tooling test files pass (373 tests, 1 skipped). So do the four test
+files that name the changed files (98 tests), `openspec:validate` (110 items), `verify:openspec-deltas`, the
+comment ratchet (none new) and the 355 docs tests. The fast pre-push profile passed. On GitHub the eight required
+checks passed on `fbb889d29`.
+
+**Review.** Claude Fable 5.2 made the merge, and Claude Opus 5.5 read the resolution independently. The review
+found the resolution, the deleted entry and the removed case correct, and one wrong number in a commit message,
+which was corrected before the push.
+
+**After the push.** #3141 conflicts with its base, because #3139's branch moved. The layers above #3141 still
+merge cleanly into their own bases. Each takes the new head in order after #3139 merges (section 0.3 of
+`pause-handoff.md`).
+
+**Not checked.** No model of another family read the merge. Nothing here was run on Windows.
+
+## E101. #3147 on develop `7f94f3a91`, and what it changes [X]
+
+Run on 12 December 2026 (UTC), on Ubuntu.
+
+**What the request function does.** #3147's description said it fixed a failure staff could see: a sign-out
+request that fails would reject, and the Sign out button would then do nothing. `signOutOnServer`
+(`packages/auth/client-signout.ts`) cannot produce that. Its whole body is inside one `try`, and its `catch`
+returns `{ ok: false }` with a message. A temporary test called the real function with the request rejecting, with
+the request throwing, and with a 500 answer whose body is not JSON. It resolved `{ ok: false }` each time. The
+file is the same at #3147's old base (`5ad471c58`) and on develop, and the dialog already shows an unconfirmed
+sign-out with a retry. So no failed request reaches the rejection handler unless that function changes. The
+handler also receives a throw from the code that runs after the request. None is known; on develop it would be an
+unhandled rejection. What LC-0 needs from #3147 is its other part, the `eslint/no-void` repair.
+
+Decision 6.17 is unchanged: a pull request of its own. On 12 December the coordinator put the alternative to the
+owner, to fold the lint repair into #3143 and close #3147, and had no answer when this was written. The row of
+6.17 in `pause-handoff.md`, the list in `design.md` and the proposal now say what the pull request holds, and so
+do #3147's title and description.
+
+**The merge.** #3147 conflicted with develop in `packages/ui/components/staff-idle-limit.tsx`, because #3178 had
+changed the same handler. Develop's handling of the result is kept, inside the inner function #3147 added. Its
+failure branch now calls the helper that the rejection handler shares, and does what it did. The rejection
+handler writes nothing once the page is gone or the session has ended, as develop's result path does. The new
+head is `c692ffa11`, with develop `7f94f3a91` merged in.
+
+**Checks at that head.**
+
+- The unit case fails on develop's component (1 failed, 58 passed, with an unhandled rejection). That run was
+  taken during the merge, before the case was renamed; its body did not change. With the change the file passes
+  (59 of 59). A mutant whose rejection handler does nothing fails the case.
+- The six unit test files that mention `staff-idle-limit` pass (160 tests). `tests-naming-changes.mjs --run` ran
+  five files (158 tests).
+- `bun run test:e2e:staff-idle-limit:production`, the command of the spec's CI step, passes 7 of 7.
+- ESLint under the workspace configuration and under the root one, the `@asym/ui` typecheck and Prettier are
+  clean.
+- The new policy on the two files, against develop's two: with the pending list applied 1 finding becomes 0 (the
+  `no-void`), and with every rule on 289 become 288. No other row changes.
+- The fast pre-push profile passed.
+- On GitHub the eight required checks passed on `c692ffa11`, and the `instant-nav` job's run of the browser spec
+  passed 7 of 7.
+
+**Review.** The class is High, because the component signs staff out on idle. Two Claude Opus 5.5 agents read the
+resolution before the push, one independently and one to break it. Neither found a regression. A third confirmed
+a form without the guard in the rejection handler and named one moment where the guard matters: a rejection while
+the dialog closes after the session ended. The guard was put back. Its final wording, the same condition written with
+braces, was not read again by an agent; the checks above were run on it. On GitHub the repository's automatic
+Codex review ran on `c692ffa11` and reported no findings, and the review bot opened no thread.
+
+**Not checked.** No delegate of another family was briefed on it: the Codex review above is the automatic one.
+Nothing here was run on Windows.
