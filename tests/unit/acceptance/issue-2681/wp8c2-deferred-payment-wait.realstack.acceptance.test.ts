@@ -50,6 +50,7 @@ async function defer(
   status = kind === "refund" ? "succeeded" : "needs_response",
   objectId = (kind === "refund" ? "re_" : "dp_") +
     randomUUID().replaceAll("-", ""),
+  amount = kind === "refund" ? 4000 : 1327,
 ): Promise<Delivery> {
   const { id } = await storeEvent(db, side, {
     type:
@@ -64,7 +65,7 @@ async function defer(
         object: {
           id: objectId,
           object: kind,
-          amount: kind === "refund" ? 4000 : 1327,
+          amount,
           currency: "usd",
           status,
           payment_intent: pi,
@@ -130,7 +131,8 @@ const fields = async (e: Delivery) =>
   (
     await db.query(
       `select s.process_attempts attempts,s.max_attempts budget,s.processing_status status,s.processing_outcome->>'outcome' outcome,
-s.processing_outcome->>'case_id' case_id,s.raw_payload#>>'{data,object,id}' evidence,t.description,t.status task_status
+s.processing_outcome->>'case_id' case_id,s.raw_payload#>>'{data,object,id}' evidence,t.description,t.status task_status,
+t.id task,t.issue_type,s.processing_outcome->>'recovery_attempt' recovery
 from public.stripe_connect_events s left join public.mission_control_tasks t on t.tenant_id=s.tenant_id and t.id=(s.processing_outcome->>'task_id')::uuid where s.id=$1`,
       [e.id],
     )
@@ -168,6 +170,21 @@ async function amounts(side: Side) {
     )
   ).rows[0];
 }
+async function stageLinkedGift(side: Side, pi: string, donation: string) {
+  const success = await storeEvent(db, side, { pi, amount: 10000 });
+  expect((await work(db, success.id)).outcome).toBe("applied");
+  return (await giftOf(db, donation))!.id;
+}
+const post = (stage: string) =>
+  service(db, "select public.auto_post_staged_gift($1) r", [stage]);
+const disputes = async (side: Side) =>
+  (
+    await db.query(
+      `select dispute_id, status, amount_cents::int cents, reserved_cents::int reserved, loss_posted
+       from public.gift_disputes where tenant_id=$1 order by amount_cents`,
+      [side.tenant],
+    )
+  ).rows;
 describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
   beforeAll(() => db.connect());
   afterAll(() => db.end());
@@ -386,13 +403,114 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
       expect(await claim(e)).toMatchObject({ claimed: false, terminal: true });
       expect(await fields(e)).toMatchObject({
         attempts: 41,
-        outcome: "needs_review",
+        outcome: "awaiting_stage",
+        task_status: "open",
       });
       expect(await due([e.id])).toEqual([e.id]);
       expect((await drain(e)).outcome).toBe("applied");
       expect((await amounts(A)).facts).toEqual([10000, 6000]);
       expect(await cases(A)).toEqual([]);
     }));
+  it.each(["refund", "dispute"] as const)(
+    "recovers a linked %s staged during a lost final ordinary lease just once",
+    (kind) =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const gift = await intake(A),
+          pi = paymentIntent();
+        await recordReference(db, gift.donationId, pi);
+        const e = await defer(
+          A,
+          pi,
+          kind,
+          kind === "refund" ? "succeeded" : "lost",
+        );
+        await age(e, 7);
+        expect(await claim(e)).toMatchObject({ claimed: true, attempt: 8 });
+        const stage = await stageLinkedGift(A, pi, gift.donationId);
+        expect(await claim(e)).toMatchObject({
+          claimed: false,
+          terminal: false,
+        });
+        expect(await post(stage)).toMatchObject({
+          waiting_on: "deferred_event",
+        });
+        await age(e);
+        expect(await claim(e)).toMatchObject({
+          claimed: false,
+          terminal: true,
+        });
+        expect(await fields(e)).toMatchObject({
+          attempts: 8,
+          task: e.task,
+          task_status: "open",
+        });
+        expect(await due([e.id])).toEqual([e.id]);
+        expect(await claim(e)).toMatchObject({ claimed: true, attempt: 9 });
+        await expect(reduce(e, 8)).rejects.toThrow(/55000/);
+        expect((await reduce(e, 9)).outcome).toBe("applied");
+        expect(await fields(e)).toMatchObject({
+          status: "processed",
+          attempts: 9,
+          budget: 9,
+          recovery: "9",
+        });
+        expect(await cases(A)).toEqual([]);
+        expect(await due([e.id])).toEqual([]);
+        expect(await claim(e)).toMatchObject({
+          claimed: false,
+          terminal: true,
+        });
+        if (kind === "refund") {
+          expect(await amounts(A)).toMatchObject({
+            posted: 10000,
+            refunded: 4000,
+            entries: ["refund_reversal:-4000"],
+            facts: [10000, 6000],
+          });
+        } else {
+          expect(await disputes(A)).toMatchObject([
+            {
+              dispute_id: e.objectId,
+              status: "lost",
+              cents: 1327,
+              loss_posted: false,
+            },
+          ]);
+          expect((await amounts(A)).posted).toBeNull();
+          expect(
+            (
+              await db.query(
+                "select reason from public.staged_gift_holds where staged_gift_id=$1 and resolved_at is null",
+                [stage],
+              )
+            ).rows,
+          ).toEqual([{ reason: "dispute_review" }]);
+        }
+      }),
+  );
+  it.each(["refund", "dispute"] as const)(
+    "does not invent new evidence after losing a final %s claim with a stage already present",
+    (kind) =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const { pi } = await pay(db, await intake(A));
+        const e = await defer(A, pi, kind);
+        await age(e, 7);
+        expect((await claim(e)).attempt).toBe(8);
+        await age(e);
+        expect(await claim(e)).toMatchObject({
+          claimed: false,
+          terminal: true,
+        });
+        expect(await due([e.id])).toEqual([]);
+        expect(await fields(e)).toMatchObject({
+          attempts: 8,
+          outcome: "needs_review",
+          task_status: "open",
+        });
+      }),
+  );
   it("fences the old attempt and never renews a lost recovery lease indefinitely", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db),
@@ -481,6 +599,150 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         });
       }),
   );
+  it.each(["success", "failure"] as const)(
+    "nets only the confirmed 7000 cents when the late %s recovers first",
+    (first) =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const gift = await intake(A),
+          pi = paymentIntent();
+        const success = await defer(
+          A,
+          pi,
+          "refund",
+          "succeeded",
+          undefined,
+          7000,
+        );
+        await age(success, 7);
+        await drain(success);
+        expect(await cases(A)).toMatchObject([
+          { task: success.task, status: "open" },
+        ]);
+        await recordReference(db, gift.donationId, pi);
+        const failure = await defer(A, pi, "refund", "failed", undefined, 7000);
+        expect(failure.task).not.toBe(success.task);
+        await age(failure, 7);
+        await drain(failure);
+        const ids = [success.id, failure.id].sort();
+        expect(await due(ids)).toEqual([]);
+        const stage = await stageLinkedGift(A, pi, gift.donationId);
+        expect(await due(ids)).toEqual(ids);
+        expect(await post(stage)).toMatchObject({
+          waiting_on: "deferred_event",
+        });
+        const [one, two] =
+          first === "success"
+            ? ([success, failure] as const)
+            : ([failure, success] as const);
+        await drain(one);
+        expect(await post(stage)).toMatchObject({
+          waiting_on: "deferred_event",
+        });
+        expect((await amounts(A)).posted).toBeNull();
+        await drain(two);
+        expect(
+          (
+            await db.query(
+              "select refund_id, state, amount::int cents from private.gift_refunds where donation_id=$1 order by state",
+              [gift.donationId],
+            )
+          ).rows,
+        ).toEqual([
+          { refund_id: success.objectId, state: "confirmed", cents: 7000 },
+          { refund_id: failure.objectId, state: "failed", cents: 7000 },
+        ]);
+        expect(await cases(A)).toMatchObject([
+          { task: success.task, status: "completed", resolution: "matched" },
+        ]);
+        for (const e of [success, failure]) {
+          expect(await fields(e)).toMatchObject({
+            status: "processed",
+            task: failure.task,
+            task_status: "open",
+            issue_type: "payment_refund_review",
+            attempts: 9,
+          });
+          expect(await claim(e)).toMatchObject({
+            claimed: false,
+            terminal: true,
+          });
+          await reduce(e, 9);
+        }
+        expect(await fields(failure)).toMatchObject({ outcome: "applied" });
+        expect(await fields(success)).toMatchObject({
+          outcome: first === "success" ? "awaiting_staff_posting" : "applied",
+          description: expect.stringMatching(/confirm.*7000/i),
+        });
+        expect(await openTasks(A)).toHaveLength(1);
+        expect(await due(ids)).toEqual([]);
+        expect(await amounts(A)).toEqual({
+          refunded: 7000,
+          posted: 10000,
+          entries: ["refund_reversal:-7000"],
+          facts: [10000, 3000],
+          deductible: [10000, 3000],
+        });
+      }),
+  );
+  it.each(["invalid", "pending", "succeeded"])(
+    "keeps %s evidence ahead of a competing recovered refund",
+    (status) =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const pi = paymentIntent(),
+          gift = await intake(A);
+        const late = await defer(A, pi, "refund", "succeeded", undefined, 7000);
+        await age(late, 7);
+        await drain(late);
+        await pay(db, gift, pi);
+        const other = await defer(A, pi, "refund", status);
+        await drain(other);
+        expect((await drain(late)).outcome).toBe("needs_review");
+        expect(await fields(late)).toMatchObject({
+          status: "deferred",
+          task_status: "open",
+        });
+        expect(await due([late.id])).toEqual([]);
+        expect(await amounts(A)).toMatchObject({
+          refunded: status === "succeeded" ? 4000 : 0,
+          posted: null,
+          entries: [],
+          facts: [],
+        });
+      }),
+  );
+  it("keeps a failure after an actual pre-post confirmation in review", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const gift = await intake(A),
+        pi = paymentIntent();
+      await recordReference(db, gift.donationId, pi);
+      const failure = await defer(A, pi, "refund", "failed");
+      await age(failure, 7);
+      await drain(failure);
+      const stage = await stageLinkedGift(A, pi, gift.donationId);
+      const success = await defer(
+        A,
+        pi,
+        "refund",
+        "succeeded",
+        failure.objectId,
+      );
+      await drain(success);
+      expect((await amounts(A)).refunded).toBe(4000);
+      await drain(failure);
+      expect(await amounts(A)).toMatchObject({
+        refunded: 0,
+        posted: null,
+        entries: [],
+      });
+      expect(await fields(failure)).toMatchObject({
+        issue_type: "payment_event_deferred",
+        description: expect.stringMatching(/reinstat.*4000/i),
+      });
+      expect(await post(stage)).toMatchObject({ waiting_on: "deferred_event" });
+    }));
   it("updates a posted refund's task and keeps the manual posting description true after staff post", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db),
@@ -573,6 +835,99 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
       expect(await cases(B)).toEqual([two]);
       expect(await due([a.id, b.id])).toEqual([]);
     }));
+  it.each([
+    { first: "open", park: false },
+    { first: "won", park: false },
+    { first: "open", park: true },
+    { first: "won", park: true },
+  ])(
+    "splits distinct disputes on attachment, $first first, parked=$park",
+    ({ first, park }) =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const pi = paymentIntent();
+        const open = await defer(A, pi, "dispute");
+        const won = await defer(A, pi, "dispute", "won", undefined, 2456);
+        const repeat = await defer(
+          A,
+          pi,
+          "dispute",
+          "under_review",
+          open.objectId,
+        );
+        expect([won.task, repeat.task]).toEqual([open.task, open.task]);
+        expect(await openTasks(A)).toHaveLength(1);
+        const order =
+          first === "open" ? [open, won, repeat] : [won, repeat, open];
+        if (park)
+          for (const e of order) {
+            await age(e, 7);
+            await drain(e);
+          }
+        expect(await cases(A)).toHaveLength(park ? 1 : 0);
+        const gift = await intake(A);
+        await pay(db, gift, pi);
+        for (const e of order) expect((await drain(e)).outcome).toBe("applied");
+        expect(await disputes(A)).toMatchObject([
+          {
+            dispute_id: open.objectId,
+            status: "open",
+            cents: 1327,
+            reserved: 1327,
+          },
+          { dispute_id: won.objectId, status: "won", cents: 2456, reserved: 0 },
+        ]);
+        const a = await fields(open),
+          b = await fields(won);
+        expect(a.task).not.toBe(b.task);
+        expect((await fields(repeat)).task).toBe(a.task);
+        expect(a.description).toMatch(/dispute open.*1,327.*reserved 1,327/i);
+        expect(b.description).toMatch(/dispute won.*2,456.*reserved 0/i);
+        expect((await openTasks(A)).map((t) => t.id).sort()).toEqual(
+          [a.task, b.task].sort(),
+        );
+        const links = (
+          await db.query(
+            `select t.id, t.status, t.issue_type,
+           array_agg(l.record_id order by l.record_id) filter (where l.record_type='stripe_connect_event') events,
+           array_agg(l.record_id) filter (where l.record_type='donation') gifts
+         from public.mission_control_tasks t left join public.mission_control_task_links l
+           on l.tenant_id=t.tenant_id and l.task_id=t.id
+         where t.tenant_id=$1 and t.source_module='payments' group by t.id`,
+            [A.tenant],
+          )
+        ).rows;
+        expect(links).toContainEqual({
+          id: a.task,
+          status: "open",
+          issue_type: "payment_dispute",
+          events: [open.id, repeat.id].sort(),
+          gifts: [gift.donationId],
+        });
+        expect(links).toContainEqual({
+          id: b.task,
+          status: "open",
+          issue_type: "payment_dispute",
+          events: [won.id],
+          gifts: [gift.donationId],
+        });
+        expect(links).toHaveLength(3);
+        expect(links).toContainEqual(
+          expect.objectContaining({
+            id: open.task,
+            status: "completed",
+            events: order.map((e) => e.id).sort(),
+          }),
+        );
+        if (park)
+          expect(await cases(A)).toMatchObject([
+            { task: open.task, resolution: "matched", status: "completed" },
+          ]);
+        expect(
+          await post((await giftOf(db, gift.donationId))!.id),
+        ).toMatchObject({ waiting_on: "dispute_reserved" });
+      }),
+  );
   it("closes the unmatched task when a newer signed win is reduced before the parked loss", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
@@ -580,10 +935,12 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
       const loss = await defer(A, pi, "dispute", "lost");
       await age(loss, 7);
       expect((await drain(loss)).outcome).toBe("needs_review");
-      await pay(db, await intake(A), pi);
+      const gift = await intake(A);
+      await pay(db, gift, pi);
       const win = await defer(A, pi, "dispute", "won", loss.objectId);
       expect((await drain(win)).outcome).toBe("applied");
-      if ((await due([loss.id])).length) await drain(loss);
+      expect(await due([loss.id])).toEqual([loss.id]);
+      await drain(loss);
       expect(await fields(loss)).toMatchObject({
         status: "processed",
         outcome: "applied",
@@ -596,7 +953,25 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
           resolution: "matched",
         },
       ]);
-      expect((await amounts(A)).entries).toEqual([]);
+      expect(await disputes(A)).toEqual([
+        {
+          dispute_id: loss.objectId,
+          status: "won",
+          cents: 1327,
+          reserved: 0,
+          loss_posted: false,
+        },
+      ]);
+      const stage = (await giftOf(db, gift.donationId))!.id;
+      expect(await due([stage])).toEqual([stage]);
+      expect((await post(stage)).outcome).toBe("posted");
+      expect(await amounts(A)).toEqual({
+        refunded: 0,
+        posted: 10000,
+        entries: [],
+        facts: [10000],
+        deductible: [10000],
+      });
     }));
   it("folds pre-existing duplicate tasks into one case and recovers both stored refunds", () =>
     inTx(db, async () => {
