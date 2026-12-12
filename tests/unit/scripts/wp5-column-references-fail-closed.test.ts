@@ -1288,6 +1288,19 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
     );
     const judge = (source: string) => evaluate(scanText(file, source), entries);
     expect(judge(seed)).toEqual({ stale: [], unallowed: [] });
+    const donor = seed.indexOf("INSERT INTO public.donors (id,");
+    const donorEnd = seed.indexOf(";", donor);
+    expect(donor).toBeGreaterThanOrEqual(0);
+    expect(donorEnd).toBeGreaterThan(donor);
+    const withDonorProfileRead = judge(
+      seed.slice(0, donorEnd) +
+        " ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.profile_id::text" +
+        seed.slice(donorEnd),
+    );
+    expect(withDonorProfileRead.unallowed).toMatchObject([
+      { table: "donors", uses: ["profile_id", "excluded:profile_id->name"] },
+    ]);
+    expect(withDonorProfileRead.stale).toHaveLength(1);
     const start = seed.indexOf("INSERT INTO public.profiles (");
     const end = seed.indexOf(";", start);
     expect(start).toBeGreaterThanOrEqual(0);

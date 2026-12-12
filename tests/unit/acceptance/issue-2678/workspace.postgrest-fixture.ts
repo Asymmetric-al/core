@@ -172,23 +172,23 @@ export function workspaceFixture() {
           (${q("TB")}, ${u("X")}, ${q("pXB")}, 'invitation'),
           (${q("TA")}, ${u("Y")}, ${q("pY")}, 'invitation'),
           (${q("TB")}, ${u("Y")}, ${q("pYB")}, 'invitation');
-        insert into public.donors (id, tenant_id, party_id, missionary_id, name, email, giving_preferences, status) values
-          (${q("dXA")}, ${q("TA")}, ${q("pdXA")}, ${u("X")}, 'Partner of X in A', 'xa-' || ${q("dXA")} || '@example.test', '{"defaultAnonymousToRecipient": false}', 'Active'),
-          (${q("dXB")}, ${q("TB")}, ${q("pdXB")}, ${u("X")}, 'Partner of X in B', 'xb-' || ${q("dXB")} || '@example.test', '{"defaultAnonymousToRecipient": false}', 'Active'),
-          (${q("dY")}, ${q("TA")}, ${q("pdY")}, ${u("Y")}, 'Partner of Y', 'y-' || ${q("dY")} || '@example.test', '{"defaultAnonymousToRecipient": false}', 'Active'),
-          (${q("dYB")}, ${q("TB")}, ${q("pdYB")}, ${u("Y")}, 'Partner of Y in B', 'yb-' || ${q("dYB")} || '@example.test', '{"defaultAnonymousToRecipient": false}', 'Active'),
-          (${q("dAnon")}, ${q("TA")}, ${q("pdAnon")}, ${u("X")}, 'Hidden Quiet Name', 'quiet-' || ${q("dAnon")} || '@example.test', '{}', 'Active');
-        insert into public.missionary_tasks (id, tenant_id, missionary_id, donor_id, title) values
-          (${q("tXA")}, ${q("TA")}, ${u("X")}, ${q("dXA")}, 'X in A'),
-          (${q("tXB")}, ${q("TB")}, ${u("X")}, ${q("dXB")}, 'X in B'),
-          (${q("tY")}, ${q("TA")}, ${u("Y")}, ${q("dY")}, 'Y'),
-          (${q("tYB")}, ${q("TB")}, ${u("Y")}, ${q("dYB")}, 'Y in B');
-        insert into public.follower_requests (id, tenant_id, missionary_id, donor_id, status) values
-          (${q("frXA")}, ${q("TA")}, ${u("X")}, ${q("dXA")}, 'pending'),
-          (${q("frXB")}, ${q("TB")}, ${u("X")}, ${q("dXB")}, 'pending'),
-          (${q("frY")}, ${q("TA")}, ${u("Y")}, ${q("dY")}, 'pending'),
-          (${q("frYB")}, ${q("TB")}, ${u("Y")}, ${q("dYB")}, 'pending'),
-          (${q("frAnon")}, ${q("TA")}, ${u("X")}, ${q("dAnon")}, 'pending');
+        insert into public.donors (id, tenant_id, party_id, missionary_id, ministry_assignment_id, name, email, giving_preferences, status) values
+          (${q("dXA")}, ${q("TA")}, ${q("pdXA")}, ${u("X")}, ${q("wXA")}, 'Partner of X in A', 'xa-' || ${q("dXA")} || '@example.test', '{"defaultAnonymousToRecipient": false}', 'Active'),
+          (${q("dXB")}, ${q("TB")}, ${q("pdXB")}, ${u("X")}, ${q("wXB")}, 'Partner of X in B', 'xb-' || ${q("dXB")} || '@example.test', '{"defaultAnonymousToRecipient": false}', 'Active'),
+          (${q("dY")}, ${q("TA")}, ${q("pdY")}, ${u("Y")}, ${u("X")}, 'Partner of Y', 'y-' || ${q("dY")} || '@example.test', '{"defaultAnonymousToRecipient": false}', 'Active'),
+          (${q("dYB")}, ${q("TB")}, ${q("pdYB")}, ${u("Y")}, ${q("wYB")}, 'Partner of Y in B', 'yb-' || ${q("dYB")} || '@example.test', '{"defaultAnonymousToRecipient": false}', 'Active'),
+          (${q("dAnon")}, ${q("TA")}, ${q("pdAnon")}, ${u("X")}, ${q("wXA")}, 'Hidden Quiet Name', 'quiet-' || ${q("dAnon")} || '@example.test', '{}', 'Active');
+        insert into public.missionary_tasks (id, tenant_id, missionary_id, ministry_assignment_id, donor_id, title) values
+          (${q("tXA")}, ${q("TA")}, ${u("X")}, ${q("wXA")}, ${q("dXA")}, 'X in A'),
+          (${q("tXB")}, ${q("TB")}, ${u("X")}, ${q("wXB")}, ${q("dXB")}, 'X in B'),
+          (${q("tY")}, ${q("TA")}, ${u("Y")}, ${u("X")}, ${q("dY")}, 'Y'),
+          (${q("tYB")}, ${q("TB")}, ${u("Y")}, ${q("wYB")}, ${q("dYB")}, 'Y in B');
+        insert into public.follower_requests (id, tenant_id, missionary_id, ministry_assignment_id, donor_id, status) values
+          (${q("frXA")}, ${q("TA")}, ${u("X")}, ${q("wXA")}, ${q("dXA")}, 'pending'),
+          (${q("frXB")}, ${q("TB")}, ${u("X")}, ${q("wXB")}, ${q("dXB")}, 'pending'),
+          (${q("frY")}, ${q("TA")}, ${u("Y")}, ${u("X")}, ${q("dY")}, 'pending'),
+          (${q("frYB")}, ${q("TB")}, ${u("Y")}, ${q("wYB")}, ${q("dYB")}, 'pending'),
+          (${q("frAnon")}, ${q("TA")}, ${u("X")}, ${q("wXA")}, ${q("dAnon")}, 'pending');
         insert into public.donor_activities (id, tenant_id, donor_id, type, title) values
           (${q("aXA")}, ${q("TA")}, ${q("dXA")}, 'note', 'X in A'),
           (${q("aY")}, ${q("TA")}, ${q("dY")}, 'note', 'Y');
@@ -199,11 +199,11 @@ export function workspaceFixture() {
           (${q("gYB")}, ${q("TB")}, ${q("dYB")}, ${q("wYB")}, 4000, 'completed', 'legacy_header');
         insert into public.donor_pledges (id, tenant_id, donor_id, missionary_id, amount, status) values
           (${q("plXA")}, ${q("TA")}, ${q("dXA")}, ${q("wXA")}, 500, 'active');
-        insert into public.posts (id, tenant_id, missionary_id, author_user_id, title, content, status, visibility) values
-          (${q("postXA")}, ${q("TA")}, ${u("X")}, ${u("X")}, 'X in A', '<p>A</p>', 'draft', 'public'),
-          (${q("postXB")}, ${q("TB")}, ${u("X")}, ${u("X")}, 'X in B', '<p>B</p>', 'draft', 'public'),
-          (${q("postY")}, ${q("TA")}, ${u("Y")}, ${u("Y")}, 'Y', '<p>Y</p>', 'draft', 'public'),
-          (${q("postYB")}, ${q("TB")}, ${u("Y")}, ${u("Y")}, 'Y in B', '<p>YB</p>', 'draft', 'public');
+        insert into public.posts (id, tenant_id, missionary_id, ministry_assignment_id, author_user_id, title, content, status, visibility) values
+          (${q("postXA")}, ${q("TA")}, ${u("X")}, ${q("wXA")}, ${u("X")}, 'X in A', '<p>A</p>', 'draft', 'public'),
+          (${q("postXB")}, ${q("TB")}, ${u("X")}, ${q("wXB")}, ${u("X")}, 'X in B', '<p>B</p>', 'draft', 'public'),
+          (${q("postY")}, ${q("TA")}, ${u("Y")}, ${u("X")}, ${u("Y")}, 'Y', '<p>Y</p>', 'draft', 'public'),
+          (${q("postYB")}, ${q("TB")}, ${u("Y")}, ${q("wYB")}, ${u("Y")}, 'Y in B', '<p>YB</p>', 'draft', 'public');
       `);
       await db.query(
         "alter table public.missionary_tasks disable trigger zz_wp5_assignment_key_insert",

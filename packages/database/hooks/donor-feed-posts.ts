@@ -37,8 +37,6 @@ interface DonorRecentUpdate {
 export const DONOR_FEED_POSTS_QUERY_KEY = "donor-feed-posts";
 
 export interface DonorFeedPostsOptions {
-  /** Restrict the feed to a single missionary (optional). */
-  missionaryId?: string | null;
   /** Page size (defaults to the endpoint's own default of 10). */
   limit?: number;
   /** Updates to skip, for paging (defaults to 0). */
@@ -51,7 +49,7 @@ export interface DonorFeedPostsOptions {
 
 async function fetchDonorFeedPostsResponse(
   options: DonorFeedPostsOptions,
-): Promise<PostWithAuthor[]> {
+): Promise<DonorFeedPost[]> {
   const params = new URLSearchParams();
   params.set("status", options.status ?? "published");
   if (typeof options.limit === "number") {
@@ -59,9 +57,6 @@ async function fetchDonorFeedPostsResponse(
   }
   if (options.offset) {
     params.set("offset", String(options.offset));
-  }
-  if (options.missionaryId) {
-    params.set("missionaryId", options.missionaryId);
   }
 
   const response = await ownApiFetch(`/api/posts?${params.toString()}`, {
@@ -79,17 +74,16 @@ async function fetchDonorFeedPostsResponse(
     throw Object.assign(new Error(message), { status: response.status });
   }
 
-  const body = (await response.json()) as { posts?: PostWithAuthor[] };
+  const body = (await response.json()) as { posts?: DonorFeedPost[] };
   return body.posts ?? [];
 }
 
 /**
  * Fetch the donor feed directly (used by the hook; exported for testing).
- * `status` defaults to "published"; `limit`/`missionaryId` are optional.
  */
 export function fetchDonorFeedPosts(
   options: DonorFeedPostsOptions = {},
-): Promise<PostWithAuthor[]> {
+): Promise<DonorFeedPost[]> {
   return fetchDonorFeedPostsResponse(options);
 }
 
@@ -99,7 +93,6 @@ export function useDonorFeedPosts(options: DonorFeedPostsOptions = {}) {
   const query = useQuery({
     queryKey: [
       DONOR_FEED_POSTS_QUERY_KEY,
-      fetchOptions.missionaryId ?? null,
       fetchOptions.status ?? "published",
       fetchOptions.limit ?? null,
     ],
@@ -142,8 +135,8 @@ function accessDenied(error: Error | null): boolean {
  * from a newest-first feed, so an update published between page loads pushes
  * one already shown onto the next page; it stays where it first appeared.
  */
-function uniqueUpdates(pages: PostWithAuthor[][]): PostWithAuthor[] {
-  const seen = new Set<PostWithAuthor["id"]>();
+function uniqueUpdates(pages: DonorFeedPost[][]): DonorFeedPost[] {
+  const seen = new Set<DonorFeedPost["id"]>();
   return pages.flat().filter((post) => {
     if (seen.has(post.id)) return false;
     seen.add(post.id);
@@ -164,7 +157,6 @@ export function useDonorFeedPostPages(
     queryKey: [
       DONOR_FEED_POSTS_QUERY_KEY,
       "pages",
-      fetchOptions.missionaryId ?? null,
       fetchOptions.status ?? "published",
       DONOR_FEED_PAGE_SIZE,
     ],
@@ -248,13 +240,15 @@ export function formatPostRelativeTime(
 }
 
 /** Author display name, with a neutral fallback. */
-export function postAuthorName(post: PostWithAuthor): string {
+export function postAuthorName(
+  post: Pick<PostWithAuthor, "post_author_public_name">,
+): string {
   const name = post.post_author_public_name?.trim() ?? "";
   return name.length > 0 ? name : "Missionary";
 }
 
 /** Two-letter author initials (empty string when no name is present). */
-export function postInitials(post: PostWithAuthor): string {
+export function postInitials(post: DonorFeedPost): string {
   const words = (post.post_author_public_name ?? "")
     .trim()
     .split(/\s+/)
@@ -264,10 +258,6 @@ export function postInitials(post: PostWithAuthor): string {
   return `${first}${last}`.toUpperCase();
 }
 
-/**
- * A feed row as `GET /api/posts` returns it (`select *`): it also carries the
- * author's headline and category, which the shared `Post` type omits.
- */
 export type DonorFeedPost = PostWithAuthor & {
   title?: string | null;
   post_type?: string | null;
@@ -342,12 +332,12 @@ export function postTitle(post: DonorFeedPost, maxLength = 80): string {
  * Reading-time estimate from the post's body at about 200 words a minute,
  * never less than one minute.
  */
-export function postReadTime(post: PostWithAuthor): string {
+export function postReadTime(post: DonorFeedPost): string {
   const words = postPlainText(post.content).split(" ").filter(Boolean).length;
   return `${Math.max(1, Math.round(words / 200))} min read`;
 }
 
-export function postImages(post: PostWithAuthor): string[] {
+export function postImages(post: DonorFeedPost): string[] {
   return post.media.flatMap((item) => {
     const path = item.type === "image" ? custodyImagePath(item.url) : null;
     return path ? [path] : [];
@@ -358,7 +348,7 @@ export function postImages(post: PostWithAuthor): string[] {
  * Map a feed post to the dashboard "Ministry Updates" widget shape.
  */
 export function mapToRecentUpdate(
-  post: PostWithAuthor,
+  post: DonorFeedPost,
   now: Date = new Date(),
 ): DonorRecentUpdate {
   const [image] = postImages(post);

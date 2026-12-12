@@ -17,9 +17,13 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
   private orderAscending = true;
   private rangeWindow: { from: number; to: number } | null = null;
 
-  constructor(private readonly rows: Row[]) {}
+  constructor(
+    private readonly rows: Row[],
+    private readonly recordSelect?: (columns: string) => void,
+  ) {}
 
-  select() {
+  select(columns: string) {
+    this.recordSelect?.(columns);
     return this;
   }
 
@@ -125,7 +129,9 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
 }
 
 function createSupabaseFixture(tables: Record<string, Row[]>) {
+  const selects = new Map<string, string>();
   return {
+    selects,
     rpc: vi.fn(
       (
         name: string,
@@ -173,7 +179,12 @@ function createSupabaseFixture(tables: Record<string, Row[]>) {
         throw new Error("Unexpected RPC " + name);
       },
     ),
-    from: vi.fn((table: string) => new QueryBuilder(tables[table] ?? [])),
+    from: vi.fn(
+      (table: string) =>
+        new QueryBuilder(tables[table] ?? [], (columns) =>
+          selects.set(table, columns),
+        ),
+    ),
   };
 }
 
@@ -460,24 +471,41 @@ describe("Phase 5 CRM donor detail and reports", () => {
     ).toBeNull();
   });
 
-  it("D-18 (AL-2678 r3, plan line 997: the owner is named by the record's assignment key from the shared worker labels, so the member-directory call by profile goes): names the record owner from the worker labels the gift rows already load, with one call fewer", async () => {
+  it("selects the donor's assignment without the owner login", async () => {
+    const client = createSupabaseFixture(baseTables);
+    await getAdminCrmDonorDetail({
+      donorId: "donor-1",
+      role: "staff",
+      sessionClient: client as never,
+      tenantId: "tenant-1",
+    });
+    const columns = client.selects.get("donors")?.split(/\s*,\s*/);
+    expect(columns).toContain("ministry_assignment_id");
+    expect(columns).not.toContain("missionary_id");
+  });
+
+  it("names the assigned worker even when the donor's old login belongs to another worker", async () => {
     const donorWithOwner = {
       ...baseTables.donors![0]!,
-      missionary_id: "profile-owner",
+      missionary_id: "login-other",
       ministry_assignment_id: "worker-owner",
     };
     const client = createSupabaseFixture({
       ...baseTables,
       donors: [donorWithOwner],
       missionaries: [
-        ...baseTables.missionaries!,
+        {
+          tenant_id: "tenant-1",
+          id: "missionary-1",
+          profile: { profile_id: "login-other", display_name: "Someone Else" },
+        },
         {
           tenant_id: "tenant-1",
           id: "worker-owner",
-          profile: { display_name: "Priya Nair" },
+          profile: { profile_id: "login-owner", display_name: "Priya Nair" },
         },
       ],
-      profiles: [{ id: "profile-owner", display_name: "Someone Else" }],
+      profiles: [{ id: "login-other", display_name: "Someone Else" }],
     });
     const detail = await getAdminCrmDonorDetail({
       donorId: "donor-1",
@@ -486,7 +514,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
       tenantId: "tenant-1",
     });
 
-    expect(detail.donor.missionaryId).toBe("profile-owner");
+    expect(detail.donor).not.toHaveProperty("missionaryId");
     expect(detail.donor.missionaryName).toBe("Priya Nair");
     expect(detail.donor.ownerAssignmentId).toBe("worker-owner");
     expect(client.rpc.mock.calls.map(([name]) => name)).toEqual([
@@ -497,6 +525,32 @@ describe("Phase 5 CRM donor detail and reports", () => {
       ([name]) => name === "crm_missionary_labels",
     );
     expect(labelCall?.[1].p_ids).toContain("worker-owner");
+  });
+
+  it("keeps an assignment returned by the organization's labels without a readable name", async () => {
+    const detail = await getAdminCrmDonorDetail({
+      donorId: "donor-1",
+      role: "staff",
+      sessionClient: createSupabaseFixture({
+        ...baseTables,
+        donors: [
+          { ...baseTables.donors![0]!, ministry_assignment_id: "worker-owner" },
+        ],
+        missionaries: [
+          ...baseTables.missionaries!,
+          {
+            tenant_id: "tenant-1",
+            id: "worker-owner",
+            profile: { profile_id: null },
+          },
+        ],
+      }) as never,
+      tenantId: "tenant-1",
+    });
+    expect(detail.donor).toMatchObject({
+      ownerAssignmentId: "worker-owner",
+      missionaryName: null,
+    });
   });
 
   it.each([

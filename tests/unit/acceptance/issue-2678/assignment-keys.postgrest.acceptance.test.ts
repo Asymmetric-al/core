@@ -282,9 +282,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const text = await response.text();
       expect(response.status, text).toBe(200);
       const body = JSON.parse(text);
+      expect(body.donor).not.toHaveProperty("missionaryId");
       return {
         text,
-        missionaryId: body.donor.missionaryId as string | null,
         missionaryName: body.donor.missionaryName as string | null,
         ownerAssignmentId: body.donor.ownerAssignmentId as string | null,
       };
@@ -316,8 +316,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     it("9. under organization A, the owner with a sole worker row there is named, and the key is that row's (MA, not the profile id); an owner with two rows there (Q) or none (R) is not named and carries no key, in the detail and in the list through the search, the first text page and the table (red: no key on the base, and Q named by profile) (D-18, AL-2678 WP5-Expand: a login reaches a worker only through its account link and holds one per organization, so Q's two rows are now Q's worker Party that a second login (Q2) also links, which answers for neither)", async () => {
       const a = await owner("staffA", ids.DA!);
-      expect([a.missionaryId, a.missionaryName, a.ownerAssignmentId]).toEqual([
-        user.P,
+      expect([a.missionaryName, a.ownerAssignmentId]).toEqual([
         "Pat Assignment",
         ids.MA,
       ]);

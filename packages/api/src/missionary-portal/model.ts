@@ -85,7 +85,6 @@ export type MissionaryPortalDonorRow = {
 
 export type MissionaryPortalTaskRow = {
   id: string;
-  missionary_id: string;
   donor_id: string | null;
   title: string;
   description: string | null;
@@ -201,7 +200,6 @@ export type MissionaryPortalGift = {
 
 export type MissionaryPortalTask = {
   id: string;
-  missionary_id: string;
   donor_id: string | null;
   title: string;
   description: string | null;
@@ -323,7 +321,6 @@ export function mapMissionaryTask(
 ): MissionaryPortalTask {
   return {
     id: row.id,
-    missionary_id: row.missionary_id,
     donor_id: row.donor_id,
     title: row.title,
     description: row.description,

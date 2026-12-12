@@ -116,11 +116,11 @@ describe("missionary currency projections", () => {
 
   it("does not label donor lifetime, last-gift or activity scalars as money", () => {
     const [donor] = buildMissionaryDonorRows({
-      missionaryProfileId: "profile",
+      workerId: "worker",
       donors: [
         {
           id: "partner",
-          missionary_id: "profile",
+          ministry_assignment_id: "worker",
           total_given: 50000,
           last_gift_amount: 1000,
           giving_preferences: { defaultAnonymousToRecipient: false },
