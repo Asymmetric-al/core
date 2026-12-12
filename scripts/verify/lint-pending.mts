@@ -13,7 +13,8 @@ import path from "node:path";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const pendingPath = "tooling/quality/pending.json";
-const parityPath = "tooling/quality/eslint-parity.json";
+const parityPath = "tooling/quality/parity-rules.json";
+const legacyParityPath = "tooling/quality/eslint-parity.json";
 const countsFile = path.join(
   root,
   "openspec/changes/adopt-ultracite-quality-toolchain/lint-counts.json",
@@ -275,15 +276,39 @@ function parityNames(value: unknown) {
   return names;
 }
 
+function baseParity(revision: string) {
+  if (!git("ls-tree", "--name-only", revision, "--", parityPath))
+    return git("ls-tree", "--name-only", revision, "--", legacyParityPath)
+      ? parityNames(JSON.parse(git("show", revision + ":" + legacyParityPath)))
+      : new Set<string>();
+  const groups: unknown = JSON.parse(git("show", revision + ":" + parityPath));
+  if (!Array.isArray(groups))
+    throw new Error("Expected parity groups at the merge base");
+  const names = new Set<string>();
+  for (const group of groups) {
+    if (
+      !record(group) ||
+      !Array.isArray(group.rules) ||
+      !Array.isArray(group.files) ||
+      group.files.length === 0
+    )
+      throw new Error("Invalid parity scope at the merge base");
+    for (const name of group.rules) {
+      if (typeof name !== "string" || names.has(name))
+        throw new Error("Invalid parity rule at the merge base");
+      names.add(name);
+    }
+  }
+  return names;
+}
+
 function baseline(ref: string) {
   const revision = git(
     "merge-base",
     "HEAD",
     git("rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`),
   );
-  const parity = git("ls-tree", "--name-only", revision, "--", parityPath)
-    ? parityNames(JSON.parse(git("show", `${revision}:${parityPath}`)))
-    : new Set<string>();
+  const parity = baseParity(revision);
   if (git("ls-tree", "--name-only", revision, "--", pendingPath))
     return {
       entries: parsePending(

@@ -14,6 +14,7 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 
 import {
   invoke,
+  policyFiles,
   removeFixture,
   root,
   timeout,
@@ -56,12 +57,9 @@ beforeAll(() => {
     "junction",
   );
   for (const file of [
-    "oxlint.config.mts",
+    ...policyFiles,
     "tooling/quality/lint.mts",
-    "tooling/quality/eslint-parity.json",
-    "scripts/verify/lint-pending.mts",
     "tooling/quality/pending.json",
-    "tests/fixtures/base-ui-compliance/tsconfig.json",
   ]) {
     mkdirSync(dirname(join(directory, file)), { recursive: true });
     copyFileSync(join(root, file), join(directory, file));

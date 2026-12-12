@@ -17,6 +17,7 @@ import { z } from "zod";
 import policy from "../../../oxlint.config.mts";
 import {
   invoke,
+  policyFiles,
   removeFixture,
   root,
   timeout,
@@ -170,12 +171,9 @@ let clean: ReturnType<typeof lint>;
 beforeAll(() => {
   vi.stubEnv("CORE_LINT_AUDIT_PENDING", "0");
   for (const file of [
-    "oxlint.config.mts",
+    ...policyFiles,
     "tooling/quality/lint.mts",
-    "scripts/verify/lint-pending.mts",
-    "tooling/quality/eslint-parity.json",
     "tooling/quality/pending.json",
-    "tests/fixtures/base-ui-compliance/tsconfig.json",
   ]) {
     mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
     copyFileSync(path.join(root, file), path.join(directory, file));

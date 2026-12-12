@@ -4,6 +4,12 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const root = fileURLToPath(new URL("../../../", import.meta.url));
+export const policyFiles = [
+  "oxlint.config.mts",
+  "tooling/quality/parity-rules.json",
+  "scripts/verify/lint-pending.mts",
+  "tests/fixtures/base-ui-compliance/tsconfig.json",
+];
 export const launcher = join(root, "tooling/quality/lint.mts");
 export const timeout = 120_000;
 export const bin = (name: string) =>

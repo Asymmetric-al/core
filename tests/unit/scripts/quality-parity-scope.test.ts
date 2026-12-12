@@ -10,12 +10,14 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import antiSlop from "ultracite/oxlint/anti-slop";
 import core from "ultracite/oxlint/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import config, {
+  parityOptions,
   parityPaths,
   parityRules,
   policyRules,
@@ -28,7 +30,9 @@ import {
   oneTimeAdditions,
   readPending,
 } from "../../../scripts/verify/lint-pending.mts";
+import incumbent from "../../../tooling/quality/eslint-parity.json" with { type: "json" };
 import {
+  policyFiles,
   removeFixture,
   root,
   timeout,
@@ -89,7 +93,11 @@ const pendingReason =
   "Design L5: a policy rule not yet enforced in a workspace, owned by the task its pending entry names.";
 const preset = Object.entries({ ...core.rules, ...antiSlop.rules });
 
-function resolve(file: string, { pending }: { pending: boolean }) {
+function resolve(
+  file: string,
+  { pending }: { pending: boolean },
+  blocks = overrides,
+) {
   const state = new Map<string, unknown>(
     preset.map(([name, value]) => [full(name), value]),
   );
@@ -97,7 +105,7 @@ function resolve(file: string, { pending }: { pending: boolean }) {
     if (matches(file, inherited.files))
       for (const [name, value] of Object.entries(inherited.rules))
         state.set(full(name), value);
-  overrides.forEach((override, index) => {
+  blocks.forEach((override, index) => {
     if (!pending && reasons.overrides[index]?.reason === pendingReason) return;
     if (!matches(file, override.files) || matches(file, override.excludeFiles))
       return;
@@ -302,6 +310,74 @@ describe("rules that are both parity and preset rules", () => {
   });
 });
 
+it(
+  "keeps the full rule set and every parity path identical without the incumbent record",
+  { timeout },
+  () => {
+    const grouped = new Map<string, { files: string[]; rules: string[] }>();
+    const expected = new Map<string, string[]>();
+    for (const entry of incumbent.rules) {
+      const { kind, name } = entry.mapping;
+      if (kind !== "oxlint" || !name) continue;
+      const files = [
+        ...new Set(
+          Object.values(entry.scopes)
+            .flat()
+            .filter((file): file is string => file !== undefined),
+        ),
+      ].sort();
+      expected.set(name, files);
+      const key = JSON.stringify(files);
+      const group = grouped.get(key) ?? { files, rules: [] };
+      group.rules.push(name);
+      grouped.set(key, group);
+    }
+    expect(expected.size).toBe(60);
+    expect(parityPaths).toEqual(expected);
+    expect(parityRules).toEqual(new Set(expected.keys()));
+    const groups = [...grouped.values()];
+    expect(
+      JSON.parse(
+        readFileSync(
+          path.join(root, "tooling/quality/parity-rules.json"),
+          "utf-8",
+        ),
+      ),
+    ).toEqual(groups);
+    const legacy = groups.map(({ files, rules }) => ({
+      files,
+      excludeFiles: ["**/*.config.mjs"],
+      rules: Object.fromEntries(
+        rules
+          .filter((name) => name !== unrestricted)
+          .map((name) => {
+            const id = name.replace(/^eslint\//u, "");
+            return [id, parityOptions[id] ?? "error"];
+          }),
+      ),
+    }));
+    const indices = reasons.overrides.flatMap(({ reason }, index) =>
+      reason.startsWith("PL-0:") ? [index] : [],
+    );
+    expect(indices).toHaveLength(legacy.length);
+    const before = [...overrides];
+    before.splice(indices[0] ?? -1, legacy.length, ...legacy);
+    expect(overrides).toEqual(before);
+    const samples = new Set(
+      groups.flatMap((group) => group.files.flatMap(samplesOf)),
+    );
+    expect(
+      [...samples].filter(
+        (file) =>
+          !isDeepStrictEqual(
+            resolve(file, { pending: true }, before),
+            resolve(file, { pending: true }),
+          ),
+      ),
+    ).toEqual([]);
+  },
+);
+
 describe("parity rules with the pending list applied (C1)", () => {
   it.each([...parityRules].sort())(
     "%s is an error on a sample from each of its parity paths",
@@ -452,13 +528,7 @@ describe("VR-4 seeded violations of the 25 rules through the real root config, w
 
   beforeAll(() => {
     directory = mkdtempSync(path.join(tmpdir(), "quality-parity-scope-"));
-    for (const file of [
-      "oxlint.config.mts",
-      "scripts/verify/lint-pending.mts",
-      "tooling/quality/lint.mts",
-      "tooling/quality/eslint-parity.json",
-      "tests/fixtures/base-ui-compliance/tsconfig.json",
-    ]) {
+    for (const file of [...policyFiles, "tooling/quality/lint.mts"]) {
       mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
       copyFileSync(path.join(root, file), path.join(directory, file));
     }
@@ -815,12 +885,9 @@ describe("VR-4 seeded violations of the 33 rules through the real root config an
   beforeAll(() => {
     directory = mkdtempSync(path.join(tmpdir(), "quality-parity-scope-2-"));
     for (const file of [
-      "oxlint.config.mts",
-      "scripts/verify/lint-pending.mts",
+      ...policyFiles,
       "tooling/quality/lint.mts",
-      "tooling/quality/eslint-parity.json",
       "tooling/quality/pending.json",
-      "tests/fixtures/base-ui-compliance/tsconfig.json",
     ]) {
       mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
       copyFileSync(path.join(root, file), path.join(directory, file));

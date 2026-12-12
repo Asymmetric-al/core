@@ -28,6 +28,7 @@ import {
 } from "../../../scripts/verify/lint-pending.mts";
 import eslintParity from "../../../tooling/quality/eslint-parity.json" with { type: "json" };
 import {
+  policyFiles,
   removeFixture,
   root,
   timeout,
@@ -578,13 +579,7 @@ it(
   () => {
     const directory = mkdtempSync(join(tmpdir(), "quality-pending-"));
     try {
-      for (const file of [
-        "oxlint.config.mts",
-        "scripts/verify/lint-pending.mts",
-        "tooling/quality/lint.mts",
-        "tooling/quality/eslint-parity.json",
-        "tests/fixtures/base-ui-compliance/tsconfig.json",
-      ]) {
+      for (const file of [...policyFiles, "tooling/quality/lint.mts"]) {
         mkdirSync(dirname(join(directory, file)), { recursive: true });
         copyFileSync(join(root, file), join(directory, file));
       }
@@ -733,12 +728,7 @@ describe("the root config's own refusal of a pending entry (C1)", () => {
 
   beforeEach(() => {
     directory = mkdtempSync(join(tmpdir(), "quality-refusal-"));
-    for (const file of [
-      "oxlint.config.mts",
-      "scripts/verify/lint-pending.mts",
-      "tooling/quality/eslint-parity.json",
-      "tests/fixtures/base-ui-compliance/tsconfig.json",
-    ]) {
+    for (const file of [...policyFiles]) {
       mkdirSync(dirname(join(directory, file)), { recursive: true });
       copyFileSync(join(root, file), join(directory, file));
     }
@@ -820,12 +810,7 @@ describe("lint count records", () => {
     );
   beforeEach(() => {
     directory = mkdtempSync(join(tmpdir(), "quality-counts-"));
-    for (const file of [
-      "oxlint.config.mts",
-      "scripts/verify/lint-pending.mts",
-      "tooling/quality/eslint-parity.json",
-      "tests/fixtures/base-ui-compliance/tsconfig.json",
-    ]) {
+    for (const file of [...policyFiles]) {
       mkdirSync(dirname(join(directory, file)), { recursive: true });
       copyFileSync(join(root, file), join(directory, file));
     }
@@ -839,11 +824,11 @@ describe("lint count records", () => {
     writeFileSync(join(directory, ".gitignore"), "node_modules\n");
   });
   afterEach(() => removeFixture(tmpdir(), directory));
-  it(
-    "admits a one-time entry only when the parity record at the merge base lists its rule, whatever the record says at HEAD, in the working tree or at the base branch's tip (C7, C12)",
+  it.each(["eslint-parity", "parity-rules"])(
+    "admits a one-time entry only when the %s record at the merge base lists its rule, whatever the record says at HEAD, in the working tree or at the base branch's tip (C7, C12)",
     { timeout },
-    () => {
-      const parityFile = "tooling/quality/eslint-parity.json";
+    (format) => {
+      const parityFile = "tooling/quality/" + format + ".json";
       const pendingFile = "tooling/quality/pending.json";
       const unlisted = oneTimeAdditions.at(0)?.rule;
       const commit = (
@@ -856,14 +841,24 @@ describe("lint count records", () => {
         git("add", "--", parityFile, pendingFile);
         git(...fixtureCommit, "--quiet", `--message=${message}`);
       };
-      const full = readFileSync(join(directory, parityFile), "utf-8");
+      const full = readFileSync(join(root, parityFile), "utf-8");
+      const groups: { files: string[]; rules: string[] }[] = JSON.parse(
+        readFileSync(join(root, "tooling/quality/parity-rules.json"), "utf-8"),
+      );
+      const reduced = groups.map((group) => ({
+        ...group,
+        rules: group.rules.filter((name) => name !== unlisted),
+      }));
+      expect(reduced).not.toEqual(groups);
       const rules = eslintParity.rules.filter(
         (item) => item.mapping.name !== unlisted,
       );
       expect(rules.length).toBeLessThan(eslintParity.rules.length);
       commit(
         "the merge base, whose parity record lacks one rule",
-        JSON.stringify({ ...eslintParity, rules }),
+        JSON.stringify(
+          format === "eslint-parity" ? { ...eslintParity, rules } : reduced,
+        ),
         [],
       );
       git("branch", "base");

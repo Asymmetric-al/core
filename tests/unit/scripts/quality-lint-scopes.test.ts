@@ -13,6 +13,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
+  policyFiles,
   removeFixture,
   root,
   timeout,
@@ -390,13 +391,7 @@ function lint(tree: Tree): Run {
 
   directories.push(directory);
 
-  for (const file of [
-    "oxlint.config.mts",
-    "scripts/verify/lint-pending.mts",
-    "tooling/quality/lint.mts",
-    "tooling/quality/eslint-parity.json",
-    "tests/fixtures/base-ui-compliance/tsconfig.json",
-  ]) {
+  for (const file of [...policyFiles, "tooling/quality/lint.mts"]) {
     mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
     copyFileSync(path.join(root, file), path.join(directory, file));
   }

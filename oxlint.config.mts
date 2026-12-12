@@ -13,7 +13,7 @@ import vitest from "ultracite/oxlint/vitest";
 
 import { overlapsParity, readPending } from "./scripts/verify/lint-pending.mts";
 import fixtureProgram from "./tests/fixtures/base-ui-compliance/tsconfig.json" with { type: "json" };
-import parity from "./tooling/quality/eslint-parity.json" with { type: "json" };
+import parity from "./tooling/quality/parity-rules.json" with { type: "json" };
 
 const source = "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}";
 const typescript = "**/*.{ts,tsx,mts,cts}";
@@ -171,7 +171,7 @@ const adaptations: DummyRuleMap = Object.fromEntries(
   adaptationGroups.flatMap((group) => Object.entries(group.rules)),
 );
 
-const parityOptions: Record<string, DummyRule> = {
+export const parityOptions: Record<string, DummyRule> = {
   "no-unused-vars": [
     "error",
     {
@@ -206,32 +206,24 @@ const parityOptions: Record<string, DummyRule> = {
 };
 export const parityRules = new Set<string>();
 export const parityPaths = new Map<string, string[]>();
-const parityGroups = new Map<string, OxlintOverride>();
-for (const entry of parity.rules) {
-  const { kind, name } = entry.mapping;
-  if (kind !== "oxlint" || !name) continue;
-  parityRules.add(name);
-  const files = [
-    ...new Set(
-      Object.values(entry.scopes)
-        .flat()
-        .filter((file): file is string => typeof file === "string"),
-    ),
-  ].sort();
-  parityPaths.set(
-    name,
-    [...new Set([...(parityPaths.get(name) ?? []), ...files])].sort(),
-  );
-  if (name === "eslint/no-restricted-imports") continue;
-  const key = files.join("\n");
-  const group = parityGroups.get(key) ?? {
+const parityGroups: OxlintOverride[] = [];
+for (const { files, rules } of parity) {
+  const settings: DummyRuleMap = {};
+  for (const name of rules) {
+    if (parityRules.has(name) || files.length === 0)
+      throw new Error("Duplicate or unscoped parity rule: " + name);
+    parityRules.add(name);
+    parityPaths.set(name, files);
+    if (name !== "eslint/no-restricted-imports") {
+      const id = configName(name);
+      settings[id] = parityOptions[id] ?? "error";
+    }
+  }
+  parityGroups.push({
     files,
     excludeFiles: ["**/*.config.mjs"],
-    rules: {},
-  };
-  const id = configName(name);
-  group.rules = { ...group.rules, [id]: parityOptions[id] ?? "error" };
-  parityGroups.set(key, group);
+    rules: settings,
+  });
 }
 
 const vendoredGrid = [
@@ -896,7 +888,7 @@ const scoped: Reasoned[] = [
   },
   ...each(
     "PL-0: each rule ESLint enforces at error today, on exactly the paths where it enforces it.",
-    parityGroups.values(),
+    parityGroups,
   ),
   ...importTiers,
   {
