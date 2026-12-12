@@ -213,34 +213,42 @@ GRANT EXECUTE ON FUNCTION private.parked_refund_check(uuid,uuid),private.claim_p
 -- The same observation window governs both the spending limit and the wait
 -- for an unidentified send. A pending observation dates an ID without spending it.
 CREATE OR REPLACE FUNCTION private.posted_refund_observations(p_tenant uuid,p_donation uuid)
-RETURNS TABLE(refund_id text,cents bigint,first_seen timestamptz,succeeded boolean)
+RETURNS TABLE(refund_id text,cents bigint,seen_at timestamptz,succeeded boolean,marked boolean,
+              charge_id text,charge_total bigint,observed_at timestamptz,settled boolean,created_seconds bigint)
 LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $observations$
- SELECT item->>'id', (item->>'amount')::bigint, min(e.received_at), bool_or(item->>'status'='succeeded')
+ SELECT item->>'id',(item->>'amount')::bigint,e.received_at,item->>'status'='succeeded',
+   coalesce(item->'metadata'?'asym_operation',false),
+   CASE WHEN e.event_type='charge.refunded' THEN obj->>'id' ELSE item->>'charge' END,
+   CASE WHEN e.event_type='charge.refunded' AND obj->>'currency'=d.currency
+       AND jsonb_typeof(obj->'amount_refunded')='number' AND obj->>'amount_refunded' ~ '^[0-9]{1,15}$'
+     THEN CASE WHEN (obj->>'amount_refunded')::bigint<=d.amount THEN (obj->>'amount_refunded')::bigint END END,
+   e.event_created_at,e.processing_status='processed',
+   CASE WHEN item->>'created' ~ '^[0-9]{1,12}$' THEN (item->>'created')::bigint END
  FROM public.donations d
  JOIN public.stripe_connect_events e ON e.tenant_id=d.tenant_id
    AND e.provider_account_id=d.provider_account_ref AND e.livemode=d.livemode
    AND e.raw_payload#>>'{data,object,payment_intent}'=d.stripe_payment_intent_id
  CROSS JOIN LATERAL (SELECT e.raw_payload#>'{data,object}' AS obj) envelope
- CROSS JOIN LATERAL jsonb_array_elements(CASE
+ -- Retain the charge even when it carries no usable member.
+ LEFT JOIN LATERAL jsonb_array_elements(CASE
    WHEN e.event_type<>'charge.refunded' THEN jsonb_build_array(obj)
    WHEN jsonb_typeof(obj#>'{refunds,data}')='array' THEN obj#>'{refunds,data}' ELSE '[]'::jsonb END) item
+   ON item->>'object'='refund' AND item->>'status' IN ('pending','requires_action','succeeded')
+   AND item->>'currency'=d.currency AND item->>'id' ~ '^re_[A-Za-z0-9]+$'
+   AND (NOT item?'payment_intent' OR item->>'payment_intent'=d.stripe_payment_intent_id)
+   AND (NOT item?'livemode' OR item->'livemode'=to_jsonb(d.livemode))
+   AND (e.event_type<>'charge.refunded' OR NOT item?'charge' OR item->>'charge'=obj->>'id')
+   AND jsonb_typeof(item->'amount')='number' AND CASE WHEN item->>'amount' ~ '^[1-9][0-9]{0,14}$'
+     THEN (item->>'amount')::bigint<=d.amount ELSE false END
  WHERE d.tenant_id=p_tenant AND d.id=p_donation
-   -- Delivery failure is retryable. It says nothing about the refund outcome.
-   AND e.processing_status IN ('received','processing','failed','deferred')
+   -- A processed event can explain a snapshot, never create a new hold.
+   AND e.processing_status IN ('received','processing','failed','deferred','processed')
    AND e.event_type IN ('refund.created','refund.updated','charge.refund.updated','charge.refunded')
    AND e.raw_payload->>'id'=e.stripe_event_id AND e.raw_payload->>'type'=e.event_type
    AND e.raw_payload->>'account'=e.provider_account_id AND e.raw_payload->'livemode'=to_jsonb(e.livemode)
    AND (e.event_type<>'charge.refunded' OR (obj->>'object'='charge' AND obj->>'id' ~ '^ch_[A-Za-z0-9]+$'
      AND (NOT obj?'currency' OR obj->>'currency'=d.currency)
      AND (NOT obj?'livemode' OR obj->'livemode'=to_jsonb(d.livemode))))
-   AND item->>'object'='refund' AND item->>'status' IN ('pending','requires_action','succeeded')
-   AND item->>'currency'=d.currency AND item->>'id' ~ '^re_[A-Za-z0-9]+$'
-   AND (NOT item?'payment_intent' OR item->>'payment_intent'=d.stripe_payment_intent_id)
-   AND (NOT item?'livemode' OR item->'livemode'=to_jsonb(d.livemode))
-   AND NOT coalesce(item->'metadata'?'asym_operation',false)
-   AND jsonb_typeof(item->'amount')='number' AND CASE WHEN item->>'amount' ~ '^[1-9][0-9]{0,14}$'
-     THEN (item->>'amount')::bigint<=d.amount ELSE false END
- GROUP BY item->>'id',(item->>'amount')::bigint
 $observations$;
 REVOKE ALL ON FUNCTION private.posted_refund_observations(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION private.posted_refund_observations(uuid,uuid) TO tenant_guard;
@@ -305,8 +313,8 @@ DECLARE
        ELSE jsonb_build_object('event_id',p_event,'refund_id',reference) END$new$,
     $new$AND to_jsonb(v.amount)=p_object->'amount'
        AND NOT EXISTS (SELECT 1 FROM private.posted_refund_observations(p_tenant,p_donation) s
-         WHERE s.refund_id=reference AND s.cents=v.amount AND s.first_seen<o.first_sent_at
-           AND s.first_seen<>o.created_at)) THEN RETURN 'waiting_for_payment';$new$];
+         WHERE s.refund_id=reference AND s.cents=v.amount AND NOT s.marked
+           AND s.seen_at<o.first_sent_at AND s.seen_at<>o.created_at)) THEN RETURN 'waiting_for_payment';$new$];
 BEGIN
   FOR i IN 1..array_length(original,1) LOOP
     IF strpos(body,revised[i])>0 THEN CONTINUE; END IF;
@@ -330,10 +338,12 @@ DECLARE
   -- An identified ledger reduction (no new attempt) must fit real holds
   -- and posted debits. Unbooked successes constrain new promises only.
   revised constant text:=$new$-coalesce(r.pending,0)-CASE WHEN p_refund IS NOT NULL AND p_attempt IS NULL THEN 0 ELSE coalesce((
-     WITH distinct_refunds AS (
-       SELECT DISTINCT ON (s.refund_id) s.first_seen,s.cents
-       FROM private.posted_refund_observations(d.tenant_id,d.id) s
-       WHERE s.succeeded AND s.refund_id IS DISTINCT FROM p_refund
+     WITH evidence AS MATERIALIZED (
+       SELECT * FROM private.posted_refund_observations(d.tenant_id,d.id)
+     ), distinct_refunds AS (
+       SELECT DISTINCT ON (s.refund_id) min(s.seen_at) AS first_seen,s.cents
+       FROM evidence s
+       WHERE NOT s.marked AND s.refund_id IS DISTINCT FROM p_refund
          AND NOT EXISTS (SELECT 1 FROM private.gift_refunds f
            WHERE f.tenant_id=d.tenant_id AND f.donation_id=d.id AND f.refund_id=s.refund_id)
          AND NOT EXISTS (SELECT 1 FROM private.posted_refund_reservations v
@@ -341,6 +351,8 @@ DECLARE
          AND NOT EXISTS (SELECT 1 FROM public.contribution_refund_attempts a
            WHERE a.tenant_id=d.tenant_id AND a.donation_id=d.id AND a.provider_reference_id=s.refund_id
              AND (a.state='claimed' OR a.provider_outcome->>'status' IN ('pending','requires_action','local_update_failed')))
+       GROUP BY s.refund_id,s.cents
+       HAVING bool_or(s.succeeded AND NOT s.settled)
        ORDER BY s.refund_id,s.cents DESC
      ), arrivals AS (
        SELECT cents,first_seen,count(*) OVER (PARTITION BY cents ORDER BY first_seen) AS observed
@@ -355,8 +367,36 @@ DECLARE
            AND v.refund_id IS NULL AND v.amount=arrivals.cents AND o.first_sent_at IS NOT NULL
            AND (o.first_sent_at<=arrivals.first_seen OR o.created_at=arrivals.first_seen)
        ))) AS refunds FROM arrivals GROUP BY cents
+     ), snapshots AS (
+       -- A complete, reduced snapshot supersedes older evidence for this
+       -- charge. A repeated page or an out-of-order delivery cannot add cash.
+       SELECT s.charge_id,s.observed_at,s.charge_total,min(s.seen_at) AS first_seen
+       FROM evidence s
+       WHERE NOT s.settled AND s.charge_total>0 AND NOT EXISTS (
+         SELECT 1 FROM evidence newer WHERE newer.charge_id=s.charge_id
+           AND newer.settled AND newer.charge_total IS NOT NULL AND newer.observed_at>s.observed_at)
+       GROUP BY s.charge_id,s.observed_at,s.charge_total
+     ), gaps AS (
+       -- A cumulative total is a floor, never an additional refund. Count
+       -- each identified success once, even if a later failure restored it.
+       SELECT s.charge_total-coalesce(sum(identified.cents),0) AS missing
+       FROM snapshots s LEFT JOIN LATERAL (
+         SELECT e.refund_id,max(e.cents) AS cents
+         FROM evidence e
+         LEFT JOIN private.gift_refunds f ON f.tenant_id=d.tenant_id AND f.donation_id=d.id AND f.refund_id=e.refund_id
+         LEFT JOIN public.stripe_connect_events terminal ON terminal.tenant_id=f.tenant_id AND terminal.id=f.last_event_id
+         LEFT JOIN private.posted_refund_reservations v ON v.tenant_id=d.tenant_id AND v.donation_id=d.id AND v.refund_id=e.refund_id
+         LEFT JOIN public.donation_saga_outbox o ON o.tenant_id=v.tenant_id AND o.id=v.operation_id
+         WHERE e.succeeded AND (e.charge_id IS NULL OR e.charge_id=s.charge_id)
+           AND (e.created_seconds IS NULL OR e.created_seconds<=extract(epoch FROM s.observed_at))
+           AND (NOT e.marked OR v.amount=e.cents OR f.amount=e.cents)
+           AND (o.first_sent_at IS NULL OR o.first_sent_at<=s.first_seen OR o.created_at=s.first_seen)
+           AND (f.state IS DISTINCT FROM 'failed' OR terminal.event_created_at>=s.observed_at)
+         GROUP BY e.refund_id
+       ) identified ON true
+       GROUP BY s.charge_id,s.observed_at,s.charge_total
      )
-     SELECT sum(cents*refunds) FROM uncovered
+     SELECT coalesce((SELECT sum(cents*refunds) FROM uncovered),0)+greatest(0,max(missing)) FROM gaps
    ),0) END-coalesce(q.reserved,0)$new$;
 BEGIN
   IF strpos(body,revised)>0 THEN RETURN; END IF;
