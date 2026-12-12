@@ -1,3 +1,7 @@
+import {
+  appBasePath,
+  isServeUnderPathsEnabled,
+} from "@asym/database/app-base-path";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -64,6 +68,11 @@ const OWN = {
 describe.each(MODES)(
   "AL-2910 lane A2d: a write to an operator API address the mutation check does not read, switch $name",
   (mode) => {
+    it("runs with the selected deployment mode and admin base path", () => {
+      expect(isServeUnderPathsEnabled()).toBe(mode.name === "on");
+      expect(appBasePath()).toBe(mode.base);
+    });
+
     it.each([...UNRECOGNISED, ...RECOGNISED])(
       "%s: the gate classifies %s as the operator API",
       (_shape, path) => {
