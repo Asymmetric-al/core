@@ -105,6 +105,33 @@ test("the three JavaScript checks still reject the API workspace seed on the bri
   }
 });
 
+test.each([
+  "scripts/probe.mjs",
+  "tests/unit/probe.cjs",
+  "tooling/probe.jsx",
+  "probe.js",
+  "eslint.config.mjs",
+  "apps/admin/next.config.mjs",
+])("extends all three JavaScript checks to %s", async (file) => {
+  await expect(errors(residual, file, javascript)).resolves.toEqual(
+    jsRules.map((rule) => `@typescript-eslint/${rule}`),
+  );
+  await expect(
+    errors(residual, file, "export function owner() { return this; }"),
+  ).resolves.toEqual([]);
+});
+
+test.each([
+  "tests/fixtures/skills/sample.mjs",
+  "scripts/archon-factory/pack/owner.js",
+  "apps/admin/.next/static/runtime.js",
+  "apps/admin/app/(payload)/web-studio/importMap.js",
+  "docs/proofs/fixture.mjs",
+  "vendor/react-pdf-packages/browser.js",
+])("keeps %s out of the JavaScript bridge", async (file) => {
+  await expect(residual.isPathIgnored(file)).resolves.toBe(true);
+});
+
 test("annotation mode is independent of the two compiler lint options", async () => {
   for (const app of ["admin", "donor", "missionary"]) {
     const source = readFileSync(

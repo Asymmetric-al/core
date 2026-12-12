@@ -3,6 +3,7 @@ import parser from "@typescript-eslint/parser";
 import next from "eslint-config-next/core-web-vitals";
 import hooks from "eslint-plugin-react-hooks";
 
+import oxlint from "../../oxlint.config.mts";
 import {
   oraclesConfig,
   ORACLE_GAP_WORKING_COPIES,
@@ -13,21 +14,11 @@ if (!react) throw new Error("Missing incumbent React lint plugin");
 
 export default [
   {
-    ignores: [
-      "**/.next/**",
-      "**/dist/**",
-      "**/build/**",
-      "**/.eve/**",
-      "**/.vercel/output/**",
-      "**/public/maplibre/**",
-      "**/app/(payload)/web-studio/importMap.js",
-      "**/*.config.mjs",
-      ...ORACLE_GAP_WORKING_COPIES,
-    ],
+    ignores: [...oxlint.ignorePatterns, ...ORACLE_GAP_WORKING_COPIES],
   },
   ...oraclesConfig.map((block) => ({ ...block, languageOptions: { parser } })),
   {
-    files: ["{apps,packages,tooling}/**/*.{js,jsx,mjs,cjs}"],
+    files: ["**/*.{js,jsx,mjs,cjs}"],
     languageOptions: { parser },
     plugins: { "@typescript-eslint": typescript },
     rules: {
@@ -43,6 +34,7 @@ export default [
       "apps/factory-console/{next,playwright,vitest}.config.ts",
     ],
     languageOptions: { parser },
+    ignores: ["**/*.config.mjs"],
     plugins: { react, "react-hooks": hooks },
     settings: { react: { version: "detect" } },
     rules: {
