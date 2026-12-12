@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { createRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -14,6 +20,8 @@ import {
 } from "../../../../packages/ui/components/shadcn/button-group";
 import {
   Carousel,
+  CarouselContent,
+  CarouselItem,
   CarouselNext,
   CarouselPrevious,
 } from "../../../../packages/ui/components/shadcn/carousel";
@@ -21,6 +29,12 @@ import {
   Item,
   ItemSeparator,
 } from "../../../../packages/ui/components/shadcn/item";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "../../../../packages/ui/components/shadcn/select";
 import {
   SidebarGroupAction,
   SidebarGroupLabel,
@@ -33,13 +47,41 @@ import {
   SidebarTrigger,
 } from "../../../../packages/ui/components/shadcn/sidebar";
 
+import type { CarouselApi } from "../../../../packages/ui/components/shadcn/carousel";
+
 vi.mock("@asym/ui/hooks", () => ({ useIsMobile: () => false }));
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("shared Base UI composition", () => {
+  it("forwards the select trigger ref and lends its name to the open listbox", async () => {
+    const ref = createRef<HTMLButtonElement>();
+
+    const view = render(
+      <Select>
+        <SelectTrigger ref={ref} aria-label="Choose city">
+          City
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="rome">Rome</SelectItem>
+        </SelectContent>
+      </Select>,
+    );
+
+    const trigger = screen.getByRole("combobox", { name: "Choose city" });
+
+    expect(ref.current).toBe(trigger);
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    await expect(
+      screen.findByRole("listbox", { name: "Choose city" }),
+    ).resolves.toBeTruthy();
+    view.unmount();
+    expect(ref.current).toBeNull();
+  });
+
   it.each([
     ["Badge", Badge],
     ["BreadcrumbLink", BreadcrumbLink],
@@ -200,6 +242,68 @@ describe("shared Base UI composition", () => {
     expect(document.querySelector(".group-vertical")).not.toBeNull();
     expect(document.querySelector(".item-horizontal")).not.toBeNull();
     expect(document.querySelector(".sidebar-horizontal")).not.toBeNull();
+  });
+
+  it("reflects Embla navigation on handoff, selection and reinitialization", () => {
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        observe = vi.fn();
+        disconnect = vi.fn();
+      },
+    );
+
+    vi.stubGlobal("matchMedia", vi.fn());
+
+    const attach = vi.fn((api: CarouselApi) => {
+      if (api) {
+        vi.spyOn(api, "canScrollNext").mockReturnValue(true);
+        vi.spyOn(api, "canScrollPrev").mockReturnValue(false);
+      }
+    });
+
+    render(
+      <Carousel
+        opts={{ watchResize: false, watchSlides: false, watchDrag: false }}
+        setApi={attach}
+      >
+        <CarouselContent>
+          <CarouselItem>One</CarouselItem>
+          <CarouselItem>Two</CarouselItem>
+        </CarouselContent>
+        <CarouselPrevious />
+        <CarouselNext />
+      </Carousel>,
+    );
+
+    const api = attach.mock.calls[0]?.[0];
+
+    if (!api) {
+      throw new Error("Expected an Embla instance");
+    }
+
+    const next = screen.getByRole("button", { name: "Next slide" });
+
+    const previous = screen.getByRole("button", { name: "Previous slide" });
+
+    expect(attach).toHaveBeenCalledOnce();
+    expect(next).toHaveProperty("disabled", false);
+    expect(previous).toHaveProperty("disabled", true);
+
+    vi.mocked(api.canScrollNext).mockReturnValue(false);
+    vi.mocked(api.canScrollPrev).mockReturnValue(true);
+    act(() => {
+      api.emit("select");
+    });
+
+    expect(next).toHaveProperty("disabled", true);
+    expect(previous).toHaveProperty("disabled", false);
+
+    vi.mocked(api.canScrollNext).mockReturnValue(true);
+    act(() => {
+      api.emit("reInit");
+    });
+    expect(next).toHaveProperty("disabled", false);
   });
 
   it("preserves disabled state classes through sidebar and carousel compositions", () => {

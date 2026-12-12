@@ -14,6 +14,45 @@ const columns = [{ id: "name", header: "Name", accessorKey: "name" as const }];
 afterEach(cleanup);
 
 describe("DataGrid row processing", () => {
+  it("keeps the focused editor mounted while only the selection callback changes", () => {
+    const changes: string[] = [];
+
+    const config = {
+      enableSelection: false,
+      virtualization: { enabled: false },
+    };
+
+    const grid = (name: string) => (
+      <DataGrid
+        data={rows}
+        columns={columns}
+        config={config}
+        callbacks={{
+          onSelectionChange: () => {
+            changes.push(name);
+          },
+        }}
+      />
+    );
+
+    const view = render(grid("first"));
+
+    fireEvent.keyDown(screen.getByRole("gridcell", { name: "Donor 0" }), {
+      key: "Enter",
+    });
+
+    const input = screen.getByRole("textbox", { name: "Name, row 1" });
+
+    expect(document.activeElement).toBe(input);
+    view.rerender(grid("second"));
+    expect(screen.getByRole("textbox", { name: "Name, row 1" })).toBe(input);
+    expect(document.activeElement).toBe(input);
+    fireEvent.keyDown(screen.getByRole("gridcell", { name: "Donor 1" }), {
+      key: "Enter",
+    });
+    expect(changes).toEqual(["first", "second"]);
+  });
+
   it("keeps every supplied row visible without pagination and searches when filters are disabled", () => {
     render(
       <DataGrid

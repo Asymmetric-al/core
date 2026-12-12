@@ -858,8 +858,8 @@
       "path": "components/shadcn/carousel.tsx",
       "diffComponent": "carousel",
       "owners": ["carousel"],
-      "localSha256": "1a9f096efd90444abf1e0d826fa69be47cb4b00731c59bb90ecd4ac0d9b7a9fb",
-      "diffSha256": "885a3268df296e17198c58804438dc42e1aba17816fb46f588b71dc4af5d91f7",
+      "localSha256": "c86a77b43a2aa464ba15e7b05b4fc85a9cee3a0955e673d827b1f6aa80c2dc04",
+      "diffSha256": "4e8f90bf5ebb43827a2053552cb53d6dd1a5a61c52bcd1b1d3f7636648fe9169",
       "reason": "Preserve existing Embla context/navigation semantics and accessible previous/next actions; upstream changes icon, controls and presentation. Core preserves functional className state callbacks through mergeBaseUIClassName.",
       "proofs": [
         "packages/ui/components/shadcn/carousel.tsx",
@@ -871,8 +871,8 @@
       "path": "components/shadcn/chart.tsx",
       "diffComponent": "chart",
       "owners": ["chart"],
-      "localSha256": "bd7acd2dac6c523846a2effb6f8dd1ba3904b6fad08e1703f08583a21488a9e5",
-      "diffSha256": "2f5ce362b04b1980f3a6b03499f9f50aafad19622907fb5dcd0ef2acd111d253",
+      "localSha256": "1b311f885a968f9eefba9ff7a60689543f5ae870c621837040d5bdd0b0d90389",
+      "diffSha256": "44cf2bd9953819513f7021e81f9140a0e84f5880be9a10e4890ca30c87c0a223",
       "reason": "Preserve Core ChartConfig and tooltip public types/formatting with current Recharts; upstream rewrites tooltip/config types and presentation, requiring typed consumer review. The fill layout API owns aspect/height classes for existing charts with definite-height parents; ordinary aspect layout remains the default. Semantic chartColor maps series indices to existing theme tokens without altering tooltip types or chart layout ownership.",
       "proofs": [
         "packages/ui/components/shadcn/chart.tsx",
@@ -1236,8 +1236,8 @@
       "path": "components/shadcn/select.tsx",
       "diffComponent": "select",
       "owners": ["select"],
-      "localSha256": "2674b29af58694aa1c1045b1fe8e890bee700aca30ed6d494df54e16931f353f",
-      "diffSha256": "f6a3472509a36749a731a7a39d1b5d726b03a9807b0286b4d7200277d4ef7445",
+      "localSha256": "da309663d4836e328e1ad33cd418deccc466c1283ef8ba6f0c36aa1a338addd2",
+      "diffSha256": "da5396a1091f4be113e3f986c7d2b99961b58eac7eefb876efd4fb3cf770a539",
       "reason": "Preserve typed nullable Select root, SelectControlLabel and below-trigger positioning default; upstream removes those seams and enables overlapping alignItemWithTrigger. Core preserves functional className state callbacks through mergeBaseUIClassName. Select shares its trigger through context so the listbox, which Base UI leaves unnamed, takes the trigger's aria-label or aria-labelledby (else the trigger id) unless the caller named it; SelectTrigger still forwards the caller's ref.",
       "proofs": [
         "packages/ui/components/shadcn/select.tsx",
@@ -1843,7 +1843,7 @@
   "protectedSources": [
     {
       "path": "packages/lib/hooks/use-mobile.ts",
-      "localSha256": "b0757554f854339c79029f283cdb3c6efd6ad482bbc63a220cd837be313bb75e",
+      "localSha256": "79ea736ba13a98be80b7e0acdce9553ce8b52707c16dba654b15416a3db178cf",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/lib/hooks/use-mobile.ts",
@@ -1915,7 +1915,7 @@
     },
     {
       "path": "packages/ui/components/primitives/map.tsx",
-      "localSha256": "e8a99edff200801b81f7b8d7d69a862e5d7feb038e6fd5e9d8a9bf3285524814",
+      "localSha256": "3a44ddc6358295d2d736b5ed45e1e6b0da18342a1df1b803914a073b1185acb8",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/map.tsx",
@@ -1960,7 +1960,7 @@
     },
     {
       "path": "packages/ui/components/primitives/tanstack-form.tsx",
-      "localSha256": "5619abc2bc35e586ce604e31e027532580f3db3d635bc615aac148bc871691fc",
+      "localSha256": "602433354bae00296c5a2c4d1a14bc6b0de864de1405d0d366b0fce709f81a9b",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/tanstack-form.tsx",
@@ -2172,7 +2172,7 @@
     },
     {
       "path": "packages/lib/hooks/use-mobile.ts",
-      "sha256": "b0757554f854339c79029f283cdb3c6efd6ad482bbc63a220cd837be313bb75e"
+      "sha256": "79ea736ba13a98be80b7e0acdce9553ce8b52707c16dba654b15416a3db178cf"
     },
     {
       "path": "packages/ui/AGENTS.md",
@@ -2208,7 +2208,7 @@
     },
     {
       "path": "packages/ui/components/primitives/map.tsx",
-      "sha256": "e8a99edff200801b81f7b8d7d69a862e5d7feb038e6fd5e9d8a9bf3285524814"
+      "sha256": "3a44ddc6358295d2d736b5ed45e1e6b0da18342a1df1b803914a073b1185acb8"
     },
     {
       "path": "packages/ui/components/primitives/motion-preset.tsx",
@@ -2228,7 +2228,7 @@
     },
     {
       "path": "packages/ui/components/primitives/tanstack-form.tsx",
-      "sha256": "5619abc2bc35e586ce604e31e027532580f3db3d635bc615aac148bc871691fc"
+      "sha256": "602433354bae00296c5a2c4d1a14bc6b0de864de1405d0d366b0fce709f81a9b"
     },
     {
       "path": "packages/ui/components/primitives/theme-toggle.tsx",
@@ -2284,7 +2284,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/carousel.tsx",
-      "sha256": "1a9f096efd90444abf1e0d826fa69be47cb4b00731c59bb90ecd4ac0d9b7a9fb"
+      "sha256": "c86a77b43a2aa464ba15e7b05b4fc85a9cee3a0955e673d827b1f6aa80c2dc04"
     },
     {
       "path": "packages/ui/components/shadcn/chart-wrappers.tsx",
@@ -2292,7 +2292,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/chart.tsx",
-      "sha256": "bd7acd2dac6c523846a2effb6f8dd1ba3904b6fad08e1703f08583a21488a9e5"
+      "sha256": "1b311f885a968f9eefba9ff7a60689543f5ae870c621837040d5bdd0b0d90389"
     },
     {
       "path": "packages/ui/components/shadcn/checkbox.tsx",
@@ -2468,7 +2468,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/select.tsx",
-      "sha256": "2674b29af58694aa1c1045b1fe8e890bee700aca30ed6d494df54e16931f353f"
+      "sha256": "da309663d4836e328e1ad33cd418deccc466c1283ef8ba6f0c36aa1a338addd2"
     },
     {
       "path": "packages/ui/components/shadcn/separator.tsx",
@@ -2640,7 +2640,7 @@
     },
     {
       "path": "tests/unit/packages/ui/components/shadcn/rich-text-editor/rich-text-editor.test.tsx",
-      "sha256": "5d4bcdd491a07edb18422b0ba96a83ed42e0873e542f6f66a1fe6d98c01a4e71"
+      "sha256": "21f895926d16df75cc0c64dce0075ffefbe2804493c32afc3f536600d8f6aee4"
     },
     {
       "path": "tests/unit/packages/ui/components/shadcn/toggle-group.test.tsx",
@@ -2684,7 +2684,7 @@
     },
     {
       "path": "tests/unit/packages/ui/tanstack-form-accessibility.test.tsx",
-      "sha256": "115f3ad9156e6ab51100ca43da14fdd676285ef953f68070ce15588193ca1d79"
+      "sha256": "4040a055d50f19330b07afa84571895b60683bc77bf45294401305fb07d654cd"
     },
     {
       "path": "tests/unit/packages/ui/ui-improvement-sidebar-shortcuts.test.tsx",

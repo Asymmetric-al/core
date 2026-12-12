@@ -671,6 +671,8 @@ export function DataGrid<TData extends Record<string, unknown>>({
       gridData.length,
       editingCell,
       selectedCells,
+      setEditingCell,
+      setSelectedCells,
       handleCellChange,
     ],
   );
@@ -738,7 +740,7 @@ export function DataGrid<TData extends Record<string, unknown>>({
       setSelectedCells([{ rowIndex, columnId }]);
       onSelectionChange?.([{ rowIndex, columnId }]);
     },
-    [onSelectionChange],
+    [onSelectionChange, setSelectedCells],
   );
   const activateCell = React.useCallback(
     (rowIndex: number, columnId: string) => {
@@ -748,7 +750,7 @@ export function DataGrid<TData extends Record<string, unknown>>({
       if (column?.editable === false) return;
       setEditingCell({ rowIndex, columnId });
     },
-    [columns, enableEditing, selectCell],
+    [columns, enableEditing, selectCell, setEditingCell],
   );
 
   return (

@@ -34,9 +34,10 @@ after applying the pending list. The pending verifier accepted 787 scopes agains
 inventory and lint counts were regenerated in `beeae13a73` and `f85ecdc4eb`. The latter records 195,375
 findings with all rules enabled. These tools remain inactive in the default lint and formatting commands.
 
-By `3c51e1e908`, develop had gained 58 findings after the train. Section 0.2 gives the measurements
-after the repairs. Steps 1 to 3 below are integrated. The formatter and lint cutovers and the removal of pending
-entries remain open.
+#3211 merged into develop as `5dab24b101`. It restored clean candidate lint and added a check for TypeScript
+program ownership. #3215 then fixed a sign-in race on develop at `b2c20613d6`. The React repairs on top
+of that merge remove sixteen temporary exceptions. Section 0.2 gives the integrated measurements. The public
+formatter and lint cutovers and the remaining repairs are still open.
 
 ### 0.1 Pull requests before integration
 
@@ -61,13 +62,13 @@ Heads and bases checked on 11 December 2026, and #3147's on 12 December.
 
 ### 0.2 Current figures
 
-At `a902e48739` (E103), typed lint with the pending list applied reported zero findings in 5,926 files.
-The records in `33f69a236c` account for Admin image types even on a clean install. Both records and
-ESLint parity passed their checks. The 787 pending scopes are unchanged.
+At `f5d2276745` (E107), after integrating #3214, typed lint with the pending list applied reported zero findings in 5,929 files.
+The verifier accepted 771 pending scopes against `2e9d512a57`. All sixteen temporary React entries and matching admission
+rows have been removed. The three earlier, non-React admissions remain until their repairs.
 
-- With all rules on, 1,397 rows account for 198,221 findings. Readable spacing accounts for 94,836,
-  leaving 103,385 others, including 15,856 brace findings.
-- The inventory covers 5,753 files and 29 programs, including 14 product workspaces. On same-repository
+- With all rules on, 1,382 rows account for 198,157 findings. Readable spacing accounts for 94,821,
+  leaving 103,336 others, including 15,847 brace findings.
+- The inventory covers 5,756 files and 29 programs, including 14 product workspaces. On same-repository
   pull requests the unit matrix checks tracked TypeScript ownership and compiles the root, scripts and tooling
   programs even when the affected workspace step selects nothing. The Base UI fixture has its own compiler
   step in `bun run test:e2e:base-ui`. Fork pull requests skip the unit matrix.
@@ -117,13 +118,13 @@ close-out.
 6. **BC-1, then LC-1 and WF-2's lint half** (section 7 steps 4 and 5). LC-1 carries into CI all six oracle rules
    (design L10), Core's own rules (decision 6.3) and the Query bridge, checks the parity record on the cutover
    revision before any ESLint input changes, moves its rule list into config-owned data before the JSON goes, settles `react/no-deprecated` (decision 6.7), and decides each
-   Landmines rule under decision 6.13. Before LC-1 merges, RS-react and RS-tests delete PS-1's 16 one-time React
-   entries in pull requests of their own (design L5, second amendment; task 7.1).
+   Landmines rule under decision 6.13. LC-1 must keep the prohibition on one-time React entries
+   (design L5, second amendment, E106).
 7. **M1, then M2** (section 7 step 6).
 8. **MK-1, then the RS-\* work** (section 7 step 7), including RS-db-types (#3142, task 7.2) and RS-up1-rules (task
    7.3).
-9. **Close-out** (section 7 step 8): WF-5, WF-7, PF-1's "after" record, CL-1 and OS-1. Confirm TS-3
-   against the clean CI matrix before close-out (task 3.4, E104 and E105). Decision 6.16 freezes the compiler version only.
+9. **Close-out** (section 7 step 8): WF-5, WF-7, PF-1's "after" record, CL-1 and OS-1. Complete the three negative TS-3
+   controls through the hosted unit sharding used by CI (task 3.4, E104 to E106). Decision 6.16 freezes the compiler version only.
 
 **Review and authority.** Required CI on a stacked pull request, a review by another model family and an owner
 decision each answer a different question: whether the head passes the gates, whether the change is right, and

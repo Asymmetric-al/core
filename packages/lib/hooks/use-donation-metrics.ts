@@ -2,7 +2,7 @@
 
 import { ownApiFetch } from "@asym/database/own-api";
 import { answeredCode } from "@asym/database/worker-record-state";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
 
 export interface ChartDataPoint {
   date: string;
@@ -245,6 +245,31 @@ function calculateChange(
   };
 }
 
+interface MetricsRequest {
+  calendarAnchor: Date | null;
+  isLoading: boolean;
+  error: Error | null;
+}
+
+type MetricsEvent =
+  | { type: "start"; at: Date; enabled: boolean }
+  | { type: "settled"; error: Error | null };
+
+function metricsRequest(
+  previous: MetricsRequest,
+  event: MetricsEvent,
+): MetricsRequest {
+  if (event.type === "start") {
+    return {
+      calendarAnchor: event.at,
+      isLoading: event.enabled,
+      error: event.enabled ? null : previous.error,
+    };
+  }
+
+  return { ...previous, isLoading: false, error: event.error };
+}
+
 /**
  * Fetches `/api/missionaries/:missionaryId/metrics` and derives this-month,
  * last-month and year-to-date totals with comparisons, plus the monthly
@@ -262,16 +287,21 @@ export function useDonationMetrics(
     /** False when the response carried no money qualification at all. */
     moneyQualified: boolean;
   }>({ donations: [], currency: null, moneyQualified: false });
-  const [calendarAnchor, setCalendarAnchor] = useState<Date | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<Error | null>(null);
+  const [{ calendarAnchor, isLoading, error }, dispatch] = useReducer(
+    metricsRequest,
+    {
+      calendarAnchor: null,
+      isLoading: true,
+      error: null,
+    },
+  );
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => setAttempt((count) => count + 1), []);
 
   useEffect(() => {
-    setCalendarAnchor(new Date());
+    dispatch({ type: "start", at: new Date(), enabled: Boolean(missionaryId) });
+
     if (!missionaryId) {
-      setIsLoading(false);
       return;
     }
 
@@ -280,9 +310,6 @@ export function useDonationMetrics(
 
     const fetchDonations = async () => {
       try {
-        setIsLoading(true);
-        setError(null);
-
         const response = await ownApiFetch(
           `/api/missionaries/${missionaryId}/metrics${query}`,
           { signal: controller.signal },
@@ -320,15 +347,15 @@ export function useDonationMetrics(
           moneyQualified:
             typeof result.currency === "string" || result.currency === null,
         });
+        dispatch({ type: "settled", error: null });
       } catch (e) {
         if (!isMounted) return;
-        setError(
-          e instanceof Error ? e : new Error("Failed to fetch donations"),
-        );
-      } finally {
-        if (isMounted) {
-          setIsLoading(false);
-        }
+
+        dispatch({
+          type: "settled",
+          error:
+            e instanceof Error ? e : new Error("Failed to fetch donations"),
+        });
       }
     };
 

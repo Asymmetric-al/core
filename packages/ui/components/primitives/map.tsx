@@ -13,7 +13,7 @@ import {
   useEffect,
   useMemo,
   useRef,
-  useState,
+  useReducer,
   useCallback,
   type MutableRefObject,
   type ReactNode,
@@ -134,6 +134,32 @@ function isGpuInitializationError(error: unknown): boolean {
   );
 }
 
+type MapEvent =
+  { type: "ready"; map: maplibregl.Map } | { type: "reset" | "failed" };
+
+function mapLifecycle(
+  previous: MapContextValue,
+  event: MapEvent,
+): MapContextValue {
+  if (event.type === "ready") {
+    if (
+      previous.isLoaded &&
+      previous.map === event.map &&
+      !previous.initializationFailed
+    ) {
+      return previous;
+    }
+
+    return { map: event.map, isLoaded: true, initializationFailed: false };
+  }
+
+  return {
+    map: null,
+    isLoaded: false,
+    initializationFailed: event.type === "failed",
+  };
+}
+
 export function Map({
   children,
   styles,
@@ -149,7 +175,7 @@ export function Map({
   const hasInitializedRef = useRef(false);
   const onLoadRef = useRef(onLoad);
   const onClickRef = useRef(onClick);
-  const [mapState, setMapState] = useState<MapContextValue>({
+  const [mapState, dispatchMap] = useReducer(mapLifecycle, {
     map: null,
     isLoaded: false,
     initializationFailed: false,
@@ -159,55 +185,6 @@ export function Map({
   const lightStyle = styles?.light ?? STYLES.light;
   const darkStyle = styles?.dark ?? STYLES.dark;
   const mapLoaded = mapState.isLoaded && mapState.map !== null;
-
-  const markMapReady = useCallback(() => {
-    setMapState((previous) => {
-      const currentMap = mapInstanceRef.current;
-      if (!currentMap) {
-        if (
-          !previous.isLoaded &&
-          previous.map === null &&
-          previous.initializationFailed === false
-        ) {
-          return previous;
-        }
-        return {
-          map: null,
-          isLoaded: false,
-          initializationFailed: previous.initializationFailed,
-        };
-      }
-      if (
-        previous.isLoaded &&
-        previous.map === currentMap &&
-        !previous.initializationFailed
-      ) {
-        return previous;
-      }
-      return {
-        map: currentMap,
-        isLoaded: true,
-        initializationFailed: false,
-      };
-    });
-  }, []);
-
-  const markMapInitializationFailed = useCallback(() => {
-    mapInstanceRef.current = null;
-    setMapState({
-      map: null,
-      isLoaded: false,
-      initializationFailed: true,
-    });
-  }, []);
-
-  const resetMapState = useCallback(() => {
-    setMapState({
-      map: null,
-      isLoaded: false,
-      initializationFailed: false,
-    });
-  }, []);
 
   useEffect(() => {
     onLoadRef.current = onLoad;
@@ -241,14 +218,14 @@ export function Map({
 
       const onMapLoad = () => {
         if (!mapInstanceRef.current) return;
-        markMapReady();
+        dispatchMap({ type: "ready", map: mapInstanceRef.current });
         onLoadRef.current?.(map);
       };
 
       const onMapError = (e: maplibregl.ErrorEvent) => {
         console.error("MapLibre error:", e);
         if (mapInstanceRef.current) {
-          markMapReady();
+          dispatchMap({ type: "ready", map: mapInstanceRef.current });
         }
       };
 
@@ -272,7 +249,7 @@ export function Map({
         map.remove();
         mapInstanceRef.current = null;
         hasInitializedRef.current = false;
-        resetMapState();
+        dispatchMap({ type: "reset" });
       };
     } catch (error) {
       hasInitializedRef.current = true;
@@ -282,19 +259,10 @@ export function Map({
           : "Failed to initialize map:",
         error,
       );
-      markMapInitializationFailed();
+      mapInstanceRef.current = null;
+      dispatchMap({ type: "failed" });
     }
-  }, [
-    center,
-    darkStyle,
-    initialViewState,
-    lightStyle,
-    markMapInitializationFailed,
-    markMapReady,
-    resetMapState,
-    resolvedTheme,
-    zoom,
-  ]);
+  }, [center, darkStyle, initialViewState, lightStyle, resolvedTheme, zoom]);
 
   useEffect(() => {
     const map = mapInstanceRef.current;
@@ -390,7 +358,7 @@ export function MapMarker({
   useEffect(() => {
     onClickRef.current = onClick;
     if (markerElement) {
-      markerElement.style.cursor = onClick ? "pointer" : "";
+      markerElement.style.setProperty("cursor", onClick ? "pointer" : "");
     }
   }, [markerElement, onClick]);
 

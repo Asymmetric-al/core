@@ -33,6 +33,7 @@ import {
   root,
   timeout,
 } from "../../fixtures/quality/launcher.ts";
+import { oneTimeReactCases } from "../../fixtures/quality/react-parity.ts";
 
 const shared = [
   "eslint/no-array-constructor",
@@ -136,7 +137,7 @@ const javascriptSamples = [
 ];
 
 type Seeded = { rule: string; place: string; file: string };
-type Finding = { file: string; rule: string };
+type Finding = { file: string; rule: string; url: string | undefined };
 type Report = { number_of_files: number; diagnostics: unknown[] };
 
 function isReport(value: unknown): value is Report {
@@ -157,6 +158,10 @@ function isNamed(value: unknown): value is { filename: string } {
     "filename" in value &&
     typeof value.filename === "string"
   );
+}
+
+function hasRuleUrl(value: unknown): value is { url: string } {
+  return isNamed(value) && "url" in value && typeof value.url === "string";
 }
 
 function launch(
@@ -196,6 +201,7 @@ function launch(
         ? diagnostic.filename.replaceAll("\\", "/")
         : "",
       rule: row?.rule ?? "",
+      url: hasRuleUrl(diagnostic) ? diagnostic.url : undefined,
     };
   });
 }
@@ -758,7 +764,6 @@ describe("VR-4 seeded violations of the 33 rules through the real root config an
   let held: Seeded[] = [];
   let directory: string;
   let findings: Finding[];
-  let released: Finding[] = [];
 
   const seedFiles = (rule: string) => {
     const name = rule.replace("/", "-");
@@ -791,6 +796,22 @@ describe("VR-4 seeded violations of the 33 rules through the real root config an
     return readFileSync(first, "utf-8");
   };
 
+  const controls = oneTimeReactCases.flatMap(
+    ({ rule, workspaces: scopes, twin, violation }) =>
+      scopes.map((workspace) => {
+        const file = `${workspace}/policy-scope/${rule.replace("/", "-")}`;
+
+        return {
+          rule,
+          workspace,
+          bad: `${file}-invalid.tsx`,
+          good: `${file}-valid.tsx`,
+          violation: violation ?? seedText(rule),
+          twin,
+        };
+      }),
+  );
+
   beforeAll(() => {
     directory = mkdtempSync(path.join(tmpdir(), "quality-parity-scope-2-"));
     for (const file of [
@@ -817,21 +838,43 @@ describe("VR-4 seeded violations of the 33 rules through the real root config an
         writeFileSync(path.join(directory, file), seedText(rule));
         seeded.push({ rule, place, file });
       }
+
+    for (const { bad, good, violation, twin } of controls) {
+      mkdirSync(path.dirname(path.join(directory, bad)), { recursive: true });
+      writeFileSync(path.join(directory, bad), violation);
+      writeFileSync(path.join(directory, good), twin);
+    }
+
     findings = launch(
       directory,
-      seeded.map((item) => item.file),
-      {},
+      [
+        ...seeded.map((item) => item.file),
+        ...controls.flatMap(({ bad, good }) => [bad, good]),
+      ],
+      { CORE_LINT_AUDIT_PENDING: "0" },
     );
+
     held = seeded.filter((item) => pendingFor(item.rule, item.file));
-    if (held.length)
-      released = launch(
-        directory,
-        held.map((item) => item.file),
-        { CORE_LINT_AUDIT_PENDING: "1" },
-      );
   }, timeout * 2);
 
   afterAll(() => removeFixture(tmpdir(), directory));
+
+  it("covers every rule and workspace of the 16 one-time React entries", () => {
+    expect(new Set(controls.map(({ bad }) => bad)).size).toBe(16);
+    expect(controls).toHaveLength(16);
+  });
+
+  it.each(controls)(
+    "$rule rejects the violation in $workspace and accepts the valid twin",
+    ({ rule, bad, good }) => {
+      expect(findings.filter(({ file }) => file === good)).toEqual([]);
+      expect(findings).toContainEqual({
+        file: bad,
+        rule,
+        url: `https://oxc.rs/docs/guide/usage/linter/rules/${rule}.html`,
+      });
+    },
+  );
 
   it.each(reactShared)(
     "%s is seeded in a product file and in a root test",
@@ -892,15 +935,15 @@ describe("VR-4 seeded violations of the 33 rules through the real root config an
     },
   );
 
-  it("holds only the root-test seeds of the four rules with a tests entry, and each fails once the pending list is set aside", () => {
-    expect(held.map((item) => [item.rule, item.place])).toEqual(
-      [
-        "react/exhaustive-deps",
-        "react/globals",
-        "react/immutability",
-        "react/set-state-in-effect",
-      ].map((rule) => [rule, "a root test"]),
-    );
-    expect(held.filter((item) => !fired(released, item))).toEqual([]);
+  it("enforces all four former root-test exceptions with the pending list applied", () => {
+    expect(held).toEqual([]);
+    expect(
+      seeded.filter(
+        (item) =>
+          item.place === "a root test" &&
+          item.rule !== silentSeed &&
+          !fired(findings, item),
+      ),
+    ).toEqual([]);
   });
 });

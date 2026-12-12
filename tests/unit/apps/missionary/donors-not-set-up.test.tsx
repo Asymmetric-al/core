@@ -8,6 +8,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { createRef, useImperativeHandle } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DonorsPageContent } from "../../../../apps/missionary/app/donors/donors-page-content";
@@ -110,11 +111,10 @@ const partner = {
   has_active_pledge: false,
 } as unknown as Donor;
 
-const seen = {
-  current: null as ReturnType<typeof useDonorsPageViewFields> | null,
-};
+const seen = createRef<ReturnType<typeof useDonorsPageViewFields>>();
 function Probe() {
-  seen.current = useDonorsPageViewFields();
+  const view = useDonorsPageViewFields();
+  useImperativeHandle(seen, () => view, [view]);
   return null;
 }
 

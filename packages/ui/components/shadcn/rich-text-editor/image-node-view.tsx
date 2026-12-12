@@ -5,6 +5,8 @@ import { type NodeViewProps, NodeViewWrapper } from "@tiptap/react";
 import { Trash } from "lucide-react";
 import {
   useEffect,
+  useLayoutEffect,
+  useReducer,
   useRef,
   useState,
   type KeyboardEvent,
@@ -20,6 +22,36 @@ import {
   normalizeImageWidth,
   resolveImageResizeAriaValues,
 } from "./image-resize";
+
+type ImageMeasurements = {
+  width: string;
+  image?: number | undefined;
+  parent?: number | undefined;
+};
+
+function initialImageBounds({ width, image, parent }: ImageMeasurements) {
+  const pixels = width.match(/^(\d+(?:\.\d+)?)px$/);
+
+  const currentWidthPx = pixels
+    ? Number(pixels[1])
+    : (image ?? IMAGE_RESIZE_MIN_PX);
+
+  return resolveImageResizeAriaValues({
+    currentWidthPx,
+    maxWidthPx: parent ?? currentWidthPx,
+  });
+}
+
+function imageBounds(
+  previous: ReturnType<typeof initialImageBounds>,
+  dimensions: ImageMeasurements,
+) {
+  const next = initialImageBounds(dimensions);
+
+  return previous.now === next.now && previous.max === next.max
+    ? previous
+    : next;
+}
 
 export function ImageResizeHandle({
   side,
@@ -162,16 +194,27 @@ export function ResizableImageView({
 
   const isEditable = editor?.isEditable;
   const currentWidth = normalizeImageWidth(node.attrs.width);
-  const currentWidthPx = (() => {
-    const match = currentWidth.match(/^(\d+(?:\.\d+)?)px$/);
-    if (match) return Number(match[1]);
-    return imgRef.current?.offsetWidth ?? IMAGE_RESIZE_MIN_PX;
-  })();
-  const maxWidthPx =
-    containerRef.current?.parentElement?.offsetWidth ?? currentWidthPx;
-  const ariaValues = resolveImageResizeAriaValues({
-    currentWidthPx,
-    maxWidthPx,
+  const mounted = useRef(false);
+
+  const [ariaValues, measure] = useReducer(
+    imageBounds,
+    { width: currentWidth },
+    initialImageBounds,
+  );
+
+  useLayoutEffect(() => {
+    if (!mounted.current) {
+      mounted.current = true;
+      return;
+    }
+
+    const measured = {
+      width: currentWidth,
+      image: imgRef.current?.offsetWidth,
+      parent: containerRef.current?.parentElement?.offsetWidth,
+    };
+
+    measure(measured);
   });
 
   return (

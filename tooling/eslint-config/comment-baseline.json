@@ -1993,7 +1993,7 @@
   "tests/unit/packages/config/mission-control-navigation.test.ts": 5,
   "tests/unit/packages/config/tiles.test.ts": 6,
   "tests/unit/packages/database/admin-contributions-infinite.test.tsx": 2,
-  "tests/unit/packages/database/admin-crm-cache-stability-contracts.test.ts": 8,
+  "tests/unit/packages/database/admin-crm-cache-stability-contracts.test.ts": 6,
   "tests/unit/packages/database/admin-crm-infinite.test.tsx": 2,
   "tests/unit/packages/database/admin-crm-notes-relationships-paging.test.tsx": 1,
   "tests/unit/packages/database/admin-crm-relationships-query-key.test.tsx": 9,

@@ -6,10 +6,7 @@ import {
   loadDocument,
   withAppBasePath,
 } from "@asym/database/document-reload";
-import {
-  forgetDocumentReload,
-  requestDocumentReload,
-} from "@asym/database/document-reload-claim";
+import { forgetDocumentReload } from "@asym/database/document-reload-claim";
 import {
   DocumentScopeProvider,
   isDocumentScopeFixed,
@@ -17,7 +14,10 @@ import {
   type DocumentScope,
   type DocumentSegment,
 } from "@asym/database/document-scope";
-import { ScopeReloadNotice } from "@asym/database/scope-reload-notice";
+import {
+  ScopeReloadNotice,
+  useReloadStuck,
+} from "@asym/database/scope-reload-notice";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -289,14 +289,12 @@ export function TenantDocument({
   const enteredWithoutLoad =
     !mismatch && neverFixedScope() && loadedElsewhere(scope.addressPrefix);
   const reload = mismatch || enteredWithoutLoad;
-  const [stuck, setStuck] = useState(false);
+  const stuck = useReloadStuck(reload, "crossing");
 
   useEffect(() => {
     if (!reload) {
       forgetDocumentReload();
-      return;
     }
-    if (!requestDocumentReload()) setStuck(true);
   }, [reload]);
 
   if (stuck) {

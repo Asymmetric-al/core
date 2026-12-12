@@ -86,6 +86,7 @@ describe("MapMarker keyboard support", () => {
     );
 
     const marker = await markerElement();
+    expect(marker.style.cursor).toBe("pointer");
     expect(marker.getAttribute("role")).toBe("button");
     expect(marker.getAttribute("tabindex")).toBe("0");
     expect(marker.getAttribute("aria-label")).toBe("Edit Lima clinic");
@@ -105,6 +106,7 @@ describe("MapMarker keyboard support", () => {
     );
 
     const marker = await markerElement();
+    expect(marker.style.cursor).toBe("");
     expect(marker.getAttribute("role")).toBeNull();
     expect(marker.getAttribute("tabindex")).toBeNull();
   });
