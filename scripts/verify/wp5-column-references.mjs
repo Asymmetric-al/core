@@ -1169,7 +1169,6 @@ function setClauseEnd(text, start, boundary = /^(?:where|from|returning)\b/i) {
       depth -= 1;
     } else if (depth === 0 && char === ";") return i;
     else if (depth === 0 && !/[\w$]/.test(text[i - 1] ?? "")) {
-      // Only a source FROM ends UPDATE assignments. Skip the comparison as a unit.
       DISTINCT_COMPARISON.lastIndex = i;
       if (DISTINCT_COMPARISON.test(text)) i = DISTINCT_COMPARISON.lastIndex - 1;
       else if (boundary.test(text.slice(i, i + 10))) return i;
