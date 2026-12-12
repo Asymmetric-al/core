@@ -76,18 +76,22 @@ path of the tenant flow, and no application code called
    to route it, so such a form names no page. Every refusal above is made
    before any cookie is read or any Supabase client is built.
 
-   **The work is linear in the path's length (amended in AL-2910, lane
-   A2d).** The gate runs on every request before any session read, so a
-   long path must not cost more than its length. `operator-path.ts` builds
-   at most five canonical forms and reads each once. No protected root and
-   no address prefix holds a dot, and every transport cut stands on one
-   (`.segments/` and `.rsc` begin with it), so of the prefixes a form's
-   markers and suffixes give, only the shortest can name a root: a longer
-   one has a dot where the root needs its next letter or a slash. Per form
-   the classifier reads the part before the first marker or the fully
-   stripped `.rsc` run, whichever is shorter, and the data route's page;
-   address prefixes are read from a window of `ADDRESS_HEAD_LENGTH`
-   characters (`tenant-address.ts`).
+   **Path classification before the session read (AL-2910, lane A2d).**
+   The gate runs on every request. Reclassifying the entire prefix at
+   every transport marker repeats work as the path grows. In
+   `operator-path.ts`, each classification starts with the original path
+   and up to four decoded forms. The classifier deduplicates canonical
+   forms, collects and sorts transport cuts, and checks direct reach and
+   address prefixes separately. These checks can visit a suffix twice.
+
+   Neither a protected root nor an address prefix contains a dot. Every
+   transport cut starts at a dot in `.segments/` or `.rsc`. If the shortest
+   prefix misses a root, a longer prefix cannot complete it because the
+   dot would occupy a position that requires a letter or slash. For a
+   direct match the classifier therefore uses the shorter of the prefix
+   before the first marker and the path without trailing `.rsc` suffixes.
+   It checks the data route's page separately. Address recognition uses
+   at most `ADDRESS_HEAD_LENGTH` characters from `tenant-address.ts`.
 
    The tenant-address and sub-role-address checks cannot take that
    shortcut: the inner path at each cut is decoded up to four more times,
