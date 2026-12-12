@@ -201,8 +201,8 @@ describe.skipIf(!ADMIN_URL)(
         [id.TA, id.UX, id.pX, id.UR, id.pR],
       );
       await db.query(
-        "insert into public.posts (id, tenant_id, missionary_id, content, visibility, status) values ($1, $4, $5, 'From W', 'public', 'published'), ($2, $4, $6, 'From X', 'public', 'published'), ($3, $4, null, 'From the organization', 'public', 'published')",
-        [id.postW, id.postX, id.postOrg, id.TA, id.UM, id.UX],
+        "insert into public.posts (id, tenant_id, missionary_id, ministry_assignment_id, content, visibility, status) values ($1, $4, $5, $7, 'From W', 'public', 'published'), ($2, $4, $6, $8, 'From X', 'public', 'published'), ($3, $4, null, null, 'From the organization', 'public', 'published')",
+        [id.postW, id.postX, id.postOrg, id.TA, id.UM, id.UX, id.mA, id.mX],
       );
       await db.query(
         "update public.posts set review_state = 'approved' where id = any($1::uuid[])",
@@ -488,11 +488,11 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
         await db.query(
-          `insert into public.posts (id, tenant_id, missionary_id, content, visibility, status) values
-             ($1, $5, $7, 'B worker in A', 'public', 'published'),
-             ($2, $6, $7, 'B worker in B', 'public', 'published'),
-             ($3, $6, $8, 'A and B worker in B', 'public', 'published'),
-             ($4, $5, $9, 'Two rows in A', 'public', 'published')`,
+          `insert into public.posts (id, tenant_id, missionary_id, ministry_assignment_id, content, visibility, status) values
+             ($1, $5, $7, null, 'B worker in A', 'public', 'published'),
+             ($2, $6, $7, $10, 'B worker in B', 'public', 'published'),
+             ($3, $6, $8, $11, 'A and B worker in B', 'public', 'published'),
+             ($4, $5, $9, null, 'Two rows in A', 'public', 'published')`,
           [
             k.postBWinA,
             k.postBWinB,
@@ -503,6 +503,8 @@ describe.skipIf(!ADMIN_URL)(
             k.UBW,
             id.UM,
             id.UM2,
+            k.mBW,
+            id.mB,
           ],
         );
         await db.query(

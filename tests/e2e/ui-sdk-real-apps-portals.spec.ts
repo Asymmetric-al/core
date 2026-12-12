@@ -16,6 +16,7 @@ import { hideNextDevOverlay } from "./helpers/next-dev-overlay";
 import { MISSIONARY_SURFACE, resolveSurfaceBaseUrl } from "./playwright-shared";
 import { skipUnlessRequired } from "./ui-sdk-real-apps-required";
 import { DEMO_PROFILE_ID, DEMO_TENANT_ID } from "../../packages/auth/constants";
+import type { MissionaryPortalTask } from "../../packages/database/hooks/missionary-portal";
 
 // Keyboard, focus and naming on the donor portal and the missionary
 // workspace, proven in the running Next.js apps (real server rendering,
@@ -356,7 +357,8 @@ function apiPost(fixture: {
   return {
     id: fixture.id,
     tenant_id: DEMO_TENANT_ID,
-    missionary_id: fixture.author.id,
+    ministry_assignment_id: `worker-${fixture.author.id}`,
+    post_author_public_name: `${fixture.author.first} ${fixture.author.last}`,
     title: fixture.title,
     content: fixture.content,
     media: [],
@@ -559,14 +561,11 @@ type TaskFixture = {
   donor_id: string | null;
 };
 
-function task(fixture: TaskFixture) {
+function task(fixture: TaskFixture): MissionaryPortalTask {
   return {
     ...fixture,
-    missionary_id: DEMO_PROFILE_ID,
     description: null,
-    notes: null,
     due_date: inDays(fixture.sort_key + 2),
-    reminder_date: null,
     donor:
       fixture.donor_id === "partner-avery"
         ? {
@@ -938,6 +937,12 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
       await expect(chip("All")).toHaveAttribute("aria-pressed", "true");
       await expect(result).toHaveText("");
       await expect(articles).toHaveCount(4);
+
+      await page.getByRole("combobox", { name: "Missionary" }).click();
+      await page.getByRole("option", { name: "Grace Okafor" }).click();
+      await expect(articles).toHaveCount(2);
+      await expect(articles.first()).toContainText("Grace Okafor");
+      await expect(articles.last()).toContainText("Grace Okafor");
 
       expect(await axeViolations(page, testInfo, "donor-feed")).toEqual([]);
     });

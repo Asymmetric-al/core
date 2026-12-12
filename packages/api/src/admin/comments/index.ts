@@ -24,7 +24,7 @@ export const GET = withOperation(
         created_at,
         updated_at,
         tenant_id,
-        post:posts!post_comments_same_tenant_post_fkey!inner(id, content, missionary_id, tenant_id)
+        post:posts!post_comments_same_tenant_post_fkey!inner(id, content, ministry_assignment_id, tenant_id)
       `,
         { count: "exact" },
       )

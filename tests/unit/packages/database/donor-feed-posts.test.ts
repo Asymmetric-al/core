@@ -21,7 +21,7 @@ function makePost(overrides: Partial<DonorFeedPost> = {}): DonorFeedPost {
   return {
     id: "11111111-1111-1111-1111-111111111111",
     tenant_id: "tenant-1",
-    missionary_id: "missionary-1",
+    ministry_assignment_id: "worker-1",
     content: "<p>Clean water is flowing in the northern village.</p>",
     media: [{ url: `/api/media/${PHOTO_A}`, type: "image" }],
     like_count: 12,
@@ -252,16 +252,17 @@ describe("fetchDonorFeedPosts", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    const result = await fetchDonorFeedPosts({
+    const options = {
       limit: 5,
       missionaryId: "missionary-9",
-    });
+    };
+    const result = await fetchDonorFeedPosts(options);
 
     const url = fetchMock.mock.calls[0][0] as string;
     expect(url).toContain("/api/posts?");
     expect(url).toContain("limit=5");
     expect(url).toContain("status=published");
-    expect(url).toContain("missionaryId=missionary-9");
+    expect(url).not.toContain("missionaryId");
     expect(result).toEqual(posts);
   });
 

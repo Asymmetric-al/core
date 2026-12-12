@@ -21,6 +21,7 @@ export async function exerciseMovedDonorPatch(
   const replacement = randomUUID();
   const task = randomUUID();
   const workerParty = randomUUID();
+  const worker = randomUUID();
   const scope = { person, tenant, assignment, task };
   await db.query("begin");
   try {
@@ -41,24 +42,6 @@ export async function exerciseMovedDonorPatch(
         "insert into authz.memberships(tenant_id,user_id,role) values ($1,$2,'donor')",
         [otherTenant, person],
       );
-    await db.query(
-      "insert into public.donors(id,tenant_id,party_id,missionary_id,giving_preferences) values ($1,$3,public.donor_party_for_insert($3,null,null,null),$4,$5),($2,$3,public.donor_party_for_insert($3,null,null,null),$4,$5)",
-      [
-        moved,
-        replacement,
-        tenant,
-        person,
-        { defaultAnonymousToRecipient: false },
-      ],
-    );
-    await db.query(
-      "insert into public.missionary_tasks(id,donor_id,missionary_id,title,tenant_id) values ($1,$2,$3,'original',$4)",
-      [task, moved, person, tenant],
-    );
-    await db.query("update public.donors set missionary_id=$1 where id=$2", [
-      owner,
-      moved,
-    ]);
     // D-18, AL-2678 (WP5 rest part C): the workspace's routes find the
     // person's worker row through their account link; the released
     // handler the SQL transport calls reads by profile and ignores both.
@@ -67,13 +50,32 @@ export async function exerciseMovedDonorPatch(
       [workerParty, tenant],
     );
     await db.query(
-      "insert into public.missionaries(tenant_id,party_id,profile_id,legal_entity_id) select $1,$2,$3,(select id from public.legal_entities where tenant_id=$1 order by id limit 1)",
-      [tenant, workerParty, person],
+      "insert into public.missionaries(id,tenant_id,party_id,profile_id,legal_entity_id) select $4,$1,$2,$3,(select id from public.legal_entities where tenant_id=$1 order by id limit 1)",
+      [tenant, workerParty, person, worker],
     );
     await db.query(
       "insert into public.account_links(tenant_id,user_id,party_id,linked_via) values ($1,$2,$3,'invitation')",
       [tenant, person, workerParty],
     );
+    await db.query(
+      "insert into public.donors(id,tenant_id,party_id,missionary_id,ministry_assignment_id,giving_preferences) values ($1,$3,public.donor_party_for_insert($3,null,null,null),$4,null,$5),($2,$3,public.donor_party_for_insert($3,null,null,null),$4,$6,$5)",
+      [
+        moved,
+        replacement,
+        tenant,
+        person,
+        { defaultAnonymousToRecipient: false },
+        worker,
+      ],
+    );
+    await db.query(
+      "insert into public.missionary_tasks(id,donor_id,missionary_id,ministry_assignment_id,title,tenant_id) values ($1,$2,$3,$5,'original',$4)",
+      [task, moved, person, tenant, worker],
+    );
+    await db.query("update public.donors set missionary_id=$1 where id=$2", [
+      owner,
+      moved,
+    ]);
     if (transport === "http") await db.query("commit");
   } catch (error) {
     await db.query("rollback");
@@ -105,13 +107,6 @@ export async function exerciseMovedDonorPatch(
     if (transport === "sql") await db.query("rollback");
     else {
       await db.query("delete from public.missionary_tasks where id=$1", [task]);
-      await db.query("delete from public.account_links where user_id=$1", [
-        person,
-      ]);
-      await db.query("delete from public.missionaries where profile_id=$1", [
-        person,
-      ]);
-      await db.query("delete from public.parties where id=$1", [workerParty]);
       const parties = await db.query(
         "select party_id from public.donors where id in ($1,$2)",
         [moved, replacement],
@@ -123,6 +118,13 @@ export async function exerciseMovedDonorPatch(
       await db.query("delete from public.parties where id = any($1::uuid[])", [
         parties.rows.map((row) => row.party_id),
       ]);
+      await db.query("delete from public.account_links where user_id=$1", [
+        person,
+      ]);
+      await db.query("delete from public.missionaries where profile_id=$1", [
+        person,
+      ]);
+      await db.query("delete from public.parties where id=$1", [workerParty]);
       if (existingPersonId) {
         await db.query("delete from auth.users where id = $1", [owner]);
       } else {

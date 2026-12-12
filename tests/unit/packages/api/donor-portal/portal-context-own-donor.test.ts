@@ -83,7 +83,9 @@ describe("resolveDonorPortalContext on the service key reads only the caller's o
         link("tenant-1", "user-2", "party-2"),
       ],
       [
-        donor("donor-1", "tenant-1", "party-1"),
+        donor("donor-1", "tenant-1", "party-1", {
+          missionary_id: "old-owner-login",
+        }),
         donor("donor-2", "tenant-1", "party-2"),
       ],
     );
@@ -99,5 +101,6 @@ describe("resolveDonorPortalContext on the service key reads only the caller's o
       id: "donor-1",
       tenant_id: "tenant-1",
     });
+    expect(context.donor).not.toHaveProperty("missionary_id");
   });
 });
