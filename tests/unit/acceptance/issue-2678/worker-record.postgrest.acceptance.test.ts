@@ -47,7 +47,6 @@ import * as partners from "../../../../packages/api/src/missionary-portal/donors
 import { GET as getComments } from "../../../../packages/api/src/posts/comments";
 import { GET as getFeed } from "../../../../packages/api/src/posts/index";
 import { postAuthorName } from "../../../../packages/database/hooks/donor-feed-posts";
-import { createGraphQLHandler } from "../../../../packages/graphql/handler";
 
 import type { Person } from "./worker-record.postgrest-fixture";
 import type * as InvitationLinkModule from "../../../../packages/api/src/auth/invitation-link";
@@ -494,7 +493,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       expect(await reveals(id.pU!)).toEqual([]);
     });
 
-    it("T4 a restriction through the route holds at once on every surface r1, r2a and r2s cover: the donor portal, the feed, comments, GET /api/donations, GraphQL, a stored receipt rendered again, and the colleague's Partners; none shows the legal identity, the profile name or the Party name (AL-2680: the feed leaves the restricted worker's update out altogether and the comments route answers it as a missing post (round 3, R1), and its fix round T6 first shows both there)", async () => {
+    it("T4 a restriction through the route holds at once on every surface r1, r2a and r2s cover: the donor portal, the feed, comments, GET /api/donations, a stored receipt rendered again, and the colleague's Partners; none shows the legal identity, the profile name or the Party name (AL-2680: the feed leaves the restricted worker's update out altogether and the comments route answers it as a missing post (round 3, R1), and its fix round T6 first shows both there; D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, so its myDonations read leaves the surfaces)", async () => {
       const forbidden = ["Profile Rowan", "Party Rowan", "Donor Rowan"];
       as("D");
       const feedBefore = (await (
@@ -576,30 +575,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           .worker_public_name,
       ).toBe("Wren");
       absent(donationsBody, forbidden);
-
-      const graph = (await (
-        await createGraphQLHandler().POST(
-          new Request("http://localhost/api/graphql", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({
-              query:
-                "{ myDonations(limit: 10) { id missionary { id publicName } } }",
-            }),
-          }),
-        )
-      ).json()) as {
-        data?: {
-          myDonations: { id: string; missionary: { publicName: string } }[];
-        };
-        errors?: unknown;
-      };
-      expect(graph.errors, JSON.stringify(graph.errors)).toBeUndefined();
-      expect(
-        graph.data!.myDonations.find((d) => d.id === id.gD)?.missionary
-          .publicName,
-      ).toBe("Wren");
-      absent(graph, forbidden);
 
       as("C");
       const partnersBody = (await (

@@ -23,6 +23,7 @@ import { NextResponse } from "next/server";
 import { isCodeOwnedPath, SITE_NOT_FOUND_ROUTE } from "./route-policy";
 
 import type { ResolvedDonorPath } from "./route-policy";
+import type { PublicSiteStanding } from "@asym/auth/release-admission";
 import type { NextRequest } from "next/server";
 
 export { isPublicReleaseAdmissionOn };
@@ -56,6 +57,7 @@ async function siteNotFound(
   request: NextRequest,
   host: string,
   resolved: ResolvedDonorPath,
+  site: PublicSiteStanding,
 ): Promise<NextResponse> {
   if (
     resolved.transport !== "none" ||
@@ -63,17 +65,12 @@ async function siteNotFound(
   ) {
     return frontNotFound();
   }
-  const status = await admitPublicRequest(host, null);
-  if (status.kind === "unavailable") return verifiedNameUnavailable();
-  if (status.kind === "refused") return frontNotFound();
   const headers = new Headers(anonymousRequest(request).headers);
   headers.delete(ROLE_CLASS_HEADER);
   for (const name of PAGE_SCOPE_HEADERS) headers.delete(name);
   headers.set(PATHNAME_HEADER, SITE_NOT_FOUND_ROUTE);
-  if (status.siteId) headers.set(SITE_ID_HEADER, status.siteId);
-  if (status.generation !== null) {
-    headers.set(NAME_GENERATION_HEADER, String(status.generation));
-  }
+  headers.set(SITE_ID_HEADER, site.siteId);
+  headers.set(NAME_GENERATION_HEADER, String(site.generation));
   const siteChromeStamp = await signSiteChromeProof(host, SITE_NOT_FOUND_ROUTE);
   if (siteChromeStamp) {
     headers.set(SITE_CHROME_STAMP_HEADER, siteChromeStamp);
@@ -95,7 +92,9 @@ export async function admitOnOrganizationName(
   const admission = await admitPublicRequest(host, codeOwned ? null : pathname);
   if (admission.kind === "unavailable") return verifiedNameUnavailable();
   if (admission.kind === "refused") {
-    return codeOwned ? frontNotFound() : siteNotFound(request, host, resolved);
+    return admission.site && !codeOwned
+      ? siteNotFound(request, host, resolved, admission.site)
+      : frontNotFound();
   }
   const siteChromeStamp = await signSiteChromeProof(host, pathname);
   const response = await anonymousPassThrough(request, pathname, "donor", {

@@ -1,8 +1,11 @@
 "use client";
 
+import "./staff-idle-limit.css";
+
 import { runSessionEndCleanups } from "@asym/auth/client-session";
 import { signOutOnServer } from "@asym/auth/client-signout";
 import { reloadDocument } from "@asym/database/document-reload";
+import { requestDocumentReload } from "@asym/database/document-reload-claim";
 import { ownApiFetch } from "@asym/database/own-api";
 import {
   STAFF_ACTIVITY_HEADER,
@@ -104,6 +107,17 @@ function minutesLeft(endsAt: number, now: number): number {
   return Math.max(1, Math.ceil((endsAt - now) / 60_000));
 }
 
+type SessionStatus =
+  "live" | "checking" | "unavailable" | "ended" | "unrestricted";
+
+function concealsPage(status: SessionStatus) {
+  return status === "checking" || status === "unavailable";
+}
+
+function isVerified(status: SessionStatus) {
+  return status === "live" || status === "unrestricted";
+}
+
 type Sent = { wall: number; elapsed: number };
 type Anchor = Sent & { server: number };
 
@@ -116,11 +130,18 @@ function documentRequestSent(): Sent | null {
     const [entry] = performance.getEntriesByType("navigation") as
       PerformanceNavigationTiming[] | [];
     const elapsed = entry?.requestStart ?? 0;
-    const wall = performance.timeOrigin + elapsed;
+    const wall = Date.now() - (performance.now() - elapsed);
     return Number.isFinite(wall) ? { wall, elapsed } : null;
   } catch {
     return null;
   }
+}
+
+function deadlineOf(deadlines: StaffDeadlines): number {
+  return Math.min(
+    Date.parse(deadlines.idleEndsAt),
+    timeOf(deadlines.endsAt) ?? Infinity,
+  );
 }
 
 function anchorAt(checkedAt: string, sent: Sent): Anchor {
@@ -180,51 +201,120 @@ export function StaffIdleLimit({
     warning: NonNullable<Warning>;
     message: string;
   } | null>(null);
-  const [ended, setEnded] = useState(false);
-  const shown = ended ? null : (warning ?? signOutFailed?.warning ?? null);
+  const [status, setStatus] = useState<SessionStatus>("live");
+  const session = useRef<SessionStatus>("live");
+  const concealment = useRef<HTMLSpanElement>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const [verifiedReturns, setVerifiedReturns] = useState(0);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const transition = useCallback((next: SessionStatus) => {
+    const wasConcealed = concealsPage(session.current);
+    const concealed = concealsPage(next);
+    if (concealed && !wasConcealed) {
+      const active = document.activeElement;
+      returnFocus.current = active instanceof HTMLElement ? active : null;
+    }
+    const marker = concealment.current;
+    marker?.toggleAttribute("data-staff-session-concealed", concealed);
+    if (marker && !isVerified(next)) marker.textContent = "";
+    if (wasConcealed && isVerified(next))
+      setVerifiedReturns((count) => count + 1);
+    session.current = next;
+    setStatus(next);
+  }, []);
+  useEffect(() => {
+    if (!verifiedReturns || !isVerified(session.current)) return;
+    const target = returnFocus.current;
+    returnFocus.current = null;
+    if (target?.isConnected) target.focus({ preventScroll: true });
+    if (concealment.current)
+      concealment.current.textContent =
+        "Session verified. You can continue working.";
+  }, [verifiedReturns]);
+  const ended = status === "ended";
+  const shown =
+    status === "live" ? (warning ?? signOutFailed?.warning ?? null) : null;
 
   useEffect(() => {
     warningOpen.current = shown !== null;
   }, [shown]);
 
-  const accept = useCallback((next: StaffDeadlines | null, sent: Sent) => {
-    if (!next || Date.parse(next.checkedAt) < anchor.current.server) return;
-    anchor.current = anchorAt(next.checkedAt, sent);
-    const earlier = currentRef.current;
-    if (
-      earlier.idleEndsAt !== next.idleEndsAt ||
-      earlier.endsAt !== next.endsAt
-    ) {
-      currentRef.current = next;
-      setCurrent(next);
-    }
-    kept.set(given.current, {
-      deadlines: currentRef.current,
-      anchor: anchor.current,
-    });
-  }, []);
+  const accept = useCallback(
+    (next: StaffDeadlines | null, sent: Sent) => {
+      if (!next || Date.parse(next.checkedAt) < anchor.current.server) return;
+      anchor.current = anchorAt(next.checkedAt, sent);
+      if (
+        session.current !== "live" &&
+        serverNow(anchor.current) < deadlineOf(next)
+      )
+        transition("live");
+      const earlier = currentRef.current;
+      if (
+        earlier.idleEndsAt !== next.idleEndsAt ||
+        earlier.endsAt !== next.endsAt
+      ) {
+        currentRef.current = next;
+        setCurrent(next);
+      }
+      kept.set(given.current, {
+        deadlines: currentRef.current,
+        anchor: anchor.current,
+      });
+    },
+    [transition],
+  );
 
   const ask = useCallback(
-    async (method: "GET" | "POST"): Promise<StaffDeadlines | null> => {
+    async (
+      method: "GET" | "POST",
+      signal?: AbortSignal,
+    ): Promise<StaffDeadlines | null> => {
       const sent = sentNow();
       try {
         const response = await ownApiFetch(STAFF_ACTIVITY_PATH, {
           method,
           keepalive: method === "POST",
+          signal,
           headers:
             method === "POST"
               ? { [STAFF_ACTIVITY_HEADER]: "1", accept: "application/json" }
               : { accept: "application/json" },
         });
-        if (!response.ok) return null;
-        const next = staffDeadlinesOf(await response.json());
+        if (!response.ok && response.status !== 401) return null;
+        const body = await response.json();
+        if (
+          !mounted.current ||
+          signal?.aborted ||
+          session.current === "ended" ||
+          session.current === "unrestricted"
+        )
+          return null;
+        if (response.status === 401) {
+          if (body?.code === "SESSION_EXPIRED") {
+            transition("ended");
+            runSessionEndCleanups();
+            requestDocumentReload("refused");
+          }
+          return null;
+        }
+        if (body?.idleEndsAt === null && body.endsAt === null) {
+          transition("unrestricted");
+          return null;
+        }
+        const next = staffDeadlinesOf(body);
         accept(next, sent);
         return next;
       } catch {
         return null;
       }
     },
-    [accept],
+    [accept, transition],
   );
 
   const pageNow = useCallback(
@@ -234,6 +324,7 @@ export function StaffIdleLimit({
 
   const signal = useCallback(
     (force: boolean) => {
+      if (session.current !== "live") return Promise.resolve();
       if (inFlight.current) return inFlight.current;
       const at = pageNow();
       if (
@@ -278,7 +369,8 @@ export function StaffIdleLimit({
     for (const name of PERSON_INPUTS)
       window.addEventListener(name, onInput, { capture: true, passive: true });
     const onStorage = (event: StorageEvent) => {
-      if (event.key !== STAFF_ACTIVITY_SENT_KEY) return;
+      if (event.key !== STAFF_ACTIVITY_SENT_KEY || session.current !== "live")
+        return;
       const told = renewalOf(event.newValue);
       if (!told?.deadlines) {
         void ask("GET");
@@ -297,21 +389,47 @@ export function StaffIdleLimit({
   useEffect(() => {
     const idleEndsAt = timeOf(current.idleEndsAt)!;
     const endsAt = timeOf(current.endsAt);
-    const deadline =
-      endsAt === null ? idleEndsAt : Math.min(idleEndsAt, endsAt);
+    const deadline = deadlineOf(current);
     const absolute = endsAt !== null && endsAt <= idleEndsAt;
     let timer = 0;
     let rereadFor = 0;
+    let verifying: AbortController | null = null;
+    let disposed = false;
     const evaluate = () => {
+      if (
+        disposed ||
+        verifying ||
+        session.current === "ended" ||
+        session.current === "unrestricted"
+      )
+        return;
       window.clearTimeout(timer);
       const at = serverNow(anchor.current);
       setNow(at);
-      if (at >= deadline) {
+      if (at >= deadline || session.current !== "live") {
+        transition("checking");
         setWarning(null);
         setSignOutFailed(null);
-        setEnded(true);
-        runSessionEndCleanups();
-        reloadDocument();
+        verifying = new AbortController();
+        const check = verifying;
+        timer = window.setTimeout(() => check.abort(), STAFF_REREAD_WAIT_MS);
+        void ask("GET", check.signal).then((next) => {
+          if (
+            disposed ||
+            session.current === "ended" ||
+            session.current === "unrestricted"
+          )
+            return;
+          window.clearTimeout(timer);
+          verifying = null;
+          if (currentRef.current !== current) return;
+          if (next && serverNow(anchor.current) < deadline) {
+            evaluate();
+          } else {
+            transition("unavailable");
+            timer = window.setTimeout(evaluate, STAFF_REREAD_WAIT_MS);
+          }
+        });
         return;
       }
       const warnAt = deadline - STAFF_WARNING_BEFORE_MS;
@@ -356,21 +474,30 @@ export function StaffIdleLimit({
     const onVisible = () => {
       if (document.visibilityState === "visible") evaluate();
     };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) evaluate();
+    };
+    window.addEventListener("pageshow", onPageShow);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
+      disposed = true;
+      verifying?.abort();
+      window.removeEventListener("pageshow", onPageShow);
       rereadFor = -1;
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [ask, current]);
+  }, [ask, current, transition]);
 
   const signOut = useCallback(async () => {
     if (signingOut.current || !shown) return;
     signingOut.current = true;
     runSessionEndCleanups();
     const result = await signOutOnServer();
+    if (!mounted.current || session.current === "ended") return;
     if (result.ok) {
-      reloadDocument();
+      transition("ended");
+      requestDocumentReload("refused");
       return;
     }
     signingOut.current = false;
@@ -378,7 +505,7 @@ export function StaffIdleLimit({
       warning: shown,
       message: result.message ?? SIGN_OUT_FAILED,
     });
-  }, [shown]);
+  }, [shown, transition]);
 
   const keep = useCallback(() => {
     if (signingOut.current || !shown) return;
@@ -390,10 +517,50 @@ export function StaffIdleLimit({
     setWarning(null);
   }, [signal, shown]);
 
+  const marker = (
+    <span
+      ref={concealment}
+      role="status"
+      aria-live="polite"
+      className="sr-only"
+    />
+  );
+  if (status === "checking" || status === "unavailable") {
+    return (
+      <>
+        {marker}
+        <AlertDialog open>
+          <AlertDialogContent
+            finalFocus={() => !isVerified(session.current)}
+            portalProps={{
+              container: document.body,
+              className: "staff-session-status-portal",
+            }}
+          >
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {status === "checking"
+                  ? "Checking your session"
+                  : "Unable to verify your session"}
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                Work can resume once {appName} confirms your session.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <Button onClick={() => reloadDocument()}>Reload page</Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </>
+    );
+  }
+
   const left = warning ? minutesLeft(warning.endsAt, now) : 0;
   const signedOutAt = warning ? clockTime(warning.onDeviceAt) : "";
   return (
     <>
+      {marker}
       {ended ? (
         <div className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-md">
           <Alert variant="destructive">

@@ -22,7 +22,6 @@ This repository uses Bun workspaces for package management and Turborepo for tas
 |  |- email
 |  |- env
 |  |- eve-runtime
-|  |- graphql
 |  |- lib
 |  |- missionary
 |  `- ui
@@ -110,7 +109,6 @@ Quick rules:
 - `packages/email` -> `@asym/email`
 - `packages/env` -> `@asym/env`
 - `packages/eve-runtime` -> `@asym/eve-runtime` (product Eve runtime; separate from the coding-agent skill library, see `packages/eve-runtime/AGENTS.md`)
-- `packages/graphql` -> `@asym/graphql`
 - `packages/lib` -> `@asym/lib`
 - `packages/missionary` -> `@asym/missionary`
 - `packages/ui` -> `@asym/ui`

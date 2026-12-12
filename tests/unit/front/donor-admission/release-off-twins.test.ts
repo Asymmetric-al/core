@@ -62,7 +62,7 @@ vi.mock("@supabase/supabase-js", () => ({
     state.lookupClients += 1;
     return {
       rpc: (fn: string, args: { p_host: string }) => {
-        if (fn === "admit_public_request") {
+        if (fn === "admit_public_request_v2") {
           state.admissionReads += 1;
           throw new Error("no admission read while the switch is off");
         }

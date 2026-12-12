@@ -4,6 +4,7 @@
     "crm-reads.postgrest.acceptance.test.ts": "crm",
     "crm-directory.realstack.acceptance.test.ts": "crm",
     "member-care.postgrest.acceptance.test.ts": "care",
-    "demo-care-person.postgrest.acceptance.test.ts": "demoCare"
+    "demo-care-person.postgrest.acceptance.test.ts": "demoCare",
+    "wp4b-wave3-suspended-handlers.postgrest.acceptance.test.ts": "tenant"
   }
 }

@@ -33,7 +33,7 @@ import {
 const FR_INDEX = "packages/api/src/follower-requests/index.ts";
 const FR_REQUEST = "packages/api/src/follower-requests/request.ts";
 const T2269 =
-  "tests/unit/acceptance/issue-2269/donations-embed.realstack.acceptance.test.ts";
+  "tests/unit/acceptance/issue-2269/donations-embed.static.acceptance.test.ts";
 const T2678 =
   "tests/unit/acceptance/issue-2678/identity-keys.postgrest.acceptance.test.ts";
 /** The #2269 narrowed scope that #2370 replaces. */
@@ -114,7 +114,7 @@ function requiring(root: string, required: readonly string[]) {
 }
 
 describe("#2370 allow-list", () => {
-  it("C2: allow-lists exactly the #2269 acceptance test and the WP5 PostgREST suite that sends the running build's follower-request read unchanged (D-18, AL-2678 WP5 rest part C: the follower-request reads join their donor in SQL and no longer carry the hint)", () =>
+  it("C2: allow-lists exactly the #2269 acceptance test and the WP5 PostgREST suite that sends the running build's follower-request read unchanged (D-18, AL-2678 WP5 rest part C: the follower-request reads join their donor in SQL and no longer carry the hint; D-18, AL-2677 WP4b PR 9: the #2269 test reads no database and takes its static name)", () =>
     expect(Object.keys(DONORS_EMBED_ALLOW_LIST).sort()).toEqual(
       [T2269, T2678].sort(),
     ));
