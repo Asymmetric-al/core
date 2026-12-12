@@ -97,6 +97,8 @@ describe.each([
 
   it.each([
     ["no cookie and no bearer", {}],
+    ["an unrelated authorization scheme", { authorization: "Basic sample" }],
+    ["a bare scheme without a token", { authorization: "Bearer" }],
     ["only cookies that are not a session's", { cookie: "theme=dark" }],
   ])(
     "answers a request with %s as signed out, without asking the provider",
@@ -127,6 +129,21 @@ describe.each([
       code: "SESSION_UNAVAILABLE",
     });
     expect(h.rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("checks the session cookie beside an unrelated authorization scheme", async () => {
+    const response = await handler(
+      request(_method, {
+        cookie: SESSION_COOKIE,
+        authorization: "Basic sample",
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(h.rpc).toHaveBeenCalledWith("check_staff_session", {
+      p_tenant_id: null,
+      p_touch: false,
+    });
+    expect(h.bearer).not.toHaveBeenCalled();
   });
 
   it("keeps 503 when the provider cannot check a bearer", async () => {
