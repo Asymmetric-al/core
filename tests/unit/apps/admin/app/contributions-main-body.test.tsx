@@ -8,7 +8,6 @@ import { readFileSync } from "node:fs";
 // file"). Alias Node's own `URL` so source-file reads use a real `file:` URL.
 import { URL as NodeURL, fileURLToPath } from "node:url";
 
-import { QueryProvider } from "@asym/database/providers";
 import { ROUTE_REFUSAL_HEADER } from "@asym/database/request-scope-headers";
 import {
   act,
@@ -63,10 +62,7 @@ const loadMainBodyModule = () =>
   import("../../../../../apps/admin/app/(app)/contributions/main-body");
 type MainBodyModule = Awaited<ReturnType<typeof loadMainBodyModule>>;
 type ContributionsMainBodyComponent = MainBodyModule["ContributionsMainBody"];
-type ContributionsPageActionsComponent =
-  MainBodyModule["ContributionsPageActions"];
 let ContributionsMainBody: ContributionsMainBodyComponent;
-let ContributionsPageActions: ContributionsPageActionsComponent;
 let forgetHeldBulkReceipt: MainBodyModule["forgetHeldBulkReceipt"];
 let confirmDescriptor: PropertyDescriptor | undefined;
 let cryptoDescriptor: PropertyDescriptor | undefined;
@@ -194,16 +190,6 @@ function sentTokens(fetchMock: ReturnType<typeof vi.fn>) {
     );
 }
 
-function renderPageActions(canManageContributions?: boolean) {
-  return render(
-    <QueryProvider>
-      <ContributionsPageActions
-        canManageContributions={canManageContributions}
-      />
-    </QueryProvider>,
-  );
-}
-
 const persistedBatchId = "batch_9";
 const persistedBatchProcessHref = `/api/admin/contribution-batches/${persistedBatchId}/process`;
 
@@ -320,7 +306,6 @@ beforeEach(async () => {
   });
   const mainBodyModule = await loadMainBodyModule();
   ContributionsMainBody = mainBodyModule.ContributionsMainBody;
-  ContributionsPageActions = mainBodyModule.ContributionsPageActions;
   forgetHeldBulkReceipt = mainBodyModule.forgetHeldBulkReceipt;
 });
 
@@ -1765,26 +1750,5 @@ describe("contributions surface design tokens", () => {
         `${path} must use semantic color tokens, not raw white/zinc/rose utilities`,
       ).not.toMatch(/-(?:white|zinc-\d+|rose-\d+)\b/);
     }
-  });
-});
-
-describe("offline gift entry readiness gate", () => {
-  it("keeps the unbound offline gift form hidden by default", () => {
-    const view = renderPageActions();
-
-    expect(
-      view.queryByRole("button", { name: /Enter offline gift/i }),
-    ).toBeNull();
-  });
-
-  it("keeps finance-authorized users behind the persistence flag until DB dependencies are bound", () => {
-    const view = renderPageActions(true);
-
-    expect(
-      view.queryByRole("button", { name: /Enter offline gift/i }),
-    ).toBeNull();
-    // Export only toasted "coming soon"; a dead header control is removed
-    // rather than shown.
-    expect(view.queryByRole("button", { name: "Export" })).toBeNull();
   });
 });

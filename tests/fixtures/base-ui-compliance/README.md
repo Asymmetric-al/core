@@ -17,7 +17,7 @@ PLAYWRIGHT_HOST_PLATFORM_OVERRIDE=ubuntu24.04-x64 bun run test:e2e:base-ui
 
 Do not set that override on other operating systems by default.
 
-`main.tsx` composes the actual shared primitives and the actual application components in the adjacent fixture modules. In the main entrypoint, a narrowly scoped application provider stub redirects LabelForm's mutation hook to `label-mutation-stub.ts`, recording its payload without I/O. The main Playwright fixture rejects unexpected external or `/api/` requests, page exceptions and console errors. The offline gift dialog is exercised only through its local mode selection, never submitted.
+`main.tsx` composes the actual shared primitives and the actual application components in the adjacent fixture modules. In the main entrypoint, a narrowly scoped application provider stub redirects LabelForm's mutation hook to `label-mutation-stub.ts`, recording its payload without I/O. The main Playwright fixture rejects unexpected external or `/api/` requests, page exceptions and console errors.
 
 The preview starts only after the complete build, so a cold run cannot race dependency optimization or reload another test through HMR.
 

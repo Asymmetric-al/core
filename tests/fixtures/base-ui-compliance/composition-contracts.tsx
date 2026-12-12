@@ -18,8 +18,6 @@ const { LayoutToggle } =
   await import("../../../apps/admin/features/support-hub/components/toolbar/LayoutToggle");
 const { LabelForm } =
   await import("../../../apps/admin/features/support-hub/components/labels/LabelForm");
-const { OfflineGiftEntryDialog } =
-  await import("../../../apps/admin/app/(app)/contributions/offline-gift/offline-gift-entry-dialog");
 const { SetTenantDefaultDialog } =
   await import("../../../apps/admin/app/(app)/crm/gift-history-dialogs");
 const { GiftHistoryViewSwitcher } =
@@ -30,7 +28,6 @@ export function CompositionContracts() {
   const [activations, setActivations] = useState(0);
   const [layout, setLayout] = useState<"board" | "table">("board");
   const [saved, setSaved] = useState("");
-  const [open, setOpen] = useState(false);
   const [changes, setChanges] = useState(0);
   const [tenantDefaultOpen, setTenantDefaultOpen] = useState(false);
   const namedViews = ["First", "Second"].map((suffix, index) => ({
@@ -93,8 +90,6 @@ export function CompositionContracts() {
       <output className="break-all" aria-label="Saved label">
         {saved}
       </output>
-      <Button onClick={() => setOpen(true)}>Open offline donor modes</Button>
-      <OfflineGiftEntryDialog open={open} onOpenChange={setOpen} />
       <Button onClick={() => setTenantDefaultOpen(true)}>
         Open tenant default confirmation
       </Button>
