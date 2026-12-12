@@ -303,6 +303,35 @@ describe.skipIf(!ADMIN_URL)(
         await budget("sequential-scan plan");
       }));
 
+    it("skips 100 legacy worker names hidden by a fund but still names the worker on a direct gift", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const owner = await viewer(A);
+        await otherWorkers(A, 100);
+        await db.query(
+          `INSERT INTO public.donations(tenant_id,donor_id,amount,currency,status,gift_date,fund_id,missionary_id)
+           SELECT m.tenant_id,$2,1000,'usd','completed','2024-03-01',$3,m.id
+             FROM public.missionaries m WHERE m.tenant_id=$1`,
+          [A.tenant, owner.donor, A.fund],
+        );
+        await legacyGift(A, owner.donor, "2024-03-02", {
+          worker: await worker(db, A, "standard"),
+        });
+
+        await db.query("SET LOCAL track_functions = 'all'");
+        const before = await nameCalls();
+        const annual = await asCaller(db, owner, sql, [2024]);
+        const calls = (await nameCalls()) - before;
+        expect(annual.ok, annual.message).toBe(true);
+        expect(annual.rows.map((r) => Number(r.gift_count))).toEqual([101]);
+        expect(
+          (annual.rows[0]!.gifts as { designation: string }[]).map(
+            (g) => g.designation,
+          ),
+        ).toEqual([...range(100).map(() => "R1a fund"), "Field partner"]);
+        expect(calls, "only the direct gift needs worker_public_name").toBe(1);
+      }));
+
     it("does work that grows with the donor's own gifts, lines, refunds, funds and workers, never with gifts times names: doubling all of them at most multiplies the rows the executed plan visits by 2.5, and they stay at or below 40 per input, and each publishable worker is named once (red before this fix: every legacy gift and posted line rescanned the whole materialized set of fund and worker names, so doubling made about four times the work)", () =>
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
@@ -579,6 +608,18 @@ describe.skipIf(!ADMIN_URL)(
         await legacyGift(A, legacy.donor, "2024-02-05", { worker: hidden });
         await legacyGift(A, legacy.donor, "2024-02-06", {
           worker: restricted,
+        });
+        await legacyGift(A, legacy.donor, "2024-02-07", {
+          fund: blank,
+          worker: standard,
+        });
+        await legacyGift(A, legacy.donor, "2024-02-08", {
+          fund: standardFund,
+          worker: hidden,
+        });
+        await legacyGift(A, legacy.donor, "2024-02-09", {
+          fund: hiddenFund,
+          worker: standard,
         });
         await legacyGift(
           A,
@@ -858,6 +899,19 @@ describe.skipIf(!ADMIN_URL)(
             )
             .sort(),
         );
+        const mixed = (
+          current["legacy 2024"] as {
+            gifts: { date: string; designation: string }[];
+          }[]
+        ).flatMap((page) =>
+          page.gifts
+            .filter((g) => g.date >= "2024-02-07" && g.date <= "2024-02-09")
+            .map((g) => g.designation),
+        );
+        expect(
+          mixed,
+          "a blank, publishable-worker or withheld-worker fund always takes precedence over the legacy worker",
+        ).toEqual(["Designated fund", "Field partner", "Project"]);
         const postedGifts = (
           current["posted 2024"] as { gifts: { designation: string }[] }[]
         ).flatMap((page) => page.gifts.map((g) => g.designation));
