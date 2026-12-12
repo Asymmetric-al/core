@@ -11,6 +11,7 @@ import {
   fixtureSql,
   migration,
 } from "./harness";
+import { expectSecondDonorRefused } from "../shared/donor-party";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -153,6 +154,22 @@ describe.skipIf(!ADMIN_URL)(
           [tenant, profile],
         )
       ).rows;
+
+    it("even the owner cannot add a second donor for a Party in one organization. Other Parties can have donors and party_id is already NOT NULL", () =>
+      tx(db, async () => {
+        await db.query(fixtureSql(id));
+        await expectSecondDonorRefused(db, id.TA, id.pDA);
+        const key = await db.query(
+          `SELECT pg_get_constraintdef(oid) AS definition,
+                  to_regclass('public.donors_tenant_party_idx') AS old_index
+             FROM pg_constraint
+            WHERE conrelid = 'public.donors'::regclass
+              AND conname = 'donors_tenant_id_party_id_key'`,
+        );
+        expect(key.rows).toEqual([
+          { definition: "UNIQUE (tenant_id, party_id)", old_index: null },
+        ]);
+      }));
 
     it("the writer is a postgres-owned definer with an empty search path, EXECUTE for tenant_guard and service_role only, reading nothing from auth (red: 42883, no writer)", async () => {
       const r = await db.query(
