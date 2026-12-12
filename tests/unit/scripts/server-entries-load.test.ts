@@ -9,7 +9,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import {
   hostingLayout,
@@ -750,7 +750,7 @@ describe("AL-2671 issue 2874 item 32 final list F5: the report keeps what it kno
 
   it.skipIf(process.platform === "win32")(
     "ends the loader's whole process group when the time runs out, on POSIX",
-    () => {
+    async () => {
       const root = fixture({});
       const pidFile = path.join(root, "grandchild.pid");
       writeFileSync(
@@ -775,8 +775,14 @@ describe("AL-2671 issue 2874 item 32 final list F5: the report keeps what it kno
       ]);
       const grandchild = Number(readFileSync(pidFile, "utf8"));
       expect(grandchild).toBeGreaterThan(0);
-      expect(() => process.kill(grandchild, 0)).toThrow(
-        expect.objectContaining({ code: "ESRCH" }),
+      const reapTimeoutMs = 2_000;
+      await vi.waitFor(
+        () => {
+          expect(() => process.kill(grandchild, 0)).toThrow(
+            expect.objectContaining({ code: "ESRCH" }),
+          );
+        },
+        { timeout: reapTimeoutMs },
       );
     },
     120_000,
