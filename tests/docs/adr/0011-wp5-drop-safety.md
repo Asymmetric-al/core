@@ -284,27 +284,34 @@ built from a variable, each on the `profile_backfill` branch of
     named `donors` that projects `account_links.user_id AS profile_id` is
     therefore not a read of `donors.profile_id`, while
     `WITH donors AS (SELECT * FROM public.donors) SELECT d.profile_id FROM donors AS d`
-    is. A schema-qualified name is never a CTE. A star may carry a schema:
-    `public.donors.*` is a star of `donors`. A star whose qualifier the
-    projection's own FROM does not bind, such as `SELECT d.*` in a `LATERAL`
-    subquery whose `d` is an outer alias, takes the relation named by the
-    first FROM or JOIN item in the statement that binds that name, read as a
-    table and, where a CTE of that name is in scope, also through that CTE;
-    where no item binds the name, it takes every retired table that carries
-    the column read, except `tenant_id` (decision 11). A later item that
-    binds the same name is not read. A bracket is a query level when it
-    opens with `SELECT`, `WITH` or `VALUES`, or with a bracketed query that
-    the closing bracket, a set operator, `ORDER`, `LIMIT`, `OFFSET`, `FETCH`
-    or `FOR` follows. So a parenthesised join after FROM or JOIN, also one
-    that a subquery opens, is no level of its own: its tables and their
-    aliases bind at the level that holds it, as a plain join's do, and a
-    star over a join of two retired tables answers both. A subquery that
-    opens a parenthesised join is not bound as a derived table, so a column
-    only it carries is not seen, by its alias or bare, and neither is a
-    read through an alias given to a whole parenthesised join. A
-    relation's query is read branch by branch in text order, a
-    parenthesised operand of `UNION`, `INTERSECT` or `EXCEPT` read as the
-    branches inside it, so
+    is. A schema-qualified FROM or JOIN item is read as a table, never as a
+    CTE; only an outer star that it binds, below, also reads a CTE of its
+    bare name, which can add a finding and never removes one. A star may
+    carry a schema: `public.donors.*` is a star of `donors`. A star whose
+    qualifier the projection's own FROM does not bind, such as `SELECT d.*`
+    in a `LATERAL` subquery whose `d` is an outer alias, takes the relation
+    named by the first FROM or JOIN item in the statement that binds that
+    name, read as a table and, where a CTE of that name is in scope, also
+    through that CTE; where no item binds the name, it takes every retired
+    table that carries the column read, except `tenant_id` (decision 11). A
+    later item that binds the same name is not read, and the item that
+    opens a parenthesised join, the `c` of `FROM (c JOIN …)`, binds no name
+    for this search. A bracket is a query level when it opens with `SELECT`,
+    `WITH`, `VALUES`, `INSERT`, `UPDATE`, `DELETE` or `MERGE`, or with a
+    bracketed query that the closing bracket, a set operator, `ORDER`,
+    `LIMIT`, `OFFSET`, `FETCH` or `FOR` follows; a quoted `"order"` or other
+    such word there is an alias, not a keyword. So a parenthesised join
+    after FROM or JOIN, also one that a subquery opens, is no level of its
+    own: its tables and their aliases bind at the level that holds it, as a
+    plain join's do, and a star over a join of two retired tables answers
+    both. A subquery that opens a parenthesised join is not bound as a
+    derived table, so a column only it carries is not seen, by its alias or
+    bare, and neither is a read through an alias given to a whole
+    parenthesised join. A relation whose query is a plain query, every
+    branch a `SELECT` or `VALUES`, is read branch by branch in text order; a
+    CTE body of any other kind answers as decision 18 states ("Read a body
+    without a select list"). A parenthesised operand of `UNION`,
+    `INTERSECT` or `EXCEPT` is read as the branches inside it, so
     `FROM ((SELECT * FROM public.donors) UNION ALL (SELECT …)) x` carries
     `donors.profile_id`. The first branch names the columns; a star in any
     branch is looked up by name, since the scanner does not pair a later
@@ -367,16 +374,16 @@ built from a variable, each on the `profile_backfill` branch of
 
 18. **The scanner fails closed when it classifies SQL text, proves column ownership or excludes a caller.** An uncertain dependency produces a column finding, a dynamic command requiring a reviewed digest, or an unknown arity accepted by the caller check. These decisions apply at the following sites.
 
-    | Decision                                | Evidence required                                                                                                                                                                                                                                                                                                                                                                                                                |
-    | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-    | Decode a literal                        | PostgreSQL escape-string octal, hexadecimal, Unicode and single-character escapes, Unicode literals and quoted names with their optional `UESCAPE`, and newline continuations use the same lexer. A plain string preserves backslashes under conforming strings. An ambiguous setting or undecoded escape requires review.                                                                                                       |
-    | Reconstruct an executable command       | Every operand, cast and format argument must be understood, including unused arguments. A nonconstant nested command also requires a pin.                                                                                                                                                                                                                                                                                        |
-    | Exclude a retired caller                | The shared lexer masks comments, quoted identifiers and complete strings before counting an argument list. The checker walks literal contents and rebuilt commands separately and checks the routine's string mode. Open or mismatched delimiters give unknown arity.                                                                                                                                                            |
-    | Bind a projected name                   | A complete derived-table or CTE alias list replaces its projection names. The first set-operation branch names the output; a parenthesised operand is a branch, and a star in any branch is read by name. A partial list, an unknown star expansion, an unproved `VALUES` width or a set-returning source cannot end correlated lookup. A complete alias list on a literal `VALUES` row of proven width can establish ownership. |
-    | Preserve the source of a renamed column | An alias list on a retired base relation, a renamed star projection that can contain retired columns, or an alias list on a CTE reference whose projection can carry a retired column, raises a finding even when the subsequent read uses a new name.                                                                                                                                                                           |
-    | Establish catalog ownership             | The live query separates schemas. Lookup uses the qualified relation where available. An unknown or renamed relation cannot claim its old column merely because another table carries it.                                                                                                                                                                                                                                        |
-    | Resolve a row field in scope            | A relation alias can shadow a PL/pgSQL row variable only at an enclosing query level. A CTE body and a derived table cannot use their own output to explain away a correlated read.                                                                                                                                                                                                                                              |
-    | Read a body without a select list       | A CTE or derived body with no `SELECT` branch the scanner reads, such as `DELETE`, `UPDATE` or `INSERT … RETURNING`, or `TABLE t` in a CTE, answers as an unbound outer star: every retired table that carries the column read, except `tenant_id`, whatever its target, so `RETURNING *` from `donors` also reports `missionaries`; a bare `profile_id` or `role` stops there. A `VALUES` body carries no retired column.       |
+    | Decision                                | Evidence required                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+    | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+    | Decode a literal                        | PostgreSQL escape-string octal, hexadecimal, Unicode and single-character escapes, Unicode literals and quoted names with their optional `UESCAPE`, and newline continuations use the same lexer. A plain string preserves backslashes under conforming strings. An ambiguous setting or undecoded escape requires review.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+    | Reconstruct an executable command       | Every operand, cast and format argument must be understood, including unused arguments. A nonconstant nested command also requires a pin.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+    | Exclude a retired caller                | The shared lexer masks comments, quoted identifiers and complete strings before counting an argument list. The checker walks literal contents and rebuilt commands separately and checks the routine's string mode. Open or mismatched delimiters give unknown arity.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+    | Bind a projected name                   | A complete derived-table or CTE alias list replaces its projection names. The first set-operation branch names the output; a parenthesised operand is a branch, and a star in any branch is read by name. A partial list, an unknown star expansion, an unproved `VALUES` width or a set-returning source cannot end correlated lookup. A complete alias list on a literal `VALUES` row of proven width can establish ownership.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+    | Preserve the source of a renamed column | An alias list on a retired base relation, a renamed star projection that can contain retired columns, or an alias list on a CTE reference whose projection can carry a retired column, raises a finding even when the subsequent read uses a new name.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+    | Establish catalog ownership             | The live query separates schemas. Lookup uses the qualified relation where available. An unknown or renamed relation cannot claim its old column merely because another table carries it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+    | Resolve a row field in scope            | A relation alias can shadow a PL/pgSQL row variable only at an enclosing query level. A CTE body and a derived table cannot use their own output to explain away a correlated read.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+    | Read a body without a select list       | A CTE body is read through its select list only when it is a plain query, every set-operation branch a `SELECT` or `VALUES`, after any leading `WITH` of its own; a `VALUES` row carries no retired column. Any other body answers for each column, never with none. `INSERT INTO t`, `DELETE FROM t` without `USING`, and `TABLE t` answer as `t` does, `t` read as a CTE when it is unqualified and one is in scope: a kept `t` stays silent, and a retired `t` reports each retired column it carries, `tenant_id` included. `UPDATE t` answers as a star over `t` and its `FROM` items, as its `RETURNING *` does. `MERGE`, `DELETE … USING`, `TABLE` in a set operation and any body the scanner cannot classify answer every retired table that carries the column, `tenant_id` included. A column list on such a body reports, at the list, each retired column the body can carry. Comments in a body are white space. |
 
     On `ae540ae844`, all three review routines together survived the full rehearsal (11 passed, one migrate-job guard skipped). The escaped command had zero findings and a constant site, the seven-argument call returned `[8]`, and the derived read had zero findings with or without catalog columns. The same derived read also had zero findings on `6eeb54cac`.
 
@@ -414,8 +421,10 @@ It cannot prove that:
   NULL after the drop instead of failing;
 - a read is seen through a subquery that opens a parenthesised join, through
   an alias given to a whole parenthesised join, through a `(TABLE t)` item in
-  FROM, or through an outer star whose name an earlier FROM or JOIN item binds
-  to another relation (decision 15);
+  FROM, through an outer star whose name an earlier FROM or JOIN item binds
+  to another relation, or, for `tenant_id`, through an outer star whose name
+  only the item that opens a parenthesised join binds, which answers as an
+  unbound name (decisions 11 and 15);
 - an `INSERT` or `UPDATE` trigger is safe beyond the scan and paths the rehearsal takes. A branch on a fixture value that never occurs produces no runtime result; only its static evidence is checked;
 - application code is safe outside `apps/`, `packages/`, `scripts/` and
   `supabase/`, or where it assembles SQL from values. An external reporting script is absent from the repository findings.
@@ -432,7 +441,10 @@ does not read `MERGE` (decision 2); so does a parenthesised
 are not blanked, and the same list on a retired table is reported as a read
 beside its `sql-write`. A star over a retired table in a later branch of a
 set operation is reported when the column read shares a retired column's
-name, whatever position that column holds.
+name, whatever position that column holds. A read through a CTE whose body
+is a `MERGE`, a `DELETE … USING` or a body the scanner cannot classify
+reports every retired table that carries the column, whichever table its
+rows come from (decision 18).
 
 ## Frozen assertions kept and replaced (D-18)
 
