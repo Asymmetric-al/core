@@ -2,11 +2,11 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it, vi } from "vitest";
 
+import { TENANT_A } from "./recovery-fixtures";
 import {
   acquireWorkClaim,
   releaseWorkClaim,
 } from "../../../../../packages/api/src/workflows/claims";
-import { TENANT_A } from "./recovery-fixtures";
 
 const CLAIM_ID = "55555555-5555-4555-8555-555555555555";
 

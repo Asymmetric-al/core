@@ -1,10 +1,9 @@
 import * as email from "@asym/email";
-import * as delivery from "../../../../../packages/api/src/email/inbound-delivery";
-import * as crypto from "../../../../../packages/api/src/email/crypto";
-
 import { describe, expect, it, vi } from "vitest";
 
 import { TENANT_A, TENANT_B, recoverableRow } from "./recovery-fixtures";
+import * as crypto from "../../../../../packages/api/src/email/crypto";
+import * as delivery from "../../../../../packages/api/src/email/inbound-delivery";
 import { EMAIL_INBOUND_PROCESS_EVENT } from "../../../../../packages/api/src/workflows/events";
 import {
   HandoffAndReleaseError,
@@ -401,6 +400,8 @@ describe("dispatch recovery scan (#289)", () => {
       { operation: "record-inbound-outcome", settingsId: TENANT_A },
       { operation: "release-claim", requestId: TENANT_B },
     ]);
+    for (const step of [decrypt, active, list, store, dispatch])
+      expect(step).toHaveBeenCalledTimes(2);
     expect(mock.recordedInboxOutcomes).toEqual([
       { settingsId: TENANT_B, outcome: "recovered" },
     ]);
@@ -492,6 +493,8 @@ describe("dispatch recovery scan (#289)", () => {
         { operation: "release-claim", requestId: "request-" + tenant },
       ]),
     );
+    for (const step of [decrypt, active, list, store, dispatch])
+      expect(step).toHaveBeenCalledTimes(2);
     expect(mock.recordedInboxOutcomes).toEqual([
       { settingsId: TENANT_A, outcome: "incomplete" },
       { settingsId: TENANT_B, outcome: "incomplete" },

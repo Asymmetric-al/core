@@ -19,6 +19,7 @@ import {
   type InboxMessage,
 } from "./workflow-ledger-table";
 import * as envelopeGuard from "../../src/workflows/envelope-guard";
+import { inngest } from "../../src/workflows/inngest/client";
 import {
   createOrReuseDispatchRequest,
   dispatchLedgerRequest,
@@ -575,6 +576,9 @@ async function runDispatch(
 ) {
   const table = new WorkflowLedgerTable();
   const client = table.client();
+  using sdkSend = vi
+    .spyOn(inngest, "send")
+    .mockRejectedValue(new Error("unexpected workflow transport"));
   const steps: Step[] = [];
   let clock = epoch;
   let receipt = 0;
@@ -800,6 +804,8 @@ async function runDispatch(
         )
           throw error;
       }
+      if (sdkSend.mock.calls.length)
+        throw new Error("a send bypassed the history's dispatcher");
       table.assertComplete();
       clock = scanTime;
       steps.push({

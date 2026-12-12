@@ -2499,28 +2499,6 @@
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts"
     },
     {
-      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:if-true:if ( exhaustedIds . length > 0 ) { const { count , error } = await deps . client . from ( LEDGER_TABLE ) . update ( { status : \"dead_letter\" , dead_letter_at : now . toISOString ( ) } , { count : \"exact\" } , ) . in ( \"id\" , exhaustedIds ) . in ( \"status\" , [ \"pending\" , \"failed\" ] ) ; if ( error || count == null ) { throw new Error ( `workflow_recovery_dead_letter_failed: ${ error ?. message ?? \"missing affected row count\" } `,\n      );\n    }\n\n    summary.deadLettered = count;\n  }",
-      "operator": "if-true",
-      "original": "exhaustedIds.length > 0",
-      "replacement": "true",
-      "outcome": "not-judged",
-      "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "allowed-alternative",
-      "reason": "An empty exhausted-ID set matches no row. Issuing or skipping its filtered update changes work only, and the contract specifies no query-count bound. The probe makes this branch unconditional.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
-    },
-    {
-      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:binary-swap:if ( exhaustedIds . length > 0 ) { const { count , error } = await deps . client . from ( LEDGER_TABLE ) . update ( { status : \"dead_letter\" , dead_letter_at : now . toISOString ( ) } , { count : \"exact\" } , ) . in ( \"id\" , exhaustedIds ) . in ( \"status\" , [ \"pending\" , \"failed\" ] ) ; if ( error || count == null ) { throw new Error ( `workflow_recovery_dead_letter_failed: ${ error ?. message ?? \"missing affected row count\" } `,\n      );\n    }\n\n    summary.deadLettered = count;\n  }",
-      "operator": "binary-swap",
-      "original": ">",
-      "replacement": ">=",
-      "outcome": "not-judged",
-      "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "allowed-alternative",
-      "reason": "An empty exhausted-ID set matches no row. Issuing or skipping its filtered update changes work only, and the contract specifies no query-count bound. The probe changes `>` to `>=`.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
-    },
-    {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:field-drop:const { count , error } = await deps . client . from ( LEDGER_TABLE ) . update ( { status : \"dead_letter\" , dead_letter_at : now . toISOString ( ) } , { count : \"exact\" } , ) . in ( \"id\" , exhaustedIds ) . in ( \"status\" , [ \"pending\" , \"failed\" ] ) ;~2",
       "operator": "field-drop",
       "original": "dead_letter_at: now.toISOString()",
@@ -2543,37 +2521,37 @@
       "reference": "openspec/specs/workflow-orchestration/spec.md \u00a7 Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
-      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:binary-swap:if ( error || count == null ) { throw new Error ( `workflow_recovery_dead_letter_failed: ${ error ?. message ?? \"missing affected row count\" } `,\n      );\n    }",
-      "operator": "binary-swap",
-      "original": "||",
-      "replacement": "&&",
-      "outcome": "not-distinguished",
-      "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "outside-limits",
-      "reason": "Both error checks agree for the fixture responses. A successful guarded update returns an exact count, including zero, and an injected storage failure returns an error without a count. A success response lacking a requested count falls outside these histories.",
-      "reference": "packages/api/src/workflows/recovery.ts#runDispatchRecoveryScan; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
-    },
-    {
-      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:binary-swap:throw new Error ( `workflow_recovery_dead_letter_failed: ${ error ?. message ?? \"missing affected row count\" } `,\n      );",
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:binary-swap:throw new Error ( `workflow_recovery_dead_letter_failed: ${ error ?. message ?? \"missing affected row count\" } `,\n        );",
       "operator": "binary-swap",
       "original": "??",
       "replacement": "&&",
-      "outcome": "not-judged",
-      "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "allowed-alternative",
-      "reason": "Changing the fallback can change the dead-letter update error message. The law requires a storage failure to surface and leaves its diagnostic wording open.",
-      "reference": "packages/api/src/workflows/recovery.ts#runDispatchRecoveryScan; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+      "outcome": "not-distinguished",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "outside-limits",
+      "reason": "The fallback swap loses the storage diagnostic or the missing-count explanation. The report law observes the failed operation, while the recovery examples check the exact cause message for both responses.",
+      "reference": "packages/api/src/workflows/recovery.ts#runDispatchRecoveryScan; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
     },
     {
-      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:optional-chain:throw new Error ( `workflow_recovery_dead_letter_failed: ${ error ?. message ?? \"missing affected row count\" } `,\n      );",
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:optional-chain:throw new Error ( `workflow_recovery_dead_letter_failed: ${ error ?. message ?? \"missing affected row count\" } `,\n        );",
       "operator": "optional-chain",
       "original": "?.",
       "replacement": ".",
       "outcome": "not-distinguished",
-      "law": "workflow.ledger.recovers-eligible-requests",
+      "law": "workflow.ledger.reports-recovery-failures",
       "class": "outside-limits",
-      "reason": "Reading the message directly can throw if a successful update omits its requested count. The fixture supplies that count on success and an error object on failure, so it never reaches that combination.",
-      "reference": "packages/api/src/workflows/recovery.ts#runDispatchRecoveryScan; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
+      "reason": "When an update succeeds without its requested count, reading the null error directly replaces the missing-count explanation with a TypeError. The report still names the batch. The recovery examples check the cause that the caller receives.",
+      "reference": "packages/api/src/workflows/recovery.ts#runDispatchRecoveryScan; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:field-drop:throw new DispatchRecoveryRunError ( summary , failures , { cause } ) ;",
+      "operator": "field-drop",
+      "original": "cause",
+      "replacement": "",
+      "outcome": "not-distinguished",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "outside-limits",
+      "reason": "Dropping the cause hides the original write rejection or storage diagnostic from the caller. The report law checks which operations failed and leaves the error's other fields open. The recovery examples check the original rejection and both response diagnostics.",
+      "reference": "packages/api/src/workflows/recovery.ts#runDispatchRecoveryScan; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
     },
     {
       "key": "src/workflows/recovery.ts#describeFailure:if-true:if ( record === null ) return failure . operation ;",
