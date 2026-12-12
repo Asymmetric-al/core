@@ -225,9 +225,32 @@ LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $obse
    e.event_created_at,e.processing_status='processed',
    CASE WHEN item->>'created' ~ '^[0-9]{1,12}$' THEN (item->>'created')::bigint END
  FROM public.donations d
- JOIN public.stripe_connect_events e ON e.tenant_id=d.tenant_id
-   AND e.provider_account_id=d.provider_account_ref AND e.livemode=d.livemode
-   AND e.raw_payload#>>'{data,object,payment_intent}'=d.stripe_payment_intent_id
+ CROSS JOIN LATERAL (
+   WITH unsettled AS MATERIALIZED (
+     SELECT x.* FROM public.stripe_connect_events x
+     WHERE x.tenant_id=d.tenant_id AND x.provider_account_id=d.provider_account_ref AND x.livemode=d.livemode
+       AND x.processing_status IN ('received','processing','failed','deferred')
+       AND x.event_type IN ('refund.created','refund.updated','charge.refund.updated','charge.refunded')
+       AND x.raw_payload#>>'{data,object,payment_intent}'=d.stripe_payment_intent_id
+   )
+   SELECT * FROM unsettled
+   UNION ALL
+   -- A processed event can explain a snapshot, never create a new hold.
+   -- Fetch the gift's recorded successes by ID, and only look for newer
+   -- complete charges when this payment actually has a charge to reconcile.
+   SELECT x.* FROM public.stripe_connect_events x
+   WHERE x.tenant_id=d.tenant_id AND x.provider_account_id=d.provider_account_ref AND x.livemode=d.livemode
+     AND x.processing_status='processed' AND x.raw_payload#>>'{data,object,payment_intent}'=d.stripe_payment_intent_id
+     AND EXISTS (SELECT FROM unsettled WHERE event_type='charge.refunded')
+     AND x.id=ANY(ARRAY(SELECT a.event_id FROM public.payment_observations a
+       WHERE a.tenant_id=d.tenant_id AND a.donation_id=d.id AND a.effect_kind='refund_confirmed'))
+   UNION ALL
+   SELECT x.* FROM public.stripe_connect_events x
+   WHERE x.tenant_id=d.tenant_id AND x.provider_account_id=d.provider_account_ref AND x.livemode=d.livemode
+     AND x.processing_status='processed' AND x.event_type='charge.refunded'
+     AND x.event_created_at>(SELECT min(event_created_at) FROM unsettled WHERE event_type='charge.refunded')
+     AND x.raw_payload#>>'{data,object,payment_intent}'=d.stripe_payment_intent_id
+ ) e
  CROSS JOIN LATERAL (SELECT e.raw_payload#>'{data,object}' AS obj) envelope
  -- Retain the charge even when it carries no usable member.
  LEFT JOIN LATERAL jsonb_array_elements(CASE
@@ -241,8 +264,6 @@ LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $obse
    AND jsonb_typeof(item->'amount')='number' AND CASE WHEN item->>'amount' ~ '^[1-9][0-9]{0,14}$'
      THEN (item->>'amount')::bigint<=d.amount ELSE false END
  WHERE d.tenant_id=p_tenant AND d.id=p_donation
-   -- A processed event can explain a snapshot, never create a new hold.
-   AND e.processing_status IN ('received','processing','failed','deferred','processed')
    AND e.event_type IN ('refund.created','refund.updated','charge.refund.updated','charge.refunded')
    AND e.raw_payload->>'id'=e.stripe_event_id AND e.raw_payload->>'type'=e.event_type
    AND e.raw_payload->>'account'=e.provider_account_id AND e.raw_payload->'livemode'=to_jsonb(e.livemode)
