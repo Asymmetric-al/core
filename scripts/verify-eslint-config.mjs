@@ -6,6 +6,8 @@ import { uiWorkspaces } from "../tooling/eslint-config/design-system.mjs";
 import { verifyDesignSystemHealth } from "../tooling/eslint-config/health.mjs";
 import { validateSuppressions } from "../tooling/eslint-config/lint.mjs";
 
+import { invalidOxlintDirectives } from "./lib/oxlint-directives.mjs";
+
 const ROOT = process.cwd();
 const SOURCE_EXTENSIONS = new Set([
   ".js",
@@ -203,10 +205,6 @@ async function verifyDisableCommentFormat() {
       continue;
     }
 
-    if (isPayloadGeneratedTypesFile(filePath)) {
-      continue;
-    }
-
     let content;
     try {
       content = await fs.readFile(filePath, "utf8");
@@ -221,6 +219,12 @@ async function verifyDisableCommentFormat() {
       }
       throw error;
     }
+    for (const line of invalidOxlintDirectives(content, filePath)) {
+      errors.push(
+        `Invalid oxlint-disable at ${toRelative(filePath)}:${line}. Name the rule and state the invariant and AL issue after --.`,
+      );
+    }
+    if (isPayloadGeneratedTypesFile(filePath)) continue;
     const isPayloadGeneratedFile = content.includes(PAYLOAD_GENERATED_MARKER);
     const lines = content.split(/\r?\n/);
 

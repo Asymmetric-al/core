@@ -43,6 +43,18 @@ const VITEST_ENVIRONMENT = ["@vitest", "environment"].join("-");
 ruleTester.run("core/no-comments", rule, {
   valid: [
     {
+      name: "Oxlint scoped directives and Oxfmt ignores",
+      filename: at("packages/api/src/clean.ts"),
+      code: [
+        "// oxlint-disable-next-line foo -- The clock is fixed AL-2728",
+        "export const time = 1;",
+        "/* oxlint-disable foo -- The matrix order is significant AL-2728 */",
+        "// oxfmt-ignore",
+        "export const matrix = [1,0,0,1];",
+        "/* oxlint-enable foo */",
+      ].join("\n"),
+    },
+    {
       name: "a file without comments",
       filename: at("packages/api/src/clean.ts"),
       code: "export const answer = 42;",

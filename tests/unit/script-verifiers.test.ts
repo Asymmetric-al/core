@@ -201,6 +201,7 @@ async function createSkillsVerifyRepo() {
 async function createEslintVerifyRepo() {
   const tempRoot = await createTempRepo("eslint-verify");
   await copyScript(tempRoot, "scripts/verify-eslint-config.mjs");
+  await copyScript(tempRoot, "tooling/eslint-config/no-comments.mjs");
 
   await mkdir(path.join(tempRoot, "apps", "admin"), { recursive: true });
   await mkdir(path.join(tempRoot, "packages"), { recursive: true });
@@ -2280,6 +2281,23 @@ describe("refresh-upstream-skills", () => {
 });
 
 describe("verify-eslint-config", () => {
+  it("enforces a named Oxlint rule, invariant and issue in the actual verifier", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+    const file = path.join(tempRoot, "apps/admin/seed.ts");
+    const run = () =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs");
+    await writeFile(
+      file,
+      "export const now = 1; // oxlint-disable-line foo -- AL-2728",
+    );
+    expect(run).toThrow(/Invalid oxlint-disable at apps\/admin\/seed\.ts:1/u);
+    await writeFile(
+      file,
+      "export const now = 1; // oxlint-disable-line foo -- The clock is fixed AL-2728",
+    );
+    expect(run).not.toThrow();
+  });
+
   it("propagates a failed design-system health check through the existing verifier", async () => {
     const tempRoot = await createEslintVerifyRepo();
     await writeFile(
