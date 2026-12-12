@@ -1,3 +1,4 @@
+import { execFileSync, spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
@@ -408,10 +409,58 @@ describe("the reviewed same-tenant key exceptions", () => {
     }
   });
 
-  it("shrink only: 200 entries after the batch keys, their audit trail, follower requests and bulk-move retries were scoped; remove entries as keys are scoped, never add one for a new key", () => {
+  type Exception = ReturnType<typeof readExceptions>["entries"][number];
+  function additions(base: Exception[], current: Exception[]) {
+    const identity = ({ child, constraint, column, parent }: Exception) =>
+      JSON.stringify([child, constraint, column, parent]);
+    const allowed = new Set(base.map(identity));
+    return current.filter((entry) => !allowed.has(identity(entry)));
+  }
+
+  it("detects replacing one exception with another even if the total stays fixed", () => {
+    const first = entry();
+    const second = entry({ constraint: "other_fkey" });
+    const base = [first, second];
+    expect(additions(base, [second])).toEqual([]);
+    for (const field of ["child", "constraint", "column", "parent"]) {
+      const replacement = { ...first, [field]: "different" };
+      expect(additions(base, [replacement, second])).toEqual([replacement]);
+    }
+  });
+
+  it("allows removal but no new or repurposed exception relative to develop", (ctx) => {
+    const base = "origin/develop";
+    const listing = spawnSync(
+      "git",
+      ["ls-tree", "--name-only", base, "--", EXCEPTIONS_PATH],
+      {
+        encoding: "utf8",
+      },
+    );
+    if (listing.status !== 0) {
+      expect(
+        process.env.GITHUB_ACTIONS,
+        "CI must have origin/develop",
+      ).not.toBe("true");
+      ctx.skip("no origin/develop in this checkout");
+      return;
+    }
+    const { entries } = readExceptions();
+    if (!listing.stdout.trim()) {
+      expect(entries, "initial reviewed list").toHaveLength(200);
+      return;
+    }
+    const previous = JSON.parse(
+      execFileSync("git", ["show", `${base}:${EXCEPTIONS_PATH}`], {
+        encoding: "utf8",
+      }),
+    ) as ReturnType<typeof readExceptions>;
+    expect(additions(previous.entries, entries)).toEqual([]);
+  });
+
+  it("gives each exception a reviewed reason and lists it only once", () => {
     const { description, reasons, entries } = readExceptions();
     expect(description.trim()).not.toBe("");
-    expect(entries).toHaveLength(200);
     for (const text of Object.values(reasons)) expect(text.trim()).not.toBe("");
     expect(new Set(entries.map((e) => e.reason))).toEqual(
       new Set(Object.keys(reasons)),
