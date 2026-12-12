@@ -305,7 +305,8 @@ interface ContributionDetailSheetProps {
     id: string;
     status: string;
     refusal?:
-      "corrected_receipt_file_unavailable" | "receipt_delivery_requires_review";
+      | "corrected_receipt_file_unavailable"
+      | "receipt_delivery_requires_review";
   } | null;
   /**
    * Opens the shared refund operation shell for this gift (issue #265).

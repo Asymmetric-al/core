@@ -340,7 +340,7 @@ gifts, or hidden quantity gaps. `[P21 D21]`
     as append-only evidence) decoupled from both the batch lifecycle, contribution
     posting, and Phase 20 Bank Match — so that how money physically reaches the
     bank is modeled independently of how it was keyed. `[D6, V; amended
-2026-07-27]`
+    2026-07-27]`
 98. As a **finance lead** with a same-day check scanner (RDC) at the desk (**V1**), I want a batch that is effectively its own deposit, near-instant, so that the desk-scan workflow is supported (the scanner integration itself is a reserved seam, the same-day path is manual in v1). `[D6, AL]`
 99. As a **finance lead** who **deposits first and enters after the checks clear** (**V2**), I want a deposit group that can exist _before_ its gifts, so that a gift entered later attaches to the already-made physical deposit. `[D6]`
 100.  As a **finance lead** who **enters in a batch and deposits days later** (**V3**), I want to attach the batch's gifts to a deposit group after posting, so that entry-precedes-deposit-by-days is a normal path. `[D6]`
@@ -369,7 +369,7 @@ gifts, or hidden quantity gaps. `[P21 D21]`
       the canonical undeposited-funds/deposit-clearing Accounting Effect and bounded
       Bank Match; **QBO/Xero owns the GL and final bank reconciliation** — so that
       neither Phase 15 nor Phase 20 masquerades as the accounting system. `[D6, AT;
-amended 2026-07-27]`
+      amended 2026-07-27]`
 
 ### Permissions, audit, and observability
 
@@ -1526,7 +1526,7 @@ boundary (CB-C, 2026-07-11). Phase 20 D1–D20 replaces the old generic
   the current pointer.
 - **Covered revision** — a Phase 20 Source Coverage Manifest atomically pins
   `(tenant, Legal Entity, deposit group, revision, currency, bank binding,
-member ids, amounts)`. That frozen version never changes.
+  member ids, amounts)`. That frozen version never changes.
 - **Later change** — increments the Phase 15 revision and appends exact
   assignment events. If it changes a previously released Accounting Effect,
   Phase 20 creates a cause-linked Compensating Accounting Release; Phase 15
@@ -2431,12 +2431,12 @@ Each core decision carries a required combinatorial grid; these are PRD acceptan
 - **D7 template grid — the O4a–O4g invariant-cannot-be-overridden fuzz.** Property/fuzz tests prove a batch template can NEVER subtract a control: it cannot make an ineligible gift receiptable, cannot disable the control-total gate, cannot change a tender's `settlement_rail` or make a Stripe gift depositable, cannot bypass the auto-post/high-risk route, and a dead frozen designation ID is rejected at commit (money-integrity re-resolves live). O4b/O4d run **red-before-green** with the D5 commit chokepoint.
 - **D21 noncash-source grid — mode × finality × disposition × component shape ×
   correction.** Cover `{tenant-held, proved tenant-agent, intermediary legal
-donee, DAF sponsor, terminal nonmonetary}` × `{pending, partial, UI-settled but
-unproved, exact source-final, ambiguous}` × `{single lot, partial lot, pooled
-lots, installment, corporate action, canceled trade, retained/used/donated
-onward/abandoned/worthless}` × `{gross-cost-net, exact-net-only,
-nonmonetary}` × `{first event, replay, late cost, adverse correction,
-out-of-order successor}`. Property tests prove exact quantity and minor-unit
+  donee, DAF sponsor, terminal nonmonetary}` × `{pending, partial, UI-settled but
+  unproved, exact source-final, ambiguous}` × `{single lot, partial lot, pooled
+  lots, installment, corporate action, canceled trade, retained/used/donated
+  onward/abandoned/worthless}` × `{gross-cost-net, exact-net-only,
+  nonmonetary}` × `{first event, replay, late cost, adverse correction,
+  out-of-order successor}`. Property tests prove exact quantity and minor-unit
   conservation, deterministic residuals, no overlapping positive coverage, and
   same Tenant/Legal Entity/purpose/currency isolation. Poison fixtures prove an
   appraisal/FMV/recognized value, staff-selected `settled`, inferred zero fee,

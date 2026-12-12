@@ -15,7 +15,8 @@ import type { getAdminClient } from "@asym/database/supabase/admin";
 type RoutingClient = NonNullable<ReturnType<typeof getAdminClient>["client"]>;
 
 export type InboundRouteReadClient =
-  Pick<RoutingClient, "from"> | Pick<RequestSessionClient, "from">;
+  | Pick<RoutingClient, "from">
+  | Pick<RequestSessionClient, "from">;
 
 export type InboundRouteScope = "recipient" | "alias" | "domain_default";
 

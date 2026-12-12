@@ -159,13 +159,13 @@ providers, tasks, or notification architecture.
     it re-proves the source/epoch/member/destination/channel fences, claims the
     exact effect, retains a stable product attempt/idempotency identity, and
     changes dispatch from `Prepared definitely unsubmitted` to `Submission may
-have begun` before any call.
+    have begun` before any call.
 20. Worker wake, content preparation, destination resolution, provider SDK
     construction, or an outbox dequeue is not external irreversibility. Off-
     first suppresses all `Unprepared` and `Prepared definitely unsubmitted`
     work without a provider call.
 21. Submission-attempt-admission-first leaves dispatch `Submission may have
-begun`; the orthogonal provider outcome remains exactly `None`, `Accepted`,
+    begun`; the orthogonal provider outcome remains exactly `None`, `Accepted`,
     `Definitely rejected`, or `Indeterminate`. Core reconciles that exact
     attempt and never promises recall, non-arrival, or an outcome evidence does
     not establish.
@@ -338,7 +338,7 @@ facts safe.
   serialization failure.
 - [PostgreSQL row security](https://www.postgresql.org/docs/current/ddl-rowsecurity.html)
   distinguishes row visibility (`USING`) from rows created/changed (`WITH
-CHECK`) and documents owner/BYPASSRLS exceptions.
+  CHECK`) and documents owner/BYPASSRLS exceptions.
 - [WCAG 2.2](https://www.w3.org/TR/WCAG22/) requires predictable changes,
   labels/instructions, textual errors, reflow, visible focus, and
   programmatically determinable status messages.
@@ -1041,7 +1041,7 @@ activation; zero-tolerance correctness/security thresholds are permanent.
   dismissed, archived, or unreleased by D51; any later end follows ADR-0027.
 - **D51-AC018:** In an Off-versus-external-attempt-admission race, exactly one
   order is committed: Off-first leaves dispatch `Unprepared` or `Prepared
-definitely unsubmitted`, or admission-first sets `Submission may have begun`
+  definitely unsubmitted`, or admission-first sets `Submission may have begun`
   before the network call.
 - **D51-AC019:** Once submission-attempt admission commits, no code path can
   regress dispatch to `Prepared definitely unsubmitted`/`Unprepared`, regardless
@@ -1054,7 +1054,7 @@ definitely unsubmitted`, or admission-first sets `Submission may have begun`
 
 - **D51-AC021:** Database constraints/state-machine tests admit only dispatch
   `Unprepared`, `Prepared definitely unsubmitted`, or `Submission may have
-begun` and outcome `None`, `Accepted`, `Definitely rejected`, or
+  begun` and outcome `None`, `Accepted`, `Definitely rejected`, or
   `Indeterminate` in valid combinations.
 - **D51-AC022:** A provider response/webhook updates only the exact attempt's
   outcome idempotently and cannot infer or rewrite the D51 Off/attempt order.

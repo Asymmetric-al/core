@@ -26,7 +26,8 @@ const METHODS = ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"];
 const upstream = vi.hoisted(() => ({
   calls: [] as Array<{ url: string; init: RequestInit }>,
   answer: (() => new Response('{"id":"x"}', { status: 200 })) as () =>
-    Response | Promise<Response>,
+    | Response
+    | Promise<Response>,
 }));
 
 type NameState = "admitted" | "ready" | "gone" | "unavailable";

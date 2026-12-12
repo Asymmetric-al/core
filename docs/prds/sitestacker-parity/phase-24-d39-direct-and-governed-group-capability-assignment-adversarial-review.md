@@ -194,8 +194,8 @@ These requirements complete Option 1 without replacing it.
    EffectiveAccess, epoch, delegation, audit, and Tenant/RLS boundary.
 2. Phase 12 now defines one formula:
    `EffectiveAccess = (role/subrole grants ∪ group capability grants ∪
-assignment capability grants ∪ record-scoped named-person grants) MINUS
-floor`.
+   assignment capability grants ∪ record-scoped named-person grants) MINUS
+   floor`.
 3. D38's Phase 12 amendment already makes the atom `explicit_only`, seeded
    nowhere, valid with zero holders, and possession-independent for grant
    administration.

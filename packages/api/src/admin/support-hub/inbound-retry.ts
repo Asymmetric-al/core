@@ -47,7 +47,10 @@ interface FinishDispatchPayload {
 }
 
 type InboundDispatchOutcome =
-  "dispatched" | "already_dispatched" | "queued_for_recovery" | "dead_letter";
+  | "dispatched"
+  | "already_dispatched"
+  | "queued_for_recovery"
+  | "dead_letter";
 
 const DEAD_LETTER_MESSAGE =
   "This inbound retry reached dead-letter status and requires operator intervention.";

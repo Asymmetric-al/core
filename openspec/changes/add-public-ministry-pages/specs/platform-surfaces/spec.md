@@ -174,7 +174,7 @@ Every clause in `openspec/contracts/platform-surfaces.md#contract-ae65aa99d38109
 
 - **WHEN** an authorized editor returns after the coherent Page context changed
 - **THEN** the surface shows the exact saved-work message and `Review saved
-changes`
+  changes`
 - **AND** `Use as starting point` appends a newly attributed successor rather
   than restoring, merging, submitting, or publishing the preserved source
 

@@ -10,7 +10,8 @@ const answers = vi.hoisted(() => ({
   getBody: {} as unknown,
   getCalls: 0,
   getHandler: null as
-    ((init?: RequestInit) => Promise<Response> | Response) | null,
+    | ((init?: RequestInit) => Promise<Response> | Response)
+    | null,
 }));
 
 vi.mock("@asym/database/own-api", () => ({

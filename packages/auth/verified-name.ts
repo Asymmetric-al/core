@@ -20,7 +20,10 @@ export const VERIFIED_HOST_FIELDS = [
 ] as const satisfies readonly (keyof VerifiedHostRow)[];
 
 export type VerifiedNameSurface =
-  "staff" | "missionary" | "website" | "donor_account";
+  | "staff"
+  | "missionary"
+  | "website"
+  | "donor_account";
 
 export const SURFACE_ADMISSION = {
   staff: { states: ["ready", "active"], home: true },
@@ -35,7 +38,10 @@ export const SURFACE_ADMISSION = {
 export const VERIFIED_NAME_TIMEOUT_MS = 3000;
 
 export type VerifiedNameRefusal =
-  "unknown" | "not_ready" | "not_home" | "not_for_surface";
+  | "unknown"
+  | "not_ready"
+  | "not_home"
+  | "not_for_surface";
 
 export type VerifiedNameDecision =
   | {
@@ -46,7 +52,8 @@ export type VerifiedNameDecision =
   | { readonly kind: "refused"; readonly reason: VerifiedNameRefusal };
 
 export type VerifiedNameLookup =
-  VerifiedNameDecision | { readonly kind: "unavailable" };
+  | VerifiedNameDecision
+  | { readonly kind: "unavailable" };
 
 export type VerifiedNameSurfacesLookup<
   S extends VerifiedNameSurface = VerifiedNameSurface,

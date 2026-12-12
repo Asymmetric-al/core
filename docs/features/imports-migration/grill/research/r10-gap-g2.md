@@ -124,14 +124,14 @@ link rows. The rows are mutable (see 2.3).
     tenant FK, so the database does not tie a link to a real same-tenant
     target row.
   - `relationship_type`, `link_status` (`active / suspected_duplicate /
-merged / archived / rejected`, `:23-30`), `confidence`, `verified_at/by`,
+    merged / archived / rejected`, `:23-30`), `confidence`, `verified_at/by`,
     `last_seen_at` and `metadata`.
 - Uniqueness is keyed on Twenty names. `idx_crm_record_links_unique_entity`
   (`:95-103`) is `(tenant_id, crm_provider, asym_entity_type, asym_entity_id,
-twenty_object_name) WHERE link_status = 'active'`.
+  twenty_object_name) WHERE link_status = 'active'`.
   `idx_crm_record_links_unique_twenty_record` (`:105-113`) is unconditional on
   `(tenant_id, crm_provider, twenty_object_name, twenty_record_id,
-asym_entity_type, asym_entity_id)`. Neither index enforces "one Asym target
+  asym_entity_type, asym_entity_id)`. Neither index enforces "one Asym target
   per (tenant, source system, source instance, entity kind, source id)", which
   is the shape repeat-import convergence needs (`roadmap.md:4363`). The
   second index lets one source id bind to many targets.
@@ -161,7 +161,7 @@ asym_entity_type, asym_entity_id)`. Neither index enforces "one Asym target
 ### 2.3 The direct staff DML hole is still open on develop
 
 - `20260508000413:200` enables RLS. `:204` says `GRANT SELECT, INSERT, UPDATE
-ON TABLE public.crm_record_links TO authenticated`.
+  ON TABLE public.crm_record_links TO authenticated`.
 - The INSERT and UPDATE policies (`:220-240`) require only
   `authz.is_super_admin() OR authz.has_staff_membership(tenant_id, NULL)`.
   With `required_staff_roles = NULL`, any active staff membership in the
@@ -363,7 +363,7 @@ P4, and that #512 has not yet restated its own spec.
   scoped to the exact tenant, connected account, livemode, source object, and
   known Party" (`phase-13...md:723-725`). Phase 14 credits carry their own
   "nullable `external_ref` + `external_source`, with a partial `UNIQUE
-(tenant_id, external_ref)` for Phase 30 ... idempotent re-runs"
+  (tenant_id, external_ref)` for Phase 30 ... idempotent re-runs"
   (`phase-14...md:331`). Phase 14 also says it "stores no vendor ids outside
   `external_ref`/`external_source`" (`:1876`). Two external-ID patterns exist
   by design, each scoped to its owner. r03 M1 is right on this narrower point:
@@ -577,7 +577,7 @@ partly wrong, because they described different tiers.
   recorded rationale was found.
 - Whether any open issue other than #2295 plans a typed `crm_record_links`
   write command or the row-model generalization. Only `gh search issues
-"crm_record_links"` was run (24 hits). Of those, only #2295, #668, #2294,
+  "crm_record_links"` was run (24 hits). Of those, only #2295, #668, #2294,
   #613, #602, #570, #2271, #2257, #512 and #569 were read; the other titles
   (Phase 6, 7, 14, 26 and 27 tickets) do not suggest one. #602 (OPEN) keeps
   the table "as a generalized provider-link table" (body line 22) but does

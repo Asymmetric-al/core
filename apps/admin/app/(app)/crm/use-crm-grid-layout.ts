@@ -6,7 +6,8 @@ import type { DataGridColumnDef } from "@asym/ui/components/data-grid-panel";
 
 type ColumnVisibility = Record<string, boolean>;
 type ColumnVisibilityUpdater =
-  ColumnVisibility | ((current: ColumnVisibility) => ColumnVisibility);
+  | ColumnVisibility
+  | ((current: ColumnVisibility) => ColumnVisibility);
 
 export interface CrmGridLayoutColumn {
   id: string;

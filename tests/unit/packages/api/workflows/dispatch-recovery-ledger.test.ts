@@ -20,7 +20,8 @@ describe("ledger-backed dispatch recovery", () => {
     const options = { now: new Date(table.now) };
     const rival = table.client();
     let rivalSummary:
-      Awaited<ReturnType<typeof runDispatchRecoveryScan>> | undefined;
+      | Awaited<ReturnType<typeof runDispatchRecoveryScan>>
+      | undefined;
     const beforeRecord = async () => {
       rivalSummary = await runDispatchRecoveryScan(
         { client: rival, dispatcher },

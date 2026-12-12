@@ -14,7 +14,8 @@ export type CheckoutSearchParams = Record<
 >;
 
 export type CheckoutTarget =
-  { kind: "fund"; id: string } | { kind: "missionary"; id: string };
+  | { kind: "fund"; id: string }
+  | { kind: "missionary"; id: string };
 
 export type CoreAddressReferences = {
   workerIds: string[];

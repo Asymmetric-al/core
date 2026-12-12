@@ -28,7 +28,8 @@ const { editorState } = vi.hoisted(() => ({
     extensions: undefined as unknown[] | undefined,
     fireReady: undefined as (() => void) | undefined,
     onUploadImage: undefined as
-      ((file: File) => Promise<{ url: string }>) | undefined,
+      | ((file: File) => Promise<{ url: string }>)
+      | undefined,
   },
 }));
 

@@ -1870,7 +1870,7 @@ do not establish nonprofit ministry demand or exact workflow fit.
   and semantic idempotency;
 - same-scope composite keys/FKs and restrict deletion;
 - revoke browser writes; enable+force RLS; operation-correct `USING` and `WITH
-CHECK`; privileged-path parity;
+  CHECK`; privileged-path parity;
 - one bounded all-before-any resolver with explicit zero/indeterminate results;
 - one Phase 6/17 writer and no legacy task/attention dual write;
 - differential successor occurrences without engagement transfer/revival;

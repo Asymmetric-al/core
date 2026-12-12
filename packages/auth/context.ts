@@ -85,7 +85,10 @@ export interface AuthContext {
   memberships: AuthMembership[];
   assignment?: ActiveAssignment | null;
   assignmentDenial?:
-    AssignmentDenyReason | "no_role_class" | "generation_mismatch" | null;
+    | AssignmentDenyReason
+    | "no_role_class"
+    | "generation_mismatch"
+    | null;
   scopeRefused?: boolean;
   profileId: string | null;
   isAuthenticated: boolean;

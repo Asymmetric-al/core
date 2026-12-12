@@ -8,7 +8,10 @@ import { useState } from "react";
 import type { WebStudioCollectionConfig } from "../../config";
 
 export type DocumentReleaseHeadStatus =
-  "idle" | "loading" | "ready" | "unavailable";
+  | "idle"
+  | "loading"
+  | "ready"
+  | "unavailable";
 
 export type DocumentReleaseHead = {
   id: string;

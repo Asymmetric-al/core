@@ -675,7 +675,7 @@ Every clause in `openspec/contracts/public-ministry-pages.md#contract-94fc5bb9e3
 
 - **WHEN** a certified provider returns an English suggestion
 - **THEN** the comparison visibly labels it as machine-assisted, offers `Use
-English draft`, and shows the complete required warning and review checklist
+  English draft`, and shows the complete required warning and review checklist
 - **AND** it cannot publish, attest, approve, or satisfy Phase 10 automatically
 
 #### Scenario: Source language is mixed or ambiguous
@@ -695,7 +695,7 @@ Every clause in `openspec/contracts/public-ministry-pages.md#contract-3e22c2e1cc
 #### Scenario: Staff choose a supported subject
 
 - **WHEN** an authorized creator searches eligible records in `What is this page
-about?`
+  about?`
 - **THEN** only production-certified same-scope subject kinds and records appear
 - **AND** the confirmed Page stores the exact typed reference, not copied truth
 
@@ -978,7 +978,7 @@ Every clause in `openspec/contracts/public-ministry-pages.md#contract-e7171b5074
 - **WHEN** staff begin from submitted contributor work after a newer working
   head exists
 - **THEN** the UI offers `Continue from latest draft` as recommended or `Start
-from submitted version`
+  from submitted version`
 - **AND** either choice preserves its source while appending from and CAS-
   advancing only the current coherent head
 

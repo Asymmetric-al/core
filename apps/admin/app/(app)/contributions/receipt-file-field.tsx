@@ -44,7 +44,9 @@ import {
 } from "@/features/mission-control/route-answer";
 
 type ReceiptFileFieldState =
-  ReceiptFileState | { state: "none" } | { state: "forbidden" };
+  | ReceiptFileState
+  | { state: "none" }
+  | { state: "forbidden" };
 
 const PENDING_LINES: Readonly<Record<ReceiptFilePendingReason, string>> = {
   awaiting_safe_reissue: "Being reissued",

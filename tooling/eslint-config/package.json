@@ -3,21 +3,6 @@
   "version": "0.1.0",
   "private": true,
   "description": "Shared ESLint configuration for Asymmetric.al monorepo (flat config exports)",
-  "main": "base.mjs",
-  "exports": {
-    "./workspace.mjs": "./workspace.mjs",
-    "./design-system.mjs": "./design-system.mjs",
-    "./turbo.json": "./turbo.json",
-    "./base.mjs": "./base.mjs",
-    "./nextjs.mjs": "./nextjs.mjs",
-    "./library.mjs": "./library.mjs",
-    "./own-api.mjs": "./own-api.mjs",
-    "./restricted-imports.mjs": "./restricted-imports.mjs",
-    "./tenant-navigation.mjs": "./tenant-navigation.mjs",
-    "./no-comments.mjs": "./no-comments.mjs",
-    "./oracles.mjs": "./oracles.mjs",
-    "./reui-data-grid-exceptions.mjs": "./reui-data-grid-exceptions.mjs"
-  },
   "files": [
     "patches",
     "workspace.mjs",
@@ -38,6 +23,25 @@
     "restricted-imports.mjs",
     "tenant-navigation.mjs"
   ],
+  "main": "base.mjs",
+  "exports": {
+    "./workspace.mjs": "./workspace.mjs",
+    "./design-system.mjs": "./design-system.mjs",
+    "./turbo.json": "./turbo.json",
+    "./base.mjs": "./base.mjs",
+    "./nextjs.mjs": "./nextjs.mjs",
+    "./library.mjs": "./library.mjs",
+    "./own-api.mjs": "./own-api.mjs",
+    "./restricted-imports.mjs": "./restricted-imports.mjs",
+    "./tenant-navigation.mjs": "./tenant-navigation.mjs",
+    "./no-comments.mjs": "./no-comments.mjs",
+    "./oracles.mjs": "./oracles.mjs",
+    "./reui-data-grid-exceptions.mjs": "./reui-data-grid-exceptions.mjs"
+  },
+  "dependencies": {
+    "@shadcn/lint": "0.2.3",
+    "eslint-config-next": "16.5.0"
+  },
   "peerDependencies": {
     "@tanstack/eslint-plugin-oracles": "*",
     "@typescript-eslint/eslint-plugin": "*",
@@ -77,9 +81,5 @@
     "typescript": {
       "optional": true
     }
-  },
-  "dependencies": {
-    "@shadcn/lint": "0.2.3",
-    "eslint-config-next": "16.5.0"
   }
 }

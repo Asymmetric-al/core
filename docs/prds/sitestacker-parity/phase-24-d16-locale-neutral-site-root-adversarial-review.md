@@ -439,7 +439,7 @@ private work.
 After activation:
 
 - a known temporarily suspended Site uses D7's small, `no-store` `503 Service
-Unavailable` response;
+  Unavailable` response;
 - an unknown, transferred, retired, tombstoned, or privacy-ineligible
   Site/host uses the applicable privacy-safe not-found result;
 - a corrupt/missing target or mixed generation is contained and routed to the

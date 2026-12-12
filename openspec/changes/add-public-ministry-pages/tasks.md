@@ -138,15 +138,15 @@ out of scope.
       ephemeral in-memory recovery and cannot replace the buffer or create another
       product head.
 - [ ] 3.2 Deliver one final-intent candidate flow whose existing `Submit for
-review` or `Publish changes` action atomically binds the exact revision,
+  review` or `Publish changes` action atomically binds the exact revision,
       digest, actor, complete scope, action, complete dependency and
       public-egress manifest, and code-owned D26 statement. Show
       exactly `By submitting, you confirm you’re allowed to share the words and
-images on this page publicly.` or `By publishing, you confirm you’re allowed to
-share the words and images on this page publicly.` beside the Page action. For a
+  images on this page publicly.` or `By publishing, you confirm you’re allowed to
+  share the words and images on this page publicly.` beside the Page action. For a
       Ministry Update, use the same one-step statement with `in this update
-publicly`, `in this update with authorized supporters`, or `in this update
-publicly and with authorized supporters` according to the exact requested
+  publicly`, `in this update with authorized supporters`, or `in this update
+  publicly and with authorized supporters` according to the exact requested
       D11 `Public page`, `Supporters`, or `Public page and supporters` audience
       selection. At Submit or Publish, bind its statement identifier and version
       atomically to the exact candidate and requested audience selection; if
@@ -217,7 +217,7 @@ publicly and with authorized supporters` according to the exact requested
       rendering and append-only reactivation never resolve mutable `latest` or use
       destructive rollback.
 - [ ] 4.4 Deliver the exact `Not public`, `Shared by link — public`, and `Listed
-publicly` reach labels from one exact Tenant × Legal Entity × Site × typed Page
+  publicly` reach labels from one exact Tenant × Legal Entity × Site × typed Page
       Family profile, with `Not public` as the honest fail-safe until an authorized
       actor deliberately saves that exact-scope default. Re-prove the Phase 10 hard
       ceiling at candidate creation, release, directory/search compilation, cache
@@ -232,7 +232,7 @@ publicly` reach labels from one exact Tenant × Legal Entity × Site × typed Pa
       from the release-time result, current Phase 10 ceiling, and containment, and
       widening requires a newly authorized successor release.
 - [ ] 4.5 Deliver every currently displayed participant's quiet `Stop showing me
-publicly` action, which immediately invokes smallest-scope containment
+  publicly` action, which immediately invokes smallest-scope containment
       without staff hoops. Restoration requires a newly admitted release, and the
       UI never promises recall of third-party copies, caches, or search results.
 
@@ -377,7 +377,7 @@ publicly` action, which immediately invokes smallest-scope containment
 - [ ] 7.1 Deliver one complete, generation-bound directory corpus per exact Tenant,
       Legal Entity, environment, Site, and locale with `Together` as the quiet
       built-in topology until a currently authorized actor saves `Separate by Page
-Family` for that scope;
+  Family` for that scope;
       both presentations use the same membership, projection, search, card, and
       cache authority. Directory membership, queries, cards, cursors, caches,
       counts, and missing-source handling never read or fall back to a sibling Site
@@ -394,7 +394,7 @@ Family` for that scope;
       outputs within one immutable D14 manifest, with
       canonical, robots, sitemap, structured-data, Open Graph, and safe social
       media. Listed content is discoverable and shareable; `Shared by link —
-public` retains bounded release-exact share metadata and a deliberate Share
+  public` retains bounded release-exact share metadata and a deliberate Share
       action while remaining noindex and absent from directories, navigation,
       sitemaps, public-feed discovery, and locale discovery; stricter content emits
       no content-specific anonymous share or search projection. For a Ministry
@@ -428,7 +428,7 @@ public` retains bounded release-exact share metadata and a deliberate Share
       every exact Tenant, Legal Entity, and Site profile in persisted `Off` and
       record no D15 occurrence until a currently authorized actor prospectively
       saves an explicit `Off`, `Staff only`, or `Staff + current assigned Page
-contributors` choice. Prove a sibling Legal Entity or Site's enabled profile
+  contributors` choice. Prove a sibling Legal Entity or Site's enabled profile
       cannot admit an occurrence, and pin every occurrence and aggregate to the
       exact profile version.
       Treat saving an enabled profile as necessary but not sufficient: production
@@ -441,7 +441,7 @@ contributors` choice. Prove a sibling Legal Entity or Site's enabled profile
       21 D10's exact `public-profile drafting` binding and the closed launch catalog:
       Start from guided answers, Fix spelling & grammar, Improve clarity, Shorten,
       Add detail only from explicitly selected or newly supplied facts, `Warm and
-personal`, `Clear and direct`, or `Professional`, one length-bounded same-source
+  personal`, `Clear and direct`, or `Professional`, one length-bounded same-source
       instruction under More, and Translate to English. Send only the exact selected
       source package and require compare-before-apply, encrypted non-authoritative
       output whose body expires within 24 hours or sooner on Use, Discard, exact-
@@ -453,11 +453,11 @@ personal`, `Clear and direct`, or `Professional`, one length-bounded same-source
       creates one ordinary D1 successor in that existing English locale lineage
       through current-head CAS; a missing lineage, stale head, or failed proof
       changes nothing. Every result must show: `Check this translation. AI translation can make mistakes
-or miss context. Review this English draft carefully before using it.` plus
+  or miss context. Review this English draft carefully before using it.` plus
       `What should I check?` with `Check names, dates, numbers, quotations,
-Scripture, ministry terms, relationships, and cultural meaning. For important
-content, ask a fluent English reader to review it. This is not a certified
-translation.` Before provider egress, name the exact Phase 24 source and English
+  Scripture, ministry terms, relationships, and cultural meaning. For important
+  content, ask a fluent English reader to review it. This is not a certified
+  translation.` Before provider egress, name the exact Phase 24 source and English
       target locales, show the provider-detected source language for actor
       confirmation rather than treating it as truth, and require a mixed-language
       selection to be split or explicitly confirmed.
@@ -503,13 +503,13 @@ translation.` Before provider egress, name the exact Phase 24 source and English
       current Phase 2/24 owner head inside that CAS; any add, remove, transfer,
       canonicalization, or reverification drift aborts with no public effect.
 - [ ] 8.3 Deliver one quiet derived Public Pages operations workspace with `To
-review`, `Needs attention`, and `All pages`, cause-owned impact grouping,
+  review`, `Needs attention`, and `All pages`, cause-owned impact grouping,
       owner-specific actions, protected restricted counts, and the complete finite,
       versioned D1–D21 owner-condition registry without a hand-picked subset,
       duplicated task, or health authority. Missing, stale, unsupported,
       contradictory, or partial adapter coverage is `Partial`/`Unavailable`, never
       healthy or a guessed task. Prove D7 `Giving unavailable` plus `Review
-designation` while Page content remains independently public and no substitute
+  designation` while Page content remains independently public and no substitute
       destination or unauthorized detail is exposed.
       Resolve current authorization and one exact Tenant, Legal Entity,
       environment, Site, and locale before enumerating, grouping, counting,
@@ -521,13 +521,13 @@ designation` while Page content remains independently public and no substitute
       routes, assignments, and selected/effective profiles; infrastructure backup
       or export does not satisfy the product capability.
 - [ ] 8.4 Deliver first setup with exactly three foreground choices: `Who can find
-new Missionary pages?`, `Who can find new Project pages?`, and `Should staff
-review contributor changes?`. Show missing D2 reach as `Safe fallback — not yet
-chosen: Not public`, uncustomized D4 non-restricted publishing as `Built-in
-default: Publish after checks` (Phase 10 restricted workers always staff-gated;
+  new Missionary pages?`, `Who can find new Project pages?`, and `Should staff
+  review contributor changes?`. Show missing D2 reach as `Safe fallback — not yet
+  chosen: Not public`, uncustomized D4 non-restricted publishing as `Built-in
+  default: Publish after checks` (Phase 10 restricted workers always staff-gated;
       unreadable/invalid profile lookup failing closed to `Review before publishing`),
       and uncustomized D12 logged-in supporter responses as `Built-in default: Like +
-I prayed` (amended 2026-11-30; anonymous public pages strictly read-only,
+  I prayed` (amended 2026-11-30; anonymous public pages strictly read-only,
       comments Off until deliberately enabled), use the built-in D3
       family designs, and keep optional capabilities collapsed instead of forcing
       additional setup decisions. Operate within one visibly selected exact Legal
@@ -537,7 +537,7 @@ I prayed` (amended 2026-11-30; anonymous public pages strictly read-only,
       environment, Site, and applicable family/path scope; the single plain-language
       review answer is never stored or resolved as a tenant-global runtime default.
 - [ ] 8.5 Deliver ongoing settings in exactly four calm groups: `Visibility and
-publishing`, `Page appearance and discovery`, `Optional features`, and
+  publishing`, `Page appearance and discovery`, `Optional features`, and
       `Chosen on each page`. Derive current source-owned profile versions, label
       owner/default/off/unavailable states honestly, preview consequences, and send
       each D4 value by its complete Tenant, Legal Entity, environment, Site, Page

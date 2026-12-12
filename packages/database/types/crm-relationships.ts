@@ -27,7 +27,10 @@ export type CrmRelationshipRecordKind =
   | "activity";
 
 export type CrmRelationshipAuthorityScope =
-  "crm_relationship" | "finance_summary" | "member_care" | "care_excluded";
+  | "crm_relationship"
+  | "finance_summary"
+  | "member_care"
+  | "care_excluded";
 
 export type CrmRelationshipRow = {
   id: string;

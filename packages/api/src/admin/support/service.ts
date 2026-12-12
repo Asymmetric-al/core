@@ -286,7 +286,8 @@ export async function getSupportTicket(
   const profile =
     !namesError && Array.isArray(names)
       ? (names[0] as
-          { first_name?: string | null; last_name?: string | null } | undefined)
+          | { first_name?: string | null; last_name?: string | null }
+          | undefined)
       : undefined;
   const assignedToName = !profile
     ? undefined

@@ -41,7 +41,7 @@ persistence cutover.
   conversation/message ids.
 - Production onboarding defaults live behind
   `private.seed_support_hub_defaults(tenant_id, support_email, from_email,
-from_name, timezone)`. The function is service-role-only and does not seed
+  from_name, timezone)`. The function is service-role-only and does not seed
   demo conversations into production.
 
 ## Migration

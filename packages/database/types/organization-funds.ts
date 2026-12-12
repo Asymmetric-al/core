@@ -1,10 +1,13 @@
 import type { AdminCrmReportCompleteness } from "./crm-reports";
 
 export type OrganizationFundVisibility =
-  "listed" | "direct_link_only" | "hidden";
+  | "listed"
+  | "direct_link_only"
+  | "hidden";
 
 export type OrganizationFundRestrictionClass =
-  "unrestricted" | "purpose_restricted";
+  | "unrestricted"
+  | "purpose_restricted";
 
 export const ORGANIZATION_FUND_SHORTCUT_LIMIT = 6;
 

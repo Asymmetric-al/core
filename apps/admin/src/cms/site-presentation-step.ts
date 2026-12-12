@@ -12,7 +12,9 @@ export type CoreSite = { id: string; tenantId: string };
 export type CoreSiteReader = (siteId: string) => Promise<CoreSite | null>;
 
 export type SitePresentationRefusalReason =
-  "not-a-site" | "other-organization" | "presentation-elsewhere";
+  | "not-a-site"
+  | "other-organization"
+  | "presentation-elsewhere";
 
 const REFUSALS: Record<SitePresentationRefusalReason, string> = {
   "not-a-site": "is not a Site in Core",

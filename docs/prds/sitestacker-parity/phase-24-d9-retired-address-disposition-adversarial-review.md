@@ -260,7 +260,7 @@ The final physical model MUST make these constraints structural:
 - direct anonymous/authenticated Data API mutation is revoked; operational
   tables use `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY` where
   applicable; `SELECT`/`DELETE` policies use `USING`, `INSERT` uses `WITH
-CHECK`, and `UPDATE` uses both; scope is immutable, and append-only
+  CHECK`, and `UPDATE` uses both; scope is immutable, and append-only
   disposition/receipt/audit rows expose no direct `UPDATE`/`DELETE` grant or
   policy;
 - one privileged server command derives actor/on-behalf-of, exact source and
@@ -760,7 +760,7 @@ package after predecessor authority settles.
 ### Current external primary evidence
 
 - [RFC 9110 `404](https://www.rfc-editor.org/rfc/rfc9110.html#name-404-not-found)
-allows absence or unwillingness to disclose; `410` says intentional permanent
+  allows absence or unwillingness to disclose; `410` says intentional permanent
   removal. Its
   [Location semantics](https://www.rfc-editor.org/rfc/rfc9110.html#name-location)
   and fragment security guidance require explicit fragment handling.
