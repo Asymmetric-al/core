@@ -26,12 +26,13 @@ function write(file: string, text: string) {
   writeFileSync(destination, text);
 }
 
-function hook() {
+function hook(env = process.env) {
   const result = spawnSync(
     "git",
     ["-c", "core.hooksPath=.husky", "hook", "run", "pre-commit"],
     {
       cwd: root,
+      env,
       encoding: "utf-8",
       timeout: 20_000,
     },
@@ -185,6 +186,22 @@ test("uses the repository tasks even beside an untracked nested config", () => {
   expect(result.status).toBe(1);
   expect(result.output).toContain("scripts/example.ts");
   expect(git("show", ":scripts/example.ts")).toBe(messy);
+});
+
+test("uses the root tasks when package.json resolves on the module search path", () => {
+  const modules = path.join(root, "modules");
+
+  write("modules/package.json", '{"lint-staged":{"*.md":"node --version"}}');
+  write("original.ts", messy);
+  git("add", "original.ts");
+
+  const result = hook({ ...process.env, NODE_PATH: modules });
+
+  expect(result.status).toBe(1);
+  expect(result.output).toMatch(receipt);
+  expect(result.output).toContain("original.ts");
+  expect(git("show", ":original.ts")).toBe(messy);
+  expect(readFileSync(path.join(root, "original.ts"), "utf-8")).toBe(messy);
 });
 
 test("checks a staged file supplied by the incoming merge parent", () => {
