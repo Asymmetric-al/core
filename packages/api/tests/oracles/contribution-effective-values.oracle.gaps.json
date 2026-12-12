@@ -7,10 +7,10 @@
       "original": "Number.isNaN(wholeSecond)",
       "replacement": "false",
       "outcome": "branch-never-taken",
-      "law": "contribution.effective.latest-correction-wins",
+      "law": "contribution.effective.applied-scalar-values",
       "class": "outside-limits",
       "reason": "Forcing the invalid-instant guard off affects text no instant parses from. Rows the adjustment writer stamps from the database clock carry finite instants, which the histories render. The column also admits infinity, which is outside the histories, and the example suite covers the fallback for unreadable input.",
-      "reference": "supabase/migrations/20260611100000_contribution_adjustments.sql; contribution.effective.latest-correction-wins limits (finite database timestamps)."
+      "reference": "supabase/migrations/20260611100000_contribution_adjustments.sql; contribution.effective.applied-scalar-values limits (finite database timestamps)."
     },
     {
       "key": "src/admin/contribution-shared/effective-values.ts#creationTime:value-undefined:if ( Number . isNaN ( wholeSecond ) ) { return { wholeSecond : - Infinity , fraction : 0 } ; }",
@@ -18,10 +18,10 @@
       "original": "Number.isNaN(wholeSecond)",
       "replacement": "undefined",
       "outcome": "not-distinguished",
-      "law": "contribution.effective.latest-correction-wins",
+      "law": "contribution.effective.applied-scalar-values",
       "class": "outside-limits",
       "reason": "An undefined guard skips the fallback only when the creation instant cannot be parsed. The oracle renders valid stored instants. The examples compare unreadable input in both orders.",
-      "reference": "supabase/migrations/20260611100000_contribution_adjustments.sql; contribution.effective.latest-correction-wins limits (finite database timestamps)."
+      "reference": "supabase/migrations/20260611100000_contribution_adjustments.sql; contribution.effective.applied-scalar-values limits (finite database timestamps)."
     },
     {
       "key": "src/admin/contribution-shared/effective-values.ts#creationTime:return-undefined:return { wholeSecond : - Infinity , fraction : 0 } ;",
@@ -29,10 +29,10 @@
       "original": "{ wholeSecond: -Infinity, fraction: 0 }",
       "replacement": "undefined",
       "outcome": "unreached",
-      "law": "contribution.effective.latest-correction-wins",
+      "law": "contribution.effective.applied-scalar-values",
       "class": "outside-limits",
       "reason": "This return runs only for an unreadable timestamp. The stored-timestamp histories cannot reach it. The examples require the fold to return for both valid/unreadable and unreadable/unreadable pairs.",
-      "reference": "supabase/migrations/20260611100000_contribution_adjustments.sql; contribution.effective.latest-correction-wins limits (finite database timestamps)."
+      "reference": "supabase/migrations/20260611100000_contribution_adjustments.sql; contribution.effective.applied-scalar-values limits (finite database timestamps)."
     },
     {
       "key": "src/admin/contribution-shared/effective-values.ts#creationTime:field-drop:return { wholeSecond : - Infinity , fraction : 0 } ;",
@@ -40,10 +40,10 @@
       "original": "wholeSecond: -Infinity",
       "replacement": "",
       "outcome": "unreached",
-      "law": "contribution.effective.latest-correction-wins",
+      "law": "contribution.effective.applied-scalar-values",
       "class": "outside-limits",
       "reason": "The whole-second sentinel places unreadable input before a valid instant. That branch is outside stored-timestamp histories and is exercised with a pre-epoch timestamp in the examples.",
-      "reference": "supabase/migrations/20260611100000_contribution_adjustments.sql; contribution.effective.latest-correction-wins limits (finite database timestamps)."
+      "reference": "supabase/migrations/20260611100000_contribution_adjustments.sql; contribution.effective.applied-scalar-values limits (finite database timestamps)."
     },
     {
       "key": "src/admin/contribution-shared/effective-values.ts#creationTime:field-drop:return { wholeSecond : - Infinity , fraction : 0 } ;~2",
@@ -51,7 +51,7 @@
       "original": "fraction: 0",
       "replacement": "",
       "outcome": "unreached",
-      "law": "contribution.effective.latest-correction-wins",
+      "law": "contribution.effective.applied-scalar-values",
       "class": "redundant-code",
       "reason": "No input distinguishes it. Against a readable instant the whole second of negative infinity decides the order, and the as-of check refuses an unreadable time before it reads the fraction. Two unreadable times subtract to NaN with or without the fraction, and the order falls to the id either way.",
       "reference": "https://github.com/Asymmetric-al/core/issues/3006"
@@ -85,9 +85,9 @@
       "replacement": ".",
       "outcome": "not-distinguished",
       "law": "contribution.effective.posted-projection-lines",
-      "class": "outside-limits",
+      "class": "redundant-code",
       "reason": "originalWorker is called with originalTarget only when single is defined or with an explicit posted line, so posted is always defined whenever original.fund_id is truthy; optional chaining on posted is an equivalent guard.",
-      "reference": "packages/api/src/admin/contribution-shared/effective-values.ts#originalWorker; contribution.effective.posted-projection-lines"
+      "reference": "#2671; tests/unit/packages/api/admin/contribution-effective-values.test.ts: matches a staged worker fund to its resolved missionary but detects a real transfer"
     },
     {
       "key": "src/admin/contribution-shared/effective-values.ts#deriveEffectiveContribution:binary-swap:const originalTarget = designated . length === 1 && single ? originals . get ( single . line_number ) : undefined ;",
@@ -96,9 +96,86 @@
       "replacement": "||",
       "outcome": "not-distinguished",
       "law": "contribution.effective.posted-projection-lines",
-      "class": "outside-limits",
+      "class": "redundant-code",
       "reason": "single is defined if and only if designated.length === 1, so swapping && to || is semantically equivalent for every input.",
-      "reference": "packages/api/src/admin/contribution-shared/effective-values.ts#deriveEffectiveContribution; contribution.effective.posted-projection-lines"
+      "reference": "#2671; tests/unit/packages/api/admin/contribution-effective-values.test.ts: projects a header target only for a single designation"
+    },
+    {
+      "key": "src/admin/contribution-shared/effective-values.ts#creationTime:binary-swap:const fraction = / \\ . \\ d + / . exec ( createdAt ) ?. [ 0 ] ?? \"\" ;",
+      "operator": "binary-swap",
+      "original": "??",
+      "replacement": "&&",
+      "outcome": "not-judged",
+      "law": "contribution.effective.applied-scalar-values",
+      "class": "outside-limits",
+      "reason": "Changing the fractional timestamp fallback can choose another applied supplier. Timestamp precedence is held by the microsecond examples.",
+      "reference": "tests/unit/packages/api/admin/contribution-effective-values.test.ts; ADR-CD-0035 (implementation decision)"
+    },
+    {
+      "key": "src/admin/contribution-shared/effective-values.ts#creationTime:value-undefined:const wholeSecond = Date . parse ( createdAt . replace ( fraction , \"\" ) ) ;",
+      "operator": "value-undefined",
+      "original": "Date.parse(createdAt.replace(fraction, \"\"))",
+      "replacement": "undefined",
+      "outcome": "not-judged",
+      "law": "contribution.effective.applied-scalar-values",
+      "class": "outside-limits",
+      "reason": "Removing the parsed whole-second value lets later comparisons select another recorded correction. The scalar law admits either supplied value.",
+      "reference": "tests/unit/packages/api/admin/contribution-effective-values.test.ts; ADR-CD-0035 (implementation decision)"
+    },
+    {
+      "key": "src/admin/contribution-shared/effective-values.ts#creationTime:value-undefined:const wholeSecond = Date . parse ( createdAt . replace ( fraction , \"\" ) ) ;~2",
+      "operator": "value-undefined",
+      "original": "createdAt.replace(fraction, \"\")",
+      "replacement": "undefined",
+      "outcome": "not-judged",
+      "law": "contribution.effective.applied-scalar-values",
+      "class": "outside-limits",
+      "reason": "An absent timestamp string can collapse distinct instants onto the unreadable fallback. Chronological precedence belongs to the ordering examples.",
+      "reference": "tests/unit/packages/api/admin/contribution-effective-values.test.ts; ADR-CD-0035 (implementation decision)"
+    },
+    {
+      "key": "src/admin/contribution-shared/effective-values.ts#creationTime:if-true:if ( Number . isNaN ( wholeSecond ) ) { return { wholeSecond : - Infinity , fraction : 0 } ; }",
+      "operator": "if-true",
+      "original": "Number.isNaN(wholeSecond)",
+      "replacement": "true",
+      "outcome": "not-judged",
+      "law": "contribution.effective.applied-scalar-values",
+      "class": "outside-limits",
+      "reason": "Forcing every timestamp through the unreadable branch can turn a time comparison into an ID comparison. The accepted fold requires agreement across reads without choosing the latest supplier.",
+      "reference": "tests/unit/packages/api/admin/contribution-effective-values.test.ts; ADR-CD-0035 (implementation decision)"
+    },
+    {
+      "key": "src/admin/contribution-shared/effective-values.ts#creationTime:field-drop:return { wholeSecond , fraction : Number ( fraction ) } ;",
+      "operator": "field-drop",
+      "original": "wholeSecond",
+      "replacement": "",
+      "outcome": "not-judged",
+      "law": "contribution.effective.applied-scalar-values",
+      "class": "outside-limits",
+      "reason": "Without whole seconds a comparator can base a stable choice on a fraction or ID. The ordering examples require the implementation to compare the full instant.",
+      "reference": "tests/unit/packages/api/admin/contribution-effective-values.test.ts; ADR-CD-0035 (implementation decision)"
+    },
+    {
+      "key": "src/admin/contribution-shared/effective-values.ts#creationTime:field-drop:return { wholeSecond , fraction : Number ( fraction ) } ;~2",
+      "operator": "field-drop",
+      "original": "fraction: Number(fraction)",
+      "replacement": "",
+      "outcome": "not-judged",
+      "law": "contribution.effective.applied-scalar-values",
+      "class": "outside-limits",
+      "reason": "Dropping the parsed fraction can make the ID determine the order of records within one second. The microsecond-apart example holds the finer ordering.",
+      "reference": "tests/unit/packages/api/admin/contribution-effective-values.test.ts; ADR-CD-0035 (implementation decision)"
+    },
+    {
+      "key": "src/admin/contribution-shared/effective-values.ts#creationTime:value-undefined:return { wholeSecond , fraction : Number ( fraction ) } ;",
+      "operator": "value-undefined",
+      "original": "Number(fraction)",
+      "replacement": "undefined",
+      "outcome": "not-judged",
+      "law": "contribution.effective.applied-scalar-values",
+      "class": "outside-limits",
+      "reason": "An undefined numeric fraction can defer the decision to the ID. Competing values remain supplied, and the implementation's microsecond precedence is held by example.",
+      "reference": "tests/unit/packages/api/admin/contribution-effective-values.test.ts; ADR-CD-0035 (implementation decision)"
     }
   ]
 }

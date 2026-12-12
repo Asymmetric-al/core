@@ -45,9 +45,8 @@ export const SPINE: [string, string][] = [
 /** Spec §3 / OQ4: the frozen, shrink-only follow-up list. */
 export const FOLLOW_UPS = `campaigns_creator_donor_id_fkey
   contribution_notification_events_recipient_donor_id_fkey
-  contribution_operation_audit_events_donor_id_fkey
   donor_feed_preferences_donor_id_fkey donor_pledges_donor_id_fkey
-  follower_requests_donor_id_fkey follows_donor_id_fkey
+  follows_donor_id_fkey
   notification_queue_donor_id_fkey
   notification_queue_recipient_donor_id_fkey
   pledge_charge_attempts_donor_id_fkey`
@@ -59,6 +58,8 @@ export const AL2681_WP8B =
   "AL-2681 (WP8b pull request 1, 20261201030000): staged_gifts_donor_id_fkey and donation_saga_outbox_donor_id_fkey became same-tenant composite keys, so they left the shrink-only follow-up list (12 to 10) for OTHER_COMPOSITE";
 export const AL2678_MEDIA_PURGE_2A =
   "AL-2678 (Media Purge PR 2a, 20270129010000): donor_avatar_uploads_donor_fkey, media_uses_donor_avatar_fkey, and donor_avatar_clears_donor_fkey added as same-tenant composite keys into public.donors in OTHER_COMPOSITE";
+export const AL2671_BATCH_KEYS =
+  "AL-2671 (20270152010000, batch tenant keys): contribution_operation_audit_events_donor_id_fkey and follower_requests_donor_id_fkey became same-tenant composite keys, so they left the shrink-only follow-up list (10 to 8) for OTHER_COMPOSITE; the follower key no longer waits on an embed, since the running build reads follower requests through missionary_own_follower_requests with no embed of donors";
 /**
  * Composite donor FKs added by other issues: tenant-safe already, so neither
  * spine nor follow-up. #2255's claim tables (20261025090000, develop d1f0af94).
@@ -77,6 +78,8 @@ export const OTHER_COMPOSITE = [
   "donor_avatar_uploads_donor_fkey",
   "media_uses_donor_avatar_fkey",
   "donor_avatar_clears_donor_fkey",
+  "contribution_operation_audit_events_donor_id_fkey",
+  "follower_requests_donor_id_fkey",
 ];
 
 /** Spec §2 In 3, verbatim: the read-only operator preflight query. */

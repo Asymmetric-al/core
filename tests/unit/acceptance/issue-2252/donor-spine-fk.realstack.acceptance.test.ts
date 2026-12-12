@@ -24,6 +24,7 @@ import {
   AL2678_D18,
   AL2678_MEDIA_PURGE_2A,
   AL2681_WP8B,
+  AL2671_BATCH_KEYS,
   PREFLIGHT_QUERY,
   ROLLBACK,
   SPINE,
@@ -295,7 +296,7 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
         ).toEqual([[cx, kind === "cross" ? "cross_tenant" : "null_tenant"]]);
       }));
 
-  it(`C5/C6: the evaluator passes: 7 spine FKs, 29 FKs into donors = 7 spine + 10 follow-ups + 12 other composite (#2255's 2, AL-2678's 3, AL-2681 WP8b PR 2a's posted_gifts and gift_receipt_facts 2, AL-2681 WP8b PR 1's staged_gifts and donation_saga_outbox 2, AL-2678 Media Purge PR 2a's donor_avatar_uploads, media_uses, and donor_avatar_clears 3); ${AL2678_D18}; ${AL2681_WP8B}; ${AL2678_MEDIA_PURGE_2A}`, () =>
+  it(`C5/C6: the evaluator passes: 7 spine FKs, 29 FKs into donors = 7 spine + 8 follow-ups + 14 other composite (#2255's 2, AL-2678's 3, AL-2681 WP8b PR 2a's posted_gifts and gift_receipt_facts 2, AL-2681 WP8b PR 1's staged_gifts and donation_saga_outbox 2, AL-2678 Media Purge PR 2a's donor_avatar_uploads, media_uses, and donor_avatar_clears 3, AL-2671's contribution audit event and follower request 2); ${AL2678_D18}; ${AL2681_WP8B}; ${AL2678_MEDIA_PURGE_2A}; ${AL2671_BATCH_KEYS}`, () =>
     tx(async () => {
       const r = await rows();
       expect(evaluate(r)).toEqual([]);

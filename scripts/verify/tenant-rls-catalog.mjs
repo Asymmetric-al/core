@@ -47,6 +47,7 @@ import {
   workerWrapperPassesTenantArg,
 } from "./command-entry-boundaries.mjs";
 import keyExceptions from "../../docs/security/tenant-key-exceptions.json" with { type: "json" };
+import sameTenantKeyExceptions from "../../docs/security/same-tenant-key-exceptions.json" with { type: "json" };
 
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -622,6 +623,55 @@ select jsonb_build_object(
     ))) from pg_class r join pg_namespace n on n.oid=r.relnamespace join pg_attribute a on a.attrelid=r.oid and a.attname='tenant_id' and not a.attisdropped
     where r.relkind in ('r','p') and r.relpersistence <> 't'), '[]'::jsonb),
   'payload_installed', to_regclass('cms.payload_migrations') is not null,
+  -- AL-2671: every foreign key between two tables that both carry tenant_id,
+  -- with its child columns and, in key order, each child column paired with
+  -- the parent column it references (classifyTenantReferences judges scoped
+  -- and covered from the pairs); and every composite ON DELETE SET NULL key,
+  -- with its columns' nullability and the columns it names to null.
+  'tenant_references', coalesce((
+    with refs as (
+      select c.conrelid, c.confrelid, c.conkey, c.confkey, c.conname,
+             cn.nspname || '.' || cr.relname as child,
+             pn.nspname || '.' || pr.relname as parent
+        from pg_constraint c
+        join pg_class cr on cr.oid = c.conrelid
+        join pg_namespace cn on cn.oid = cr.relnamespace
+        join pg_class pr on pr.oid = c.confrelid
+        join pg_namespace pn on pn.oid = pr.relnamespace
+        join pg_attribute ct on ct.attrelid = c.conrelid and ct.attname = 'tenant_id' and not ct.attisdropped
+        join pg_attribute pt on pt.attrelid = c.confrelid and pt.attname = 'tenant_id' and not pt.attisdropped
+       where c.contype = 'f' and c.conparentid = 0
+         and cn.nspname !~ '${EXCLUDED_SCHEMA_PATTERN}')
+    select jsonb_agg(jsonb_build_object(
+        'table', r.child,
+        'constraint', r.conname,
+        'columns', (select jsonb_agg(a.attname order by k.o)
+                      from unnest(r.conkey) with ordinality k(n, o)
+                      join pg_attribute a on a.attrelid = r.conrelid and a.attnum = k.n),
+        'pairs', (select jsonb_agg(jsonb_build_array(ca.attname, pa.attname) order by k.o)
+                    from unnest(r.conkey, r.confkey) with ordinality k(ck, pk, o)
+                    join pg_attribute ca on ca.attrelid = r.conrelid and ca.attnum = k.ck
+                    join pg_attribute pa on pa.attrelid = r.confrelid and pa.attnum = k.pk),
+        'parent', r.parent)
+      order by r.child, r.conname)
+      from refs r), '[]'::jsonb),
+  'set_null_keys', coalesce((
+    select jsonb_agg(jsonb_build_object(
+        'table', n.nspname || '.' || r.relname,
+        'constraint', c.conname,
+        'columns', (select jsonb_agg(jsonb_build_object('name', a.attname, 'not_null', a.attnotnull) order by k.o)
+                      from unnest(c.conkey) with ordinality k(n, o)
+                      join pg_attribute a on a.attrelid = c.conrelid and a.attnum = k.n),
+        'set_null_columns', (select jsonb_agg(a.attname order by k.o)
+                      from unnest(c.confdelsetcols) with ordinality k(n, o)
+                      join pg_attribute a on a.attrelid = c.conrelid and a.attnum = k.n))
+      order by n.nspname, r.relname, c.conname)
+      from pg_constraint c
+      join pg_class r on r.oid = c.conrelid
+      join pg_namespace n on n.oid = r.relnamespace
+     where c.contype = 'f' and c.conparentid = 0 and c.confdeltype = 'n'
+       and cardinality(c.conkey) > 1
+       and n.nspname !~ '${EXCLUDED_SCHEMA_PATTERN}'), '[]'::jsonb),
   'receipt_reissue_exposures', coalesce((
     select jsonb_agg(jsonb_build_object('table','private.'||c.relname,'grantee',g.name))
       from pg_class c cross join (values ('anon'),('authenticated'),('service_role'),('tenant_guard')) g(name)
@@ -1241,6 +1291,7 @@ function definerSearchPathProblem(searchPath) {
 
 export const CATALOG_RULES_SINCE = Object.freeze({
   DEFINER_SEARCH_PATH_EMPTY: "20270142010000",
+  SAME_TENANT_KEYS: "20270152010000",
 });
 
 const MIGRATION_VERSION_RE = /^\d{14}$/;
@@ -1800,6 +1851,124 @@ function readServiceRoleExceptions(list) {
   return { listed, failures };
 }
 
+export const SAME_TENANT_KEY_EXCEPTIONS_PATH =
+  "docs/security/same-tenant-key-exceptions.json";
+
+const mapsTenant = ([child, parent]) =>
+  child === "tenant_id" && parent === "tenant_id";
+
+function classifyTenantReferences(references = []) {
+  const scoped = references.map((ref) => ref.pairs.some(mapsTenant));
+  return references.map((ref, i) => ({
+    ...ref,
+    scoped: scoped[i],
+    covered:
+      !scoped[i] &&
+      ref.pairs.length > 0 &&
+      references.some(
+        (other, j) =>
+          scoped[j] &&
+          other.table === ref.table &&
+          other.parent === ref.parent &&
+          ref.pairs.every(([child, parent]) =>
+            other.pairs.some(([c, p]) => c === child && p === parent),
+          ),
+      ),
+  }));
+}
+
+function sameTenantKeyCounts(references) {
+  const classified = classifyTenantReferences(references);
+  const scoped = classified.filter((r) => r.scoped).length;
+  const covered = classified.filter((r) => r.covered).length;
+  return { scoped, covered, excepted: classified.length - scoped - covered };
+}
+
+export function evaluateSameTenantKeys(snapshot, list) {
+  const failures = [];
+  const file = SAME_TENANT_KEY_EXCEPTIONS_PATH;
+  const fail = (code, table, detail) => failures.push({ code, table, detail });
+  const invalid = (table, detail) =>
+    fail("SAME_TENANT_KEY_EXCEPTION_INVALID", table, detail);
+  const listed = new Map();
+  const reasons = list?.reasons;
+  if (
+    list instanceof Error ||
+    !Array.isArray(list?.entries) ||
+    !reasons ||
+    typeof reasons !== "object" ||
+    Array.isArray(reasons)
+  )
+    invalid(
+      file,
+      list instanceof Error
+        ? list.message
+        : `${file} needs a reasons map and an entries list`,
+    );
+  else {
+    const used = new Set();
+    const fields = ["child", "constraint", "column", "parent", "reason"];
+    list.entries.forEach((entry, i) => {
+      if (!fields.every((k) => typeof entry?.[k] === "string" && entry[k]))
+        return invalid(file, `entry ${i} needs ${fields.join(", ")}`);
+      const key = `${entry.child}|${entry.constraint}`;
+      if (!Object.hasOwn(reasons, entry.reason))
+        return invalid(
+          entry.child,
+          `entry ${i} (${entry.constraint}) names no family in reasons: ${entry.reason}`,
+        );
+      if (listed.has(key))
+        return invalid(
+          entry.child,
+          `entry ${i} lists ${entry.constraint} twice`,
+        );
+      used.add(entry.reason);
+      listed.set(key, entry);
+    });
+    for (const [family, text] of Object.entries(reasons))
+      if (typeof text !== "string" || !text.trim())
+        invalid(file, `family ${family} has no reason`);
+      else if (!used.has(family))
+        invalid(file, `family ${family} names no entry: remove it`);
+  }
+  const matched = new Set();
+  for (const ref of classifyTenantReferences(snapshot.tenant_references)) {
+    if (ref.scoped || ref.covered) continue;
+    const key = `${ref.table}|${ref.constraint}`;
+    const entry = listed.get(key);
+    const columns = ref.columns.join(",");
+    if (entry && entry.column === columns && entry.parent === ref.parent) {
+      matched.add(key);
+      continue;
+    }
+    fail(
+      "SAME_TENANT_KEY_UNSCOPED",
+      ref.table,
+      `${ref.constraint} (${ref.columns.join(", ")}) references ${ref.parent} without tenant_id on both sides: make it (tenant_id, ${ref.columns.join(", ")}) -> ${ref.parent}(tenant_id, id), or, for a reviewed reason, list it in ${file}`,
+    );
+  }
+  for (const [key, entry] of listed)
+    if (!matched.has(key))
+      fail(
+        "SAME_TENANT_KEY_EXCEPTION_STALE",
+        entry.child,
+        `${entry.constraint} (${entry.column}) -> ${entry.parent} is gone, now carries tenant_id, is covered by a key that does, or no longer matches its entry: remove the entry from ${file}`,
+      );
+  for (const key of snapshot.set_null_keys ?? []) {
+    const nulled = key.set_null_columns ?? key.columns.map((c) => c.name);
+    const required = key.columns
+      .filter((c) => c.not_null && nulled.includes(c.name))
+      .map((c) => c.name);
+    if (required.length)
+      fail(
+        "SET_NULL_KEY_NULLS_REQUIRED",
+        key.table,
+        `${key.constraint} is ON DELETE SET NULL on (${key.columns.map((c) => c.name).join(", ")}) and would null NOT NULL ${required.join(", ")}, so deleting its parent fails: write ON DELETE SET NULL (<nullable columns>)`,
+      );
+  }
+  return failures;
+}
+
 /**
  * Pure evaluator. `snapshot` is the parsed TENANT_RLS_CATALOG_SQL result;
  * `exceptions` is the parsed exception list, and `anonAllowlist` the parsed
@@ -1823,6 +1992,9 @@ export function evaluateTenantRlsCatalog(
     "DEFINER_SEARCH_PATH_EMPTY",
     appliedThrough,
   );
+  const sameTenantKeys =
+    catalogRuleHolds("SAME_TENANT_KEYS", appliedThrough) &&
+    Array.isArray(snapshot.tenant_references);
   const { listed, failures, usable } = readExceptions(exceptions);
   const fail = (code, table, detail) => failures.push({ code, table, detail });
   const failFn = (code, fn, detail) =>
@@ -1848,6 +2020,8 @@ export function evaluateTenantRlsCatalog(
           name,
           "remove the obsolete CMS tenant-key exception",
         );
+  if (sameTenantKeys)
+    failures.push(...evaluateSameTenantKeys(snapshot, sameTenantKeyExceptions));
   for (const exposure of snapshot.receipt_reissue_exposures ?? [])
     fail("RECEIPT_REISSUE_EXPOSED", exposure.table, exposure.grantee);
   for (const edge of snapshot.tenant_update_violations ?? [])
@@ -3034,13 +3208,16 @@ export function evaluateTenantRlsCatalog(
       (c) => c.schema === "platform" && c.authenticated,
     ).length,
     wrappers,
+    sameTenantKeys: sameTenantKeys
+      ? sameTenantKeyCounts(snapshot.tenant_references)
+      : undefined,
   };
   return { ok: failures.length === 0, failures, counts };
 }
 
 /** One-line summary printed by the verifier. */
 export const formatTenantRlsCatalogSummary = ({ counts: c }) =>
-  `PASS: tenant RLS catalog gate: ${c.tenant} tenant tables enabled and forced (${c.withPolicy} with policies, ${c.listed} listed deny-by-default, ${c.stale} stale), ${c.definers} SECURITY DEFINER functions with RLS-bypassing owners, a fixed search path and no PUBLIC EXECUTE (${c.anonAllowed ?? 0} anon-allowlisted); command lanes: ${c.humanEntryPoints ?? 0} human entry points, ${c.platformCommands ?? 0} platform commands, ${c.wrappers ?? 0} wrappers; no table grant in public outside a policy; ${c.tenantPolicies ?? 0} signed-in policies of tenant tables carry the request's tenant with each lookup once a statement (${c.policyExceptions ?? 0} reviewed exceptions), none reads the token claim, no signed-in write policy stands without the grant for its command, and no tenant table is published.`;
+  `PASS: tenant RLS catalog gate: ${c.tenant} tenant tables enabled and forced (${c.withPolicy} with policies, ${c.listed} listed deny-by-default, ${c.stale} stale), ${c.definers} SECURITY DEFINER functions with RLS-bypassing owners, a fixed search path and no PUBLIC EXECUTE (${c.anonAllowed ?? 0} anon-allowlisted); command lanes: ${c.humanEntryPoints ?? 0} human entry points, ${c.platformCommands ?? 0} platform commands, ${c.wrappers ?? 0} wrappers; no table grant in public outside a policy; ${c.tenantPolicies ?? 0} signed-in policies of tenant tables carry the request's tenant with each lookup once a statement (${c.policyExceptions ?? 0} reviewed exceptions), none reads the token claim, no signed-in write policy stands without the grant for its command, and no tenant table is published.${c.sameTenantKeys ? ` Same-tenant keys: ${c.sameTenantKeys.scoped} carry tenant_id on both sides, ${c.sameTenantKeys.covered} are covered by one that does, ${c.sameTenantKeys.excepted} are reviewed exceptions; no composite SET NULL key nulls a NOT NULL column.` : ""}`;
 
 function readJson(root, relativePath) {
   try {
@@ -3056,6 +3233,8 @@ const isText = (value) => typeof value === "string";
 function assertSnapshotShape(snapshot) {
   const lists = [
     "tenant_keys",
+    "tenant_references",
+    "set_null_keys",
     "receipt_reissue_exposures",
     "tenant_update_violations",
     "tenant_delete_violations",

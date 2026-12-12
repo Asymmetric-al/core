@@ -1,0 +1,7 @@
+## AL-2677 Gift list: a withheld worker in a donor's own gift
+
+| Function                                       | Security | EXECUTE grantees (exact)            |
+| ---------------------------------------------- | -------- | ----------------------------------- |
+| `public.donor_own_donations(integer, integer)` | DEFINER  | `postgres` (owner), `authenticated` |
+
+Migration `supabase/migrations/20270151010000_al2677_gift_list_withheld_worker.sql` is expand-only. It replaces `public.donor_own_donations(integer, integer)` in place with the same signature, owner, grants and marks (STABLE, PARALLEL UNSAFE, SECURITY DEFINER, `search_path = ''`). In a donor's own gift, a worker that `public.worker_is_publishable(public.missionaries)` does not pass (its Party is `do_not_publish`, its security level is restricted or high risk, or it has no Party row) is returned with its id, its public name (`public.worker_public_name`, the alias or NULL) and its created and updated times only; `tenant_id`, `worker_public_profile`, `mission_field`, `funding_goal`, `current_funding` and `profile`, the worker's login id, are NULL. A publishable worker is returned as before. The function's owner, `postgres`, executes the predicate, so the predicate's grants (`postgres` and `service_role` only) do not change. `supabase/migrations/rollback_20270151010000_al2677_gift_list_withheld_worker.sql` restores the 20270138010000 definition. No standing function's EXECUTE grants changed.
