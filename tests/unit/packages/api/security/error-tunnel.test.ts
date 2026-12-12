@@ -49,7 +49,7 @@ vi.mock("@supabase/supabase-js", () => ({
     rpc: (fn: string, args: { p_host: string; p_path?: string | null }) => ({
       abortSignal: async () => {
         names.asked.push(
-          fn === "admit_public_request"
+          fn === "admit_public_request_v2"
             ? { fn, host: args.p_host, path: args.p_path }
             : { fn, host: args.p_host },
         );
@@ -58,7 +58,7 @@ vi.mock("@supabase/supabase-js", () => ({
           return { data: null, error: { message: "lookup failed" } };
         }
         if (state === "gone") return { data: [], error: null };
-        if (fn === "admit_public_request") {
+        if (fn === "admit_public_request_v2") {
           return state === "admitted"
             ? {
                 data: [
@@ -384,7 +384,7 @@ describe.each([
     [
       "the public release admission",
       "true",
-      "admit_public_request",
+      "admit_public_request_v2",
       { path: null },
     ],
   ])(

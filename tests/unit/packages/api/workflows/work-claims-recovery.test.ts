@@ -1,5 +1,9 @@
 import { readFileSync } from "node:fs";
 
+import * as email from "@asym/email";
+import * as delivery from "../../../../../packages/api/src/email/inbound-delivery";
+import * as crypto from "../../../../../packages/api/src/email/crypto";
+
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -7,11 +11,15 @@ import {
   releaseWorkClaim,
 } from "../../../../../packages/api/src/workflows/claims";
 import { EMAIL_INBOUND_PROCESS_EVENT } from "../../../../../packages/api/src/workflows/events";
+import {
+  HandoffAndReleaseError,
+  mapWorkflowDispatchRequestRow,
+  type WorkflowDispatchRequestRow,
+} from "../../../../../packages/api/src/workflows/ledger";
 import { runDispatchRecoveryScan } from "../../../../../packages/api/src/workflows/recovery";
 import { WorkflowLedgerTable } from "../../../../../packages/api/tests/oracles/workflow-ledger-table";
 
 import type { WorkflowDispatchInput } from "../../../../../packages/api/src/workflows/dispatch";
-import type { WorkflowDispatchRequestRow } from "../../../../../packages/api/src/workflows/ledger";
 
 const TENANT_A = "11111111-1111-4111-8111-111111111111";
 const TENANT_B = "44444444-4444-4444-8444-444444444444";
@@ -43,6 +51,33 @@ function recoverableRow(
     ...overrides,
   };
 }
+
+function storedMessage(
+  tenant: string,
+): Awaited<ReturnType<typeof delivery.storeInboundMessage>> {
+  return {
+    success: true,
+    error: null,
+    count: null,
+    status: 200,
+    statusText: "OK",
+    data: { stored: true, id: tenant, tenant_id: tenant },
+  };
+}
+
+const recoveredMail = {
+  id: "mail",
+  created_at: new Date().toISOString(),
+  from: "from@example.invalid",
+  to: [],
+  subject: "test",
+  bcc: [],
+  cc: [],
+  reply_to: [],
+  received_for: [],
+  message_id: "mail",
+  attachments: [],
+};
 
 describe("product work claims (#289)", () => {
   it("acquires a claim for a tenant-scoped work item", async () => {
@@ -114,7 +149,10 @@ interface ScanClientOptions {
   inboundRows?: WorkflowDispatchRequestRow[];
   inboxReadFails?: boolean;
   releaseFails?: boolean;
-  deferredOutcomeFails?: boolean;
+  deferredOutcomeFails?: boolean | "both";
+  deferredInboxes?: boolean;
+  deferredOutcomeRejects?: boolean;
+  deferredOutcomeNotAwaited?: boolean;
   settingsReadFails?: boolean;
   inboxRows?: Array<{ id: string; tenant_id: string; resend_email_id: string }>;
   tenantStatusFails?: boolean;
@@ -209,7 +247,10 @@ function createScanClientMock(options: ScanClientOptions) {
         String(seen[0]?.[1]).startsWith("id, tenant_id, resend_email_id")
       )
         return options.inboxRows ?? [];
-      if (table === "tenant_email_settings" && options.deferredOutcomeFails)
+      if (
+        table === "tenant_email_settings" &&
+        (options.deferredOutcomeFails || options.deferredInboxes)
+      )
         return [TENANT_A, TENANT_B].map((tenantId) => ({
           id: tenantId,
           tenant_id: tenantId,
@@ -274,15 +315,27 @@ function createScanClientMock(options: ScanClientOptions) {
         });
       }
       if (
+        fn === "mark_tenant_email_settings_inbound_proven" &&
+        options.deferredOutcomeRejects &&
+        args.p_settings_id === TENANT_A
+      )
+        return Promise.reject(new Error("connection reset"));
+      if (
         (fn === "release_workflow_work_claim" && options.releaseFails) ||
         (fn === "mark_tenant_email_settings_inbound_proven" &&
           options.deferredOutcomeFails &&
-          args.p_settings_id === TENANT_A)
+          (args.p_settings_id === TENANT_A ||
+            options.deferredOutcomeFails === "both"))
       )
         return Promise.resolve({
           data: null,
           error: { message: "unavailable" },
         });
+      if (
+        fn === "mark_tenant_email_settings_inbound_proven" &&
+        options.deferredOutcomeNotAwaited
+      )
+        return Promise.resolve({ data: false, error: null });
       if (
         fn === "mark_tenant_email_settings_inbound_proven" &&
         args.p_settings_id &&
@@ -292,7 +345,7 @@ function createScanClientMock(options: ScanClientOptions) {
           settingsId: args.p_settings_id,
           outcome: args.p_outcome,
         });
-        return Promise.resolve({ data: null, error: null });
+        return Promise.resolve({ data: true, error: null });
       }
       const echo = { tenant_id: args.p_tenant_id };
       if (fn === "acquire_workflow_work_claim") {
@@ -426,12 +479,96 @@ describe("dispatch recovery scan (#289)", () => {
       await expect(scan).rejects.toHaveProperty("failures", [
         operation === "release_workflow_work_claim"
           ? { operation: "release-claim", requestId: row.id }
-          : { operation: "resume-inbound" },
+          : { operation: "record-inbound-outcome", settingsId: TENANT_A },
       ]);
       expect(mock.rpc).toHaveBeenCalledWith(operation, expect.any(Object));
       expect(dispatcher).toHaveBeenCalledOnce();
     },
   );
+
+  it("identifies both failed settings writes", async () => {
+    const mock = createScanClientMock({
+      rows: [],
+      acquireResults: [],
+      deferredOutcomeFails: "both",
+    });
+    await expect(
+      runDispatchRecoveryScan({ client: mock.client }),
+    ).rejects.toHaveProperty(
+      "failures",
+      [TENANT_A, TENANT_B].map((settingsId) => ({
+        operation: "record-inbound-outcome",
+        settingsId,
+      })),
+    );
+  });
+
+  it("reports a thrown handoff and its failed release", async () => {
+    const table = new WorkflowLedgerTable();
+    table.now = "2026-06-12T00:00:00.000Z";
+    const row = recoverableRow();
+    table.rows.push(row);
+    table.failedReleaseTenants.add(row.tenant_id);
+    table.fault = "update";
+    const dispatcher = vi.fn().mockResolvedValue({
+      dispatched: true,
+      eventIds: ["accepted"],
+      error: null,
+    });
+    await expect(
+      runDispatchRecoveryScan(
+        { client: table.client(), dispatcher },
+        { now: new Date(table.now) },
+      ),
+    ).rejects.toMatchObject({
+      failures: [
+        { operation: "dispatch-request", requestId: row.id },
+        { operation: "release-claim", requestId: row.id },
+      ],
+      summary: { failed: 1, dispatched: 0 },
+    });
+    expect(dispatcher).toHaveBeenCalledOnce();
+  });
+
+  it("reports deferred message releases even when a settings write also fails", async () => {
+    const mock = createScanClientMock({
+      rows: [],
+      acquireResults: [],
+      deferredOutcomeFails: true,
+    });
+    using decrypt = vi.spyOn(crypto, "decryptResendApiKey").mockReturnValue("");
+    using active = vi
+      .spyOn(delivery, "isInboundTenantActive")
+      .mockResolvedValue(true);
+    using list = vi
+      .spyOn(email, "listReceivedEmails")
+      .mockResolvedValue([recoveredMail]);
+    using store = vi
+      .spyOn(delivery, "storeInboundMessage")
+      .mockResolvedValueOnce(storedMessage(TENANT_A))
+      .mockResolvedValueOnce(storedMessage(TENANT_B));
+    using dispatch = vi
+      .spyOn(delivery, "dispatchInboundMessage")
+      .mockImplementation(async (_client, tenant) => ({
+        outcome: "dispatched",
+        request: mapWorkflowDispatchRequestRow(
+          recoverableRow({ id: tenant, tenant_id: tenant }),
+        ),
+        reused: true,
+        error: null,
+        claimReleaseFailed: "refused",
+      }));
+    await expect(
+      runDispatchRecoveryScan({ client: mock.client }),
+    ).rejects.toHaveProperty("failures", [
+      { operation: "release-claim", requestId: TENANT_A },
+      { operation: "record-inbound-outcome", settingsId: TENANT_A },
+      { operation: "release-claim", requestId: TENANT_B },
+    ]);
+    expect(mock.recordedInboxOutcomes).toEqual([
+      { settingsId: TENANT_B, outcome: "recovered" },
+    ]);
+  });
 
   it("records the second deferred inbox outcome even when the first write fails", async () => {
     const mock = createScanClientMock({
@@ -443,9 +580,118 @@ describe("dispatch recovery scan (#289)", () => {
       runDispatchRecoveryScan({ client: mock.client }),
     ).rejects.toMatchObject({
       name: "DispatchRecoveryRunError",
-      failures: [{ operation: "resume-inbound" }],
+      failures: [{ operation: "record-inbound-outcome", settingsId: TENANT_A }],
     });
     expect(mock.recordedInboxOutcomes).toEqual([
+      { settingsId: TENANT_B, outcome: "incomplete" },
+    ]);
+  });
+
+  it("ends the run as succeeded when the deferred inboxes no longer await the outcome it records", async () => {
+    const mock = createScanClientMock({
+      rows: [],
+      acquireResults: [],
+      deferredInboxes: true,
+      deferredOutcomeNotAwaited: true,
+    });
+    await expect(
+      runDispatchRecoveryScan({ client: mock.client }),
+    ).resolves.toMatchObject({ failed: 0 });
+    expect(
+      mock.rpc.mock.calls.filter(
+        ([fn]) => fn === "mark_tenant_email_settings_inbound_proven",
+      ),
+    ).toHaveLength(2);
+  });
+
+  it("records the next deferred inbox outcome after a write that rejects, then ends the run as failed", async () => {
+    const mock = createScanClientMock({
+      rows: [],
+      acquireResults: [],
+      deferredInboxes: true,
+      deferredOutcomeRejects: true,
+    });
+    await expect(
+      runDispatchRecoveryScan({ client: mock.client }),
+    ).rejects.toMatchObject({
+      name: "DispatchRecoveryRunError",
+      failures: [{ operation: "record-inbound-outcome", settingsId: TENANT_A }],
+    });
+    expect(mock.recordedInboxOutcomes).toEqual([
+      { settingsId: TENANT_B, outcome: "incomplete" },
+    ]);
+  });
+
+  it("reports a recovered message's thrown handoff and its failed release, then records the inbox as incomplete", async () => {
+    const mock = createScanClientMock({
+      rows: [],
+      acquireResults: [],
+      deferredInboxes: true,
+    });
+    using decrypt = vi.spyOn(crypto, "decryptResendApiKey").mockReturnValue("");
+    using active = vi
+      .spyOn(delivery, "isInboundTenantActive")
+      .mockResolvedValue(true);
+    using list = vi
+      .spyOn(email, "listReceivedEmails")
+      .mockResolvedValue([recoveredMail]);
+    using store = vi
+      .spyOn(delivery, "storeInboundMessage")
+      .mockResolvedValueOnce(storedMessage(TENANT_A))
+      .mockResolvedValueOnce(storedMessage(TENANT_B));
+    using dispatch = vi
+      .spyOn(delivery, "dispatchInboundMessage")
+      .mockImplementation(async (_client, tenant) => {
+        throw new HandoffAndReleaseError(
+          "request-" + tenant,
+          new Error("handoff unavailable"),
+        );
+      });
+    await expect(
+      runDispatchRecoveryScan({ client: mock.client }),
+    ).rejects.toHaveProperty(
+      "failures",
+      [TENANT_A, TENANT_B].flatMap((tenant) => [
+        { operation: "dispatch-message", messageId: tenant },
+        { operation: "release-claim", requestId: "request-" + tenant },
+      ]),
+    );
+    expect(mock.recordedInboxOutcomes).toEqual([
+      { settingsId: TENANT_A, outcome: "incomplete" },
+      { settingsId: TENANT_B, outcome: "incomplete" },
+    ]);
+  });
+
+  it("reports a recovered message whose handoff throws without a release failure, then works the next inbox", async () => {
+    const mock = createScanClientMock({
+      rows: [],
+      acquireResults: [],
+      deferredInboxes: true,
+    });
+    using decrypt = vi.spyOn(crypto, "decryptResendApiKey").mockReturnValue("");
+    using active = vi
+      .spyOn(delivery, "isInboundTenantActive")
+      .mockResolvedValue(true);
+    using list = vi
+      .spyOn(email, "listReceivedEmails")
+      .mockResolvedValue([recoveredMail]);
+    using store = vi
+      .spyOn(delivery, "storeInboundMessage")
+      .mockResolvedValueOnce(storedMessage(TENANT_A))
+      .mockResolvedValueOnce(storedMessage(TENANT_B));
+    using dispatch = vi
+      .spyOn(delivery, "dispatchInboundMessage")
+      .mockRejectedValue(new Error("inbound_dispatch_history_failed"));
+    await expect(
+      runDispatchRecoveryScan({ client: mock.client }),
+    ).rejects.toHaveProperty("failures", [
+      { operation: "dispatch-message", messageId: TENANT_A },
+      { operation: "dispatch-message", messageId: TENANT_B },
+    ]);
+    for (const step of [decrypt, active, list, store, dispatch])
+      expect(step).toHaveBeenCalledTimes(2);
+    expect(mock.recordedInboxOutcomes).toEqual([
+      { settingsId: TENANT_A, outcome: "incomplete" },
       { settingsId: TENANT_B, outcome: "incomplete" },
     ]);
   });
@@ -498,6 +744,52 @@ describe("dispatch recovery scan (#289)", () => {
         event_ids: ["first"],
       });
       expect(dispatcher).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it.each([
+    { send: "an accepted", throws: false },
+    { send: "a thrown", throws: true },
+  ])(
+    "reports $send handoff whose claim another worker took over before its release, and keeps that worker's claim",
+    async ({ throws }) => {
+      const table = new WorkflowLedgerTable();
+      table.now = "2026-06-12T00:00:00.000Z";
+      const row = recoverableRow();
+      table.rows.push(row);
+      table.claimsTakenOver.add(TENANT_A);
+      if (throws) table.fault = "update";
+      const dispatcher = vi.fn().mockResolvedValue({
+        dispatched: true,
+        eventIds: ["recovered"],
+        error: null,
+      });
+      await expect(
+        runDispatchRecoveryScan(
+          { client: table.client(), dispatcher },
+          { now: new Date(table.now) },
+        ),
+      ).rejects.toHaveProperty("failures", [
+        ...(throws
+          ? [{ operation: "dispatch-request", requestId: row.id }]
+          : []),
+        {
+          operation: "release-claim",
+          requestId: row.id,
+          claimNoLongerHeld: true,
+        },
+      ]);
+      expect(row).toMatchObject(
+        throws
+          ? { status: "failed", event_ids: [] }
+          : { status: "dispatched", event_ids: ["recovered"] },
+      );
+      expect([...table.claims]).toEqual([
+        [
+          [row.tenant_id, row.subject_type, row.subject_id].join("/"),
+          expect.stringMatching(/^bbbbbbbb-/),
+        ],
+      ]);
     },
   );
 
@@ -639,12 +931,187 @@ describe("dispatch recovery scan (#289)", () => {
       ).rejects.toMatchObject({
         message: expect.stringMatching(/^workflow_recovery_run_failed\b/),
         summary: { scanned: 2, dispatched: 1, failed: 1 },
+        failures: [
+          {
+            operation: "dispatch-message",
+            messageId: "99999999-9999-4999-8999-999999999999",
+          },
+        ],
       });
       expect(dispatcher).toHaveBeenCalledOnce();
+      expect(log).toHaveBeenCalledWith(
+        "[workflows] inbound_message_dispatch_failed",
+        { messageId: "99999999-9999-4999-8999-999999999999" },
+      );
     } finally {
       log.mockRestore();
     }
   });
+
+  it("reports a discovered message's thrown handoff and its failed release by message and request, then hands over the due gift", async () => {
+    const table = new WorkflowLedgerTable();
+    table.now = "2026-06-12T00:00:00.000Z";
+    const message = {
+      id: "99999999-9999-4999-8999-999999999999",
+      tenant_id: TENANT_B,
+      resend_email_id: "provider-1",
+      initial_dispatch_request_id: null,
+    };
+    table.inbox.push(message);
+    const gift = recoverableRow();
+    table.rows.push(gift);
+    table.failedReleaseTenants.add(TENANT_B);
+    const dispatcher = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("handoff unavailable"))
+      .mockResolvedValueOnce({
+        dispatched: true,
+        eventIds: ["accepted"],
+        error: null,
+      });
+    const scan = runDispatchRecoveryScan(
+      { client: table.client(), dispatcher },
+      { now: new Date("2026-06-11T12:00:00.000Z") },
+    );
+    await expect(scan).rejects.toMatchObject({
+      name: "DispatchRecoveryRunError",
+      summary: { failed: 1, dispatched: 1 },
+    });
+    const request = table.rows.find((row) => row.subject_id === message.id)!;
+    expect(message.initial_dispatch_request_id).toBe(request.id);
+    await expect(scan).rejects.toHaveProperty("failures", [
+      { operation: "dispatch-message", messageId: message.id },
+      { operation: "release-claim", requestId: request.id },
+    ]);
+    expect(gift).toMatchObject({
+      status: "dispatched",
+      event_ids: ["accepted"],
+    });
+    expect(dispatcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports each failed step once, in the order the scan meets it, by operation and record", async () => {
+    const table = new WorkflowLedgerTable();
+    table.now = "2026-06-12T00:00:00.001Z";
+    const settings = {
+      id: "ffffffff-ffff-4fff-8fff-000000000001",
+      tenant_id: TENANT_A,
+      connection_verified_at: "2026-06-11T00:00:00.000Z",
+      resend_api_key_encrypted: "unreadable-stored-key",
+    };
+    table.deferredInboxes.push(settings);
+    table.inboxFault = "outcome";
+    const message = {
+      id: "99999999-9999-4999-8999-999999999999",
+      tenant_id: TENANT_A,
+      resend_email_id: "provider-1",
+      initial_dispatch_request_id: null,
+    };
+    table.inbox.push(message);
+    const due = recoverableRow();
+    table.rows.push(due);
+    table.failedReleaseTenants.add(TENANT_A);
+    const dispatcher = vi
+      .fn()
+      .mockRejectedValue(new Error("handoff unavailable"));
+    const scan = runDispatchRecoveryScan(
+      { client: table.client(), dispatcher },
+      { now: new Date("2026-06-12T00:00:00.000Z") },
+    );
+    await expect(scan).rejects.toMatchObject({
+      name: "DispatchRecoveryRunError",
+    });
+    const request = table.rows.find((row) => row.subject_id === message.id)!;
+    await expect(scan).rejects.toHaveProperty("failures", [
+      { operation: "record-inbound-outcome", settingsId: settings.id },
+      { operation: "dispatch-message", messageId: message.id },
+      { operation: "release-claim", requestId: request.id },
+      { operation: "dispatch-request", requestId: due.id },
+      { operation: "release-claim", requestId: due.id },
+    ]);
+    expect(dispatcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports an unreadable due request queue together with the steps that failed before it", async () => {
+    const table = new WorkflowLedgerTable();
+    table.now = "2026-06-12T00:00:00.000Z";
+    const settings = {
+      id: "ffffffff-ffff-4fff-8fff-000000000001",
+      tenant_id: TENANT_A,
+      connection_verified_at: "2026-06-11T00:00:00.000Z",
+      resend_api_key_encrypted: "unreadable-stored-key",
+    };
+    table.deferredInboxes.push(settings);
+    table.inboxFault = "outcome";
+    table.rows.push(recoverableRow());
+    table.fault = "read";
+    const dispatcher = vi.fn();
+    using log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const scan = runDispatchRecoveryScan(
+      { client: table.client(), dispatcher },
+      { now: new Date(table.now) },
+    );
+    await expect(scan).rejects.toMatchObject({
+      name: "DispatchRecoveryRunError",
+      summary: { scanned: 0, dispatched: 0, failed: 1 },
+      failures: [
+        { operation: "record-inbound-outcome", settingsId: settings.id },
+        { operation: "scan-ledger" },
+      ],
+      cause: {
+        message: "workflow_recovery_scan_failed: scripted storage failure",
+      },
+    });
+    expect(log).toHaveBeenCalledWith("[workflows] recovery_scan_failed");
+    expect(table.failureOperation).toBe("read");
+    expect(dispatcher).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      handoff: "is accepted",
+      answer: { dispatched: true, eventIds: ["accepted"], error: null },
+      rival: false,
+      sends: 1,
+      counts: { dispatched: 1, failed: 0, skippedClaimed: 0 },
+    },
+    {
+      handoff: "is refused",
+      answer: { dispatched: false, eventIds: [], error: "executor refused" },
+      rival: false,
+      sends: 1,
+      counts: { dispatched: 0, failed: 1, skippedClaimed: 0 },
+    },
+    {
+      handoff: "is claimed by another worker",
+      answer: { dispatched: true, eventIds: ["accepted"], error: null },
+      rival: true,
+      sends: 0,
+      counts: { dispatched: 0, failed: 0, skippedClaimed: 1 },
+    },
+  ])(
+    "counts a discovered message whose handoff $handoff, and ends the run as succeeded",
+    async ({ answer, rival, sends, counts }) => {
+      const table = new WorkflowLedgerTable();
+      table.now = "2026-06-12T00:00:00.000Z";
+      const message = {
+        id: "99999999-9999-4999-8999-999999999999",
+        tenant_id: TENANT_B,
+        resend_email_id: "provider-1",
+        initial_dispatch_request_id: null,
+      };
+      table.inbox.push(message);
+      if (rival) table.held = `${TENANT_B}/email_inbound_message/${message.id}`;
+      const dispatcher = vi.fn().mockResolvedValue(answer);
+      await expect(
+        runDispatchRecoveryScan(
+          { client: table.client(), dispatcher },
+          { now: new Date("2026-06-11T12:00:00.000Z") },
+        ),
+      ).resolves.toEqual({ scanned: 1, deadLettered: 0, ...counts });
+      expect(dispatcher).toHaveBeenCalledTimes(sends);
+    },
+  );
 
   it("hands over a due gift when held inbound mail cannot be resumed, then ends the run as failed", async () => {
     const mock = createScanClientMock({

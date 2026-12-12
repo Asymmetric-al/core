@@ -17,6 +17,25 @@ export type FixtureRow = Omit<
 export type FixtureInput = Omit<CreateDispatchRequestInput, "context"> & {
   context: Record<string, unknown>;
 };
+export type InboxMessage = {
+  id: string;
+  tenant_id: string;
+  resend_email_id: string;
+  initial_dispatch_request_id: string | null;
+};
+export type DeferredInbox = {
+  id: string;
+  tenant_id: string;
+  connection_verified_at: string;
+  resend_api_key_encrypted: string;
+};
+export type InboxFault = "settings" | "outcome" | "messages";
+const INBOUND_EVENT = "email/inbound-email.process.requested";
+const inboxOutcomeArguments = [
+  "p_settings_id",
+  "p_connection_verified_at",
+  "p_outcome",
+];
 type Fields = Record<string, unknown>;
 type Result = {
   count?: number | null;
@@ -54,7 +73,8 @@ type LedgerAdapter = {
     name:
       | "acquire_workflow_work_claim"
       | "release_workflow_work_claim"
-      | "record_workflow_dispatch_outcome",
+      | "record_workflow_dispatch_outcome"
+      | "mark_tenant_email_settings_inbound_proven",
     args: Fields,
   ): Result | Promise<Result>;
 };
@@ -123,6 +143,15 @@ function instant(value: unknown) {
   if (typeof value !== "string" || !Number.isFinite(Date.parse(value)))
     throw new Error("invalid ledger timestamp");
   return Date.parse(value);
+}
+function verificationInstant(value: unknown) {
+  const milliseconds = instant(value);
+  const fraction = /\.(\d+)/.exec(String(value))?.[1] ?? "";
+  if (fraction.length > 6)
+    throw new Error("unsupported inbox verification precision");
+  return (
+    BigInt(milliseconds) * 1000n + BigInt(fraction.padEnd(6, "0").slice(3))
+  );
 }
 function validate(row: Fields): asserts row is Fields & FixtureRow {
   for (const [name, max] of Object.entries(lengths)) {
@@ -291,6 +320,7 @@ export class WorkflowLedgerTable {
   readonly writes: object[] = [];
   readonly readTenants: string[] = [];
   readonly failedReleaseTenants = new Set<string>();
+  readonly claimsTakenOver = new Set<string>();
   readonly claims = new Map<string, string>();
   held: string | null = null;
   now = "";
@@ -299,6 +329,10 @@ export class WorkflowLedgerTable {
   failureOperation: Operation | null = null;
   beforeWrite: (() => void) | null = null;
   autoOwnInbound = false;
+  readonly inbox: InboxMessage[] = [];
+  readonly deferredInboxes: DeferredInbox[] = [];
+  readonly inboxOutcomes: { settingsId: string; outcome: string }[] = [];
+  inboxFault: InboxFault | null = null;
   private sequence = 0;
   private outstanding = 0;
   assertComplete() {
@@ -399,8 +433,50 @@ export class WorkflowLedgerTable {
       }
       this.rows.push(structuredClone(row));
       this.writes.push(structuredClone(row));
+      this.linkInbound(row);
       return [row];
     });
+  }
+  private linkInbound(row: FixtureRow) {
+    if (
+      row.workflow_name !== INBOUND_EVENT ||
+      row.subject_type !== "email_inbound_message" ||
+      row.product_area !== "email" ||
+      !(
+        row.idempotency_key.startsWith("inbound-email/") ||
+        row.idempotency_key === "inbound-email-row/" + row.subject_id
+      )
+    )
+      return;
+    for (const message of this.inbox)
+      if (
+        message.tenant_id === row.tenant_id &&
+        message.id === row.subject_id &&
+        (row.idempotency_key === "inbound-email/" + message.resend_email_id ||
+          row.idempotency_key === "inbound-email-row/" + message.id)
+      )
+        message.initial_dispatch_request_id = row.id;
+  }
+  private recordInboxOutcome(args: Fields): Result {
+    only(args, inboxOutcomeArguments);
+    const id = args.p_settings_id;
+    const verifiedAt = verificationInstant(args.p_connection_verified_at);
+    if (typeof id !== "string" || !uuid.test(id))
+      throw new Error("invalid inbox outcome arguments");
+    const outcome = args.p_outcome;
+    if (outcome !== "recovered" && outcome !== "incomplete")
+      return refusedArgument("The inbound recovery outcome is not valid.");
+    if (this.inboxFault === "outcome")
+      return { data: null, error: { message: "scripted inbox failure" } };
+    const settings = this.deferredInboxes.find((item) => item.id === id);
+    if (
+      !settings ||
+      verificationInstant(settings.connection_verified_at) !== verifiedAt ||
+      this.inboxOutcomes.some((item) => item.settingsId === id)
+    )
+      return { data: false, error: null };
+    this.inboxOutcomes.push({ settingsId: id, outcome });
+    return { data: true, error: null };
   }
   deliverElsewhere(row: FixtureRow, receipt: string) {
     if (row.status !== "failed" && row.status !== "pending") return false;
@@ -588,6 +664,8 @@ export class WorkflowLedgerTable {
   private rpc(name: string, args: Fields) {
     if (name === "record_workflow_dispatch_outcome")
       return this.recordOutcome(args);
+    if (name === "mark_tenant_email_settings_inbound_proven")
+      return this.recordInboxOutcome(args);
     const tenant = args.p_tenant_id;
     if (typeof tenant !== "string" || !uuid.test(tenant))
       throw new Error("invalid claim tenant");
@@ -653,6 +731,13 @@ export class WorkflowLedgerTable {
     const entry = [...this.claims].find(
       ([key, id]) => key.startsWith(tenant + "/") && id === args.p_claim_id,
     );
+    if (entry && this.claimsTakenOver.has(tenant)) {
+      this.claims.set(
+        entry[0],
+        `bbbbbbbb-bbbb-4bbb-8bbb-${String(++this.sequence).padStart(12, "0")}`,
+      );
+      return { data: { released: false, tenant_id: tenant }, error: null };
+    }
     return {
       data: {
         released: entry ? this.claims.delete(entry[0]) : false,
@@ -665,13 +750,52 @@ export class WorkflowLedgerTable {
     table: "email_inbound_messages" | "tenant_email_settings" | "tenants",
   ): AuxQuery {
     const eqFilters = new Map<string, unknown>();
-    const resolveMany = async (): Promise<Result> => ({
-      data: [],
-      error: null,
-    });
+    let updating = false;
+    let count = Infinity;
+    const failed = (fault: InboxFault): Result | null =>
+      this.inboxFault === fault
+        ? { data: null, error: { message: "scripted inbox failure" } }
+        : null;
+    const resolveMany = async (): Promise<Result> => {
+      if (updating) return { data: [], error: null };
+      if (table === "email_inbound_messages")
+        return (
+          failed("messages") ?? {
+            data: this.inbox
+              .filter((message) => message.initial_dispatch_request_id === null)
+              .slice(0, count)
+              .map(({ id, tenant_id, resend_email_id }) => ({
+                id,
+                tenant_id,
+                resend_email_id,
+              })),
+            error: null,
+          }
+        );
+      if (table === "tenant_email_settings")
+        return (
+          failed("settings") ?? {
+            data: structuredClone(this.deferredInboxes.slice(0, count)),
+            error: null,
+          }
+        );
+      return { data: [], error: null };
+    };
     const resolveOne = async (): Promise<Result> => {
       if (table === "tenants")
         return { data: { status: "active" }, error: null };
+      const message = this.inbox.find(
+        (item) =>
+          item.id === eqFilters.get("id") &&
+          item.tenant_id === eqFilters.get("tenant_id"),
+      );
+      if (table === "email_inbound_messages" && message)
+        return {
+          data: {
+            initial_dispatch_request_id: message.initial_dispatch_request_id,
+          },
+          error: null,
+        };
       if (table === "email_inbound_messages" && this.autoOwnInbound) {
         const subjectId = eqFilters.get("id");
         const tenantId = eqFilters.get("tenant_id");
@@ -687,7 +811,10 @@ export class WorkflowLedgerTable {
     };
     const query: AuxQuery = {
       select: () => query,
-      update: () => query,
+      update: () => {
+        updating = true;
+        return query;
+      },
       eq: (field, value) => {
         eqFilters.set(field, value);
         return query;
@@ -696,7 +823,10 @@ export class WorkflowLedgerTable {
       not: () => query,
       lte: () => query,
       order: () => query,
-      limit: () => query,
+      limit: (value) => {
+        count = value;
+        return query;
+      },
       maybeSingle: () => resolveOne(),
       then: (resolve, reject) => resolveMany().then(resolve, reject),
     };

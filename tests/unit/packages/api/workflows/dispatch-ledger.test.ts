@@ -8,6 +8,7 @@ import {
   workflowEventEnvelopeSchema,
 } from "../../../../../packages/api/src/workflows/events";
 import {
+  HandoffAndReleaseError,
   createOrReuseDispatchRequest,
   dispatchLedgerRequest,
   dispatchWithWorkClaim,
@@ -1006,6 +1007,7 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
 
   function createClaimLedgerClient(options: {
     storedRow: WorkflowDispatchRequestRow;
+    rereadAnswer?: { data: null; error: { message: string } | null };
     inboundMessages?: Array<{
       id: string;
       tenant_id: string;
@@ -1125,6 +1127,7 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
                 return chain;
               },
               single: async () => {
+                if (options.rereadAnswer) return options.rereadAnswer;
                 const matches = filters.every(
                   ([col, val]) =>
                     (currentRow as unknown as Record<string, unknown>)[col] ===
@@ -1284,6 +1287,50 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
     expect(fake.queriedTables).not.toContain("email_inbound_messages");
   });
 
+  it.each([
+    {
+      reread: "fails",
+      answer: { data: null, error: { message: "permission denied" } },
+      cause: "permission denied",
+    },
+    {
+      reread: "finds no row",
+      answer: { data: null, error: null },
+      cause: "missing row",
+    },
+  ])(
+    "does not send a member invitation whose reread $reread, names the cause and releases the claim",
+    async ({ answer, cause }) => {
+      const storedRow = ledgerRow({
+        product_area: "identity",
+        workflow_name: MEMBER_INVITATION_EVENT,
+        subject_type: "membership_invitation",
+        subject_id: INVITATION_ID,
+        idempotency_key: `membership/invitation/${INVITATION_ID}`,
+        status: "pending",
+        dispatch_attempts: 0,
+      });
+      const fake = createClaimLedgerClient({ storedRow, rereadAnswer: answer });
+      const dispatcher = vi.fn();
+
+      await expect(
+        dispatchWithWorkClaim(
+          { client: fake.client, dispatcher },
+          mapWorkflowDispatchRequestRow(storedRow),
+          "members",
+        ),
+      ).rejects.toThrow(
+        new Error("workflow_dispatch_request_lookup_failed: " + cause),
+      );
+      expect(dispatcher).not.toHaveBeenCalled();
+      expect(fake.rpc).toHaveBeenCalledWith(
+        "release_workflow_work_claim",
+        expect.objectContaining({ p_claim_id: CLAIM_ID }),
+      );
+      expect(fake.getRow()).toEqual(storedRow);
+    },
+  );
+
   it("still retires a superseded inbound-email dispatch request as inbound_dispatch_superseded", async () => {
     const storedRow = ledgerRow({
       product_area: "email",
@@ -1430,6 +1477,48 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
     });
     expect(acceptedDispatcher).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    {
+      step: "the prepared request's handoff",
+      fault: "update",
+      names: "prepared",
+    },
+    { step: "preparing the resume request", fault: "insert", names: "earlier" },
+  ] as const)(
+    "names the $names request when $step fails and the claim release fails too",
+    async ({ fault, names }) => {
+      const { table, client } = ledgerTable();
+      const earlier = table.seedStored({
+        tenantId: TENANT_ID,
+        productArea: "donations",
+        workflowName: "donations/saga.recovery.requested",
+        subject: { type: "donation_saga_outbox", id: "outbox-1" },
+        idempotencyKey: "donation-saga/outbox-1",
+        context: {},
+      });
+      table.failedReleaseTenants.add(TENANT_ID);
+      table.fault = fault;
+      const dispatcher = vi.fn(async () => ACCEPTED);
+
+      const handoff = dispatchWithWorkClaim(
+        { client, dispatcher },
+        mapWorkflowDispatchRequestRow(earlier as WorkflowDispatchRequestRow),
+        "dispatch-recovery-scan",
+        "donation-saga/outbox-1/resume",
+      );
+
+      await expect(handoff).rejects.toBeInstanceOf(HandoffAndReleaseError);
+      const prepared = table.rows.find(
+        (row) => row.idempotency_key === "donation-saga/outbox-1/resume",
+      );
+      expect(Boolean(prepared)).toBe(names === "prepared");
+      await expect(handoff).rejects.toHaveProperty(
+        "requestId",
+        (names === "prepared" ? prepared : earlier)?.id,
+      );
+    },
+  );
 });
 
 describe("workflow dispatch ledger migration", () => {

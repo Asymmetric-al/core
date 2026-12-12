@@ -1,0 +1,340 @@
+import { NextRequest } from "next/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import * as followers from "../../../../../packages/api/src/follower-requests";
+import * as follower from "../../../../../packages/api/src/follower-requests/request";
+import { mapMissionaryTask } from "../../../../../packages/api/src/missionary-portal/model";
+import * as tasks from "../../../../../packages/api/src/missionary-portal/tasks";
+import { membershipsForRole } from "../../../../fixtures/auth-memberships";
+
+import type * as AuthModule from "../../../../../packages/auth/context";
+
+const fake = vi.hoisted(() => ({
+  rows: [] as unknown[],
+  row: null as unknown,
+  selects: [] as Array<{ name: string; columns: string | undefined }>,
+}));
+const tenant = "00000000-0000-4000-8000-0000000000b1";
+const caller = "00000000-0000-4000-8000-0000000000b2";
+const assignment = "00000000-0000-4000-8000-0000000000b3";
+const requestId = "00000000-0000-4000-8000-0000000000b4";
+const donorId = "00000000-0000-4000-8000-0000000000b5";
+
+function chain(name: string, result: () => { data: unknown; error: null }) {
+  const query = {
+    select: (columns?: string) => {
+      fake.selects.push({ name, columns });
+      return query;
+    },
+    eq: () => query,
+    order: () => query,
+    range: () => query,
+    maybeSingle: async () => result(),
+    then: (resolve: (value: unknown) => unknown) => resolve(result()),
+  };
+  return query;
+}
+
+vi.mock(
+  "../../../../../packages/api/src/shared/request-session-client",
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
+    createRequestSessionClient: async () => ({
+      rpc: (name: string) =>
+        chain(name, () => ({
+          data:
+            name === "missionary_own_workspace_record"
+              ? { id: caller }
+              : name === "decide_follower_request"
+                ? fake.row
+                : fake.rows,
+          error: null,
+        })),
+    }),
+  }),
+);
+vi.mock("@asym/auth/context", async (importOriginal) => ({
+  ...(await importOriginal<typeof AuthModule>()),
+  getAuthContext: async () => ({
+    userId: caller,
+    profileId: caller,
+    tenantId: tenant,
+    isAuthenticated: true,
+    role: "missionary",
+    memberships: membershipsForRole("missionary", tenant),
+    assignment: {
+      assignmentId: assignment,
+      membershipRole: "missionary",
+      tenantId: tenant,
+      userId: caller,
+    },
+  }),
+}));
+
+const OLD_NAMED_SIGNALS = {
+  donor_giving_preferences: { defaultAnonymousToRecipient: false },
+  donor_is_restricted_party: false,
+};
+
+const WITHOUT_A_NAME: Array<[string, Record<string, unknown>]> = [
+  ["absent, with the old columns saying named", { ...OLD_NAMED_SIGNALS }],
+  ["absent", {}],
+  ["null", { donor_named_to_worker: null }],
+  ["false", { donor_named_to_worker: false }],
+  ["the string true", { donor_named_to_worker: "true" }],
+  [
+    "false, with the old columns saying named",
+    {
+      ...OLD_NAMED_SIGNALS,
+      donor_named_to_worker: false,
+    },
+  ],
+];
+
+const requestRow = (naming: Record<string, unknown>) => ({
+  id: requestId,
+  donor_id: donorId,
+  status: "pending",
+  access_level: "view",
+  created_at: "2026-12-04",
+  updated_at: "2026-12-04",
+  donor_name: "Donor Wren",
+  donor_avatar_url: "https://example.test/wren.png",
+  donor_total_given: 4200,
+  ...naming,
+});
+
+const taskRow = (naming: Record<string, unknown>) => ({
+  id: "task-wren",
+  tenant_id: tenant,
+  donor_id: donorId,
+  title: "Follow up",
+  description: null,
+  task_type: "call",
+  status: "not_started",
+  priority: "none",
+  sort_key: 1,
+  due_date: null,
+  completed_at: null,
+  created_at: "2026-12-04",
+  updated_at: "2026-12-04",
+  donor_name: "Donor Wren",
+  donor_email: "wren@example.test",
+  donor_avatar_url: "https://example.test/wren.png",
+  ...naming,
+});
+
+const listRequests = async () => {
+  const response = await followers.GET(
+    new NextRequest("https://app.test/api/follower-requests?status=pending", {
+      headers: { authorization: "Bearer test-token" },
+    }),
+  );
+  expect(response.status).toBe(200);
+  return ((await response.json()) as { requests: Record<string, unknown>[] })
+    .requests;
+};
+
+const decide = async () => {
+  const response = await follower.PATCH(
+    new NextRequest("https://app.test/api/follower-requests/" + requestId, {
+      method: "PATCH",
+      headers: {
+        authorization: "Bearer test-token",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ status: "approved", access_level: "view" }),
+    }),
+    { params: Promise.resolve({ requestId }) },
+  );
+  expect(response.status).toBe(200);
+  return ((await response.json()) as { request: Record<string, unknown> })
+    .request;
+};
+
+const listTasks = async () => {
+  const response = await tasks.GET(
+    new NextRequest("https://app.test/api/missionary/tasks", {
+      headers: { authorization: "Bearer test-token" },
+    }),
+  );
+  expect(response.status).toBe(200);
+  return ((await response.json()) as { tasks: Record<string, unknown>[] })
+    .tasks;
+};
+
+const selectOf = (name: string) =>
+  fake.selects.filter((select) => select.name === name).at(-1)?.columns ?? "";
+
+beforeEach(() => {
+  fake.rows = [];
+  fake.row = null;
+  fake.selects = [];
+});
+
+describe("AL-2671 lane A4b: a follower request names its donor only when the reader's flag is exactly true", () => {
+  it("GET reads the flag and neither the preferences nor the restricted-party mark", async () => {
+    fake.rows = [requestRow({ donor_named_to_worker: true })];
+    await listRequests();
+    const columns = selectOf("missionary_own_follower_requests");
+    expect(columns).toMatch(/\bdonor_named_to_worker\b/);
+    expect(columns).not.toMatch(
+      /donor_giving_preferences|donor_is_restricted_party/,
+    );
+  });
+
+  it("GET names the donor when the flag is true", async () => {
+    fake.rows = [requestRow({ donor_named_to_worker: true })];
+    expect(await listRequests()).toEqual([
+      {
+        id: requestId,
+        donor_id: donorId,
+        name: "Donor Wren",
+        avatar_url: "https://example.test/wren.png",
+        is_donor: true,
+        access_level: "view",
+        status: "pending",
+        created_at: "2026-12-04",
+        initials: "DW",
+      },
+    ]);
+  });
+
+  it.each(WITHOUT_A_NAME)(
+    "GET names nobody when the flag is %s",
+    async (_label, naming) => {
+      fake.rows = [requestRow(naming)];
+      expect(await listRequests()).toEqual([
+        {
+          id: requestId,
+          donor_id: null,
+          name: "Anonymous partner",
+          avatar_url: null,
+          is_donor: true,
+          access_level: "view",
+          status: "pending",
+          created_at: "2026-12-04",
+          initials: "AP",
+        },
+      ]);
+    },
+  );
+
+  it("PATCH reads the flag and neither the preferences nor the restricted-party mark", async () => {
+    fake.row = requestRow({ donor_named_to_worker: true });
+    await decide();
+    const columns = selectOf("decide_follower_request");
+    expect(columns).toMatch(/\bdonor_named_to_worker\b/);
+    expect(columns).not.toMatch(
+      /donor_giving_preferences|donor_is_restricted_party/,
+    );
+  });
+
+  it("PATCH names the donor when the flag is true", async () => {
+    fake.row = requestRow({ donor_named_to_worker: true });
+    expect(await decide()).toEqual({
+      id: requestId,
+      donor_id: donorId,
+      status: "pending",
+      access_level: "view",
+      created_at: "2026-12-04",
+      updated_at: "2026-12-04",
+      donor: {
+        id: donorId,
+        name: "Donor Wren",
+        avatar_url: "https://example.test/wren.png",
+      },
+      name: "Donor Wren",
+      initials: "DW",
+    });
+  });
+
+  it.each(WITHOUT_A_NAME)(
+    "PATCH names nobody when the flag is %s",
+    async (_label, naming) => {
+      fake.row = requestRow(naming);
+      expect(await decide()).toEqual({
+        id: requestId,
+        donor_id: null,
+        status: "pending",
+        access_level: "view",
+        created_at: "2026-12-04",
+        updated_at: "2026-12-04",
+        donor: null,
+        name: "Anonymous partner",
+        initials: "AP",
+      });
+    },
+  );
+});
+
+describe("AL-2671 lane A4b: a task names its donor only when the reader's flag is exactly true", () => {
+  it("names the donor when the flag is true and keeps the donor id", async () => {
+    fake.rows = [taskRow({ donor_named_to_worker: true })];
+    const [task] = await listTasks();
+    expect(task!.donor).toEqual({
+      id: donorId,
+      name: "Donor Wren",
+      email: "wren@example.test",
+      avatar_url: "https://example.test/wren.png",
+    });
+  });
+
+  it.each(WITHOUT_A_NAME)(
+    "names nobody when the flag is %s, and keeps the donor id",
+    async (_label, naming) => {
+      fake.rows = [taskRow(naming)];
+      const [task] = await listTasks();
+      expect(task!.donor).toEqual({
+        id: donorId,
+        name: "Anonymous partner",
+        email: null,
+        avatar_url: null,
+      });
+      expect(JSON.stringify(task)).not.toMatch(
+        /Donor Wren|wren@example|wren\.png/,
+      );
+    },
+  );
+
+  it.each(WITHOUT_A_NAME)(
+    "the task model names nobody when the donor's flag is %s",
+    (_label, naming) => {
+      const donor: Record<string, unknown> = {
+        id: donorId,
+        name: "Donor Wren",
+        email: "wren@example.test",
+        avatar_url: null,
+      };
+      if ("donor_named_to_worker" in naming) {
+        donor.named_to_worker = naming.donor_named_to_worker;
+      }
+      if ("donor_giving_preferences" in naming) {
+        donor.giving_preferences = naming.donor_giving_preferences;
+        donor.donor_is_restricted_party = naming.donor_is_restricted_party;
+      }
+      const task = mapMissionaryTask({
+        id: "task-wren",
+        missionary_id: caller,
+        donor_id: donorId,
+        title: "Follow up",
+        description: null,
+        task_type: "call",
+        status: "not_started",
+        priority: "none",
+        sort_key: 1,
+        due_date: null,
+        completed_at: null,
+        created_at: "2026-12-04",
+        updated_at: "2026-12-04",
+        donor: donor as never,
+      });
+      expect(task.donor).toEqual({
+        id: donorId,
+        name: "Anonymous partner",
+        email: null,
+        avatar_url: null,
+      });
+    },
+  );
+});

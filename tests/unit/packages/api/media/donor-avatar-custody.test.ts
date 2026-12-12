@@ -416,8 +416,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       donor_name: "Drew Donor",
       donor_avatar_url: `/api/media/${ASSET_A}`,
       donor_total_given: 1000,
-      donor_giving_preferences: null,
-      donor_is_restricted_party: false,
+      donor_named_to_worker: true,
     });
     expect(reqDonor.avatar_url).toBeNull();
 
@@ -464,10 +463,10 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
         name: "Drew Donor",
         email: "donor@example.test",
         avatar_url: `/api/media/${ASSET_A}`,
-        giving_preferences: null,
-        donor_is_restricted_party: false,
+        named_to_worker: true,
       },
     });
+    expect(task.donor?.name).toBe("Drew Donor");
     expect(task.donor?.avatar_url).toBeNull();
   });
 
@@ -886,7 +885,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
     expect(clearedOverridesLegacy.profile.avatarUrl).toBeNull();
   });
 
-  it("suppresses global profiles.avatar_url fallback in cleared tenant A across donor-portal, profile, and GraphQL while preserving tenant B legacy fallback (T2)", async () => {
+  it("suppresses global profiles.avatar_url fallback in cleared tenant A across donor-portal and profile while preserving tenant B legacy fallback (T2; AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, so its me.avatarUrl read leaves the case)", async () => {
     const legacyUrl = `${ORIGIN}/storage/v1/object/public/profiles/avatars/${TENANT_B}/${USER_DONOR_A}/legacy.webp`;
     const clearedTenants = new Set([TENANT_A]);
     const makeTableFake = () => (table: string) => {
@@ -1073,38 +1072,6 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       )
     ).json()) as { profile: { avatar_url: string | null } };
     expect(profB.profile.avatar_url).toBe(legacyUrl);
-
-    const { createGraphQLHandler } =
-      await import("../../../../../packages/graphql/handler");
-    const gql = createGraphQLHandler();
-    const query = JSON.stringify({ query: "{ me { avatarUrl } }" });
-    mocks.getAuthContext.mockResolvedValue(
-      makeDonorAuth(USER_DONOR_A, TENANT_A),
-    );
-    const gqlA = (await (
-      await gql.POST(
-        new NextRequest("http://localhost/api/graphql", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: query,
-        }),
-      )
-    ).json()) as { data?: { me?: { avatarUrl?: string | null } } };
-    expect(gqlA.data?.me?.avatarUrl).toBeNull();
-
-    mocks.getAuthContext.mockResolvedValue(
-      makeDonorAuth(USER_DONOR_A, TENANT_B),
-    );
-    const gqlB = (await (
-      await gql.POST(
-        new NextRequest("http://localhost/api/graphql", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: query,
-        }),
-      )
-    ).json()) as { data?: { me?: { avatarUrl?: string | null } } };
-    expect(gqlB.data?.me?.avatarUrl).toBe(legacyUrl);
   });
 
   it("counts account_links query errors as failed rather than skippedUnownedOrInvalid (T7)", async () => {

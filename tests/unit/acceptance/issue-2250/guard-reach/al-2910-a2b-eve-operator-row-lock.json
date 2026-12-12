@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-2910 lane A2b fix round, item 2 (20270147010000): the Eve operator opening holds its caller's row on the operator list through private.lock_platform_operator_row(uuid), a postgres-owned definer with an empty search path that locks the row of the login it is given FOR KEY SHARE and refuses (42501) when there is none; the opening passes tenant_guard.caller_id(). The guard executes it in place of a privilege on authz.platform_operators, which it does not gain."
+  ],
+  "entries": ["private.lock_platform_operator_row(uuid) EXECUTE"]
+}

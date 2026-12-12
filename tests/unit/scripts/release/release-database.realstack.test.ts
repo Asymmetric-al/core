@@ -8,6 +8,12 @@ import { readFileSync } from "node:fs";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import {
+  readAppliedMigrations,
+  readSupabaseLedger,
+} from "../../../../scripts/release/lib/ledgers.mjs";
+import { runPsql } from "../../../../scripts/release/lib/postgres.mjs";
+import { scramSha256Verifier } from "../../../../scripts/release/lib/scram.mjs";
 import { listSourceMigrations } from "../../../../scripts/release/migration-heads.mjs";
 import {
   countPublishedLogins,
@@ -103,6 +109,60 @@ describe.skipIf(!adminDatabaseUrl)(
         RELEASE_DATABASE_URL: url,
         RELEASE_ALLOW_LOOPBACK_DATABASE: "1",
       });
+
+    it("refuses the LOGIN role's Supabase and Payload existence checks until it has schema usage", () => {
+      const db = database("ledger_reader");
+      const reader = `wp13r_reader_${randomBytes(4).toString("hex")}`;
+      const versions = ["20261101000000", "20261102000000"];
+      applyLedgers(db.url, versions, []);
+      const readerUrl = new URL(db.url);
+      readerUrl.username = reader;
+      readerUrl.password = randomBytes(32).toString("hex");
+      readerUrl.searchParams.delete("password");
+      const input = { databaseUrl: readerUrl.toString() };
+      runPsql({
+        databaseUrl: db.url,
+        sql: `\\getenv verifier RELEASE_ROLE_VERIFIER\nCREATE ROLE ${reader} LOGIN PASSWORD :'verifier';`,
+        variables: {
+          RELEASE_ROLE_VERIFIER: scramSha256Verifier(readerUrl.password),
+        },
+      });
+      try {
+        expect(psql(input.databaseUrl, "SELECT current_user")).toBe(reader);
+        expect(
+          psql(
+            input.databaseUrl,
+            "SELECT has_schema_privilege('supabase_migrations', 'USAGE')",
+          ),
+        ).toBe("f");
+        expect(() => readSupabaseLedger(input)).toThrow(
+          /^Could not check for the Supabase ledger\. The database refused the read\.$/,
+        );
+        psql(
+          db.url,
+          `
+          GRANT USAGE ON SCHEMA supabase_migrations TO ${reader};
+          GRANT SELECT ON supabase_migrations.schema_migrations TO ${reader};
+        `,
+        );
+        expect(
+          psql(
+            db.url,
+            `SELECT has_schema_privilege('${reader}', 'cms', 'USAGE')`,
+          ),
+        ).toBe("f");
+        expect(readSupabaseLedger(input)).toEqual(versions);
+        expect(() => readAppliedMigrations(input)).toThrow(
+          /^Could not check for the migration ledgers\. The database refused the read\.$/,
+        );
+        psql(db.url, `GRANT USAGE ON SCHEMA cms TO ${reader}`);
+        expect(() => readAppliedMigrations(input)).toThrow(
+          /^Could not read the Payload ledger\. The database refused the read\.$/,
+        );
+      } finally {
+        psql(db.url, `DROP OWNED BY ${reader}; DROP ROLE ${reader}`);
+      }
+    });
 
     it("refuses at preflight a database whose postgres defaults in public are open to anon", () => {
       const db = database("defaults_open");

@@ -330,7 +330,7 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(() => db.connect());
     afterAll(() => db.end());
 
-    it("each table the stub writes has exactly the stub's NOT NULL columns, those of them without a default, and its unique keys; the send log's status is NOT NULL, so the stub's neq is the database's <>", async () => {
+    it("each table the stub writes has exactly the stub's NOT NULL columns, those of them without a default, and its unique keys; the send log's status is NOT NULL, so the stub's neq is the database's <> (D-18, AL-2671: send logs and staged gifts also key tenant_id and id for notification and batch references)", async () => {
       for (const [table, rules] of Object.entries(TABLE_RULES)) {
         const columns = (
           await db.query(

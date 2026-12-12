@@ -252,8 +252,10 @@ async function recordDispatchOutcome(
 export type WorkflowDispatchOutcome =
   "dispatched" | "failed" | "already_dispatched" | "pending";
 
+export type ClaimReleaseFailure = "refused" | "not-held";
+
 export interface RequestWorkflowDispatchResult {
-  claimReleaseFailed?: true;
+  claimReleaseFailed?: ClaimReleaseFailure;
   outcome: WorkflowDispatchOutcome;
   request: WorkflowDispatchRequest;
   reused: boolean;
@@ -507,6 +509,30 @@ async function dispatchClaimedRequest(
   return await dispatchLedgerRequest(deps, request);
 }
 
+export class HandoffAndReleaseError extends Error {
+  constructor(
+    readonly requestId: string,
+    cause: unknown,
+    readonly release: ClaimReleaseFailure = "refused",
+  ) {
+    super("workflow_handoff_and_claim_release_failed", { cause });
+  }
+}
+
+async function releaseHeldClaim(
+  client: WorkflowLedgerClient,
+  tenantId: string,
+  claimId: string,
+): Promise<ClaimReleaseFailure | undefined> {
+  try {
+    return (await releaseWorkClaim(client, { tenantId, claimId }))
+      ? undefined
+      : "not-held";
+  } catch {
+    return "refused";
+  }
+}
+
 export async function dispatchWithWorkClaim(
   deps: RequestWorkflowDispatchDeps,
   request: WorkflowDispatchRequest,
@@ -520,8 +546,10 @@ export async function dispatchWithWorkClaim(
   });
   if (!claim.acquired || !claim.claimId)
     return { outcome: "pending", request, reused: true, error: null };
-  let result: RequestWorkflowDispatchResult;
-  let releaseFailed = false;
+  let result: RequestWorkflowDispatchResult | undefined;
+  let handoffError: unknown;
+  let release: ClaimReleaseFailure | undefined;
+  let requestId = request.id;
   try {
     const prepared = nextResumeKey
       ? await createOrReuseDispatchRequest(deps.client, {
@@ -532,25 +560,29 @@ export async function dispatchWithWorkClaim(
           idempotencyKey: nextResumeKey,
         })
       : { request, reused: true };
+    requestId = prepared.request.id;
     result = {
       ...(await dispatchClaimedRequest(deps, prepared.request)),
       reused: prepared.reused,
     };
+  } catch (error) {
+    handoffError = error;
   } finally {
-    const released = await releaseWorkClaim(deps.client, {
-      tenantId: request.tenantId,
-      claimId: claim.claimId,
-    }).catch(() => {
-      releaseFailed = true;
-      return false;
-    });
-    if (!released) {
-      console.warn("[workflows] dispatch_claim_release_failed", {
-        requestId: request.id,
-      });
+    release = await releaseHeldClaim(
+      deps.client,
+      request.tenantId,
+      claim.claimId,
+    );
+    if (release) {
+      console.warn("[workflows] dispatch_claim_release_failed", { requestId });
     }
   }
-  return releaseFailed ? { ...result, claimReleaseFailed: true } : result;
+  if (!result) {
+    if (release)
+      throw new HandoffAndReleaseError(requestId, handoffError, release);
+    throw handoffError;
+  }
+  return release ? { ...result, claimReleaseFailed: release } : result;
 }
 
 /**

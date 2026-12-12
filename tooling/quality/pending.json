@@ -102,12 +102,6 @@
   },
   {
     "rule": "anti-slop/no-conditional-empty-object-spread",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
-    "count": 1
-  },
-  {
-    "rule": "anti-slop/no-conditional-empty-object-spread",
     "workspace": "packages/ui",
     "task": "RS-packages-ui",
     "count": 10
@@ -195,12 +189,6 @@
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
     "count": 1
-  },
-  {
-    "rule": "anti-slop/no-known-value-widening",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
-    "count": 2
   },
   {
     "rule": "anti-slop/no-known-value-widening",
@@ -364,18 +352,6 @@
     "count": 346
   },
   {
-    "rule": "anti-slop/no-runtime-typeof",
-    "workspace": "tooling/quality",
-    "task": "RS-tooling-quality",
-    "count": 1
-  },
-  {
-    "rule": "anti-slop/no-shape-in-symbol-names",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 9
-  },
-  {
     "rule": "anti-slop/no-shape-in-symbol-names",
     "workspace": "packages/api",
     "task": "RS-packages-api",
@@ -464,12 +440,6 @@
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
     "count": 15
-  },
-  {
-    "rule": "anti-slop/no-unknown-parameters",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
-    "count": 23
   },
   {
     "rule": "anti-slop/no-unknown-parameters",
@@ -605,12 +575,6 @@
   },
   {
     "rule": "anti-slop/no-unsafe-dictionary-type",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
-    "count": 15
-  },
-  {
-    "rule": "anti-slop/no-unsafe-dictionary-type",
     "workspace": "packages/lib",
     "task": "RS-packages-lib",
     "count": 12
@@ -719,12 +683,6 @@
   },
   {
     "rule": "anti-slop/require-readable-spacing",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
-    "count": 56
-  },
-  {
-    "rule": "anti-slop/require-readable-spacing",
     "workspace": "packages/lib",
     "task": "RS-packages-lib",
     "count": 278
@@ -764,114 +722,6 @@
     "workspace": "tooling/quality",
     "task": "RS-tooling-quality",
     "count": 49
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "(root)",
-    "task": "RS-root",
-    "count": 5
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 278
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 17
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 92
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "apps/missionary",
-    "task": "RS-apps-missionary",
-    "count": 19
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "packages/api",
-    "task": "RS-packages-api",
-    "count": 605
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "packages/auth",
-    "task": "RS-packages-auth",
-    "count": 41
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "packages/config",
-    "task": "RS-packages-config",
-    "count": 13
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "packages/database",
-    "task": "RS-packages-database",
-    "count": 70
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "packages/email",
-    "task": "RS-packages-email",
-    "count": 5
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "packages/env",
-    "task": "RS-packages-env",
-    "count": 4
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "packages/eve-runtime",
-    "task": "RS-packages-eve-runtime",
-    "count": 10
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
-    "count": 30
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "packages/lib",
-    "task": "RS-packages-lib",
-    "count": 19
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "packages/missionary",
-    "task": "RS-packages-missionary",
-    "count": 9
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "packages/ui",
-    "task": "RS-packages-ui",
-    "count": 221
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "scripts",
-    "task": "RS-scripts",
-    "count": 9
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 3080
   },
   {
     "rule": "eslint/accessor-pairs",
@@ -949,12 +799,6 @@
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
     "count": 89
-  },
-  {
-    "rule": "eslint/curly",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
-    "count": 31
   },
   {
     "rule": "eslint/curly",
@@ -1557,12 +1401,6 @@
   },
   {
     "rule": "eslint/no-use-before-define",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
-    "count": 19
-  },
-  {
-    "rule": "eslint/no-use-before-define",
     "workspace": "packages/lib",
     "task": "RS-packages-lib",
     "count": 22
@@ -1811,12 +1649,6 @@
   },
   {
     "rule": "import/consistent-type-specifier-style",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
-    "count": 6
-  },
-  {
-    "rule": "import/consistent-type-specifier-style",
     "workspace": "packages/lib",
     "task": "RS-packages-lib",
     "count": 14
@@ -2031,12 +1863,6 @@
     "count": 3
   },
   {
-    "rule": "jsx-a11y/role-has-required-aria-props",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 1
-  },
-  {
     "rule": "node/callback-return",
     "task": "RS-node",
     "count": 17
@@ -2150,12 +1976,6 @@
     "count": 6
   },
   {
-    "rule": "promise/no-callback-in-promise",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 1
-  },
-  {
     "rule": "promise/param-names",
     "task": "RS-promise-safety",
     "count": 45
@@ -2196,11 +2016,6 @@
     "rule": "react/exhaustive-effect-dependencies",
     "task": "RS-react",
     "count": 19
-  },
-  {
-    "rule": "react/hook-use-state",
-    "task": "RS-react",
-    "count": 22
   },
   {
     "rule": "react/hooks",
@@ -2332,12 +2147,6 @@
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
     "count": 20
-  },
-  {
-    "rule": "typescript/array-type",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
-    "count": 1
   },
   {
     "rule": "typescript/array-type",
@@ -2519,12 +2328,6 @@
     "workspace": "apps/admin",
     "task": "RS-apps-admin",
     "count": 29
-  },
-  {
-    "rule": "typescript/no-deprecated",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 2
   },
   {
     "rule": "typescript/no-deprecated",
@@ -2787,12 +2590,6 @@
   },
   {
     "rule": "typescript/no-unnecessary-type-assertion",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 1
-  },
-  {
-    "rule": "typescript/no-unnecessary-type-assertion",
     "workspace": "apps/factory-console",
     "task": "RS-apps-factory-console",
     "count": 12
@@ -2826,12 +2623,6 @@
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
     "count": 6
-  },
-  {
-    "rule": "typescript/no-unnecessary-type-assertion",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
-    "count": 19
   },
   {
     "rule": "typescript/no-unnecessary-type-assertion",
@@ -2881,12 +2672,6 @@
   },
   {
     "rule": "typescript/no-unsafe-argument",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
-    "count": 12
-  },
-  {
-    "rule": "typescript/no-unsafe-argument",
     "workspace": "packages/lib",
     "task": "RS-packages-lib",
     "count": 13
@@ -2908,12 +2693,6 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 313
-  },
-  {
-    "rule": "typescript/no-unsafe-argument",
-    "workspace": "tooling/quality",
-    "task": "RS-tooling-quality",
-    "count": 1
   },
   {
     "rule": "typescript/no-unsafe-assignment",
@@ -2962,12 +2741,6 @@
     "workspace": "packages/email",
     "task": "RS-packages-email",
     "count": 1
-  },
-  {
-    "rule": "typescript/no-unsafe-assignment",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
-    "count": 15
   },
   {
     "rule": "typescript/no-unsafe-assignment",
@@ -3090,12 +2863,6 @@
   },
   {
     "rule": "typescript/no-unsafe-member-access",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
-    "count": 4
-  },
-  {
-    "rule": "typescript/no-unsafe-member-access",
     "workspace": "packages/lib",
     "task": "RS-packages-lib",
     "count": 10
@@ -3117,12 +2884,6 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 2319
-  },
-  {
-    "rule": "typescript/no-unsafe-member-access",
-    "workspace": "tooling/quality",
-    "task": "RS-tooling-quality",
-    "count": 2
   },
   {
     "rule": "typescript/no-unsafe-return",
@@ -3255,12 +3016,6 @@
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
     "count": 10
-  },
-  {
-    "rule": "typescript/no-unsafe-type-assertion",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
-    "count": 11
   },
   {
     "rule": "typescript/no-unsafe-type-assertion",
@@ -3434,12 +3189,6 @@
   },
   {
     "rule": "typescript/return-await",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
-    "count": 7
-  },
-  {
-    "rule": "typescript/return-await",
     "workspace": "packages/lib",
     "task": "RS-packages-lib",
     "count": 3
@@ -3514,12 +3263,6 @@
     "rule": "typescript/strict-boolean-expressions",
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
-    "count": 24
-  },
-  {
-    "rule": "typescript/strict-boolean-expressions",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
     "count": 24
   },
   {
@@ -3628,12 +3371,6 @@
     "workspace": "apps/admin",
     "task": "RS-apps-admin",
     "count": 29
-  },
-  {
-    "rule": "typescript/unbound-method",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 4
   },
   {
     "rule": "typescript/unbound-method",
@@ -4232,12 +3969,6 @@
   },
   {
     "rule": "unicorn/prefer-response-static-json",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
-    "count": 1
-  },
-  {
-    "rule": "unicorn/prefer-response-static-json",
     "workspace": "tests",
     "task": "RS-tests",
     "count": 132
@@ -4397,12 +4128,6 @@
     "count": 214
   },
   {
-    "rule": "unicorn/prefer-string-slice",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 1
-  },
-  {
     "rule": "unicorn/prefer-string-starts-ends-with",
     "task": "RS-unicorn",
     "count": 11
@@ -4485,12 +4210,6 @@
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
     "count": 20
-  },
-  {
-    "rule": "unicorn/switch-case-braces",
-    "workspace": "packages/graphql",
-    "task": "RS-packages-graphql",
-    "count": 3
   },
   {
     "rule": "unicorn/switch-case-braces",
@@ -4820,12 +4539,6 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 111
-  },
-  {
-    "rule": "vitest/valid-describe-callback",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 1
   },
   {
     "rule": "vitest/valid-expect",

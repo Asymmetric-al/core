@@ -147,8 +147,13 @@ file applied and not recorded, and the next run applies it again (see
    `release`), not GitHub's Re-run; `db push` resumes at the first
    migration the ledger does not hold. Where the ledger holds every
    migration of the release, fix what the error names and dispatch again.
-   If the ledger cannot be read after the failed push, the step says so
-   instead: read `supabase_migrations.schema_migrations`, then run the
+   If the ledger cannot be read after the failed push, the step names the
+   failed operation, including an existence check. The next sentence is
+   “The database refused the read.” for insufficient privileges,
+   “The connection failed.” for a connection failure, “The read timed out.”
+   for a recognized timeout, or “The read failed.” for other errors.
+   An unsuccessful check leaves the ledger head unknown. Read
+   `supabase_migrations.schema_migrations`, then run the
    committed-check of the first migration of the release it does not hold,
    as above, before dispatching again.
    Rehearsed on a release-10 shaped database (AL-2671): a refusal in
@@ -2112,26 +2117,58 @@ For a release that carries it:
 
 - Between the migration and the promotion of `apps/admin`, staff cannot pause
   or switch off a channel or remove a recipient through Mission Control while
-  the lane still delivers: a notice they wanted stopped can still go out. What
-  still stops one: the emergency off in Mission Control's Eve settings, which
-  delivery checks before each notice, and, for an email, ending the
-  recipient's administrator membership, after which delivery cancels it.
-  The emergency off is one switch for the whole platform: delivery reads the
-  one row `global` (`packages/api/src/eve/governance/store.ts:66-74`), so it
-  stops every organization's notices, not only those of the organization
-  whose administrator turns it on. Since AL-2910 (`20270145010000`, below)
-  the human command requires a verified platform operator on an aal2 session, and
-  only a platform operator may clear it.
+  the lane still delivers: a notice they wanted stopped can still go out.
+  Delivery checks Eve's emergency off before each notice. The emergency off
+  is one switch for the whole platform: delivery reads the one row `global`
+  (`packages/api/src/eve/governance/store.ts:66-74`), so it stops every
+  organization's notices, not only those of the organization whose
+  administrator turns it on. A release that also carries AL-2910
+  (`20270145010000`, below), as release 11 does, leaves no emergency off in
+  that window: the older build sends it as an administrator, which that
+  migration refuses. For such a release, engage the emergency off before
+  dispatch, as [its section](#eve-answers-only-a-verified-operator-al-2910-20270145010000)
+  requires. Ending an email recipient's administrator membership makes
+  delivery cancel that recipient's emails
+  (`packages/api/src/eve/notifications/delivery.ts`), but it stops one
+  recipient's email alone and has not been tried against the older build in
+  this window, so do not count on it. Since AL-2910 only a verified platform
+  operator on an aal2 session, on the operations address, turns the
+  emergency off on or clears it.
 - Its committed-check, its observed locks and its Down are in the file's
   header.
 
 ### Eve answers only a verified operator (AL-2910: `20270145010000`)
 
-`20270145010000_al2910_eve_operator_only.sql` makes every Eve command and read
-answer only a verified platform operator on an aal2 session who holds the
-administrator flag in the organization (ADR-0241), takes `eve.manage` out of
-the tenant administration bundle, and narrows the 29 `eve_admin_select` read
-policies the same way.
+`20270145010000_al2910_eve_operator_only.sql` makes the 34 tenant Eve human
+commands and reads answer only a verified platform operator on an aal2 session
+who holds the administrator flag in the organization (ADR-0241), takes
+`eve.manage` out of the tenant administration bundle, and narrows the 29
+`eve_admin_select` read policies the same way. It leaves two other Eve paths
+as they were: the platform read `public.platform_eve_history(integer)`
+already answers only a verified platform operator on an aal2 session and
+reads no one organization, and
+the worker commands of the notification lane and the retention run execute
+under `service_role`.
+
+`20270147010000_al2910_eve_operator_assignment_lock.sql` replaces that
+opening, `tenant_guard.begin_eve_operator_command`, and the 19 platform Eve
+commands that write. The opening reads the operator's administrator row
+`FOR SHARE`, and the opening and those commands read the operator's row on the
+platform operator list `FOR KEY SHARE` through the new
+`private.lock_platform_operator_row(uuid)`. A demotion, or a removal by
+`scripts/platform/operators.mjs`, waits until an Eve command in flight ends,
+and a command that starts after the demotion or removal commits is refused and
+writes nothing. It touches no table. Three settings bound three different
+waits:
+
+- the migration's own `SET LOCAL lock_timeout = '5s'` bounds only its DDL
+  while it applies;
+- the `SET lock_timeout TO '5s'` mark on the opening and on the helper bounds
+  each Eve command's wait behind a demotion or removal that has not committed,
+  for every calling role and whatever the session sets: after five seconds the
+  command stops with `55P03`, refused, having written nothing;
+- the operator script's `lock_timeout` (30s) bounds a removal's wait for the
+  commands in flight.
 
 Release 11 requires both the Core surface-host repair (AL-2671) and AL-2910.
 The admin rollback floor is the first build containing #3136 (develop merge
@@ -2142,17 +2179,321 @@ migration commits, the compatibility RPC refuses the old admin-role stop,
 even for an operator using that old route. The service-key branch used by
 the checked operator path remains available for M-6.
 
-- If promotion stops after migration, keep the database protection in place.
-  Record the deployment ID actually serving each app and check the migration
-  health response on each promoted domain. Follow [partial-promotion
-  recovery](#if-a-promotion-fails-part-way) to dispatch Release from the
-  current release branch with the original app selection. Confirm the admin
-  domain serves the candidate, an aal2 operator can use the operations host,
-  and ordinary staff access is refused before declaring the release complete.
-- For app recovery, select a compatible admin deployment at or above the
-  floor, or fix forward. Rolling admin below the floor reopens the HTTP
-  exemption and is prohibited. The migration Down restores the predecessor's
-  privileges and is reserved for an intentional database reversal.
+- Before dispatch, record Eve's global state, connected
+  [as the job does](#connecting-as-the-job-does), and keep the output with the
+  release record:
+
+  ```sh
+  psql "$DB" -X -c "select release_enabled, emergency_off, kill_switch_state, policy_status, state_version, now() as recorded_at from public.eve_governance_state where id = 'global'"
+  psql "$DB" -X -c "select r.id as launch_id, r.activated_at, m.id as manifest_id, m.revision, m.deployment_id, m.policy_version from public.eve_launch_records r join public.eve_launch_manifests m on m.id = r.manifest_id where r.status = 'active'"
+  psql "$DB" -X -f eve-channels.sql
+  ```
+
+  `eve-channels.sql` holds the query below. It gives one row per organization
+  and channel, with what delivery reads before it sends
+  (`packages/api/src/eve/notifications/control.ts` and `delivery.ts`): the
+  global gate, the channel's switch and pause, its saved policy version
+  against the governance state version, and for email an eligible recipient
+  (an enabled, not opted-out setting held by a live administrator with an
+  email that has no hard suppression) and a connected sender. The query
+  also checks the active delivery policy and a configured budget.
+  `db_eligible` reports these prerequisites for a qualifying notice.
+  `last_delivered` is historical evidence only. Apply the deployment checks
+  below before deciding which channels should deliver.
+
+  ```sql
+  select c.tenant_id, c.channel, c.enabled, c.paused, c.minimum_severity,
+         c.policy_version = g.state_version as version_current,
+         case when c.channel = 'email' then rcpt.recipients end as recipients,
+         case when c.channel = 'email' then sender.ready end as sender_ready,
+         (g.release_enabled and not g.emergency_off and g.policy_status = 'ready'
+          and (g.kill_switch_state ->> 'all_automation')::boolean is false
+          and (g.kill_switch_state ->> 'active_runs')::boolean is false
+          and (g.kill_switch_state ->> 'force_approval')::boolean is false
+          and exists (
+            select 1 from public.eve_action_policy_catalog a
+            join public.eve_approval_policies p on p.trust_zone = a.trust_zone
+            join public.eve_operational_budgets b
+              on b.scope_type = a.budget_scope_type and b.scope_id = a.budget_scope_id
+            where a.action_id = 'engineering.notification.deliver' and a.is_active
+              and a.write_class = 'operational' and p.operational_mode = 'allow'
+              and (g.kill_switch_state ->> a.governance_domain)::boolean is false
+          )
+          and c.enabled and not c.paused and c.policy_version = g.state_version
+          and (c.channel <> 'email' or (rcpt.recipients > 0 and sender.ready))) as db_eligible,
+         (select max(r.updated_at) from public.eve_notification_records r
+           where r.tenant_id = c.tenant_id and r.channel = c.channel
+             and r.status = 'delivered') as last_delivered
+    from public.eve_notification_channel_configs c
+    cross join public.eve_governance_state g
+    cross join lateral (
+      select count(distinct rc.profile_id) as recipients
+        from public.eve_notification_recipient_configs rc
+        join public.profiles p on p.id = rc.profile_id
+        join authz.memberships m on m.user_id = p.user_id and m.tenant_id = rc.tenant_id
+       where rc.tenant_id = c.tenant_id and rc.enabled and not rc.opted_out
+         and public.mail_suppression_key(p.email) is not null
+         and not exists (
+           select 1 from public.email_suppressions es
+            where es.tenant_id = rc.tenant_id
+              and es.email = public.mail_suppression_key(p.email)
+              and es.suppression_type in ('bounce', 'spam', 'manual')
+         )
+         and m.role = 'staff' and m.is_tenant_admin and m.is_active and m.revoked_at is null
+    ) rcpt
+    cross join lateral (
+      select coalesce(bool_or(s.is_connected and nullif(s.default_from_email, '') is not null
+                              and nullif(s.resend_api_key_encrypted, '') is not null), false) as ready
+        from public.tenant_email_settings s
+       where s.tenant_id = c.tenant_id
+    ) sender
+   where g.id = 'global'
+   order by c.tenant_id, c.channel;
+  ```
+
+  **Record delivery eligibility before dispatch and again after promotion.**
+  Pair each row with the deployment that runs notification delivery at the
+  time of the check. Verify that the trimmed `EVE_GITHUB_TENANT_ID` meets
+  the UUID check in `packages/eve-runtime/src/notifications/sweep.ts`.
+  A missing or malformed setting stops the sweep before it claims **either**
+  channel. Stop the release until the configuration is verified. Record
+  the deployment ID and the result for each organization and channel.
+
+  - Confirm the delivery action's policy, governance domain (currently
+    `production_writes`) and budget configuration match the release record.
+    A forced approval or disallowing policy blocks automatic delivery.
+    Preserve deliberate holds. Investigate an unexpected refusal before
+    dispatch. The query does not consume a budget or predict the next
+    window. If an eligible notice is deferred for budget, wait for the
+    recorded retry and verify its outcome. A deferral proves no delivery.
+  - Email requires `db_eligible` `t` and at least one recipient that passes
+    the worker's address and consent checks. Confirm via existing operator
+    evidence without recording addresses. A failed consent read or an
+    unverified destination leaves the check open. Never lift a suppression
+    to obtain a delivery.
+  - Discord is eligible only when `db_eligible` is `t` and both deployment
+    checks pass. The row's `tenant_id` must match the trimmed
+    `EVE_GITHUB_TENANT_ID` ignoring case.
+    The configured `EVE_DISCORD_WEBHOOK_URL` must pass `validDiscordWebhook`
+    in `packages/api/src/eve/notifications/delivery.ts` for the approved
+    destination. Have the deployment operator verify these conditions in
+    the server environment. Record only the match and validity results.
+    Never copy the webhook, put it in SQL or print it in the release record.
+  - A known absent or invalid webhook or an organization mismatch makes
+    that Discord channel ineligible. Record the reason. If the channel
+    should be working, resolve the discrepancy before dispatch and take a
+    new baseline. If a check is unknown, stop until it can be verified.
+    An unknown result cannot justify waiving delivery evidence.
+
+  If `emergency_off` is already `t`, a stop is on: leave it on, do not engage
+  another, and note in the release record that it predates the release.
+
+- Name Eve's starting state in the release record. The restore after
+  promotion and the check "Eve release restored" follow it. The blocking
+  switches are every switch but `force_approval`: activation and the canary's
+  close refuse while any of them is engaged (`eve_launch_blocked`).
+
+  | State                      | The record shows                                           |
+  | -------------------------- | ---------------------------------------------------------- |
+  | 1. Stopped                 | `emergency_off` `t`                                        |
+  | 2. Not released            | `release_enabled` `f` and `emergency_off` `f`              |
+  | 3. Released                | `release_enabled` `t` and every blocking switch `f`        |
+  | 4. Released under a switch | `release_enabled` `t` and at least one blocking switch `t` |
+
+  A switch the record shows engaged was set by a person: only an
+  authenticated administrator actuates a switch
+  (`packages/api/src/eve/governance/control.ts`). It stays engaged through the
+  restore, because a stop a person set stays a person's to clear. In state 4,
+  name who set each one and keep the output with the record:
+
+  ```sh
+  psql "$DB" -X -c "select distinct on (target) target, actor_profile_id, created_at, change_summary from public.eve_audit_events where action = 'kill_switch.set' and result = 'succeeded' order by target, created_at desc"
+  ```
+
+- Then, in states 2, 3 and 4, engage Eve's emergency off in Mission Control's
+  Eve settings on the serving build, note the time, and leave it on until the
+  release's `apps/admin` is promoted. From the moment this
+  migration commits until that promotion nothing else stops Eve's delivery:
+  the serving build's emergency off sends the actor role `admin`, and
+  `set_eve_release_safety_control` now refuses every role but `super_admin`
+  with `42501` (`eve_launch_safety_permission_required`), even for a verified
+  operator, while the candidate's own Eve settings serve only once it is
+  promoted. Before the migration the serving build's emergency off still
+  works, and delivery reads it before each notice, so a stop engaged then
+  holds through the window. After promotion, only a verified platform
+  operator on an aal2 session, on the operations address, clears it.
+- After the release's `apps/admin` is promoted, restore the recorded state. A
+  verified platform operator on an aal2 session, on the operations address,
+  takes each step in **Eve Operations**, and leaves every switch the record
+  shows engaged as it is.
+  - **State 1.** Restore nothing and leave the stop on.
+  - **State 2.** Select **Clear emergency (keep release off)** under
+    **Launch readiness**, step 2 of
+    [Return to a launchable state](../guides/operations/eve-emergency.md#return-to-a-launchable-state).
+    Nothing more: release stays off, and `all_automation` and `active_runs`
+    stay engaged until a later launch review clears them (step 3 there). With
+    release off, Eve's governance refuses every action before it reads a
+    switch (`packages/api/src/eve/governance/kernel.ts`), so the two change
+    nothing until then.
+  - **State 3.** Select **Clear emergency (keep release off)**, then clear
+    `all_automation` and `active_runs`. The stop rolled back the active launch
+    record and its manifest, and no earlier manifest, review or activation
+    resumes Eve. Generate a new manifest for the promoted build and follow
+    [the Eve launch runbook](../guides/operations/eve-launch.md) from section 1
+    through section 4,
+    [Activate and complete the canary](../guides/operations/eve-launch.md#4-activate-and-complete-the-canary)
+    (the button reads **Activate this deployment**), and section 5. Then save
+    the channels again, as below.
+  - **State 4.** Select **Clear emergency (keep release off)** and clear
+    nothing else yet. For each switch the record shows engaged, ask the person
+    the query above names (where it names no one, the owner of Eve operations)
+    whether to lift it for the launch.
+    - If they lift it: clear each switch the stop engaged that the record
+      shows clear, then, on their word, their switch, and follow state 3's
+      launch through section 5. Engage their switch again as soon as the
+      canary closes, then save the channels again, as below. Activation and
+      the canary's close both refuse while it is engaged, so it is off from
+      before the new manifest until the canary closes, at most 15 minutes
+      after activation.
+    - If they keep it, stop there. Eve stays unreleased, held by that switch,
+      and `all_automation` and `active_runs` stay engaged as in state 2. Eve
+      cannot be released while a blocking switch is engaged; it is released
+      again through the launch runbook once that person lifts the switch. Hand
+      it to them in the release record.
+  - **Save the channels again** (states 3 and 4, after a launch). Every
+    change to Eve's governance (the stop, the clear, each switch, the
+    activation) advances its state version, and delivery refuses a channel
+    saved under an earlier one (`policy_version_mismatch`,
+    `packages/api/src/eve/notifications/control.ts`). After the last such
+    change, for each channel the recorded `eve-channels.sql` output shows
+    `enabled` `t`, `paused` `f` and `version_current` `t`, eligible or not, a
+    verified operator holding that organization's administrator row selects
+    **Pause**, waits for that save to succeed, then selects **Resume** and
+    verifies that the original settings are back with the current policy
+    version. If either save is unconfirmed, reread the channel before
+    retrying. If Pause succeeded and Resume failed, resolve the failure
+    and resume that channel before sign-off.
+    Include a channel missing a recipient or sender at the time of the
+    record so it can deliver when one is added. A disabled or paused channel
+    needs no save because turning it on stamps the current version.
+    Leave a channel recorded `version_current` `f` as it is. Saving it
+    would turn on delivery the record shows refused.
+- Check "Eve release restored" with the queries below. `<since>` is the
+  activation time after a launch, the time the stop was engaged in state 2 or
+  in state 4 with the switch kept, and the time of the record in state 1.
+
+  ```sh
+  psql "$DB" -X -c "select release_enabled, emergency_off, kill_switch_state, policy_status from public.eve_governance_state where id = 'global'"
+  psql "$DB" -X -f eve-channels.sql
+  psql "$DB" -X -c "select tenant_id, channel, count(*) as delivered, min(updated_at) as first_delivered from public.eve_notification_records where status = 'delivered' and updated_at > '<since>' group by tenant_id, channel order by tenant_id, channel"
+  ```
+
+  What closes the check depends on the recorded state:
+  - **State 1.** The first query shows the four values of the record, the
+    second shows every channel as recorded, and the third returns no rows.
+  - **State 2, and state 4 with the switch kept.** The first query shows
+    `release_enabled` `f`, `emergency_off` `f`, `policy_status` as recorded,
+    and `kill_switch_state` as recorded except `all_automation` and
+    `active_runs`, which are `t`. The second shows every channel's `enabled`
+    and `paused` as recorded and `db_eligible` `f`, and the third returns no
+    rows. `version_current` is not compared: no channel delivers while
+    release is off, and the next activation advances the version again. In
+    state 4 the release record also names the switch kept, who set it, and
+    that Eve stays unreleased until they lift it.
+  - **State 3, and state 4 with the switch lifted.** The first query shows
+    `release_enabled` `t`, `emergency_off` `f`, and `kill_switch_state` and
+    `policy_status` as recorded, a lifted switch engaged again. The second
+    shows every channel's `enabled`, `paused` and `minimum_severity` as
+    recorded, `version_current` `t` on each channel saved again, and
+    `db_eligible` as recorded. Repeat the deployment checks above. The set
+    of eligible organization and channel pairs must match the original set.
+    If it was nonempty, the third query must show at least one new
+    `delivered` notice for a pair in that set and none outside it. If it
+    was empty, the third query must return no rows. For example, a Discord
+    channel for a different organization cannot supply delivery evidence
+    even if `db_eligible` is `t`.
+
+  Keep the release open if a previously eligible channel lost its destination,
+  a channel became eligible, a delivery went to an ineligible pair, or the
+  evidence is incomplete. Investigate the change before signing off.
+
+- Notices are not held during the stop and are not sent later. A notice Eve
+  raises while the stop is on is refused when it would be queued and leaves
+  only an audit event, `notification.enqueue_suppressed`. A queued notice that
+  comes due is closed as `suppressed` (`cancelled` if it had expired), with
+  `provider_response_class` `policy_suppressed` and an audit event
+  `notification.delivery_suppressed`. Both builds do this
+  (`packages/api/src/eve/notifications/delivery.ts`). Neither clearing the
+  stop nor a new activation sends any of them. List them from the time the
+  stop was engaged:
+
+  ```sh
+  psql "$DB" -X -c "select created_at, tenant_id, action, target, evidence_summary from public.eve_audit_events where action in ('notification.enqueue_suppressed', 'notification.delivery_suppressed') and created_at >= '<stop time>' order by created_at"
+  psql "$DB" -X -c "select id, tenant_id, channel, status, updated_at from public.eve_notification_records where provider_response_class = 'policy_suppressed' and updated_at >= '<stop time>' order by updated_at"
+  ```
+
+- Between this migration's commit and the admin's promotion, the serving
+  build (`992a0536e`) still serves Eve to every tenant administrator, as
+  production does today. Its Eve routes act through the service client, so
+  these migrations' operator checks do not reach them; the app checks the
+  administrator flag, and the operator list only for the governance change.
+  The difference between the release-10 database and the migrated one, for
+  every function and table that build's Eve code uses, is this:
+  - **Eve settings** (`/settings/eve`) opens, and all but one of its panels
+    read what they read today. That is the governance state with the 20
+    latest run summaries across organizations, launch readiness, retention,
+    engineering monitors, admin memory, model policy and the approval budget.
+    Every table they read keeps `service_role`'s `SELECT`, and they name
+    their columns, so no added column shows.
+  - The notification panel does not load. Its `GET` writes the default
+    channel rows before it reads
+    (`992a0536e:packages/api/src/eve/notifications/route.ts:60`), and
+    `service_role` lost `INSERT` on `eve_notification_channel_configs`, so
+    the request fails and the panel shows its load error instead of the
+    notification settings and records.
+  - These writes still succeed. Each runs the same function body as today,
+    with an empty search path, and the helpers it calls answer a
+    service-client call as they do today:
+    - admin memory: create, edit, delete and auto-save;
+    - model policy: draft, evaluate, activate, roll back and budget override;
+    - approval requests and decisions, and the audit tracer check;
+    - the engineering monitor worker's runs and findings.
+  - Everything else it writes fails, and the panel shows that route's error:
+    - launch manifests, reviews, permission grants, activation and canary
+      close, retention holds and replay artifacts: their functions now take
+      other arguments or are gone;
+    - notification settings and records: `service_role` lost `INSERT`,
+      `UPDATE` and `DELETE` on those tables, and
+      `claim_due_eve_notification_records` is gone;
+    - its emergency off and clear: `set_eve_release_safety_control` takes
+      `super_admin` only and has no clear.
+
+  Nothing in that window goes beyond today's production, and some of it is
+  refused. To close Eve to tenant administrators for the window anyway, the
+  operator may block `/settings/eve` and `/api/admin/eve/` on the admin
+  domain at the edge from dispatch until promotion, then lift the block.
+
+- If the admin's promotion fails, or the admin is rolled back, after this
+  migration has committed, Eve stays stopped. Leave the emergency off on and
+  run none of the restore steps above yet, and keep the database protection
+  in place. Then, in this order:
+  1. Recover an admin build that matches the migrated database. Either
+     dispatch Release again from the current release branch with the original
+     app selection ([partial-promotion recovery](#if-a-promotion-fails-part-way)),
+     or select a compatible admin deployment at or above the floor, or fix
+     forward. Rolling admin below the floor reopens the HTTP exemption and is
+     prohibited.
+  2. Verify the serving deployment. Record the deployment ID actually serving
+     each app and check the migration health response on each promoted
+     domain. Confirm that the admin domain serves the recovered build, that an
+     aal2 operator can use the operations host, and that ordinary staff access
+     is refused.
+  3. Restore the recorded state with the steps after promotion above for the
+     state the record names, and close the check "Eve release restored" with
+     that state's evidence (in state 4 with the switch kept, the evidence that
+     Eve stays held by it). Only then declare the release complete.
+- The migration Down restores the predecessor's privileges and is reserved
+  for an intentional database reversal.
 - `ALTER POLICY` takes each of the 29 Eve tables in `ACCESS EXCLUSIVE` mode
   until the migration commits. `lock_timeout` (5s) bounds each wait: a long
   reader makes it stop with `55P03` before anything is applied; dispatch the
@@ -2470,7 +2811,7 @@ below follow those decisions.
    7. In Web Studio choose the organization and read its pages and media lists; an empty list can be a successful scoped read. Production checks that write demonstration rows (such as uploading/deleting a Web Studio image or creating a Site or page draft) require owner leave when avoiding production writes.
    8. When registration is enabled, check the production Inngest app, sync, functions and schedules from Inngest itself. Since release 11, `packages/api/src/workflows/serve.ts` declares nine functions, one in each file of `packages/api/src/workflows/functions`: `workflow-smoke`, `inbound-email-processing`, `workflow-dispatch-recovery-scan`, `money-schedule`, `mail-schedule`, `member-invitation-dispatch`, `receipt-file-schedule`, `media-purge` and `website-recheck`, plus two SDK failure handlers (of `inbound-email-processing` and `member-invitation-dispatch`). Four run every half hour (`workflow-dispatch-recovery-scan`, `money-schedule`, `mail-schedule` and `receipt-file-schedule`), `website-recheck` on `0 */6 * * *` and `media-purge` on `0 4 * * *`; the other three run on events. Release 11 adds `mail-schedule`, `member-invitation-dispatch`, `receipt-file-schedule`, `media-purge` and `website-recheck` to the four functions plus one SDK failure handler of releases 9 and 10 (#2891, #2892), whose two half-hour schedules were `workflow-dispatch-recovery-scan` and `money-schedule`. Earlier, at release 7 (`#2860`, `money-schedule`), it declared eight functions plus two SDK failure handlers with four half-hour schedules, and at switch-on seven declared plus two SDK failure handlers with three half-hour recovery schedules. An unsigned serve request answers 401, a sync (`PUT`) included, unless it carries the release's proof.
    9. While Production reads disposable demo data, check Stripe’s **test** publishable mode in its delivered bundles. That does not reveal the secret key’s mode.
-   10. Check that the signed-in staff header shows no assistant and that `/settings/eve` is inaccessible on the staff host. Check Eve's session endpoint separately. For each row below, sign in on the indicated host as the indicated caller. Use an account with a tenant administrator membership in each case. Run this in that tab's browser console so the request carries the session cookie and uses the same origin. Keep the JSON body empty so the probe cannot start a conversation.
+   10. Check that the signed-in staff header shows no assistant and that `/settings/eve` is inaccessible on the staff host. Check Eve's session endpoint separately. For each row below, sign in on the indicated host as the indicated caller. Use an account whose only live staff assignment is a tenant administrator membership in each case: the probe names no assignment, and Eve's session check (`packages/api/src/eve/session-ownership/identity.ts`) refuses an account with a second live staff assignment as ambiguous before the operator check, so the last row would fail for a reason that is not the operator's. Run this in that tab's browser console so the request carries the session cookie and uses the same origin. Keep the JSON body empty so the probe cannot start a conversation.
 
        ```js
        const r = await fetch("/eve/v1/session", {
