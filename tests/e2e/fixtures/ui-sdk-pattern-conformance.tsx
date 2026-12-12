@@ -115,7 +115,7 @@ import {
   TabsTrigger,
 } from "@asym/ui/components/shadcn/tabs";
 import { Toolbar, ToolbarButton } from "@asym/ui/components/shadcn/toolbar";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 // Only `packages/ui` installs UI SDK, so its testing kit is reached by file.
@@ -331,7 +331,7 @@ function MergeTagMenu() {
 // dashboard composes them, plus the one UI SDK control. The spec runs UI SDK's
 // `checkPattern` against each in a real browser.
 export function App() {
-  const [ready, setReady] = useState(false);
+  const mainRef = useRef<HTMLElement>(null);
   const [settingsTab, setSettingsTab] = useState("profile");
   useEffect(() => {
     window.__menuActions = [];
@@ -350,12 +350,17 @@ export function App() {
           .map((line) => line.slice(2).replace(/#[\w:-]+/g, ""));
       }
     };
-    setReady(true);
+
+    const main = mainRef.current;
+
+    if (main) {
+      main.dataset.ready = "true";
+    }
   }, []);
 
   return (
     <main
-      data-ready={ready}
+      ref={mainRef}
       className="flex min-h-screen flex-col items-start gap-6 bg-background p-6 text-foreground"
     >
       <Section id="tabs" title="Tabs">

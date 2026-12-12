@@ -5,7 +5,10 @@ import {
 } from "@asym/auth/request-headers";
 import { isWebStudioApiPath, isWebStudioPagePath } from "@asym/auth/web-studio";
 import { appPathname } from "@asym/database/document-reload";
-import { readDocumentScopeForSend } from "@asym/database/document-scope";
+import {
+  readDocumentScopeForSend,
+  sendAfterSessionCommit,
+} from "@asym/database/document-scope";
 import { retiredScopeResponse } from "@asym/database/request-scope-headers";
 
 import { noticeWebStudioRefusal } from "./web-studio-refusal-notice";
@@ -111,12 +114,17 @@ export function installWebStudioDocumentFetch(
   if (target[WRAPPED]) return;
   const original = target.fetch.bind(target);
 
+  const refused = () =>
+    retiredScopeResponse({ errors: [{ message: "Unauthorized" }] });
+
+  const send = (input: RequestInfo | URL, init?: RequestInit) =>
+    sendAfterSessionCommit(input, init, original, refused);
+
   target.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     // One decision for this call (L1).
     const state = readDocumentScopeForSend();
     const retired = state.kind === "retired";
     const scope = state.kind === "scoped" ? state.scope : null;
-    if (!scope && !retired) return original(input, init);
     let url: URL;
     try {
       url = new URL(requestUrl(input), target.location.href);
@@ -135,11 +143,11 @@ export function installWebStudioDocumentFetch(
       headers.has("next-action");
     if (!scope) {
       // Retired (JR1): a call that would carry the claims is not sent.
-      return serverFunction || isWebStudioApiPath(pathname)
-        ? Promise.resolve(
-            retiredScopeResponse({ errors: [{ message: "Unauthorized" }] }),
-          )
-        : original(input, init);
+      if (!serverFunction && !isWebStudioApiPath(pathname)) {
+        return original(input, init);
+      }
+
+      return retired ? Promise.resolve(refused()) : send(input, init);
     }
     if (serverFunction) {
       headers.set(WEB_STUDIO_CLAIM_TENANT_HEADER, scope.tenantId);
@@ -150,7 +158,7 @@ export function installWebStudioDocumentFetch(
           String(scope.generation),
         );
       }
-      return original(input, { ...init, headers }).then((response) => {
+      return send(input, { ...init, headers }).then((response) => {
         noticeRefusedServerFunction(response);
         return response;
       });
@@ -161,7 +169,7 @@ export function installWebStudioDocumentFetch(
     if (scope.generation !== undefined) {
       headers.set(SCOPE_GENERATION_HEADER, String(scope.generation));
     }
-    return original(input, { ...init, headers }).then((response) => {
+    return send(input, { ...init, headers }).then((response) => {
       const refusal = response.headers.get(WEB_STUDIO_REFUSAL_HEADER);
       const first = noticeWebStudioRefusal(refusal);
       // Payload toasts a refused autosave on every pause; the document's

@@ -11,7 +11,13 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { Activity, StrictMode, useEffect, useState } from "react";
+import {
+  Activity,
+  StrictMode,
+  useEffect,
+  useLayoutEffect,
+  useState,
+} from "react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -46,12 +52,15 @@ const owner = {
 let draft: ReturnType<typeof useRetainedDraft<{ text: string }>>;
 
 function Editor() {
-  draft = useRetainedDraft<{ text: string }>("test-editor");
+  const currentDraft = useRetainedDraft<{ text: string }>("test-editor");
+  useLayoutEffect(() => {
+    draft = currentDraft;
+  }, [currentDraft]);
   return (
     <input
       aria-label="Draft"
-      value={draft.value?.text ?? ""}
-      onChange={(event) => draft.update({ text: event.target.value })}
+      value={currentDraft.value?.text ?? ""}
+      onChange={(event) => currentDraft.update({ text: event.target.value })}
     />
   );
 }
@@ -90,7 +99,10 @@ function LocalEditor({
     return "";
   });
   useEffect(effect, [effect]);
-  draft = useRetainedDraft<{ text: string }>("local-editor");
+  const currentDraft = useRetainedDraft<{ text: string }>("local-editor");
+  useLayoutEffect(() => {
+    draft = currentDraft;
+  }, [currentDraft]);
   return (
     <input
       aria-label="Local text"

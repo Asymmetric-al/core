@@ -2,8 +2,9 @@
 
 import { cleanup, render, screen } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, test, vi } from "vitest";
 
+import { useLastSynced } from "../../../../packages/lib/hooks/use-time-ago";
 import {
   SERVER_FORMAT_ENVIRONMENT,
   createLocaleFormatters,
@@ -126,4 +127,33 @@ describe("useLocaleFormat", () => {
     const stamp = screen.getByText("1/5/2026");
     expect(stamp.getAttribute("data-hydrated")).toBe("true");
   });
+});
+
+function SyncedAt() {
+  return <output>{useLastSynced()}</output>;
+}
+
+test("renders no server sync time and keeps the mounted local time across renders", () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+
+  try {
+    const time = new Date(2026, 10, 1, 12, 34);
+
+    vi.setSystemTime(time);
+    expect(renderToString(<SyncedAt />)).toBe("<output></output>");
+
+    const view = render(<SyncedAt />);
+
+    const expected = time.toLocaleTimeString(undefined, {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+
+    expect(view.container.textContent).toBe(expected);
+    vi.setSystemTime(new Date(2026, 10, 1, 14, 56));
+    view.rerender(<SyncedAt />);
+    expect(view.container.textContent).toBe(expected);
+  } finally {
+    vi.useRealTimers();
+  }
 });

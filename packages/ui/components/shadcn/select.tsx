@@ -9,15 +9,28 @@ import { cn } from "@asym/ui/lib/utils";
 import { mergeBaseUIClassName } from "../../lib/base-ui";
 
 // Lets the listbox find the trigger that names it.
-const SelectTriggerContext =
-  React.createContext<React.RefObject<HTMLElement | null> | null>(null);
+const SelectTriggerContext = React.createContext<{
+  register: (element: HTMLElement | null) => void;
+  read: () => HTMLElement | null;
+} | null>(null);
 
 function Select<Value, Multiple extends boolean | undefined = false>({
   ...props
 }: SelectPrimitive.Root.Props<Value, Multiple>) {
   const trigger = React.useRef<HTMLElement | null>(null);
+
+  const context = React.useMemo(
+    () => ({
+      register(element: HTMLElement | null) {
+        trigger.current = element;
+      },
+      read: () => trigger.current,
+    }),
+    [],
+  );
+
   return (
-    <SelectTriggerContext value={trigger}>
+    <SelectTriggerContext value={context}>
       <SelectPrimitive.Root data-slot="select" {...props} />
     </SelectTriggerContext>
   );
@@ -44,7 +57,7 @@ function SelectTrigger({
   return (
     <SelectPrimitive.Trigger
       ref={(element) => {
-        if (trigger) trigger.current = element;
+        trigger?.register(element);
         if (typeof ref === "function") return ref(element);
         if (ref) ref.current = element;
       }}
@@ -121,7 +134,7 @@ function SelectContent({
         >
           <SelectScrollUpButton />
           <SelectPrimitive.List
-            ref={(list) => nameListboxAfterTrigger(list, trigger?.current)}
+            ref={(list) => nameListboxAfterTrigger(list, trigger?.read())}
             className="scroll-my-1 p-1"
           >
             {children}

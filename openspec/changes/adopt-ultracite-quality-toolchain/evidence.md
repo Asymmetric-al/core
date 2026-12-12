@@ -2575,3 +2575,181 @@ The step restored each file and checked its bytes with `cmp` before the next cas
 `bun run test:unit --shard=1/3` then passed 11,062 tests with 57 skipped. The temporary step was removed.
 The workflow once again matches `3c51e1e908` byte for byte. Task 3.4 awaits all three hosted unit shards
 on the head without the probe.
+
+## E106. The sixteen temporary React scopes [X]
+
+On the integration branch the launcher checked all sixteen PS-1 pairs under the applied policy. Each control pairs
+a known violation with a clean example in the same workspace. Before deleting the last database entry
+and matching admission, exactly two tests failed. One found the leftover admission and one found the
+silent violation. Both suites then passed all 361 tests. The verifier accepted 771 scopes against
+`5dab24b101`. Only the three earlier, non-React admissions remain. The public lint and formatter commands remain unchanged.
+
+The reduced memoization case in `tests/unit/scripts/quality-parity-scope.test.ts` comes from
+`packages/ui/components/shadcn/data-grid/data-grid.tsx` at `3c51e1e908`. The scroll ref, row model,
+virtualization hook, conditional row mapping and selection callback reproduce the dependency error.
+On the original seed the package-path launcher reported `react/preserve-manual-memoization` by rule URL.
+From `packages/ui`, the same input through
+`bunx eslint --stdin --stdin-filename components/shadcn/data-grid/data-grid.tsx --rule react-hooks/preserve-manual-memoization:error --format json`
+reported one error at line 20. Both commands exited 1. Adding the selection setter to the dependency list
+cleared both. The grid test also checks that changing the callback keeps the editor mounted and invokes
+the new callback on the next keyboard activation. Adding that callback to the column dependencies
+remounted the editor and failed the test. This closes PL-0 F2. The earlier silent control stays in place. The setter is stable and including it leaves the callback behavior unchanged.
+
+The repairs keep query keys, sort order, keyboard behavior, request cancellation, form validation and
+the existing storage owners. The following controls changed the initial implementation.
+
+- TanStack DB binds a collection ID before the render commits. Both grids failed a suspended sort and
+  retry when the new allocation reused a derived ID. The grid reuses the stage by fingerprint,
+  but new allocations receive their own TanStack IDs. The two interrupted sorts now finish. The test
+  programs target ES2022, so their deferred operations use the typed Promise constructor.
+- A task response queued just before midnight could be processed the next day. The new control failed
+  with the time captured at enqueue. The hook samples the shared local calendar for the changed task
+  list. A filter-only render still leaves the counts unchanged. The clock and task batch passed 142 tests.
+- Both analyzers treated the stable context view as a new component. The view slot now renders a
+  module-level component. Replacing the home address on the mounted notice keeps the same focused
+  Reload button and does not request another reload. No rule was disabled.
+- The component baseline in `3bbe8ff671` reconciles eight local hashes for the responsive hook, map,
+  numeric form and two proof files. The three changed upstream diffs cover carousel subscription cleanup,
+  visible tooltip indexes and Select trigger naming. No preview changed. The live
+  `node scripts/verify/shadcn-diff.mjs` check passed for 53 installed components, 54 explicit file diffs
+  and 34 local adapters. It must run again immediately before FC-2.
+
+### Document authority
+
+The initial checkout decision precedes child effects. Moving all checks into a passive or layout effect
+let a stale checkout read a saved payment. The committed implementation carries the enclosing session
+through context for initialization, including a browser wrapper with no cookie. A stale render withholds
+both the tab payment and the shared gift snapshot. The previous screen read the shared gift snapshot during
+stale initialization. The new guard prevents that read. Retirement still clears the outgoing owner's data only.
+
+**Decision under L5 and §4.5.** A discarded render cannot retire the current document solely
+because it carried a conflicting server signal. This applies to a proposed scoped replacement and
+an unscoped page. It assumes no actual browser identity change or server refusal. The first scoped
+render still fixes the tenant and segment. A confirmed change of person, a refusal or a committed
+conflict still retires the document permanently, including across remounts.
+
+WP2 §5.2 in `docs/audits/core-crm-cms-database-target-architecture.md` fixes one scope per document.
+ADR 0174 clause 7 requires a deliberate switch before a new scope is shown. An abandoned render
+has shown no new scope. The previous implementation could reload the live page even when the
+browser session had not changed. Keeping that behavior through a lint override would preserve an
+unnecessary reload and the render-time write that caused it. The unscoped suspension test failed
+on the old implementation. While authority is withheld, checkout hides the guest and hand-off
+options and reads neither saved payment snapshot. This prevents an old page from offering an
+action based on another person's state.
+
+The first insertion marker was enough for incoming effects. It missed outgoing layout cleanup when
+the child, the entire keyed provider or a nested provider changed. Two keyed controls reproduced a 200
+instead of the required 401. Delaying scope lookup until after commit then failed three more controls.
+The address and mutable inputs could change before dispatch, and an incoming nested conflict could still
+allow a send.
+
+The OpenSpec review of the integration branch identified a gap in the deferred check. In
+`unscoped-session-document.test.tsx`, retiring the document between capturing a request and sending it
+let three queued requests reach the test transport. The correction checks retirement and dispatches in
+the same continuation. All three requests now return 401 and the transport receives zero calls.
+
+A separate jsdom probe mounted a matching `DocumentScopeProvider` under `SessionDocument`.
+It repeated the queued-request check, then separately rendered a conflicting scoped provider and
+a suspending sibling under one Suspense boundary. With the live cookie unchanged, discarding the
+suspended tree preserved the original scope. Changing the cookie and firing focus during suspension
+retired the document and requested one reload. All three cases failed on the tree of `b2c20613d6`
+and passed on `100ef1b81a`. This was a temporary verification fixture.
+
+The wrappers decide scope once and construct the request with its headers and body at call time.
+For a session-bound document, transport waits until the commit can cancel a conflicting send.
+The final check reads only the two retirement flags. Neither a later page address nor a second cookie read supplies
+authority. Invalid paths still throw synchronously, and a malformed Request still rejects its promise.
+The same-session controls require one send for each of Core's own API, Web Studio REST and a Payload
+server action, with unchanged request body, tenant, assignment and generation even after the address
+and inputs change. Conflicting replacements reach none of the three transports.
+
+### Compiler verification carried forward
+
+[Run 49007291172](https://github.com/Asymmetric-al/core/actions/runs/49007291172) passed all three
+ordinary unit shards on the clean #3211 head `1855929b06`. E105 exercised each failure through a focused
+Vitest command in a hosted job. The separate local shard trial used a file filter. Neither demonstrated
+each negative case under the full hosted shard selection. TS-3 stays open for that part of VR-7.
+
+### Integrated measurements
+
+The source revision was `100ef1b81a` on Ubuntu after merging #3215 at `b2c20613d6`.
+`node tooling/quality/lint.mts --typed --format json` checked 5,927 files under 724 rules with zero
+diagnostics after the pending policy was applied. `node scripts/verify/lint-pending.mts --base b2c20613d6`
+accepted 771 entries, down from 787. The fixed admission list has three rows left. The two parity and
+pending test files passed all 361 cases in the integrated run.
+
+The sixteen removed pairs covered 55 findings. Twelve pairs belonged to five packages and four to tests.
+With `CORE_LINT_AUDIT_PENDING=1`, the typed JSON comparison used 55 existing source paths on the base
+and 56 on the branch, including the new grid staging hook. The totals fell from 2,571 to 2,421 with no
+increase for any file and rule. On changed lines the cookie fixture, numeric field check, declaration
+order and pixel match warnings also occurred on the corresponding original lines. The remaining
+changed-line findings were spacing and braces. No disable or rule override was added.
+
+`node scripts/verify/lint-pending.mts --write` recorded 198,048 findings in 1,381 rows across the tree
+with all rules enabled. `node scripts/verify/typescript-programs.mts --write` classified 5,754 tracked
+files across 29 programs. Both commands passed with `--check`, as did
+`node scripts/verify/eslint-parity.mts --check`. The all-rules totals still include migration work.
+
+### Verification and review
+
+The integration run covered 251 Vitest files with 4,290 passes and two opt-in skips. Running
+`CORE_ESLINT_PARITY=live bunx vitest run tests/unit/scripts/quality-eslint-parity.test.ts`
+passed all 141 cases, including both skips. The D17 and D19 donor form probes passed all five
+cases with their own Vitest configs. All 22 uncached lint and typecheck tasks and six serial
+Query bridge tasks passed. The changed controls passed `bun run lint:ui` and the live shadcn check.
+
+On the corrected request code, 441 database-package tests and 113 focused request and boundary
+tests passed in overlapping runs. The 85 files naming the four changed paths also passed
+all 1,604 tests on the delivery tree. `bunx vitest list` across the 25 changed test files returned
+208 names on the base and 237 on the repaired tree. The only removed name described four test
+exceptions. Its replacement requires all four violations to fire under the normal policy.
+
+The local Chromium runs used the hermetic demo fixture. On the delivery tree, 19 Admin cases
+passed against a migrated and seeded disposable PostgreSQL instance. Two Missionary cases and
+six donor login, request and checkout cases passed. The earlier integration run also passed
+43 standalone component cases and 14 Missionary workspace cases. Both Settings viewports in
+`ui-sdk-real-apps-portals.spec.ts` expected a whole profile after a surname edit. Both also
+failed on the unchanged merge tree of #3215. The approved partial updates in `bc85c93afd`
+send only the edited field. Applying the test-only patch `bab6e6013d` from #3214 to a temporary
+copy passed both viewports without retries. That correction stays with #3214. The synthetic
+checkout run skips the mutually exclusive verified-session case.
+
+GPT 6.3 Astra and Claude Opus 5.5 reviewed the integration independently at xhigh effort.
+The OpenSpec review found the queued-send gap. Opus confirmed the fix on the four-file patch.
+The delivery commits group each hash with its protected source or test. The resulting Git tree
+`4002e90ba7263b9d62236ee365436476365ba1a7` matches the corrected integration tree.
+
+## E107. React parity fixtures and grid identity on #3216 [X]
+
+At `2663d87fc3`, the grid test renders `useGridStaging` directly. A repeated fingerprint keeps the
+collection and its row. Changing from A to B and back to A yields two empty replacements and three
+distinct IDs in total. Three temporary variants failed the new test independently. They recreated
+the collection on an unchanged fingerprint, kept it after a change or used the fingerprint as the ID.
+
+The E106 seed and React controls moved to `tests/fixtures/quality/react-parity.ts`. Comparing the
+evaluated catalog with `5c3209d2b3` found identical strings and workspace lists for all nine rules
+and sixteen pairs. `quality-parity-scope.test.ts` still launches the violations and clean controls
+together with the other scoped seeds. ESLint still reported the reduced case at line 20 and
+accepted the corrected dependency list.
+
+The seven focused Vitest files passed 480 tests. The four changed TypeScript files passed the
+native compiler with a temporary configuration extending `tests/tsconfig.json`. Typed lint with
+the pending policy applied checked 5,928 files with zero diagnostics. The inventory gained one
+central test fixture, bringing it to 5,755 files in 29 programs. All 1,381 rows in the all-rules
+report matched E106, with 198,048 findings in total.
+
+After #3214 landed at `2e9d512a57`, the integration at `f5d2276745` matched the predicted merge
+tree. The three shared task files each lost only the retired field. Both comment reductions survived.
+The 27 focused Vitest files passed 642 tests. The Kanban pickup case emitted two React insertion
+effect warnings. An isolated run with the board and test from `2e9d512a57` reproduced both.
+
+All 22 Chromium cases in `tests/e2e/ui-sdk-real-apps-portals.spec.ts` passed without retries.
+They included the donor Settings and Missionary composer checks at 375 and 1280 pixels.
+The Settings correction now comes from develop, with no local patch.
+
+Repeating the E106 checks on Ubuntu with Bun 1.4.3 and Node 24.22.3 gave zero applied diagnostics
+in 5,929 files. The pending verifier accepted 771 scopes against `2e9d512a57`. ESLint parity and
+both generated records passed `--check`. The inventory covers 5,756 TypeScript files in 29 programs.
+With every rule enabled, the 57 changed source paths had 2,421 findings, unchanged by file and rule
+from E106 with zero in the new fixture. The repository total after integrating #3214 was 198,157
+findings in 1,382 rows. The remaining repairs are still open.
