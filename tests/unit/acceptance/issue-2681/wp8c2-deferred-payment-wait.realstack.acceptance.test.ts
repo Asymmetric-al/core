@@ -49,6 +49,47 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
   beforeAll(() => db.connect());
   afterAll(() => db.end());
   it.each(["refund", "dispute"] as const)(
+    "permits one recovery for an old %s claim when stage processing precedes the claim but commit order is unknown",
+    (kind) =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db),
+          gift = await intake(A),
+          pi = paymentIntent();
+        await recordReference(db, gift.donationId, pi);
+        const event = await defer(A, pi, kind);
+        const stage = await stageLinkedGift(A, pi, gift.donationId);
+        await db.query(
+          "update public.staged_gifts set created_at=now()-interval '4 minutes' where id=$1",
+          [stage],
+        );
+        await db.query(
+          `update public.stripe_connect_events set processed_at=now()-interval '3 minutes 1 second'
+         where tenant_id=$1 and processing_outcome->>'staged_gift_id'=$2`,
+          [A.tenant, stage],
+        );
+        await db.query(
+          `update public.stripe_connect_events set process_attempts=8,processed_at=now()-interval '5 minutes',
+        next_attempt_at=now()-interval '1 minute', processing_outcome=processing_outcome||
+          jsonb_build_object('outcome',$2::text||'_claimed',$2::text||'_attempt',8) where id=$1`,
+          [event.id, kind],
+        );
+        expect(await claim(event)).toMatchObject({
+          claimed: false,
+          terminal: true,
+        });
+        expect(await due([event.id])).toEqual([event.id]);
+        expect(await claim(event)).toMatchObject({ claimed: true, attempt: 9 });
+        await expect(reduce(event, 8)).rejects.toThrow(/55000/);
+        await age(event);
+        expect(await claim(event)).toMatchObject({
+          claimed: false,
+          terminal: true,
+        });
+        expect(await due([event.id])).toEqual([]);
+      }),
+  );
+
+  it.each(["refund", "dispute"] as const)(
     "waits through the last permitted %s attempt, then retains all evidence on one case and one task",
     (kind) =>
       inTx(db, async () => {
@@ -394,7 +435,14 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         });
       }),
   );
-  it.each(["before", "equal", "wrong generation", "unlinked before"] as const)(
+  it.each([
+    "before",
+    "equal",
+    "wrong generation",
+    "unlinked before",
+    "duplicate success",
+    "missing creator link",
+  ] as const)(
     "keeps an old final claim terminal with insufficient evidence (%s)",
     (timing) =>
       inTx(db, async () => {
@@ -423,6 +471,37 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
            and e.processing_outcome->>'staged_gift_id'=s.id::text`,
           [gift.donationId],
         );
+        if (timing === "duplicate success") {
+          // A payment has only one terminal observation. A real duplicate
+          // succeeds without creating another stage or terminal observation.
+          const duplicate = await storeEvent(db, A, { pi, amount: 10000 });
+          expect(await work(db, duplicate.id)).toMatchObject({
+            outcome: "no_change",
+          });
+          expect(
+            (
+              await db.query(
+                `select p.processing_outcome->>'staged_gift_id' as stage, o.effect_kind
+            from public.stripe_connect_events p left join public.payment_observations o
+            on p.id=o.event_id and p.tenant_id=o.tenant_id where p.id=$1`,
+                [duplicate.id],
+              )
+            ).rows,
+          ).toEqual([{ stage: null, effect_kind: null }]);
+        }
+        if (timing === "missing creator link") {
+          // An incomplete historical success cannot identify the stage.
+          expect(
+            (
+              await db.query(
+                `update public.stripe_connect_events p set processed_at=clock_timestamp(),
+            processing_outcome=processing_outcome-'staged_gift_id' from public.payment_observations o
+            where p.id=o.event_id and p.tenant_id=o.tenant_id and o.donation_id=$1 and o.effect_kind='succeeded'`,
+                [gift.donationId],
+              )
+            ).rowCount,
+          ).toBe(1);
+        }
         await db.query(
           `update public.stripe_connect_events set process_attempts=8,next_attempt_at=now()-interval '1 minute',
              processing_outcome=processing_outcome||jsonb_build_object('outcome','refund_claimed','refund_attempt',$2::int)

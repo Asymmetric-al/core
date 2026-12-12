@@ -48,6 +48,71 @@ const {
 describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
   beforeAll(() => db.connect());
   afterAll(() => db.end());
+  it("refuses deferral if the event lease expires while waiting on the payment lock", () =>
+    twoSessions(db, ADMIN_URL, async (worker, locker, { A }) => {
+      await db.query("begin");
+      const pi = paymentIntent();
+      const { id } = await storeEvent(db, A, {
+        type: "refund.updated",
+        payload: (base) => ({
+          ...base,
+          data: {
+            object: {
+              object: "refund",
+              id: "re_" + randomUUID().replaceAll("-", ""),
+              status: "succeeded",
+              amount: 4000,
+              currency: "usd",
+              payment_intent: pi,
+              livemode: false,
+            },
+          },
+        }),
+      });
+      const next = await claimEvent(db, id);
+      await db.query("commit");
+      await locker.query("begin");
+      await locker.query(
+        `select pg_advisory_xact_lock(hashtextextended(
+        tenant_id::text||':'||provider_account_id||':'||livemode::text||':'||$2,2681))
+        from public.stripe_connect_events where id=$1`,
+        [id, pi],
+      );
+      await worker.query("begin");
+      const pid = await pidOf(worker);
+      await db.query(
+        "update public.stripe_connect_events set lease_expires_at=clock_timestamp()+interval '2 seconds' where id=$1",
+        [id],
+      );
+      const pending = service(
+        worker,
+        "select public.defer_payment_event($1,$2) r",
+        [id, next.attempt],
+      ).catch((error: unknown) => error);
+      const waiting = await blockedBy(db, pid);
+      await db.query(
+        "select pg_sleep(greatest(0,extract(epoch from lease_expires_at-clock_timestamp()))) from public.stripe_connect_events where id=$1",
+        [id],
+      );
+      await locker.query("commit");
+      const result = await pending;
+      await worker.query("commit");
+      expect(waiting).toBe(true);
+      expect(result).toBeInstanceOf(Error);
+      expect(String(result)).toMatch(/55000 lease_lost/);
+      expect(await openTasks(A)).toEqual([]);
+      expect(
+        (
+          await db.query(
+            `select e.processing_status,a.sync_lease_event_id from public.stripe_connect_events e
+         join public.payment_provider_accounts a on a.tenant_id=e.tenant_id and a.provider_account_id=e.provider_account_id and a.livemode=e.livemode
+         where e.id=$1`,
+            [id],
+          )
+        ).rows,
+      ).toEqual([{ processing_status: "processing", sync_lease_event_id: id }]);
+    }));
+
   it("keeps a two-attempt limit visible even if the original task was completed", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);

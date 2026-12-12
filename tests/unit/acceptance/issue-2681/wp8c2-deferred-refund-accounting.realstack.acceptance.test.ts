@@ -7,6 +7,9 @@ import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   asCaller,
+  blockedBy,
+  pidOf,
+  twoSessions,
   claimEvent,
   inTx,
   pay,
@@ -26,6 +29,7 @@ const db = new pg.Client({ connectionString: ADMIN_URL });
 const {
   service,
   defer,
+  deferCharge,
   claim,
   reduce,
   drain,
@@ -44,6 +48,57 @@ const {
 describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
   beforeAll(() => db.connect());
   afterAll(() => db.end());
+  it("keeps incomplete charges terminal when settlement commits during the reducer's donation lock wait", () =>
+    twoSessions(db, ADMIN_URL, async (worker, _other, { A }) => {
+      await db.query("begin");
+      const gift = await intake(A),
+        pi = paymentIntent();
+      await recordReference(db, gift.donationId, pi);
+      const event = await deferCharge(
+        A,
+        pi,
+        [{ id: "re_" + randomUUID().replaceAll("-", ""), status: "succeeded" }],
+        { more: true, total: 5000 },
+      );
+      await age(event, 7);
+      expect(await claim(event)).toMatchObject({ claimed: true, attempt: 8 });
+      await db.query("commit");
+      await db.query("begin");
+      await stageLinkedGift(A, pi, gift.donationId);
+      await worker.query("begin");
+      const pid = await pidOf(worker);
+      const result = reduce(event, 8, worker);
+      const waiting = await blockedBy(db, pid);
+      await db.query("commit");
+      expect(await result).toMatchObject({ outcome: "needs_review" });
+      await worker.query("commit");
+      expect(waiting).toBe(true);
+      await inTx(db, async () => {
+        expect(
+          (
+            await db.query(
+              `select f.state, f.amount::int, o.effect_kind, o.amount::int as observed
+          from private.gift_refunds f join public.payment_observations o on o.tenant_id=f.tenant_id and o.event_id=f.last_event_id
+          where f.donation_id=$1 and o.event_id=$2`,
+              [gift.donationId, event.id],
+            )
+          ).rows,
+        ).toEqual([
+          {
+            state: "confirmed",
+            amount: 4000,
+            effect_kind: "refund_confirmed",
+            observed: 4000,
+          },
+        ]);
+        expect(await due([event.id])).toEqual([]);
+        expect(await claim(event)).toMatchObject({
+          claimed: false,
+          terminal: true,
+        });
+      });
+    }));
+
   it("keeps the terminal instruction when an incomplete charge applies one refund", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
