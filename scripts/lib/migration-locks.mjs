@@ -622,11 +622,12 @@ export function findLockHazards(
     return { table, name };
   };
 
-  const command = (text, line, via = null) => {
+  const command = (text, line, via = null, scope = "script") => {
     const createTable = CREATE_TABLE_RE.exec(text);
     if (createTable) {
       const [, temporary, ifNotExists, rawName] = createTable;
-      if (via && !rawName.includes(".")) return;
+      if (scope === "conditional") return;
+      if (scope === "body" && !rawName.includes(".")) return;
       const named = tableName(rawName);
       const table = temporary
         ? `pg_temp.${named.slice(named.indexOf(".") + 1)}`
@@ -669,16 +670,17 @@ export function findLockHazards(
   };
 
   const judgeBody = (bodySql, bodyLine, via, visited) => {
-    const inner = splitStatementsWithLines(
-      stripCommentsAndLiteralsFromSql(bodySql, []),
-    );
-    for (const part of inner) {
+    const stripped = stripCommentsAndLiteralsFromSql(bodySql, []);
+    let scope = /\bEXCEPTION\b/i.test(stripped) ? "conditional" : "body";
+    for (const part of splitStatementsWithLines(stripped)) {
       const local = { text: part.text, line: bodyLine + part.line - 1 };
       rowChanges(local, via);
-      const prefix = BODY_COMMAND_PREFIX_RE.exec(maskNested(part.text));
+      const masked = maskNested(part.text);
+      if (/\b(?:THEN|ELSE|LOOP|RETURN)\b/i.test(masked)) scope = "conditional";
+      const prefix = BODY_COMMAND_PREFIX_RE.exec(masked);
       if (prefix) {
         const start = prefix.index + prefix[0].length;
-        command(part.text.slice(start), lineAt(local, start), via);
+        command(part.text.slice(start), lineAt(local, start), via, scope);
       }
       if (!NAMES_ROUTINE_RE.test(part.text)) calls(local, via, visited);
     }
