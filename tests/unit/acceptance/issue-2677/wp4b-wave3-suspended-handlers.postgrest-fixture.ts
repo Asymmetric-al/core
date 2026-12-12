@@ -89,6 +89,40 @@ const DOMAIN_RECORDS = [
   },
 ];
 
+export async function cleanupWave3Fixtures({
+  removeRows,
+  close,
+  authUsers,
+  removeUser,
+}: {
+  removeRows: (failures: string[]) => Promise<void>;
+  close: () => Promise<void>;
+  authUsers: readonly string[];
+  removeUser: (user: string) => Promise<Response>;
+}) {
+  const failures: string[] = [];
+  try {
+    await removeRows(failures);
+  } catch {
+    failures.push("tenant fixture removal failed");
+  }
+  try {
+    await close();
+  } catch {
+    failures.push("database close failed");
+  }
+  for (const [index, user] of authUsers.entries()) {
+    const label = `Auth user ${index + 1}`;
+    try {
+      const deleted = await removeUser(user);
+      if (!deleted.ok) failures.push(`${label}: ${deleted.status}`);
+    } catch {
+      failures.push(`${label}: deletion failed`);
+    }
+  }
+  return failures;
+}
+
 export function suspendedHandlersFixture() {
   const realFetch = globalThis.fetch;
   const resendCalls: { method: string; path: string }[] = [];
@@ -171,14 +205,15 @@ export function suspendedHandlersFixture() {
         email: `wave3-suspended-${who}-${randomUUID()}@example.test`,
         password: randomUUID(),
       };
+      const user = randomUUID();
+      authUsers.push(user);
       const created = await api("auth/v1/admin/users", {
         key: service,
         method: "POST",
-        body: JSON.stringify({ ...credentials, email_confirm: true }),
+        body: JSON.stringify({ ...credentials, id: user, email_confirm: true }),
       });
       expect(created.ok, `Auth fixture ${who}: ${created.status}`).toBe(true);
-      const user = (await created.json()).id as string;
-      authUsers.push(user);
+      expect((await created.json()).id).toBe(user);
       const login = await api("auth/v1/token?grant_type=password", {
         key: anon,
         method: "POST",
@@ -208,19 +243,18 @@ export function suspendedHandlersFixture() {
   afterAll(async () => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
-    const failures: string[] = [];
-    try {
-      if (dbConnected) await removeTenantFixtures(failures);
-    } finally {
-      await db.end();
-      for (const user of authUsers) {
-        const deleted = await api(`auth/v1/admin/users/${user}`, {
+    const failures = await cleanupWave3Fixtures({
+      removeRows: async (errors) => {
+        if (dbConnected) await removeTenantFixtures(errors);
+      },
+      close: () => db.end(),
+      authUsers,
+      removeUser: (user) =>
+        api(`auth/v1/admin/users/${user}`, {
           key: service!,
           method: "DELETE",
-        });
-        if (!deleted.ok) failures.push(`Auth user: ${deleted.status}`);
-      }
-    }
+        }),
+    });
     expect(failures, "fixture rows the suite could not remove").toEqual([]);
   });
 
