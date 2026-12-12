@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, test, vi } from "vitest";
 
 import { useTasks } from "../../../../packages/lib/hooks/use-tasks";
 
@@ -82,6 +82,7 @@ it("keeps the post-save refresh after auth bootstrap starts the initial fetch", 
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -182,4 +183,46 @@ it("preserves the newest error when an older success arrives afterward", async (
   expect(result.current.tasks).toEqual([]);
   expect(result.current.error).toBe("Current failure");
   expect(result.current.loading).toBe(false);
+});
+
+test("updates the local calendar when the tasks change, not on filter changes", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 10, 1, 12));
+
+  const due = { ...created, due_date: new Date(2026, 10, 1, 13).toISOString() };
+
+  fetchMock
+    .mockResolvedValueOnce(response([due]))
+    .mockResolvedValueOnce(response([due]));
+
+  const { result } = renderHook(() => useTasks({ autoFetch: false }));
+
+  await act(() => result.current.refresh());
+  expect(result.current.stats).toMatchObject({ dueToday: 1, overdue: 0 });
+
+  vi.setSystemTime(new Date(2026, 10, 2, 12));
+  act(() => result.current.setFilters({ search: "Call" }));
+  expect(result.current.stats).toMatchObject({ dueToday: 1, overdue: 0 });
+
+  await act(() => result.current.refresh());
+  expect(result.current.stats).toMatchObject({ dueToday: 0, overdue: 1 });
+});
+
+test("counts a refresh committed after local midnight against the new day", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 10, 1, 23, 59, 59));
+
+  const due = { ...created, due_date: new Date(2026, 10, 1, 13).toISOString() };
+
+  fetchMock.mockResolvedValueOnce(response([due]));
+
+  const { result } = renderHook(() => useTasks({ autoFetch: false }));
+
+  await act(async () => {
+    await result.current.refresh();
+    vi.setSystemTime(new Date(2026, 10, 2, 0, 0, 1));
+  });
+
+  expect(result.current.tasks).toHaveLength(1);
+  expect(result.current.stats).toMatchObject({ dueToday: 0, overdue: 1 });
 });
