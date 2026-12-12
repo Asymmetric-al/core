@@ -410,7 +410,7 @@ DECLARE
      WITH evidence AS MATERIALIZED (
        SELECT * FROM private.posted_refund_observations(d.tenant_id,d.id)
      ), distinct_refunds AS (
-       SELECT DISTINCT ON (s.refund_id) min(s.seen_at) AS first_seen,s.cents
+       SELECT DISTINCT ON (s.refund_id) s.refund_id,min(s.seen_at) AS first_seen,s.cents
        FROM evidence s
        WHERE NOT s.marked AND s.refund_id IS DISTINCT FROM p_refund
          AND NOT EXISTS (SELECT 1 FROM private.gift_refunds f
@@ -423,19 +423,14 @@ DECLARE
        GROUP BY s.refund_id,s.cents
        HAVING bool_or(s.succeeded AND NOT s.settled)
        ORDER BY s.refund_id,s.cents DESC
-     ), arrivals AS (
-       SELECT cents,first_seen,count(*) OVER (PARTITION BY cents ORDER BY first_seen) AS observed
-       FROM distinct_refunds
-     ), uncovered AS (
-       -- A later send cannot cover an earlier refund. At each arrival keep
-       -- the excess over possible sends, counting each send at most once.
-       SELECT cents,greatest(0,max(observed-(
+     ), arrivals AS MATERIALIZED (
+       SELECT r.*,(
          SELECT count(*) FROM private.posted_refund_reservations v
          JOIN public.donation_saga_outbox o ON o.tenant_id=v.tenant_id AND o.id=v.operation_id
          WHERE v.tenant_id=d.tenant_id AND v.donation_id=d.id AND v.state='held'
-           AND v.refund_id IS NULL AND v.amount=arrivals.cents AND o.first_sent_at IS NOT NULL
-           AND (o.first_sent_at<=arrivals.first_seen OR o.created_at=arrivals.first_seen)
-       ))) AS refunds FROM arrivals GROUP BY cents
+           AND v.refund_id IS NULL AND v.amount=r.cents AND o.first_sent_at IS NOT NULL
+           AND (o.first_sent_at<=r.first_seen OR o.created_at=r.first_seen)
+       ) AS sends FROM distinct_refunds r
      ), snapshots AS (
        -- A complete, reduced snapshot supersedes older evidence for this
        -- charge. A repeated page or an out-of-order delivery cannot add cash.
@@ -450,9 +445,11 @@ DECLARE
        -- An outstanding debit already withholds cash. Once reinstated it can
        -- explain an older total only if that page did not exclude the ID.
        -- A duplicate failure can have the same or a later provider timestamp.
-       SELECT s.charge_total-coalesce(sum(identified.cents),0) AS missing
+       SELECT s.charge_total-coalesce(sum(identified.cents) FILTER (WHERE NOT identified.excluded),0) AS missing,
+         array_agg(identified.refund_id ORDER BY identified.refund_id) FILTER (WHERE identified.excluded) AS excluded_ids
        FROM snapshots s LEFT JOIN LATERAL (
-         SELECT e.refund_id,max(e.cents) AS cents
+         SELECT e.refund_id,max(e.cents) AS cents,
+           f.refund_id IS NULL AND array_position(s.excluded_ids,e.refund_id) IS NOT NULL AS excluded
          FROM evidence e
          LEFT JOIN private.gift_refunds f ON f.tenant_id=d.tenant_id AND f.donation_id=d.id AND f.refund_id=e.refund_id
          LEFT JOIN public.stripe_connect_events terminal ON terminal.tenant_id=f.tenant_id AND terminal.id=f.last_event_id
@@ -465,11 +462,26 @@ DECLARE
            AND (o.first_sent_at IS NULL OR o.first_sent_at<=s.first_seen OR o.created_at=s.first_seen)
            AND (f.state IS DISTINCT FROM 'failed' OR (terminal.event_created_at>=s.observed_at
              AND array_position(s.excluded_ids,e.refund_id) IS NULL))
-         GROUP BY e.refund_id
+         GROUP BY e.refund_id,f.refund_id
        ) identified ON true
        GROUP BY s.charge_id,s.observed_at,s.charge_total
+     ), claims AS (
+       -- Keep the full hold for unbooked IDs. For each short page also
+       -- cover its gap with only the IDs that can still be successes on it.
+       -- A failed ID may overlap a send, but cannot explain the page total.
+       SELECT excluded_ids,max(missing) AS missing FROM gaps WHERE missing>0 GROUP BY excluded_ids
+       UNION ALL SELECT NULL::text[],0
      )
-     SELECT coalesce((SELECT sum(cents*refunds) FROM uncovered),0)+greatest(0,max(missing)) FROM gaps
+     SELECT max(c.missing+uncovered.cents) FROM claims c CROSS JOIN LATERAL (
+       -- A later send cannot cover an earlier refund. At each arrival keep
+       -- the excess over possible sends, counting each send at most once.
+       SELECT coalesce(sum(cents*refunds),0) AS cents FROM (
+         SELECT cents,greatest(0,max(observed-sends)) AS refunds FROM (
+           SELECT cents,sends,count(*) OVER (PARTITION BY cents ORDER BY first_seen) AS observed
+           FROM arrivals WHERE array_position(c.excluded_ids,refund_id) IS NULL
+         ) active GROUP BY cents
+       ) by_amount
+     ) uncovered
    ),0) END-coalesce(q.reserved,0)$new$;
 BEGIN
   IF strpos(body,revised)>0 THEN RETURN; END IF;
