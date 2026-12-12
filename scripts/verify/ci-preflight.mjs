@@ -184,8 +184,8 @@ const FAST_EXCLUDED = new Set([
 // all. A string ending in "/" stands for everything under it.
 //
 // Inputs every traced stage shares: the lock and runtime pin, any package
-// manifest (workspaces, scripts, dependency versions, and Prettier's option
-// lookup), Prettier configuration, and this selection code.
+// manifest (workspaces, scripts, dependency versions, and tooling options),
+// Oxfmt configuration, ignore policy and this selection code.
 const SHARED_INPUTS = [
   "bun.lock",
   "bunfig.toml",
@@ -194,7 +194,12 @@ const SHARED_INPUTS = [
   "scripts/verify/ci-preflight.mjs",
   "scripts/verify/ci-build-policy.mjs",
   /(?:^|\/)package\.(?:json|yaml)$/,
-  /(?:^|\/)(?:\.prettierrc(?:\.[^/]+)?|prettier\.config\.[^/]+|\.editorconfig)$/,
+  "oxfmt.config.mts",
+  "scripts/lib/format-options.mts",
+  "scripts/lib/format-source.mts",
+  ".prettierignore",
+  ".gitignore",
+  /(?:^|\/)\.editorconfig$/,
 ];
 const PRD = "docs/prds/sitestacker-parity/";
 // Each list is every repository path the stage's scripts opened when traced
@@ -333,7 +338,7 @@ function isExistingFile(file) {
   }
 }
 
-/** Groups paths so each Prettier command line stays well under OS limits. */
+/** Groups paths so each formatter command line stays well under OS limits. */
 export function formatChunks(files, limit = FORMAT_CHUNK_CHARS) {
   const chunks = [];
   let chunk = [];
@@ -385,10 +390,8 @@ export function getFastStages({ changedFiles, exists = isExistingFile }) {
               runs: formatChunks(files).map((chunk) => ({
                 args: [
                   "run",
-                  "prettier",
-                  "--check",
-                  "--ignore-unknown",
-                  ...chunk,
+                  "format:check",
+                  ...chunk.map((file) => `./${file}`),
                 ],
               })),
             };

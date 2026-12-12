@@ -1553,7 +1553,7 @@ After TK-1, at `74f7c5b5e`:
   12,407 in scripts and tooling (146,691 at E83).
 - **Pending list.** The list falls from 833 entries to 806. 19 entries go because decisions 6.1 and 6.8 turned
   their rules off, and 8 because their rules were already clean. `node scripts/verify/lint-pending.mts --base
-origin/develop` verifies all 806 scopes.
+  origin/develop` verifies all 806 scopes.
 - **Records.** The parity record lists 75 rules at `error` (E85). The program inventory, the parity record and
   `lint-counts.json` pass their `--check` modes.
 - **Reasons as data.** The resolved config is byte-identical before and after the reasons became data, both with the
@@ -1663,7 +1663,7 @@ repair, with every rule on:
   `no-unknown-parameters` and `no-runtime-typeof`: in `packages/api/src/shared/json-coerce.ts`, `isRecord` is
   reported by neither, and the functions around it are. A type guard is the parser those rules ask for.
 - **The repairs that followed:** the media helper became `isAnotherOrganizationRefusal(error): error is
-AnotherOrganizationRefusal`, an `Error` whose message contains the refusal. That guard is sound in both branches.
+  AnotherOrganizationRefusal`, an `Error` whose message contains the refusal. That guard is sound in both branches.
   Each proxy reads Next's request meta through `carriesInitUrl(meta): meta is { initURL: string }`, with the same
   checks as before. The harness imports `types` by name. The test with the empty message uses half the phrase, and
   the assertion is gone.
@@ -2753,3 +2753,33 @@ both generated records passed `--check`. The inventory covers 5,756 TypeScript f
 With every rule enabled, the 57 changed source paths had 2,421 findings, unchanged by file and rule
 from E106 with zero in the new fixture. The repository total after integrating #3214 was 198,157
 findings in 1,382 rows. The remaining repairs are still open.
+
+## E108. Formatter wiring on Linux (FC-1 and the formatter half of WF-2) [X]
+
+At `71fe246146` on base `3c51e1e908`, `bun install --frozen-lockfile` checked 2,008 installs across 2,304 packages.
+With the two stale root links from the previous install removed, a repeat frozen install left no root Prettier
+resolution. `bun why prettier` lists three consumers (`@react-email/render`, `@tanstack/create` and
+`json-schema-to-typescript`) and Ultracite's optional peer. The only direct call left in tracked source is
+historical evidence in `docs/qa/admin-workspaces-hillclimb`. No caller loads it in the active toolchain.
+
+The following command passed 305 tests in 15 files, including 74 edit-hook tests and six real Git hook tests.
+
+```bash
+bunx vitest run \
+  tests/unit/format-gate.contract.test.ts \
+  tests/unit/scripts/{pre-commit,ci-preflight.contract,agent-hooks,delete-comments}.test.ts \
+  tests/unit/scripts/{format-source,formatter-generators,formatter-policy,managed-skill-compatibility}.test.ts \
+  tests/unit/scripts/{skill-refresh-transaction,taste-charts-adapter,openspec-contracts}.test.ts \
+  tests/unit/cms/payload-import-map.test.ts \
+  tests/unit/scripts/{shadcn-diff-inputs,verify-skills-sync-drift}.test.ts
+```
+
+The old hook accepted a partially staged addition whose working copy was formatted and a save during lint.
+The new hook refused both by name and preserved the index and working bytes. A rename ran tasks, empty and
+deletion-only stages ran none, and formatting and lint failures stopped the commit. Oxfmt 0.81.0 rejects
+`--write --list-different` together (exit 1). The edit hook compares bytes around one write and keeps the
+ESLint report. Codex users review and trust the updated project hook in `/hooks`.
+
+Before the record update, `bunx --no-install oxfmt --no-error-on-unmatched-pattern --disable-nested-config --list-different`
+listed 295 paths (exit 1). FC-2 must be produced again on the integrated parent. Its replay, the final checks
+on that revision and Windows qualification are separate from these results.

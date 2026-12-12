@@ -39,8 +39,8 @@
     "lint:missionary": "turbo run lint --filter=@asym/missionary-app",
     "lint:donor": "turbo run lint --filter=@asym/donor",
     "lint:factory-console": "turbo run lint --filter=@asym/factory-console",
-    "format": "prettier . --write",
-    "format:check": "prettier . --check",
+    "format": "oxfmt --no-error-on-unmatched-pattern --disable-nested-config --write",
+    "format:check": "oxfmt --no-error-on-unmatched-pattern --disable-nested-config --check",
     "ci:preflight": "node scripts/verify/ci-preflight.mjs",
     "release:production": "node scripts/release/production.mjs",
     "typecheck": "turbo run typecheck",
@@ -278,7 +278,6 @@
     "oxfmt": "0.81.0",
     "oxlint": "1.96.0",
     "playwright-core": "1.64.1",
-    "prettier": "3.9.10",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "shadcn": "4.22.1",
@@ -303,10 +302,10 @@
   },
   "lint-staged": {
     "{apps,packages,tooling}/**/*.{ts,tsx,js,jsx,mjs,cjs}": [
-      "node tooling/eslint-config/lint.mjs --fix"
+      "node tooling/eslint-config/lint.mjs"
     ],
     "*": [
-      "prettier --ignore-unknown --write"
+      "oxfmt --no-error-on-unmatched-pattern --disable-nested-config --check"
     ]
   },
   "engines": {

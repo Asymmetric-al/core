@@ -374,6 +374,9 @@ reason. A mock of Core's own code is repaired (section 4.5). "Hard to migrate" i
   `docs/prds/workflow-studio/tools/render.py`) call `bunx --no-install oxfmt --stdin-filepath <path>` from the root
   with the flags above. A formatter failure stops publication. FM-3 finds every consumer by reference search before
   it ports any.
+- The comment-removal command follows `ban-source-comments` D5. It matches the original path against the root
+  ignores and the preset before calling the repository formatter with the trusted profile. It compares syntax
+  before every write, including when the original path skips formatting (decision 6.12).
 - Each port keeps its consumer's behavior and tests it where it applies. The upstream refresher fails on a symlink
   or an inventory mismatch and leaves the published tree byte-identical. The managed-skill normalizer repairs
   nested fences before formatting. Each Taste adapter replacement matches exactly once, and mixed or drifted input
@@ -456,6 +459,10 @@ Arbiter ruling of 2026-11-20 (E79). TS-3 inventories every authored TypeScript s
   changes. Run `lint-staged --concurrent false --no-stash --fail-on-changes --no-hide-partially-staged` with
   `oxfmt --check` for supported staged files and the untyped launcher for staged JS and TS in scope. Recheck for
   unstaged changes to those files before accepting the commit. Do not hide or restore edits or write to the index.
+  FC-1 removes ESLint's staged `--fix` immediately. lint-staged 17.6.0 detects a task write only after it
+  happens, so keeping automatic fixes would still change the author's files on failure. Until LC-1 provides
+  `bun run fix`, the hook points to `bun run lint:ui --fix <paths>`. The formatter's `*` task takes every staged
+  file and leaves format support and ignore decisions to Oxfmt. Both checks compare Git's index spellings.
   A format or lint finding names `bun run format` or `bun run fix`; the author stages again. VR-9 checks that a
   partially staged eligible file is refused by name and that an editor save between patch capture and checking is
   neither lost nor staged. It also exercises a rename, a deletion, an empty stage and a failing tool.
