@@ -50,10 +50,14 @@ function ScopeReloadView({ stuck, reload, homeHref }: ScopeReloadViewProps) {
   );
 }
 
+function renderScopeReloadView(props: ScopeReloadViewProps) {
+  return <ScopeReloadView {...props} />;
+}
+
 /** Gives every scope guard below it the app's view of the reload notice. */
 export function ScopeReloadNotices({ children }: { children: ReactNode }) {
   return (
-    <ScopeReloadViewProvider value={ScopeReloadView}>
+    <ScopeReloadViewProvider value={renderScopeReloadView}>
       <BrowserSessionDocument>{children}</BrowserSessionDocument>
     </ScopeReloadViewProvider>
   );

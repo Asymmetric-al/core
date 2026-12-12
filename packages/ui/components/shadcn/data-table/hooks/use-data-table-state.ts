@@ -125,10 +125,6 @@ export function getDefaultDataTableRowId<TData>(
   return String(index);
 }
 
-function useStableGetRowId() {
-  return React.useCallback(getDefaultDataTableRowId, []);
-}
-
 type TableStateSlices = {
   sorting: SortingState;
   columnFilters: ColumnFiltersState;
@@ -291,8 +287,6 @@ export function useDataTableStateCore({
     [resolvedControlledState?.rowSelection, onRowSelectionChange, rowSelection],
   );
 
-  const getRowId = useStableGetRowId();
-
   return buildUseDataTableStateReturn(
     {
       sorting,
@@ -308,7 +302,7 @@ export function useDataTableStateCore({
       setRowSelection,
       setPagination,
     },
-    getRowId,
+    getDefaultDataTableRowId,
     false,
   );
 }
@@ -423,8 +417,6 @@ export function useDataTableStateWithUrl({
     [resolvedControlledState?.rowSelection, onRowSelectionChange, rowSelection],
   );
 
-  const getRowId = useStableGetRowId();
-
   return buildUseDataTableStateReturn(
     {
       sorting,
@@ -440,7 +432,7 @@ export function useDataTableStateWithUrl({
       setRowSelection,
       setPagination,
     },
-    getRowId,
+    getDefaultDataTableRowId,
     urlTableState.isPending,
   );
 }

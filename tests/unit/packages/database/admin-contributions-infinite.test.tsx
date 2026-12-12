@@ -193,6 +193,98 @@ const COMPLETED = [{ id: "status", value: ["completed"] }];
 const PENDING = [{ id: "status", value: ["pending"] }];
 
 describe("useAdminContributionsInfiniteGrid", () => {
+  it("retries a suspended sort without replacing a registered collection ID", async () => {
+    vi.stubGlobal("fetch", contributionsFetch());
+
+    const errors: Error[] = [];
+    let resume: () => void;
+
+    const pause = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+
+    const attempted = vi.fn<(id: string) => void>();
+
+    const { result } = renderHook(
+      () => {
+        const grid = useAdminContributionsInfiniteGrid();
+
+        if (grid.sorting[0]?.id === "amountGross") {
+          attempted(grid.sorting[0].id);
+          React.use(pause);
+        }
+
+        return grid;
+      },
+      { wrapper: wrapperCapturing(errors) },
+    );
+
+    await expectRows(() => result.current.rows, errors, ALL_IDS);
+    await act(async () => {
+      React.startTransition(() => {
+        result.current.onSortingChange([{ id: "amountGross", desc: false }]);
+      });
+    });
+    expect(attempted).toHaveBeenCalledWith("amountGross");
+    expect(result.current.sorting[0]?.id).not.toBe("amountGross");
+    await act(async () => {
+      resume();
+      await pause;
+    });
+
+    await expectRows(() => result.current.rows, errors, [
+      "gift-2",
+      "gift-4",
+      "gift-3",
+      "gift-1",
+    ]);
+    expect(result.current.sorting[0]?.id).toBe("amountGross");
+  });
+
+  it("preserves the raw ordered filters in the query key across equivalent updates", async () => {
+    vi.stubGlobal("fetch", contributionsFetch());
+
+    const errors: Error[] = [];
+
+    const { result } = renderGrid(errors);
+
+    await expectRows(() => result.current.rows, errors, ALL_IDS);
+
+    const filters = [{ value: { z: 1, a: 2 }, id: "extra", label: "raw" }];
+
+    act(() => result.current.onFiltersChange(filters));
+
+    const entries = () =>
+      getQueryClient()
+        .getQueryCache()
+        .findAll({ queryKey: ["admin", "contributions", "infinite"] });
+
+    await waitFor(() => expect(entries()).toHaveLength(2));
+
+    const raw = entries().at(-1)?.queryKey;
+
+    expect(JSON.stringify(raw)).toBe(
+      '["admin","contributions","infinite",{"filters":[{"value":{"z":1,"a":2},"id":"extra","label":"raw"}],"sorting":[{"id":"date","desc":true}]}]',
+    );
+
+    const permuted = [{ id: "extra", label: "raw", value: { a: 2, z: 1 } }];
+
+    vi.useFakeTimers();
+
+    try {
+      act(() => result.current.onFiltersChange(permuted));
+      act(() => {
+        vi.advanceTimersByTime(250);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(entries()).toHaveLength(2);
+    expect(entries().at(-1)?.queryKey).toBe(raw);
+    await expectRows(() => result.current.rows, errors, ALL_IDS);
+  });
+
   it("returns to every contribution when a column filter is cleared", async () => {
     vi.stubGlobal("fetch", contributionsFetch());
     const errors: Error[] = [];

@@ -136,21 +136,21 @@ export function ShortcutHelp() {
  */
 export function ShortcutHelpMenuItem() {
   const { ariaKeyshortcuts } = useShortcutHint(SHORTCUT_HELP_KEYS);
-  const [choice] = useState({ chosen: false });
+  const chosen = useRef(false);
   // The menu unmounts its items after it closes and returns focus in a
   // microtask; a task later, focus is back where the list should start.
   useEffect(
     () => () => {
-      if (choice.chosen) setTimeout(() => showMounted?.(), 0);
+      if (chosen.current) setTimeout(() => showMounted?.(), 0);
     },
-    [choice],
+    [],
   );
 
   return (
     <DropdownMenuItem
       aria-keyshortcuts={ariaKeyshortcuts}
       onClick={() => {
-        choice.chosen = true;
+        chosen.current = true;
       }}
     >
       <Keyboard aria-hidden />

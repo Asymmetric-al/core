@@ -7,7 +7,6 @@ import {
   useLayoutEffect,
   useReducer,
   useRef,
-  useState,
 } from "react";
 
 /** Nothing holds focus: it is on the page body, or nowhere. */
@@ -118,6 +117,35 @@ type Attempt<E> = {
   settled?: { failed: boolean; rendered: boolean };
 };
 
+type RetryState<E> = { attempt: Attempt<E> | null; failedRetries: number };
+
+type RetryEvent<E> =
+  | { type: "press"; press: Press<E> }
+  | { type: "settle"; press: Press<E>; failed: boolean; rendered: boolean }
+  | { type: "finish"; failed: boolean };
+
+function reduceRetry<E>(
+  state: RetryState<E>,
+  event: RetryEvent<E>,
+): RetryState<E> {
+  if (event.type === "press") {
+    return { ...state, attempt: { press: event.press } };
+  }
+
+  if (event.type === "settle") {
+    const { press, failed, rendered } = event;
+
+    return state.attempt?.press === press
+      ? { ...state, attempt: { press, settled: { failed, rendered } } }
+      : state;
+  }
+
+  return {
+    attempt: null,
+    failedRetries: state.failedRetries + (event.failed ? 1 : 0),
+  };
+}
+
 /**
  * Try again for a load that failed, and where focus goes when it recovers.
  *
@@ -164,8 +192,12 @@ export function useLoadRetry<E>({
   retryRef?: RefObject<HTMLButtonElement | null>;
 }) {
   const failure = error === false ? null : (error ?? null);
-  const [attempt, setAttempt] = useState<Attempt<E> | null>(null);
-  const [failedRetries, setFailedRetries] = useState(0);
+
+  const [{ attempt, failedRetries }, dispatch] = useReducer(reduceRetry<E>, {
+    attempt: null,
+    failedRetries: 0,
+  });
+
   const started = useRef(false);
   // Where focus waits to land from: the failure view was removed while it
   // held focus, or a retry worked before the page had a landing.
@@ -201,9 +233,10 @@ export function useLoadRetry<E>({
     const button = retryRef?.current ?? press.button;
     const onButton =
       focusIsLost() || (button !== null && document.activeElement === button);
-    setAttempt(null);
+
+    dispatch({ type: "finish", failed });
+
     if (failed) {
-      setFailedRetries((count) => count + 1);
       const retryButton = retryRef?.current;
       if (onButton && retryButton?.isConnected) retryButton.focus();
       return;
@@ -227,15 +260,13 @@ export function useLoadRetry<E>({
             : null),
         awaited: isThenable(result),
       };
-      setAttempt({ press });
+
+      dispatch({ type: "press", press });
       if (!isThenable(result)) return;
       const settle = (failed: boolean) => {
         const update = (rendered: boolean) =>
-          setAttempt((current) =>
-            current?.press === press
-              ? { press, settled: { failed, rendered } }
-              : current,
-          );
+          dispatch({ type: "settle", press, failed, rendered });
+
         update(false);
         setTimeout(() => update(true));
       };

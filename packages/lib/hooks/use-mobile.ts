@@ -4,22 +4,46 @@ import * as React from "react";
 
 import { BREAKPOINTS, type Breakpoint, getBreakpoint } from "../responsive";
 
-export function useIsMobile() {
-  const [isMobile, setIsMobile] = React.useState<boolean | undefined>(
-    undefined,
+type MediaMatch = (media: MediaQueryList) => boolean;
+
+const mobile = () => window.innerWidth < BREAKPOINTS.md;
+const desktop = () => window.innerWidth >= BREAKPOINTS.lg;
+const queryMatches: MediaMatch = (media) => media.matches;
+
+function createMediaSnapshot() {
+  let matches = false;
+
+  return {
+    read: () => matches,
+    subscribe(query: string, match: MediaMatch, notify: () => void) {
+      const media = window.matchMedia(query);
+
+      const update = () => {
+        matches = match(media);
+        notify();
+      };
+
+      media.addEventListener("change", update);
+      update();
+
+      return () => media.removeEventListener("change", update);
+    },
+  };
+}
+
+function useMediaMatch(query: string, match: MediaMatch) {
+  const [snapshot] = React.useState(createMediaSnapshot);
+
+  const subscribe = React.useCallback(
+    (notify: () => void) => snapshot.subscribe(query, match, notify),
+    [match, query, snapshot],
   );
 
-  React.useEffect(() => {
-    const mql = window.matchMedia(`(max-width: ${BREAKPOINTS.md - 1}px)`);
-    const onChange = () => {
-      setIsMobile(window.innerWidth < BREAKPOINTS.md);
-    };
-    mql.addEventListener("change", onChange);
-    setIsMobile(window.innerWidth < BREAKPOINTS.md);
-    return () => mql.removeEventListener("change", onChange);
-  }, []);
+  return React.useSyncExternalStore(subscribe, snapshot.read, snapshot.read);
+}
 
-  return !!isMobile;
+export function useIsMobile() {
+  return useMediaMatch(`(max-width: ${BREAKPOINTS.md - 1}px)`, mobile);
 }
 
 export function useIsTablet() {
@@ -51,21 +75,7 @@ export function useIsTablet() {
 }
 
 export function useIsDesktop() {
-  const [isDesktop, setIsDesktop] = React.useState<boolean | undefined>(
-    undefined,
-  );
-
-  React.useEffect(() => {
-    const mql = window.matchMedia(`(min-width: ${BREAKPOINTS.lg}px)`);
-    const onChange = () => {
-      setIsDesktop(window.innerWidth >= BREAKPOINTS.lg);
-    };
-    mql.addEventListener("change", onChange);
-    setIsDesktop(window.innerWidth >= BREAKPOINTS.lg);
-    return () => mql.removeEventListener("change", onChange);
-  }, []);
-
-  return !!isDesktop;
+  return useMediaMatch(`(min-width: ${BREAKPOINTS.lg}px)`, desktop);
 }
 
 export function useBreakpoint() {
@@ -85,17 +95,7 @@ export function useBreakpoint() {
 }
 
 export function useMediaQuery(query: string) {
-  const [matches, setMatches] = React.useState(false);
-
-  React.useEffect(() => {
-    const mql = window.matchMedia(query);
-    const onChange = () => setMatches(mql.matches);
-    mql.addEventListener("change", onChange);
-    setMatches(mql.matches);
-    return () => mql.removeEventListener("change", onChange);
-  }, [query]);
-
-  return matches;
+  return useMediaMatch(query, queryMatches);
 }
 
 export interface ResponsiveState {

@@ -41,6 +41,9 @@ function FormExample() {
       <form.AppField name="amount">
         {(field) => <field.NumberField id="custom-amount" label="Amount" />}
       </form.AppField>
+      <button type="button" onClick={() => form.setFieldValue("amount", -2)}>
+        Set amount
+      </button>
       <form.AppField name="notes">
         {(field) => <field.TextareaField label="Notes" />}
       </form.AppField>
@@ -103,6 +106,19 @@ function SwitchExample() {
 }
 
 describe("shared form accessible relationships", () => {
+  it("follows external number changes and restores a required amount when cleared", () => {
+    render(<FormExample />);
+
+    const amount = screen.getByRole("textbox", { name: "Amount" });
+
+    expect(amount).toHaveProperty("value", "1");
+    fireEvent.click(screen.getByRole("button", { name: "Set amount" }));
+    expect(amount).toHaveProperty("value", "-2");
+    fireEvent.change(amount, { target: { value: "" } });
+    fireEvent.blur(amount);
+    expect(amount).toHaveProperty("value", "-2");
+  });
+
   it("keeps a switch's description under its label, with the switch beside them", () => {
     render(<SwitchExample />);
     const control = screen.getByRole("switch", { name: "Inspector" });
