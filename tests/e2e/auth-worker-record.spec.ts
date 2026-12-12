@@ -41,8 +41,9 @@ let careStaff: Person | null = null;
 const ZERO_REASON = `Reviewed for the zero count ${runTag}`;
 const addedName = `Worker Plover ${runTag}`;
 const addedLegal = `Legal Placeholder Two ${runTag}`;
-const confirmedParties: string[] = [];
-let added: { partyId: string; assignmentId: string } | null = null;
+const confirmedParties: { partyId: string; updatedAt: string }[] = [];
+const COUNT_READ = /^\/api\/admin\/workers\/unreviewed-count$/;
+const COULD_NOT_CHECK = "Couldn't check workers' security levels.";
 const donorParty = randomUUID();
 const noContact = uniqueTestEmail(`wr-no-contact-${runTag}`);
 const bounced = uniqueTestEmail(`wr-bounced-${runTag}`);
@@ -81,30 +82,66 @@ async function expectAccessibleDialog(page: Page) {
   await expectAccessible(page, '[role="dialog"]');
 }
 
+function unreviewedSummary(page: Page) {
+  return page.getByRole("link", {
+    name: /^Security level unreviewed: \d+ workers?$/,
+  });
+}
+
 async function unreviewedCount(page: Page) {
-  const read = await nextRead(
-    page,
-    /^\/api\/admin\/workers\/unreviewed-count$/,
-    () => page.goto(`/${DEMO}`),
-  );
+  const read = await nextRead(page, COUNT_READ, () => page.goto(`/${DEMO}`));
   expect(read.status).toBe(200);
   const { count } = read.json as { count: number };
   expect(Number.isInteger(count) && count >= 0).toBe(true);
-  if (count === 0) {
-    await expect(page.getByText(/^Security level unreviewed:/)).toHaveCount(0);
-    await expect(
-      page.getByText("Couldn't check workers' security levels."),
-    ).toHaveCount(0);
-  } else {
-    await expect(
-      page.getByRole("link", {
-        name: /^Security level unreviewed: \d+ workers?$/,
-      }),
-    ).toHaveText(
-      `Security level unreviewed: ${count === 1 ? "1 worker" : `${count} workers`}`,
-    );
-  }
+  expect(
+    count,
+    "Home renders a zero as it renders a count still loading, as nothing, so a zero on a newly loaded Home shows nothing to check: a journey reaches zero on a Home that already shows the summary (W6)",
+  ).toBeGreaterThan(0);
+  await expect(unreviewedSummary(page)).toHaveText(
+    `Security level unreviewed: ${count === 1 ? "1 worker" : `${count} workers`}`,
+  );
   return count;
+}
+
+async function backHomeAtZero(page: Page) {
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const countRead = (url: URL) => COUNT_READ.test(url.pathname);
+  await page.route(countRead, async (route) => {
+    await held;
+    await route.continue();
+  });
+  try {
+    const read = await nextRead(page, COUNT_READ, async () => {
+      await page
+        .getByRole("link", { name: "Home", exact: true })
+        .first()
+        .click();
+      await expect(page).toHaveURL(
+        (address) => address.pathname === `/${DEMO}`,
+      );
+      await expect(
+        unreviewedSummary(page),
+        "back on Home in the same document, the summary keeps the count it holds while it asks again; a reloaded page holds none and shows nothing",
+      ).toHaveText("Security level unreviewed: 1 worker");
+      answer();
+    });
+    expect(read.status, "the count Home asked for again").toBe(200);
+    expect(read.json, "the count Home asked for again").toEqual({ count: 0 });
+    await expect(
+      unreviewedSummary(page),
+      "the summary goes once Home holds the zero",
+    ).toHaveCount(0);
+    await expect(
+      page.getByText(COULD_NOT_CHECK),
+      "the summary went for the zero, not for a failed read",
+    ).toHaveCount(0);
+  } finally {
+    answer();
+    await page.unroute(countRead);
+  }
 }
 
 async function openRecord(page: Page) {
@@ -194,29 +231,42 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
           [DEMO, bounced],
         );
         await db.query(
-          "update public.parties set security_level_source = 'unreviewed_default' where tenant_id = $1 and id = any($2::uuid[]) and security_level_source = 'manual'",
-          [DEMO, confirmedParties],
+          `update public.parties as p
+              set security_level_source = 'unreviewed_default', updated_at = seen.updated_at
+             from unnest($2::uuid[], $3::timestamptz[]) as seen(id, updated_at)
+            where p.tenant_id = $1 and p.id = seen.id and p.security_level_source = 'manual'`,
+          [
+            DEMO,
+            confirmedParties.map((party) => party.partyId),
+            confirmedParties.map((party) => party.updatedAt),
+          ],
         );
         await db.query(
           "delete from public.audit_logs where tenant_id = $1 and resource_type = 'party' and details->>'reason' = $2",
           [DEMO, ZERO_REASON],
         );
-        if (added) {
+        const added = (
           await db.query(
-            "delete from public.audit_logs where resource_type = 'party' and resource_id = $1",
-            [added.partyId],
-          );
-          await db.query(
-            "delete from private.party_restricted where party_id = $1",
-            [added.partyId],
-          );
-          await db.query("delete from public.missionaries where id = $1", [
-            added.assignmentId,
-          ]);
-          await db.query("delete from public.parties where id = $1", [
-            added.partyId,
-          ]);
-        }
+            "select id from public.parties where tenant_id = $1 and display_name = $2",
+            [DEMO, addedName],
+          )
+        ).rows.map((row) => String(row.id));
+        await db.query(
+          "delete from public.audit_logs where resource_type = 'party' and resource_id = any($1::text[])",
+          [added],
+        );
+        await db.query(
+          "delete from private.party_restricted where party_id = any($1::uuid[])",
+          [added],
+        );
+        await db.query(
+          "delete from public.missionaries where tenant_id = $1 and party_id = any($2::uuid[])",
+          [DEMO, added],
+        );
+        await db.query(
+          "delete from public.parties where id = any($1::uuid[])",
+          [added],
+        );
         await db.query(
           "delete from public.audit_logs where resource_type = 'party' and resource_id = $1",
           [partyId],
@@ -456,26 +506,42 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
       page.getByRole("alert").filter({ hasText: "Worker not found." }),
     ).toBeVisible();
   });
-  test("W6 (issue 2835's title, the zero count): the Home summary waits for the count's answer, goes once every unreviewed worker is confirmed, and comes back as 1 worker when staff add a worker with no level (WP5 rest 2b; red on a stack without part B's migrations: the confirm's entry and create_worker are missing, 500)", async ({
+  test("W6 (issue 2835, the zero count): staff follow the Home summary of 1 worker to that worker's record and confirm its level there; back on Home in the same document the summary keeps 1 worker until the count's answer and goes once it is 0, with no error in its place; it comes back as 1 worker when staff add a worker with no level (WP5 rest 2b; red on a stack without part B's migrations: the confirm's entry and create_worker are missing, 500)", async ({
     page,
   }) => {
     await signIn(page, SEEDED.owner.email, SEEDED_PASSWORD);
-    const waiting = await withOwner(env!, (db) =>
-      db.query(
-        `select m.id as assignment_id, p.id as party_id, p.security_level
-           from public.parties p
-           join public.missionaries m on m.tenant_id = p.tenant_id and m.party_id = p.id
-          where p.tenant_id = $1 and p.security_level_source = 'unreviewed_default'`,
-        [DEMO],
-      ),
-    );
-    expect(await unreviewedCount(page)).toBe(waiting.rows.length);
-    const headers = await documentScopeHeaders(page);
-    for (const row of waiting.rows as {
+    const waiting = (
+      await withOwner(env!, (db) =>
+        db.query(
+          `select m.id as assignment_id, p.id as party_id, p.display_name, p.security_level, p.updated_at::text as updated_at
+             from public.parties p
+             join public.missionaries m on m.tenant_id = p.tenant_id and m.party_id = p.id
+            where p.tenant_id = $1 and p.security_level_source = 'unreviewed_default'
+            order by p.id`,
+          [DEMO],
+        ),
+      )
+    ).rows as {
       assignment_id: string;
       party_id: string;
+      display_name: string;
       security_level: string;
-    }[]) {
+      updated_at: string;
+    }[];
+    expect(
+      waiting.length,
+      "the zero is reached from a Home that shows the summary",
+    ).toBeGreaterThan(0);
+    expect(await unreviewedCount(page)).toBe(waiting.length);
+    const headers = await documentScopeHeaders(page);
+    const confirmed = (row: (typeof waiting)[number]) =>
+      confirmedParties.push({
+        partyId: row.party_id,
+        updatedAt: row.updated_at,
+      });
+    const last = waiting.at(-1)!;
+    for (const row of waiting.slice(0, -1)) {
+      confirmed(row);
       const reply = await page.request.post(
         `/api/admin/workers/${row.assignment_id}/confirm`,
         {
@@ -484,9 +550,41 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
         },
       );
       expect(reply.status()).toBe(200);
-      confirmedParties.push(row.party_id);
     }
-    expect(await unreviewedCount(page)).toBe(0);
+    expect(await unreviewedCount(page)).toBe(1);
+
+    await unreviewedSummary(page).click();
+    await expect(page).toHaveURL(
+      (address) =>
+        address.pathname === `/${DEMO}/workers` &&
+        address.searchParams.get("review") === "unreviewed",
+    );
+    await page
+      .getByRole("row")
+      .filter({ hasText: last.display_name })
+      .getByRole("link", { name: last.display_name, exact: true })
+      .click();
+    await expect(
+      page.getByRole("heading", { level: 1, name: last.display_name }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: `Confirm level for ${last.display_name}` })
+      .click();
+    const review = page.getByRole("dialog");
+    await review.getByLabel("Reason").fill(ZERO_REASON);
+    confirmed(last);
+    const [reviewed] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname ===
+            `/api/admin/workers/${last.assignment_id}/confirm` &&
+          response.request().method() === "POST",
+      ),
+      review.getByRole("button", { name: "Confirm level" }).click(),
+    ]);
+    expect(reviewed.status()).toBe(200);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await backHomeAtZero(page);
 
     await page.goto(`/${DEMO}/workers`);
     await waitForHydratedForm(page);
@@ -520,11 +618,7 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
       dialog.getByRole("button", { name: "Add worker" }).click(),
     ]);
     expect(reply.status()).toBe(201);
-    const body = (await reply.json()) as {
-      worker: { partyId: string; assignmentId: string };
-    };
-    added = body.worker;
-    expect(JSON.stringify(body)).not.toContain(addedLegal);
+    expect(JSON.stringify(await reply.json())).not.toContain(addedLegal);
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(
       page.getByRole("link", { name: addedName }).first(),
