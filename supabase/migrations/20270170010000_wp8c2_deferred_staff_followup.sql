@@ -86,17 +86,29 @@ BEGIN
     -- A first failure (even after pending) returned no funds. Charge events
     -- record only the net observation. If a credit nets against another
     -- refund before posting, check the accepted debit for this refund id.
+    -- Look for a successful member of the processed charge that created
+    -- this refund, or an individual debit (possibly after a pending event).
     SELECT bool_or(f.state = 'confirmed'),
-           bool_or(f.state = 'failed' AND (f.posted OR o.effect_kind = 'refund_failed'
-             OR (e.event_type = 'charge.refunded' AND f.first_event_id <> f.last_event_id
-               AND EXISTS (
+           bool_or(CASE
+             WHEN f.state <> 'failed' THEN false
+             WHEN f.posted OR o.effect_kind = 'refund_failed' THEN true
+             WHEN e.event_type = 'charge.refunded' AND f.first_event_id <> f.last_event_id THEN
+               EXISTS (
+                 SELECT 1 FROM public.stripe_connect_events AS initial
+                  WHERE initial.tenant_id = f.tenant_id AND initial.id = f.first_event_id
+                    AND initial.event_type = 'charge.refunded' AND initial.processing_status = 'processed'
+                    AND initial.raw_payload#>'{data,object,refunds,data}' @>
+                      jsonb_build_array(jsonb_build_object('id',f.refund_id,'status','succeeded'))
+               ) OR EXISTS (
                  SELECT 1 FROM public.payment_observations AS debit
                  JOIN public.stripe_connect_events AS prior
                    ON prior.tenant_id = debit.tenant_id AND prior.id = debit.event_id
                   WHERE debit.tenant_id = f.tenant_id AND debit.donation_id = f.donation_id
                     AND debit.effect_kind = 'refund_confirmed'
                     AND prior.raw_payload#>>'{data,object,id}' = f.refund_id
-               ))))
+               )
+             ELSE false
+           END)
       INTO confirmed, reinstated
       FROM private.gift_refunds AS f
       JOIN public.stripe_connect_events AS e ON e.tenant_id = f.tenant_id AND e.id = f.last_event_id
