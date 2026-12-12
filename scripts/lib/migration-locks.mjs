@@ -575,6 +575,15 @@ export function createLockState() {
   return { notNullChecks: new Map() };
 }
 
+function maskArrayCommas(args) {
+  let depth = 0;
+  return args.replace(/"(?:[^"]|"")*"|[\[\],]/g, (token) => {
+    if (token === "[") depth += 1;
+    if (token === "]") depth -= 1;
+    return token === "," && depth > 0 ? " " : token;
+  });
+}
+
 export function findLockHazards(
   sql,
   { tables = LARGE_TABLES, state: history = createLockState() } = {},
@@ -617,13 +626,21 @@ export function findLockHazards(
     if (judged(table, via)) record(kind, line, table, via);
   };
 
-  const builtIndex = (index) => {
+  const builtIndex = (index, scope = "script", via = null) => {
     const table = tableName(index[4]);
     const schema = table.slice(0, table.indexOf("."));
     const name = index[3]
       ? `${schema}.${normalizeQualifiedName(index[3])}`
       : null;
-    if (name) state.indexTables.set(name, table);
+    if (
+      name &&
+      !index[2] &&
+      !via &&
+      scope !== "conditional" &&
+      knownRelation(index[4], state, scope)
+    ) {
+      state.indexTables.set(name, table);
+    }
     return { table, name };
   };
 
@@ -631,7 +648,12 @@ export function findLockHazards(
     if (trackRelation(text, state, scope, createdIn(via))) return;
     const index = CREATE_INDEX_RE.exec(text);
     if (index && !index[1]) {
-      report("INDEX_NOT_CONCURRENT", line, builtIndex(index).table, via);
+      report(
+        "INDEX_NOT_CONCURRENT",
+        line,
+        builtIndex(index, scope, via).table,
+        via,
+      );
       return;
     }
     const outright = outrightHazards(
@@ -680,7 +702,8 @@ export function findLockHazards(
       const local = { text: part.text, line: bodyLine + part.line - 1 };
       rowChanges(local, via);
       const masked = maskNested(part.text);
-      if (/\b(?:THEN|ELSE|LOOP|RETURN)\b/i.test(masked)) scope = "conditional";
+      if (/\b(?:THEN|ELSE|LOOP|RETURN|EXIT|CONTINUE)\b/i.test(masked))
+        scope = "conditional";
       const prefix = BODY_COMMAND_PREFIX_RE.exec(masked);
       if (prefix) {
         const start = prefix.index + prefix[0].length;
@@ -701,10 +724,10 @@ export function findLockHazards(
         match.index + match[0].length - 1,
       )?.inner;
       const arity =
-        args === undefined || args.includes("[")
+        args === undefined
           ? null
           : args.trim()
-            ? splitTopLevelCommas(args).length
+            ? splitTopLevelCommas(maskArrayCommas(args)).length
             : 0;
       for (const routine of overloads.values()) {
         if (visited.has(routine)) continue;
@@ -729,18 +752,18 @@ export function findLockHazards(
     const text = piece.text.trimStart();
     const params = extractBalancedParens(text, routine[0].length - 1);
     if (!params) return;
-    const signature = normalizeArgList(params.inner);
+    const parameters = maskArrayCommas(params.inner);
+    const signature = normalizeArgList(parameters);
     const overloads = state.routines.get(fn) ?? new Map();
     state.routines.set(fn, overloads);
-    const inputs = splitTopLevelCommas(params.inner).filter((arg) =>
-      normalizeParameterType(arg),
-    );
+    const slots = parameters.trim() ? splitTopLevelCommas(parameters) : [];
+    const inputs = slots.filter((arg) => normalizeParameterType(arg));
     const min = inputs.filter(
       (arg) => !/\b(?:DEFAULT|VARIADIC)\b|=/i.test(arg),
     ).length;
     const max = inputs.some((arg) => /\bVARIADIC\b/i.test(arg))
       ? Infinity
-      : inputs.length;
+      : slots.length;
     const tail = text.slice(params.endIndex);
     const dollar = ROUTINE_BODY_RE.exec(tail);
     const atomic = dollar ? null : ATOMIC_BODY_RE.exec(tail);
@@ -827,7 +850,7 @@ export function findLockHazards(
     }
   }
 
-  history.notNullChecks = state.notNullChecks;
+  history.notNullChecks = transaction.committedChecks;
   return findings.sort((a, b) => a.line - b.line);
 }
 

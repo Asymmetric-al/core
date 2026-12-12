@@ -13,6 +13,12 @@ const FINISH =
   /^(COMMIT|END|ROLLBACK|ABORT)(?:\s+(?:WORK|TRANSACTION))?(?:\s+AND\s+(NO\s+)?CHAIN)?$/i;
 const DROP_TABLE =
   /^DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?([\s\S]+?)(?:\s+(?:CASCADE|RESTRICT))?$/i;
+const DROP_INDEX =
+  /^DROP\s+INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+EXISTS\s+)?([\s\S]+?)(?:\s+(?:CASCADE|RESTRICT))?$/i;
+const MOVE_INDEX = new RegExp(
+  `^ALTER\\s+INDEX\\s+(?:IF\\s+EXISTS\\s+)?(${QUALIFIED_NAME_SOURCE})\\s+(?:RENAME\\s+TO|SET\\s+SCHEMA)\\b`,
+  "i",
+);
 const QUALIFIED = new RegExp(`^${IDENTIFIER_SOURCE}\\s*\\.`);
 const CREATE_TABLE = new RegExp(
   `^CREATE\\s+(?:(?:GLOBAL|LOCAL)\\s+)?(?:(TEMPORARY|TEMP)\\s+|UNLOGGED\\s+)?TABLE\\s+(IF\\s+NOT\\s+EXISTS\\s+)?(${QUALIFIED_NAME_SOURCE})`,
@@ -38,6 +44,9 @@ export function transactionTracker(state) {
   return {
     get active() {
       return start !== null;
+    },
+    get committedChecks() {
+      return (start ?? state).notNullChecks;
     },
     consume(text) {
       if (/^(?:BEGIN|START\s+TRANSACTION)\b/i.test(text)) {
@@ -97,6 +106,13 @@ export function trackRelation(text, state, scope, created) {
     state.changedPath = true;
     return true;
   }
+  const index = DROP_INDEX.exec(text) ?? MOVE_INDEX.exec(text);
+  if (index) {
+    for (const raw of splitTopLevelCommas(index[1])) {
+      state.indexTables.delete(tableName(raw));
+    }
+    return true;
+  }
   const drop = DROP_TABLE.exec(text);
   if (drop) {
     for (const raw of splitTopLevelCommas(drop[1])) {
@@ -108,8 +124,8 @@ export function trackRelation(text, state, scope, created) {
   if (!create) return false;
   const [, temporary, guarded, raw] = create;
   const table = tableName(raw);
-  if (temporary) {
-    state.shadowed.add(table);
+  if (temporary || table.startsWith("pg_temp.")) {
+    state.shadowed.add(table.replace(/^pg_temp\./, "public."));
   } else if (
     !guarded &&
     scope !== "conditional" &&
