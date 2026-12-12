@@ -122,7 +122,8 @@ close-out.
 7. **M1, then M2** (section 7 step 6).
 8. **MK-1, then the RS-\* work** (section 7 step 7), including RS-db-types (#3142, task 7.2) and RS-up1-rules (task
    7.3).
-9. **Close-out** (section 7 step 8): WF-5, WF-7, PF-1's "after" record, CL-1 and OS-1. There is no compiler step.
+9. **Close-out** (section 7 step 8): WF-5, WF-7, PF-1's "after" record, CL-1 and OS-1. Confirm TS-3
+   against CI before close-out (task 3.4, E104). Decision 6.16 freezes the compiler version only.
 
 **Review and authority.** Required CI on a stacked pull request, a review by another model family and an owner
 decision each answer a different question: whether the head passes the gates, whether the change is right, and
@@ -547,8 +548,8 @@ reading the committed record. The old decision "`ci.yml` was not edited" no long
 ## 7. What is left, in order
 
 **History.** Section 0.3 gives the current order: UP-1 comes before the formatter, LC-0 is four pull requests, and
-there is no compiler step (decision 6.16). The lists below still hold for what each step does where section 0 does
-not say otherwise. Steps 0 (TK-1) and 2 (UP-1) are implemented; step 3's figures are those of 1 December.
+the compiler version stays fixed (decision 6.16). Section 0 governs the remaining verification.
+The lists below still hold where section 0 does not say otherwise. Steps 0 (TK-1) and 2 (UP-1) are implemented; step 3's figures are those of 1 December.
 
 Each numbered step is its own pull request unless noted (design L13). Every pull request follows the
 implementation guide sections 3 to 4a, adds no comments, and refreshes the records of section 8.2 that it stales.
@@ -869,8 +870,8 @@ Measured on Ubuntu at `6cf20a1ea` with every policy rule on. `lint-counts.json` 
 
 1. **Pull-request CI type-checks only affected workspaces.** A change only to root configuration, `scripts/` or
    `tooling/` may select no workspace, so `typecheck:programs` does not run; the unit test
-   `typescript-root-programs.test.ts` covers the gap. `ci.yml` steps can now be edited, so add the step (section 7,
-   step 1).
+   `typescript-root-programs.test.ts` covers the gap on same-repository pull requests (design section 7, E104).
+   Fork pull requests skip the unit matrix.
 2. **Program coverage is checked in the unit run.** A new `tsconfig` that `scripts/verify/typescript-programs.mts`
    does not classify fails `typescript-programs.test.ts`; the message names the fix. The parity list is deliberately
    not checked there, so it goes stale unnoticed: run its `--check` on resuming.

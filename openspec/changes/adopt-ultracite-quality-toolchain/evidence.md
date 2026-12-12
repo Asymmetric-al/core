@@ -2522,3 +2522,42 @@ At `33f69a236c` the coordinator reran `bun run verify:typescript-toolchain` and 
 All 507 cases passed, including the added image control. `node scripts/verify/lint-pending.mts --base origin/develop`
 verified 787 scopes against `3c51e1e908`. `bunx turbo run lint typecheck --filter=@asym/admin` and
 `bun run lint:query -- --force` passed all 13 and six tasks respectively, with no cache hits.
+
+## E104. Compiler invalidation and the root unit gate [X]
+
+The review of #3211 identified an overstatement in task 3.4. The earlier TS-3 probes used a direct Turbo task.
+Today's same-repository pull requests rely on `test-unit` when no workspace is selected. The compiler version
+freeze in decision 6.16 leaves verification in scope.
+
+On Ubuntu at `980894306a` with Bun 1.4.3, Node 24.22.3 and Turbo 2.11.10, a disposable checkout ran
+`bun run typecheck --cache=local:rw --cache-dir=<private-cache> --concurrency=3 --summarize`.
+The first run executed all 15 tasks and the second hit all 15. Each probe changed one input or the compiler
+cohort and restored it before the next probe. Filtered controls hit all 11 tasks for `@asym/missionary-app`
+and all 10 for `@asym/donor`. No run forced a cache miss.
+
+<!-- prettier-ignore -->
+| Input changed | Observation |
+|---|---|
+| Optional string member on `Task` in `packages/lib/hooks/use-tasks.ts` | Missionary, which imports that type, reran and passed. All 11 tasks missed. |
+| Enable `noErrorTruncation` in `tooling/typescript-config/base.json` | The root and Donor tasks reran. All 10 missed and passed. |
+| Optional boolean member on `DocumentCutoverAssessment` in `packages/api/src/document-cutover/types.ts` | `scripts/document-cutover/assess-document-cutover.ts` imports this type. The root task reran, and all 10 tasks in the Donor run missed and passed. |
+| Replace Donor's `/api/auth/activity` exports with a `GET` returning a number | The Donor task ran `next typegen`. The generated validator rejected the handler with TS2344 and the public command exited 2. Restoring the route gave 10 hits. |
+| Roll back the native alias, 14 product pins, lockfile and verifier expectation to 7.0.2 | The frozen install and version verifier passed. All 15 tasks missed and passed. Restoring 7.1.0-beta and reinstalling frozen gave 15 hits. The classic API stayed on 6.0.3 and TSRS stayed on 7.1.0-beta.tsrs7. |
+
+For VR-7 append `export const coreProgramControl: string = 42;` to one file at a time and restore it after
+each run. At `oxfmt.config.mts:14`, `scripts/verify/typescript-programs.mts:672` and `tooling/quality/lint.mts:445`,
+the public typecheck missed its cached root task and exited 2. In each case
+`bun run test:unit tests/unit/scripts/typescript-root-programs.test.ts` exited 1 with the same TS2322
+at the seeded line. Only the matching program failed. After restoration all four tests passed and the
+public typecheck hit all 15 tasks.
+
+A second compiler trial isolated the pin from the verifier edit. After checking the 7.0.2 installation,
+restore the verifier before running the Donor filter. The only differences then were the 15 manifests and
+`bun.lock`. All 10 tasks missed and passed. Reinstalling the original frozen tree returned 15 of 15 hits.
+
+A focused replay of the CI matrix used `CI=true bun run test:unit --shard=1/3 tests/unit/scripts/typescript-*.test.ts`.
+The filter offered four files to Vitest, which selected two including the root compiler suite. Each independent
+seed failed exactly one of 15 tests with the same diagnostic, and restoring the files passed 15 of 15.
+A single-file run with three shards is invalid and was excluded. These negative runs were local. The hosted
+workflow runs its full matrix on the clean change. Confirm that run on the final head before checking task 3.4.
+The public lint gate still uses the incumbent cache policy until LC-1.
