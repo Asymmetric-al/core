@@ -317,6 +317,33 @@ jobs:
       - run: bun ci --no-cache --backend=copyfile
       - name: Verify installed canvas prebuild
         run: bash scripts/github/canvas-prebuild.sh verify
+      - name: Verify all three TS-3 diagnostics before the clean unit run
+        if: github.event_name == 'pull_request' && matrix.shard == 1
+        shell: bash
+        env:
+          NO_COLOR: "1"
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d "$RUNNER_TEMP/ts-3.XXXXXXXX")
+          for file in oxfmt.config.mts scripts/verify/typescript-programs.mts tooling/quality/lint.mts; do
+            (
+              cp "$file" "$work/original"
+              trap 'cp "$work/original" "$file"' EXIT
+              echo 'export const coreProgramControl: string = 42;' >> "$file"
+              line=$(wc -l < "$file")
+              diagnostic="$file($line,14): error TS2322:"
+              typecheck=0
+              unit=0
+              bun run typecheck --cache=local:rw --cache-dir="$work/cache" --concurrency=3 > "$work/typecheck.log" 2>&1 || typecheck=$?
+              bun run test:unit tests/unit/scripts/typescript-root-programs.test.ts > "$work/unit.log" 2>&1 || unit=$?
+              echo "$file typecheck=$typecheck unit=$unit"
+              test "$typecheck" = 2
+              test "$unit" = 1
+              grep -Fm1 "$diagnostic" "$work/typecheck.log"
+              grep -Fm1 "$diagnostic" "$work/unit.log"
+            )
+            cmp "$work/original" "$file"
+          done
       - name: Run unit tests
         run: bun run test:unit --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       # Each shard's coverage covers only its own files. Nothing merges or
