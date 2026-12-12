@@ -67,7 +67,7 @@ describe.skipIf(!ADMIN_URL)(
             await inTx(db, async () => {
               await expect(db.query(swap)).rejects.toMatchObject({
                 code: "55P03",
-                message: `could not obtain lock on relation "${table}"`,
+                message: `could not obtain lock on relation "public.${table}"`,
               });
             });
           });
