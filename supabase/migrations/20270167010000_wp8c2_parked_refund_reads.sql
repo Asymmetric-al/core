@@ -328,7 +328,18 @@ DECLARE
    IF status='succeeded' AND r.signed_success_event_id IS NULL
       AND e.event_type IN ('refund.created','refund.updated','charge.refund.updated')
       AND to_jsonb(r.amount)=p_object->'amount'
-      AND (NOT p_object?'created' OR (jsonb_typeof(p_object->'created')='number' AND p_object->>'created' ~ '^[0-9]{1,12}$'))
+      AND EXISTS (
+        SELECT FROM public.stripe_connect_events direct
+        LEFT JOIN public.stripe_connect_events prior ON prior.tenant_id=direct.tenant_id AND prior.id=r.last_event_id
+        WHERE direct.tenant_id=p_tenant AND direct.id=p_event
+          AND direct.raw_payload->>'id'=direct.stripe_event_id AND direct.raw_payload#>'{data,object}'=p_object
+          AND (NOT p_object?'created' OR CASE WHEN jsonb_typeof(p_object->'created')='number'
+            AND p_object->>'created' ~ '^[0-9]{1,12}$'
+            THEN (p_object->>'created')::bigint<=extract(epoch FROM direct.event_created_at) ELSE false END)
+          AND (NOT p_object?'charge' OR (p_object->>'charge' ~ '^ch_[A-Za-z0-9]+$'
+            AND p_object->>'charge'=coalesce(CASE WHEN prior.event_type='charge.refunded'
+              THEN prior.raw_payload#>>'{data,object,id}' ELSE prior.raw_payload#>>'{data,object,charge}' END,
+              p_object->>'charge'))))
    THEN
      UPDATE private.gift_refunds f SET signed_success_event_id=p_event
      WHERE f.tenant_id=p_tenant AND f.donation_id=p_donation AND f.account=r.account

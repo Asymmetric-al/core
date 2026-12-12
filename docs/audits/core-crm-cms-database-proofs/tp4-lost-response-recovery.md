@@ -24,6 +24,10 @@ Unbooked successes constrain new requests and downward corrections. Booking stil
 
 A signed charge reporting 7,000 cents with only 3,000 named protects the unexplained 4,000. The total never posts or receives a refund ID. Another copy of the charge adds no hold. A later signed 4,000-cent success consumes the difference once. A newer complete, reduced charge can also correct the total. After a refund fails, its former share of an older snapshot cannot hold the money again. A provider listing alone never books an unmarked member.
 
+On a short 7,000-cent charge that shows a 3,000-cent success and a failed or canceled 4,000-cent refund, the failed ID cannot explain the omitted 4,000. Restoring its original 2,400 and 1,600 cents leaves 3,000 available for staff. Both 3,001 and 4,000 are refused without new work. The omitted refund can still book once against its own ID, bringing the receipt to 3,000.
+
+When a read has already adopted the omitted refund, its signed success explains the charge even though the reducer has no further posting to make. If the omitted refund failed after that charge, its older success explains the original total and the failure releases its share. Receiving the failure first leaves 7,000 available once the delayed success arrives. Processing duplicates and reaching the ordinary retry limit preserve both balances without requiring another summary.
+
 Failed reads back off from 30 seconds to an hour and stop after eight consecutive failed or lost attempts. A restricted binding waits for access to return. A disconnected binding stays parked, even if onboarding creates another version. The plan gives no substitute proof when access never returns. An owner decision is still required for that case.
 
 ## 1. Verdict
