@@ -260,7 +260,8 @@ LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $obse
  LEFT JOIN LATERAL jsonb_array_elements(CASE
    WHEN e.event_type<>'charge.refunded' THEN jsonb_build_array(obj)
    WHEN jsonb_typeof(obj#>'{refunds,data}')='array' THEN obj#>'{refunds,data}' ELSE '[]'::jsonb END) item
-   ON item->>'object'='refund' AND item->>'status' IN ('pending','requires_action','succeeded')
+   ON item->>'object'='refund' AND (item->>'status' IN ('pending','requires_action','succeeded')
+     OR (e.event_type='charge.refunded' AND item->>'status' IN ('failed','canceled')))
    AND item->>'currency'=d.currency AND item->>'id' ~ '^re_[A-Za-z0-9]+$'
    AND (NOT item?'payment_intent' OR item->>'payment_intent'=d.stripe_payment_intent_id)
    AND (NOT item?'livemode' OR item->'livemode'=to_jsonb(d.livemode))
@@ -395,15 +396,17 @@ DECLARE
      ), snapshots AS (
        -- A complete, reduced snapshot supersedes older evidence for this
        -- charge. A repeated page or an out-of-order delivery cannot add cash.
-       SELECT s.charge_id,s.observed_at,s.charge_total,min(s.seen_at) AS first_seen
+       SELECT s.charge_id,s.observed_at,s.charge_total,min(s.seen_at) AS first_seen,
+         array_agg(s.refund_id) FILTER (WHERE NOT s.succeeded) AS excluded_ids
        FROM evidence s
        WHERE NOT s.settled AND s.charge_total>0 AND NOT EXISTS (
          SELECT 1 FROM evidence newer WHERE newer.charge_id=s.charge_id
            AND newer.settled AND newer.charge_total IS NOT NULL AND newer.observed_at>s.observed_at)
        GROUP BY s.charge_id,s.observed_at,s.charge_total
      ), gaps AS (
-       -- A cumulative total is a floor, never an additional refund. Count
-       -- each identified success once, even if a later failure restored it.
+       -- An outstanding debit already withholds cash. Once reinstated it can
+       -- explain an older total only if that page did not exclude the ID.
+       -- A duplicate failure can have the same or a later provider timestamp.
        SELECT s.charge_total-coalesce(sum(identified.cents),0) AS missing
        FROM snapshots s LEFT JOIN LATERAL (
          SELECT e.refund_id,max(e.cents) AS cents
@@ -416,7 +419,8 @@ DECLARE
            AND (e.created_seconds IS NULL OR e.created_seconds<=extract(epoch FROM s.observed_at))
            AND (NOT e.marked OR v.amount=e.cents OR f.amount=e.cents)
            AND (o.first_sent_at IS NULL OR o.first_sent_at<=s.first_seen OR o.created_at=s.first_seen)
-           AND (f.state IS DISTINCT FROM 'failed' OR terminal.event_created_at>=s.observed_at)
+           AND (f.state IS DISTINCT FROM 'failed' OR (terminal.event_created_at>=s.observed_at
+             AND array_position(s.excluded_ids,e.refund_id) IS NULL))
          GROUP BY e.refund_id
        ) identified ON true
        GROUP BY s.charge_id,s.observed_at,s.charge_total
