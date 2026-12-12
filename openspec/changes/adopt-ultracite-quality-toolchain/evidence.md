@@ -2737,3 +2737,19 @@ native compiler with a temporary configuration extending `tests/tsconfig.json`. 
 the pending policy applied checked 5,928 files with zero diagnostics. The inventory gained one
 central test fixture, bringing it to 5,755 files in 29 programs. All 1,381 rows in the all-rules
 report matched E106, with 198,048 findings in total.
+
+After #3214 landed at `2e9d512a57`, the integration at `f5d2276745` matched the predicted merge
+tree. The three shared task files each lost only the retired field. Both comment reductions survived.
+The 27 focused Vitest files passed 642 tests. The Kanban pickup case emitted two React insertion
+effect warnings. An isolated run with the board and test from `2e9d512a57` reproduced both.
+
+All 22 Chromium cases in `tests/e2e/ui-sdk-real-apps-portals.spec.ts` passed without retries.
+They included the donor Settings and Missionary composer checks at 375 and 1280 pixels.
+The Settings correction now comes from develop, with no local patch.
+
+Repeating the E106 checks on Ubuntu with Bun 1.4.3 and Node 24.22.3 gave zero applied diagnostics
+in 5,929 files. The pending verifier accepted 771 scopes against `2e9d512a57`. ESLint parity and
+both generated records passed `--check`. The inventory covers 5,756 TypeScript files in 29 programs.
+With every rule enabled, the 57 changed source paths had 2,421 findings, unchanged by file and rule
+from E106 with zero in the new fixture. The repository total after integrating #3214 was 198,157
+findings in 1,382 rows. The remaining repairs are still open.
