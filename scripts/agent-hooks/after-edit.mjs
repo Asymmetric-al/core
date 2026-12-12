@@ -204,7 +204,10 @@ export function classifyEdit(root, file, exists = isFile, real = realPath) {
  * health probe, which pre-commit and CI still run.
  */
 export function buildCommands({ root, edits, node, tools, lint = true }) {
-  if (!tools.oxfmt) return [];
+  if (!tools.oxfmt) {
+    return [];
+  }
+
   const commands = [
     {
       tool: "oxfmt",
@@ -314,6 +317,7 @@ function outputLines(text) {
  */
 function snapshot(files, read, root, lines, unreadable) {
   const contents = new Map();
+
   for (const file of files) {
     try {
       contents.set(file, read(file));
@@ -324,6 +328,7 @@ function snapshot(files, read, root, lines, unreadable) {
       );
     }
   }
+
   return contents;
 }
 
@@ -403,6 +408,7 @@ function notChecked(root, command, why) {
   const names = command.files.map((file) => relativeName(root, file));
   const verb = command.tool === "eslint" ? "lint" : "format";
   const check = command.tool === "eslint" ? "lint" : "check formatting";
+
   return [
     `The edit hook did not ${verb} ${names.join(", ")}: ${why}. Pre-commit and CI still ${check}.`,
   ];
@@ -434,6 +440,7 @@ export function afterEdit({
   if (edits.length === 0) return hookResponse(harness, []);
   const lines = [];
   const unreadable = new Set();
+
   for (const command of buildCommands({
     root,
     edits,
@@ -445,13 +452,19 @@ export function afterEdit({
       command.tool === "oxfmt"
         ? snapshot(command.files, read, root, lines, unreadable)
         : null;
+
     if (unreadable.size > 0) {
       command.files = command.files.filter((file) => !unreadable.has(file));
-      if (!command.files.length) continue;
+
+      if (!command.files.length) {
+        continue;
+      }
+
       command.args = command.args.filter((arg) => !unreadable.has(arg));
     }
 
     const left = deadline - clock();
+
     if (left < MIN_TOOL_MS) {
       lines.push(
         ...notChecked(root, command, `its ${budgetMs / 1000} s budget ran out`),
@@ -460,8 +473,10 @@ export function afterEdit({
     }
     const result = run(command, left);
     const name = command.tool === "eslint" ? "ESLint" : "Oxfmt";
+
     if (before) {
       const after = snapshot(command.files, read, root, lines, unreadable);
+
       for (const [file, bytes] of after) {
         if (!bytes.equals(before.get(file))) {
           lines.push(
@@ -501,6 +516,7 @@ export function afterEdit({
       lines.push(...formatErrors(result));
     }
   }
+
   return hookResponse(harness, lines);
 }
 

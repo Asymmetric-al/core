@@ -14,6 +14,9 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import claudeSettings from "../../../.claude/settings.json" with { type: "json" };
+import codexHooks from "../../../.codex/hooks.json" with { type: "json" };
+import cursorHooks from "../../../.cursor/hooks.json" with { type: "json" };
 import {
   HOOK_BUDGET_MS,
   HOOK_ROOT,
@@ -312,6 +315,7 @@ describe("edit hook path decisions", () => {
 describe("edit hook commands", () => {
   const node = "/usr/bin/node";
   const tools = { eslint: true, oxfmt: true };
+
   const edit = (relative: string, action = "lint-and-format") => ({
     file: at(relative),
     action,
@@ -376,6 +380,7 @@ describe("edit hook commands", () => {
       node,
       tools,
     });
+
     expect(commands.map(tool)).toEqual(["oxfmt"]);
   });
 
@@ -567,6 +572,7 @@ describe("edit hook reports", () => {
 
 describe("edit hook runs and time budget", () => {
   type Command = { tool: string; files: string[]; args: string[] };
+
   const fivePatch = [
     "*** Begin Patch",
     ...["a", "b", "c", "d", "e"].map(
@@ -580,6 +586,7 @@ describe("edit hook runs and time budget", () => {
     tool_name: "apply_patch",
     tool_input: { command: fivePatch },
   });
+
   const installed = () => ({ eslint: true, oxfmt: true });
   const ok = { status: 0, stdout: "[]", stderr: "" };
 
@@ -603,6 +610,7 @@ describe("edit hook runs and time budget", () => {
 
   it("starts one Oxfmt and one ESLint process for a five-file patch", () => {
     const calls: Command[] = [];
+
     const response = hook((command) => {
       calls.push(command);
       return ok;
@@ -657,6 +665,7 @@ describe("edit hook runs and time budget", () => {
       },
       () => now,
     );
+
     expect(started).toEqual(["oxfmt"]);
     expect(late.exit).toBe(0);
     expect(
@@ -774,6 +783,7 @@ describe("edit hook runs and time budget", () => {
       const format = contextOf(
         hook((command) => (command.tool === "oxfmt" ? failure : ok)),
       );
+
       expect(format).toMatch(/did not format packages\/api\/src\/a\.ts, /);
       expect(format).toMatch(new RegExp(`Oxfmt ${reason.source}`));
     },
@@ -822,10 +832,12 @@ describe("edit hook runs and time budget", () => {
       const changed = at("packages/api/src/b.ts");
       const calls: Command[] = [];
       let formatted = false;
+
       const response = hook(
         (command) => {
           calls.push(command);
           formatted = true;
+
           return ok;
         },
         () => 0,
@@ -833,6 +845,7 @@ describe("edit hook runs and time budget", () => {
           if (file === missing && (when === "before" || formatted)) {
             throw new Error("unreadable");
           }
+
           return Buffer.from(formatted && file === changed ? "new" : "old");
         },
       );
@@ -848,18 +861,19 @@ describe("edit hook runs and time budget", () => {
       expect(calls[1].files).toContain(changed);
       expect(calls[1].files).not.toContain(missing);
       expect(calls[1].args).not.toContain(missing);
-      if (when === "before") {
-        expect(calls[0].files).not.toContain(missing);
-        expect(calls[0].args).not.toContain(missing);
-      }
+
+      expect(calls[0].files.includes(missing)).toBe(when === "after");
+      expect(calls[0].args.includes(missing)).toBe(when === "after");
     },
   );
 
   it("never launches a tool without paths when all files disappear", () => {
     const calls: Command[] = [];
+
     const response = hook(
       (command) => {
         calls.push(command);
+
         return ok;
       },
       () => 0,
@@ -867,6 +881,7 @@ describe("edit hook runs and time budget", () => {
         throw new Error("removed");
       },
     );
+
     expect(calls).toEqual([]);
     expect(contextOf(response).split("\n")).toHaveLength(6);
   });
@@ -875,6 +890,7 @@ describe("edit hook runs and time budget", () => {
     const response = hook((command) =>
       command.tool === "oxfmt" ? { error: { code: "ETIMEDOUT" } } : ok,
     );
+
     expect(contextOf(response)).toContain(
       "Pre-commit and CI still check formatting",
     );
@@ -1169,7 +1185,6 @@ describe("edit hook process", () => {
 // These pin the edit hook's own entries, not the whole files: other settings
 // and other hooks may be added beside them.
 describe("harness hook configuration", () => {
-  const readJson = (file: string) => JSON.parse(readFileSync(file, "utf8"));
   type Entry = { matcher?: string; hooks: Array<Record<string, unknown>> };
   const editHooks = (groups: Entry[] = []) =>
     groups.flatMap((group) =>
@@ -1184,9 +1199,10 @@ describe("harness hook configuration", () => {
     expect(Number(seconds) * 1000).toBeGreaterThan(HOOK_BUDGET_MS);
 
   it("wires Claude Code's PostToolUse edit hook in exec form", () => {
-    const settings = readJson(".claude/settings.json");
-    expect(settings.env).toMatchObject({ MCP_TIMEOUT: "120000" });
-    const found = editHooks(settings.hooks?.PostToolUse);
+    expect(claudeSettings.env).toMatchObject({ MCP_TIMEOUT: "120000" });
+
+    const found = editHooks(claudeSettings.hooks.PostToolUse);
+
     expect(found).toHaveLength(1);
     expect(found[0].matcher).toBe("Edit|Write");
     expect(found[0].hook).toMatchObject({
@@ -1201,13 +1217,14 @@ describe("harness hook configuration", () => {
   });
 
   it("wires Codex's PostToolUse edit hook for apply_patch", () => {
-    const hooks = readJson(".codex/hooks.json");
     // The text shown beside the hook a Codex user is asked to trust says
     // what it does: it formats and reports, and applies no ESLint fix.
-    expect(hooks.description).toMatch(/Oxfmt --write/);
-    expect(hooks.description).toMatch(/ESLint/);
-    expect(hooks.description).not.toMatch(/--fix/);
-    const found = editHooks(hooks.hooks?.PostToolUse);
+    expect(codexHooks.description).toMatch(/Oxfmt --write/);
+    expect(codexHooks.description).toMatch(/ESLint/);
+    expect(codexHooks.description).not.toMatch(/--fix/);
+
+    const found = editHooks(codexHooks.hooks.PostToolUse);
+
     expect(found).toHaveLength(1);
     expect(found[0].matcher).toBe("^apply_patch$");
     expect(found[0].hook).toMatchObject({
@@ -1223,12 +1240,12 @@ describe("harness hook configuration", () => {
   });
 
   it("wires Cursor's afterFileEdit edit hook", () => {
-    const hooks = readJson(".cursor/hooks.json");
-    expect(hooks.version).toBe(1);
-    const found = (hooks.hooks?.afterFileEdit ?? []).filter(
-      (hook: { command?: string }) =>
-        hook.command?.includes("scripts/agent-hooks/after-edit.mjs"),
+    expect(cursorHooks.version).toBe(1);
+
+    const found = cursorHooks.hooks.afterFileEdit.filter((hook) =>
+      hook.command.includes("scripts/agent-hooks/after-edit.mjs"),
     );
+
     expect(found).toHaveLength(1);
     expect(found[0].command).toBe(
       "node scripts/agent-hooks/after-edit.mjs cursor",

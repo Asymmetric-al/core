@@ -156,6 +156,7 @@ function formatExclusions(root, paths) {
   const ignores = [".gitignore", ".prettierignore"].flatMap((file) =>
     existsSync(path.join(root, file)) ? [`--exclude-from=${file}`] : [],
   );
+
   const patterns = formatter.ignorePatterns.map(
     (pattern) => `--exclude=${pattern}`,
   );
@@ -229,9 +230,11 @@ export async function runDeleteComments({
     try {
       const { removed, text: stripped } = stripComments(text, file);
       if (removed === 0) continue;
+
       const formatted = excluded.has(file)
         ? stripped
         : await formatSource(file, stripped, "trusted");
+
       result = sameProgram(text, formatted, file)
         ? { removed, formatted }
         : null;

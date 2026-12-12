@@ -201,6 +201,7 @@ const SHARED_INPUTS = [
   ".gitignore",
   /(?:^|\/)\.editorconfig$/,
 ];
+
 const PRD = "docs/prds/sitestacker-parity/";
 // Each list is every repository path the stage's scripts opened when traced
 // on 2026-11-18 (Node fs calls and git commands), collapsed to the
