@@ -165,6 +165,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
   let revokedInvitee: ProofPerson | null = null;
   let wrongTarget: ProofPerson | null = null;
   let reasonAdmin: ProofPerson | null = null;
+  let recorder: Awaited<ReturnType<typeof invitationRecorder>> | undefined;
 
   test.beforeAll(async () => {
     if (!env?.dbUrl || test.info().project.name !== "auth-mail-admin") return;
@@ -226,6 +227,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       "/login",
       "/auth/link/warmup-selector",
     ]);
+    recorder = await invitationRecorder();
   });
 
   const mail = coreMailFor(env, () =>
@@ -234,14 +236,6 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       : [],
   );
 
-  let recorder: Awaited<ReturnType<typeof invitationRecorder>> | undefined;
-  test.beforeAll(async () => {
-    if (test.info().project.name === "auth-mail-admin" && env?.dbUrl)
-      recorder = await invitationRecorder();
-  });
-  test.afterAll(async () => {
-    await recorder?.close();
-  });
   async function deliverQueued(id: string, uncertain = false) {
     await expect.poll(() => recorder?.events.has(id)).toBe(true);
     const event = recorder!.events.get(id)!;
@@ -284,7 +278,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
     return first;
   }
 
-  test.afterAll(async () => {
+  async function removeProofRecords() {
     if (!env?.dbUrl || test.info().project.name !== "auth-mail-admin") return;
     const people = [
       adminUser,
@@ -343,6 +337,14 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
     for (const id of newLogins) await deleteUser(env, id);
     for (const person of people) {
       await deleteUser(env, person.userId);
+    }
+  }
+
+  test.afterAll(async () => {
+    try {
+      await recorder?.close();
+    } finally {
+      await removeProofRecords();
     }
   });
 

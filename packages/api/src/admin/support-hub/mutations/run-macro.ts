@@ -136,8 +136,7 @@ export async function runSupportMacroOnServer(
           message = "Internal note added.";
           break;
         default: {
-          const _exhaustive: never = action;
-          void _exhaustive;
+          action satisfies never;
           status = "skipped";
           message = "Unknown macro action.";
         }

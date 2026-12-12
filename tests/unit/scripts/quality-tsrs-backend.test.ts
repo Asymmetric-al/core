@@ -11,7 +11,8 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   bin,
@@ -21,6 +22,7 @@ import {
   root,
   timeout,
 } from "../../fixtures/quality/launcher.ts";
+import { toolFailure } from "../../../tooling/quality/lint.mts";
 
 const realBackend = join(root, "node_modules/.bin", bin("tsrs-lint"));
 const rule = "typescript(no-floating-promises)";
@@ -40,6 +42,28 @@ beforeAll(() => {
     '/* eslint-disable no-debugger */\ndebugger;\nPromise.resolve(42);\nReflect.get({}, "field");\n',
   );
   writeFileSync(
+    join(directory, "casts.ts"),
+    'export const narrowed = (value: string | undefined): string => value as string;\nexport const parsed = JSON.parse("1") as number;\n',
+  );
+  writeFileSync(
+    join(directory, "voids.ts"),
+    [
+      "export function discard(effect: () => void): void {",
+      "  void effect();",
+      "}",
+      "",
+      "export function keep(value: number): number {",
+      "  void value;",
+      "  return value;",
+      "}",
+      "",
+      "export function start(task: () => Promise<number>): void {",
+      "  void task();",
+      "}",
+      "",
+    ].join("\n"),
+  );
+  writeFileSync(
     join(directory, "tsconfig.json"),
     JSON.stringify({
       compilerOptions: {
@@ -50,7 +74,7 @@ beforeAll(() => {
         allowJs: true,
         checkJs: true,
       },
-      files: ["promise.ts", "plain.js"],
+      files: ["promise.ts", "plain.js", "casts.ts", "voids.ts"],
     }),
   );
   record = join(directory, "backend-calls.jsonl");
@@ -131,6 +155,62 @@ it.each(locations)(
     });
   },
 );
+it(
+  "reports a narrowing cast and a cast from any without asking for a comment",
+  { timeout },
+  () => {
+    vi.stubEnv("CORE_LINT_AUDIT_PENDING", "1");
+    let result: ReturnType<typeof invoke>;
+    try {
+      result = invoke([
+        "--typed",
+        "--format",
+        "json",
+        join(directory, "casts.ts"),
+      ]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(result).toMatchObject({ status: 1 });
+    const parsed: unknown = JSON.parse(result.stdout);
+    const cast = (line: number) => ({
+      code: "typescript(no-unsafe-type-assertion)",
+      labels: [{ span: { line } }],
+    });
+    expect(parsed).toMatchObject({ diagnostics: [cast(1), cast(2)] });
+  },
+);
+it(
+  "reports a void of a call that returns nothing and a void of a value, but not a void of a promise",
+  { timeout },
+  () => {
+    const meaninglessVoid = "typescript(no-meaningless-void-operator)";
+    const result = invoke([
+      "--typed",
+      "--format",
+      "json",
+      join(directory, "voids.ts"),
+    ]);
+    expect(result).toMatchObject({ status: 1 });
+    const parsed: unknown = JSON.parse(result.stdout);
+    const report = z
+      .object({
+        diagnostics: z.array(
+          z.object({
+            code: z.string().optional(),
+            labels: z.array(z.object({ span: z.object({ line: z.number() }) })),
+          }),
+        ),
+      })
+      .parse(parsed);
+    const lines = report.diagnostics
+      .filter(({ code }) => code === meaninglessVoid)
+      .map(({ labels }) => labels.map(({ span }) => span.line));
+    expect(lines).toHaveLength(2);
+    expect(lines).toContainEqual([2]);
+    expect(lines).toContainEqual([6]);
+  },
+);
 it("does not report the typed rule without --typed", { timeout }, () => {
   const result = invoke(["--format", "json", source]);
   expect(result.status, result.output).toBe(0);
@@ -200,9 +280,81 @@ it(
       process.execPath,
     );
     expect(result.status, result.output).toBe(2);
-    expect(result.output).toContain("Error running tsgolint");
+    expect(result.output).toContain("Error running type-aware linter");
+    expect(result.output).not.toContain("Oxlint failed");
   },
 );
+it.each([
+  { name: "text", format: [] },
+  { name: "JSON", format: ["--format", "json"] },
+])(
+  "fails a run whose backend fails beside untyped findings ($name)",
+  { timeout },
+  ({ format }) => {
+    const result = invoke(
+      ["--typed", ...format, join(directory, "plain.js"), source],
+      root,
+      launcher,
+      process.execPath,
+    );
+    expect(result.status, result.output).toBe(2);
+    expect(result.output).toContain("Error running type-aware linter");
+    expect(result.output).not.toContain("Oxlint failed");
+  },
+);
+const backendFailures = [
+  'Error running type-aware linter: "exit status: signal: 9 (SIGKILL)"',
+  "Failed to find type-aware linter executable: OXLINT_TSGOLINT_PATH points to '/missing/tsrs-lint' which does not exist",
+  "Failed to find type-aware linter executable: OXLINT_TSGOLINT_PATH points to directory '/tmp' but no 'tsrs-lint' or 'tsgolint' binary found inside",
+  "Failed to initialize type-aware linting: no tsconfig.json found",
+  "Failed to spawn type-aware linter from path `/missing/tsrs-lint`: No such file or directory (os error 2)",
+  "Failed to write to type-aware linter stdin: Broken pipe (os error 32)",
+  "Failed to read from type-aware linter stdout: unexpected end of file",
+  "Failed to parse type-aware linter diagnostic payload: expected value at line 1 column 1",
+  "Failed to parse type-aware linter error payload: expected value at line 1 column 1",
+  "Failed to parse type-aware linter timing payload: expected value at line 1 column 1",
+  "Failed to open tsgolint stdin",
+  "Failed to open tsgolint stdout",
+  "Failed to wait for tsgolint process",
+  "Failed to join stdout processing thread",
+  "Failed to find tsgolint executable. Go profiling requires the `oxlint-tsgolint` package.",
+];
+it.each(
+  backendFailures.flatMap((message) => [
+    { line: message, form: "bare" },
+    { line: `  x ${message}`, form: "as a diagnostic" },
+  ]),
+)(
+  "matches the backend failure Oxlint prints as a tool failure ($form): $line",
+  ({ line }) => {
+    expect(toolFailure.test(`${line}\n`)).toBe(true);
+  },
+);
+const findingReport = (line: string) =>
+  [
+    "  x eslint(no-debugger): `debugger` statement is not allowed",
+    "   ,-[plain.js:1:1]",
+    line,
+    "   : ^^^^^^^^^",
+    "   `----",
+  ].join("\n");
+it("matches a backend failure printed beside a finding as a tool failure", () => {
+  const output = [
+    findingReport(" 1 | debugger;"),
+    'Error running type-aware linter: "exit status: exit status: 1"',
+    "Found 0 warnings and 1 error.",
+  ].join("\n");
+  expect(toolFailure.test(output)).toBe(true);
+});
+it("does not match a backend message quoted in a source snippet", () => {
+  const output = [
+    findingReport(
+      ' 1 | debugger; const quoted = "Error running type-aware linter";',
+    ),
+    "Found 0 warnings and 1 error.",
+  ].join("\n");
+  expect(toolFailure.test(output)).toBe(false);
+});
 it("runs the pinned TSRS version", { timeout }, () => {
   const result = spawnSync(
     join(root, "node_modules/.bin", bin("tsrs")),
@@ -210,7 +362,7 @@ it("runs the pinned TSRS version", { timeout }, () => {
     { encoding: "utf8", shell: false, timeout: timeout - 10_000 },
   );
   expect(result.status, result.stderr).toBe(0);
-  expect(result.stdout).toMatch(/\btsrs 7\.1\.0-beta\.tsrs2\b/);
+  expect(result.stdout).toMatch(/\btsrs 7\.1\.0-beta\.tsrs7\b/);
 });
 it("has no alternate type-aware backend installed", { timeout }, () => {
   for (const name of ["oxlint-tsgolint", "@oxlint-tsgolint"])

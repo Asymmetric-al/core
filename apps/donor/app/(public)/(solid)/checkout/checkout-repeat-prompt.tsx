@@ -29,7 +29,6 @@ export function CheckoutRepeatPrompt(props: {
   return (
     <section
       ref={panel}
-      role="region"
       aria-labelledby={titleId}
       tabIndex={-1}
       aria-busy={props.busy}

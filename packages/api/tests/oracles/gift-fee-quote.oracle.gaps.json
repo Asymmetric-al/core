@@ -1,5 +1,13 @@
 {
   "version": 1,
+  "manualProbes": [
+    {
+      "probe": "FWE",
+      "class": "owner-question",
+      "reason": "Neither ADR-0118 nor ADR-0208 decides the smallest gift. The zero-cent example holds current behavior until the owner sets a minimum.",
+      "reference": "AL-2671; packages/api/tests/unit/donate-fee-policy.test.ts (rejects a non-positive gift amount)"
+    }
+  ],
   "gaps": [
     {
       "key": "src/donate/fee-policy.ts#scheduleForPaymentMethod:value-undefined:throw new GiftProcessingFeePolicyError ( `Unknown gift payment method: ${ String ( exhaustive ) } `,\n      );",

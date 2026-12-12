@@ -1770,5 +1770,50 @@ describe.skipIf(!ADMIN_URL)(
         await unlock();
       });
     });
+
+    describe("the pool minimum: why PAYLOAD_DATABASE_POOL_MAX is at least 2", () => {
+      it("a Web Studio save holds its transaction's connection while Payload's document-lock check reads on a second", async () => {
+        type Find = (args: {
+          collection: string;
+          req?: { transactionID?: unknown };
+        }) => Promise<unknown>;
+        const db = (
+          s.payload as unknown as {
+            db: { find: Find; sessions: Record<string, unknown> };
+          }
+        ).db;
+        const find = db.find.bind(db);
+        const lockReads: Array<{
+          inTheTransaction: boolean;
+          aTransactionIsOpen: boolean;
+        }> = [];
+        const spy = vi.spyOn(db, "find").mockImplementation(async (args) => {
+          if (args.collection === "payload-locked-documents")
+            lockReads.push({
+              inTheTransaction: Boolean(args.req?.transactionID),
+              aTransactionIsOpen: Object.keys(db.sessions).length > 0,
+            });
+          return find(args);
+        });
+        try {
+          const saved = await s.restAs(
+            editorA,
+            "PATCH",
+            `/web-studio/api/navigation/${navA.id}`,
+            { label: "Pool minimum" },
+          );
+          expect(saved.status).toBe(200);
+        } finally {
+          spy.mockRestore();
+        }
+        expect(
+          lockReads,
+          "Payload now reads the document lock inside the save's transaction: the reason payload-database-config.ts, the Web Studio runbook and .env.example give for a minimum of 2 is out of date",
+        ).toContainEqual({
+          inTheTransaction: false,
+          aTransactionIsOpen: true,
+        });
+      });
+    });
   },
 );

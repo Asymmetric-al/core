@@ -178,6 +178,22 @@ it("offers the export for its eligible gifts and does not promise a download for
   ).toBeTruthy();
 });
 
+it("lists a gift's statement year among the Year choices and adds no year for a gift without one", () => {
+  fixture.donorName = null;
+  fixture.data = [
+    gift({ id: "old-statement", statementYear: year - 9 }),
+    gift({ id: "no-statement", statementYear: null }),
+    gift({ id: "unset-statement" }),
+  ];
+  render(<DonorHistoryPage />);
+  fireEvent.click(screen.getByRole("combobox", { name: "Year" }));
+  expect(
+    screen.getAllByRole("option").map((option) => option.textContent),
+  ).toEqual(
+    [year, year - 1, year - 2, year - 3, year - 4, year - 9].map(String),
+  );
+});
+
 it("shows Giving activity for <name> even when the signed-in donor has zero gifts", () => {
   fixture.data = [];
   fixture.donorName = "  Avery Donor  ";

@@ -3,18 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ReactElement, ReactNode } from "react";
 
-const {
-  getAuthContextMock,
-  hasContextCapabilityMock,
-  hasContributionPermissionMock,
-} = vi.hoisted(() => ({
+const { getAuthContextMock, hasContextCapabilityMock } = vi.hoisted(() => ({
   getAuthContextMock: vi.fn(),
   hasContextCapabilityMock: vi.fn(),
-  hasContributionPermissionMock: vi.fn(),
 }));
 
 type PageClientProps = {
-  canManageContributions?: boolean;
   canChooseOrganizationFunds?: boolean;
 };
 
@@ -75,7 +69,6 @@ describe("apps/admin/app/(app)/contributions/page auth gate", () => {
     vi.resetModules();
     getAuthContextMock.mockReset();
     hasContextCapabilityMock.mockReset();
-    hasContributionPermissionMock.mockReset();
 
     vi.doMock("@asym/auth/context", () => ({
       getAuthContext: getAuthContextMock,
@@ -85,15 +78,6 @@ describe("apps/admin/app/(app)/contributions/page auth gate", () => {
       getAuthContext: getAuthContextMock,
       hasContextCapability: hasContextCapabilityMock,
     }));
-    vi.doMock("@asym/api/admin/contribution-operations", () => ({
-      hasContributionPermission: hasContributionPermissionMock,
-    }));
-    vi.doMock(
-      "../../../../../packages/api/src/admin/contribution-operations/index",
-      () => ({
-        hasContributionPermission: hasContributionPermissionMock,
-      }),
-    );
     vi.doMock(
       "../../../../../apps/admin/app/(app)/contributions/page-client",
       () => ({
@@ -116,43 +100,6 @@ describe("apps/admin/app/(app)/contributions/page auth gate", () => {
     expect(pageMetadata?.title).toBe("Contributions");
   });
 
-  it("does not expose contribution management actions to unauthenticated visitors", async () => {
-    getAuthContextMock.mockResolvedValue(unauthenticatedContext());
-
-    const props = await renderPageClientProps();
-
-    expect(props.canManageContributions).toBe(false);
-    expect(hasContributionPermissionMock).not.toHaveBeenCalled();
-  });
-
-  it("threads denied finance permission into the client page actions", async () => {
-    const auth = authenticatedContext();
-    getAuthContextMock.mockResolvedValue(auth);
-    hasContributionPermissionMock.mockReturnValue(false);
-
-    const props = await renderPageClientProps();
-
-    expect(hasContributionPermissionMock).toHaveBeenCalledWith(
-      auth,
-      "finance:manage_contributions",
-    );
-    expect(props.canManageContributions).toBe(false);
-  });
-
-  it("threads granted finance permission into the client page actions", async () => {
-    const auth = authenticatedContext();
-    getAuthContextMock.mockResolvedValue(auth);
-    hasContributionPermissionMock.mockReturnValue(true);
-
-    const props = await renderPageClientProps();
-
-    expect(hasContributionPermissionMock).toHaveBeenCalledWith(
-      auth,
-      "finance:manage_contributions",
-    );
-    expect(props.canManageContributions).toBe(true);
-  });
-
   it.each([
     [["admin.reports.view", "admin.gifts.manage"], true],
     [["admin.reports.view"], false],
@@ -163,7 +110,6 @@ describe("apps/admin/app/(app)/contributions/page auth gate", () => {
     async (held, offered) => {
       const auth = authenticatedContext();
       getAuthContextMock.mockResolvedValue(auth);
-      hasContributionPermissionMock.mockReturnValue(false);
       hasContextCapabilityMock.mockImplementation(
         (_context: unknown, capability: string) =>
           (held as readonly string[]).includes(capability),

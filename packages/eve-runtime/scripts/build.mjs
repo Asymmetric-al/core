@@ -82,7 +82,7 @@ function defaultResolveProductionGovernance(environment) {
     {
       cwd: PACKAGE_ROOT,
       env: normalizeProbeEnvironment(environment),
-      encoding: "utf8",
+      encoding: "utf-8",
       shell: false,
       timeout: 15_000,
     },

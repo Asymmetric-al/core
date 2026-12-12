@@ -38,11 +38,7 @@ import {
   scopeContributionsToFund,
   useContributionFundScope,
 } from "./fund-filter";
-import {
-  ContributionsMainBody,
-  ContributionsPageActions,
-  hasContributionsPageActions,
-} from "./main-body";
+import { ContributionsMainBody } from "./main-body";
 import { ParkedProviderWorkPanel } from "./needs-attention-panel";
 import { useAdminContributions } from "./use-admin-contributions";
 import { CONTRIBUTIONS_PAGE_META } from "../../../components/table-page-meta";
@@ -117,11 +113,9 @@ function ContributionsLoadError({
 
 export default function ContributionsPage({
   canUseProviderActions = false,
-  canManageContributions = false,
   canChooseOrganizationFunds = false,
 }: {
   canUseProviderActions?: boolean;
-  canManageContributions?: boolean;
   canChooseOrganizationFunds?: boolean;
 }) {
   const contributionsQuery = useAdminContributions();
@@ -271,13 +265,6 @@ export default function ContributionsPage({
       title={CONTRIBUTIONS_PAGE_META.title}
       description={CONTRIBUTIONS_PAGE_META.description}
       density={CONTRIBUTIONS_PAGE_META.density}
-      actions={
-        hasContributionsPageActions(canManageContributions) ? (
-          <ContributionsPageActions
-            canManageContributions={canManageContributions}
-          />
-        ) : undefined
-      }
     >
       <div data-testid="mc-contributions-live" className="flex flex-col gap-6">
         {canUseProviderActions && <ParkedProviderWorkPanel />}

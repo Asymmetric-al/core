@@ -80,14 +80,8 @@ export function InvitationDoorway({
 
   const signInTarget = `${withAppBasePath(loginHref)}?next=${encodeURIComponent(`/invite/${selector}`)}`;
 
-  const handleAccept = React.useCallback(async () => {
-    if (!verifier || submissionRef.current) return;
-    submissionRef.current = true;
-    setIsSubmitting(true);
-    setErrorMessage(null);
-    setNeedsSignIn(false);
-
-    try {
+  const accept = React.useCallback(
+    async (acceptedVerifier: string) => {
       const response = await ownApiFetch("/api/invitations/accept", {
         method: "POST",
         credentials: "same-origin",
@@ -95,7 +89,7 @@ export function InvitationDoorway({
           "Content-Type": "application/json",
           Accept: "application/json",
         },
-        body: JSON.stringify({ selector, verifier }),
+        body: JSON.stringify({ selector, verifier: acceptedVerifier }),
       });
 
       const payload = (await response
@@ -127,13 +121,26 @@ export function InvitationDoorway({
       } else {
         loadDocument(withAppBasePath(destination));
       }
-    } catch {
-      setErrorMessage("Could not reach the server. Try again.");
-    } finally {
-      submissionRef.current = false;
-      setIsSubmitting(false);
-    }
-  }, [onNavigate, selector, verifier]);
+    },
+    [onNavigate, selector],
+  );
+
+  const handleAccept = React.useCallback(() => {
+    if (!verifier || submissionRef.current) return;
+    submissionRef.current = true;
+    setIsSubmitting(true);
+    setErrorMessage(null);
+    setNeedsSignIn(false);
+
+    accept(verifier)
+      .finally(() => {
+        submissionRef.current = false;
+        setIsSubmitting(false);
+      })
+      .catch(() => {
+        setErrorMessage("Could not reach the server. Try again.");
+      });
+  }, [accept, verifier]);
 
   const feedback =
     checkedHash && !verifier
@@ -167,7 +174,7 @@ export function InvitationDoorway({
             type="button"
             loading={isSubmitting}
             disabled={!checkedHash || !verifier || isSubmitting}
-            onClick={() => void handleAccept()}
+            onClick={handleAccept}
           >
             Accept invitation
           </AuthButton>

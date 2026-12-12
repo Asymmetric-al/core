@@ -56,7 +56,7 @@ function CareDirectoryContent() {
 }
 
 export default function CareDirectoryPage() {
-  const { capabilities = [] } = useMC();
+  const { capabilities } = useMC();
 
   if (!capabilities.includes("care.access")) {
     return (

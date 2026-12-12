@@ -1,0 +1,28 @@
+-- AL-2671: validate existing rows after the constraint-swap transaction.
+-- Down shares rollback_20270152010000_batch_tenant_keys.sql.
+BEGIN;
+
+SET LOCAL lock_timeout = '5s';
+
+ALTER TABLE public.contribution_operation_batch_items
+  VALIDATE CONSTRAINT contribution_operation_batch_items_batch_id_fkey;
+ALTER TABLE public.contribution_operation_batch_items
+  VALIDATE CONSTRAINT contribution_operation_batch_items_donation_id_fkey;
+ALTER TABLE public.contribution_operation_batch_items
+  VALIDATE CONSTRAINT contribution_operation_batch_items_staged_gift_id_fkey;
+ALTER TABLE public.contribution_operation_batch_items
+  VALIDATE CONSTRAINT contribution_operation_batch_item_operation_audit_event_id_fkey;
+ALTER TABLE public.contribution_operation_batch_items
+  VALIDATE CONSTRAINT contribution_operation_batch_items_task_id_fkey;
+ALTER TABLE public.contribution_operation_batches
+  VALIDATE CONSTRAINT contribution_operation_batches_activity_audit_event_id_fkey;
+ALTER TABLE public.contribution_operation_audit_events
+  VALIDATE CONSTRAINT contribution_operation_audit_events_donor_id_fkey;
+ALTER TABLE public.contribution_notification_events
+  VALIDATE CONSTRAINT contribution_notification_events_email_send_log_id_fkey;
+ALTER TABLE public.follower_requests
+  VALIDATE CONSTRAINT follower_requests_donor_id_fkey;
+ALTER TABLE public.support_bulk_move_operations
+  VALIDATE CONSTRAINT support_bulk_move_operations_retry_of_fkey;
+
+COMMIT;

@@ -235,8 +235,7 @@ export function createEngine({
     });
 
   const row = (run: EngineRun) => {
-    const { events, ...rest } = run;
-    void events;
+    const { events: _events, ...rest } = run;
     return {
       ...rest,
       active_nodes: run.nodes

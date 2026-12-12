@@ -289,7 +289,9 @@ describe("on: a name header that cannot be trusted fails closed", () => {
           profileId: "profile-p",
           isAuthenticated: true,
         }),
-      ).rejects.toThrow();
+      ).rejects.toThrow(
+        "The request carries no verified name for this dashboard.",
+      );
     },
   );
 
@@ -485,7 +487,9 @@ describe("on: readDocumentScope compares the name (D-18, N2 part 2a: the page's 
         profileId: "profile-p",
         isAuthenticated: true,
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow(
+      'The resolved assignment does not match the page address "".',
+    );
     mocks.headers.set(NAME, TB);
     await expect(
       readDocumentScope({

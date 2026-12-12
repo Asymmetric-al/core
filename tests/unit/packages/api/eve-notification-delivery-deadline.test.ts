@@ -434,8 +434,8 @@ describe("Eve operator notification delivery: the time left and the budget windo
     expect(budget.rpc).toHaveBeenCalledTimes(1);
     expect(budget.rpc.mock.calls[0]![0]).toBe("defer_eve_notification_attempt");
 
-    let clock = 12_000;
-    const spy = vi.spyOn(performance, "now").mockImplementation(() => clock);
+    const clock = 12_000;
+    const spy = vi.spyOn(performance, "now").mockReturnValue(clock);
     try {
       const deadline = discordDelivery({
         secondsLeft: 1.5,

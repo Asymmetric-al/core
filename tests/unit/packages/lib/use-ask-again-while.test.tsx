@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { useAskAgainWhile } from "../../../../packages/lib/hooks/use-ask-again-while";
 
@@ -48,4 +48,34 @@ it("asks on the timer, on focus and on visibility", async () => {
     document.dispatchEvent(new Event("visibilitychange"));
   });
   expect(ask).toHaveBeenCalledTimes(3);
+});
+
+describe("an ask that fails", () => {
+  it.each([
+    {
+      failure: "rejects",
+      ask: () => Promise.reject(new Error("the server refused the ask")),
+    },
+    {
+      failure: "throws before it starts",
+      ask: () => {
+        throw new Error("the ask could not start");
+      },
+    },
+  ])("an ask that $failure lets the next focus ask again", async ({ ask }) => {
+    const failingAsk = vi.fn(ask);
+    renderHook(() => useAskAgainWhile(true, failingAsk));
+
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+
+    expect(failingAsk).toHaveBeenCalledOnce();
+
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+
+    expect(failingAsk).toHaveBeenCalledTimes(2);
+  });
 });

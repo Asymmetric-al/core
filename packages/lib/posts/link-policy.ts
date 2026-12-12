@@ -49,12 +49,16 @@ export function isAllowedPostLinkHref(value: string): boolean {
 
 type RichTextRecord = Record<string, unknown>;
 
-function isRichTextRecord(value: unknown): value is RichTextRecord {
+function isRichTextRecord<T>(value: T): value is T & RichTextRecord {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function sanitizeLinkMark(mark: unknown): unknown | null {
-  if (!isRichTextRecord(mark) || mark.type !== "link") {
+function isRichTextList(value: unknown): value is readonly unknown[] {
+  return Array.isArray(value);
+}
+
+function sanitizeLinkMark(mark: RichTextRecord): RichTextRecord | null {
+  if (mark.type !== "link") {
     return mark;
   }
 
@@ -84,15 +88,15 @@ function sanitizeLinkMark(mark: unknown): unknown | null {
   };
 }
 
-function sanitizeRichTextNode(node: unknown): unknown {
-  if (!isRichTextRecord(node)) {
-    return node;
-  }
-
+function sanitizeRichTextNode(node: RichTextRecord): RichTextRecord {
   const sanitizedNode: RichTextRecord = { ...node };
 
-  if (Array.isArray(node.marks)) {
+  if (isRichTextList(node.marks)) {
     const sanitizedMarks = node.marks.flatMap((mark) => {
+      if (!isRichTextRecord(mark)) {
+        return mark === null ? [] : [mark];
+      }
+
       const sanitizedMark = sanitizeLinkMark(mark);
       return sanitizedMark === null ? [] : [sanitizedMark];
     });
@@ -104,25 +108,31 @@ function sanitizeRichTextNode(node: unknown): unknown {
     }
   }
 
-  if (Array.isArray(node.content)) {
+  if (isRichTextList(node.content)) {
     sanitizedNode.content = node.content.map((child) =>
-      sanitizeRichTextNode(child),
+      isRichTextRecord(child) ? sanitizeRichTextNode(child) : child,
     );
   }
 
   return sanitizedNode;
 }
 
-export function mapPostImages(
-  node: unknown,
+export function mapPostImages<T>(
+  node: T,
   source: (path: string) => string,
-): unknown {
-  if (!isRichTextRecord(node) || !Array.isArray(node.content)) return node;
+): T | RichTextRecord {
+  if (!isRichTextRecord(node) || !isRichTextList(node.content)) return node;
   return {
     ...node,
     content: node.content.flatMap((child) => {
-      if (!isRichTextRecord(child) || child.type !== "image")
+      if (!isRichTextRecord(child)) {
+        return [child];
+      }
+
+      if (child.type !== "image") {
         return [mapPostImages(child, source)];
+      }
+
       const attrs = isRichTextRecord(child.attrs) ? child.attrs : {};
       const path = custodyImagePath(attrs.src);
       return path ? [{ ...child, attrs: { ...attrs, src: source(path) } }] : [];
@@ -213,7 +223,12 @@ function parseLegacyPost(content: string) {
   const body = fragment.ownerDocument.createElement("div");
   body.append(fragment);
   for (const element of body.querySelectorAll("[href]")) {
-    const href = element.getAttribute("href")!;
+    const href = element.getAttribute("href");
+
+    if (href === null) {
+      throw new Error("A legacy post element selected by its href has none.");
+    }
+
     if (
       element.localName !== "a" ||
       !/^(?:https?:|mailto:)/i.test(href) ||
@@ -233,7 +248,7 @@ function legacyPostHtml(content: string): string {
   const body = parseLegacyPost(content);
   let html = body.innerHTML;
   if (html !== content && parseLegacyPost(html).innerHTML !== html) {
-    body.textContent = body.textContent;
+    body.replaceChildren(body.textContent);
     html = body.innerHTML;
   }
   return parsedDoc(html) ? html.replace("{", "&#123;") : html;

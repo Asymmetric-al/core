@@ -3,6 +3,8 @@ import type { AdminViewProps } from "@payloadcms/next/views";
 
 export { sanitizeConfig } from "payload/shared/config";
 
+export { fulfilSitePublish } from "@asym/api/cms/publish/fulfil";
+
 export type ViewProps = AdminViewProps;
 
 export const load = getPayload;

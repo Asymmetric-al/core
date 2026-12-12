@@ -358,3 +358,25 @@ describe("Mission Control destinations by role", () => {
     expect(titles.filter((title) => /General Fund/.test(title))).toEqual([]);
   });
 });
+
+describe("Mission Control destinations narrowed by their pages", () => {
+  it("hands back a destination as configured unless one of its pages narrows access, as Administration's pages do", () => {
+    const offered = getNavItemsByRole("admin", [
+      "admin.dashboard.access",
+      "care.access",
+      "sites.manage",
+      "contributions.manage_settings",
+    ]);
+
+    const configured = new Map(navigation.map((item) => [item.id, item]));
+    const administration = offered.find((item) => item.id === "admin");
+
+    expect(administration).toBeDefined();
+    expect(administration).not.toBe(configured.get("admin"));
+    expect(administration?.items).toEqual(configured.get("admin")?.items);
+
+    for (const item of offered.filter((entry) => entry.id !== "admin")) {
+      expect(item).toBe(configured.get(item.id));
+    }
+  });
+});

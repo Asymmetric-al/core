@@ -177,7 +177,7 @@ describe("readPublicSite", () => {
       null,
       "",
       "  ",
-      "Line break",
+      "Line\u2028break",
       "x".repeat(NAME_MAX_CODE_POINTS + 1),
     ]) {
       state.answer = {

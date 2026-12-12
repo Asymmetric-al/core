@@ -108,7 +108,7 @@ function injectWebpXmpChunk(webp: Buffer): Buffer {
   const out = Buffer.concat([webp, xmpChunk]);
   out.writeUInt32LE(out.byteLength - 8, 4);
   if (out.toString("ascii", 12, 16) === "VP8X") {
-    out[20] = out[20]! | 0x04;
+    out.writeUInt8(out.readUInt8(20) | 0x04, 20);
   }
   return out;
 }

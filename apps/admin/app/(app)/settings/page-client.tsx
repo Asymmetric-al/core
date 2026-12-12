@@ -133,7 +133,7 @@ function AdminSection({
 }
 
 export default function AdminPage() {
-  const { role, capabilities = [] } = useMC();
+  const { role, capabilities } = useMC();
   const sections = SECTIONS.map((section) => ({
     ...section,
     items: section.items.filter(

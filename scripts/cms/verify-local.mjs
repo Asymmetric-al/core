@@ -248,7 +248,7 @@ async function main() {
       WHERE id = '${DEMO_PUBLIC_TENANT_ID}'::uuid
     ),
     profile AS (
-      SELECT id, email, role FROM public.profiles
+      SELECT id, email FROM public.profiles
       WHERE user_id = '${DEMO_ADMIN_USER_ID}'::uuid
     ),
     membership AS (

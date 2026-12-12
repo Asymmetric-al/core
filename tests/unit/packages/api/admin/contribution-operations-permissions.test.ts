@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   assertContributionActionPermission,
+  assertContributionPermission,
   hasContributionPermission,
   resolveContributionCapabilities,
 } from "../../../../../packages/api/src/admin/contribution-operations/permissions";
@@ -54,6 +55,15 @@ const ADMIN: Partial<AuthenticatedContext> = {
 };
 
 describe("contribution operations permissions", () => {
+  it("refuses contribution management without a membership with HTTP 403", () => {
+    expect(() =>
+      assertContributionPermission(
+        authContext({}),
+        "finance:manage_contributions",
+      ),
+    ).toThrow(expect.objectContaining({ status: 403 }));
+  });
+
   it("allows finance staff to perform direct correction actions", () => {
     const auth = authContext({
       memberships: [
@@ -69,6 +79,9 @@ describe("contribution operations permissions", () => {
     expect(
       hasContributionPermission(auth, "finance:manage_contributions"),
     ).toBe(true);
+    expect(() =>
+      assertContributionPermission(auth, "finance:manage_contributions"),
+    ).not.toThrow();
     expect(() =>
       assertContributionActionPermission(auth, "amount_correction"),
     ).not.toThrow();

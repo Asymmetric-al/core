@@ -133,7 +133,8 @@ and an invalid fraction that was rounded and quoted.
   boundary. Neither ADR prescribes the error class, name or message.
 - The quote receives explicit flags. Defaulting omitted flags in intake,
   persisting method identity in metadata, actual Stripe settlement, SQL bounds,
-  the fee-cover line, currency normalization, `resolveGiftIntakeCharge` and
+  the fee-cover line, currency normalization and
   metadata helpers are outside this function.
+- Manual probe FWE is an `owner-question` (AL-2671). What is the smallest gift the quote must accept? ADR-0118 sets the rate and ADR-0208 sets the precision. Neither sets a minimum. The existing zero-cent example holds the current behavior.
 - The gap ledger records three unreachable switch-default message mutations
   and the redundant equality case in the ACH cap comparison.

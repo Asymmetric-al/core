@@ -38,7 +38,7 @@ async function proveWithdrawal() {
     console.log(JSON.stringify(report));
     assert.equal(report.thumbnails, 24);
     assert.equal(report.unexpected404, 0);
-    assert(report.expected404 > 0);
+    assert.ok(report.expected404 > 0);
     assert.equal(report.page.refused.readsPerRequest, 1);
     assert.equal(report.passed, true);
     assert.deepEqual(report.breaches, []);

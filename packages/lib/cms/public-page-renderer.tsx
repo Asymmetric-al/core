@@ -158,6 +158,7 @@ function renderLexicalNode(node: LexicalNode, key: string): ReactNode {
                     type="checkbox"
                     checked={child.checked}
                     disabled
+                    readOnly
                     aria-labelledby={itemKey}
                   />
                   <div id={itemKey}>{renderChildren(child, itemKey)}</div>

@@ -17,17 +17,17 @@ import { ESLint } from "eslint";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
-  removeFixture,
-  root,
-  timeout,
-} from "../../fixtures/quality/launcher.ts";
-import {
   type ParityRecord,
   generate,
   recordFile,
   render,
   run,
 } from "../../../scripts/verify/eslint-parity.mts";
+import {
+  removeFixture,
+  root,
+  timeout,
+} from "../../fixtures/quality/launcher.ts";
 
 const fixtures = join(root, "tests/fixtures/quality/eslint-parity");
 const oxlint = join(root, "node_modules/oxlint/bin/oxlint");
@@ -127,11 +127,77 @@ describe("the ESLint parity list", () => {
     // `react/no-deprecated`. E82: Core's own three tenant rules, which arrived from develop and must stay
     // enforced (design L10). A regenerated record with another unexpected gap fails here until it is listed.
     expect(gaps.filter((gap) => !gap.expected).map((gap) => gap.rule)).toEqual([
+      "core/no-comments",
+      "oracle/no-disabled",
+      "oracle/no-oracle-disable",
+      "oracle/no-unit-test",
+      "oracle/oracle-property-only",
+      "oracle/pure-model",
+      "oracle/replayable-seed",
       "own-api/no-direct-call",
       "react/no-deprecated",
       "tenant-navigation/no-prefixless-navigation",
       "tenant-navigation/no-tenantless-cache",
     ]);
+  });
+
+  it.runIf(live)("matches the Git inventory of oracles", () => {
+    const tracked = execFileSync(
+      "git",
+      [
+        "ls-files",
+        "-z",
+        "--",
+        "packages/api/tests/oracles/*.oracle.ts",
+        "packages/auth/tests/oracles/*.oracle.ts",
+      ],
+      { cwd: root, encoding: "utf-8" },
+    );
+
+    const rootSource = record.sources.find(
+      (entry) => entry.config === "eslint.config.mjs",
+    );
+
+    expect(rootSource?.noInlineConfig).toEqual(
+      tracked.split("\0").filter(Boolean).sort(),
+    );
+  });
+
+  it("records the oracle glob and every directive-free oracle in each incumbent config", () => {
+    const oracleRules = record.rules.filter((entry) =>
+      entry.rule.startsWith("oracle/"),
+    );
+
+    const packages = ["packages/api", "packages/auth"];
+
+    const inventory = new Map(
+      record.sources.map((source) => [source.config, source]),
+    );
+
+    const combined = packages
+      .flatMap(
+        (area) =>
+          inventory.get(`${area}/eslint.config.mjs`)?.noInlineConfig ?? [],
+      )
+      .sort();
+
+    expect(inventory.get("eslint.config.mjs")?.noInlineConfig).toEqual(
+      combined,
+    );
+
+    for (const area of [...packages, "."]) {
+      const key = posix(join(area, "eslint.config.mjs"));
+      const source = inventory.get(key);
+
+      expect(source?.noInlineConfig?.length).toBeGreaterThan(0);
+      expect(source?.noInlineDeclarations).toContainEqual(
+        expect.objectContaining({ files: ["**/tests/oracles/**/*.oracle.ts"] }),
+      );
+
+      for (const entry of oracleRules) {
+        expect(entry.scopes[key]).toEqual(source?.noInlineConfig);
+      }
+    }
   });
 
   it("has exactly one seed directory per Oxlint rule it maps to", () => {
@@ -169,8 +235,13 @@ describe("the parity command", () => {
     write("package.json", JSON.stringify({ workspaces: ["packages/*"] }));
     write(
       "packages/sample/eslint.config.mjs",
-      'export default [{ files: ["**/*.js"], rules: { "no-var": "error", "prefer-const": "warn" } }, { files: ["**/*.ts"], plugins: { local: { rules: { rule: { create: () => ({}) } } } }, rules: { "local/rule": 2 } }];\n',
+      'export default [{ files: ["**/*.js"], rules: { "no-var": "error", "prefer-const": "warn" } }, { files: ["**/*.{policy,ts}"], plugins: { local: { rules: { rule: { create: () => ({}) }, oracle: { create: () => ({}) }, policy: { create: () => ({}) } } } } }, { files: ["**/*.ts"], rules: { "local/rule": 2 } }, { files: ["**/tests/laws/**/*.oracle.ts"], linterOptions: { noInlineConfig: true }, rules: { "local/oracle": 2 } }, { files: ["**/tests/laws/*.policy"], rules: { "local/policy": 2 } }];\n',
     );
+    write(
+      "packages/sample/tests/laws/nested.oracle.ts",
+      "export const seed = 1;\n",
+    );
+    write("packages/sample/tests/laws/nested.policy", "alert(1);\n");
     write("packages/sample/index.js", "export const value = 1;\n");
     manifest("eslint .");
     execFileSync("git", ["add", "."], { cwd: repo });
@@ -184,6 +255,32 @@ describe("the parity command", () => {
     const written = readFileSync(join(repo, recordFile), "utf8");
     const generated = await generate(options);
     expect(generated.rules).toEqual([
+      expect.objectContaining({
+        rule: "local/oracle",
+        scopes: {
+          "packages/sample/eslint.config.mjs": [
+            "packages/sample/tests/laws/nested.oracle.ts",
+          ],
+        },
+        declarations: {
+          "packages/sample/eslint.config.mjs": [
+            { files: ["**/tests/laws/**/*.oracle.ts"] },
+          ],
+        },
+      }),
+      expect.objectContaining({
+        rule: "local/policy",
+        scopes: {
+          "packages/sample/eslint.config.mjs": [
+            "packages/sample/tests/laws/nested.policy",
+          ],
+        },
+        declarations: {
+          "packages/sample/eslint.config.mjs": [
+            { files: ["**/tests/laws/*.policy"] },
+          ],
+        },
+      }),
       expect.objectContaining({
         rule: "local/rule",
         scopes: {
@@ -205,6 +302,12 @@ describe("the parity command", () => {
         },
       }),
     ]);
+    expect(generated.sources[0]?.noInlineConfig).toEqual([
+      "packages/sample/tests/laws/nested.oracle.ts",
+    ]);
+    expect(generated.sources[0]?.noInlineDeclarations).toEqual([
+      { files: ["**/tests/laws/**/*.oracle.ts"] },
+    ]);
     expect(await run(["--check"], options)).toBe(0);
     writeFileSync(
       join(repo, recordFile),
@@ -212,6 +315,89 @@ describe("the parity command", () => {
     );
     expect(await run(["--check"], options)).toBe(1);
   });
+
+  it(
+    "refuses to write a gap with no representable scope",
+    { timeout },
+    async () => {
+      const configPath = "packages/sample/eslint.config.mjs";
+      const previous = readFileSync(join(repo, configPath), "utf-8");
+
+      try {
+        write(
+          configPath,
+          'export default [{ files: ["**/*.test.ts"], plugins: { local: { rules: { rule: { create: () => ({}) } } } }, rules: { "local/rule": "error" } }];',
+        );
+        write(recordFile, "unchanged");
+        await expect(run(["--write"], { root: repo })).resolves.toBe(2);
+        expect(readFileSync(join(repo, recordFile), "utf-8")).toBe("unchanged");
+      } finally {
+        write(configPath, previous);
+      }
+    },
+  );
+
+  it.each(["**/nested.oracle.ts", "**/future.ts"])(
+    "rejects a later downgrade for %s but accepts the unrestricted rule",
+    { timeout },
+    async (pattern) => {
+      const configPath = "packages/sample/eslint.config.mjs";
+      const previous = readFileSync(join(repo, configPath), "utf-8");
+      const enabled = { files: ["**/*.ts"], rules: { "no-debugger": "error" } };
+
+      const disabled = {
+        files: [pattern],
+        rules: { "no-debugger": "off" },
+      };
+
+      try {
+        write(
+          configPath,
+          `export default ${JSON.stringify([enabled, disabled])}`,
+        );
+        await expect(generate({ root: repo })).rejects.toThrow(
+          /no-debugger.*scope/i,
+        );
+        write(configPath, `export default ${JSON.stringify([enabled])}`);
+
+        const generated = await generate({ root: repo });
+
+        expect(generated.rules).toContainEqual(
+          expect.objectContaining({
+            rule: "no-debugger",
+            scopes: { [configPath]: ["packages/sample/**/*.ts"] },
+          }),
+        );
+      } finally {
+        write(configPath, previous);
+      }
+    },
+  );
+
+  it.each([
+    { files: ["**/*.ts"], ignores: ["**/*.test.ts"] },
+    { files: ["**/*.ts"], ignores: ["**/nested.oracle.ts"] },
+    { files: ["**/*.ts"], ignores: ["**/future.ts"] },
+    { files: ["**/tests/laws/**/*.oracle.ts"] },
+  ])(
+    "rejects a mapped rule whose scope cannot be expressed for future files",
+    { timeout },
+    async (selector) => {
+      const configPath = "packages/sample/eslint.config.mjs";
+      const previous = readFileSync(join(repo, configPath), "utf-8");
+      try {
+        write(
+          configPath,
+          `export default [${JSON.stringify({ ...selector, rules: { "no-debugger": "error" } })}]`,
+        );
+        await expect(generate({ root: repo })).rejects.toThrow(
+          /no-debugger.*scope/i,
+        );
+      } finally {
+        write(configPath, previous);
+      }
+    },
+  );
 
   it.each([
     ["an unknown argument", ["--fix"], "eslint ."],
@@ -245,6 +431,7 @@ describe("seeded violations", () => {
   let directory: string;
   let findings: Finding[];
   let rulesRun: number;
+  let filesRun: number;
   let enabled: string[];
 
   beforeAll(() => {
@@ -303,7 +490,9 @@ describe("seeded violations", () => {
     const report: {
       diagnostics: { filename: string; url?: string; code: string }[];
       number_of_rules: number;
+      number_of_files: number;
     } = JSON.parse(result.stdout);
+    filesRun = report.number_of_files;
     rulesRun = report.number_of_rules;
     findings = report.diagnostics.map((diagnostic) => {
       const name = /\/rules\/([\w-]+)\/([\w-]+)\.html$/.exec(
@@ -325,6 +514,10 @@ describe("seeded violations", () => {
 
   it("runs exactly the mapped rules", () => {
     expect(rulesRun).toBe(enabled.length);
+    expect(filesRun).toBe(
+      filesUnder(fixtures).filter((file) => /\.[cm]?[jt]sx?\.txt$/.test(file))
+        .length,
+    );
   });
 
   it.each(seeds)("%s fires on its seed and on nothing else there", (seed) => {

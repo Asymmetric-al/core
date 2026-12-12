@@ -116,7 +116,6 @@ export function selectByView(
       return selectEscalated(rows);
     default: {
       const _exhaustive: never = view;
-      void _exhaustive;
       return rows;
     }
   }
