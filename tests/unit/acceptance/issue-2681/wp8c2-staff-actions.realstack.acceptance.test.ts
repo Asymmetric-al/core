@@ -2479,6 +2479,103 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       });
     },
   );
+  it("keeps a processed pending ID independent of a later equal reservation", async () => {
+    const f = await committed(() => fixture());
+    await committed(async () => {
+      await enable(f.A.tenant);
+      await setPolicy(f.admin, "one_approver");
+    });
+    const outside = providerRefund(f, null, 4000);
+    const early = await committed(() =>
+      signed(f, "refund", outside.id, "pending", 4000),
+    );
+    expect(early.outcome).toBe("applied");
+    const request = await panelRefund(f, 4000);
+    expect(request.ok, request.message).toBe(true);
+    const id = request.rows[0].r.id;
+    expect((await committed(() => claim(db, id, 900))).outcome).toBe("claimed");
+    const late = await committed(() =>
+      signed(f, "refund", outside.id, "succeeded", 4000),
+    );
+    expect(late.outcome).toBe("applied");
+    expect(await booked(f)).toEqual({
+      refunded: 4000,
+      entries: [-2400, -1600],
+      facts: [10000, 6000],
+      confirmed: 1,
+    });
+    expect(await refundRoom(f)).toBe(2000);
+    expect(await evidence(id)).toMatchObject({
+      state: "held",
+      provider_object_id: null,
+    });
+  });
+  it("excludes unrelated, malformed and ignored dashboard evidence", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      const ref = providerRefund(f, null, 3000);
+      const save = async (
+        object: object,
+        base: object = {},
+        type = "refund.updated",
+      ) =>
+        storeEvent(db, f.A, {
+          type,
+          payload: (event) => ({ ...event, ...base, data: { object } }),
+        });
+      for (const change of [
+        { payment_intent: "pi_unrelated" },
+        { id: "invalid" },
+        { currency: "eur" },
+        { livemode: true },
+        { amount: "3000" },
+        { amount: -1 },
+        { amount: 10001 },
+        { amount: 1.1 },
+        { status: "failed" },
+        { status: "pending" },
+        { status: "requires_action" },
+        { metadata: { asym_operation: randomUUID() } },
+      ])
+        await save({ ...ref, ...change });
+      for (const change of [
+        { id: "evt_other" },
+        { account: f.B.account },
+        { livemode: true },
+        { type: "charge.refunded" },
+      ])
+        await save(ref, change);
+      const ignored = await save(ref);
+      await db.query(
+        "update public.stripe_connect_events set processing_status='ignored' where id=$1",
+        [ignored.id],
+      );
+      await storeEvent(db, f.B, {
+        type: "refund.created",
+        payload: (event) => ({ ...event, data: { object: ref } }),
+      });
+      for (const change of [
+        { currency: "eur" },
+        { amount_refunded: "7000" },
+        { amount_refunded: 10001 },
+        { livemode: true },
+      ])
+        await save(
+          {
+            id: "ch_bad",
+            object: "charge",
+            payment_intent: f.pi,
+            currency: "usd",
+            amount_refunded: 7000,
+            ...change,
+          },
+          {},
+          "charge.refunded",
+        );
+      expect(await refundRoom(f)).toBe(10000);
+      await save(ref);
+      expect(await refundRoom(f)).toBe(7000);
+    }));
   it("keeps a waiting dashboard refund out of the available balance across abandonment and posting", () =>
     inTx(db, async () => {
       const f = await fixture(),
