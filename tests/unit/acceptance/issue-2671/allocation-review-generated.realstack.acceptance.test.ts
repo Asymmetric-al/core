@@ -23,7 +23,12 @@ import {
   show,
 } from "./money-rules-cases";
 import { moneyFixture } from "./money-rules-fixture";
-import { createdGift, stagedGift, reviewState } from "./money-rules-rows";
+import {
+  createdGift,
+  stagedGift,
+  reviewState,
+  reviewCounts,
+} from "./money-rules-rows";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -83,11 +88,7 @@ describe.skipIf(!ADMIN_URL)(
         throw new Error(
           `a gift the plan accepts was refused while preparing a review: ${refusalOf(a)} ${show(c)}`,
         );
-      const r = a.rows[0]!.r as {
-        donation_id: string;
-        operation_id: string;
-        amount: number;
-      };
+      const r = createdGift.parse(a.rows[0]?.r);
       const pi = paymentIntent();
       await recordReference(db, r.donation_id, pi);
       const event = await storeEvent(
@@ -104,32 +105,24 @@ describe.skipIf(!ADMIN_URL)(
       );
       const outcome = await work(db, event.id);
       await role(db, null);
-      const gift = (
-        await db.query(
-          `SELECT id, amount::bigint AS amount, legal_entity_id, updated_at::text AS revision
+      const stage = await db.query(
+        `SELECT id, amount::bigint AS amount, legal_entity_id, updated_at::text AS revision
              FROM public.staged_gifts WHERE donation_id = $1`,
-          [r.donation_id],
-        )
-      ).rows[0] as
-        | {
-            id: string;
-            amount: string;
-            legal_entity_id: string;
-            revision: string;
-          }
-        | undefined;
-      if (!gift)
+        [r.donation_id],
+      );
+      if (!stage.rows.length)
         throw new Error(
           `paying ${r.donation_id} staged no gift for the review campaign: the payment answered ${show(outcome)}`,
         );
+      const gift = stagedGift.parse(stage.rows[0]);
       return {
         id: gift.id,
         amount,
         entity,
         fee: c.fee,
         observed: {
-          charged: Number(r.amount),
-          staged: Number(gift.amount),
+          charged: r.amount,
+          staged: gift.amount,
           entityId: gift.legal_entity_id,
         },
         revision: gift.revision,
@@ -149,18 +142,17 @@ describe.skipIf(!ADMIN_URL)(
 
     async function giftState(id: string): Promise<GiftState> {
       await role(db, null);
-      const gift = (
-        await db.query(
-          "SELECT amount::bigint AS amount, updated_at::text AS revision, allocation_status, reviewed_at::text AS reviewed_at FROM public.staged_gifts WHERE id = $1",
-          [id],
-        )
-      ).rows[0] as Record<string, unknown>;
+      const state = await db.query(
+        "SELECT amount::bigint AS amount, updated_at::text AS revision, allocation_status, reviewed_at::text AS reviewed_at FROM public.staged_gifts WHERE id = $1",
+        [id],
+      );
+      const gift = reviewState.parse(state.rows[0]);
       const lines = await linesOf(
         "staged_gift_allocations",
         "staged_gift_id",
         id,
       );
-      const result = await db.query<{ audit: number; commands: number }>(
+      const result = await db.query(
         `SELECT
            (SELECT count(*)::int FROM public.audit_logs
              WHERE tenant_id = $1 AND user_id = $2 AND resource_id = $3
@@ -172,7 +164,7 @@ describe.skipIf(!ADMIN_URL)(
                AND action = 'contributions.staged_gift.review_allocations') AS commands`,
         [world.side.tenant, world.reviewer.user, id],
       );
-      const { audit, commands } = result.rows[0]!;
+      const { audit, commands } = reviewCounts.parse(result.rows[0]);
       return {
         gift,
         lines,
@@ -435,7 +427,7 @@ describe.skipIf(!ADMIN_URL)(
         for (const { gift, review, command } of accepted) {
           const why = `${review.label}: ${command.refusal} ${show({ gift, elements: review.elements })}`;
           expect(command.stage, why).toBe("accepted");
-          expect(Number(command.after.gift.amount), why).toBe(gift.amount);
+          expect(command.after.gift.amount, why).toBe(gift.amount);
           expect(total(command.after.lines.map((l) => l.amount)), why).toBe(
             gift.amount,
           );
@@ -587,7 +579,7 @@ describe.skipIf(!ADMIN_URL)(
           const why = `${review.label}: ${direct.refusal} ${show({ gift, elements: review.elements })}`;
           expect(direct.deleteRefusal, why).toBeNull();
           expect(direct.stage, why).toBe("accepted");
-          expect(Number(direct.after.gift.amount), why).toBe(gift.amount);
+          expect(direct.after.gift.amount, why).toBe(gift.amount);
           expect(sortedKeys(direct.after.lines), why).toEqual(
             sortedKeys(review.elements),
           );

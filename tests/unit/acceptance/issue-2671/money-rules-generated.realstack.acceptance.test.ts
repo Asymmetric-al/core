@@ -23,7 +23,8 @@ import {
   only,
   within,
 } from "./money-rules-cases";
-import { moneyFixture, storedLines } from "./money-rules-fixture";
+import { moneyFixture } from "./money-rules-fixture";
+import { createdGift, storedDonation, storedLines } from "./money-rules-rows";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2681/wp8a-rest2a-harness";
 
 it("reads a bigint amount in cents and rejects a missing or null line amount", () => {
@@ -63,29 +64,22 @@ describe.skipIf(!ADMIN_URL)(
       try {
         const before = await footprint();
         const a = await call(c);
-        const r = a.ok
-          ? (a.rows[0]!.r as {
-              outcome?: string;
-              donation_id?: string;
-              amount?: number;
-            })
-          : null;
-        const created =
-          r?.outcome === "created" && typeof r.donation_id === "string";
+        const created = a.ok ? createdGift.parse(a.rows[0]?.r) : null;
         const donation = created
-          ? ((
-              await db.query(
-                "SELECT amount::bigint AS amount, legal_entity_id FROM public.donations WHERE id = $1",
-                [r.donation_id],
-              )
-            ).rows[0] as
-              { amount: string; legal_entity_id: string } | undefined)
-          : undefined;
+          ? storedDonation.parse(
+              (
+                await db.query(
+                  "SELECT amount::bigint AS amount, legal_entity_id FROM public.donations WHERE id = $1",
+                  [created.donation_id],
+                )
+              ).rows[0],
+            )
+          : null;
         const lines = created
           ? await linesOf(
               "donation_intake_lines",
               "donation_id",
-              r.donation_id!,
+              created.donation_id,
             )
           : [];
         const atCommit = created ? await commitChecks() : null;
@@ -93,21 +87,14 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("ROLLBACK TO SAVEPOINT money_gift");
         const after = await footprint();
         return {
-          accepted: created && atCommit === null,
-          refusal: a.ok
-            ? atCommit === null
-              ? created
-                ? null
-                : `answered ${show(r)}`
-              : `at commit: ${atCommit}`
-            : refusalOf(a),
-          charged: created ? Number(r.amount) : null,
-          donation: donation
-            ? {
-                amount: Number(donation.amount),
-                legal_entity_id: donation.legal_entity_id,
-              }
-            : null,
+          accepted: created !== null && atCommit === null,
+          refusal: !a.ok
+            ? refusalOf(a)
+            : atCommit === null
+              ? null
+              : `at commit: ${atCommit}`,
+          charged: created?.amount ?? null,
+          donation,
           lines,
           before,
           after,

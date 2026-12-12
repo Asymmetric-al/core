@@ -3,13 +3,8 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { z } from "zod";
 
-import {
-  type World,
-  type GiftCase,
-  type Footprint,
-  type StoredLine,
-  refusalOf,
-} from "./money-rules-cases";
+import { type World, type GiftCase, refusalOf } from "./money-rules-cases";
+import { storedLines, footprintRow } from "./money-rules-rows";
 import {
   ADMIN_URL,
   begin,
@@ -42,29 +37,15 @@ const LINES = `
   SELECT line_number, fund_id, missionary_id, is_fee_cover, amount::bigint AS amount, legal_entity_id
     FROM public.%TABLE% WHERE %KEY% = $1 ORDER BY line_number`;
 
-const storedLine = z.object({
-  line_number: z.int().positive(),
-  fund_id: z.guid().nullable(),
-  missionary_id: z.guid().nullable(),
-  is_fee_cover: z.boolean(),
-  amount: z
-    .union([z.string().regex(/^[0-9]+$/), z.bigint(), z.number()])
-    .transform(Number)
-    .pipe(z.int().positive()),
-  legal_entity_id: z.guid(),
-});
-export const storedLines = (rows: unknown): StoredLine[] =>
-  z.array(storedLine).parse(rows);
-
 export function moneyFixture() {
   const db = new pg.Client({ connectionString: ADMIN_URL });
   let world: World;
-  async function footprint(): Promise<Footprint> {
+  async function footprint() {
     await role(db, null);
-    const result = await db.query<Footprint>(FOOTPRINT, [
+    const result = await db.query(FOOTPRINT, [
       [world.side.tenant, world.other.tenant],
     ]);
-    return result.rows[0]!;
+    return footprintRow.parse(result.rows[0]);
   }
 
   async function linesOf(table: string, key: string, id: string) {
@@ -133,13 +114,12 @@ export function moneyFixture() {
       purpose: string | null = null,
     ) => {
       await role(db, null);
-      return (
-        await db.query(
-          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility, missionary_id, system_purpose)
+      const result = await db.query(
+        `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility, missionary_id, system_purpose)
                VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-          [w.A.tenant, entity, name, visibility, worker, purpose],
-        )
-      ).rows[0].id as string;
+        [w.A.tenant, entity, name, visibility, worker, purpose],
+      );
+      return z.guid().parse(result.rows[0]?.id);
     };
     const secondFee = await insertFund(
       w.A.otherEntity,

@@ -6,6 +6,13 @@ import {
 } from "../../../../packages/api/src/donate/fee-policy";
 import { type Side, type Staff } from "../issue-2681/wp8a-rest2a-harness";
 
+import type {
+  Footprint,
+  StoredLine,
+  StoredDonation,
+  ReviewState,
+} from "./money-rules-rows";
+
 export const SEED = 20261204;
 export const GIFT_RUNS = 400;
 export const REVIEW_RUNS = 120;
@@ -50,36 +57,11 @@ export type GiftCase = {
   feeKind: FeeKind;
 };
 
-export type Footprint = Record<
-  | "intakes"
-  | "lines"
-  | "contacts"
-  | "keys"
-  | "requests"
-  | "audit"
-  | "commands"
-  | "donors"
-  | "parties"
-  | "staged"
-  | "allocations"
-  | "holds",
-  number
->;
-
-export type StoredLine = {
-  line_number: number;
-  fund_id: string | null;
-  missionary_id: string | null;
-  is_fee_cover: boolean;
-  amount: number;
-  legal_entity_id: string;
-};
-
 export type GiftSeen = {
   accepted: boolean;
   refusal: string | null;
   charged: number | null;
-  donation: { amount: number; legal_entity_id: string } | null;
+  donation: StoredDonation | null;
   lines: StoredLine[];
   before: Footprint;
   after: Footprint;
@@ -118,7 +100,7 @@ export type Staged = {
 export type ReviewCase = { label: string; edit: Edit; elements: Element[] };
 
 export type GiftState = {
-  gift: Record<string, unknown>;
+  gift: ReviewState;
   lines: StoredLine[];
   counts: Footprint;
   reviewAudit: number;
