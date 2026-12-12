@@ -2508,11 +2508,12 @@ builds that call `public.post_comments_for_reader(uuid)`. Keep the contract
 out of this merge and release. A successful migration, a green health route
 or an empty comment list alone cannot establish compatibility.
 
-The release job stages, checks and promotes in one command. Its route probe
-runs without a member session. There is no pause for manual checks between
-the probe and promotion.
+Run the rehearsal before a push to `production` or a manual Release dispatch.
+The job stages, checks and promotes in one command. Its route probe runs
+without a member session. There is no pause for manual checks between the
+probe and promotion.
 
-1. **Before dispatch**, rehearse on an isolated database with a populated
+1. **Before release**, rehearse on an isolated database with a populated
    update, a named comment and a reply. Apply the expansion and verify the
    previous builds still show the thread. Then sign in on the candidate
    donor and missionary builds. On each surface check the count, bylines,
