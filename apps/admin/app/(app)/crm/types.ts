@@ -16,11 +16,6 @@ export interface Activity {
 /** Drawer model: grid row plus timeline (loaded incrementally later). */
 export type CrmRecord = CrmGridRow & {
   activities: Activity[];
-  /**
-   * The owner's worker key (`donors.ministry_assignment_id`) on records
-   * loaded from detail. Grid rows leave this field unset.
-   */
-  assignedMissionaryId?: string | null;
 };
 
 export function toCrmRecord(row: CrmGridRow): CrmRecord {
@@ -57,7 +52,7 @@ export function toCrmRecordFromDetail(
     // label cannot fill in a name missing from the owner read, even for
     // a gift to the same worker.
     assignedMissionaryName: donor.missionaryName ?? null,
-    assignedMissionaryId: donor.ownerAssignmentId,
+    ownerAssignmentId: donor.ownerAssignmentId,
     avatarUrl: donor.avatarUrl,
     email: donor.email,
     phone: donor.phone,

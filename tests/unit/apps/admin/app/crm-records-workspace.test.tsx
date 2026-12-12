@@ -845,7 +845,7 @@ describe("CRM records workspace", () => {
       expect(headers()).not.toContain("Owner");
       expect(
         screen.getByRole("button", {
-          name: /Record person 03.*Owner: Assigned \(name unavailable\)/,
+          name: /Record person 03.*Owner:\s*Assigned \(name unavailable\)/,
         }),
       ).toBeTruthy();
       expect(recordButtons()[2]!.textContent).not.toContain("Owner:");

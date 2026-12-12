@@ -61,6 +61,7 @@ import {
   CrmStatusBadge,
   crmInitials,
   crmLoadErrorMessage,
+  crmRecordOwner,
   formatCrmDate,
   formatCrmMoneyCents,
   toCrmLabel,
@@ -68,6 +69,7 @@ import {
 import { GiftHistorySection } from "./gift-history-section";
 import { GivingByYearChart } from "./giving-by-year-chart";
 
+import type { CrmRecordOwner } from "./crm-display";
 import type { CrmRecord } from "./types";
 import type { CrmDonorDetailResponse } from "@asym/database/types";
 import type { FormEvent, ReactNode, RefObject } from "react";
@@ -189,32 +191,14 @@ function lifetimeGivingNote(
     : null;
 }
 
-type CrmRecordOwner =
-  | { status: "named"; name: string }
-  | { status: "unavailable" }
-  | { status: "none" };
-
-/**
- * The grid and detail read name the owner by `donors.ministry_assignment_id`.
- * The detail read can also identify an assignment without a readable name.
- */
-function crmRecordOwner(record: CrmRecord): CrmRecordOwner {
-  if (record.assignedMissionaryName) {
-    return { status: "named", name: record.assignedMissionaryName };
-  }
-  return record.assignedMissionaryId
-    ? { status: "unavailable" }
-    : { status: "none" };
-}
-
 function DetailDrawerOwner({ owner }: { owner: CrmRecordOwner }) {
   switch (owner.status) {
     case "named":
-      return <>{owner.name}</>;
+      return <>{owner.label}</>;
     case "unavailable":
       return (
-        <span className="font-normal text-muted-foreground">
-          Assigned (name unavailable)
+        <span className="font-normal text-muted-foreground" title={owner.label}>
+          {owner.label}
         </span>
       );
     default:
