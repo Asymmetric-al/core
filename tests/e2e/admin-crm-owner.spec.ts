@@ -1,0 +1,237 @@
+import { expect, test, type Locator } from "@playwright/test";
+
+import { adminBaseURL } from "./base-urls";
+import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
+import { hideNextDevOverlay } from "./helpers/next-dev-overlay";
+import { demoTenantPath } from "./helpers/tenant-address";
+
+import type { CrmDonorDetailResponse, CrmGridRow } from "@asym/database/types";
+
+const unavailable = "Assigned (name unavailable)";
+const earlier = "2026-10-10T06:00:00.123400Z";
+const later = "2026-10-10T06:00:00.123401Z";
+const crm = new URL(demoTenantPath("/crm"), adminBaseURL);
+const row = {
+  id: "3067aeb2-e105-4d47-ba89-000000000002",
+  recordType: "individual",
+  displayName: "Quinn Reed",
+  title: null,
+  primaryOrganization: null,
+  primaryContactLine: null,
+  location: "Austin, TX",
+  lifecycleStatus: "active",
+  lastGiftAt: earlier,
+  lifetimeGiving: 14700,
+  fundsGivenToSummary: null,
+  lastTouchAt: earlier,
+  nextTaskSummary: null,
+  portalAccessLabel: "none",
+  linkedAuthUserId: null,
+  tags: [],
+  assignedMissionaryName: null,
+  ownerAssignmentId: "3067aeb2-e105-4d47-ba89-000000000032",
+  avatarUrl: null,
+  email: null,
+  phone: null,
+  notesPreview: null,
+  createdAt: earlier,
+  updatedAt: earlier,
+} satisfies CrmGridRow;
+
+const cleared = {
+  donor: {
+    id: row.id,
+    name: "Quinn from detail",
+    title: null,
+    email: null,
+    phone: null,
+    organization: null,
+    location: null,
+    status: row.lifecycleStatus,
+    type: row.recordType,
+    profileId: null,
+    missionaryName: null,
+    ownerAssignmentId: null,
+    notesPreview: null,
+    tags: [],
+    avatarUrl: null,
+    createdAt: earlier,
+    updatedAt: later,
+  },
+  giftHistory: [],
+  giftHistoryTruncated: false,
+  timeline: [],
+  duplicateWarnings: [],
+  support: {
+    lifetimeGivingCents: row.lifetimeGiving,
+    lastGiftAt: earlier,
+    activeRecurringCommitments: 0,
+    lapsedCommitments: 0,
+    atRiskCommitments: 0,
+    byFund: [],
+    byMissionary: [
+      {
+        missionaryId: row.ownerAssignmentId,
+        missionaryName: "Gift Recipient",
+        amountCents: 14700,
+      },
+    ],
+  },
+  privacy: {
+    roleGate: "staff",
+    restrictedNotesVisible: false,
+    missionaryContactDataExposed: false,
+  },
+  reconciliation: { crmWriteMode: "disabled", platformPaymentTruth: true },
+} satisfies CrmDonorDetailResponse;
+
+test.use({ reducedMotion: "reduce" });
+test.beforeEach(async ({ page, context }) => {
+  await hideNextDevOverlay(context);
+  const session = await installDemoSessionInBrowser(
+    page,
+    "admin",
+    adminBaseURL,
+  );
+  expect(session).toMatchObject({ ok: true, synthetic: true });
+  await page.route("**/api/admin/crm/tags*", (route) =>
+    route.fulfill({ json: { tags: [] } }),
+  );
+});
+
+function list(record: CrmGridRow) {
+  return {
+    rows: [record],
+    hasMore: false,
+    nextCursor: null,
+    limit: 50,
+    sort: { field: "lastTouchAt", direction: "desc" },
+    filters: {
+      recordTypes: [],
+      lifecycleStatuses: [],
+      tags: [],
+      hasPortal: null,
+    },
+  };
+}
+
+async function expectLabelFits(label: Locator) {
+  await expect(label).toBeVisible();
+  await label.scrollIntoViewIfNeeded();
+  const geometry = await label.evaluate(async (element) => {
+    await document.fonts.ready;
+    const range = document.createRange();
+    range.selectNodeContents(element.lastChild!);
+    const bounds = element.getBoundingClientRect();
+    const lines = Array.from(range.getClientRects());
+    return {
+      width: element.clientWidth,
+      contentWidth: element.scrollWidth,
+      height: element.clientHeight,
+      contentHeight: element.scrollHeight,
+      fits:
+        lines.length > 0 &&
+        lines.every(
+          (line) =>
+            line.left >= bounds.left - 1 &&
+            line.right <= bounds.right + 1 &&
+            line.top >= bounds.top - 1 &&
+            line.bottom <= bounds.bottom + 1,
+        ),
+    };
+  });
+  expect.soft(geometry).toMatchObject({ fits: true });
+  expect.soft(geometry.contentWidth).toBeLessThanOrEqual(geometry.width);
+  expect.soft(geometry.contentHeight).toBeLessThanOrEqual(geometry.height);
+}
+
+for (const width of [375, 1024, 1920]) {
+  test(`CRM shows the full unavailable owner at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: width === 375 ? 812 : 1000 });
+    await page.route("**/api/admin/crm/records?*", (route) =>
+      route.fulfill({ json: list(row) }),
+    );
+    await page.goto(crm.href, { waitUntil: "domcontentloaded" });
+    const owner = page.getByTitle(unavailable, { exact: true });
+    await expect(owner).toBeVisible({ timeout: 90000 });
+    const header = page.getByRole("columnheader", { name: "Owner" });
+    if (width === 1920) {
+      await expect(header).toBeVisible();
+      await expect(
+        page.getByRole("cell", { name: unavailable, exact: true }),
+      ).toBeVisible();
+    } else {
+      await expect(header).toHaveCount(0);
+      await expect(owner).toHaveText("Owner: " + unavailable);
+    }
+    await expectLabelFits(owner);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - innerWidth,
+      ),
+    ).toBe(0);
+  });
+}
+
+function property(dialog: Locator, label: string) {
+  return dialog.getByText(label, { exact: true }).locator("..").locator("dd");
+}
+
+async function expectOwner(dialog: Locator, value: string) {
+  await expect(
+    property(dialog, "Owner").or(property(dialog, "Assigned missionary")),
+  ).toHaveText([value, value]);
+}
+
+for (const first of ["grid", "detail"]) {
+  for (const name of ["Priya Nair", null]) {
+    test(`CRM drops a cleared ${name ? "named" : "unnamed"} owner with ${first} first`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1920, height: 1000 });
+      const pending = Promise.withResolvers<void>();
+      await page.route("**/api/admin/crm/records?*", async (route) => {
+        if (first === "detail") await pending.promise;
+        await route.fulfill({
+          json: list({ ...row, assignedMissionaryName: name }),
+        });
+      });
+      await page.route(`**/api/admin/crm/records/${row.id}`, async (route) => {
+        if (first === "grid") await pending.promise;
+        await route.fulfill({ json: cleared });
+      });
+      const dialog = page.getByRole("dialog");
+      try {
+        const url = new URL(crm);
+        if (first === "detail") url.searchParams.set("donor", row.id);
+        await page.goto(url.href, { waitUntil: "domcontentloaded" });
+        if (first === "grid")
+          await page
+            .getByRole("button", { name: row.displayName, exact: true })
+            .click();
+        await dialog.getByRole("tab", { name: "Properties" }).click();
+        await expectOwner(
+          dialog,
+          first === "grid" ? (name ?? unavailable) : "—Not set",
+        );
+        if (first === "grid") {
+          await expect(
+            property(dialog, "Supported missionaries"),
+          ).toContainText("Loading giving details");
+          if (!name) await expectLabelFits(property(dialog, "Owner"));
+        } else {
+          await expect(dialog).toHaveAccessibleName(cleared.donor.name);
+        }
+      } finally {
+        pending.resolve();
+      }
+      await expect(dialog).toHaveAccessibleName(row.displayName);
+      await expect(property(dialog, "Supported missionaries")).toHaveText(
+        "Gift Recipient",
+      );
+      await expectOwner(dialog, "—Not set");
+    });
+  }
+}
