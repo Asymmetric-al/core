@@ -176,9 +176,6 @@ export function createStripePaymentEventsWebhookHandler(
       );
     }
     const event = verified;
-    if (event.livemode !== false) {
-      return NextResponse.json({ error: "live_mode_refused" }, { status: 400 });
-    }
     if (!amountsAreIntegers(rawBody)) {
       return NextResponse.json(
         { error: "payment_event_malformed" },
@@ -201,7 +198,8 @@ export function createStripePaymentEventsWebhookHandler(
         : null;
 
     let tenantId: string | null = null;
-    if (accountId) {
+    const modeMismatch = event.livemode;
+    if (accountId && !modeMismatch) {
       const res = await db
         .from("payment_provider_accounts")
         .select("tenant_id")
@@ -218,17 +216,21 @@ export function createStripePaymentEventsWebhookHandler(
         tenant_id: tenantId,
         stripe_event_id: event.id,
         event_type: event.type,
-        livemode: false,
+        livemode: event.livemode,
         provider_account_id: accountId,
         event_created_at: new Date(event.created * 1000).toISOString(),
         payload_sha256: createHash("sha256").update(rawBody).digest("hex"),
         raw_payload: JSON.parse(rawBody) as Record<string, unknown>,
         processing_status: tenantId ? "received" : "ignored",
-        processing_outcome: tenantId
-          ? {}
-          : {
-              outcome: accountId ? "unknown_account" : "not_a_connected_event",
-            },
+        processing_outcome: modeMismatch
+          ? { outcome: "mode_mismatch" }
+          : tenantId
+            ? {}
+            : {
+                outcome: accountId
+                  ? "unknown_account"
+                  : "not_a_connected_event",
+              },
       })
       .select("id, tenant_id")
       .single();
@@ -249,11 +251,15 @@ export function createStripePaymentEventsWebhookHandler(
       storedTenant = existing.data.tenant_id;
     }
 
-    if (!storedTenant || !storedId) {
+    if (modeMismatch || !storedTenant || !storedId) {
       return NextResponse.json({
         received: true,
         eventId: event.id,
-        outcome: accountId ? "ignored_unknown_account" : "ignored",
+        outcome: modeMismatch
+          ? "ignored_mode_mismatch"
+          : accountId
+            ? "ignored_unknown_account"
+            : "ignored",
       });
     }
 

@@ -421,16 +421,38 @@ gift_already_completed`, never `gift_closed`), `closed` once it is
     anything fails. It reads through a sessionless public-key client
     (`createAnonymousClient`): no cookie is read or written, so a
     visitor's expired session changes nothing (fix round F4).
-52. **The payment-event destination (W8-R39)** checks the signature, test
-    mode and integer amounts in the raw text (decision 17's refusal of
-    `1e2`) before any database call, takes the organization from the event's
-    account in test mode only, stores the event, claims it and applies or
-    defers it in its own request. It is mounted and answers `503` while
+52. **The payment-event destination (W8-R39)** checks the signature and
+    integer amounts in the raw text (decision 17's refusal of `1e2`) before
+    any database call. Bindings are test-only. A verified live event retains
+    its mode, account, payload and digest without a tenant, is stored as
+    `ignored` with reason `mode_mismatch`, and receives 200 without a claim
+    or task. The account in test mode supplies the organization for a matching
+    event, which the handler stores, claims and applies or defers in its own
+    request. It is mounted and answers `503` while
     `STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET` is unset.
 53. **Connected refund and dispute evidence (W8-R39).** The webhook defers
     the signed event under its event and account lease. The money schedule
     claims deferred refunds and disputes and checks the winning attempt again
-    before writing. A confirmed refund debits the gift’s lines and fee. A
+    before writing. The default eight attempts include the first claim.
+    With no failed leases the first deferred claim can run immediately, then
+    six waits of 30 minutes give three hours between deferred claims two
+    and eight. Scheduling and contention can lengthen that interval. Delivery
+    order has no guaranteed upper bound.
+
+    At the limit, an unresolved wait enters `needs_review`. A lost last
+    lease or an already exhausted row reaches that state on its next due
+    pass without another claim. A payment with no local intake has one
+    `unmatched_payment` event case and one open task across refunds and
+    disputes for its organization, account, mode and PaymentIntent. Each
+    payload stays stored. A known intake still awaiting success keeps its
+    own review task. Neither wait consumes a scheduled slot again until a
+    matching staged gift exists. The claim verifies the match, closes the
+    unmatched case and task, and attaches the evidence to the gift for
+    one new attempt with a higher generation. A lost recovery lease goes
+    to review. The match records the donation and staged gift, with no
+    invented staff actor. The usual posting barriers still apply until
+    the evidence settles. Refund tasks report confirmation and reinstatement
+    in minor units. A confirmed refund debits the gift’s lines and fee. A
     subsequent failure credits the same allocations. Both use the stored
     account, mode and refund ID, including for a suspended organization.
     An inquiry opens a finance task. An open dispute reserves the contested
@@ -443,6 +465,7 @@ gift_already_completed`, never `gift_closed`), `closed` once it is
     Each potentially delivered receipt links to the corresponding facts
     revision. A pending provider response can still confirm the original
     delivery after the financial change commits.
+
 54. **One scheduled function (W8-R40).** `money-schedule` runs every thirty
     minutes with no step, no retry and one at a time: worker, sweep, events
     and reconciliation, each leaving at once with nothing due and failing
@@ -645,8 +668,9 @@ source_site)` admits a website ask only on an active Site's website name
       later.
     - `defer_payment_event` locks the event row and takes only the attempt
       that holds a live claim; it replays nothing. A late commit leaves the
-      event `deferred`, which `money_due_work` no longer lists, so nothing
-      repeats it; one that never commits lets the claim lapse, and the
+      event `deferred`, which `money_due_work` lists only for the separate
+      refund or dispute reducer under decision 53. A call that never
+      commits lets the claim lapse, and the
       event is claimed again with the next attempt. A repeat of an attempt
       that did commit raises `55000 event_not_claimed`, which the schedule
       counts as a failure and records no failure for.
