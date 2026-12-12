@@ -19,8 +19,10 @@
 -- going with it. The catalog records no dependency on a name written inside a
 -- function body, so the block below refuses first, also with 2BP01, if any
 -- function body names one of them. No running release reads or writes these
--- types, so the drop is safe while the previous release runs. Locks: the nine
--- types only.
+-- types, so the drop is safe while the previous release runs. The guard
+-- deparses function bodies and can take ACCESS SHARE locks on referenced
+-- tables before dropping the types. These allow ordinary writes but can
+-- conflict with concurrent ACCESS EXCLUSIVE maintenance.
 --
 -- Down (recreates the nine with their labels in order, owned by the
 -- migrating postgres role, as the replay's catalog showed them: no grant and
