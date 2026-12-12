@@ -13,8 +13,7 @@ import { noStoreJson } from "./sign-in-answers";
 
 const SIGNED_OUT = { code: "SESSION_EXPIRED", error: "Sign in again." };
 
-function carriesNoCredentials(request: Request): boolean {
-  if (request.headers.has("authorization")) return false;
+function carriesNoSessionCookie(request: Request): boolean {
   const cookie = request.headers.get("cookie");
   if (!cookie) return true;
   const policy = sessionCookiePolicyForRequest(request);
@@ -29,9 +28,10 @@ function carriesNoCredentials(request: Request): boolean {
 async function answerDeadlines(request: Request) {
   const refused = refuseUnlessCoreName(request);
   if (refused) return refused;
-  if (carriesNoCredentials(request)) return noStoreJson(SIGNED_OUT, 401);
   try {
     const bearer = getBearerToken(request);
+    if (!bearer && carriesNoSessionCookie(request))
+      return noStoreJson(SIGNED_OUT, 401);
     const state = bearer
       ? await readBearerStaffSession(bearer, null, false)
       : await readStaffSession(await createClient(null), null, false);
