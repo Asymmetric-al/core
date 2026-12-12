@@ -23,6 +23,7 @@ DECLARE
   intake record;
   balance numeric;
   refunded numeric;
+  disputed numeric;
   reconciled boolean;
 BEGIN
   SELECT g.* INTO gift FROM public.posted_gifts g
@@ -67,27 +68,53 @@ BEGIN
   IF NOT FOUND OR initial.fact_reason <> 'initial' OR state.current_facts_id IS DISTINCT FROM head.id
      OR (initial.legal_entity_id,initial.donor_id,initial.currency,initial.gift_date) IS DISTINCT FROM
         (gift.legal_entity_id,gift.donor_id,gift.currency,gift.gift_date)
-     OR (head.legal_entity_id,head.donor_id,head.currency,head.gift_date,head.receipt_number,
-         head.issuer_legal_name,head.issuer_country_code,head.issuer_tax_id,head.donor_legal_name,head.donor_address)
-        IS DISTINCT FROM
-        (initial.legal_entity_id,initial.donor_id,initial.currency,initial.gift_date,initial.receipt_number,
-         initial.issuer_legal_name,initial.issuer_country_code,initial.issuer_tax_id,initial.donor_legal_name,initial.donor_address)
   THEN RETURN NEXT; RETURN; END IF;
 
-  -- Reconcile the raw ledger independently of the zero floor in the line reader.
+  -- Check every link, including an intervening version later corrected back.
+  -- Financial effects use the initial nondeductible basis. Staff corrections
+  -- use the prior basis and restricted reissues can change only labels.
+  IF EXISTS (
+    SELECT 1 FROM public.gift_receipt_facts f
+    LEFT JOIN public.gift_receipt_facts prior
+      ON (prior.tenant_id,prior.posted_gift_id,prior.facts_version) =
+         (f.tenant_id,f.posted_gift_id,f.facts_version-1)
+    WHERE (f.tenant_id,f.posted_gift_id) = (p_tenant,p_gift) AND f.facts_version > 1
+      AND (prior.id IS NULL OR f.fact_reason = 'initial'
+        OR (f.fact_reason = 'void') <> (f.total_amount_cents = 0)
+        OR (f.legal_entity_id,f.donor_id,f.currency,f.gift_date,f.receipt_number,
+            f.issuer_legal_name,f.issuer_country_code,f.issuer_tax_id,f.donor_legal_name,f.donor_address)
+           IS DISTINCT FROM
+           (prior.legal_entity_id,prior.donor_id,prior.currency,prior.gift_date,prior.receipt_number,
+            prior.issuer_legal_name,prior.issuer_country_code,prior.issuer_tax_id,prior.donor_legal_name,prior.donor_address)
+        OR f.tax_deductible_amount_cents <> greatest(0,f.total_amount_cents -
+           CASE WHEN f.fact_reason IN ('correction','worker_restricted')
+                THEN prior.total_amount_cents - prior.tax_deductible_amount_cents
+                ELSE initial.total_amount_cents - initial.tax_deductible_amount_cents END)
+        OR (f.fact_reason = 'worker_restricted' AND (
+           f.total_amount_cents <> prior.total_amount_cents OR EXISTS (
+             SELECT 1 FROM jsonb_array_elements(f.lines_snapshot) WITH ORDINALITY a(line,n)
+             FULL JOIN jsonb_array_elements(prior.lines_snapshot) WITH ORDINALITY b(line,n) USING (n)
+             WHERE CASE WHEN jsonb_typeof(a.line) = 'object' AND jsonb_typeof(b.line) = 'object'
+                        THEN a.line - 'label' <> b.line - 'label' ELSE true END
+           )
+        )))
+  ) THEN RETURN NEXT; RETURN; END IF;
+
+  -- Corrections affect the ledger, never the captured cash. Only booked
+  -- reversals and their signed inverses consume or restore that cash.
   SELECT gift.amount + COALESCE(sum(e.amount_delta_cents),0),
          -COALESCE(sum(e.amount_delta_cents) FILTER (
-           WHERE e.entry_kind IN ('refund_reversal','refund_reinstatement')),0)
-    INTO balance, refunded
+           WHERE e.entry_kind IN ('refund_reversal','refund_reinstatement')),0),
+         -COALESCE(sum(e.amount_delta_cents) FILTER (
+           WHERE e.entry_kind IN ('dispute_reversal','dispute_reinstatement')),0)
+    INTO balance, refunded, disputed
     FROM public.posted_gift_entries e
    WHERE (e.tenant_id,e.posted_gift_id) = (p_tenant,p_gift);
   IF balance <> head.total_amount_cents OR refunded <> intake.refund_amount
      OR state.is_void IS DISTINCT FROM (balance = 0)
      OR (head.fact_reason = 'void') IS DISTINCT FROM (balance = 0)
-     OR head.tax_deductible_amount_cents <> greatest(0,balance -
-          (initial.total_amount_cents - initial.tax_deductible_amount_cents))
      OR intake.status IS DISTINCT FROM 'completed' OR intake.stage_status IS DISTINCT FROM 'posted'
-     OR (balance > 0 AND (refunded >= gift.amount OR (
+     OR (balance > 0 AND (refunded + disputed >= gift.amount OR (
        SELECT a.effective_values->>'paymentStatus' FROM public.contribution_adjustments a
         WHERE (a.tenant_id,a.donation_id) = (p_tenant,gift.donation_id)
           AND a.status = 'applied' AND a.effective_values->>'paymentStatus' IS NOT NULL
@@ -105,7 +132,8 @@ BEGIN
             'amount_cents',b.cents,'is_fee_cover',l.is_fee_cover,'fund_id',l.fund_id)
           AND (x.line->>'missionary_id' IS NOT DISTINCT FROM l.missionary_id::text
                OR (x.line->>'missionary_id' IS NULL AND l.fund_id IS NOT NULL))
-          AND jsonb_typeof(x.line->'label') = 'string') IS TRUE)
+          AND (jsonb_typeof(x.line->'label') = 'string'
+               OR (l.missionary_id IS NOT NULL AND x.line->'label' = 'null'::jsonb))) IS TRUE)
     INTO reconciled
     FROM private.posted_refundable_balances(p_tenant,p_gift) b
     JOIN (
