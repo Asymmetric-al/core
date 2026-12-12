@@ -194,7 +194,7 @@ const crmDonorDetail = {
     status: "active",
     type: "individual",
     profileId: null,
-    missionaryId: null,
+    ownerAssignmentId: null,
     notesPreview: null,
     tags: [],
     avatarUrl: null,

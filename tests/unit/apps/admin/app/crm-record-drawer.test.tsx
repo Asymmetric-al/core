@@ -116,7 +116,7 @@ function detailWith(
       status: "active",
       type: "individual",
       profileId: "user-1",
-      missionaryId: null,
+      ownerAssignmentId: null,
       notesPreview: null,
       tags: contact.tags,
       avatarUrl: null,
@@ -870,9 +870,6 @@ describe("CRM record drawer", () => {
 });
 
 describe("CRM record owner from the detail read", () => {
-  // A ?donor= link to a record outside the loaded grid pages builds the drawer
-  // record from the detail read. Its owner is donors.missionary_id, like the
-  // grid's Owner column, never whichever missionary received gifts.
   let toCrmRecordFromDetail: typeof import("../../../../../apps/admin/app/(app)/crm/types").toCrmRecordFromDetail;
 
   beforeAll(async () => {
@@ -919,13 +916,13 @@ describe("CRM record owner from the detail read", () => {
   });
 
   function detailOwnedBy(
-    missionaryId: string | null,
+    ownerAssignmentId: string | null,
     byMissionary: CrmDonorDetailResponse["support"]["byMissionary"],
     missionaryName: string | null = null,
   ) {
     const base = detailWith();
     return detailWith({
-      donor: { ...base.donor, missionaryId, missionaryName },
+      donor: { ...base.donor, ownerAssignmentId, missionaryName },
       support: { ...base.support, byMissionary },
     });
   }
@@ -959,6 +956,15 @@ describe("CRM record owner from the detail read", () => {
     ).parentElement!;
     return { owner, assigned };
   }
+
+  it("maps the assignment even when an older detail response names another worker's login", () => {
+    const detail = detailOwnedBy("worker-a", [], "Priya Nair");
+    const donor = { ...detail.donor, missionaryId: "login-b" };
+    expect(toCrmRecordFromDetail({ ...detail, donor })).toMatchObject({
+      assignedMissionaryId: "worker-a",
+      assignedMissionaryName: "Priya Nair",
+    });
+  });
 
   it("names a deep-linked record's owner from the detail read", async () => {
     const { owner, assigned } = await ownerProperties(
@@ -1006,9 +1012,7 @@ describe("CRM record owner from the detail read", () => {
     }
   });
 
-  it("ignores a gift recipient even when it shares the owner's id string", async () => {
-    // donors.missionary_id is a profile id; gift totals are keyed by
-    // missionaries.id, so even an equal string names a different record.
+  it("does not fill in a missing owner name from a gift to the same worker", async () => {
     const { owner, assigned } = await ownerProperties(
       detailOwnedBy("missionary-owner", [
         {
@@ -1042,16 +1046,16 @@ describe("CRM record owner from the detail read", () => {
     expect(owner.textContent).not.toContain("Top Recipient");
   });
 
-  it("says not set for a record without an owner", async () => {
-    const { owner, assigned } = await ownerProperties(
-      detailOwnedBy(null, [
-        {
-          missionaryId: "missionary-top",
-          missionaryName: "Top Recipient",
-          amountCents: 90_000,
-        },
-      ]),
-    );
+  it("says not set without an assignment even if a legacy login remains", async () => {
+    const detail = detailOwnedBy(null, [
+      {
+        missionaryId: "missionary-top",
+        missionaryName: "Top Recipient",
+        amountCents: 90_000,
+      },
+    ]);
+    const donor = { ...detail.donor, missionaryId: "login-b" };
+    const { owner, assigned } = await ownerProperties({ ...detail, donor });
     for (const field of [owner, assigned]) {
       expect(field.textContent).toContain("Not set");
       expect(field.textContent).not.toContain("Top Recipient");
