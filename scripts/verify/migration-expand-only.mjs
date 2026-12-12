@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { transactionTracker } from "../lib/migration-lock-state.mjs";
 import {
   LOCK_KINDS,
   LOCK_REVIEWED_HEADER,
@@ -35,6 +36,13 @@ const FORWARD_MIGRATION_PATH_RE = /^supabase\/migrations\/\d{14}_.+\.sql$/;
 const CONTRACT_ANNOTATION_RE = /^--\s*CONTRACT-MIGRATION:\s*(.+)$/;
 const EXPAND_EXCEPTION_RE = /^--\s*EXPAND-EXCEPTION:\s*(.+)$/;
 const PROTECTED_ROLES = new Set(["authenticated", "service_role"]);
+const OBJECT_ROLES = new Set([
+  ...PROTECTED_ROLES,
+  "anon",
+  "tenant_guard",
+  "cms_runtime",
+  "postgres",
+]);
 
 function extractCreateFunctionSignature(
   trimmed,
@@ -190,10 +198,377 @@ function mayNameSameType(left, right) {
   );
 }
 
-export function findDestructiveStatements(sql, { existingFunctions } = {}) {
+const OBJECT_TOKENS = new RegExp(`${IDENTIFIER_SOURCE}|\\S`, "g");
+const OBJECT_KINDS = new Set([
+  "trigger",
+  "policy",
+  "index",
+  "view",
+  "materialized_view",
+  "type",
+  "sequence",
+  "schema",
+  "table",
+]);
+
+function objectTokens(text) {
+  return (text.match(OBJECT_TOKENS) ?? []).map((token) =>
+    token.startsWith('"')
+      ? token
+      : token.replace(/[A-Z]/g, (letter) => letter.toLowerCase()),
+  );
+}
+
+function readObjectName(tokens, state, schema = false) {
+  const first = normalizeQualifiedName(tokens.shift() ?? "");
+  if (schema) return first;
+  if (tokens[0] === ".") {
+    tokens.shift();
+    return first + "." + normalizeQualifiedName(tokens.shift() ?? "");
+  }
+  return state.changedPath ? null : "public." + first;
+}
+
+function take(tokens, ...words) {
+  if (!words.every((word, i) => tokens[i] === word)) return false;
+  tokens.splice(0, words.length);
+  return true;
+}
+
+function indexBuild(text, state) {
+  if (!/^CREATE\s+(?:UNIQUE\s+)?INDEX\b/i.test(text)) return null;
+  const tokens = objectTokens(text);
+  take(tokens, "create");
+  const unique = take(tokens, "unique");
+  take(tokens, "index");
+  const concurrent = take(tokens, "concurrently");
+  const guarded = take(tokens, "if", "not", "exists");
+  const name = normalizeQualifiedName(tokens.shift() ?? "");
+  if (!take(tokens, "on")) return null;
+  take(tokens, "only");
+  const schema =
+    tokens[1] === "." ? normalizeQualifiedName(tokens[0]) : "public";
+  const table = readObjectName(tokens, state);
+  if (!table) return null;
+  return {
+    name,
+    target: `${schema}.${name}`,
+    table,
+    unique,
+    guarded,
+    concurrent,
+  };
+}
+
+function matchesPriorIndex(build, earlierSql) {
+  for (const sql of earlierSql ?? []) {
+    if (!sql.toLowerCase().includes(build.name.toLowerCase())) continue;
+    for (const { text } of splitStatementsWithLines(
+      stripCommentsAndLiteralsFromSql(sql),
+    )) {
+      const prior = indexBuild(text.trim(), { changedPath: false });
+      if (
+        prior?.target === build.target &&
+        (prior.table !== build.table || (prior.unique && !build.unique))
+      )
+        return false;
+    }
+  }
+  return true;
+}
+
+function isNewConcurrentIndexPair(statements, earlierSql) {
+  if (!earlierSql || statements.length !== 2) return false;
+  const dropFirst = /^\s*DROP\s+INDEX\b/i.test(statements[0].text);
+  const drop = statements[dropFirst ? 0 : 1];
+  if (!/^\s*DROP\s+INDEX\b/i.test(drop.text)) return false;
+  const tokens = objectTokens(drop.text);
+  if (!take(tokens, "drop", "index", "concurrently", "if", "exists"))
+    return false;
+  const state = { changedPath: false };
+  const target = readObjectName(tokens, state);
+  if (tokens.length) return false;
+  const build = indexBuild(statements[dropFirst ? 1 : 0].text.trim(), state);
+  return (
+    build?.concurrent &&
+    !build.guarded &&
+    target === build.target &&
+    !earlierSql.some((sql) =>
+      sql.toLowerCase().includes(build.name.toLowerCase()),
+    )
+  );
+}
+
+function readPrivileges(tokens) {
+  const privileges = [];
+  do {
+    const name = tokens.shift();
+    if (name === "all") take(tokens, "privileges");
+    if (take(tokens, "(")) {
+      do {
+        privileges.push({
+          name,
+          column: normalizeQualifiedName(tokens.shift() ?? ""),
+        });
+      } while (take(tokens, ","));
+      if (!take(tokens, ")")) return [];
+    } else {
+      privileges.push({ name, column: null });
+    }
+  } while (take(tokens, ","));
+  return privileges;
+}
+
+function trackPrivileges(tokens, state, line, revoke, possible) {
+  if (!revoke && possible) return;
+  const optionOnly = revoke && take(tokens, "grant", "option", "for");
+  const privileges = readPrivileges(tokens);
+  if (!take(tokens, "on")) return;
+  const bulk = take(tokens, "all", "tables", "in", "schema")
+    ? "table"
+    : take(tokens, "all", "sequences", "in", "schema")
+      ? "sequence"
+      : null;
+  const kind =
+    bulk ??
+    (["schema", "sequence", "table"].includes(tokens[0])
+      ? tokens.shift()
+      : "table");
+  const objects = [];
+  do {
+    const raw = tokens[0];
+    const name = readObjectName(
+      tokens,
+      state,
+      Boolean(bulk) || kind === "schema",
+    );
+    if (!bulk && name && state.fresh.has(`${kind} ${name}`)) continue;
+    if (!name && !revoke) continue;
+    const target = bulk
+      ? "ALL " + kind.toUpperCase() + "S IN SCHEMA " + name
+      : (name ?? raw);
+    objects.push({ target, certain: Boolean(name) });
+  } while (take(tokens, ","));
+  if (!take(tokens, revoke ? "from" : "to")) return;
+  const roles = [];
+  do {
+    take(tokens, "group");
+    const role = normalizeQualifiedName(tokens.shift() ?? "");
+    if (OBJECT_ROLES.has(role)) roles.push(role);
+  } while (take(tokens, ","));
+  const withOption = take(tokens, "with", "grant", "option");
+  for (const { target, certain } of objects) {
+    for (const role of roles) {
+      const key = JSON.stringify([kind, target, role]);
+      const pending = state.revokes.get(key) ?? [];
+      if (revoke) {
+        for (const { name, column } of privileges) {
+          if (
+            pending.some(
+              (p) =>
+                p.name === name &&
+                p.column === column &&
+                p.optionOnly === optionOnly,
+            )
+          )
+            continue;
+          const privilege = name.toUpperCase() + (column ? ` (${column})` : "");
+          pending.push({
+            name,
+            column,
+            optionOnly,
+            certain,
+            finding: {
+              kind: "REVOKE_" + kind.toUpperCase(),
+              line,
+              detail: `REVOKE ${optionOnly ? "GRANT OPTION FOR " : ""}${privilege} ON ${target} FROM ${role}`,
+            },
+          });
+        }
+        state.revokes.set(key, pending);
+      } else {
+        state.revokes.set(
+          key,
+          pending.filter(
+            (p) =>
+              !p.certain ||
+              (p.optionOnly && !withOption) ||
+              !privileges.some(
+                ({ name, column }) =>
+                  (name === "all" || name === p.name) &&
+                  (!column || column === p.column),
+              ),
+          ),
+        );
+      }
+    }
+  }
+}
+
+function findObjectChanges(statements, bodies, earlierSql) {
+  if (isNewConcurrentIndexPair(statements, earlierSql)) return [];
+  const findings = [];
+  const state = {
+    fresh: new Set(),
+    drops: new Map(),
+    revokes: new Map(),
+    changedPath: false,
+  };
+  let transaction = transactionTracker(state);
+  const finish = () => {
+    findings.push(...state.drops.values());
+    for (const group of state.revokes.values()) {
+      for (const { finding } of group) findings.push(finding);
+    }
+    state.drops.clear();
+    state.revokes.clear();
+    state.fresh.clear();
+  };
+
+  const command = (text, line, possible = false) => {
+    if (/^ALTER\b[\s\S]*\b(?:RENAME|SET\s+SCHEMA)\b/i.test(text)) {
+      state.fresh.clear();
+      return;
+    }
+    if (
+      /^(?:SET\s+(?:(?:LOCAL|SESSION)\s+)?(?:search_path|SCHEMA)|RESET\s+(?:search_path|ALL)|CREATE\s+(?:GLOBAL\s+|LOCAL\s+)?TEMP(?:ORARY)?)\b/i.test(
+        text,
+      )
+    ) {
+      state.changedPath = true;
+      return;
+    }
+    if (!/^(?:DROP|CREATE|REVOKE|GRANT)\b/i.test(text)) return;
+    if (/^CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b/i.test(text))
+      return;
+    const tokens = objectTokens(text);
+    const verb = tokens.shift();
+    if (verb === "revoke" || verb === "grant") {
+      trackPrivileges(tokens, state, line, verb === "revoke", possible);
+      return;
+    }
+    const create = verb === "create";
+    if (create && possible) return;
+    const replace = create && take(tokens, "or", "replace");
+    if (
+      create &&
+      ["constraint", "unique", "unlogged", "recursive"].includes(tokens[0])
+    )
+      tokens.shift();
+    const kind = take(tokens, "materialized", "view")
+      ? "materialized_view"
+      : tokens.shift();
+    if (!OBJECT_KINDS.has(kind) || (!create && kind === "table")) return;
+    const concurrent = kind === "index" && take(tokens, "concurrently");
+    if (create && take(tokens, "if", "not", "exists")) return;
+    if (create && kind === "schema" && take(tokens, "authorization")) return;
+    if (!create) take(tokens, "if", "exists");
+    do {
+      let target;
+      if (kind === "trigger" || kind === "policy") {
+        const name = normalizeQualifiedName(tokens.shift() ?? "");
+        const on = tokens.indexOf("on");
+        if (on === -1) return;
+        tokens.splice(0, on + 1);
+        const table = readObjectName(tokens, state);
+        target = table && name + " ON " + table;
+      } else if (create && kind === "index") {
+        const build = indexBuild(text, state);
+        if (
+          !build ||
+          (state.drops.has("index " + build.target) &&
+            !matchesPriorIndex(build, earlierSql))
+        )
+          return;
+        target = build.target;
+      } else {
+        target = readObjectName(tokens, state, kind === "schema");
+      }
+      const key = kind + " " + target;
+      if (create) {
+        if (!target || concurrent) return;
+        if (!state.drops.delete(key) && !replace) state.fresh.add(key);
+        return;
+      }
+      if (target && state.fresh.delete(key)) continue;
+      const finding = {
+        kind: "DROP_" + kind.toUpperCase(),
+        line,
+        detail: target
+          ? "DROP " + kind.replace("_", " ").toUpperCase() + " " + target
+          : text,
+      };
+      if (!target || concurrent) findings.push(finding);
+      else if (!state.drops.has(key)) state.drops.set(key, finding);
+    } while (take(tokens, ","));
+  };
+
+  for (const piece of statements) {
+    const text = piece.text.trim();
+    if (!transaction.active && /^(?:BEGIN|START\s+TRANSACTION)\b/i.test(text))
+      finish();
+    if (transaction.consume(text)) {
+      if (/^(?:COMMIT|END)\b/i.test(text)) {
+        finish();
+        if (transaction.active) {
+          transaction = transactionTracker(state);
+          transaction.consume("BEGIN");
+        }
+      }
+      continue;
+    }
+    if (
+      /^(?:(?:CREATE|DROP)\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY|REINDEX\b.*\bCONCURRENTLY)\b/i.test(
+        text,
+      )
+    )
+      finish();
+    const body = /^DO\b[^$]*\$(\d+)\$/i.exec(text);
+    if (!body) {
+      command(text, piece.line);
+      continue;
+    }
+    const block = bodies[Number(body[1])];
+    const cleaned = stripCommentsAndLiteralsFromSql(block.text);
+    const possible =
+      !/^\s*BEGIN\b/i.test(cleaned) ||
+      /\b(?:THEN|CASE|LOOP|RETURN|EXIT|CONTINUE|EXCEPTION|EXECUTE(?!\s+(?:FUNCTION|PROCEDURE)\b))\b/i.test(
+        cleaned,
+      );
+    for (const part of splitStatementsWithLines(cleaned)) {
+      const outsideNames = part.text.replace(/"(?:[^"]|"")*"/g, (name) =>
+        "_".repeat(name.length),
+      );
+      const prefix =
+        /(?:^|\b(?:BEGIN|THEN|ELSE|LOOP)\b)\s*(?=(?:DROP|REVOKE|GRANT|CREATE|ALTER|SET|RESET)\b)/i.exec(
+          outsideNames,
+        );
+      if (!prefix) continue;
+      const start = prefix.index + prefix[0].length;
+      const offset =
+        part.text.slice(0, start).trimStart().split("\n").length - 1;
+      command(
+        part.text.slice(start),
+        block.line + part.line - 1 + offset,
+        possible,
+      );
+    }
+  }
+  finish();
+  return findings;
+}
+
+export function findDestructiveStatements(
+  sql,
+  { existingFunctions, earlierSql } = {},
+) {
   const cleaned = stripCommentsAndLiteralsFromSql(sql);
   const statements = splitStatementsWithLines(cleaned);
-  const findings = [];
+  const bodies = [];
+  const objectStatements = statements.some(({ text }) => /^\s*DO\b/i.test(text))
+    ? splitStatementsWithLines(stripCommentsAndLiteralsFromSql(sql, bodies))
+    : statements;
+  const findings = findObjectChanges(objectStatements, bodies, earlierSql);
   const freshlyCreatedFunctions = new Set();
   const pendingRevokes = new Map();
 
@@ -615,6 +990,7 @@ export function verifyMigrationExpandOnly({
 
   const migrationsDir = path.join(repoRoot, "supabase", "migrations");
   const priorFunctions = new Set();
+  const earlierSql = [];
   const lockState = createLockState();
   const history = [];
   const targetBasenames = new Set(
@@ -648,13 +1024,16 @@ export function verifyMigrationExpandOnly({
       nextHistory < history.length &&
       history[nextHistory].name < path.basename(file)
     ) {
-      findLockHazards(history[nextHistory++].sql, { state: lockState });
+      const prior = history[nextHistory++].sql;
+      findLockHazards(prior, { state: lockState });
+      earlierSql.push(prior);
     }
     const fullPath = path.isAbsolute(file) ? file : path.join(repoRoot, file);
     const sql = readFileSync(fullPath, "utf8");
     if (!hasExpandOnlyAnnotation(sql)) {
       const findings = findDestructiveStatements(sql, {
         existingFunctions: priorFunctions,
+        earlierSql,
       });
       for (const finding of findings) {
         violations.push({
@@ -665,6 +1044,7 @@ export function verifyMigrationExpandOnly({
         });
       }
     }
+    earlierSql.push(sql);
     for (const fnName of extractDefinedFunctionNames(sql)) {
       priorFunctions.add(fnName);
     }
