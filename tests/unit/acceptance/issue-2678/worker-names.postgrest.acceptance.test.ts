@@ -314,7 +314,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect(JSON.stringify([snapshot, statement])).not.toMatch(FORBIDDEN);
       });
 
-      it("the feed's exported author select (AL-2680: the feed reads its rows on the caller's token and names them with this select) names W's post Cedar and X's post Missionary; GET /api/donations gives the worker's public name and a profile of only id and avatar_url; no response holds a forbidden name (D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, so its Missionary.publicName read leaves this case)", async () => {
+      it("the feed's exported author select (AL-2680: the feed reads its rows on the caller's token and names them with this select) names W's post Cedar and X's post Missionary; GET /api/donations gives the worker's public name, a profile of only id and avatar_url for the publishable worker V and no profile for the restricted workers W and X; no response holds a forbidden name (D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, so its Missionary.publicName read leaves this case; D-18, AL-2677 gift list: the donor's gift list withholds a restricted worker's profile, so W's and X's profile is null where this case read two keys)", async () => {
         const client = serviceClient();
         const feed = await client
           .from("posts")
@@ -344,7 +344,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         const restBody = (await rest.json()) as {
           donations?: Array<{
             id: string;
-            missionary: { worker_public_name: string | null; profile: object };
+            missionary: {
+              worker_public_name: string | null;
+              profile: object | null;
+            };
           }>;
         };
         expect(rest.status, JSON.stringify(restBody)).toBe(200);
@@ -354,11 +357,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect(byGift[ids.gW!]?.worker_public_name).toBe("Cedar");
         expect(byGift[ids.gV!]?.worker_public_name).toBe("Party Vale");
         expect(byGift[ids.gX!]?.worker_public_name).toBeNull();
-        for (const missionary of Object.values(byGift))
-          expect(Object.keys(missionary.profile).sort()).toEqual([
-            "avatar_url",
-            "id",
-          ]);
+        expect(byGift[ids.gW!]?.profile).toBeNull();
+        expect(byGift[ids.gX!]?.profile).toBeNull();
+        for (const [gift, missionary] of Object.entries(byGift))
+          if (gift !== ids.gW && gift !== ids.gX)
+            expect(Object.keys(missionary.profile ?? {}).sort(), gift).toEqual([
+              "avatar_url",
+              "id",
+            ]);
 
         expect(JSON.stringify([feed.data, restBody])).not.toMatch(FORBIDDEN);
       });

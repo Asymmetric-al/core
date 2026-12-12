@@ -3,6 +3,8 @@ import type { CrmClient } from "@asym/api/crm/client";
 
 export { m } from "motion/react";
 
+export { fulfilSitePublish } from "@asym/api/cms/publish/fulfil";
+
 export type Client = CrmClient;
 
 export const useTable = useReactTable;
