@@ -3149,6 +3149,94 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       await right.end();
     }
   });
+  it("admits a dispute before a waiting refund but keeps that refund out of new promises", async () => {
+    const f = await committed(() => fixture());
+    await committed(async () => {
+      await enable(f.A.tenant);
+      expect((await setPolicy(f.admin, "one_approver")).ok).toBe(true);
+    });
+    const event = await deliver(
+      f,
+      "refund.updated",
+      providerRefund(f, null, 4000),
+    );
+    await deferRefund(event);
+    expect(await refundRoom(f)).toBe(6000);
+
+    const id = "du_" + randomUUID().replaceAll("-", "");
+    const dispute = (status: string) =>
+      committed(() => signed(f, "dispute", id, status, 6500));
+    expect((await dispute("needs_response")).outcome).toBe("applied");
+    expect((await panelRefund(f, 1)).code).toBe("55000");
+    expect(await reduceRefund(event)).toBe("needs_review");
+    expect((await dispute("lost")).outcome).toBe("applied");
+    expect((await dispute("lost")).outcome).toBe("applied");
+    expect(await booked(f)).toMatchObject({
+      facts: [10000, 3500],
+      confirmed: 0,
+      entries: null,
+    });
+    await refuseWithoutWork(f, 1);
+
+    expect((await dispute("won")).outcome).toBe("applied");
+    expect((await dispute("lost")).outcome).toBe("applied");
+    expect((await booked(f)).facts).toEqual([10000, 3500, 10000]);
+    const correction = await committed(async () =>
+      asCaller(
+        db,
+        f.admin,
+        "select public.correct_posted_gift($1,$2,$3,'amount_correction',$4,'Reviewed total',true) r",
+        [f.gift, await revision(f), randomUUID(), { amountCents: 3999 }],
+      ),
+    );
+    expect(correction).toMatchObject({ ok: false, code: "22023" });
+    expect(await refundWrites(f)).toEqual({ reserved: 0, queued: 0 });
+    await checkLimit(f, 6000, 6001);
+    expect(await refundWrites(f)).toEqual({ reserved: 1, queued: 1 });
+  });
+  it.each(["reservation", "pending refund", "other dispute"])(
+    "admits a signed loss before a waiting refund only within the room left by a %s",
+    async (hold) => {
+      const f = await committed(() => fixture());
+      if (hold === "reservation") {
+        await committed(() => parkRefund(f, 3500));
+      } else {
+        const result = await committed(() =>
+          hold === "pending refund"
+            ? signed(f, "refund", providerRefund(f, null).id, "pending", 3500)
+            : signed(
+                f,
+                "dispute",
+                "dp_" + randomUUID().replaceAll("-", ""),
+                "under_review",
+                3500,
+              ),
+        );
+        expect(result.outcome).toBe("applied");
+      }
+      const event = await deliver(
+        f,
+        "refund.updated",
+        providerRefund(f, null, 4000),
+      );
+      await deferRefund(event);
+      expect(await refundRoom(f)).toBe(2500);
+      const loss = (amount: number) =>
+        committed(() =>
+          signed(
+            f,
+            "dispute",
+            "du_" + randomUUID().replaceAll("-", ""),
+            "lost",
+            amount,
+          ),
+        );
+      // A reviewed loss itself holds cash, so try the exact fit first.
+      expect((await loss(6500)).outcome).toBe("applied");
+      expect((await loss(1)).outcome).toBe("needs_review");
+      expect((await booked(f)).facts).toEqual([10000, 3500]);
+    },
+  );
   it.each(["pending evidence", "claimed attempt"])(
     "covers a dispute and a concurrent %s before reducing the gift",
     (kind) =>
