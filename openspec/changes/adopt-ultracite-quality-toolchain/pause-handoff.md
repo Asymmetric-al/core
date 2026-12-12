@@ -36,7 +36,7 @@ findings with all rules enabled. These tools remain inactive in the default lint
 
 #3211 merged into develop as `5dab24b101`. It restored clean candidate lint and added a check for TypeScript
 program ownership. #3215 then fixed a sign-in race on develop at `b2c20613d6`.
-#3216 merged as `b0d4d03946` and removed sixteen temporary React exceptions. Section 0.2 records
+#3216 merged as `b0d4d03946` and removed sixteen temporary React exceptions. E107 records
 the measurements for that change. #3218 then merged at `cdd69030b1`, the base for formatter integration.
 
 Steps 1 to 3 below are integrated. On the formatter branch at `71fe246146`, the public commands, preflight,
@@ -69,13 +69,13 @@ Heads and bases checked on 11 December 2026, and #3147's on 12 December.
 
 ### 0.2 Current figures
 
-At `f5d2276745` (E107), after integrating #3214, typed lint with the pending list applied reported zero findings in 5,929 files.
-The verifier accepted 771 pending scopes against `2e9d512a57`. All sixteen temporary React entries and matching admission
+At `65bef3f3d6` (E109), before the mechanical pass, typed lint with the pending list applied reported zero findings in 5,933 files.
+The verifier accepted 771 pending scopes against `cdd69030b1`. All sixteen temporary React entries and matching admission
 rows have been removed. The three earlier, non-React admissions remain until their repairs.
 
-- With all rules on, 1,382 rows account for 198,157 findings. Readable spacing accounts for 94,821,
-  leaving 103,336 others, including 15,847 brace findings.
-- The inventory covers 5,756 files and 29 programs, including 14 product workspaces. On same-repository
+- With all rules on, 1,382 rows account for 198,144 findings. Readable spacing accounts for 94,814,
+  leaving 103,330 others, including 15,843 brace findings.
+- The inventory covers 5,759 files and 29 programs, including 14 product workspaces. On same-repository
   pull requests the unit matrix checks tracked TypeScript ownership and compiles the root, scripts and tooling
   programs even when the affected workspace step selects nothing. The Base UI fixture has its own compiler
   step in `bun run test:e2e:base-ui`. Fork pull requests skip the unit matrix.

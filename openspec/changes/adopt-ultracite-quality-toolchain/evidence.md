@@ -2783,3 +2783,30 @@ ESLint report. Codex users review and trust the updated project hook in `/hooks`
 Before the record update, `bunx --no-install oxfmt --no-error-on-unmatched-pattern --disable-nested-config --list-different`
 listed 295 paths (exit 1). FC-2 must be produced again on the integrated parent. Its replay, the final checks
 on that revision and Windows qualification are separate from these results.
+
+## E109. Integrated formatter checks before the mechanical pass [X]
+
+The formatter branch integrated develop `cdd69030b1` after #3218. At `65bef3f3d6` on Ubuntu and
+Windows, Node 24.22.3 and Bun 1.4.3 used the frozen lockfile, Oxfmt 0.81.0 and classic TypeScript
+6.0.3. The root no longer resolved Prettier. The fifteen-file command in E108 passed 312 tests
+on Ubuntu. Windows passed 138 tests in the format gate, pre-commit, fast preflight and agent hook
+suites plus 22 in the comment removal, formatter policy, source and generator suites.
+
+The staged hook checks the full cached diff, including files taken unchanged from the other parent
+of a merge. A temporary repository with an unrelated `package.json` on the module search path
+accepted an unformatted file with `--config package.json`. Passing the absolute repository path
+made the case fail as required and kept the original index and working copy. The suite also covers
+an untracked nested configuration, a partial addition, a rename, a deletion, an empty index,
+a tool failure and a save during lint. The normal commit printed the factory's task receipt.
+When a file disappears before or after Oxfmt, the edit hook still reports the other changes and
+lints the surviving files. A change to the formatter adapter now selects the dependent render checks.
+
+On Ubuntu, `node tooling/quality/lint.mts --typed --format json` reported no findings across
+5,933 files with the pending list applied. `node scripts/verify/lint-pending.mts --base cdd69030b1`
+accepted 771 scopes. With every rule enabled, findings on the nine changed scripts and tests
+fell from 568 to 520, with no increase per file and rule. The repository count was 198,144
+across 1,382 rows. The inventory classified 5,759 TypeScript files in 29 programs.
+
+A separate Windows editor probe at `e52b0de99b` confirmed the workspace settings but opened in
+Restricted Mode. That run cannot establish active Oxc feedback, format on command or the selected
+TypeScript server. Live editor and harness verification remains with WF-7.
