@@ -7,24 +7,23 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { z } from "zod";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import config, { policyRules } from "../../../oxlint.config.mts";
-import {
-  removeFixture,
-  root,
-  timeout,
-} from "../../fixtures/quality/launcher.ts";
-
 import {
   countFindings,
   parsePending,
   pendingProblems,
 } from "../../../scripts/verify/lint-pending.mts";
+import {
+  removeFixture,
+  root,
+  timeout,
+} from "../../fixtures/quality/launcher.ts";
 
 const rule = "typescript/no-floating-promises";
 const entry = { rule, workspace: "apps/admin", task: "RS-admin", count: 1 };
@@ -324,11 +323,43 @@ describe("lint count records", () => {
   let directory: string;
   const recordPath =
     "openspec/changes/adopt-ultracite-quality-toolchain/lint-counts.json";
-  const successfulAudit = () =>
+
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd: directory });
+
+  const commitInputs = () => {
+    git(
+      "add",
+      "--",
+      ".gitignore",
+      "oxlint.config.mts",
+      "scripts",
+      "tests",
+      "tooling",
+    );
+    git(
+      "-c",
+      "user.name=fixture",
+      "-c",
+      "user.email=fixture@example.invalid",
+      "-c",
+      "commit.gpgsign=false",
+      "-c",
+      "core.hooksPath=.git/empty-hooks",
+      "commit",
+      "-qm",
+      "fixture inputs",
+    );
+  };
+
+  const successfulAudit = () => {
     writeFileSync(
       join(directory, "tooling/quality/lint.mts"),
       "console.log(JSON.stringify({number_of_files:1,diagnostics:[]}));",
     );
+    commitInputs();
+  };
+
   const command = (flag: string, ...nodeArgs: string[]) =>
     spawnSync(
       process.execPath,
@@ -354,21 +385,9 @@ describe("lint count records", () => {
       join(directory, "node_modules"),
       "junction",
     );
-    execFileSync("git", ["init", "--quiet"], { cwd: directory });
-    execFileSync(
-      "git",
-      [
-        "-c",
-        "user.name=fixture",
-        "-c",
-        "user.email=fixture@example.invalid",
-        "commit",
-        "--quiet",
-        "--allow-empty",
-        "--message=fixture",
-      ],
-      { cwd: directory },
-    );
+    git("init", "--quiet");
+    mkdirSync(join(directory, ".git/empty-hooks"));
+    writeFileSync(join(directory, ".gitignore"), "node_modules\n");
   });
   afterEach(() => removeFixture(tmpdir(), directory));
   it("treats a missing count record as setup failure", () => {
@@ -383,29 +402,39 @@ describe("lint count records", () => {
     (flag) => {
       successfulAudit();
       const file = join(directory, "oxlint.config.mts");
-      execFileSync("git", ["add", "--", "oxlint.config.mts"], {
-        cwd: directory,
-      });
+      writeFileSync(file, `${readFileSync(file, "utf-8")}\n`);
+      git("add", "--", "oxlint.config.mts");
       const staged = command(flag);
       expect(staged.status).toBe(2);
       expect(staged.stderr).toContain("oxlint.config.mts");
-      execFileSync(
-        "git",
-        [
-          "-c",
-          "user.name=fixture",
-          "-c",
-          "user.email=fixture@example.invalid",
-          "commit",
-          "-qm",
-          "track config",
-        ],
-        { cwd: directory },
-      );
+      commitInputs();
       writeFileSync(file, `${readFileSync(file, "utf-8")}\n`);
       const unstaged = command(flag);
       expect(unstaged.status).toBe(2);
       expect(unstaged.stderr).toContain("oxlint.config.mts");
+    },
+  );
+
+  it.each(["--counts", "--write"])(
+    "refuses %s with an untracked source file",
+    (flag) => {
+      successfulAudit();
+
+      const probe = "apps/admin/review-probe.ts";
+
+      mkdirSync(dirname(join(directory, probe)), { recursive: true });
+      writeFileSync(join(directory, probe), "debugger;\n");
+
+      const target = join(directory, recordPath);
+
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, "previous record");
+
+      const result = command(flag);
+
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain(probe);
+      expect(readFileSync(target, "utf-8")).toBe("previous record");
     },
   );
 
@@ -425,7 +454,7 @@ describe("lint count records", () => {
     const target = join(directory, recordPath);
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, "previous record");
-    const fault = join(directory, "fail-record-write.cjs");
+    const fault = join(directory, "tooling/fail-record-write.cjs");
     writeFileSync(
       fault,
       [
@@ -439,6 +468,7 @@ describe("lint count records", () => {
         'require("node:module").syncBuiltinESMExports();',
       ].join("\n"),
     );
+    commitInputs();
     const result = command("--write", "--require", fault);
     expect(result.status).toBe(2);
     expect(result.stderr).toContain("fixture partial record write");
@@ -455,6 +485,7 @@ describe("lint count records", () => {
         "process.exitCode = 1;",
       ].join("\n"),
     );
+    commitInputs();
     const result = command("--counts");
     expect(result).toMatchObject({ status: 0 });
     const parsed: unknown = JSON.parse(result.stdout);
@@ -484,6 +515,7 @@ describe("lint count records", () => {
         audit,
         `process.stdout.write(${JSON.stringify(JSON.stringify({ number_of_files: 2, diagnostics }))});process.exitCode=1;`,
       );
+      commitInputs();
       expect(command("--write").status).toBe(0);
       const current = z
         .object({

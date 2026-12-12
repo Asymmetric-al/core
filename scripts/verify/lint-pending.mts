@@ -269,7 +269,7 @@ function cleanRevision() {
     "--porcelain=v1",
     "-z",
     "--no-renames",
-    "--untracked-files=no",
+    "--untracked-files=all",
     "--",
     ".",
     `:(exclude)${recordPath}`,
@@ -279,7 +279,7 @@ function cleanRevision() {
     .map((entry) => entry.slice(3));
   if (dirty.length)
     throw new Error(
-      `Cannot stamp a revision with dirty tracked files:\n${dirty.join("\n")}`,
+      `Cannot stamp a revision with uncommitted files:\n${dirty.join("\n")}`,
     );
   return revision;
 }
