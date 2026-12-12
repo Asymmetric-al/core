@@ -981,7 +981,10 @@ describe("CRM record owner", () => {
     });
   });
 
-  it("keeps both owner fields accurate as a deep-linked record loads into the grid", async () => {
+  async function openWorkspace(
+    rows: CrmGridRow[],
+    detail: CrmDonorDetailResponse | undefined,
+  ) {
     const { default: Workspace } =
       await import("../../../../../apps/admin/app/(app)/crm/page-client");
     const grid = {
@@ -992,8 +995,11 @@ describe("CRM record owner", () => {
       onRefresh: vi.fn(),
       loadMore: vi.fn(),
     };
-    hooks.detail.mockReturnValue(query(detailOwnedBy("worker-a", [])));
-    hooks.grid.mockReturnValue({ ...grid, rows: [] });
+    hooks.detail.mockReturnValue({
+      ...query(detail),
+      dataUpdatedAt: detail ? 1000 : 0,
+    });
+    hooks.grid.mockReturnValue({ ...grid, rows });
     const workspace = () => (
       <QueryProvider>
         <Workspace />
@@ -1013,7 +1019,29 @@ describe("CRM record owner", () => {
         expect(value.innerHTML).not.toContain("worker-a");
       }
     }
+    return {
+      dialog,
+      expectOwner,
+      showRows(next: CrmGridRow[]) {
+        hooks.grid.mockReturnValue({ ...grid, rows: next });
+        view.rerender(workspace());
+      },
+      showDetail(next: CrmDonorDetailResponse, dataUpdatedAt: number) {
+        hooks.detail.mockReturnValue({ ...query(next), dataUpdatedAt });
+        view.rerender(workspace());
+      },
+      failDetail() {
+        hooks.detail.mockReturnValue({ ...query(undefined), isError: true });
+        view.rerender(workspace());
+      },
+    };
+  }
 
+  it("keeps both owner fields accurate as a deep-linked record loads into the grid", async () => {
+    const { dialog, expectOwner, showRows } = await openWorkspace(
+      [],
+      detailOwnedBy("worker-a", []),
+    );
     expectOwner("Assigned (name unavailable)");
     const row = {
       ...contact,
@@ -1021,18 +1049,111 @@ describe("CRM record owner", () => {
       ownerAssignmentId: "worker-a",
       assignedMissionaryName: null,
     };
-    hooks.grid.mockReturnValue({ ...grid, rows: [row] });
-    view.rerender(workspace());
+    showRows([row]);
     expect(within(dialog).getByText("Theodore from grid")).toBeTruthy();
     expectOwner("Assigned (name unavailable)");
 
-    hooks.grid.mockReturnValue({
-      ...grid,
-      rows: [{ ...row, ownerAssignmentId: null }],
-    });
-    view.rerender(workspace());
+    showRows([{ ...row, ownerAssignmentId: null }]);
     expectOwner("Not set");
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("updates the owner pair independently of the grid's cache baseline through filtering and errors", async () => {
+    const row = { ...contact, ownerAssignmentId: "worker-a" };
+    const { dialog, expectOwner, showRows, showDetail, failDetail } =
+      await openWorkspace([row], undefined);
+    expectOwner("Priya Nair");
+    failDetail();
+    expectOwner("Priya Nair");
+
+    const detail = detailOwnedBy("worker-b", [
+      {
+        missionaryId: "worker-b",
+        missionaryName: "Gift Recipient",
+        amountCents: 14700,
+      },
+    ]);
+    const donor = {
+      ...detail.donor,
+      name: "New detail name",
+      updatedAt: "2026-10-31T18:07:00.000001+02:00",
+    };
+    showDetail({ ...detail, donor }, 1000);
+    expectOwner("Assigned (name unavailable)");
+    expect(within(dialog).getByText(contact.displayName!)).toBeTruthy();
+    showRows([{ ...row }]);
+    showRows([]);
+    expect(within(dialog).getByText(donor.name)).toBeTruthy();
+    expectOwner("Assigned (name unavailable)");
+    failDetail();
+    expectOwner("Assigned (name unavailable)");
+    showRows([row]);
+    showDetail(
+      {
+        ...detail,
+        donor: {
+          ...donor,
+          missionaryName: "Ruth Okafor",
+          updatedAt: "2026-10-31T16:07:00.000002Z",
+        },
+      },
+      2000,
+    );
+    expectOwner("Ruth Okafor");
+    showRows([
+      {
+        ...row,
+        updatedAt: "2026-10-31T16:07:00.000003Z",
+        ownerAssignmentId: null,
+        assignedMissionaryName: null,
+      },
+    ]);
+    expectOwner("Not set");
+    showRows([]);
+    showDetail({ ...detail, donor }, 3000);
+    expectOwner("Not set");
+    expect(within(dialog).getByText(donor.name)).toBeTruthy();
+  });
+
+  it("requires a strictly newer comparable version for the same record before replacing the grid owner", async () => {
+    const row = {
+      ...contact,
+      ownerAssignmentId: "worker-a",
+      updatedAt: "2026-10-31T16:07:00.1234Z",
+    };
+    const detail = detailOwnedBy(null, []);
+    const { expectOwner, showDetail, showRows, failDetail } =
+      await openWorkspace([row], undefined);
+    const next = (updatedAt: string | null, id = row.id) => ({
+      ...detail,
+      donor: {
+        ...detail.donor,
+        id,
+        updatedAt,
+        createdAt: "2026-12-01T00:00:00Z",
+      },
+    });
+    for (const timestamp of [
+      null,
+      "not a date",
+      "2026-11-31T12:00:00Z",
+      "2026-11-01",
+      "2026-10-31T17:07:00.123400+01:00",
+      "2026-10-31T16:07:00.123399Z",
+    ]) {
+      showDetail(next(timestamp), 1000);
+      expectOwner("Priya Nair");
+    }
+    showDetail(next("2026-11-01T00:00:00Z", "another-donor"), 2000);
+    expectOwner("Priya Nair");
+    showRows([{ ...row, updatedAt: "invalid" }]);
+    showDetail(next("2026-11-01T00:00:00Z"), 3000);
+    expectOwner("Priya Nair");
+    showRows([row]);
+    expectOwner("Not set");
+    failDetail();
+    showRows([]);
+    expectOwner("Not set");
   });
 
   it("treats a blank key and blank name as unassigned", async () => {
