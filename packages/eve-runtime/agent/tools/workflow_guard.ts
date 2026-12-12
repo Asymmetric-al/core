@@ -28,11 +28,10 @@ import { defineDynamic, defineTool } from "eve/tools";
 import { z } from "zod";
 
 import { resolveEveRuntimeDbAccess } from "../../src/session-client-registry";
-import {
-  claimEveSpecialistSession,
-  resolveEveSpecialistIdentity,
-} from "../../src/specialists/identity";
+import { claimEveSpecialistSession } from "../../src/specialists/identity";
 import { eveDynamicWorkflowState } from "../lib/workflow-state";
+
+import type { resolveEveSpecialistIdentity } from "../../src/specialists/identity";
 
 const workflowGuardInput = z.discriminatedUnion("operation", [
   z

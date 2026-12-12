@@ -510,7 +510,7 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     table.save(steps.swap, "tenant-a");
     const parts = table.rows.get("tenant-a")!.split(":");
     const payload = Buffer.from(parts[4]!, "base64url");
-    payload[0] = payload[0]! ^ 0xff;
+    payload.writeUInt8(payload.readUInt8(0) ^ 0xff, 0);
     parts[4] = payload.toString("base64url");
     const damaged = parts.join(":");
     table.rows.set("tenant-a", damaged);

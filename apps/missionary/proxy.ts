@@ -75,14 +75,28 @@ function extractRawPathname(url: string | undefined): string | null {
   return pathStart === -1 ? "/" : withoutQuery.slice(pathStart);
 }
 
+function carriesInitUrl(meta: unknown): meta is { initURL: string } {
+  return (
+    typeof meta === "object" &&
+    meta !== null &&
+    "initURL" in meta &&
+    typeof meta.initURL === "string"
+  );
+}
+
+function requestMetaInitUrl(request: NextRequest): string | null {
+  if (!(REQUEST_META_SYMBOL in request)) return null;
+  const meta = request[REQUEST_META_SYMBOL];
+  return carriesInitUrl(meta) ? meta.initURL : null;
+}
+
 function rawCandidatePathnames(request: NextRequest): string[] {
   const candidates = [request.nextUrl.pathname];
   const fromUrl = extractRawPathname(request.url);
   if (fromUrl && !candidates.includes(fromUrl)) candidates.push(fromUrl);
-  const meta = Reflect.get(request, REQUEST_META_SYMBOL) as
-    { initURL?: unknown } | undefined;
-  if (typeof meta?.initURL === "string") {
-    const fromInit = extractRawPathname(meta.initURL);
+  const initUrl = requestMetaInitUrl(request);
+  if (initUrl !== null) {
+    const fromInit = extractRawPathname(initUrl);
     if (fromInit && !candidates.includes(fromInit)) candidates.push(fromInit);
   }
   return candidates;

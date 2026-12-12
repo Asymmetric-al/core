@@ -42,9 +42,12 @@ Each of these has cost a full gate run before.
 
 1. **Windows cannot pass the pre-push gate** (develop has Windows-only unit failures). Edit and run focused checks in
    a Windows worktree; commit and push from a standalone clone in WSL.
-2. **One pre-push gate at a time.** Take the shared lock before a push and hold it until the hook ends:
-   `exec 9>/tmp/core-prepush-gate.lock; until flock -n 9; do sleep 30; done`. The full gate takes 25 to 40 minutes
-   and prints nothing until it ends; the fast profile takes a few minutes.
+2. **One pre-push gate at a time.** Take the shared lock in the shell that pushes and hold it until the hook ends:
+   `exec 9>/tmp/core-prepush-gate.lock; flock 9 || exit 1`. `flock` waits while another push holds the lock, and
+   an error from it stops the push. The lock is released when that shell and every process it started have
+   exited. If the shell stays open after the push, close the descriptor with `exec 9>&-`, or the next push waits
+   on it (E99). The full gate takes 25 to 40 minutes and prints nothing until it ends; the fast profile takes a
+   few minutes.
 3. **Do not run a gate while delegates are testing.** A loaded machine turns the unit stage into timeouts. Export
    `VITEST_MAX_WORKERS=4` for the push.
 4. **Never kill by process name in WSL.** Sessions share one distro and user.
@@ -66,10 +69,11 @@ Each of these has cost a full gate run before.
 2. Before deleting or renaming a path, script or command, search every tracked file for references to it.
 3. Commit in coherent steps. Every commit passes the hooks. A commit that changes a file a live record hashes
    refreshes that hash in the same commit, after re-checking the record's claim (design L12).
-4. Before pushing, in the WSL clone: the tests you added or changed and every test file that names a file you
-   changed, typed lint of the changed files, then the push under the lock (`git push` runs
-   `bun run ci:preflight -- --fast`). CI runs the whole suites on the pull request; do not run them on this shared
-   machine.
+4. Before pushing, in the WSL clone: the tests you added or changed, every test file that names a file you
+   changed, the browser spec that drives a screen you changed, the pins, typed lint of the changed files, then the
+   push under the lock (`git push` runs `bun run ci:preflight -- --fast`). `AGENTS.md` ("Commands and
+   verification") and `docs/ai/rules/general.md` (CI gate) hold the full rule. CI runs the whole suites on the
+   pull request; do not run them on this shared machine.
 5. A failing gate is diagnosed first. A failure the change caused is fixed in the change. A failure that also occurs
    on develop at the same base is recorded with its evidence and reported. Never widen an ignore, add a suppression
    or loosen a test to get a pass.
@@ -80,6 +84,11 @@ Each of these has cost a full gate run before.
    `node tooling/quality/lint.mts --typed <paths>` to see the findings (`bun run lint:fast` arrives with LC-1).
    `CORE_LINT_AUDIT_PENDING=1` shows every pending finding without editing the list.
 2. Repair each finding by the rules of design section 4.5. Write the test first where the emitted code changes.
+   A repair adds no finding. With `CORE_LINT_AUDIT_PENDING=1`, compare the counts per file and per rule of the
+   changed files at the base and after the repair. Only blank-line spacing, braces and `it` against `test` may
+   rise. Then read the findings on the added lines: one that the replaced line did not have is new, even when its
+   file's count fell. A type-predicate function is the parser that
+   `no-unknown-parameters` and `no-runtime-typeof` ask for, and those rules exempt it (E90).
 3. Run the suites for what you touched, and the TanStack suites of section 4.4 where they apply.
 4. Add one seeded violation per rule you enable to the config smoke test. State in the pull request: the rules and
    scope cleaned, the pending entries deleted, every behavior change with its test, and every disable added with

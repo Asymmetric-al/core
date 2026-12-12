@@ -469,7 +469,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
     ["a trailing space", "a "],
     ["a leading no-break space", " a"],
     ["a trailing zero-width space", "a​"],
-    ["a trailing line separator", "a "],
+    ["a trailing line separator", "a\u2028"],
     ["a leading byte-order mark", "﻿a"],
     ["a line feed inside", "a\nb"],
     ["a tab inside", "a\tb"],

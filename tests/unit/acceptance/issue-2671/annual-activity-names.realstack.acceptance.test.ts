@@ -57,13 +57,13 @@ const PlanNode = z.object({
     return z.array(PlanNode).optional();
   },
 });
-type PlanNode = z.infer<typeof PlanNode>;
+type ExecutedPlanNode = z.infer<typeof PlanNode>;
 const LoggedStatement = z.object({
   "Query Text": z.string(),
   Plan: z.unknown(),
 });
 
-function executedPlan(plan: unknown): PlanNode {
+function executedPlan(plan: unknown): ExecutedPlanNode {
   const parsed = PlanNode.safeParse(plan);
   if (parsed.success) return parsed.data;
   const [first, ...rest] = parsed.error.issues;
@@ -77,7 +77,7 @@ function executedPlan(plan: unknown): PlanNode {
   );
 }
 
-const visits = (node: PlanNode): number =>
+const visits = (node: ExecutedPlanNode): number =>
   node["Actual Loops"] *
     (node["Actual Rows"] +
       (node["Rows Removed by Filter"] ?? 0) +

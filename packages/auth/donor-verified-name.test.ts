@@ -390,7 +390,9 @@ describe("on: which organization a donor acts in", () => {
           profileId: "profile-donor",
           isAuthenticated: true,
         }),
-      ).rejects.toThrow();
+      ).rejects.toThrow(
+        "The request carries no verified name for this dashboard.",
+      );
     },
   );
 

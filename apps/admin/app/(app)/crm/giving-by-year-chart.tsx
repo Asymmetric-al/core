@@ -1,6 +1,7 @@
 "use client";
 
 import { formatSharedContributionAmount } from "@asym/api/admin/contribution-shared";
+import { calendarStart, useCalendarNow } from "@asym/lib/hooks";
 import {
   ChartContainer,
   ChartTooltip,
@@ -151,7 +152,8 @@ export function GivingByYearChart({
   isLoading: boolean;
 }) {
   const headingId = useId();
-  if (!detail) {
+  const yearKey = useCalendarNow("year");
+  if (!detail || yearKey === null) {
     return isLoading ? (
       <div role="status" className="flex flex-col gap-2">
         <span className="sr-only">Loading giving by year…</span>
@@ -161,7 +163,7 @@ export function GivingByYearChart({
     ) : null;
   }
 
-  const giving = crmGivingByYear(detail, new Date().getFullYear());
+  const giving = crmGivingByYear(detail, calendarStart(yearKey).getFullYear());
   if (giving.kind === "none") return null;
 
   const heading = (

@@ -198,17 +198,37 @@ function resolve(
   return getAuthContext(apiRequest(headers), options as AuthContextOptions);
 }
 
-function expectGenerationRefused(context: AuthContext, label = "") {
-  expect(context.isAuthenticated, label).toBe(false);
-  expect(context.assignmentDenial, label).toBe("generation_mismatch");
-  expect(context.scopeRefused, label).toBe(true);
-  expect(mocks.rpcCalls, label).toBe(0);
+const GENERATION_REFUSED = {
+  isAuthenticated: false,
+  assignmentDenial: "generation_mismatch",
+  scopeRefused: true,
+  rowsRead: 0,
+};
+
+const GENERATION_UNVERIFIED =
+  "The request carries no verified generation for this dashboard's name.";
+
+const PLAIN_REFUSAL = {
+  isAuthenticated: false,
+  scopeRefused: false,
+  rowsRead: 0,
+};
+
+function generationOutcome(context: AuthContext) {
+  return {
+    isAuthenticated: context.isAuthenticated,
+    assignmentDenial: context.assignmentDenial,
+    scopeRefused: context.scopeRefused,
+    rowsRead: mocks.rpcCalls,
+  };
 }
 
-function expectPlainRefusal(context: AuthContext, label = "") {
-  expect(context.isAuthenticated, label).toBe(false);
-  expect(context.scopeRefused, label).toBeFalsy();
-  expect(mocks.rpcCalls, label).toBe(0);
+function plainOutcome(context: AuthContext) {
+  return {
+    isAuthenticated: context.isAuthenticated,
+    scopeRefused: Boolean(context.scopeRefused),
+    rowsRead: mocks.rpcCalls,
+  };
 }
 
 function authOf(r: ReturnType<typeof row>): AuthContext {
@@ -239,17 +259,12 @@ beforeEach(() => {
   mocks.bypassRows = [];
   mocks.headersThrow = false;
   on();
-});
-
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
-
-beforeEach(() => {
   vi.stubGlobal("fetch", network.fetchSpy);
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
+  // oxlint-disable-next-line vitest/no-standalone-expect -- the after-each check fails whichever test let a request reach the network (AL-2728)
   expect(network.reached.splice(0)).toEqual([]);
 });
 
@@ -284,7 +299,10 @@ describe("on: an own-API call claims the name's generation", () => {
         const context = await resolve(
           onName({ ...scope, ...(claim === null ? {} : { [CLAIM]: claim }) }),
         );
-        expectGenerationRefused(context, `claim ${JSON.stringify(claim)}`);
+        expect(
+          generationOutcome(context),
+          `claim ${JSON.stringify(claim)}`,
+        ).toEqual(GENERATION_REFUSED);
       }
     },
   );
@@ -304,10 +322,10 @@ describe("on: an own-API call claims the name's generation", () => {
           has: (name: string) => name.toLowerCase() in sent,
         },
       } as unknown as Request;
-      expectGenerationRefused(
-        await getAuthContext(request),
+      expect(
+        generationOutcome(await getAuthContext(request)),
         `claim ${JSON.stringify(claim)}`,
-      );
+      ).toEqual(GENERATION_REFUSED);
     }
   });
 
@@ -319,9 +337,13 @@ describe("on: an own-API call claims the name's generation", () => {
       expect(context.assignment?.assignmentId).toBe(r.id);
     }
     mocks.rpcCalls = 0;
-    expectGenerationRefused(
-      await resolve(onName({ "x-asym-assignment": P_FIN_A.id, [CLAIM]: "6" })),
-    );
+    expect(
+      generationOutcome(
+        await resolve(
+          onName({ "x-asym-assignment": P_FIN_A.id, [CLAIM]: "6" }),
+        ),
+      ),
+    ).toEqual(GENERATION_REFUSED);
   });
 
   it("resolves Q's one row with 7 alone (guard), refuses Q with no claim", async () => {
@@ -329,7 +351,9 @@ describe("on: an own-API call claims the name's generation", () => {
     const claimed = await resolve(onName({ [CLAIM]: "7" }));
     expect(claimed.assignment?.assignmentId).toBe(Q_A.id);
     mocks.rpcCalls = 0;
-    expectGenerationRefused(await resolve(onName()));
+    expect(generationOutcome(await resolve(onName()))).toEqual(
+      GENERATION_REFUSED,
+    );
   });
 
   it("resolves Q through getAuthContext() with the proxy's page headers, which carry no claim (guard)", async () => {
@@ -372,7 +396,9 @@ describe("on: the media route's <img> GET may omit the claim, never send another
   });
 
   it("refuses a claim of 6", async () => {
-    expectGenerationRefused(await resolve(onName({ [CLAIM]: "6" }), media));
+    expect(
+      generationOutcome(await resolve(onName({ [CLAIM]: "6" }), media)),
+    ).toEqual(GENERATION_REFUSED);
   });
 });
 
@@ -384,11 +410,13 @@ describe("on: a name without a trusted generation fails closed", () => {
   ] as const)(
     "a valid name with the generation %s: the plain refusal, no row read",
     async (_label, generation) => {
-      expectPlainRefusal(await resolve(onName({ [CLAIM]: "7" }, generation)));
+      expect(
+        plainOutcome(await resolve(onName({ [CLAIM]: "7" }, generation))),
+      ).toEqual(PLAIN_REFUSAL);
       mocks.headers.set("x-asym-role-class", "staff");
       mocks.headers.set(NAME, TA);
       if (generation !== null) mocks.headers.set(NAME_GEN, generation);
-      expectPlainRefusal(await getAuthContext());
+      expect(plainOutcome(await getAuthContext())).toEqual(PLAIN_REFUSAL);
     },
   );
 
@@ -401,7 +429,9 @@ describe("on: a name without a trusted generation fails closed", () => {
 
   it("gives an anonymous caller claiming 6 the plain refusal (guard)", async () => {
     mocks.user = null;
-    expectPlainRefusal(await resolve(onName({ [CLAIM]: "6" })));
+    expect(plainOutcome(await resolve(onName({ [CLAIM]: "6" })))).toEqual(
+      PLAIN_REFUSAL,
+    );
   });
 
   it("leaves the assistant's routes as today with no claim (guard)", async () => {
@@ -505,10 +535,14 @@ describe("on: readDocumentScope carries the name's generation (D-18, N2 part 2b:
     "under %s, throws on an absent or invalid generation",
     async (basePath) => {
       on(basePath);
-      await expect(readDocumentScope(authOf(P_FIN_A))).rejects.toThrow();
+      await expect(readDocumentScope(authOf(P_FIN_A))).rejects.toThrow(
+        GENERATION_UNVERIFIED,
+      );
       for (const value of ["", "07", "x", "9007199254740992"]) {
         mocks.headers.set(NAME_GEN, value);
-        await expect(readDocumentScope(authOf(P_FIN_A))).rejects.toThrow();
+        await expect(readDocumentScope(authOf(P_FIN_A))).rejects.toThrow(
+          GENERATION_UNVERIFIED,
+        );
       }
     },
   );

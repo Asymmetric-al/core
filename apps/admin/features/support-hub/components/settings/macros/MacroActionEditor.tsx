@@ -463,7 +463,6 @@ function defaultActionForKind(
       return { kind: "add_private_note", bodyText: "" };
     default: {
       const _exhaustive: never = kind;
-      void _exhaustive;
       return { kind: "set_status", status: "open" };
     }
   }

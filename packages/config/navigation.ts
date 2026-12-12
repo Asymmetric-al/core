@@ -441,7 +441,9 @@ export function getNavItemsByRole(
   return navigation
     .filter((item) => isNavItemAllowed(item, role, capabilities))
     .map((item) =>
-      item.items?.some((sub) => sub.roles || sub.requiredCapability)
+      item.items?.some(
+        (sub) => sub.roles !== undefined || Boolean(sub.requiredCapability),
+      )
         ? {
             ...item,
             items: item.items.filter(

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, test, vi } from "vitest";
 
 import { RUN } from "./fixtures/factory-fixture";
 import { ENVIRONMENT, harness } from "./fixtures/harness";
@@ -117,7 +117,7 @@ describe("closed BFF boundary", () => {
   });
 });
 
-it("passes unencoded, uncacheable JSON from the route handler to Next's HTTP server", async () => {
+test("passes unencoded, uncacheable JSON from the route handler to Next's HTTP server", async () => {
   configure();
   vi.stubGlobal(
     "fetch",

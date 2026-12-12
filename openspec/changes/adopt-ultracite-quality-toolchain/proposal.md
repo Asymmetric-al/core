@@ -10,7 +10,10 @@ unhandled promises. The current tools also cost more than they return:
 - `bun run lint` runs each workspace's ESLint config. Bans declared only in the
   root config are not enforced in CI, and typed rules are slow enough that most
   are off.
-- Root configuration, scripts and tooling are not compiled by any `tsc` run.
+- When this change was proposed (19 November 2026), root configuration, scripts
+  and tooling were not compiled by any `tsc` run. TS-3 has since added those
+  programs, and they compile in the unit run of every same-repository pull
+  request (design section 7, E92).
 - No single policy covers the repository, and agents get no lint or format
   feedback they can act on before a commit.
 
@@ -26,25 +29,28 @@ baselined pass, and for the simplest setup that does it.
 
 ## What Changes
 
-- **One root quality policy.** Ultracite 8.3.0 presets on Oxlint 1.94.0, in one
+- **One root quality policy.** Ultracite 8.3.2 presets on Oxlint 1.96.0, in one
   root configuration file used by every command, hook and editor. A lint run
   fails on warnings, and a crashing rule is a tool failure, never a pass.
-- **Typed lint on TSRS.** TSRS `7.1.0-beta.tsrs2` is the only installed
+- **Typed lint on TSRS.** TSRS `7.1.0-beta.tsrs7` is the only installed
   typed-lint backend, selected by a small launcher. A check shows that it is
   the program that executes, on Windows and Ubuntu.
 - **Compiler on TypeScript 7.1 beta.** The native compiler checks all 16
   workspaces and, for the first time, root configuration, scripts and tooling.
   Classic `typescript@6.0.3` stays for the API, parser and editor consumers.
 - **BREAKING (workflow): Core retires its direct use of Prettier and the general ESLint rules.**
-  Oxfmt 0.79.0 formats Core with Prettier's current style kept. ESLint keeps
+  Oxfmt 0.81.0 formats Core with Prettier's current style kept. ESLint keeps
   two narrow jobs: two TanStack Query rules that need type information Oxlint's
   plugin bridge cannot give, and the six shadcn rules on their existing bridge.
 - **A reviewed patch for a crashing rule pair.** Two bundled anti-slop rules
   overflow the stack on valid code and then hide real findings. A small patch
   with a regression test fixes both until upstream does.
 - **Zero debt at completion, without a baseline.** New-policy rules with findings are listed in
-  `tooling/quality/pending.json`, which the root config reads. The list only shrinks. Each repair pull request
-  cleans an entry and deletes it; the migration is complete when the list is empty and the file is deleted.
+  `tooling/quality/pending.json`, which the root config reads. The paths where the policy is not enforced never
+  grow: an entry is added only to list, once, the findings of a rule that was already off there with no entry,
+  capped at its measured count and never on a path where the rule is enforced (two dated exceptions, design L5).
+  Each repair pull request cleans an entry and deletes it; the migration is complete when the list is empty and the
+  file is deleted.
 - **Module mocks are repaired.** A test that mocks one of Core's own modules
   is rewritten to drive the real module, and is shown to still fail for the
   wrong behavior. A mock of a real external boundary may stay with a reviewed
@@ -58,15 +64,28 @@ baselined pass, and for the simplest setup that does it.
 ## Non-goals
 
 - Changing product behavior. A repair that would change what a user sees, such
-  as showing a `$0` gift amount, is filed as a follow-up.
+  as showing a `$0` gift amount, is filed as a follow-up. Two owner decisions of
+  10 December 2026 touch this rule in different ways:
+  - The staff idle-limit sign-out retry follows the rule. It was taken as a
+    behavior fix and split out of the lint repairs into its own pull request,
+    #3147 (decision 6.17). No failed request reaches its new handler today
+    (E101).
+  - The donor overview's failed-gift alert window in #3144 is an exception the
+    owner authorized. It changes what a donor sees and still lands with the lint
+    repairs (decision 6.18).
 - Replacing Vitest or Playwright.
 - Compiling the central tests under `tests/`. They get strict lint-only
   programs here; their compile gate is a named follow-up change.
 - Repairing the existing shadcn findings or moving those rules to Oxlint. The
   repair and the ledger's retirement belong to `integrate-design-system-lint`.
 - A process-wide network guard for unit tests.
-- Import sorting, Tailwind class sorting, the optional Landmines preset and the
-  `prefer-query-options` rule.
+- Import sorting, Tailwind class sorting and the `prefer-query-options` rule.
+- Adopting the optional Landmines preset wholesale. At the linter cutover each
+  of its rules is judged on its own, and none may add a pending scope (design
+  section 10, decision 6.13).
+- A move to a stable TypeScript 7.1 compiler or to newer tool releases. The
+  compiler stays at the 7.1 beta and the upgraded cohort is frozen through the
+  repairs (decision 6.16).
 - Owning the pre-push profile, the structure of CI jobs or the agent edit hook,
   which the changes in pull request #2726 own. This change updates the
   commands those gates call.

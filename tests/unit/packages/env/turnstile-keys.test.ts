@@ -30,6 +30,9 @@ describe("AL-2681 WP8c fix round R1: Cloudflare's published Turnstile testing ke
     "0x4AAAAAAABkMYinukE8nzY",
     "0x4AAAAAAABkMYinukE8nzYAAAAAAAAAAAAAAAAAAA",
     "1x0000",
+    "   ",
+    "1x00000000000000000000AA\nlater",
+    "1x00000000000000000000aa",
   ])("%s is not", (key) => {
     expect(isTurnstileTestingKey(key)).toBe(false);
   });

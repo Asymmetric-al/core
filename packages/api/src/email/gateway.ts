@@ -734,19 +734,19 @@ export async function deliverMail(
         claimed.reissueAmount !== undefined
           ? [claimed.reissueAmount, undefined]
           : [undefined];
-      outer: for (const stamp of [claimStamp, endOfMillisecond]) {
-        for (const amount of amounts) {
-          const candidate = {
-            ...preCutover(claimTime, stamp, amount),
-            attachments: [claimed.attachment],
-          };
-          if (
-            requestDigest(submission, sender, candidate) ===
-            opened.request_digest
-          ) {
-            content = candidate;
-            break outer;
-          }
+      const attempts = [claimStamp, endOfMillisecond].flatMap((stamp) =>
+        amounts.map((amount) => ({ stamp, amount })),
+      );
+      for (const { stamp, amount } of attempts) {
+        const candidate = {
+          ...preCutover(claimTime, stamp, amount),
+          attachments: [claimed.attachment],
+        };
+        if (
+          requestDigest(submission, sender, candidate) === opened.request_digest
+        ) {
+          content = candidate;
+          break;
         }
       }
     }

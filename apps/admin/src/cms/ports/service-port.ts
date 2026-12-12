@@ -3,7 +3,7 @@ import {
   normalizeSitePagePath,
   type SitePageSubject,
 } from "../publish-serializer";
-import { idOf } from "../tenancy/reference-guard";
+import { idOf } from "../tenancy/reference-id";
 
 import type {
   BasePayload,

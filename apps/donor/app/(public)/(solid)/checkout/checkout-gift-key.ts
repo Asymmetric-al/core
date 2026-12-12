@@ -48,11 +48,11 @@ type Acquired =
   | { state: "refused" };
 
 export type GiftLocks = {
-  request(
+  request: (
     name: string,
     options: { ifAvailable: boolean },
     callback: (lock: unknown) => Promise<void> | void,
-  ): Promise<unknown>;
+  ) => Promise<void>;
 };
 
 export type GiftClaim =
@@ -714,7 +714,7 @@ export function createGiftBook(
       item[1].owner === sessionOwner
     )
       return;
-    const name = item?.[0] ?? GIFT_KEY_PREFIX + (digest || "held:" + key);
+    const name = item?.[0] ?? GIFT_KEY_PREFIX + (digest || `held:${key}`);
     const update = () => {
       if (retired()) return;
       const tag = {
@@ -759,7 +759,7 @@ export function createGiftBook(
       current &&
       (current.checkoutOwner ?? current.owner) === owner &&
       current.target &&
-      scope === owner + "|" + current.target.kind + ":" + current.target.id &&
+      scope === `${owner}|${current.target.kind}:${current.target.id}` &&
       current.digest !== digest &&
       !entriesOf(shared).some(
         ([name, e]) =>
@@ -784,7 +784,7 @@ export function createGiftBook(
       return markSending(shared, key) ? "sent" : "unstorable";
     const locks = locksNow();
     if (!locks) return "unstorable";
-    const got = await acquire(locks, "asym.checkout.sending:" + scope, false);
+    const got = await acquire(locks, `asym.checkout.sending:${scope}`, false);
     if (got.state !== "granted") return "unstorable";
     try {
       const records = listKeys(shared);

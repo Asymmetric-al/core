@@ -11,7 +11,7 @@ import next from "ultracite/oxlint/next";
 import react from "ultracite/oxlint/react";
 import vitest from "ultracite/oxlint/vitest";
 
-import { readPending } from "./scripts/verify/lint-pending.mts";
+import { overlapsParity, readPending } from "./scripts/verify/lint-pending.mts";
 import fixtureProgram from "./tests/fixtures/base-ui-compliance/tsconfig.json" with { type: "json" };
 import parity from "./tooling/quality/eslint-parity.json" with { type: "json" };
 
@@ -85,6 +85,16 @@ const adaptationGroups: { reason: string; rules: DummyRuleMap }[] = [
   },
   {
     reason:
+      "Decision 6.14: an arrow that returns undefined is Core's one explicit no-op, so it is allowed while no-empty-function stays fully on to catch empty, unfinished functions, and a redundant return undefined or = undefined is still an error.",
+    rules: {
+      "unicorn/no-useless-undefined": [
+        "error",
+        { checkArguments: false, checkArrowFunctionBody: false },
+      ],
+    },
+  },
+  {
+    reason:
       "Design 4.2: a function may name a module constant or class declared below it, because it runs after the module has loaded, while a use in the same scope stays an error; == null is Core's test for null or undefined.",
     rules: {
       "no-use-before-define": ["error", { variables: false, classes: false }],
@@ -147,6 +157,14 @@ const adaptationGroups: { reason: string; rules: DummyRuleMap }[] = [
       "object-shorthand": ["error", "always", { ignoreConstructors: true }],
     },
   },
+  {
+    reason:
+      "Decision 6.15: Ultracite 8.3.2's preset turns on the first rule, which 8.3.0 left off, and adds the second, which Oxlint 1.94.0 did not have, so neither was in the policy before UP-1 and each stays off until task 7.3 repairs its findings and turns it on.",
+    rules: off([
+      "unicorn/prefer-export-from",
+      "typescript/no-unsafe-class-instance-assignment",
+    ]),
+  },
 ];
 
 const adaptations: DummyRuleMap = Object.fromEntries(
@@ -187,12 +205,12 @@ const parityOptions: Record<string, DummyRule> = {
   ],
 };
 export const parityRules = new Set<string>();
+export const parityPaths = new Map<string, string[]>();
 const parityGroups = new Map<string, OxlintOverride>();
 for (const entry of parity.rules) {
   const { kind, name } = entry.mapping;
   if (kind !== "oxlint" || !name) continue;
   parityRules.add(name);
-  if (name === "eslint/no-restricted-imports") continue;
   const files = [
     ...new Set(
       Object.values(entry.scopes)
@@ -200,6 +218,11 @@ for (const entry of parity.rules) {
         .filter((file): file is string => typeof file === "string"),
     ),
   ].sort();
+  parityPaths.set(
+    name,
+    [...new Set([...(parityPaths.get(name) ?? []), ...files])].sort(),
+  );
+  if (name === "eslint/no-restricted-imports") continue;
   const key = files.join("\n");
   const group = parityGroups.get(key) ?? {
     files,
@@ -540,16 +563,30 @@ const profiles: DummyRuleMap[] = [
   queryRules,
   playwrightRules,
 ];
+const enabled = (rules: DummyRuleMap) =>
+  Object.entries(rules)
+    .filter(
+      ([, value]) =>
+        value && (Array.isArray(value) ? value[0] : value) !== "off",
+    )
+    .map(([name]) => fullName(name));
+const presetOn = new Set(enabled({ ...core.rules, ...antiSlop.rules }));
+const scopedPresetOn = new Set(profiles.slice(1).flatMap(enabled));
+export const presetParityRules = new Set(
+  [...parityRules].filter((rule) => presetOn.has(rule)),
+);
+export const scopedPresetParityRules = new Set(
+  [...parityRules].filter(
+    (rule) => !presetOn.has(rule) && scopedPresetOn.has(rule),
+  ),
+);
+const parityOnlyRules = [...parityRules].filter(
+  (rule) => !presetOn.has(rule) && !scopedPresetOn.has(rule),
+);
+
 export const policyRules = new Set([
   ...parityRules,
-  ...profiles.flatMap((profile) =>
-    Object.entries({ ...profile, ...adaptations })
-      .filter(
-        ([, value]) =>
-          value && (Array.isArray(value) ? value[0] : value) !== "off",
-      )
-      .map(([name]) => fullName(name)),
-  ),
+  ...profiles.flatMap((profile) => enabled({ ...profile, ...adaptations })),
 ]);
 
 const fixtureDirectory = "tests/fixtures/base-ui-compliance";
@@ -583,6 +620,7 @@ const typedRules = [
   "no-unsafe-argument",
   "no-unsafe-assignment",
   "no-unsafe-call",
+  "no-unsafe-class-instance-assignment",
   "no-unsafe-enum-assignment",
   "no-unsafe-enum-comparison",
   "no-unsafe-member-access",
@@ -653,8 +691,14 @@ const pendingGroups = new Map<string, OxlintOverride>();
 for (const { rule, workspace } of process.env.CORE_LINT_AUDIT_PENDING === "1"
   ? []
   : readPending()) {
-  if (!policyRules.has(rule) || parityRules.has(rule))
-    throw new Error(`Refusing to disable non-policy or parity rule: ${rule}`);
+  if (
+    !policyRules.has(rule) ||
+    (parityRules.has(rule) &&
+      overlapsParity(workspace, parityPaths.get(rule) ?? []))
+  )
+    throw new Error(
+      `Refusing to disable non-policy rule or parity rule on its parity paths: ${rule}`,
+    );
   const key = workspace ?? "*";
   const group = pendingGroups.get(key) ?? {
     files: [workspace && workspace !== "(root)" ? `${workspace}/**` : source],
@@ -806,15 +850,15 @@ const scoped: Reasoned[] = [
   },
   {
     reason:
-      "Design 4.2: the adaptations apply to every source file, and the parity rules are off here and return on exactly the paths where ESLint enforces them today (PL-0).",
+      "Design 4.2: the adaptations apply to every source file, and a parity rule no preset turns on is off here and returns on exactly the paths where ESLint enforces it today (PL-0), while a parity rule a top-level or scoped preset turns on keeps that preset's scope (design L5 amendments of 11 December 2026).",
     override: {
       files: [source],
-      rules: { ...adaptations, ...off(parityRules) },
+      rules: { ...adaptations, ...off(parityOnlyRules) },
     },
   },
   {
     reason:
-      "Design L2: typed rules and the type-only anti-slop rules have no types to work with in JavaScript.",
+      "Design L2: in JavaScript the typed rules and the type-only anti-slop rules have no types to work with, and the rules for syntax only TypeScript has cannot report.",
     override: { files: ["**/*.{js,mjs,cjs,jsx}"], rules: jsRules },
   },
   {
@@ -845,6 +889,11 @@ const scoped: Reasoned[] = [
       rules: { "anti-slop/no-unknown-parameters": "off" },
     },
   },
+  {
+    reason:
+      "Design L2: no new policy applies to the vendored ReUI grid's bytes, so every policy rule is off there and the parity blocks below restore the incumbent checks.",
+    override: { files: vendoredGrid, rules: off(policyRules) },
+  },
   ...each(
     "PL-0: each rule ESLint enforces at error today, on exactly the paths where it enforces it.",
     parityGroups.values(),
@@ -861,13 +910,10 @@ const scoped: Reasoned[] = [
   },
   {
     reason:
-      "Design L2: the vendored ReUI grid keeps the incumbent checks except the nine upstream hook dependency lists; no new policy applies to vendored bytes.",
+      "Design L2: the vendored ReUI grid keeps the incumbent checks except the nine upstream hook dependency lists.",
     override: {
       files: vendoredGrid,
-      rules: {
-        ...off([...policyRules].filter((rule) => !parityRules.has(rule))),
-        "react/exhaustive-deps": "off",
-      },
+      rules: { "react/exhaustive-deps": "off" },
     },
   },
   ...each(

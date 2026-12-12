@@ -477,6 +477,36 @@ describe("The PDF studio reads each answer through its route's schema, and an un
     expect(result.current.nativePreview.status).toBe("error");
   });
 
+  it("keeps the last native preview and shows a later refusal in the route's words", async () => {
+    answering(
+      Response.json({
+        success: true,
+        preflight: { diagnostics: [] },
+        preview: { diagnostics: [], snapshots: { html: "<p>Receipt</p>" } },
+      }),
+      Response.json(
+        { error: "Template content is not valid" },
+        { status: 400 },
+      ),
+    );
+    const { result } = mountController();
+    act(() => result.current.handleNewNativeTemplate());
+    await act(() => result.current.handlePreview("desktop"));
+    expect(result.current.nativePreview).toEqual({
+      diagnostics: [],
+      error: null,
+      html: "<p>Receipt</p>",
+      status: "success",
+    });
+    await act(() => result.current.handlePreview("desktop"));
+    expect(result.current.nativePreview).toEqual({
+      diagnostics: [],
+      error: "Template content is not valid",
+      html: "<p>Receipt</p>",
+      status: "error",
+    });
+  });
+
   it.each([
     [
       "is of the wrong shape",

@@ -1,6 +1,11 @@
+import { z } from "zod";
+
 import { isProtectedDeployment } from "./target-env";
 
-const TURNSTILE_TESTING_KEY = /^[1-3]x0{20,}[A-Z]{2}$/;
+const turnstileTestingKey = z
+  .string()
+  .trim()
+  .regex(/^[1-3]x0{20,}[A-Z]{2}$/);
 
 const TURNSTILE_KEY_NAMES = [
   "TURNSTILE_SECRET_KEY",
@@ -10,7 +15,7 @@ const TURNSTILE_KEY_NAMES = [
 export function isTurnstileTestingKey(
   value: string | null | undefined,
 ): boolean {
-  return typeof value === "string" && TURNSTILE_TESTING_KEY.test(value.trim());
+  return turnstileTestingKey.safeParse(value).success;
 }
 
 export function turnstileTestingKeyProblem(

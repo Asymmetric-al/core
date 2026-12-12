@@ -2,10 +2,20 @@ import { describe, expect, it } from "vitest";
 
 import {
   isAllowedPostLinkHref,
+  legacyPostText,
+  mapPostImages,
   normalizePostLinkHref,
+  normalizeStoredPostContent,
 } from "../../../../packages/lib/posts/link-policy";
 
 describe("posts/link-policy", () => {
+  it.each([null, undefined, { type: "doc" }])(
+    "returns %j unchanged when there are no images to map",
+    (input) => {
+      expect(mapPostImages(input, (path) => path)).toBe(input);
+    },
+  );
+
   it("normalizes full https URLs and rejects non-http(s) schemes", () => {
     expect(normalizePostLinkHref("https://example.com/path")).toBe(
       "https://example.com/path",
@@ -56,5 +66,58 @@ describe("posts/link-policy", () => {
   it("isAllowedPostLinkHref mirrors normalizePostLinkHref truthiness", () => {
     expect(isAllowedPostLinkHref("https://ok.test")).toBe(true);
     expect(isAllowedPostLinkHref("not a url")).toBe(false);
+  });
+});
+
+describe("a legacy post whose sanitized markup changes when parsed again", () => {
+  it.each([
+    [
+      "<pre>\n\n<b>a&amp;b</b> &lt; c\u00A0d</pre><p>after</p>",
+      "\na&amp;b &lt; c&nbsp;dafter",
+      "\na&b < c\u00A0dafter",
+    ],
+    ["<p>x</p><pre>\n\ny</pre>", "x\ny", "x\ny"],
+    ["<pre>\n\n</pre>", "\n", "\n"],
+    [
+      "<pre>\n\n&lt;b&gt;x&lt;/b&gt;</pre>",
+      "\n&lt;b&gt;x&lt;/b&gt;",
+      "\n<b>x</b>",
+    ],
+  ])("keeps only its text, escaped: %j", (content, stored, text) => {
+    expect(normalizeStoredPostContent(content)).toBe(stored);
+    expect(legacyPostText(content)).toBe(text);
+  });
+});
+
+describe("a stored text node's null mark", () => {
+  const doc = (marks: unknown[]) =>
+    JSON.stringify({
+      type: "doc",
+      content: [
+        { type: "paragraph", content: [{ type: "text", text: "a", marks }] },
+      ],
+    });
+
+  it("is dropped, and the other marks are kept in order", () => {
+    const alone: unknown = JSON.parse(normalizeStoredPostContent(doc([null])));
+    const mixed: unknown = JSON.parse(
+      normalizeStoredPostContent(doc([null, { type: "bold" }, "x", 7])),
+    );
+
+    expect(alone).toEqual({
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "text", text: "a" }] }],
+    });
+    expect(mixed).toEqual({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "a", marks: [{ type: "bold" }, "x", 7] },
+          ],
+        },
+      ],
+    });
   });
 });

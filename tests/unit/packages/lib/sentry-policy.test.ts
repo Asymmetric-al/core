@@ -4,12 +4,16 @@ const {
   init,
   replayIntegration,
   browserSessionIntegration,
+  addIntegration,
+  captureRouterTransitionStart,
   clientEnv,
   runtimeEnvFlags,
 } = vi.hoisted(() => ({
   init: vi.fn(),
   replayIntegration: vi.fn(() => ({ name: "Replay" })),
   browserSessionIntegration: vi.fn(() => ({ name: "BrowserSession" })),
+  addIntegration: vi.fn(),
+  captureRouterTransitionStart: vi.fn(),
   clientEnv: { NEXT_PUBLIC_SENTRY_DSN: "https://public@example.invalid/1" },
   runtimeEnvFlags: { NODE_ENV: "production" },
 }));
@@ -19,8 +23,8 @@ vi.mock("@sentry/nextjs", () => ({
   init,
   replayIntegration,
   browserSessionIntegration,
-  addIntegration: vi.fn(),
-  captureRouterTransitionStart: vi.fn(),
+  addIntegration,
+  captureRouterTransitionStart,
 }));
 
 beforeEach(() => {
@@ -32,6 +36,8 @@ beforeEach(() => {
   init.mockClear();
   replayIntegration.mockClear();
   browserSessionIntegration.mockClear();
+  addIntegration.mockClear();
+  captureRouterTransitionStart.mockClear();
 });
 
 afterEach(() => vi.unstubAllEnvs());
@@ -140,5 +146,21 @@ describe("Sentry collection and compatibility policy", () => {
     }
     expect(init).not.toHaveBeenCalled();
     expect(replayIntegration).not.toHaveBeenCalled();
+  });
+
+  it("without a DSN the missionary browser still hands each navigation to Sentry and installs nothing", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "");
+    const client =
+      await import("../../../../apps/missionary/instrumentation-client");
+
+    expect(() =>
+      client.onRouterTransitionStart("/dashboard", "push"),
+    ).not.toThrow();
+    expect(captureRouterTransitionStart).toHaveBeenCalledWith(
+      "/dashboard",
+      "push",
+    );
+    expect(init).not.toHaveBeenCalled();
+    expect(addIntegration).not.toHaveBeenCalled();
   });
 });

@@ -42,7 +42,6 @@ interface SupportActivityResult {
 export async function logSupportActivity({
   conversation,
   actor,
-  verb,
   body,
   failed = false,
 }: SupportActivityInput): Promise<SupportActivityResult> {
@@ -61,7 +60,6 @@ export async function logSupportActivity({
     },
     supportMessageWriteAnswer,
   );
-  void verb;
   return { messageId: response.message.id };
 }
 

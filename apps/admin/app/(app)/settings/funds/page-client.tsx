@@ -903,7 +903,7 @@ function FundsScreen() {
 }
 
 export default function FundsPage() {
-  const { capabilities = [] } = useMC();
+  const { capabilities } = useMC();
   if (!capabilities.includes("contributions.manage_settings")) {
     return <FundsNoAccess />;
   }

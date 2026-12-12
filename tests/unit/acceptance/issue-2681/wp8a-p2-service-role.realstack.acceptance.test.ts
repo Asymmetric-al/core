@@ -638,13 +638,13 @@ describe.skipIf(!ADMIN_URL)(
          ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA acc2841_platform GRANT ALL ON TABLES TO service_role;
          ALTER DEFAULT PRIVILEGES FOR ROLE postgres GRANT TRUNCATE, TRIGGER ON TABLES TO service_role;`,
       );
-      applied = await db.query(migrationText()).then(
+      const failure = await db.query(migrationText()).then(
         () => null,
-        async (error: { code?: string; message?: string }) => {
-          await db.query("ROLLBACK").catch(() => undefined);
-          return `${error.code} ${error.message}`;
-        },
+        (error: { code?: string; message?: string }) =>
+          `${error.code} ${error.message}`,
       );
+      if (failure !== null) await db.query("ROLLBACK").catch(() => undefined);
+      applied = failure;
     }, BUILD_TIMEOUT);
 
     afterAll(async () => {

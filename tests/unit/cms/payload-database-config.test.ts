@@ -956,7 +956,7 @@ describe("what the installed Postgres adapter's logger receives when the role ch
   function fakeClient(query: () => Promise<unknown>) {
     return class FakeClient extends EventEmitter {
       connect(callback: (error: Error | null) => void) {
-        void Promise.resolve().then(() => callback(null));
+        queueMicrotask(() => callback(null));
       }
       query() {
         return query();

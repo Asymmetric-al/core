@@ -607,7 +607,7 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
       uri: "otpauth://",
       qrSlice: svg.slice(middle - 80, middle + 80),
     };
-    expect(forms.qrSlice.length, "a slice of the QR's SVG").toBe(160);
+    expect(forms.qrSlice, "a slice of the QR's SVG").toHaveLength(160);
     expect(await seriousViolations(page), "axe on enrolment").toEqual([]);
     const storageWhileEnrolling = await storageSnapshot(page);
 

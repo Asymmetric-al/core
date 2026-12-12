@@ -304,9 +304,9 @@ describe("contribution batch continuation", () => {
       });
       const signals: Array<AbortSignal | undefined> = [];
       let created: unknown = "still waiting";
-      void createContributionBatch((signal?: AbortSignal) => {
+      void createContributionBatch(async (signal?: AbortSignal) => {
         signals.push(signal);
-        return Promise.resolve(stalled());
+        return stalled();
       }).then(
         () => {
           created = "answered";

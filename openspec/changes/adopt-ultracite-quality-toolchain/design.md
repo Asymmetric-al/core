@@ -13,11 +13,24 @@ section 11 lists every removal and what stands in its place.
 made and are recorded here: reasons in the config are data (L2, L5, 4.2); the `SAFETY:` cast rule is off (4.1); Core's
 own rules and the oracles plugin are carried by name (L10); the edit hook is adapted in two halves (L11); the stack
 hold and pin comments are gone (L12); the backend fallback and the patch follow the cohort (L1, L4); E64 is superseded
-(section 5). New tasks TK-1, UP-1 and LC-0 are defined in section 6, and Landmines is open as decision 6.13
-(section 10). Where this change and `ban-source-comments` disagree about comments, the ban wins unless the owner rules
+(section 5). New tasks TK-1, UP-1 and LC-0 are defined in section 6, and Landmines was left open as decision 6.13
+(section 10; the owner closed it later the same day). Where this change and `ban-source-comments` disagree about comments, the ban wins unless the owner rules
 otherwise. Evidence E85 to E88 records what the resumption found.
 
-**Evidence.** `evidence.md` (E1 to E88). Classes: **[X]** executed, **[I]** inspected, **[Inf]** inferred, **[U]** unverified. Facts were
+**Owner decisions of 10 December 2026.** Recorded in `pause-handoff.md` section 6 as decisions 6.13 (closed) and
+6.16 to 6.19. The owner's words are quoted once, in that table; this design refers to the decisions by ID.
+
+- Decision 6.16: the compiler stays on the pinned TypeScript 7.1 beta with TSRS. This change has no step to a stable
+  7.1 compiler. The UP-1 cohort is frozen through M1, M2 and the manual repairs (L1, L8).
+- Decision 6.13: Landmines rules are judged one by one at LC-1; none may add or widen a pending scope (section 10).
+- Decision 6.17: the staff idle-limit sign-out retry left LC-0 for its own pull request, #3147. It was taken as a
+  behavior fix. No failed request reaches its new handler today, so it holds hardening and one lint repair (E101).
+- Decision 6.18: in #3144 the donor overview's failed-gift alert shows a gift dated D from D through D+45 and is
+  removed at the start of D+46, in local calendar days, across clock changes.
+- Decision 6.19: the two upstream regressions behind decision 6.15 are reported, as oxc-project/tsrs#1359 and a
+  comment on oxc-project/oxc#30960.
+
+**Evidence.** `evidence.md` (E1 to E101). Classes: **[X]** executed, **[I]** inspected, **[Inf]** inferred, **[U]** unverified. Facts were
 taken at Core `develop` `e6a5ce81a` unless an entry says otherwise; implementation started from `d2402280c`.
 
 **Companions.** `tasks.md` (the tracker), `implementation-guide.md` (how to work on this machine and in this
@@ -38,10 +51,11 @@ and every Core caller of Prettier are gone; Prettier may remain as a dependency 
 Done means all of the following, on a fresh frozen install of the final reviewed revision, each recorded with its
 command, revision, environment and result, and marked as run locally, run in CI on that commit, or not run:
 
-1. The tools are installed at the exact pins of section 3 and `oxlint-tsgolint` is not.
+1. The tools are installed at the exact pins of section 3 and `oxlint-tsgolint` is not. Those pins are the delivery
+   criterion: a newer release, including a stable TypeScript 7.1, does not reopen this list (decision 6.16).
 2. One root lint policy and one root formatter config are what every command, hook, editor and CI job uses.
 3. TSRS is shown to be the backend that runs, on Windows and Ubuntu (VR-2).
-4. All workspaces compile on 7.1-beta; the strict builds, the generators and the negative compile fixtures pass; the
+4. All workspaces compile on the pinned 7.1.0-beta; the strict builds, the generators and the negative compile fixtures pass; the
    classic API consumers still work (VR-7).
 5. The policy of section 4 reports zero findings and zero warnings over its whole scope, and the pending list of
    L5 is empty and deleted. The one baseline that remains is the shadcn ledger this change inherited, reported with
@@ -87,8 +101,10 @@ command, revision, environment and result, and marked as run locally, run in CI 
   (E27).
 - **Module mocks.** The mock rule has 1,273 findings, all in tests; 1,008 of them replace one of Core's own modules
   (E6, E15). Three ways around the stock detection are known (E20).
-- **Shadcn.** Six shadcn rules run on an ESLint bridge with a count ledger of 1,703 suppressed findings in 108 files,
-  with no growth allowed; the active change `integrate-design-system-lint` owns that repair (E60 to E63).
+- **Shadcn.** Six shadcn rules run on an ESLint bridge with a count ledger, `tooling/eslint-config/suppressions.json`,
+  with no growth allowed; the active change `integrate-design-system-lint` owns that repair (E60 to E63). On #3141
+  and #3145 the ledger allows 1,098 findings in 84 files (E92). The ledger records allowances, not a fresh raw count;
+  LC-1 measures the raw count.
 - **Tests.** Two test files could not be collected by `vitest list` (E67; repaired). The 1,781 central test files
   under `tests/` are not compiled today; one probe of the API tests found 172 type errors (E17). A file outside every
   program is checked by TSRS against a non-strict default and reports nothing (E28).
@@ -104,10 +120,10 @@ command, revision, environment and result, and marked as run locally, run in CI 
 <!-- prettier-ignore -->
 | Package | Pin | Role |
 |---|---|---|
-| `ultracite` | 8.3.0, with the patch in `tooling/quality/patches/` | presets and anti-slop rules |
-| `oxlint` | 1.94.0 | linter |
-| `oxfmt` | 0.79.0 | formatter |
-| `tsrs` | 7.1.0-beta.tsrs2 | typed-lint backend only |
+| `ultracite` | 8.3.2, with the patch in `tooling/quality/patches/` | presets and anti-slop rules |
+| `oxlint` | 1.96.0 | linter |
+| `oxfmt` | 0.81.0 | formatter |
+| `tsrs` | 7.1.0-beta.tsrs7 | typed-lint backend only |
 | `@typescript/native` | `npm:typescript@7.1.0-beta` | root compiler |
 | `typescript` in 16 workspaces | 7.1.0-beta | workspace compiler |
 | `typescript` at the root | 6.0.3, unchanged | classic API, parser, editor |
@@ -121,7 +137,18 @@ upgrade qualifies the four tools together, reruns VR-1 to VR-5 and VR-8, and dro
 release passes VR-1. Until then the patch is permanent: each Ultracite bump re-keys it in `patchedDependencies` and
 in its test (E84). Within this change the cohort moves once (UP-1), before the formatter cutover, so that Oxfmt's
 output changes land in one formatting commit rather than two (E86); after this change an upgrade is its own change.
-The compiler moves to 7.1 stable on its own (L8).
+UP-1 chose the cohort above, not the newest releases (decision 6.15, E91): every TSRS release from 7.1.0-beta.tsrs8
+to 7.1.0-rc.3 passes a 6 GiB memory cap in `typescript/no-base-to-string` on a group of Core's test fixtures, and
+Oxlint 1.97.0 crashes an anti-slop rule through its JS plugin interface. Oxfmt 0.81.0 writes the same bytes as 0.82.0 on Core.
+Both regressions are reported upstream: oxc-project/tsrs#1359, and a comment on oxc-project/oxc#30960, whose fix is
+oxc-project/oxc#30961 (decision 6.19).
+
+**The cohort is frozen** (decision 6.16). After UP-1 the four tools stay at the pins above through FC-1, FC-2, BC-1,
+LC-1, M1, M2, MK-1 and the repairs, until close-out. The compiler stays at `typescript@7.1.0-beta` (L8). A newer
+release of any of the four tools, or of the compiler, is not adopted in this change by default. It needs a new,
+separate decision and the same qualification as UP-1: the four tools together, E91's two reproducers, VR-1 to VR-5
+and VR-8 on Windows and Ubuntu, and a pending list that gains no entry. A release that fixes an upstream report is
+not by itself a reason to move. The backend fallback of L4 is a recorded remedy for a defect, not an upgrade.
 
 ### L2. One lint config
 
@@ -140,7 +167,9 @@ The compiler moves to 7.1 stable on its own (L8).
   (`.agents/**`, `.claude/**`, `.cursor/**`, `.next-docs/**`, `docs/**`, `tests/fixtures/skills/**`); negative
   fixtures; evidence trees; the nine vendored ReUI files for new-policy rules; `scripts/archon-factory/pack/**`
   (a changed pack is a new release under its own review).
-- Typed rules and JS-plugin rules are off in `*.{js,mjs,cjs,jsx}`, where they have no types to work with.
+- Typed rules and the type-only anti-slop rules are off in `*.{js,mjs,cjs,jsx}`, where they have no types to work
+  with, and so are the rules for syntax only TypeScript has, which cannot report on a JavaScript file. The parity
+  blocks turn the parity rules among them back on wherever ESLint enforces them in JavaScript (L5).
 - Policy fragments too long for one file live beside the launcher in `tooling/quality/` and are imported by the root
   config. There is no second entry config, no fix config and no nested config.
 
@@ -195,7 +224,7 @@ input order, one worker against many, semantic reporting on and off, the safe-fi
 checked. About eight short runs. This completes what E7 and E12 left open.
 **Fallback:** if a reproducible TSRS defect still blocks a gate after remedies are tried, record the cause, the
 reproducer, the coverage affected and the remedies, replace `tsrs` with the `oxlint-tsgolint` release that matches
-the pinned Oxlint (7.0.2008 or later from Oxlint 1.95, E84) in one separately reviewed commit, and name the unmet goal
+the pinned Oxlint (Oxlint 1.96.0 declares a peer range of 7.0.2008 or later, E84, E91) in one separately reviewed commit, and name the unmet goal
 in the final handoff. The compiler is not involved.
 
 ### L5. Existing violations: staged enablement, no ledger
@@ -214,9 +243,12 @@ rule, or per rule and workspace where a rule is large, each naming the task that
 request cleans an entry's scope and deletes the entry; from that commit the rule is an error there. Completion means
 the list is empty and the file is deleted.
 
-- **The list only shrinks.** `verify:lint-pending`, a script of a few lines in `ci:preflight` and CI, compares the
-  list with the one at the merge base and fails when an entry was added or its scope widened. Findings can still
-  grow inside a pending scope; the task that owns the entry repairs them.
+- **The paths where the policy is not enforced never grow.** `verify:lint-pending`, a script of a few lines in
+  `ci:preflight` and CI, compares the list with the one at the merge base and fails when an entry was added or its
+  scope widened, except a one-time entry the two amendments below admit. Such an entry lists, once, the findings of
+  a rule that was already off there with no entry. It is capped at its measured count, covers no path where the
+  rule is enforced, and cannot be added again once it is deleted. Findings can still grow inside a pending scope;
+  the task that owns the entry repairs them.
 - **Removing an entry is proved.** The pull request that deletes an entry adds a seeded violation for that rule to
   the config smoke test, which must fail through the root config. Without it a rule that another layer also turns
   off would stay off unnoticed (E26).
@@ -225,6 +257,85 @@ the list is empty and the file is deleted.
   as data (L2), which is a permanent exception and is listed in the final handoff.
 - The pending list is this change's only temporary baseline. Its owner is the coordinator, its no-growth rule is
   the check above, and its retirement is close-out.
+
+**Amendment of 11 December 2026 (arbiter ruling, E96).** Twenty-five rules are both parity rules and rules the
+Ultracite presets turn on for every file. The config used to turn them off everywhere and back on only on ESLint's
+paths, so outside those paths they were neither enforced, pending nor adapted. They now keep the presets' scope:
+
+- **Parity is a floor.** A rule that is both a parity rule and a preset rule is on wherever the presets put it, and
+  the parity blocks still make it an error on every path where ESLint enforces it. Thirteen of the 25 check syntax
+  only TypeScript has: in JavaScript files outside ESLint's paths they stay off through the JavaScript block of L2,
+  where they cannot report. In the nine vendored ReUI grid files of L2 a parity rule is on only where ESLint
+  enforces it: the grid's block turns every other policy rule off there, the preset parity rules ESLint does not
+  enforce there among them. A rule that is only a parity rule keeps ESLint's paths alone. A test or script profile
+  may turn one of the 25 off only as a named adaptation whose reason would hold for a new, clean file (L6). The
+  preset turns `no-restricted-imports` on with no options, so root `tests/**` and `scripts/**` stay outside the
+  tiers (4.3), and no tier's ban list changes.
+- **The refusal is narrowed.** "A rule the repository enforces today is never pending" applies where ESLint enforces
+  it. The config loader and `verify:lint-pending` refuse a pending entry for a parity rule only when the entry's
+  files can share a file with that rule's parity paths; the check errs toward refusing.
+- **One exception to the no-growth rule.** PL-1 should have listed the findings these rules have outside product
+  code. Three entries are added once, outside product code and outside every parity path:
+  `typescript/no-explicit-any` in `tests` (185, RS-tests), `eslint/no-unused-vars` in `tests` (57, RS-tests) and in
+  `scripts` (6, RS-scripts). `verify:lint-pending` accepts an entry missing from the merge base only if its rule,
+  workspace and owning task are on a fixed list in the script, its count and the measured findings are within the
+  listed count, and the merge base's parity record lists the rule. The fixed list holds only entries that are still
+  listed: the pull request that deletes such an entry deletes its row, after which it cannot be added again; the
+  list goes with its last row, and close-out (CL-1) deletes it at the latest. A third ruling of 11 December 2026
+  (E98) set this lifecycle, bound the admission to the owning task and made a row whose entry is gone fail the
+  check; a test keeps the 19 ruled rows and pins the list, row for row, to those it does not list as deleted, so
+  the change that deletes a row lists it there, and putting an entry back means restoring its row in the script and
+  taking it off that list, which a reviewer sees (E98, the second review). Nothing requires these three entries to
+  be deleted before LC-1: RS-tests and RS-scripts own them, and close-out's empty list binds them. This exception
+  is listed in the final handoff.
+- **The parity record outlives ESLint while a parity rule is pending.** While any pending entry names a parity
+  rule, `tooling/quality/eslint-parity.json`, or a replacement that a test proves identical in rules and paths,
+  stays the input the root config uses for its parity blocks and its refusal. LC-1 may not delete it or the parity
+  blocks when it retires ESLint (third ruling, E98).
+
+**Second amendment of 11 December 2026 (arbiter ruling, E97).** The same block also turned off 33 parity rules that
+only the scoped React and Next presets turn on: 25 React rules and 8 Next rules. Outside ESLint's paths they were
+neither enforced, pending nor adapted, against the framework scoping of 4.2. The scope rule above now covers every
+parity rule a preset turns on, whether a top-level preset or a scoped one:
+
+- **The preset's scope, with ESLint's paths as a floor.** Each of the 33 is on wherever its preset puts it (the React
+  rules in apps, packages and tests, the JSX ones in `*.{tsx,jsx}` only; the Next rules in the four apps, including the
+  five app config files ESLint's Next scope leaves out), and the parity blocks still make it an error on ESLint's
+  paths. A parity rule that no preset turns on, such as `typescript/no-require-imports`, keeps ESLint's paths alone.
+  The 23 rules with no findings, the 8 Next rules among them, are on at once.
+- **`react/jsx-key` is repaired.** Its 7 findings, all in one root test, now take keys from each item's identity.
+- **Sixteen one-time pending entries.** The fixed list in `verify:lint-pending` admits 16 more rule and workspace
+  pairs, 55 findings, each with its measured count as a ceiling and never on its rule's parity paths: for RS-react,
+  `react/set-state-in-effect` in `packages/ui` (7), `packages/lib` (4), `packages/database` (1) and `packages/auth`
+  (1); `react/immutability` in `packages/ui` (6); `react/refs` in `packages/ui` (8) and `packages/missionary` (1);
+  `react/globals` in `packages/database` (5); `react/preserve-manual-memoization` in `packages/ui` (4);
+  `react/purity` in `packages/lib` (2); `react/static-components` in `packages/database` (1); `react/use-memo` in
+  `packages/ui` (1); for RS-tests, in `tests`, `react/set-state-in-effect` (2), `react/immutability` (6),
+  `react/globals` (4) and `react/exhaustive-deps` (2). No other pair, rule or widening is admitted.
+- **The deadline.** "Repaired in the cutover" applies to all 16: their own RS-react and RS-tests pull requests delete
+  them before LC-1 merges, each adding its seeded violation, and LC-1 waits if an owner is late. LC-1's verification
+  adds a test that no entry in `tooling/quality/pending.json` names any of these 33 rules, against the fixed list
+  in `quality-parity-scope.test.ts`. The third ruling (E98) narrowed the second ruling's wording, "no pending entry
+  for a parity rule remains", to this check: the first amendment's three entries are not due before LC-1. The
+  repairs follow 4.5: a repair in a shared component or hook
+  first gets a preservation test that passes before and after and fails for a deliberately wrong variant; a repair
+  that would change what a user sees or when data loads is named and decided as a product change; no finding is
+  cleared by a disable directive, a memo or ref workaround that only silences the rule, or a new 4.2 adaptation; and
+  a false positive of Oxlint's reimplementation is reported upstream and then either gets a narrow override with its
+  reason as data, listed in the final handoff, or is repaired. This exception is listed in the final handoff beside
+  the first.
+- **The proof for `react/preserve-manual-memoization`.** Its PL-0 seed reports nothing in either engine (PL-0 F2),
+  and no hand-written seed reported through Oxlint (E97, E98), though the rule reports four findings in
+  `packages/ui/components/shadcn/data-grid/data-grid.tsx`. The RS-react pull request that deletes this entry adds a
+  `.tsx` seed reduced from that component as it was before the repair, linted at a `packages/**` path through the
+  real root config and asserted by its rule URL, and the pull request shows the seed reporting on its own branch;
+  if no reduced copy reports, the smallest unreduced excerpt that reports is the seed. Before the repair, while
+  ESLint is still installed, the same pull request runs the incumbent `react-hooks/preserve-manual-memoization` on
+  that seed and records the result. If the incumbent reports it, the seed is also this rule's seeded violation for
+  the cutover, PL-0 F2 is closed, and the old seed's "both engines silent" pin stays. If it does not, the four
+  findings follow the false-positive branch above, the seed still proves the removal, and LC-1's record states that
+  the positive parity seed for this rule remains unmet. A missing seed never keeps the entry past LC-1 (third
+  ruling, E98).
 
 ### L6. Policy scope
 
@@ -277,7 +388,9 @@ reason. A mock of Core's own code is repaired (section 4.5). "Hard to migrate" i
 ### L8. Compiler
 
 TypeScript 7.1.0-beta compiles all 16 workspaces. Classic 6.0.3 stays at the root for the compiler API, the parser
-and the editor. TS-1 lands as one revertible commit (section 6). **Rollback** is one forward commit that returns the
+and the editor. TS-1 lands as one revertible commit (section 6). The compiler stays at `typescript@7.1.0-beta` until
+this change closes, with TSRS as the typed-lint backend (decision 6.16): there is no step to a stable 7.1 compiler
+here, and a later compiler move is its own change with its own qualification and rollback rehearsal. **Rollback** is one forward commit that returns the
 pins, the alias, the lockfile and the verifier's expected versions to 7.0.2 and keeps the fixtures, `ES2023.Intl` and
 the two Admin repairs; it is rehearsed once, in a scratch copy, when TS-1 lands.
 
@@ -310,8 +423,8 @@ Arbiter ruling of 2026-11-20 (E79). TS-3 inventories every authored TypeScript s
   comments; E63), so every general ESLint plugin can be removed. The cutover verifies both the gated result and the
   raw count, and no per-file or per-rule allowance rises. A repair elsewhere that touches a UI file reviews that
   file's raw findings, since replacing an old violation with a new one leaves the count unchanged; a regression this
-  change introduces is fixed here. The 1,703 legacy findings and the ledger's retirement stay with
-  `integrate-design-system-lint` (tasks 5.4 to 5.10). The final handoff reports the actual raw count, the owner and
+  change introduces is fixed here. The legacy findings (the ledger allows 1,098 in 84 files on #3141, E92) and the
+  ledger's retirement stay with `integrate-design-system-lint` (tasks 5.4 to 5.10). The final handoff reports the actual raw count, the owner and
   the open tasks: enforcement preserved, legacy cleanup not done here.
 - **Core's own rules** (E82, E85). Four rules of Core's own are enforced at `error` and stay enforced, in their
   scopes, through the linter cutover: `own-api/no-direct-call`, `tenant-navigation/no-prefixless-navigation` and
@@ -324,9 +437,14 @@ Arbiter ruling of 2026-11-20 (E79). TS-3 inventories every authored TypeScript s
   `@typescript-eslint/parser` or moves them with their importers. Any rule of Core's own added later is handled the
   same way.
 - **The oracles plugin** (E85). Develop added `@tanstack/eslint-plugin-oracles` on `**/tests/oracles/**/*.oracle.ts`,
-  where a disable directive has no effect (`docs/ai/rules/oracles.md`). The parity list cannot see it, because its
-  probes never name an oracle file, so LC-1 carries it by name, under the same test as Core's own rules, with the
-  directive-free property kept. Develop's `fulfilPublish` import group is an import-tier ban; TK-1 moved it with the
+  where a disable directive has no effect (`docs/ai/rules/oracles.md`): its recommended config sets six rules at
+  `error` (`oracle/no-disabled`, `oracle/no-oracle-disable`, `oracle/no-unit-test`, `oracle/oracle-property-only`,
+  `oracle/pure-model`, `oracle/replayable-seed`) and turns inline configuration off. Before the WP-B fixes (#3139,
+  `3ac39ed7c`), the parity list could not see them, because its probes never named an oracle file. It now records
+  them as unexpected gaps, with their glob. LC-1 carries all six by name. For each rule, a failing
+  control and a clean twin on a real oracle path run through public `bun run lint`, and a further control shows
+  that a disable directive cannot silence it. The incumbent ESLint oracle config stays until the replacement passes
+  these controls. Develop's `fulfilPublish` import group is an import-tier ban; TK-1 moved it with the
   tiers (4.3, E88).
 
 ### L11. Staging, hooks and editors
@@ -355,6 +473,11 @@ Arbiter ruling of 2026-11-20 (E79). TS-3 inventories every authored TypeScript s
   baseline (through the two refresh modes of SD-1) and the skill audit (through `skills:sync` and
   `update-skill-audit-hashes.mjs`). No hash is updated to hide an unexplained change. The comment baseline of
   `ban-source-comments` is refreshed with `verify:comments -- --write` when a count drops, never to cover growth.
+- The shadcn upstream baseline is already stale before the formatter runs: on develop and on #3141, 14 of its hashes
+  do not match the files and one required proof file no longer exists (E92). A formatting commit that rehashed it
+  would attest those unrelated changes. Before FC-2 it is reconciled on its own (task 4.5a): each mismatch is checked
+  against the change that made it, refreshed with `scripts/verify/shadcn-diff.mjs --refresh-local`, and reviewed;
+  the missing proof is replaced or its claim removed by the change that owns it.
 - The Shadscan and React Doctor ledgers and the acceptance suites' byte pins were retired on develop (#2725, #2723,
   #2716). This change never re-creates what develop retired, and reasons for a changed pinned check go in the commit
   message, not in a comment.
@@ -415,7 +538,7 @@ Each adaptation is in the final override block with its reason as data (L2).
 | It contradicts a Core convention or another rule | `func-style`, `unicorn/filename-case`, `no-inline-comments`, `no-warning-comments`, `prefer-named-capture-group`, `oxc/no-barrel-file`, `typescript/consistent-type-definitions`, `typescript/non-nullable-type-assertion-style`, `anti-slop/require-safety-comment-for-type-assertion` (the comment ban, decision 6.1), `react/hook-use-state` (Core's `useState` naming, decision 6.8); `no-use-before-define` for classes only; `eqeqeq` with `null` ignored |
 | It is an arbitrary metric or style | `complexity`, `class-methods-use-this`, `prefer-destructuring`, `no-plusplus`, `no-bitwise`, `unicorn/no-await-expression-member`, `unicorn/consistent-function-scoping`, `promise/avoid-new`, `unicorn/no-array-for-each`, `react/jsx-handler-names`, `react/todo`, `vitest/require-mock-type-parameters` |
 | It weakens tests | `vitest/prefer-to-be-truthy`, `vitest/prefer-to-be-falsy`, `vitest/prefer-strict-equal`, `vitest/max-expects`, `vitest/require-top-level-describe`, `vitest/prefer-import-in-mock`, `vitest/prefer-describe-function-title` |
-| Configured | `strict-boolean-expressions` allows nullable strings and booleans, never numbers; `prefer-nullish-coalescing` ignores primitives; `no-confusing-void-expression` allows arrow shorthand; `no-floating-promises` with `ignoreVoid: false`; `return-await` always; `object-shorthand` ignores constructors; `ban-ts-comment` allows only a described `@ts-expect-error` |
+| Configured | `strict-boolean-expressions` allows nullable strings and booleans, never numbers; `prefer-nullish-coalescing` ignores primitives; `no-confusing-void-expression` allows arrow shorthand; `no-floating-promises` with `ignoreVoid: false`; `return-await` always; `object-shorthand` ignores constructors; `ban-ts-comment` allows only a described `@ts-expect-error`; `unicorn/no-useless-undefined` allows an arrow that returns `undefined`, Core's one explicit no-op, while `no-empty-function` stays on (decision 6.14) |
 
 **Framework scoping.** React rules that inspect JSX apply to `*.{tsx,jsx}`; the rest of the React preset applies to
 all TypeScript in apps, packages and tests. The Next preset applies to the four apps, resolved from the root. The
@@ -472,7 +595,7 @@ negative test; removing a runtime check. Every repair brief carries this list, a
 against it. A reviewer reliably sees `any`, a chained assertion and a deleted test; an always-true guard, an
 overloaded cast helper and a boilerplate directive reason are easier to miss, so the reviewer reads every new type
 guard, helper and disable directive's stated invariant in the diff. No repair adds a comment (AL-2751). A lint rule
-is added only if a review finds one of these actually being done; Oxlint 1.94.0 has no `no-restricted-syntax`, so such a rule would be `no-restricted-properties`,
+is added only if a review finds one of these actually being done; Oxlint 1.96.0 has no `no-restricted-syntax`, so such a rule would be `no-restricted-properties`,
 `vitest/no-restricted-vi-methods` or a small JS-plugin rule.
 
 **Behavior-relevant repairs are made test-first.** When emitted JavaScript changes but behavior must not, write a
@@ -506,7 +629,18 @@ established defect needs a test that fails before the fix and passes after. Rule
   an injected dependency, a fake at the external boundary, or an existing test double. The repaired test is shown to
   still fail for the wrong behavior it protects; no assertion is weakened to remove a mock. No test reaches a real
   service: the unit setup already deletes the service-role key, and MK-1 adds the payment secret key to it.
-- **Non-null assertions.** Keep the failure: narrow and then throw. No `?.` or `??` default in its place.
+- **Non-null assertions.** TypeScript erases `x!` and keeps its operand. A stand-alone `x!` therefore passes `null`
+  or `undefined` along where the value is missing, while `x!.id` already throws there. Narrowing and throwing can
+  add a rejection that was never there, so the test pins the enclosing operation, not the assertion. The recipe:
+  1. Where the type or an upstream invariant already proves the value present, fix the type and delete the
+     assertion.
+  2. Otherwise, first pin today's behavior for the missing case with a test that passes on the base: what the
+     function returns, throws or shows when the value is absent, including a legitimate zero or empty value.
+  3. Narrow. If the narrowed code continues as before, the pinned test passes unchanged.
+  4. If the narrowed code would now reject where it used to continue, that is a product decision, never a silent lint
+     repair: keep the old behavior explicitly, or name the change and get it decided before the repair lands.
+
+  A `?.` or a `??` default that invents a value is not a repair.
 
 **Every repair pull request** is reviewed by a model other than its author, passes the existing suites for what it
 touched, and states which pending lines it removes.
@@ -551,7 +685,7 @@ command, revision and result in `tasks.md`.
 | TC-3 | The first root `oxlint.config.mts` and the launcher `tooling/quality/lint.mts` (L2, L3) | tools | VR-4 (first config, launcher exit codes and suppression-file refusal) |
 | TC-4 | The TSRS proof on Windows and Ubuntu (L4), and checks 4 and 5 in `typescript-toolchain.mjs` | tools | VR-2 |
 | TF-1 | Repair the two test files Vitest cannot collect (E67): delete the one-line duplicate, wrap the other in a `describe` | tools | `vitest list` exits 0 for both |
-| TK-1 | The takeover after the pause: the records refreshed on current develop, the 64 MiB report limit lifted (E87), decisions 6.1 and 6.8 in the config, develop's `fulfilSitePublish` ban ported to the tiers, reasons as data with their test, this amendment | takeover | the records' `--check`; `lint-pending.mts --base`; the scope fixtures; the resolved config identical before and after the reason conversion |
+| TK-1 | The takeover after the pause: the records refreshed on current develop, the 64 MiB report limit lifted (E87), decisions 6.1 and 6.8 in the config, develop's `fulfilSitePublish` ban ported to the tiers, reasons as data with their test, this amendment | takeover | the `--check` of the program inventory and the parity record. `lint-counts.json` was regenerated, because `lint-pending.mts` had no `--check` at that revision; its first passing check is at `3ac39ed7c` (E92). `lint-pending.mts --base`; the scope fixtures; the resolved config identical before and after the reason conversion |
 | UP-1 | The one cohort upgrade of L1: Ultracite, Oxlint, Oxfmt and TSRS together, the patch re-keyed, the launcher's tool-failure patterns and the version-pinned tests updated, new typed rules classified | tools | VR-1 to VR-5, VR-8; the counts re-measured |
 | TS-1 | The compiler cohort: the alias, 16 pins and the lockfile; the two Admin repairs; `ES2023.Intl` in every `lib`; `.next/types/**/*.ts` in the three product apps' `tsconfig.json` and `next typegen` before `tsc`; the version verifier and its tests; the compiler-family fixtures; the Windows fix in the Principal harness; the TypeScript rulebook and readiness guide | compiler | VR-7 |
 | GEN-1a | Payload types present and absent; the import-map producer equals the committed file | compiler | VR-7 |
@@ -562,24 +696,28 @@ command, revision and result in `tasks.md`.
 | FM-3 | Find all formatter consumers by reference search. Port each with its test: the two Python renderers use the CLI; the others use the adapter (L7). | formatter | VR-8 |
 | GEN-1b | The currency generator and the import-map postprocessor format through the adapter | formatter | VR-8 |
 | SD-1 | `--refresh-local` and `--refresh-diffs` for the shadcn baseline | formatter | its tests |
+| SD-2 | Reconcile the shadcn upstream-review baseline, stale before formatting (L12, E92), with reviewed `--refresh-local` runs, before FC-2 | formatter | `shadcn-diff.mjs` passes on the parent of FC-2 |
 | FC-1 | Formatter cutover: commands, `lint-staged`, CI, editor settings, contract tests and docs; the direct Prettier dependency removed, and a reference search finds no Core caller of Prettier | formatter | VR-8, VR-9 |
 | FC-2 | The one formatting commit, then its blame-ignore entry; records refreshed as L12 says | formatter | the reviewer's replay (L7); `format:check`; a second pass changes nothing |
 | PL-0 | The parity list: every rule the incumbent ESLint configs enforce at `error`, with its scope, mapped to Oxlint, to a bridge, or to a stated gap | linter | VR-4 |
 | PL-1 | The per-rule policy from fresh counts: section 4 in the config, the test and script profile with a reason per rule, `tooling/quality/pending.json` with a task per entry, and `verify:lint-pending` | linter | VR-4 |
 | PL-2 | Framework scoping, Playwright scope and the four import tiers, with a failing and a clean fixture each | linter | VR-3, VR-4 |
 | QB-1 | The Query bridge config and the uncached per-workspace `lint:query` task | linter | VR-5 |
-| LC-0 | Repair, before the cutover, every finding that can never be pending: rules ESLint enforces today, the Query bridge, and rule and workspace pairs with no pending entry | linter | typed lint with the pending list applied reports nothing; `lint:query` passes |
+| LC-0 | Repair, before the cutover, every finding that can never be pending: rules ESLint enforces today, the Query bridge, and rule and workspace pairs with no pending entry. Delivered as #3141, #3143, #3144 and #3147 (decision 6.17) | linter | on one revision with all four merged: typed lint with the pending list applied reports nothing; `lint:query` passes; `lint-counts.json` and the program inventory are regenerated from that revision |
+| PS-1 | A parity rule that a preset also turns on keeps that preset's scope, with ESLint's paths as a floor (L5, the amendments of 11 December 2026): the adaptation block turns off only the two parity rules no preset turns on; the vendored grid's block comes before the parity blocks; a pending parity rule is refused only on its parity paths; the `prefer-const`, `import/no-duplicates` and `react/jsx-key` findings repaired; 19 one-time pending entries and the fixed list that admits them; the launcher refuses an explicit path that matches nothing | linter, in a pull request of its own before LC-1 | VR-4 with the seeded violations of `quality-parity-scope.test.ts`; every parity rule an error on a sample of each of its parity paths, and in the vendored grid every parity rule ESLint enforces there except `react/exhaustive-deps`, with the pending list applied; the config's refusal and the fixed list's admission, ceiling, task binding, stale-row checks and row-for-row pin in `quality-lint-pending.test.ts`; `lint-pending.mts --base`; typed lint with the pending list applied reports what the base reports; independent review |
 | BC-1 | The one backend comparison of L4, in a scratch copy at the cutover revision | linter | its record |
-| LC-1 | Linter cutover: `lint` and workspace scripts, `lint-staged`, CI, directive conversion, the reduced shadcn bridge config, general ESLint removed, contract tests and a first `docs/ai/rules/code-quality.md` | linter | VR-4, VR-6, VR-9 |
-| WF-2 | The edit hook of #2726 adapted (L11) | linter, or after #2726 | VR-10 |
+| LC-1 | Linter cutover: `lint` and workspace scripts, `lint-staged`, CI, directive conversion, the reduced shadcn bridge config, general ESLint removed, contract tests and a first `docs/ai/rules/code-quality.md`. The six oracle rules carried as L10 says. On the cutover revision, before any script or ESLint config changes, `node scripts/verify/eslint-parity.mts --check`; because `oxlint.config.mts` imports `tooling/quality/eslint-parity.json`, the parity rule list moves into data the config owns before ESLint is retired or that file is deleted. The parity record is deliberately not checked in CI before LC-1: until then Oxlint gates nothing, and such a check would make every develop pull request that touches an ESLint config regenerate a migration record | linter | VR-4, VR-6, VR-9; for each oracle rule a failing control, a clean twin and a directive that cannot silence it, through public lint on a real oracle path; the parity `--check` on the cutover revision, before ESLint's inputs change; public lint passes with `eslint-parity.json` absent, and while any pending entry names a parity rule a test proves the config-owned parity data identical to the record in rules and paths; a test that no entry in `tooling/quality/pending.json` names any of the 33 rules of L5's second amendment |
+| WF-2 | The edit hook of #2726 adapted (L11), in two halves | formatter half with FC-1 and FC-2; lint half with LC-1 | VR-10 |
 | M1 | The spacing fix with formatting, to a fixed point, as one commit | mechanical | the reviewer's replay (L7); typecheck; tests; the test names in the unit run's report unchanged, on one platform |
 | M2 | Safe autofix rules, one commit each, compile-gated; failing files reverted | mechanical | the reviewer's replay; typecheck; tests |
 | MK-1 | Module mocks: sort the findings into external-boundary and internal mocks; add the evasion checks; add the payment key to the unit setup's deleted keys | repairs | VR-4 fixtures for the three evasions |
-| RS-\* | Repairs by area (one pull request per workspace or rule group), each deleting pending entries and adding their seeded violations | repairs | section 4.5; the area's suites; test names and the Playwright list compared before and after for changed test files; independent review |
+| RS-\* | Repairs by area (one pull request per workspace or rule group), each deleting pending entries and adding their seeded violations; the pull request that deletes a one-time entry of L5's amendments deletes its row in the fixed list | repairs | section 4.5; the area's suites; test names and the Playwright list compared before and after for changed test files; independent review |
+| RS-db-types | Every Supabase client carries the generated `Database` type, starting with `AdminSupabaseClient` (`packages/database/supabase/admin.ts`); a read is parsed at its boundary only where the generated types cannot express its shape; the casts of untyped rows in a fixed repository-wide inventory are removed or replaced (#3142, decision 6.1) | repairs | a check that fails on the base: a real selected field keeps its expected type; a negative compile fixture consuming a wrong projection as the expected row fails to compile; wrong-shaped input fails at each parser boundary; for each inventory entry, a compile-time fixture or parser test that fails for the wrong shape of that read (one fixture may cover several entries if it exercises each of them); the inventory checked against source. A zero lint run does not count, because the untyped client hides those casts from every enabled rule (E87) |
+| RS-up1-rules | Turn on the two rules UP-1 leaves off, `unicorn/prefer-export-from` and `typescript/no-unsafe-class-instance-assignment`: repair their findings in code, rewrite the scope fixtures that keep an import in use with `export const X = imported;`, and delete the adaptation group (task 7.3, decision 6.15, E91) | repairs | a seeded violation per rule in `quality-lint-scopes.test.ts`; typed lint with every rule on reports none of them |
 | WF-5 | The rulebook, AGENTS routing, the canonical Ultracite skill through `skills:sync`, the OpenSpec specs | close-out | `skills:verify`; docs tests |
 | WF-7 | Observe each harness in normal use, once natively and once under T3 where both are in use. Record the settings file, profile and worktree of each run. The hook runs once per edit and its report reaches the model. | close-out | VR-10 |
-| PF-1 | Time and peak memory of `lint`, `format:check` and `typecheck`, before and after, on one machine | close-out | the two records |
-| CL-1 | Close-out: pending list deleted, unused-directive errors on, VR-12, the independent final review, the handoff. The factory owns the pack release. Its lint and format ignores remain; neither cleanup is done here. The handoff is short and links `design.md` and `evidence.md`. It gives what was built and why, with the exact versions in L1; the council's models, efforts, substitutions, rounds and scores (§12); what became of the research handoff's recommendations (§10); what was demonstrated, what passed and what remains unverified (§1); the daily commands and the native, T3 and editor workflow (L3, L11); and every blocker, unfinished goal, fallback and manual step. It also confirms that the research handoff still matches the digest in the design header. | close-out | section 1 |
+| PF-1 | Time and peak memory of `lint`, `format:check` and `typecheck`, before and after, on one reproducible machine. The "before" record is taken before the first switchover (FC-1 or LC-1) changes what those commands run; the "after" record at close-out | before FC-1; close-out | the two records, with revision, inputs and environment |
+| CL-1 | Close-out: pending list deleted (with the fixed list of L5's amendments, if a row is left), unused-directive errors on, VR-12, the independent final review, the handoff. The factory owns the pack release. Its lint and format ignores remain; neither cleanup is done here. The handoff is short and links `design.md` and `evidence.md`. It gives what was built and why, with the exact versions in L1; the council's models, efforts, substitutions, rounds and scores (§12); what became of the research handoff's recommendations (§10); what was demonstrated, what passed and what remains unverified (§1); the daily commands and the native, T3 and editor workflow (L3, L11); and every blocker, unfinished goal, fallback and manual step. It also confirms that the research handoff still matches the digest in the design header. | close-out | section 1 |
 
 **Withdrawn, never reused:** AP-1, SR-1, VM-1, VQ-1, TID-1, TC-5, TC-6, FB-1, PL-3, PL-4, PL-5, MI-1, TA-1, FP-1,
 GH-1, PO-1, RD-1, RD-2, FIX-1, UIB-1, PC-1, CT-0a, CT-0b, CT-1, CT-T, TS-2, INV, IN-0, IN-1, SW-1, CTI, the W-MOCK
@@ -597,6 +735,11 @@ PRUNE-1. Section 11 says what replaced each.
   imported type in another workspace, a shared tsconfig preset, the compiler pin, an app route, and a type change in
   a workspace that a `scripts/` or `tooling/` program imports. The lint gate, `lint:query` included, is uncached
   (L3, L10).
+- The root programs (root configuration, `scripts/`, `tooling/`) are compiled on every same-repository pull request:
+  the unit matrix runs there on every event with no changed-path filter, and
+  `tests/unit/scripts/typescript-root-programs.test.ts` compiles all three (E92). The affected-only `typecheck` step
+  can select no task for a root-only change, so the unit run is what covers it. Fork pull requests skip the unit
+  matrix and are not covered. Covering them is optional and not required for this change.
 - At most four typed lints or typechecks run at once on one machine; parallel agents set `CORE_LINT_PARALLEL=1`.
 - If the lint job passes 20 minutes, the two bridges move to parallel jobs.
 
@@ -626,7 +769,8 @@ PRUNE-1. Section 11 says what replaced each.
 - **Compiler:** RB-1 (L8). **Backend:** the fallback of L4. **Formatter:** revert the cutover before the formatting
   commit; after it, fix forward. **Linter:** revert the cutover pull request; the repairs made since stay valid under
   ESLint. **Hook:** remove its registration; the commands remain.
-- **Upgrades:** the four tools together, in their own change (L1).
+- **Upgrades:** the four tools together, in their own change (L1). Within this change the cohort is frozen after UP-1
+  and the compiler stays at 7.1.0-beta (decision 6.16).
 - Never turn the anti-slop rules off wholesale, and never add a baseline.
 
 ---
@@ -651,8 +795,14 @@ owner's documents into the repository; optional presets that Core has no source 
 shadcn repair and any port of those rules to Oxlint (with `integrate-design-system-lint`); import and class sorting;
 `prefer-query-options`; a process-wide network guard for unit tests.
 The optional Landmines preset was deferred because its comment ban conflicted with the `SAFETY:` comments this plan
-required. Decision 6.1 removed that requirement, so whether to adopt Landmines, whole or rule by rule, is decision
-6.13, settled before the linter cutover (E87).
+required. Decision 6.1 removed that requirement (E87). The owner closed decision 6.13 on 10 December 2026
+(`pause-handoff.md` section 6 quotes the words). The resulting decision:
+
+- The preset is not adopted wholesale.
+- At LC-1 the decider takes each Landmines rule on its own merits, by current best practice.
+- A rule is adopted only if it lands with zero findings, or with its repairs in the same change.
+- No Landmines rule may add or widen a pending scope.
+- A rule that is not adopted is recorded off, with a one-line reason as data (L2).
 
 ---
 
@@ -717,7 +867,13 @@ required. Decision 6.1 removed that requirement, so whether to adopt Landmines, 
 ## 13. Risks and open points
 
 - **Scale.** The repairs are thousands of sites, and the module-mock repairs alone touch about 400 test files. PL-1
-  and MK-1 size them before any repair starts. **[U]** Most of the remaining effort is expected here.
+  and MK-1 size them before any repair starts. **[U]** Most of the remaining effort is expected here. The honest
+  size on #3141 (`lint-counts.json` measured at `5a67cfe3c`, every rule on) is 191,794 findings. Of these,
+  `require-readable-spacing` is 91,188 (47.5%), which M1 clears, leaving about 100,606 before M2; `curly` alone is
+  15,051 (E92). What M2 clears is unknown until it runs. The pending list's entry count (805 on #3141, 789 on #3145)
+  counts scopes, not findings, and does not measure repair throughput: findings can grow inside a scope, and one
+  deleted entry can stand for one finding or thousands. Progress is measured from `lint-counts.json` at a stated
+  revision.
 - **Parity gaps.** **[U]** A rule the old ESLint configs enforce may have no Oxlint equivalent; PL-0 lists each one before
   the cutover, and a gap that matters keeps the cutover from retiring that rule's plugin.
 - **Reviews carry the weight** that tooling carried in v10. A repair that passes its tests and reads well can still

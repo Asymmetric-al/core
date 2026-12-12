@@ -1011,84 +1011,6 @@
     "count": 14
   },
   {
-    "rule": "eslint/no-negated-condition",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 31
-  },
-  {
-    "rule": "eslint/no-negated-condition",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 7
-  },
-  {
-    "rule": "eslint/no-negated-condition",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 29
-  },
-  {
-    "rule": "eslint/no-negated-condition",
-    "workspace": "apps/missionary",
-    "task": "RS-apps-missionary",
-    "count": 7
-  },
-  {
-    "rule": "eslint/no-negated-condition",
-    "workspace": "packages/api",
-    "task": "RS-packages-api",
-    "count": 14
-  },
-  {
-    "rule": "eslint/no-negated-condition",
-    "workspace": "packages/auth",
-    "task": "RS-packages-auth",
-    "count": 2
-  },
-  {
-    "rule": "eslint/no-negated-condition",
-    "workspace": "packages/database",
-    "task": "RS-packages-database",
-    "count": 1
-  },
-  {
-    "rule": "eslint/no-negated-condition",
-    "workspace": "packages/email",
-    "task": "RS-packages-email",
-    "count": 1
-  },
-  {
-    "rule": "eslint/no-negated-condition",
-    "workspace": "packages/lib",
-    "task": "RS-packages-lib",
-    "count": 2
-  },
-  {
-    "rule": "eslint/no-negated-condition",
-    "workspace": "packages/missionary",
-    "task": "RS-packages-missionary",
-    "count": 1
-  },
-  {
-    "rule": "eslint/no-negated-condition",
-    "workspace": "packages/ui",
-    "task": "RS-packages-ui",
-    "count": 19
-  },
-  {
-    "rule": "eslint/no-negated-condition",
-    "workspace": "scripts",
-    "task": "RS-scripts",
-    "count": 20
-  },
-  {
-    "rule": "eslint/no-negated-condition",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 15
-  },
-  {
     "rule": "eslint/no-nested-ternary",
     "workspace": "(root)",
     "task": "RS-root",
@@ -1332,6 +1254,18 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 4
+  },
+  {
+    "rule": "eslint/no-unused-vars",
+    "workspace": "scripts",
+    "task": "RS-scripts",
+    "count": 6
+  },
+  {
+    "rule": "eslint/no-unused-vars",
+    "workspace": "tests",
+    "task": "RS-tests",
+    "count": 57
   },
   {
     "rule": "eslint/no-use-before-define",
@@ -2013,9 +1947,27 @@
     "count": 1
   },
   {
+    "rule": "react/exhaustive-deps",
+    "workspace": "tests",
+    "task": "RS-tests",
+    "count": 2
+  },
+  {
     "rule": "react/exhaustive-effect-dependencies",
     "task": "RS-react",
     "count": 19
+  },
+  {
+    "rule": "react/globals",
+    "workspace": "packages/database",
+    "task": "RS-react",
+    "count": 5
+  },
+  {
+    "rule": "react/globals",
+    "workspace": "tests",
+    "task": "RS-tests",
+    "count": 4
   },
   {
     "rule": "react/hooks",
@@ -2028,6 +1980,18 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 1
+  },
+  {
+    "rule": "react/immutability",
+    "workspace": "packages/ui",
+    "task": "RS-react",
+    "count": 6
+  },
+  {
+    "rule": "react/immutability",
+    "workspace": "tests",
+    "task": "RS-tests",
+    "count": 6
   },
   {
     "rule": "react/incompatible-library",
@@ -2083,10 +2047,76 @@
     "count": 34
   },
   {
+    "rule": "react/preserve-manual-memoization",
+    "workspace": "packages/ui",
+    "task": "RS-react",
+    "count": 4
+  },
+  {
+    "rule": "react/purity",
+    "workspace": "packages/lib",
+    "task": "RS-react",
+    "count": 2
+  },
+  {
+    "rule": "react/refs",
+    "workspace": "packages/missionary",
+    "task": "RS-react",
+    "count": 1
+  },
+  {
+    "rule": "react/refs",
+    "workspace": "packages/ui",
+    "task": "RS-react",
+    "count": 8
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "workspace": "packages/auth",
+    "task": "RS-react",
+    "count": 1
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "workspace": "packages/database",
+    "task": "RS-react",
+    "count": 1
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "workspace": "packages/lib",
+    "task": "RS-react",
+    "count": 4
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "workspace": "packages/ui",
+    "task": "RS-react",
+    "count": 7
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "workspace": "tests",
+    "task": "RS-tests",
+    "count": 2
+  },
+  {
     "rule": "react/state-in-constructor",
     "workspace": "tests",
     "task": "RS-tests",
     "count": 3
+  },
+  {
+    "rule": "react/static-components",
+    "workspace": "packages/database",
+    "task": "RS-react",
+    "count": 1
+  },
+  {
+    "rule": "react/use-memo",
+    "workspace": "packages/ui",
+    "task": "RS-react",
+    "count": 1
   },
   {
     "rule": "typescript/array-type",
@@ -2186,18 +2216,6 @@
     "rule": "typescript/consistent-type-exports",
     "task": "RS-typescript",
     "count": 9
-  },
-  {
-    "rule": "typescript/consistent-type-imports",
-    "workspace": "packages/api",
-    "task": "RS-packages-api",
-    "count": 1
-  },
-  {
-    "rule": "typescript/consistent-type-imports",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 141
   },
   {
     "rule": "typescript/dot-notation",
@@ -2392,6 +2410,12 @@
     "rule": "typescript/no-dynamic-delete",
     "task": "RS-typescript",
     "count": 42
+  },
+  {
+    "rule": "typescript/no-explicit-any",
+    "workspace": "tests",
+    "task": "RS-tests",
+    "count": 185
   },
   {
     "rule": "typescript/no-floating-promises",
@@ -3643,12 +3667,6 @@
   },
   {
     "rule": "unicorn/no-useless-undefined",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 2
-  },
-  {
-    "rule": "unicorn/no-useless-undefined",
     "workspace": "packages/api",
     "task": "RS-packages-api",
     "count": 19
@@ -3847,12 +3865,6 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 8
-  },
-  {
-    "rule": "unicorn/prefer-import-meta-properties",
-    "workspace": "(root)",
-    "task": "RS-root",
-    "count": 1
   },
   {
     "rule": "unicorn/prefer-import-meta-properties",
