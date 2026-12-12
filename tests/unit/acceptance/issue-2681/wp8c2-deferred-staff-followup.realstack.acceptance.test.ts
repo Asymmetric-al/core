@@ -1,13 +1,9 @@
 import { randomUUID } from "node:crypto";
 
+import { createClient } from "@supabase/supabase-js";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import {
-  buildNeedsAttentionGroups,
-  mapNeedsAttentionRow,
-  type NeedsAttentionRow,
-} from "../../../../packages/api/src/admin/mission-control-tasks/read-model";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -29,6 +25,7 @@ import {
   type Side,
   type Staff,
 } from "./wp8a-rest2a-harness";
+import { listContributionNeedsAttention } from "../../../../packages/api/src/admin/mission-control-tasks/store";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -36,27 +33,44 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
 
 const db = new pg.Client({ connectionString: ADMIN_URL });
 
-// Exercise the staff session, including RLS, before mapping the rows as the
-// shared Tasks, Contributions and Home reader does. No service-role read.
 async function read(who: Staff) {
-  const result = await asCaller(
-    db,
-    who,
-    `select id, task_id, issue_type, urgency, status, summary, dedupe_key,
+  const sessionClient = createClient("http://127.0.0.1", "fixture", {
+    accessToken: async () => null,
+    global: {
+      fetch: async (input) => {
+        const url = new URL(String(input));
+        expect(url.pathname).toBe("/rest/v1/mission_control_attention_items");
+        expect(Object.fromEntries(url.searchParams)).toEqual({
+          select:
+            "id,task_id,issue_type,urgency,status,summary,dedupe_key,first_seen_at,last_seen_at,details",
+          tenant_id: "eq." + who.tenant,
+          status: "eq.open",
+          issue_type: "not.in.(crm_post_failed)",
+          order: "last_seen_at.desc",
+          limit: "100",
+        });
+        const result = await asCaller(
+          db,
+          who,
+          `select id, task_id, issue_type, urgency, status, summary, dedupe_key,
         first_seen_at::text, last_seen_at::text, details
        from public.mission_control_attention_items
       where tenant_id=$1 and status='open' and issue_type not in ('crm_post_failed')
       order by last_seen_at desc limit 100`,
-    [who.tenant],
-  );
-  expect(result.ok, result.message).toBe(true);
-  expect(JSON.stringify(result.rows)).not.toMatch(
-    /acct_|pi_|dp_|evt_|re_[a-f0-9]|minor units|private payload/,
-  );
-  const items = result.rows.map((row) =>
-    mapNeedsAttentionRow(row as unknown as NeedsAttentionRow),
-  );
-  return { items, groups: buildNeedsAttentionGroups(items) };
+          [who.tenant],
+        );
+        expect(result.ok, result.message).toBe(true);
+        expect(JSON.stringify(result.rows)).not.toMatch(
+          /acct_|pi_|dp_|evt_|re_[a-f0-9]|minor units|private payload/,
+        );
+        return Response.json(result.rows);
+      },
+    },
+  });
+  return listContributionNeedsAttention({
+    sessionClient,
+    tenantId: who.tenant,
+  });
 }
 
 async function service(sql: string, args: unknown[]) {
@@ -149,8 +163,6 @@ describe.skipIf(!ADMIN_URL)(
         const finance = await staff(db, A, "finance");
         const first = await defer(A, paymentIntent(), "refund", "succeeded");
         const second = await defer(A, paymentIntent(), "refund", "succeeded");
-        // An earlier producer used one key per event, including duplicate
-        // open items and a staff decision on a different key for the same task.
         await db.query(
           `insert into public.mission_control_attention_items
            (tenant_id,task_id,dedupe_key,issue_type,status,summary,first_seen_at)
@@ -288,6 +300,36 @@ describe.skipIf(!ADMIN_URL)(
             summary: expect.stringMatching(/confirmed.*refund/i),
           },
         ]);
+      }));
+
+    it("follows both new dispute tasks when a shared parked task splits on attachment", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db),
+          who = await staff(db, A, "finance");
+        const pi = paymentIntent();
+        const a = await defer(A, pi, "dispute", "needs_response");
+        const b = await defer(A, pi, "dispute", "needs_response");
+        expect(a.task).toBe(b.task);
+        await reduce(a, true);
+        await reduce(b, true);
+        expect((await read(who)).items).toMatchObject([
+          { taskId: a.task, issueLabel: "Unmatched payment" },
+        ]);
+        const gift = await intake(A);
+        await pay(db, gift, pi);
+        await reduce(a);
+        await reduce(b);
+        const { items } = await read(who);
+        expect(items).toHaveLength(2);
+        expect(new Set(items.map((item) => item.taskId)).size).toBe(2);
+        for (const item of items) {
+          expect(item.taskId).not.toBe(a.task);
+          expect(item).toMatchObject({
+            contributionId: gift.donationId,
+            issueLabel: "Payment dispute",
+            summary: expect.stringMatching(/open/i),
+          });
+        }
       }));
 
     it("keeps distinct dispute tasks for one gift, updates in place and retires grouped work", () =>
