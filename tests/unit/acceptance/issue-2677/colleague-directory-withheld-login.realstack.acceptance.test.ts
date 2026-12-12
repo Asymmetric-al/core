@@ -105,7 +105,6 @@ describe.skipIf(!ADMIN_URL)(
 
     const tenant = { A: randomUUID(), B: randomUUID() };
     const entity = { A: randomUUID(), B: randomUUID() };
-    const callerMembership = randomUUID();
 
     const worker = Object.fromEntries(
       WORKER_KEYS.map((key) => [
@@ -129,11 +128,12 @@ describe.skipIf(!ADMIN_URL)(
       }
     >;
 
-    const caller: Ctx = {
-      userId: worker.standard.login,
+    const callers = (["standard", "restricted"] as const).map((key) => ({
+      key,
+      userId: worker[key].login,
       tenantId: tenant.A,
-      assignmentId: callerMembership,
-    };
+      assignmentId: randomUUID(),
+    }));
 
     function serial<T>(work: () => Promise<T>): Promise<T> {
       const next = queue.then(work, work);
@@ -262,10 +262,11 @@ describe.skipIf(!ADMIN_URL)(
         }
       }
 
-      await db.query(
-        "INSERT INTO authz.memberships (id, user_id, tenant_id, role, is_active) VALUES ($1, $2, $3, 'missionary', true)",
-        [callerMembership, caller.userId, caller.tenantId],
-      );
+      for (const caller of callers)
+        await db.query(
+          "INSERT INTO authz.memberships (id, user_id, tenant_id, role, is_active) VALUES ($1, $2, $3, 'missionary', true)",
+          [caller.assignmentId, caller.userId, caller.tenantId],
+        );
 
       const publishability = await db.query<{
         id: string;
@@ -294,88 +295,96 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("the function, called as a missionary, lists every worker of the organization, carries a withheld colleague with its id and public alias and no login, and keeps a publishable colleague's login", async () => {
-      const outcome = await asCaller<DirectoryRow>(
-        caller,
-        "SELECT id::text AS id, linked_user_id::text AS linked_user_id, display_name FROM public.missionary_tenant_directory(200, 0)",
-      );
-      expect(outcome.ok, outcome.ok ? "" : outcome.message).toBe(true);
-      const rows = outcome.ok ? outcome.rows : [];
+    it.each(callers)(
+      "the function, called by the $key missionary, lists every worker of the organization, carries a withheld colleague with its id and public alias and no login, and keeps a publishable colleague's login",
+      async (caller) => {
+        const outcome = await asCaller<DirectoryRow>(
+          caller,
+          "SELECT id::text AS id, linked_user_id::text AS linked_user_id, display_name FROM public.missionary_tenant_directory(200, 0)",
+        );
+        expect(outcome.ok, outcome.ok ? "" : outcome.message).toBe(true);
+        const rows = outcome.ok ? outcome.rows : [];
 
-      expect(rows.map((row) => row.id).sort()).toEqual(
-        IN_A.map((key) => worker[key].id).sort(),
-      );
-      for (const key of WITHHELD) {
-        expect(rowFor(rows, key), `${key}: id and public alias only`).toEqual({
-          id: worker[key].id,
-          linked_user_id: null,
-          display_name: worker[key].alias,
-        });
-      }
-      for (const key of PUBLISHABLE_A) {
-        expect(
-          rowFor(rows, key).linked_user_id,
-          `${key}: the colleague's login`,
-        ).toBe(worker[key].login);
-      }
-      const text = JSON.stringify(rows);
-      for (const key of WITHHELD) {
-        expect(text).not.toContain(worker[key].login);
-        expect(text).not.toContain(worker[key].partyName);
-      }
-    });
+        expect(rows.map((row) => row.id).sort()).toEqual(
+          IN_A.map((key) => worker[key].id).sort(),
+        );
+        for (const key of WITHHELD) {
+          expect(rowFor(rows, key), `${key}: id and public alias only`).toEqual(
+            {
+              id: worker[key].id,
+              linked_user_id: null,
+              display_name: worker[key].alias,
+            },
+          );
+        }
+        for (const key of PUBLISHABLE_A) {
+          expect(
+            rowFor(rows, key).linked_user_id,
+            `${key}: the colleague's login`,
+          ).toBe(worker[key].login);
+        }
+        const text = JSON.stringify(rows);
+        for (const key of WITHHELD) {
+          expect(text).not.toContain(worker[key].login);
+          expect(text).not.toContain(worker[key].partyName);
+        }
+      },
+    );
 
-    it("the missionaries route's JSON body carries a withheld colleague with no profile and no string of the body holds its login, while a publishable colleague keeps its login as the profile id", async () => {
-      missionarySession.client.mockReturnValue(sessionClientAs(caller));
-      missionarySession.auth.mockResolvedValue({
-        userId: caller.userId,
-        email: null,
-        tenantId: caller.tenantId,
-        role: "missionary",
-        memberships: membershipsForRole("missionary", caller.tenantId),
-        profileId: caller.userId,
-        isAuthenticated: true,
-        assignment: {
-          assignmentId: caller.assignmentId,
+    it.each(callers)(
+      "for the $key caller, the missionaries route's JSON body carries a withheld colleague with no profile and no string of the body holds its login, while a publishable colleague keeps its login as the profile id",
+      async (caller) => {
+        missionarySession.client.mockReturnValue(sessionClientAs(caller));
+        missionarySession.auth.mockResolvedValue({
           userId: caller.userId,
+          email: null,
           tenantId: caller.tenantId,
-          revision: "1",
-          membershipRole: "missionary",
-          staffRole: null,
-          isTenantAdmin: false,
-        },
-      });
-
-      const response = await GET(
-        new NextRequest("http://localhost/api/missionaries?limit=200", {
-          headers: {
-            authorization: "Bearer fixture",
-            "x-asym-tenant": caller.tenantId,
-            "x-asym-assignment": caller.assignmentId,
+          role: "missionary",
+          memberships: membershipsForRole("missionary", caller.tenantId),
+          profileId: caller.userId,
+          isAuthenticated: true,
+          assignment: {
+            assignmentId: caller.assignmentId,
+            userId: caller.userId,
+            tenantId: caller.tenantId,
+            revision: "1",
+            membershipRole: "missionary",
+            staffRole: null,
+            isTenantAdmin: false,
           },
-        }),
-      );
-      const text = await response.text();
-      expect(response.status, text).toBe(200);
-      const { missionaries } = JSON.parse(text) as {
-        missionaries: Array<{ id: string; profile: { id: string } | null }>;
-      };
+        });
 
-      expect(missionaries.map((row) => row.id).sort()).toEqual(
-        IN_A.map((key) => worker[key].id).sort(),
-      );
-      for (const key of WITHHELD) {
-        expect(rowFor(missionaries, key), `${key}: no login`).toEqual({
-          id: worker[key].id,
-          profile: null,
-        });
-        expect(text).not.toContain(worker[key].login);
-      }
-      for (const key of PUBLISHABLE_A) {
-        expect(rowFor(missionaries, key).profile).toEqual({
-          id: worker[key].login,
-        });
-      }
-    });
+        const response = await GET(
+          new NextRequest("http://localhost/api/missionaries?limit=200", {
+            headers: {
+              authorization: "Bearer fixture",
+              "x-asym-tenant": caller.tenantId,
+              "x-asym-assignment": caller.assignmentId,
+            },
+          }),
+        );
+        const text = await response.text();
+        expect(response.status, text).toBe(200);
+        const { missionaries } = JSON.parse(text) as {
+          missionaries: Array<{ id: string; profile: { id: string } | null }>;
+        };
+
+        expect(missionaries.map((row) => row.id).sort()).toEqual(
+          IN_A.map((key) => worker[key].id).sort(),
+        );
+        for (const key of WITHHELD) {
+          expect(rowFor(missionaries, key), `${key}: no login`).toEqual({
+            id: worker[key].id,
+            profile: null,
+          });
+          expect(text).not.toContain(worker[key].login);
+        }
+        for (const key of PUBLISHABLE_A) {
+          expect(rowFor(missionaries, key).profile).toEqual({
+            id: worker[key].login,
+          });
+        }
+      },
+    );
   },
 );

@@ -84,10 +84,10 @@ const WORKERS = {
 } as const satisfies Record<string, WorkerSpec>;
 type WorkerKey = keyof typeof WORKERS;
 const WORKER_KEYS = Object.keys(WORKERS) as WorkerKey[];
-const WITHHELD = WORKER_KEYS.filter((key) => !WORKERS[key].publishable);
-const PUBLISHABLE_A = WORKER_KEYS.filter(
-  (key) => WORKERS[key].publishable && WORKERS[key].tenant === "A",
-);
+const SELF_WORKERS = WORKER_KEYS.filter((key) => key !== "tenantB");
+type SelfWorker = (typeof SELF_WORKERS)[number];
+const WITHHELD = SELF_WORKERS.filter((key) => !WORKERS[key].publishable);
+const PUBLISHABLE_A = SELF_WORKERS.filter((key) => WORKERS[key].publishable);
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2677: a donor's gift list carries a withheld worker (do_not_publish, restricted or high risk) as its id, public name and record dates only, at the database function and the donations route, while a publishable worker keeps every field the donor surface allows (Phase 10 publication firewall, the audit C1 donor-gift contract; real stack)",
@@ -167,7 +167,7 @@ describe.skipIf(!ADMIN_URL)(
     const gift = {
       self: Object.fromEntries(
         [...PUBLISHABLE_A, ...WITHHELD].map((key) => [key, randomUUID()]),
-      ) as Record<WorkerKey, string>,
+      ) as Record<SelfWorker, string>,
       sameTenantToRestricted: randomUUID(),
       sameTenantToStandard: randomUUID(),
       tenantB: randomUUID(),
@@ -553,7 +553,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("the function, called as the donor, lists exactly the donor's own gifts and carries each withheld worker as its id, public alias and record dates, with no field of service, funding figure, approved profile, login or name in any string of the result", async () => {
+    it("the function, called as the donor, lists exactly the donor's own gifts and carries each withheld worker as its id, public alias and record dates, with no field of service, funding figure, previously approved profile, login or name in any string of the result", async () => {
       const gifts = await giftListAsDonor("self");
       expect(gifts.map((row) => row.id).sort()).toEqual(
         Object.values(gift.self).sort(),
@@ -568,7 +568,18 @@ describe.skipIf(!ADMIN_URL)(
           `${key}: only the id, public name and record dates`,
         ).toEqual(["created_at", "id", "updated_at", "worker_public_name"]);
         const missionary = row.missionary as Json;
-        expect(missionary.id).toBe(w.id);
+        expect(missionary).toEqual({
+          id: w.id,
+          worker_public_name: w.alias,
+          created_at: expect.any(String),
+          updated_at: expect.any(String),
+          tenant_id: null,
+          worker_public_profile: null,
+          mission_field: null,
+          funding_goal: null,
+          current_funding: null,
+          profile: null,
+        });
         expect(missionary.worker_public_name).toBe(w.alias);
         expect(Date.parse(String(missionary.created_at))).toBe(
           Date.parse(w.createdAt),
@@ -613,7 +624,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("the donations route's JSON body carries each withheld worker as its id, public alias and record dates only, and no string of the body holds a withheld worker's field of service, funding figure, approved profile, photo, login or name", async () => {
+    it("the donations route's JSON body carries each withheld worker as its id, public alias and record dates only, and no string of the body holds a withheld worker's field of service, funding figure, previously approved profile, photo, login or name", async () => {
       const { text, donations } = await giftListThroughRoute("self");
       expect(donations.map((row) => row.id).sort()).toEqual(
         Object.values(gift.self).sort(),
@@ -625,9 +636,17 @@ describe.skipIf(!ADMIN_URL)(
           Object.keys(present(missionary)).sort(),
           `${key}: only the id, public name and record dates`,
         ).toEqual(["created_at", "id", "updated_at", "worker_public_name"]);
-        expect(present(missionary)).toMatchObject({
+        expect(missionary).toEqual({
           id: w.id,
           worker_public_name: w.alias,
+          created_at: expect.any(String),
+          updated_at: expect.any(String),
+          tenant_id: null,
+          bio: null,
+          mission_field: null,
+          funding_goal: null,
+          current_funding: null,
+          profile: null,
         });
         for (const literal of withheldLiterals(key)) {
           expect(
