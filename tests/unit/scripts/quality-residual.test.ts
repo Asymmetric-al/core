@@ -214,3 +214,70 @@ test.each(["admin", "donor", "factory-console", "missionary"])(
     expect(codes("apps/admin/src/old.jsx")).toContain("react(no-unsafe)");
   },
 );
+
+const unit = 'import {test} from "vitest"; test("example",()=>true);';
+const property =
+  'import {oracleProperty} from "@tanstack/oracles"; oracleProperty({model: ({now})=>now, check: (expected, actual) => expected === actual});';
+const oracles = [
+  [
+    "no-disabled",
+    unit.replace('test("example"', 'test.skip("example"'),
+    property,
+  ],
+  [
+    "no-oracle-disable",
+    "/* eslint-disable oracle/no-disabled */\n" + property,
+    property,
+  ],
+  ["no-unit-test", unit, property],
+  [
+    "oracle-property-only",
+    'import fc from "fast-check"; fc.assert(fc.property(fc.integer(), Number.isInteger));',
+    property,
+  ],
+  ["pure-model", property.replace("=>now", "=>Date.now()"), property],
+  [
+    "replayable-seed",
+    "export const options = {seed:Date.now()};",
+    "export const options = {seed:42};",
+  ],
+] as const;
+test.each(oracles)(
+  "oracle/%s cannot be silenced on a nested oracle path",
+  async (name, bad, good) => {
+    const rule = "oracle/" + name;
+    for (const area of ["api", "auth"]) {
+      const file = "packages/" + area + "/tests/oracles/nested/law.oracle.ts";
+      const effective = await residual.calculateConfigForFile(file);
+      expect(effective?.linterOptions.noInlineConfig).toBe(true);
+      expect(effective?.rules[rule]).toEqual([2]);
+      expect(await errors(residual, file, bad)).toContain(rule);
+      expect(await errors(residual, file, good)).toEqual([]);
+      const suppressed = "/* eslint-disable " + rule + " */\n" + bad;
+      const rejected = await errors(residual, file, suppressed);
+      expect(rejected).toContain(rule);
+      expect(rejected).toContain("oracle/no-oracle-disable");
+      expect(
+        await errors(
+          residual,
+          file,
+          "/* oxlint-disable " +
+            rule +
+            " -- The seed remains observable AL-2728 */\n" +
+            bad,
+        ),
+      ).toContain(rule);
+    }
+  },
+);
+test("the residual bridge leaves regular tests alone and skips oracle gap copies", async () => {
+  expect(
+    (await residual.calculateConfigForFile("apps/admin/tests/example.test.ts"))
+      ?.rules["oracle/no-unit-test"],
+  ).toBeUndefined();
+  expect(
+    await residual.isPathIgnored(
+      "packages/api/.oracle-gaps-17/tests/oracles/example.oracle.ts",
+    ),
+  ).toBe(true);
+});
