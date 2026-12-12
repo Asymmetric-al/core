@@ -1,6 +1,6 @@
 {
   "command": "CORE_LINT_AUDIT_PENDING=1 node tooling/quality/lint.mts --typed --format json",
-  "revision": "0d0869863692ae06e0f4f40de12148ca69c28e32",
+  "revision": "985ab1117c6591503c1eded1448b1a5a85f75bfd",
   "counts": [
     {
       "rule": "anti-slop/no-array-filter-map",
@@ -984,13 +984,13 @@
       "rule": "anti-slop/require-readable-spacing",
       "workspace": "scripts",
       "scope": "scripts",
-      "count": 7676
+      "count": 7672
     },
     {
       "rule": "anti-slop/require-readable-spacing",
       "workspace": "tests",
       "scope": "tests",
-      "count": 60363
+      "count": 60356
     },
     {
       "rule": "anti-slop/require-readable-spacing",
@@ -1002,7 +1002,7 @@
       "rule": "anti-slop/require-readable-spacing",
       "workspace": "tooling/quality",
       "scope": "scripts",
-      "count": 77
+      "count": 76
     },
     {
       "rule": "eslint/accessor-pairs",
