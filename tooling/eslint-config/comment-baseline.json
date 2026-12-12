@@ -2000,7 +2000,7 @@
   "tests/unit/packages/api/workflows/inbound-routing.test.ts": 6,
   "tests/unit/packages/api/workflows/runtime-smoke.test.ts": 2,
   "tests/unit/packages/api/workflows/summaries-policy.test.ts": 4,
-  "tests/unit/packages/api/workflows/work-claims-recovery.test.ts": 2,
+  "tests/unit/packages/api/workflows/work-claims-recovery.test.ts": 1,
   "tests/unit/packages/auth/assignment-capabilities.test.ts": 1,
   "tests/unit/packages/auth/context-bearer-client.test.ts": 1,
   "tests/unit/packages/auth/principal/fixtures.ts": 2,
