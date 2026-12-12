@@ -4,12 +4,43 @@ import { STAFF_SUBROLES } from "./staff-subroles";
 
 import type { StaffSubrole } from "@asym/database/types";
 
+const ORGANIZATION_ID =
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const ORGANIZATION_PREFIX_LENGTH = "/".length + 36;
+const SUB_ROLE = `~(${STAFF_SUBROLES.join("|")})`;
+
 const TENANT_SEGMENT = new RegExp(
-  "^/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})" +
-    `(?:~(${STAFF_SUBROLES.join("|")}))?(?=/|$)`,
+  `^/(${ORGANIZATION_ID})(?:${SUB_ROLE})?(?=/|$)`,
 );
 
-const SUB_ROLE_SEGMENT = new RegExp(`^/~(${STAFF_SUBROLES.join("|")})(?=/|$)`);
+const SUB_ROLE_SEGMENT = new RegExp(`^/${SUB_ROLE}(?=/|$)`);
+
+const TENANT_HEAD = new RegExp(`^/${ORGANIZATION_ID}(?:${SUB_ROLE})?`);
+
+const SUB_ROLE_HEAD = new RegExp(`^/${SUB_ROLE}`);
+
+export const ADDRESS_HEAD_LENGTH =
+  ORGANIZATION_PREFIX_LENGTH +
+  "~".length +
+  Math.max(...STAFF_SUBROLES.map((subRole) => subRole.length));
+
+export interface AddressPrefixEnds {
+  tenant: readonly number[];
+  subRole: readonly number[];
+}
+
+export function addressPrefixEnds(head: string): AddressPrefixEnds {
+  const tenant = TENANT_HEAD.exec(head);
+  const subRole = SUB_ROLE_HEAD.exec(head);
+  return {
+    tenant: !tenant
+      ? []
+      : tenant[1]
+        ? [tenant[0].length, ORGANIZATION_PREFIX_LENGTH]
+        : [ORGANIZATION_PREFIX_LENGTH],
+    subRole: subRole ? [subRole[0].length] : [],
+  };
+}
 
 const ORGANIZATION_ID_SEGMENT =
   /^\/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?=$|[/~])/;

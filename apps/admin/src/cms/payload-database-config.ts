@@ -341,7 +341,7 @@ function getPayloadDatabasePoolWarning(input: {
   }
 
   if (parsedValue < MIN_PAYLOAD_DATABASE_POOL_MAX) {
-    return `[payload] PAYLOAD_DATABASE_POOL_MAX must be at least ${MIN_PAYLOAD_DATABASE_POOL_MAX} because Payload keeps one startup Postgres client checked out. Using ${MIN_PAYLOAD_DATABASE_POOL_MAX}.`;
+    return `[payload] PAYLOAD_DATABASE_POOL_MAX must be at least ${MIN_PAYLOAD_DATABASE_POOL_MAX}: a Payload update or delete holds one connection for its transaction and runs its document-lock check on a second. Using ${MIN_PAYLOAD_DATABASE_POOL_MAX}.`;
   }
 
   return null;

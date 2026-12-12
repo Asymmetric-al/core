@@ -13,13 +13,36 @@ import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   attempt,
+  enterAs,
   inTx,
   refusal,
   role,
   type Attempt,
 } from "../issue-2681/wp8a-p2r1a-harness";
+import {
+  asCaller,
+  giftIntake,
+  giftOf,
+  outcomeOf,
+  pay,
+  seedTwoTenants,
+  staff,
+} from "../issue-2681/wp8a-rest1-harness";
 
 const hex64 = () => randomUUID().replaceAll("-", "").repeat(2);
+const STEP_REFUSAL = "receipt_sequence_must_advance_by_exactly_one";
+const UPDATERS = [
+  {
+    role: "postgres",
+    deleteCode: "23514",
+    deleteMessage: "receipt_sequence_immutable",
+  },
+  {
+    role: "tenant_guard",
+    deleteCode: "42501",
+    deleteMessage: "permission denied for table legal_entity_receipt_sequences",
+  },
+] as const;
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -288,7 +311,7 @@ describe.skipIf(!ADMIN_URL)(
         );
       }
 
-      it("accepts a strictly increasing next_number and refuses a repeat, a decrease, a move, a delete and a truncate", () =>
+      it("accepts next_number advanced by one and refuses a repeat, a decrease, a move even by one, a delete and a truncate", () =>
         inTx(db, async () => {
           const side = await seedTenant(db, "receipts");
           const other = await seedTenant(db, "receipts-other");
@@ -306,7 +329,7 @@ describe.skipIf(!ADMIN_URL)(
             await write(
               `UPDATE public.legal_entity_receipt_sequences SET next_number = 6 ${where} RETURNING next_number`,
             ),
-            "control: advancing the receipt number",
+            "control: advancing the receipt number by one",
             { next_number: "6" },
           );
           refused(
@@ -314,28 +337,28 @@ describe.skipIf(!ADMIN_URL)(
               `UPDATE public.legal_entity_receipt_sequences SET next_number = 6 ${where}`,
             ),
             "23514",
-            "receipt_sequence_non_monotonic",
+            STEP_REFUSAL,
           );
           refused(
             await write(
               `UPDATE public.legal_entity_receipt_sequences SET next_number = 3 ${where}`,
             ),
             "23514",
-            "receipt_sequence_non_monotonic",
+            STEP_REFUSAL,
           );
           refused(
             await write(
               `UPDATE public.legal_entity_receipt_sequences SET legal_entity_id = '${secondEntity}', next_number = 7 ${where}`,
             ),
             "23514",
-            "receipt_sequence_non_monotonic",
+            STEP_REFUSAL,
           );
           refused(
             await write(
-              `UPDATE public.legal_entity_receipt_sequences SET tenant_id = '${other.tenant}', legal_entity_id = '${other.entity}', next_number = 8 ${where}`,
+              `UPDATE public.legal_entity_receipt_sequences SET tenant_id = '${other.tenant}', legal_entity_id = '${other.entity}', next_number = 7 ${where}`,
             ),
             "23514",
-            "receipt_sequence_non_monotonic",
+            STEP_REFUSAL,
           );
           refused(
             await write(
@@ -349,6 +372,152 @@ describe.skipIf(!ADMIN_URL)(
             "23514",
             "receipt_sequence_immutable",
           );
+        }));
+
+      it("leaves UPDATE of next_number to the table's owner and tenant_guard alone", () =>
+        inTx(db, async () => {
+          await role(db, null);
+          const holders = (
+            await db.query(
+              `SELECT pg_catalog.pg_get_userbyid(c.relowner) AS holder
+                 FROM pg_catalog.pg_class c
+                WHERE c.oid = 'public.legal_entity_receipt_sequences'::regclass
+               UNION
+               SELECT pg_catalog.pg_get_userbyid(acl.grantee)
+                 FROM pg_catalog.pg_class c, pg_catalog.aclexplode(c.relacl) acl
+                WHERE c.oid = 'public.legal_entity_receipt_sequences'::regclass
+                  AND acl.privilege_type = 'UPDATE'
+               UNION
+               SELECT pg_catalog.pg_get_userbyid(acl.grantee)
+                 FROM pg_catalog.pg_attribute a, pg_catalog.aclexplode(a.attacl) acl
+                WHERE a.attrelid = 'public.legal_entity_receipt_sequences'::regclass
+                  AND a.attname = 'next_number'
+                  AND acl.privilege_type = 'UPDATE'
+                ORDER BY 1`,
+            )
+          ).rows.map((r) => r.holder as string);
+          expect(
+            holders,
+            "every role that can move the counter is exercised below",
+          ).toEqual(UPDATERS.map((u) => u.role));
+        }));
+
+      it.each(UPDATERS)(
+        "as $role, refuses next_number + 2 and + 1000 (23514), accepts + 1, and still refuses the same value, a lower value and a delete ($deleteCode)",
+        ({ role: who, deleteCode, deleteMessage }) =>
+          inTx(db, async () => {
+            const side = await seedTenant(db, `receipts-${who}`);
+            await sequence(side, 41);
+            await enterAs(db, who, side.tenant);
+            const key = [side.tenant, side.entity];
+            const set = (value: string) =>
+              attempt(
+                db,
+                `UPDATE public.legal_entity_receipt_sequences SET next_number = ${value}
+                  WHERE tenant_id = $1 AND legal_entity_id = $2 RETURNING next_number`,
+                key,
+              );
+
+            refused(await set("next_number + 2"), "23514", STEP_REFUSAL);
+            refused(await set("next_number + 1000"), "23514", STEP_REFUSAL);
+            accepted(
+              await set("next_number + 1"),
+              `control: ${who} advancing the receipt number by one`,
+              { next_number: "42" },
+            );
+            refused(await set("next_number"), "23514", STEP_REFUSAL);
+            refused(await set("next_number - 1"), "23514", STEP_REFUSAL);
+            refused(
+              await attempt(
+                db,
+                "DELETE FROM public.legal_entity_receipt_sequences WHERE tenant_id = $1 AND legal_entity_id = $2",
+                key,
+              ),
+              deleteCode,
+              deleteMessage,
+            );
+            await role(db, null);
+            expect(
+              (
+                await db.query(
+                  "SELECT next_number FROM public.legal_entity_receipt_sequences WHERE tenant_id = $1 AND legal_entity_id = $2",
+                  key,
+                )
+              ).rows,
+              "only the step of one moved the counter",
+            ).toEqual([{ next_number: "42" }]);
+          }),
+      );
+
+      it("approve and post still takes the entity's next number, from a counter that starts above one, and moves it by one", () =>
+        inTx(db, async () => {
+          const fx = await seedTwoTenants(db);
+          const finance = await staff(db, fx.A, "finance");
+          await role(db, null);
+          await db.query(
+            "UPDATE public.legal_entities SET tax_id = '98-7654321' WHERE id = $1",
+            [fx.A.entity],
+          );
+          await db.query(
+            `INSERT INTO public.legal_entity_receipt_sequences (tenant_id, legal_entity_id, next_number)
+             VALUES ($1, $2, 41), ($3, $4, 41)`,
+            [fx.A.tenant, fx.A.entity, fx.B.tenant, fx.B.entity],
+          );
+          const intake = await giftIntake(db, fx.A, {
+            lines: [{ amount: 4150 }],
+          });
+          await pay(db, intake);
+          const gift = (await giftOf(db, intake.donationId))!;
+          await role(db, null);
+          const revision = (
+            await db.query(
+              "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+              [gift.id],
+            )
+          ).rows[0]!.updated_at as string;
+
+          const posted = outcomeOf(
+            await asCaller(
+              db,
+              finance,
+              "SELECT public.approve_and_post_staged_gift($1, $2, $3, $4, $5) AS r",
+              [
+                fx.A.tenant,
+                gift.id,
+                revision,
+                randomUUID(),
+                "Posting to check the receipt counter",
+              ],
+            ),
+          );
+          expect(posted).toMatchObject({
+            receipt_eligibility: "eligible",
+            receipt_number: 41,
+            duplicate: false,
+          });
+
+          await role(db, null);
+          expect(
+            (
+              await db.query(
+                "SELECT receipt_number FROM public.gift_receipt_facts WHERE id = $1",
+                [posted.receipt_fact_id],
+              )
+            ).rows,
+          ).toEqual([{ receipt_number: "41" }]);
+          expect(
+            (
+              await db.query(
+                `SELECT tenant_id, next_number FROM public.legal_entity_receipt_sequences
+                  WHERE tenant_id = ANY($1::uuid[]) ORDER BY tenant_id = $2 DESC`,
+                [[fx.A.tenant, fx.B.tenant], fx.A.tenant],
+              )
+            ).rows,
+            "the posting organization's counter moved by one and the other organization's did not",
+          ).toEqual([
+            { tenant_id: fx.A.tenant, next_number: "42" },
+            { tenant_id: fx.B.tenant, next_number: "41" },
+          ]);
         }));
     });
 

@@ -170,7 +170,7 @@ describe("resolvePayloadDatabaseConfig", () => {
     expect(config.warning).toBeNull();
   });
 
-  it("keeps at least one Payload query slot when pool max is set too low", () => {
+  it("raises a pool max below 2 to 2 and says why: an update or delete runs its document-lock check on a second connection", () => {
     const config = resolvePayloadDatabaseConfig({
       PAYLOAD_DATABASE_POOL_MAX: "1",
       PAYLOAD_DATABASE_URI: SUPAVISOR_POOLER_URL,
@@ -178,7 +178,9 @@ describe("resolvePayloadDatabaseConfig", () => {
     });
 
     expect(config.pool.max).toBe(2);
-    expect(config.warning).toContain("must be at least 2");
+    expect(config.warning).toContain(
+      "[payload] PAYLOAD_DATABASE_POOL_MAX must be at least 2: a Payload update or delete holds one connection for its transaction and runs its document-lock check on a second. Using 2.",
+    );
   });
 
   it("uses the hosted Payload pool default when pool max is not an integer", () => {

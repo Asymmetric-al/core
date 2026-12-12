@@ -43,16 +43,37 @@ function isEmptyWrite(request: Request): boolean {
   return length === null || length === "0";
 }
 
+function mutationPath(path: string): string | null {
+  try {
+    return decodeURIComponent(path).replace(/\/$/, "");
+  } catch {
+    return null;
+  }
+}
+
+function isStudioPath(canonical: string): boolean {
+  return (
+    canonical === "/web-studio/api" || canonical.startsWith("/web-studio/api/")
+  );
+}
+
+function isCheckedPath(canonical: string): boolean {
+  return isStudioPath(canonical) || canonical.startsWith("/api/");
+}
+
+export function checksMutationAt(path: string): boolean {
+  const canonical = mutationPath(path);
+  return canonical === null || isCheckedPath(canonical);
+}
+
 export async function admitApiMutation(
   request: NextRequest,
   path: string,
   surface: "staff" | "missionary" | "donor" | null = null,
 ): Promise<NextResponse | null> {
   if (!writes.has(request.method)) return null;
-  let canonical: string;
-  try {
-    canonical = decodeURIComponent(path).replace(/\/$/, "");
-  } catch {
+  const canonical = mutationPath(path);
+  if (canonical === null) {
     const message = "Invalid request path.";
     return NextResponse.json(
       /^\/web-studio\/api(?:\/|$)/.test(path)
@@ -61,9 +82,8 @@ export async function admitApiMutation(
       { status: 400 },
     );
   }
-  const studio =
-    canonical === "/web-studio/api" || canonical.startsWith("/web-studio/api/");
-  if (!studio && !canonical.startsWith("/api/")) return null;
+  if (!isCheckedPath(canonical)) return null;
+  const studio = isStudioPath(canonical);
   const reject = (status: number, error: string) =>
     NextResponse.json(studio ? { errors: [{ message: error }] } : { error }, {
       status,

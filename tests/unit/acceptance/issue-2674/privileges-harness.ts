@@ -120,6 +120,70 @@ export const KEPT_CRM_TABLES = [
   "donation_crm_links",
 ];
 export const RETIRED_CRM_TABLES = ["crm_merge_candidates"];
+export const TWENTY_TYPES = [
+  "crm_duplicate_confidence",
+  "crm_merge_candidate_status",
+  "crm_outbound_job_type",
+  "crm_projection_sync_status",
+  "crm_projection_target_surface",
+  "crm_reconciliation_status",
+  "crm_sync_direction",
+  "crm_sync_domain",
+  "crm_sync_record_status",
+];
+export const TWENTY_TYPES_DROP = `${MIG}/20270153010000_al2671_drop_retired_crm_enum_types.sql`;
+export const TWENTY_TYPE_LABELS: Record<string, string[]> = {
+  crm_duplicate_confidence: ["low", "medium", "high"],
+  crm_merge_candidate_status: [
+    "pending",
+    "approved",
+    "rejected",
+    "merged",
+    "superseded",
+  ],
+  crm_outbound_job_type: ["create", "update", "delete", "upsert", "reconcile"],
+  crm_projection_sync_status: [
+    "pending",
+    "synced",
+    "stale",
+    "failed",
+    "disabled",
+  ],
+  crm_projection_target_surface: [
+    "mission_control",
+    "donor",
+    "missionary",
+    "public",
+    "cms",
+    "event",
+    "reporting",
+  ],
+  crm_reconciliation_status: ["queued", "running", "succeeded", "failed"],
+  crm_sync_direction: ["inbound", "outbound", "replay", "reconciliation"],
+  crm_sync_domain: [
+    "people",
+    "companies",
+    "churches",
+    "households",
+    "tasks",
+    "notes",
+    "ministry_activities",
+    "relationship_commitments",
+    "gifts",
+  ],
+  crm_sync_record_status: [
+    "received",
+    "queued",
+    "processing",
+    "processed",
+    "succeeded",
+    "ignored",
+    "failed",
+    "dead_letter",
+    "paused",
+  ],
+};
+export const KEPT_CRM_TYPES = ["crm_link_entity_type", "crm_link_status"];
 export const IMAGE_TYPES = [
   "image/gif",
   "image/jpeg",

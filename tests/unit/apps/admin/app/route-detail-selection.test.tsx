@@ -94,8 +94,6 @@ vi.mock("@asym/ui/components/boneyard-skeleton", () => ({
   BoneyardSkeleton: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 vi.mock("../../../../../apps/admin/app/(app)/contributions/main-body", () => ({
-  ContributionsPageActions: () => null,
-  hasContributionsPageActions: () => false,
   ContributionsMainBody: ({
     onOpenContributionById,
   }: {
