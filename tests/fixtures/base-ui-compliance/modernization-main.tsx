@@ -8,7 +8,6 @@ import "virtual:base-ui-styles";
 
 const task: Task = {
   id: "task-keyboard",
-  missionary_id: "fixture-worker",
   title: "Call partner",
   task_type: "call",
   status: "not_started",

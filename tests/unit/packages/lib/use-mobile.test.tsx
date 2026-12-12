@@ -1,11 +1,17 @@
 // @vitest-environment jsdom
 
-import { act } from "react";
+import { renderHook } from "@testing-library/react";
+import { act, useLayoutEffect } from "react";
 import { hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { useResponsive } from "../../../../packages/lib/hooks/use-mobile";
+import {
+  useResponsive,
+  useIsMobile,
+  useIsDesktop,
+  useMediaQuery,
+} from "../../../../packages/lib/hooks/use-mobile";
 import { BREAKPOINTS } from "../../../../packages/lib/responsive";
 
 (
@@ -73,5 +79,62 @@ describe("useResponsive", () => {
     await act(async () => {
       root?.unmount();
     });
+  });
+});
+
+describe("media query subscriptions", () => {
+  it("starts with the server fallback, then follows the viewport and the active query", () => {
+    const initial = window.innerWidth;
+
+    const narrow = Object.assign(new EventTarget(), { matches: true });
+
+    const wide = Object.assign(new EventTarget(), { matches: false });
+
+    const stop = vi.spyOn(narrow, "removeEventListener");
+
+    const committed: boolean[][] = [];
+
+    vi.stubGlobal("matchMedia", (query: string) =>
+      query === "wide" ? wide : narrow,
+    );
+    setViewportWidth(BREAKPOINTS.md - 1);
+
+    try {
+      const view = renderHook(
+        (query: string) => {
+          const mobile = useIsMobile();
+          const desktop = useIsDesktop();
+          const matches = useMediaQuery(query);
+
+          useLayoutEffect(() => {
+            committed.push([mobile, desktop, matches]);
+          }, [mobile, desktop, matches]);
+
+          return [mobile, desktop, matches];
+        },
+        { initialProps: "narrow" },
+      );
+
+      expect(committed[0]).toEqual([false, false, false]);
+      expect(view.result.current).toEqual([true, false, true]);
+      view.rerender("wide");
+      expect(view.result.current).toEqual([true, false, false]);
+      expect(stop).toHaveBeenCalledOnce();
+
+      setViewportWidth(BREAKPOINTS.lg);
+      wide.matches = true;
+      act(() => {
+        narrow.dispatchEvent(new Event("change"));
+        wide.dispatchEvent(new Event("change"));
+      });
+
+      expect(view.result.current).toEqual([false, true, true]);
+      view.unmount();
+      expect(stop).toHaveBeenCalledTimes(3);
+    } finally {
+      setViewportWidth(initial);
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    }
   });
 });

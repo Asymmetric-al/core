@@ -150,6 +150,26 @@ const boardPlugins =
       return plugin;
     });
 
+function createBoardDragSession(initialTasks: Task[], initialColumns: Columns) {
+  let tasks = initialTasks;
+  let committed = initialColumns;
+  let draft: Columns | null = null;
+
+  const read = () => ({ tasks, committed, draft });
+
+  return {
+    plugins: boardPlugins(boardAnnouncements(read)),
+    read,
+    commit(nextTasks: Task[], nextColumns: Columns) {
+      tasks = nextTasks;
+      committed = nextColumns;
+    },
+    preview(next: Columns | null) {
+      draft = next;
+    },
+  };
+}
+
 // React owns these controlled lists; the default plugin also reparents DOM nodes.
 const controlledSortablePlugins = (defaults: Plugins): Plugins =>
   defaults.filter((plugin) => plugin !== OptimisticSortingPlugin);
@@ -240,7 +260,6 @@ export function TaskKanbanBoard({
     TaskStatus,
     Task[]
   > | null>(null);
-  const draftRef = React.useRef<Record<TaskStatus, Task[]> | null>(null);
   const dragHandles = React.useRef(new Map<string, HTMLButtonElement>());
   const keyboardSourceId = React.useRef<string | null>(null);
   const restoreFocusId = React.useRef<string | null>(null);
@@ -292,18 +311,18 @@ export function TaskKanbanBoard({
     return grouped;
   }, [tasks]);
 
-  const latest = React.useRef({ tasks, committed: tasksByStatus });
-  React.useLayoutEffect(() => {
-    latest.current = { tasks, committed: tasksByStatus };
-  });
-  const [plugins] = React.useState(() =>
-    boardPlugins(
-      boardAnnouncements(() => ({
-        ...latest.current,
-        draft: draftRef.current,
-      })),
-    ),
+  const [drag] = React.useState(() =>
+    createBoardDragSession(tasks, tasksByStatus),
   );
+
+  React.useLayoutEffect(() => {
+    drag.commit(tasks, tasksByStatus);
+  }, [drag, tasks, tasksByStatus]);
+
+  function showDraft(next: Columns | null) {
+    drag.preview(next);
+    setDraftTasks(next);
+  }
 
   // Done and reopened cards change column, so React remounts them and the
   // focused button goes with them; focus the same button on the moved card.
@@ -377,16 +396,17 @@ export function TaskKanbanBoard({
         ? sourceId
         : null;
     keyboardSourceId.current = null;
-    draftRef.current = null;
-    setDraftTasks(null);
+    showDraft(null);
   }
 
   function handleDragOver(event: DragOverEvent) {
-    if (!draftRef.current || !event.operation.source || !event.operation.target)
+    const { draft } = drag.read();
+
+    if (!draft || !event.operation.source || !event.operation.target) {
       return;
-    const next = moveOnce(draftRef.current, event);
-    draftRef.current = next;
-    setDraftTasks(next);
+    }
+
+    showDraft(moveOnce(draft, event));
   }
 
   function reportMoveError() {
@@ -406,7 +426,7 @@ export function TaskKanbanBoard({
     }
     const activeId = source.id;
     const activeTask = tasks.find((task) => task.id === activeId);
-    const draft = draftRef.current;
+    const { draft } = drag.read();
     const status = COLUMNS.find((column) =>
       draft?.[column.id].some((task) => task.id === activeId),
     )?.id;
@@ -427,7 +447,7 @@ export function TaskKanbanBoard({
       if (!(await onMoveTask(activeId, status, index))) reportMoveError();
       else if (
         keyboardSourceId.current === activeId &&
-        latest.current.tasks.find((task) => task.id === activeId)?.status !==
+        drag.read().tasks.find((task) => task.id === activeId)?.status !==
           status
       )
         movedFocus.current = { taskId: activeId, status };
@@ -442,7 +462,7 @@ export function TaskKanbanBoard({
   return (
     <DragDropProvider
       sensors={DRAG_SENSORS}
-      plugins={plugins}
+      plugins={drag.plugins}
       onDragStart={(event) => {
         if (moveErrorToastId.current !== undefined)
           toast.dismiss(moveErrorToastId.current);
@@ -453,8 +473,7 @@ export function TaskKanbanBoard({
           keyboard && typeof event.operation.source?.id === "string"
             ? event.operation.source.id
             : null;
-        draftRef.current = tasksByStatus;
-        setDraftTasks(tasksByStatus);
+        showDraft(tasksByStatus);
       }}
       onDragOver={handleDragOver}
       onDragEnd={handleDragEnd}

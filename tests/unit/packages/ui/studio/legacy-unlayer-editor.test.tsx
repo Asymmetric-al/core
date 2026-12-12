@@ -61,14 +61,23 @@ vi.mock("next/dynamic", async () => {
     },
     ref,
   ) {
-    state.editorId = props.editorId;
+    const onMount = React.useEffectEvent(() => {
+      props.onLoad();
+      if (!state.deferReady) props.onReady(api);
+    });
+
     React.useImperativeHandle(ref, () => ({
       editor: state.deferReady ? undefined : api,
     }));
+
+    React.useLayoutEffect(() => {
+      state.editorId = props.editorId;
+    }, [props.editorId]);
+
     React.useEffect(() => {
-      props.onLoad();
-      if (!state.deferReady) props.onReady(api);
+      onMount();
     }, []);
+
     return <div data-testid="unlayer-embed" />;
   });
   return { default: () => Embed };

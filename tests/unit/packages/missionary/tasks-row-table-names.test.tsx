@@ -13,7 +13,6 @@ afterEach(cleanup);
 function makeTask(overrides: Partial<Task>): Task {
   return {
     id: "task-1",
-    missionary_id: "missionary-1",
     title: "Call Anna",
     task_type: "call",
     status: "not_started",

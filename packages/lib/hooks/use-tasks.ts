@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { useAskAgainWhile } from "./use-ask-again-while";
 import { useAuth } from "./use-auth";
+import { calendarStart, useCalendarNow } from "./use-calendar-now";
 import { fetchJsonResult } from "../http/fetch-result";
 
 // Local type definitions (should match missionary app types)
@@ -17,7 +18,6 @@ export type TaskType =
 
 export interface Task {
   id: string;
-  missionary_id: string;
   title: string;
   description?: string | null;
   notes?: string | null;
@@ -269,8 +269,16 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
     });
   }, [tasks, filters]);
 
+  const currentDay = useCalendarNow("day");
+  const [calendar, setCalendar] = useState(() => ({ tasks, now: new Date() }));
+
+  if (calendar.tasks !== tasks && currentDay !== null) {
+    setCalendar({ tasks, now: calendarStart(currentDay) });
+  }
+
+  const { now } = calendar;
+
   const stats = useMemo(() => {
-    const now = new Date();
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const tomorrow = new Date(today);
     tomorrow.setDate(tomorrow.getDate() + 1);
@@ -297,7 +305,7 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
         (t) => t.priority === "high" && t.status !== "completed",
       ).length,
     };
-  }, [tasks]);
+  }, [tasks, now]);
 
   const createTask = useCallback(
     async (data: TaskFormData): Promise<Task | null> => {

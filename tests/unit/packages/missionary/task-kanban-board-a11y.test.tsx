@@ -100,7 +100,6 @@ function makeTask(
 ): Task {
   return {
     id,
-    missionary_id: "missionary-board-fixture",
     title,
     task_type: "call",
     status,
@@ -119,7 +118,7 @@ const initialTasks = [
 ];
 
 type Controls = {
-  setStatus?: (id: string, status: TaskStatus) => void;
+  setStatus: (id: string, status: TaskStatus) => void;
 };
 
 function toggled(task: Task): TaskStatus {
@@ -128,18 +127,22 @@ function toggled(task: Task): TaskStatus {
 
 function Board({
   saves = true,
-  controls = {},
+  controls,
   onMoveTask = vi.fn().mockResolvedValue(true),
 }: {
   saves?: boolean;
-  controls?: Controls;
+  controls?: React.Ref<Controls>;
   onMoveTask?: React.ComponentProps<typeof TaskKanbanBoard>["onMoveTask"];
 }) {
   const [tasks, setTasks] = React.useState(initialTasks);
-  controls.setStatus = (id, status) =>
+
+  const setStatus: Controls["setStatus"] = (id, status) =>
     setTasks((current) =>
       current.map((task) => (task.id === id ? { ...task, status } : task)),
     );
+
+  React.useImperativeHandle(controls, () => ({ setStatus }));
+
   return (
     <TaskKanbanBoard
       tasks={tasks}
@@ -149,7 +152,7 @@ function Board({
       onCompleteTask={async (task) => {
         await Promise.resolve();
         if (!saves) return false;
-        controls.setStatus?.(task.id, toggled(task));
+        setStatus(task.id, toggled(task));
         return true;
       }}
       onDeleteTask={vi.fn()}
@@ -267,10 +270,10 @@ it.each([
 ])(
   "keeps focus on the card after %s moves it to another column",
   async (action, after) => {
-    const controls: Controls = {};
+    const controls = React.createRef<Controls>();
     render(<Board controls={controls} />);
     if (action.startsWith("Reopen")) {
-      act(() => controls.setStatus?.("task-anna", "completed"));
+      act(() => controls.current?.setStatus("task-anna", "completed"));
     }
     const button = await screen.findByRole("button", { name: action });
     button.focus();
@@ -286,7 +289,7 @@ it.each([
 );
 
 it("leaves focus alone when completing fails and when the card moves later", async () => {
-  const controls: Controls = {};
+  const controls = React.createRef<Controls>();
   render(<Board saves={false} controls={controls} />);
   const button = screen.getByRole("button", { name: "Mark done: Call Anna" });
   button.focus();
@@ -295,7 +298,7 @@ it("leaves focus alone when completing fails and when the card moves later", asy
   expect(document.activeElement).toBe(button);
 
   button.blur();
-  act(() => controls.setStatus?.("task-anna", "completed"));
+  act(() => controls.current?.setStatus("task-anna", "completed"));
 
   expect(
     screen.getByRole("button", { name: "Reopen: Call Anna" }),
@@ -321,10 +324,10 @@ it.each([
 ])(
   "keeps focus on the moved card's handle after a %s cross-column keyboard drop",
   async (_outcome, saves) => {
-    const controls: Controls = {};
+    const controls = React.createRef<Controls>();
     // Like the page: the card changes column before the save resolves.
     const onMoveTask = vi.fn(async (id: string, status: TaskStatus) => {
-      if (saves) controls.setStatus?.(id, status);
+      if (saves) controls.current?.setStatus(id, status);
       await Promise.resolve();
       return saves;
     });
@@ -344,7 +347,7 @@ it.each([
 );
 
 it("moves focus to the card's new handle when the saved move reaches the board after the drop", async () => {
-  const controls: Controls = {};
+  const controls = React.createRef<Controls>();
   const onMoveTask = vi.fn().mockResolvedValue(true);
   render(<Board controls={controls} onMoveTask={onMoveTask} />);
   await dropCallAnnaInWaiting();
@@ -359,7 +362,7 @@ it("moves focus to the card's new handle when the saved move reaches the board a
 
   // In a browser dnd-kit runs onDragEnd in a transition, so the page's
   // optimistic move commits after the board has cleared its preview.
-  act(() => controls.setStatus?.("task-anna", "waiting"));
+  act(() => controls.current?.setStatus("task-anna", "waiting"));
 
   const handle = screen.getByRole("button", { name: "Move Call Anna" });
   expect(document.activeElement).toBe(handle);
@@ -369,7 +372,7 @@ it("moves focus to the card's new handle when the saved move reaches the board a
 });
 
 it("does not take focus back when the saved move arrives after the user moved on", async () => {
-  const controls: Controls = {};
+  const controls = React.createRef<Controls>();
   const onMoveTask = vi.fn().mockResolvedValue(true);
   render(<Board controls={controls} onMoveTask={onMoveTask} />);
   await dropCallAnnaInWaiting();
@@ -381,7 +384,7 @@ it("does not take focus back when the saved move arrives after the user moved on
   const elsewhere = screen.getByRole("button", { name: "Move Email Ben" });
   elsewhere.focus();
 
-  act(() => controls.setStatus?.("task-anna", "waiting"));
+  act(() => controls.current?.setStatus("task-anna", "waiting"));
 
   expect(document.activeElement).toBe(elsewhere);
 });

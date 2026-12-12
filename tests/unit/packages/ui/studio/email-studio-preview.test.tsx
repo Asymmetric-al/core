@@ -2,7 +2,7 @@
 
 import React from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { EmailStudioPreviewDialog } from "../../../../../packages/ui/components/studio/EmailStudioPreview";
 
@@ -48,6 +48,26 @@ describe("@asym/ui EmailStudioPreviewDialog", () => {
     );
 
     expect(screen.getByText("Unknown merge tag: made_up_tag")).toBeTruthy();
+  });
+
+  it("restores the same requested device after a manual switch and reopen", () => {
+    const dialog = (open: boolean) => (
+      <EmailStudioPreviewDialog
+        open={open}
+        onOpenChange={vi.fn<(open: boolean) => void>()}
+        html="<p>Body</p>"
+        text="Body"
+        initialDevice="mobile"
+      />
+    );
+
+    const view = render(dialog(true));
+
+    fireEvent.click(screen.getByRole("button", { name: /desktop preview/i }));
+    expect(screen.getByTitle("Email preview").className).toContain("max-w-190");
+    view.rerender(dialog(false));
+    view.rerender(dialog(true));
+    expect(screen.getByTitle("Email preview").className).toContain("w-97.5");
   });
 
   it("honors initialDevice and resets the viewport when the dialog reopens", () => {

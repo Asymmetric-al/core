@@ -10,6 +10,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { useLayoutEffect } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { useWorkerFeedPageView } from "../../../../apps/missionary/app/feed/use-worker-feed-page-view";
@@ -27,24 +28,28 @@ let profile: ReturnType<typeof useProfilePageView>;
 let feed: ReturnType<typeof useWorkerFeedPageView>;
 
 function ProfileEditor() {
-  profile = useProfilePageView();
+  const view = useProfilePageView();
+  useLayoutEffect(() => {
+    profile = view;
+  }, [view]);
   return (
     <input
       aria-label="Profile location"
-      value={profile.profile.location}
-      onChange={(event) =>
-        profile.updateProfile("location", event.target.value)
-      }
+      value={view.profile.location}
+      onChange={(event) => view.updateProfile("location", event.target.value)}
     />
   );
 }
 function Composer() {
-  feed = useWorkerFeedPageView();
+  const view = useWorkerFeedPageView();
+  useLayoutEffect(() => {
+    feed = view;
+  }, [view]);
   return (
     <input
       aria-label="Post content"
-      value={feed.postContent}
-      onChange={(event) => feed.setPostContent(event.target.value)}
+      value={view.postContent}
+      onChange={(event) => view.setPostContent(event.target.value)}
     />
   );
 }
