@@ -149,6 +149,12 @@ const BODIES: readonly Body[] = [
     text: (t) => `WITH k AS (SELECT * FROM ${t.qualified}) TABLE k`,
   },
   {
+    label: "nested TABLE with no gap after AS or MATERIALIZED",
+    target: "read",
+    text: (t) =>
+      `WITH k AS MATERIALIZED(SELECT * FROM ${t.qualified}), r AS(TABLE k) (TABLE r)`,
+  },
+  {
     label: "TABLE of a later sibling in WITH RECURSIVE",
     target: "read",
     text: (t) =>
@@ -498,6 +504,41 @@ const QUOTED_ALIAS_CASES = expand(
 );
 
 describe("WP5 query bindings in each reader, wrapper and catalog mode", () => {
+  it("keeps the fallback for unknown sources but separates set operands and resolves comma joins, spaced references and quoted stars", () => {
+    for (const columns of [CATALOG, null]) {
+      for (const [sql, expected] of [
+        [
+          "SELECT (SELECT count(*) FROM public.donors d), (SELECT d.profile_id FROM moved d LIMIT 1)",
+          ["donors"],
+        ],
+        [
+          "SELECT d . profile_id FROM public.parties pa, public.donors d",
+          ["donors"],
+        ],
+        [
+          "WITH k AS (SELECT * FROM public.profiles) SELECT p .tenant_id FROM public.parties pa, k p",
+          ["profiles"],
+        ],
+        [
+          "SELECT 1 FROM public.donors d UNION ALL SELECT d.profile_id FROM public.notification_queue d",
+          [],
+        ],
+        [
+          'WITH m AS (SELECT "union".* FROM public.donors "union") SELECT m.profile_id FROM m',
+          ["donors"],
+        ],
+        [
+          'WITH m AS (SELECT "union".* FROM public.notification_queue "union") SELECT m.profile_id FROM m',
+          [],
+        ],
+      ] as const) {
+        expect(
+          scanText("q.sql", sql, { columns }).map((f: Finding) => f.table),
+          sql,
+        ).toEqual(expected);
+      }
+    }
+  });
   it("keeps later set operands visible after a bracketed TABLE and isolates SQL from adjacent application literals", () => {
     for (const columns of [CATALOG, null]) {
       const sql =
