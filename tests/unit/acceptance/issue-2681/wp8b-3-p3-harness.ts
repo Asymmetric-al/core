@@ -172,9 +172,10 @@ export function serviceClient(url: string, session?: SessionContext) {
             values,
           );
         });
-        return mode
+        const response = mode
           ? selectResult(result.rows, mode)
           : { data: null, error: null };
+        return counted ? { ...response, count: result.rowCount } : response;
       } catch (error) {
         return { data: null, error: errorOf(error) };
       }
@@ -246,12 +247,13 @@ export function serviceClient(url: string, session?: SessionContext) {
         write = { kind: "upsert", row, ...options };
         return chain;
       },
-      update(row: Row) {
+      update(row: Row, options?: { count?: "exact" }) {
+        counted = options?.count === "exact";
         write = { kind: "update", row };
         return chain;
       },
       select(expr = "*", options?: { count?: "exact" }) {
-        counted = options?.count === "exact";
+        if (!write) counted = options?.count === "exact";
         const parts = expr.split(/,(?![^(]*\))/).map((part) => part.trim());
         joins = parts.flatMap((part) => {
           const embed = /^([a-z_]+)!inner\(([a-z_, ]+)\)$/.exec(part);
