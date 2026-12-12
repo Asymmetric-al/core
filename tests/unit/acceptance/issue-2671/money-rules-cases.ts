@@ -9,7 +9,7 @@ import { type Side, type Staff } from "../issue-2681/wp8a-rest2a-harness";
 export const SEED = 20261204;
 export const GIFT_RUNS = 400;
 export const REVIEW_RUNS = 120;
-export const CONSTRUCTED_GIFTS = 48;
+export const CONSTRUCTED_GIFTS = 54;
 export const { min: LEAST, max: MOST } = USD_GIFT_BOUNDS_CENTS;
 
 type Entity = "first" | "second";
@@ -153,9 +153,6 @@ export const total = (amounts: number[]) => amounts.reduce((a, b) => a + b, 0);
 
 const outside = (cents: number) => cents < LEAST || cents > MOST;
 
-export const undecided = (gift: number, charged: number) =>
-  gift < LEAST !== charged < LEAST || gift > MOST !== charged > MOST;
-
 export function planGift(c: GiftCase): Owed {
   const broken: Rule[] = [];
   const gift = total(c.lines.map((l) => l.amount));
@@ -276,7 +273,6 @@ export function generatedGift(
   const feeAt = feeAtFor(raw.feeKind, raw.arbitraryFee);
   const gift =
     raw.anchor === "gift" ? raw.cents : largestGiftCharging(raw.cents, feeAt);
-  const decided = !undecided(gift, gift + feeAt(gift));
   const amounts = split(gift, raw.weights.slice(0, raw.zeroLine ? 4 : 5));
   const lines = amounts.map((amount, i) => {
     const entity =
@@ -294,8 +290,8 @@ export function generatedGift(
     label,
     caller: raw.caller,
     lines,
-    fee: decided ? feeAt(gift) : 0,
-    feeKind: decided ? raw.feeKind : "none",
+    fee: feeAt(gift),
+    feeKind: raw.feeKind,
   };
 }
 
@@ -375,24 +371,18 @@ export function constructedGifts(world: World): GiftCase[] {
       fee: 0,
       feeKind: "none" as const,
     })),
-    {
-      label: "amount charged 49 with a fee",
-      lines: one(39),
-      fee: 10,
-      feeKind: "arbitrary",
-    },
-    {
-      label: "amount charged at the maximum with a fee",
-      lines: one(MOST - 1_000, workerFund),
-      fee: 1_000,
-      feeKind: "arbitrary",
-    },
-    {
-      label: "amount charged one below the maximum with a fee",
-      lines: one(MOST - 1_001, worker),
-      fee: 1_000,
-      feeKind: "arbitrary",
-    },
+    ...EDGES.map((charge) => {
+      const fee = charge <= LEAST + 1 ? 10 : 1_000;
+      return {
+        label: `amount charged ${charge} with fee cover`,
+        lines: one(
+          charge - fee,
+          charge === MOST ? workerFund : charge === MOST - 1 ? worker : fund,
+        ),
+        fee,
+        feeKind: "arbitrary" as const,
+      };
+    }),
     {
       label: "lines of two legal entities, everything else within the rules",
       lines: [

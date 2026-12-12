@@ -284,6 +284,31 @@ describe.skipIf(!ADMIN_URL)(
           );
       });
 
+      it("retains generated fee cover even when it takes a charge across a limit", () => {
+        const [raw] = fc.sample(rawGift, { seed: SEED, numRuns: 1 });
+        for (const [cents, arbitraryFee] of [
+          [40, 10],
+          [99_999_000, 1_000],
+        ] as const) {
+          const c = generatedGift(
+            world,
+            {
+              ...raw!,
+              anchor: "gift",
+              cents,
+              feeKind: "arbitrary",
+              arbitraryFee,
+              stray: null,
+              zeroLine: false,
+            },
+            "charge crossing a limit",
+          );
+          expect(total(c.lines.map((l) => l.amount))).toBe(cents);
+          expect(c.fee).toBe(arbitraryFee);
+          expect(c.feeKind).toBe("arbitrary");
+        }
+      });
+
       it("applies the USD limits to the charge including optional fee cover", () => {
         expect([LEAST, MOST]).toEqual([50, 99_999_999]);
         const judged = gifts.filter((g) =>
