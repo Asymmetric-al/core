@@ -1248,6 +1248,10 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
     );
     const judge = (source: string) => evaluate(scanText(file, source), entries);
     expect(judge(seed)).toEqual({ stale: [], unallowed: [] });
+    const start = seed.indexOf("INSERT INTO public.profiles (");
+    const end = seed.indexOf(";", start);
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
     for (const [original, replacement] of [
       ["first_name = EXCLUDED.first_name", "first_name = EXCLUDED.role::text"],
       ["role = EXCLUDED.role", "role = coalesce(EXCLUDED.role, EXCLUDED.role)"],
@@ -1257,7 +1261,10 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
         "updated_at = EXCLUDED.updated_at WHERE EXCLUDED.role IS NULL;",
       ],
     ]) {
-      const changed = seed.replace(original, replacement);
+      const changed =
+        seed.slice(0, start) +
+        seed.slice(start, end + 1).replace(original, replacement) +
+        seed.slice(end + 1);
       expect(changed !== seed, original).toBe(true);
       expect(judge(changed).unallowed, replacement).toHaveLength(1);
       expect(judge(changed).stale, replacement).toHaveLength(1);

@@ -498,6 +498,53 @@ const QUOTED_ALIAS_CASES = expand(
 );
 
 describe("WP5 query bindings in each reader, wrapper and catalog mode", () => {
+  it("keeps later set operands visible after a bracketed TABLE and isolates SQL from adjacent application literals", () => {
+    for (const columns of [CATALOG, null]) {
+      const sql =
+        "WITH m AS ((TABLE archive.donors) UNION ALL SELECT * FROM public.donors) SELECT m.profile_id FROM m";
+      for (const file of ["q.sql", "q.ts"]) {
+        const text =
+          file === "q.ts"
+            ? `const label = "it's ready"; const q = sql\`${sql}\`;`
+            : sql;
+        expect(
+          scanText(file, text, { columns })
+            .map((f: Finding) => f.table)
+            .sort(),
+          file,
+        ).toEqual(["donors", "missionaries"]);
+      }
+    }
+  });
+
+  it("binds a LATERAL star to the enclosing source even when other scopes reuse its name", () => {
+    for (const columns of [CATALOG, null]) {
+      for (const [sql, expected] of [
+        [
+          "WITH k AS (SELECT * FROM public.donors) SELECT x.profile_id FROM k CROSS JOIN LATERAL (SELECT k.*) x WHERE EXISTS (SELECT 1 FROM public.parties k)",
+          ["donors"],
+        ],
+        [
+          "WITH k AS (SELECT * FROM public.profiles) SELECT x.tenant_id FROM (k JOIN public.parties pa ON true) CROSS JOIN LATERAL (SELECT k.*) x",
+          ["profiles"],
+        ],
+        [
+          "WITH k AS (SELECT * FROM public.parties d) SELECT x.profile_id FROM public.donors d CROSS JOIN LATERAL (SELECT d.*) x",
+          ["donors"],
+        ],
+        [
+          "WITH k AS (SELECT * FROM public.donors d) SELECT x.profile_id FROM public.notification_queue d CROSS JOIN LATERAL (SELECT d.*) x",
+          [],
+        ],
+      ] as const) {
+        expect(
+          scanText("q.sql", sql, { columns }).map((f: Finding) => f.table),
+          sql,
+        ).toEqual(expected);
+      }
+    }
+  });
+
   it("keeps the WITH visible across operands and binds spaced fields to their own projection", () => {
     for (const columns of [CATALOG, null]) {
       for (const gap of [" .", " . ", "/* gap */ .", " . /* gap */ "]) {
