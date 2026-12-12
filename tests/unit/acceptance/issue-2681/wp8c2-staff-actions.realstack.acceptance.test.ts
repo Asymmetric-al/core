@@ -2737,6 +2737,76 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       await checkThroughLastAttempt(f, event, 7000);
     },
   );
+  it("explains a short charge only with valid success evidence in its payment scope", async () => {
+    const f = await committed(() => fixture());
+    await committed(async () => {
+      await enable(f.A.tenant);
+      await setPolicy(f.admin, "one_approver");
+    });
+    const { member, page, store, apply } = chargeTimeline(f);
+    const b = member(4000, 10),
+      c = member(3000, 20);
+    const event = await store("charge.refunded", page([c]), 30);
+    await deferRefund(event);
+    expect(await reduceRefund(event)).toBe("waiting_for_evidence");
+    await apply("refund.failed", { ...b, status: "failed" }, 50);
+    const invalid = [
+      { charge: "ch_other" },
+      { payment_intent: "pi_other" },
+      { currency: "eur" },
+      { livemode: true },
+      { amount: 3999 },
+      { amount: "4000" },
+      { created: "bad" },
+      { created: b.created + 31 },
+      { metadata: { asym_operation: randomUUID() } },
+    ];
+    for (const change of invalid) {
+      const invalidEvent = await store(
+        "refund.updated",
+        { ...b, ...change },
+        12,
+      );
+      expect.soft(await refundRoom(f), JSON.stringify(change)).toBe(3000);
+      await db.query(
+        "update public.stripe_connect_events set processing_status='ignored' where id=$1",
+        [invalidEvent],
+      );
+    }
+    for (const side of [f.A, f.B]) {
+      await committed(() =>
+        storeEvent(db, side, {
+          type: "refund.updated",
+          payload: (base) => ({
+            ...base,
+            account: f.B.account,
+            data: { object: b },
+          }),
+        }),
+      );
+    }
+    const ignored = await store("refund.updated", b, 12);
+    await db.query(
+      "update public.stripe_connect_events set processing_status='ignored' where id=$1",
+      [ignored],
+    );
+    expect.soft(await refundRoom(f)).toBe(3000);
+    await refuseWithoutWork(f, 3001);
+    await apply("refund.updated", b, 12);
+    expect(await refundRoom(f)).toBe(7000);
+    const updated = await store("charge.refunded", page([c], 5000), 60);
+    await deferRefund(updated);
+    expect(await reduceRefund(updated)).toBe("waiting_for_evidence");
+    expect(await refundRoom(f)).toBe(5000);
+    await apply("charge.refunded", page([c], 3000, false), 70);
+    expect(await booked(f)).toEqual({
+      confirmed: 1,
+      refunded: 3000,
+      facts: [10000, 7000],
+      entries: [-1800, -1200],
+    });
+    await checkLimit(f, 7000, 7001);
+  });
   it("keeps a processed pending ID independent of a later equal reservation", async () => {
     const f = await committed(() => fixture());
     await committed(async () => {
