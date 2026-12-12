@@ -1,4 +1,6 @@
 -- AL-2681 WP8c. One unmatched case per tenant, account, mode and payment.
+-- LOCK-REVIEWED: issue=AL-2681 The money_due_work and reduce_deferred_refund patches only replace function definitions. Replay takes AccessShareLock on donations, staged_gifts, posted_gifts and stripe_connect_events without running either body or rewriting those tables.
+-- EXPAND-EXCEPTION: Revoking CREATE on schema tenant_guard only removes the temporary grant to tenant_guard in this transaction. The running release has no such privilege and retains its function access. issue=AL-2681
 -- ACCESS EXCLUSIVE on payment_event_cases for the two expanded checks, including
 -- validation until commit. The 5s timeout bounds acquisition, not the scans.
 -- No event rewrite at deploy. Over-budget rows terminate on their next due pass.
