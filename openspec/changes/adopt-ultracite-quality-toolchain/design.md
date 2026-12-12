@@ -374,6 +374,9 @@ reason. A mock of Core's own code is repaired (section 4.5). "Hard to migrate" i
   `docs/prds/workflow-studio/tools/render.py`) call `bunx --no-install oxfmt --stdin-filepath <path>` from the root
   with the flags above. A formatter failure stops publication. FM-3 finds every consumer by reference search before
   it ports any.
+- The comment-removal command follows `ban-source-comments` D5. It matches the original path against the root
+  ignores and the preset before calling the repository formatter with the trusted profile. It compares syntax
+  before every write, including when the original path skips formatting (decision 6.12).
 - Each port keeps its consumer's behavior and tests it where it applies. The upstream refresher fails on a symlink
   or an inventory mismatch and leaves the published tree byte-identical. The managed-skill normalizer repairs
   nested fences before formatting. Each Taste adapter replacement matches exactly once, and mixed or drifted input

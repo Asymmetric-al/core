@@ -36,8 +36,12 @@ inventory and lint counts were regenerated in `beeae13a73` and `f85ecdc4eb`. The
 findings with all rules enabled. These tools remain inactive in the default lint and formatting commands.
 Use the records on the merged revision for subsequent work.
 
-After the train lands, steps 1 to 3 below are integrated. Continue with the pre-cutover measurements and
-formatter work in steps 4 and 5. The formatter and lint cutovers and the removal of pending entries remain open.
+Steps 1 to 3 below are integrated. On the formatter branch at `71fe246146`, the public commands, preflight,
+read-only staged checks and edit-time formatting use Oxfmt (E102). The direct Prettier dependency is gone.
+The lint command and edit-time lint feedback still use ESLint. Decision 6.12 is implemented in
+`ban-source-comments` D5 and design L7. Keep FC-1 and FC-2 together through the merge window (6.5).
+Recheck the live shadcn baseline on the final parent, replay the formatting change, verify the resulting
+revision on both platforms and record only the final formatting commit in the blame-ignore file.
 
 ### 0.1 Pull requests before integration
 
@@ -507,7 +511,7 @@ This section is current. **Status on 10 December 2026.**
 - **Replaced:** 6.6. The cohort moves once, before the formatter (UP-1, design L1), with releases at least a week old,
   and then stays frozen; the compiler does not move (6.16).
 - **Open:**
-  - 6.5, 6.10, 6.11 and 6.12.
+  - 6.5, 6.10 and 6.11. Section 0 records the resolution of 6.12.
   - 6.7, needed before LC-1.
   - 6.9: every reviewer of another family was at a usage limit on 10 December.
 
