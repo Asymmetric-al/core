@@ -25,6 +25,7 @@ import {
 import {
   AUTHENTICATED_DEFINERS,
   KEPT_READS,
+  SAME_TENANT_KEY_EXCEPTIONS_PATH,
 } from "../../../scripts/verify/tenant-rls-catalog.mjs";
 import {
   ownMinistryCommandRows,
@@ -153,6 +154,16 @@ function runVerifier(
     owner: "postgres",
     owner_bypass: true,
   });
+  const { entries: references } = JSON.parse(
+    readFileSync(path.join(root, SAME_TENANT_KEY_EXCEPTIONS_PATH), "utf8"),
+  ) as {
+    entries: {
+      child: string;
+      constraint: string;
+      column: string;
+      parent: string;
+    }[];
+  };
   const gate = {
     tables: [
       ...listed.map((table: string) => tenantTable(table, 0)),
@@ -160,6 +171,16 @@ function runVerifier(
     ],
     tenant_delete_violations: [],
     tenant_keys: [],
+    tenant_references: references.map(
+      ({ child, constraint, column, parent }) => ({
+        table: child,
+        constraint,
+        columns: [column],
+        pairs: [[column, "id"]],
+        parent,
+      }),
+    ),
+    set_null_keys: [],
     receipt_reissue_exposures: [],
     tenant_update_violations: [],
     definers: [
@@ -491,6 +512,7 @@ else if (sql.startsWith("-- field-policy-manifest-gate:v1")) {
       "scripts",
       "docs/security/field-policies",
       "docs/security/tenant-key-exceptions.json",
+      SAME_TENANT_KEY_EXCEPTIONS_PATH,
       "supabase/migrations",
       // #2400: the PG17 readiness probe runs before the census.
       "tests/integration/supabase/postgres17-upgrade-readiness-verification.sql",
@@ -545,7 +567,9 @@ else if (sql.startsWith("-- field-policy-manifest-gate:v1")) {
   };
 }
 
-describe("supabase migrations verifier", () => {
+const suite =
+  "supabase migrations verifier (D-18, AL-2671: the fake catalog carries the tenant references and SET NULL keys the gate now reads)";
+describe(suite, () => {
   itPosix(
     "requires the reviewed census after applying the complete migration sequence (D-18, AL-2678: the fake catalog carries the two reviewed pre-membership claim commands, which the gate now requires; D-18, AL-2676: and public.resolve_home_host, the second allowlisted anonymous read since WP3b part 2; D-18, AL-2681: and public.checkout_giving_config, the third, since WP8a part 2 rest 2a; D-18, AL-2681 PR 2b: in its four-argument form; AL-2680: and the two reviewed own-ministry commands; D-18, AL-2681 WP8b PR 2a: and the posted immutability catalog lists)",
     () => {

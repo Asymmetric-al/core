@@ -485,7 +485,7 @@ describe("AL-2681 A2 fix round Z6: the stub refuses what the tables refuse, from
   );
 
   it.each(cases)(
-    "%s (item 47): one update that gives two rows the same unique key %j is refused 23505 and changes neither",
+    "%s (item 47, D-18, AL-2671: select both rows independently of the send log's new key): one update that gives two rows the same unique key %j is refused 23505 and changes neither",
     async (table, key) => {
       const state = freshState(false);
       const db = stub(state);
@@ -493,8 +493,9 @@ describe("AL-2681 A2 fix round Z6: the stub refuses what the tables refuse, from
         expect(
           (await db.from(table).insert(filled(table, key, value))).error,
         ).toBeNull();
-      const shared = TABLE_RULES[table]!.required.find(
-        (column) => !key.includes(column),
+      const rules = TABLE_RULES[table]!;
+      const shared = rules.required.find((column) =>
+        rules.unique.every((unique) => !unique.includes(column)),
       )!;
       const both = await db
         .from(table)

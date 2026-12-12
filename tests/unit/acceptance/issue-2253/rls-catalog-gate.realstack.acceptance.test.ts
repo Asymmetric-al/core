@@ -156,9 +156,13 @@ const CASES: [string, string, string[][]][] = [
     [],
   ],
   [
-    "stale exceptions: gained a policy, dropped, lost tenant_id (3)",
+    "stale exceptions: gained a policy, dropped, lost tenant_id (3) (D-18, AL-2671: and the dropped table's profile key, a reviewed same-tenant key exception, is stale too)",
     "create policy acc2253 on public.contribution_operation_prompt_settings using (false); drop table public.contribution_operation_user_preferences; alter table public.currency_rate_snapshots drop column tenant_id cascade;",
     [
+      [
+        "SAME_TENANT_KEY_EXCEPTION_STALE",
+        "contribution_operation_user_preferences",
+      ],
       ["STALE_HAS_POLICY", "contribution_operation_prompt_settings"],
       // AL-2674 (D09) dropped the backup table this probe used to drop.
       ["STALE_MISSING_TABLE", "contribution_operation_user_preferences"],
