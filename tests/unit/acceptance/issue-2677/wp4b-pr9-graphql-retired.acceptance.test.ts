@@ -87,24 +87,54 @@ function routePath(file: string): string | null {
     file,
   );
   if (!match) return null;
-  return match[1]!
-    .split("/")
+  const segments = match[1]!.split("/");
+  if (segments.some((segment) => segment.startsWith("_"))) return null;
+  return segments
     .filter((segment) => !/^\(.*\)$/.test(segment) && !segment.startsWith("@"))
     .join("/");
 }
 
+const AT_OR_UNDER_GRAPHQL = /^api\/graphql(?:\/|$)/i;
+const PAGES_API_AT_OR_UNDER_GRAPHQL =
+  /^apps\/[^/]+\/(?:src\/)?pages\/api\/graphql(?:\/.+)?\.[cm]?[jt]sx?$/i;
+
+function answersGraphql(file: string): boolean {
+  const route = routePath(file);
+  return route === null
+    ? PAGES_API_AT_OR_UNDER_GRAPHQL.test(file)
+    : AT_OR_UNDER_GRAPHQL.test(route);
+}
+
 describe("AL-2677 WP4b PR 9: the donor GraphQL endpoint is retired on D-07's default (plan 954, 964)", () => {
-  it("no app has a route file or a pages API file that answers /api/graphql", () => {
-    const appFiles = tracked("apps");
-    const routes = appFiles.filter(
-      (file) => routePath(file)?.toLowerCase() === "api/graphql",
-    );
-    const pages = appFiles.filter((file) =>
-      /^apps\/[^/]+\/(?:src\/)?pages\/api\/graphql(?:\/index)?\.[cm]?[jt]sx?$/.test(
-        file,
-      ),
-    );
-    expect([...routes, ...pages]).toEqual([]);
+  it("no app has a route file or a pages API file that answers /api/graphql or a path under it: the exact path, a static or dynamic segment below it, or a catch-all or optional catch-all at or below it (a catch-all above it, as the donor app's /api one, has its own case)", () => {
+    expect(tracked("apps").filter(answersGraphql)).toEqual([]);
+  });
+
+  it("reads a file's route as the App and Pages Routers do: a route group adds no segment, a private folder routes nothing, and an optional catch-all answers its parent path", () => {
+    const answering = [
+      "apps/donor/app/api/graphql/route.ts",
+      "apps/donor/app/api/graphql/[[...path]]/route.ts",
+      "apps/donor/app/api/graphql/[...path]/route.ts",
+      "apps/donor/app/api/graphql/[id]/route.ts",
+      "apps/donor/app/api/graphql/v2/route.ts",
+      "apps/admin/app/(dashboard)/api/graphql/route.ts",
+      "apps/missionary/src/app/api/GraphQL/route.js",
+      "apps/donor/pages/api/graphql.ts",
+      "apps/donor/pages/api/graphql/index.ts",
+      "apps/donor/pages/api/graphql/[[...x]].ts",
+      "apps/donor/pages/api/graphql/[...x].ts",
+      "apps/donor/src/pages/api/graphql/v2/index.mjs",
+    ];
+    const elsewhere = [
+      "apps/donor/app/api/[...slug]/route.ts",
+      "apps/admin/app/api/web-studio/graphql/route.ts",
+      "apps/donor/app/api/graphql-schema/route.ts",
+      "apps/donor/app/api/graphql/_lib/route.ts",
+      "apps/donor/app/api/graphql/schema.ts",
+      "apps/donor/pages/api/graphql-schema.ts",
+    ];
+    expect(answering.filter((file) => !answersGraphql(file))).toEqual([]);
+    expect(elsewhere.filter(answersGraphql)).toEqual([]);
   });
 
   it("the donor app's /api catch-all, where /api/graphql now falls, answers not found for every method", async () => {
