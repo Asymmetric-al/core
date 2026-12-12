@@ -26,8 +26,9 @@ The [2 December decision](../../openspec/changes/adopt-tenant-owned-domains/desi
 
 ## Donor key and donation outbox preflight
 
-On an existing database, run these read-only checks before dispatching the
-release that first applies the corresponding migrations.
+For an existing database, run these read-only checks before the push to
+`production` or manual dispatch that will first apply the migrations.
+The push starts the release automatically.
 
 Before `20270155010000`, count donor groups that would fail the unique index
 build. Expect zero. If any exist, stop for a decision on those records.
@@ -61,10 +62,13 @@ still arrive after the check. The swap uses `NOWAIT` and the separate
 validation in `20270157020100` has a 500 ms lock timeout. A vacuum on the
 outbox can delay validation even after the swap commits.
 
-On `55P03`, stop and compare both ledger entries with the catalog checks in
-the two migration headers. Resolve contention before a fresh dispatch. If
-only the swap committed and its ledger entry is present, resume at validation.
-Never repeat the swap to retry validation. For a missing entry, follow
+If a lock is unavailable (`55P03`) or validation is canceled (`57014`),
+stop and compare both ledger entries with the catalog checks in the two
+migration headers. Resolve lock contention or investigate the cancellation
+before a fresh dispatch. If validation reached its five-minute statement
+timeout, check the scan duration and load before retrying. If only the swap
+committed and its ledger entry is present, resume at validation. Never
+repeat the swap to retry validation. For a missing entry, follow
 [the ledger recovery procedure](#if-the-migration-committed-but-its-ledger-row-is-missing).
 Stop on drift or uncertain results.
 
