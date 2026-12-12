@@ -2195,9 +2195,9 @@ the checked operator path remains available for M-6.
   global gate, the channel's switch and pause, its saved policy version
   against the governance state version, and for email an eligible recipient
   (an enabled, not opted-out setting held by a live administrator with an
-  email) and a connected sender. `eligible` is `t` only when all of them
-  hold. A Discord row also needs the deployment's Discord webhook, which no
-  table holds: `last_delivered` shows whether it delivered.
+  email) and a connected sender. `db_eligible` reports those checks.
+  `last_delivered` is historical evidence only. Apply the deployment checks
+  below before deciding which channels should deliver.
 
   ```sql
   select c.tenant_id, c.channel, c.enabled, c.paused, c.minimum_severity,
@@ -2208,7 +2208,7 @@ the checked operator path remains available for M-6.
           and not coalesce((g.kill_switch_state ->> 'all_automation')::boolean, false)
           and not coalesce((g.kill_switch_state ->> 'active_runs')::boolean, false)
           and c.enabled and not c.paused and c.policy_version = g.state_version
-          and (c.channel <> 'email' or (rcpt.recipients > 0 and sender.ready))) as eligible,
+          and (c.channel <> 'email' or (rcpt.recipients > 0 and sender.ready))) as db_eligible,
          (select max(r.updated_at) from public.eve_notification_records r
            where r.tenant_id = c.tenant_id and r.channel = c.channel
              and r.status = 'delivered') as last_delivered
@@ -2232,6 +2232,26 @@ the checked operator path remains available for M-6.
    where g.id = 'global'
    order by c.tenant_id, c.channel;
   ```
+
+  **Record delivery eligibility before dispatch and again after promotion.**
+  Pair each row with the deployment that runs notification delivery at the
+  time of the check. Record the deployment ID and the following result for
+  each organization and channel.
+
+  - Email is eligible when `db_eligible` is `t`.
+  - Discord is eligible only when `db_eligible` is `t` and both deployment
+    checks pass. The row's `tenant_id` must match the trimmed
+    `EVE_GITHUB_TENANT_ID` ignoring case.
+    The configured `EVE_DISCORD_WEBHOOK_URL` must pass `validDiscordWebhook`
+    in `packages/api/src/eve/notifications/delivery.ts` for the approved
+    destination. Have the deployment operator verify these conditions in
+    the server environment. Record only the match and validity results.
+    Never copy the webhook, put it in SQL or print it in the release record.
+  - A known absent or invalid webhook or an organization mismatch makes
+    that Discord channel ineligible. Record the reason. If the channel
+    should be working, resolve the discrepancy before dispatch and take a
+    new baseline. If a check is unknown, stop until it can be verified.
+    An unknown result cannot justify waiving delivery evidence.
 
   If `emergency_off` is already `t`, a stop is on: leave it on, do not engage
   another, and note in the release record that it predates the release.
@@ -2315,11 +2335,15 @@ the checked operator path remains available for M-6.
     `packages/api/src/eve/notifications/control.ts`). After the last such
     change, for each channel the recorded `eve-channels.sql` output shows
     `enabled` `t`, `paused` `f` and `version_current` `t`, eligible or not, a
-    verified operator holding that organization's administrator row saves its
-    settings again, unchanged. That includes a channel with no recipient or
-    sender at the record: unsaved, it would stay refused after one is added. A
-    disabled or paused channel needs no save, because the save that turns it
-    on stamps the current version. Leave a channel recorded `version_current`
+    verified operator holding that organization's administrator row selects
+    **Pause**, waits for that save to succeed, then selects **Resume** and
+    verifies that the original settings are back with the current policy
+    version. If the first save succeeded and the second failed, the channel
+    is paused. Resolve the failure and resume that channel before sign-off.
+    Include a channel missing a recipient or sender at the time of the
+    record so it can deliver when one is added. A disabled or paused channel
+    needs no save because turning it on stamps the current version.
+    Leave a channel recorded `version_current`
     `f` as it is: saving it would turn on delivery the record shows refused.
 - Check "Eve release restored" with the queries below. `<since>` is the
   activation time after a launch, the time the stop was engaged in state 2 or
@@ -2338,7 +2362,7 @@ the checked operator path remains available for M-6.
     `release_enabled` `f`, `emergency_off` `f`, `policy_status` as recorded,
     and `kill_switch_state` as recorded except `all_automation` and
     `active_runs`, which are `t`. The second shows every channel's `enabled`
-    and `paused` as recorded and `eligible` `f`, and the third returns no
+    and `paused` as recorded and `db_eligible` `f`, and the third returns no
     rows. `version_current` is not compared: no channel delivers while
     release is off, and the next activation advances the version again. In
     state 4 the release record also names the switch kept, who set it, and
@@ -2348,14 +2372,17 @@ the checked operator path remains available for M-6.
     `policy_status` as recorded, a lifted switch engaged again. The second
     shows every channel's `enabled`, `paused` and `minimum_severity` as
     recorded, `version_current` `t` on each channel saved again, and
-    `eligible` as recorded. If some channel was recorded `eligible` `t`, the
-    third shows at least one new `delivered` notice on one of them and no row
-    for any other channel; otherwise it returns no rows.
+    `db_eligible` as recorded. Repeat the deployment checks above. The set
+    of eligible organization and channel pairs must match the original set.
+    If it was nonempty, the third query must show at least one new
+    `delivered` notice for a pair in that set and none outside it. If it
+    was empty, the third query must return no rows. For example, a Discord
+    channel for a different organization cannot supply delivery evidence
+    even if `db_eligible` is `t`.
 
-  Until that evidence holds, record Eve's release as not restored. A channel
-  that is newly `eligible` `t`, or a delivery on a channel recorded as off,
-  also means not restored: something changed that the record does not show,
-  so find out why before signing off.
+  Keep the release open if a previously eligible channel lost its destination,
+  a channel became eligible, a delivery went to an ineligible pair, or the
+  evidence is incomplete. Investigate the change before signing off.
 
 - Notices are not held during the stop and are not sent later. A notice Eve
   raises while the stop is on is refused when it would be queued and leaves
