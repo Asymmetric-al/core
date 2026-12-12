@@ -15,7 +15,11 @@ import {
 } from "../../fixtures/quality/launcher.ts";
 
 const config = path.join(root, "tooling/quality/eslint-residual.config.mjs");
-const residual = new ESLint({ cwd: root, overrideConfigFile: config });
+const residual = new ESLint({
+  cwd: root,
+  overrideConfigFile: config,
+  allowInlineConfig: false,
+});
 const jsRules = ["ban-ts-comment", "no-this-alias", "triple-slash-reference"];
 const hooks = ["react-hooks/config", "react-hooks/gating"];
 const javascript = [
@@ -254,4 +258,11 @@ test("the residual bridge leaves regular tests alone and skips oracle gap copies
       "packages/api/.oracle-gaps-17/tests/oracles/example.oracle.ts",
     ),
   ).resolves.toBe(true);
+});
+
+test("the bridge leaves the Payload style directive to the shadcn gate", async () => {
+  const file = "apps/admin/app/(payload)/layout.tsx";
+  await expect(
+    errors(residual, file, readFileSync(path.join(root, file), "utf-8")),
+  ).resolves.toEqual([]);
 });
