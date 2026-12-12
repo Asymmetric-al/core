@@ -2508,17 +2508,28 @@ builds that call `public.post_comments_for_reader(uuid)`. Keep the contract
 out of this merge and release. A successful migration, a green health route
 or an empty comment list alone cannot establish compatibility.
 
-1. Record the release run, database head, build commits and deployment IDs.
-   Check each staged app's health against the expected heads. On both member
-   surfaces check a known populated update with a named comment and a reply.
-   Require the expected count, names, allowed avatars and parent link, no
-   login IDs and no invented age for a missing date. Check an unauthorized
-   assignment gets 404, and verify staff moderation separately.
-2. Repeat after promotion on all serving deployments. On a failed smoke,
-   partial promotion or app rollback, leave the additive migration in place.
-   The pre-reader build must still return the populated thread. Remove the
-   expansion only if every reader build and rollback target has retired
-   and the old database reads are available.
+The release job stages, checks and promotes in one command. Its route probe
+runs without a member session. There is no pause for manual checks between
+the probe and promotion.
+
+1. **Before dispatch**, rehearse on an isolated database with a populated
+   update, a named comment and a reply. Apply the expansion and verify the
+   previous builds still show the thread. Then sign in on the candidate
+   donor and missionary builds. On each surface check the count, bylines,
+   permitted avatars and absence of an age for an undated comment. In the
+   comments response check the reply's `parent_id` and absence of login IDs.
+   Check that an assignment without access gets 404 for that update and
+   verify staff moderation separately. Stop if any check fails. A database
+   rehearsal alone cannot verify the signed-in apps.
+2. **Immediately after promotion**, record the release run, database head,
+   build commits and deployment IDs actually serving each app. Verify
+   migration health against the expected heads and repeat the signed-in
+   checks on those deployments. Record the results. On failure, withhold
+   sign-off and fix forward or restore a known compatible build. For a
+   [partial promotion](#if-a-promotion-fails-part-way), follow the recovery
+   procedure and recheck every serving app, including any skipped on retry.
+   Leave the expansion in place throughout recovery. Remove it only if every
+   reader build and rollback target has retired and the old reads are available.
 3. **Hold the contract merge** until a completed earlier release has passed
    those checks. Record that every pre-reader instance and in-flight request
    has drained, no alias or client still uses the old reads, and every
