@@ -25,6 +25,7 @@ import {
   psql,
   uniqueName,
 } from "./support/test-database";
+import { INVALID_INDEX_PROBE } from "../../../../scripts/lib/invalid-indexes.mjs";
 import { runCatalogGates } from "../../../../scripts/release/catalog-gates.mjs";
 import {
   HOSTED_DEFAULT_PRIVILEGES,
@@ -317,6 +318,49 @@ describe.skipIf(!adminDatabaseUrl)(
         }
       },
     );
+
+    it("fails the catalog gates and the replay's probe, naming the index, after a concurrent build that failed, and passes both once it is dropped", () => {
+      psql(
+        first,
+        `CREATE SCHEMA invalid_index_case;
+         CREATE TABLE invalid_index_case.pledges (code integer);
+         INSERT INTO invalid_index_case.pledges VALUES (7), (7);`,
+      );
+      expect(() =>
+        psql(
+          first,
+          "CREATE UNIQUE INDEX CONCURRENTLY pledges_code_key ON invalid_index_case.pledges (code);",
+        ),
+      ).toThrow(/could not create unique index "pledges_code_key"/);
+      expect(
+        psql(
+          first,
+          "SELECT indisvalid FROM pg_index WHERE indexrelid = 'invalid_index_case.pledges_code_key'::regclass;",
+        ),
+      ).toBe("f");
+
+      const failed = runCatalogGates({ databaseUrl: first });
+      expect(failed.ok).toBe(false);
+      expect(failed.report).toContain(
+        "FAIL: invalid-index gate: 1 invalid index",
+      );
+      expect(failed.report).toContain("- invalid_index_case.pledges_code_key");
+      expect(() => psql(first, INVALID_INDEX_PROBE)).toThrow(
+        /invalid_index_case\.pledges_code_key/,
+      );
+
+      psql(
+        first,
+        "DROP INDEX CONCURRENTLY invalid_index_case.pledges_code_key;",
+      );
+      const passed = runCatalogGates({ databaseUrl: first });
+      expect(passed.report).toContain(
+        "PASS: invalid-index gate (no index is invalid)",
+      );
+      expect(passed.ok).toBe(true);
+      psql(first, INVALID_INDEX_PROBE);
+      psql(first, "DROP SCHEMA invalid_index_case CASCADE;");
+    });
 
     it("passes the catalog gates on a fresh replay, and fails a cross-schema name collision, cms.tenants included (D-18: WP6 part 2b drops cms.tenants and empties the exception list)", () => {
       const clean = runCatalogGates({ databaseUrl: first });

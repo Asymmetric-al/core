@@ -4,6 +4,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { INVALID_INDEX_PROBE } from "../lib/invalid-indexes.mjs";
 import { buildPostgresUpgradeProbe } from "../lib/postgres-upgrade-preflight.mjs";
 import { isLoopbackDatabaseUrl, spawnPsql } from "../lib/psql.mjs";
 import {
@@ -322,6 +323,12 @@ function main() {
     "verify PostgreSQL upgrade preflight detects mixed-case callers",
     ["-v", "ON_ERROR_STOP=1"],
     buildPostgresUpgradeProbe(),
+  );
+
+  runPsql(
+    "verify no index is left invalid",
+    ["-v", "ON_ERROR_STOP=1"],
+    INVALID_INDEX_PROBE,
   );
 
   console.log("==> verify reviewed field-policy census");

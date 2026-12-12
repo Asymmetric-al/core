@@ -123,10 +123,11 @@ file applied and not recorded, and the next run applies it again (see
    target check refuses, no CA); after both ledgers are checked, the sweep
    gives every Site without a presentation its one presentation (see
    [Site presentations](#site-presentations-wp6-rest-pull-request-1)).
-   **When `db push` stops part way.** The pinned CLI applies each migration
-   in its own transaction, so a migration that fails rolls back alone: the
-   release's migrations before it stay applied, and those after it do not
-   run. The step then reads the Supabase ledger and stops. After
+   **When `db push` stops part way.** An ordinary transactional migration
+   rolls back alone. Files that commit their own transaction or build an
+   index concurrently can leave committed changes without a ledger row.
+   Earlier migrations stay applied and later ones do not run.
+   The step then reads the Supabase ledger and stops. After
    `Supabase migrations failed (exit N).` its message says only what the
    ledger holds: how many of the release's Supabase migrations it holds
    (none, some, all, or all already before the push), its head, and the
@@ -160,6 +161,39 @@ file applied and not recorded, and the next run applies it again (see
    `20270143010000`, the 108th of 109 migrations, left 107 applied and the
    head at `20270142010000`; after the row was repaired the next dispatch
    applied the last two and its fingerprint matched a fresh replay.
+   **A migration that builds an index concurrently** is not one
+   transaction. PostgreSQL refuses `CREATE INDEX CONCURRENTLY` and
+   `DROP INDEX CONCURRENTLY` inside a transaction block, and the pinned CLI
+   treats both as statements it may not pipeline with the rest of a file
+   (`20260704140000` is applied this way), so a build commits on its own
+   and nothing later in the file can roll it back. A build that fails, as a
+   unique build over duplicate rows does, leaves the index in place and
+   marked invalid (`pg_index.indisvalid` false), and, like any migration
+   that fails, the file has no ledger row, so the next dispatch applies it
+   again. `CREATE INDEX CONCURRENTLY IF NOT EXISTS` then finds the invalid
+   index and builds nothing. The form `supabase/AGENTS.md` asks for
+   ("Locks on large tables": the build alone in its file, preceded only by
+   `DROP INDEX CONCURRENTLY IF EXISTS` of the same index) drops it and
+   builds it again. Proved on PostgreSQL 17.11 with `psql -f`, the way the
+   replay applies each file (AL-2671): a unique build over a duplicate
+   failed and left the index invalid; the `IF NOT EXISTS` form then exited
+   0 twice and left it invalid, the second time after the duplicate was
+   gone; the safe form left one valid index, and a second run in a row did
+   the same. **A valid index alone does not prove the migration ran.**
+   A stop before the drop can leave a valid older index under the same name.
+   For a missing ledger row, run the migration's committed-check and inspect
+   `SELECT indrelid::regclass, indisvalid, indisready, pg_get_indexdef(indexrelid) FROM pg_index WHERE indexrelid = to_regclass('<schema>.<index>')`.
+   Verify the schema and table, both flags, and the intended definition
+   against the migration, including uniqueness, method, keys, expressions,
+   included columns, options and predicate. Follow
+   [If the migration committed but its ledger row is missing](#if-the-migration-committed-but-its-ledger-row-is-missing)
+   only when the check establishes completion. If the index is missing,
+   invalid, different, or completion is uncertain, leave the ledger alone.
+   For the reviewed, repeatable drop-and-build pair above, confirm the drop
+   targets the intended index, correct the cause of failure and start a
+   fresh dispatch. For any other file, stop and use its own recovery steps.
+   The replay and the gates (step 4) refuse any invalid index in a schema
+   the migrations own, so a release never records its heads over one.
    **`supabase db push` does not print PostgreSQL `RAISE NOTICE` lines in
    release logs** (proved in release 7, issue #2874 item 5). Where a
    migration logs backfill or correction counts with `RAISE NOTICE` (for
@@ -191,7 +225,12 @@ file applied and not recorded, and the next run applies it again (see
    organization which of its pages or menus are withdrawn now and why, so
    they can change and publish them again.
 4. **Gates.** The tenant RLS catalog gate, the cross-schema name-collision
-   gate (no recorded exception since WP6 part 2b dropped `cms.tenants`) and the schema
+   gate (no recorded exception since WP6 part 2b dropped `cms.tenants`), the
+   invalid-index gate (no index is invalid in a schema the migrations own;
+   it leaves out the platform's own schemas, by the same
+   `EXCLUDED_SCHEMA_PATTERN` the name-collision gate uses, because the
+   release role could not run the repair there; see
+   **A migration that builds an index concurrently** in step 3) and the schema
    fingerprint, which must equal the replay's exactly, access lists included.
 5. **Record heads.** The newest version of each ledger, read from the
    database, is written through `platform.record_migration_head`. Reading
@@ -1433,7 +1472,10 @@ until new builds promote, and stay down if the release stops after `db push`.
 
 All five migrations run in separate transactions with
 `SET LOCAL lock_timeout = '5s'`. That bounds each wait for a lock, not how long
-a lock is held, and none of the five sets `statement_timeout`.
+a lock is held, and none of the five sets `statement_timeout`. None of
+them builds an index concurrently either; a file that does is not one
+transaction (step **Migrate**, **A migration that builds an index
+concurrently**).
 
 Because each file is its own transaction, a stop at file N leaves the earlier
 files applied and recorded in the ledger. If the run stopped before file N's
