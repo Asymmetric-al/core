@@ -4,8 +4,24 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
+  LOCK_KINDS,
+  LOCK_REVIEWED_HEADER,
+  LOCK_RULE_LOCATION,
+  createLockState,
+  findLockHazards,
+  lockReviewedHeader,
+  lockReviewedHeaderProblems,
+} from "../lib/migration-locks.mjs";
+import {
+  ALTER_TABLE_RE,
+  hasIssueAndReason,
+  hasIssueKey,
+  leadingCommentLines,
+  splitStatementsWithLines,
+  stripCommentsAndLiteralsFromSql,
+} from "../lib/migration-sql.mjs";
+import {
   IDENTIFIER_SOURCE,
-  QUALIFIED_NAME_SOURCE,
   extractBalancedParens,
   normalizeArgList,
   normalizeQualifiedName,
@@ -19,138 +35,6 @@ const FORWARD_MIGRATION_PATH_RE = /^supabase\/migrations\/\d{14}_.+\.sql$/;
 const CONTRACT_ANNOTATION_RE = /^--\s*CONTRACT-MIGRATION:\s*(.+)$/;
 const EXPAND_EXCEPTION_RE = /^--\s*EXPAND-EXCEPTION:\s*(.+)$/;
 const PROTECTED_ROLES = new Set(["authenticated", "service_role"]);
-
-function stripCommentsAndLiteralsFromSql(sql) {
-  let out = "";
-  let i = 0;
-  const n = sql.length;
-
-  while (i < n) {
-    const ch = sql[i];
-    const next = sql[i + 1];
-
-    if (ch === "-" && next === "-") {
-      while (i < n && sql[i] !== "\n") {
-        i += 1;
-      }
-      continue;
-    }
-
-    if (ch === "/" && next === "*") {
-      let depth = 1;
-      i += 2;
-      while (i < n && depth > 0) {
-        if (sql[i] === "/" && sql[i + 1] === "*") {
-          depth += 1;
-          i += 2;
-        } else if (sql[i] === "*" && sql[i + 1] === "/") {
-          depth -= 1;
-          i += 2;
-        } else {
-          if (sql[i] === "\n") out += "\n";
-          i += 1;
-        }
-      }
-      out += " ";
-      continue;
-    }
-
-    if (ch === '"') {
-      out += ch;
-      i += 1;
-      while (i < n) {
-        if (sql[i] === '"' && sql[i + 1] === '"') {
-          out += '""';
-          i += 2;
-        } else if (sql[i] === '"') {
-          out += '"';
-          i += 1;
-          break;
-        } else {
-          out += sql[i];
-          i += 1;
-        }
-      }
-      continue;
-    }
-
-    if (ch === "'") {
-      const escapes =
-        /[eE]/.test(sql[i - 1] ?? "") &&
-        !/[A-Za-z0-9_$]/.test(sql[i - 2] ?? "");
-      i += 1;
-      while (i < n) {
-        if (escapes && sql[i] === "\\") {
-          if (sql[i + 1] === "\n") out += "\n";
-          i += 2;
-        } else if (sql[i] === "'" && sql[i + 1] === "'") {
-          i += 2;
-        } else if (sql[i] === "'") {
-          i += 1;
-          break;
-        } else {
-          if (sql[i] === "\n") out += "\n";
-          i += 1;
-        }
-      }
-      out += "''";
-      continue;
-    }
-
-    if (ch === "$") {
-      const rest = sql.slice(i);
-      const tagMatch = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/.exec(rest);
-      if (tagMatch) {
-        const tag = tagMatch[0];
-        const end = sql.indexOf(tag, i + tag.length);
-        if (end !== -1) {
-          const body = sql.slice(i, end + tag.length);
-          for (const char of body) {
-            if (char === "\n") out += "\n";
-          }
-          out += " ";
-          i = end + tag.length;
-          continue;
-        }
-      }
-    }
-
-    out += ch;
-    i += 1;
-  }
-
-  return out;
-}
-
-function splitStatementsWithLines(text) {
-  const statements = [];
-  let start = 0;
-  let line = 1;
-  let stmtLine = 1;
-
-  for (let i = 0; i < text.length; i += 1) {
-    const ch = text[i];
-    if (ch === ";") {
-      const raw = text.slice(start, i);
-      if (raw.trim() !== "") {
-        statements.push({ text: raw, line: stmtLine });
-      }
-      start = i + 1;
-      stmtLine = line;
-    } else if (ch === "\n") {
-      line += 1;
-      if (text.slice(start, i + 1).trim() === "") {
-        stmtLine = line;
-      }
-    }
-  }
-
-  const tail = text.slice(start);
-  if (tail.trim() !== "") {
-    statements.push({ text: tail, line: stmtLine });
-  }
-  return statements;
-}
 
 function extractCreateFunctionSignature(
   trimmed,
@@ -214,35 +98,18 @@ function extractProtectedRoles(roleListText) {
 }
 
 export function hasExpandOnlyAnnotation(sql) {
-  const lines = sql.split(/\r?\n/);
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (line === "") continue;
-    if (!line.startsWith("--")) {
-      return false;
+  return leadingCommentLines(sql).some((line) => {
+    const contract = CONTRACT_ANNOTATION_RE.exec(line);
+    if (
+      contract &&
+      /\bafter-release=[A-Za-z0-9._-]+\b/.test(contract[1]) &&
+      hasIssueKey(contract[1])
+    ) {
+      return true;
     }
-
-    const contractMatch = CONTRACT_ANNOTATION_RE.exec(line);
-    if (contractMatch) {
-      const body = contractMatch[1];
-      if (
-        /\bafter-release=[A-Za-z0-9._-]+\b/.test(body) &&
-        /\bissue=AL-\d+\b/.test(body)
-      ) {
-        return true;
-      }
-    }
-
-    const exceptionMatch = EXPAND_EXCEPTION_RE.exec(line);
-    if (exceptionMatch) {
-      const body = exceptionMatch[1];
-      const reasonBeforeIssue = body.replace(/\bissue=AL-\d+\b/, "").trim();
-      if (reasonBeforeIssue.length > 0 && /\bissue=AL-\d+\b/.test(body)) {
-        return true;
-      }
-    }
-  }
-  return false;
+    const exception = EXPAND_EXCEPTION_RE.exec(line);
+    return exception !== null && hasIssueAndReason(exception[1]);
+  });
 }
 
 export function extractDefinedFunctionNames(sql) {
@@ -264,10 +131,6 @@ export function extractDefinedFunctionNames(sql) {
   return defined;
 }
 
-const ALTER_TABLE_HEADER_RE = new RegExp(
-  `^ALTER\\s+TABLE\\s+(?:IF\\s+EXISTS\\s+)?(?:ONLY\\s+)?${QUALIFIED_NAME_SOURCE}(?:\\s*\\*)?\\s+([\\s\\S]+)$`,
-  "i",
-);
 const DROP_NAMED_RE = new RegExp(
   `^DROP\\s+(?:IF\\s+EXISTS\\s+)?${IDENTIFIER_SOURCE}`,
   "i",
@@ -282,11 +145,11 @@ const ALTER_COLUMN_TYPE_RE = new RegExp(
 );
 
 function analyzeAlterTableActions(trimmed) {
-  const headerMatch = ALTER_TABLE_HEADER_RE.exec(trimmed);
+  const headerMatch = ALTER_TABLE_RE.exec(trimmed);
   if (!headerMatch) {
     return { unparsed: true };
   }
-  const actionsText = headerMatch[1];
+  const actionsText = headerMatch[2];
   let hasDropColumn = false;
   let hasRename = false;
   let hasAlterColumnType = false;
@@ -716,6 +579,8 @@ export function verifyMigrationExpandOnly({
         skippedBase: false,
         checkedFiles: 0,
         violations: [],
+        lockViolations: [],
+        reviewedLocks: [],
       };
     }
     if (!gitRefExists(repoRoot, resolved.ref)) {
@@ -728,6 +593,8 @@ export function verifyMigrationExpandOnly({
           skippedBase: false,
           checkedFiles: 0,
           violations: [],
+          lockViolations: [],
+          reviewedLocks: [],
         };
       }
       log(
@@ -738,6 +605,8 @@ export function verifyMigrationExpandOnly({
         skippedBase: true,
         checkedFiles: 0,
         violations: [],
+        lockViolations: [],
+        reviewedLocks: [],
       };
     }
 
@@ -746,6 +615,8 @@ export function verifyMigrationExpandOnly({
 
   const migrationsDir = path.join(repoRoot, "supabase", "migrations");
   const priorFunctions = new Set();
+  const lockState = createLockState();
+  const history = [];
   const targetBasenames = new Set(
     targetFiles.map((file) => path.basename(file)),
   );
@@ -759,11 +630,26 @@ export function verifyMigrationExpandOnly({
       for (const fnName of extractDefinedFunctionNames(priorSql)) {
         priorFunctions.add(fnName);
       }
+      history.push({ name, sql: priorSql });
     }
   }
 
   const violations = [];
-  for (const file of targetFiles) {
+  const lockViolations = [];
+  const reviewedLocks = [];
+  const reviewedFiles = [];
+  const headerProblems = [];
+  let nextHistory = 0;
+  const ordered = [...targetFiles].sort((a, b) =>
+    path.basename(a).localeCompare(path.basename(b)),
+  );
+  for (const file of ordered) {
+    while (
+      nextHistory < history.length &&
+      history[nextHistory].name < path.basename(file)
+    ) {
+      findLockHazards(history[nextHistory++].sql, { state: lockState });
+    }
     const fullPath = path.isAbsolute(file) ? file : path.join(repoRoot, file);
     const sql = readFileSync(fullPath, "utf8");
     if (!hasExpandOnlyAnnotation(sql)) {
@@ -782,6 +668,26 @@ export function verifyMigrationExpandOnly({
     for (const fnName of extractDefinedFunctionNames(sql)) {
       priorFunctions.add(fnName);
     }
+    const hazards = findLockHazards(sql, { state: lockState });
+    const header = hazards.length > 0 ? lockReviewedHeader(sql) : null;
+    if (header) {
+      reviewedFiles.push({ file, header, count: hazards.length });
+      for (const hazard of hazards) reviewedLocks.push({ file, ...hazard });
+    } else if (hazards.length > 0) {
+      for (const hazard of hazards) lockViolations.push({ file, ...hazard });
+      for (const problem of lockReviewedHeaderProblems(sql)) {
+        headerProblems.push({ file, ...problem });
+      }
+    }
+  }
+
+  for (const { file, header, count } of reviewedFiles) {
+    log(
+      `migration-expand-only: ${file} carries '${header}'. Its reason must be true of each of the ${count} lock finding(s) it excuses:`,
+    );
+    for (const v of reviewedLocks.filter((locked) => locked.file === file)) {
+      log(`  ${file}:${v.line} [${v.kind}] ${v.table}: ${v.detail} (reviewed)`);
+    }
   }
 
   if (violations.length > 0) {
@@ -794,22 +700,37 @@ export function verifyMigrationExpandOnly({
     error(
       "New migrations must be expand-only while the previous release is running. Add a header '-- CONTRACT-MIGRATION: after-release=<N> issue=AL-####' or '-- EXPAND-EXCEPTION: <reason> issue=AL-####' if intentionally contracting.",
     );
-    return {
-      ok: false,
-      skippedBase: false,
-      checkedFiles: targetFiles.length,
-      violations,
-    };
   }
 
-  log(
-    `migration-expand-only: checked ${targetFiles.length} new forward migration(s); 0 violations.`,
-  );
+  if (lockViolations.length > 0) {
+    error(
+      `migration-expand-only: found ${lockViolations.length} long lock(s) on large tables in new migration(s):`,
+    );
+    for (const v of lockViolations) {
+      error(`  ${v.file}:${v.line} [${v.kind}] ${v.table}: ${v.detail}`);
+      error(`    safe form: ${LOCK_KINDS[v.kind].safe}`);
+    }
+    for (const problem of headerProblems) {
+      error(`  ${problem.file}:${problem.line}: ${problem.detail}`);
+    }
+    error(
+      `Each finding has two ways out: write it in the safe form named above, or, when the lock is reviewed and acceptable, start the file with '${LOCK_REVIEWED_HEADER}'. The rule: ${LOCK_RULE_LOCATION}; the tables: LARGE_TABLES in scripts/lib/migration-locks.mjs.`,
+    );
+  }
+
+  const ok = violations.length === 0 && lockViolations.length === 0;
+  if (ok) {
+    log(
+      `migration-expand-only: checked ${targetFiles.length} new forward migration(s); 0 violations; 0 lock findings; ${reviewedLocks.length} excused by a LOCK-REVIEWED header.`,
+    );
+  }
   return {
-    ok: true,
+    ok,
     skippedBase: false,
     checkedFiles: targetFiles.length,
-    violations: [],
+    violations,
+    lockViolations,
+    reviewedLocks,
   };
 }
 

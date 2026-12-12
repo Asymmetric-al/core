@@ -171,6 +171,9 @@ const STAGE_INPUT_SAMPLES: Record<string, string[]> = {
     "supabase/migrations/20270135010000_wp4b_pr2_support_hub.sql",
     "scripts/verify/migration-expand-only.mjs",
     "scripts/lib/sql-signature.mjs",
+    "scripts/lib/migration-sql.mjs",
+    "scripts/lib/migration-lock-state.mjs",
+    "scripts/lib/migration-locks.mjs",
   ],
   "verify-comments": [
     "apps/donor/app/page.tsx",

@@ -38,7 +38,7 @@ const inboxOutcomeArguments = [
 ];
 type Fields = Record<string, unknown>;
 type Result = {
-  count?: number;
+  count?: number | null;
   data: unknown;
   error: { message: string; code?: string } | null;
 };
@@ -325,8 +325,10 @@ export class WorkflowLedgerTable {
   held: string | null = null;
   now = "";
   fault?: Operation;
+  omitDeadLetterCount = false;
   failureOperation: Operation | null = null;
   beforeWrite: (() => void) | null = null;
+  beforeDeadLetter?: (patch: Fields, exactCount: boolean) => void;
   autoOwnInbound = false;
   readonly inbox: InboxMessage[] = [];
   readonly deferredInboxes: DeferredInbox[] = [];
@@ -342,9 +344,11 @@ export class WorkflowLedgerTable {
     op: Operation,
     run: (rows: FixtureRow[]) => FixtureRow[] | Result,
     exactCount = false,
+    deadLetterPatch?: Fields,
   ) {
     return new LedgerQuery((matches) => {
       this.outstanding--;
+      if (deadLetterPatch) this.beforeDeadLetter?.(deadLetterPatch, exactCount);
       if (op === this.fault) {
         this.failureOperation = op;
         return { data: null, error: { message: "scripted storage failure" } };
@@ -373,9 +377,14 @@ export class WorkflowLedgerTable {
           Object.assign(rows[i]!, row);
           this.writes.push(structuredClone(patch));
         }
+        if (patch.status === "dead_letter" && this.omitDeadLetterCount) {
+          this.failureOperation = "deadLetter";
+          return { data: null, error: null, count: null };
+        }
         return updated;
       },
       options?.count === "exact",
+      patch.status === "dead_letter" ? patch : undefined,
     );
   }
   private candidate(input: Fields) {
