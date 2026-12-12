@@ -400,9 +400,13 @@ DO $edit$
 DECLARE
   body text:=pg_get_functiondef('private.dispute_cash_margin(uuid,uuid,text,text,uuid,bigint)'::regprocedure);
   original constant text:=$old$-coalesce(r.pending,0)-coalesce(q.reserved,0)$old$;
-  -- An identified ledger reduction (no new attempt) must fit real holds
-  -- and posted debits. Unbooked successes constrain new promises only.
-  revised constant text:=$new$-coalesce(r.pending,0)-CASE WHEN p_refund IS NOT NULL AND p_attempt IS NULL THEN 0 ELSE coalesce((
+  -- The signed refund and dispute reducers serialize on the donation.
+  -- Only they supply one provider ID without an attempt or correction.
+  -- Keep real holds and debits in force whichever reducer runs first.
+  revised constant text:=$new$-coalesce(r.pending,0)-CASE
+     WHEN p_attempt IS NULL AND p_posted_total IS NULL
+       AND num_nonnulls(p_refund,p_dispute)=1 THEN 0
+     ELSE coalesce((
      WITH evidence AS MATERIALIZED (
        SELECT * FROM private.posted_refund_observations(d.tenant_id,d.id)
      ), distinct_refunds AS (
