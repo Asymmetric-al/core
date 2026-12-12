@@ -958,6 +958,28 @@ const scoped: Reasoned[] = [
 ];
 
 export const reasons = {
+  landmines: {
+    "landmines-structure/colocated-tests":
+      "Decision 6.13: central suites intentionally exercise several workspaces through their public interfaces.",
+    "landmines-structure/package-exports":
+      "Decision 6.13: checking every source file repeats a single manifest error and misses packages with no linted source.",
+    "landmines-structure/test-file-names":
+      "Decision 6.13: the runner configurations distinguish browser specs, acceptance tests and oracle files by name.",
+    "landmines-style/no-comments":
+      "Decision 6.13: the Core ratchet preserves machine directives and enforces each file's decreasing allowance.",
+    "landmines-testing/no-fixed-sleep":
+      "Decision 6.13: concurrency tests exercise deliberate timing windows alongside waits that need observable readiness signals.",
+    "landmines-testing/no-flake-masking":
+      "Decision 6.13: explicit deadlines bound real subprocess and database checks independently of retries.",
+    "landmines-testing/no-test-doubles":
+      "Decision 6.13: tests must isolate external services while MK-1 targets mocks of the implementation under test.",
+    "landmines-testing/no-unsignaled-poll":
+      "Decision 6.13: browser and session tests need observable completion events before their polling can be replaced safely.",
+    "landmines-testing/strict-msw":
+      "Decision 6.13: no suite starts an MSW server or worker for this rule to check.",
+    "landmines-types/no-explicit-return-types":
+      "Decision 6.13: declared return types protect public API and monetary contracts from accidental widening.",
+  },
   ignores,
   adaptations: adaptationGroups,
   overrides: scoped,
