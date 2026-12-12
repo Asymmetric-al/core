@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Edit-time hook shared by Claude Code, Codex and Cursor. After an agent edits
-// files in this checkout, it formats them with Prettier (--write) and then
+// files in this checkout, it formats them with Oxfmt (--write) and then
 // lints the source files under apps/, packages/ and tooling/ with ESLint in
 // one run, reporting what is left to the agent in a few lines.
 //
@@ -8,11 +8,11 @@
 // remove, move or rewrite code (unused-import removal, import ordering and
 // merging, type-import rewrites, let/const and similar rewrites); mid-task
 // that deletes an import the agent is about to use or invalidates its next
-// edit. Those problems are reported instead, and pre-commit's `eslint --fix`
-// applies the fixes once the code is complete. Layout is Prettier's job.
+// edit. The author applies fixes explicitly before staging. Both checks
+// at commit time are read-only. Layout is Oxfmt's job.
 //
 // It never blocks or fails an edit: a missing tool, an unreadable payload or
-// any unexpected error exits 0 without output. It names each file Prettier
+// any unexpected error exits 0 without output. It names each file Oxfmt
 // rewrote, so the agent re-reads it before its next edit, and says when a
 // tool did not run or finish, so an unchecked edit never reads as clean. It
 // stops within a time budget below the harness timeout. It acts only on
@@ -197,25 +197,25 @@ export function classifyEdit(root, file, exists = isFile, real = realPath) {
 }
 
 /**
- * One Prettier run over every handled file, then one ESLint run over the
+ * One Oxfmt run over every handled file, then one ESLint run over the
  * source files, both with Node directly (no `.cmd` shims, so Windows needs no
  * shell). ESLint gets the arguments tooling/eslint-config/lint.mjs builds
  * from the repository root, without --fix and without its design-system
  * health probe, which pre-commit and CI still run.
  */
 export function buildCommands({ root, edits, node, tools, lint = true }) {
-  if (!tools.prettier) return [];
+  if (!tools.oxfmt) return [];
   const commands = [
     {
-      tool: "prettier",
+      tool: "oxfmt",
       files: edits.map((edit) => edit.file),
       command: node,
-      // With --write, --list-different prints each file Prettier rewrote.
+      // Write mode prints only a summary. Compare the files themselves.
       args: [
-        path.join(root, "node_modules", "prettier", "bin", "prettier.cjs"),
-        "--ignore-unknown",
+        path.join(root, "node_modules", "oxfmt", "bin", "oxfmt"),
+        "--no-error-on-unmatched-pattern",
+        "--disable-nested-config",
         "--write",
-        "--list-different",
         ...edits.map((edit) => edit.file),
       ],
       cwd: root,
@@ -283,7 +283,7 @@ export function summarizeEslint(output, root) {
     const counts = [
       errors > 0 ? `${errors} ESLint error${errors === 1 ? "" : "s"}` : "",
       fixable > 0
-        ? `${fixable} fixable problem${fixable === 1 ? "" : "s"} not fixed (pre-commit's eslint --fix applies ${fixable === 1 ? "it" : "them"})`
+        ? `${fixable} fixable problem${fixable === 1 ? "" : "s"} not fixed (run bun run lint:ui --fix <paths> and stage again)`
         : "",
     ].filter(Boolean);
     lines.push(
@@ -307,25 +307,30 @@ function outputLines(text) {
 }
 
 /**
- * One line per file Prettier rewrote (with --write, --list-different prints
- * each one relative to the hook's cwd), then any formatting failure. The
- * harness still holds the text the agent wrote, so the agent must re-read a
- * rewritten file before its next edit or that edit will not match.
+ * Oxfmt can change some files before returning an error. Report every
+ * change even if the process timed out. The agent needs to re-read
+ * those files before editing them again. Formatter output contains
+ * timing information and cannot identify the files it changed.
  */
-export function summarizePrettier(result, command, root) {
-  const names = new Set(command.files.map((file) => relativeName(root, file)));
-  const lines = outputLines(result.stdout)
-    .map((line) => line.split(path.sep).join("/"))
-    .filter((name) => names.has(name))
-    .map(
-      (name) =>
-        `${name}: reformatted by Prettier; re-read it before the next edit.`,
-    );
-  if (result.status !== 2) return lines;
+function changedFiles(before, read, root) {
+  const lines = [];
+
+  for (const [file, bytes] of before) {
+    if (!bytes.equals(read(file))) {
+      lines.push(
+        `${relativeName(root, file)}: reformatted by Oxfmt; re-read it before the next edit.`,
+      );
+    }
+  }
+
+  return lines;
+}
+
+function formatErrors(result) {
   const errors = outputLines(result.stderr).slice(0, 3);
+
   return [
-    ...lines,
-    `Prettier could not format every edited file${errors.length ? ":" : "."}`,
+    `Oxfmt could not format every edited file${errors.length ? ":" : "."}`,
     ...errors.map((line) => `  ${line}`),
   ];
 }
@@ -378,9 +383,7 @@ function installedTools(root) {
     eslint: isFile(
       path.join(root, "node_modules", "eslint", "bin", "eslint.js"),
     ),
-    prettier: isFile(
-      path.join(root, "node_modules", "prettier", "bin", "prettier.cjs"),
-    ),
+    oxfmt: isFile(path.join(root, "node_modules", "oxfmt", "bin", "oxfmt")),
   };
 }
 
@@ -411,6 +414,7 @@ export function afterEdit({
   exists = isFile,
   tools = installedTools,
   run = runTool,
+  read = readFileSync,
   clock = Date.now,
   budgetMs = HOOK_BUDGET_MS,
 }) {
@@ -434,6 +438,14 @@ export function afterEdit({
     tools: tools(root),
     lint: mode !== "format",
   })) {
+    const before = new Map();
+
+    if (command.tool === "oxfmt") {
+      for (const file of command.files) {
+        before.set(file, read(file));
+      }
+    }
+
     const left = deadline - clock();
     if (left < MIN_TOOL_MS) {
       lines.push(
@@ -442,7 +454,9 @@ export function afterEdit({
       continue;
     }
     const result = run(command, left);
-    const name = command.tool === "eslint" ? "ESLint" : "Prettier";
+    const name = command.tool === "eslint" ? "ESLint" : "Oxfmt";
+    lines.push(...changedFiles(before, read, root));
+
     if (result.error?.code === "ETIMEDOUT") {
       lines.push(
         ...notChecked(
@@ -469,7 +483,9 @@ export function afterEdit({
     }
     if (command.tool === "eslint")
       lines.push(...eslintReport(result, command, root));
-    else lines.push(...summarizePrettier(result, command, root));
+    else if (result.status !== 0) {
+      lines.push(...formatErrors(result));
+    }
   }
   return hookResponse(harness, lines);
 }

@@ -257,7 +257,7 @@ describe("edit hook path decisions", () => {
     ".cursor/skills/tdd/SKILL.md",
     ".claude/commands/4-close-project.md",
     ".claude/agents/reviewer.md",
-    "node_modules/prettier/index.js",
+    "node_modules/oxfmt/dist/index.js",
     "apps/admin/node_modules/x/index.js",
     "vendor/payload-upstream/src/index.ts",
     "vendor/react-pdf-packages/layout/src/index.js",
@@ -311,7 +311,7 @@ describe("edit hook path decisions", () => {
 
 describe("edit hook commands", () => {
   const node = "/usr/bin/node";
-  const tools = { eslint: true, prettier: true };
+  const tools = { eslint: true, oxfmt: true };
   const edit = (relative: string, action = "lint-and-format") => ({
     file: at(relative),
     action,
@@ -325,18 +325,18 @@ describe("edit hook commands", () => {
       edit("packages/api/src/donations.ts"),
     ];
     const commands = buildCommands({ root: ROOT, edits, node, tools });
-    expect(commands.map(tool)).toEqual(["prettier", "eslint"]);
-    const [prettier, eslint] = commands;
-    expect(prettier).toEqual({
-      tool: "prettier",
+    expect(commands.map(tool)).toEqual(["oxfmt", "eslint"]);
+    const [oxfmt, eslint] = commands;
+    expect(oxfmt).toEqual({
+      tool: "oxfmt",
       files: edits.map((entry) => entry.file),
       command: node,
-      // --list-different with --write names each file Prettier rewrote.
+      // Oxfmt reports only a summary in write mode.
       args: [
-        path.join(ROOT, "node_modules", "prettier", "bin", "prettier.cjs"),
-        "--ignore-unknown",
+        path.join(ROOT, "node_modules", "oxfmt", "bin", "oxfmt"),
+        "--no-error-on-unmatched-pattern",
+        "--disable-nested-config",
         "--write",
-        "--list-different",
         ...edits.map((entry) => entry.file),
       ],
       cwd: ROOT,
@@ -376,7 +376,7 @@ describe("edit hook commands", () => {
       node,
       tools,
     });
-    expect(commands.map(tool)).toEqual(["prettier"]);
+    expect(commands.map(tool)).toEqual(["oxfmt"]);
   });
 
   it("does nothing when the tools are not installed", () => {
@@ -386,7 +386,7 @@ describe("edit hook commands", () => {
         root: ROOT,
         edits,
         node,
-        tools: { eslint: false, prettier: false },
+        tools: { eslint: false, oxfmt: false },
       }),
     ).toEqual([]);
     expect(
@@ -394,9 +394,9 @@ describe("edit hook commands", () => {
         root: ROOT,
         edits,
         node,
-        tools: { eslint: false, prettier: true },
+        tools: { eslint: false, oxfmt: true },
       }).map(tool),
-    ).toEqual(["prettier"]);
+    ).toEqual(["oxfmt"]);
   });
 
   it("lints nothing when the lint step is switched off", () => {
@@ -408,7 +408,7 @@ describe("edit hook commands", () => {
         tools,
         lint: false,
       }).map(tool),
-    ).toEqual(["prettier"]);
+    ).toEqual(["oxfmt"]);
   });
 
   it("never calls the next CLI, a build, a typecheck, a test runner or the network", () => {
@@ -507,7 +507,7 @@ describe("edit hook reports", () => {
       },
     ]);
     expect(summarizeEslint(fixable, ROOT)).toEqual([
-      "packages/api/src/a.ts: 2 fixable problems not fixed (pre-commit's eslint --fix applies them):",
+      "packages/api/src/a.ts: 2 fixable problems not fixed (run bun run lint:ui --fix <paths> and stage again):",
       "  1:1 unused-imports/no-unused-imports 'path' is defined but never used. [fixable, not fixed]",
       "  2:1 import-x/order `node:fs` import should occur before import of `zod` [fixable, not fixed]",
     ]);
@@ -580,12 +580,13 @@ describe("edit hook runs and time budget", () => {
     tool_name: "apply_patch",
     tool_input: { command: fivePatch },
   });
-  const installed = () => ({ eslint: true, prettier: true });
+  const installed = () => ({ eslint: true, oxfmt: true });
   const ok = { status: 0, stdout: "[]", stderr: "" };
 
   function hook(
     run: (command: Command, timeout: number) => object,
     clock = () => 0,
+    read = (_file: string) => Buffer.from("original"),
   ) {
     return afterEdit({
       harness: "codex",
@@ -596,20 +597,18 @@ describe("edit hook runs and time budget", () => {
       tools: installed,
       run,
       clock,
+      read,
     });
   }
 
-  it("starts one Prettier and one ESLint process for a five-file patch", () => {
+  it("starts one Oxfmt and one ESLint process for a five-file patch", () => {
     const calls: Command[] = [];
     const response = hook((command) => {
       calls.push(command);
       return ok;
     });
     expect(response).toEqual({ exit: 0, stdout: "", stderr: "" });
-    expect(calls.map((command) => command.tool)).toEqual([
-      "prettier",
-      "eslint",
-    ]);
+    expect(calls.map((command) => command.tool)).toEqual(["oxfmt", "eslint"]);
     expect(calls[0].files).toHaveLength(6);
     expect(calls[1].files).toHaveLength(5);
   });
@@ -647,7 +646,7 @@ describe("edit hook runs and time budget", () => {
     expect(context).toMatch(/did not lint packages\/api\/src\/a\.ts, .*e\.ts/);
     expect(context).toMatch(/budget/);
 
-    // Prettier used up the budget: ESLint is not started at all.
+    // Oxfmt used up the budget: ESLint is not started at all.
     let now = 0;
     const started: string[] = [];
     const late = hook(
@@ -658,7 +657,7 @@ describe("edit hook runs and time budget", () => {
       },
       () => now,
     );
-    expect(started).toEqual(["prettier"]);
+    expect(started).toEqual(["oxfmt"]);
     expect(late.exit).toBe(0);
     expect(
       JSON.parse(late.stdout).hookSpecificOutput.additionalContext,
@@ -773,30 +772,60 @@ describe("edit hook runs and time budget", () => {
       expect(lint).toMatch(/did not lint packages\/api\/src\/a\.ts, /);
       expect(lint).toMatch(new RegExp(`ESLint ${reason.source}`));
       const format = contextOf(
-        hook((command) => (command.tool === "prettier" ? failure : ok)),
+        hook((command) => (command.tool === "oxfmt" ? failure : ok)),
       );
       expect(format).toMatch(/did not format packages\/api\/src\/a\.ts, /);
-      expect(format).toMatch(new RegExp(`Prettier ${reason.source}`));
+      expect(format).toMatch(new RegExp(`Oxfmt ${reason.source}`));
     },
   );
 
-  it("names each file Prettier reformatted so the agent re-reads it", () => {
-    const response = hook((command) =>
-      command.tool === "prettier"
-        ? {
-            status: 0,
-            // Prettier prints each rewritten file relative to its cwd.
-            stdout: "packages/api/src/b.ts\ndocs/notes.md\n",
-            stderr: "",
-          }
-        : ok,
+  it("names each file Oxfmt reformatted so the agent re-reads it", () => {
+    let written = false;
+
+    const response = hook(
+      (command) => {
+        if (command.tool === "eslint") {
+          return ok;
+        }
+
+        written = true;
+
+        return {
+          status: 0,
+          // A summary cannot identify the two changed files.
+          stdout: "Finished in 12ms on 6 files",
+          stderr: "",
+        };
+      },
+      () => 0,
+      (file) =>
+        Buffer.from(
+          written &&
+            [at("packages/api/src/b.ts"), at("docs/notes.md")].includes(file)
+            ? "modified"
+            : "original",
+        ),
     );
+
     expect(contextOf(response).split("\n")).toEqual([
-      "packages/api/src/b.ts: reformatted by Prettier; re-read it before the next edit.",
-      "docs/notes.md: reformatted by Prettier; re-read it before the next edit.",
+      "packages/api/src/b.ts: reformatted by Oxfmt; re-read it before the next edit.",
+      "docs/notes.md: reformatted by Oxfmt; re-read it before the next edit.",
     ]);
     // Unchanged files are not named.
     expect(hook(() => ok)).toEqual({ exit: 0, stdout: "", stderr: "" });
+  });
+
+  it("reports nonzero formatter exits even when no file changed", () => {
+    const response = hook((command) =>
+      command.tool === "oxfmt"
+        ? { status: 1, stdout: "", stderr: "invalid syntax" }
+        : ok,
+    );
+
+    expect(contextOf(response)).toContain(
+      "Oxfmt could not format every edited file",
+    );
+    expect(contextOf(response)).toContain("invalid syntax");
   });
 
   it("starts no tool for files outside its own checkout", () => {
@@ -838,8 +867,8 @@ describe("edit hook process", () => {
       ["tooling/eslint-config/lint.mjs", ""],
       ["eslint.config.mjs", "export default [];\n"],
       [
-        "node_modules/prettier/bin/prettier.cjs",
-        `require("node:fs").writeFileSync(${JSON.stringify(sentinel)}, "prettier");\n`,
+        "node_modules/oxfmt/bin/oxfmt",
+        `require("node:fs").writeFileSync(${JSON.stringify(sentinel)}, "oxfmt");\n`,
       ],
       [
         "node_modules/eslint/bin/eslint.js",
@@ -1029,7 +1058,7 @@ describe("edit hook process", () => {
         JSON.parse(result.stdout).hookSpecificOutput.additionalContext,
         file,
       ).toBe(
-        `docs/${path.basename(file)}: reformatted by Prettier; re-read it before the next edit.`,
+        `docs/${path.basename(file)}: reformatted by Oxfmt; re-read it before the next edit.`,
       );
     }
   }, 120_000);
@@ -1110,7 +1139,7 @@ describe("harness hook configuration", () => {
     const hooks = readJson(".codex/hooks.json");
     // The text shown beside the hook a Codex user is asked to trust says
     // what it does: it formats and reports, and applies no ESLint fix.
-    expect(hooks.description).toMatch(/Prettier --write/);
+    expect(hooks.description).toMatch(/Oxfmt --write/);
     expect(hooks.description).toMatch(/ESLint/);
     expect(hooks.description).not.toMatch(/--fix/);
     const found = editHooks(hooks.hooks?.PostToolUse);
