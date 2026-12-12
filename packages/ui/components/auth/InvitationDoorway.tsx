@@ -41,42 +41,58 @@ type AcceptResponse = {
   redirectPath?: string;
 };
 
+function createInviteFragmentStore() {
+  let current: { selector: string; verifier: string | null } | null = null;
+
+  return {
+    read: () => current,
+    subscribe(selector: string, notify: () => void) {
+      const readHash = () => {
+        captureAndStripInviteFragment();
+
+        const verifier = consumeInviteFragment(
+          appPathname(window.location.pathname),
+        );
+
+        if (current?.selector !== selector || verifier) {
+          current = { selector, verifier: verifier || null };
+          notify();
+        }
+      };
+
+      readHash();
+      window.addEventListener("hashchange", readHash);
+
+      return () => window.removeEventListener("hashchange", readHash);
+    },
+  };
+}
+
 export function InvitationDoorway({
   selector,
   surfaceName,
   loginHref = "/login",
   onNavigate,
 }: InvitationDoorwayProps) {
-  const [verifier, setVerifier] = React.useState<string | null>(null);
-  const [checkedHash, setCheckedHash] = React.useState(false);
+  const [fragments] = React.useState(createInviteFragmentStore);
+
+  const subscribe = React.useCallback(
+    (notify: () => void) => fragments.subscribe(selector, notify),
+    [fragments, selector],
+  );
+
+  const fragment = React.useSyncExternalStore(
+    subscribe,
+    fragments.read,
+    fragments.read,
+  );
+  const checkedHash = fragment !== null;
+  const verifier = fragment?.verifier;
+
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const [needsSignIn, setNeedsSignIn] = React.useState(false);
   const submissionRef = React.useRef(false);
-  const selectorRef = React.useRef(selector);
-
-  const readHashVerifier = React.useCallback(() => {
-    captureAndStripInviteFragment();
-    const extracted = consumeInviteFragment(
-      appPathname(window.location.pathname),
-    );
-    if (extracted) {
-      setVerifier(extracted);
-    }
-    setCheckedHash(true);
-  }, []);
-
-  React.useEffect(() => {
-    if (selectorRef.current !== selector) {
-      selectorRef.current = selector;
-      setVerifier(null);
-    }
-    readHashVerifier();
-    window.addEventListener("hashchange", readHashVerifier);
-    return () => {
-      window.removeEventListener("hashchange", readHashVerifier);
-    };
-  }, [readHashVerifier, selector]);
 
   const signInTarget = `${withAppBasePath(loginHref)}?next=${encodeURIComponent(`/invite/${selector}`)}`;
 

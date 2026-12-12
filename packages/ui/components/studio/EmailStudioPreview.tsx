@@ -3,7 +3,7 @@
 import { validateMergeTags } from "@asym/email/merge-tag-render";
 import { DEFAULT_MERGE_TAG_REGISTRY } from "@asym/email/merge-tags";
 import { AlertTriangle, Code2, Monitor, Smartphone, Type } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 
 import {
   Alert,
@@ -48,13 +48,17 @@ export function EmailStudioPreviewDialog({
   preheader,
   initialDevice = "desktop",
 }: EmailStudioPreviewDialogProps) {
-  const [device, setDevice] = useState<"desktop" | "mobile">(initialDevice);
+  const [device, setDevice] = useState(initialDevice);
+  const requestedDevice = open ? initialDevice : null;
+  const [previousRequest, setPreviousRequest] = useState(requestedDevice);
 
-  useEffect(() => {
-    if (open) {
-      setDevice(initialDevice);
+  if (requestedDevice !== previousRequest) {
+    setPreviousRequest(requestedDevice);
+    if (requestedDevice !== null) {
+      setDevice(requestedDevice);
     }
-  }, [open, initialDevice]);
+  }
+
   const validation = useMemo(
     () =>
       validateMergeTags([subject, preheader, html, text].join("\n"), {

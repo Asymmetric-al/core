@@ -4,6 +4,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -71,7 +72,9 @@ function partner(anonymous: boolean): Donor {
 
 function Probe() {
   const view = useDonorsPageViewFields();
-  mocks.viewKeys = Object.keys(view);
+  useLayoutEffect(() => {
+    mocks.viewKeys = Object.keys(view);
+  }, [view]);
   return (
     <button type="button" onClick={() => view.donors.selectById("donor-1")}>
       Select partner
