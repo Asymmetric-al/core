@@ -447,71 +447,79 @@ describe.skipIf(!ADMIN_URL)(
         expect.soft(closed.items[0]!.summary).not.toMatch(/deadline|reserved/i);
       }));
 
-    it("keeps both refund effects when they net to zero before posting during a dispute", () =>
-      inTx(db, async () => {
-        const { A } = await seedTwoTenants(db),
-          who = await staff(db, A, "finance");
-        const { pi } = await pay(db, await intake(A));
-        const first = await defer(
-          A,
-          pi,
-          "refund",
-          "succeeded",
-          undefined,
-          4000,
-        );
-        await reduce(first);
-        await reduce(await defer(A, pi, "dispute", "needs_response"));
-        const refund = {
-          object: "refund",
-          payment_intent: pi,
-          currency: "usd",
-          amount: 4000,
-        };
-        const { id } = await storeEvent(db, A, {
-          type: "charge.refunded",
-          payload: (base) => ({
-            ...base,
-            data: {
-              object: {
-                object: "charge",
-                id: "ch_" + randomUUID().replaceAll("-", ""),
-                currency: "usd",
-                payment_intent: pi,
-                amount_refunded: 4000,
-                refunds: {
-                  data: [
-                    { ...refund, id: first.objectId, status: "failed" },
-                    {
-                      ...refund,
-                      id: "re_" + randomUUID().replaceAll("-", ""),
-                      status: "succeeded",
+    it.each(["refund", "charge"] as const)(
+      "keeps both refund effects when a %s confirmation is reversed in a zero-net charge during a dispute",
+      (origin) =>
+        inTx(db, async () => {
+          const { A } = await seedTwoTenants(db),
+            who = await staff(db, A, "finance");
+          const { pi } = await pay(db, await intake(A));
+          const charge = async (failedId?: string) => {
+            const objectId = "re_" + randomUUID().replaceAll("-", "");
+            const refund = {
+              object: "refund",
+              payment_intent: pi,
+              currency: "usd",
+              amount: 4000,
+            };
+            const { id } = await storeEvent(db, A, {
+              type: "charge.refunded",
+              payload: (base) => ({
+                ...base,
+                data: {
+                  object: {
+                    object: "charge",
+                    id: "ch_" + randomUUID().replaceAll("-", ""),
+                    currency: "usd",
+                    payment_intent: pi,
+                    amount_refunded: 4000,
+                    refunds: {
+                      data: [
+                        ...(failedId
+                          ? [{ ...refund, id: failedId, status: "failed" }]
+                          : []),
+                        { ...refund, id: objectId, status: "succeeded" },
+                      ],
                     },
-                  ],
+                  },
                 },
-              },
+              }),
+            });
+            const claim = await claimEvent(db, id);
+            const result = await service(
+              "select public.defer_payment_event($1,$2) r",
+              [id, claim.attempt],
+            );
+            expect(result.outcome).toBe("deferred");
+            return {
+              id,
+              kind: "refund" as const,
+              objectId,
+              task: result.task_id as string,
+            };
+          };
+          const first =
+            origin === "charge"
+              ? await charge()
+              : await defer(A, pi, "refund", "succeeded", undefined, 4000);
+          await reduce(first);
+          await reduce(await defer(A, pi, "dispute", "needs_response"));
+          const replacement = await charge(first.objectId);
+          expect(replacement.task).toBe(first.task);
+          expect((await reduce(replacement)).outcome).toBe(
+            "awaiting_staff_posting",
+          );
+          expect((await read(who)).items).toMatchObject([
+            {
+              taskId: first.task,
+              issueLabel: "Payment dispute",
+              summary: expect.stringMatching(
+                /dispute open.*confirmed refunds.*reinstated/i,
+              ),
             },
-          }),
-        });
-        const claim = await claimEvent(db, id);
-        const result = await service(
-          "select public.defer_payment_event($1,$2) r",
-          [id, claim.attempt],
-        );
-        expect(result.task_id).toBe(first.task);
-        expect((await reduce({ ...first, id })).outcome).toBe(
-          "awaiting_staff_posting",
-        );
-        expect((await read(who)).items).toMatchObject([
-          {
-            taskId: first.task,
-            issueLabel: "Payment dispute",
-            summary: expect.stringMatching(
-              /dispute open.*confirmed refunds.*reinstated/i,
-            ),
-          },
-        ]);
-      }));
+          ]);
+        }),
+    );
 
     it("does not treat a failed first refund as a reinstatement or another dispute as this task's case", () =>
       inTx(db, async () => {
