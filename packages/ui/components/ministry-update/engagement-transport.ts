@@ -71,8 +71,8 @@ export interface UpdateComment {
   id: string;
   /** Comment body text. */
   content: string;
-  /** ISO timestamp the comment was created. */
-  created_at: string;
+  /** ISO timestamp when known. */
+  created_at: string | null;
   /** Comment author. */
   user: UpdateCommentAuthor;
 }
@@ -185,9 +185,7 @@ function toUpdateComment(row: unknown, index: number): UpdateComment {
     id: typeof record.id === "string" ? record.id : `comment-${index}`,
     content: typeof record.content === "string" ? record.content : "",
     created_at:
-      typeof record.created_at === "string"
-        ? record.created_at
-        : new Date(0).toISOString(),
+      typeof record.created_at === "string" ? record.created_at : null,
     user: {
       id: typeof user.id === "string" ? user.id : "unknown",
       first_name: typeof user.first_name === "string" ? user.first_name : "",

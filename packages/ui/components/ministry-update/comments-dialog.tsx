@@ -267,11 +267,13 @@ export function CommentsDialog({
                         </span>{" "}
                         {comment.content}
                       </p>
-                      <p className="text-xs text-muted-foreground">
-                        {formatDistanceToNow(new Date(comment.created_at), {
-                          addSuffix: true,
-                        })}
-                      </p>
+                      {comment.created_at && (
+                        <p className="text-xs text-muted-foreground">
+                          {formatDistanceToNow(new Date(comment.created_at), {
+                            addSuffix: true,
+                          })}
+                        </p>
+                      )}
                     </div>
                   </div>
                 ))}
