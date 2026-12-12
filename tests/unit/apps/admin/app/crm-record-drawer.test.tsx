@@ -49,6 +49,7 @@ type DrawerProps = {
 
 const hooks = vi.hoisted(() => ({
   detail: vi.fn(),
+  grid: vi.fn(),
   createNote: vi.fn(),
 }));
 const toastSuccess = vi.hoisted(() => vi.fn());
@@ -59,6 +60,8 @@ function mutation() {
 
 vi.mock("@asym/database/hooks", () => ({
   ADMIN_CRM_RECORD_DETAIL_QUERY_KEY: ["admin", "crm", "records", "detail"],
+  useAdminCrmRecordsInfiniteGrid: hooks.grid,
+  useAdminCrmTagOptions: () => ({ data: [] }),
   useAdminCrmRecordDetail: hooks.detail,
   useCreateLinkedCrmNote: hooks.createNote,
   useCrmTablePreferences: () => ({ data: undefined }),
@@ -70,6 +73,15 @@ vi.mock("@asym/database/hooks", () => ({
   useUpdateCrmNamedView: mutation,
   useDeleteCrmNamedView: mutation,
 }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/crm",
+  useRouter: () => ({ replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams({ donor: contact.id }),
+}));
+vi.mock(
+  "../../../../../apps/admin/app/(app)/contributions/contribution-detail-overlay",
+  () => ({ ContributionDetailOverlay: () => null }),
+);
 vi.mock("sonner", () => ({
   toast: { info: vi.fn(), error: vi.fn(), success: toastSuccess },
 }));
@@ -869,7 +881,7 @@ describe("CRM record drawer", () => {
   });
 });
 
-describe("CRM record owner from the detail read", () => {
+describe("CRM record owner", () => {
   // A ?donor= link to a record outside the loaded grid pages builds the drawer
   // record from the detail read. Its owner comes from the assignment key even
   // while an older server also sends the legacy login.
@@ -964,9 +976,72 @@ describe("CRM record owner from the detail read", () => {
     const detail = detailOwnedBy("worker-a", [], "Priya Nair");
     const donor = { ...detail.donor, missionaryId: "login-b" };
     expect(toCrmRecordFromDetail({ ...detail, donor })).toMatchObject({
-      assignedMissionaryId: "worker-a",
+      ownerAssignmentId: "worker-a",
       assignedMissionaryName: "Priya Nair",
     });
+  });
+
+  it("keeps both owner fields accurate as a deep-linked record loads into the grid", async () => {
+    const { default: Workspace } =
+      await import("../../../../../apps/admin/app/(app)/crm/page-client");
+    const grid = {
+      columnFilters: [],
+      sorting: [],
+      onFiltersChange: vi.fn(),
+      onSortingChange: vi.fn(),
+      onRefresh: vi.fn(),
+      loadMore: vi.fn(),
+    };
+    hooks.detail.mockReturnValue(query(detailOwnedBy("worker-a", [])));
+    hooks.grid.mockReturnValue({ ...grid, rows: [] });
+    const workspace = () => (
+      <QueryProvider>
+        <Workspace />
+      </QueryProvider>
+    );
+    const view = render(workspace());
+    const dialog = await screen.findByRole("dialog", {
+      name: "Theodore Lindqvist",
+    });
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Properties" }));
+    await within(dialog).findByRole("tabpanel", { name: "Properties" });
+
+    function expectOwner(label: string) {
+      for (const field of ["Owner", "Assigned missionary"]) {
+        const value = within(dialog).getByText(field).parentElement!;
+        expect(within(value).getByText(label)).toBeTruthy();
+        expect(value.innerHTML).not.toContain("worker-a");
+      }
+    }
+
+    expectOwner("Assigned (name unavailable)");
+    const row = {
+      ...contact,
+      displayName: "Theodore from grid",
+      ownerAssignmentId: "worker-a",
+      assignedMissionaryName: null,
+    };
+    hooks.grid.mockReturnValue({ ...grid, rows: [row] });
+    view.rerender(workspace());
+    expect(within(dialog).getByText("Theodore from grid")).toBeTruthy();
+    expectOwner("Assigned (name unavailable)");
+
+    hooks.grid.mockReturnValue({
+      ...grid,
+      rows: [{ ...row, ownerAssignmentId: null }],
+    });
+    view.rerender(workspace());
+    expectOwner("Not set");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("treats a blank key and blank name as unassigned", async () => {
+    const { owner, assigned } = await ownerProperties(
+      detailOwnedBy("   ", [], "   "),
+    );
+    for (const field of [owner, assigned]) {
+      expect(within(field).getByText("Not set")).toBeTruthy();
+    }
   });
 
   it("names a deep-linked record's owner from the detail read", async () => {
