@@ -437,7 +437,6 @@ export function StaffIdleLimit({
       if (at >= deadline || session.current !== "live") {
         transition("checking");
         setWarning(null);
-        if (!signingOut.current) setSignOutNotice(null);
         verifying = new AbortController();
         const check = verifying;
         timer = window.setTimeout(() => check.abort(), STAFF_REREAD_WAIT_MS);
