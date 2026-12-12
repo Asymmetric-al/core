@@ -345,11 +345,16 @@ test("an ended session keeps the page and an open draft hidden on screen and in 
     .analyze();
   expect(axe.violations).toEqual([]);
 
+  await expect(signIn).toBeFocused();
+  const pageNow = await page.evaluate(() => Date.now());
+  await page.clock.pauseAt(pageNow + FRAMES_FOR_FOCUS_MS);
   for (let press = 0; press < 3; press += 1) {
     if (await show.evaluate((element) => element === document.activeElement))
       break;
     await page.keyboard.press("Tab");
   }
+  await page.clock.runFor(FRAMES_FOR_FOCUS_MS);
+  await page.clock.resume();
   await expect(show).toBeFocused();
   const requests: string[] = [];
   page.on("request", (request) => {
