@@ -11,7 +11,7 @@ const EDGE_WHITESPACE_AND_ZERO_WIDTH =
 
 const FORBIDDEN_CHARS = /[\p{Cc}\p{Bidi_Control}\u2028\u2029]/u;
 
-const ZERO_WIDTH_CHARS = /[\u200B\u200C\u200D\u2060\uFEFF]/g;
+const ZERO_WIDTH_CHARS = /[\u200B\u200C\u2060\uFEFF]|\u200D/g;
 
 export const FUND_VISIBILITIES = [
   "listed",

@@ -225,7 +225,11 @@ export const TABLE_RULES: Record<
       "retry_count",
       "metadata",
     ],
-    unique: [["tenant_id", "idempotency_key"], ["resend_message_id"]],
+    unique: [
+      ["tenant_id", "idempotency_key"],
+      ["resend_message_id"],
+      ["tenant_id", "id"],
+    ],
   },
   staged_gifts: {
     required: ["tenant_id", "donation_id", "amount", "intake_format"],
@@ -245,7 +249,11 @@ export const TABLE_RULES: Record<
       "updated_at",
       "intake_format",
     ],
-    unique: [["donation_id"], ["tenant_id", "id", "legal_entity_id"]],
+    unique: [
+      ["donation_id"],
+      ["tenant_id", "id", "legal_entity_id"],
+      ["tenant_id", "id"],
+    ],
   },
 };
 

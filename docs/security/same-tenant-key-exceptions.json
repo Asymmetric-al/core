@@ -1,0 +1,1420 @@
+{
+  "description": "Foreign keys between two tenant tables that do not yet carry tenant_id on both sides, one entry per constraint, each with a reviewed reason by family. The catalog gate (scripts/verify/tenant-rls-catalog.mjs, docs/security/tenant-guard.md, CI gates) fails an unscoped key that is not listed and an entry whose key is gone, now scoped or now covered, so this list only shrinks: scope a new key, never add an entry for it.",
+  "reasons": {
+    "actor-profiles": "An actor or recipient column names a person's profile. profiles.tenant_id is the profile's legacy home organization, kept for comparison only: memberships decide where a person acts, and one person may act in several organizations, so a key on the row's tenant_id would refuse rightful rows. Some of these columns are checked against a live membership by a trigger instead.",
+    "trigger-guarded": "A trigger on the child table refuses a value that names another organization's row (enforce_contribution_operation_tenant_refs, enforce_contribution_notification_tenant_refs, enforce_contribution_refund_attempt_tenant_ref), or clears the column on every write (email_events_keep_no_address on email_events.campaign_id). Make the key composite when the table is next changed, and remove the entry.",
+    "giving-records": "Giving records: donations, pledges, staged gifts, Stripe events, receipts, refunds, adjustments, intake and their CRM links. No key or trigger keeps the column inside the row's organization yet. This is recorded debt, not a ruling: when the table is next changed, make the key (tenant_id, <column>) -> <parent>(tenant_id, id), with ON DELETE SET NULL (<column>) where it nulls, and remove the entry.",
+    "donor-engagement": "Campaigns, donor feed preferences, follows and the notification queue. No key or trigger keeps the column inside the row's organization yet. This is recorded debt, not a ruling: when the table is next changed, make the key (tenant_id, <column>) -> <parent>(tenant_id, id), with ON DELETE SET NULL (<column>) where it nulls, and remove the entry.",
+    "email": "Email send logs, template versions, suppressions and inbound messages. No key or trigger keeps the column inside the row's organization yet. This is recorded debt, not a ruling: when the table is next changed, make the key (tenant_id, <column>) -> <parent>(tenant_id, id), with ON DELETE SET NULL (<column>) where it nulls, and remove the entry.",
+    "eve": "Eve runs and their findings, replays and audit events, launches, policies, notifications and shared context. No key or trigger keeps the column inside the row's organization yet. This is recorded debt, not a ruling: when the table is next changed, make the key (tenant_id, <column>) -> <parent>(tenant_id, id), with ON DELETE SET NULL (<column>) where it nulls, and remove the entry.",
+    "mission-control": "Mission Control tasks, their comments, events, links, reminders and attention items, queues and automation rules. No key or trigger keeps the column inside the row's organization yet. This is recorded debt, not a ruling: when the table is next changed, make the key (tenant_id, <column>) -> <parent>(tenant_id, id), with ON DELETE SET NULL (<column>) where it nulls, and remove the entry.",
+    "pdf-templates": "PDF templates, versions, renders, batches, artifacts and their audit events. No key or trigger keeps the column inside the row's organization yet. This is recorded debt, not a ruling: when the table is next changed, make the key (tenant_id, <column>) -> <parent>(tenant_id, id), with ON DELETE SET NULL (<column>) where it nulls, and remove the entry.",
+    "ministry-workers": "Member care records and funds that name a missionary. No key or trigger keeps the column inside the row's organization yet. This is recorded debt, not a ruling: when the table is next changed, make the key (tenant_id, <column>) -> <parent>(tenant_id, id), with ON DELETE SET NULL (<column>) where it nulls, and remove the entry.",
+    "support": "Support tickets, messages and inbound routing reviews. No key or trigger keeps the column inside the row's organization yet. This is recorded debt, not a ruling: when the table is next changed, make the key (tenant_id, <column>) -> <parent>(tenant_id, id), with ON DELETE SET NULL (<column>) where it nulls, and remove the entry.",
+    "media": "Media purge claims. No key or trigger keeps the column inside the row's organization yet. This is recorded debt, not a ruling: when the table is next changed, make the key (tenant_id, <column>) -> <parent>(tenant_id, id), with ON DELETE SET NULL (<column>) where it nulls, and remove the entry.",
+    "posts": "Replies to a post comment. No key or trigger keeps the column inside the row's organization yet. This is recorded debt, not a ruling: when the table is next changed, make the key (tenant_id, <column>) -> <parent>(tenant_id, id), with ON DELETE SET NULL (<column>) where it nulls, and remove the entry.",
+    "sign-in-links": "Login address changes that name their protected action links. No key or trigger keeps the column inside the row's organization yet. This is recorded debt, not a ruling: when the table is next changed, make the key (tenant_id, <column>) -> <parent>(tenant_id, id), with ON DELETE SET NULL (<column>) where it nulls, and remove the entry."
+  },
+  "entries": [
+    {
+      "child": "public.campaigns",
+      "constraint": "campaigns_created_by_fkey",
+      "column": "created_by",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.contribution_adjustments",
+      "constraint": "contribution_adjustments_actor_profile_id_fkey",
+      "column": "actor_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.contribution_approval_notification_preferences",
+      "constraint": "contribution_approval_notification_preferences_profile_id_fkey",
+      "column": "profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.contribution_approval_notification_settings",
+      "constraint": "contribution_approval_notification_settings_updated_by_fkey",
+      "column": "updated_by",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.contribution_approval_notifications",
+      "constraint": "contribution_approval_notifications_recipient_profile_id_fkey",
+      "column": "recipient_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.contribution_approval_policies",
+      "constraint": "contribution_approval_policies_updated_by_fkey",
+      "column": "updated_by",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.contribution_correction_requests",
+      "constraint": "contribution_correction_requests_decided_by_profile_id_fkey",
+      "column": "decided_by_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.contribution_correction_requests",
+      "constraint": "contribution_correction_requests_requested_by_profile_id_fkey",
+      "column": "requested_by_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.contribution_corrections",
+      "constraint": "contribution_corrections_actor_profile_id_fkey",
+      "column": "actor_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.contribution_notification_settings",
+      "constraint": "contribution_notification_settings_updated_by_fkey",
+      "column": "updated_by",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.contribution_operation_audit_events",
+      "constraint": "contribution_operation_audit_events_actor_profile_id_fkey",
+      "column": "actor_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.contribution_operation_batches",
+      "constraint": "contribution_operation_batches_created_by_profile_id_fkey",
+      "column": "created_by_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.contribution_operation_prompt_settings",
+      "constraint": "contribution_operation_prompt_settings_updated_by_fkey",
+      "column": "updated_by",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.contribution_operation_user_preferences",
+      "constraint": "contribution_operation_user_preferences_profile_id_fkey",
+      "column": "profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.contribution_receipt_delivery_policies",
+      "constraint": "contribution_receipt_delivery_policies_updated_by_fkey",
+      "column": "updated_by",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.crm_command_logs",
+      "constraint": "crm_command_logs_actor_profile_id_fkey",
+      "column": "actor_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.crm_record_links",
+      "constraint": "crm_record_links_verified_by_profile_id_fkey",
+      "column": "verified_by_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.crm_table_named_views",
+      "constraint": "crm_table_named_views_profile_id_fkey",
+      "column": "profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.crm_table_preference_audit_events",
+      "constraint": "crm_table_preference_audit_events_actor_profile_id_fkey",
+      "column": "actor_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.crm_table_tenant_defaults",
+      "constraint": "crm_table_tenant_defaults_updated_by_fkey",
+      "column": "updated_by",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.crm_table_user_preferences",
+      "constraint": "crm_table_user_preferences_profile_id_fkey",
+      "column": "profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.donors",
+      "constraint": "donors_missionary_id_fkey",
+      "column": "missionary_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.donors",
+      "constraint": "donors_profile_id_fkey",
+      "column": "profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.email_template_versions",
+      "constraint": "email_template_versions_created_by_fkey",
+      "column": "created_by",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.email_templates",
+      "constraint": "email_templates_created_by_fkey",
+      "column": "created_by",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.eve_action_approvals",
+      "constraint": "eve_action_approvals_decided_by_profile_id_fkey",
+      "column": "decided_by_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.eve_action_approvals",
+      "constraint": "eve_action_approvals_requested_by_profile_id_fkey",
+      "column": "requested_by_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.eve_admin_memory_entries",
+      "constraint": "eve_admin_memory_entries_owner_profile_id_fkey",
+      "column": "owner_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.eve_admin_memory_settings",
+      "constraint": "eve_admin_memory_settings_owner_profile_id_fkey",
+      "column": "owner_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.eve_admin_memory_settings",
+      "constraint": "eve_admin_memory_settings_updated_by_profile_id_fkey",
+      "column": "updated_by_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.eve_ai_settings_grants",
+      "constraint": "eve_ai_settings_grants_granted_by_profile_id_fkey",
+      "column": "granted_by_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.eve_ai_settings_grants",
+      "constraint": "eve_ai_settings_grants_profile_id_fkey",
+      "column": "profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.eve_audit_events",
+      "constraint": "eve_audit_events_actor_profile_id_fkey",
+      "column": "actor_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.eve_budget_emergency_overrides",
+      "constraint": "eve_budget_emergency_overrides_created_by_profile_id_fkey",
+      "column": "created_by_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.eve_launch_manifests",
+      "constraint": "eve_launch_manifests_created_by_profile_id_fkey",
+      "column": "created_by_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.eve_launch_permission_grants",
+      "constraint": "eve_launch_permission_grants_granted_by_profile_id_fkey",
+      "column": "granted_by_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.eve_launch_permission_grants",
+      "constraint": "eve_launch_permission_grants_profile_id_fkey",
+      "column": "profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.eve_launch_records",
+      "constraint": "eve_launch_records_activated_by_profile_id_fkey",
+      "column": "activated_by_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.eve_launch_reviews",
+      "constraint": "eve_launch_reviews_reviewer_profile_id_fkey",
+      "column": "reviewer_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.eve_model_policies",
+      "constraint": "eve_model_policies_created_by_profile_id_fkey",
+      "column": "created_by_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.eve_notification_recipient_configs",
+      "constraint": "eve_notification_recipient_configs_profile_id_fkey",
+      "column": "profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.eve_notification_records",
+      "constraint": "eve_notification_records_recipient_profile_id_fkey",
+      "column": "recipient_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.eve_policy_decisions",
+      "constraint": "eve_policy_decisions_actor_profile_id_fkey",
+      "column": "actor_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.eve_policy_permission_grants",
+      "constraint": "eve_policy_permission_grants_granted_by_profile_id_fkey",
+      "column": "granted_by_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.eve_policy_permission_grants",
+      "constraint": "eve_policy_permission_grants_profile_id_fkey",
+      "column": "profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.eve_policy_tracer_artifacts",
+      "constraint": "eve_policy_tracer_artifacts_created_by_profile_id_fkey",
+      "column": "created_by_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.eve_replay_artifacts",
+      "constraint": "eve_replay_artifacts_owner_profile_id_fkey",
+      "column": "owner_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.eve_retention_holds",
+      "constraint": "eve_retention_holds_cleared_by_profile_id_fkey",
+      "column": "cleared_by_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.eve_retention_holds",
+      "constraint": "eve_retention_holds_set_by_profile_id_fkey",
+      "column": "set_by_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.eve_retention_lifecycle_events",
+      "constraint": "eve_retention_lifecycle_events_actor_profile_id_fkey",
+      "column": "actor_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.eve_run_summaries",
+      "constraint": "eve_run_summaries_initiated_by_profile_id_fkey",
+      "column": "initiated_by_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.eve_session_ownership",
+      "constraint": "eve_session_ownership_owner_profile_id_fkey",
+      "column": "owner_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.follower_requests",
+      "constraint": "follower_requests_missionary_id_fkey",
+      "column": "missionary_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.follows",
+      "constraint": "follows_missionary_id_fkey",
+      "column": "missionary_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.giving_reconciliation_runs",
+      "constraint": "giving_reconciliation_runs_requested_by_profile_id_fkey",
+      "column": "requested_by_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.mission_control_automation_activity_logs",
+      "constraint": "mission_control_automation_activity_logs_actor_profile_id_fkey",
+      "column": "actor_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.mission_control_automation_previews",
+      "constraint": "mission_control_automation_previews_generated_by_fkey",
+      "column": "generated_by",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.mission_control_automation_rule_versions",
+      "constraint": "mission_control_automation_rule_versions_created_by_fkey",
+      "column": "created_by",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.mission_control_automation_rules",
+      "constraint": "mission_control_automation_rules_created_by_fkey",
+      "column": "created_by",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.mission_control_automation_rules",
+      "constraint": "mission_control_automation_rules_disabled_by_fkey",
+      "column": "disabled_by",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.mission_control_automation_rules",
+      "constraint": "mission_control_automation_rules_updated_by_fkey",
+      "column": "updated_by",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.mission_control_automation_test_runs",
+      "constraint": "mission_control_automation_test_runs_created_by_fkey",
+      "column": "created_by",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.mission_control_task_comments",
+      "constraint": "mission_control_task_comments_author_profile_id_fkey",
+      "column": "author_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.mission_control_task_events",
+      "constraint": "mission_control_task_events_actor_profile_id_fkey",
+      "column": "actor_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.mission_control_tasks",
+      "constraint": "mission_control_tasks_assignee_profile_id_fkey",
+      "column": "assignee_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.mission_control_tasks",
+      "constraint": "mission_control_tasks_created_by_profile_id_fkey",
+      "column": "created_by_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.missionaries",
+      "constraint": "missionaries_profile_id_fkey",
+      "column": "profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.missionary_tasks",
+      "constraint": "missionary_tasks_missionary_id_fkey",
+      "column": "missionary_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.notification_queue",
+      "constraint": "notification_queue_profile_id_fkey",
+      "column": "profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.pdf_template_audit_events",
+      "constraint": "pdf_template_audit_events_actor_profile_id_fkey",
+      "column": "actor_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.pdf_template_batches",
+      "constraint": "pdf_template_batches_requested_by_fkey",
+      "column": "requested_by",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.pdf_template_renders",
+      "constraint": "pdf_template_renders_created_by_fkey",
+      "column": "created_by",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.pdf_template_versions",
+      "constraint": "pdf_template_versions_created_by_fkey",
+      "column": "created_by",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.pdf_templates",
+      "constraint": "pdf_templates_created_by_fkey",
+      "column": "created_by",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.posts",
+      "constraint": "posts_missionary_id_fkey",
+      "column": "missionary_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.staged_gift_audit_events",
+      "constraint": "staged_gift_audit_events_actor_profile_id_fkey",
+      "column": "actor_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.staged_gifts",
+      "constraint": "staged_gifts_posted_by_profile_id_fkey",
+      "column": "posted_by_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.staged_gifts",
+      "constraint": "staged_gifts_reviewed_by_profile_id_fkey",
+      "column": "reviewed_by_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.support_agents",
+      "constraint": "support_agents_profile_id_fkey",
+      "column": "profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.support_assignments",
+      "constraint": "support_assignments_assigned_by_profile_id_fkey",
+      "column": "assigned_by_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.support_audit_log",
+      "constraint": "support_audit_log_actor_profile_id_fkey",
+      "column": "actor_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.support_tickets",
+      "constraint": "support_tickets_assigned_to_profile_id_fkey",
+      "column": "assigned_to_profile_id",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.tenant_email_settings",
+      "constraint": "tenant_email_settings_created_by_fkey",
+      "column": "created_by",
+      "parent": "public.profiles",
+      "reason": "actor-profiles"
+    },
+    {
+      "child": "public.campaigns",
+      "constraint": "campaigns_creator_donor_id_fkey",
+      "column": "creator_donor_id",
+      "parent": "public.donors",
+      "reason": "donor-engagement"
+    },
+    {
+      "child": "public.campaigns",
+      "constraint": "campaigns_missionary_id_fkey",
+      "column": "missionary_id",
+      "parent": "public.missionaries",
+      "reason": "donor-engagement"
+    },
+    {
+      "child": "public.donor_feed_preferences",
+      "constraint": "donor_feed_preferences_donor_id_fkey",
+      "column": "donor_id",
+      "parent": "public.donors",
+      "reason": "donor-engagement"
+    },
+    {
+      "child": "public.follows",
+      "constraint": "follows_donor_id_fkey",
+      "column": "donor_id",
+      "parent": "public.donors",
+      "reason": "donor-engagement"
+    },
+    {
+      "child": "public.notification_queue",
+      "constraint": "notification_queue_campaign_id_fkey",
+      "column": "campaign_id",
+      "parent": "public.campaigns",
+      "reason": "donor-engagement"
+    },
+    {
+      "child": "public.notification_queue",
+      "constraint": "notification_queue_donor_id_fkey",
+      "column": "donor_id",
+      "parent": "public.donors",
+      "reason": "donor-engagement"
+    },
+    {
+      "child": "public.notification_queue",
+      "constraint": "notification_queue_recipient_donor_id_fkey",
+      "column": "recipient_donor_id",
+      "parent": "public.donors",
+      "reason": "donor-engagement"
+    },
+    {
+      "child": "public.email_inbound_messages",
+      "constraint": "email_inbound_messages_initial_dispatch_request_id_fkey",
+      "column": "initial_dispatch_request_id",
+      "parent": "public.workflow_dispatch_requests",
+      "reason": "email"
+    },
+    {
+      "child": "public.email_send_logs",
+      "constraint": "email_send_logs_campaign_id_fkey",
+      "column": "campaign_id",
+      "parent": "public.campaigns",
+      "reason": "email"
+    },
+    {
+      "child": "public.email_send_logs",
+      "constraint": "email_send_logs_resend_of_fkey",
+      "column": "resend_of",
+      "parent": "public.email_send_logs",
+      "reason": "email"
+    },
+    {
+      "child": "public.email_send_logs",
+      "constraint": "email_send_logs_staged_gift_id_fkey",
+      "column": "staged_gift_id",
+      "parent": "public.staged_gifts",
+      "reason": "email"
+    },
+    {
+      "child": "public.email_send_logs",
+      "constraint": "email_send_logs_template_version_id_fkey",
+      "column": "template_version_id",
+      "parent": "public.email_template_versions",
+      "reason": "email"
+    },
+    {
+      "child": "public.email_suppressions",
+      "constraint": "email_suppressions_group_id_fkey",
+      "column": "group_id",
+      "parent": "public.email_suppression_groups",
+      "reason": "email"
+    },
+    {
+      "child": "public.email_template_versions",
+      "constraint": "email_template_versions_template_id_fkey",
+      "column": "template_id",
+      "parent": "public.email_templates",
+      "reason": "email"
+    },
+    {
+      "child": "public.eve_audit_events",
+      "constraint": "eve_audit_events_run_id_fkey",
+      "column": "run_id",
+      "parent": "public.eve_run_summaries",
+      "reason": "eve"
+    },
+    {
+      "child": "public.eve_engineering_findings",
+      "constraint": "eve_engineering_findings_run_id_fkey",
+      "column": "run_id",
+      "parent": "public.eve_engineering_monitor_runs",
+      "reason": "eve"
+    },
+    {
+      "child": "public.eve_engineering_monitor_runs",
+      "constraint": "eve_engineering_monitor_runs_session_id_fkey",
+      "column": "session_id",
+      "parent": "public.eve_session_ownership",
+      "reason": "eve"
+    },
+    {
+      "child": "public.eve_launch_manifests",
+      "constraint": "eve_launch_manifests_audit_id_fkey",
+      "column": "audit_id",
+      "parent": "public.eve_audit_events",
+      "reason": "eve"
+    },
+    {
+      "child": "public.eve_launch_records",
+      "constraint": "eve_launch_records_activation_audit_id_fkey",
+      "column": "activation_audit_id",
+      "parent": "public.eve_audit_events",
+      "reason": "eve"
+    },
+    {
+      "child": "public.eve_launch_records",
+      "constraint": "eve_launch_records_close_audit_id_fkey",
+      "column": "close_audit_id",
+      "parent": "public.eve_audit_events",
+      "reason": "eve"
+    },
+    {
+      "child": "public.eve_launch_records",
+      "constraint": "eve_launch_records_manifest_id_fkey",
+      "column": "manifest_id",
+      "parent": "public.eve_launch_manifests",
+      "reason": "eve"
+    },
+    {
+      "child": "public.eve_launch_reviews",
+      "constraint": "eve_launch_reviews_audit_id_fkey",
+      "column": "audit_id",
+      "parent": "public.eve_audit_events",
+      "reason": "eve"
+    },
+    {
+      "child": "public.eve_launch_reviews",
+      "constraint": "eve_launch_reviews_manifest_id_fkey",
+      "column": "manifest_id",
+      "parent": "public.eve_launch_manifests",
+      "reason": "eve"
+    },
+    {
+      "child": "public.eve_model_policies",
+      "constraint": "eve_model_policies_previous_policy_id_fkey",
+      "column": "previous_policy_id",
+      "parent": "public.eve_model_policies",
+      "reason": "eve"
+    },
+    {
+      "child": "public.eve_notification_attempts",
+      "constraint": "eve_notification_attempts_notification_id_fkey",
+      "column": "notification_id",
+      "parent": "public.eve_notification_records",
+      "reason": "eve"
+    },
+    {
+      "child": "public.eve_policy_decisions",
+      "constraint": "eve_policy_decisions_approval_id_fkey",
+      "column": "approval_id",
+      "parent": "public.eve_action_approvals",
+      "reason": "eve"
+    },
+    {
+      "child": "public.eve_policy_decisions",
+      "constraint": "eve_policy_decisions_session_id_fkey",
+      "column": "session_id",
+      "parent": "public.eve_session_ownership",
+      "reason": "eve"
+    },
+    {
+      "child": "public.eve_replay_artifacts",
+      "constraint": "eve_replay_artifacts_run_id_fkey",
+      "column": "run_id",
+      "parent": "public.eve_run_summaries",
+      "reason": "eve"
+    },
+    {
+      "child": "public.eve_shared_context_resolutions",
+      "constraint": "eve_shared_context_resolutions_conflict_id_fkey",
+      "column": "conflict_id",
+      "parent": "public.eve_shared_context_conflicts",
+      "reason": "eve"
+    },
+    {
+      "child": "private.gift_refunds",
+      "constraint": "gift_refunds_reinstatement_fact_id_fkey",
+      "column": "reinstatement_fact_id",
+      "parent": "public.gift_receipt_facts",
+      "reason": "giving-records"
+    },
+    {
+      "child": "private.gift_refunds",
+      "constraint": "gift_refunds_reinstates_void_id_fkey",
+      "column": "reinstates_void_id",
+      "parent": "public.gift_receipt_facts",
+      "reason": "giving-records"
+    },
+    {
+      "child": "private.receipt_resend_authorizations",
+      "constraint": "receipt_resend_authorizations_parent_id_fkey",
+      "column": "parent_id",
+      "parent": "public.email_send_logs",
+      "reason": "giving-records"
+    },
+    {
+      "child": "private.refund_receipt_corrections",
+      "constraint": "refund_receipt_corrections_delivery_id_fkey",
+      "column": "delivery_id",
+      "parent": "public.email_send_logs",
+      "reason": "giving-records"
+    },
+    {
+      "child": "private.refund_receipt_corrections",
+      "constraint": "refund_receipt_corrections_facts_id_fkey",
+      "column": "facts_id",
+      "parent": "public.gift_receipt_facts",
+      "reason": "giving-records"
+    },
+    {
+      "child": "private.staged_gift_auto_post_failures",
+      "constraint": "staged_gift_auto_post_failures_gift_fk",
+      "column": "staged_gift_id",
+      "parent": "public.staged_gifts",
+      "reason": "giving-records"
+    },
+    {
+      "child": "public.contribution_adjustments",
+      "constraint": "contribution_adjustments_correction_id_fkey",
+      "column": "correction_id",
+      "parent": "public.contribution_corrections",
+      "reason": "giving-records"
+    },
+    {
+      "child": "public.contribution_adjustments",
+      "constraint": "contribution_adjustments_donation_id_fkey",
+      "column": "donation_id",
+      "parent": "public.donations",
+      "reason": "giving-records"
+    },
+    {
+      "child": "public.contribution_receipt_snapshots",
+      "constraint": "contribution_receipt_snapshots_adjustment_id_fkey",
+      "column": "adjustment_id",
+      "parent": "public.contribution_adjustments",
+      "reason": "giving-records"
+    },
+    {
+      "child": "public.contribution_receipt_snapshots",
+      "constraint": "contribution_receipt_snapshots_donation_id_fkey",
+      "column": "donation_id",
+      "parent": "public.donations",
+      "reason": "giving-records"
+    },
+    {
+      "child": "public.donation_crm_links",
+      "constraint": "donation_crm_links_allocation_id_fkey",
+      "column": "allocation_id",
+      "parent": "public.staged_gift_allocations",
+      "reason": "giving-records"
+    },
+    {
+      "child": "public.donation_crm_links",
+      "constraint": "donation_crm_links_crm_record_link_id_fkey",
+      "column": "crm_record_link_id",
+      "parent": "public.crm_record_links",
+      "reason": "giving-records"
+    },
+    {
+      "child": "public.donation_crm_links",
+      "constraint": "donation_crm_links_donation_id_fkey",
+      "column": "donation_id",
+      "parent": "public.donations",
+      "reason": "giving-records"
+    },
+    {
+      "child": "public.donation_crm_links",
+      "constraint": "donation_crm_links_staged_gift_id_fkey",
+      "column": "staged_gift_id",
+      "parent": "public.staged_gifts",
+      "reason": "giving-records"
+    },
+    {
+      "child": "public.donation_intake_requests",
+      "constraint": "donation_intake_requests_intake_fk",
+      "column": "donation_id",
+      "parent": "public.donations",
+      "reason": "giving-records"
+    },
+    {
+      "child": "public.donations",
+      "constraint": "donations_campaign_id_fkey",
+      "column": "campaign_id",
+      "parent": "public.campaigns",
+      "reason": "giving-records"
+    },
+    {
+      "child": "public.donations",
+      "constraint": "donations_pledge_id_fkey",
+      "column": "pledge_id",
+      "parent": "public.donor_pledges",
+      "reason": "giving-records"
+    },
+    {
+      "child": "public.donor_pledges",
+      "constraint": "donor_pledges_donor_id_fkey",
+      "column": "donor_id",
+      "parent": "public.donors",
+      "reason": "giving-records"
+    },
+    {
+      "child": "public.gift_receipt_records",
+      "constraint": "gift_receipt_records_donation_id_fkey",
+      "column": "donation_id",
+      "parent": "public.donations",
+      "reason": "giving-records"
+    },
+    {
+      "child": "public.pledge_charge_attempts",
+      "constraint": "pledge_charge_attempts_donation_id_fkey",
+      "column": "donation_id",
+      "parent": "public.donations",
+      "reason": "giving-records"
+    },
+    {
+      "child": "public.pledge_charge_attempts",
+      "constraint": "pledge_charge_attempts_donor_id_fkey",
+      "column": "donor_id",
+      "parent": "public.donors",
+      "reason": "giving-records"
+    },
+    {
+      "child": "public.pledge_charge_attempts",
+      "constraint": "pledge_charge_attempts_pledge_id_fkey",
+      "column": "pledge_id",
+      "parent": "public.donor_pledges",
+      "reason": "giving-records"
+    },
+    {
+      "child": "public.signed_in_repeat_checks",
+      "constraint": "signed_in_repeat_checks_prior_fk",
+      "column": "prior_donation_id",
+      "parent": "public.donations",
+      "reason": "giving-records"
+    },
+    {
+      "child": "public.staged_gift_audit_events",
+      "constraint": "staged_gift_audit_events_staged_gift_id_fkey",
+      "column": "staged_gift_id",
+      "parent": "public.staged_gifts",
+      "reason": "giving-records"
+    },
+    {
+      "child": "public.staged_gifts",
+      "constraint": "staged_gifts_receipt_send_log_id_fkey",
+      "column": "receipt_send_log_id",
+      "parent": "public.email_send_logs",
+      "reason": "giving-records"
+    },
+    {
+      "child": "public.staged_gifts",
+      "constraint": "staged_gifts_stripe_raw_event_id_fkey",
+      "column": "stripe_raw_event_id",
+      "parent": "public.stripe_raw_events",
+      "reason": "giving-records"
+    },
+    {
+      "child": "public.stripe_raw_events",
+      "constraint": "stripe_raw_events_donation_id_fkey",
+      "column": "donation_id",
+      "parent": "public.donations",
+      "reason": "giving-records"
+    },
+    {
+      "child": "public.stripe_raw_events",
+      "constraint": "stripe_raw_events_staged_gift_id_fkey",
+      "column": "staged_gift_id",
+      "parent": "public.staged_gifts",
+      "reason": "giving-records"
+    },
+    {
+      "child": "public.media_purge_claims",
+      "constraint": "media_purge_claims_asset_id_fkey",
+      "column": "asset_id",
+      "parent": "public.media_assets",
+      "reason": "media"
+    },
+    {
+      "child": "public.media_purge_claims",
+      "constraint": "media_purge_claims_generation_id_fkey",
+      "column": "generation_id",
+      "parent": "public.media_storage_generations",
+      "reason": "media"
+    },
+    {
+      "child": "public.funds",
+      "constraint": "funds_missionary_id_fkey",
+      "column": "missionary_id",
+      "parent": "public.missionaries",
+      "reason": "ministry-workers"
+    },
+    {
+      "child": "public.member_care_activities",
+      "constraint": "member_care_activities_missionary_id_fkey",
+      "column": "missionary_id",
+      "parent": "public.missionaries",
+      "reason": "ministry-workers"
+    },
+    {
+      "child": "public.member_care_goals",
+      "constraint": "member_care_goals_missionary_id_fkey",
+      "column": "missionary_id",
+      "parent": "public.missionaries",
+      "reason": "ministry-workers"
+    },
+    {
+      "child": "public.member_care_private_notes",
+      "constraint": "member_care_private_notes_missionary_id_fkey",
+      "column": "missionary_id",
+      "parent": "public.missionaries",
+      "reason": "ministry-workers"
+    },
+    {
+      "child": "public.member_care_requirements",
+      "constraint": "member_care_requirements_missionary_id_fkey",
+      "column": "missionary_id",
+      "parent": "public.missionaries",
+      "reason": "ministry-workers"
+    },
+    {
+      "child": "public.mission_control_attention_items",
+      "constraint": "mission_control_attention_items_task_id_fkey",
+      "column": "task_id",
+      "parent": "public.mission_control_tasks",
+      "reason": "mission-control"
+    },
+    {
+      "child": "public.mission_control_automation_activity_logs",
+      "constraint": "mission_control_automation_activity_logs_rule_id_fkey",
+      "column": "rule_id",
+      "parent": "public.mission_control_automation_rules",
+      "reason": "mission-control"
+    },
+    {
+      "child": "public.mission_control_automation_previews",
+      "constraint": "mission_control_automation_previews_rule_id_fkey",
+      "column": "rule_id",
+      "parent": "public.mission_control_automation_rules",
+      "reason": "mission-control"
+    },
+    {
+      "child": "public.mission_control_automation_rule_versions",
+      "constraint": "mission_control_automation_rule_versions_rule_id_fkey",
+      "column": "rule_id",
+      "parent": "public.mission_control_automation_rules",
+      "reason": "mission-control"
+    },
+    {
+      "child": "public.mission_control_automation_test_runs",
+      "constraint": "mission_control_automation_test_runs_rule_id_fkey",
+      "column": "rule_id",
+      "parent": "public.mission_control_automation_rules",
+      "reason": "mission-control"
+    },
+    {
+      "child": "public.mission_control_task_comments",
+      "constraint": "mission_control_task_comments_task_id_fkey",
+      "column": "task_id",
+      "parent": "public.mission_control_tasks",
+      "reason": "mission-control"
+    },
+    {
+      "child": "public.mission_control_task_events",
+      "constraint": "mission_control_task_events_task_id_fkey",
+      "column": "task_id",
+      "parent": "public.mission_control_tasks",
+      "reason": "mission-control"
+    },
+    {
+      "child": "public.mission_control_task_links",
+      "constraint": "mission_control_task_links_task_id_fkey",
+      "column": "task_id",
+      "parent": "public.mission_control_tasks",
+      "reason": "mission-control"
+    },
+    {
+      "child": "public.mission_control_task_reminders",
+      "constraint": "mission_control_task_reminders_task_id_fkey",
+      "column": "task_id",
+      "parent": "public.mission_control_tasks",
+      "reason": "mission-control"
+    },
+    {
+      "child": "public.mission_control_tasks",
+      "constraint": "mission_control_tasks_queue_id_fkey",
+      "column": "queue_id",
+      "parent": "public.mission_control_queues",
+      "reason": "mission-control"
+    },
+    {
+      "child": "public.pdf_template_artifacts",
+      "constraint": "pdf_template_artifacts_render_id_fkey",
+      "column": "render_id",
+      "parent": "public.pdf_template_renders",
+      "reason": "pdf-templates"
+    },
+    {
+      "child": "public.pdf_template_artifacts",
+      "constraint": "pdf_template_artifacts_template_id_fkey",
+      "column": "template_id",
+      "parent": "public.pdf_templates",
+      "reason": "pdf-templates"
+    },
+    {
+      "child": "public.pdf_template_artifacts",
+      "constraint": "pdf_template_artifacts_template_version_id_fkey",
+      "column": "template_version_id",
+      "parent": "public.pdf_template_versions",
+      "reason": "pdf-templates"
+    },
+    {
+      "child": "public.pdf_template_audit_events",
+      "constraint": "pdf_template_audit_events_render_id_fkey",
+      "column": "render_id",
+      "parent": "public.pdf_template_renders",
+      "reason": "pdf-templates"
+    },
+    {
+      "child": "public.pdf_template_audit_events",
+      "constraint": "pdf_template_audit_events_template_id_fkey",
+      "column": "template_id",
+      "parent": "public.pdf_templates",
+      "reason": "pdf-templates"
+    },
+    {
+      "child": "public.pdf_template_audit_events",
+      "constraint": "pdf_template_audit_events_template_version_id_fkey",
+      "column": "template_version_id",
+      "parent": "public.pdf_template_versions",
+      "reason": "pdf-templates"
+    },
+    {
+      "child": "public.pdf_template_batch_jobs",
+      "constraint": "pdf_template_batch_jobs_batch_id_fkey",
+      "column": "batch_id",
+      "parent": "public.pdf_template_batches",
+      "reason": "pdf-templates"
+    },
+    {
+      "child": "public.pdf_template_batch_jobs",
+      "constraint": "pdf_template_batch_jobs_render_id_fkey",
+      "column": "render_id",
+      "parent": "public.pdf_template_renders",
+      "reason": "pdf-templates"
+    },
+    {
+      "child": "public.pdf_template_batches",
+      "constraint": "pdf_template_batches_template_id_fkey",
+      "column": "template_id",
+      "parent": "public.pdf_templates",
+      "reason": "pdf-templates"
+    },
+    {
+      "child": "public.pdf_template_batches",
+      "constraint": "pdf_template_batches_template_version_id_fkey",
+      "column": "template_version_id",
+      "parent": "public.pdf_template_versions",
+      "reason": "pdf-templates"
+    },
+    {
+      "child": "public.pdf_template_renders",
+      "constraint": "pdf_template_renders_template_id_fkey",
+      "column": "template_id",
+      "parent": "public.pdf_templates",
+      "reason": "pdf-templates"
+    },
+    {
+      "child": "public.pdf_template_renders",
+      "constraint": "pdf_template_renders_template_version_id_fkey",
+      "column": "template_version_id",
+      "parent": "public.pdf_template_versions",
+      "reason": "pdf-templates"
+    },
+    {
+      "child": "public.pdf_template_versions",
+      "constraint": "pdf_template_versions_template_id_fkey",
+      "column": "template_id",
+      "parent": "public.pdf_templates",
+      "reason": "pdf-templates"
+    },
+    {
+      "child": "public.pdf_templates",
+      "constraint": "pdf_templates_current_draft_version_fk",
+      "column": "native_template_current_draft_version_id",
+      "parent": "public.pdf_template_versions",
+      "reason": "pdf-templates"
+    },
+    {
+      "child": "public.pdf_templates",
+      "constraint": "pdf_templates_current_published_version_fk",
+      "column": "native_template_current_published_version_id",
+      "parent": "public.pdf_template_versions",
+      "reason": "pdf-templates"
+    },
+    {
+      "child": "public.post_comments",
+      "constraint": "post_comments_parent_id_fkey",
+      "column": "parent_id",
+      "parent": "public.post_comments",
+      "reason": "posts"
+    },
+    {
+      "child": "private.login_address_changes",
+      "constraint": "login_address_changes_current_link_id_fkey",
+      "column": "current_link_id",
+      "parent": "public.protected_action_links",
+      "reason": "sign-in-links"
+    },
+    {
+      "child": "private.login_address_changes",
+      "constraint": "login_address_changes_new_link_id_fkey",
+      "column": "new_link_id",
+      "parent": "public.protected_action_links",
+      "reason": "sign-in-links"
+    },
+    {
+      "child": "public.support_inbound_routing_reviews",
+      "constraint": "support_inbound_routing_reviews_inbound_email_id_fkey",
+      "column": "inbound_email_id",
+      "parent": "public.email_inbound_messages",
+      "reason": "support"
+    },
+    {
+      "child": "public.support_inbound_routing_reviews",
+      "constraint": "support_inbound_routing_reviews_resolved_route_id_fkey",
+      "column": "resolved_route_id",
+      "parent": "public.support_inbound_routes",
+      "reason": "support"
+    },
+    {
+      "child": "public.support_messages",
+      "constraint": "support_messages_inbound_email_id_fkey",
+      "column": "inbound_email_id",
+      "parent": "public.email_inbound_messages",
+      "reason": "support"
+    },
+    {
+      "child": "public.support_messages",
+      "constraint": "support_messages_outbound_send_log_id_fkey",
+      "column": "outbound_send_log_id",
+      "parent": "public.email_send_logs",
+      "reason": "support"
+    },
+    {
+      "child": "public.support_tickets",
+      "constraint": "support_tickets_contact_id_fkey",
+      "column": "contact_id",
+      "parent": "public.support_contacts",
+      "reason": "support"
+    },
+    {
+      "child": "public.contribution_approval_notifications",
+      "constraint": "contribution_approval_notifications_correction_request_id_fkey",
+      "column": "correction_request_id",
+      "parent": "public.contribution_correction_requests",
+      "reason": "trigger-guarded"
+    },
+    {
+      "child": "public.contribution_correction_requests",
+      "constraint": "contribution_correction_requests_applied_adjustment_id_fkey",
+      "column": "applied_adjustment_id",
+      "parent": "public.contribution_adjustments",
+      "reason": "trigger-guarded"
+    },
+    {
+      "child": "public.contribution_correction_requests",
+      "constraint": "contribution_correction_requests_approval_task_id_fkey",
+      "column": "approval_task_id",
+      "parent": "public.mission_control_tasks",
+      "reason": "trigger-guarded"
+    },
+    {
+      "child": "public.contribution_correction_requests",
+      "constraint": "contribution_correction_requests_donation_id_fkey",
+      "column": "donation_id",
+      "parent": "public.donations",
+      "reason": "trigger-guarded"
+    },
+    {
+      "child": "public.contribution_correction_requests",
+      "constraint": "contribution_correction_requests_follow_up_task_id_fkey",
+      "column": "follow_up_task_id",
+      "parent": "public.mission_control_tasks",
+      "reason": "trigger-guarded"
+    },
+    {
+      "child": "public.contribution_corrections",
+      "constraint": "contribution_corrections_audit_event_id_fkey",
+      "column": "audit_event_id",
+      "parent": "public.contribution_operation_audit_events",
+      "reason": "trigger-guarded"
+    },
+    {
+      "child": "public.contribution_corrections",
+      "constraint": "contribution_corrections_donation_id_fkey",
+      "column": "donation_id",
+      "parent": "public.donations",
+      "reason": "trigger-guarded"
+    },
+    {
+      "child": "public.contribution_corrections",
+      "constraint": "contribution_corrections_staged_gift_id_fkey",
+      "column": "staged_gift_id",
+      "parent": "public.staged_gifts",
+      "reason": "trigger-guarded"
+    },
+    {
+      "child": "public.contribution_notification_events",
+      "constraint": "contribution_notification_events_correction_id_fkey",
+      "column": "correction_id",
+      "parent": "public.contribution_corrections",
+      "reason": "trigger-guarded"
+    },
+    {
+      "child": "public.contribution_notification_events",
+      "constraint": "contribution_notification_events_operation_audit_event_id_fkey",
+      "column": "operation_audit_event_id",
+      "parent": "public.contribution_operation_audit_events",
+      "reason": "trigger-guarded"
+    },
+    {
+      "child": "public.contribution_notification_events",
+      "constraint": "contribution_notification_events_recipient_donor_id_fkey",
+      "column": "recipient_donor_id",
+      "parent": "public.donors",
+      "reason": "trigger-guarded"
+    },
+    {
+      "child": "public.contribution_notification_events",
+      "constraint": "contribution_notification_events_template_id_fkey",
+      "column": "template_id",
+      "parent": "public.email_templates",
+      "reason": "trigger-guarded"
+    },
+    {
+      "child": "public.contribution_notification_events",
+      "constraint": "contribution_notification_events_template_version_id_fkey",
+      "column": "template_version_id",
+      "parent": "public.email_template_versions",
+      "reason": "trigger-guarded"
+    },
+    {
+      "child": "public.contribution_operation_audit_events",
+      "constraint": "contribution_operation_audit_events_correction_id_fkey",
+      "column": "correction_id",
+      "parent": "public.contribution_corrections",
+      "reason": "trigger-guarded"
+    },
+    {
+      "child": "public.contribution_operation_audit_events",
+      "constraint": "contribution_operation_audit_events_donation_id_fkey",
+      "column": "donation_id",
+      "parent": "public.donations",
+      "reason": "trigger-guarded"
+    },
+    {
+      "child": "public.contribution_operation_audit_events",
+      "constraint": "contribution_operation_audit_events_staged_gift_id_fkey",
+      "column": "staged_gift_id",
+      "parent": "public.staged_gifts",
+      "reason": "trigger-guarded"
+    },
+    {
+      "child": "public.contribution_refund_attempts",
+      "constraint": "contribution_refund_attempts_correction_id_fkey",
+      "column": "correction_id",
+      "parent": "public.contribution_corrections",
+      "reason": "trigger-guarded"
+    },
+    {
+      "child": "public.contribution_refund_attempts",
+      "constraint": "contribution_refund_attempts_donation_id_fkey",
+      "column": "donation_id",
+      "parent": "public.donations",
+      "reason": "trigger-guarded"
+    },
+    {
+      "child": "public.email_events",
+      "constraint": "email_events_campaign_id_fkey",
+      "column": "campaign_id",
+      "parent": "public.campaigns",
+      "reason": "trigger-guarded"
+    },
+    {
+      "child": "public.email_template_system_bindings",
+      "constraint": "email_template_system_bindings_template_id_fkey",
+      "column": "template_id",
+      "parent": "public.email_templates",
+      "reason": "trigger-guarded"
+    }
+  ]
+}

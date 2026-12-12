@@ -899,7 +899,7 @@ function SiteSettingsScreen({
 }
 
 export default function SitesPage() {
-  const { capabilities = [] } = useMC();
+  const { capabilities } = useMC();
   if (!capabilities.includes("sites.manage")) return <SitesNoAccess />;
   return (
     <SiteSettingsScreen

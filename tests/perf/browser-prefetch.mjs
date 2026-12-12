@@ -40,12 +40,12 @@ export async function observeDirectoryPrefetch(
   readsPerRequest,
 ) {
   const site = new URL(origin);
-  assert(
+  assert.ok(
     site.hostname.endsWith(".localhost") &&
       site.protocol === "http:" &&
       site.origin === origin,
   );
-  assert(Number.isFinite(readsPerRequest) && readsPerRequest > 0);
+  assert.ok(Number.isFinite(readsPerRequest) && readsPerRequest > 0);
   const target = new URL("/privacy", site);
   const requests = [];
   const failed = [];

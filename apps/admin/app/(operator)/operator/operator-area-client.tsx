@@ -633,14 +633,14 @@ export function OperatorAreaClient() {
   const reread = useCallback(() => {
     reads.current += 1;
     const turn = reads.current;
-    void readFactorState().then((next) => {
+    void readFactorState().then((nextView) => {
       if (turn !== reads.current) return;
       const lock = removal.current;
       if (lock && lock.settledAt !== null && turn >= lock.settledAt) {
         removal.current = null;
         setRemovalLocked(false);
       }
-      setView(next);
+      setView(nextView);
     });
   }, []);
 

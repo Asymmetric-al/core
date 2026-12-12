@@ -107,7 +107,7 @@ function resolveString(
   node: ts.Expression,
   module: SourceModule,
   load: ModuleLoader,
-  seen: Set<string> = new Set(),
+  seen = new Set<string>(),
 ): string | null {
   const expression = unwrap(node);
   if (

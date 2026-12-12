@@ -128,8 +128,8 @@ export function PlatformHistoryPanel() {
   const read = useCallback(() => {
     reads.current += 1;
     const turn = reads.current;
-    void readPlatformHistory().then((next) => {
-      if (turn === reads.current) setView(next);
+    void readPlatformHistory().then((nextView) => {
+      if (turn === reads.current) setView(nextView);
     });
   }, []);
 

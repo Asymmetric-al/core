@@ -55,7 +55,7 @@ async function inWorld(run: (w: World) => Promise<void>) {
     const w: World = {
       admin,
       tenant,
-      async login(confirmed = true, email) {
+      async login(confirmed = true, email?: string) {
         const user = randomUUID();
         const mail = email ?? `wp5rest2-lock-${user}@example.test`;
         await admin.query(

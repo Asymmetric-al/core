@@ -306,7 +306,7 @@ function CareProfileContent({ id }: { id: string }) {
 
 export default function CareProfilePage() {
   const { id } = useParams<{ id: string }>();
-  const { capabilities = [] } = useMC();
+  const { capabilities } = useMC();
 
   if (!capabilities.includes("care.access")) {
     return <CareNoAccessState title="Care profile" />;

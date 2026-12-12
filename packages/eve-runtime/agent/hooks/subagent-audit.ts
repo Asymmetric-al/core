@@ -25,12 +25,10 @@ import { EVE_SPECIALIST_CATALOG } from "@asym/api/eve/subagent-catalog";
 import { defineHook } from "eve/hooks";
 
 import { resolveEveRuntimeDbAccess } from "../../src/session-client-registry";
-import {
-  claimEveSpecialistSession,
-  resolveEveSpecialistIdentity,
-} from "../../src/specialists/identity";
+import { claimEveSpecialistSession } from "../../src/specialists/identity";
 import { eveDynamicWorkflowState } from "../lib/workflow-state";
 
+import type { resolveEveSpecialistIdentity } from "../../src/specialists/identity";
 import type { EveDynamicWorkflowFailureSignal } from "@asym/api/eve/dynamic-workflow";
 
 async function runtimeBoundary(input: {

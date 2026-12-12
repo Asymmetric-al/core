@@ -73,14 +73,7 @@ describe("web-vitals analytics adapter", () => {
       sendBeacon.mock.calls.map(async ([, body]) => {
         expect(body).toBeInstanceOf(Blob);
         expect(body.type).toBe("application/json");
-        return JSON.parse(
-          await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(String(reader.result));
-            reader.onerror = () => reject(reader.error);
-            reader.readAsText(body);
-          }),
-        );
+        return JSON.parse(await body.text());
       }),
     );
     expect(

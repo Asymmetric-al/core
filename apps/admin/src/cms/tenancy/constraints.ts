@@ -178,6 +178,12 @@ export const addTenantConstraints: SchemaHook = ({ schema, extendTable }) => {
                   }).onDelete("restrict"),
                 ];
               }
+              default: {
+                const unknownKind: never = constraint.kind;
+                throw new Error(
+                  `cms constraint: unknown constraint kind ${JSON.stringify(unknownKind)} on ${constraint.name}`,
+                );
+              }
             }
           }),
         ),

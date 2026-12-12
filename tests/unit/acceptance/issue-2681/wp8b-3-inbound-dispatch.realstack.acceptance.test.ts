@@ -292,10 +292,10 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
           : Reflect.get(target, key),
     });
     let settled = false;
-    const done = () => {
+    const markSettled = () => {
       settled = true;
     };
-    void webhook(mail).then(done, done);
+    void webhook(mail).then(markSettled, markSettled);
     await atStore.promise;
     expect(settled).toBe(false);
   });
@@ -394,7 +394,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
     expect(await ledger()).toHaveLength(2);
   });
   it.each(["webhook", "scan"] as const)(
-    "keeps the %s dispatch successful when releasing its claim fails",
+    "preserves the %s delivery when releasing its claim fails",
     async (path) => {
       const mail = await store(owners[0]!);
       const rpc = client.rpc;
@@ -415,10 +415,9 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
             dispatch: "dispatched",
           });
         } else {
-          expect(await scan()).toMatchObject({
-            scanned: 1,
-            dispatched: 1,
-            failed: 0,
+          await expect(scan()).rejects.toMatchObject({
+            name: "DispatchRecoveryRunError",
+            summary: { scanned: 1, dispatched: 1, failed: 0 },
           });
         }
         const requests = await db.query(

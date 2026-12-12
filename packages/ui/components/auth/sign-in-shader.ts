@@ -25,9 +25,9 @@ const FRAME_SLACK_MS = 4;
 const MAX_STEP_SECONDS = 0.1;
 const PROBE_BYTES = 256;
 
-const BUFFER_USAGE = { MAP_READ: 0x0001, COPY_DST: 0x0008, UNIFORM: 0x0040 };
+const BUFFER_USAGE = { MAP_READ: 0x00_01, COPY_DST: 0x00_08, UNIFORM: 0x00_40 };
 const TEXTURE_USAGE = { COPY_SRC: 0x01, RENDER_ATTACHMENT: 0x10 };
-const MAP_MODE_READ = 0x0001;
+const MAP_MODE_READ = 0x00_01;
 
 export type ShaderOptions = {
   theme?: ShaderTheme;

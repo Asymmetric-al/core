@@ -135,7 +135,7 @@ function moduleCountSummary(role: Role, capabilities: readonly string[]) {
 }
 
 export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
-  const { role, capabilities = [] } = useMC();
+  const { role, capabilities } = useMC();
   const canOpenContributions = TILES.some(
     (tile) =>
       tile.id === "contributions" && isTileAllowed(tile, role, capabilities),

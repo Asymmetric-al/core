@@ -177,7 +177,9 @@ async function main() {
     response.setHeader("content-type", "text/html");
     response.end("<!doctype html><title>Sign-in still capture</title>");
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", resolve);
+  });
   const { port } = server.address() as AddressInfo;
   try {
     const browser = await chromium.launch({ channel: "chrome" });

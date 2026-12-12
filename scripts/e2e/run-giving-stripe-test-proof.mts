@@ -1,9 +1,5 @@
-import {
-  spawn,
-  spawnSync,
-  type ChildProcess,
-  type SpawnOptions,
-} from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import type { ChildProcess, SpawnOptions } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
   existsSync,
@@ -32,8 +28,8 @@ import {
   holdInterrupts,
   stackValuesFromStatus,
   waitForQuietMachine,
-  type StackValues,
 } from "./run-n2-on-proof.mts";
+import type { StackValues } from "./run-n2-on-proof.mts";
 
 export const GUEST_GIVING_PORTS = {
   donor: Number(process.env.GUEST_GIVING_DONOR_PORT || 3165),
@@ -92,9 +88,10 @@ export function readProofSettings(env: NodeJS.ProcessEnv): ProofSettings {
     );
   }
   const accounts = {} as Record<AccountName, string>;
-  for (const [name, variable] of Object.entries(ACCOUNT_VARIABLES) as Array<
-    [AccountName, string]
-  >) {
+  for (const [name, variable] of Object.entries(ACCOUNT_VARIABLES) as [
+    AccountName,
+    string,
+  ][]) {
     const value = (env[variable] ?? "").trim();
     if (!ACCOUNT_ID.test(value)) {
       throw new Error(
@@ -301,9 +298,9 @@ async function readAccount(
         throw new Error(
           `${name} (${id}) cannot yet be read through Stripe's accounts API (${NOT_YET_READABLE}): a new TEST account becomes readable some minutes after it is made, and the run waited ${Math.round(waitMs / 60_000)} minutes (GIVING_PROOF_ACCOUNT_WAIT_MINUTES); run it again later`,
         );
-      await new Promise((resolve) =>
-        setTimeout(resolve, Math.min(retryMs, Math.max(0, until - Date.now()))),
-      );
+      await new Promise((resolve) => {
+        setTimeout(resolve, Math.min(retryMs, Math.max(0, until - Date.now())));
+      });
     }
   }
 }
@@ -381,7 +378,7 @@ export async function paymentIntentsSince(
 }
 
 function refuseLiveIntents(
-  data: ReadonlyArray<Record<string, unknown>>,
+  data: readonly Record<string, unknown>[],
   account: string,
 ): void {
   for (const intent of data)
@@ -551,7 +548,7 @@ function piped(
   echo: boolean,
   seen: (line: string) => void = () => undefined,
 ): () => void {
-  const flushes: Array<() => void> = [];
+  const flushes: (() => void)[] = [];
   for (const stream of [child.stdout, child.stderr]) {
     if (!stream) continue;
     let carry = "";
@@ -818,7 +815,9 @@ export function processSweep(
   const settle = async (graceMs: number) => {
     const until = Date.now() + graceMs;
     while (alive().length > 0 && Date.now() < until)
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 50);
+      });
   };
   return {
     track: (pid) => {
@@ -1063,9 +1062,10 @@ export function compareReadbacks(
   const { rows } = readback;
   const problems: string[] = [];
   const owner = new Map<string, string>(
-    (Object.entries(accounts) as Array<[AccountName, string]>).map(
-      ([name, id]) => [id, readback.tenants[ACCOUNT_TENANT[name]]],
-    ),
+    (Object.entries(accounts) as [AccountName, string][]).map(([name, id]) => [
+      id,
+      readback.tenants[ACCOUNT_TENANT[name]],
+    ]),
   );
   const byGift = new Map(rows.map((row) => [row.donation_id, row]));
   const intents = Object.entries(stripe).flatMap(([name, list]) =>

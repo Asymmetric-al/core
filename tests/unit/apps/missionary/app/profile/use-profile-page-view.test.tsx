@@ -890,6 +890,36 @@ describe("useProfilePageView", () => {
     await waitFor(() => expect(result.current.isFetching).toBe(false));
   });
 
+  it("keeps the withdraw callbacks stable while the profile query rerenders", async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, apiProfile))
+      .mockResolvedValueOnce(jsonResponse(200, apiProfile));
+    const effectRuns = vi.fn();
+    const { result, rerender } = renderHook(
+      () => {
+        const view = useProfilePageView();
+        const { handleWithdraw, checkWithdrawStatus } = view;
+        React.useEffect(() => {
+          effectRuns(handleWithdraw, checkWithdrawStatus);
+        }, [handleWithdraw, checkWithdrawStatus]);
+        return view;
+      },
+      { wrapper: createWrapper() },
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    const runsWhenLoaded = effectRuns.mock.calls.length;
+
+    rerender();
+    rerender();
+    await act(async () => {
+      await getQueryClient().refetchQueries({ queryKey: ["profile"] });
+    });
+    await waitFor(() => expect(result.current.isFetching).toBe(false));
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(effectRuns).toHaveBeenCalledTimes(runsWhenLoaded);
+  });
+
   it("withdraws a submitted profile revision, clears its photo and refreshes the profile", async () => {
     const revisionId = "50000000-0000-4000-8000-000000000001";
     const avatarUrl = "/api/media/11111111-1111-4111-8111-111111111110";

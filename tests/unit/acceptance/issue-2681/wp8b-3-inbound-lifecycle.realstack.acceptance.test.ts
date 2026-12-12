@@ -382,10 +382,10 @@ describe.skipIf(!ADMIN_URL)(
             : Reflect.get(target, key),
       });
       let settled = false;
-      const done = () => {
+      const markSettled = () => {
         settled = true;
       };
-      void webhook(mail).then(done, done);
+      void webhook(mail).then(markSettled, markSettled);
       await atStore.promise;
       expect(settled).toBe(false);
     });

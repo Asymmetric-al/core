@@ -796,7 +796,6 @@ describe.skipIf(!ADMIN_URL)(
         [donationId],
       );
       await client.query("SET LOCAL session_replication_role = origin");
-      void tenant;
     }
 
     async function backdate(

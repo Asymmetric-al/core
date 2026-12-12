@@ -213,7 +213,7 @@ type HistoryWrite = (
 type ReplayWindowLike = {
   location: { href: string; pathname: string };
   history: { pushState: HistoryWrite; replaceState: HistoryWrite };
-  setTimeout: (callback: () => void, delay: number) => unknown;
+  setTimeout: (callback: () => void, delay: number) => number;
 };
 
 type ReplayContainerLike = {
@@ -237,7 +237,7 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
   const { install, sessionSampleRate, random = Math.random } = options;
   let installed = false;
   let halting = false;
-  let stopping: Promise<void> | null = null;
+  let stopping: Promise<PromiseSettledResult<void>[]> | null = null;
   let checkQueued = false;
   let operatorAreaShown = false;
 
@@ -277,10 +277,7 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
       getContainer()?.stopRecording?.();
       return;
     }
-    const stopped: Promise<void> = replay.stop({ flush: false }).then(
-      () => undefined,
-      () => undefined,
-    );
+    const stopped = Promise.allSettled([replay.stop({ flush: false })]);
     stopping = stopped;
     void stopped.then(() => {
       if (stopping === stopped) stopping = null;
@@ -390,6 +387,7 @@ export function getSentryCompatibilityOptions() {
     beforeSend(event) {
       return scrubInviteFragmentsDeep(event);
     },
+    // oxlint-disable-next-line typescript/no-deprecated -- with traceLifecycle static this callback still runs, and beforeSendSpan cannot drop a transaction or scrub its request, breadcrumbs and tags (AL-2728)
     beforeSendTransaction(event) {
       const name = event.transaction ?? "";
       const target = event.contexts?.trace?.data?.["http.target"];

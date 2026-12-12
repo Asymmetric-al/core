@@ -143,7 +143,7 @@ function WorkerDetails({
 export function WorkerRecord() {
   const params = useParams<{ assignmentId: string }>();
   const assignmentId = params?.assignmentId ?? "";
-  const { capabilities = [] } = useMC();
+  const { capabilities } = useMC();
   const canChange = capabilities.includes(SAFETY_CAPABILITY);
   const canInvite = capabilities.includes(MEMBERS_CAPABILITY);
   const query = useWorker(assignmentId);

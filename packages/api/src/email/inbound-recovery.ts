@@ -7,6 +7,10 @@ import {
   storeInboundMessage,
 } from "./inbound-delivery";
 import { isRecord } from "../shared/json-coerce";
+import {
+  HandoffAndReleaseError,
+  type ClaimReleaseFailure,
+} from "../workflows/ledger";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
@@ -14,11 +18,32 @@ const MAX_MESSAGES = 25;
 const LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
 const RECOVERY_PENDING = "inbound_recovery_pending";
 
+export type DeferredRecoveryFailure =
+  | { operation: "record-inbound-outcome"; settingsId: string }
+  | { operation: "release-claim"; requestId: string; claimNoLongerHeld?: true }
+  | { operation: "dispatch-message"; messageId: string };
+
+export function releaseFailure(
+  requestId: string,
+  release: ClaimReleaseFailure,
+): DeferredRecoveryFailure {
+  return release === "not-held"
+    ? { operation: "release-claim", requestId, claimNoLongerHeld: true }
+    : { operation: "release-claim", requestId };
+}
+
+export class DeferredRecoveryError extends Error {
+  constructor(readonly failures: DeferredRecoveryFailure[]) {
+    super("inbound_recovery_outcome_record_failed");
+  }
+}
+
 export async function recoverInboundReplies(
   client: AdminSupabaseClient,
   tenantId: string,
   verifiedAt: string,
   apiKey: string,
+  reportFailure?: (failure: DeferredRecoveryFailure) => void,
 ): Promise<"deferred" | undefined> {
   if (!(await isInboundTenantActive(client, tenantId))) return "deferred";
   const messages = await listReceivedEmails(apiKey, MAX_MESSAGES);
@@ -58,7 +83,26 @@ export async function recoverInboundReplies(
       ) {
         throw new Error("Inbound store did not return an owned message");
       }
-      await dispatchInboundMessage(client, tenantId, data.id, mail.id);
+      try {
+        const result = await dispatchInboundMessage(
+          client,
+          tenantId,
+          data.id,
+          mail.id,
+        );
+        if ("claimReleaseFailed" in result && result.claimReleaseFailed)
+          reportFailure?.(
+            releaseFailure(result.request.id, result.claimReleaseFailed),
+          );
+      } catch (error) {
+        reportFailure?.({
+          operation: "dispatch-message",
+          messageId: data.id,
+        });
+        if (error instanceof HandoffAndReleaseError)
+          reportFailure?.(releaseFailure(error.requestId, error.release));
+        throw error;
+      }
     } catch {
       incomplete = true;
     }
@@ -85,6 +129,7 @@ export async function resumeDeferredInboundRecovery(
     .limit(limit);
   if (error)
     throw new Error("inbound_recovery_resume_failed: " + error.message);
+  const failures: DeferredRecoveryFailure[] = [];
   for (const settings of (data ?? []) as {
     id: string;
     tenant_id: string;
@@ -98,15 +143,28 @@ export async function resumeDeferredInboundRecovery(
         settings.tenant_id,
         settings.connection_verified_at,
         decryptResendApiKey(settings.resend_api_key_encrypted),
+        (failure) => failures.push(failure),
       );
       if (recovery === "deferred") continue;
     } catch {
       outcome = "incomplete";
     }
-    await client.rpc("mark_tenant_email_settings_inbound_proven", {
-      p_settings_id: settings.id,
-      p_connection_verified_at: settings.connection_verified_at,
-      p_outcome: outcome,
-    });
+    try {
+      const { error } = await client.rpc(
+        "mark_tenant_email_settings_inbound_proven",
+        {
+          p_settings_id: settings.id,
+          p_connection_verified_at: settings.connection_verified_at,
+          p_outcome: outcome,
+        },
+      );
+      if (error) throw error;
+    } catch {
+      failures.push({
+        operation: "record-inbound-outcome",
+        settingsId: settings.id,
+      });
+    }
   }
+  if (failures.length) throw new DeferredRecoveryError(failures);
 }

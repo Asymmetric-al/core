@@ -8,7 +8,7 @@ import {
   useDonorWallet,
   type DonorPortalSnapshot,
 } from "@asym/database/hooks";
-import { useIsHydrated } from "@asym/lib/hooks/use-locale-format";
+import { calendarStart, useCalendarNow } from "@asym/lib/hooks";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
 import { PageHeader } from "@asym/ui/components/page-header";
 import {
@@ -79,14 +79,25 @@ function dateOnly(value: string) {
 }
 
 /** "today", "tomorrow" or "on November 20". */
-function whenFrom(date: string) {
+function whenFrom(date: string, today: Date) {
   const day = dateOnly(date);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
   const diff = Math.round((day.getTime() - today.getTime()) / 86_400_000);
   if (diff === 0) return "today";
   if (diff === 1) return "tomorrow";
   return `on ${LONG_DAY.format(day)}`;
+}
+
+function givenTotals(year: ReturnType<typeof givenThisYear>) {
+  if (year.totals.length === 0) return formatGiftMoney(0);
+  return year.totals.map(({ currency, paidUnits }) => (
+    <span key={currency} className="block">
+      {year.complete ? "" : "At least "}
+      {formatGiftMoney(paidUnits, currency)}
+      {year.totals.length > 1 && (
+        <span className="ml-1 text-sm">{currency}</span>
+      )}
+    </span>
+  ));
 }
 
 function initials(name: string) {
@@ -161,13 +172,15 @@ function StatCard({
 
 function SupportedCard({
   snapshot,
+  today,
   loading,
 }: {
   snapshot: DonorPortalSnapshot | undefined;
+  today: Date | null;
   loading: boolean;
 }) {
   const titleId = React.useId();
-  const people = supportedMissionaries(snapshot);
+  const people = today === null ? [] : supportedMissionaries(snapshot, today);
   return (
     <Card
       role="region"
@@ -383,17 +396,28 @@ export function DonorDashboardMainBody() {
   const walletQuery = useDonorWallet();
   const feedQuery = useDonorFeedPosts({ limit: 5 });
   const withinRouteVt = useWithinViewTransitionRouteLayer();
-  const calendarReady = useIsHydrated();
+  const dayKey = useCalendarNow("day");
+  const today = dayKey === null ? null : calendarStart(dayKey);
   const portal = portalQuery.data;
   const firstName = portal?.profile.displayName.split(" ")[0];
-  const alerts = overviewAlerts({ snapshot: portal, wallet: walletQuery.data });
-  const now = new Date();
-  const year = givenThisYear(portal, now);
-  const next = nextScheduledGift(portal);
-  const showStatementSlot = calendarReady && statementSeasonYear(now) !== null;
-  const statementYear = showStatementSlot
-    ? statementPromptYear(portal, now)
-    : null;
+  const alerts =
+    today === null
+      ? []
+      : overviewAlerts({
+          snapshot: portal,
+          wallet: walletQuery.data,
+          now: today,
+        });
+  const year = today === null ? null : givenThisYear(portal, today);
+  const next = today === null ? null : nextScheduledGift(portal, today);
+  const nextDetail =
+    next === null || today === null
+      ? noNextGiftNote(portal)
+      : `To ${next.name} ${whenFrom(next.date, today)}`;
+  const showStatementSlot =
+    today !== null && statementSeasonYear(today) !== null;
+  const statementYear =
+    today === null ? null : statementPromptYear(portal, today);
   const { download, buttonProps: statementButtonProps } = useOwnApiDownload();
   const giveAgain = lastSupported(portal);
   // Offline, a first load waits for the connection without fetching; it is
@@ -402,7 +426,7 @@ export function DonorDashboardMainBody() {
   const attentionPending =
     (portalLoading && !portalQuery.isFetched) ||
     (walletQuery.isPending && !walletQuery.isFetched);
-  const summaryLoading = portalLoading || attentionPending;
+  const summaryLoading = portalLoading || attentionPending || year === null;
   const feedLoading =
     feedQuery.isLoading || (feedQuery.isPending && feedQuery.isPaused);
   // Both retries, and any recovery, land on the same page heading: however a
@@ -517,39 +541,29 @@ export function DonorDashboardMainBody() {
         >
           <StatCard
             title={
-              calendarReady
-                ? `Given in ${now.getFullYear()}`
-                : "Giving this year"
+              today === null
+                ? "Giving this year"
+                : `Given in ${today.getFullYear()}`
             }
-            value={
-              year.totals.length === 0
-                ? formatGiftMoney(0)
-                : year.totals.map(({ currency, paidUnits }) => (
-                    <span key={currency} className="block">
-                      {year.complete ? "" : "At least "}
-                      {formatGiftMoney(paidUnits, currency)}
-                      {year.totals.length > 1 && (
-                        <span className="ml-1 text-sm">{currency}</span>
-                      )}
-                    </span>
-                  ))
-            }
+            value={year === null ? null : givenTotals(year)}
             detail={
-              <>
-                {year.complete
-                  ? year.paidCount === 1
-                    ? "1 gift"
-                    : `${year.paidCount} gifts`
-                  : `Your latest ${year.paidCount} gifts; see Giving history`}
-                {year.totals
-                  .filter((total) => total.processingUnits > 0)
-                  .map(({ currency, processingUnits }) => (
-                    <span className="block" key={currency}>
-                      {formatGiftMoney(processingUnits, currency)} still
-                      processing
-                    </span>
-                  ))}
-              </>
+              year === null ? null : (
+                <>
+                  {year.complete
+                    ? year.paidCount === 1
+                      ? "1 gift"
+                      : `${year.paidCount} gifts`
+                    : `Your latest ${year.paidCount} gifts; see Giving history`}
+                  {year.totals
+                    .filter((total) => total.processingUnits > 0)
+                    .map(({ currency, processingUnits }) => (
+                      <span className="block" key={currency}>
+                        {formatGiftMoney(processingUnits, currency)} still
+                        processing
+                      </span>
+                    ))}
+                </>
+              )
             }
             href="/donor-dashboard/history"
             linkLabel="Giving history"
@@ -558,16 +572,16 @@ export function DonorDashboardMainBody() {
           <StatCard
             title="Next gift"
             value={next ? next.amount : "None scheduled"}
-            detail={
-              next
-                ? `To ${next.name} ${whenFrom(next.date)}`
-                : noNextGiftNote(portal)
-            }
+            detail={nextDetail}
             href="/donor-dashboard/pledges"
             linkLabel="Recurring gifts"
             loading={summaryLoading}
           />
-          <SupportedCard snapshot={portal} loading={summaryLoading} />
+          <SupportedCard
+            snapshot={portal}
+            today={today}
+            loading={summaryLoading}
+          />
         </div>
       )}
 

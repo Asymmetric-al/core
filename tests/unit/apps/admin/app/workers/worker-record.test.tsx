@@ -28,9 +28,7 @@ const NOT_PERMITTED =
 
 const state = vi.hoisted(() => ({
   search: "",
-  mc: { capabilities: ["safety.restrict_publication"] } as {
-    capabilities?: string[];
-  },
+  mc: { capabilities: ["safety.restrict_publication"] },
 }));
 
 vi.mock("next/navigation", () => ({
@@ -232,7 +230,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
 
   it.each([
     ["an empty capability list", { capabilities: [] }],
-    ["no capabilities at all", {}],
+    ["only an unrelated capability", { capabilities: ["care.access"] }],
   ])(
     "without the capability (%s) the page is read-only: no control, no Legal name row, the fixed line, and no POST",
     async (_label, mc) => {

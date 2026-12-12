@@ -59,7 +59,7 @@ const ROLE_QUICK_ACTIONS: Record<
 };
 
 export function QuickActionsRow() {
-  const { role, capabilities = [] } = useMC();
+  const { role, capabilities } = useMC();
   const actionRefs =
     role === "staff" && capabilities.includes("care.access")
       ? [

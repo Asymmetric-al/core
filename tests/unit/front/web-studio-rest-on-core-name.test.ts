@@ -140,14 +140,13 @@ async function throughProxy(
   }
   expect(forwarded.get("x-asym-name-tenant")).toBe("core");
   expect(forwarded.get("x-asym-name-generation")).toBeNull();
-  return route[method](
-    new Request(url, {
-      method,
-      headers: forwarded,
-      body: method === "PATCH" ? "{}" : undefined,
-    }),
-    { params: Promise.resolve({ slug: path.split("/").filter(Boolean) }) },
-  );
+  const init: RequestInit =
+    method === "PATCH"
+      ? { method, headers: forwarded, body: "{}" }
+      : { method, headers: forwarded };
+  return route[method](new Request(url, init), {
+    params: Promise.resolve({ slug: path.split("/").filter(Boolean) }),
+  });
 }
 
 beforeEach(() => {

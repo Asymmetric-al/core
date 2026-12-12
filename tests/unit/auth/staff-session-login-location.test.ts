@@ -1,0 +1,80 @@
+import { NextRequest } from "next/server";
+import { describe, expect, it } from "vitest";
+
+import { staffSessionRefusal } from "../../../packages/auth/staff-session";
+
+const policy = {
+  secure: false,
+  name: "sb-fixture-auth-token",
+  verifierName: "sb-fixture-auth-token-code-verifier",
+  signalName: "asym-session",
+};
+
+const expired = {
+  rpc: async () => ({ data: { state: "expired" }, error: null }),
+};
+
+function requestFor(url: string, host: string, basePath?: string): NextRequest {
+  if (basePath === undefined) {
+    return new NextRequest(url, { headers: { host } });
+  }
+
+  return new NextRequest(url, { headers: { host }, nextConfig: { basePath } });
+}
+
+async function loginLocationFor(
+  url: string,
+  host: string,
+  basePath?: string,
+): Promise<string | null> {
+  const request = requestFor(url, host, basePath);
+  const response = await staffSessionRefusal(request, expired, {
+    api: false,
+    policy,
+    touch: false,
+  });
+  expect(response?.status).toBe(307);
+  return response?.headers.get("location") ?? null;
+}
+
+describe("an expired staff session's page redirect", () => {
+  it.each([
+    [
+      "a loopback name keeps its scheme and port",
+      "http://localhost:3000/settings",
+      "localhost:3000",
+      undefined,
+      "http://localhost:3000/login",
+    ],
+    [
+      "a loopback name under a base path keeps the base path",
+      "http://localhost:3000/admin/settings",
+      "localhost:3000",
+      "/admin",
+      "http://localhost:3000/admin/login",
+    ],
+    [
+      "a Core name is sent to https on the same name",
+      "http://admin.asymmetric.al/settings",
+      "admin.asymmetric.al",
+      undefined,
+      "https://admin.asymmetric.al/login",
+    ],
+    [
+      "a Core name under a base path is sent to https with the base path",
+      "http://give.asymmetric.al/admin/settings",
+      "give.asymmetric.al",
+      "/admin",
+      "https://give.asymmetric.al/admin/login",
+    ],
+    [
+      "a name outside Core goes to the platform sign-in",
+      "http://evil.example/settings",
+      "evil.example",
+      "/admin",
+      "https://admin.asymmetric.al/login",
+    ],
+  ] as const)("%s", async (_label, url, host, basePath, location) => {
+    await expect(loginLocationFor(url, host, basePath)).resolves.toBe(location);
+  });
+});
