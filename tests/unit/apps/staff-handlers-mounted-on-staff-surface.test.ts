@@ -37,16 +37,6 @@ type App = (typeof APPS)[number];
 type RoleClass = "staff" | "donor" | "missionary";
 const EXT = [".ts", ".tsx", ".js", ".mjs"];
 
-/**
- * Routes left as they are, with the reason. GraphQL in the donor app: its
- * staff and missionary branches are unreachable from the donor surface, and
- * the package that owns each surface moves or deletes them (record section 9,
- * "WP2c, WP3"); `updateUserRole` was one too, and WP2c (AL-2675) deleted it.
- * Nothing else may be listed. The last case below keeps GraphQL in the donor
- * app and nowhere else (PR #2720 review).
- */
-const LEFT_UNTIL_WP2C = new Set(["apps/donor/app/api/graphql/route.ts"]);
-
 const CROSS_SURFACE_MEDIA_ROUTES = new Set([
   "apps/donor/app/api/media/[assetId]/route.ts",
   "apps/missionary/app/api/media/[assetId]/route.ts",
@@ -201,7 +191,6 @@ function unreachableChecks() {
     for (const route of globSync(`apps/${app}/app/**/route.{ts,tsx}`, {
       cwd: root,
     }).map((p) => p.replaceAll("\\", "/"))) {
-      if (LEFT_UNTIL_WP2C.has(route)) continue;
       const { capabilities, administrator } = requirements(
         handlerSources(route),
       );
@@ -238,17 +227,7 @@ describe("staff handlers are mounted on the staff surface (AL-2675 F9)", () => {
     expect(unreachableChecks()).toEqual([]);
   });
 
-  // PR #2720 review (AL-2675): GraphQL's `updateUserRole` ran
-  // `atomic_update_user_role_with_audit`, which changed `profiles.role` and
-  // nothing else; since WP2a that grants and revokes no application access.
-  // No person could run it only because GraphQL is mounted in the donor app,
-  // whose proxy fixes the donor class. WP2c (AL-2675) deleted the mutation and
-  // the function and built plan 5.4's membership commands
-  // (tests/unit/apps/donor/graphql-update-user-role-unreachable.test.ts). The
-  // staff branches GraphQL keeps are still unreachable only from the donor
-  // surface, so every route of every app that reaches the handler stays
-  // listed here.
-  it("mounts GraphQL in the donor app and nowhere else, until WP2c", () => {
+  it("mounts GraphQL nowhere (D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, the one route that reached the handler)", () => {
     const graphql = new Set([
       "packages/graphql/index.ts",
       "packages/graphql/handler.ts",
@@ -261,7 +240,7 @@ describe("staff handlers are mounted on the staff surface (AL-2675 F9)", () => {
       routes
         .filter((route) => handlerSources(route).some((f) => graphql.has(f)))
         .sort(),
-    ).toEqual(["apps/donor/app/api/graphql/route.ts"]);
+    ).toEqual([]);
   });
 
   it.each(["route.ts", "[requestId]/route.ts"])(
@@ -278,23 +257,10 @@ describe("staff handlers are mounted on the staff surface (AL-2675 F9)", () => {
     },
   );
 
-  // Rewritten by AL-2675 (WP2c, part 1; record D-18). The role mutation, the
-  // branch that needed `people.manage_members`, is deleted. GraphQL keeps its
-  // staff branches (`admin.dashboard.access`), which the donor class cannot
-  // reach, so the exemption stays real and its whole requirement is pinned;
-  // the package that owns each surface moves or deletes those branches
-  // (record section 9, "WP2c, WP3").
-  it("leaves only GraphQL in the donor app, whose remaining exemption is its staff branches", () => {
-    expect([...LEFT_UNTIL_WP2C]).toEqual([
-      "apps/donor/app/api/graphql/route.ts",
-    ]);
-    for (const route of LEFT_UNTIL_WP2C) {
-      expect(existsSync(join(root, route))).toBe(true);
-      // The exemption is real: read like any other route, it would fail.
-      const { capabilities } = requirements(handlerSources(route));
-      expect([...capabilities].sort()).toEqual(["admin.dashboard.access"]);
-      expect(capabilities.has("people.manage_members")).toBe(false);
-    }
+  it("exempts no route from the check (D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, the last route left until WP2c, so every route of every app is read)", () => {
+    expect(existsSync(join(root, "apps/donor/app/api/graphql/route.ts"))).toBe(
+      false,
+    );
   });
 
   it("pins the cross-surface signed-in media mounts in donor and missionary to web_studio.edit with explicit staff context (AL-2679, plan 6.6 line 359, W6-R4)", () => {
