@@ -1,12 +1,28 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import { createClient } from "@supabase/supabase-js";
-import { NextRequest } from "next/server";
-import pg from "pg";
 import sharp from "sharp";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import { describe, expect, it, vi } from "vitest";
 
+import {
+  anon,
+  AssetAnswer,
+  AutomationRuleAnswer,
+  AutomationsAnswer,
+  CommentAnswer,
+  CommentsAnswer,
+  database,
+  EmailTemplateAnswer,
+  EmailTemplateVersionsAnswer,
+  LocationAnswer,
+  LocationsAnswer,
+  required,
+  service,
+  SummariesAnswer,
+  suspendedHandlersFixture,
+  url,
+  type Org,
+} from "./wp4b-wave3-suspended-handlers.postgrest-fixture";
 import { GET as listComments } from "../../../../packages/api/src/admin/comments";
 import {
   DELETE as deleteComment,
@@ -34,6 +50,15 @@ import {
   POST as connect,
 } from "../../../../packages/api/src/email/connect";
 import {
+  resendConnectionStateAnswerSchema,
+  resendDisconnectAnswerSchema,
+  resendTestSendAnswerSchema,
+} from "../../../../packages/api/src/email/resend-answers";
+import {
+  emailTemplateSavedAnswerSchema,
+  emailTemplatesAnswerSchema,
+} from "../../../../packages/api/src/email/template-answers";
+import {
   POST as draftTestSend,
   POST_STORED_TEMPLATE as storedTestSend,
 } from "../../../../packages/api/src/email/template-test-send";
@@ -55,12 +80,10 @@ import {
   POST as createPdf,
   PUT_TEMPLATE as updatePdf,
 } from "../../../../packages/api/src/pdf-templates";
-
-const url = process.env.WP3_TENANT_IT_URL;
-const database = process.env.WP3_TENANT_IT_DATABASE_URL;
-const anon = process.env.WP3_TENANT_IT_ANON_KEY;
-const service = process.env.WP3_TENANT_IT_SERVICE_KEY;
-const required = process.env.GITHUB_JOB === "local-supabase";
+import {
+  pdfTemplateAnswerSchema,
+  pdfTemplatesAnswerSchema,
+} from "../../../../packages/api/src/pdf-templates/answers";
 
 vi.mock("@asym/database/supabase/admin", () => {
   let client: ReturnType<typeof createClient> | undefined;
@@ -79,348 +102,25 @@ vi.mock("@asym/database/supabase/admin", () => {
   };
 });
 
-const PEOPLE = ["admin", "staff"] as const;
-type Person = (typeof PEOPLE)[number];
-type Seat = { user: string; token: string; tenant: string; assignment: string };
-type Org = Record<Person, Seat> & { tenant: string };
-type Answer = { status: number; text: string; body: Record<string, unknown> };
-const Refusal = z
-  .object({
-    error: z.string(),
-    code: z.string().optional(),
-    requestId: z.string().optional(),
-  })
-  .strict();
-
 const FROM = "team@example.test";
 const RESEND_KEY = "re_wave3_suspended_fixture";
-const DOMAIN = {
-  id: "d_wave3",
-  name: "example.test",
-  status: "verified",
-  created_at: "2026-01-01T00:00:00.000Z",
-  region: "us-east-1",
-};
-const DOMAIN_RECORDS = [
-  {
-    record: "SPF",
-    type: "TXT",
-    name: "send",
-    value: '"v=spf1 include:amazonses.com ~all"',
-    status: "verified",
-  },
-  {
-    record: "DKIM",
-    type: "TXT",
-    name: "resend._domainkey",
-    value: "p=abc123",
-    status: "verified",
-  },
-];
 
 describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
   "plan :970, AL-2677 WP4b PR 9: each moved Wave 3 handler, on its real database, answers its own organization's active staff and refuses the same person once the organization is suspended, writing and sending nothing",
   () => {
-    const realFetch = globalThis.fetch;
-    const resendCalls: { method: string; path: string }[] = [];
-    const sent = () =>
-      resendCalls.filter(
-        (entry) => entry.method === "POST" && entry.path === "/emails",
-      ).length;
-    const people = {} as Record<
-      Person,
-      { user: string; token: string; email: string }
-    >;
-    const authUsers: string[] = [];
-    const tenants: string[] = [];
-    const db = new pg.Client({ connectionString: database });
-    let dbConnected = false;
-    let tenantTables: string[] = [];
-
-    const api = (path: string, init: RequestInit & { key: string }) =>
-      realFetch(`${url}/${path}`, {
-        ...init,
-        headers: {
-          apikey: init.key,
-          Authorization: `Bearer ${init.key}`,
-          "Content-Type": "application/json",
-          ...init.headers,
-        },
-      });
-
-    function resend(input: string, init?: RequestInit) {
-      const { pathname, searchParams } = new URL(input);
-      const method = (init?.method ?? "GET").toUpperCase();
-      resendCalls.push({ method, path: pathname });
-      const json = (body: unknown, status = 200) =>
-        new Response(JSON.stringify(body), {
-          status,
-          headers: { "content-type": "application/json" },
-        });
-      if (method === "GET" && pathname === "/domains")
-        return json({ object: "list", has_more: false, data: [DOMAIN] });
-      if (method === "GET" && pathname === `/domains/${DOMAIN.id}`)
-        return json({ object: "domain", ...DOMAIN, records: DOMAIN_RECORDS });
-      if (method === "GET" && pathname === "/api-keys")
-        return json({ object: "list", data: [] });
-      if (method === "POST" && pathname === "/emails")
-        return json({ id: `re_${randomUUID()}` });
-      return json(
-        {
-          name: "not_found",
-          message: `${method} ${pathname}?${searchParams}`,
-        },
-        404,
-      );
-    }
-
-    beforeAll(async () => {
-      if (
-        !url ||
-        !database ||
-        !anon ||
-        !service ||
-        ![url, database].every((value) =>
-          ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname),
-        )
-      )
-        throw Error("A disposable local Supabase stack is required");
-      vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", url);
-      vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", anon);
-      vi.stubEnv("RESEND_ENCRYPTION_KEY", randomBytes(32).toString("hex"));
-      vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
-        const target =
-          input instanceof Request ? input.url : String(input as URL | string);
-        return target.startsWith("https://api.resend.com/")
-          ? Promise.resolve(
-              resend(target, input instanceof Request ? input : init),
-            )
-          : realFetch(input, init);
-      });
-      for (const who of PEOPLE) {
-        const credentials = {
-          email: `wave3-suspended-${who}-${randomUUID()}@example.test`,
-          password: randomUUID(),
-        };
-        const created = await api("auth/v1/admin/users", {
-          key: service,
-          method: "POST",
-          body: JSON.stringify({ ...credentials, email_confirm: true }),
-        });
-        expect(created.ok, `Auth fixture ${who}: ${created.status}`).toBe(true);
-        const user = (await created.json()).id as string;
-        authUsers.push(user);
-        const login = await api("auth/v1/token?grant_type=password", {
-          key: anon,
-          method: "POST",
-          body: JSON.stringify(credentials),
-        });
-        expect(login.ok, `Sign-in ${who}: ${login.status}`).toBe(true);
-        people[who] = {
-          user,
-          token: (await login.json()).access_token,
-          email: credentials.email,
-        };
-      }
-      await db.connect();
-      dbConnected = true;
-      tenantTables = (
-        await db.query(
-          `SELECT c.table_name FROM information_schema.columns c
-             JOIN information_schema.tables t
-               ON t.table_schema = c.table_schema AND t.table_name = c.table_name
-            WHERE c.table_schema = 'public' AND c.column_name = 'tenant_id'
-              AND t.table_type = 'BASE TABLE' AND c.table_name <> 'tenants'
-            ORDER BY 1`,
-        )
-      ).rows.map((row) => row.table_name as string);
-    });
-
-    afterAll(async () => {
-      vi.unstubAllGlobals();
-      vi.unstubAllEnvs();
-      const failures: string[] = [];
-      try {
-        if (dbConnected) await removeTenantFixtures(failures);
-      } finally {
-        await db.end();
-        for (const user of authUsers) {
-          const deleted = await api(`auth/v1/admin/users/${user}`, {
-            key: service!,
-            method: "DELETE",
-          });
-          if (!deleted.ok) failures.push(`Auth user: ${deleted.status}`);
-        }
-      }
-      expect(failures, "fixture rows the suite could not remove").toEqual([]);
-    });
-
-    async function removeTenantFixtures(failures: string[]) {
-      const objects = (
-        await db.query(
-          "SELECT name FROM storage.objects WHERE bucket_id = 'email-assets' AND split_part(name, '/', 2) = ANY($1::text[])",
-          [tenants],
-        )
-      ).rows.map((row) => row.name as string);
-      if (objects.length > 0) {
-        const removed = await createClient(url!, service!, {
-          auth: { persistSession: false, autoRefreshToken: false },
-        })
-          .storage.from("email-assets")
-          .remove(objects);
-        if (removed.error) failures.push(`storage: ${removed.error.message}`);
-      }
-      for (let pass = 0; pass < 8; pass += 1) {
-        const left: string[] = [];
-        for (const table of tenantTables) {
-          try {
-            await db.query(
-              `DELETE FROM public."${table}" WHERE tenant_id = ANY($1::uuid[])`,
-              [tenants],
-            );
-          } catch {
-            left.push(table);
-          }
-        }
-        if (left.length === 0) break;
-        if (pass === 7) failures.push(`rows left in ${left.join(", ")}`);
-      }
-      for (const sql of [
-        "DELETE FROM authz.memberships WHERE tenant_id = ANY($1::uuid[])",
-        "DELETE FROM public.tenants WHERE id = ANY($1::uuid[])",
-      ])
-        await db.query(sql, [tenants]);
-    }
-
-    async function org(label: string): Promise<Org> {
-      const tenant = randomUUID();
-      tenants.push(tenant);
-      await db.query(
-        "INSERT INTO public.tenants (id, name, slug) VALUES ($1::uuid, $2, 'wave3-handlers-' || $1::text)",
-        [tenant, `Wave3 handlers ${label}`],
-      );
-      const seats = {} as Record<Person, Seat>;
-      for (const who of PEOPLE) {
-        await db.query(
-          "UPDATE public.profiles SET tenant_id = $2 WHERE id = $1",
-          [people[who].user, tenant],
-        );
-        const assignment = (
-          await db.query(
-            `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, is_tenant_admin)
-             VALUES ($1, $2, 'staff', $3, true, $4) RETURNING id`,
-            [
-              people[who].user,
-              tenant,
-              who === "admin" ? "finance" : "development",
-              who === "admin",
-            ],
-          )
-        ).rows[0].id as string;
-        seats[who] = {
-          user: people[who].user,
-          token: people[who].token,
-          tenant,
-          assignment,
-        };
-      }
-      return { tenant, ...seats };
-    }
-
-    async function suspend(tenant: string) {
-      await db.query(
-        "UPDATE public.tenants SET status = 'suspended' WHERE id = $1",
-        [tenant],
-      );
-    }
-
-    function call(who: Seat, method: string, path: string, body?: unknown) {
-      const form = body instanceof FormData;
-      return new NextRequest(new URL(path, "http://localhost"), {
-        method,
-        headers: {
-          authorization: `Bearer ${who.token}`,
-          "x-asym-tenant": who.tenant,
-          "x-asym-assignment": who.assignment,
-          "x-asym-role-class": "staff",
-          "sec-fetch-site": "same-origin",
-          ...(body === undefined || form
-            ? {}
-            : { "content-type": "application/json" }),
-        },
-        body:
-          body === undefined
-            ? undefined
-            : form
-              ? (body as FormData)
-              : JSON.stringify(body),
-      });
-    }
-
-    const route = <T extends Record<string, string>>(params: T) => ({
-      params: Promise.resolve(params),
-    });
-
-    async function read(response: Response | Promise<Response>) {
-      const res = await response;
-      const text = await res.text();
-      let body: Record<string, unknown> = {};
-      try {
-        body = text ? (JSON.parse(text) as Record<string, unknown>) : {};
-      } catch {
-        body = {};
-      }
-      return { status: res.status, text, body } satisfies Answer;
-    }
-
-    async function ok(
-      label: string,
-      response: Response | Promise<Response>,
-      status = 200,
-    ) {
-      const answer = await read(response);
-      expect([label, answer.status], answer.text).toEqual([label, status]);
-      return answer.body;
-    }
-
-    async function refused(
-      label: string,
-      response: Response | Promise<Response>,
-      ...hidden: string[]
-    ) {
-      const answer = await read(response);
-      expect([label, answer.status], answer.text).toEqual([label, 401]);
-      expect(
-        Refusal.safeParse(answer.body).error?.issues ?? [],
-        `${label} refusal envelope: ${answer.text}`,
-      ).toEqual([]);
-      for (const marker of hidden) expect(answer.text).not.toContain(marker);
-    }
-
-    async function tenantState(tenant: string) {
-      const parts = tenantTables.map(
-        (table) =>
-          `SELECT '${table}' AS t, count(*)::int AS n, md5(coalesce(string_agg(x::text, '|' ORDER BY x::text), '')) AS h FROM public."${table}" x WHERE tenant_id = $1`,
-      );
-      const rows = (await db.query(parts.join(" UNION ALL "), [tenant])).rows;
-      return Object.fromEntries(
-        rows
-          .filter((row) => row.n > 0)
-          .map((row) => [row.t as string, `${row.n}:${row.h}`]),
-      );
-    }
-
-    async function storedAssets(tenant: string) {
-      return (
-        await db.query(
-          `SELECT id::text, name, version, metadata, created_at::text, updated_at::text
-             FROM storage.objects
-            WHERE bucket_id = 'email-assets' AND split_part(name, '/', 2) = $1
-            ORDER BY name`,
-          [tenant],
-        )
-      ).rows;
-    }
+    const {
+      db,
+      resendCalls,
+      sent,
+      org,
+      suspend,
+      call,
+      route,
+      ok,
+      refused,
+      tenantState,
+      storedAssets,
+    } = suspendedHandlersFixture();
 
     async function connected(o: Org) {
       return ok(
@@ -450,13 +150,15 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           [post, o.staff.user],
         )
       ).rows.map((row) => row.id as string);
-      const edited = await ok(
-        "PATCH",
-        editComment(
-          call(o.staff, "PATCH", `/api/admin/comments/${kept}`, {
-            content: "edited",
-          }),
-          route({ commentId: kept! }),
+      const edited = CommentAnswer.parse(
+        await ok(
+          "PATCH",
+          editComment(
+            call(o.staff, "PATCH", `/api/admin/comments/${kept}`, {
+              content: "edited",
+            }),
+            route({ commentId: kept! }),
+          ),
         ),
       );
       expect(edited.comment).toMatchObject({ id: kept, content: "edited" });
@@ -516,7 +218,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         )
       ).rows[0].id as string;
       const path = `/api/admin/comments?postId=${post}`;
-      const listed = await ok("GET", listComments(call(o.staff, "GET", path)));
+      const listed = CommentsAnswer.parse(
+        await ok("GET", listComments(call(o.staff, "GET", path))),
+      );
       expect(listed.comments).toEqual([
         expect.objectContaining({
           id: comment,
@@ -561,21 +265,21 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         type: "custom",
         status: "draft",
       });
-      const base = (
-        (await ok(
+      const base = LocationAnswer.parse(
+        await ok(
           "POST",
           saveLocation(
             call(o.staff, "POST", "/api/admin/locations", location("Base")),
           ),
-        )) as { location: { id: string } }
+        ),
       ).location.id;
-      const spare = (
-        (await ok(
+      const spare = LocationAnswer.parse(
+        await ok(
           "POST",
           saveLocation(
             call(o.staff, "POST", "/api/admin/locations", location("Spare")),
           ),
-        )) as { location: { id: string } }
+        ),
       ).location.id;
       expect(
         await ok(
@@ -596,19 +300,18 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ),
         ),
       );
-      const listed = await ok(
-        "GET",
-        listLocations(call(o.staff, "GET", "/api/admin/locations")),
-      );
-      expect(
-        (listed.locations as { id: string; title: string }[]).map(
-          ({ id, title }) => ({ id, title }),
+      const listed = LocationsAnswer.parse(
+        await ok(
+          "GET",
+          listLocations(call(o.staff, "GET", "/api/admin/locations")),
         ),
-      ).toEqual([{ id: base, title: "Renamed" }]);
-      expect(
-        (listed.linkedEntities as { missionaries: { id: string }[] })
-          .missionaries,
-      ).toEqual([expect.objectContaining({ id: worker })]);
+      );
+      expect(listed.locations.map(({ id, title }) => ({ id, title }))).toEqual([
+        { id: base, title: "Renamed" },
+      ]);
+      expect(listed.linkedEntities.missionaries).toEqual([
+        expect.objectContaining({ id: worker }),
+      ]);
       const before = await tenantState(o.tenant);
 
       await suspend(o.tenant);
@@ -647,20 +350,24 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           when: "receipt_failed",
           then: "create_task",
         });
-      const saved = await ok(
-        "POST",
-        saveAutomation(
-          call(o.admin, "POST", "/api/admin/mission-control-automations", {
-            rule: rule("Wave3 rule"),
-          }),
+      const saved = AutomationRuleAnswer.parse(
+        await ok(
+          "POST",
+          saveAutomation(
+            call(o.admin, "POST", "/api/admin/mission-control-automations", {
+              rule: rule("Wave3 rule"),
+            }),
+          ),
+          201,
         ),
-        201,
       );
-      const id = (saved.automationRule as { id: string }).id;
-      const dashboard = await ok(
-        "GET",
-        readAutomations(
-          call(o.admin, "GET", "/api/admin/mission-control-automations"),
+      const id = saved.automationRule.id;
+      const dashboard = AutomationsAnswer.parse(
+        await ok(
+          "GET",
+          readAutomations(
+            call(o.admin, "GET", "/api/admin/mission-control-automations"),
+          ),
         ),
       );
       expect(dashboard.automationRules).toEqual([
@@ -738,9 +445,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         [o.tenant, `wave3-${randomUUID()}`],
       );
       for (const who of [o.staff, o.admin]) {
-        const listed = await ok(
-          "GET",
-          readSummaries(call(who, "GET", "/api/admin/workflows/summaries")),
+        const listed = SummariesAnswer.parse(
+          await ok(
+            "GET",
+            readSummaries(call(who, "GET", "/api/admin/workflows/summaries")),
+          ),
         );
         expect(listed.summaries).toEqual([
           expect.objectContaining({ subjectId: "wave3-suspended" }),
@@ -779,12 +488,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         data.set("templateId", "welcome");
         return data;
       };
-      const uploaded = await ok(
-        "POST",
-        uploadAsset(call(o.admin, "POST", "/api/email/assets", form())),
-        201,
+      const uploaded = AssetAnswer.parse(
+        await ok(
+          "POST",
+          uploadAsset(call(o.admin, "POST", "/api/email/assets", form())),
+          201,
+        ),
       );
-      const path = String((uploaded.asset as { path: string }).path);
+      const path = uploaded.asset.path;
       expect(path.startsWith(`email-assets/${o.tenant}/welcome/`)).toBe(true);
       const stored = await storedAssets(o.tenant);
       expect(stored.map((row) => row.name)).toEqual([path]);
@@ -803,21 +514,27 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const o = await org("settings");
       await connected(o);
       expect(
-        await ok(
-          "GET",
-          readConnection(call(o.admin, "GET", "/api/email/connect")),
+        resendConnectionStateAnswerSchema.parse(
+          await ok(
+            "GET",
+            readConnection(call(o.admin, "GET", "/api/email/connect")),
+          ),
         ),
       ).toMatchObject({ connected: true, defaultFromEmail: FROM });
       expect(
-        await ok(
-          "DELETE",
-          disconnect(call(o.admin, "DELETE", "/api/email/connect")),
+        resendDisconnectAnswerSchema.parse(
+          await ok(
+            "DELETE",
+            disconnect(call(o.admin, "DELETE", "/api/email/connect")),
+          ),
         ),
       ).toMatchObject({ success: true, connected: false, persisted: true });
       expect(
-        await ok(
-          "GET after disconnect",
-          readConnection(call(o.admin, "GET", "/api/email/connect")),
+        resendConnectionStateAnswerSchema.parse(
+          await ok(
+            "GET after disconnect",
+            readConnection(call(o.admin, "GET", "/api/email/connect")),
+          ),
         ),
       ).toMatchObject({ connected: false });
       await connected(o);
@@ -850,18 +567,20 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     it("email/templates.ts (template-store): reads, create, update, delete, duplicate and restore answer the active administrator, and refuse the same administrator once suspended, leaving the templates as they were", async () => {
       const o = await org("templates");
-      const created = (await ok(
-        "POST",
-        createTemplate(
-          call(o.admin, "POST", "/api/email/templates", {
-            name: "Welcome",
-            builder: "react_email",
-            designJson: {},
-            defaultSubject: "First subject",
-          }),
+      const created = emailTemplateSavedAnswerSchema.parse(
+        await ok(
+          "POST",
+          createTemplate(
+            call(o.admin, "POST", "/api/email/templates", {
+              name: "Welcome",
+              builder: "react_email",
+              designJson: {},
+              defaultSubject: "First subject",
+            }),
+          ),
+          201,
         ),
-        201,
-      )) as { template: { id: string; version: number } };
+      );
       const id = created.template.id;
       const at = (path = "") => `/api/email/templates/${id}${path}`;
       await ok(
@@ -874,11 +593,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           route({ templateId: id }),
         ),
       );
-      const restored = await ok(
-        "POST restore",
-        restoreTemplate(
-          call(o.admin, "POST", at("/versions/1/restore")),
-          route({ templateId: id, version: "1" }),
+      const restored = emailTemplateSavedAnswerSchema.parse(
+        await ok(
+          "POST restore",
+          restoreTemplate(
+            call(o.admin, "POST", at("/versions/1/restore")),
+            route({ templateId: id, version: "1" }),
+          ),
         ),
       );
       expect(restored.template).toMatchObject({
@@ -887,15 +608,15 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         default_subject: "First subject",
         version: 3,
       });
-      const copy = (
-        (await ok(
+      const copy = emailTemplateSavedAnswerSchema.parse(
+        await ok(
           "POST duplicate",
           duplicateTemplate(
             call(o.admin, "POST", at("/duplicate")),
             route({ templateId: id }),
           ),
           201,
-        )) as { template: { id: string } }
+        ),
       ).template.id;
       await ok(
         "DELETE",
@@ -906,30 +627,34 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         204,
       );
       expect(
-        (
-          (await ok(
-            "GET",
-            listTemplates(call(o.admin, "GET", "/api/email/templates")),
-          )) as { templates: { id: string }[] }
-        ).templates.map((template) => template.id),
+        emailTemplatesAnswerSchema
+          .parse(
+            await ok(
+              "GET",
+              listTemplates(call(o.admin, "GET", "/api/email/templates")),
+            ),
+          )
+          .templates.map((template) => template.id),
       ).toEqual([id]);
       expect(
-        await ok(
-          "GET template",
-          readTemplate(call(o.admin, "GET", at()), route({ templateId: id })),
+        EmailTemplateAnswer.parse(
+          await ok(
+            "GET template",
+            readTemplate(call(o.admin, "GET", at()), route({ templateId: id })),
+          ),
         ),
       ).toMatchObject({
         template: { id, name: "Renamed", default_subject: "First subject" },
       });
       expect(
-        (
-          (await ok(
+        EmailTemplateVersionsAnswer.parse(
+          await ok(
             "GET versions",
             listVersions(
               call(o.admin, "GET", at("/versions")),
               route({ templateId: id }),
             ),
-          )) as { versions: unknown[] }
+          ),
         ).versions.length,
       ).toBeGreaterThan(1);
       const before = await tenantState(o.tenant);
@@ -997,12 +722,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       await connected(o);
       const first = sent();
       expect(
-        await ok(
-          "POST",
-          testSend(
-            call(o.admin, "POST", "/api/email/test-send", {
-              toEmail: "inbox@example.test",
-            }),
+        resendTestSendAnswerSchema.parse(
+          await ok(
+            "POST",
+            testSend(
+              call(o.admin, "POST", "/api/email/test-send", {
+                toEmail: "inbox@example.test",
+              }),
+            ),
           ),
         ),
       ).toMatchObject({ success: true });
@@ -1028,8 +755,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     it("email/template-test-send.ts: the draft and stored-template test sends reach Resend for the active administrator, and once suspended both are refused and nothing is sent", async () => {
       const o = await org("template test send");
       await connected(o);
-      const stored = (
-        (await ok(
+      const stored = emailTemplateSavedAnswerSchema.parse(
+        await ok(
           "POST template",
           createTemplate(
             call(o.admin, "POST", "/api/email/templates", {
@@ -1043,7 +770,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             }),
           ),
           201,
-        )) as { template: { id: string } }
+        ),
       ).template.id;
       const draft = {
         toEmail: "inbox@example.test",
@@ -1053,21 +780,30 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       };
       const first = sent();
       expect(
-        await ok(
-          "POST draft",
-          draftTestSend(
-            call(o.admin, "POST", "/api/email/templates/test-send", draft),
+        resendTestSendAnswerSchema.parse(
+          await ok(
+            "POST draft",
+            draftTestSend(
+              call(o.admin, "POST", "/api/email/templates/test-send", draft),
+            ),
           ),
         ),
       ).toMatchObject({ success: true });
       expect(
-        await ok(
-          "POST stored",
-          storedTestSend(
-            call(o.admin, "POST", `/api/email/templates/${stored}/test-send`, {
-              toEmail: "inbox@example.test",
-            }),
-            route({ templateId: stored }),
+        resendTestSendAnswerSchema.parse(
+          await ok(
+            "POST stored",
+            storedTestSend(
+              call(
+                o.admin,
+                "POST",
+                `/api/email/templates/${stored}/test-send`,
+                {
+                  toEmail: "inbox@example.test",
+                },
+              ),
+              route({ templateId: stored }),
+            ),
           ),
         ),
       ).toMatchObject({ success: true });
@@ -1100,14 +836,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     it("pdf-templates/index.ts (store): reads, create, update and archive answer the active administrator, and refuse the same administrator once suspended, leaving the templates as they were", async () => {
       const o = await org("pdf");
       const create = async (name: string) =>
-        (
-          (await ok(
+        pdfTemplateAnswerSchema.parse(
+          await ok(
             `POST ${name}`,
             createPdf(
               call(o.admin, "POST", "/api/pdf-templates", { name, design: {} }),
             ),
             201,
-          )) as { template: { id: string } }
+          ),
         ).template.id;
       const id = await create("Receipt");
       const spare = await create("Spare");
@@ -1129,19 +865,23 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ),
       );
       expect(
-        (
-          (await ok(
-            "GET",
-            listPdf(call(o.admin, "GET", "/api/pdf-templates")),
-          )) as { templates: { id: string }[] }
-        ).templates.map((template) => template.id),
+        pdfTemplatesAnswerSchema
+          .parse(
+            await ok(
+              "GET",
+              listPdf(call(o.admin, "GET", "/api/pdf-templates")),
+            ),
+          )
+          .templates.map((template) => template.id),
       ).toEqual([id]);
       expect(
-        await ok(
-          "GET template",
-          readPdf(
-            call(o.admin, "GET", `/api/pdf-templates/${id}`),
-            route({ templateId: id }),
+        pdfTemplateAnswerSchema.parse(
+          await ok(
+            "GET template",
+            readPdf(
+              call(o.admin, "GET", `/api/pdf-templates/${id}`),
+              route({ templateId: id }),
+            ),
           ),
         ),
       ).toMatchObject({ template: { id, name: "Renamed" } });

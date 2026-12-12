@@ -94,8 +94,10 @@ client. Yoga wraps `rpc` once with `as never` at that seam instead of leaking
   their tests. It also deleted `DONATION_WITH_PARTIES_SELECT` and
   `SUPPORTER_DONATION_SELECT`, the two donation selects only the handler read.
   The HTTP reaction routes call `react_to_ministry_update`, and the HTTP
-  comments POST stays a read-only demo no-op. The SQL functions that only the
-  deleted modules called stay until a contract migration drops them.
+  comments POST stays a read-only demo no-op. A reaction route revalidates
+  the post's cache tag only when `react_to_ministry_update` reports that the
+  change applied. The SQL functions that only the deleted modules called stay
+  until a contract migration drops them.
 - **The boundary exception is gone.** The data access boundary no longer lists
   `packages/graphql/handler.ts`, and its service-role allowlist entry and
   ceiling row are removed, taking the allowlist to 51 entries and 70 sites.
