@@ -290,6 +290,12 @@ describe.skipIf(!ADMIN_URL)(
       expect(answer.code, answer.message ?? "").toBe(code);
     }
 
+    async function readsNothing(read: Promise<Answer>) {
+      const answer = await read;
+      expect(answer.ok, answer.message ?? answer.code ?? "").toBe(true);
+      expect(answer.rows).toEqual([]);
+    }
+
     it("gives the retired tables tenant_guard isolation (D-18, ADR 0012: the staff_read text check moved to the per-role read case)", async () => {
       for (const table of ISOLATED_TABLES) {
         const isolation = await db.query(
@@ -472,12 +478,13 @@ describe.skipIf(!ADMIN_URL)(
         expect(adminRead.rows).toEqual([
           { default_from_email: "team@example.test" },
         ]);
-        const staffRead = await asCaller(
-          db,
-          staff,
-          "SELECT default_from_email FROM public.tenant_email_settings",
+        await readsNothing(
+          asCaller(
+            db,
+            staff,
+            "SELECT default_from_email FROM public.tenant_email_settings",
+          ),
         );
-        expect(staffRead.rows).toEqual([]);
         expectRefused(
           await asCaller(
             db,
@@ -749,12 +756,12 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT id FROM public.locations",
         );
         expect(ownRead.rows).toEqual([{ id }]);
-        expect(
-          (await asCaller(db, staffB, "SELECT id FROM public.locations")).rows,
-        ).toEqual([]);
-        expect(
-          (await asCaller(db, donorA, "SELECT id FROM public.locations")).rows,
-        ).toEqual([]);
+        await readsNothing(
+          asCaller(db, staffB, "SELECT id FROM public.locations"),
+        );
+        await readsNothing(
+          asCaller(db, donorA, "SELECT id FROM public.locations"),
+        );
 
         expectRefused(await asCaller(db, staffB, upsert, [B, id]), "P0002");
         expectRefused(
@@ -840,9 +847,7 @@ describe.skipIf(!ADMIN_URL)(
             { id: unlinked, full_name: null },
           ]),
         );
-        expect(
-          (await asCaller(db, staffB, read)).rows.map((row) => row.id),
-        ).not.toEqual(expect.arrayContaining([linked]));
+        await readsNothing(asCaller(db, staffB, read));
 
         const partner = await asCaller(
           db,
@@ -892,10 +897,9 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([{ overrides: { urgentOnRetry: ["giving"] } }]);
-        expect(
-          (await asCaller(db, staff, "SELECT id FROM public.pdf_templates"))
-            .rows,
-        ).toEqual([]);
+        await readsNothing(
+          asCaller(db, staff, "SELECT id FROM public.pdf_templates"),
+        );
         expect(
           (await asCaller(db, admin, "SELECT id FROM public.pdf_templates"))
             .rows,
@@ -1547,12 +1551,6 @@ describe.skipIf(!ADMIN_URL)(
 
       async function rowsOf(sql: string, params: unknown[]) {
         return (await db.query(sql, params)).rows;
-      }
-
-      async function readsNothing(read: Promise<Answer>) {
-        const answer = await read;
-        expect(answer.ok, answer.message ?? answer.code ?? "").toBe(true);
-        expect(answer.rows).toEqual([]);
       }
 
       it("admin/comments/comment.ts: the comment edit and thread delete refuse, and the comment and its audit trail stay as they were", () =>
