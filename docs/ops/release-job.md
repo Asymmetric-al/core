@@ -24,6 +24,54 @@ The [2 December decision](../../openspec/changes/adopt-tenant-owned-domains/desi
 4. **After Release 11 succeeds**, record the Release run ID and time, migration head, deployed commit from each app, and redacted surface-to-host comparison. Count active organization names from the hosted inventory. Check a public page and its handoff, confirm any return stays on a public page of the same organization, and verify organization names refuse callbacks and session issuance or refresh. Inspect response headers for absence of session `Set-Cookie`. Check protected doorway headers and Core-only link destinations, the staff/missionary tenant and assignment scope, and the donor portal’s ambiguous-membership refusal.
 5. Record guest giving and receipt-file rendering as off and record the public release flag against its separate approval. Keep a failed or unobserved check open. Use the [partial-promotion procedure](#if-a-promotion-fails-part-way) for an interrupted release. Enter hosted results in the implementation record only after the release executes.
 
+## Donor key and donation outbox preflight
+
+For an existing database, run these read-only checks before the push to
+`production` or manual dispatch that will first apply the migrations.
+The push starts the release automatically.
+
+Before `20270155010000`, count donor groups that would fail the unique index
+build. Expect zero. If any exist, stop for a decision on those records.
+Do not merge or remove donors in the release job.
+
+```sql
+SELECT count(*) AS duplicate_donor_groups
+FROM (
+  SELECT tenant_id, party_id
+  FROM public.donors
+  GROUP BY tenant_id, party_id
+  HAVING count(*) > 1
+) AS duplicates;
+```
+
+Before `20270157020000`, drain readers, writers and workers on both tables.
+Check for outstanding locks, including those held by maintenance sessions.
+Wait for vacuum or autovacuum on either table to finish. Leave maintenance
+enabled. An unrelated vacuum elsewhere can continue.
+
+```sql
+SELECT relation::regclass AS target, mode, granted, pid
+FROM pg_catalog.pg_locks
+WHERE database = (SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database())
+  AND locktype = 'relation'
+  AND relation IN ('public.donations'::regclass, 'public.donation_saga_outbox'::regclass);
+```
+
+Expect no rows. Keep the interval quiet through the swap. A new lock can
+still arrive after the check. The swap uses `NOWAIT` and the separate
+validation in `20270157020100` has a 500 ms lock timeout. A vacuum on the
+outbox can delay validation even after the swap commits.
+
+If a lock is unavailable (`55P03`) or validation is canceled (`57014`),
+stop and compare both ledger entries with the catalog checks in the two
+migration headers. Resolve lock contention or investigate the cancellation
+before a fresh dispatch. If validation reached its five-minute statement
+timeout, check the scan duration and load before retrying. If only the swap
+committed and its ledger entry is present, resume at validation. Never
+repeat the swap to retry validation. For a missing entry, follow
+[the ledger recovery procedure](#if-the-migration-committed-but-its-ledger-row-is-missing).
+Stop on drift or uncertain results.
+
 ## What it does
 
 `.github/workflows/release.yml` runs on every push to `production` and on
