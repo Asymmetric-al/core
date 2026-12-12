@@ -1,4 +1,11 @@
 import {
+  knownRelation,
+  survivingChecks,
+  tableName,
+  trackRelation,
+  transactionTracker,
+} from "./migration-lock-state.mjs";
+import {
   ALTER_TABLE_RE,
   hasIssueAndReason,
   hasIssueKey,
@@ -10,6 +17,8 @@ import {
   IDENTIFIER_SOURCE,
   QUALIFIED_NAME_SOURCE,
   extractBalancedParens,
+  normalizeArgList,
+  normalizeParameterType,
   normalizeQualifiedName,
   splitTopLevelCommas,
 } from "./sql-signature.mjs";
@@ -143,7 +152,7 @@ export const LOCK_KINDS = Object.freeze({
   },
   CONCURRENT_INDEX_IN_TRANSACTION: {
     detail:
-      "CREATE INDEX CONCURRENTLY cannot run inside a transaction block, and this file opens one",
+      "CREATE INDEX CONCURRENTLY and REINDEX CONCURRENTLY cannot run inside a transaction block",
     safe: "remove BEGIN and COMMIT and give the build a file of its own",
   },
   CONCURRENT_INDEX_NOT_ALONE: {
@@ -161,10 +170,6 @@ export const LOCK_KINDS = Object.freeze({
 const IDENT = IDENTIFIER_SOURCE;
 const NAME = `(${QUALIFIED_NAME_SOURCE})`;
 
-const CREATE_TABLE_RE = new RegExp(
-  `^CREATE\\s+(?:(?:GLOBAL|LOCAL)\\s+)?(?:(TEMPORARY|TEMP)\\s+|UNLOGGED\\s+)?TABLE\\s+(IF\\s+NOT\\s+EXISTS\\s+)?${NAME}`,
-  "i",
-);
 const CREATE_INDEX_RE = new RegExp(
   `^CREATE\\s+(?:UNIQUE\\s+)?INDEX\\s+(CONCURRENTLY\\s+)?(IF\\s+NOT\\s+EXISTS\\s+)?(?:(${IDENT})\\s+)?ON\\s+(?:ONLY\\s+)?${NAME}`,
   "i",
@@ -174,7 +179,7 @@ const DROP_INDEX_CONCURRENTLY_RE = new RegExp(
   "i",
 );
 const BODY_COMMAND_PREFIX_RE =
-  /(?:^|\b(?:BEGIN|THEN|ELSE|LOOP)\b)\s*(?=(?:ALTER|CREATE|LOCK|REINDEX|CLUSTER)\b)/i;
+  /(?:^|\b(?:BEGIN|THEN|ELSE|LOOP)\b)\s*(?=(?:ALTER|CREATE|DROP|LOCK|REINDEX|CLUSTER)\b)/i;
 const LOCK_RE =
   /^LOCK\b(?:\s+TABLE\b)?\s+([\s\S]+?)(?:\s+IN\s+[A-Z\s]+?\s+MODE)?(?:\s+NOWAIT)?\s*$/i;
 const LOCKED_TABLE_RE = new RegExp(`^(?:ONLY\\s+)?${NAME}(?:\\s*\\*)?$`, "i");
@@ -231,18 +236,12 @@ const SET_NOT_NULL_RE = new RegExp(
   "i",
 );
 const VALIDATE_RE = new RegExp(`^VALIDATE\\s+CONSTRAINT\\s+(${IDENT})`, "i");
-const DROP_CONSTRAINT_RE = new RegExp(
-  `^DROP\\s+CONSTRAINT\\s+(?:IF\\s+EXISTS\\s+)?(${IDENT})`,
-  "i",
-);
 const NOT_NULL_CHECK_RE = new RegExp(`^(${IDENT})\\s+IS\\s+NOT\\s+NULL$`, "i");
 const REFERENCES_RE = new RegExp(`\\bREFERENCES\\s+${NAME}`, "i");
 const USING_BUILT_INDEX_RE = new RegExp(
   `\\bUSING\\s+INDEX\\s+(?!TABLESPACE\\b)${IDENT}`,
   "i",
 );
-const OPENS_TRANSACTION_RE = /^(?:BEGIN|START\s+TRANSACTION)\b/i;
-const ENDS_TRANSACTION_RE = /^(?:COMMIT|END|ROLLBACK|ABORT)\b/i;
 const CHANGES_ROWS_RE = /^(?:UPDATE|DELETE|MERGE|WITH|INSERT)\b/i;
 const SERIAL_TYPE_RE = /^(?:small|big)?serial[248]?\b/i;
 const DEFAULT_END_RE =
@@ -258,11 +257,6 @@ const TYPED_LITERAL_RE = new RegExp(
 );
 const STABLE_DEFAULT_RE =
   /^(?:(?:pg_catalog\s*\.\s*)?(?:now|transaction_timestamp|statement_timestamp)\s*\(\s*\)|(?:CURRENT_TIMESTAMP|CURRENT_DATE|CURRENT_TIME|LOCALTIMESTAMP|LOCALTIME)(?:\s*\(\s*\d+\s*\))?)$/i;
-
-function tableName(raw) {
-  const name = normalizeQualifiedName(raw);
-  return name.includes(".") ? name : `public.${name}`;
-}
 
 function countNewlines(text, from, to) {
   let count = 0;
@@ -383,7 +377,7 @@ function constraintsOf(state, table) {
   return state.notNullChecks.get(table);
 }
 
-function constraintHazards(table, constraint, state) {
+function constraintHazards(table, constraint, state, canProve) {
   const [, rawName, rawKind, rest] = constraint;
   const kind = rawKind.toUpperCase().replace(/\s+/g, " ");
   const notValid = /\bNOT\s+VALID\b/i.test(maskNested(rest));
@@ -391,7 +385,7 @@ function constraintHazards(table, constraint, state) {
     const open = rest.indexOf("(");
     const parens = open === -1 ? null : extractBalancedParens(rest, open);
     const column = parens && NOT_NULL_CHECK_RE.exec(parens.inner.trim());
-    if (rawName && column) {
+    if (canProve && rawName && column) {
       constraintsOf(state, table).set(normalizeQualifiedName(rawName), {
         column: normalizeQualifiedName(column[1]),
         valid: !notValid,
@@ -413,39 +407,42 @@ function constraintHazards(table, constraint, state) {
     : [{ kind: "CONSTRAINT_BUILDS_INDEX", table }];
 }
 
-function alterTableHazards(statement, state) {
+function alterTableHazards(statement, state, scope, via) {
   const match = ALTER_TABLE_RE.exec(statement);
   if (!match) return [];
   const table = tableName(match[1]);
   const hazards = [];
-  for (const rawAction of splitTopLevelCommas(match[2])) {
-    const action = rawAction.trim();
+  const actions = splitTopLevelCommas(match[2]).map((action) => action.trim());
+  const known = knownRelation(match[1], state, scope);
+  const canProve = known && scope !== "conditional" && !via;
+  const proven = survivingChecks(
+    state,
+    table,
+    actions,
+    via?.created ?? state.created,
+  );
+  for (const action of actions) {
     const constraint = ADD_CONSTRAINT_RE.exec(action);
     const column = constraint ? null : ADD_COLUMN_RE.exec(action);
     const notNull = SET_NOT_NULL_RE.exec(action);
     const validate = VALIDATE_RE.exec(action);
-    const drop = DROP_CONSTRAINT_RE.exec(action);
     if (constraint) {
-      hazards.push(...constraintHazards(table, constraint, state));
+      hazards.push(...constraintHazards(table, constraint, state, canProve));
     } else if (column) {
       hazards.push(...columnHazards(table, column[1]));
     } else if (notNull) {
       const name = normalizeQualifiedName(notNull[1]);
-      const proven = [...constraintsOf(state, table).values()].some(
-        (check) => check.valid && check.column === name,
-      );
-      if (!proven) hazards.push({ kind: "SET_NOT_NULL_SCANS", table });
+      if (!known || !proven.has(name))
+        hazards.push({ kind: "SET_NOT_NULL_SCANS", table });
     } else if (SET_PERSISTENCE_RE.test(action)) {
       hazards.push({ kind: "PERSISTENCE_REWRITES_TABLE", table });
     } else if (ALTER_COLUMN_TYPE_RE.test(action)) {
       hazards.push({ kind: "COLUMN_TYPE_REWRITES_TABLE", table });
-    } else if (validate) {
+    } else if (canProve && validate) {
       const check = constraintsOf(state, table).get(
         normalizeQualifiedName(validate[1]),
       );
       if (check) check.valid = true;
-    } else if (drop) {
-      constraintsOf(state, table).delete(normalizeQualifiedName(drop[1]));
     }
   }
   return hazards;
@@ -465,13 +462,14 @@ function lockedTables(text) {
     .map((name) => tableName(name[1]));
 }
 
-function reindexHazards(match, indexTables, listed) {
+function reindexHazards(match, indexTables, listed, inTransaction) {
   const [, options, rawScope, concurrently, rawName] = match;
   const scope = rawScope.toUpperCase();
-  const kind = "REINDEX_NOT_CONCURRENT";
-  if (concurrently || optionOn(options, "CONCURRENTLY") || scope === "SYSTEM") {
-    return [];
-  }
+  const concurrent = concurrently || optionOn(options, "CONCURRENTLY");
+  if ((concurrent && !inTransaction) || scope === "SYSTEM") return [];
+  const kind = concurrent
+    ? "CONCURRENT_INDEX_IN_TRANSACTION"
+    : "REINDEX_NOT_CONCURRENT";
   if (scope === "DATABASE") {
     return [{ kind, label: "every listed table in the database" }];
   }
@@ -508,12 +506,13 @@ function vacuumFullTargets(text) {
     .map((name) => tableName(name[1]));
 }
 
-function outrightHazards(text, indexTables, listed) {
+function outrightHazards(text, indexTables, listed, inTransaction) {
   if (/^LOCK\b/i.test(text)) {
     return lockedTables(text).map((table) => ({ kind: "LOCK_TABLE", table }));
   }
   const reindex = REINDEX_RE.exec(text);
-  if (reindex) return reindexHazards(reindex, indexTables, listed);
+  if (reindex)
+    return reindexHazards(reindex, indexTables, listed, inTransaction);
   const cluster = CLUSTER_RE.exec(text);
   if (cluster) {
     const kind = "CLUSTER_REWRITES_TABLE";
@@ -553,9 +552,9 @@ function rowChangeHazards(text) {
     kind: "MERGE_IN_MIGRATION",
     match,
   }));
-  if (merges.length > 0) return merges;
   const inserts = [...text.matchAll(INSERT_RE)];
   return [
+    ...merges,
     ...inserts
       .filter((match, i) =>
         insertTakesRowsFromQuery(text, match, inserts[i + 1]?.index),
@@ -578,7 +577,7 @@ export function createLockState() {
 
 export function findLockHazards(
   sql,
-  { tables = LARGE_TABLES, state = createLockState() } = {},
+  { tables = LARGE_TABLES, state: history = createLockState() } = {},
 ) {
   const listed = new Set(Object.keys(tables));
   const bareNames = [...listed].map((table) => ({
@@ -588,11 +587,17 @@ export function findLockHazards(
       "i",
     ),
   }));
-  const created = new Set();
-  const indexTables = new Map();
-  const routines = new Map();
+  const state = {
+    notNullChecks: history.notNullChecks,
+    created: new Set(),
+    indexTables: new Map(),
+    routines: new Map(),
+    shadowed: new Set(),
+    changedPath: false,
+  };
+  const transaction = transactionTracker(state);
   const findings = [];
-  const createdIn = (via) => via?.created ?? created;
+  const createdIn = (via) => via?.created ?? state.created;
   const judged = (table, via) =>
     listed.has(table) && !createdIn(via).has(table);
   const record = (kind, line, table, via) => {
@@ -618,29 +623,23 @@ export function findLockHazards(
     const name = index[3]
       ? `${schema}.${normalizeQualifiedName(index[3])}`
       : null;
-    if (name) indexTables.set(name, table);
+    if (name) state.indexTables.set(name, table);
     return { table, name };
   };
 
   const command = (text, line, via = null, scope = "script") => {
-    const createTable = CREATE_TABLE_RE.exec(text);
-    if (createTable) {
-      const [, temporary, ifNotExists, rawName] = createTable;
-      if (scope === "conditional") return;
-      if (scope === "body" && !rawName.includes(".")) return;
-      const named = tableName(rawName);
-      const table = temporary
-        ? `pg_temp.${named.slice(named.indexOf(".") + 1)}`
-        : named;
-      if (!ifNotExists || !listed.has(table)) createdIn(via).add(table);
-      return;
-    }
+    if (trackRelation(text, state, scope, createdIn(via))) return;
     const index = CREATE_INDEX_RE.exec(text);
     if (index && !index[1]) {
       report("INDEX_NOT_CONCURRENT", line, builtIndex(index).table, via);
       return;
     }
-    const outright = outrightHazards(text, indexTables, listed);
+    const outright = outrightHazards(
+      text,
+      state.indexTables,
+      listed,
+      transaction.active || scope !== "script",
+    );
     if (outright) {
       for (const { kind, table, label } of outright) {
         if (label) record(kind, line, label, via);
@@ -648,7 +647,12 @@ export function findLockHazards(
       }
       return;
     }
-    for (const { kind, table, child } of alterTableHazards(text, state)) {
+    for (const { kind, table, child } of alterTableHazards(
+      text,
+      state,
+      scope,
+      via,
+    )) {
       if (!child || !createdIn(via).has(child)) report(kind, line, table, via);
     }
   };
@@ -690,30 +694,67 @@ export function findLockHazards(
   const calls = (piece, via, visited) => {
     for (const match of piece.text.matchAll(CALL_RE)) {
       const fn = tableName(match[1]);
-      const routine = routines.get(fn);
-      if (!routine || visited.has(fn)) continue;
-      const at = {
-        ...(via ?? { line: lineAt(piece, match.index), fn }),
-        created: new Set(createdIn(via)),
-      };
-      judgeBody(routine.text, routine.line, at, new Set([...visited, fn]));
+      const overloads = state.routines.get(fn);
+      if (!overloads) continue;
+      const args = extractBalancedParens(
+        piece.text,
+        match.index + match[0].length - 1,
+      )?.inner;
+      const arity =
+        args === undefined || args.includes("[")
+          ? null
+          : args.trim()
+            ? splitTopLevelCommas(args).length
+            : 0;
+      for (const routine of overloads.values()) {
+        if (visited.has(routine)) continue;
+        if (arity !== null && (arity < routine.min || arity > routine.max))
+          continue;
+        const at = {
+          ...(via ?? { line: lineAt(piece, match.index), fn }),
+          created: new Set(createdIn(via)),
+        };
+        judgeBody(
+          routine.text,
+          routine.line,
+          at,
+          new Set([...visited, routine]),
+        );
+      }
     }
   };
 
   const define = (routine, piece) => {
     const fn = tableName(routine[1]);
     const text = piece.text.trimStart();
-    const dollar = ROUTINE_BODY_RE.exec(text.slice(routine[0].length));
-    const atomic = dollar ? null : ATOMIC_BODY_RE.exec(text);
+    const params = extractBalancedParens(text, routine[0].length - 1);
+    if (!params) return;
+    const signature = normalizeArgList(params.inner);
+    const overloads = state.routines.get(fn) ?? new Map();
+    state.routines.set(fn, overloads);
+    const inputs = splitTopLevelCommas(params.inner).filter((arg) =>
+      normalizeParameterType(arg),
+    );
+    const min = inputs.filter(
+      (arg) => !/\b(?:DEFAULT|VARIADIC)\b|=/i.test(arg),
+    ).length;
+    const max = inputs.some((arg) => /\bVARIADIC\b/i.test(arg))
+      ? Infinity
+      : inputs.length;
+    const tail = text.slice(params.endIndex);
+    const dollar = ROUTINE_BODY_RE.exec(tail);
+    const atomic = dollar ? null : ATOMIC_BODY_RE.exec(tail);
     if (dollar) {
-      routines.set(fn, { ...bodies[Number(dollar[1])] });
+      overloads.set(signature, { ...bodies[Number(dollar[1])], min, max });
     } else if (atomic) {
-      routines.set(fn, {
-        text: text.slice(atomic.index + atomic[0].length),
+      overloads.set(signature, {
+        text: tail.slice(atomic.index + atomic[0].length),
         line: piece.line,
+        min,
+        max,
       });
     } else {
-      routines.delete(fn);
+      overloads.delete(signature);
     }
   };
 
@@ -727,11 +768,10 @@ export function findLockHazards(
 
   statements.forEach((piece, position) => {
     const text = piece.text.trim();
-    if (OPENS_TRANSACTION_RE.test(text)) {
-      opensTransaction = true;
+    if (transaction.consume(text)) {
+      opensTransaction ||= transaction.active;
       return;
     }
-    if (ENDS_TRANSACTION_RE.test(text)) return;
     const index = CREATE_INDEX_RE.exec(text);
     if (index?.[1]) {
       const { table, name } = builtIndex(index);
@@ -773,19 +813,21 @@ export function findLockHazards(
       other.dropped === build.name &&
       other.position < build.position;
     if (opensTransaction) {
-      report("CONCURRENT_INDEX_IN_TRANSACTION", build.line, build.table);
+      record("CONCURRENT_INDEX_IN_TRANSACTION", build.line, build.table);
     }
     if (
-      builds.some((other) => other.position < build.position) ||
+      builds.length > 1 ||
+      others.length > 1 ||
       others.some((other) => !ownDrop(other))
     ) {
-      report("CONCURRENT_INDEX_NOT_ALONE", build.line, build.table);
+      record("CONCURRENT_INDEX_NOT_ALONE", build.line, build.table);
     }
     if (build.ifNotExists && !others.some(ownDrop)) {
-      report("CONCURRENT_INDEX_IF_NOT_EXISTS", build.line, build.table);
+      record("CONCURRENT_INDEX_IF_NOT_EXISTS", build.line, build.table);
     }
   }
 
+  history.notNullChecks = state.notNullChecks;
   return findings.sort((a, b) => a.line - b.line);
 }
 

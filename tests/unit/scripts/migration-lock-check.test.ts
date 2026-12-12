@@ -1,4 +1,5 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -10,10 +11,20 @@ import {
   removeTempDirs,
   repoRoot,
 } from "./support/migration-lock-fixtures";
+import { tableName } from "../../../scripts/lib/migration-lock-state.mjs";
 import {
   LARGE_TABLES,
   findLockHazards,
 } from "../../../scripts/lib/migration-locks.mjs";
+import {
+  ALTER_TABLE_RE,
+  splitStatementsWithLines,
+  stripCommentsAndLiteralsFromSql,
+} from "../../../scripts/lib/migration-sql.mjs";
+import {
+  QUALIFIED_NAME_SOURCE,
+  splitTopLevelCommas,
+} from "../../../scripts/lib/sql-signature.mjs";
 
 describe("the large-table list", () => {
   afterEach(removeTempDirs);
@@ -39,47 +50,38 @@ describe("the large-table list", () => {
   });
 
   function tableChanges(root: string) {
-    const grep = (pattern: string) => {
-      const found = spawnSync(
-        "git",
-        [
-          "grep",
-          "-h",
-          "-i",
-          "-o",
-          "-E",
-          pattern,
-          "--",
-          ":(glob)supabase/migrations/[0-9]*.sql",
-        ],
-        { cwd: root, encoding: "utf8" },
+    const created = new Set<string>();
+    const dropped = new Set<string>();
+    const renamed: string[] = [];
+    const dir = path.join(root, "supabase", "migrations");
+    const createTable = new RegExp(
+      `^CREATE\\s+(?:UNLOGGED\\s+)?TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?(${QUALIFIED_NAME_SOURCE})`,
+      "i",
+    );
+    for (const file of readdirSync(dir).filter((name) =>
+      /^\d{14}_.+\.sql$/.test(name),
+    )) {
+      const sql = readFileSync(path.join(dir, file), "utf8");
+      const statements = splitStatementsWithLines(
+        stripCommentsAndLiteralsFromSql(sql),
       );
-      expect(found.status, found.stderr).toBeLessThanOrEqual(1);
-      return found.stdout.split("\n").filter(Boolean);
-    };
-    const tableOf = (line: string) => {
-      const name = line
-        .trim()
-        .split(/\s+/)
-        .at(-1)!
-        .replace(/"/g, "")
-        .replace(/\($/, "")
-        .toLowerCase();
-      return name.includes(".") ? name : `public.${name}`;
-    };
-    const created = new Set(
-      grep(
-        String.raw`^\s*CREATE\s+TABLE\s+(IF\s+NOT\s+EXISTS\s+)?[A-Za-z_."]+`,
-      ).map(tableOf),
-    );
-    const dropped = new Set(
-      grep(String.raw`^\s*DROP\s+TABLE\s+(IF\s+EXISTS\s+)?[A-Za-z_."]+`).map(
-        tableOf,
-      ),
-    );
-    const renamed = grep(
-      String.raw`^\s*ALTER\s+TABLE\s+(IF\s+EXISTS\s+)?(ONLY\s+)?[A-Za-z_."]+\s+RENAME\s+TO\b`,
-    ).map((line) => tableOf(line.replace(/\s+RENAME\s+TO$/i, "")));
+      for (const { text } of statements) {
+        const statement = text.trim();
+        const create = createTable.exec(statement);
+        if (create) created.add(tableName(create[1]));
+        const drop =
+          /^DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?([\s\S]+?)(?:\s+(?:CASCADE|RESTRICT))?$/i.exec(
+            statement,
+          );
+        if (drop) {
+          for (const name of splitTopLevelCommas(drop[1]))
+            dropped.add(tableName(name));
+        }
+        const alter = ALTER_TABLE_RE.exec(statement);
+        if (alter && /^RENAME\s+TO\b/i.test(alter[2]!))
+          renamed.push(tableName(alter[1]));
+      }
+    }
     return { created, dropped, renamed };
   }
 
@@ -87,8 +89,6 @@ describe("the large-table list", () => {
     const { dir } = migrationsRepo({
       "20270301010000_rename.sql": `ALTER TABLE public.donors${space}RENAME TO donor_archive;`,
     });
-    execFileSync("git", ["init", "-q"], { cwd: dir });
-    execFileSync("git", ["add", "supabase/migrations"], { cwd: dir });
     expect(tableChanges(dir).renamed).toEqual([DONORS]);
   });
 

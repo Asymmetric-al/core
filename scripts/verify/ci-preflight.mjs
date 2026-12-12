@@ -256,6 +256,7 @@ const STAGE_INPUTS = {
     "scripts/verify/migration-expand-only.mjs",
     "scripts/lib/sql-signature.mjs",
     "scripts/lib/migration-sql.mjs",
+    "scripts/lib/migration-lock-state.mjs",
     "scripts/lib/migration-locks.mjs",
   ],
   "verify-comments": [

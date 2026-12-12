@@ -1,8 +1,8 @@
 import { QUALIFIED_NAME_SOURCE } from "./sql-signature.mjs";
 
-const DOLLAR_TAG_RE = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/;
-const WORD_START_RE = /[A-Za-z_]/;
-const WORD_PART_RE = /[A-Za-z0-9_$]/;
+const DOLLAR_TAG_RE = /\$(?:[A-Za-z_\x80-\uFFFF][A-Za-z0-9_\x80-\uFFFF]*)?\$/y;
+const WORD_START_RE = /[A-Za-z_\x80-\uFFFF]/;
+const WORD_PART_RE = /[A-Za-z0-9_$\x80-\uFFFF]/;
 const ROUTINE_HEAD_RE =
   /^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b/i;
 
@@ -98,8 +98,16 @@ export function stripCommentsAndLiteralsFromSql(sql, dollarBodies) {
       continue;
     }
 
+    if (WORD_START_RE.test(ch)) {
+      const start = i++;
+      while (i < n && WORD_PART_RE.test(sql[i])) i += 1;
+      out += sql.slice(start, i);
+      continue;
+    }
+
     if (ch === "$") {
-      const tagMatch = DOLLAR_TAG_RE.exec(sql.slice(i, i + 80));
+      DOLLAR_TAG_RE.lastIndex = i;
+      const tagMatch = DOLLAR_TAG_RE.exec(sql);
       if (tagMatch) {
         const tag = tagMatch[0];
         const end = sql.indexOf(tag, i + tag.length);
@@ -125,29 +133,12 @@ export function stripCommentsAndLiteralsFromSql(sql, dollarBodies) {
   return out;
 }
 
-function atomicBodyDepthChange(text, start, index, depth) {
-  const word = /^[A-Za-z_][A-Za-z0-9_$]*/.exec(text.slice(index, index + 64));
-  const upper = word[0].toUpperCase();
-  if (depth === 0) {
-    if (
-      upper === "BEGIN" &&
-      /^BEGIN\s+ATOMIC\b/i.test(text.slice(index, index + 64)) &&
-      ROUTINE_HEAD_RE.test(text.slice(start, index))
-    )
-      return { depth: 1, length: word[0].length };
-    return { depth, length: word[0].length };
-  }
-  if (upper === "CASE") return { depth: depth + 1, length: word[0].length };
-  if (upper === "END") return { depth: depth - 1, length: word[0].length };
-  return { depth, length: word[0].length };
-}
-
 export function splitStatementsWithLines(text) {
   const statements = [];
   let start = 0;
   let line = 1;
   let stmtLine = 1;
-  let atomicDepth = 0;
+  let atomicStatement = null;
 
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i];
@@ -160,10 +151,26 @@ export function splitStatementsWithLines(text) {
       WORD_START_RE.test(ch) &&
       !WORD_PART_RE.test(text[i - 1] ?? "")
     ) {
-      const change = atomicBodyDepthChange(text, start, i, atomicDepth);
-      atomicDepth = change.depth;
-      i += change.length - 1;
-    } else if (ch === ";" && atomicDepth === 0) {
+      const begin = i;
+      while (i + 1 < text.length && WORD_PART_RE.test(text[i + 1])) i += 1;
+      const word = text.slice(begin, i + 1).toUpperCase();
+      if (
+        atomicStatement === null &&
+        word === "BEGIN" &&
+        ROUTINE_HEAD_RE.test(text.slice(start, begin))
+      ) {
+        const atomic = /^\s+ATOMIC(?![\w$])/i.exec(text.slice(i + 1));
+        if (atomic) atomicStatement = i + 1 + atomic[0].length;
+      } else if (
+        atomicStatement !== null &&
+        word === "END" &&
+        !text.slice(atomicStatement, begin).trim()
+      ) {
+        atomicStatement = null;
+      }
+    } else if (ch === ";" && atomicStatement !== null) {
+      atomicStatement = i + 1;
+    } else if (ch === ";") {
       const raw = text.slice(start, i);
       if (raw.trim() !== "") {
         statements.push({ text: raw, line: stmtLine });
@@ -198,7 +205,8 @@ export function leadingCommentLines(sql) {
 
 export function hasIssueAndReason(body) {
   return (
-    ISSUE_KEY_RE.test(body) && body.replace(ISSUE_KEY_RE, "").trim().length > 0
+    ISSUE_KEY_RE.test(body) &&
+    /[\p{L}\p{N}]/u.test(body.replace(/\bissue=AL-\d+\b/g, ""))
   );
 }
 

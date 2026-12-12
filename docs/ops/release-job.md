@@ -123,10 +123,11 @@ file applied and not recorded, and the next run applies it again (see
    target check refuses, no CA); after both ledgers are checked, the sweep
    gives every Site without a presentation its one presentation (see
    [Site presentations](#site-presentations-wp6-rest-pull-request-1)).
-   **When `db push` stops part way.** The pinned CLI applies each migration
-   in its own transaction, so a migration that fails rolls back alone: the
-   release's migrations before it stay applied, and those after it do not
-   run. The step then reads the Supabase ledger and stops. After
+   **When `db push` stops part way.** An ordinary transactional migration
+   rolls back alone. Files that commit their own transaction or build an
+   index concurrently can leave committed changes without a ledger row.
+   Earlier migrations stay applied and later ones do not run.
+   The step then reads the Supabase ledger and stops. After
    `Supabase migrations failed (exit N).` its message says only what the
    ledger holds: how many of the release's Supabase migrations it holds
    (none, some, all, or all already before the push), its head, and the
@@ -178,12 +179,19 @@ file applied and not recorded, and the next run applies it again (see
    failed and left the index invalid; the `IF NOT EXISTS` form then exited
    0 twice and left it invalid, the second time after the duplicate was
    gone; the safe form left one valid index, and a second run in a row did
-   the same. The committed-check of such a file is the index:
-   `SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass('<schema>.<index>')`.
-   No row, or `false`, means the build did not finish: fix what the error
-   names and dispatch again, without repairing the ledger row. `true` with
-   no ledger row is the case of
-   [If the migration committed but its ledger row is missing](#if-the-migration-committed-but-its-ledger-row-is-missing).
+   the same. **A valid index alone does not prove the migration ran.**
+   A stop before the drop can leave a valid older index under the same name.
+   For a missing ledger row, run the migration's committed-check and inspect
+   `SELECT indrelid::regclass, indisvalid, indisready, pg_get_indexdef(indexrelid) FROM pg_index WHERE indexrelid = to_regclass('<schema>.<index>')`.
+   Verify the schema and table, both flags, and the intended definition
+   against the migration, including uniqueness, method, keys, expressions,
+   included columns, options and predicate. Follow
+   [If the migration committed but its ledger row is missing](#if-the-migration-committed-but-its-ledger-row-is-missing)
+   only when the check establishes completion. If the index is missing,
+   invalid, different, or completion is uncertain, leave the ledger alone.
+   For the reviewed, repeatable drop-and-build pair above, confirm the drop
+   targets the intended index, correct the cause of failure and start a
+   fresh dispatch. For any other file, stop and use its own recovery steps.
    The replay and the gates (step 4) refuse any invalid index in a schema
    the migrations own, so a release never records its heads over one.
    **`supabase db push` does not print PostgreSQL `RAISE NOTICE` lines in

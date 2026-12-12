@@ -616,6 +616,7 @@ export function verifyMigrationExpandOnly({
   const migrationsDir = path.join(repoRoot, "supabase", "migrations");
   const priorFunctions = new Set();
   const lockState = createLockState();
+  const history = [];
   const targetBasenames = new Set(
     targetFiles.map((file) => path.basename(file)),
   );
@@ -629,7 +630,7 @@ export function verifyMigrationExpandOnly({
       for (const fnName of extractDefinedFunctionNames(priorSql)) {
         priorFunctions.add(fnName);
       }
-      findLockHazards(priorSql, { state: lockState });
+      history.push({ name, sql: priorSql });
     }
   }
 
@@ -638,7 +639,17 @@ export function verifyMigrationExpandOnly({
   const reviewedLocks = [];
   const reviewedFiles = [];
   const headerProblems = [];
-  for (const file of targetFiles) {
+  let nextHistory = 0;
+  const ordered = [...targetFiles].sort((a, b) =>
+    path.basename(a).localeCompare(path.basename(b)),
+  );
+  for (const file of ordered) {
+    while (
+      nextHistory < history.length &&
+      history[nextHistory].name < path.basename(file)
+    ) {
+      findLockHazards(history[nextHistory++].sql, { state: lockState });
+    }
     const fullPath = path.isAbsolute(file) ? file : path.join(repoRoot, file);
     const sql = readFileSync(fullPath, "utf8");
     if (!hasExpandOnlyAnnotation(sql)) {
