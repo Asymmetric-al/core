@@ -251,7 +251,8 @@ DO $edit$
 DECLARE
   body text:=pg_get_functiondef('private.apply_refund_evidence(uuid,uuid,jsonb,uuid,text,jsonb)'::regprocedure);
   original text[]:=ARRAY[$old$ SELECT s.provider_account_id,s.livemode,s.event_created_at,s.event_type INTO STRICT e
- FROM public.stripe_connect_events s WHERE s.id=p_event AND s.tenant_id=p_tenant;$old$];
+ FROM public.stripe_connect_events s WHERE s.id=p_event AND s.tenant_id=p_tenant;$old$,
+    $old$THEN coalesce(recorded,0) ELSE 0 END) THEN RETURN 'needs_review'; END IF;$old$];
   revised text[]:=ARRAY[$new$ IF p_event IS NULL THEN
    SELECT o.provider_account_ref AS provider_account_id,o.livemode,'refund.read'::text AS event_type INTO STRICT e
      FROM private.posted_refund_reservations v
@@ -262,6 +263,16 @@ DECLARE
  ELSE
    SELECT s.provider_account_id,s.livemode,s.event_type INTO STRICT e
    FROM public.stripe_connect_events s WHERE s.id=p_event AND s.tenant_id=p_tenant;
+ END IF;$new$,
+    $new$THEN coalesce(recorded,0) ELSE 0 END) THEN
+   -- A replacement can arrive before the prior refund's failure. While
+   -- that debit stands, leave the new success on the ordinary retry path.
+   IF gift IS NOT NULL AND status='succeeded' AND p_named IS NULL AND amount<=d.amount AND EXISTS (
+     SELECT 1 FROM private.gift_refunds prior
+     WHERE prior.tenant_id=p_tenant AND prior.donation_id=p_donation AND prior.refund_id<>refund
+       AND prior.state IN ('confirmed','pending')
+   ) THEN RETURN 'waiting_for_payment'; END IF;
+   RETURN 'needs_review';
  END IF;$new$];
 BEGIN
   FOR i IN 1..array_length(original,1) LOOP
@@ -316,7 +327,9 @@ DO $edit$
 DECLARE
   body text:=pg_get_functiondef('private.dispute_cash_margin(uuid,uuid,text,text,uuid,bigint)'::regprocedure);
   original constant text:=$old$-coalesce(r.pending,0)-coalesce(q.reserved,0)$old$;
-  revised constant text:=$new$-coalesce(r.pending,0)-coalesce((
+  -- An identified ledger reduction (no new attempt) must fit real holds
+  -- and posted debits. Unbooked successes constrain new promises only.
+  revised constant text:=$new$-coalesce(r.pending,0)-CASE WHEN p_refund IS NOT NULL AND p_attempt IS NULL THEN 0 ELSE coalesce((
      WITH distinct_refunds AS (
        SELECT DISTINCT ON (s.refund_id) s.first_seen,s.cents
        FROM private.posted_refund_observations(d.tenant_id,d.id) s
@@ -344,7 +357,7 @@ DECLARE
        ))) AS refunds FROM arrivals GROUP BY cents
      )
      SELECT sum(cents*refunds) FROM uncovered
-   ),0)-coalesce(q.reserved,0)$new$;
+   ),0) END-coalesce(q.reserved,0)$new$;
 BEGIN
   IF strpos(body,revised)>0 THEN RETURN; END IF;
   IF cardinality(string_to_array(body,original))<>2 THEN
