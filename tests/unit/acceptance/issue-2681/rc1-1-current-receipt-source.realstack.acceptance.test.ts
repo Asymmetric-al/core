@@ -275,9 +275,18 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
       const f = await fixture();
       const first = await current(f, 1, "initial", gross);
       const id = await change(f, "dispute", 5000, "needs_response");
+      const reserve = async () =>
+        (
+          await db.query(
+            "select status, reserved_cents::int cents from public.gift_disputes where tenant_id=$1 and dispute_id=$2",
+            [f.A.tenant, id],
+          )
+        ).rows;
+      expect(await reserve()).toEqual([{ status: "open", cents: 5000 }]);
       expect(await current(f, 1, "initial", gross)).toBe(first);
       await change(f, "dispute", 5000, "won", id);
       await change(f, "dispute", 5000, "lost", id);
+      expect(await reserve()).toEqual([{ status: "won", cents: 0 }]);
       expect(await current(f, 1, "initial", gross)).toBe(first);
       await change(f, "dispute", 5000, "lost");
       await current(f, 2, "dispute", [3000, 1950, 50]);
@@ -525,14 +534,15 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
       const second = await stage(f.A, "Second");
       for (const patch of [
         { donor_id: second.donor },
-        { donation_id: f.control.donation },
+        { donation_id: randomUUID() },
+        { tenant_id: f.B.tenant },
       ]) {
         await db.query("savepoint mismatch");
         await replica(
           db,
           `update public.staged_gifts set donor_id=coalesce($2,donor_id),
-        donation_id=coalesce($3,donation_id) where id=$1`,
-          [f.stageId, patch.donor_id, patch.donation_id],
+        donation_id=coalesce($3,donation_id), tenant_id=coalesce($4,tenant_id) where id=$1`,
+          [f.stageId, patch.donor_id, patch.donation_id, patch.tenant_id],
         );
         expect(await source(f.A.tenant, f.gift)).toEqual(
           withheld("inconsistent"),
@@ -571,6 +581,14 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
       await db.query("select private.process_receipt_reissues(25)");
       await current(f, 2, "worker_restricted", gross);
       await change(f, "refund", 3000, "succeeded");
-      await current(f, 3, "refund", [4200, 2730, 70]);
+      const id = await current(f, 3, "refund", [4200, 2730, 70]);
+      expect(
+        (
+          await db.query(
+            "select lines_snapshot->1->>'label' as label from public.gift_receipt_facts where id=$1",
+            [id],
+          )
+        ).rows,
+      ).toEqual([{ label: "Project" }]);
     }));
 });
