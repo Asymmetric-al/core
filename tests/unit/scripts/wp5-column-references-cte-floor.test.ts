@@ -33,12 +33,13 @@ type Case = {
   file: string;
   label: string;
   line: number;
-  table: string | null;
+  owners: readonly string[];
   text: string;
 };
 type Statement = {
   label: string;
   pair: Pair;
+  target?: Body["target"];
   text: (wrapper: Wrapper) => string;
 };
 
@@ -143,6 +144,40 @@ const BODIES: readonly Body[] = [
   },
   { label: "TABLE t", target: "read", text: (t) => `TABLE ${t.qualified}` },
   {
+    label: "TABLE of a local CTE",
+    target: "read",
+    text: (t) => `WITH k AS (SELECT * FROM ${t.qualified}) TABLE k`,
+  },
+  {
+    label: "TABLE of a later sibling in WITH RECURSIVE",
+    target: "read",
+    text: (t) =>
+      `WITH RECURSIVE first_rows AS (TABLE k), k AS (SELECT * FROM ${t.qualified}) TABLE first_rows`,
+  },
+  {
+    label: "parenthesised main SELECT after a local WITH",
+    target: "read",
+    text: (t) =>
+      `WITH k AS (SELECT * FROM ${t.qualified}) (SELECT * FROM k ORDER BY id LIMIT 5)`,
+  },
+  {
+    label: "WITH inside a set operand with a parenthesised main query",
+    target: "read",
+    text: (t) =>
+      `(WITH k AS (SELECT * FROM ${t.qualified}) ((SELECT k.* FROM k))) UNION ALL (SELECT * FROM archive.${t.name})`,
+  },
+  {
+    label: "a derived TABLE source",
+    target: "read",
+    text: (t) => `SELECT src.* FROM (TABLE ${t.qualified}) src`,
+  },
+  {
+    label: "UPDATE FROM a commented source with a qualified RETURNING star",
+    target: "read",
+    text: (t) =>
+      `UPDATE public.parties pa SET display_name = pa.display_name FROM /* the rows */ ${t.qualified} src WHERE pa.id = src.id RETURNING src.*`,
+  },
+  {
     label: "DELETE FROM t … RETURNING *",
     target: "read",
     text: (t, p) => `DELETE FROM ${t.qualified} WHERE id = ${p} RETURNING *`,
@@ -233,6 +268,10 @@ const READERS: readonly Reader[] = [
   {
     label: "m.<col>",
     text: (_t, column, w) => `SELECT m.${column}${w.into} FROM m;`,
+  },
+  {
+    label: "whitespace and a comment around the qualifier dot",
+    text: (_t, column, w) => `SELECT m /* row */ . ${column}${w.into} FROM m;`,
   },
   {
     label: "bare <col>, m the only FROM item",
@@ -365,6 +404,12 @@ const QUOTED_ALIAS_READERS: readonly {
 
 const KNOWN_LIMITS: readonly { label: string; limit: string }[] = [];
 
+const ALL_OWNERS: Readonly<Record<string, readonly string[]>> = {
+  profile_id: ["donors", "missionaries"],
+  role: ["profiles"],
+  tenant_id: ["profiles"],
+};
+
 const expand = (statements: readonly Statement[]): Case[] =>
   statements.flatMap((statement) =>
     WRAPPERS.flatMap((wrapper) =>
@@ -373,7 +418,12 @@ const expand = (statements: readonly Statement[]): Case[] =>
         file: wrapper.file,
         label: `${statement.label} / ${wrapper.label} / ${columns ? "catalog" : "no catalog"}`,
         line: wrapper.line,
-        table: statement.pair.retired ? statement.pair.table.name : null,
+        owners:
+          statement.target === "every retired table"
+            ? ALL_OWNERS[statement.pair.column]
+            : statement.pair.retired
+              ? [statement.pair.table.name]
+              : [],
         text: wrapper.wrap(statement.text(wrapper)),
       })),
     ),
@@ -404,6 +454,7 @@ const throughBody = (body: Body): Case[] =>
       READERS.map((reader) => ({
         label: `${body.label} / ${reader.label} / ${pairLabel(pair)}`,
         pair,
+        target: body.target,
         text: (w: Wrapper) =>
           `WITH m AS (${body.text(pair.table, w.p)}) ${reader.text(pair.table, pair.column, w)}`,
       })),
@@ -446,6 +497,140 @@ const QUOTED_ALIAS_CASES = expand(
   ]),
 );
 
+describe("WP5 query bindings in each reader, wrapper and catalog mode", () => {
+  it("keeps the WITH visible across operands and binds spaced fields to their own projection", () => {
+    for (const columns of [CATALOG, null]) {
+      for (const gap of [" .", " . ", "/* gap */ .", " . /* gap */ "]) {
+        for (const [source, owner] of [
+          ["public.donors", "donors"],
+          ["public.notification_queue", null],
+        ] as const) {
+          const sql = `WITH x AS (SELECT * FROM ${source}) SELECT NULL UNION ALL SELECT x${gap}profile_id FROM x CROSS JOIN public.missionaries other;`;
+          expect(
+            scanText("query.sql", sql, { columns }).map(
+              (finding: Finding) => finding.table,
+            ),
+            sql,
+          ).toEqual(owner ? [owner] : []);
+        }
+      }
+    }
+  });
+
+  it("allows either operand to own its own live projection and ignores SQL comments inside application literals", () => {
+    for (const columns of [CATALOG, null]) {
+      const sql =
+        "SELECT 1 FROM public.donors d WHERE EXISTS (SELECT profile_id FROM (SELECT 1 AS profile_id) a UNION SELECT profile_id FROM (SELECT 2 AS profile_id) b)";
+      expect(scanText("q.sql", sql, { columns })).toEqual([]);
+      expect(
+        scanText(
+          "q.ts",
+          "const sql = `SELECT '/* text */', d.id FROM public.donors d /* d.profile_id */ -- d.profile_id\n`;",
+          { columns },
+        ),
+      ).toEqual([]);
+    }
+  });
+
+  for (const { column, table, retired } of [...RETIRED, ...KEPT]) {
+    const expected = retired ? [table.name] : [];
+    const check = (statement: string, w: Wrapper, columns: object | null) => {
+      const sql = w
+        .wrap(statement)
+        .replace("SET search_path TO ''", "SET search_path TO public, authz");
+      const found = scanText(w.file, sql, { columns }).map(
+        (finding: Finding) =>
+          `${finding.kind}@${finding.line} ${finding.table}`,
+      );
+      expect(found, `${w.label}: ${statement}`).toEqual(
+        expected.map(
+          (owner) =>
+            `sql-column@${w.line + statement.split("\n").length - 1} ${owner}`,
+        ),
+      );
+    };
+
+    it(`binds the physical write target independently of a CTE named ${table.name} for ${column}`, () => {
+      for (const w of WRAPPERS)
+        for (const columns of [CATALOG, null]) {
+          const prefix = `WITH ${table.name} AS (SELECT id FROM ${table.qualified})`;
+          for (const source of [
+            `FROM ${table.name} src WHERE d.id = src.id`,
+            `WHERE d.id IN (SELECT id FROM ${table.name})`,
+          ]) {
+            const update = `UPDATE ${table.name} d SET id = d.id ${source}`;
+            for (const reader of READERS) {
+              check(
+                `${prefix}, m AS (${update} RETURNING d.*) ${reader.text(table, column, w)}`,
+                w,
+                columns,
+              );
+            }
+          }
+          for (const target of [
+            `UPDATE ${table.name} d SET id = d.id`,
+            `DELETE FROM ${table.name} d`,
+            `INSERT INTO ${table.name} AS d (id) VALUES (${w.p})`,
+          ]) {
+            for (const value of [column, `d.${column}`]) {
+              check(
+                `${prefix} ${target} RETURNING ${value}${w.into};`,
+                w,
+                columns,
+              );
+            }
+          }
+        }
+    });
+
+    it(`treats SQL comments as whitespace without moving the ${table.name}.${column} reader`, () => {
+      for (const w of WRAPPERS)
+        for (const columns of [CATALOG, null]) {
+          for (const gap of [
+            "-- source\n",
+            "/* source /* nested */ ; */",
+            "/* where */",
+          ]) {
+            const body = `UPDATE public.parties pa SET display_name = pa.display_name FROM ${gap} ${table.qualified} src WHERE pa.id = src.id RETURNING src.*`;
+            for (const reader of READERS) {
+              check(
+                `WITH m AS (${body}) ${reader.text(table, column, w)}`,
+                w,
+                columns,
+              );
+            }
+          }
+        }
+    });
+
+    it(`resolves correlated ${table.name}.${column} separately in both set operands`, () => {
+      for (const w of WRAPPERS)
+        for (const columns of [CATALOG, null]) {
+          for (const operator of [
+            "UNION ALL",
+            "INTERSECT",
+            "EXCEPT DISTINCT",
+          ]) {
+            for (const value of [column, `d.${column}`]) {
+              const local = `SELECT ${value} FROM (SELECT NULL AS ${column}) d`;
+              const outer = `SELECT ${value}`;
+              for (const query of [
+                `${local} ${operator} ${outer}`,
+                `${outer} ${operator} ${local}`,
+              ]) {
+                check(
+                  `SELECT 1${w.into} FROM ${table.qualified} d WHERE EXISTS (${query});`,
+                  w,
+                  columns,
+                );
+              }
+            }
+          }
+        }
+    });
+  }
+});
+
 const BODY_CASES = BUILT_BODIES.map((body) => ({
   body,
   cases: throughBody(body),
@@ -462,7 +647,7 @@ const NEGATIVE_COUNT = [
   ...INNER_CASES,
   ...RENAMED_CASES,
   ...QUOTED_ALIAS_CASES,
-].filter((each) => each.table === null).length;
+].filter((each) => each.owners.length === 0).length;
 
 const verdicts = (cases: readonly Case[]) => {
   const wrong: string[] = [];
@@ -474,18 +659,18 @@ const verdicts = (cases: readonly Case[]) => {
       (finding: Finding) => `${finding.kind}@${finding.line} ${finding.table}`,
     );
     const limit = known.get(each.label);
-    const reported =
-      each.table !== null &&
-      found.includes(`sql-column@${each.line} ${each.table}`);
+    const reported = each.owners.every((owner) =>
+      found.includes(`sql-column@${each.line} ${owner}`),
+    );
     if (limit) {
-      if (reported) {
+      if (found.length > 0) {
         wrong.push(
           `${each.label}: reported now, so delete its KNOWN_LIMITS entry (${limit.limit})`,
         );
       }
       continue;
     }
-    const right = each.table === null ? found.length === 0 : reported;
+    const right = each.owners.length === 0 ? found.length === 0 : reported;
     if (!right) wrong.push(`${each.label}: ${found.join(", ") || "none"}`);
   }
   return wrong;

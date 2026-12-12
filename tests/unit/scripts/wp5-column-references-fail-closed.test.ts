@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { repositoryGitEnvironment } from "../../../scripts/git/environment.mjs";
 import {
@@ -1237,6 +1237,43 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
     }
   });
 
+  it("pins each EXCLUDED read to its assignment, including repeats and the conflict predicate, independently of the insert column list", () => {
+    const file = "supabase/seed.sql";
+    const seed = readFileSync(
+      fileURLToPath(new URL(`../../../${file}`, import.meta.url)),
+      "utf8",
+    );
+    const entries = RELEASE_12_RETIREMENT_LIST.filter(
+      (entry: { path: string }) => entry.path === file,
+    );
+    const judge = (source: string) => evaluate(scanText(file, source), entries);
+    expect(judge(seed)).toEqual({ stale: [], unallowed: [] });
+    for (const [original, replacement] of [
+      ["first_name = EXCLUDED.first_name", "first_name = EXCLUDED.role::text"],
+      ["role = EXCLUDED.role", "role = coalesce(EXCLUDED.role, EXCLUDED.role)"],
+      ["role = EXCLUDED.role", "role = NULL"],
+      [
+        "updated_at = EXCLUDED.updated_at;",
+        "updated_at = EXCLUDED.updated_at WHERE EXCLUDED.role IS NULL;",
+      ],
+    ]) {
+      const changed = seed.replace(original, replacement);
+      expect(changed !== seed, original).toBe(true);
+      expect(judge(changed).unallowed, replacement).toHaveLength(1);
+      expect(judge(changed).stale, replacement).toHaveLength(1);
+    }
+    const upsert = (table: string) =>
+      `INSERT INTO public.${table} (id) VALUES ($1) ON CONFLICT (id) DO UPDATE SET id = EXCLUDED /* row */ . profile_id;`;
+    expect(scanText(file, upsert("notification_queue"))).toEqual([]);
+    expect(scanText(file, upsert("donors"))).toMatchObject([
+      {
+        kind: "sql-write",
+        table: "donors",
+        uses: ["profile_id", "excluded:profile_id->id"],
+      },
+    ]);
+  });
+
   it('reads a tracked non-SQL file whose only spelling of a retired column is a U&"" identifier, through the repository scan as through scanText (review thread 4883899968)', () => {
     const root = mkdtempSync(path.join(tmpdir(), "core-wp5-prefilter-"));
     try {
@@ -1267,11 +1304,13 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
           scanText("scripts/escaped.mjs", files["scripts/escaped.mjs"]),
         ),
       ).toEqual(["scripts/escaped.mjs sql-column"]);
+      vi.stubEnv("GIT_INDEX_FILE", path.join(root, "other-index"));
       expect(described(scanRepository(root))).toEqual([
         "scripts/escaped.mjs sql-column",
         "scripts/plain.mjs sql-column",
       ]);
     } finally {
+      vi.unstubAllEnvs();
       rmSync(root, { force: true, recursive: true });
     }
   });

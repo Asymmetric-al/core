@@ -993,6 +993,49 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
       ).toEqual([]);
     });
 
+    it("classifies EXECUTE by statement context even when the operand resembles trigger syntax", () => {
+      for (const name of ["procedure", "function"]) {
+        const command = `DECLARE ${name} text := 'SELECT pro' || 'file_id FROM donors'; BEGIN EXECUTE ${name} USING p; END;`;
+        expect(dynamicSqlSites(command)).toEqual([
+          { constant: false, line: 1 },
+        ]);
+        expect(dynamicSqlSites(`EXECUTE ${name};`)).toEqual([
+          { constant: false, line: 1 },
+        ]);
+        expect(
+          dynamicSqlSites(
+            `CREATE TRIGGER t BEFORE DELETE ON public.donors FOR EACH ROW EXECUTE /* call */ ${name} private.f();`,
+          ),
+        ).toEqual([]);
+      }
+      expect(
+        dynamicSqlSites(
+          "GRANT EXECUTE ON FUNCTION private.f() TO app; REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM app;",
+        ),
+      ).toEqual([]);
+      expect(dynamicSqlSites("EXECUTE 'EXECUTE procedure';")).toEqual([
+        { constant: false, line: 1 },
+      ]);
+    });
+
+    it("decodes escape bytes within each continued piece before joining SQL and keeps undecodable commands built", () => {
+      for (const escape of ["\\12", "\\xa"]) {
+        const text = `EXECUTE E'SELECT --${escape}'\n  '1, profile_id FROM public.donors';`;
+        expect(dynamicSqlSites(text)).toEqual([{ constant: true, line: 1 }]);
+        expect(kinds("function.sql", text)).toContain("dynamic-sql");
+        expect(scanText("function.sql", text)).toContainEqual(
+          expect.objectContaining({
+            kind: "dynamic-sql",
+            table: "donors",
+            line: 1,
+          }),
+        );
+      }
+      expect(dynamicSqlSites("EXECUTE E'SELECT '\n  '\\303\\251';")).toEqual([
+        { constant: false, line: 1 },
+      ]);
+    });
+
     it("calls a site constant only when the evaluator that rebuilds its text rebuilds the whole statement, so a format() with too few arguments, a NULL operand or a row of literals is built, and a dollar-quoted literal before the semicolon is constant (thread 4879256136)", () => {
       expect(
         sites([
