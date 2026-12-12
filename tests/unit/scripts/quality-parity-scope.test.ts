@@ -14,7 +14,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import antiSlop from "ultracite/oxlint/anti-slop";
 import core from "ultracite/oxlint/core";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import config, {
   parityOptions,
@@ -310,7 +310,7 @@ describe("rules that are both parity and preset rules", () => {
   });
 });
 
-it(
+test(
   "keeps the full rule set and every parity path identical without the incumbent record",
   { timeout },
   () => {

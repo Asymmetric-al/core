@@ -150,24 +150,23 @@ describe("the ESLint parity list", () => {
       const mapping = record.rules.find(
         (entry) => entry.rule === name,
       )?.mapping;
-      expect(mapping).toMatchObject({
-        kind: "gap",
-        reason: expect.stringContaining("eslint-residual.config.mjs"),
-      });
+      expect(mapping?.kind).toBe("gap");
+      expect(mapping?.kind === "gap" && mapping.reason).toContain(
+        "eslint-residual.config.mjs",
+      );
     }
     for (const name of [
       "ban-ts-comment",
       "no-this-alias",
       "triple-slash-reference",
     ]) {
-      expect(
-        record.rules.find(
-          (entry) => entry.rule === "@typescript-eslint/" + name,
-        )?.mapping,
-      ).toMatchObject({
-        kind: "oxlint",
-        note: expect.stringContaining("JavaScript"),
-      });
+      const mapping = record.rules.find(
+        (entry) => entry.rule === `@typescript-eslint/${name}`,
+      )?.mapping;
+      expect(mapping?.kind).toBe("oxlint");
+      expect(mapping?.kind === "oxlint" && mapping.note).toContain(
+        "JavaScript",
+      );
     }
   });
 

@@ -26,6 +26,7 @@ import {
   pendingProblems,
   readPending,
 } from "../../../scripts/verify/lint-pending.mts";
+import groups from "../../../tooling/quality/parity-rules.json" with { type: "json" };
 import eslintParity from "../../../tooling/quality/eslint-parity.json" with { type: "json" };
 import {
   policyFiles,
@@ -728,7 +729,7 @@ describe("the root config's own refusal of a pending entry (C1)", () => {
 
   beforeEach(() => {
     directory = mkdtempSync(join(tmpdir(), "quality-refusal-"));
-    for (const file of [...policyFiles]) {
+    for (const file of policyFiles) {
       mkdirSync(dirname(join(directory, file)), { recursive: true });
       copyFileSync(join(root, file), join(directory, file));
     }
@@ -810,7 +811,7 @@ describe("lint count records", () => {
     );
   beforeEach(() => {
     directory = mkdtempSync(join(tmpdir(), "quality-counts-"));
-    for (const file of [...policyFiles]) {
+    for (const file of policyFiles) {
       mkdirSync(dirname(join(directory, file)), { recursive: true });
       copyFileSync(join(root, file), join(directory, file));
     }
@@ -828,7 +829,7 @@ describe("lint count records", () => {
     "admits a one-time entry only when the %s record at the merge base lists its rule, whatever the record says at HEAD, in the working tree or at the base branch's tip (C7, C12)",
     { timeout },
     (format) => {
-      const parityFile = "tooling/quality/" + format + ".json";
+      const parityFile = `tooling/quality/${format}.json`;
       const pendingFile = "tooling/quality/pending.json";
       const unlisted = oneTimeAdditions.at(0)?.rule;
       const commit = (
@@ -842,9 +843,6 @@ describe("lint count records", () => {
         git(...fixtureCommit, "--quiet", `--message=${message}`);
       };
       const full = readFileSync(join(root, parityFile), "utf-8");
-      const groups: { files: string[]; rules: string[] }[] = JSON.parse(
-        readFileSync(join(root, "tooling/quality/parity-rules.json"), "utf-8"),
-      );
       const reduced = groups.map((group) => ({
         ...group,
         rules: group.rules.filter((name) => name !== unlisted),
