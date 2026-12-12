@@ -72,6 +72,61 @@ export function deferredFixtures(db: pg.Client) {
       throw new Error("Missing task ID after payment deferral");
     return { id, kind, objectId, task: result.task_id };
   }
+  async function deferCharge(
+    side: Side,
+    pi: string,
+    members: { id: string; status: "succeeded" | "failed" }[],
+    options: {
+      chargeId?: string;
+      created?: number;
+      more?: boolean;
+      total?: number;
+    } = {},
+  ): Promise<Delivery> {
+    const [primary] = members;
+    if (!primary) throw new Error("A charge fixture requires a refund");
+    const { id } = await storeEvent(db, side, {
+      type: "charge.refunded",
+      created: options.created,
+      payload: (base) => ({
+        ...base,
+        data: {
+          object: {
+            object: "charge",
+            id: options.chargeId ?? "ch_" + randomUUID().replaceAll("-", ""),
+            payment_intent: pi,
+            currency: "usd",
+            amount_refunded: options.total ?? 4000,
+            refunds: {
+              has_more: options.more ?? false,
+              data: members.map((member) => ({
+                ...member,
+                object: "refund",
+                payment_intent: pi,
+                currency: "usd",
+                amount: 4000,
+              })),
+            },
+          },
+        },
+      }),
+    });
+    const first = await claimEvent(db, id);
+    const result = await service(
+      db,
+      "select public.defer_payment_event($1,$2) r",
+      [id, first.attempt],
+    );
+    expect(result.outcome).toBe("deferred");
+    if (typeof result.task_id !== "string" || !result.task_id)
+      throw new Error("Missing task ID after charge deferral");
+    return {
+      id,
+      kind: "refund",
+      objectId: primary.id,
+      task: result.task_id,
+    };
+  }
   const claim = (e: Delivery, c = db) =>
     service(c, `select public.claim_deferred_${e.kind}($1) r`, [e.id]);
   const reduce = (e: Delivery, n: unknown, c = db) =>
@@ -176,6 +231,7 @@ from public.stripe_connect_events s left join public.mission_control_tasks t on 
     ).rows;
   return {
     service,
+    deferCharge,
     defer,
     claim,
     reduce,

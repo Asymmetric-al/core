@@ -625,8 +625,10 @@ BEGIN
  -- Charge totals can cancel to zero. Preserve the accepted credits by
  -- refund ID, including confirmations made after an earlier pending event.
  definition:=replace(definition,refund_decision,$credit$processing_outcome=s.processing_outcome||
-     CASE WHEN reinstated_ids IS NOT NULL AND e.event_type='charge.refunded'
-       THEN jsonb_build_object('reinstated_refund_ids',coalesce(s.processing_outcome->'reinstated_refund_ids','[]'::jsonb)||to_jsonb(reinstated_ids))
+     CASE WHEN e.event_type='charge.refunded'
+       THEN jsonb_build_object('reinstated_refund_ids',
+         coalesce(s.processing_outcome->'reinstated_refund_ids','[]'::jsonb)||
+         coalesce(to_jsonb(reinstated_ids),'[]'::jsonb))
        ELSE '{}'::jsonb END||pg_catalog.jsonb_build_object('outcome',CASE WHEN review$credit$);
  definition:=replace(definition,'Review and post the remaining gift.','Review the remaining gift and its posting status.');
  definition:=replace(definition,failed_guard,$guard$f.state='failed'$guard$||failure_check||

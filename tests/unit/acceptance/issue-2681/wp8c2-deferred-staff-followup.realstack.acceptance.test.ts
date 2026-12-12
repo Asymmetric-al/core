@@ -26,6 +26,7 @@ import {
   type Side,
   type Staff,
 } from "./wp8a-rest2a-harness";
+import { deferredFixtures } from "./wp8c2-deferred-harness";
 import { listContributionNeedsAttention } from "../../../../packages/api/src/admin/mission-control-tasks/store";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
@@ -33,6 +34,8 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
 );
 
 const db = new pg.Client({ connectionString: ADMIN_URL });
+
+const { deferCharge } = deferredFixtures(db);
 
 async function read(who: Staff) {
   const sessionClient = createClient("http://127.0.0.1", "fixture", {
@@ -602,46 +605,25 @@ describe.skipIf(!ADMIN_URL)(
           const b = "re_" + randomUUID().replaceAll("-", "");
           const chargeId = "ch_" + randomUUID().replaceAll("-", "");
           const observe = async (truncated: boolean) => {
-            const member = {
-              object: "refund",
-              payment_intent: pi,
-              currency: "usd",
-              amount: 4000,
-            };
-            const { id } = await storeEvent(db, A, {
-              type: "charge.refunded",
-              created: truncated ? 1800000100 : 1800000000,
-              payload: (base) => ({
-                ...base,
-                data: {
-                  object: {
-                    object: "charge",
-                    id: chargeId,
-                    currency: "usd",
-                    payment_intent: pi,
-                    amount_refunded: truncated ? 4000 : 8000,
-                    refunds: {
-                      has_more: truncated,
-                      data: truncated
-                        ? [{ ...member, id: a.objectId, status: "failed" }]
-                        : [
-                            { ...member, id: a.objectId, status: "succeeded" },
-                            { ...member, id: b, status: "succeeded" },
-                          ],
-                    },
-                  },
-                },
-              }),
-            });
-            const claim = await claimEvent(db, id);
-            expect(
-              await service("select public.defer_payment_event($1,$2) r", [
-                id,
-                claim.attempt,
-              ]),
-            ).toMatchObject({ task_id: a.task });
-            await reduce({ ...a, id });
-            return id;
+            const charge = await deferCharge(
+              A,
+              pi,
+              truncated
+                ? [{ id: a.objectId, status: "failed" }]
+                : [
+                    { id: a.objectId, status: "succeeded" },
+                    { id: b, status: "succeeded" },
+                  ],
+              {
+                chargeId,
+                created: truncated ? 1800000100 : 1800000000,
+                more: truncated,
+                total: truncated ? 4000 : 8000,
+              },
+            );
+            expect(charge.task).toBe(a.task);
+            await reduce(charge);
+            return charge.id;
           };
           const failed = await observe(true);
           if (legacy)
@@ -694,54 +676,6 @@ describe.skipIf(!ADMIN_URL)(
           const { A } = await seedTwoTenants(db),
             who = await staff(db, A, "finance");
           const { pi } = await pay(db, await intake(A));
-          const charge = async (
-            failedId?: string,
-            objectId = "re_" + randomUUID().replaceAll("-", ""),
-          ) => {
-            const refund = {
-              object: "refund",
-              payment_intent: pi,
-              currency: "usd",
-              amount: 4000,
-            };
-            const { id } = await storeEvent(db, A, {
-              type: "charge.refunded",
-              payload: (base) => ({
-                ...base,
-                data: {
-                  object: {
-                    object: "charge",
-                    id: "ch_" + randomUUID().replaceAll("-", ""),
-                    currency: "usd",
-                    payment_intent: pi,
-                    amount_refunded: 4000,
-                    refunds: {
-                      data: [
-                        ...(failedId
-                          ? [{ ...refund, id: failedId, status: "failed" }]
-                          : []),
-                        { ...refund, id: objectId, status: "succeeded" },
-                      ],
-                    },
-                  },
-                },
-              }),
-            });
-            const claim = await claimEvent(db, id);
-            const result = await service(
-              "select public.defer_payment_event($1,$2) r",
-              [id, claim.attempt],
-            );
-            expect(result.outcome).toBe("deferred");
-            if (typeof result.task_id !== "string" || !result.task_id)
-              throw new Error("Missing task ID after charge deferral");
-            return {
-              id,
-              kind: "refund" as const,
-              objectId,
-              task: result.task_id,
-            };
-          };
           const pending =
             origin === "pending then charge"
               ? await defer(A, pi, "refund", "pending", undefined, 4000)
@@ -750,14 +684,35 @@ describe.skipIf(!ADMIN_URL)(
           const first =
             origin === "refund"
               ? await defer(A, pi, "refund", "succeeded", undefined, 4000)
-              : await charge(undefined, pending?.objectId);
+              : await deferCharge(A, pi, [
+                  {
+                    id:
+                      pending?.objectId ??
+                      "re_" + randomUUID().replaceAll("-", ""),
+                    status: "succeeded",
+                  },
+                ]);
           await reduce(first);
           await reduce(await defer(A, pi, "dispute", "needs_response"));
-          const replacement = await charge(first.objectId);
+          const replacement = await deferCharge(A, pi, [
+            { id: first.objectId, status: "failed" },
+            {
+              id: "re_" + randomUUID().replaceAll("-", ""),
+              status: "succeeded",
+            },
+          ]);
           expect(replacement.task).toBe(first.task);
           expect((await reduce(replacement)).outcome).toBe(
             "awaiting_staff_posting",
           );
+          expect(
+            (
+              await db.query(
+                "select processing_outcome->'reinstated_refund_ids' as credits from public.stripe_connect_events where id=$1",
+                [replacement.id],
+              )
+            ).rows,
+          ).toEqual([{ credits: [first.objectId] }]);
           expect((await read(who)).items).toMatchObject([
             {
               taskId: first.task,

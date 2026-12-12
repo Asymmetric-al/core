@@ -92,14 +92,14 @@ BEGIN
     -- A first failure (even after pending) returned no funds. Charge events
     -- record only the net observation. If a credit nets against another
     -- refund before posting, check the accepted debit for this refund id.
-    -- Look for a successful member of the processed charge that created
-    -- this refund, or an individual debit (possibly after a pending event).
+    -- For older charges require a successful member on the creating event
+    -- or an individual debit. A later snapshot may only have debited a sibling.
     SELECT bool_or(f.state = 'confirmed'),
            bool_or(CASE
              WHEN f.state <> 'failed' THEN false
              WHEN e.event_type = 'charge.refunded' AND e.processing_outcome ? 'reinstated_refund_ids'
                THEN (e.processing_outcome->'reinstated_refund_ids') ? f.refund_id
-             WHEN f.posted OR o.effect_kind = 'refund_failed' THEN true
+             WHEN f.posted OR (e.event_type <> 'charge.refunded' AND o.effect_kind = 'refund_failed') THEN true
              WHEN e.event_type = 'charge.refunded' AND f.first_event_id <> f.last_event_id THEN
                EXISTS (
                  SELECT 1 FROM public.stripe_connect_events AS initial
@@ -113,10 +113,8 @@ BEGIN
                    ON prior.tenant_id = debit.tenant_id AND prior.id = debit.event_id
                   WHERE debit.tenant_id = f.tenant_id AND debit.donation_id = f.donation_id
                     AND debit.effect_kind = 'refund_confirmed'
-                    AND (prior.raw_payload#>>'{data,object,id}' = f.refund_id OR
-                      (prior.event_type = 'charge.refunded' AND prior.processing_status = 'processed'
-                       AND prior.raw_payload#>'{data,object,refunds,data}' @>
-                         jsonb_build_array(jsonb_build_object('id',f.refund_id,'status','succeeded'))))
+                    AND prior.event_type <> 'charge.refunded'
+                    AND prior.raw_payload#>>'{data,object,id}' = f.refund_id
                )
              ELSE false
            END)
