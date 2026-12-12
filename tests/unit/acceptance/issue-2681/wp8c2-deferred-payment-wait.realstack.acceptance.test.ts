@@ -291,9 +291,14 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         { status: "open", resolved_at: null },
       ]);
     }));
-  it.each(["old", "new"])(
-    "keeps a live case owner after completion and closes it when the %s event recovers first",
-    (order) =>
+  it.each([
+    { order: "old", exhaust: true },
+    { order: "new", exhaust: true },
+    { order: "old", exhaust: false },
+    { order: "new", exhaust: false },
+  ])(
+    "keeps a live case owner after completion and closes it on the $order event (exhaust=$exhaust)",
+    ({ order, exhaust }) =>
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db),
           pi = paymentIntent(),
@@ -311,17 +316,21 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         );
         const second = await defer(A, pi, "dispute", "won");
         expect(second.task).not.toBe(first.task);
-        await age(second, 7);
-        await drain(second);
+        if (exhaust) {
+          await age(second, 7);
+          await drain(second);
+        }
         expect(await openTasks(A)).toMatchObject([{ id: second.task }]);
         const third = await defer(A, pi, "dispute", "won", second.objectId);
         expect(third.task).toBe(second.task);
-        await age(third, 7);
-        await drain(third);
+        if (exhaust) {
+          await age(third, 7);
+          await drain(third);
+        }
         for (const e of [second, third])
           expect(await fields(e)).toMatchObject({
             task: second.task,
-            case_id: parked.id,
+            ...(exhaust && { case_id: parked.id }),
             task_status: "open",
           });
         const links = await cases(A);
@@ -359,6 +368,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
             ? ([first, second] as const)
             : ([second, first] as const);
         await drain(one);
+        expect(await openTasks(A)).toHaveLength(1);
         expect(await cases(A)).toEqual(
           expect.arrayContaining([
             expect.objectContaining({
