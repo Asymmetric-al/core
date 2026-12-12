@@ -218,6 +218,99 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual([]);
     });
 
+    it("reopens the legacy attention row kept during reconciliation", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const finance = await staff(db, A, "finance");
+        const event = await defer(A, paymentIntent(), "refund", "succeeded");
+        const original = (
+          await db.query(
+            `insert into public.mission_control_attention_items
+           (tenant_id,task_id,dedupe_key,issue_type,status,summary,first_seen_at)
+           values ($1,$2,'older','provider_failed','open','earlier',now()-interval '1 day')
+           returning id`,
+            [A.tenant, event.task],
+          )
+        ).rows[0];
+        await reduce(event, true);
+        const kept = (await read(finance)).items;
+        expect(kept).toMatchObject([{ id: original.id, taskId: event.task }]);
+        await db.query(
+          "update public.mission_control_tasks set status='completed',completed_at=clock_timestamp() where id=$1",
+          [event.task],
+        );
+        expect((await read(finance)).items).toEqual([]);
+        await db.query(
+          "update public.mission_control_tasks set status='open',completed_at=null where id=$1",
+          [event.task],
+        );
+        expect((await read(finance)).items).toMatchObject([
+          {
+            id: original.id,
+            taskId: event.task,
+            firstSeenAt: kept[0]!.firstSeenAt,
+          },
+        ]);
+      }));
+
+    it("removes a closed dispute deadline from the previous refund task after reopening", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db),
+          who = await staff(db, A, "finance");
+        const { pi } = await pay(db, await intake(A));
+        const first = await defer(A, pi, "dispute", "warning_needs_response");
+        await reduce(first);
+        await db.query(
+          "update public.mission_control_tasks set status='completed',completed_at=clock_timestamp(),created_at=now()-interval '1 day' where id=$1",
+          [first.task],
+        );
+        const refund = await defer(
+          A,
+          pi,
+          "refund",
+          "succeeded",
+          undefined,
+          1000,
+        );
+        await reduce(refund);
+        expect(refund.task).not.toBe(first.task);
+        const opened = await defer(
+          A,
+          pi,
+          "dispute",
+          "needs_response",
+          first.objectId,
+        );
+        expect(opened.task).toBe(refund.task);
+        await reduce(opened);
+        expect((await read(who)).items).toMatchObject([
+          {
+            taskId: refund.task,
+            summary: expect.stringMatching(
+              /dispute open.*deadline.*confirmed refund/i,
+            ),
+          },
+        ]);
+        await db.query(
+          "update public.mission_control_tasks set status='open',completed_at=null where id=$1",
+          [first.task],
+        );
+        const won = await defer(A, pi, "dispute", "won", first.objectId);
+        expect(won.task).toBe(first.task);
+        await reduce(won);
+        const { items } = await read(who);
+        expect(items).toHaveLength(2);
+        expect(items.find((row) => row.taskId === first.task)?.summary).toMatch(
+          /dispute won/i,
+        );
+        expect(items.find((row) => row.taskId === refund.task)).toMatchObject({
+          issueLabel: "Refund review",
+          summary: expect.stringMatching(/^confirmed refund/i),
+        });
+        for (const row of items)
+          expect(row.summary).not.toMatch(/deadline|reserved/i);
+      }));
+
     it("reconciles previous keys by task, leaving suppression and unrelated work intact", () =>
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
@@ -495,15 +588,17 @@ describe.skipIf(!ADMIN_URL)(
         expect.soft(closed.items[0]!.summary).not.toMatch(/deadline|reserved/i);
       }));
 
-    it.each(["refund", "charge"] as const)(
+    it.each(["refund", "charge", "pending then charge"] as const)(
       "keeps both refund effects when a %s confirmation is reversed in a zero-net charge during a dispute",
       (origin) =>
         inTx(db, async () => {
           const { A } = await seedTwoTenants(db),
             who = await staff(db, A, "finance");
           const { pi } = await pay(db, await intake(A));
-          const charge = async (failedId?: string) => {
-            const objectId = "re_" + randomUUID().replaceAll("-", "");
+          const charge = async (
+            failedId?: string,
+            objectId = "re_" + randomUUID().replaceAll("-", ""),
+          ) => {
             const refund = {
               object: "refund",
               payment_intent: pi,
@@ -546,10 +641,15 @@ describe.skipIf(!ADMIN_URL)(
               task: result.task_id as string,
             };
           };
+          const pending =
+            origin === "pending then charge"
+              ? await defer(A, pi, "refund", "pending", undefined, 4000)
+              : null;
+          if (pending) await reduce(pending);
           const first =
-            origin === "charge"
-              ? await charge()
-              : await defer(A, pi, "refund", "succeeded", undefined, 4000);
+            origin === "refund"
+              ? await defer(A, pi, "refund", "succeeded", undefined, 4000)
+              : await charge(undefined, pending?.objectId);
           await reduce(first);
           await reduce(await defer(A, pi, "dispute", "needs_response"));
           const replacement = await charge(first.objectId);

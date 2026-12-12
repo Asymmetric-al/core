@@ -235,6 +235,7 @@ describe("AL-2681 PR 2a: the payment-event destination (mounted; refuses without
       processing_outcome: { outcome: "mode_mismatch" },
       raw_payload: JSON.parse(raw),
     });
+    expect(db.lookups).toEqual([]);
     expect(db.rpcCalls).toEqual([]);
   });
 

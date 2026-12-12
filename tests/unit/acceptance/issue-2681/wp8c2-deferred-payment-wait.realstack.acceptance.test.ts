@@ -406,6 +406,142 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         ).toEqual([{ status: "dismissed", dismissed_at: expect.any(Date) }]);
       }),
   );
+  it("attaches a refund to the gift paid after the claim and before reduction", () =>
+    twoSessions(db, ADMIN_URL, async (worker, _writer, { A }) => {
+      await db.query("begin");
+      const gift = await intake(A),
+        pi = paymentIntent();
+      const event = await defer(A, pi, "refund");
+      await db.query("commit");
+      await worker.query("begin");
+      const got = await claim(event, worker);
+      await worker.query("commit");
+      await db.query("begin");
+      await pay(db, gift, pi);
+      await db.query("commit");
+      await inTx(db, async () => {
+        expect((await reduce(event, got.attempt)).outcome).toBe("applied");
+        const active = await openTasks(A);
+        expect(active).toHaveLength(1);
+        expect(active[0].id).not.toBe(event.task);
+        expect((await fields(event)).task).toBe(active[0].id);
+        expect(
+          (
+            await db.query(
+              "select details from public.mission_control_attention_items where tenant_id=$1 and status='open'",
+              [A.tenant],
+            )
+          ).rows,
+        ).toEqual([{ details: { contributionId: gift.donationId } }]);
+        expect((await amounts(A)).entries).toEqual(["refund_reversal:-4000"]);
+      });
+    }));
+  it("keeps the terminal instruction when an incomplete charge applies one refund", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const { pi } = await pay(db, await intake(A));
+      const { id } = await storeEvent(db, A, {
+        type: "charge.refunded",
+        payload: (base) => ({
+          ...base,
+          data: {
+            object: {
+              object: "charge",
+              id: "ch_" + randomUUID().replaceAll("-", ""),
+              payment_intent: pi,
+              currency: "usd",
+              amount_refunded: 5000,
+              refunds: {
+                has_more: true,
+                data: [
+                  {
+                    object: "refund",
+                    id: "re_" + randomUUID().replaceAll("-", ""),
+                    payment_intent: pi,
+                    currency: "usd",
+                    amount: 4000,
+                    status: "succeeded",
+                  },
+                ],
+              },
+            },
+          },
+        }),
+      });
+      const initial = await claimEvent(db, id);
+      await service(db, "select public.defer_payment_event($1,$2) r", [
+        id,
+        initial.attempt,
+      ]);
+      await db.query(
+        "update public.stripe_connect_events set process_attempts=max_attempts-1 where id=$1",
+        [id],
+      );
+      const got = await service(
+        db,
+        "select public.claim_deferred_refund($1) r",
+        [id],
+      );
+      expect(
+        (
+          await service(db, "select public.reduce_deferred_refund($1,$2) r", [
+            id,
+            got.attempt,
+          ])
+        ).outcome,
+      ).toBe("needs_review");
+      expect(await amounts(A)).toMatchObject({
+        refunded: 4000,
+        posted: null,
+        entries: [],
+      });
+      expect(await due([id])).toEqual([]);
+      const row = (
+        await db.query(
+          "select summary from public.mission_control_attention_items where tenant_id=$1 and status='open'",
+          [A.tenant],
+        )
+      ).rows;
+      expect(row).toEqual([
+        {
+          summary: expect.stringMatching(
+            /automatic checks ended.*confirmed refund/i,
+          ),
+        },
+      ]);
+    }));
+  it.each(["dispute", "refund"] as const)(
+    "checks the stage after a blocked final %s claim acquires the intake",
+    (kind) =>
+      twoSessions(db, ADMIN_URL, async (worker, _writer, { A }) => {
+        await db.query("begin");
+        const gift = await intake(A),
+          pi = paymentIntent();
+        await recordReference(db, gift.donationId, pi);
+        const event = await defer(A, pi, kind);
+        await age(event, 7);
+        await db.query("commit");
+        await db.query("begin");
+        await stageLinkedGift(A, pi, gift.donationId);
+        await worker.query("begin");
+        const pid = await pidOf(worker);
+        const pending = claim(event, worker);
+        const waited = await blockedBy(db, pid);
+        await db.query("commit");
+        const got = await pending;
+        await worker.query("commit");
+        expect(waited).toBe(true);
+        expect(got).toMatchObject({ claimed: true, attempt: 8 });
+        await inTx(db, async () => {
+          await age(event);
+          expect(await claim(event)).toMatchObject({
+            claimed: false,
+            terminal: true,
+          });
+          expect(await due([event.id])).toEqual([]);
+        });
+      }),
+  );
   it("reports both changes when a charge reinstates and confirms equal refunds", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
@@ -455,8 +591,9 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         "refund_reversal:-4000",
       ]);
       const { description } = await fields(first);
-      expect(description).toMatch(/confirm.*4000/i);
-      expect(description).toMatch(/reinstat.*4000/i);
+      expect(description).toBe(
+        "Confirmed refunds of 4000 minor units and reinstated 4000 minor units after refund failure. Review the gift balance and posting status.",
+      );
     }));
   it("respects a live final lease, then parks it on expiry and refuses the stale reducer", () =>
     inTx(db, async () => {
@@ -626,9 +763,14 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         });
       }),
   );
-  it.each(["refund", "dispute"] as const)(
-    "uses only positive staging evidence for a pre-upgrade final %s lease",
-    (kind) =>
+  it.each([
+    { kind: "refund", earlyStart: false },
+    { kind: "dispute", earlyStart: false },
+    { kind: "refund", earlyStart: true },
+    { kind: "dispute", earlyStart: true },
+  ] as const)(
+    "proves the stage arrived during a pre-upgrade final $kind lease (early transaction start $earlyStart)",
+    ({ kind, earlyStart }) =>
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db),
           gift = await intake(A),
@@ -651,6 +793,18 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
           claimed: false,
           terminal: false,
         });
+        // The historical lease ended one minute ago. Its start was three
+        // minutes ago. Only the stage creator's processing time is reliable
+        // when its transaction was already open at the claim.
+        await db.query(
+          `update public.staged_gifts set created_at=now()-interval '3 minutes' + $2::interval where id=$1`,
+          [stage, earlyStart ? "-1 second" : "500 milliseconds"],
+        );
+        await db.query(
+          `update public.stripe_connect_events set processed_at=now()-interval '3 minutes' + interval '500 milliseconds'
+           where tenant_id=$1 and processing_outcome->>'staged_gift_id'=$2`,
+          [A.tenant, stage],
+        );
         await db.query(
           "update public.stripe_connect_events set next_attempt_at=now()-interval '1 minute' where id=$1",
           [e.id],
@@ -699,6 +853,13 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
                 ? "1 second"
                 : "-1 second",
           ],
+        );
+        // Keep the payment evidence aligned with the synthetic stage clock.
+        await db.query(
+          `update public.stripe_connect_events e set processed_at=s.created_at
+           from public.staged_gifts s where e.tenant_id=s.tenant_id and s.donation_id=$1
+           and e.processing_outcome->>'staged_gift_id'=s.id::text`,
+          [gift.donationId],
         );
         await db.query(
           `update public.stripe_connect_events set process_attempts=8,next_attempt_at=now()-interval '1 minute',
@@ -1396,6 +1557,83 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
       ]);
       expect(await due([first.id, second.id])).toEqual([]);
     }));
+  it.each(["arrival", "case lock"])(
+    "orders replacement after staff completion against a concurrent %s",
+    (mode) =>
+      twoSessions(db, ADMIN_URL, async (left, right, { A }) => {
+        await db.query("begin");
+        const pi = paymentIntent(),
+          first = await defer(A, pi, "refund"),
+          second = await defer(A, pi, "dispute");
+        await age(first, 7);
+        await drain(first);
+        await age(second, 7);
+        const got = await claim(second);
+        const [parked] = await cases(A);
+        await db.query(
+          "update public.mission_control_tasks set status='completed',completed_at=clock_timestamp() where id=$1",
+          [first.task],
+        );
+        const { id } = await storeEvent(db, A, {
+          type: "refund.updated",
+          payload: (base) => ({
+            ...base,
+            data: {
+              object: {
+                object: "refund",
+                id: "re_" + randomUUID().replaceAll("-", ""),
+                status: "succeeded",
+                amount: 4000,
+                currency: "usd",
+                payment_intent: pi,
+                livemode: false,
+              },
+            },
+          }),
+        });
+        const next = await claimEvent(db, id);
+        await db.query("commit");
+        await left.query("begin");
+        await right.query("begin");
+        if (mode === "case lock") {
+          await right.query(
+            `select pg_advisory_xact_lock(hashtextextended(
+          tenant_id::text||':'||provider_account_id||':'||livemode::text||':'||$2,2681))
+          from public.stripe_connect_events where id=$1`,
+            [second.id, pi],
+          );
+          const pid = await pidOf(left);
+          const result = reduce(second, got.attempt, left);
+          const waiting = await blockedBy(db, pid);
+          const lock = await attempt(
+            right,
+            "select id from public.payment_event_cases where id=$1 for no key update nowait",
+            [parked.id],
+          );
+          await right.query("commit");
+          await result;
+          await left.query("commit");
+          expect(waiting).toBe(true);
+          expect(lock.ok).toBe(true);
+        } else {
+          await reduce(second, got.attempt, left);
+          const pid = await pidOf(right);
+          const result = service(
+            right,
+            "select public.defer_payment_event($1,$2) r",
+            [id, next.attempt],
+          );
+          const waiting = await blockedBy(db, pid);
+          await left.query("commit");
+          const arrived = await result;
+          await right.query("commit");
+          expect(waiting).toBe(true);
+          expect(arrived.task_id).toBe((await fields(second)).task);
+        }
+        expect(await openTasks(A)).toHaveLength(1);
+        expect(await cases(A)).toHaveLength(2);
+      }),
+  );
   it("coalesces competing final reducers on distinct event rows", () =>
     twoSessions(db, ADMIN_URL, async (left, right, { A }) => {
       await db.query("begin");
