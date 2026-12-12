@@ -1788,37 +1788,30 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     });
   });
 
-  it("publishes the effective (tenant-default) pin when the user record has no pin of its own", async () => {
+  function renderWithStoredPins(
+    userPin: string | null,
+    tenantPin: string | null,
+  ) {
     const donationId = "00000000-0000-4000-8000-00000000d00e";
     mockSearch = `donor=${DONOR_RECORD_ID}`;
     useAdminCrmRecordDetailMock.mockReturnValue(
       mockQuery({ data: crmDonorDetailFor(donationId) }),
     );
-    // A user preference record that exists (they saved columns) but pins no
-    // action of its own (actionId: null). The resolver falls that row through
-    // to the tenant default, so the row visibly shows the tenant pin — and
-    // "Set current settings as tenant default" must republish that same pin,
-    // not clear the tenant-wide default.
     useCrmTablePreferencesMock.mockReturnValue(
       mockQuery({
         data: {
           tableId: "crm.giftHistory",
           schemaVersion: 1,
           user: {
-            actionId: null,
+            actionId: userPin,
             schemaVersion: 1,
             settings: null,
           },
-          tenantDefault: { actionId: "fund_correction", schemaVersion: 1 },
+          tenantDefault: { actionId: tenantPin, schemaVersion: 1 },
           canManageTenantDefaults: true,
         },
       }),
     );
-    const tenantDefaultMutate = vi.fn();
-    useSaveCrmTenantDefaultMock.mockReturnValue({
-      isPending: false,
-      mutate: tenantDefaultMutate,
-    });
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: vi.fn().mockResolvedValue({
@@ -1827,32 +1820,88 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       }),
     });
 
-    const view = render(
+    return render(
       <QueryProvider>
         <CrmPage />
       </QueryProvider>,
     );
+  }
 
-    const trigger = await view.findByRole("button", {
-      name: "Gift history view settings",
-    });
-    fireEvent.click(trigger);
-    fireEvent.click(
-      await view.findByText(/set current settings as organization default/i),
-    );
-
-    const confirm = await view.findByTestId("tenant-default-confirm");
-    fireEvent.click(
-      within(confirm).getByRole("button", { name: "Set organization default" }),
-    );
-
-    await waitFor(() => {
-      expect(tenantDefaultMutate).toHaveBeenCalledWith(
-        expect.objectContaining({ pinnedActionId: "fund_correction" }),
-        expect.anything(),
+  it.each([
+    ["retry_crm_posting", null],
+    ["retry_staged_gift", null],
+    ["stripe_replay", null],
+    ["send_receipt", "resend_receipt"],
+  ] as const)(
+    "copies only a current personal pin when saving a view with %s",
+    async (userPin, expected) => {
+      const createView = vi.fn();
+      useCreateCrmNamedViewMock.mockReturnValue({
+        isPending: false,
+        mutate: createView,
+      });
+      const view = renderWithStoredPins(userPin, "fund_correction");
+      fireEvent.click(
+        await view.findByRole("button", { name: /^Gift history views/ }),
       );
-    });
-  });
+      fireEvent.click(await view.findByText(/Save current as view/));
+      const dialog = await view.findByTestId("named-view-name-dialog");
+      fireEvent.change(within(dialog).getByLabelText("View name"), {
+        target: { value: "December gifts" },
+      });
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Save view" }),
+      );
+      await waitFor(() =>
+        expect(createView).toHaveBeenCalledWith(
+          expect.objectContaining({
+            name: "December gifts",
+            pinnedActionId: expected,
+          }),
+          expect.anything(),
+        ),
+      );
+    },
+  );
+
+  it.each([
+    [null, "fund_correction", "fund_correction"],
+    ["retry_crm_posting", "fund_correction", "fund_correction"],
+    ["retry_staged_gift", "send_receipt", "resend_receipt"],
+    [null, "retry_crm_posting", null],
+    ["stripe_replay", "retry_staged_gift", null],
+  ] as const)(
+    "publishes the effective pin from user %s and organization %s",
+    async (userPin, tenantPin, expected) => {
+      const tenantDefaultMutate = vi.fn();
+      useSaveCrmTenantDefaultMock.mockReturnValue({
+        isPending: false,
+        mutate: tenantDefaultMutate,
+      });
+      const view = renderWithStoredPins(userPin, tenantPin);
+      const trigger = await view.findByRole("button", {
+        name: "Gift history view settings",
+      });
+      fireEvent.click(trigger);
+      fireEvent.click(
+        await view.findByText(/set current settings as organization default/i),
+      );
+
+      const confirm = await view.findByTestId("tenant-default-confirm");
+      fireEvent.click(
+        within(confirm).getByRole("button", {
+          name: "Set organization default",
+        }),
+      );
+
+      await waitFor(() => {
+        expect(tenantDefaultMutate).toHaveBeenCalledWith(
+          expect.objectContaining({ pinnedActionId: expected }),
+          expect.anything(),
+        );
+      });
+    },
+  );
 
   it("disables the tenant-default confirm button while the publish is pending", async () => {
     const donationId = "00000000-0000-4000-8000-00000000d00f";
