@@ -18,6 +18,7 @@ import {
   worker,
   type Side,
 } from "../issue-2681/wp8a-rest1-harness";
+import { expectSecondDonorRefused } from "../shared/donor-party";
 
 const MIGRATION =
   "supabase/migrations/20270150010000_al2671_annual_activity_names.sql";
@@ -532,7 +533,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("returns the same pages as develop's definition for a donor with no gift, legacy gifts only, posted gifts with refunds, successors and fee cover, gifts to a fund and to a worker, posted lines that name a worker directly or move to a fund, a donor with 80 gifts to 40 distinct funds and 20 workers, two accounts for one donor, two donors on one Party, and each year bound", () =>
+    it("returns the same pages as develop's definition for a donor with no gift, legacy gifts only, posted gifts with refunds, successors and fee cover, gifts to a fund and to a worker, posted lines that name a worker directly or move to a fund, a donor with 80 gifts to 40 distinct funds and 20 workers, two accounts for one donor, a refused second donor and each year bound", () =>
       inTx(db, async () => {
         const { A, B } = await seedTwoTenants(db);
         const finance = await staff(db, A, "finance");
@@ -804,13 +805,9 @@ describe.skipIf(!ADMIN_URL)(
             twin.donor,
           ])
         ).rows[0].party_id as string;
-        const twinDonor = (
-          await db.query(
-            "INSERT INTO public.donors(tenant_id,party_id,name) VALUES($1,$2,'Twin') RETURNING id",
-            [A.tenant, twinParty],
-          )
-        ).rows[0].id as string;
-        await legacyGift(A, twin.donor, "2024-05-02");
+        await expectSecondDonorRefused(db, A.tenant, twinParty);
+        const twinDonor = await existingDonor(db, A, { name: "Annual donor" });
+        const ownGift = await legacyGift(A, twin.donor, "2024-05-02");
         await legacyGift(A, twinDonor, "2024-05-03");
 
         const outsider = await viewer(B);
@@ -848,9 +845,18 @@ describe.skipIf(!ADMIN_URL)(
             .filter(([, rows]) => (rows as unknown[]).length > 0)
             .map(([key]) => key)
             .sort(),
-          "every single donor reads a page for each year from 2000 to next year, and two donors on one Party read none",
+          "each account reads a page for each year from 2000 to next year",
         ).toEqual(
-          ["none", "legacy", "posted", "shared", "second", "outsider", "heavy"]
+          [
+            "none",
+            "legacy",
+            "posted",
+            "shared",
+            "second",
+            "twin",
+            "outsider",
+            "heavy",
+          ]
             .flatMap((label) =>
               years
                 .filter((year) => year >= 2000 && year <= nextYear)
@@ -858,6 +864,9 @@ describe.skipIf(!ADMIN_URL)(
             )
             .sort(),
         );
+        expect(current["twin 2024"]).toMatchObject([
+          { gifts: [{ id: ownGift }] },
+        ]);
         const postedGifts = (
           current["posted 2024"] as { gifts: { designation: string }[] }[]
         ).flatMap((page) => page.gifts.map((g) => g.designation));

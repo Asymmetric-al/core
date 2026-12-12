@@ -11,6 +11,7 @@ import {
   service,
   url,
 } from "./identity-keys.postgrest-fixture";
+import { expectSecondDonorRefused } from "../shared/donor-party";
 import { GET as getDonations } from "../../../../packages/api/src/donations";
 import { GET as getPortal } from "../../../../packages/api/src/donor-portal";
 import { loadAnnualActivity } from "../../../../packages/api/src/donor-portal/annual-activity";
@@ -80,6 +81,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         "pR",
         "pR2",
         "pT",
+        "pT2",
         "dLA",
         "dLB",
         "dC",
@@ -239,8 +241,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         await db.query(
           `insert into public.parties (id, tenant_id, display_name) values
              ($1, $9, 'Linked A'), ($2, $10, 'Linked B'), ($3, $9, 'Claimed'), ($4, $9, 'Staff own'),
-             ($5, $9, 'Stale'), ($6, $9, 'Relinked old'), ($7, $9, 'Relinked new'), ($8, $9, 'Twin')`,
-          [k.pLA, k.pLB, k.pC, k.pS, k.pX, k.pR, k.pR2, k.pT, TA, TB],
+             ($5, $9, 'Stale'), ($6, $9, 'Relinked old'), ($7, $9, 'Relinked new'),
+             ($8, $9, 'Twin'), ($11, $9, 'Twin')`,
+          [k.pLA, k.pLB, k.pC, k.pS, k.pX, k.pR, k.pR2, k.pT, TA, TB, k.pT2],
         );
         const donors: [string, string, string, string | null][] = [
           [k.dLA!, TA, k.pLA!, user.linked],
@@ -250,7 +253,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           [k.dX!, TA, k.pX!, user.stale],
           [k.dR!, TA, k.pR!, user.relinked],
           [k.dT1!, TA, k.pT!, null],
-          [k.dT2!, TA, k.pT!, null],
+          [k.dT2!, TA, k.pT2!, null],
         ];
         for (const [id, tenant, party, profile] of donors)
           await db.query(
@@ -436,13 +439,20 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ]);
     });
 
-    it("two donors on one (organization, Party) refuse cleanly: the portal and the donations route 409, feed preferences its existing 409, and no reader names either (red: the old readers find none by profile)", async () => {
+    it("after the owner is refused a second donor on the linked Party, every reader still sees only that Party's donor and gifts", async () => {
+      await db.query("begin");
+      try {
+        await expectSecondDonorRefused(db, TA, k.pT!);
+      } finally {
+        await db.query("rollback");
+      }
       expect(await readAll("twin")).toEqual({
-        resolver: { status: "multiple" },
-        snapshot: 409,
-        portal: 409,
-        donations: 409,
-        feed: 409,
+        resolver: { status: "found", donor: { id: k.dT1 } },
+        snapshot: { gifts: [k.gT1], pledges: [] },
+        statements: [k.gT1],
+        portal: 200,
+        donations: [k.gT1],
+        feed: "default",
       });
     });
     it("a settlement and two refunds committed after the first financial read cannot change the rest of the annual download", async () => {

@@ -430,7 +430,7 @@ describe.skipIf(!ADMIN_URL)(
         await droppedFor(id.TA, person);
       }));
 
-    it("F2: a signed-in person whose Party already has two donors in the organization gets 42883 from either legacy writer, and nothing is written (D-18, AL-2681 WP8b; 21000 at the base)", () =>
+    it("F2: after the key refuses a second donor, both retired gift writers still return 42883 and write nothing for the linked login", () =>
       tx(db, async () => {
         await db.query(fixtureSql(id));
         const party = randomUUID();
@@ -439,9 +439,10 @@ describe.skipIf(!ADMIN_URL)(
           [party, id.TA],
         );
         await db.query(
-          "insert into public.donors (tenant_id, party_id, name) values ($1, $2, 'Twin one'), ($1, $2, 'Twin two')",
+          "insert into public.donors (tenant_id, party_id, name) values ($1, $2, 'First donor')",
           [id.TA, party],
         );
+        await expectSecondDonorRefused(db, id.TA, party);
         const person = await newPerson("Twin login", null);
         await db.query(
           "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'account_claim')",
