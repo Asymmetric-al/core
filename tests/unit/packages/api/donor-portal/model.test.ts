@@ -215,7 +215,6 @@ describe("donor portal model", () => {
         id: "donor-1",
         tenant_id: "tenant-1",
         profile_id: "profile-1",
-        missionary_id: null,
         name: null,
         email: "donor@example.com",
         phone: null,
@@ -397,7 +396,6 @@ describe("donor portal model", () => {
       donor: {
         id: "donor-1",
         tenant_id: "tenant-1",
-        missionary_id: null,
         name: "Ada Lovelace",
         email: "donor@example.com",
         phone: null,
@@ -474,7 +472,6 @@ describe("donor portal model", () => {
         id: "donor-1",
         tenant_id: "tenant-1",
         profile_id: "profile-1",
-        missionary_id: null,
         name: "   ",
         email: "  ada@example.com  ",
         phone: null,

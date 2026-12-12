@@ -100,7 +100,6 @@ function makeTask(
 ): Task {
   return {
     id,
-    missionary_id: "missionary-board-fixture",
     title,
     task_type: "call",
     status,

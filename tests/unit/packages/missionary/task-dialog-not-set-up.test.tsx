@@ -35,7 +35,6 @@ const NOT_SET_UP = {
 
 const task: Task = {
   id: "task-dialog-fixture",
-  missionary_id: "missionary-test",
   title: "Call partner",
   task_type: "call",
   status: "not_started",

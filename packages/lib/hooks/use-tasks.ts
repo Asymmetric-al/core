@@ -18,7 +18,6 @@ export type TaskType =
 
 export interface Task {
   id: string;
-  missionary_id: string;
   title: string;
   description?: string | null;
   notes?: string | null;

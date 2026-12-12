@@ -44,7 +44,6 @@ export const donorSchema = z.object({
   id: z.string().min(1),
   tenant_id: z.string().min(1),
   profile_id: z.string().min(1).nullable().optional(),
-  missionary_id: z.string().nullable(),
   name: z.string().nullable(),
   email: z.string().nullable(),
   phone: z.string().nullable(),

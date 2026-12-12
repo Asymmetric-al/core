@@ -149,11 +149,11 @@ export function fixtureSql(id: Ids) {
       (${q("aC")}, ${q("TA")}, ${q("dC")}, 'note', 'C'),
       (${q("a2")}, ${q("TA")}, ${q("d2")}, 'note', '2'),
       (${q("aB")}, ${q("TB")}, ${q("dAB")}, 'note', 'B');
-    insert into public.follows (id, tenant_id, donor_id, missionary_id) values
-      (${q("fA")}, ${q("TA")}, ${q("dA")}, ${q("UM")}),
-      (${q("fC")}, ${q("TA")}, ${q("dC")}, ${q("UM")}),
-      (${q("f2")}, ${q("TA")}, ${q("d2")}, ${q("UM")}),
-      (${q("fB")}, ${q("TB")}, ${q("dAB")}, ${q("UM")});
+    insert into public.follows (id, tenant_id, donor_id, missionary_id, ministry_assignment_id) values
+      (${q("fA")}, ${q("TA")}, ${q("dA")}, ${q("UM")}, ${q("mA")}),
+      (${q("fC")}, ${q("TA")}, ${q("dC")}, ${q("UM")}, ${q("mA")}),
+      (${q("f2")}, ${q("TA")}, ${q("d2")}, ${q("UM")}, ${q("mA")}),
+      (${q("fB")}, ${q("TB")}, ${q("dAB")}, ${q("UM")}, ${q("mB")});
     insert into public.donor_feed_preferences (id, tenant_id, donor_id) values
       (${q("pfA")}, ${q("TA")}, ${q("dA")}),
       (${q("pfC")}, ${q("TA")}, ${q("dC")}),

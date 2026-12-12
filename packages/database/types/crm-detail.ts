@@ -120,10 +120,9 @@ export interface CrmDonorDetailResponse {
     status: string | null;
     type: string | null;
     profileId: string | null;
-    /** The record owner: `donors.missionary_id`, a profile id. */
-    missionaryId: string | null;
-    /** The owner's name (from profiles), when it can be read. */
+    /** The owner's name when the organization can supply it. */
     missionaryName?: string | null;
+    /** The worker key from `donors.ministry_assignment_id` when visible in this organization. */
     ownerAssignmentId?: string | null;
     notesPreview: string | null;
     tags: string[];

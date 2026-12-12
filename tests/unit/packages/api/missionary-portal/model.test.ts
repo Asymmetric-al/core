@@ -143,7 +143,6 @@ describe("missionary portal model", () => {
       tasks: [
         {
           id: "task-1",
-          missionary_id: "profile-1",
           donor_id: "donor-1",
           title: "Call partner",
           description: "Follow up after gift.",
@@ -255,6 +254,12 @@ describe("mapMissionaryTask legacy values", () => {
     updated_at: "2026-01-01T00:00:00Z",
     donor: null,
   };
+
+  it("omits the login even when a legacy row includes it", () => {
+    const task = mapMissionaryTask(row);
+    expect(task.id).toBe("task-1");
+    expect(task).not.toHaveProperty("missionary_id");
+  });
 
   // The database column is unconstrained and the seed writes "pending",
   // "cancelled", "note" and "report" (the older packages/config task

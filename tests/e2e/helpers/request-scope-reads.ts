@@ -252,9 +252,16 @@ export async function addFixtures(
       // Named to the missionary, so the partners list shows the name rather
       // than "Anonymous partner" (packages/api/src/missionary-portal/redaction.ts).
       await db.query(
-        `insert into public.donors (id, tenant_id, party_id, name, email, missionary_id, giving_preferences)
-         values ($1, $2, public.donor_party_for_insert($2, null, $3, null), $3, $4, $5, '{"defaultAnonymousToRecipient": false}'::jsonb)`,
-        [partner, tenant, name, `${partner}@example.test`, missionary.userId],
+        `insert into public.donors (id, tenant_id, party_id, name, email, missionary_id, ministry_assignment_id, giving_preferences)
+         values ($1, $2, public.donor_party_for_insert($2, null, $3, null), $3, $4, $5, $6, '{"defaultAnonymousToRecipient": false}'::jsonb)`,
+        [
+          partner,
+          tenant,
+          name,
+          `${partner}@example.test`,
+          missionary.userId,
+          tenant === DEMO ? f.missionaryInDemo : f.missionaryInSecond,
+        ],
       );
     await db.query(
       `insert into public.funds (id, tenant_id, name, legal_entity_id) select $1, tenant_id, $3, id from public.legal_entities where tenant_id=$2`,

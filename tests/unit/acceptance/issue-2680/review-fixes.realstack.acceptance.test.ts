@@ -444,25 +444,37 @@ describe.skipIf(!ADMIN_URL)(
         await anonRefused(post);
       }));
 
-    it("S6: a change of only the post's missionary keeps its review state and version and recomputes withheld from the derived key", () =>
-      inSavepoint(async () => {
-        const post = await submit(missionary, "Moves to another worker");
-        await approve(post);
-        const version = await versionOf(db, post);
-        await restrict(id.pM2, "restricted", "Cedar", null);
-        await db.query(
-          "update public.posts set missionary_id = $1 where id = $2",
-          [id.UM2, post],
-        );
-        expect(await state(post)).toMatchObject({
-          ministry_assignment_id: id.m2,
-          review_state: "approved",
-          worker_withheld: true,
-        });
-        expect(await versionOf(db, post)).toBe(version);
-        expect(await sees(follower, post)).toBe(false);
-        await anonRefused(post);
-      }));
+    it.each(["login only", "login and assignment"])(
+      "S6: moving an approved post to a restricted worker by %s preserves the writer and version and withholds the post",
+      (move) =>
+        inSavepoint(async () => {
+          const post = await submit(missionary, "Moves to another worker");
+          await approve(post);
+          const version = await versionOf(db, post);
+          expect(await sees(follower, post)).toBe(true);
+          await restrict(id.pM2, "restricted", "Cedar", null);
+          if (move === "login only") {
+            await db.query(
+              "update public.posts set missionary_id = $1 where id = $2",
+              [id.UM2, post],
+            );
+          } else {
+            await db.query(
+              "update public.posts set missionary_id = $1, ministry_assignment_id = $3 where id = $2",
+              [id.UM2, post, id.m2],
+            );
+          }
+          expect(await state(post)).toMatchObject({
+            author_user_id: id.UM,
+            ministry_assignment_id: id.m2,
+            review_state: "approved",
+            worker_withheld: true,
+          });
+          expect(await versionOf(db, post)).toBe(version);
+          expect(await sees(follower, post)).toBe(false);
+          await anonRefused(post);
+        }),
+    );
 
     const commentAuthors = (caller: Who, post: string) =>
       read(
