@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "D-18, AL-2681: the existing worker records a fenced provider read for an entered refund. The staff listing and command share one check for current evidence."
+  ],
+  "entries": [
+    "private.claim_parked_refund_read(uuid,uuid,integer) EXECUTE",
+    "private.parked_refund_check(uuid,uuid) EXECUTE",
+    "private.record_parked_refund_read(uuid,uuid,integer,jsonb) EXECUTE"
+  ]
+}

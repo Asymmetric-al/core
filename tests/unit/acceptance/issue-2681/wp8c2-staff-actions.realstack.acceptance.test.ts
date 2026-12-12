@@ -1,14 +1,10 @@
 import { randomUUID } from "node:crypto";
+
 import pg from "pg";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { runWorker } from "./wp8a-p2r2a-worker";
+
 import { tryReport } from "./wp8a-p2r1a-harness";
-import {
-  answer,
-  createStripeProviderFake,
-  failBeforeSending,
-  refundPage,
-} from "../../../fixtures/stripe-provider-fake";
+import { runWorker } from "./wp8a-p2r2a-worker";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -34,6 +30,14 @@ import {
   claimEvent,
   type Staff,
 } from "./wp8a-rest2a-harness";
+import {
+  answer,
+  createStripeProviderFake,
+  failBeforeSending,
+  loseAfterActing,
+  refundPage,
+} from "../../../fixtures/stripe-provider-fake";
+
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
@@ -1885,10 +1889,11 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         },
         after_window: true,
       });
-      const reader = await staff(db, f.A, "development");
-      for (const who of [reader, f.foreign]) {
-        expect((await abandon(who, next, item.generation)).ok).toBe(false);
-      }
+      const reader = await staff(db, f.A, "finance");
+      expect((await abandon(reader, next, item.generation)).code).toBe("42501");
+      expect((await abandon(f.foreign, next, item.generation)).code).toBe(
+        "P0002",
+      );
       expect(
         (
           await abandon(f.admin, next, item.generation, {
@@ -1898,7 +1903,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         ).ok,
       ).toBe(false);
       await db.query(
-        "update private.posted_refund_reservations set read_started_at=now()-interval '2 days' where operation_id=$1",
+        "update private.posted_refund_reservations set read_started_at=now()-interval '2 days',read_answer=jsonb_set(read_answer,'{observed_at}',to_jsonb(now()-interval '2 days')) where operation_id=$1",
         [next],
       );
       expect((await abandon(f.admin, next, item.generation)).message).toBe(
@@ -1906,7 +1911,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       );
       expect((await queuedRefund(f, next)).refundCanAbandon).toBe(false);
       await db.query(
-        "update private.posted_refund_reservations set read_started_at=clock_timestamp(),read_after=now()-interval '1 hour' where operation_id=$1",
+        "update private.posted_refund_reservations set read_started_at=clock_timestamp(),read_answer=jsonb_set(read_answer,'{observed_at}',to_jsonb(clock_timestamp())),read_after=now()-interval '1 hour' where operation_id=$1",
         [next],
       );
       expect((await abandon(f.admin, next, item.generation)).ok).toBe(false);
@@ -2099,6 +2104,32 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         ]);
       }),
   );
+  it("recovers the actual lost fake POST after the provider has forgotten its key", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      await enable(f.A.tenant);
+      await setPolicy(f.admin, "one_approver");
+      const id = (await refund(f.admin, f.gift, 7000)).rows[0].r.id;
+      const fake = createStripeProviderFake();
+      fake.script(loseAfterActing());
+      await runWorker(db, id, fake);
+      expect(await evidence(id)).toMatchObject({
+        status: "retry_wait",
+        state: "held",
+      });
+      fake.advanceMs(25 * 3600_000);
+      await windowEndsIn(db, id, -1);
+      await makeDue(db, id);
+      await runWorker(db, id, fake);
+      await runWorker(db, id, fake);
+      expect(fake.requests().map((r) => r.method)).toEqual(["POST", "GET"]);
+      expect(await booked(f)).toEqual(once);
+      expect(await evidence(id)).toMatchObject({
+        state: "confirmed",
+        status: "linked",
+        proof: { count: 1, complete: true },
+      });
+    }));
   it("waits for abandonment before booking a same-amount dashboard refund as outside work", () =>
     inTx(db, async () => {
       const f = await fixture(),
@@ -2139,6 +2170,57 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         status: "abandoned",
         provider_object_id: null,
       });
+    }));
+  it("refuses evidence from the wrong account, a lost lease and a binding that changed during the read", () =>
+    inTx(db, async () => {
+      const f = await fixture(),
+        id = await parkRefund(f);
+      const foreign = await claim(db, id, 120);
+      expect((await queuedRefund(f, id)).refundCheck).toBe("checking");
+      const empty = {
+        result: "refund_read",
+        account: f.A.account,
+        payment_intent: f.pi,
+        complete: true,
+        refunds: [],
+      };
+      expect(
+        await report(db, id, Number(foreign.attempt), {
+          ...empty,
+          account: f.B.account,
+        }),
+      ).toMatchObject({ outcome: "parked" });
+      expect(await evidence(id)).toMatchObject({
+        proof: null,
+        state: "held",
+        delayed: true,
+      });
+      await readDue(id);
+      const lost = await claim(db, id, 120);
+      await db.query(
+        "update private.posted_refund_reservations set read_lease_until=clock_timestamp()-interval '1 second' where operation_id=$1",
+        [id],
+      );
+      expect(
+        await tryReport(db, id, Number(lost.attempt), empty),
+      ).toMatchObject({ ok: false, message: "lease_lost" });
+      await readDue(id);
+      const fake = createStripeProviderFake();
+      fake.script(refundPage([providerRefund(f, id)]));
+      await runWorker(db, id, fake, {
+        beforeReport: async () => {
+          await db.query(
+            "update public.payment_account_bindings set status='restricted',restricted_at=clock_timestamp() where id=$1",
+            [f.A.binding],
+          );
+        },
+      });
+      expect(await evidence(id)).toMatchObject({
+        proof: null,
+        status: "parked",
+        state: "held",
+      });
+      expect((await booked(f)).confirmed).toBe(0);
     }));
   it("keeps an incomplete, ambiguous or failed read parked and stops after eight consecutive failures", () =>
     inTx(db, async () => {

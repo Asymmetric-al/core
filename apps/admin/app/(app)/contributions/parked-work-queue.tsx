@@ -42,6 +42,7 @@ function decisionLabel(action: Action, item: ParkedProviderWorkItem) {
     : actionLabel[action];
 }
 const stateLabel: Record<string, string> = {
+  linked: "Provider refund",
   parked: "Parked",
   dead_letter: "Attempts exhausted",
   unmatched_payment: "Unmatched payment",
@@ -49,6 +50,24 @@ const stateLabel: Record<string, string> = {
   paid_while_parked: "Paid while parked",
   paid_after_abandon: "Paid after abandonment",
   amount_mismatch: "Amount mismatch",
+};
+const refundStatus: Record<
+  NonNullable<ParkedProviderWorkItem["refundCheck"]>,
+  string
+> = {
+  scheduled: "Waiting to check with the provider.",
+  checking: "Asking the provider",
+  retry: "We could not check with the provider. We’ll try again.",
+  absent: "The provider has no record of this refund. You may abandon it.",
+  adopted: "Refund adopted and recorded.",
+  pending: "The provider has the refund. Waiting for confirmation.",
+  failed: "The provider reported that the refund failed or was canceled.",
+  restricted:
+    "The payment account is restricted. We’ll check when access returns.",
+  disconnected:
+    "The original payment account is disconnected. The refund remains reserved.",
+  exhausted: "We could not verify this refund. Automatic checks have stopped.",
+  conflict: "Refund evidence needs review. The refund remains reserved.",
 };
 function money(amount: number | undefined, currency: string | undefined) {
   if (amount === undefined || !currency) return null;
@@ -278,7 +297,10 @@ function ParkedItem({
       {item.paymentObject && (
         <p className="break-all">Payment {item.paymentObject}</p>
       )}
-      {actions.length === 0 && (
+      {item.refundCheck && (
+        <p role="status">{refundStatus[item.refundCheck]}</p>
+      )}
+      {actions.length === 0 && !item.refundCheck && (
         <p>
           {item.decisionOperationId
             ? "Resolve this case on its linked payment operation."
@@ -287,7 +309,7 @@ function ParkedItem({
               : "Waiting for verified payment evidence."}
         </p>
       )}
-      {action ? (
+      {action && actions.includes(action) ? (
         <DecisionForm
           key={action}
           item={item}
@@ -338,6 +360,12 @@ export function ParkedWorkQueue() {
     initialPageParam: null as ParkedProviderWorkPage["next"],
     queryFn: ({ pageParam, signal }) => pageOf(pageParam, signal),
     getNextPageParam: (page) => page.next ?? undefined,
+    refetchInterval: (query) =>
+      query.state.data?.pages.some((page) =>
+        page.items.some((item) => item.refundCheck && item.state === "parked"),
+      )
+        ? 30_000
+        : false,
     retry: false,
   });
   const items = queue.data?.pages.flatMap((page) => page.items) ?? [];

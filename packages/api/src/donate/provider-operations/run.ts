@@ -10,6 +10,10 @@ import {
   MIN_SEND_MS,
   PAYMENT_INTENT_ID,
   REFUND_ID,
+  listedRefund,
+  refundReadClaim,
+  type ListedRefund,
+  type RefundReadResult,
   type RefundRequest,
   REPORT_RESERVE_MS,
   claimedSchema,
@@ -32,7 +36,7 @@ export type ProviderOperationRpcArgs = {
   record_provider_operation_result: {
     p_operation_id: string;
     p_attempt: number;
-    p_result: ProviderResult;
+    p_result: ProviderResult | RefundReadResult;
   };
 };
 
@@ -70,11 +74,18 @@ export type CancelPaymentInput = {
 };
 
 export type PaymentProviderAdapter = {
+  listRefunds?(input: RefundListInput): Promise<ListedRefund[]>;
   createPayment(input: CreatePaymentInput): Promise<PaymentProviderAnswer>;
   refundPayment?(
     input: Omit<CreatePaymentInput, "params"> & { params: RefundRequest },
   ): Promise<PaymentProviderAnswer>;
   cancelPayment(input: CancelPaymentInput): Promise<PaymentProviderAnswer>;
+};
+
+export type RefundListInput = {
+  account: string;
+  paymentIntent: string;
+  timeoutMs: number;
 };
 
 export type ProviderOperationClock = { monotonicMs(): number };
@@ -89,6 +100,7 @@ export type ProviderOperationLogEntry = {
 
 export type ProviderOperationRun =
   | { sent: false; claim: RpcResponse }
+  | { sent: false; claim: RpcResponse; attempt: number; report: RpcResponse }
   | {
       sent: boolean;
       claim: RpcResponse;
@@ -233,8 +245,46 @@ export async function runProviderOperation({
     }),
   );
   const body = claim.data;
-  if (claim.error !== null || !isRecord(body) || body.outcome !== "claimed")
-    return { sent: false, claim };
+  if (claim.error !== null || !isRecord(body)) return { sent: false, claim };
+  if (body.outcome === "refund_read") {
+    const parsed = refundReadClaim.safeParse(body);
+    if (!parsed.success || parsed.data.operation_id !== operationId)
+      return { sent: false, claim };
+    const { attempt, provider_account: account, payment_intent } = parsed.data;
+    const timeoutMs = Math.floor(
+      Math.min(
+        CALL_TIMEOUT_MS,
+        (budgetMs ?? LEASE_SECONDS * 1000) -
+          CALLER_REPORT_RESERVE_MS -
+          (clock.monotonicMs() - started),
+      ),
+    );
+    const result = { result: "refund_read", account, payment_intent } as const;
+    let evidence: RefundReadResult = { ...result, complete: false };
+    if (adapter.listRefunds && timeoutMs >= MIN_SEND_MS) {
+      try {
+        const refunds = z.array(listedRefund).parse(
+          await adapter.listRefunds({
+            account,
+            paymentIntent: payment_intent,
+            timeoutMs,
+          }),
+        );
+        evidence = { ...result, complete: true, refunds };
+      } catch {
+        evidence = { ...result, complete: false };
+      }
+    }
+    const report = await invoke(() =>
+      rpc("record_provider_operation_result", {
+        p_operation_id: operationId,
+        p_attempt: attempt,
+        p_result: evidence,
+      }),
+    );
+    return { sent: false, claim, attempt, report };
+  }
+  if (body.outcome !== "claimed") return { sent: false, claim };
   const attempt = body.attempt;
   if (
     typeof attempt !== "number" ||

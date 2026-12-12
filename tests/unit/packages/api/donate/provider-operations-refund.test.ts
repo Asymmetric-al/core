@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+
 import {
   runProviderOperation,
   type ProviderOperationRpc,
@@ -144,6 +145,23 @@ describe("reading a connected payment's refunds", () => {
       adapter.listRefunds!({ account, paymentIntent: pi, timeoutMs: 1000 }),
     ).rejects.toThrow();
     expect(fake.requests()).toHaveLength(1);
+  });
+  it("refuses a conflicting response account even for an empty page", async () => {
+    const fake = createStripeProviderFake();
+    fake.script(
+      answer({
+        status: 200,
+        headers: { "stripe-account": "acct_elsewhere" },
+        body: { ...page, data: [] },
+      }),
+    );
+    const adapter = createStripePaymentAdapter({
+      secretKey: "sk_test_provider_fake",
+      transport: fake.transport,
+    });
+    await expect(
+      adapter.listRefunds!({ account, paymentIntent: pi, timeoutMs: 1000 }),
+    ).rejects.toThrow();
   });
   it("times out a stalled second page without returning a partial answer", async () => {
     const fake = createStripeProviderFake();
